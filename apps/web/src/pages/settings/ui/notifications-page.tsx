@@ -97,7 +97,13 @@ export function NotificationsPage() {
       })
       setStatus({ kind: "on", endpoint: subscription.endpoint })
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : "Could not turn notifications on")
+      const reason = cause instanceof Error ? cause.message : ""
+
+      setMessage(
+        /push service/i.test(reason)
+          ? "This browser has no push service. Some Chromium-based browsers (Ardia, Brave without Google push) ship without one. Use Chrome, Edge, Firefox or Safari for notifications."
+          : reason || "Could not turn notifications on",
+      )
     } finally {
       setBusy(false)
     }
