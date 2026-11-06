@@ -5,6 +5,7 @@ import handler from "@tanstack/react-start/server-entry"
 import { getAgentByName, routeAgentRequest } from "agents"
 
 export { BotAgent } from "./durable-objects/bot-agent"
+export { Sandbox } from "./durable-objects/sandbox"
 export { UserHub } from "./durable-objects/user-hub"
 
 /** `/gw/mcp`: the tool gateway for engines outside the Worker. Auth is the turn token, not a session. */

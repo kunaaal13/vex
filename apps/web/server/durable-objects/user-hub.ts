@@ -45,6 +45,16 @@ export class UserHub extends Agent<Env> {
     })
   }
 
+  // ── Sandbox ───────────────────────────────────────────────────────────
+
+  /** Starts this user's container if needed and reports which engine CLIs it has. */
+  @callable()
+  async checkSandbox(): Promise<{ running: boolean; claude: string }> {
+    const sandbox = this.env.SANDBOX.getByName(this.name)
+
+    return sandbox.check()
+  }
+
   // ── MCP servers ───────────────────────────────────────────────────────
 
   /** Connects a remote MCP server for this user. OAuth servers come back with an `authUrl` to visit. */

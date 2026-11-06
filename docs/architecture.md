@@ -323,30 +323,19 @@ Background turns treat `ask` as `block`. The exception is tools with `effect = r
 
 **How it runs today** (API engines): the BotAgent's `runTool` handles every call: append `tool_start`, check the loop guard, `decide()`, open a card and wait if needed, dispatch (MCP through the hub), append `tool_end`. A "Deny" also declines later calls of the same action class for the rest of that turn, without another card. Expiry is a `schedule()` alarm per card. A restart expires every open card, since the turn waiting on it is gone.
 
-## 9. Runner
+## 9. Sandbox and ACP
 
-The runner is a bun process in the sandbox image, listening for WebSocket connections on `:8787`. It is **stateless**: it translates ACP JSON-RPC into `EngineEvent`s, and every durable fact lives in the DO.
+**Design change (phase 3): there is no runner process.** Containers are Durable Object-managed (`scheduling_policy: "durable_object"`), so the per-user `Sandbox` DO drives its container directly:
 
-**Protocol** (`packages/protocol`):
+- `ctx.container.start({ image: images.sandbox, enableInternet: true, instance: "standard-1" })`, with a 10-minute inactivity timeout.
+- Each engine CLI runs with `ctx.container.exec(cmd, { stdin: "pipe" })`. Its stdin/stdout carry ACP (newline-delimited JSON-RPC), so the ACP client (`@agentclientprotocol/sdk`) lives in the Worker, not the container.
+- **Logins as sealed tokens:** a subscription login is a long-lived token (Claude: `claude setup-token` → `CLAUDE_CODE_OAUTH_TOKEN`), sealed in the vault like an API key and passed as `env` on each `exec`. Nothing needs to survive inside the container, so there are no login snapshots.
 
-```ts
-// DO → runner
-| {op:"turn", turnId, profile, cwd, resumeCursor?, system, prompt, mcp, level}
-| {op:"answer", turnId, requestId, decision}
-| {op:"interrupt", turnId}
-| {op:"login", engine} | {op:"login_input", engine, text}
-| {op:"snapshot", dirs} | {op:"ping"}
-// runner → DO
-| {op:"event", turnId, e: EngineEvent}
-| {op:"done", turnId, resumeCursor, usage}
-| {op:"auth_error", engine}
-| {op:"login_prompt", engine, url?, code?, needsCode}
-| {op:"login_done", engine, ok}
-| {op:"snapshot_ready", key}
-| {op:"pong", engines: {id, version, signedIn}[]}
-```
+**Image** (`apps/web/sandbox/Dockerfile`): Node 24, git, ripgrep, `@anthropic-ai/claude-code` and `@agentclientprotocol/claude-agent-acp` (Codex and Cursor in step 5), pinned. It runs as user `agent` in `/workspace` with `sleep infinity` as its entrypoint, so `exec` always has a running container. An update means a new image.
 
-**Image:** bun, Node (the ACP adapters need it), git, `claude-agent-acp`, `codex-acp`, `cursor-agent` and `gemini`, all at pinned versions. An update means a new image.
+**Local dev:** wrangler builds the image with Docker BuildKit (`docker buildx`) and runs it next to a `cloudflare/proxy-everything` container that carries its network traffic.
+
+The local runner (Mac/VPS over an outbound WebSocket, §14) is still the plan for running engines outside Cloudflare.
 
 ## 10. Sandbox lifecycle and recovery
 
@@ -424,7 +413,7 @@ apps/web/                 TanStack Start app + Worker
   server/
     entry.ts              custom Worker entry: /agents, /gw/mcp, /hooks, email(), DO exports
     durable-objects/      UserHub, BotAgent: thin; load rows → package functions → append
-apps/runner/              stateless runner + Dockerfile
+apps/web/sandbox/         Dockerfile for the per-user container (no server inside)
 packages/                 one package per domain, one subpath export per file
   protocol/               EngineEvent, TurnInput, client and runner messages (zod)
   database/               D1 Drizzle schema + migrations, DO SQLite DDL + row types

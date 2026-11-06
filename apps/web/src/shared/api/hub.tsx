@@ -38,6 +38,7 @@ export interface HubContextValue {
     disconnectMcpServer: (serverId: string) => Promise<void>
     setBotServers: (botId: number, serverIds: string[]) => Promise<void>
     refresh: () => Promise<void>
+    checkSandbox: () => Promise<{ running: boolean; claude: string }>
   }
 }
 
@@ -155,6 +156,11 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [hub, refresh],
   )
 
+  const checkSandbox = useCallback(
+    () => hub.call<{ running: boolean; claude: string }>("checkSandbox"),
+    [hub],
+  )
+
   const value = useMemo<HubContextValue>(
     () => ({
       state: { bots, apiKeys, mcpServers, error },
@@ -169,6 +175,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         disconnectMcpServer,
         setBotServers,
         refresh,
+        checkSandbox,
       },
     }),
     [
@@ -186,6 +193,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       disconnectMcpServer,
       setBotServers,
       refresh,
+      checkSandbox,
     ],
   )
 

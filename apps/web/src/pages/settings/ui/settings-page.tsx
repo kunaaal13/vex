@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/sha
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 
+import { EnginesCard } from "./engines-card"
 import { McpServersCard } from "./mcp-servers-card"
 
 const PROVIDER_LABELS: Record<ApiKeyProvider, string> = {
@@ -119,6 +120,7 @@ export function SettingsPage() {
         </CardContent>
       </Card>
       <McpServersCard />
+      <EnginesCard />
     </main>
   )
 }
