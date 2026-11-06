@@ -34,7 +34,7 @@ export function BotSettingsPage({ userId, botId }: { userId: string; botId: numb
   }
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div className="mx-auto grid w-full max-w-2xl gap-6 p-4 sm:p-8">
         <header className="flex items-center gap-4">
           <Button asChild variant="ghost" size="icon" aria-label={`Back to ${bot.name}`}>

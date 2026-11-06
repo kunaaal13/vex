@@ -26,7 +26,7 @@ const ACTIVE_LINK = { className: "bg-muted font-medium text-foreground" }
 /** Settings frame: section nav (a side list on wide screens, tabs on phones) and the open section. */
 export function SettingsLayout() {
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 sm:p-8 md:flex-row md:gap-10">
         <nav aria-label="Settings" className="shrink-0 md:w-48">
           <h1 className="mb-4 hidden text-lg font-semibold md:block">Settings</h1>

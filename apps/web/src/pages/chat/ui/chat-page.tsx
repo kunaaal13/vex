@@ -242,7 +242,7 @@ function Conversation({
       {messages.length === 0 ? (
         <EmptyState bot={bot} />
       ) : (
-        <section className="flex-1 overflow-y-auto" aria-label="Conversation">
+        <section className="relative flex-1 overflow-y-auto" aria-label="Conversation">
           <div className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-6">
             {timeline.map((item) => item.node)}
             {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}

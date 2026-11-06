@@ -46,7 +46,7 @@ export function NewBotPage() {
   }
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div className="mx-auto w-full max-w-xl p-4 sm:p-8">
         <Card>
           <CardHeader className="justify-items-center text-center">

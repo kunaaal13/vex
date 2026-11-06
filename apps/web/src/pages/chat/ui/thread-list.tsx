@@ -86,7 +86,7 @@ export function ThreadList({
           <MessageSquarePlus aria-hidden="true" /> New chat
         </Button>
       </div>
-      <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
+      <nav className="relative flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
         {chats.threads?.map((thread) => (
           <div key={thread.id} className="group relative">
             <Link

@@ -57,7 +57,7 @@ export function AppShell({ user }: { user: SessionUser }) {
   }
 
   return (
-    <div className="flex h-svh">
+    <div className="flex h-svh overflow-hidden">
       <aside className="flex w-64 shrink-0 flex-col border-r bg-muted/30 max-md:w-16">
         <div className="flex items-center justify-between gap-2 px-3 py-3 max-md:justify-center">
           <Link to="/" className="flex items-center gap-2 px-1 max-md:hidden">
@@ -79,7 +79,7 @@ export function AppShell({ user }: { user: SessionUser }) {
         <p className="px-4 pt-2 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase max-md:hidden">
           Bots
         </p>
-        <nav className="flex-1 space-y-0.5 overflow-y-auto px-2" aria-label="Bots">
+        <nav className="relative flex-1 space-y-0.5 overflow-y-auto px-2" aria-label="Bots">
           {state.bots === null ? (
             <p className="px-2 py-1 text-sm text-muted-foreground max-md:hidden">Loading…</p>
           ) : null}
@@ -135,7 +135,7 @@ export function AppShell({ user }: { user: SessionUser }) {
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {notice || state.error ? (
           <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-2 text-xs">
             <p className="min-w-0 flex-1 break-all text-muted-foreground">
