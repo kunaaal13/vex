@@ -1,0 +1,17 @@
+{
+  "name": "@kriyabot/protocol",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./ids": "./src/ids.ts",
+    "./engine-event": "./src/engine-event.ts",
+    "./event-log": "./src/event-log.ts",
+    "./bot-socket": "./src/bot-socket.ts"
+  },
+  "scripts": {
+    "typecheck": "tsgo --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

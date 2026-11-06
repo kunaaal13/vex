@@ -43,6 +43,12 @@
         "@cloudflare/workers-types": "^5.20261106.1",
       },
     },
+    "packages/protocol": {
+      "name": "@kriyabot/protocol",
+      "dependencies": {
+        "zod": "^4.6.7",
+      },
+    },
     "packages/shared": {
       "name": "@kriyabot/shared",
     },
@@ -279,6 +285,8 @@
     "@keyv/serialize": ["@keyv/serialize@1.1.1", "", {}, "sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA=="],
 
     "@kriyabot/auth": ["@kriyabot/auth@workspace:packages/auth"],
+
+    "@kriyabot/protocol": ["@kriyabot/protocol@workspace:packages/protocol"],
 
     "@kriyabot/shared": ["@kriyabot/shared@workspace:packages/shared"],
 

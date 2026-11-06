@@ -35,7 +35,7 @@ Worker `kriyabot`  (one deploy: TanStack Start + custom server entry)
 The schema is the source of truth. Code transforms rows into rows.
 
 - **Event log.** Every turn writes `EngineEvent`s to the bot's append-only `events` table. Messages, cards and usage are **projections**, rebuilt by `reduce(projections, event)`.
-  - A client resumes a stream by sending its last `seq`.
+  - A client resumes a stream by sending its last `seq` (`subscribe` in `@kriyabot/protocol/bot-socket`). The client runs the same `reduce` over the replayed events, so there is no separate snapshot message.
   - Replaying a turn reproduces it exactly.
   - Swapping engines never changes the projections.
 - **Behavior as data.** Engine profiles, tools, rules and routines are rows. Adding one means inserting a row.
@@ -133,16 +133,17 @@ interface Engine {
   answer(requestId: string, decision: Decision): Promise<void>
 }
 
+// zod schemas in @kriyabot/protocol/engine-event; `type` values double as event-log types
 type EngineEvent =
-  | { t: "text"; delta: string }
-  | { t: "reasoning"; delta: string }
-  | { t: "tool_start"; id: string; name: string; input: unknown }
-  | { t: "tool_end"; id: string; output: unknown; ok: boolean }
-  | { t: "approval"; id: string; action: string; detail: string }
-  | { t: "question"; id: string; text: string; options?: string[] }
-  | { t: "usage"; in: number; out: number; cost?: number }
-  | { t: "done"; resumeCursor?: string }
-  | { t: "error"; msg: string }
+  | { type: "text"; delta: string }
+  | { type: "reasoning"; delta: string }
+  | { type: "tool_start"; callId: string; name: string; input: unknown }
+  | { type: "tool_end"; callId: string; output: unknown; ok: boolean }
+  | { type: "approval"; cardId: string; action: string; detail: string }
+  | { type: "question"; cardId: string; text: string; options?: string[] }
+  | { type: "usage"; inputTokens: number; outputTokens: number; costMicros?: number }
+  | { type: "done"; resumeCursor?: string }
+  | { type: "error"; message: string }
 ```
 
 ### API engines
