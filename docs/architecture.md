@@ -411,6 +411,7 @@ apps/web/            TanStack Start app + Worker
     do/              UserHub, BotAgent: load rows → systems → append
 apps/runner/         stateless runner + Dockerfile
 packages/protocol/   EngineEvent, TurnInput, runner messages
+packages/shared/     runtime-agnostic utilities, one subpath export per module (@kriyabot/shared/guards)
 ```
 
 **Stack:**
