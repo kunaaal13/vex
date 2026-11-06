@@ -1,0 +1,92 @@
+import { z } from "zod"
+
+import type { Migrations } from "./durable-migrations"
+
+/**
+ * BotAgent SQLite (one per bot). `events` is the append-only log; `messages` is a projection
+ * rebuilt from it. Append-only; see `applyMigrations`.
+ */
+export const BOT_AGENT_MIGRATIONS: Migrations = [
+  `CREATE TABLE threads (
+    id INTEGER PRIMARY KEY,
+    title TEXT,
+    created_at INTEGER NOT NULL,
+    archived INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE TABLE turns (
+    id INTEGER PRIMARY KEY,
+    thread_id INTEGER NOT NULL REFERENCES threads(id),
+    started_at INTEGER NOT NULL,
+    ended_at INTEGER,
+    outcome TEXT CHECK (outcome IN ('done', 'error', 'interrupted'))
+  )`,
+  `CREATE TABLE events (
+    seq INTEGER PRIMARY KEY,
+    thread_id INTEGER NOT NULL REFERENCES threads(id),
+    turn_id INTEGER NOT NULL REFERENCES turns(id),
+    at INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    client_id TEXT,
+    payload TEXT NOT NULL
+  )`,
+  `CREATE INDEX events_thread_seq ON events(thread_id, seq)`,
+  `CREATE UNIQUE INDEX events_client_id ON events(client_id) WHERE client_id IS NOT NULL`,
+  `CREATE TABLE messages (
+    id INTEGER PRIMARY KEY,
+    thread_id INTEGER NOT NULL REFERENCES threads(id),
+    turn_id INTEGER NOT NULL REFERENCES turns(id),
+    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    text TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('streaming', 'done', 'error')),
+    first_seq INTEGER NOT NULL,
+    last_seq INTEGER NOT NULL
+  )`,
+  `CREATE INDEX messages_thread ON messages(thread_id, id)`,
+]
+
+export const ThreadRow = z.object({
+  id: z.int().positive(),
+  title: z.string().nullable(),
+  created_at: z.int(),
+  archived: z.union([z.literal(0), z.literal(1)]),
+})
+
+export type ThreadRow = z.infer<typeof ThreadRow>
+
+export const TURN_OUTCOMES = ["done", "error", "interrupted"] as const
+
+export const TurnRow = z.object({
+  id: z.int().positive(),
+  thread_id: z.int().positive(),
+  started_at: z.int(),
+  ended_at: z.int().nullable(),
+  outcome: z.enum(TURN_OUTCOMES).nullable(),
+})
+
+export type TurnRow = z.infer<typeof TurnRow>
+
+/** `payload` is the JSON of a `LogEvent` from `@kriyabot/protocol/event-log`; `client_id` is set on `user_msg` only. */
+export const EventRow = z.object({
+  seq: z.int().positive(),
+  thread_id: z.int().positive(),
+  turn_id: z.int().positive(),
+  at: z.int(),
+  type: z.string(),
+  client_id: z.string().nullable(),
+  payload: z.string(),
+})
+
+export type EventRow = z.infer<typeof EventRow>
+
+export const MessageRow = z.object({
+  id: z.int().positive(),
+  thread_id: z.int().positive(),
+  turn_id: z.int().positive(),
+  role: z.enum(["user", "assistant"]),
+  text: z.string(),
+  status: z.enum(["streaming", "done", "error"]),
+  first_seq: z.int().positive(),
+  last_seq: z.int().positive(),
+})
+
+export type MessageRow = z.infer<typeof MessageRow>

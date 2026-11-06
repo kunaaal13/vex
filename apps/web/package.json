@@ -11,10 +11,13 @@
     "preview": "bun run build && vite preview",
     "deploy": "bun run build && wrangler deploy",
     "cf-typegen": "wrangler types",
-    "typecheck": "tsgo --noEmit"
+    "typecheck": "tsgo --noEmit",
+    "db:migrate:local": "wrangler d1 migrations apply kriyabot-core --local",
+    "db:migrate:remote": "wrangler d1 migrations apply kriyabot-core --remote"
   },
   "dependencies": {
     "@kriyabot/auth": "workspace:*",
+    "@kriyabot/database": "workspace:*",
     "@tailwindcss/vite": "^4.1.18",
     "@tanstack/react-devtools": "0.10.14",
     "@tanstack/react-router": "1.170.46",

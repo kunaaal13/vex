@@ -19,7 +19,7 @@
     {
       "binding": "DB",
       "database_name": "kriyabot-core",
-      "migrations_dir": "server/schema/d1/migrations",
+      "migrations_dir": "../../packages/database/migrations",
     },
   ],
 

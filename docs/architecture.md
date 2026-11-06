@@ -64,6 +64,8 @@ ownsInstance(userId: string, target: AgentTarget): boolean              // [auth
 
 ## 3. Schema
 
+The source of truth is `@kriyabot/database` (`packages/database/README.md`). The blocks below are the target shape; columns land phase by phase through append-only migrations.
+
 ### D1 `kriyabot-core`
 
 ```sql
@@ -97,12 +99,17 @@ CREATE TABLE push_subs (id INTEGER PRIMARY KEY, endpoint TEXT UNIQUE, keys TEXT)
 ```sql
 CREATE TABLE threads (id INTEGER PRIMARY KEY, title TEXT, engine_id TEXT, resume_cursor TEXT,
   last_seq INT, archived INT DEFAULT 0);
+-- one row per turn; a row with ended_at NULL means the thread is busy
+CREATE TABLE turns (id INTEGER PRIMARY KEY, thread_id INT, started_at INT, ended_at INT,
+  outcome TEXT CHECK(outcome IN ('done','error','interrupted')));
 CREATE TABLE events (seq INTEGER PRIMARY KEY, thread_id INT, turn_id INT, at INT, type TEXT,
-  ref TEXT, payload TEXT, blob_ref TEXT);
+  client_id TEXT, ref TEXT, payload TEXT, blob_ref TEXT);
 CREATE INDEX ev_thread ON events(thread_id, seq);
+CREATE UNIQUE INDEX ev_client_id ON events(client_id) WHERE client_id IS NOT NULL;  -- send idempotency
 
 -- projections (rebuildable from events)
-CREATE TABLE messages (id INTEGER PRIMARY KEY, thread_id INT, role TEXT, text TEXT, first_seq INT, last_seq INT);
+CREATE TABLE messages (id INTEGER PRIMARY KEY, thread_id INT, turn_id INT, role TEXT, text TEXT,
+  status TEXT CHECK(status IN ('streaming','done','error')), first_seq INT, last_seq INT);
 CREATE TABLE cards (id TEXT PRIMARY KEY, thread_id INT, kind TEXT, action_class TEXT, detail TEXT,
   state TEXT, opened_seq INT, closed_seq INT, expires_at INT);
 CREATE TABLE usage_daily (day TEXT, engine_id TEXT, tokens_in INT, tokens_out INT, cost_micros INT,
