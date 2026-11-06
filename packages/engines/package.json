@@ -3,9 +3,21 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./catalog": "./src/catalog.ts"
+    "./catalog": "./src/catalog.ts",
+    "./engine": "./src/engine.ts",
+    "./workers-ai": "./src/workers-ai.ts",
+    "./run-engine": "./src/run-engine.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"
+  },
+  "dependencies": {
+    "@kriyabot/protocol": "workspace:*",
+    "@kriyabot/shared": "workspace:*",
+    "ai": "^7.0.163",
+    "workers-ai-provider": "^4.0.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261106.1"
   }
 }

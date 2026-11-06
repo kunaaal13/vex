@@ -42,6 +42,8 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     last_seq INTEGER NOT NULL
   )`,
   `CREATE INDEX messages_thread ON messages(thread_id, id)`,
+  // Projection updates address a message by its first event.
+  `CREATE UNIQUE INDEX messages_first_seq ON messages(first_seq)`,
 ]
 
 export const ThreadRow = z.object({

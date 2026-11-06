@@ -1,11 +1,13 @@
 # @kriyabot/chat
 
-Pure chat logic shared by the BotAgent and the browser: how log events become chat bubbles, and what an engine sees for a turn. No I/O.
+Chat logic shared by the BotAgent and the browser: how log events become chat bubbles, what an engine sees for a turn, and the BotAgent's event-log storage. `messages`, `context` and `rows` are pure and browser-safe; `event-store` touches DO SQLite.
 
-| Import                    | Contents                                                                                                                            |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `@kriyabot/chat/messages` | `ChatMessage`, `MessageChange`, `messageChangeFor(record, open)`, `applyMessageChange`, `openMessageIn`, `reduce(messages, record)` |
-| `@kriyabot/chat/context`  | `buildContext(bot, history, now, limit?)` → `TurnInput` or `null`, `BotPersona`, `CONTEXT_MESSAGES`                                 |
+| Import                       | Contents                                                                                                                                                                              | Kind      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `@kriyabot/chat/messages`    | `ChatMessage`, `MessageChange`, `messageChangeFor(record, open)`, `applyMessageChange`, `openMessageIn`, `reduce(messages, record)`                                                   | pure      |
+| `@kriyabot/chat/context`     | `buildContext(bot, history, now, limit?)` → `TurnInput` or `null`, `BotPersona`, `CONTEXT_MESSAGES`                                                                                   | pure      |
+| `@kriyabot/chat/rows`        | `toEventRecord(row)`, `toChatMessage(row)`: BotAgent rows → protocol and chat shapes                                                                                                  | pure      |
+| `@kriyabot/chat/event-store` | `appendEvent` (insert + projection in one transaction), `eventsAfter`, `threadMessages`, `startTurn`, `endTurn`, `openTurnOf`, `turnOfClientId`, `threadExists`, `interruptOpenTurns` | effectful |
 
 ## Projection rule
 
