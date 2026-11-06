@@ -1,7 +1,16 @@
 import { RoutineRow } from "@kriyabot/database/bot-agent"
-import { type Routine, RoutineSchedule } from "@kriyabot/protocol/routines"
+import { type Routine, RoutineSchedule, RoutineWatch } from "@kriyabot/protocol/routines"
 
 /** A BotAgent's routines in its SQLite. */
+
+/** The fields a user sets on a routine. */
+export interface RoutineFields {
+  name: string
+  prompt: string
+  schedule: RoutineSchedule
+  timezone: string
+  watch?: RoutineWatch | null | undefined
+}
 
 export function toRoutine(row: RoutineRow, botId: number): Routine {
   return {
@@ -12,6 +21,8 @@ export function toRoutine(row: RoutineRow, botId: number): Routine {
     schedule: RoutineSchedule.parse(JSON.parse(row.schedule)),
     timezone: row.timezone,
     paused: row.paused === 1,
+    watch: row.watch ? RoutineWatch.parse(JSON.parse(row.watch)) : null,
+    checkedAt: row.checked_at,
     threadId: row.thread_id,
     nextAt: row.paused === 1 ? null : row.next_at,
     lastRunAt: row.last_run_at,
@@ -33,19 +44,20 @@ export function routineRow(storage: DurableObjectStorage, id: number): RoutineRo
 
 export function insertRoutine(
   storage: DurableObjectStorage,
-  routine: { name: string; prompt: string; schedule: RoutineSchedule; timezone: string },
+  routine: RoutineFields,
   threadId: number,
   nextAt: number,
   now: number,
 ): number {
   const [row] = storage.sql
     .exec(
-      `INSERT INTO routines (name, prompt, schedule, timezone, thread_id, next_at, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO routines (name, prompt, schedule, timezone, watch, thread_id, next_at, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       routine.name,
       routine.prompt,
       JSON.stringify(routine.schedule),
       routine.timezone,
+      routine.watch ? JSON.stringify(routine.watch) : null,
       threadId,
       nextAt,
       now,
@@ -55,19 +67,47 @@ export function insertRoutine(
   return RoutineRow.pick({ id: true }).parse(row).id
 }
 
+/**
+ * Changes a routine. A different watched URL (or none) forgets the old baseline, so the next check
+ * records a fresh one instead of reporting the whole page as changed.
+ */
 export function updateRoutine(
   storage: DurableObjectStorage,
   id: number,
-  routine: { name: string; prompt: string; schedule: RoutineSchedule; timezone: string },
+  routine: RoutineFields,
   nextAt: number,
 ): void {
+  const watch = routine.watch ? JSON.stringify(routine.watch) : null
+
   storage.sql.exec(
-    "UPDATE routines SET name = ?, prompt = ?, schedule = ?, timezone = ?, next_at = ? WHERE id = ?",
+    `UPDATE routines SET name = ?, prompt = ?, schedule = ?, timezone = ?, next_at = ?,
+      watch_hash = CASE WHEN COALESCE(watch, '') = COALESCE(?, '') THEN watch_hash END,
+      watch_text = CASE WHEN COALESCE(watch, '') = COALESCE(?, '') THEN watch_text END,
+      watch = ?
+      WHERE id = ?`,
     routine.name,
     routine.prompt,
     JSON.stringify(routine.schedule),
     routine.timezone,
     nextAt,
+    watch,
+    watch,
+    watch,
+    id,
+  )
+}
+
+/** What a watch check saw: the page's text and its hash, kept for the next comparison. */
+export function setWatchState(
+  storage: DurableObjectStorage,
+  id: number,
+  state: { hash: string; text: string; at: number },
+): void {
+  storage.sql.exec(
+    "UPDATE routines SET watch_hash = ?, watch_text = ?, checked_at = ? WHERE id = ?",
+    state.hash,
+    state.text,
+    state.at,
     id,
   )
 }

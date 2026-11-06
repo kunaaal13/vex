@@ -13,9 +13,16 @@ export const RoutineSchedule = z.discriminatedUnion("kind", [
   /** `day`: 0 = Sunday … 6 = Saturday. */
   z.object({ kind: z.literal("weekly"), day: z.int().min(0).max(6), time: TimeOfDay }),
   z.object({ kind: z.literal("every"), hours: z.int().min(1).max(24) }),
+  /** Mostly for watches: check often, run the bot only on a change. */
+  z.object({ kind: z.literal("minutes"), minutes: z.int().min(5).max(55) }),
 ])
 
 export type RoutineSchedule = z.infer<typeof RoutineSchedule>
+
+/** A page a routine watches: its run is skipped unless the page's text changed since last check. */
+export const RoutineWatch = z.object({ url: z.url().startsWith("http") })
+
+export type RoutineWatch = z.infer<typeof RoutineWatch>
 
 /** A routine as the browser sees it. Its runs land in its own chat (`threadId`). */
 export const Routine = z.object({
@@ -27,6 +34,9 @@ export const Routine = z.object({
   /** IANA timezone the schedule is read in, e.g. "Asia/Kolkata". */
   timezone: z.string(),
   paused: z.boolean(),
+  watch: RoutineWatch.nullable(),
+  /** When the watched page was last checked (whether or not it changed). */
+  checkedAt: z.int().nullable(),
   threadId: ThreadId,
   /** Epoch ms of the next run; null while paused. */
   nextAt: z.int().nullable(),
@@ -42,6 +52,8 @@ export const SaveRoutineInput = z.object({
   prompt: z.string().trim().min(1).max(8000),
   schedule: RoutineSchedule,
   timezone: z.string().min(1).max(64),
+  /** null or absent: run every time. */
+  watch: RoutineWatch.nullable().optional(),
 })
 
 export type SaveRoutineInput = z.infer<typeof SaveRoutineInput>

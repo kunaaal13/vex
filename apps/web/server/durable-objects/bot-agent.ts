@@ -59,11 +59,13 @@ import {
 } from "@kriyabot/protocol/bot-socket"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import type { CardDecision, EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
+import { MAX_MESSAGE_LENGTH } from "@kriyabot/protocol/event-log"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import {
   type Routine,
   RoutineIdInput,
   RoutineSchedule,
+  RoutineWatch,
   SaveRoutineInput,
   SetRoutinePausedInput,
 } from "@kriyabot/protocol/routines"
@@ -76,10 +78,12 @@ import {
   routineRows,
   setRoutineNext,
   setRoutinePaused,
+  setWatchState,
   toRoutine,
   updateRoutine,
 } from "@kriyabot/routines/routine-store"
 import { isTimezone, nextRunAt } from "@kriyabot/routines/schedule"
+import { lineDiff, watchPrompt, watchText } from "@kriyabot/routines/watch"
 import { decide } from "@kriyabot/rules/decide"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { hasKey, isString } from "@kriyabot/shared/guards"
@@ -92,8 +96,16 @@ import { callFingerprint, isRunaway } from "@kriyabot/tools/loop-guard"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { handleGatewayMessage } from "@kriyabot/tools/mcp-gateway"
 import { readMemory } from "@kriyabot/tools/memory-store"
+import { webFetch } from "@kriyabot/tools/web-fetch"
 import { getAgentByName, Agent, callable } from "agents"
 import { RpcTarget } from "cloudflare:workers"
+
+/** Hex SHA-256 of a text, for telling whether a watched page changed. */
+async function sha256(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
+
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("")
+}
 
 /** An unanswered approval card gets a reminder push after this long. */
 const CARD_REMINDER_SECONDS = 4 * 60 * 60
@@ -260,7 +272,16 @@ export class BotAgent extends Agent<Env> {
       throw socketError("busy", "This routine is already running")
     }
 
-    this.ctx.waitUntil(this.fireRoutine(row, Date.now()))
+    this.ctx.waitUntil(
+      (async () => {
+        const at = Date.now()
+        const prompt = row.watch
+          ? ((await this.checkWatch(row, true).catch(() => null))?.prompt ?? row.prompt)
+          : row.prompt
+
+        await this.fireRoutine(row, at, prompt)
+      })(),
+    )
 
     return { threadId: row.thread_id }
   }
@@ -286,16 +307,44 @@ export class BotAgent extends Agent<Env> {
     // The previous run is still going: skip this one rather than queue behind it.
     if (openTurnOf(this.ctx.storage, row.thread_id)) return
 
-    await this.fireRoutine(row, payload.at)
+    if (!row.watch) {
+      await this.fireRoutine(row, payload.at, row.prompt)
+
+      return
+    }
+
+    // A watch runs the bot only when its page changed; a first check just records the page.
+    const check = await this.checkWatch(row, false).catch(() => null)
+
+    if (check?.prompt) await this.fireRoutine(row, payload.at, check.prompt)
   }
 
-  /** Posts the routine's prompt into its chat and runs it as a background turn. */
-  private async fireRoutine(row: RoutineRow, at: number): Promise<void> {
+  /**
+   * Fetches a watch routine's page and compares it with the last check. Returns the prompt for a
+   * run when the page changed (or always, when `force`), else null. Saves what it saw either way.
+   */
+  private async checkWatch(row: RoutineRow, force: boolean): Promise<{ prompt: string | null }> {
+    const { url } = RoutineWatch.parse(JSON.parse(row.watch ?? "null"))
+    const text = watchText(await webFetch(url))
+    const hash = await sha256(text)
+    const now = Date.now()
+
+    setWatchState(this.ctx.storage, row.id, { hash, text, at: now })
+
+    const changed = row.watch_hash !== null && row.watch_hash !== hash
+
+    if (!changed && !force) return { prompt: null }
+
+    return { prompt: watchPrompt(row.prompt, url, lineDiff(row.watch_text ?? "", text), text) }
+  }
+
+  /** Posts the routine's prompt (with a watch's changes) into its chat; runs it in the background. */
+  private async fireRoutine(row: RoutineRow, at: number, prompt: string): Promise<void> {
     const turnId = startTurn(this.ctx.storage, row.thread_id, Date.now())
 
     this.append(row.thread_id, turnId, {
       type: "user_msg",
-      text: row.prompt,
+      text: prompt.slice(0, MAX_MESSAGE_LENGTH),
       clientId: `routine:${row.id}:${at}`,
     })
     markRoutineRun(this.ctx.storage, row.id, Date.now())

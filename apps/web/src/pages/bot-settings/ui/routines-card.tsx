@@ -4,7 +4,8 @@ import { describeSchedule } from "@kriyabot/routines/schedule"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useAgent } from "agents/react"
-import { ChevronDown, Clock, Globe, Loader2, Play, Plus } from "lucide-react"
+import { cn } from "cn"
+import { ChevronDown, Clock, Eye, Globe, Loader2, Play, Plus } from "lucide-react"
 import { type FormEvent, useCallback, useEffect, useState } from "react"
 
 import { formText } from "@/shared/lib/form-data"
@@ -29,6 +30,7 @@ const KINDS: { value: Kind; label: string }[] = [
   { value: "weekdays", label: "Weekdays" },
   { value: "weekly", label: "Once a week" },
   { value: "every", label: "Every few hours" },
+  { value: "minutes", label: "Every few minutes" },
 ]
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -105,6 +107,7 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
                   <span className="truncate text-sm font-medium">{routine.name}</span>
                   <span className="text-xs text-muted-foreground">
                     {describeSchedule(routine.schedule)} · {routine.timezone}
+                    {routine.watch ? ` · runs when ${new URL(routine.watch.url).host} changes` : ""}
                   </span>
                 </div>
                 <Badge variant={routine.paused ? "outline" : "secondary"}>
@@ -199,6 +202,7 @@ function RoutineDialog({
     current?.schedule ?? { kind: "daily", time: "09:00" },
   )
   const [timezone, setTimezone] = useState(current?.timezone ?? browserTimezone())
+  const [watchUrl, setWatchUrl] = useState(current?.watch?.url ?? "")
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -217,6 +221,7 @@ function RoutineDialog({
         prompt: formText(form, "prompt"),
         schedule,
         timezone,
+        watch: watchUrl.trim() ? { url: watchUrl.trim() } : null,
       })
       onClose()
     } catch (cause) {
@@ -276,8 +281,9 @@ function RoutineDialog({
             <div className="flex flex-wrap items-center gap-1">
               <SchedulePicker value={schedule} onChange={setSchedule} />
               <TimezonePicker value={timezone} onChange={setTimezone} />
+              <WatchPicker value={watchUrl} onChange={setWatchUrl} />
             </div>
-            <div className="flex items-center gap-2">
+            <div className="ml-auto flex items-center gap-2">
               <Button type="button" variant="ghost" onClick={onClose}>
                 Cancel
               </Button>
@@ -306,13 +312,28 @@ function SchedulePicker({
   const time = "time" in value ? value.time : "09:00"
 
   function setKind(kind: Kind) {
-    onChange(
-      kind === "every"
-        ? { kind, hours: value.kind === "every" ? value.hours : 4 }
-        : kind === "weekly"
-          ? { kind, day: value.kind === "weekly" ? value.day : 1, time }
-          : { kind, time },
-    )
+    switch (kind) {
+      case "every": {
+        onChange({ kind, hours: value.kind === "every" ? value.hours : 4 })
+        break
+      }
+
+      case "minutes": {
+        onChange({ kind, minutes: value.kind === "minutes" ? value.minutes : 15 })
+        break
+      }
+
+      case "weekly": {
+        onChange({ kind, day: value.kind === "weekly" ? value.day : 1, time })
+        break
+      }
+
+      case "daily":
+      case "weekdays": {
+        onChange({ kind, time })
+        break
+      }
+    }
   }
 
   return (
@@ -384,6 +405,24 @@ function SchedulePicker({
               }
             />
           </div>
+        ) : value.kind === "minutes" ? (
+          <div className="grid gap-2">
+            <Label htmlFor="routine-minutes">Every (minutes, 5 to 55)</Label>
+            <Input
+              id="routine-minutes"
+              type="number"
+              min={5}
+              max={55}
+              step={5}
+              value={value.minutes}
+              onChange={(event) =>
+                onChange({
+                  kind: "minutes",
+                  minutes: Math.min(55, Math.max(5, Number(event.target.value) || 5)),
+                })
+              }
+            />
+          </div>
         ) : (
           <div className="grid gap-2">
             <Label htmlFor="routine-time">At</Label>
@@ -392,11 +431,50 @@ function SchedulePicker({
               type="time"
               value={time}
               onChange={(event) => {
-                if (event.target.value) onChange({ ...value, time: event.target.value })
+                const next = event.target.value
+
+                if (next) onChange({ ...value, time: next })
               }}
             />
           </div>
         )}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** The watch pill: with a URL, a run happens only when that page changed since the last check. */
+function WatchPicker({ value, onChange }: { value: string; onChange: (url: string) => void }) {
+  const host = (() => {
+    try {
+      return value ? new URL(value).host : null
+    } catch {
+      return null
+    }
+  })()
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="ghost" className={cn(PILL, host && "text-foreground")}>
+          <Eye aria-hidden="true" />
+          {host ? `Watching ${host}` : "Watch a page"}
+          <ChevronDown className="opacity-60" aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="grid w-80 gap-2">
+        <Label htmlFor="routine-watch">Run only when this page changes</Label>
+        <Input
+          id="routine-watch"
+          type="url"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder="https://example.com/changelog"
+        />
+        <p className="text-xs text-muted-foreground">
+          Each scheduled run checks the page first and skips the bot if nothing changed. The bot
+          gets what changed with your prompt. Leave empty to run every time.
+        </p>
       </PopoverContent>
     </Popover>
   )

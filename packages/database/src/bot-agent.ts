@@ -86,6 +86,11 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     last_run_at INTEGER,
     created_at INTEGER NOT NULL
   )`,
+  // A routine may watch a page (JSON RoutineWatch): its last text and hash decide whether it changed.
+  `ALTER TABLE routines ADD COLUMN watch TEXT`,
+  `ALTER TABLE routines ADD COLUMN watch_hash TEXT`,
+  `ALTER TABLE routines ADD COLUMN watch_text TEXT`,
+  `ALTER TABLE routines ADD COLUMN checked_at INTEGER`,
 ]
 
 export const ThreadRow = z.object({
@@ -177,6 +182,10 @@ export const RoutineRow = z.object({
   next_at: z.int().nullable(),
   last_run_at: z.int().nullable(),
   created_at: z.int(),
+  watch: z.string().nullable().default(null),
+  watch_hash: z.string().nullable().default(null),
+  watch_text: z.string().nullable().default(null),
+  checked_at: z.int().nullable().default(null),
 })
 
 export type RoutineRow = z.infer<typeof RoutineRow>

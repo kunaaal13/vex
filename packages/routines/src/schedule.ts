@@ -80,6 +80,8 @@ export function isTimezone(timezone: string): boolean {
 export function nextRunAt(schedule: RoutineSchedule, timezone: string, after: number): number {
   if (schedule.kind === "every") return after + schedule.hours * HOUR_MS
 
+  if (schedule.kind === "minutes") return after + schedule.minutes * 60_000
+
   const [hour = 0, minute = 0] = schedule.time.split(":").map(Number)
 
   // Walk forward day by day (eight covers any weekly gap) until a matching day's time is ahead.
@@ -114,6 +116,10 @@ export function describeSchedule(schedule: RoutineSchedule): string {
 
     case "every": {
       return schedule.hours === 1 ? "Every hour" : `Every ${schedule.hours} hours`
+    }
+
+    case "minutes": {
+      return `Every ${schedule.minutes} minutes`
     }
   }
 }

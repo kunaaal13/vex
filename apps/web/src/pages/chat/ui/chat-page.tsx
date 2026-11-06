@@ -3,6 +3,7 @@ import { engineById } from "@kriyabot/engines/catalog"
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { Link } from "@tanstack/react-router"
+import { cn } from "cn"
 import { ArrowUp, Settings2 } from "lucide-react"
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react"
 
@@ -31,12 +32,34 @@ function activityOf(last: ChatMessage | undefined): BotActivity {
 /** "Codex (your ChatGPT plan…)" → "Codex": the header has room for the name only. */
 const engineName = (engineId: string) => engineById(engineId)?.label.split(" (")[0] ?? engineId
 
+/** Longer user messages (a routine's page excerpt, a pasted log) start folded. */
+const FOLD_CHARS = 600
+
 function UserMessage({ message }: { message: ChatMessage }) {
+  const long = message.text.length > FOLD_CHARS
+  const [open, setOpen] = useState(false)
+
   return (
     <div className="flex justify-end">
-      <p className="max-w-[80%] rounded-2xl rounded-br-md bg-muted px-4 py-2.5 text-sm whitespace-pre-wrap">
-        {message.text}
-      </p>
+      <div className="grid max-w-[80%] min-w-0 gap-1 rounded-2xl rounded-br-md bg-muted px-4 py-2.5">
+        <p
+          className={cn(
+            "text-sm whitespace-pre-wrap [overflow-wrap:anywhere]",
+            long && !open && "line-clamp-6",
+          )}
+        >
+          {message.text}
+        </p>
+        {long ? (
+          <button
+            type="button"
+            className="justify-self-end text-xs text-muted-foreground hover:text-foreground"
+            onClick={() => setOpen(!open)}
+          >
+            {open ? "Show less" : "Show more"}
+          </button>
+        ) : null}
+      </div>
     </div>
   )
 }
