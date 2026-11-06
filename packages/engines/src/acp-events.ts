@@ -31,8 +31,20 @@ function toolOutputText(
   return output.length > OUTPUT_LIMIT ? `${output.slice(0, OUTPUT_LIMIT)}…` : output
 }
 
-/** One `session/update` → zero or more log events. Plans, modes and usage are dropped for now. */
-export function eventsFromUpdate(update: SessionUpdate): EngineEvent[] {
+/**
+ * The CLI's own chip for a call to Kriyabot's tools. The gateway logs that call itself, so the
+ * CLI's copy would show twice.
+ */
+const GATEWAY_TOOL_PREFIX = "mcp.kriyabot."
+
+/**
+ * One `session/update` → zero or more log events. Plans, modes and usage are dropped for now.
+ * `hidden` carries the ids of gateway calls across updates of one turn (their updates have no title).
+ */
+export function eventsFromUpdate(
+  update: SessionUpdate,
+  hidden: Set<string> = new Set(),
+): EngineEvent[] {
   switch (update.sessionUpdate) {
     case "agent_message_chunk": {
       const text = blockText(update.content)
@@ -47,6 +59,12 @@ export function eventsFromUpdate(update: SessionUpdate): EngineEvent[] {
     }
 
     case "tool_call": {
+      if (update.title.startsWith(GATEWAY_TOOL_PREFIX)) {
+        hidden.add(update.toolCallId)
+
+        return []
+      }
+
       const start: EngineEvent = {
         type: "tool_start",
         callId: update.toolCallId,
@@ -68,6 +86,8 @@ export function eventsFromUpdate(update: SessionUpdate): EngineEvent[] {
     }
 
     case "tool_call_update": {
+      if (hidden.has(update.toolCallId)) return []
+
       if (update.status !== "completed" && update.status !== "failed") return []
 
       return [

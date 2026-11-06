@@ -48,11 +48,13 @@ export async function runAcpTurn(
 ): Promise<AcpTurnResult> {
   let replaying = false
 
+  const gatewayCalls = new Set<string>()
+
   const app = new ClientApp()
     .onNotification("session/update", async ({ params }) => {
       if (replaying) return
 
-      for (const event of eventsFromUpdate(params.update)) await bridge.event(event)
+      for (const event of eventsFromUpdate(params.update, gatewayCalls)) await bridge.event(event)
     })
     .onRequest("session/request_permission", async ({ params }) =>
       permissionResponse(params.options, await bridge.permission(permissionAsk(params))),
