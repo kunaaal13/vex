@@ -1,7 +1,13 @@
 import { parseBotAgentName } from "@kriyabot/auth/access"
 import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@kriyabot/auth/turn-token"
 import { describeToolInput } from "@kriyabot/chat/cards"
-import { buildContext, toolNotes, transcriptForCli } from "@kriyabot/chat/context"
+import {
+  buildContext,
+  memoryNotes,
+  toolNotes,
+  transcriptForCli,
+  withChangedInstructions,
+} from "@kriyabot/chat/context"
 import {
   appendEvent,
   cardById,
@@ -24,6 +30,8 @@ import {
   archiveThread,
   titleFromFirstMessage,
   backfillThreadTitles,
+  personaHashOf,
+  setPersonaHash,
   firstExchangeToName,
   setModelTitle,
   threadToolEvents,
@@ -52,7 +60,10 @@ import {
   SetRuleInput,
   type ServerMessage,
   type SocketErrorCode,
+  type MemoryFileSummary,
+  MemoryPathInput,
   RenameThreadInput,
+  WriteMemoryInput,
   SubscribeInput,
   ThreadIdInput,
   type ThreadSummary,
@@ -90,12 +101,25 @@ import { hasKey, isString } from "@kriyabot/shared/guards"
 import { SKILL_WRITING_GUIDE } from "@kriyabot/skills/bundled-skills"
 import { type SkillDoc, toSkillMd } from "@kriyabot/skills/skill-md"
 import { skillIndex } from "@kriyabot/skills/skill-prompt"
-import { BUILTIN_TOOLS, MEMORY_FILE, SKILL_READ, SKILL_SAVE } from "@kriyabot/tools/builtin-catalog"
+import {
+  BUILTIN_TOOLS,
+  MEMORY_FILE,
+  SKILL_READ,
+  SKILL_SAVE,
+  USER_MEMORY_WRITE,
+} from "@kriyabot/tools/builtin-catalog"
 import { runBuiltin } from "@kriyabot/tools/builtin-tools"
 import { callFingerprint, isRunaway } from "@kriyabot/tools/loop-guard"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { handleGatewayMessage } from "@kriyabot/tools/mcp-gateway"
-import { readMemory } from "@kriyabot/tools/memory-store"
+import {
+  deleteMemory,
+  isMemoryPath,
+  listMemoryFiles,
+  MEMORY_FILE_LIMIT,
+  readMemory,
+  writeMemory,
+} from "@kriyabot/tools/memory-store"
 import { webFetch } from "@kriyabot/tools/web-fetch"
 import { getAgentByName, Agent, callable } from "agents"
 import { RpcTarget } from "cloudflare:workers"
@@ -384,6 +408,45 @@ export class BotAgent extends Agent<Env> {
     if (!owner) throw new Error(`Malformed bot name: ${this.name}`)
 
     return owner.botId
+  }
+
+  // ── Memory ────────────────────────────────────────────────────────────
+
+  @callable()
+  listMemoryFiles(): MemoryFileSummary[] {
+    return listMemoryFiles(this.ctx.storage)
+  }
+
+  @callable()
+  readMemoryFile(input: MemoryPathInput): { path: string; body: string } {
+    const { path } = MemoryPathInput.parse(input)
+    const file = isMemoryPath(path) ? readMemory(this.ctx.storage, path) : null
+
+    if (!file) throw socketError("not_found", `No memory file ${path}`)
+
+    return { path, body: file.body }
+  }
+
+  /** Writes a memory file from the memory page; the bot reads it from its next turn. */
+  @callable()
+  writeMemoryFile(input: WriteMemoryInput): void {
+    const { path, body } = WriteMemoryInput.parse(input)
+
+    if (!isMemoryPath(path)) {
+      throw socketError(
+        "invalid_input",
+        "Use a path like notes/people.md (letters, digits, dashes, ending in .md)",
+      )
+    }
+
+    writeMemory(this.ctx.storage, path, body, Date.now())
+  }
+
+  @callable()
+  deleteMemoryFile(input: MemoryPathInput): void {
+    const { path } = MemoryPathInput.parse(input)
+
+    deleteMemory(this.ctx.storage, path)
   }
 
   // ── Chats ─────────────────────────────────────────────────────────────
@@ -739,6 +802,16 @@ export class BotAgent extends Agent<Env> {
       return { ok: true, output: `Saved the skill ${saved.name} and gave it to this bot.` }
     }
 
+    if (def.name === USER_MEMORY_WRITE.name) {
+      const content =
+        hasKey(call.input, "content") && isString(call.input.content) ? call.input.content : ""
+      const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
+
+      await hub.setUserMemory({ body: content.slice(0, MEMORY_FILE_LIMIT) })
+
+      return { ok: true, output: "Saved USER.md; every bot of this user sees it from now on." }
+    }
+
     return runBuiltin(this.ctx.storage, def.name, call.input, Date.now())
   }
 
@@ -867,21 +940,37 @@ export class BotAgent extends Agent<Env> {
       (ask) => this.cliPermission(turn, ask),
     )
 
+    const persona = [
+      `You are ${bot.name}.`,
+      bot.role,
+      memoryNotes(
+        readMemory(this.ctx.storage, MEMORY_FILE)?.body ?? null,
+        (await hub.getUserMemory()).body,
+      ),
+    ]
+      .filter(Boolean)
+      .join("\n\n")
+    const personaHash = await sha256(persona)
+    const resumeCursor = resumeCursorOf(this.ctx.storage, turn.threadId)
+    // A resumed session keeps the instructions it began with: restate them when they changed.
+    const stale =
+      resumeCursor !== null && personaHashOf(this.ctx.storage, turn.threadId) !== personaHash
+
     const result = await this.env.SANDBOX.getByName(turn.userId).runAcpTurn(
       {
         engineId: profile.id,
         model: bot.model,
         credentials,
         cwd: `/workspace/${turn.botId}`,
-        text,
-        persona: [`You are ${bot.name}.`, bot.role].filter(Boolean).join("\n"),
+        text: stale ? withChangedInstructions(persona, text) : text,
+        persona,
         transcript: transcriptForCli(history),
         skills: [...turn.skills.values()].map((skill) => ({
           name: skill.name,
           markdown: toSkillMd(skill),
         })),
         mode: profile.acpMode,
-        resumeCursor: resumeCursorOf(this.ctx.storage, turn.threadId),
+        resumeCursor,
         mcpServers: [
           {
             type: "http",
@@ -895,6 +984,7 @@ export class BotAgent extends Agent<Env> {
     )
 
     setResumeCursor(this.ctx.storage, turn.threadId, result.resumeCursor)
+    setPersonaHash(this.ctx.storage, turn.threadId, personaHash)
     await hub.noteCliModels(profile.id, result.models)
 
     // The CLI refreshed its own login during the turn: seal the new one in place of the old.
@@ -925,11 +1015,14 @@ export class BotAgent extends Agent<Env> {
         ...BUILTIN_TOOLS,
         ...(skills.length > 0 ? [SKILL_READ] : []),
         SKILL_SAVE,
+        USER_MEMORY_WRITE,
         ...ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId))),
       ]
+      const userMemory = (await hub.getUserMemory()).body
 
       const input = buildContext(bot, threadMessages(this.ctx.storage, threadId), new Date(), {
         memory: readMemory(this.ctx.storage, MEMORY_FILE)?.body ?? null,
+        userMemory,
         tools: toolNotes(threadToolEvents(this.ctx.storage, threadId)),
         skills: skillIndex(skills),
       })

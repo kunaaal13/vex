@@ -69,6 +69,8 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   )`,
   // Bundled skills already offered to this user, so deleting one keeps it deleted.
   `CREATE TABLE seeded_skills (name TEXT PRIMARY KEY)`,
+  // Shared memory: what every bot of this user knows about them (USER.md).
+  `CREATE TABLE user_memory (path TEXT PRIMARY KEY, body TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ]
 
 export const BotRow = z.object({

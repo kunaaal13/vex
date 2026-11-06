@@ -49,6 +49,8 @@ export interface HubContextValue {
     refresh: () => Promise<void>
     checkSandbox: () => Promise<{ running: boolean; codex: string; claude: string }>
     searchMcpDirectory: (query: string) => Promise<McpDirectoryEntry[]>
+    getUserMemory: () => Promise<{ body: string; updatedAt: number | null }>
+    setUserMemory: (body: string) => Promise<void>
     listSkills: () => Promise<Skill[]>
     saveSkill: (markdown: string, id?: number) => Promise<Skill>
     importSkill: (url: string) => Promise<Skill>
@@ -193,6 +195,18 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [hub],
   )
 
+  const getUserMemory = useCallback(
+    () => hub.call<{ body: string; updatedAt: number | null }>("getUserMemory"),
+    [hub],
+  )
+
+  const setUserMemory = useCallback(
+    async (body: string) => {
+      await hub.call("setUserMemory", [{ body }])
+    },
+    [hub],
+  )
+
   const listSkills = useCallback(() => hub.call<Skill[]>("listSkills"), [hub])
 
   const saveSkill = useCallback(
@@ -293,6 +307,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         refresh,
         checkSandbox,
         searchMcpDirectory,
+        getUserMemory,
+        setUserMemory,
         listSkills,
         saveSkill,
         importSkill,
@@ -326,6 +342,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       refresh,
       checkSandbox,
       searchMcpDirectory,
+      getUserMemory,
+      setUserMemory,
       listSkills,
       saveSkill,
       importSkill,

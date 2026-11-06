@@ -49,12 +49,29 @@ export function toolNotes(records: readonly EventRecord[]): ToolNote[] {
   })
 }
 
+/**
+ * The memory part of a bot's instructions: what all bots know about the user (USER.md), and this
+ * bot's own notes (MEMORY.md), with how to update each. Used by API and CLI engines alike.
+ */
+export function memoryNotes(memory: string | null, userMemory: string | null): string {
+  return [
+    userMemory?.trim()
+      ? `About the user (USER.md, shared by all their bots; update it with user_memory_write when you learn a lasting fact about them):\n${userMemory.trim()}`
+      : "USER.md (notes about the user, shared by all their bots) is empty so far. When you learn a lasting fact about them, save it with user_memory_write.",
+    memory?.trim()
+      ? `Your own memory (MEMORY.md; update it with memory_write when you learn something lasting):\n${memory.trim()}`
+      : "Your own memory (MEMORY.md) is empty so far; this is all of it. Save lasting facts about your work there with memory_write.",
+  ].join("\n\n")
+}
+
 /** Options for `buildContext`. */
 export interface ContextOptions {
   /** How many messages (tool notes count as part of their reply) the turn sees. */
   limit?: number
   /** The bot's MEMORY.md, if it wrote one. */
   memory?: string | null
+  /** USER.md, the notes every bot of this user shares. */
+  userMemory?: string | null
   /** Earlier tool calls in this thread, folded into the replies around them. */
   tools?: readonly ToolNote[]
   /** The skills section (names and descriptions), from `skillIndex`. */
@@ -69,7 +86,13 @@ export function buildContext(
   bot: BotPersona,
   history: readonly ChatMessage[],
   now: Date,
-  { limit = CONTEXT_MESSAGES, memory = null, tools = [], skills = "" }: ContextOptions = {},
+  {
+    limit = CONTEXT_MESSAGES,
+    memory = null,
+    userMemory = null,
+    tools = [],
+    skills = "",
+  }: ContextOptions = {},
 ): TurnInput | null {
   const entries = [
     ...history
@@ -96,9 +119,7 @@ export function buildContext(
     `You are ${bot.name}.`,
     bot.role,
     `Today is ${now.toISOString().slice(0, 10)}.`,
-    memory
-      ? `Your memory (MEMORY.md; update it with memory_write when you learn something lasting):\n${memory}`
-      : "You have a memory: save lasting facts with memory_write to MEMORY.md.",
+    memoryNotes(memory, userMemory),
     skills,
   ]
     .filter(Boolean)
@@ -122,4 +143,12 @@ export function transcriptForCli(
     .slice(-limit)
     .map((message) => `${message.role === "user" ? "User" : "You"}: ${message.text}`)
     .join("\n\n")
+}
+
+/**
+ * The message for a resumed CLI session whose instructions changed since it began (the CLI keeps
+ * the first system prompt it got): the new instructions, then the user's text.
+ */
+export function withChangedInstructions(persona: string, text: string): string {
+  return `[Your instructions changed since this chat began. They now read:]\n${persona}\n\n[The user's message:]\n${text}`
 }

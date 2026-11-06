@@ -66,6 +66,27 @@ export const ThreadIdInput = z.object({ threadId: ThreadId })
 
 export type ThreadIdInput = z.infer<typeof ThreadIdInput>
 
+/** One memory file as the memory page lists it. */
+export const MemoryFileSummary = z.object({
+  path: z.string(),
+  size: z.int(),
+  updatedAt: z.int(),
+})
+
+export type MemoryFileSummary = z.infer<typeof MemoryFileSummary>
+
+export const MemoryPathInput = z.object({ path: z.string().min(1).max(120) })
+
+export type MemoryPathInput = z.infer<typeof MemoryPathInput>
+
+/** Replace (or create) a memory file from the memory page. */
+export const WriteMemoryInput = z.object({
+  path: z.string().min(1).max(120),
+  body: z.string().max(20_000),
+})
+
+export type WriteMemoryInput = z.infer<typeof WriteMemoryInput>
+
 export const SocketErrorCode = z.enum(["busy", "invalid_input", "not_found", "engine_failed"])
 
 export type SocketErrorCode = z.infer<typeof SocketErrorCode>

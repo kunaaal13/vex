@@ -17,6 +17,7 @@ import { Textarea } from "@/shared/ui/textarea"
 
 import { BotSkills } from "./bot-skills"
 import { EnginePicker } from "./engine-picker"
+import { MemoryCard } from "./memory-card"
 import { RoutinesCard } from "./routines-card"
 import { ToolAccess } from "./tool-access"
 
@@ -80,6 +81,19 @@ export function BotSettingsPage({ userId, botId }: { userId: string; botId: numb
           </CardHeader>
           <CardContent>
             <ToolAccess userId={userId} bot={bot} />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Memory</CardTitle>
+            <CardDescription>
+              What this bot remembers. It also reads what all your bots know about you, in Settings
+              → Memory.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <MemoryCard userId={userId} bot={bot} />
           </CardContent>
         </Card>
 

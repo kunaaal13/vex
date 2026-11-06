@@ -91,6 +91,9 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   `ALTER TABLE routines ADD COLUMN watch_hash TEXT`,
   `ALTER TABLE routines ADD COLUMN watch_text TEXT`,
   `ALTER TABLE routines ADD COLUMN checked_at INTEGER`,
+  // Hash of the instructions (persona, role, memory) a chat's CLI session last received: a CLI
+  // keeps a session's first system prompt, so a change is restated in the next message.
+  `ALTER TABLE threads ADD COLUMN persona_hash TEXT`,
 ]
 
 export const ThreadRow = z.object({

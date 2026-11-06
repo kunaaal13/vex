@@ -253,3 +253,8 @@ export type SetSkillGlobalInput = z.infer<typeof SetSkillGlobalInput>
 export const SetBotSkillsInput = z.object({ botId: BotId, skillIds: z.array(z.int()).max(200) })
 
 export type SetBotSkillsInput = z.infer<typeof SetBotSkillsInput>
+
+/** USER.md: what every bot knows about the user. */
+export const SetUserMemoryInput = z.object({ body: z.string().max(20_000) })
+
+export type SetUserMemoryInput = z.infer<typeof SetUserMemoryInput>

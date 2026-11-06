@@ -299,6 +299,22 @@ export function setResumeCursor(
   storage.sql.exec("UPDATE threads SET resume_cursor = ? WHERE id = ?", cursor, threadId)
 }
 
+/** The instructions hash a chat's CLI session last got (see `threads.persona_hash`). */
+export function personaHashOf(storage: DurableObjectStorage, threadId: number): string | null {
+  const [row] = storage.sql
+    .exec<{ persona_hash: string | null }>(
+      "SELECT persona_hash FROM threads WHERE id = ?",
+      threadId,
+    )
+    .toArray()
+
+  return row?.persona_hash ?? null
+}
+
+export function setPersonaHash(storage: DurableObjectStorage, threadId: number, hash: string) {
+  storage.sql.exec("UPDATE threads SET persona_hash = ? WHERE id = ?", hash, threadId)
+}
+
 /** Titles from a first message are cut to this many characters. */
 const AUTO_TITLE_LENGTH = 60
 

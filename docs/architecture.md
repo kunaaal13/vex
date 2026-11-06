@@ -228,6 +228,15 @@ each CLI turn: hub opens it → Sandbox writes ~/.codex/auth.json (mode 600) →
 
 A bot has many chats (`threads`). The chat list (`listThreads`, newest activity first) is a BotAgent callable and is broadcast as a `threads` message whenever it changes. A chat takes its title from its first message, then, once the first turn is done, from a small Workers AI model (`TITLE_MODEL`) for every bot; a renamed chat keeps its name (`threads.title_source`); deleting archives it (the log stays), and the last chat is replaced by a new empty one. Each chat keeps its own CLI session (`threads.resume_cursor`). The URL carries `?thread=`; without it the most recent chat opens.
 
+### Memory
+
+Two layers, both plain markdown files:
+
+- **Per bot** (BotAgent `memory`): `MEMORY.md` goes into every prompt of that bot; other files (`notes/people.md`, …) are read on demand with `memory_read`. The bot writes them with `memory_write` (allowed by default); the user edits them in the bot's settings (Memory card).
+- **Shared** (UserHub `user_memory`): `USER.md`, what every bot of the user knows about them. Edited in Settings → Memory; a bot updates it with `user_memory_write`, which asks first.
+
+API engines get both through `memoryNotes` in the system prompt; CLI engines get them in their session's system prompt. A CLI keeps the system prompt its session began with, so when the instructions change (`threads.persona_hash`), the next message in that chat restates them (`withChangedInstructions`).
+
 ### Skills
 
 A skill is a `SKILL.md` (name, description, instructions) in the user's library (UserHub `skills`). It reaches every bot (`global`) or chosen bots (`bot_skills`). Skills arrive three ways: written or pasted in Settings → Skills, imported from a GitHub link, or drafted by a bot with the `skill_save` tool (a card asks first; the skill is given to that bot). `writing-for-agents` is seeded into every library as a global skill, and an API bot must `skill_read` it before `skill_save` succeeds.
@@ -481,7 +490,7 @@ Each phase ends on its **done** check.
    _Done:_ a bot calls a remote MCP tool after the user approves its card.
 3. **Subscription engines.** Sandbox image, ACP driver, in-app sign-in, Codex and Claude Code turns (done); Cursor later.
    _Done:_ a Claude-subscription bot edits a file in `/workspace`, survives the sandbox sleeping, and resumes its session.
-4. **Proactive.** Routines (done), Web Push (done), URL watch (done; command watch later), check-ins, email, webhooks, memory tools, quotas, admin.
+4. **Proactive.** Routines (done), Web Push (done), URL watch (done; command watch later), memory tools and pages (done), check-ins, email, webhooks, memory tools, quotas, admin.
    _Done:_ a 9am routine posts a summary and sends a push.
 5. **Extensions.** Local runner, Kriyabot as an MCP server, rooms, browser, light computer.
 

@@ -32,6 +32,7 @@ import {
   SetBotServersInput,
   SetBotToolInput,
   SetBotSkillsInput,
+  SetUserMemoryInput,
   SetSkillGlobalInput,
   SaveSkillInput,
   ImportSkillInput,
@@ -52,6 +53,7 @@ import { isNonEmptyString, isObject } from "@kriyabot/shared/guards"
 import { BUNDLED_SKILLS } from "@kriyabot/skills/bundled-skills"
 import { parseSkillMd, type SkillDoc } from "@kriyabot/skills/skill-md"
 import { skillMdUrl } from "@kriyabot/skills/skill-sources"
+import { USER_MEMORY_FILE } from "@kriyabot/tools/builtin-catalog"
 import { mcpToolDefs } from "@kriyabot/tools/mcp-catalog"
 import { MCP_REGISTRY_URL, registryEntries } from "@kriyabot/tools/mcp-directory"
 import { mcpResultText, type ToolResultText } from "@kriyabot/tools/mcp-results"
@@ -126,6 +128,27 @@ export class UserHub extends Agent<Env> {
     }
 
     return status
+  }
+
+  // ── Shared memory ─────────────────────────────────────────────────────
+
+  /** USER.md: what every bot of this user knows about them. Empty until written. */
+  @callable()
+  getUserMemory(): { body: string; updatedAt: number | null } {
+    const [row] = this.sql<{ body: string; updated_at: number }>`
+      SELECT body, updated_at FROM user_memory WHERE path = ${USER_MEMORY_FILE}`
+
+    return { body: row?.body ?? "", updatedAt: row?.updated_at ?? null }
+  }
+
+  /** Replaces USER.md (from Settings, or a bot's `user_memory_write` after the user allowed it). */
+  @callable()
+  setUserMemory(input: SetUserMemoryInput): void {
+    const { body } = SetUserMemoryInput.parse(input)
+
+    this.sql`INSERT INTO user_memory (path, body, updated_at)
+      VALUES (${USER_MEMORY_FILE}, ${body}, ${Date.now()})
+      ON CONFLICT (path) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at`
   }
 
   // ── Skills ────────────────────────────────────────────────────────────

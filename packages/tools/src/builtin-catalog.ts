@@ -87,3 +87,25 @@ export const SKILL_SAVE: ToolDef = {
   actionClass: "skills",
   origin: { kind: "builtin" },
 }
+
+/** The shared file every bot reads about the user. */
+export const USER_MEMORY_FILE = "USER.md"
+
+/**
+ * Rewrites USER.md, which every one of the user's bots reads: lasting facts about the user (name,
+ * work, preferences). Asks the user first by default, since all bots see it.
+ */
+export const USER_MEMORY_WRITE: ToolDef = {
+  name: "user_memory_write",
+  description:
+    "Replace USER.md, the notes about the user that all of their bots read (name, work, preferences, how they like answers). Send the whole new file, keeping what still holds. Use for lasting facts about the user, not for this bot's own notes (memory_write).",
+  inputSchema: {
+    type: "object",
+    properties: { content: { type: "string", description: "The full new USER.md" } },
+    required: ["content"],
+    additionalProperties: false,
+  },
+  effect: "write",
+  actionClass: "user-memory",
+  origin: { kind: "builtin" },
+}

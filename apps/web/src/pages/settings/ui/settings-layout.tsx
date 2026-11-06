@@ -1,5 +1,5 @@
 import { Link, Outlet } from "@tanstack/react-router"
-import { Bell, BookOpen, Cpu, KeyRound, type LucideIcon, Plug } from "lucide-react"
+import { Bell, BookOpen, Brain, Cpu, KeyRound, type LucideIcon, Plug } from "lucide-react"
 import type { ReactNode } from "react"
 
 interface Section {
@@ -8,6 +8,7 @@ interface Section {
     | "/settings/api-keys"
     | "/settings/mcp"
     | "/settings/skills"
+    | "/settings/memory"
     | "/settings/notifications"
   label: string
   icon: LucideIcon
@@ -18,6 +19,7 @@ const SECTIONS: readonly Section[] = [
   { to: "/settings/api-keys", label: "API keys", icon: KeyRound },
   { to: "/settings/mcp", label: "MCP servers", icon: Plug },
   { to: "/settings/skills", label: "Skills", icon: BookOpen },
+  { to: "/settings/memory", label: "Memory", icon: Brain },
   { to: "/settings/notifications", label: "Notifications", icon: Bell },
 ]
 

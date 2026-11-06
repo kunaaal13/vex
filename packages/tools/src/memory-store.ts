@@ -41,3 +41,19 @@ export function writeMemory(
     )
     .one().rev
 }
+
+/** The bot's memory files with their size and last change, for the memory page. */
+export function listMemoryFiles(
+  storage: DurableObjectStorage,
+): { path: string; size: number; updatedAt: number }[] {
+  return storage.sql
+    .exec<{ path: string; size: number; updated_at: number }>(
+      "SELECT path, length(body) AS size, updated_at FROM memory ORDER BY path",
+    )
+    .toArray()
+    .map((row) => ({ path: row.path, size: row.size, updatedAt: row.updated_at }))
+}
+
+export function deleteMemory(storage: DurableObjectStorage, path: string): void {
+  storage.sql.exec("DELETE FROM memory WHERE path = ?", path)
+}
