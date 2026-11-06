@@ -1,0 +1,27 @@
+{
+  "name": "kriyabot",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --filter @kriyabot/web dev",
+    "build": "bun run --filter '*' build",
+    "deploy": "bun run --filter @kriyabot/web deploy",
+    "typecheck": "bun run --filter '*' typecheck",
+    "lint": "oxlint --type-aware",
+    "lint:fix": "oxlint --type-aware --fix",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "check": "bun run fmt:check && bun run lint && bun run typecheck"
+  },
+  "devDependencies": {
+    "@typescript/native-preview": "^7.0.0-dev.20260707.2",
+    "oxfmt": "^0.76.0",
+    "oxlint": "^1.91.0",
+    "oxlint-tsgolint": "^7.0.2006"
+  },
+  "packageManager": "bun@1.4.3"
+}

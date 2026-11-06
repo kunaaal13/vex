@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  "tabWidth": 2,
+  "useTabs": false,
+  "semi": false,
+  "singleQuote": false,
+  "trailingComma": "all",
+  "arrowParens": "always",
+  "endOfLine": "lf",
+  "insertFinalNewline": true,
+  "sortImports": true,
+  "sortPackageJson": true,
+  "sortTailwindcss": { "stylesheet": "./apps/web/src/styles.css" },
+  "ignorePatterns": ["**/routeTree.gen.ts", "**/worker-configuration.d.ts", "bun.lock"]
+}

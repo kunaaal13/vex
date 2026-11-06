@@ -1,8 +1,27 @@
+# deps
 node_modules/
+
+# build output
 dist/
+dist-ssr/
+.output/
+.nitro/
+.vinxi/
+.tanstack/
+
+# cloudflare
 .wrangler/
 .cloudflare/
+
+# env and secrets
+.env
+*.local
 .dev.vars*
 !.dev.vars.example
+!.env.example
+
+# misc
 *.log
 .DS_Store
+__unconfig*
+todos.json
