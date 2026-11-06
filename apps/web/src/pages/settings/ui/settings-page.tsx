@@ -16,7 +16,6 @@ const PROVIDER_LABELS: Record<ApiKeyProvider, string> = {
   openai: "OpenAI",
   openrouter: "OpenRouter",
   google: "Google AI",
-  "claude-code": "Claude Code token (subscription)",
   "codex-auth": "Codex login (ChatGPT plan auth.json)",
 }
 
@@ -56,8 +55,7 @@ export function SettingsPage() {
           <CardTitle>API keys</CardTitle>
           <CardDescription>
             Optional. Bots run on Workers AI without any key; add one to use that provider's models.
-            For Claude Code, run <code>claude setup-token</code> and paste the token it prints. For
-            Codex, run <code>codex login</code> and paste the contents of{" "}
+            For Codex, run <code>codex login</code> and paste the contents of{" "}
             <code>~/.codex/auth.json</code>.
           </CardDescription>
         </CardHeader>

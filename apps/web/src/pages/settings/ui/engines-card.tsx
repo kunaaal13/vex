@@ -21,7 +21,7 @@ export function EnginesCard() {
     try {
       const result = await actions.checkSandbox()
 
-      setStatus({ kind: "ok", text: `Sandbox running · Claude Code ${result.claude}` })
+      setStatus({ kind: "ok", text: `Sandbox running · ${result.codex}` })
     } catch (cause) {
       setStatus({ kind: "failed", text: cause instanceof Error ? cause.message : "Sandbox failed" })
     }
@@ -32,7 +32,7 @@ export function EnginesCard() {
       <CardHeader>
         <CardTitle>Subscription engines</CardTitle>
         <CardDescription>
-          Claude Code, Codex and Cursor run in your own sandbox and sign in with your own account.
+          Codex runs in your own sandbox and signs in with your own ChatGPT plan.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">

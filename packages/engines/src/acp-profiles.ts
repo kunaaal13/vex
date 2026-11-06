@@ -10,8 +10,6 @@ export interface AcpLaunch {
 }
 
 export interface AcpCredentials {
-  /** `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`. */
-  claudeToken?: string | null
   /** The contents of `~/.codex/auth.json` after `codex login` (ChatGPT plan). */
   codexAuth?: string | null
   /** Fallback for Codex without a ChatGPT login. */
@@ -28,21 +26,6 @@ export function acpLaunch(engineId: string, creds: AcpCredentials): AcpLaunch {
   const base = { env: { HOME, PATH }, files: [] }
 
   switch (engineId) {
-    case "claude-code": {
-      if (!creds.claudeToken)
-        throw new Error("Add your Claude Code token in Settings (run `claude setup-token`)")
-
-      return {
-        ...base,
-        cmd: ["claude-agent-acp"],
-        env: {
-          ...base.env,
-          CLAUDE_CODE_OAUTH_TOKEN: creds.claudeToken,
-          CLAUDE_CODE_EXECUTABLE: "/usr/local/bin/claude",
-        },
-      }
-    }
-
     case "codex": {
       if (creds.codexAuth) {
         return {

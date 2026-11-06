@@ -38,7 +38,7 @@ export interface HubContextValue {
     disconnectMcpServer: (serverId: string) => Promise<void>
     setBotServers: (botId: number, serverIds: string[]) => Promise<void>
     refresh: () => Promise<void>
-    checkSandbox: () => Promise<{ running: boolean; claude: string }>
+    checkSandbox: () => Promise<{ running: boolean; codex: string }>
   }
 }
 
@@ -157,7 +157,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
   )
 
   const checkSandbox = useCallback(
-    () => hub.call<{ running: boolean; claude: string }>("checkSandbox"),
+    () => hub.call<{ running: boolean; codex: string }>("checkSandbox"),
     [hub],
   )
 

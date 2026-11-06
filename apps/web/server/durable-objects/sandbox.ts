@@ -14,7 +14,7 @@ const IDLE_TIMEOUT_MS = 10 * 60_000
 
 export interface SandboxCheck {
   running: boolean
-  claude: string
+  codex: string
 }
 
 /** One CLI turn as the BotAgent asks for it. Credentials were opened by the hub for this turn only. */
@@ -94,9 +94,9 @@ export class Sandbox extends DurableObject<Env> {
 
   /** Starts the container if needed and reports the installed engines. */
   async check(): Promise<SandboxCheck> {
-    const claude = await this.run(["claude", "--version"])
+    const codex = await this.run(["codex", "--version"])
 
-    return { running: this.ctx.container?.running ?? false, claude }
+    return { running: this.ctx.container?.running ?? false, codex }
   }
 
   /** The models a CLI offers for this login, asked of the CLI itself (one throwaway session). */

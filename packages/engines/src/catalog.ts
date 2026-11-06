@@ -53,15 +53,6 @@ export const ENGINES: readonly EngineProfile[] = [
     defaultModel: "gemini-2.5-flash",
   },
   {
-    id: "claude-code",
-    kind: "cli",
-    protocol: "acp",
-    label: "Claude Code (your subscription)",
-    vendor: "Claude Code",
-    keyProvider: "claude-code",
-    defaultModel: "default",
-  },
-  {
     id: "codex",
     kind: "cli",
     protocol: "acp",

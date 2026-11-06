@@ -50,7 +50,7 @@ export class UserHub extends Agent<Env> {
 
   /** Starts this user's container if needed and reports which engine CLIs it has. */
   @callable()
-  async checkSandbox(): Promise<{ running: boolean; claude: string }> {
+  async checkSandbox(): Promise<{ running: boolean; codex: string }> {
     const sandbox = this.env.SANDBOX.getByName(this.name)
 
     return sandbox.check()
@@ -226,13 +226,11 @@ export class UserHub extends Agent<Env> {
 
   /** A CLI engine's login, opened for one sandbox call. DO RPC for this user's BotAgents only. */
   async credentialsFor(engineId: string): Promise<AcpCredentials> {
-    if (engineId === "codex") {
-      const codexAuth = await this.getApiKey("codex-auth")
+    if (engineId !== "codex") throw new Error(`No sandbox login for engine ${engineId}`)
 
-      return { codexAuth, openaiKey: codexAuth ? null : await this.getApiKey("openai") }
-    }
+    const codexAuth = await this.getApiKey("codex-auth")
 
-    return { claudeToken: await this.getApiKey("claude-code") }
+    return { codexAuth, openaiKey: codexAuth ? null : await this.getApiKey("openai") }
   }
 
   /** The models an engine offers, for the bot's model picker. */

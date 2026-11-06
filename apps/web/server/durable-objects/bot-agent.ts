@@ -390,7 +390,7 @@ export class BotAgent extends Agent<Env> {
     return decision === "allow" || decision === "always"
   }
 
-  /** One turn on a subscription CLI (Claude Code, Codex) in the user's sandbox, over ACP. */
+  /** One turn on a subscription CLI (Codex) in the user's sandbox, over ACP. */
   private async runCliTurn(turn: TurnTools, bot: Bot, profile: EngineProfile): Promise<void> {
     const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
     const text = threadMessages(this.ctx.storage, turn.threadId).findLast(

@@ -4,7 +4,7 @@ The target design. Status: **planned**. The repo holds only the scaffold. When c
 
 ## 1. Shape
 
-Kriyabot is a roster of AI bots you chat with. Each bot has its own role, memory, model, rules, routines and tools. One Cloudflare Worker serves the UI and the backend. Durable Objects hold all state. Subscription agents (Claude Code, Codex, Cursor) run as unmodified vendor CLIs inside a per-user Cloudflare Sandbox.
+Kriyabot is a roster of AI bots you chat with. Each bot has its own role, memory, model, rules, routines and tools. One Cloudflare Worker serves the UI and the backend. Durable Objects hold all state. Subscription agents (Codex today; Cursor later) run as unmodified vendor CLIs inside a per-user Cloudflare Sandbox.
 
 ```
 Browser (TanStack Start UI)
@@ -169,20 +169,18 @@ type EngineEvent =
 
 Each CLI engine is the unmodified vendor CLI, driven over ACP by the runner (§9):
 
-| Profile              | Process                                     | Login, run inside the sandbox; the UI shows only the link or code         |
-| -------------------- | ------------------------------------------- | ------------------------------------------------------------------------- |
-| `claude-sub`         | `claude-agent-acp`                          | `claude setup-token` / `claude auth login`; the pasted code goes to stdin |
-| `codex-sub`          | `codex-acp`                                 | `codex login --device-auth`                                               |
-| `cursor-sub`         | `cursor-agent acp`                          | `cursor-agent login`, or a `CURSOR_API_KEY`                               |
-| `gemini-sub`, custom | `gemini --experimental-acp`, any ACP binary | that CLI's own login                                                      |
+| Profile              | Process                                     | Login, run inside the sandbox; the UI shows only the link or code |
+| -------------------- | ------------------------------------------- | ----------------------------------------------------------------- |
+| `codex-sub`          | `codex-acp`                                 | `codex login --device-auth`                                       |
+| `cursor-sub`         | `cursor-agent acp`                          | `cursor-agent login`, or a `CURSOR_API_KEY`                       |
+| `gemini-sub`, custom | `gemini --experimental-acp`, any ACP binary | that CLI's own login                                              |
 
 **Subscription rules:**
 
-- Kriyabot contains **no OAuth client code** for claude.ai or ChatGPT. The CLI owns its credentials; Kriyabot only snapshots the CLI's config directory.
+- Kriyabot contains **no OAuth client code** for ChatGPT. The CLI owns its credentials; Kriyabot only stores the CLI's own login file, sealed.
 - `env_strip` removes `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` so a subscription session stays on the subscription.
 - Engine accounts belong to one user and are never shared or transferred.
 - **ChatGPT-plan login runs only through the local runner (§14).** Hosted use needs OpenAI's approval. Hosted Codex uses an API key.
-- **Claude subscription in a hosted sandbox** follows the reading in OpenMausBot's `claude-login-auth.ts`: an end user signing in to the unmodified binary is permitted; intermediating claude.ai credentials is forbidden. Re-check the current Anthropic terms before a public launch.
 - If an ACP adapter falls behind its CLI, add a native driver (Claude `stream-json`, `codex app-server`) behind the same interface.
 
 ## 5. Request entry and auth
@@ -210,13 +208,11 @@ Each CLI engine is the unmodified vendor CLI, driven over ACP by the runner (§9
 ### Connect a subscription engine
 
 ```
-UI "Connect Claude" ─► UserHub.connectEngine("claude-sub")
-  ─► Sandbox(userId).start()   (cold: restore R2 snapshot first, §10)
-  ─► runner {op:"login", engine}  → PTY runs login_cmd with env_strip applied
-  ◄─ {op:"login_prompt", url, needsCode}  → UI shows link; user signs in at the vendor
-  ─► {op:"login_input", text}   → PTY stdin
-  ◄─ {op:"login_done", ok}      → engine_accounts.status = signed_in
-  ─► {op:"snapshot", dirs:[".claude"]} → tar → AES-GCM(user key) → R2 u/<userId>/auth/claude.tar.enc
+user runs `codex login` on their own machine (the CLI's own ChatGPT sign-in)
+  ─► pastes ~/.codex/auth.json into Settings → UserHub.setApiKey("codex-auth")
+  ─► sealed with the user key (§12); never shown again, only its last 4 characters
+each CLI turn: hub opens it → Sandbox writes ~/.codex/auth.json (mode 600) → codex-acp runs
+  ─► if Codex refreshed the file during the turn, the hub re-seals the new contents
 ```
 
 ### Connect an API key
@@ -329,11 +325,11 @@ Background turns treat `ask` as `block`. The exception is tools with `effect = r
 
 - `ctx.container.start({ image: images.sandbox, enableInternet: true, instance: "standard-1" })`, with a 10-minute inactivity timeout.
 - Each engine CLI runs with `ctx.container.exec(cmd, { stdin: "pipe" })`. Its stdin/stdout carry ACP (newline-delimited JSON-RPC), so the ACP client (`@agentclientprotocol/sdk`) lives in the Worker, not the container.
-- **Logins as sealed tokens:** a subscription login is a long-lived token (Claude: `claude setup-token` → `CLAUDE_CODE_OAUTH_TOKEN`), sealed in the vault like an API key and passed as `env` on each `exec`. Nothing needs to survive inside the container, so there are no login snapshots.
+- **Logins as sealed tokens:** a subscription login is the CLI's own credential (Codex: `~/.codex/auth.json` after `codex login`), sealed in the vault like an API key and written into the container before each `exec`. Nothing needs to survive inside the container, so there are no login snapshots.
 
 **Models and turns:** the hub asks the CLI for its models (`session/new` → `models.availableModels`, cached 10 minutes); each turn applies the bot's model with `session/set_model`, keeps the CLI's session id per thread (`threads.resume_cursor`) and replays nothing on `session/load`. CLI permission asks map tool kinds to effects (`execute`/`delete` → destructive, `edit` → write, reads → read) and go through `decide()` and the same approval cards. Codex's `auth.json` is written into the container per turn and re-sealed if the CLI refreshed it.
 
-**Image** (`apps/web/sandbox/Dockerfile`): Node 24, git, ripgrep, `@anthropic-ai/claude-code` and `@agentclientprotocol/claude-agent-acp`, `@openai/codex`, `@agentclientprotocol/codex-acp` (Cursor later), pinned. It runs as user `agent` in `/workspace` with `sleep infinity` as its entrypoint, so `exec` always has a running container. An update means a new image.
+**Image** (`apps/web/sandbox/Dockerfile`): Node 24, git, ripgrep, `@openai/codex`, `@agentclientprotocol/codex-acp` (Cursor later), pinned. It runs as user `agent` in `/workspace` with `sleep infinity` as its entrypoint, so `exec` always has a running container. An update means a new image.
 
 **Local dev:** wrangler builds the image with Docker BuildKit (`docker buildx`) and runs it next to a `cloudflare/proxy-everything` container that carries its network traffic.
 
@@ -457,7 +453,7 @@ Each phase ends on its **done** check.
    _Done:_ sign in, chat, refresh, and history replays from `seq`.
 2. **API engines + MCP.** Encrypted keys, AI Gateway, hub MCP client with OAuth, `/gw/mcp`, rules, cards.
    _Done:_ a bot calls a remote MCP tool after the user approves its card.
-3. **Subscription engines.** Runner image, ACP driver, Claude Code login and turn, R2 snapshots; then Codex and Cursor.
+3. **Subscription engines.** Runner image, ACP driver, Codex login and turn (done); Cursor later. Claude Code is set aside.
    _Done:_ a Claude-subscription bot edits a file in `/workspace`, survives the sandbox sleeping, and resumes its session.
 4. **Proactive.** Routines, watch, check-ins, email, webhooks, Web Push, memory tools, quotas, admin.
    _Done:_ a 9am routine posts a summary and sends a push.

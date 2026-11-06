@@ -1,6 +1,6 @@
 # @kriyabot/engines
 
-The engines a bot can run on, the models each offers, and the driver that runs a turn. CLI engines (Claude Code, Codex) run in the user's sandbox over ACP.
+The engines a bot can run on, the models each offers, and the driver that runs a turn. CLI engines (Codex) run in the user's sandbox over ACP.
 
 | Import                             | Contents                                                                                                                                                                           | Kind      |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
@@ -14,7 +14,7 @@ The engines a bot can run on, the models each offers, and the driver that runs a
 | `@kriyabot/engines/model-groups`   | `groupModels(models)` (folds `model[level]` ids into one entry with reasoning levels), `locateModel`, `modelIdFor`, `ModelGroup`                                                   | pure      |
 | `@kriyabot/engines/acp-events`     | `eventsFromUpdate(update)` (ACP `session/update` → `EngineEvent`s), `permissionAsk`, `permissionResponse`, `EFFECT_OF_KIND`, `PermissionAsk`                                       | pure      |
 | `@kriyabot/engines/acp-client`     | `runAcpTurn(io, turn, bridge)` (initialize → load/new session → `set_model` → prompt), `listAcpModels(io, cwd)`, `AcpBridge`, `AcpTurn`                                            | effectful |
-| `@kriyabot/engines/acp-profiles`   | `acpLaunch(engineId, credentials)` → command, env, login files for `claude-code` and `codex`; `AcpCredentials`                                                                     | pure      |
+| `@kriyabot/engines/acp-profiles`   | `acpLaunch(engineId, credentials)` → command, env, login files for `codex`; `AcpCredentials`                                                                                       | pure      |
 
 - Every call goes through AI Gateway (`AI_GATEWAY_ID`, `default` is auto-created). Vendor calls forward the user's own key, so they bill to the user's provider account.
 - Model pickers use live lists: Workers AI from the AI binding's catalog, Anthropic, OpenAI and Google from their `/models` endpoints with the user's key, OpenRouter from its public list. The hub caches each list for 10 minutes and drops it when that provider's key changes.

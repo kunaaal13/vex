@@ -10,7 +10,7 @@ import type { EngineDeps, EngineRequest } from "./engine"
 
 /** Each provider's own AI SDK model, built with the user's key. Data: add a provider by adding a row. */
 const VENDOR_MODELS: Record<
-  Exclude<ApiKeyProvider, "claude-code" | "codex-auth">,
+  Exclude<ApiKeyProvider, "codex-auth">,
   (apiKey: string, model: string) => LanguageModelV4
 > = {
   anthropic: (apiKey, model) => createAnthropic({ apiKey })(model),
@@ -37,7 +37,7 @@ export function languageModelFor(profile: EngineProfile, deps: EngineDeps, reque
   if (!request.apiKey)
     throw new Error(`Add your ${profile.vendor} key in Settings to use this engine`)
 
-  if (profile.keyProvider === "claude-code" || profile.keyProvider === "codex-auth") {
+  if (profile.keyProvider === "codex-auth") {
     throw new Error(`${profile.vendor} runs in the sandbox, not through AI SDK`)
   }
 

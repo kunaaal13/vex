@@ -68,7 +68,7 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     rev INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   )`,
-  // The CLI engine's own session id for a thread (Claude Code session), so turns resume it.
+  // The CLI engine's own session id for a thread (a Codex session), so turns resume it.
   `ALTER TABLE threads ADD COLUMN resume_cursor TEXT`,
 ]
 
