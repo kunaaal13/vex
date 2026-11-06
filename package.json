@@ -15,7 +15,8 @@
     "lint:fix": "oxlint --type-aware --fix",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "check": "bun run fmt:check && bun run lint && bun run typecheck"
+    "check": "bun run fmt:check && bun run lint && bun run typecheck",
+    "runner": "bun apps/runner/src/main.ts"
   },
   "devDependencies": {
     "@stylistic/eslint-plugin": "^5.10.0",

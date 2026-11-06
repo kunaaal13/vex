@@ -81,6 +81,7 @@ import {
   SaveRoutineInput,
   SetRoutinePausedInput,
 } from "@kriyabot/protocol/routines"
+import { RunnerEngine } from "@kriyabot/protocol/runner"
 import { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import type { CreatedWebhook } from "@kriyabot/protocol/triggers"
 import { CreateWebhookInput, type Webhook, WebhookIdInput } from "@kriyabot/protocol/triggers"
@@ -1192,8 +1193,6 @@ export class BotAgent extends Agent<Env> {
 
     if (!text) throw new Error("Nothing to answer in this thread")
 
-    const credentials = await hub.credentialsFor(profile.id)
-
     // Kriyabot's own tools (memory, web_fetch, the user's MCP servers) reach the CLI through
     // /gw/mcp, authorised for this turn only.
     const token = await mintTurnToken(this.env.GATEWAY_SECRET, {
@@ -1227,32 +1226,54 @@ export class BotAgent extends Agent<Env> {
     const stale =
       resumeCursor !== null && personaHashOf(this.ctx.storage, turn.threadId) !== personaHash
 
-    const result = await this.env.SANDBOX.getByName(turn.userId).runAcpTurn(
+    const shared = {
+      model: bot.model,
+      text: stale ? withChangedInstructions(persona, text) : text,
+      persona,
+      transcript: transcriptForCli(history),
+      mode: profile.acpMode,
+      resumeCursor,
+    }
+    const gateway = (url: string) => [
       {
-        engineId: profile.id,
-        model: bot.model,
-        credentials,
-        cwd: `/workspace/${turn.botId}`,
-        text: stale ? withChangedInstructions(persona, text) : text,
-        persona,
-        transcript: transcriptForCli(history),
-        skills: [...turn.skills.values()].map((skill) => ({
-          name: skill.name,
-          markdown: toSkillMd(skill),
-        })),
-        mode: profile.acpMode,
-        resumeCursor,
-        mcpServers: [
-          {
-            type: "http",
-            name: "kriyabot",
-            url: `http://${GATEWAY_HOST}/gw/mcp`,
-            headers: [{ name: "Authorization", value: `Bearer ${token}` }],
-          },
-        ],
+        type: "http" as const,
+        name: "kriyabot",
+        url,
+        headers: [{ name: "Authorization", value: `Bearer ${token}` }],
       },
-      bridge,
-    )
+    ]
+    const runnerEngine = RunnerEngine.safeParse(profile.id)
+
+    // On the user's own machine: its logins and files, Kriyabot's tools over the public URL.
+    const result =
+      bot.runnerId && runnerEngine.success
+        ? {
+            ...(await this.env.RUNNER_HUB.getByName(turn.userId).runTurn(
+              bot.runnerId,
+              {
+                ...shared,
+                engineId: runnerEngine.data,
+                folder: `bot-${turn.botId}`,
+                mcpServers: gateway(`${this.env.BETTER_AUTH_URL}/gw/mcp`),
+              },
+              bridge,
+            )),
+            refreshed: [],
+          }
+        : await this.env.SANDBOX.getByName(turn.userId).runAcpTurn(
+            {
+              ...shared,
+              engineId: profile.id,
+              credentials: await hub.credentialsFor(profile.id),
+              cwd: `/workspace/${turn.botId}`,
+              skills: [...turn.skills.values()].map((skill) => ({
+                name: skill.name,
+                markdown: toSkillMd(skill),
+              })),
+              mcpServers: gateway(`http://${GATEWAY_HOST}/gw/mcp`),
+            },
+            bridge,
+          )
 
     setResumeCursor(this.ctx.storage, turn.threadId, result.resumeCursor)
     setPersonaHash(this.ctx.storage, turn.threadId, personaHash)

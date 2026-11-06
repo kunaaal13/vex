@@ -1,0 +1,20 @@
+{
+  "name": "@kriyabot/runner",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun src/main.ts",
+    "typecheck": "tsgo --noEmit"
+  },
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.101.0",
+    "@agentclientprotocol/codex-acp": "2.5.0",
+    "@kriyabot/engines": "workspace:*",
+    "@kriyabot/protocol": "workspace:*",
+    "@kriyabot/shared": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.13"
+  }
+}

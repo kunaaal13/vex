@@ -367,7 +367,17 @@ Background turns treat `ask` as `block`. The exception is tools with `effect = r
 
 **Local dev:** wrangler builds the image with Docker BuildKit (`docker buildx`) and runs it next to a `cloudflare/proxy-everything` container that carries its network traffic.
 
-The local runner (Mac/VPS over an outbound WebSocket, §14) is still the plan for running engines outside Cloudflare.
+### Local runner
+
+A bot whose CLI engine has `bots.runner_id` set runs its turns on the user's own computer instead of the sandbox (`apps/runner`, `bun run runner`):
+
+- **Pairing:** Settings → Runners → Add runner makes a one-time code (10 minutes) in the user's `RunnerHub` DO. `bun run runner pair <userId.code> --url <origin>` spends it at `POST /runner/pair` and saves `{url, userId, runnerId, secret}` to `~/.kriyabot/runner.json` (mode 600). The hub keeps only the secret's SHA-256.
+- **Connection:** the runner dials `/runner/connect` with `Authorization: Bearer userId.runnerId.secret`; the Worker forwards it to `RunnerHub(userId)`, which accepts it as a hibernatable WebSocket tagged with the runner id. One live socket per runner; a reconnect replaces it. Messages are `ToRunner` / `FromRunner` in `@kriyabot/protocol/runner`.
+- **Turns:** BotAgent calls `RunnerHub.runTurn(runnerId, turn, bridge)` over DO RPC. The runner spawns the adapter (`codex-acp`, `claude-agent-acp`) in `~/kriyabot-workspace/bot-<id>` and drives it with the same `runAcpTurn` the sandbox uses; events and permission asks stream back to the bridge, so approval cards work unchanged. A turn fails if the runner disconnects or stays silent for 10 minutes.
+- **Logins:** the runner uses the computer's own CLI logins (`~/.codex`, Claude's Keychain entry). Kriyabot never sees or stores them.
+- **MCP:** the bot's tools reach the gateway at `${BETTER_AUTH_URL}/gw/mcp`, so the runner needs to reach the app's public URL.
+- **Models:** when a CLI engine has no sandbox login, the hub asks an online runner for its model list.
+- **Not yet:** skills are not written into the runner's folder; the runner has no auto-update.
 
 ## 10. Sandbox lifecycle and recovery
 
@@ -427,16 +437,16 @@ A routine is skipped while paused, or while its previous run is still going. Rou
 
 ## 14. Extension points
 
-| Want                      | Add                                                                                                                                                                      |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| New CLI engine            | an `engine_profiles` row plus its binary in the image                                                                                                                    |
-| New API provider          | an `engine_profiles` row (`protocol: ai-sdk`) plus a key                                                                                                                 |
-| Local runner (Mac/VPS)    | the same runner with `--dial wss://<host>/runner`, paired by a code. BotAgent picks a runner by `runner_id`. This is the free tier and the route for ChatGPT-plan login. |
-| Kriyabot as an MCP server | `/mcp` via `workers-oauth-provider` with read/act/manage scopes, reusing gateway operations                                                                              |
-| Rooms (multi-bot chat)    | a `rooms` table. Each member turn is a normal turn on a shared thread log                                                                                                |
-| Browser                   | built-in tools via Browser Rendering                                                                                                                                     |
-| Voice                     | a `@kriyabot/voice` package for speech-to-text and text-to-speech; events unchanged                                                                                      |
-| Self-host                 | a one-click deploy into the user's own Cloudflare account                                                                                                                |
+| Want                      | Add                                                                                                   |
+| ------------------------- | ----------------------------------------------------------------------------------------------------- |
+| New CLI engine            | an `engine_profiles` row plus its binary in the image                                                 |
+| New API provider          | an `engine_profiles` row (`protocol: ai-sdk`) plus a key                                              |
+| Local runner (Mac/VPS)    | built (§9 Local runner). Next: skills in the runner folder, a packaged binary, more engines (Cursor). |
+| Kriyabot as an MCP server | `/mcp` via `workers-oauth-provider` with read/act/manage scopes, reusing gateway operations           |
+| Rooms (multi-bot chat)    | a `rooms` table. Each member turn is a normal turn on a shared thread log                             |
+| Browser                   | built-in tools via Browser Rendering                                                                  |
+| Voice                     | a `@kriyabot/voice` package for speech-to-text and text-to-speech; events unchanged                   |
+| Self-host                 | a one-click deploy into the user's own Cloudflare account                                             |
 
 ## 15. Layout
 
@@ -447,6 +457,7 @@ apps/web/                 TanStack Start app + Worker
     entry.ts              custom Worker entry: /agents, /gw/mcp, /hooks, email(), DO exports
     durable-objects/      UserHub, BotAgent: thin; load rows → package functions → append
 apps/web/sandbox/         Dockerfile for the per-user container (no server inside)
+apps/runner/              local runner CLI (pair, then relay turns to the ACP adapters)
 packages/                 one package per domain, one subpath export per file
   protocol/               EngineEvent, TurnInput, client and runner messages (zod)
   database/               D1 Drizzle schema + migrations, DO SQLite DDL + row types

@@ -15,6 +15,7 @@ import type {
   SubscribePushInput,
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
+import type { RunnerSummary } from "@kriyabot/protocol/runner"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useAgent } from "agents/react"
 import {
@@ -61,6 +62,9 @@ export interface HubContextValue {
     subscribePush: (input: SubscribePushInput) => Promise<void>
     unsubscribePush: (endpoint: string) => Promise<void>
     testPush: () => Promise<{ sent: number; total: number }>
+    createRunnerPairing: () => Promise<{ pairToken: string; expiresAt: number }>
+    listRunners: () => Promise<RunnerSummary[]>
+    deleteRunner: (runnerId: string) => Promise<void>
     startEngineLogin: (engineId: LoginEngineId) => Promise<LoginPrompt>
     engineLoginStatus: (engineId: LoginEngineId) => Promise<EngineLoginStatus>
     submitEngineLogin: (engineId: LoginEngineId, code: string) => Promise<EngineLoginStatus>
@@ -290,6 +294,21 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [hub, refresh],
   )
 
+  const createRunnerPairing = useCallback(
+    () => hub.call<{ pairToken: string; expiresAt: number }>("createRunnerPairing"),
+    [hub],
+  )
+
+  const listRunners = useCallback(() => hub.call<RunnerSummary[]>("listRunners"), [hub])
+
+  const deleteRunner = useCallback(
+    async (runnerId: string) => {
+      await hub.call("deleteRunner", [{ runnerId }])
+      await refresh()
+    },
+    [hub, refresh],
+  )
+
   const value = useMemo<HubContextValue>(
     () => ({
       state: { bots, apiKeys, mcpServers, error },
@@ -319,6 +338,9 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         subscribePush,
         unsubscribePush,
         testPush,
+        createRunnerPairing,
+        listRunners,
+        deleteRunner,
         startEngineLogin,
         engineLoginStatus,
         submitEngineLogin,
@@ -354,6 +376,9 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       subscribePush,
       unsubscribePush,
       testPush,
+      createRunnerPairing,
+      listRunners,
+      deleteRunner,
       startEngineLogin,
       engineLoginStatus,
       submitEngineLogin,

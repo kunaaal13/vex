@@ -1,0 +1,232 @@
+import type { RunnerSummary } from "@kriyabot/protocol/runner"
+import { errorMessage } from "@kriyabot/shared/errors"
+import { cn } from "cn"
+import { Check, Copy, Laptop, Loader2, Plus } from "lucide-react"
+import { useCallback, useEffect, useState } from "react"
+
+import { useHub } from "@/shared/api/hub"
+import { Badge } from "@/shared/ui/badge"
+import { Button } from "@/shared/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/shared/ui/dialog"
+
+import { SettingsHeader } from "./settings-layout"
+
+const ENGINE_LABEL: Record<RunnerSummary["engines"][number], string> = {
+  codex: "Codex",
+  "claude-code": "Claude Code",
+}
+
+/** An open pairing, and how many runners there were before it (so the dialog sees the new one). */
+interface Pairing {
+  pairToken: string
+  expiresAt: number
+  before: number
+}
+
+/** How often the list re-checks which runners are online. */
+const POLL_MS = 5000
+
+/** Runners: the user's own computers, running CLI engine turns with their own logins and files. */
+export function RunnersPage() {
+  const { actions } = useHub()
+  const [runners, setRunners] = useState<RunnerSummary[] | null>(null)
+  const [pairing, setPairing] = useState<Pairing | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const reload = useCallback(async () => {
+    setRunners(await actions.listRunners())
+  }, [actions])
+
+  useEffect(() => {
+    void actions.listRunners().then(setRunners)
+
+    const timer = setInterval(() => void actions.listRunners().then(setRunners), POLL_MS)
+
+    return () => clearInterval(timer)
+  }, [actions])
+
+  async function onAdd() {
+    setError(null)
+
+    try {
+      const before = runners?.length ?? 0
+
+      setPairing({ ...(await actions.createRunnerPairing()), before })
+    } catch (cause) {
+      setError(errorMessage(cause, "Could not start pairing"))
+    }
+  }
+
+  async function onDelete(runner: RunnerSummary) {
+    if (!window.confirm(`Remove ${runner.name}? Its bots move back to the cloud sandbox.`)) return
+
+    await actions.deleteRunner(runner.id)
+    await reload()
+  }
+
+  return (
+    <>
+      <SettingsHeader
+        title="Runners"
+        description="Run Codex and Claude Code turns on your own computer, with its logins and files, instead of the cloud sandbox. Pick a runner per bot in its settings."
+        action={
+          <Button onClick={() => void onAdd()}>
+            <Plus aria-hidden="true" /> Add runner
+          </Button>
+        }
+      />
+      <div className="grid gap-3">
+        {runners === null ? (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        ) : runners.length === 0 ? (
+          <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+            No runners yet. Add one to run bots on this computer.
+          </p>
+        ) : (
+          <ul className="divide-y rounded-xl border">
+            {runners.map((runner) => (
+              <li key={runner.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                <span className="flex min-w-0 items-center gap-3">
+                  <Laptop className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="grid min-w-0 gap-0.5">
+                    <span className="flex items-center gap-2">
+                      <span className="truncate text-sm font-medium">{runner.name}</span>
+                      <span
+                        className={cn(
+                          "size-2 shrink-0 rounded-full",
+                          runner.online ? "bg-emerald-500" : "bg-muted-foreground/40",
+                        )}
+                        aria-hidden="true"
+                      />
+                      <span className="text-xs text-muted-foreground">
+                        {runner.online ? "Online" : "Offline"}
+                      </span>
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {runner.lastSeenAt
+                        ? `Last seen ${new Date(runner.lastSeenAt).toLocaleString()}`
+                        : "Never connected"}
+                    </span>
+                  </span>
+                </span>
+                <span className="flex flex-wrap items-center gap-2">
+                  {runner.engines.map((engine) => (
+                    <Badge key={engine} variant="secondary">
+                      {ENGINE_LABEL[engine]}
+                    </Badge>
+                  ))}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-muted-foreground hover:text-destructive"
+                    onClick={() => void onDelete(runner)}
+                  >
+                    Remove
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {error ? (
+          <p className="text-sm text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
+      <PairDialog
+        pairing={pairing}
+        paired={runners?.length ?? 0}
+        onClose={() => {
+          setPairing(null)
+          void reload()
+        }}
+      />
+    </>
+  )
+}
+
+/** The two commands that pair and start a runner, with the one-time token filled in. */
+function PairDialog({
+  pairing,
+  paired,
+  onClose,
+}: {
+  pairing: Pairing | null
+  paired: number
+  onClose: () => void
+}) {
+  const [copied, setCopied] = useState<string | null>(null)
+  const pairCommand = pairing
+    ? `bun run runner pair ${pairing.pairToken} --url ${window.location.origin}`
+    : ""
+  const commands = [pairCommand, "bun run runner"]
+
+  async function onCopy(command: string) {
+    await navigator.clipboard.writeText(command)
+    setCopied(command)
+  }
+
+  return (
+    <Dialog
+      open={pairing !== null}
+      onOpenChange={(next) => {
+        if (!next) {
+          setCopied(null)
+          onClose()
+        }
+      }}
+    >
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Add a runner</DialogTitle>
+          <DialogDescription>
+            In a terminal at the Kriyabot repo on the computer to add, run these. The token works
+            once, for 10 minutes. The runner uses that computer&apos;s Codex and Claude logins.
+          </DialogDescription>
+        </DialogHeader>
+        <ol className="grid gap-3">
+          {commands.map((command, index) => (
+            <li key={command} className="grid gap-1.5">
+              <span className="text-xs text-muted-foreground">
+                {index === 0 ? "1. Pair" : "2. Start (keep it running)"}
+              </span>
+              <div className="flex items-center gap-2">
+                <code className="min-w-0 flex-1 rounded-md border bg-muted px-3 py-2 text-xs break-all">
+                  {command}
+                </code>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="Copy command"
+                  onClick={() => void onCopy(command)}
+                >
+                  {copied === command ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ol>
+        <p className="flex items-center gap-2 text-xs text-muted-foreground">
+          {pairing && paired > pairing.before ? (
+            <>
+              <Check className="size-3.5 text-emerald-500" aria-hidden="true" /> Paired. Close this
+              and start it.
+            </>
+          ) : (
+            <>
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> Waiting for the
+              runner to pair…
+            </>
+          )}
+        </p>
+      </DialogContent>
+    </Dialog>
+  )
+}

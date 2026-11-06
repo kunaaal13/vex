@@ -1,7 +1,9 @@
 import { engineById, ENGINES } from "@kriyabot/engines/catalog"
 import { groupModels, locateModel, modelIdFor } from "@kriyabot/engines/model-groups"
 import type { Bot, ModelInfo } from "@kriyabot/protocol/hub-socket"
+import { RunnerEngine, type RunnerSummary } from "@kriyabot/protocol/runner"
 import { errorMessage } from "@kriyabot/shared/errors"
+import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
 import { CheckIcon, ChevronsUpDownIcon } from "lucide-react"
 import { useEffect, useState } from "react"
@@ -106,6 +108,9 @@ function ModelCombobox({
   )
 }
 
+/** The "Runs on" value for the cloud sandbox (runner ids are random base64url, never this). */
+const SANDBOX = "sandbox"
+
 /** Engine and model for one bot. Models come live from the provider (or the CLI) via the hub. */
 export function EnginePicker({ bot }: { bot: Bot }) {
   const { actions } = useHub()
@@ -114,6 +119,13 @@ export function EnginePicker({ bot }: { bot: Bot }) {
   const [list, setList] = useState<ModelList>({ status: "loading" })
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+  const [runnerId, setRunnerId] = useState(bot.runnerId)
+  const [runners, setRunners] = useState<RunnerSummary[]>([])
+  const onRunner = RunnerEngine.safeParse(engineId).success
+
+  useEffect(() => {
+    void actions.listRunners().then(setRunners)
+  }, [actions])
 
   useEffect(() => {
     let current = true
@@ -148,14 +160,22 @@ export function EnginePicker({ bot }: { bot: Bot }) {
     setError(null)
 
     try {
-      await actions.updateBot({ botId: bot.id, engineId, model })
+      await actions.updateBot({
+        botId: bot.id,
+        engineId,
+        model,
+        runnerId: onRunner ? runnerId : null,
+      })
       setSaved(true)
     } catch (cause) {
       setError(errorMessage(cause, "Could not save"))
     }
   }
 
-  const dirty = engineId !== bot.engineId || model !== bot.model
+  const dirty =
+    engineId !== bot.engineId ||
+    model !== bot.model ||
+    (onRunner ? runnerId : null) !== bot.runnerId
 
   return (
     <div className="grid gap-5">
@@ -174,6 +194,34 @@ export function EnginePicker({ bot }: { bot: Bot }) {
           </SelectContent>
         </Select>
       </div>
+
+      {onRunner ? (
+        <div className="grid gap-2">
+          <Label htmlFor="runs-on">Runs on</Label>
+          <Select
+            value={runnerId ?? SANDBOX}
+            onValueChange={(next) => setRunnerId(next === SANDBOX ? null : next)}
+          >
+            <SelectTrigger id="runs-on" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={SANDBOX}>Cloud sandbox</SelectItem>
+              {runners.map((runner) => (
+                <SelectItem key={runner.id} value={runner.id}>
+                  {runner.name} {runner.online ? "" : "(offline)"}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            A runner uses your own computer&apos;s login and files.{" "}
+            <Link to="/settings/runners" className="underline underline-offset-2">
+              Manage runners
+            </Link>
+          </p>
+        </div>
+      ) : null}
 
       <div className="grid gap-2">
         <Label>Model</Label>

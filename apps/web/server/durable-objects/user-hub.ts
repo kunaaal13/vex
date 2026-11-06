@@ -48,6 +48,7 @@ import {
   SetApiKeyInput,
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
+import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@kriyabot/protocol/runner"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { isNonEmptyString, isObject } from "@kriyabot/shared/guards"
 import { BUNDLED_SKILLS } from "@kriyabot/skills/bundled-skills"
@@ -128,6 +129,33 @@ export class UserHub extends Agent<Env> {
     }
 
     return status
+  }
+
+  // ── Local runners ─────────────────────────────────────────────────────
+
+  /**
+   * A pairing token for `bun run runner pair <token>`: the user id (so the Worker can route it)
+   * and a one-time code that works for 10 minutes.
+   */
+  @callable()
+  async createRunnerPairing(): Promise<{ pairToken: string; expiresAt: number }> {
+    const { code, expiresAt } = await this.env.RUNNER_HUB.getByName(this.name).createPairCode()
+
+    return { pairToken: `${this.name}.${code}`, expiresAt }
+  }
+
+  @callable()
+  listRunners(): Promise<RunnerSummary[]> {
+    return this.env.RUNNER_HUB.getByName(this.name).listRunners()
+  }
+
+  /** Forgets a runner; its bots move back to the cloud sandbox. */
+  @callable()
+  async deleteRunner(input: RunnerIdInput): Promise<void> {
+    const { runnerId } = RunnerIdInput.parse(input)
+
+    await this.env.RUNNER_HUB.getByName(this.name).deleteRunner(runnerId)
+    this.sql`UPDATE bots SET runner_id = NULL WHERE runner_id = ${runnerId}`
   }
 
   // ── Shared memory ─────────────────────────────────────────────────────
@@ -569,10 +597,21 @@ export class UserHub extends Agent<Env> {
   /** Asks the provider (or the CLI, in the sandbox) for an engine's models right now. Slow. */
   private async fetchModels(engine: EngineProfile): Promise<ModelInfo[]> {
     if (engine.kind === "cli") {
-      const listed = await this.env.SANDBOX.getByName(this.name).listModels(
-        engine.id,
-        await this.credentialsFor(engine.id),
-      )
+      // A cloud sign-in lists through the sandbox; without one, ask an online runner's CLI.
+      const credentials = await this.credentialsFor(engine.id).catch(() => null)
+      const hasLogin =
+        credentials !== null && Object.values(credentials).some((value) => Boolean(value))
+      const runnerEngine = RunnerEngine.safeParse(engine.id)
+      const runners = this.env.RUNNER_HUB.getByName(this.name)
+      const runnerId =
+        !hasLogin && runnerEngine.success ? await runners.onlineRunnerFor(runnerEngine.data) : null
+      const listed =
+        runnerId && runnerEngine.success
+          ? await runners.listModels(runnerId, runnerEngine.data)
+          : await this.env.SANDBOX.getByName(this.name).listModels(
+              engine.id,
+              await this.credentialsFor(engine.id),
+            )
 
       return UserHub.cliModelInfo(listed)
     }
@@ -738,7 +777,8 @@ export class UserHub extends Agent<Env> {
       role = ${patch.role ?? current.role},
       avatar = ${patch.avatar ?? current.avatar},
       engine_id = ${engine?.id ?? current.engineId},
-      model = ${model}
+      model = ${model},
+      runner_id = ${patch.runnerId === undefined ? current.runnerId : patch.runnerId}
       WHERE id = ${patch.botId}`
 
     const updated = this.getBot(patch.botId)

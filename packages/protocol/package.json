@@ -12,7 +12,8 @@
     "./bot-avatars": "./src/bot-avatars.ts",
     "./tool-catalog": "./src/tool-catalog.ts",
     "./routines": "./src/routines.ts",
-    "./triggers": "./src/triggers.ts"
+    "./triggers": "./src/triggers.ts",
+    "./runner": "./src/runner.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

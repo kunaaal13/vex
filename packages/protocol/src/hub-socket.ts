@@ -23,6 +23,8 @@ export const Bot = z.object({
   toolsOff: z.array(z.string()),
   /** Skills given to this bot on top of the global ones. */
   skillIds: z.array(z.int()),
+  /** For CLI engines: the local runner it runs on, or null for the cloud sandbox. */
+  runnerId: z.string().nullable(),
 })
 
 /** One MCP tool on one of the user's servers, as `Bot.toolsOff` lists it. */
@@ -47,6 +49,8 @@ export const UpdateBotInput = z.object({
   avatar: BotAvatarKind.optional(),
   engineId: z.string().min(1).optional(),
   model: z.string().trim().min(1).max(200).optional(),
+  /** null moves a CLI bot back to the cloud sandbox. */
+  runnerId: z.string().min(1).nullable().optional(),
 })
 
 export type UpdateBotInput = z.infer<typeof UpdateBotInput>

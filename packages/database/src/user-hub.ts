@@ -71,6 +71,8 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `CREATE TABLE seeded_skills (name TEXT PRIMARY KEY)`,
   // Shared memory: what every bot of this user knows about them (USER.md).
   `CREATE TABLE user_memory (path TEXT PRIMARY KEY, body TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
+  // Which of the user's local runners a CLI bot runs on; null means the cloud sandbox.
+  `ALTER TABLE bots ADD COLUMN runner_id TEXT`,
 ]
 
 export const BotRow = z.object({
@@ -81,6 +83,7 @@ export const BotRow = z.object({
   model: z.string(),
   created_at: z.int(),
   avatar: z.string(),
+  runner_id: z.string().nullable().default(null),
 })
 
 export type BotRow = z.infer<typeof BotRow>
@@ -103,6 +106,7 @@ export function toBot(
     mcpServerIds: [...mcpServerIds],
     toolsOff: [...toolsOff],
     skillIds: [...skillIds],
+    runnerId: row.runner_id,
   }
 }
 
