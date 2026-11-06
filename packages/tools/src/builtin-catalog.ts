@@ -109,3 +109,35 @@ export const USER_MEMORY_WRITE: ToolDef = {
   actionClass: "user-memory",
   origin: { kind: "builtin" },
 }
+
+/** How many bots deep one request may go (A asks B asks C …) before `message_bot` refuses. */
+export const BOT_HOPS_MAX = 6
+
+/**
+ * Asks another of the user's bots and waits for its answer. The other bot replies in a background
+ * turn (it reads; anything needing the user's OK is skipped). Built per turn: the description
+ * lists the bots this one may ask.
+ */
+export function messageBotTool(others: readonly { name: string; role: string }[]): ToolDef {
+  const roster = others
+    .map((bot) => `- ${bot.name}: ${bot.role.replaceAll(/\s+/g, " ").slice(0, 120)}`)
+    .join("\n")
+
+  return {
+    name: "message_bot",
+    description: `Ask another of the user's bots something and get its answer. Use when the task fits another bot's role better. The other bots:\n${roster}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        bot: { type: "string", description: "The other bot's name" },
+        message: { type: "string", description: "What to ask or tell it, self-contained" },
+      },
+      required: ["bot", "message"],
+      additionalProperties: false,
+    },
+    effect: "read",
+    actionClass: "bots",
+    defaultMode: "allow",
+    origin: { kind: "builtin" },
+  }
+}

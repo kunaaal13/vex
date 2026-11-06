@@ -1,4 +1,4 @@
-import { parseBotAgentName } from "@kriyabot/auth/access"
+import { botAgentName, parseBotAgentName } from "@kriyabot/auth/access"
 import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@kriyabot/auth/turn-token"
 import { describeToolInput } from "@kriyabot/chat/cards"
 import {
@@ -117,6 +117,8 @@ import {
   MEMORY_FILE,
   SKILL_READ,
   SKILL_SAVE,
+  BOT_HOPS_MAX,
+  messageBotTool,
   USER_MEMORY_WRITE,
 } from "@kriyabot/tools/builtin-catalog"
 import { runBuiltin } from "@kriyabot/tools/builtin-tools"
@@ -199,6 +201,8 @@ interface TurnTools {
   defs: ReadonlyMap<string, ToolDef>
   /** The bot's skills this turn, by name, for `skill_read` and the CLI's skill files. */
   skills: ReadonlyMap<string, SkillDoc>
+  /** How many bots deep this turn is (0 for the user's own message), for `message_bot`'s cap. */
+  hops: number
   /** Skills loaded with `skill_read` this turn. CLI engines load skills from files, untracked. */
   skillsRead: Set<string> | null
   background: boolean
@@ -469,6 +473,8 @@ export class BotAgent extends Agent<Env> {
     label: string
     /** Skip the push when the reply says nothing worth telling (a quiet check-in). */
     quiet?: (reply: string) => boolean
+    /** Bots deep, when another bot asked. */
+    hops?: number
   }): Promise<string | null> {
     const { threadId, clientId, label } = input
 
@@ -485,7 +491,7 @@ export class BotAgent extends Agent<Env> {
     })
     this.publishThreads()
 
-    await this.runTurn(threadId, turnId, true)
+    await this.runTurn(threadId, turnId, true, input.hops ?? 0)
 
     const reply = threadMessages(this.ctx.storage, threadId)
       .filter((message) => message.turnId === turnId && message.role === "assistant")
@@ -612,6 +618,36 @@ export class BotAgent extends Agent<Env> {
     )
 
     return 202
+  }
+
+  // ── Bot to bot ────────────────────────────────────────────────────────
+
+  /**
+   * Another bot of the same user asks this one something (DO RPC from its `message_bot`). The
+   * question runs as a background turn in a chat for that bot, and the answer is returned. Null
+   * when that chat is still busy.
+   */
+  async botMessage(
+    from: { id: number; name: string },
+    text: string,
+    requestId: string,
+    hops: number,
+  ): Promise<string | null> {
+    const title = `Bot · ${from.name}`
+    const existing = listThreads(this.ctx.storage).find((thread) => thread.title === title)
+    const threadId = existing?.id ?? createThread(this.ctx.storage, Date.now())
+
+    if (!existing) renameThread(this.ctx.storage, threadId, title)
+
+    return this.backgroundTurn({
+      threadId,
+      text: `${from.name} (another of the user's bots) asks:\n\n${text}`,
+      clientId: `bot:${from.id}:${requestId}`,
+      label: title,
+      hops,
+      // The asking bot reports back to the user; this one stays quiet.
+      quiet: () => true,
+    })
   }
 
   // ── Memory ────────────────────────────────────────────────────────────
@@ -1006,6 +1042,37 @@ export class BotAgent extends Agent<Env> {
       return { ok: true, output: `Saved the skill ${saved.name} and gave it to this bot.` }
     }
 
+    if (def.name === "message_bot") {
+      const target = hasKey(call.input, "bot") && isString(call.input.bot) ? call.input.bot : ""
+      const message =
+        hasKey(call.input, "message") && isString(call.input.message) ? call.input.message : ""
+      const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
+      const bots = await hub.listBots()
+      const to = bots.find(
+        (bot) => bot.id !== turn.botId && bot.name.toLowerCase() === target.trim().toLowerCase(),
+      )
+      const from = bots.find((bot) => bot.id === turn.botId)
+
+      if (!to || !from) {
+        return {
+          ok: false,
+          output: `No other bot named ${target}. Bots: ${bots.map((bot) => bot.name).join(", ")}`,
+        }
+      }
+
+      const other = await getAgentByName(this.env.BOT_AGENT, botAgentName(turn.userId, to.id))
+      const reply = await other.botMessage(
+        { id: from.id, name: from.name },
+        message,
+        `${turn.turnId}:${call.callId}`,
+        turn.hops + 1,
+      )
+
+      return reply === null
+        ? { ok: false, output: `${to.name} is busy answering ${from.name}; try again shortly.` }
+        : { ok: true, output: reply || `${to.name} gave no answer.` }
+    }
+
     if (def.name === USER_MEMORY_WRITE.name) {
       const content =
         hasKey(call.input, "content") && isString(call.input.content) ? call.input.content : ""
@@ -1198,8 +1265,16 @@ export class BotAgent extends Agent<Env> {
     }
   }
 
-  /** `background`: nobody is waiting (a routine), so asks become blocks except reads. */
-  private async runTurn(threadId: number, turnId: number, background = false): Promise<void> {
+  /**
+   * `background`: nobody is waiting (a routine), so asks become blocks except reads. `hops`: how
+   * many bots deep this turn is.
+   */
+  private async runTurn(
+    threadId: number,
+    turnId: number,
+    background = false,
+    hops = 0,
+  ): Promise<void> {
     let outcome: "done" | "error" = "error"
 
     try {
@@ -1215,11 +1290,13 @@ export class BotAgent extends Agent<Env> {
 
       const apiKey = profile.keyProvider ? await hub.getApiKey(profile.keyProvider) : null
       const skills = await hub.skillsForBot(owner.botId)
+      const others = (await hub.listBots()).filter((other) => other.id !== owner.botId)
       const tools = [
         ...BUILTIN_TOOLS,
         ...(skills.length > 0 ? [SKILL_READ] : []),
         SKILL_SAVE,
         USER_MEMORY_WRITE,
+        ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),
         ...ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId))),
       ]
       const userMemory = (await hub.getUserMemory()).body
@@ -1241,6 +1318,7 @@ export class BotAgent extends Agent<Env> {
         defs: new Map(tools.map((def) => [def.name, def])),
         skills: new Map(skills.map((skill) => [skill.name, skill])),
         skillsRead: profile.protocol === "acp" ? null : new Set(),
+        hops,
         background,
         calls: [],
         declined: new Set(),
