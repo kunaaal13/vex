@@ -30,6 +30,7 @@ import {
   turnOfClientId,
 } from "@kriyabot/chat/event-store"
 import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
+import type { RoutineRow } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import type { AcpBridge } from "@kriyabot/engines/acp-client"
 import {
@@ -44,7 +45,7 @@ import { cleanTitle, titlePrompt } from "@kriyabot/engines/chat-titles"
 import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import { runEngine } from "@kriyabot/engines/run-engine"
 import { generateTitle } from "@kriyabot/engines/title-gen"
-import { approvalNotice } from "@kriyabot/notify/push-messages"
+import { approvalNotice, routineNotice } from "@kriyabot/notify/push-messages"
 import {
   AnswerInput,
   SendInput,
@@ -59,7 +60,26 @@ import {
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import type { CardDecision, EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
+import {
+  type Routine,
+  RoutineIdInput,
+  RoutineSchedule,
+  SaveRoutineInput,
+  SetRoutinePausedInput,
+} from "@kriyabot/protocol/routines"
 import { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import {
+  deleteRoutine,
+  insertRoutine,
+  markRoutineRun,
+  routineRow,
+  routineRows,
+  setRoutineNext,
+  setRoutinePaused,
+  toRoutine,
+  updateRoutine,
+} from "@kriyabot/routines/routine-store"
+import { isTimezone, nextRunAt } from "@kriyabot/routines/schedule"
 import { decide } from "@kriyabot/rules/decide"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { hasKey, isString } from "@kriyabot/shared/guards"
@@ -154,6 +174,167 @@ export class BotAgent extends Agent<Env> {
     }
 
     for (const record of interruptOpenTurns(this.ctx.storage, Date.now())) this.publish(record)
+  }
+
+  // ── Routines ──────────────────────────────────────────────────────────
+
+  @callable()
+  listRoutines(): Routine[] {
+    const botId = this.botId()
+
+    return routineRows(this.ctx.storage).map((row) => toRoutine(row, botId))
+  }
+
+  /** Creates a routine (with its own chat) or changes one, and schedules its next run. */
+  @callable()
+  async saveRoutine(input: SaveRoutineInput): Promise<Routine> {
+    const routine = SaveRoutineInput.parse(input)
+
+    if (!isTimezone(routine.timezone)) throw socketError("invalid_input", "Unknown timezone")
+
+    const now = Date.now()
+    const nextAt = nextRunAt(routine.schedule, routine.timezone, now)
+    const title = `Routine · ${routine.name}`
+    let id = routine.id
+
+    if (id === undefined) {
+      const threadId = createThread(this.ctx.storage, now)
+
+      renameThread(this.ctx.storage, threadId, title)
+      id = insertRoutine(this.ctx.storage, routine, threadId, nextAt, now)
+    } else {
+      const row = routineRow(this.ctx.storage, id)
+
+      if (!row) throw socketError("not_found", "No such routine")
+
+      updateRoutine(this.ctx.storage, id, routine, nextAt)
+      renameThread(this.ctx.storage, row.thread_id, title)
+    }
+
+    await this.schedule(new Date(nextAt), "runRoutine", { id, at: nextAt })
+    this.publishThreads()
+
+    return this.routine(id)
+  }
+
+  @callable()
+  async setRoutinePaused(input: SetRoutinePausedInput): Promise<Routine> {
+    const { id, paused } = SetRoutinePausedInput.parse(input)
+    const row = routineRow(this.ctx.storage, id)
+
+    if (!row) throw socketError("not_found", "No such routine")
+
+    setRoutinePaused(this.ctx.storage, id, paused)
+
+    if (!paused) {
+      const nextAt = nextRunAt(
+        RoutineSchedule.parse(JSON.parse(row.schedule)),
+        row.timezone,
+        Date.now(),
+      )
+
+      setRoutineNext(this.ctx.storage, id, nextAt)
+      await this.schedule(new Date(nextAt), "runRoutine", { id, at: nextAt })
+    }
+
+    return this.routine(id)
+  }
+
+  /** Deletes a routine; its chat stays, with its past runs. */
+  @callable()
+  deleteRoutine(input: RoutineIdInput): void {
+    const { id } = RoutineIdInput.parse(input)
+
+    deleteRoutine(this.ctx.storage, id)
+  }
+
+  /** Runs a routine now, outside its schedule. Returns the chat it runs in. */
+  @callable()
+  runRoutineNow(input: RoutineIdInput): { threadId: number } {
+    const { id } = RoutineIdInput.parse(input)
+    const row = routineRow(this.ctx.storage, id)
+
+    if (!row) throw socketError("not_found", "No such routine")
+
+    if (openTurnOf(this.ctx.storage, row.thread_id)) {
+      throw socketError("busy", "This routine is already running")
+    }
+
+    this.ctx.waitUntil(this.fireRoutine(row, Date.now()))
+
+    return { threadId: row.thread_id }
+  }
+
+  /**
+   * Scheduled: one run of a routine. An alarm whose `at` is no longer the routine's `next_at` (it was
+   * edited, paused or deleted since) does nothing. The next run is scheduled before this one starts.
+   */
+  async runRoutine(payload: { id: number; at: number }): Promise<void> {
+    const row = routineRow(this.ctx.storage, payload.id)
+
+    if (!row || row.paused === 1 || row.next_at !== payload.at) return
+
+    const nextAt = nextRunAt(
+      RoutineSchedule.parse(JSON.parse(row.schedule)),
+      row.timezone,
+      Math.max(Date.now(), payload.at),
+    )
+
+    setRoutineNext(this.ctx.storage, row.id, nextAt)
+    await this.schedule(new Date(nextAt), "runRoutine", { id: row.id, at: nextAt })
+
+    // The previous run is still going: skip this one rather than queue behind it.
+    if (openTurnOf(this.ctx.storage, row.thread_id)) return
+
+    await this.fireRoutine(row, payload.at)
+  }
+
+  /** Posts the routine's prompt into its chat and runs it as a background turn. */
+  private async fireRoutine(row: RoutineRow, at: number): Promise<void> {
+    const turnId = startTurn(this.ctx.storage, row.thread_id, Date.now())
+
+    this.append(row.thread_id, turnId, {
+      type: "user_msg",
+      text: row.prompt,
+      clientId: `routine:${row.id}:${at}`,
+    })
+    markRoutineRun(this.ctx.storage, row.id, Date.now())
+    this.publishThreads()
+
+    await this.runTurn(row.thread_id, turnId, true)
+
+    // Nobody watched it run: send the start of the reply as a push.
+    if ([...this.getConnections()].length === 0) {
+      const owner = parseBotAgentName(this.name)
+      const hub = owner ? await getAgentByName(this.env.USER_HUB, owner.userId) : null
+      const bot = owner && hub ? await hub.getBot(owner.botId) : null
+      const reply = threadMessages(this.ctx.storage, row.thread_id)
+        .filter((message) => message.turnId === turnId && message.role === "assistant")
+        .map((message) => message.text)
+        .join(" ")
+
+      if (bot && hub) {
+        await hub
+          .notify(routineNotice(bot, { name: row.name, threadId: row.thread_id }, reply))
+          .catch(() => undefined)
+      }
+    }
+  }
+
+  private routine(id: number): Routine {
+    const row = routineRow(this.ctx.storage, id)
+
+    if (!row) throw socketError("not_found", "No such routine")
+
+    return toRoutine(row, this.botId())
+  }
+
+  private botId(): number {
+    const owner = parseBotAgentName(this.name)
+
+    if (!owner) throw new Error(`Malformed bot name: ${this.name}`)
+
+    return owner.botId
   }
 
   // ── Chats ─────────────────────────────────────────────────────────────
@@ -674,7 +855,8 @@ export class BotAgent extends Agent<Env> {
     }
   }
 
-  private async runTurn(threadId: number, turnId: number): Promise<void> {
+  /** `background`: nobody is waiting (a routine), so asks become blocks except reads. */
+  private async runTurn(threadId: number, turnId: number, background = false): Promise<void> {
     let outcome: "done" | "error" = "error"
 
     try {
@@ -713,7 +895,7 @@ export class BotAgent extends Agent<Env> {
         defs: new Map(tools.map((def) => [def.name, def])),
         skills: new Map(skills.map((skill) => [skill.name, skill])),
         skillsRead: profile.protocol === "acp" ? null : new Set(),
-        background: false,
+        background,
         calls: [],
         declined: new Set(),
       }

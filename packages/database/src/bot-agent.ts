@@ -73,6 +73,19 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   // Where a chat's title came from: 'auto' (first message), 'model' (named after the first reply)
   // or 'user' (renamed). Only an 'auto' title is replaced by a model's.
   `ALTER TABLE threads ADD COLUMN title_source TEXT`,
+  // Prompts the bot runs on a schedule, each into its own chat. schedule is a RoutineSchedule (JSON).
+  `CREATE TABLE routines (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    schedule TEXT NOT NULL,
+    timezone TEXT NOT NULL,
+    paused INTEGER NOT NULL DEFAULT 0,
+    thread_id INTEGER NOT NULL REFERENCES threads(id),
+    next_at INTEGER,
+    last_run_at INTEGER,
+    created_at INTEGER NOT NULL
+  )`,
 ]
 
 export const ThreadRow = z.object({
@@ -152,3 +165,18 @@ export const MemoryRow = z.object({
 })
 
 export type MemoryRow = z.infer<typeof MemoryRow>
+
+export const RoutineRow = z.object({
+  id: z.int(),
+  name: z.string(),
+  prompt: z.string(),
+  schedule: z.string(),
+  timezone: z.string(),
+  paused: z.union([z.literal(0), z.literal(1)]),
+  thread_id: z.int(),
+  next_at: z.int().nullable(),
+  last_run_at: z.int().nullable(),
+  created_at: z.int(),
+})
+
+export type RoutineRow = z.infer<typeof RoutineRow>

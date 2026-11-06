@@ -1,0 +1,119 @@
+import type { RoutineSchedule } from "@kriyabot/protocol/routines"
+
+/**
+ * Routine timing, pure: the next run after a moment, read in the routine's timezone (DST
+ * included, via `Intl`). No clock reads; callers pass `after`.
+ */
+
+const HOUR_MS = 60 * 60_000
+const DAY_MS = 24 * HOUR_MS
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+interface ZonedDate {
+  year: number
+  month: number
+  day: number
+  hour: number
+  minute: number
+  weekday: number
+}
+
+/** The calendar date and time `ms` shows on a clock in `timezone`. */
+function zoned(ms: number, timezone: string): ZonedDate {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    weekday: "short",
+  }).formatToParts(ms)
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((entry) => entry.type === type)?.value ?? ""
+
+  return {
+    year: Number(part("year")),
+    month: Number(part("month")),
+    day: Number(part("day")),
+    hour: Number(part("hour")),
+    minute: Number(part("minute")),
+    weekday: WEEKDAYS.indexOf(part("weekday") as (typeof WEEKDAYS)[number]),
+  }
+}
+
+/** How far `timezone` is ahead of UTC at `ms`, in ms. */
+function offsetAt(ms: number, timezone: string): number {
+  const local = zoned(ms, timezone)
+
+  return (
+    Date.UTC(local.year, local.month - 1, local.day, local.hour, local.minute) -
+    Math.floor(ms / 60_000) * 60_000
+  )
+}
+
+/** The moment a clock in `timezone` shows this date and time. */
+function fromZoned(date: Omit<ZonedDate, "weekday">, timezone: string): number {
+  const guess = Date.UTC(date.year, date.month - 1, date.day, date.hour, date.minute)
+  const first = guess - offsetAt(guess, timezone)
+  // Across a DST change the offset at the answer can differ from the guess's: correct once.
+  const corrected = guess - offsetAt(first, timezone)
+
+  return corrected
+}
+
+/** Whether `timezone` is one `Intl` knows. */
+export function isTimezone(timezone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: timezone })
+
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The first run strictly after `after` (epoch ms). */
+export function nextRunAt(schedule: RoutineSchedule, timezone: string, after: number): number {
+  if (schedule.kind === "every") return after + schedule.hours * HOUR_MS
+
+  const [hour = 0, minute = 0] = schedule.time.split(":").map(Number)
+
+  // Walk forward day by day (eight covers any weekly gap) until a matching day's time is ahead.
+  for (let offset = 0; offset <= 8; offset++) {
+    const day = zoned(after + offset * DAY_MS, timezone)
+    const fits =
+      schedule.kind === "daily" ||
+      (schedule.kind === "weekdays" && day.weekday >= 1 && day.weekday <= 5) ||
+      (schedule.kind === "weekly" && day.weekday === schedule.day)
+    const at = fromZoned({ year: day.year, month: day.month, day: day.day, hour, minute }, timezone)
+
+    if (fits && at > after) return at
+  }
+
+  throw new Error("No run found in the next eight days")
+}
+
+/** "Every day at 09:00", "Weekdays at 18:30", "Mondays at 08:00", "Every 4 hours". */
+export function describeSchedule(schedule: RoutineSchedule): string {
+  switch (schedule.kind) {
+    case "daily": {
+      return `Every day at ${schedule.time}`
+    }
+
+    case "weekdays": {
+      return `Weekdays at ${schedule.time}`
+    }
+
+    case "weekly": {
+      return `${DAY_NAMES[schedule.day]}s at ${schedule.time}`
+    }
+
+    case "every": {
+      return schedule.hours === 1 ? "Every hour" : `Every ${schedule.hours} hours`
+    }
+  }
+}

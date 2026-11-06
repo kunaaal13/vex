@@ -29,3 +29,19 @@ export const TEST_NOTICE: PushNotice = {
   url: "/settings/notifications",
   tag: "test",
 }
+
+/** A routine ran while nobody had its chat open: the start of its reply. */
+export function routineNotice(
+  bot: { id: number; name: string },
+  routine: { name: string; threadId: number },
+  reply: string,
+): PushNotice {
+  const text = reply.replaceAll(/\s+/g, " ").trim()
+
+  return {
+    title: `${bot.name} · ${routine.name}`,
+    body: text.length > 160 ? `${text.slice(0, 159)}…` : text || "Finished.",
+    url: `/bots/${bot.id}?thread=${routine.threadId}`,
+    tag: `routine-${bot.id}-${routine.threadId}`,
+  }
+}

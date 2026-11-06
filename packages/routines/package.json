@@ -1,0 +1,19 @@
+{
+  "name": "@kriyabot/routines",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./schedule": "./src/schedule.ts",
+    "./routine-store": "./src/routine-store.ts"
+  },
+  "scripts": {
+    "typecheck": "tsgo --noEmit"
+  },
+  "dependencies": {
+    "@kriyabot/database": "workspace:*",
+    "@kriyabot/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261106.1"
+  }
+}

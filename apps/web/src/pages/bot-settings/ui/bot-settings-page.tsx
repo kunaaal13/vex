@@ -17,6 +17,7 @@ import { Textarea } from "@/shared/ui/textarea"
 
 import { BotSkills } from "./bot-skills"
 import { EnginePicker } from "./engine-picker"
+import { RoutinesCard } from "./routines-card"
 import { ToolAccess } from "./tool-access"
 
 /** One bot's edit page: profile, engine and model, tools, and deleting it. */
@@ -79,6 +80,19 @@ export function BotSettingsPage({ userId, botId }: { userId: string; botId: numb
           </CardHeader>
           <CardContent>
             <ToolAccess userId={userId} bot={bot} />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Routines</CardTitle>
+            <CardDescription>
+              Prompts this bot runs on a schedule, each in its own chat. You get a notification when
+              one finishes while you are away.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <RoutinesCard userId={userId} bot={bot} />
           </CardContent>
         </Card>
 

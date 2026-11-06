@@ -22,6 +22,7 @@
         "@kriyabot/engines": "workspace:*",
         "@kriyabot/notify": "workspace:*",
         "@kriyabot/protocol": "workspace:*",
+        "@kriyabot/routines": "workspace:*",
         "@kriyabot/rules": "workspace:*",
         "@kriyabot/shared": "workspace:*",
         "@kriyabot/skills": "workspace:*",
@@ -132,6 +133,16 @@
       "dependencies": {
         "@kriyabot/shared": "workspace:*",
         "zod": "^4.6.7",
+      },
+    },
+    "packages/routines": {
+      "name": "@kriyabot/routines",
+      "dependencies": {
+        "@kriyabot/database": "workspace:*",
+        "@kriyabot/protocol": "workspace:*",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "^5.20261106.1",
       },
     },
     "packages/rules": {
@@ -477,6 +488,8 @@
     "@kriyabot/notify": ["@kriyabot/notify@workspace:packages/notify"],
 
     "@kriyabot/protocol": ["@kriyabot/protocol@workspace:packages/protocol"],
+
+    "@kriyabot/routines": ["@kriyabot/routines@workspace:packages/routines"],
 
     "@kriyabot/rules": ["@kriyabot/rules@workspace:packages/rules"],
 

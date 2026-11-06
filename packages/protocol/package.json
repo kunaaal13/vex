@@ -10,7 +10,8 @@
     "./turn-input": "./src/turn-input.ts",
     "./hub-socket": "./src/hub-socket.ts",
     "./bot-avatars": "./src/bot-avatars.ts",
-    "./tool-catalog": "./src/tool-catalog.ts"
+    "./tool-catalog": "./src/tool-catalog.ts",
+    "./routines": "./src/routines.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"
