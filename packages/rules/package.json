@@ -1,0 +1,14 @@
+{
+  "name": "@kriyabot/rules",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./decide": "./src/decide.ts"
+  },
+  "scripts": {
+    "typecheck": "tsgo --noEmit"
+  },
+  "dependencies": {
+    "@kriyabot/protocol": "workspace:*"
+  }
+}

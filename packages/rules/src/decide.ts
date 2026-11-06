@@ -1,0 +1,31 @@
+import type { ToolDef, ToolEffect } from "@kriyabot/protocol/tool-catalog"
+
+export type RuleMode = "allow" | "ask" | "block"
+
+/** What happens without a saved rule: reading runs, anything that changes the world asks first. */
+export const DEFAULT_MODES: Readonly<Record<ToolEffect, RuleMode>> = {
+  read: "allow",
+  write: "ask",
+  destructive: "ask",
+}
+
+export interface DecideContext {
+  /** Routines, check-ins, email and webhooks: nobody is watching to answer a card. */
+  background: boolean
+}
+
+/**
+ * The single rule check for every tool call. A saved rule for the tool's action class wins over
+ * the effect default. In the background, "ask" becomes "block" unless the tool only reads.
+ */
+export function decide(
+  rules: ReadonlyMap<string, RuleMode>,
+  tool: Pick<ToolDef, "actionClass" | "effect">,
+  context: DecideContext,
+): RuleMode {
+  const mode = rules.get(tool.actionClass) ?? DEFAULT_MODES[tool.effect]
+
+  if (mode !== "ask" || !context.background) return mode
+
+  return tool.effect === "read" ? "allow" : "block"
+}

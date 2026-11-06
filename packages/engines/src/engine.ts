@@ -1,5 +1,19 @@
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
+import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import type { TurnInput } from "@kriyabot/protocol/turn-input"
+
+/** One tool call as the engine hands it over; the caller logs, gates and runs it. */
+export interface ToolCallRequest {
+  callId: string
+  name: string
+  input: unknown
+}
+
+/** What the model sees back from a tool call. */
+export interface ToolCallOutcome {
+  ok: boolean
+  output: string
+}
 
 /** One turn asked of an engine. */
 export interface EngineRequest {
@@ -10,7 +24,13 @@ export interface EngineRequest {
   signal?: AbortSignal
   /** Tags the request in AI Gateway logs (userId, botId, turnId). */
   metadata?: Record<string, string>
+  /** Tools the model may call this turn, and how to run one. Both or neither. */
+  tools?: readonly ToolDef[]
+  runTool?: (call: ToolCallRequest) => Promise<ToolCallOutcome>
 }
+
+/** The most model ↔ tool round trips one turn may take. */
+export const MAX_STEPS = 40
 
 /** The bindings engines may use; the Worker's `Env` provides them. */
 export interface EngineDeps {

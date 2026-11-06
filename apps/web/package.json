@@ -22,6 +22,7 @@
     "@kriyabot/database": "workspace:*",
     "@kriyabot/engines": "workspace:*",
     "@kriyabot/protocol": "workspace:*",
+    "@kriyabot/rules": "workspace:*",
     "@kriyabot/shared": "workspace:*",
     "@kriyabot/tools": "workspace:*",
     "@kriyabot/vault": "workspace:*",

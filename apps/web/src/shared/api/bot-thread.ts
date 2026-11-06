@@ -1,5 +1,7 @@
+import { type ApprovalCard, reduceCards } from "@kriyabot/chat/cards"
 import { type ChatMessage, reduce } from "@kriyabot/chat/messages"
-import { ServerMessage } from "@kriyabot/protocol/bot-socket"
+import { reduceToolCalls, type ToolCallView } from "@kriyabot/chat/tool-calls"
+import { type AnswerInput, ServerMessage } from "@kriyabot/protocol/bot-socket"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
 import { useAgent } from "agents/react"
 import { useCallback, useRef, useState } from "react"
@@ -14,12 +16,32 @@ function parseServerMessage(data: unknown): ServerMessage | null {
   }
 }
 
+/** Everything the chat shows, folded from the same events the server stores. */
+export interface ThreadView {
+  messages: ChatMessage[]
+  cards: ApprovalCard[]
+  toolCalls: ToolCallView[]
+  /** A turn is running: its last event is not `done` or `error`. */
+  running: boolean
+}
+
+const EMPTY: ThreadView = { messages: [], cards: [], toolCalls: [], running: false }
+
+function fold(view: ThreadView, record: EventRecord): ThreadView {
+  return {
+    messages: reduce(view.messages, record),
+    cards: reduceCards(view.cards, record),
+    toolCalls: reduceToolCalls(view.toolCalls, record),
+    running: record.event.type !== "done" && record.event.type !== "error",
+  }
+}
+
 /**
  * One bot thread, live. On every (re)connect it replays events after the last one it applied,
  * buffering live broadcasts until the replay lands, so nothing is missed or applied twice.
  */
 export function useBotThread(userId: string, botId: number, threadId: number) {
-  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [view, setView] = useState<ThreadView>(EMPTY)
   const [error, setError] = useState<string | null>(null)
 
   const lastSeq = useRef(0)
@@ -33,7 +55,7 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
 
     lastSeq.current = fresh.at(-1)?.seq ?? lastSeq.current
 
-    setMessages((current) => fresh.reduce(reduce, current))
+    setView((current) => fresh.reduce(fold, current))
   }, [])
 
   const bot = useAgent({
@@ -81,7 +103,16 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
     [bot, threadId],
   )
 
-  const busy = messages.at(-1)?.status === "streaming" || messages.at(-1)?.role === "user"
+  const answer = useCallback(
+    async (input: AnswerInput) => {
+      try {
+        await bot.call("answer", [input])
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not answer")
+      }
+    },
+    [bot],
+  )
 
-  return { messages, error, send, busy }
+  return { ...view, error, send, answer, busy: view.running }
 }

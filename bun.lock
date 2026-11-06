@@ -21,6 +21,7 @@
         "@kriyabot/database": "workspace:*",
         "@kriyabot/engines": "workspace:*",
         "@kriyabot/protocol": "workspace:*",
+        "@kriyabot/rules": "workspace:*",
         "@kriyabot/shared": "workspace:*",
         "@kriyabot/tools": "workspace:*",
         "@kriyabot/vault": "workspace:*",
@@ -113,6 +114,12 @@
       "name": "@kriyabot/protocol",
       "dependencies": {
         "zod": "^4.6.7",
+      },
+    },
+    "packages/rules": {
+      "name": "@kriyabot/rules",
+      "dependencies": {
+        "@kriyabot/protocol": "workspace:*",
       },
     },
     "packages/shared": {
@@ -432,6 +439,8 @@
     "@kriyabot/engines": ["@kriyabot/engines@workspace:packages/engines"],
 
     "@kriyabot/protocol": ["@kriyabot/protocol@workspace:packages/protocol"],
+
+    "@kriyabot/rules": ["@kriyabot/rules@workspace:packages/rules"],
 
     "@kriyabot/shared": ["@kriyabot/shared@workspace:packages/shared"],
 

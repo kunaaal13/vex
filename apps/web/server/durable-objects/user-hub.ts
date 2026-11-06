@@ -21,7 +21,9 @@ import {
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import { isObject } from "@kriyabot/shared/guards"
 import { mcpToolDefs } from "@kriyabot/tools/mcp-catalog"
+import { mcpResultText, type ToolResultText } from "@kriyabot/tools/mcp-results"
 import { open, seal } from "@kriyabot/vault/sealing"
 import { deriveUserKey } from "@kriyabot/vault/user-key"
 import { Agent, callable, getAgentByName } from "agents"
@@ -114,28 +116,40 @@ export class UserHub extends Agent<Env> {
     }>`SELECT server_id FROM bot_mcp_servers WHERE bot_id = ${botId}`.map((row) => row.server_id)
   }
 
-  /** The MCP tool rows a bot may call this turn. DO RPC for the bot's own BotAgent. */
-  async toolsForBot(botId: number): Promise<ToolDef[]> {
+  /**
+   * The MCP tool rows a bot may call this turn, as JSON (`ToolDef[]`): their schemas are free-form,
+   * so the BotAgent parses them at its edge. DO RPC for the bot's own BotAgent.
+   */
+  async toolsForBot(botId: number): Promise<string> {
     await this.mcp.waitForConnections({ timeout: 10_000 })
 
     const state = this.getMcpServers()
     const names = new Map(Object.entries(state.servers).map(([id, server]) => [id, server.name]))
 
-    return mcpToolDefs(state.tools, names, new Set(this.serverIdsOf(botId)))
+    const defs: ToolDef[] = mcpToolDefs(state.tools, names, new Set(this.serverIdsOf(botId)))
+
+    return JSON.stringify(defs)
   }
 
   /** Runs one MCP tool for a bot, after checking the bot may use that server. DO RPC only. */
   async callMcpTool(
     botId: number,
-    call: { serverId: string; toolName: string; args: Record<string, unknown> },
-  ): Promise<unknown> {
+    call: { serverId: string; toolName: string; argsJson: string },
+  ): Promise<ToolResultText> {
     if (!this.serverIdsOf(botId).includes(call.serverId)) {
       throw new Error("This bot is not allowed to use that server")
     }
 
     await this.mcp.waitForConnections({ timeout: 10_000 })
 
-    return this.mcp.callTool({ serverId: call.serverId, name: call.toolName, arguments: call.args })
+    const args: unknown = JSON.parse(call.argsJson)
+    const result = await this.mcp.callTool({
+      serverId: call.serverId,
+      name: call.toolName,
+      arguments: isObject(args) ? args : {},
+    })
+
+    return mcpResultText(result)
   }
 
   /** This user's sealing key, derived from MASTER_KEY once per instance. */

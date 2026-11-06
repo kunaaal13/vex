@@ -22,6 +22,26 @@ export const SubscribeInput = z.object({
 
 export type SubscribeInput = z.infer<typeof SubscribeInput>
 
+/** Settle an open approval card. */
+export const AnswerInput = z.object({
+  cardId: z.string().min(1),
+  decision: z.enum(["allow", "deny", "always"]),
+})
+
+export type AnswerInput = z.infer<typeof AnswerInput>
+
+export const RuleMode = z.enum(["allow", "ask", "block"])
+
+export type RuleMode = z.infer<typeof RuleMode>
+
+/** Save a rule for an action class (`mcp:<server>`, …); `null` removes it, back to the default. */
+export const SetRuleInput = z.object({
+  actionClass: z.string().min(1).max(100),
+  mode: RuleMode.nullable(),
+})
+
+export type SetRuleInput = z.infer<typeof SetRuleInput>
+
 export const SocketErrorCode = z.enum(["busy", "invalid_input", "not_found", "engine_failed"])
 
 export type SocketErrorCode = z.infer<typeof SocketErrorCode>

@@ -11,6 +11,7 @@ import { Button } from "@/shared/ui/button"
 import { Textarea } from "@/shared/ui/textarea"
 
 import { EnginePicker } from "./engine-picker"
+import { ApprovalCardView, ToolChip } from "./timeline-items"
 import { ToolAccess } from "./tool-access"
 
 /** What the bot's face shows, read off the newest message. */
@@ -52,15 +53,45 @@ function Bubble({ message }: { message: ChatMessage }) {
 }
 
 export function ChatPage({ user, botId }: { user: SessionUser; botId: number }) {
-  const { messages, error, send, busy } = useBotThread(user.id, botId, THREAD_ID)
+  const { messages, cards, toolCalls, error, send, answer, busy } = useBotThread(
+    user.id,
+    botId,
+    THREAD_ID,
+  )
   const { state } = useHub()
   const bot = state.bots?.find((candidate) => candidate.id === botId)
   const [draft, setDraft] = useState("")
   const bottom = useRef<HTMLDivElement>(null)
 
+  // One timeline in log order: bubbles, tool chips and approval cards.
+  const timeline = [
+    ...messages.map((message) => ({
+      seq: message.firstSeq,
+      node: <Bubble key={`m${message.firstSeq}`} message={message} />,
+    })),
+    ...toolCalls.map((call) => ({
+      seq: call.firstSeq,
+      node: <ToolChip key={`t${call.callId}`} call={call} />,
+    })),
+    ...cards.map((card) => ({
+      seq: card.openedSeq,
+      node: (
+        <ApprovalCardView
+          key={`c${card.id}`}
+          card={card}
+          onAnswer={(input) => void answer(input)}
+        />
+      ),
+    })),
+  ].toSorted((a, b) => a.seq - b.seq)
+
+  const items = timeline.length
+  const lastText = messages.at(-1)?.text
+
+  // Follow the conversation: new items and streaming text both scroll to the end.
   useEffect(() => {
-    if (messages.length > 0) bottom.current?.scrollIntoView({ block: "end" })
-  }, [messages])
+    if (items > 0 || lastText) bottom.current?.scrollIntoView({ block: "end" })
+  }, [items, lastText])
 
   async function submit() {
     const text = draft.trim()
@@ -91,7 +122,15 @@ export function ChatPage({ user, botId }: { user: SessionUser; botId: number }) 
       <header className="flex items-center gap-3 border-b p-3">
         {bot ? (
           <>
-            <BotAvatar avatar={bot.avatar} size={40} activity={activityOf(messages.at(-1))} />
+            <BotAvatar
+              avatar={bot.avatar}
+              size={40}
+              activity={
+                busy && cards.some((card) => card.state === "open")
+                  ? "idle"
+                  : activityOf(messages.at(-1))
+              }
+            />
             <div className="min-w-0">
               <h1 className="truncate text-sm font-semibold">{bot.name}</h1>
               <p className="truncate text-xs text-muted-foreground">{bot.role || "No role yet"}</p>
@@ -105,15 +144,13 @@ export function ChatPage({ user, botId }: { user: SessionUser; botId: number }) 
         )}
       </header>
 
-      {bot ? <ToolAccess bot={bot} /> : null}
+      {bot ? <ToolAccess userId={user.id} bot={bot} /> : null}
 
       <section className="flex-1 space-y-3 overflow-y-auto p-4">
         {messages.length === 0 ? (
           <p className="text-center text-sm text-muted-foreground">Say hello to start.</p>
         ) : null}
-        {messages.map((message) => (
-          <Bubble key={message.firstSeq} message={message} />
-        ))}
+        {timeline.map((item) => item.node)}
         <div ref={bottom} />
       </section>
 

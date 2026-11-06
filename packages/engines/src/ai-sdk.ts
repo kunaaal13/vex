@@ -1,15 +1,41 @@
+import type { JSONSchema7 } from "@ai-sdk/provider"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import { isError, isString } from "@kriyabot/shared/guards"
-import { streamText } from "ai"
+import { dynamicTool, isStepCount, jsonSchema, streamText, type ToolSet } from "ai"
 
 import { languageModelFor } from "./api-models"
 import type { EngineProfile } from "./catalog"
-import type { EngineDeps, EngineRequest } from "./engine"
+import { type EngineDeps, type EngineRequest, MAX_STEPS } from "./engine"
 
 function messageOf(error: unknown): string {
   if (isError(error)) return error.message
 
   return isString(error) ? error : "The model failed without a message"
+}
+
+/**
+ * Tool rows → AI SDK tools. Each `execute` hands the call to `runTool`, which logs it, applies
+ * the rules (possibly waiting on an approval card) and runs it; failures reach the model as text.
+ */
+function toolSet(request: EngineRequest): ToolSet | undefined {
+  const { tools, runTool } = request
+
+  if (!tools?.length || !runTool) return undefined
+
+  return Object.fromEntries(
+    tools.map((def) => [
+      def.name,
+      dynamicTool({
+        description: def.description,
+        inputSchema: jsonSchema(def.inputSchema as JSONSchema7),
+        execute: async (input, { toolCallId }) => {
+          const outcome = await runTool({ callId: toolCallId, name: def.name, input })
+
+          return outcome.ok ? outcome.output : `Tool failed: ${outcome.output}`
+        },
+      }),
+    ]),
+  )
 }
 
 /** Any API engine through AI SDK `streamText`, mapped onto `EngineEvent`s. */
@@ -28,10 +54,13 @@ export async function* streamAiSdk(
     return
   }
 
+  const tools = toolSet(request)
+
   const result = streamText({
     model,
     system: request.input.system,
     messages: request.input.messages,
+    ...(tools ? { tools, stopWhen: isStepCount(MAX_STEPS) } : {}),
     ...(request.signal ? { abortSignal: request.signal } : {}),
   })
 

@@ -50,6 +50,13 @@ export function messageChangeFor(
         : opened("assistant", event.delta, "streaming")
     }
 
+    case "tool_start": {
+      // Text after a tool call starts a new bubble, so the chip sits between the two.
+      return open
+        ? { kind: "close", firstSeq: open.firstSeq, status: "done", seq }
+        : { kind: "none" }
+    }
+
     case "done": {
       return open
         ? { kind: "close", firstSeq: open.firstSeq, status: "done", seq }

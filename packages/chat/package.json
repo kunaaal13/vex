@@ -6,7 +6,9 @@
     "./messages": "./src/messages.ts",
     "./context": "./src/context.ts",
     "./rows": "./src/rows.ts",
-    "./event-store": "./src/event-store.ts"
+    "./event-store": "./src/event-store.ts",
+    "./cards": "./src/cards.ts",
+    "./tool-calls": "./src/tool-calls.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

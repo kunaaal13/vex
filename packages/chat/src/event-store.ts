@@ -1,6 +1,14 @@
-import { EventRow, MessageRow, type TURN_OUTCOMES, TurnRow } from "@kriyabot/database/bot-agent"
+import {
+  CardRow,
+  EventRow,
+  MessageRow,
+  RuleRow,
+  type TURN_OUTCOMES,
+  TurnRow,
+} from "@kriyabot/database/bot-agent"
 import type { EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
 
+import { type CardChange, cardChangeFor } from "./cards"
 import { type MessageChange, messageChangeFor } from "./messages"
 import { toChatMessage, toEventRecord } from "./rows"
 
@@ -104,7 +112,33 @@ function applyToTable(storage: DurableObjectStorage, change: MessageChange): voi
   }
 }
 
-/** Appends one event and folds it into `messages`, atomically. Returns the stored record. */
+function applyCardChange(storage: DurableObjectStorage, change: CardChange): void {
+  if (change.kind === "open") {
+    const card = change.card
+
+    storage.sql.exec(
+      `INSERT INTO cards (id, thread_id, turn_id, action, detail, state, opened_seq)
+        VALUES (?, ?, ?, ?, ?, 'open', ?)`,
+      card.id,
+      card.threadId,
+      card.turnId,
+      card.action,
+      card.detail,
+      card.openedSeq,
+    )
+  }
+
+  if (change.kind === "close") {
+    storage.sql.exec(
+      "UPDATE cards SET state = ?, closed_seq = ? WHERE id = ? AND state = 'open'",
+      change.state,
+      change.seq,
+      change.id,
+    )
+  }
+}
+
+/** Appends one event and folds it into `messages` and `cards`, atomically. Returns the stored record. */
 export function appendEvent(
   storage: DurableObjectStorage,
   entry: { threadId: number; turnId: number; event: LogEvent; at: number },
@@ -141,6 +175,7 @@ export function appendEvent(
       storage,
       messageChangeFor(record, open ? toChatMessage(MessageRow.parse(open)) : undefined),
     )
+    applyCardChange(storage, cardChangeFor(record))
 
     return record
   })
@@ -187,4 +222,46 @@ export function interruptOpenTurns(storage: DurableObjectStorage, now: number): 
 
     return record
   })
+}
+
+/** Saved rules as a map from action class to mode, for `decide`. */
+export function rulesOf(storage: DurableObjectStorage): Map<string, RuleRow["mode"]> {
+  const rows = storage.sql
+    .exec("SELECT * FROM rules")
+    .toArray()
+    .map((row) => RuleRow.parse(row))
+
+  return new Map(rows.map((row) => [row.action_class, row.mode]))
+}
+
+export function saveRule(
+  storage: DurableObjectStorage,
+  actionClass: string,
+  mode: RuleRow["mode"],
+  now: number,
+): void {
+  storage.sql.exec(
+    `INSERT INTO rules (action_class, mode, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT (action_class) DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at`,
+    actionClass,
+    mode,
+    now,
+  )
+}
+
+export function cardById(storage: DurableObjectStorage, cardId: string): CardRow | null {
+  const [row] = storage.sql.exec("SELECT * FROM cards WHERE id = ?", cardId).toArray()
+
+  return row ? CardRow.parse(row) : null
+}
+
+export function openCards(storage: DurableObjectStorage): CardRow[] {
+  return storage.sql
+    .exec("SELECT * FROM cards WHERE state = 'open'")
+    .toArray()
+    .map((row) => CardRow.parse(row))
+}
+
+export function deleteRule(storage: DurableObjectStorage, actionClass: string): void {
+  storage.sql.exec("DELETE FROM rules WHERE action_class = ?", actionClass)
 }

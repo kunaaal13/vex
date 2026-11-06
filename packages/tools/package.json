@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./mcp-catalog": "./src/mcp-catalog.ts"
+    "./mcp-catalog": "./src/mcp-catalog.ts",
+    "./mcp-results": "./src/mcp-results.ts",
+    "./loop-guard": "./src/loop-guard.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

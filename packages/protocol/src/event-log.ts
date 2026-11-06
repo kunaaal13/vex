@@ -12,8 +12,24 @@ export const UserMessageEvent = z.object({
   clientId: ClientId,
 })
 
+/** How a user (or the clock) settled an approval card. `always` also saves an allow rule. */
+export const CardDecision = z.enum(["allow", "deny", "always", "expired"])
+
+export type CardDecision = z.infer<typeof CardDecision>
+
+/** The answer to an `approval` card. */
+export const AnswerEvent = z.object({
+  type: z.literal("answer"),
+  cardId: z.string(),
+  decision: CardDecision,
+})
+
 /** Everything a bot's append-only log can hold. Projections are derived from these. */
-export const LogEvent = z.discriminatedUnion("type", [UserMessageEvent, ...EngineEvent.options])
+export const LogEvent = z.discriminatedUnion("type", [
+  UserMessageEvent,
+  AnswerEvent,
+  ...EngineEvent.options,
+])
 
 export type LogEvent = z.infer<typeof LogEvent>
 

@@ -44,6 +44,23 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   `CREATE INDEX messages_thread ON messages(thread_id, id)`,
   // Projection updates address a message by its first event.
   `CREATE UNIQUE INDEX messages_first_seq ON messages(first_seq)`,
+  // Saved tool rules: one mode per action class (`mcp:<server>`, `memory`, …).
+  `CREATE TABLE rules (
+    action_class TEXT PRIMARY KEY,
+    mode TEXT NOT NULL CHECK (mode IN ('allow', 'ask', 'block')),
+    updated_at INTEGER NOT NULL
+  )`,
+  // Projection of approval/answer events.
+  `CREATE TABLE cards (
+    id TEXT PRIMARY KEY,
+    thread_id INTEGER NOT NULL,
+    turn_id INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('open', 'allowed', 'denied', 'expired')),
+    opened_seq INTEGER NOT NULL,
+    closed_seq INTEGER
+  )`,
 ]
 
 export const ThreadRow = z.object({
@@ -92,3 +109,24 @@ export const MessageRow = z.object({
 })
 
 export type MessageRow = z.infer<typeof MessageRow>
+
+export const RuleRow = z.object({
+  action_class: z.string(),
+  mode: z.enum(["allow", "ask", "block"]),
+  updated_at: z.int(),
+})
+
+export type RuleRow = z.infer<typeof RuleRow>
+
+export const CardRow = z.object({
+  id: z.string(),
+  thread_id: z.int().positive(),
+  turn_id: z.int().positive(),
+  action: z.string(),
+  detail: z.string(),
+  state: z.enum(["open", "allowed", "denied", "expired"]),
+  opened_seq: z.int().positive(),
+  closed_seq: z.int().positive().nullable(),
+})
+
+export type CardRow = z.infer<typeof CardRow>

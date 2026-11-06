@@ -1,0 +1,70 @@
+import type { CardDecision, EventRecord } from "@kriyabot/protocol/event-log"
+
+export type CardState = "open" | "allowed" | "denied" | "expired"
+
+/** An approval card: the projection of an `approval` event and its `answer`. Identity is `id`. */
+export interface ApprovalCard {
+  id: string
+  threadId: number
+  turnId: number
+  action: string
+  detail: string
+  state: CardState
+  openedSeq: number
+  closedSeq: number | null
+}
+
+export type CardChange =
+  | { kind: "open"; card: ApprovalCard }
+  | { kind: "close"; id: string; state: Exclude<CardState, "open">; seq: number }
+  | { kind: "none" }
+
+const STATE_FOR: Readonly<Record<CardDecision, Exclude<CardState, "open">>> = {
+  allow: "allowed",
+  always: "allowed",
+  deny: "denied",
+  expired: "expired",
+}
+
+/** The single card projection rule, shared by the BotAgent's `cards` table and the browser. */
+export function cardChangeFor(record: EventRecord): CardChange {
+  const { event, seq, threadId, turnId } = record
+
+  if (event.type === "approval") {
+    return {
+      kind: "open",
+      card: {
+        id: event.cardId,
+        threadId,
+        turnId,
+        action: event.action,
+        detail: event.detail,
+        state: "open",
+        openedSeq: seq,
+        closedSeq: null,
+      },
+    }
+  }
+
+  if (event.type === "answer")
+    return { kind: "close", id: event.cardId, state: STATE_FOR[event.decision], seq }
+
+  return { kind: "none" }
+}
+
+/** Folds one event into an in-memory card list (browser side). */
+export function reduceCards(cards: readonly ApprovalCard[], record: EventRecord): ApprovalCard[] {
+  const change = cardChangeFor(record)
+
+  if (change.kind === "open") return [...cards, change.card]
+
+  if (change.kind === "close") {
+    return cards.map((card) =>
+      card.id === change.id && card.state === "open"
+        ? { ...card, state: change.state, closedSeq: change.seq }
+        : card,
+    )
+  }
+
+  return [...cards]
+}

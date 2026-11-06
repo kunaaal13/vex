@@ -320,6 +320,8 @@ DO alarm: +4h reminder push · +24h deny (fail closed)
 
 Background turns treat `ask` as `block`. The exception is tools with `effect = read`.
 
+**How it runs today** (API engines): the BotAgent's `runTool` handles every call: append `tool_start`, check the loop guard, `decide()`, open a card and wait if needed, dispatch (MCP through the hub), append `tool_end`. A "Deny" also declines later calls of the same action class for the rest of that turn, without another card. Expiry is a `schedule()` alarm per card. A restart expires every open card, since the turn waiting on it is gone.
+
 ## 9. Runner
 
 The runner is a bun process in the sandbox image, listening for WebSocket connections on `:8787`. It is **stateless**: it translates ACP JSON-RPC into `EngineEvent`s, and every durable fact lives in the DO.

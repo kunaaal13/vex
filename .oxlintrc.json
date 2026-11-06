@@ -74,7 +74,8 @@
       {
         "allowTaggedTemplates": true
       }
-    ]
+    ],
+    "react-perf/jsx-no-new-function-as-prop": "off"
   },
   "jsPlugins": ["@stylistic/eslint-plugin"],
   "ignorePatterns": [

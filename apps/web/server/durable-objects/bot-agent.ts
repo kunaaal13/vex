@@ -2,10 +2,15 @@ import { parseBotAgentName } from "@kriyabot/auth/access"
 import { buildContext } from "@kriyabot/chat/context"
 import {
   appendEvent,
+  cardById,
+  deleteRule,
   endTurn,
   eventsAfter,
   interruptOpenTurns,
+  openCards,
   openTurnOf,
+  rulesOf,
+  saveRule,
   startTurn,
   threadExists,
   threadMessages,
@@ -14,29 +19,71 @@ import {
 import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import { engineById } from "@kriyabot/engines/catalog"
+import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import { runEngine } from "@kriyabot/engines/run-engine"
 import {
+  AnswerInput,
   SendInput,
+  SetRuleInput,
   type ServerMessage,
   type SocketErrorCode,
   SubscribeInput,
 } from "@kriyabot/protocol/bot-socket"
-import type { EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
+import type { CardDecision, EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
+import { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import { decide } from "@kriyabot/rules/decide"
+import { callFingerprint, isRunaway } from "@kriyabot/tools/loop-guard"
 import { getAgentByName, Agent, callable } from "agents"
+
+/** Unanswered approval cards close as `expired` (denied) after this long. */
+const CARD_TTL_SECONDS = 24 * 60 * 60
 
 /** Errors a browser can branch on: the message starts with a `SocketErrorCode`. */
 function socketError(code: SocketErrorCode, message: string): Error {
   return new Error(`${code}: ${message}`)
 }
 
+/** Shortens a tool call's arguments for an approval card. */
+function describeInput(input: unknown): string {
+  const text = JSON.stringify(input) ?? ""
+
+  return text.length > 600 ? `${text.slice(0, 600)}…` : text
+}
+
+/** What one running turn needs to execute tools. */
+interface TurnTools {
+  threadId: number
+  turnId: number
+  botId: number
+  userId: string
+  defs: ReadonlyMap<string, ToolDef>
+  background: boolean
+  /** Fingerprints of this turn's calls, for the loop guard. */
+  calls: string[]
+  /** Action classes the user declined this turn: later calls skip the card and are declined. */
+  declined: Set<string>
+}
+
 /** One per bot (instance name = userId:botId): the event log, its projections, and turns. */
 export class BotAgent extends Agent<Env> {
+  /** Approval cards a running turn is waiting on, by card id. Lost on restart; see `onStart`. */
+  private readonly waiting = new Map<string, (decision: CardDecision) => void>()
+
   override onStart(): void {
     applyMigrations(this.ctx.storage, BOT_AGENT_MIGRATIONS)
 
     // Every bot starts with one thread, so the first message has somewhere to go.
     this.sql`INSERT INTO threads (id, title, created_at)
       SELECT 1, NULL, ${Date.now()} WHERE NOT EXISTS (SELECT 1 FROM threads)`
+
+    // A restart ends every running turn, so nothing can still be waiting on these cards.
+    for (const card of openCards(this.ctx.storage)) {
+      this.append(card.thread_id, card.turn_id, {
+        type: "answer",
+        cardId: card.id,
+        decision: "expired",
+      })
+    }
 
     for (const record of interruptOpenTurns(this.ctx.storage, Date.now())) this.publish(record)
   }
@@ -80,6 +127,46 @@ export class BotAgent extends Agent<Env> {
     return { turnId }
   }
 
+  /** Settles an open approval card. `always` also saves an allow rule for the tool's action class. */
+  @callable()
+  answer(input: AnswerInput): void {
+    const { cardId, decision } = AnswerInput.parse(input)
+
+    this.settleCard(cardId, decision)
+  }
+
+  /** Saved rules, as `{ actionClass: mode }`. */
+  @callable()
+  listRules(): Record<string, "allow" | "ask" | "block"> {
+    return Object.fromEntries(rulesOf(this.ctx.storage))
+  }
+
+  @callable()
+  setRule(input: SetRuleInput): void {
+    const { actionClass, mode } = SetRuleInput.parse(input)
+
+    if (mode === null) deleteRule(this.ctx.storage, actionClass)
+    else saveRule(this.ctx.storage, actionClass, mode, Date.now())
+  }
+
+  /** Scheduled when a card opens; closes it as `expired` if nobody answered. */
+  expireCard(payload: { cardId: string }): void {
+    this.settleCard(payload.cardId, "expired")
+  }
+
+  private settleCard(cardId: string, decision: CardDecision): void {
+    const card = cardById(this.ctx.storage, cardId)
+
+    if (!card) throw socketError("not_found", "No such card")
+
+    if (card.state !== "open") return
+
+    this.append(card.thread_id, card.turn_id, { type: "answer", cardId, decision })
+
+    this.waiting.get(cardId)?.(decision)
+    this.waiting.delete(cardId)
+  }
+
   private append(threadId: number, turnId: number, event: LogEvent): EventRecord {
     const record = appendEvent(this.ctx.storage, { threadId, turnId, event, at: Date.now() })
 
@@ -92,6 +179,119 @@ export class BotAgent extends Agent<Env> {
     const message: ServerMessage = { type: "events", threadId: record.threadId, events: [record] }
 
     this.broadcast(JSON.stringify(message))
+  }
+
+  /** Opens an approval card for a call and waits for its answer. */
+  private async approve(
+    turn: TurnTools,
+    call: ToolCallRequest,
+    def: ToolDef,
+  ): Promise<CardDecision> {
+    const cardId = call.callId
+    const decision = new Promise<CardDecision>((resolve) => this.waiting.set(cardId, resolve))
+
+    this.append(turn.threadId, turn.turnId, {
+      type: "approval",
+      cardId,
+      action: def.name,
+      detail: describeInput(call.input),
+    })
+
+    await this.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
+
+    const answer = await decision
+
+    if (answer === "always") saveRule(this.ctx.storage, def.actionClass, "allow", Date.now())
+
+    return answer
+  }
+
+  /** Runs an allowed call where its tool lives. */
+  private async dispatch(
+    turn: TurnTools,
+    call: ToolCallRequest,
+    def: ToolDef,
+  ): Promise<ToolCallOutcome> {
+    if (def.origin.kind === "mcp") {
+      const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
+      const shaped = await hub.callMcpTool(turn.botId, {
+        serverId: def.origin.serverId,
+        toolName: def.origin.toolName,
+        argsJson: JSON.stringify(call.input ?? {}),
+      })
+
+      return { ok: !shaped.isError, output: shaped.text }
+    }
+
+    return { ok: false, output: `No built-in tool named ${def.name}` }
+  }
+
+  /** Every tool call of a turn: log it, apply the rules (maybe asking first), run it, log the result. */
+  private async runTool(turn: TurnTools, call: ToolCallRequest): Promise<ToolCallOutcome> {
+    const def = turn.defs.get(call.name)
+    const { threadId, turnId } = turn
+
+    this.append(threadId, turnId, {
+      type: "tool_start",
+      callId: call.callId,
+      name: call.name,
+      input: call.input,
+    })
+
+    const finish = (outcome: ToolCallOutcome): ToolCallOutcome => {
+      this.append(threadId, turnId, {
+        type: "tool_end",
+        callId: call.callId,
+        output: outcome.output,
+        ok: outcome.ok,
+      })
+
+      return outcome
+    }
+
+    if (!def) return finish({ ok: false, output: `Unknown tool ${call.name}` })
+
+    const fingerprint = callFingerprint(call.name, call.input)
+
+    if (isRunaway(turn.calls, fingerprint)) {
+      return finish({ ok: false, output: "Stopped: the same call was repeated too many times" })
+    }
+
+    turn.calls.push(fingerprint)
+
+    const mode = decide(rulesOf(this.ctx.storage), def, { background: turn.background })
+
+    if (mode === "block") return finish({ ok: false, output: "Blocked by this bot's rules" })
+
+    const declined = {
+      ok: false,
+      output:
+        "The user declined this tool for now. Do not call it again this turn; answer without it.",
+    }
+
+    if (mode === "ask" && turn.declined.has(def.actionClass)) return finish(declined)
+
+    if (mode === "ask") {
+      const decision = await this.approve(turn, call, def)
+
+      if (decision === "deny") {
+        turn.declined.add(def.actionClass)
+
+        return finish(declined)
+      }
+
+      if (decision === "expired")
+        return finish({ ok: false, output: "Nobody approved this call in time" })
+    }
+
+    try {
+      return finish(await this.dispatch(turn, call, def))
+    } catch (error) {
+      return finish({
+        ok: false,
+        output: error instanceof Error ? error.message : "The tool failed",
+      })
+    }
   }
 
   private async runTurn(threadId: number, turnId: number): Promise<void> {
@@ -109,10 +309,22 @@ export class BotAgent extends Agent<Env> {
       if (!bot || !profile) throw new Error("This bot or its engine no longer exists")
 
       const apiKey = profile.keyProvider ? await hub.getApiKey(profile.keyProvider) : null
+      const tools = ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId)))
 
       const input = buildContext(bot, threadMessages(this.ctx.storage, threadId), new Date())
 
       if (!input) throw new Error("Nothing to answer in this thread")
+
+      const turn: TurnTools = {
+        threadId,
+        turnId,
+        botId: owner.botId,
+        userId: owner.userId,
+        defs: new Map(tools.map((def) => [def.name, def])),
+        background: false,
+        calls: [],
+        declined: new Set(),
+      }
 
       const stream = runEngine(
         profile,
@@ -122,6 +334,8 @@ export class BotAgent extends Agent<Env> {
           input,
           ...(apiKey ? { apiKey } : {}),
           metadata: { userId: owner.userId, botId: String(owner.botId), turnId: String(turnId) },
+          tools,
+          runTool: (call) => this.runTool(turn, call),
         },
       )
 
