@@ -17,6 +17,10 @@ const PROVIDERS: Record<ApiKeyProvider, { label: string; hint: string }> = {
   openai: { label: "OpenAI", hint: "platform.openai.com → API keys" },
   openrouter: { label: "OpenRouter", hint: "openrouter.ai → Keys" },
   google: { label: "Google AI", hint: "aistudio.google.com → Get API key" },
+  "claude-auth": {
+    label: "Claude login",
+    hint: "Use Engines → Sign in with Claude. Or paste a token from `claude setup-token`.",
+  },
   "codex-auth": {
     label: "Codex login",
     hint: "Prefer Engines → Sign in to Codex. Or paste ~/.codex/auth.json from your own machine.",
@@ -24,7 +28,7 @@ const PROVIDERS: Record<ApiKeyProvider, { label: string; hint: string }> = {
 }
 
 /** Login files (a pasted auth.json) have no meaningful tail; keys show their last 4 characters. */
-const LOGIN_PROVIDERS = new Set<ApiKeyProvider>(["codex-auth"])
+const LOGIN_PROVIDERS = new Set<ApiKeyProvider>(["codex-auth", "claude-auth"])
 
 /** Bring-your-own API keys. Keys are sealed in the hub; only the last 4 characters come back. */
 export function ApiKeysPage() {
@@ -127,7 +131,13 @@ export function ApiKeysPage() {
                   </Select>
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="key">{LOGIN_PROVIDERS.has(provider) ? "auth.json" : "Key"}</Label>
+                  <Label htmlFor="key">
+                    {provider === "codex-auth"
+                      ? "auth.json"
+                      : provider === "claude-auth"
+                        ? "Token"
+                        : "Key"}
+                  </Label>
                   <Input
                     id="key"
                     name="key"

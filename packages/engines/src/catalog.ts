@@ -11,6 +11,8 @@ export interface EngineProfile {
   /** Whose API key the engine needs; null runs on the account's Workers AI. */
   keyProvider: ApiKeyProvider | null
   defaultModel: string
+  /** ACP session mode to switch to after opening a session (CLI engines that offer one). */
+  acpMode?: string
 }
 
 export const WORKERS_AI: EngineProfile = {
@@ -60,6 +62,17 @@ export const ENGINES: readonly EngineProfile[] = [
     vendor: "Codex",
     keyProvider: "codex-auth",
     defaultModel: "default",
+  },
+  {
+    id: "claude-code",
+    kind: "cli",
+    protocol: "acp",
+    label: "Claude Code (your Claude plan or Anthropic key)",
+    vendor: "Claude Code",
+    keyProvider: "claude-auth",
+    defaultModel: "default",
+    // Manual: Claude asks before every change, so its own edits and commands reach our cards.
+    acpMode: "default",
   },
   {
     id: "openrouter",

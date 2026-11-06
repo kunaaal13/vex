@@ -17,9 +17,19 @@ export interface AcpCredentials {
   codexAuth?: string | null
   /** Fallback for Codex without a ChatGPT login. */
   openaiKey?: string | null
+  /** Claude plan login: `.credentials.json` from the in-app sign-in, or a `claude setup-token` token. */
+  claudeAuth?: string | null
+  /** Fallback for Claude Code without a Claude plan login. */
+  anthropicKey?: string | null
 }
 
 const HOME = "/home/agent"
+
+/** Where each CLI keeps its sessions between turns. */
+const STATE_DIRS: Record<string, string> = {
+  codex: `${HOME}/.codex`,
+  "claude-code": `${HOME}/.claude`,
+}
 
 /** The made-up host the sandbox reaches Kriyabot's `/gw/mcp` on; the Sandbox DO routes it to the Worker. */
 export const GATEWAY_HOST = "kriyabot.internal"
@@ -36,18 +46,18 @@ const CODEX_CONFIG = `sandbox_mode = "danger-full-access"\napproval_policy = "on
 
 /**
  * `stateDir` gives this process its own CLI state (Codex keeps a SQLite database there), so two
- * processes at once (a turn and a model listing) never share it.
+ * processes at once (a turn and a model listing) never share it. Defaults to the engine's own.
  */
 export function acpLaunch(
   engineId: string,
   creds: AcpCredentials,
-  stateDir = `${HOME}/.codex`,
+  stateDir = STATE_DIRS[engineId] ?? `${HOME}/.${engineId}`,
 ): AcpLaunch {
-  // No API key variables unless chosen below, so a subscription login is never silently replaced.
-  const base = { env: { HOME, PATH, CODEX_HOME: stateDir }, files: [] }
-
   switch (engineId) {
     case "codex": {
+      // No API key variables unless chosen below, so a subscription login is never silently replaced.
+      const base = { env: { HOME, PATH, CODEX_HOME: stateDir }, files: [] }
+
       if (creds.codexAuth) {
         return {
           ...base,
@@ -68,7 +78,41 @@ export function acpLaunch(
         }
       }
 
-      throw new Error("Add your Codex login (auth.json) or an OpenAI key in Settings")
+      throw new Error("Sign in to Codex in Settings → Engines, or add an OpenAI key")
+    }
+
+    case "claude-code": {
+      const env = { HOME, PATH, CLAUDE_CONFIG_DIR: stateDir }
+
+      // A `claude setup-token` token pasted in Settings, or the credentials file the in-app sign-in
+      // saved (which the CLI refreshes, so it is a login file).
+      if (creds.claudeAuth?.startsWith("sk-ant-")) {
+        return {
+          cmd: ["claude-agent-acp"],
+          env: { ...env, CLAUDE_CODE_OAUTH_TOKEN: creds.claudeAuth },
+          files: [],
+        }
+      }
+
+      if (creds.claudeAuth) {
+        return {
+          cmd: ["claude-agent-acp"],
+          env,
+          files: [
+            { path: `${stateDir}/.credentials.json`, content: creds.claudeAuth, login: true },
+          ],
+        }
+      }
+
+      if (creds.anthropicKey) {
+        return {
+          cmd: ["claude-agent-acp"],
+          env: { ...env, ANTHROPIC_API_KEY: creds.anthropicKey },
+          files: [],
+        }
+      }
+
+      throw new Error("Sign in to Claude in Settings → Engines, or add an Anthropic key")
     }
 
     default: {

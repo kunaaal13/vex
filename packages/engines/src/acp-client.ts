@@ -23,6 +23,8 @@ export interface AcpTurn {
   text: string
   /** The bot's persona: the session's system prompt, or the first prompt's preamble if the agent has no slot. */
   persona: string
+  /** ACP session mode to switch to after opening the session, if the engine wants one. */
+  mode?: string | undefined
   /** Earlier messages as text, replayed into a new session when the old one cannot be loaded. */
   transcript: string
   /** The CLI's session id from an earlier turn of this thread, to continue it. */
@@ -35,6 +37,8 @@ export interface AcpTurnResult {
   resumeCursor: string
   stopReason: string
   resumed: boolean
+  /** The models the session reported on opening, so the hub can refresh its list for free. */
+  models: AcpModel[]
 }
 
 /**
@@ -73,12 +77,13 @@ export async function runAcpTurn(
       ? { mode: "append" as const, content: [{ type: "text" as const, text: turn.persona }] }
       : undefined
     let sessionId: string | null = null
+    let opened: unknown = null
 
     if (turn.resumeCursor && init.agentCapabilities?.loadSession) {
       replaying = true
 
       try {
-        await context.request("session/load", {
+        opened = await context.request("session/load", {
           sessionId: turn.resumeCursor,
           cwd: turn.cwd,
           mcpServers: turn.mcpServers,
@@ -94,19 +99,38 @@ export async function runAcpTurn(
 
     const resumed = sessionId !== null
 
-    sessionId ??= (
-      await context.request("session/new", {
+    if (sessionId === null) {
+      const created = await context.request("session/new", {
         cwd: turn.cwd,
         mcpServers: turn.mcpServers,
         ...(systemPrompt ? { systemPrompt } : {}),
       })
-    ).sessionId
+
+      opened = created
+      sessionId = created.sessionId
+    }
+
+    if (turn.mode) {
+      // e.g. Claude Code's "default" (Manual): every change becomes a permission request → a card.
+      await context
+        .request("session/set_mode", { sessionId, modeId: turn.mode })
+        .catch(() => undefined)
+    }
 
     if (turn.model && turn.model !== "default") {
-      // ACP's model switch (still marked unstable); a CLI without it keeps its default model.
-      await context
-        .request("session/set_model", { sessionId, modelId: turn.model })
-        .catch(() => undefined)
+      const option = modelOption(opened)
+
+      // Agents with a model selector take it as a config option; others take ACP's (unstable)
+      // model switch. An agent with neither keeps its default model.
+      await (
+        option
+          ? context.request("session/set_config_option", {
+              sessionId,
+              configId: option.id,
+              value: turn.model,
+            })
+          : context.request("session/set_model", { sessionId, modelId: turn.model })
+      ).catch(() => undefined)
     }
 
     const earlier = turn.transcript
@@ -119,7 +143,12 @@ export async function runAcpTurn(
       prompt: [{ type: "text", text }],
     })
 
-    return { resumeCursor: sessionId, stopReason: response.stopReason, resumed }
+    return {
+      resumeCursor: sessionId,
+      stopReason: response.stopReason,
+      resumed,
+      models: sessionModels(opened),
+    }
   })
 }
 
@@ -141,6 +170,41 @@ const SessionModels = z.object({
     .optional(),
 })
 
+/** A select option, possibly grouped (ACP `configOptions`). */
+const ConfigValue = z.object({ value: z.string(), name: z.string() })
+const ConfigOptions = z.object({
+  configOptions: z.array(
+    z.object({
+      id: z.string(),
+      category: z.string().nullish(),
+      options: z
+        .array(z.union([ConfigValue, z.object({ options: z.array(ConfigValue) })]))
+        .nullish(),
+    }),
+  ),
+})
+
+/** The session's model selector in ACP `configOptions` (newer agents, e.g. Claude Code), if any. */
+function modelOption(response: unknown) {
+  return ConfigOptions.safeParse(response).data?.configOptions.find(
+    (option) => option.category === "model" || option.id === "model",
+  )
+}
+
+/**
+ * The models a `session/new` or `session/load` response lists: the `models` block (Codex) or the
+ * model selector in `configOptions` (Claude Code).
+ */
+function sessionModels(response: unknown): AcpModel[] {
+  const listed = SessionModels.safeParse(response).data?.models?.availableModels ?? []
+
+  if (listed.length > 0) return listed.map((model) => ({ id: model.modelId, name: model.name }))
+
+  return (modelOption(response)?.options ?? [])
+    .flatMap((entry) => ("value" in entry ? [entry] : entry.options))
+    .map((entry) => ({ id: entry.value, name: entry.name }))
+}
+
 /** Asks an ACP agent which models this login can use: initialize, open a session, read `models`. */
 export async function listAcpModels(
   io: { stdin: WritableStream<Uint8Array>; stdout: ReadableStream<Uint8Array> },
@@ -152,11 +216,6 @@ export async function listAcpModels(
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
     })
 
-    const session = SessionModels.safeParse(
-      await context.request("session/new", { cwd, mcpServers: [] }),
-    )
-    const models = session.success ? (session.data.models?.availableModels ?? []) : []
-
-    return models.map((model) => ({ id: model.modelId, name: model.name }))
+    return sessionModels(await context.request("session/new", { cwd, mcpServers: [] }))
   })
 }

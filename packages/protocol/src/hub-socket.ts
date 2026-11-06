@@ -57,7 +57,14 @@ export type DeleteBotInput = z.infer<typeof DeleteBotInput>
  * Providers a user can bring their own key for. `codex-auth` is `~/.codex/auth.json` after
  * `codex login` (ChatGPT plan), not an API key.
  */
-export const ApiKeyProvider = z.enum(["anthropic", "openai", "openrouter", "google", "codex-auth"])
+export const ApiKeyProvider = z.enum([
+  "anthropic",
+  "openai",
+  "openrouter",
+  "google",
+  "codex-auth",
+  "claude-auth",
+])
 
 export type ApiKeyProvider = z.infer<typeof ApiKeyProvider>
 
@@ -145,7 +152,12 @@ export const EngineLoginStatus = z.discriminatedUnion("state", [
 
 export type EngineLoginStatus = z.infer<typeof EngineLoginStatus>
 
-export const EngineLoginInput = z.object({ engineId: z.literal("codex") })
+/** Engines whose CLI sign-in Kriyabot drives in the sandbox. */
+export const LoginEngineId = z.enum(["codex", "claude-code"])
+
+export type LoginEngineId = z.infer<typeof LoginEngineId>
+
+export const EngineLoginInput = z.object({ engineId: LoginEngineId })
 
 export type EngineLoginInput = z.infer<typeof EngineLoginInput>
 
@@ -179,3 +191,11 @@ export const SetBotToolInput = z.object({
 })
 
 export type SetBotToolInput = z.infer<typeof SetBotToolInput>
+
+/** The one-time code a paste-back sign-in (Claude) shows the user after they approve. */
+export const SubmitEngineLoginInput = z.object({
+  engineId: LoginEngineId,
+  code: z.string().trim().min(4).max(500),
+})
+
+export type SubmitEngineLoginInput = z.infer<typeof SubmitEngineLoginInput>

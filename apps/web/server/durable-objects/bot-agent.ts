@@ -477,6 +477,7 @@ export class BotAgent extends Agent<Env> {
         text,
         persona: [`You are ${bot.name}.`, bot.role].filter(Boolean).join("\n"),
         transcript: transcriptForCli(history),
+        mode: profile.acpMode,
         resumeCursor: resumeCursorOf(this.ctx.storage, turn.threadId),
         mcpServers: [
           {
@@ -491,6 +492,7 @@ export class BotAgent extends Agent<Env> {
     )
 
     setResumeCursor(this.ctx.storage, turn.threadId, result.resumeCursor)
+    await hub.noteCliModels(profile.id, result.models)
 
     // The CLI refreshed its own login during the turn: seal the new one in place of the old.
     for (const file of result.refreshed) {

@@ -1,10 +1,11 @@
-import type { DeviceLogin } from "@kriyabot/engines/cli-login"
+import type { LoginPrompt } from "@kriyabot/engines/cli-login"
 import type {
   ApiKeySummary,
   Bot,
   ConnectMcpServerInput,
   CreateBotInput,
   EngineLoginStatus,
+  LoginEngineId,
   McpDirectoryEntry,
   McpServerSummary,
   ModelInfo,
@@ -43,10 +44,11 @@ export interface HubContextValue {
     setBotServers: (botId: number, serverIds: string[]) => Promise<void>
     setBotTool: (input: SetBotToolInput) => Promise<void>
     refresh: () => Promise<void>
-    checkSandbox: () => Promise<{ running: boolean; codex: string }>
+    checkSandbox: () => Promise<{ running: boolean; codex: string; claude: string }>
     searchMcpDirectory: (query: string) => Promise<McpDirectoryEntry[]>
-    startEngineLogin: (engineId: "codex") => Promise<DeviceLogin>
-    engineLoginStatus: (engineId: "codex") => Promise<EngineLoginStatus>
+    startEngineLogin: (engineId: LoginEngineId) => Promise<LoginPrompt>
+    engineLoginStatus: (engineId: LoginEngineId) => Promise<EngineLoginStatus>
+    submitEngineLogin: (engineId: LoginEngineId, code: string) => Promise<EngineLoginStatus>
   }
 }
 
@@ -174,7 +176,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
   )
 
   const checkSandbox = useCallback(
-    () => hub.call<{ running: boolean; codex: string }>("checkSandbox"),
+    () => hub.call<{ running: boolean; codex: string; claude: string }>("checkSandbox"),
     [hub],
   )
 
@@ -184,13 +186,24 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
   )
 
   const startEngineLogin = useCallback(
-    (engineId: "codex") => hub.call<DeviceLogin>("startEngineLogin", [{ engineId }]),
+    (engineId: LoginEngineId) => hub.call<LoginPrompt>("startEngineLogin", [{ engineId }]),
     [hub],
   )
 
   const engineLoginStatus = useCallback(
-    async (engineId: "codex") => {
+    async (engineId: LoginEngineId) => {
       const status = await hub.call<EngineLoginStatus>("engineLoginStatus", [{ engineId }])
+
+      if (status.state === "done") await refresh()
+
+      return status
+    },
+    [hub, refresh],
+  )
+
+  const submitEngineLogin = useCallback(
+    async (engineId: LoginEngineId, code: string) => {
+      const status = await hub.call<EngineLoginStatus>("submitEngineLogin", [{ engineId, code }])
 
       if (status.state === "done") await refresh()
 
@@ -218,6 +231,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         searchMcpDirectory,
         startEngineLogin,
         engineLoginStatus,
+        submitEngineLogin,
       },
     }),
     [
@@ -240,6 +254,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       searchMcpDirectory,
       startEngineLogin,
       engineLoginStatus,
+      submitEngineLogin,
     ],
   )
 

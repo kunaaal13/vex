@@ -60,8 +60,8 @@ export async function listModels(
     return workersAiModels(await deps.ai.models({ task: "Text Generation", per_page: 200 }))
   }
 
-  if (profile.keyProvider === "codex-auth")
-    return [{ id: "default", label: "Default (Codex picks)", toolCalling: true }]
+  if (profile.keyProvider === "codex-auth" || profile.keyProvider === "claude-auth")
+    return [{ id: "default", label: `Default (${profile.vendor} picks)`, toolCalling: true }]
 
   if (profile.keyProvider === "openrouter") {
     return openRouterModels(await getJson("https://openrouter.ai/api/v1/models"))

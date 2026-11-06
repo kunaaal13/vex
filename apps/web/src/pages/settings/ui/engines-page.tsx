@@ -1,8 +1,10 @@
-import type { DeviceLogin } from "@kriyabot/engines/cli-login"
+import type { LoginPrompt } from "@kriyabot/engines/cli-login"
+import type { ApiKeyProvider, LoginEngineId } from "@kriyabot/protocol/hub-socket"
 import { Check, Copy, ExternalLink, Loader2 } from "lucide-react"
-import { useEffect, useState } from "react"
+import { type FormEvent, useEffect, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
+import { formText } from "@/shared/lib/form-data"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import {
@@ -14,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/ui/card"
+import { Input } from "@/shared/ui/input"
 
 import { SettingsHeader } from "./settings-layout"
 
@@ -26,16 +29,46 @@ type SandboxStatus =
 type Login =
   | { kind: "idle" }
   | { kind: "starting" }
-  | { kind: "waiting"; prompt: DeviceLogin }
+  | { kind: "waiting"; prompt: LoginPrompt }
+  | { kind: "submitting"; prompt: LoginPrompt }
   | { kind: "done" }
   | { kind: "failed"; text: string }
+
+/** One subscription engine whose sign-in Kriyabot drives. Data: add an engine by adding a row. */
+interface EngineCard {
+  engineId: LoginEngineId
+  name: string
+  mark: string
+  description: string
+  plan: string
+  provider: ApiKeyProvider
+}
+
+const ENGINE_CARDS: readonly EngineCard[] = [
+  {
+    engineId: "claude-code",
+    name: "Claude Code",
+    mark: "Cc",
+    description: "Anthropic's coding agent on your Claude Pro or Max plan.",
+    plan: "Claude",
+    provider: "claude-auth",
+  },
+  {
+    engineId: "codex",
+    name: "Codex",
+    mark: "Cx",
+    description: "OpenAI's coding agent on your ChatGPT plan.",
+    plan: "ChatGPT",
+    provider: "codex-auth",
+  },
+]
 
 const POLL_MS = 3000
 
 const errorText = (cause: unknown, fallback: string) =>
   cause instanceof Error ? cause.message : fallback
 
-/** Subscription engines: sign in to Codex inside the user's sandbox, and check the sandbox. */
+/** Subscription engines: sign in to each CLI inside the user's sandbox, and check the sandbox. */
 export function EnginesPage() {
   return (
     <>
@@ -44,25 +77,29 @@ export function EnginesPage() {
         description="Run bots on your own subscriptions. Each engine's CLI runs in your private sandbox and signs in with its vendor's own login; Kriyabot never sees your password."
       />
       <div className="grid gap-6">
-        <CodexCard />
+        {ENGINE_CARDS.map((engine) => (
+          <EngineLoginCard key={engine.engineId} engine={engine} />
+        ))}
         <SandboxCard />
       </div>
     </>
   )
 }
 
-function CodexCard() {
+function EngineLoginCard({ engine }: { engine: EngineCard }) {
   const { state, actions } = useHub()
   const [login, setLogin] = useState<Login>({ kind: "idle" })
-  const signedIn = state.apiKeys?.some((key) => key.provider === "codex-auth") ?? false
+  const signedIn = state.apiKeys?.some((key) => key.provider === engine.provider) ?? false
+  const waiting = login.kind === "waiting"
 
-  // While the user signs in at the link, ask the hub every few seconds whether the CLI finished.
+  // While the user signs in, ask the hub every few seconds how it stands. For a device code this
+  // is how success shows up; for a pasted code it only catches expiry.
   useEffect(() => {
-    if (login.kind !== "waiting") return undefined
+    if (!waiting) return undefined
 
     async function poll() {
       try {
-        const result = await actions.engineLoginStatus("codex")
+        const result = await actions.engineLoginStatus(engine.engineId)
 
         if (result.state === "done") setLogin({ kind: "done" })
         else if (result.state === "failed") setLogin({ kind: "failed", text: result.error })
@@ -77,28 +114,49 @@ function CodexCard() {
     const timer = setInterval(() => void poll(), POLL_MS)
 
     return () => clearInterval(timer)
-  }, [login.kind, actions])
+  }, [waiting, actions, engine.engineId])
 
   async function onSignIn() {
     setLogin({ kind: "starting" })
 
     try {
-      setLogin({ kind: "waiting", prompt: await actions.startEngineLogin("codex") })
+      setLogin({ kind: "waiting", prompt: await actions.startEngineLogin(engine.engineId) })
     } catch (cause) {
       setLogin({ kind: "failed", text: errorText(cause, "Sign-in failed") })
     }
   }
+
+  async function onSubmitCode(prompt: LoginPrompt, code: string) {
+    setLogin({ kind: "submitting", prompt })
+
+    try {
+      const result = await actions.submitEngineLogin(engine.engineId, code)
+
+      setLogin(
+        result.state === "done"
+          ? { kind: "done" }
+          : {
+              kind: "failed",
+              text: result.state === "failed" ? result.error : "Sign-in did not finish",
+            },
+      )
+    } catch (cause) {
+      setLogin({ kind: "failed", text: errorText(cause, "Sign-in failed") })
+    }
+  }
+
+  const active = login.kind === "waiting" || login.kind === "submitting"
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-3">
           <span className="grid size-9 place-items-center rounded-lg bg-foreground text-sm font-semibold text-background">
-            Cx
+            {engine.mark}
           </span>
-          Codex
+          {engine.name}
         </CardTitle>
-        <CardDescription>OpenAI's coding agent on your ChatGPT plan.</CardDescription>
+        <CardDescription>{engine.description}</CardDescription>
         <CardAction>
           <Badge variant={signedIn ? "secondary" : "outline"}>
             {signedIn ? (
@@ -112,10 +170,20 @@ function CodexCard() {
         </CardAction>
       </CardHeader>
       <CardContent className="grid gap-4">
-        {login.kind === "waiting" ? <DeviceCodeSteps prompt={login.prompt} /> : null}
+        {active && login.prompt.kind === "device" ? (
+          <DeviceCodeSteps prompt={login.prompt} />
+        ) : null}
+        {active && login.prompt.kind === "paste" ? (
+          <PasteCodeSteps
+            prompt={login.prompt}
+            plan={engine.plan}
+            submitting={login.kind === "submitting"}
+            onSubmit={(code) => void onSubmitCode(login.prompt, code)}
+          />
+        ) : null}
         {login.kind === "done" ? (
           <p className="text-sm text-muted-foreground">
-            Signed in. Bots on Codex will use this login.
+            Signed in. Bots on {engine.name} will use this login.
           </p>
         ) : null}
         {login.kind === "failed" ? (
@@ -124,7 +192,7 @@ function CodexCard() {
           </p>
         ) : null}
       </CardContent>
-      {login.kind === "waiting" ? null : (
+      {active ? null : (
         <CardFooter>
           <Button
             variant={signedIn ? "outline" : "default"}
@@ -138,7 +206,7 @@ function CodexCard() {
             ) : signedIn ? (
               "Sign in again"
             ) : (
-              "Sign in with ChatGPT"
+              `Sign in with ${engine.plan}`
             )}
           </Button>
         </CardFooter>
@@ -147,12 +215,23 @@ function CodexCard() {
   )
 }
 
-/** The device-code steps: open the vendor's page, type the code, wait. */
-function DeviceCodeSteps({ prompt }: { prompt: DeviceLogin }) {
+function SignInLink({ url, label }: { url: string; label: string }) {
+  return (
+    <Button asChild variant="outline" size="sm" className="justify-self-start">
+      <a href={url} target="_blank" rel="noreferrer">
+        {label}
+        <ExternalLink aria-hidden="true" />
+      </a>
+    </Button>
+  )
+}
+
+/** Device code (Codex): open the vendor's page, type the code shown here, wait. */
+function DeviceCodeSteps({ prompt }: { prompt: LoginPrompt }) {
   const [copied, setCopied] = useState(false)
 
   async function onCopy() {
-    await navigator.clipboard.writeText(prompt.code)
+    await navigator.clipboard.writeText(prompt.code ?? "")
     setCopied(true)
   }
 
@@ -160,12 +239,7 @@ function DeviceCodeSteps({ prompt }: { prompt: DeviceLogin }) {
     <ol className="grid gap-4 rounded-lg border bg-muted/40 p-4 text-sm">
       <li className="grid gap-2">
         <span className="font-medium">1. Open the sign-in page and log in to ChatGPT</span>
-        <Button asChild variant="outline" size="sm" className="justify-self-start">
-          <a href={prompt.url} target="_blank" rel="noreferrer">
-            {prompt.url.replace(/^https:\/\//, "")}
-            <ExternalLink aria-hidden="true" />
-          </a>
-        </Button>
+        <SignInLink url={prompt.url} label={prompt.url.replace(/^https:\/\//, "")} />
       </li>
       <li className="grid gap-2">
         <span className="font-medium">2. Enter this one-time code</span>
@@ -198,6 +272,56 @@ function DeviceCodeSteps({ prompt }: { prompt: DeviceLogin }) {
   )
 }
 
+/** Pasted code (Claude): open the vendor's page, approve, bring back the code it shows. */
+function PasteCodeSteps({
+  prompt,
+  plan,
+  submitting,
+  onSubmit,
+}: {
+  prompt: LoginPrompt
+  plan: string
+  submitting: boolean
+  onSubmit: (code: string) => void
+}) {
+  function onForm(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    onSubmit(formText(new FormData(event.currentTarget), "code"))
+  }
+
+  return (
+    <ol className="grid gap-4 rounded-lg border bg-muted/40 p-4 text-sm">
+      <li className="grid gap-2">
+        <span className="font-medium">
+          1. Open the sign-in page and approve with your {plan} account
+        </span>
+        <SignInLink url={prompt.url} label={`Open ${plan} sign-in`} />
+      </li>
+      <li className="grid gap-2">
+        <span className="font-medium">2. Paste the code the page shows you</span>
+        <form className="flex gap-2" onSubmit={onForm}>
+          <Input
+            name="code"
+            aria-label="Sign-in code"
+            autoComplete="off"
+            placeholder="Code from the sign-in page"
+            className="font-mono"
+            required
+            minLength={4}
+          />
+          <Button type="submit" disabled={submitting}>
+            {submitting ? <Loader2 className="animate-spin" aria-label="Signing in" /> : "Finish"}
+          </Button>
+        </form>
+        <span className="text-xs text-muted-foreground">
+          This one-time code only finishes the sign-in. It is not your password.
+        </span>
+      </li>
+    </ol>
+  )
+}
+
 function SandboxCard() {
   const { actions } = useHub()
   const [status, setStatus] = useState<SandboxStatus>({ kind: "idle" })
@@ -208,7 +332,7 @@ function SandboxCard() {
     try {
       const result = await actions.checkSandbox()
 
-      setStatus({ kind: "ok", text: `Running · ${result.codex}` })
+      setStatus({ kind: "ok", text: `Running · ${result.codex} · ${result.claude}` })
     } catch (cause) {
       setStatus({ kind: "failed", text: errorText(cause, "Sandbox failed") })
     }

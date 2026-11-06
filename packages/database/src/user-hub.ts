@@ -37,6 +37,12 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     tool_name TEXT NOT NULL,
     PRIMARY KEY (bot_id, server_id, tool_name)
   )`,
+  // Each engine's last model list (JSON ModelInfo[]), served at once and refreshed in the background.
+  `CREATE TABLE model_lists (
+    engine_id TEXT PRIMARY KEY,
+    models TEXT NOT NULL,
+    fetched_at INTEGER NOT NULL
+  )`,
 ]
 
 export const BotRow = z.object({

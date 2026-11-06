@@ -1,9 +1,10 @@
 import { botAgentName } from "@kriyabot/auth/access"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import { ApiKeyRow, BotRow, toBot, USER_HUB_MIGRATIONS } from "@kriyabot/database/user-hub"
+import type { AcpModel } from "@kriyabot/engines/acp-client"
 import type { AcpCredentials } from "@kriyabot/engines/acp-profiles"
-import { DEFAULT_ENGINE, engineById } from "@kriyabot/engines/catalog"
-import type { DeviceLogin } from "@kriyabot/engines/cli-login"
+import { DEFAULT_ENGINE, ENGINES, type EngineProfile, engineById } from "@kriyabot/engines/catalog"
+import type { LoginPrompt } from "@kriyabot/engines/cli-login"
 import { listModels } from "@kriyabot/engines/model-lists"
 import { pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import {
@@ -14,6 +15,7 @@ import {
   CreateBotInput,
   DisconnectMcpServerInput,
   EngineLoginInput,
+  SubmitEngineLoginInput,
   type McpDirectoryEntry,
   SearchMcpDirectoryInput,
   type EngineLoginStatus,
@@ -22,7 +24,7 @@ import {
   SetBotToolInput,
   mcpToolKey,
   ListModelsInput,
-  type ModelInfo,
+  ModelInfo,
   DeleteBotInput,
   RemoveApiKeyInput,
   SetApiKeyInput,
@@ -38,11 +40,15 @@ import { deriveUserKey } from "@kriyabot/vault/user-key"
 import { Agent, callable, getAgentByName } from "agents"
 
 /** One per user (instance name = userId). Owns the bots roster. */
+/** How old a saved model list may get before it is refreshed in the background. */
+const MODEL_LIST_TTL_MS = 6 * 60 * 60_000
+
 export class UserHub extends Agent<Env> {
   private userKey: Promise<CryptoKey> | undefined
 
   /** Provider model lists change rarely; ask at most every 10 minutes per engine. */
-  private readonly modelLists = new Map<string, { at: number; models: ModelInfo[] }>()
+  /** Engines whose model list is being refreshed right now, so a refresh never runs twice. */
+  private readonly refreshing = new Set<string>()
 
   override onStart(): void {
     applyMigrations(this.ctx.storage, USER_HUB_MIGRATIONS)
@@ -58,7 +64,7 @@ export class UserHub extends Agent<Env> {
 
   /** Starts this user's container if needed and reports which engine CLIs it has. */
   @callable()
-  async checkSandbox(): Promise<{ running: boolean; codex: string }> {
+  async checkSandbox(): Promise<{ running: boolean; codex: string; claude: string }> {
     const sandbox = this.env.SANDBOX.getByName(this.name)
 
     return sandbox.check()
@@ -66,10 +72,24 @@ export class UserHub extends Agent<Env> {
 
   /** Starts the engine CLI's own sign-in in the sandbox; the user finishes it at the link shown. */
   @callable()
-  async startEngineLogin(input: EngineLoginInput): Promise<DeviceLogin> {
+  async startEngineLogin(input: EngineLoginInput): Promise<LoginPrompt> {
     const { engineId } = EngineLoginInput.parse(input)
 
     return this.env.SANDBOX.getByName(this.name).startLogin(engineId)
+  }
+
+  /** A paste-back sign-in (Claude): types the user's code into the waiting CLI and seals the result. */
+  @callable()
+  async submitEngineLogin(input: SubmitEngineLoginInput): Promise<EngineLoginStatus> {
+    const { engineId, code } = SubmitEngineLoginInput.parse(input)
+    const { status, loginFile } = await this.env.SANDBOX.getByName(this.name).submitLoginCode(code)
+    const provider = engineById(engineId)?.keyProvider
+
+    if (status.state === "done" && loginFile && provider) {
+      await this.setApiKey({ provider, key: loginFile })
+    }
+
+    return status
   }
 
   /** Polled while signing in. When the CLI has written its login, seals it like a pasted key. */
@@ -263,8 +283,12 @@ export class UserHub extends Agent<Env> {
       summary.addedAt,
     )
 
-    for (const [engineId] of this.modelLists) {
-      if (engineById(engineId)?.keyProvider === provider) this.modelLists.delete(engineId)
+    // A new key or login can see other models: drop the old lists, and fetch a CLI's list now so
+    // the bot's model picker is ready by the time the user opens it.
+    for (const engine of ENGINES.filter((candidate) => candidate.keyProvider === provider)) {
+      this.sql`DELETE FROM model_lists WHERE engine_id = ${engine.id}`
+
+      if (engine.kind === "cli") this.refreshModels(engine)
     }
 
     return summary
@@ -287,26 +311,74 @@ export class UserHub extends Agent<Env> {
     }))
   }
 
-  /** A CLI's own model list for this login, from the sandbox. "Default" stays first. */
-  private async cliModels(engineId: string): Promise<ModelInfo[]> {
-    const listed = await this.env.SANDBOX.getByName(this.name).listModels(
-      engineId,
-      await this.credentialsFor(engineId),
-    )
-
+  /** CLI models as the picker lists them. "Default" stays first. */
+  private static cliModelInfo(listed: readonly AcpModel[]): ModelInfo[] {
     return [
       { id: "default", label: "Default (the CLI picks)" },
       ...listed.map((model) => ({ id: model.id, label: model.name })),
     ]
   }
 
+  /** Asks the provider (or the CLI, in the sandbox) for an engine's models right now. Slow. */
+  private async fetchModels(engine: EngineProfile): Promise<ModelInfo[]> {
+    if (engine.kind === "cli") {
+      const listed = await this.env.SANDBOX.getByName(this.name).listModels(
+        engine.id,
+        await this.credentialsFor(engine.id),
+      )
+
+      return UserHub.cliModelInfo(listed)
+    }
+
+    return listModels(
+      engine,
+      { ai: this.env.AI },
+      engine.keyProvider ? await this.getApiKey(engine.keyProvider) : null,
+    )
+  }
+
+  private saveModels(engineId: string, models: readonly ModelInfo[]): void {
+    this.sql`INSERT INTO model_lists (engine_id, models, fetched_at)
+      VALUES (${engineId}, ${JSON.stringify(models)}, ${Date.now()})
+      ON CONFLICT (engine_id) DO UPDATE SET models = excluded.models, fetched_at = excluded.fetched_at`
+  }
+
+  /** Refreshes one engine's list in the background; failures keep the old list. */
+  private refreshModels(engine: EngineProfile): void {
+    if (this.refreshing.has(engine.id)) return
+
+    this.refreshing.add(engine.id)
+    this.ctx.waitUntil(
+      this.fetchModels(engine)
+        .then((models) => this.saveModels(engine.id, models))
+        .catch(() => undefined)
+        .finally(() => this.refreshing.delete(engine.id)),
+    )
+  }
+
+  /**
+   * A CLI turn opened a session, which lists the models for free: keep them. DO RPC for this
+   * user's BotAgents.
+   */
+  noteCliModels(engineId: string, listed: AcpModel[]): void {
+    if (listed.length > 0) this.saveModels(engineId, UserHub.cliModelInfo(listed))
+  }
+
   /** A CLI engine's login, opened for one sandbox call. DO RPC for this user's BotAgents only. */
   async credentialsFor(engineId: string): Promise<AcpCredentials> {
-    if (engineId !== "codex") throw new Error(`No sandbox login for engine ${engineId}`)
+    if (engineId === "codex") {
+      const codexAuth = await this.getApiKey("codex-auth")
 
-    const codexAuth = await this.getApiKey("codex-auth")
+      return { codexAuth, openaiKey: codexAuth ? null : await this.getApiKey("openai") }
+    }
 
-    return { codexAuth, openaiKey: codexAuth ? null : await this.getApiKey("openai") }
+    if (engineId === "claude-code") {
+      const claudeAuth = await this.getApiKey("claude-auth")
+
+      return { claudeAuth, anthropicKey: claudeAuth ? null : await this.getApiKey("anthropic") }
+    }
+
+    throw new Error(`No sandbox login for engine ${engineId}`)
   }
 
   /** The models an engine offers, for the bot's model picker. */
@@ -317,20 +389,24 @@ export class UserHub extends Agent<Env> {
 
     if (!engine) throw new Error(`Unknown engine: ${engineId}`)
 
-    const cached = this.modelLists.get(engineId)
+    const [row] = this.sql<{ models: string; fetched_at: number }>`
+      SELECT models, fetched_at FROM model_lists WHERE engine_id = ${engineId}`
 
-    if (cached && Date.now() - cached.at < 10 * 60_000) return cached.models
+    // Stale-while-revalidate: a saved list comes back at once; an old one is refreshed behind it.
+    if (row) {
+      const models = ModelInfo.array().parse(JSON.parse(row.models))
+      const age = Date.now() - row.fetched_at
+      // A list with nothing but "Default" is usually a CLI that was not ready: retry it soon.
+      const thin = models.length <= 1 && age > 60_000
 
-    const models =
-      engine.kind === "cli"
-        ? await this.cliModels(engine.id)
-        : await listModels(
-            engine,
-            { ai: this.env.AI },
-            engine.keyProvider ? await this.getApiKey(engine.keyProvider) : null,
-          )
+      if (age > MODEL_LIST_TTL_MS || thin) this.refreshModels(engine)
 
-    this.modelLists.set(engineId, { at: Date.now(), models })
+      return models
+    }
+
+    const models = await this.fetchModels(engine)
+
+    this.saveModels(engineId, models)
 
     return models
   }
