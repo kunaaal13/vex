@@ -19,8 +19,7 @@ import { Markdown } from "@/shared/ui/markdown"
 import { Textarea } from "@/shared/ui/textarea"
 
 import { ThreadList, ThreadPicker } from "./thread-list"
-import { ApprovalCardView } from "./timeline-items"
-import { TurnTrace } from "./turn-trace"
+import { ApprovalCardView, ThinkingBubble, ToolChip } from "./timeline-items"
 
 /** What the bot's face shows, read off the newest message. */
 function activityOf(last: ChatMessage | undefined): BotActivity {
@@ -165,7 +164,7 @@ function Conversation({
   chats: BotThreads
 }) {
   const botId = bot.id
-  const { messages, cards, toolCalls, turns, error, send, answer, busy } = useBotThread(
+  const { messages, cards, toolCalls, reasoning, error, send, answer, busy } = useBotThread(
     user.id,
     botId,
     thread.id,
@@ -173,15 +172,14 @@ function Conversation({
   const [draft, setDraft] = useState("")
   const bottom = useRef<HTMLDivElement>(null)
 
-  // A turn gets a trace while it runs, and afterwards if it reasoned or used tools.
-  const traced = turns.filter(
-    (turn) =>
-      turn.status === "running" ||
-      turn.reasoning.trim() !== "" ||
-      toolCalls.some((call) => call.turnId === turn.turnId),
-  )
+  // Working but not writing yet, and not waiting on the user: show the thinking bubble.
+  const thinking =
+    busy &&
+    messages.at(-1)?.status !== "streaming" &&
+    !cards.some((card) => card.state === "open") &&
+    !toolCalls.some((call) => call.status === "running")
 
-  const items = messages.length + toolCalls.length + cards.length + traced.length
+  const items = messages.length + toolCalls.length + cards.length + (thinking ? 1 : 0)
   const lastText = messages.at(-1)?.text
 
   // Follow the conversation: new items and streaming text both scroll to the end.
@@ -200,16 +198,9 @@ function Conversation({
           <BotMessage key={`m${message.firstSeq}`} message={message} bot={bot} />
         ),
     })),
-    ...traced.map((turn) => ({
-      // Before the turn's reply; a turn with nothing yet waits at the end.
-      seq: turn.firstSeq ?? Number.MAX_SAFE_INTEGER,
-      node: (
-        <TurnTrace
-          key={`t${turn.turnId}`}
-          turn={turn}
-          tools={toolCalls.filter((call) => call.turnId === turn.turnId)}
-        />
-      ),
+    ...toolCalls.map((call) => ({
+      seq: call.firstSeq,
+      node: <ToolChip key={`t${call.callId}`} call={call} />,
     })),
     ...cards.map((card) => ({
       seq: card.openedSeq,
@@ -285,6 +276,7 @@ function Conversation({
         <section className="relative flex-1 overflow-y-auto" aria-label="Conversation">
           <div className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-6">
             {timeline.map((item) => item.node)}
+            {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
             <div ref={bottom} />
           </div>
         </section>

@@ -8,8 +8,7 @@
     "./rows": "./src/rows.ts",
     "./event-store": "./src/event-store.ts",
     "./cards": "./src/cards.ts",
-    "./tool-calls": "./src/tool-calls.ts",
-    "./turns": "./src/turns.ts"
+    "./tool-calls": "./src/tool-calls.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"
