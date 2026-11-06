@@ -131,3 +131,11 @@ export function permissionResponse(
     ? { outcome: { outcome: "selected", optionId: option.optionId } }
     : { outcome: { outcome: "cancelled" } }
 }
+
+const AUTH_FAILURE =
+  /\b(401|403)\b|unauthori[sz]ed|invalid[_ ]?grant|token (has )?expired|refresh token|not logged in|log ?in again|authentication/i
+
+/** A CLI failure that means the user's login is no longer valid: reconnect, don't retry. */
+export function isAuthFailure(message: string): boolean {
+  return AUTH_FAILURE.test(message)
+}

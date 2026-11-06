@@ -1,8 +1,10 @@
+import type { DeviceLogin } from "@kriyabot/engines/cli-login"
 import type {
   ApiKeySummary,
   Bot,
   ConnectMcpServerInput,
   CreateBotInput,
+  EngineLoginStatus,
   McpServerSummary,
   ModelInfo,
   SetApiKeyInput,
@@ -39,6 +41,8 @@ export interface HubContextValue {
     setBotServers: (botId: number, serverIds: string[]) => Promise<void>
     refresh: () => Promise<void>
     checkSandbox: () => Promise<{ running: boolean; codex: string }>
+    startEngineLogin: (engineId: "codex") => Promise<DeviceLogin>
+    engineLoginStatus: (engineId: "codex") => Promise<EngineLoginStatus>
   }
 }
 
@@ -161,6 +165,22 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [hub],
   )
 
+  const startEngineLogin = useCallback(
+    (engineId: "codex") => hub.call<DeviceLogin>("startEngineLogin", [{ engineId }]),
+    [hub],
+  )
+
+  const engineLoginStatus = useCallback(
+    async (engineId: "codex") => {
+      const status = await hub.call<EngineLoginStatus>("engineLoginStatus", [{ engineId }])
+
+      if (status.state === "done") await refresh()
+
+      return status
+    },
+    [hub, refresh],
+  )
+
   const value = useMemo<HubContextValue>(
     () => ({
       state: { bots, apiKeys, mcpServers, error },
@@ -176,6 +196,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         setBotServers,
         refresh,
         checkSandbox,
+        startEngineLogin,
+        engineLoginStatus,
       },
     }),
     [
@@ -194,6 +216,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       setBotServers,
       refresh,
       checkSandbox,
+      startEngineLogin,
+      engineLoginStatus,
     ],
   )
 

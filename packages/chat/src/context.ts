@@ -41,3 +41,20 @@ export function buildContext(
 
   return { system, messages }
 }
+
+/**
+ * The conversation so far as plain text, for a CLI agent that lost its own session (its container
+ * restarted). Only finished messages, oldest first, excluding the message being answered.
+ */
+export function transcriptForCli(
+  history: readonly ChatMessage[],
+  limit: number = CONTEXT_MESSAGES,
+): string {
+  const done = history.filter((message) => message.status === "done")
+  const earlier = done.at(-1)?.role === "user" ? done.slice(0, -1) : done
+
+  return earlier
+    .slice(-limit)
+    .map((message) => `${message.role === "user" ? "User" : "You"}: ${message.text}`)
+    .join("\n\n")
+}

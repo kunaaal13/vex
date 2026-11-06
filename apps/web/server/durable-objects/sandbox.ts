@@ -7,6 +7,13 @@ import {
   runAcpTurn,
 } from "@kriyabot/engines/acp-client"
 import { type AcpCredentials, acpLaunch, GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
+import {
+  DEVICE_CODE_TTL_MS,
+  type DeviceLogin,
+  deviceLoginCommand,
+  parseDeviceLogin,
+} from "@kriyabot/engines/cli-login"
+import type { EngineLoginStatus } from "@kriyabot/protocol/hub-socket"
 import { DurableObject } from "cloudflare:workers"
 
 /** Stop an idle container after this long; the next turn starts it again. */
@@ -28,6 +35,19 @@ export interface SandboxTurnResult extends AcpTurnResult {
   refreshed: { path: string; content: string }[]
 }
 
+/** A device-code sign-in in progress: the CLI waits in the container until the user finishes. */
+interface PendingLogin {
+  engineId: string
+  prompt: DeviceLogin
+  status: EngineLoginStatus
+  /** The login file the CLI wrote, held until the hub collects and seals it. */
+  loginFile: string | null
+  process: ExecProcess
+}
+
+/** Where a device-code sign-in writes its login, apart from the turns' state dir. */
+const LOGIN_HOME = "/home/agent/.codex-login"
+
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
 
@@ -36,6 +56,8 @@ const encoder = new TextEncoder()
  * run. Reached only over DO RPC from the user's UserHub and BotAgents, never from a browser.
  */
 export class Sandbox extends DurableObject<Env> {
+  private login: PendingLogin | null = null
+
   /** The container, started if needed. The CLIs need the internet to reach their vendors. */
   private async container(): Promise<Container> {
     const container = this.ctx.container
@@ -100,6 +122,103 @@ export class Sandbox extends DurableObject<Env> {
     const codex = await this.run(["codex", "--version"])
 
     return { running: this.ctx.container?.running ?? false, codex }
+  }
+
+  /**
+   * Starts the CLI's own device-code sign-in and returns its link and code. The CLI keeps waiting
+   * in the container; `loginStatus` reports when the user finished.
+   */
+  async startLogin(engineId: string): Promise<DeviceLogin> {
+    if (this.login?.status.state === "pending" && this.login.prompt.expiresAt > Date.now()) {
+      return this.login.prompt
+    }
+
+    this.login?.process.kill()
+    this.login = null
+
+    const container = await this.container()
+
+    // Stay up while the user signs in; the normal idle timeout comes back with the next call.
+    await container.setInactivityTimeout(DEVICE_CODE_TTL_MS + 60_000)
+    await this.run(["sh", "-c", `rm -rf ${LOGIN_HOME} && mkdir -p ${LOGIN_HOME}`])
+
+    const process = await container.exec(deviceLoginCommand(engineId), {
+      cwd: "/workspace",
+      env: { HOME: "/home/agent", PATH: "/usr/local/bin:/usr/bin:/bin", CODEX_HOME: LOGIN_HOME },
+      stdout: "pipe",
+      stderr: "combined",
+    })
+
+    if (!process.stdout) throw new Error("The sign-in process has no stdout")
+
+    const reader = process.stdout.pipeThrough(new TextDecoderStream()).getReader()
+    let output = ""
+    let prompt: DeviceLogin | null = null
+
+    while (!prompt) {
+      const { done, value } = await reader.read()
+
+      if (done) throw new Error(`Sign-in did not start: ${output.trim().slice(-300)}`)
+
+      output += value
+      prompt = parseDeviceLogin(output, Date.now())
+    }
+
+    const login: PendingLogin = {
+      engineId,
+      prompt,
+      status: { state: "pending" },
+      loginFile: null,
+      process,
+    }
+
+    this.login = login
+
+    // Drain the rest of the output, then pick up the login file once the CLI exits.
+    void (async () => {
+      while (!(await reader.read()).done) {
+        // The CLI prints nothing we need after the code.
+      }
+
+      const exitCode = await process.exitCode
+
+      if (this.login !== login) return
+
+      if (exitCode !== 0) {
+        login.status = { state: "failed", error: "Sign-in was cancelled or the code expired" }
+
+        return
+      }
+
+      try {
+        login.loginFile = await this.run(["cat", `${LOGIN_HOME}/auth.json`])
+        await this.run(["rm", "-rf", LOGIN_HOME])
+        login.status = { state: "done" }
+      } catch {
+        login.status = { state: "failed", error: "The CLI finished but wrote no login" }
+      }
+    })()
+
+    return prompt
+  }
+
+  /**
+   * Where the sign-in stands. Once it is done, hands the login file over exactly once, for the
+   * hub to seal; the sandbox keeps no copy.
+   */
+  async collectLogin(): Promise<{ status: EngineLoginStatus; loginFile: string | null }> {
+    const login = this.login
+
+    if (!login) return { status: { state: "none" }, loginFile: null }
+
+    if (login.status.state === "pending" && login.prompt.expiresAt < Date.now()) {
+      login.process.kill()
+      login.status = { state: "failed", error: "The code expired; start again" }
+    }
+
+    if (login.status.state !== "pending") this.login = null
+
+    return { status: login.status, loginFile: login.loginFile }
   }
 
   /** The models a CLI offers for this login, asked of the CLI itself (one throwaway session). */

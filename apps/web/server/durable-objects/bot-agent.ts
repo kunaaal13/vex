@@ -1,6 +1,6 @@
 import { parseBotAgentName } from "@kriyabot/auth/access"
 import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@kriyabot/auth/turn-token"
-import { buildContext } from "@kriyabot/chat/context"
+import { buildContext, transcriptForCli } from "@kriyabot/chat/context"
 import {
   appendEvent,
   cardById,
@@ -22,7 +22,7 @@ import {
 import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import type { AcpBridge } from "@kriyabot/engines/acp-client"
-import { EFFECT_OF_KIND, type PermissionAsk } from "@kriyabot/engines/acp-events"
+import { EFFECT_OF_KIND, isAuthFailure, type PermissionAsk } from "@kriyabot/engines/acp-events"
 import { GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
 import { type EngineProfile, engineById } from "@kriyabot/engines/catalog"
 import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
@@ -395,9 +395,8 @@ export class BotAgent extends Agent<Env> {
   /** One turn on a subscription CLI (Codex) in the user's sandbox, over ACP. */
   private async runCliTurn(turn: TurnTools, bot: Bot, profile: EngineProfile): Promise<void> {
     const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
-    const text = threadMessages(this.ctx.storage, turn.threadId).findLast(
-      (m) => m.role === "user",
-    )?.text
+    const history = threadMessages(this.ctx.storage, turn.threadId)
+    const text = history.findLast((m) => m.role === "user")?.text
 
     if (!text) throw new Error("Nothing to answer in this thread")
 
@@ -428,6 +427,7 @@ export class BotAgent extends Agent<Env> {
         cwd: `/workspace/${turn.botId}`,
         text,
         persona: [`You are ${bot.name}.`, bot.role].filter(Boolean).join("\n"),
+        transcript: transcriptForCli(history),
         resumeCursor: resumeCursorOf(this.ctx.storage, turn.threadId),
         mcpServers: [
           {
@@ -527,7 +527,10 @@ export class BotAgent extends Agent<Env> {
         message: "The engine stopped without finishing",
       })
     } catch (error) {
-      const message = error instanceof Error ? error.message : "The reply failed"
+      const raw = error instanceof Error ? error.message : "The reply failed"
+      const message = isAuthFailure(raw)
+        ? "Your Codex login has expired. Sign in again in Settings → Subscription engines."
+        : raw
 
       this.append(threadId, turnId, { type: "error", message })
     } finally {

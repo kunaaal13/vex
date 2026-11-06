@@ -208,9 +208,14 @@ Each CLI engine is the unmodified vendor CLI, driven over ACP by the runner (§9
 ### Connect a subscription engine
 
 ```
-user runs `codex login` on their own machine (the CLI's own ChatGPT sign-in)
-  ─► pastes ~/.codex/auth.json into Settings → UserHub.setApiKey("codex-auth")
-  ─► sealed with the user key (§12); never shown again, only its last 4 characters
+Settings "Sign in to Codex" → UserHub.startEngineLogin → Sandbox.startLogin
+  ─► runs `codex login --device-auth` in the container (CODEX_HOME=~/.codex-login)
+  ─► returns the CLI's link + one-time code; the user signs in to ChatGPT in their own browser
+UI polls UserHub.engineLoginStatus every 3 s → Sandbox.collectLogin
+  ─► once the CLI exits 0: hands over ~/.codex-login/auth.json once, deletes it in the container
+  ─► hub seals it as "codex-auth" with the user key (§12), same as a pasted key
+fallback: paste ~/.codex/auth.json from `codex login` on the user's own machine
+expired login: a 401/unauthorized from the CLI becomes "Sign in again in Settings"
 each CLI turn: hub opens it → Sandbox writes ~/.codex/auth.json (mode 600) → codex-acp runs
   ─► if Codex refreshed the file during the turn, the hub re-seals the new contents
 ```
@@ -325,9 +330,9 @@ Background turns treat `ask` as `block`. The exception is tools with `effect = r
 
 - `ctx.container.start({ image: images.sandbox, enableInternet: true, instance: "standard-1" })`, with a 10-minute inactivity timeout.
 - Each engine CLI runs with `ctx.container.exec(cmd, { stdin: "pipe" })`. Its stdin/stdout carry ACP (newline-delimited JSON-RPC), so the ACP client (`@agentclientprotocol/sdk`) lives in the Worker, not the container.
-- **Logins as sealed tokens:** a subscription login is the CLI's own credential (Codex: `~/.codex/auth.json` after `codex login`), sealed in the vault like an API key and written into the container before each `exec`. Nothing needs to survive inside the container, so there are no login snapshots.
+- **Logins as sealed tokens:** a subscription login is the CLI's own credential (Codex: `auth.json` written by `codex login --device-auth` inside the sandbox), sealed in the vault like an API key and written into the container before each `exec`. Nothing needs to survive inside the container, so there are no login snapshots.
 
-**Models and turns:** the hub asks the CLI for its models (`session/new` → `models.availableModels`, cached 10 minutes); each turn applies the bot's model with `session/set_model`, keeps the CLI's session id per thread (`threads.resume_cursor`) and replays nothing on `session/load`. CLI permission asks map tool kinds to effects (`execute`/`delete` → destructive, `edit` → write, reads → read) and go through `decide()` and the same approval cards. Codex's `auth.json` is written into the container per turn and re-sealed if the CLI refreshed it.
+**Models and turns:** the hub asks the CLI for its models (`session/new` → `models.availableModels`, cached 10 minutes); each turn applies the bot's model with `session/set_model`, keeps the CLI's session id per thread (`threads.resume_cursor`) and replays nothing on `session/load`. When the session is gone (the container restarted), the new session's first prompt carries the thread's recent messages (`transcriptForCli`). CLI permission asks map tool kinds to effects (`execute`/`delete` → destructive, `edit` → write, reads → read) and go through `decide()` and the same approval cards. Codex's `auth.json` is written into the container per turn and re-sealed if the CLI refreshed it.
 
 **Image** (`apps/web/sandbox/Dockerfile`): Node 24, git, ripgrep, `@openai/codex`, `@agentclientprotocol/codex-acp` (Cursor later), pinned. It runs as user `agent` in `/workspace` with `sleep infinity` as its entrypoint, so `exec` always has a running container. An update means a new image.
 

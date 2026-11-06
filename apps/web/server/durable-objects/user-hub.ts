@@ -3,6 +3,7 @@ import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import { ApiKeyRow, BotRow, toBot, USER_HUB_MIGRATIONS } from "@kriyabot/database/user-hub"
 import type { AcpCredentials } from "@kriyabot/engines/acp-profiles"
 import { DEFAULT_ENGINE, engineById } from "@kriyabot/engines/catalog"
+import type { DeviceLogin } from "@kriyabot/engines/cli-login"
 import { listModels } from "@kriyabot/engines/model-lists"
 import { pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import {
@@ -12,6 +13,8 @@ import {
   ConnectMcpServerInput,
   CreateBotInput,
   DisconnectMcpServerInput,
+  EngineLoginInput,
+  type EngineLoginStatus,
   type McpServerSummary,
   SetBotServersInput,
   ListModelsInput,
@@ -54,6 +57,28 @@ export class UserHub extends Agent<Env> {
     const sandbox = this.env.SANDBOX.getByName(this.name)
 
     return sandbox.check()
+  }
+
+  /** Starts the engine CLI's own sign-in in the sandbox; the user finishes it at the link shown. */
+  @callable()
+  async startEngineLogin(input: EngineLoginInput): Promise<DeviceLogin> {
+    const { engineId } = EngineLoginInput.parse(input)
+
+    return this.env.SANDBOX.getByName(this.name).startLogin(engineId)
+  }
+
+  /** Polled while signing in. When the CLI has written its login, seals it like a pasted key. */
+  @callable()
+  async engineLoginStatus(input: EngineLoginInput): Promise<EngineLoginStatus> {
+    const { engineId } = EngineLoginInput.parse(input)
+    const { status, loginFile } = await this.env.SANDBOX.getByName(this.name).collectLogin()
+    const provider = engineById(engineId)?.keyProvider
+
+    if (status.state === "done" && loginFile && provider) {
+      await this.setApiKey({ provider, key: loginFile })
+    }
+
+    return status
   }
 
   // ── MCP servers ───────────────────────────────────────────────────────

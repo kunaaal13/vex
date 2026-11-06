@@ -23,6 +23,8 @@ export interface AcpTurn {
   text: string
   /** Prepended to the first prompt of a new session: CLI agents have no system prompt slot. */
   persona: string
+  /** Earlier messages as text, replayed into a new session when the old one cannot be loaded. */
+  transcript: string
   /** The CLI's session id from an earlier turn of this thread, to continue it. */
   resumeCursor: string | null
   /** MCP servers the CLI gets this turn: Kriyabot's own gateway, with a turn token. */
@@ -94,7 +96,10 @@ export async function runAcpTurn(
         .catch(() => undefined)
     }
 
-    const text = resumed ? turn.text : `${turn.persona}\n\n${turn.text}`
+    const earlier = turn.transcript
+      ? `\n\nEarlier in this conversation (your previous session was lost):\n${turn.transcript}`
+      : ""
+    const text = resumed ? turn.text : `${turn.persona}${earlier}\n\n${turn.text}`
     const response = await context.request("session/prompt", {
       sessionId,
       prompt: [{ type: "text", text }],

@@ -55,8 +55,7 @@ export function SettingsPage() {
           <CardTitle>API keys</CardTitle>
           <CardDescription>
             Optional. Bots run on Workers AI without any key; add one to use that provider's models.
-            For Codex, run <code>codex login</code> and paste the contents of{" "}
-            <code>~/.codex/auth.json</code>.
+            For Codex, use “Sign in to Codex” below (or paste <code>~/.codex/auth.json</code> here).
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-6">

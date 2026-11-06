@@ -12,8 +12,9 @@ The engines a bot can run on, the models each offers, and the driver that runs a
 | `@kriyabot/engines/model-catalogs` | `workersAiModels`, `anthropicModels`, `openAiModels`, `googleModels`, `openRouterModels`: provider list responses → chat `ModelInfo[]`                                             | pure      |
 | `@kriyabot/engines/model-lists`    | `listModels(profile, { ai }, apiKey)`: asks the provider for its models right now                                                                                                  | effectful |
 | `@kriyabot/engines/model-groups`   | `groupModels(models)` (folds `model[level]` ids into one entry with reasoning levels), `locateModel`, `modelIdFor`, `ModelGroup`                                                   | pure      |
-| `@kriyabot/engines/acp-events`     | `eventsFromUpdate(update)` (ACP `session/update` → `EngineEvent`s), `permissionAsk`, `permissionResponse`, `EFFECT_OF_KIND`, `PermissionAsk`                                       | pure      |
+| `@kriyabot/engines/acp-events`     | `eventsFromUpdate(update)` (ACP `session/update` → `EngineEvent`s), `permissionAsk`, `permissionResponse`, `EFFECT_OF_KIND`, `isAuthFailure`, `PermissionAsk`                      | pure      |
 | `@kriyabot/engines/acp-client`     | `runAcpTurn(io, turn, bridge)` (initialize → load/new session → `set_model` → prompt), `listAcpModels(io, cwd)`, `AcpBridge`, `AcpTurn`                                            | effectful |
+| `@kriyabot/engines/cli-login`      | `parseDeviceLogin(output, now)` (link + one-time code from `codex login --device-auth`), `deviceLoginCommand`, `DeviceLogin`, `DEVICE_CODE_TTL_MS`                                 | pure      |
 | `@kriyabot/engines/acp-profiles`   | `acpLaunch(engineId, credentials)` → command, env, login files for `codex`; `AcpCredentials`                                                                                       | pure      |
 
 - Every call goes through AI Gateway (`AI_GATEWAY_ID`, `default` is auto-created). Vendor calls forward the user's own key, so they bill to the user's provider account.

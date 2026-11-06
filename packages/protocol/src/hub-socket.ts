@@ -127,3 +127,17 @@ export const SetBotServersInput = z.object({
 })
 
 export type SetBotServersInput = z.infer<typeof SetBotServersInput>
+
+/** Where a user's in-sandbox CLI sign-in stands. The login file itself never leaves the server. */
+export const EngineLoginStatus = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("none") }),
+  z.object({ state: z.literal("pending") }),
+  z.object({ state: z.literal("done") }),
+  z.object({ state: z.literal("failed"), error: z.string() }),
+])
+
+export type EngineLoginStatus = z.infer<typeof EngineLoginStatus>
+
+export const EngineLoginInput = z.object({ engineId: z.literal("codex") })
+
+export type EngineLoginInput = z.infer<typeof EngineLoginInput>
