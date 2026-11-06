@@ -35,7 +35,11 @@ export function acpLaunch(engineId: string, creds: AcpCredentials): AcpLaunch {
       return {
         ...base,
         cmd: ["claude-agent-acp"],
-        env: { ...base.env, CLAUDE_CODE_OAUTH_TOKEN: creds.claudeToken },
+        env: {
+          ...base.env,
+          CLAUDE_CODE_OAUTH_TOKEN: creds.claudeToken,
+          CLAUDE_CODE_EXECUTABLE: "/usr/local/bin/claude",
+        },
       }
     }
 

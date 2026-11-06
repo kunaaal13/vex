@@ -78,3 +78,26 @@ export function ApprovalCardView({
     </div>
   )
 }
+
+/** Shown while the bot works but has not started writing: three dots, plus its live reasoning. */
+export function ThinkingBubble({ reasoning }: { reasoning: string }) {
+  const lastLine = reasoning.trim().split("\n").at(-1)?.slice(-160) ?? ""
+
+  return (
+    <output className="flex justify-start" aria-live="polite">
+      <div className="grid max-w-[85%] gap-1 rounded-2xl rounded-bl-sm bg-muted px-4 py-2">
+        <span className="flex items-center gap-2 text-sm text-muted-foreground">
+          <span className="flex gap-1" aria-hidden="true">
+            <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.3s]" />
+            <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.15s]" />
+            <span className="size-1.5 animate-bounce rounded-full bg-current" />
+          </span>
+          Thinking…
+        </span>
+        {lastLine ? (
+          <p className="truncate text-xs text-muted-foreground/70 italic">{lastLine}</p>
+        ) : null}
+      </div>
+    </output>
+  )
+}

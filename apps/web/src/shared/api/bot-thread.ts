@@ -23,9 +23,11 @@ export interface ThreadView {
   toolCalls: ToolCallView[]
   /** A turn is running: its last event is not `done` or `error`. */
   running: boolean
+  /** The running turn's reasoning so far, for the thinking indicator; cleared when text arrives. */
+  reasoning: string
 }
 
-const EMPTY: ThreadView = { messages: [], cards: [], toolCalls: [], running: false }
+const EMPTY: ThreadView = { messages: [], cards: [], toolCalls: [], running: false, reasoning: "" }
 
 function fold(view: ThreadView, record: EventRecord): ThreadView {
   return {
@@ -33,6 +35,12 @@ function fold(view: ThreadView, record: EventRecord): ThreadView {
     cards: reduceCards(view.cards, record),
     toolCalls: reduceToolCalls(view.toolCalls, record),
     running: record.event.type !== "done" && record.event.type !== "error",
+    reasoning:
+      record.event.type === "reasoning"
+        ? (view.reasoning + record.event.delta).slice(-2000)
+        : record.event.type === "user_msg" || record.event.type === "text"
+          ? ""
+          : view.reasoning,
   }
 }
 

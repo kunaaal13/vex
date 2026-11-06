@@ -11,7 +11,7 @@ import { Button } from "@/shared/ui/button"
 import { Textarea } from "@/shared/ui/textarea"
 
 import { EnginePicker } from "./engine-picker"
-import { ApprovalCardView, ToolChip } from "./timeline-items"
+import { ApprovalCardView, ThinkingBubble, ToolChip } from "./timeline-items"
 import { ToolAccess } from "./tool-access"
 
 /** What the bot's face shows, read off the newest message. */
@@ -53,7 +53,7 @@ function Bubble({ message }: { message: ChatMessage }) {
 }
 
 export function ChatPage({ user, botId }: { user: SessionUser; botId: number }) {
-  const { messages, cards, toolCalls, error, send, answer, busy } = useBotThread(
+  const { messages, cards, toolCalls, reasoning, error, send, answer, busy } = useBotThread(
     user.id,
     botId,
     THREAD_ID,
@@ -85,7 +85,14 @@ export function ChatPage({ user, botId }: { user: SessionUser; botId: number }) 
     })),
   ].toSorted((a, b) => a.seq - b.seq)
 
-  const items = timeline.length
+  // Working but not writing yet, and not waiting on the user: show the thinking bubble.
+  const thinking =
+    busy &&
+    messages.at(-1)?.status !== "streaming" &&
+    !cards.some((card) => card.state === "open") &&
+    !toolCalls.some((call) => call.status === "running")
+
+  const items = timeline.length + (thinking ? 1 : 0)
   const lastText = messages.at(-1)?.text
 
   // Follow the conversation: new items and streaming text both scroll to the end.
@@ -151,6 +158,7 @@ export function ChatPage({ user, botId }: { user: SessionUser; botId: number }) 
           <p className="text-center text-sm text-muted-foreground">Say hello to start.</p>
         ) : null}
         {timeline.map((item) => item.node)}
+        {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
         <div ref={bottom} />
       </section>
 
