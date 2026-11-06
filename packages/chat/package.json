@@ -1,0 +1,15 @@
+{
+  "name": "@kriyabot/chat",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./messages": "./src/messages.ts",
+    "./context": "./src/context.ts"
+  },
+  "scripts": {
+    "typecheck": "tsgo --noEmit"
+  },
+  "dependencies": {
+    "@kriyabot/protocol": "workspace:*"
+  }
+}

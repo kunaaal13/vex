@@ -8,6 +8,7 @@ Zod schemas and types for everything that crosses a boundary: engine output, the
 | `@kriyabot/protocol/engine-event` | `EngineEvent` union: `text`, `reasoning`, `tool_start`, `tool_end`, `approval`, `question`, `usage`, `done`, `error` |
 | `@kriyabot/protocol/event-log`    | `LogEvent` (`user_msg` + every engine event), `EventRecord` (seq, thread, turn, time, event), `MAX_MESSAGE_LENGTH`   |
 | `@kriyabot/protocol/bot-socket`   | `SendInput`, `SubscribeInput`, `ServerMessage` (`events`, `error`), `SocketErrorCode`                                |
+| `@kriyabot/protocol/turn-input`   | `TurnInput` (system prompt + messages ending on the user), `TurnMessage`                                             |
 
 - An engine event's `type` is also its event-log type, so appending to the log adds an envelope and nothing else.
 - Schemas only: no I/O and no runtime dependencies beyond `zod`. Runner messages land here in phase 3.

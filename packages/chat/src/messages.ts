@@ -1,0 +1,122 @@
+import type { EventRecord } from "@kriyabot/protocol/event-log"
+
+export type MessageStatus = "streaming" | "done" | "error"
+
+/** A chat bubble: the projection of a run of log events. `firstSeq` is its identity on every side. */
+export interface ChatMessage {
+  threadId: number
+  turnId: number
+  role: "user" | "assistant"
+  text: string
+  status: MessageStatus
+  firstSeq: number
+  lastSeq: number
+}
+
+/** What one event does to the message projection. The server applies it to SQL, the client to memory. */
+export type MessageChange =
+  | { kind: "open"; message: ChatMessage }
+  | { kind: "append"; firstSeq: number; delta: string; seq: number }
+  | { kind: "close"; firstSeq: number; status: "done" | "error"; seq: number }
+  | { kind: "none" }
+
+/**
+ * The single projection rule. `open` is the assistant message still streaming in this event's
+ * turn, if any.
+ */
+export function messageChangeFor(
+  record: EventRecord,
+  open: ChatMessage | undefined,
+): MessageChange {
+  const { event, seq, threadId, turnId } = record
+
+  const opened = (
+    role: ChatMessage["role"],
+    text: string,
+    status: MessageStatus,
+  ): MessageChange => ({
+    kind: "open",
+    message: { threadId, turnId, role, text, status, firstSeq: seq, lastSeq: seq },
+  })
+
+  switch (event.type) {
+    case "user_msg": {
+      return opened("user", event.text, "done")
+    }
+
+    case "text": {
+      return open
+        ? { kind: "append", firstSeq: open.firstSeq, delta: event.delta, seq }
+        : opened("assistant", event.delta, "streaming")
+    }
+
+    case "done": {
+      return open
+        ? { kind: "close", firstSeq: open.firstSeq, status: "done", seq }
+        : { kind: "none" }
+    }
+
+    case "error": {
+      return open
+        ? { kind: "close", firstSeq: open.firstSeq, status: "error", seq }
+        : opened("assistant", event.message, "error")
+    }
+
+    default: {
+      return { kind: "none" }
+    }
+  }
+}
+
+/** The assistant message still streaming in `turnId`, if any. */
+export function openMessageIn(
+  messages: readonly ChatMessage[],
+  turnId: number,
+): ChatMessage | undefined {
+  return messages.findLast(
+    (message) =>
+      message.turnId === turnId && message.role === "assistant" && message.status === "streaming",
+  )
+}
+
+/** Applies one change to an in-memory projection, returning a new array. */
+export function applyMessageChange(
+  messages: readonly ChatMessage[],
+  change: MessageChange,
+): ChatMessage[] {
+  switch (change.kind) {
+    case "open": {
+      return [...messages, change.message]
+    }
+
+    case "append": {
+      return messages.map((message) =>
+        message.firstSeq === change.firstSeq
+          ? { ...message, text: message.text + change.delta, lastSeq: change.seq }
+          : message,
+      )
+    }
+
+    case "close": {
+      return messages.map((message) =>
+        message.firstSeq === change.firstSeq
+          ? { ...message, status: change.status, lastSeq: change.seq }
+          : message,
+      )
+    }
+
+    case "none": {
+      break
+    }
+  }
+
+  return [...messages]
+}
+
+/** Folds one event into the projection. Replaying a thread's events from seq 1 rebuilds its messages exactly. */
+export function reduce(messages: readonly ChatMessage[], record: EventRecord): ChatMessage[] {
+  return applyMessageChange(
+    messages,
+    messageChangeFor(record, openMessageIn(messages, record.turnId)),
+  )
+}

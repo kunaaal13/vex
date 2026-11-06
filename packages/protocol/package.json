@@ -6,7 +6,8 @@
     "./ids": "./src/ids.ts",
     "./engine-event": "./src/engine-event.ts",
     "./event-log": "./src/event-log.ts",
-    "./bot-socket": "./src/bot-socket.ts"
+    "./bot-socket": "./src/bot-socket.ts",
+    "./turn-input": "./src/turn-input.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"
