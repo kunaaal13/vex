@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./guards": "./src/guards.ts"
+    "./guards": "./src/guards.ts",
+    "./errors": "./src/errors.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

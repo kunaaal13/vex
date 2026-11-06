@@ -51,6 +51,7 @@ import type { CardDecision, EventRecord, LogEvent } from "@kriyabot/protocol/eve
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { decide } from "@kriyabot/rules/decide"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { BUILTIN_TOOLS, MEMORY_FILE } from "@kriyabot/tools/builtin-catalog"
 import { runBuiltin } from "@kriyabot/tools/builtin-tools"
 import { callFingerprint, isRunaway } from "@kriyabot/tools/loop-guard"
@@ -506,7 +507,7 @@ export class BotAgent extends Agent<Env> {
     } catch (error) {
       return finish({
         ok: false,
-        output: error instanceof Error ? error.message : "The tool failed",
+        output: errorMessage(error, "The tool failed"),
       })
     }
   }
@@ -672,7 +673,7 @@ export class BotAgent extends Agent<Env> {
         message: "The engine stopped without finishing",
       })
     } catch (error) {
-      const raw = error instanceof Error ? error.message : "The reply failed"
+      const raw = errorMessage(error, "The reply failed")
       const message = isAuthFailure(raw)
         ? "Your Codex login has expired. Sign in again in Settings → Subscription engines."
         : raw

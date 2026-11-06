@@ -1,3 +1,4 @@
+import { errorMessage } from "@kriyabot/shared/errors"
 import { hasKey, isNonEmptyString, isString } from "@kriyabot/shared/guards"
 
 import {
@@ -70,7 +71,7 @@ export async function runBuiltin(
       try {
         return { ok: true, output: await webFetch(url) }
       } catch (error) {
-        return { ok: false, output: error instanceof Error ? error.message : "The fetch failed" }
+        return { ok: false, output: errorMessage(error, "The fetch failed") }
       }
     }
 

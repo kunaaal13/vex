@@ -1,5 +1,5 @@
 import type { McpDirectoryEntry } from "@kriyabot/protocol/hub-socket"
-import { hasKey, isObject, isString } from "@kriyabot/shared/guards"
+import { hasKey, isArray, isObject, isString } from "@kriyabot/shared/guards"
 
 /** The public MCP Registry (modelcontextprotocol.io): anyone can publish, so results are unvetted. */
 export const MCP_REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0/servers"
@@ -87,7 +87,7 @@ const text = (value: unknown, key: string): string =>
 
 /** A registry remote we can connect as is: streamable HTTP, a fixed URL, no required headers. */
 function usableUrl(remotes: unknown): string | null {
-  if (!Array.isArray(remotes)) return null
+  if (!isArray(remotes)) return null
 
   const usable = remotes.find(
     (remote: unknown) =>
@@ -96,7 +96,7 @@ function usableUrl(remotes: unknown): string | null {
       !(
         isObject(remote) &&
         hasKey(remote, "headers") &&
-        Array.isArray(remote.headers) &&
+        isArray(remote.headers) &&
         remote.headers.length > 0
       ),
   )
@@ -111,7 +111,7 @@ function usableUrl(remotes: unknown): string | null {
 export function registryEntries(response: unknown): McpDirectoryEntry[] {
   const servers = isObject(response) && hasKey(response, "servers") ? response.servers : []
 
-  if (!Array.isArray(servers)) return []
+  if (!isArray(servers)) return []
 
   const byName = new Map<string, McpDirectoryEntry>()
 

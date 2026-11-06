@@ -1,4 +1,5 @@
 import type { McpDirectoryEntry, McpServerSummary } from "@kriyabot/protocol/hub-socket"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { FEATURED_MCP_SERVERS } from "@kriyabot/tools/mcp-directory"
 import { Loader2, Plus, Search } from "lucide-react"
 import { type FormEvent, useEffect, useState } from "react"
@@ -21,9 +22,6 @@ import { Label } from "@/shared/ui/label"
 import { SettingsHeader } from "./settings-layout"
 
 const SEARCH_DELAY_MS = 400
-
-const errorText = (cause: unknown, fallback: string) =>
-  cause instanceof Error ? cause.message : fallback
 
 /** What the custom-server dialog opens with: blank, or a directory entry that needs a token. */
 type CustomDraft = { name: string; url: string; tokenHint?: string } | null
@@ -59,7 +57,7 @@ export function McpServersPage() {
     try {
       await connect({ name: entry.id, url: entry.url })
     } catch (cause) {
-      setError(errorText(cause, "Could not connect"))
+      setError(errorMessage(cause, "Could not connect"))
     } finally {
       setBusyId(null)
     }
@@ -200,7 +198,7 @@ function Directory({
           return found
         })
         .catch((cause: unknown) => {
-          setSearch({ query: trimmed, results: [], error: errorText(cause, "Search failed") })
+          setSearch({ query: trimmed, results: [], error: errorMessage(cause, "Search failed") })
         })
     }, SEARCH_DELAY_MS)
 
@@ -392,7 +390,7 @@ function CustomServerDialog({
       })
       onClose()
     } catch (cause) {
-      setError(errorText(cause, "Could not connect"))
+      setError(errorMessage(cause, "Could not connect"))
     } finally {
       setConnecting(false)
     }

@@ -14,6 +14,7 @@ import {
   parseLoginPrompt,
 } from "@kriyabot/engines/cli-login"
 import type { EngineLoginStatus } from "@kriyabot/protocol/hub-socket"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { DurableObject } from "cloudflare:workers"
 
 /** Stop an idle container after this long; the next turn starts it again. */
@@ -364,7 +365,7 @@ export class Sandbox extends DurableObject<Env> {
         turn,
         bridge,
       ).catch((error: unknown) => {
-        const reason = error instanceof Error ? error.message : String(error)
+        const reason = errorMessage(error, "Unknown error")
         const detail = stderrTail.trim().split("\n").slice(-3).join(" ").slice(0, 600)
 
         throw new Error(detail ? `${reason} (${turn.engineId}: ${detail})` : reason)

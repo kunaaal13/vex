@@ -8,6 +8,7 @@ import {
 } from "@kriyabot/database/bot-agent"
 import { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
+import { isNumber, isString } from "@kriyabot/shared/guards"
 
 import { type CardChange, cardChangeFor } from "./cards"
 import { type MessageChange, messageChangeFor } from "./messages"
@@ -334,7 +335,7 @@ export function createThread(
 
   const id = row?.id
 
-  if (typeof id !== "number") throw new Error("The new chat was not created")
+  if (!isNumber(id)) throw new Error("The new chat was not created")
 
   return id
 }
@@ -378,7 +379,7 @@ export function backfillThreadTitles(storage: DurableObjectStorage): void {
     .toArray()
 
   for (const row of rows) {
-    if (typeof row.id === "number" && typeof row.first_text === "string") {
+    if (isNumber(row.id) && isString(row.first_text)) {
       titleFromFirstMessage(storage, row.id, row.first_text)
     }
   }

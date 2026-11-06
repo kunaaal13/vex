@@ -1,4 +1,5 @@
 import { engineById } from "@kriyabot/engines/catalog"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { Link, Outlet, useNavigate } from "@tanstack/react-router"
 import { LogOut, type LucideIcon, Plus, Settings, UserPlus, X } from "lucide-react"
 import { useState } from "react"
@@ -45,7 +46,7 @@ export function AppShell({ user }: { user: SessionUser }) {
 
       setNotice(`Invite link copied (works once): ${link}`)
     } catch (cause) {
-      setNotice(cause instanceof Error ? cause.message : "Could not create an invite")
+      setNotice(errorMessage(cause, "Could not create an invite"))
     }
   }
 

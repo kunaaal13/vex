@@ -1,5 +1,6 @@
 import type { BotAvatarKind } from "@kriyabot/protocol/bot-avatars"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { ArrowLeft } from "lucide-react"
 import { type FormEvent, useState } from "react"
@@ -109,7 +110,7 @@ function ProfileForm({ bot }: { bot: Bot }) {
       })
       setStatus("saved")
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save")
+      setError(errorMessage(cause, "Could not save"))
       setStatus("idle")
     }
   }

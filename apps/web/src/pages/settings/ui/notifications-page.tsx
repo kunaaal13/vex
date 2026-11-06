@@ -1,3 +1,4 @@
+import { errorMessage } from "@kriyabot/shared/errors"
 import { BellOff, BellRing, Loader2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
@@ -97,7 +98,7 @@ export function NotificationsPage() {
       })
       setStatus({ kind: "on", endpoint: subscription.endpoint })
     } catch (cause) {
-      const reason = cause instanceof Error ? cause.message : ""
+      const reason = errorMessage(cause, "")
 
       setMessage(
         /push service/i.test(reason)
@@ -139,7 +140,7 @@ export function NotificationsPage() {
           : `Sent to ${sent} of ${total} browser${total === 1 ? "" : "s"}.`,
       )
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : "Could not send")
+      setMessage(errorMessage(cause, "Could not send"))
     } finally {
       setBusy(false)
     }

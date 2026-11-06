@@ -1,6 +1,7 @@
 import { engineById, ENGINES } from "@kriyabot/engines/catalog"
 import { groupModels, locateModel, modelIdFor } from "@kriyabot/engines/model-groups"
 import type { Bot, ModelInfo } from "@kriyabot/protocol/hub-socket"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { cn } from "cn"
 import { CheckIcon, ChevronsUpDownIcon } from "lucide-react"
 import { useEffect, useState } from "react"
@@ -126,7 +127,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
         if (current) {
           setList({
             status: "failed",
-            message: cause instanceof Error ? cause.message : "Could not load models",
+            message: errorMessage(cause, "Could not load models"),
           })
         }
       }
@@ -150,7 +151,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
       await actions.updateBot({ botId: bot.id, engineId, model })
       setSaved(true)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save")
+      setError(errorMessage(cause, "Could not save"))
     }
   }
 

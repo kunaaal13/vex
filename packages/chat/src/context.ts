@@ -1,5 +1,6 @@
 import type { EventRecord } from "@kriyabot/protocol/event-log"
 import type { TurnInput, TurnMessage } from "@kriyabot/protocol/turn-input"
+import { isString } from "@kriyabot/shared/guards"
 
 import type { ChatMessage } from "./messages"
 
@@ -24,7 +25,7 @@ export interface ToolNote {
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text)
 
-const asText = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value ?? {}))
+const asText = (value: unknown) => (isString(value) ? value : JSON.stringify(value ?? {}))
 
 /** A thread's finished tool calls (`tool_start` + `tool_end` records) as one-line notes. */
 export function toolNotes(records: readonly EventRecord[]): ToolNote[] {

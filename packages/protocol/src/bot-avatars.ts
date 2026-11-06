@@ -1,3 +1,4 @@
+import { isString } from "@kriyabot/shared/guards"
 import { z } from "zod"
 
 /** Every look a bot can wear: a head shape and a colour. Data, so the hub and the UI agree. */
@@ -22,7 +23,7 @@ export const BOT_AVATAR_LOOKS = {
 export type BotAvatarKind = keyof typeof BOT_AVATAR_LOOKS
 
 const isKind = (value: unknown): value is BotAvatarKind =>
-  typeof value === "string" && Object.hasOwn(BOT_AVATAR_LOOKS, value)
+  isString(value) && Object.hasOwn(BOT_AVATAR_LOOKS, value)
 
 export const BOT_AVATAR_KINDS: readonly BotAvatarKind[] =
   Object.keys(BOT_AVATAR_LOOKS).filter(isKind)

@@ -79,6 +79,7 @@
       "dependencies": {
         "@kriyabot/database": "workspace:*",
         "@kriyabot/protocol": "workspace:*",
+        "@kriyabot/shared": "workspace:*",
       },
       "devDependencies": {
         "@cloudflare/workers-types": "^5.20261106.1",
@@ -128,6 +129,7 @@
     "packages/protocol": {
       "name": "@kriyabot/protocol",
       "dependencies": {
+        "@kriyabot/shared": "workspace:*",
         "zod": "^4.6.7",
       },
     },

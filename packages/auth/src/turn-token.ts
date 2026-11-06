@@ -1,4 +1,4 @@
-import { isObject } from "@kriyabot/shared/guards"
+import { isNumber, isObject, isString } from "@kriyabot/shared/guards"
 
 /** Who a gateway call acts for: one running turn of one bot. */
 export interface TurnClaims {
@@ -54,7 +54,7 @@ function parseClaims(value: unknown): TurnClaims | null {
 
   const { userId, botId, threadId, turnId, exp } = value
 
-  if (typeof userId !== "string" || typeof exp !== "number") return null
+  if (!isString(userId) || !isNumber(exp)) return null
 
   if (![botId, threadId, turnId].every((id) => Number.isInteger(id))) return null
 

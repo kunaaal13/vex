@@ -1,3 +1,4 @@
+import { errorMessage } from "@kriyabot/shared/errors"
 import { TanStackDevtools } from "@tanstack/react-devtools"
 import {
   type ErrorComponentProps,
@@ -36,7 +37,7 @@ function RootError({ error, reset }: ErrorComponentProps) {
       <div className="grid max-w-md justify-items-center gap-3 text-center">
         <h1 className="text-lg font-semibold">Something went wrong</h1>
         <p className="text-sm break-words text-muted-foreground">
-          {error instanceof Error ? error.message : "The page failed to load."}
+          {errorMessage(error, "The page failed to load.")}
         </p>
         <button
           type="button"

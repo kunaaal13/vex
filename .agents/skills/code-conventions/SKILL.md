@@ -30,6 +30,11 @@ Fix the code until `bun run check` passes. Lint rules and generated files stay a
 - **SQLite blobs** go through `ctx.storage.sql.exec`; the agents SDK's `this.sql` template rejects `ArrayBuffer`.
 - **Secrets** never reach logs, errors or the browser. Errors name what failed, not the value.
 
+## Shared helpers
+
+- **Type checks:** narrow `unknown` with `@kriyabot/shared/guards` (`isString`, `isNumber`, `isObject`, `hasKey`, `isArray`, `isNonEmptyString`, …) in place of inline `typeof` and `Array.isArray`. A guard missing there gets added there.
+- **Caught errors:** turn a caught value into text with `errorMessage(cause, fallback)` from `@kriyabot/shared/errors`.
+
 ## Comments
 
 Doc-comment every export with one or two lines on what it is for. Inside functions, comment only the reason behind a choice the code cannot show.

@@ -14,6 +14,7 @@ import type {
   SubscribePushInput,
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { useAgent } from "agents/react"
 import {
   createContext,
@@ -82,7 +83,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
 
       setError(null)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load bots")
+      setError(errorMessage(cause, "Could not load bots"))
     }
   }, [hub])
 

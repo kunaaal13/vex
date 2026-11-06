@@ -1,5 +1,6 @@
 import type { LoginPrompt } from "@kriyabot/engines/cli-login"
 import type { ApiKeyProvider, LoginEngineId } from "@kriyabot/protocol/hub-socket"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { cn } from "cn"
 import { Check, Copy, ExternalLink, Loader2 } from "lucide-react"
 import { type FormEvent, useEffect, useState } from "react"
@@ -66,9 +67,6 @@ const ENGINE_CARDS: readonly EngineCard[] = [
 
 const POLL_MS = 3000
 
-const errorText = (cause: unknown, fallback: string) =>
-  cause instanceof Error ? cause.message : fallback
-
 /** Subscription engines: sign in to each CLI inside the user's sandbox, and check the sandbox. */
 export function EnginesPage() {
   return (
@@ -108,7 +106,7 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
           setLogin({ kind: "failed", text: "The sign-in stopped; start again" })
         }
       } catch (cause) {
-        setLogin({ kind: "failed", text: errorText(cause, "Sign-in failed") })
+        setLogin({ kind: "failed", text: errorMessage(cause, "Sign-in failed") })
       }
     }
 
@@ -123,7 +121,7 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
     try {
       setLogin({ kind: "waiting", prompt: await actions.startEngineLogin(engine.engineId) })
     } catch (cause) {
-      setLogin({ kind: "failed", text: errorText(cause, "Sign-in failed") })
+      setLogin({ kind: "failed", text: errorMessage(cause, "Sign-in failed") })
     }
   }
 
@@ -142,7 +140,7 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
             },
       )
     } catch (cause) {
-      setLogin({ kind: "failed", text: errorText(cause, "Sign-in failed") })
+      setLogin({ kind: "failed", text: errorMessage(cause, "Sign-in failed") })
     }
   }
 
@@ -335,7 +333,7 @@ function SandboxCard() {
 
       setStatus({ kind: "ok", text: `Running · ${result.codex} · ${result.claude}` })
     } catch (cause) {
-      setStatus({ kind: "failed", text: errorText(cause, "Sandbox failed") })
+      setStatus({ kind: "failed", text: errorMessage(cause, "Sandbox failed") })
     }
   }
 

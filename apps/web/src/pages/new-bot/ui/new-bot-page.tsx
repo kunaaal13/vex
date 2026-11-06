@@ -1,4 +1,5 @@
 import { type BotAvatarKind, pickAvatar } from "@kriyabot/protocol/bot-avatars"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { useNavigate } from "@tanstack/react-router"
 import { type FormEvent, useState } from "react"
 
@@ -39,7 +40,7 @@ export function NewBotPage() {
 
       await navigate({ to: "/bots/$botId", params: { botId: bot.id } })
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not create the bot")
+      setError(errorMessage(cause, "Could not create the bot"))
       setCreating(false)
     }
   }

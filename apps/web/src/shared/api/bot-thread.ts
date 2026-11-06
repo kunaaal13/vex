@@ -3,6 +3,7 @@ import { type ChatMessage, reduce } from "@kriyabot/chat/messages"
 import { reduceToolCalls, type ToolCallView } from "@kriyabot/chat/tool-calls"
 import { type AnswerInput, ServerMessage } from "@kriyabot/protocol/bot-socket"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { useAgent } from "agents/react"
 import { useCallback, useRef, useState } from "react"
 
@@ -89,7 +90,7 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
           apply(buffered.current.toSorted((a, b) => a.seq - b.seq))
           setError(null)
         } catch (cause) {
-          setError(cause instanceof Error ? cause.message : "Could not load the thread")
+          setError(errorMessage(cause, "Could not load the thread"))
         } finally {
           buffered.current = []
           replaying.current = false
@@ -105,7 +106,7 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
       try {
         await bot.call("send", [{ threadId, text, clientId: crypto.randomUUID() }])
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Could not send")
+        setError(errorMessage(cause, "Could not send"))
       }
     },
     [bot, threadId],
@@ -116,7 +117,7 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
       try {
         await bot.call("answer", [input])
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Could not answer")
+        setError(errorMessage(cause, "Could not answer"))
       }
     },
     [bot],

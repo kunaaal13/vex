@@ -1,4 +1,5 @@
 import { ApiKeyProvider } from "@kriyabot/protocol/hub-socket"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { type FormEvent, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
@@ -51,7 +52,7 @@ export function ApiKeysPage() {
 
       formElement.reset()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save the key")
+      setError(errorMessage(cause, "Could not save the key"))
     } finally {
       setSaving(false)
     }

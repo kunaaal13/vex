@@ -1,5 +1,5 @@
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import { hasKey, isObject, isString } from "@kriyabot/shared/guards"
+import { hasKey, isNumber, isObject, isString } from "@kriyabot/shared/guards"
 
 /** What the gateway needs from the turn it serves; the BotAgent supplies both. */
 export interface GatewayTurn {
@@ -33,9 +33,7 @@ export async function handleGatewayMessage(
   }
 
   const id: JsonRpcId =
-    hasKey(message, "id") && (isString(message.id) || typeof message.id === "number")
-      ? message.id
-      : null
+    hasKey(message, "id") && (isString(message.id) || isNumber(message.id)) ? message.id : null
 
   if (!hasKey(message, "id")) return null
 
