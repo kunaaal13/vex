@@ -490,7 +490,7 @@ Each phase ends on its **done** check.
    _Done:_ a bot calls a remote MCP tool after the user approves its card.
 3. **Subscription engines.** Sandbox image, ACP driver, in-app sign-in, Codex and Claude Code turns (done); Cursor later.
    _Done:_ a Claude-subscription bot edits a file in `/workspace`, survives the sandbox sleeping, and resumes its session.
-4. **Proactive.** Routines (done), Web Push (done), URL watch (done; command watch later), memory tools and pages (done), check-ins, email, webhooks, memory tools, quotas, admin.
+4. **Proactive.** Routines (done), Web Push (done), URL watch (done; command watch later), memory tools and pages (done), check-ins, email, webhooks; quotas and admin parked in cross-cuttings.
    _Done:_ a 9am routine posts a summary and sends a push.
 5. **Extensions.** Local runner, Kriyabot as an MCP server, rooms, browser, light computer.
 
