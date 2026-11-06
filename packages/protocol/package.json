@@ -7,7 +7,8 @@
     "./engine-event": "./src/engine-event.ts",
     "./event-log": "./src/event-log.ts",
     "./bot-socket": "./src/bot-socket.ts",
-    "./turn-input": "./src/turn-input.ts"
+    "./turn-input": "./src/turn-input.ts",
+    "./hub-socket": "./src/hub-socket.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

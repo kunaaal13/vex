@@ -1,3 +1,4 @@
+import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { z } from "zod"
 
 import type { Migrations } from "./durable-migrations"
@@ -24,3 +25,15 @@ export const BotRow = z.object({
 })
 
 export type BotRow = z.infer<typeof BotRow>
+
+/** Row → the wire shape the browser sees. */
+export function toBot(row: BotRow): Bot {
+  return {
+    id: row.id,
+    name: row.name,
+    role: row.role,
+    engineId: row.engine_id,
+    model: row.model,
+    createdAt: row.created_at,
+  }
+}

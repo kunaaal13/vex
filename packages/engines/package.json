@@ -1,0 +1,11 @@
+{
+  "name": "@kriyabot/engines",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./catalog": "./src/catalog.ts"
+  },
+  "scripts": {
+    "typecheck": "tsgo --noEmit"
+  }
+}

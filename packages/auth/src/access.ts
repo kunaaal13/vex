@@ -21,3 +21,18 @@ export function ownsInstance(userId: string, target: AgentTarget): boolean {
 
   return false
 }
+
+/** The BotAgent instance name for one user's bot. */
+export function botAgentName(userId: string, botId: number): string {
+  return `${userId}:${botId}`
+}
+
+/** Splits a BotAgent instance name back into its owner and bot id. */
+export function parseBotAgentName(name: string): { userId: string; botId: number } | null {
+  const separator = name.lastIndexOf(":")
+  const botId = Number(name.slice(separator + 1))
+
+  if (separator <= 0 || !Number.isInteger(botId) || botId <= 0) return null
+
+  return { userId: name.slice(0, separator), botId }
+}

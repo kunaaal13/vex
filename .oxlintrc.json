@@ -68,6 +68,12 @@
         "prev": "import",
         "next": "import"
       }
+    ],
+    "no-unused-expressions": [
+      "error",
+      {
+        "allowTaggedTemplates": true
+      }
     ]
   },
   "jsPlugins": ["@stylistic/eslint-plugin"],
