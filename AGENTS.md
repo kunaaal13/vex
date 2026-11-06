@@ -2,22 +2,19 @@
 
 A personal, multi-user, Grok-Bot-style team of AI bots, deployed on Cloudflare. Bots run on API models (Workers AI, BYO keys) or on each user's own Claude Code / Codex / Cursor subscription via the unmodified vendor CLI. MCP is first-class.
 
-## Target architecture
+## Architecture
 
-- One Worker: TanStack Start in `apps/web`, plus a custom server entry for `/agents/*`, `/gw/mcp`, `/hooks/*` and `email()`. That entry also exports the Durable Objects.
-- State: `UserHub` DO per user, `BotAgent` DO per bot (SQLite). Global auth and quotas in D1 (Better Auth). Blobs and encrypted login snapshots in R2.
-- Engines:
-  - API engines run in the DO via AI SDK and AI Gateway.
-  - CLI engines run in a per-user Cloudflare Sandbox, driven over ACP by a stateless `runner`.
-  - Both emit one `EngineEvent` stream.
-- Tools: every engine reaches tools through the `/gw/mcp` gateway with a turn-scoped token. The `UserHub` is the only MCP client.
+One Worker runs everything: TanStack Start plus Durable Objects (`UserHub` per user, `BotAgent` per bot), D1 for auth, R2 for blobs. Subscription CLIs run in a per-user Sandbox, driven over ACP by a stateless `runner`.
+
+`docs/architecture.md`: read it before adding or changing a DO, table, engine, tool, route, runner message, trigger, auth step or storage path. Update it in the same change when the design moves.
 
 ## How we work
 
-- **Data-oriented design.** Schemas are the source of truth.
+- **Data-oriented design.**
+  - Schemas are the source of truth.
   - Each bot has an append-only `events` log; messages, cards and usage are projections of it.
   - Engines, tools, rules and routines are data rows.
-  - Logic is pure functions in `systems/`; side effects live only in `io/`.
+  - Pure functions live in `systems/`; side effects live only in `io/`.
 - **Frontend structure:** Feature-Sliced Design layers.
 - **Tooling:** use `bun` / `bunx` for every install and script.
   - Type checking: tsgo (`@typescript/native-preview`).

@@ -1,0 +1,454 @@
+# Kriyabot architecture
+
+The target design. Status: **planned**. The repo holds only the scaffold. When code diverges from this file, update this file in the same change.
+
+## 1. Shape
+
+Kriyabot is a roster of AI bots you chat with. Each bot has its own role, memory, model, rules, routines and tools. One Cloudflare Worker serves the UI and the backend. Durable Objects hold all state. Subscription agents (Claude Code, Codex, Cursor) run as unmodified vendor CLIs inside a per-user Cloudflare Sandbox.
+
+```
+Browser (TanStack Start UI)
+   │  HTTPS + WebSocket
+   ▼
+Worker `kriyabot`  (one deploy: TanStack Start + custom server entry)
+   ├─ Better Auth  ─► D1 `kriyabot-core`   users, sessions, invites, roles, quotas, usage
+   ├─ UserHub DO   (id = userId)            config, keys, MCP client, engine accounts
+   ├─ BotAgent DO  (id = userId:botId)      event log, projections, rules, routines, memory
+   ├─ Sandbox      (id = userId)            container: runner + vendor CLIs + /workspace
+   ├─ AI Gateway   ─► Workers AI · Anthropic · OpenAI · OpenRouter
+   ├─ R2 `kriyabot-blobs`                   large payloads, attachments, encrypted snapshots
+   └─ Email Routing · Web Push
+```
+
+**Ownership.** Each piece of state has exactly one owner:
+
+| Owner          | Owns                                                                                                                                       | Holds none of                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| D1             | identity, invites, roles, quotas, daily usage                                                                                              | bot data                                     |
+| UserHub        | bots roster, engine profiles and accounts, encrypted API keys, MCP connections and tokens, tool catalog, shared memory, push subscriptions | chat history                                 |
+| BotAgent       | one bot's event log, projections, threads, rules, routines, memory, secrets                                                                | MCP tokens, API keys                         |
+| Sandbox/runner | live CLI processes, files on disk, cached CLI logins                                                                                       | durable truth: the DO is the source of truth |
+| R2             | blobs and encrypted snapshots, under `u/<userId>/…`                                                                                        | anything queried                             |
+
+## 2. Data-oriented core
+
+The schema is the source of truth. Code transforms rows into rows.
+
+- **Event log.** Every turn writes `EngineEvent`s to the bot's append-only `events` table. Messages, cards and usage are **projections**, rebuilt by `reduce(projections, event)`.
+  - A client resumes a stream by sending its last `seq`.
+  - Replaying a turn reproduces it exactly.
+  - Swapping engines never changes the projections.
+- **Behavior as data.** Engine profiles, tools, rules and routines are rows. Adding one means inserting a row.
+  - Drivers dispatch on `engine_profiles.protocol`: `acp`, `ai-sdk`, or `stream-json` (reserved).
+- **Pure systems, I/O edges.**
+  - `systems/` holds pure functions only. They are tested with fixture rows.
+  - `io/` is the only code that touches the network, the container, MCP, R2 or push.
+  - DO classes stay thin: load rows, call systems, append and persist.
+- **Hot/cold split.**
+  - Rows are small and fixed-shape.
+  - Any payload over 12k characters (tool output, files, screenshots) goes to R2. The row keeps a `blob_ref`.
+- **Keys.** Integer or ULID ids, with a per-bot `seq`. The only JSON column is the opaque `payload`.
+
+**Systems:**
+
+```ts
+reduce(p: Projections, e: EventRow): Projections
+decide(rules: RuleRow[], tool: ToolRow, ctx: TurnCtx): "allow" | "ask" | "block"
+buildContext(bot: BotRow, mem: MemoryRow[], tools: ToolRow[], recent: EventRow[]): TurnInput
+shapeResults(events: EventRow[]): EventRow[]      // 12k cap, newest 3 pages, newest 2 images
+loopGuard(recent: EventRow[]): { blocked: boolean; reason?: string }   // 5 identical calls
+dueRoutines(rows: RoutineRow[], now: number): RoutineRow[]
+toAcpArgs(profile: EngineProfileRow, input: TurnInput): { cmd: string; args: string[]; env: Env }
+```
+
+## 3. Schema
+
+### D1 `kriyabot-core`
+
+```sql
+-- Better Auth tables: user, session, account, verification
+CREATE TABLE invites (code TEXT PRIMARY KEY, email TEXT, created_by TEXT, used_at INT);
+CREATE TABLE user_roles (user_id TEXT PRIMARY KEY, role TEXT CHECK(role IN ('owner','admin','member')));
+CREATE TABLE quotas (user_id TEXT PRIMARY KEY, turns_day INT, sandbox_min_day INT, bots_max INT, disabled INT DEFAULT 0);
+CREATE TABLE usage_day (user_id TEXT, day TEXT, turns INT, sandbox_sec INT, ai_neurons INT, PRIMARY KEY(user_id, day));
+```
+
+### UserHub
+
+```sql
+CREATE TABLE bots (id INTEGER PRIMARY KEY, name TEXT, role TEXT, engine_id TEXT, model TEXT,
+  fallback_engine_id TEXT, level TEXT CHECK(level IN ('ask','edits','auto','full')), created_at INT);
+CREATE TABLE engine_profiles (id TEXT PRIMARY KEY, kind TEXT CHECK(kind IN ('api','cli')),
+  protocol TEXT, cmd TEXT, args TEXT, env_strip TEXT, login_cmd TEXT, models_cmd TEXT, version TEXT);
+CREATE TABLE engine_accounts (engine_id TEXT PRIMARY KEY, status TEXT, auth_blob_ref TEXT, checked_at INT);
+CREATE TABLE api_keys (provider TEXT PRIMARY KEY, ciphertext BLOB, iv BLOB, added_at INT);
+CREATE TABLE mcp_servers (id INTEGER PRIMARY KEY, name TEXT, url TEXT, status TEXT, auth TEXT);
+CREATE TABLE tools (id INTEGER PRIMARY KEY, source TEXT CHECK(source IN ('builtin','mcp')), server_id INT,
+  name TEXT, schema_ref TEXT, effect TEXT CHECK(effect IN ('read','write','destructive')),
+  action_class TEXT, UNIQUE(server_id, name));
+CREATE TABLE bot_tools (bot_id INT, tool_id INT, PRIMARY KEY(bot_id, tool_id));
+CREATE TABLE shared_memory (key TEXT PRIMARY KEY, body TEXT, rev INT);
+CREATE TABLE push_subs (id INTEGER PRIMARY KEY, endpoint TEXT UNIQUE, keys TEXT);
+```
+
+### BotAgent
+
+```sql
+CREATE TABLE threads (id INTEGER PRIMARY KEY, title TEXT, engine_id TEXT, resume_cursor TEXT,
+  last_seq INT, archived INT DEFAULT 0);
+CREATE TABLE events (seq INTEGER PRIMARY KEY, thread_id INT, turn_id INT, at INT, type TEXT,
+  ref TEXT, payload TEXT, blob_ref TEXT);
+CREATE INDEX ev_thread ON events(thread_id, seq);
+
+-- projections (rebuildable from events)
+CREATE TABLE messages (id INTEGER PRIMARY KEY, thread_id INT, role TEXT, text TEXT, first_seq INT, last_seq INT);
+CREATE TABLE cards (id TEXT PRIMARY KEY, thread_id INT, kind TEXT, action_class TEXT, detail TEXT,
+  state TEXT, opened_seq INT, closed_seq INT, expires_at INT);
+CREATE TABLE usage_daily (day TEXT, engine_id TEXT, tokens_in INT, tokens_out INT, cost_micros INT,
+  PRIMARY KEY(day, engine_id));
+
+-- config as data
+CREATE TABLE rules (action_class TEXT PRIMARY KEY, mode TEXT CHECK(mode IN ('allow','ask','block')));
+CREATE TABLE routines (id INTEGER PRIMARY KEY, cron TEXT, prompt TEXT, watch TEXT, paused INT, next_at INT);
+CREATE TABLE routine_runs (id INTEGER PRIMARY KEY, routine_id INT, turn_id INT, started_at INT, outcome TEXT);
+CREATE TABLE memory (path TEXT PRIMARY KEY, body TEXT, rev INT);       -- MEMORY.md, log/YYYY-MM-DD.md
+CREATE TABLE secrets (name TEXT PRIMARY KEY, origin TEXT, ciphertext BLOB, iv BLOB);
+```
+
+`events.type` is one of `user_msg`, `text`, `reasoning`, `tool_start`, `tool_end`, `approval`, `answer`, `question`, `usage`, `done`, `error` or `trigger`.
+
+## 4. Engines
+
+One interface covers two families:
+
+```ts
+interface Engine {
+  id: string
+  kind: "api" | "cli"
+  models(): Promise<ModelInfo[]>
+  auth: { status(): Promise<AuthState>; start(): Promise<AuthPrompt>; signOut(): Promise<void> }
+  turn(input: TurnInput, emit: (e: EngineEvent) => void): Promise<TurnResult>
+  interrupt(threadId: string): Promise<void>
+  answer(requestId: string, decision: Decision): Promise<void>
+}
+
+type EngineEvent =
+  | { t: "text"; delta: string }
+  | { t: "reasoning"; delta: string }
+  | { t: "tool_start"; id: string; name: string; input: unknown }
+  | { t: "tool_end"; id: string; output: unknown; ok: boolean }
+  | { t: "approval"; id: string; action: string; detail: string }
+  | { t: "question"; id: string; text: string; options?: string[] }
+  | { t: "usage"; in: number; out: number; cost?: number }
+  | { t: "done"; resumeCursor?: string }
+  | { t: "error"; msg: string }
+```
+
+### API engines
+
+- They run inside the BotAgent through AI SDK, routed via AI Gateway.
+- **Providers:**
+  - Workers AI, the zero-setup default.
+  - Bring-your-own keys: Anthropic, OpenAI, OpenRouter, Google, xAI, or any OpenAI-compatible endpoint.
+- **Keys:** decrypted per request, from the user's derived key (§12).
+- **Gateway:** metadata tags every call with `userId`, `botId` and `turnId`.
+- **Tool loop:** the harness runs it, with `maxSteps` 40.
+- **Light computer:** an optional tool for these bots, built on Dynamic Workers. It gives JS scripts and a virtual filesystem stored in the DO, so a bot can work without waking a container.
+
+### CLI engines
+
+Each CLI engine is the unmodified vendor CLI, driven over ACP by the runner (§9):
+
+| Profile              | Process                                     | Login, run inside the sandbox; the UI shows only the link or code         |
+| -------------------- | ------------------------------------------- | ------------------------------------------------------------------------- |
+| `claude-sub`         | `claude-agent-acp`                          | `claude setup-token` / `claude auth login`; the pasted code goes to stdin |
+| `codex-sub`          | `codex-acp`                                 | `codex login --device-auth`                                               |
+| `cursor-sub`         | `cursor-agent acp`                          | `cursor-agent login`, or a `CURSOR_API_KEY`                               |
+| `gemini-sub`, custom | `gemini --experimental-acp`, any ACP binary | that CLI's own login                                                      |
+
+**Subscription rules:**
+
+- Kriyabot contains **no OAuth client code** for claude.ai or ChatGPT. The CLI owns its credentials; Kriyabot only snapshots the CLI's config directory.
+- `env_strip` removes `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` so a subscription session stays on the subscription.
+- Engine accounts belong to one user and are never shared or transferred.
+- **ChatGPT-plan login runs only through the local runner (§14).** Hosted use needs OpenAI's approval. Hosted Codex uses an API key.
+- **Claude subscription in a hosted sandbox** follows the reading in OpenMausBot's `claude-login-auth.ts`: an end user signing in to the unmodified binary is permitted; intermediating claude.ai credentials is forbidden. Re-check the current Anthropic terms before a public launch.
+- If an ACP adapter falls behind its CLI, add a native driver (Claude `stream-json`, `codex app-server`) behind the same interface.
+
+## 5. Request entry and auth
+
+1. Every request is checked in the TanStack Start server entry or middleware. `identify(req) → userId` comes from the Better Auth session cookie, which WebSocket upgrades carry too, because they are same-origin.
+2. `/agents/user-hub/<id>` requires `id == userId`. `/agents/bot-agent/<id>` requires the id to start with `userId:`.
+3. Some paths carry their own credential instead:
+
+   | Path                 | Credential                                 |
+   | -------------------- | ------------------------------------------ |
+   | `/gw/mcp`            | turn token                                 |
+   | `/hooks/:bot/:token` | per-hook secret, compared in constant time |
+   | `/oauth/callback`    | MCP OAuth state                            |
+   | `/api/auth/*`        | Better Auth itself                         |
+
+4. Signups are invite-only. An `invites` row gates account creation.
+5. Quota middleware checks `quotas` and `usage_day` before each turn and before waking a sandbox. Over the limit, the user gets a "limit reached" card.
+
+## 6. Flows
+
+### Connect a subscription engine
+
+```
+UI "Connect Claude" ─► UserHub.connectEngine("claude-sub")
+  ─► Sandbox(userId).start()   (cold: restore R2 snapshot first, §10)
+  ─► runner {op:"login", engine}  → PTY runs login_cmd with env_strip applied
+  ◄─ {op:"login_prompt", url, needsCode}  → UI shows link; user signs in at the vendor
+  ─► {op:"login_input", text}   → PTY stdin
+  ◄─ {op:"login_done", ok}      → engine_accounts.status = signed_in
+  ─► {op:"snapshot", dirs:[".claude"]} → tar → AES-GCM(user key) → R2 u/<userId>/auth/claude.tar.enc
+```
+
+### Connect an API key
+
+A masked card sends the key to `UserHub.setApiKey(provider, key)`. The hub encrypts it with the user key and writes an `api_keys` row. The key never appears in chat or in the log.
+
+### Create a bot
+
+`UserHub.createBot` inserts the `bots` row, then initializes `BotAgent(userId:botId)`:
+
+- seeds the default `rules`;
+- writes `MEMORY.md` from the role brief;
+- creates thread #1;
+- inserts `bot_tools` rows (default toolset plus the MCP servers the user selected).
+
+### Turn on an API engine
+
+```
+1  UI ─WS─► BotAgent.send({threadId, text, clientId}) → append user_msg → reduce → broadcast
+2  input = buildContext(bot, memory, tools, recent)
+3  io/engine-api streams via AI Gateway (key decrypted for this request only)
+4  per event: append → reduce → broadcast
+     tool call → decide(): allow → run (§7) · ask → card (§8) · block → "blocked by rule"
+     loopGuard trips → error event, turn ends
+5  append usage, done
+```
+
+### Turn on a CLI engine
+
+```
+1  append user_msg; input = buildContext(...)
+2  token = mintTurnToken({userId, botId, threadId, turnId, exp:+30m})   HMAC(GATEWAY_SECRET)
+3  Sandbox(userId).ensureRunning(); BotAgent opens WS to runner :8787
+4  ─► {op:"turn", turnId, profile, cwd:"/workspace/<botId>", resumeCursor, system, prompt,
+       mcp:[{name:"kriya", url:"/gw/mcp", headers:{Authorization:"Bearer <token>"}}], level}
+5  runner: toAcpArgs → spawn → initialize → session/load(resumeCursor) | session/new({cwd, mcpServers})
+          → session/prompt
+6  ACP → EngineEvent:  agent_message_chunk→text · tool_call(_update)→tool_start/end
+                       session/request_permission→approval (JSON-RPC id held open)
+7  per event: append → reduce → broadcast   (identical to the API path)
+8  CLI-native tools (Bash, Edit) run in /workspace; Kriyabot and MCP tools go through /gw/mcp
+9  ◄─ {op:"done", resumeCursor, usage} → threads.resume_cursor; append usage, done
+10 if the login dir changed (token refresh) → snapshot to R2
+```
+
+`level` sets the CLI permission mode:
+
+| `level`         | CLI behavior        |
+| --------------- | ------------------- |
+| `ask`           | asks for everything |
+| `edits`         | auto-accepts edits  |
+| `auto` / `full` | the CLI's auto mode |
+
+The gateway runs `decide()` on Kriyabot and MCP tools whatever the CLI mode.
+
+## 7. Tools and MCP
+
+- **The UserHub is the only MCP client.**
+  - Connections use the agents SDK `addMcpServer` with an OAuth callback at `/oauth/callback`.
+  - Tokens never leave the hub.
+  - Each bot reaches only the servers listed in its `bot_tools` rows.
+- **`/gw/mcp`** is the single tool surface for every engine:
+  1. `verify(token)` resolves the caller to `{userId, botId, threadId, turnId}`. An expired token gets 401.
+  2. The tool must appear in the bot's `bot_tools`.
+  3. `decide(rules, tool, ctx)` returns allow, ask or block.
+  4. Dispatch:
+     - `builtin` → systems plus DO calls;
+     - `mcp` → `UserHub.callTool` → remote server.
+  5. `shapeResults` caps the output. Overflow goes to R2 with a summary returned.
+  6. Append `tool_end` to the BotAgent log.
+- **Built-in tools:**
+  - `memory_read` / `memory_write`
+  - `message_bot`
+  - `schedule_routine`
+  - `request_secret` / `secret_fetch`
+  - `notify_me`
+  - `web_fetch`
+  - `ask_user`
+  - `approve` (Claude's `--permission-prompt-tool`)
+- **Lazy catalog:** past 20 tools, the model sees only `tool_search` and `tool_call`.
+- API engines call the same functions in-process. CLI engines receive `/gw/mcp` as their only MCP server, in `session/new`.
+
+## 8. Approvals
+
+All approvals share one **card** type, whatever produced them:
+
+- AI SDK `needsApproval`;
+- ACP `session/request_permission`;
+- Codex approval requests;
+- `decide()` returning ask.
+
+```
+source ─► append approval(ref: cardId) → cards row (open, expires_at +24h)
+       ─► broadcast + Web Push
+user Allow / Deny / Always ─► BotAgent.answer → append answer → cards closed
+       ─► resolve waiter: API stream continues | runner answers the ACP id | gateway returns
+"Always" ─► rules row updated
+DO alarm: +4h reminder push · +24h deny (fail closed)
+```
+
+Background turns treat `ask` as `block`. The exception is tools with `effect = read`.
+
+## 9. Runner
+
+The runner is a bun process in the sandbox image, listening for WebSocket connections on `:8787`. It is **stateless**: it translates ACP JSON-RPC into `EngineEvent`s, and every durable fact lives in the DO.
+
+**Protocol** (`packages/protocol`):
+
+```ts
+// DO → runner
+| {op:"turn", turnId, profile, cwd, resumeCursor?, system, prompt, mcp, level}
+| {op:"answer", turnId, requestId, decision}
+| {op:"interrupt", turnId}
+| {op:"login", engine} | {op:"login_input", engine, text}
+| {op:"snapshot", dirs} | {op:"ping"}
+// runner → DO
+| {op:"event", turnId, e: EngineEvent}
+| {op:"done", turnId, resumeCursor, usage}
+| {op:"auth_error", engine}
+| {op:"login_prompt", engine, url?, code?, needsCode}
+| {op:"login_done", engine, ok}
+| {op:"snapshot_ready", key}
+| {op:"pong", engines: {id, version, signedIn}[]}
+```
+
+**Image:** bun, Node (the ACP adapters need it), git, `claude-agent-acp`, `codex-acp`, `cursor-agent` and `gemini`, all at pinned versions. An update means a new image.
+
+## 10. Sandbox lifecycle and recovery
+
+- **One sandbox per user, never shared.** Each bot gets `/workspace/<botId>`.
+- **Lifecycle:** `getSandbox(env.SANDBOX, userId)` with `sleepAfter: "10m"`.
+- **Cold start:**
+  1. Restore the login dirs and workspaces from R2.
+  2. Start the runner.
+  3. BotAgent connects.
+
+| Failure                         | Handling                                                                                                                                     |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runner WebSocket drops mid-turn | append `error`, then reconnect. The next turn calls `session/load(resumeCursor)`. If the sandbox died, the turn starts fresh from a summary. |
+| Container killed                | Logins restore from R2. Workspace changes made after the last snapshot are lost.                                                             |
+| DO evicted                      | SQLite persists. Cards and alarms survive.                                                                                                   |
+| UI disconnects                  | Reconnect with `from_seq`; the DO replays the gap.                                                                                           |
+| CLI login expired               | `auth_error` sets `engine_accounts.status = expired` and opens a "Reconnect" card. A configured `fallback_engine_id` takes over the turn.    |
+
+## 11. Triggers
+
+Every trigger becomes a normal turn and carries an idempotency key. A duplicate key is a no-op.
+
+| Trigger       | Entry                                              | Turn                                     |
+| ------------- | -------------------------------------------------- | ---------------------------------------- |
+| Routine       | BotAgent alarm → `dueRoutines`                     | `trigger:routine`, background            |
+| Watch routine | alarm → `watch` check (URL hash or command output) | only when the output changed             |
+| Check-in      | every N hours, outside quiet hours                 | speaks only if something is worth saying |
+| Email         | Email Routing → `email()` → `bot@domain`           | raw mail to R2, `trigger:email`          |
+| Webhook       | `/hooks/:bot/:token`                               | `trigger:webhook`                        |
+| Bot-to-bot    | `message_bot` → target BotAgent RPC                | `trigger:bot`, hop cap 6                 |
+
+A routine is skipped while paused, or while its previous run (started under 30 minutes ago) is still going.
+
+## 12. Security
+
+- **Per-user key:** `HKDF(MASTER_KEY, userId)` derives it. It encrypts that user's API keys, secrets and login snapshots with AES-GCM.
+- **The container holds no Kriyabot credentials:** no API keys, MCP tokens or bot secrets. Its only credential is a turn token valid for 30 minutes and one turn. Outbound internet is open, for the CLIs.
+- **Bot secrets:**
+  - `request_secret` opens a masked card; the value goes straight to `BotAgent.provideSecret`.
+  - Each secret is bound to one HTTPS origin.
+  - `secret_fetch` injects the header, uses manual redirects, and redacts the raw, URL-encoded and base64 forms of the value from the response.
+  - The value never enters the prompt, the log or the container.
+- **R2 paths** are built only from the verified `userId`.
+
+## 13. Scaling
+
+- Workers, Durable Objects, D1 and R2 scale past any personal or small-team size.
+- The limit is **concurrent sandboxes**: account-level caps on instances, memory and vCPU, which Cloudflare raises on request.
+- **Cost** follows active users, because `sleepAfter` puts idle sandboxes to sleep.
+- **Levers:**
+  - sandbox-minute quotas;
+  - the smallest instance type that runs the CLIs;
+  - API-only bots never wake a container;
+  - power users move to the local runner.
+- **Risk:** many users' CLIs share Cloudflare egress IPs, which can trip vendor anti-abuse limits. The local runner avoids this.
+
+## 14. Extension points
+
+| Want                      | Add                                                                                                                                                                      |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| New CLI engine            | an `engine_profiles` row plus its binary in the image                                                                                                                    |
+| New API provider          | an `engine_profiles` row (`protocol: ai-sdk`) plus a key                                                                                                                 |
+| Local runner (Mac/VPS)    | the same runner with `--dial wss://<host>/runner`, paired by a code. BotAgent picks a runner by `runner_id`. This is the free tier and the route for ChatGPT-plan login. |
+| Kriyabot as an MCP server | `/mcp` via `workers-oauth-provider` with read/act/manage scopes, reusing gateway operations                                                                              |
+| Rooms (multi-bot chat)    | a `rooms` table. Each member turn is a normal turn on a shared thread log                                                                                                |
+| Browser                   | built-in tools via Browser Rendering                                                                                                                                     |
+| Voice                     | an `io/` module for speech-to-text and text-to-speech; events unchanged                                                                                                  |
+| Self-host                 | a one-click deploy into the user's own Cloudflare account                                                                                                                |
+
+## 15. Layout
+
+```
+apps/web/            TanStack Start app + Worker
+  src/               frontend, Feature-Sliced Design layers
+  server/
+    entry.ts         custom server entry: /agents, /gw/mcp, /hooks, email(), DO exports
+    schema/          DDL + zod row types (protocol types derive from here)
+    systems/         pure functions (§2)
+    io/              engine-api, engine-cli, mcp, blobs, push
+    do/              UserHub, BotAgent: load rows → systems → append
+apps/runner/         stateless runner + Dockerfile
+packages/protocol/   EngineEvent, TurnInput, runner messages
+```
+
+**Stack:**
+
+- Frontend: TanStack Start, Router and Query; React 19; Tailwind v4; shadcn/ui; `agents/react`.
+- Backend: Better Auth, D1, `agents` SDK, `@cloudflare/sandbox`, AI SDK.
+- Tooling: bun, tsgo, oxlint, oxfmt.
+- Requires the **Workers Paid** plan, because Containers need it.
+
+**Bindings:**
+
+- `AI`
+- `USER_HUB`, `BOT_AGENT`, `SANDBOX` (DOs; `SANDBOX` is backed by a container)
+- `DB` (D1)
+- `BLOBS` (R2)
+
+**Secrets:**
+
+- `MASTER_KEY`
+- `GATEWAY_SECRET`
+- `BETTER_AUTH_SECRET`
+- `VAPID_PUBLIC`, `VAPID_PRIVATE`
+
+## 16. Build phases
+
+Each phase ends on its **done** check.
+
+1. **Skeleton.** Server entry, Better Auth + D1 + invites, both DOs, `schema/`, event log, `reduce`, chat on Workers AI.
+   _Done:_ sign in, chat, refresh, and history replays from `seq`.
+2. **API engines + MCP.** Encrypted keys, AI Gateway, hub MCP client with OAuth, `/gw/mcp`, rules, cards.
+   _Done:_ a bot calls a remote MCP tool after the user approves its card.
+3. **Subscription engines.** Runner image, ACP driver, Claude Code login and turn, R2 snapshots; then Codex and Cursor.
+   _Done:_ a Claude-subscription bot edits a file in `/workspace`, survives the sandbox sleeping, and resumes its session.
+4. **Proactive.** Routines, watch, check-ins, email, webhooks, Web Push, memory tools, quotas, admin.
+   _Done:_ a 9am routine posts a summary and sends a push.
+5. **Extensions.** Local runner, Kriyabot as an MCP server, rooms, browser, light computer.
+
+## References
+
+- `fayazara/coworkers`: Cloudflare-native DO topology, hub-owned MCP, rules and cards, origin-bound secrets, turn hygiene.
+- `milind-soni/OpenMausBot`: drives vendor CLIs on subscriptions, an ACP engine port, a permission broker, per-turn MCP proxies, one dedicated machine per hosted user.
