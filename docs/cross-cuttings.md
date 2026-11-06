@@ -4,16 +4,15 @@ Small follow-ups deferred while building, each judged easy to add later. When on
 
 ## Tools and approvals
 
-1. **Per-tool allowlist.** A bot gets a whole MCP server on or off (`bot_mcp_servers`). Allow choosing single tools. Where: UserHub schema + `mcpToolDefs`.
-2. **Card reminder.** Unanswered approval cards only expire (24 h, `CARD_TTL_SECONDS`). Add the 4 h push reminder once Web Push exists. Where: `BotAgent.approve`.
-3. **Codex's own tools bypass our cards.** `codex-acp` starts sessions in its "agent" mode (Auto review): Codex's Guardian approves its own shell commands and edits, even `rm -rf` the user asked for, so only Kriyabot's tools (via `/gw/mcp`) reach our approval cards. Tried and not effective in that mode: `[features] guardian_approval = false`, `approvals_reviewer = "user"`, `~/.codex/rules/*.rules` with `decision = "prompt"`. The modes that do ask the user (`read-only`, `workspace-write`) run commands through Codex's bwrap sandbox, which needs user namespaces that local Docker blocks; Cloudflare's VM-based containers may allow it. Next: on a deploy, try `session/set_mode` to `workspace-write`. Where: `@kriyabot/engines/acp-profiles`, `acp-client`.
+1. **Card reminder.** Unanswered approval cards only expire (24 h, `CARD_TTL_SECONDS`). Add the 4 h push reminder once Web Push exists. Where: `BotAgent.approve`.
+2. **Codex's own tools bypass our cards.** `codex-acp` starts sessions in its "agent" mode (Auto review): Codex's Guardian approves its own shell commands and edits, even `rm -rf` the user asked for, so only Kriyabot's tools (via `/gw/mcp`) reach our approval cards. Tried and not effective in that mode: `[features] guardian_approval = false`, `approvals_reviewer = "user"`, `~/.codex/rules/*.rules` with `decision = "prompt"`. The modes that do ask the user (`read-only`, `workspace-write`) run commands through Codex's bwrap sandbox, which needs user namespaces that local Docker blocks; Cloudflare's VM-based containers may allow it. Next: on a deploy, try `session/set_mode` to `workspace-write`. Where: `@kriyabot/engines/acp-profiles`, `acp-client`.
 
 ## Engines and sandbox
 
-4. **Login survives DO eviction.** A device-code sign-in lives in the Sandbox DO's memory; the UI's 3 s poll keeps the DO awake, but if it is evicted mid-sign-in the user starts again. Persist the pending login if this bites. Where: `Sandbox.startLogin`.
-5. **Smaller instance.** The sandbox runs on `standard-1` (4 GiB). Measure whether `basic` (1 GiB, ~¼ the memory cost) fits. Where: `Sandbox.container()`.
-6. **Egress allowlist.** The sandbox can reach the whole internet; a prompt injection could exfiltrate the CLI's login. Allow only vendor domains (`interceptOutboundHttp` / outbound rules). Where: Sandbox DO.
-7. **Key rotation.** Rotating `MASTER_KEY` makes every sealed secret unreadable. Add a re-seal migration (decrypt with old, seal with new). Where: `@kriyabot/vault`, UserHub.
+3. **Login survives DO eviction.** A device-code sign-in lives in the Sandbox DO's memory; the UI's 3 s poll keeps the DO awake, but if it is evicted mid-sign-in the user starts again. Persist the pending login if this bites. Where: `Sandbox.startLogin`.
+4. **Smaller instance.** The sandbox runs on `standard-1` (4 GiB). Measure whether `basic` (1 GiB, ~¼ the memory cost) fits. Where: `Sandbox.container()`.
+5. **Egress allowlist.** The sandbox can reach the whole internet; a prompt injection could exfiltrate the CLI's login. Allow only vendor domains (`interceptOutboundHttp` / outbound rules). Where: Sandbox DO.
+6. **Key rotation.** Rotating `MASTER_KEY` makes every sealed secret unreadable. Add a re-seal migration (decrypt with old, seal with new). Where: `@kriyabot/vault`, UserHub.
 
 ## Local-dev caveats (not code)
 

@@ -19,6 +19,8 @@ import {
   type EngineLoginStatus,
   type McpServerSummary,
   SetBotServersInput,
+  SetBotToolInput,
+  mcpToolKey,
   ListModelsInput,
   type ModelInfo,
   DeleteBotInput,
@@ -128,6 +130,7 @@ export class UserHub extends Agent<Env> {
     await this.removeMcpServer(serverId)
 
     this.sql`DELETE FROM bot_mcp_servers WHERE server_id = ${serverId}`
+    this.sql`DELETE FROM bot_mcp_tools_off WHERE server_id = ${serverId}`
   }
 
   @callable()
@@ -142,6 +145,9 @@ export class UserHub extends Agent<Env> {
       authUrl: server.auth_url,
       error: server.error,
       toolCount: state.tools.filter((tool) => tool.serverId === id).length,
+      tools: state.tools
+        .filter((tool) => tool.serverId === id)
+        .map((tool) => ({ name: tool.name, description: tool.description ?? "" })),
     }))
   }
 
@@ -161,6 +167,27 @@ export class UserHub extends Agent<Env> {
     })
   }
 
+  /** Switches one tool of an allowed server on or off for a bot. */
+  @callable()
+  setBotTool(input: SetBotToolInput): void {
+    const { botId, serverId, toolName, enabled } = SetBotToolInput.parse(input)
+
+    if (enabled) {
+      this.sql`DELETE FROM bot_mcp_tools_off
+        WHERE bot_id = ${botId} AND server_id = ${serverId} AND tool_name = ${toolName}`
+    } else {
+      this.sql`INSERT OR IGNORE INTO bot_mcp_tools_off (bot_id, server_id, tool_name)
+        VALUES (${botId}, ${serverId}, ${toolName})`
+    }
+  }
+
+  private toolsOffOf(botId: number): string[] {
+    return this.sql<{ server_id: string; tool_name: string }>`
+      SELECT server_id, tool_name FROM bot_mcp_tools_off WHERE bot_id = ${botId}`.map((row) =>
+      mcpToolKey(row.server_id, row.tool_name),
+    )
+  }
+
   private serverIdsOf(botId: number): string[] {
     return this.sql<{
       server_id: string
@@ -177,7 +204,12 @@ export class UserHub extends Agent<Env> {
     const state = this.getMcpServers()
     const names = new Map(Object.entries(state.servers).map(([id, server]) => [id, server.name]))
 
-    const defs: ToolDef[] = mcpToolDefs(state.tools, names, new Set(this.serverIdsOf(botId)))
+    const defs: ToolDef[] = mcpToolDefs(
+      state.tools,
+      names,
+      new Set(this.serverIdsOf(botId)),
+      new Set(this.toolsOffOf(botId)),
+    )
 
     return JSON.stringify(defs)
   }
@@ -189,6 +221,10 @@ export class UserHub extends Agent<Env> {
   ): Promise<ToolResultText> {
     if (!this.serverIdsOf(botId).includes(call.serverId)) {
       throw new Error("This bot is not allowed to use that server")
+    }
+
+    if (this.toolsOffOf(botId).includes(mcpToolKey(call.serverId, call.toolName))) {
+      throw new Error("That tool is switched off for this bot")
     }
 
     await this.mcp.waitForConnections({ timeout: 10_000 })
@@ -338,7 +374,7 @@ export class UserHub extends Agent<Env> {
   listBots(): Bot[] {
     return BotRow.array()
       .parse(this.sql`SELECT * FROM bots ORDER BY created_at`)
-      .map((row) => toBot(row, this.serverIdsOf(row.id)))
+      .map((row) => toBot(row, this.serverIdsOf(row.id), this.toolsOffOf(row.id)))
   }
 
   /** Patches a bot. Switching engine without a model resets the model to that engine's default. */
@@ -381,6 +417,7 @@ export class UserHub extends Agent<Env> {
     await bot.destroy()
 
     this.sql`DELETE FROM bot_mcp_servers WHERE bot_id = ${botId}`
+    this.sql`DELETE FROM bot_mcp_tools_off WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bots WHERE id = ${botId}`
   }
 
@@ -388,6 +425,6 @@ export class UserHub extends Agent<Env> {
   getBot(botId: number): Bot | null {
     const [row] = BotRow.array().parse(this.sql`SELECT * FROM bots WHERE id = ${botId}`)
 
-    return row ? toBot(row, this.serverIdsOf(row.id)) : null
+    return row ? toBot(row, this.serverIdsOf(row.id), this.toolsOffOf(row.id)) : null
   }
 }

@@ -19,7 +19,12 @@ export const Bot = z.object({
   createdAt: z.int(),
   /** MCP servers this bot may use. */
   mcpServerIds: z.array(z.string()),
+  /** Single tools switched off on those servers, as `mcpToolKey(serverId, toolName)`. */
+  toolsOff: z.array(z.string()),
 })
+
+/** One MCP tool on one of the user's servers, as `Bot.toolsOff` lists it. */
+export const mcpToolKey = (serverId: string, toolName: string) => `${serverId}/${toolName}`
 
 export type Bot = z.infer<typeof Bot>
 
@@ -117,6 +122,8 @@ export const McpServerSummary = z.object({
   authUrl: z.string().nullable(),
   error: z.string().nullable(),
   toolCount: z.int().nonnegative(),
+  /** The server's tools, for per-bot switches. */
+  tools: z.array(z.object({ name: z.string(), description: z.string() })),
 })
 
 export type McpServerSummary = z.infer<typeof McpServerSummary>
@@ -162,3 +169,13 @@ export type McpDirectoryEntry = z.infer<typeof McpDirectoryEntry>
 export const SearchMcpDirectoryInput = z.object({ query: z.string().trim().min(2).max(60) })
 
 export type SearchMcpDirectoryInput = z.infer<typeof SearchMcpDirectoryInput>
+
+/** Switch one MCP tool on or off for one bot. */
+export const SetBotToolInput = z.object({
+  botId: BotId,
+  serverId: z.string().min(1),
+  toolName: z.string().min(1).max(200),
+  enabled: z.boolean(),
+})
+
+export type SetBotToolInput = z.infer<typeof SetBotToolInput>

@@ -9,6 +9,7 @@ import type {
   McpServerSummary,
   ModelInfo,
   SetApiKeyInput,
+  SetBotToolInput,
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
 import { useAgent } from "agents/react"
@@ -40,6 +41,7 @@ export interface HubContextValue {
     connectMcpServer: (input: ConnectMcpServerInput) => Promise<McpServerSummary>
     disconnectMcpServer: (serverId: string) => Promise<void>
     setBotServers: (botId: number, serverIds: string[]) => Promise<void>
+    setBotTool: (input: SetBotToolInput) => Promise<void>
     refresh: () => Promise<void>
     checkSandbox: () => Promise<{ running: boolean; codex: string }>
     searchMcpDirectory: (query: string) => Promise<McpDirectoryEntry[]>
@@ -162,6 +164,15 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [hub, refresh],
   )
 
+  const setBotTool = useCallback(
+    async (input: SetBotToolInput) => {
+      await hub.call("setBotTool", [input])
+
+      await refresh()
+    },
+    [hub, refresh],
+  )
+
   const checkSandbox = useCallback(
     () => hub.call<{ running: boolean; codex: string }>("checkSandbox"),
     [hub],
@@ -201,6 +212,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         connectMcpServer,
         disconnectMcpServer,
         setBotServers,
+        setBotTool,
         refresh,
         checkSandbox,
         searchMcpDirectory,
@@ -222,6 +234,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       connectMcpServer,
       disconnectMcpServer,
       setBotServers,
+      setBotTool,
       refresh,
       checkSandbox,
       searchMcpDirectory,

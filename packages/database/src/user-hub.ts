@@ -29,6 +29,14 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     server_id TEXT NOT NULL,
     PRIMARY KEY (bot_id, server_id)
   )`,
+  // Single tools switched off for a bot on a server it may use. Tools are on unless listed here,
+  // so tools a server adds later are available without a visit to the bot's settings.
+  `CREATE TABLE bot_mcp_tools_off (
+    bot_id INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    server_id TEXT NOT NULL,
+    tool_name TEXT NOT NULL,
+    PRIMARY KEY (bot_id, server_id, tool_name)
+  )`,
 ]
 
 export const BotRow = z.object({
@@ -44,7 +52,11 @@ export const BotRow = z.object({
 export type BotRow = z.infer<typeof BotRow>
 
 /** Row → the wire shape the browser sees. */
-export function toBot(row: BotRow, mcpServerIds: readonly string[] = []): Bot {
+export function toBot(
+  row: BotRow,
+  mcpServerIds: readonly string[] = [],
+  toolsOff: readonly string[] = [],
+): Bot {
   return {
     id: row.id,
     name: row.name,
@@ -54,6 +66,7 @@ export function toBot(row: BotRow, mcpServerIds: readonly string[] = []): Bot {
     model: row.model,
     createdAt: row.created_at,
     mcpServerIds: [...mcpServerIds],
+    toolsOff: [...toolsOff],
   }
 }
 

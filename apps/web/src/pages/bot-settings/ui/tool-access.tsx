@@ -1,5 +1,5 @@
 import { RuleMode } from "@kriyabot/protocol/bot-socket"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { type Bot, mcpToolKey } from "@kriyabot/protocol/hub-socket"
 import { Link } from "@tanstack/react-router"
 import { useAgent } from "agents/react"
 import { useCallback, useEffect, useState } from "react"
@@ -74,36 +74,83 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
           const actionClass = `mcp:${server.name}`
 
           return (
-            <li key={server.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
-              <label className="flex min-w-0 cursor-pointer items-center gap-3">
-                <input
-                  type="checkbox"
-                  aria-label={`Let this bot use ${server.name}`}
-                  className="size-4 accent-primary"
-                  checked={enabled}
-                  onChange={(event) => toggle(server.id, event.target.checked)}
-                />
-                <span className="grid min-w-0">
-                  <span className="truncate text-sm font-medium">{server.name}</span>
-                  <span className="text-xs text-muted-foreground">{server.toolCount} tools</span>
-                </span>
-              </label>
-              {enabled ? (
-                <Select
-                  value={rules[actionClass] ?? "default"}
-                  onValueChange={(value) => void setMode(actionClass, value)}
-                >
-                  <SelectTrigger size="sm" aria-label={`${server.name} rule`} className="w-48">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent align="end">
-                    {RULE_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+            <li key={server.id} className="grid gap-3 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex min-w-0 cursor-pointer items-center gap-3">
+                  <input
+                    type="checkbox"
+                    aria-label={`Let this bot use ${server.name}`}
+                    className="size-4 accent-primary"
+                    checked={enabled}
+                    onChange={(event) => toggle(server.id, event.target.checked)}
+                  />
+                  <span className="grid min-w-0">
+                    <span className="truncate text-sm font-medium">{server.name}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {enabled
+                        ? `${server.tools.filter((tool) => !bot.toolsOff.includes(mcpToolKey(server.id, tool.name))).length} of ${server.toolCount} tools on`
+                        : `${server.toolCount} tools`}
+                    </span>
+                  </span>
+                </label>
+                {enabled ? (
+                  <Select
+                    value={rules[actionClass] ?? "default"}
+                    onValueChange={(value) => void setMode(actionClass, value)}
+                  >
+                    <SelectTrigger size="sm" aria-label={`${server.name} rule`} className="w-48">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="end">
+                      {RULE_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : null}
+              </div>
+              {enabled && server.tools.length > 0 ? (
+                <details className="group ml-7">
+                  <summary className="cursor-pointer text-xs text-muted-foreground select-none hover:text-foreground">
+                    Choose tools
+                  </summary>
+                  <ul className="mt-2 grid gap-1.5">
+                    {server.tools.map((tool) => {
+                      const on = !bot.toolsOff.includes(mcpToolKey(server.id, tool.name))
+
+                      return (
+                        <li key={tool.name}>
+                          <label className="flex cursor-pointer items-start gap-2.5 rounded-md px-1 py-1 hover:bg-muted/50">
+                            <input
+                              type="checkbox"
+                              aria-label={`Allow ${tool.name}`}
+                              className="mt-0.5 size-3.5 accent-primary"
+                              checked={on}
+                              onChange={(event) =>
+                                void actions.setBotTool({
+                                  botId: bot.id,
+                                  serverId: server.id,
+                                  toolName: tool.name,
+                                  enabled: event.target.checked,
+                                })
+                              }
+                            />
+                            <span className="grid min-w-0">
+                              <code className="truncate text-xs">{tool.name}</code>
+                              {tool.description ? (
+                                <span className="line-clamp-2 text-xs text-muted-foreground">
+                                  {tool.description}
+                                </span>
+                              ) : null}
+                            </span>
+                          </label>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </details>
               ) : null}
             </li>
           )

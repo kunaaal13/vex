@@ -1,3 +1,4 @@
+import { mcpToolKey } from "@kriyabot/protocol/hub-socket"
 import type { ToolDef, ToolEffect } from "@kriyabot/protocol/tool-catalog"
 import { isObject } from "@kriyabot/shared/guards"
 
@@ -28,12 +29,14 @@ export function modelToolName(serverName: string, toolName: string): string {
 
 /**
  * The tool rows a bot sees from its allowed MCP servers. Pure: `serverNames` maps the SDK's
- * server ids to their user-given names. Later duplicates of a model name are dropped.
+ * server ids to their user-given names. Tools in `toolsOff` (`mcpToolKey`) are left out. Later
+ * duplicates of a model name are dropped.
  */
 export function mcpToolDefs(
   listings: readonly McpToolListing[],
   serverNames: ReadonlyMap<string, string>,
   allowedServerIds: ReadonlySet<string>,
+  toolsOff: ReadonlySet<string> = new Set(),
 ): ToolDef[] {
   const seen = new Set<string>()
   const defs: ToolDef[] = []
@@ -42,6 +45,8 @@ export function mcpToolDefs(
     const serverName = serverNames.get(listing.serverId)
 
     if (!serverName || !allowedServerIds.has(listing.serverId)) continue
+
+    if (toolsOff.has(mcpToolKey(listing.serverId, listing.name))) continue
 
     const name = modelToolName(serverName, listing.name)
 
