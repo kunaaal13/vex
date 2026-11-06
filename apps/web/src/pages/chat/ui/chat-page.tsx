@@ -2,6 +2,7 @@ import type { ChatMessage } from "@kriyabot/chat/messages"
 import { engineById } from "@kriyabot/engines/catalog"
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { isQuietReply } from "@kriyabot/routines/watch"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
 import { ArrowUp, Settings2 } from "lucide-react"
@@ -65,6 +66,13 @@ function UserMessage({ message }: { message: ChatMessage }) {
 }
 
 function BotMessage({ message, bot }: { message: ChatMessage; bot: Bot }) {
+  // A check-in that found nothing worth saying: a quiet line, not a reply.
+  if (message.status === "done" && isQuietReply(message.text)) {
+    return (
+      <p className="ml-10 text-xs text-muted-foreground italic">Checked in: nothing to report.</p>
+    )
+  }
+
   return (
     <div className="flex gap-3">
       <BotAvatar avatar={bot.avatar} size={28} />

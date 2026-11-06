@@ -32,7 +32,7 @@ export function lineDiff(before: string, after: string): { added: string[]; remo
 /** The routine's prompt with what changed on the watched page, for the bot's turn. */
 export function watchPrompt(
   prompt: string,
-  url: string,
+  source: string,
   diff: { added: string[]; removed: string[] },
   current: string,
 ): string {
@@ -41,14 +41,43 @@ export function watchPrompt(
   const excerpt = current.length > EXCERPT_MAX ? `${current.slice(0, EXCERPT_MAX)}…` : current
 
   return [
-    `The page you watch changed: ${url}`,
+    `What you watch changed: ${source}`,
     ...block("New lines", diff.added),
     ...block("Removed lines", diff.removed),
     "",
-    "The page now reads:",
+    "It now reads:",
     excerpt,
     "",
     "---",
     prompt,
+  ].join("\n")
+}
+
+/** How a watch is named to the bot and in the UI: the URL, or the command in backticks. */
+export function watchSource(watch: { url: string } | { command: string }): string {
+  return "url" in watch ? watch.url : `the output of \`${watch.command}\``
+}
+
+/** The exact reply a check-in gives when there is nothing worth saying. */
+export const CHECK_IN_QUIET = "NOTHING"
+
+/** Whether a check-in reply is the quiet one (no push, shown small). */
+export function isQuietReply(reply: string): boolean {
+  return reply.trim().replace(/[.!]$/, "").toUpperCase() === CHECK_IN_QUIET
+}
+
+/**
+ * A check-in's turn: recent activity across the bot's chats, then the user's prompt, and the rule
+ * to stay quiet unless something is worth saying.
+ */
+export function checkInPrompt(prompt: string, activity: string): string {
+  return [
+    "Check-in. Your memory is in your instructions; recent activity across your chats:",
+    activity || "(no recent activity)",
+    "",
+    "---",
+    prompt,
+    "",
+    `Speak only if something is genuinely worth telling or asking the user now. Otherwise reply with exactly ${CHECK_IN_QUIET}.`,
   ].join("\n")
 }

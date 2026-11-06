@@ -1,4 +1,4 @@
-import type { RoutineSchedule } from "@kriyabot/protocol/routines"
+import type { QuietHours, RoutineSchedule } from "@kriyabot/protocol/routines"
 
 /**
  * Routine timing, pure: the next run after a moment, read in the routine's timezone (DST
@@ -122,4 +122,37 @@ export function describeSchedule(schedule: RoutineSchedule): string {
       return `Every ${schedule.minutes} minutes`
     }
   }
+}
+
+const minutesOf = (time: string) => {
+  const [hour = 0, minute = 0] = time.split(":").map(Number)
+
+  return hour * 60 + minute
+}
+
+/** Whether `at` falls inside quiet hours on `timezone`'s clock (a window may cross midnight). */
+export function isQuiet(at: number, quiet: QuietHours, timezone: string): boolean {
+  const local = zoned(at, timezone)
+  const now = local.hour * 60 + local.minute
+  const start = minutesOf(quiet.start)
+  const end = minutesOf(quiet.end)
+
+  return start <= end ? now >= start && now < end : now >= start || now < end
+}
+
+/** `at`, or when quiet hours end if `at` falls inside them. */
+export function afterQuiet(at: number, quiet: QuietHours | null, timezone: string): number {
+  if (!quiet || !isQuiet(at, quiet, timezone)) return at
+
+  return nextRunAt({ kind: "daily", time: quiet.end }, timezone, at)
+}
+
+/** The next run after `after`, moved past quiet hours. */
+export function nextRunOutsideQuiet(
+  schedule: RoutineSchedule,
+  quiet: QuietHours | null,
+  timezone: string,
+  after: number,
+): number {
+  return afterQuiet(nextRunAt(schedule, timezone, after), quiet, timezone)
 }

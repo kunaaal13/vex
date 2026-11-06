@@ -1,5 +1,10 @@
 import { RoutineRow } from "@kriyabot/database/bot-agent"
-import { type Routine, RoutineSchedule, RoutineWatch } from "@kriyabot/protocol/routines"
+import {
+  type QuietHours,
+  type Routine,
+  RoutineSchedule,
+  RoutineWatch,
+} from "@kriyabot/protocol/routines"
 
 /** A BotAgent's routines in its SQLite. */
 
@@ -10,6 +15,13 @@ export interface RoutineFields {
   schedule: RoutineSchedule
   timezone: string
   watch?: RoutineWatch | null | undefined
+  quietHours?: QuietHours | null | undefined
+  checkIn?: boolean | undefined
+}
+
+/** A row's quiet hours, when both ends are set. */
+export function quietHoursOf(row: RoutineRow): QuietHours | null {
+  return row.quiet_start && row.quiet_end ? { start: row.quiet_start, end: row.quiet_end } : null
 }
 
 export function toRoutine(row: RoutineRow, botId: number): Routine {
@@ -22,6 +34,8 @@ export function toRoutine(row: RoutineRow, botId: number): Routine {
     timezone: row.timezone,
     paused: row.paused === 1,
     watch: row.watch ? RoutineWatch.parse(JSON.parse(row.watch)) : null,
+    quietHours: quietHoursOf(row),
+    checkIn: row.check_in === 1,
     checkedAt: row.checked_at,
     threadId: row.thread_id,
     nextAt: row.paused === 1 ? null : row.next_at,
@@ -51,13 +65,17 @@ export function insertRoutine(
 ): number {
   const [row] = storage.sql
     .exec(
-      `INSERT INTO routines (name, prompt, schedule, timezone, watch, thread_id, next_at, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO routines (name, prompt, schedule, timezone, watch, quiet_start, quiet_end, check_in,
+          thread_id, next_at, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       routine.name,
       routine.prompt,
       JSON.stringify(routine.schedule),
       routine.timezone,
       routine.watch ? JSON.stringify(routine.watch) : null,
+      routine.quietHours?.start ?? null,
+      routine.quietHours?.end ?? null,
+      routine.checkIn ? 1 : 0,
       threadId,
       nextAt,
       now,
@@ -81,6 +99,7 @@ export function updateRoutine(
 
   storage.sql.exec(
     `UPDATE routines SET name = ?, prompt = ?, schedule = ?, timezone = ?, next_at = ?,
+      quiet_start = ?, quiet_end = ?, check_in = ?,
       watch_hash = CASE WHEN COALESCE(watch, '') = COALESCE(?, '') THEN watch_hash END,
       watch_text = CASE WHEN COALESCE(watch, '') = COALESCE(?, '') THEN watch_text END,
       watch = ?
@@ -90,6 +109,9 @@ export function updateRoutine(
     JSON.stringify(routine.schedule),
     routine.timezone,
     nextAt,
+    routine.quietHours?.start ?? null,
+    routine.quietHours?.end ?? null,
+    routine.checkIn ? 1 : 0,
     watch,
     watch,
     watch,

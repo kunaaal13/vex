@@ -394,7 +394,7 @@ Every trigger becomes a normal turn and carries an idempotency key. A duplicate 
 | ------------- | -------------------------------------------------- | ---------------------------------------- |
 | Routine       | BotAgent alarm → `dueRoutines`                     | `trigger:routine`, background            |
 | Watch routine | alarm → `watch` check (URL hash or command output) | only when the output changed             |
-| Check-in      | every N hours, outside quiet hours                 | speaks only if something is worth saying |
+| Check-in      | a routine in check-in mode (every N hours, quiet hours) | sees recent activity; replies `NOTHING` (no push) unless something is worth saying |
 | Email         | Email Routing → `email()` → `bot@domain`           | raw mail to R2, `trigger:email`          |
 | Webhook       | `/hooks/:userId/:botId/:hookId/:secret` (POST)     | background turn in the webhook's chat    |
 | Bot-to-bot    | `message_bot` → target BotAgent RPC                | `trigger:bot`, hop cap 6                 |
@@ -490,7 +490,7 @@ Each phase ends on its **done** check.
    _Done:_ a bot calls a remote MCP tool after the user approves its card.
 3. **Subscription engines.** Sandbox image, ACP driver, in-app sign-in, Codex and Claude Code turns (done); Cursor later.
    _Done:_ a Claude-subscription bot edits a file in `/workspace`, survives the sandbox sleeping, and resumes its session.
-4. **Proactive.** Routines (done), Web Push (done), URL watch (done; command watch later), memory tools and pages (done), webhooks (done), check-ins, email; quotas and admin parked in cross-cuttings.
+4. **Proactive.** Routines (done), Web Push (done), URL watch (done; command watch later), memory tools and pages (done), webhooks (done), check-ins and quiet hours (done), email; quotas and admin parked in cross-cuttings.
    _Done:_ a 9am routine posts a summary and sends a push.
 5. **Extensions.** Local runner, Kriyabot as an MCP server, rooms, browser, light computer.
 

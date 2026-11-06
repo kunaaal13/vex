@@ -1,11 +1,26 @@
 import type { Bot } from "@kriyabot/protocol/hub-socket"
-import type { Routine, RoutineSchedule } from "@kriyabot/protocol/routines"
+import type {
+  QuietHours,
+  Routine,
+  RoutineSchedule,
+  RoutineWatch,
+} from "@kriyabot/protocol/routines"
 import { describeSchedule } from "@kriyabot/routines/schedule"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useAgent } from "agents/react"
 import { cn } from "cn"
-import { ChevronDown, Clock, Eye, Globe, Loader2, Play, Plus } from "lucide-react"
+import {
+  ChevronDown,
+  Clock,
+  Eye,
+  Globe,
+  Loader2,
+  MessageCircleQuestion,
+  Moon,
+  Play,
+  Plus,
+} from "lucide-react"
 import { type FormEvent, useCallback, useEffect, useState } from "react"
 
 import { formText } from "@/shared/lib/form-data"
@@ -48,7 +63,25 @@ function whenNext(at: number | null): string {
   })
 }
 
-type Editing = { kind: "new" } | { kind: "edit"; routine: Routine } | null
+/** A new routine's starting values: blank, or the check-in preset. */
+interface Preset {
+  name?: string
+  prompt?: string
+  schedule?: RoutineSchedule
+  quietHours?: QuietHours | null
+  checkIn?: boolean
+}
+
+const CHECK_IN_PRESET: Preset = {
+  name: "Check-in",
+  prompt:
+    "Follow up on anything open from our recent chats, and remind me of anything I said I would do.",
+  schedule: { kind: "every", hours: 4 },
+  quietHours: { start: "22:00", end: "08:00" },
+  checkIn: true,
+}
+
+type Editing = { kind: "new"; preset: Preset } | { kind: "edit"; routine: Routine } | null
 
 /** A bot's routines: prompts it runs on a schedule, each into its own chat. */
 export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
@@ -107,7 +140,11 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
                   <span className="truncate text-sm font-medium">{routine.name}</span>
                   <span className="text-xs text-muted-foreground">
                     {describeSchedule(routine.schedule)} · {routine.timezone}
-                    {routine.watch ? ` · runs when ${new URL(routine.watch.url).host} changes` : ""}
+                    {routine.watch ? ` · runs when ${watchLabel(routine.watch)} changes` : ""}
+                    {routine.quietHours
+                      ? ` · quiet ${routine.quietHours.start}–${routine.quietHours.end}`
+                      : ""}
+                    {routine.checkIn ? " · check-in" : ""}
                   </span>
                 </div>
                 <Badge variant={routine.paused ? "outline" : "secondary"}>
@@ -168,15 +205,25 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
           {error}
         </p>
       ) : null}
-      <Button
-        variant="outline"
-        className="justify-self-start"
-        onClick={() => setEditing({ kind: "new" })}
-      >
-        <Plus aria-hidden="true" /> New routine
-      </Button>
+      <span className="flex flex-wrap gap-2">
+        <Button variant="outline" onClick={() => setEditing({ kind: "new", preset: {} })}>
+          <Plus aria-hidden="true" /> New routine
+        </Button>
+        <Button
+          variant="ghost"
+          onClick={() => setEditing({ kind: "new", preset: CHECK_IN_PRESET })}
+        >
+          <MessageCircleQuestion aria-hidden="true" /> New check-in
+        </Button>
+      </span>
       <RoutineDialog
-        key={editing?.kind === "edit" ? editing.routine.id : (editing?.kind ?? "closed")}
+        key={
+          editing?.kind === "edit"
+            ? editing.routine.id
+            : editing
+              ? `new-${editing.preset.checkIn ? "check-in" : "routine"}`
+              : "closed"
+        }
         editing={editing}
         onClose={() => setEditing(null)}
         onSave={async (input) => {
@@ -198,11 +245,16 @@ function RoutineDialog({
   onSave: (input: unknown) => Promise<void>
 }) {
   const current = editing?.kind === "edit" ? editing.routine : null
+  const preset = editing?.kind === "new" ? editing.preset : {}
   const [schedule, setSchedule] = useState<RoutineSchedule>(
-    current?.schedule ?? { kind: "daily", time: "09:00" },
+    current?.schedule ?? preset.schedule ?? { kind: "daily", time: "09:00" },
   )
+  const [quietHours, setQuietHours] = useState<QuietHours | null>(
+    current ? current.quietHours : (preset.quietHours ?? null),
+  )
+  const [checkIn, setCheckIn] = useState(current?.checkIn ?? preset.checkIn ?? false)
   const [timezone, setTimezone] = useState(current?.timezone ?? browserTimezone())
-  const [watchUrl, setWatchUrl] = useState(current?.watch?.url ?? "")
+  const [watch, setWatch] = useState<WatchDraft>(toDraft(current?.watch ?? null))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -221,7 +273,9 @@ function RoutineDialog({
         prompt: formText(form, "prompt"),
         schedule,
         timezone,
-        watch: watchUrl.trim() ? { url: watchUrl.trim() } : null,
+        watch: fromDraft(watch),
+        quietHours,
+        checkIn,
       })
       onClose()
     } catch (cause) {
@@ -254,7 +308,7 @@ function RoutineDialog({
               name="name"
               aria-label="Routine title"
               maxLength={80}
-              defaultValue={current?.name}
+              defaultValue={current?.name ?? preset.name}
               placeholder="Routine title"
               required
               className="bg-transparent text-xl font-medium outline-none placeholder:text-muted-foreground/60"
@@ -262,7 +316,7 @@ function RoutineDialog({
             <textarea
               name="prompt"
               aria-label="Prompt"
-              defaultValue={current?.prompt}
+              defaultValue={current?.prompt ?? preset.prompt}
               placeholder="Add a prompt, e.g. summarise my open Linear issues due this week"
               required
               className="min-h-56 resize-none bg-transparent text-sm leading-relaxed outline-none placeholder:text-muted-foreground/60"
@@ -281,7 +335,18 @@ function RoutineDialog({
             <div className="flex flex-wrap items-center gap-1">
               <SchedulePicker value={schedule} onChange={setSchedule} />
               <TimezonePicker value={timezone} onChange={setTimezone} />
-              <WatchPicker value={watchUrl} onChange={setWatchUrl} />
+              <QuietPicker value={quietHours} onChange={setQuietHours} />
+              <WatchPicker value={watch} onChange={setWatch} />
+              <Button
+                type="button"
+                variant="ghost"
+                aria-pressed={checkIn}
+                className={cn(PILL, checkIn && "bg-accent text-foreground")}
+                onClick={() => setCheckIn(!checkIn)}
+              >
+                <MessageCircleQuestion aria-hidden="true" />
+                {checkIn ? "Check-in: speaks only if useful" : "Check-in"}
+              </Button>
             </div>
             <div className="ml-auto flex items-center gap-2">
               <Button type="button" variant="ghost" onClick={onClose}>
@@ -443,37 +508,173 @@ function SchedulePicker({
   )
 }
 
-/** The watch pill: with a URL, a run happens only when that page changed since the last check. */
-function WatchPicker({ value, onChange }: { value: string; onChange: (url: string) => void }) {
-  const host = (() => {
-    try {
-      return value ? new URL(value).host : null
-    } catch {
-      return null
-    }
-  })()
+/** What the watch pill edits: nothing, a page, or a command (text kept per kind while switching). */
+interface WatchDraft {
+  kind: "none" | "url" | "command"
+  url: string
+  command: string
+}
+
+function toDraft(watch: RoutineWatch | null): WatchDraft {
+  if (!watch) return { kind: "none", url: "", command: "" }
+
+  return "url" in watch
+    ? { kind: "url", url: watch.url, command: "" }
+    : { kind: "command", url: "", command: watch.command }
+}
+
+function fromDraft(draft: WatchDraft): RoutineWatch | null {
+  if (draft.kind === "url" && draft.url.trim()) return { url: draft.url.trim() }
+
+  if (draft.kind === "command" && draft.command.trim()) return { command: draft.command.trim() }
+
+  return null
+}
+
+/** "example.com" or "`git log -1`": a watch in a few characters. */
+function watchLabel(watch: RoutineWatch): string {
+  if ("command" in watch) return `\`${watch.command.slice(0, 40)}\``
+
+  try {
+    return new URL(watch.url).host
+  } catch {
+    return watch.url
+  }
+}
+
+const WATCH_KINDS: { value: WatchDraft["kind"]; label: string }[] = [
+  { value: "none", label: "Nothing (run every time)" },
+  { value: "url", label: "A web page" },
+  { value: "command", label: "A command's output" },
+]
+
+/** The watch pill: with a page or a command, a run happens only when it changed since the last check. */
+function WatchPicker({
+  value,
+  onChange,
+}: {
+  value: WatchDraft
+  onChange: (draft: WatchDraft) => void
+}) {
+  const watch = fromDraft(value)
 
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button type="button" variant="ghost" className={cn(PILL, host && "text-foreground")}>
+        <Button type="button" variant="ghost" className={cn(PILL, watch && "text-foreground")}>
           <Eye aria-hidden="true" />
-          {host ? `Watching ${host}` : "Watch a page"}
+          {watch ? `Watching ${watchLabel(watch)}` : "Watch something"}
           <ChevronDown className="opacity-60" aria-hidden="true" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="grid w-80 gap-2">
-        <Label htmlFor="routine-watch">Run only when this page changes</Label>
-        <Input
-          id="routine-watch"
-          type="url"
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          placeholder="https://example.com/changelog"
-        />
+      <PopoverContent align="start" className="grid w-96 gap-3">
+        <div className="grid gap-2">
+          <Label htmlFor="routine-watch-kind">Run only when this changes</Label>
+          <Select
+            value={value.kind}
+            onValueChange={(next) => {
+              const picked = WATCH_KINDS.find((option) => option.value === next)
+
+              if (picked) onChange({ ...value, kind: picked.value })
+            }}
+          >
+            <SelectTrigger id="routine-watch-kind" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {WATCH_KINDS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {value.kind === "url" ? (
+          <Input
+            aria-label="Page URL"
+            type="url"
+            value={value.url}
+            onChange={(event) => onChange({ ...value, url: event.target.value })}
+            placeholder="https://example.com/changelog"
+          />
+        ) : null}
+        {value.kind === "command" ? (
+          <Input
+            aria-label="Command"
+            value={value.command}
+            onChange={(event) => onChange({ ...value, command: event.target.value })}
+            placeholder="git -C repo log -1 --oneline"
+            className="font-mono text-xs"
+          />
+        ) : null}
         <p className="text-xs text-muted-foreground">
-          Each scheduled run checks the page first and skips the bot if nothing changed. The bot
-          gets what changed with your prompt. Leave empty to run every time.
+          {value.kind === "command"
+            ? "Runs in your sandbox, in this bot's folder, before each scheduled run (60 s limit). The bot runs only when the output changed, and gets what changed."
+            : "Each scheduled run checks first and skips the bot if nothing changed. The bot gets what changed with your prompt."}
+        </p>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** The quiet-hours pill: no runs between `start` and `end` (they wait until `end`). */
+function QuietPicker({
+  value,
+  onChange,
+}: {
+  value: QuietHours | null
+  onChange: (quiet: QuietHours | null) => void
+}) {
+  const quiet = value ?? { start: "22:00", end: "08:00" }
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="ghost" className={cn(PILL, value && "text-foreground")}>
+          <Moon aria-hidden="true" />
+          {value ? `Quiet ${value.start}–${value.end}` : "Quiet hours"}
+          <ChevronDown className="opacity-60" aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="grid w-72 gap-3">
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="size-4 accent-primary"
+            checked={value !== null}
+            onChange={(event) => onChange(event.target.checked ? quiet : null)}
+          />
+          No runs during quiet hours
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="grid gap-1.5">
+            <Label htmlFor="quiet-start">From</Label>
+            <Input
+              id="quiet-start"
+              type="time"
+              value={quiet.start}
+              disabled={value === null}
+              onChange={(event) => {
+                if (event.target.value) onChange({ ...quiet, start: event.target.value })
+              }}
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="quiet-end">Until</Label>
+            <Input
+              id="quiet-end"
+              type="time"
+              value={quiet.end}
+              disabled={value === null}
+              onChange={(event) => {
+                if (event.target.value) onChange({ ...quiet, end: event.target.value })
+              }}
+            />
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          A run due in quiet hours waits until they end.
         </p>
       </PopoverContent>
     </Popover>

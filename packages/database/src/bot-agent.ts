@@ -104,6 +104,10 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     created_at INTEGER NOT NULL,
     last_at INTEGER
   )`,
+  // Quiet hours (HH:MM on the routine's clock) and check-in mode for routines.
+  `ALTER TABLE routines ADD COLUMN quiet_start TEXT`,
+  `ALTER TABLE routines ADD COLUMN quiet_end TEXT`,
+  `ALTER TABLE routines ADD COLUMN check_in INTEGER NOT NULL DEFAULT 0`,
 ]
 
 export const ThreadRow = z.object({
@@ -199,6 +203,9 @@ export const RoutineRow = z.object({
   watch_hash: z.string().nullable().default(null),
   watch_text: z.string().nullable().default(null),
   checked_at: z.int().nullable().default(null),
+  quiet_start: z.string().nullable().default(null),
+  quiet_end: z.string().nullable().default(null),
+  check_in: z.union([z.literal(0), z.literal(1)]).default(0),
 })
 
 export type RoutineRow = z.infer<typeof RoutineRow>

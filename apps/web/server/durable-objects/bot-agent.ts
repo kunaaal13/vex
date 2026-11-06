@@ -30,6 +30,7 @@ import {
   archiveThread,
   titleFromFirstMessage,
   backfillThreadTitles,
+  recentActivity,
   personaHashOf,
   setPersonaHash,
   firstExchangeToName,
@@ -87,6 +88,7 @@ import {
   deleteRoutine,
   insertRoutine,
   markRoutineRun,
+  quietHoursOf,
   routineRow,
   routineRows,
   setRoutineNext,
@@ -95,8 +97,15 @@ import {
   toRoutine,
   updateRoutine,
 } from "@kriyabot/routines/routine-store"
-import { isTimezone, nextRunAt } from "@kriyabot/routines/schedule"
-import { lineDiff, watchPrompt, watchText } from "@kriyabot/routines/watch"
+import { isTimezone, nextRunOutsideQuiet } from "@kriyabot/routines/schedule"
+import {
+  checkInPrompt,
+  isQuietReply,
+  lineDiff,
+  watchPrompt,
+  watchSource,
+  watchText,
+} from "@kriyabot/routines/watch"
 import { decide } from "@kriyabot/rules/decide"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { hasKey, isString } from "@kriyabot/shared/guards"
@@ -265,7 +274,12 @@ export class BotAgent extends Agent<Env> {
     if (!isTimezone(routine.timezone)) throw socketError("invalid_input", "Unknown timezone")
 
     const now = Date.now()
-    const nextAt = nextRunAt(routine.schedule, routine.timezone, now)
+    const nextAt = nextRunOutsideQuiet(
+      routine.schedule,
+      routine.quietHours ?? null,
+      routine.timezone,
+      now,
+    )
     const title = `Routine · ${routine.name}`
     let id = routine.id
 
@@ -299,8 +313,9 @@ export class BotAgent extends Agent<Env> {
     setRoutinePaused(this.ctx.storage, id, paused)
 
     if (!paused) {
-      const nextAt = nextRunAt(
+      const nextAt = nextRunOutsideQuiet(
         RoutineSchedule.parse(JSON.parse(row.schedule)),
+        quietHoursOf(row),
         row.timezone,
         Date.now(),
       )
@@ -337,7 +352,7 @@ export class BotAgent extends Agent<Env> {
         const at = Date.now()
         const prompt = row.watch
           ? ((await this.checkWatch(row, true).catch(() => null))?.prompt ?? row.prompt)
-          : row.prompt
+          : this.routinePrompt(row)
 
         await this.fireRoutine(row, at, prompt)
       })(),
@@ -355,8 +370,9 @@ export class BotAgent extends Agent<Env> {
 
     if (!row || row.paused === 1 || row.next_at !== payload.at) return
 
-    const nextAt = nextRunAt(
+    const nextAt = nextRunOutsideQuiet(
       RoutineSchedule.parse(JSON.parse(row.schedule)),
+      quietHoursOf(row),
       row.timezone,
       Math.max(Date.now(), payload.at),
     )
@@ -368,7 +384,7 @@ export class BotAgent extends Agent<Env> {
     if (openTurnOf(this.ctx.storage, row.thread_id)) return
 
     if (!row.watch) {
-      await this.fireRoutine(row, payload.at, row.prompt)
+      await this.fireRoutine(row, payload.at, this.routinePrompt(row))
 
       return
     }
@@ -384,8 +400,10 @@ export class BotAgent extends Agent<Env> {
    * run when the page changed (or always, when `force`), else null. Saves what it saw either way.
    */
   private async checkWatch(row: RoutineRow, force: boolean): Promise<{ prompt: string | null }> {
-    const { url } = RoutineWatch.parse(JSON.parse(row.watch ?? "null"))
-    const text = watchText(await webFetch(url))
+    const watch = RoutineWatch.parse(JSON.parse(row.watch ?? "null"))
+    const text = watchText(
+      "url" in watch ? await webFetch(watch.url) : await this.commandOutput(watch.command),
+    )
     const hash = await sha256(text)
     const now = Date.now()
 
@@ -395,7 +413,28 @@ export class BotAgent extends Agent<Env> {
 
     if (!changed && !force) return { prompt: null }
 
-    return { prompt: watchPrompt(row.prompt, url, lineDiff(row.watch_text ?? "", text), text) }
+    return {
+      prompt: watchPrompt(
+        row.prompt,
+        watchSource(watch),
+        lineDiff(row.watch_text ?? "", text),
+        text,
+      ),
+    }
+  }
+
+  /** A watch command's output, run in this bot's folder in the user's sandbox. */
+  private async commandOutput(command: string): Promise<string> {
+    const owner = parseBotAgentName(this.name)
+
+    if (!owner) throw new Error(`Malformed bot name: ${this.name}`)
+
+    const { exitCode, output } = await this.env.SANDBOX.getByName(owner.userId).runCommand(
+      command,
+      `/workspace/${owner.botId}`,
+    )
+
+    return exitCode === 0 ? output : `${output}\n(exit code ${exitCode})`
   }
 
   /** Posts the routine's prompt (with a watch's changes) into its chat; runs it in the background. */
@@ -406,7 +445,15 @@ export class BotAgent extends Agent<Env> {
       text: prompt,
       clientId: `routine:${row.id}:${at}`,
       label: row.name,
+      ...(row.check_in === 1 ? { quiet: isQuietReply } : {}),
     })
+  }
+
+  /** A routine's turn text: its prompt, or for a check-in the prompt with recent activity. */
+  private routinePrompt(row: RoutineRow): string {
+    return row.check_in === 1
+      ? checkInPrompt(row.prompt, recentActivity(this.ctx.storage, row.thread_id))
+      : row.prompt
   }
 
   /**

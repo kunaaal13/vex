@@ -19,10 +19,21 @@ export const RoutineSchedule = z.discriminatedUnion("kind", [
 
 export type RoutineSchedule = z.infer<typeof RoutineSchedule>
 
-/** A page a routine watches: its run is skipped unless the page's text changed since last check. */
-export const RoutineWatch = z.object({ url: z.url().startsWith("http") })
+/**
+ * What a routine watches: a page, or a shell command run in the user's sandbox (in the bot's
+ * folder). A run is skipped unless the page's text or the command's output changed since last check.
+ */
+export const RoutineWatch = z.union([
+  z.object({ url: z.url().startsWith("http") }),
+  z.object({ command: z.string().trim().min(1).max(500) }),
+])
 
 export type RoutineWatch = z.infer<typeof RoutineWatch>
+
+/** Hours a routine stays silent, on its own clock: a run due inside them waits until `end`. */
+export const QuietHours = z.object({ start: TimeOfDay, end: TimeOfDay })
+
+export type QuietHours = z.infer<typeof QuietHours>
 
 /** A routine as the browser sees it. Its runs land in its own chat (`threadId`). */
 export const Routine = z.object({
@@ -35,6 +46,9 @@ export const Routine = z.object({
   timezone: z.string(),
   paused: z.boolean(),
   watch: RoutineWatch.nullable(),
+  quietHours: QuietHours.nullable(),
+  /** A check-in: the bot sees recent activity and says something only if it is worth saying. */
+  checkIn: z.boolean(),
   /** When the watched page was last checked (whether or not it changed). */
   checkedAt: z.int().nullable(),
   threadId: ThreadId,
@@ -54,6 +68,8 @@ export const SaveRoutineInput = z.object({
   timezone: z.string().min(1).max(64),
   /** null or absent: run every time. */
   watch: RoutineWatch.nullable().optional(),
+  quietHours: QuietHours.nullable().optional(),
+  checkIn: z.boolean().optional(),
 })
 
 export type SaveRoutineInput = z.infer<typeof SaveRoutineInput>

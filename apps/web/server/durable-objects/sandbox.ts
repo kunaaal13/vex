@@ -17,6 +17,12 @@ import type { EngineLoginStatus } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { DurableObject } from "cloudflare:workers"
 
+/** A watch command is stopped after this long. */
+const COMMAND_TIMEOUT_MS = 60_000
+
+/** How much of a watch command's output is kept. */
+const COMMAND_OUTPUT_MAX = 50_000
+
 /** Stop an idle container after this long; the next turn starts it again. */
 const IDLE_TIMEOUT_MS = 10 * 60_000
 
@@ -302,6 +308,27 @@ export class Sandbox extends DurableObject<Env> {
     this.loginOutput = ""
     this.loginFailure = null
     await this.ctx.storage.delete(LOGIN_KEY)
+  }
+
+  /**
+   * Runs a shell command for a watch routine, in `cwd`, with no credentials in its environment.
+   * Returns its exit code and output (stdout and stderr together), capped.
+   */
+  async runCommand(command: string, cwd: string): Promise<{ exitCode: number; output: string }> {
+    const container = await this.container()
+
+    await this.run(["mkdir", "-p", cwd])
+
+    const process = await container.exec(["sh", "-c", command], {
+      cwd,
+      env: { HOME: "/home/agent", PATH: "/usr/local/bin:/usr/bin:/bin" },
+      stdout: "pipe",
+      stderr: "combined",
+      signal: AbortSignal.timeout(COMMAND_TIMEOUT_MS),
+    })
+    const { exitCode, stdout } = await process.output()
+
+    return { exitCode, output: decoder.decode(stdout).slice(0, COMMAND_OUTPUT_MAX) }
   }
 
   /** The models a CLI offers for this login, asked of the CLI itself (one throwaway session). */

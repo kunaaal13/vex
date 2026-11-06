@@ -447,3 +447,28 @@ export function setModelTitle(storage: DurableObjectStorage, threadId: number, t
     ).rowsWritten > 0
   )
 }
+
+/**
+ * A short digest of recent finished messages across the bot's chats (newest last), for a check-in.
+ * `exclude` is the check-in's own chat.
+ */
+export function recentActivity(storage: DurableObjectStorage, exclude: number, limit = 16): string {
+  const rows = storage.sql
+    .exec<{ title: string | null; role: string; text: string; first_seq: number }>(
+      `SELECT t.title, m.role, m.text, m.first_seq FROM messages m JOIN threads t ON t.id = m.thread_id
+        WHERE m.status = 'done' AND m.thread_id != ? AND t.archived = 0
+        ORDER BY m.first_seq DESC LIMIT ?`,
+      exclude,
+      limit,
+    )
+    .toArray()
+    .toReversed()
+
+  return rows
+    .map((row) => {
+      const text = row.text.replaceAll(/\s+/g, " ").trim()
+
+      return `[${row.title ?? "New chat"}] ${row.role === "user" ? "User" : "You"}: ${text.length > 220 ? `${text.slice(0, 219)}…` : text}`
+    })
+    .join("\n")
+}
