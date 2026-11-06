@@ -49,6 +49,6 @@
     "AI_GATEWAY_ID": "default",
     "OWNER_EMAIL": "you@example.com",
   },
-  // Secrets (set with `wrangler secret put`, locally in .dev.vars): BETTER_AUTH_SECRET, BETTER_AUTH_URL, MASTER_KEY, GATEWAY_SECRET
+  // Secrets (set with `wrangler secret put`, locally in .dev.vars): BETTER_AUTH_SECRET, BETTER_AUTH_URL, MASTER_KEY, GATEWAY_SECRET, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY
   // Optional during a MASTER_KEY rotation: MASTER_KEY_PREVIOUS (see packages/vault/README.md)
 }

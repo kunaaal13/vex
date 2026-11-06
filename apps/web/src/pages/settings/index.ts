@@ -1,4 +1,5 @@
 export { ApiKeysPage } from "./ui/api-keys-page"
 export { EnginesPage } from "./ui/engines-page"
 export { McpServersPage } from "./ui/mcp-servers-page"
+export { NotificationsPage } from "./ui/notifications-page"
 export { SettingsLayout } from "./ui/settings-layout"

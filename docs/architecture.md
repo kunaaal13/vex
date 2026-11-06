@@ -325,7 +325,8 @@ source ─► append approval(ref: cardId) → cards row (open, expires_at +24h)
 user Allow / Deny / Always ─► BotAgent.answer → append answer → cards closed
        ─► resolve waiter: API stream continues | runner answers the ACP id | gateway returns
 "Always" ─► rules row updated
-DO alarm: +4h reminder push · +24h deny (fail closed)
+DO alarm: +4h reminder push (`remindCard`, same notification tag) · +24h deny (fail closed)
+first push only when no browser is connected to that bot; UserHub.notify sends to every subscribed browser (`push_subs`), dropping ones the push service calls gone
 ```
 
 Background turns treat `ask` as `block`. The exception is tools with `effect = read`.

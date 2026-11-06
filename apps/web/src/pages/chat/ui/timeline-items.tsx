@@ -1,6 +1,7 @@
 import type { ApprovalCard } from "@kriyabot/chat/cards"
 import type { ToolCallView } from "@kriyabot/chat/tool-calls"
 import type { AnswerInput } from "@kriyabot/protocol/bot-socket"
+import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { Check, Loader2, ShieldQuestion, Wrench, X } from "lucide-react"
 
 import { Badge } from "@/shared/ui/badge"
@@ -8,14 +9,6 @@ import { Button } from "@/shared/ui/button"
 
 /** Timeline items sit under the bot's text, past its 28px avatar and the 12px gap. */
 const INDENT = "ml-10"
-
-/** `server__tool_name` → "tool name (server)": readable, and still says where the tool lives. */
-export function toolLabel(name: string): string {
-  const [server, tool] = name.includes("__") ? name.split("__", 2) : [null, name]
-  const readable = (tool ?? name).replaceAll("_", " ")
-
-  return server ? `${readable} · ${server}` : readable
-}
 
 /** One tool call, as a small line between messages. */
 export function ToolChip({ call }: { call: ToolCallView }) {

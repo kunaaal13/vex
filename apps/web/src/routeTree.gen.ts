@@ -20,6 +20,7 @@ import { Route as AuthedSettingsIndexRouteImport } from './routes/_authed/settin
 import { Route as AuthedSettingsApiKeysRouteImport } from './routes/_authed/settings/api-keys'
 import { Route as AuthedSettingsEnginesRouteImport } from './routes/_authed/settings/engines'
 import { Route as AuthedSettingsMcpRouteImport } from './routes/_authed/settings/mcp'
+import { Route as AuthedSettingsNotificationsRouteImport } from './routes/_authed/settings/notifications'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as AuthedBotsBotIdIndexRouteImport } from './routes/_authed/bots.$botId.index'
 import { Route as AuthedBotsBotIdSettingsRouteImport } from './routes/_authed/bots.$botId.settings'
@@ -78,6 +79,12 @@ const AuthedSettingsMcpRoute = AuthedSettingsMcpRouteImport.update({
   path: '/mcp',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
+const AuthedSettingsNotificationsRoute =
+  AuthedSettingsNotificationsRouteImport.update({
+    id: '/notifications',
+    path: '/notifications',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -104,6 +111,7 @@ export interface FileRoutesByFullPath {
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/settings/engines': typeof AuthedSettingsEnginesRoute
   '/settings/mcp': typeof AuthedSettingsMcpRoute
+  '/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/settings/': typeof AuthedSettingsIndexRoute
   '/bots/$botId/settings': typeof AuthedBotsBotIdSettingsRoute
@@ -117,6 +125,7 @@ export interface FileRoutesByTo {
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/settings/engines': typeof AuthedSettingsEnginesRoute
   '/settings/mcp': typeof AuthedSettingsMcpRoute
+  '/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/settings': typeof AuthedSettingsIndexRoute
   '/bots/$botId/settings': typeof AuthedBotsBotIdSettingsRoute
@@ -134,6 +143,7 @@ export interface FileRoutesById {
   '/_authed/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/_authed/settings/engines': typeof AuthedSettingsEnginesRoute
   '/_authed/settings/mcp': typeof AuthedSettingsMcpRoute
+  '/_authed/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/_authed/settings/': typeof AuthedSettingsIndexRoute
   '/_authed/bots/$botId/settings': typeof AuthedBotsBotIdSettingsRoute
@@ -151,6 +161,7 @@ export interface FileRouteTypes {
     | '/settings/api-keys'
     | '/settings/engines'
     | '/settings/mcp'
+    | '/settings/notifications'
     | '/api/auth/$'
     | '/settings/'
     | '/bots/$botId/settings'
@@ -164,6 +175,7 @@ export interface FileRouteTypes {
     | '/settings/api-keys'
     | '/settings/engines'
     | '/settings/mcp'
+    | '/settings/notifications'
     | '/api/auth/$'
     | '/settings'
     | '/bots/$botId/settings'
@@ -180,6 +192,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/api-keys'
     | '/_authed/settings/engines'
     | '/_authed/settings/mcp'
+    | '/_authed/settings/notifications'
     | '/api/auth/$'
     | '/_authed/settings/'
     | '/_authed/bots/$botId/settings'
@@ -273,6 +286,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsMcpRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/notifications': {
+      id: '/_authed/settings/notifications'
+      path: '/notifications'
+      fullPath: '/settings/notifications'
+      preLoaderRoute: typeof AuthedSettingsNotificationsRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -301,6 +321,7 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsApiKeysRoute: typeof AuthedSettingsApiKeysRoute
   AuthedSettingsEnginesRoute: typeof AuthedSettingsEnginesRoute
   AuthedSettingsMcpRoute: typeof AuthedSettingsMcpRoute
+  AuthedSettingsNotificationsRoute: typeof AuthedSettingsNotificationsRoute
   AuthedSettingsIndexRoute: typeof AuthedSettingsIndexRoute
 }
 
@@ -308,6 +329,7 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsApiKeysRoute: AuthedSettingsApiKeysRoute,
   AuthedSettingsEnginesRoute: AuthedSettingsEnginesRoute,
   AuthedSettingsMcpRoute: AuthedSettingsMcpRoute,
+  AuthedSettingsNotificationsRoute: AuthedSettingsNotificationsRoute,
   AuthedSettingsIndexRoute: AuthedSettingsIndexRoute,
 }
 

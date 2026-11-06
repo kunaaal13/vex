@@ -27,6 +27,14 @@ export function modelToolName(serverName: string, toolName: string): string {
   return `${serverName}__${toolName}`.replaceAll(/[^\w-]/g, "_").slice(0, 64)
 }
 
+/** `server__tool_name` → "tool name (server)": readable, and still says where the tool lives. */
+export function toolLabel(name: string): string {
+  const [server, tool] = name.includes("__") ? name.split("__", 2) : [null, name]
+  const readable = (tool ?? name).replaceAll("_", " ")
+
+  return server ? `${readable} · ${server}` : readable
+}
+
 /**
  * The tool rows a bot sees from its allowed MCP servers. Pure: `serverNames` maps the SDK's
  * server ids to their user-given names. Tools in `toolsOff` (`mcpToolKey`) are left out. Later

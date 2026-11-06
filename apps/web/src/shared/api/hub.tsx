@@ -11,6 +11,7 @@ import type {
   ModelInfo,
   SetApiKeyInput,
   SetBotToolInput,
+  SubscribePushInput,
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
 import { useAgent } from "agents/react"
@@ -46,6 +47,10 @@ export interface HubContextValue {
     refresh: () => Promise<void>
     checkSandbox: () => Promise<{ running: boolean; codex: string; claude: string }>
     searchMcpDirectory: (query: string) => Promise<McpDirectoryEntry[]>
+    pushPublicKey: () => Promise<string>
+    subscribePush: (input: SubscribePushInput) => Promise<void>
+    unsubscribePush: (endpoint: string) => Promise<void>
+    testPush: () => Promise<{ sent: number; total: number }>
     startEngineLogin: (engineId: LoginEngineId) => Promise<LoginPrompt>
     engineLoginStatus: (engineId: LoginEngineId) => Promise<EngineLoginStatus>
     submitEngineLogin: (engineId: LoginEngineId, code: string) => Promise<EngineLoginStatus>
@@ -180,6 +185,24 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [hub],
   )
 
+  const pushPublicKey = useCallback(() => hub.call<string>("pushPublicKey"), [hub])
+
+  const subscribePush = useCallback(
+    async (input: SubscribePushInput) => {
+      await hub.call("subscribePush", [input])
+    },
+    [hub],
+  )
+
+  const unsubscribePush = useCallback(
+    async (endpoint: string) => {
+      await hub.call("unsubscribePush", [{ endpoint }])
+    },
+    [hub],
+  )
+
+  const testPush = useCallback(() => hub.call<{ sent: number; total: number }>("testPush"), [hub])
+
   const searchMcpDirectory = useCallback(
     (query: string) => hub.call<McpDirectoryEntry[]>("searchMcpDirectory", [{ query }]),
     [hub],
@@ -229,6 +252,10 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         refresh,
         checkSandbox,
         searchMcpDirectory,
+        pushPublicKey,
+        subscribePush,
+        unsubscribePush,
+        testPush,
         startEngineLogin,
         engineLoginStatus,
         submitEngineLogin,
@@ -252,6 +279,10 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       refresh,
       checkSandbox,
       searchMcpDirectory,
+      pushPublicKey,
+      subscribePush,
+      unsubscribePush,
+      testPush,
       startEngineLogin,
       engineLoginStatus,
       submitEngineLogin,

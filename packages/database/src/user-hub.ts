@@ -43,6 +43,13 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     models TEXT NOT NULL,
     fetched_at INTEGER NOT NULL
   )`,
+  // Browsers that asked for Web Push. One row per browser; dropped when the push service says gone.
+  `CREATE TABLE push_subs (
+    endpoint TEXT PRIMARY KEY,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
 ]
 
 export const BotRow = z.object({

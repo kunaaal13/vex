@@ -1,0 +1,19 @@
+{
+  "name": "@kriyabot/notify",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./push-messages": "./src/push-messages.ts",
+    "./web-push": "./src/web-push.ts"
+  },
+  "scripts": {
+    "typecheck": "tsgo --noEmit"
+  },
+  "dependencies": {
+    "@block65/webcrypto-web-push": "2.0.0",
+    "@kriyabot/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261106.1"
+  }
+}

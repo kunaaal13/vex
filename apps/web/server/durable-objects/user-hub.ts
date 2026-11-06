@@ -6,6 +6,8 @@ import type { AcpCredentials } from "@kriyabot/engines/acp-profiles"
 import { DEFAULT_ENGINE, ENGINES, type EngineProfile, engineById } from "@kriyabot/engines/catalog"
 import type { LoginPrompt } from "@kriyabot/engines/cli-login"
 import { listModels } from "@kriyabot/engines/model-lists"
+import { type PushNotice, TEST_NOTICE } from "@kriyabot/notify/push-messages"
+import { sendPush } from "@kriyabot/notify/web-push"
 import { pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import {
   type ApiKeyProvider,
@@ -22,6 +24,8 @@ import {
   type McpServerSummary,
   SetBotServersInput,
   SetBotToolInput,
+  SubscribePushInput,
+  UnsubscribePushInput,
   mcpToolKey,
   ListModelsInput,
   ModelInfo,
@@ -105,6 +109,62 @@ export class UserHub extends Agent<Env> {
     }
 
     return status
+  }
+
+  // ── Notifications ─────────────────────────────────────────────────────
+
+  /** The VAPID public key a browser needs to subscribe. */
+  @callable()
+  pushPublicKey(): string {
+    return this.env.VAPID_PUBLIC_KEY
+  }
+
+  @callable()
+  subscribePush(input: SubscribePushInput): void {
+    const { endpoint, p256dh, auth } = SubscribePushInput.parse(input)
+
+    this.sql`INSERT INTO push_subs (endpoint, p256dh, auth, created_at)
+      VALUES (${endpoint}, ${p256dh}, ${auth}, ${Date.now()})
+      ON CONFLICT (endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth`
+  }
+
+  @callable()
+  unsubscribePush(input: UnsubscribePushInput): void {
+    const { endpoint } = UnsubscribePushInput.parse(input)
+
+    this.sql`DELETE FROM push_subs WHERE endpoint = ${endpoint}`
+  }
+
+  /** Sends the test notice to every browser of this user; reports how many got it. */
+  @callable()
+  async testPush(): Promise<{ sent: number; total: number }> {
+    return this.notify(TEST_NOTICE)
+  }
+
+  /**
+   * Pushes one notice to every browser this user subscribed. Subscriptions the push service calls
+   * gone are deleted. DO RPC for this user's BotAgents.
+   */
+  async notify(notice: PushNotice): Promise<{ sent: number; total: number }> {
+    const subs = this.sql<{ endpoint: string; p256dh: string; auth: string }>`
+      SELECT endpoint, p256dh, auth FROM push_subs`
+    const vapid = {
+      subject: `mailto:${this.env.OWNER_EMAIL}`,
+      publicKey: this.env.VAPID_PUBLIC_KEY,
+      privateKey: this.env.VAPID_PRIVATE_KEY,
+    }
+    const outcomes = await Promise.all(
+      subs.map((sub) => sendPush(vapid, sub, notice).catch(() => "failed" as const)),
+    )
+
+    for (const [index, outcome] of outcomes.entries()) {
+      const endpoint = subs[index]?.endpoint
+
+      if (outcome === "gone" && endpoint)
+        this.sql`DELETE FROM push_subs WHERE endpoint = ${endpoint}`
+    }
+
+    return { sent: outcomes.filter((outcome) => outcome === "sent").length, total: subs.length }
   }
 
   // ── MCP servers ───────────────────────────────────────────────────────

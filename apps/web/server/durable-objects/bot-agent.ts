@@ -28,6 +28,7 @@ import { GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
 import { type EngineProfile, engineById } from "@kriyabot/engines/catalog"
 import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import { runEngine } from "@kriyabot/engines/run-engine"
+import { approvalNotice } from "@kriyabot/notify/push-messages"
 import {
   AnswerInput,
   SendInput,
@@ -44,10 +45,14 @@ import { decide } from "@kriyabot/rules/decide"
 import { BUILTIN_TOOLS, MEMORY_FILE } from "@kriyabot/tools/builtin-catalog"
 import { runBuiltin } from "@kriyabot/tools/builtin-tools"
 import { callFingerprint, isRunaway } from "@kriyabot/tools/loop-guard"
+import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { handleGatewayMessage } from "@kriyabot/tools/mcp-gateway"
 import { readMemory } from "@kriyabot/tools/memory-store"
 import { getAgentByName, Agent, callable } from "agents"
 import { RpcTarget } from "cloudflare:workers"
+
+/** An unanswered approval card gets a reminder push after this long. */
+const CARD_REMINDER_SECONDS = 4 * 60 * 60
 
 /** Unanswered approval cards close as `expired` (denied) after this long. */
 const CARD_TTL_SECONDS = 24 * 60 * 60
@@ -232,6 +237,29 @@ export class BotAgent extends Agent<Env> {
     this.settleCard(payload.cardId, "expired")
   }
 
+  /** Scheduled: a card still open hours later gets one more push, replacing the first. */
+  async remindCard(payload: { cardId: string }): Promise<void> {
+    const card = cardById(this.ctx.storage, payload.cardId)
+    const owner = parseBotAgentName(this.name)
+
+    if (card?.state !== "open" || !owner) return
+
+    await this.pushCard(owner.userId, card.id, card.action, true)
+  }
+
+  /** Sends the approval push for one card through the user's hub. Never throws. */
+  private async pushCard(userId: string, cardId: string, action: string, reminder: boolean) {
+    const owner = parseBotAgentName(this.name)
+    const hub = await getAgentByName(this.env.USER_HUB, userId)
+    const bot = owner ? await hub.getBot(owner.botId) : null
+
+    if (!bot) return
+
+    await hub
+      .notify(approvalNotice(bot, toolLabel(action), cardId, reminder))
+      .catch(() => undefined)
+  }
+
   private settleCard(cardId: string, decision: CardDecision): void {
     const card = cardById(this.ctx.storage, cardId)
 
@@ -318,6 +346,12 @@ export class BotAgent extends Agent<Env> {
     })
 
     await this.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
+    await this.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })
+
+    // Nobody is looking at this bot right now: tell the user's browsers.
+    if ([...this.getConnections()].length === 0) {
+      this.ctx.waitUntil(this.pushCard(turn.userId, cardId, def.name, false))
+    }
 
     const answer = await decision
 

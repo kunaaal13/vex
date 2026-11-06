@@ -199,3 +199,16 @@ export const SubmitEngineLoginInput = z.object({
 })
 
 export type SubmitEngineLoginInput = z.infer<typeof SubmitEngineLoginInput>
+
+/** A browser's Web Push subscription (`PushSubscription.toJSON()`, flattened). */
+export const SubscribePushInput = z.object({
+  endpoint: z.url().startsWith("https://"),
+  p256dh: z.string().min(16).max(200),
+  auth: z.string().min(8).max(100),
+})
+
+export type SubscribePushInput = z.infer<typeof SubscribePushInput>
+
+export const UnsubscribePushInput = z.object({ endpoint: z.string().min(1) })
+
+export type UnsubscribePushInput = z.infer<typeof UnsubscribePushInput>
