@@ -1,10 +1,11 @@
-import { useNavigate } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { Loader2 } from "lucide-react"
 import { type FormEvent, useState } from "react"
 
 import { signUpWithInvite } from "@/shared/auth/auth-client"
 import { formText } from "@/shared/lib/form-data"
+import { AuthLayout } from "@/shared/ui/auth-layout"
 import { Button } from "@/shared/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 
@@ -25,7 +26,7 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
       name: formText(form, "name"),
       email: formText(form, "email"),
       password: formText(form, "password"),
-      inviteCode: formText(form, "inviteCode"),
+      inviteCode: invite ?? formText(form, "inviteCode"),
     })
 
     setPending(false)
@@ -40,51 +41,77 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
   }
 
   return (
-    <main className="grid min-h-svh place-items-center p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle>Create your account</CardTitle>
-          <CardDescription>Kriyabot is invite-only. Paste the code you were sent.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form className="grid gap-4" onSubmit={(event) => void onSubmit(event)}>
-            <div className="grid gap-2">
-              <Label htmlFor="name">Name</Label>
-              <Input id="name" name="name" autoComplete="name" required />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="email">Email</Label>
-              <Input id="email" name="email" type="email" autoComplete="email" required />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                name="password"
-                type="password"
-                autoComplete="new-password"
-                minLength={8}
-                required
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="inviteCode">Invite code</Label>
-              <Input id="inviteCode" name="inviteCode" defaultValue={invite ?? ""} />
-              <p className="text-xs text-muted-foreground">The owner's first sign-up needs none.</p>
-            </div>
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
-            <Button type="submit" disabled={pending}>
-              {pending ? "Creating…" : "Create account"}
-            </Button>
-            <p className="text-center text-sm text-muted-foreground">
-              Already have one?{" "}
-              <a className="underline underline-offset-4" href="/sign-in">
-                Sign in
-              </a>
+    <AuthLayout
+      title="Create your account"
+      description={
+        invite
+          ? "You've been invited to Kriyabot. Pick a password to join."
+          : "Kriyabot is invite-only. Paste the code from your invite link."
+      }
+      footer={
+        <>
+          Already have an account?{" "}
+          <Link to="/sign-in" className="font-medium text-foreground underline underline-offset-4">
+            Sign in
+          </Link>
+        </>
+      }
+    >
+      <form className="grid gap-4" onSubmit={(event) => void onSubmit(event)}>
+        <div className="grid gap-2">
+          <Label htmlFor="name">Name</Label>
+          <Input id="name" name="name" autoComplete="name" required />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="email">Email</Label>
+          <Input
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            required
+          />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="password">Password</Label>
+          <Input
+            id="password"
+            name="password"
+            type="password"
+            autoComplete="new-password"
+            minLength={8}
+            required
+          />
+          <p className="text-xs text-muted-foreground">At least 8 characters.</p>
+        </div>
+        {invite ? null : (
+          <div className="grid gap-2">
+            <Label htmlFor="inviteCode">Invite code</Label>
+            <Input id="inviteCode" name="inviteCode" autoComplete="off" />
+            <p className="text-xs text-muted-foreground">
+              Leave empty only if you are setting up Kriyabot as its owner.
             </p>
-          </form>
-        </CardContent>
-      </Card>
-    </main>
+          </div>
+        )}
+        {error ? (
+          <p
+            className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            role="alert"
+          >
+            {error}
+          </p>
+        ) : null}
+        <Button type="submit" size="lg" disabled={pending}>
+          {pending ? (
+            <>
+              <Loader2 className="animate-spin" aria-hidden="true" /> Creating account…
+            </>
+          ) : (
+            "Create account"
+          )}
+        </Button>
+      </form>
+    </AuthLayout>
   )
 }
