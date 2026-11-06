@@ -5,8 +5,11 @@
 export interface AcpLaunch {
   cmd: string[]
   env: Record<string, string>
-  /** Files written into the container before the CLI starts, e.g. a CLI's own login file. */
-  files: { path: string; content: string }[]
+  /**
+   * Files written into the container before the CLI starts. `login` marks the CLI's own credential
+   * file: if the CLI rewrites it (token refresh), the new contents are sealed back.
+   */
+  files: { path: string; content: string; login?: true }[]
 }
 
 export interface AcpCredentials {
@@ -21,6 +24,13 @@ const HOME = "/home/agent"
 /** Set explicitly: `exec` may not inherit the image's environment. */
 const PATH = "/usr/local/bin:/usr/bin:/bin"
 
+/**
+ * Codex wraps each command in bwrap, which needs user namespaces the container does not allow. The
+ * per-user container is already the isolation boundary, so Codex runs unsandboxed inside it and asks
+ * (as ACP permission requests → our cards) for actions its auto-review flags as risky.
+ */
+const CODEX_CONFIG = `sandbox_mode = "danger-full-access"\napproval_policy = "on-request"\n`
+
 export function acpLaunch(engineId: string, creds: AcpCredentials): AcpLaunch {
   // No API key variables unless chosen below, so a subscription login is never silently replaced.
   const base = { env: { HOME, PATH }, files: [] }
@@ -31,7 +41,10 @@ export function acpLaunch(engineId: string, creds: AcpCredentials): AcpLaunch {
         return {
           ...base,
           cmd: ["codex-acp"],
-          files: [{ path: `${HOME}/.codex/auth.json`, content: creds.codexAuth }],
+          files: [
+            { path: `${HOME}/.codex/auth.json`, content: creds.codexAuth, login: true },
+            { path: `${HOME}/.codex/config.toml`, content: CODEX_CONFIG },
+          ],
         }
       }
 
@@ -40,6 +53,7 @@ export function acpLaunch(engineId: string, creds: AcpCredentials): AcpLaunch {
           ...base,
           cmd: ["codex-acp"],
           env: { ...base.env, OPENAI_API_KEY: creds.openaiKey },
+          files: [{ path: `${HOME}/.codex/config.toml`, content: CODEX_CONFIG }],
         }
       }
 

@@ -168,7 +168,7 @@ export class Sandbox extends DurableObject<Env> {
       })
       const refreshed: SandboxTurnResult["refreshed"] = []
 
-      for (const file of launch.files) {
+      for (const file of launch.files.filter((entry) => entry.login)) {
         const content = await this.run(["cat", file.path]).catch(() => file.content)
 
         if (content.trim() !== file.content.trim()) refreshed.push({ path: file.path, content })
