@@ -75,6 +75,8 @@
     "**/routeTree.gen.ts",
     "**/worker-configuration.d.ts",
     "**/dist/**",
-    "**/.wrangler/**"
+    "**/.wrangler/**",
+    ".agents/**",
+    ".claude/**"
   ]
 }

@@ -197,7 +197,11 @@ Each CLI engine is the unmodified vendor CLI, driven over ACP by the runner (§9
    | `/oauth/callback`    | MCP OAuth state                            |
    | `/api/auth/*`        | Better Auth itself                         |
 
-4. Signups are invite-only. An `invites` row gates account creation.
+4. Sign-up is email + password and invite-only (`decideSignUp` in `@kriyabot/auth/sign-up-policy`):
+   - The first account on `OWNER_EMAIL` needs no invite and becomes `owner`.
+   - Everyone else sends `inviteCode` in the `/api/auth/sign-up/email` body. Better Auth's `user.create.before` hook claims the invite atomically, so a code is spent once; an invite locked to an email accepts only that email.
+   - New accounts get a `user_roles` row: `owner` or `member`.
+   - Owners and admins mint codes with `POST /api/invites` (`{ email? }` → `{ code }`).
 5. Quota middleware checks `quotas` and `usage_day` before each turn and before waking a sandbox. Over the limit, the user gets a "limit reached" card.
 
 ## 6. Flows

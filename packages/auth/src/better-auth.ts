@@ -1,0 +1,119 @@
+import * as authSchema from "@kriyabot/database/d1/auth"
+import { invites, userRoles } from "@kriyabot/database/d1/membership"
+import { hasKey, isNonEmptyString } from "@kriyabot/shared/guards"
+import { betterAuth } from "better-auth"
+import { drizzleAdapter } from "better-auth/adapters/drizzle"
+import { APIError } from "better-auth/api"
+import { and, eq, isNull } from "drizzle-orm"
+import { drizzle } from "drizzle-orm/d1"
+
+import { decideSignUp } from "./sign-up-policy"
+
+/** The Worker bindings auth needs; the app's generated `Env` satisfies it. */
+export interface AuthEnv {
+  DB: D1Database
+  BETTER_AUTH_SECRET: string
+  BETTER_AUTH_URL: string
+  OWNER_EMAIL: string
+}
+
+export type Auth = ReturnType<typeof createAuth>
+
+const instances = new WeakMap<D1Database, Auth>()
+
+/** One Better Auth instance per isolate, keyed by the D1 binding. */
+export function getAuth(env: AuthEnv): Auth {
+  const cached = instances.get(env.DB)
+
+  if (cached) return cached
+
+  const auth = createAuth(env)
+
+  instances.set(env.DB, auth)
+
+  return auth
+}
+
+/** The invite code a sign-up request carries in its JSON body as `inviteCode`. */
+function inviteCodeOf(body: unknown): string | null {
+  if (!hasKey(body, "inviteCode")) return null
+
+  return isNonEmptyString(body.inviteCode) ? body.inviteCode.trim() : null
+}
+
+function createAuth(env: AuthEnv) {
+  const db = drizzle(env.DB)
+
+  return betterAuth({
+    secret: env.BETTER_AUTH_SECRET,
+    baseURL: env.BETTER_AUTH_URL,
+    database: drizzleAdapter(db, { provider: "sqlite", schema: authSchema }),
+    emailAndPassword: { enabled: true },
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user, context) => {
+            const code = inviteCodeOf(context?.body)
+
+            const [owner] = await db
+              .select({ userId: userRoles.userId })
+              .from(userRoles)
+              .where(eq(userRoles.role, "owner"))
+              .limit(1)
+
+            const [invite] = code
+              ? await db
+                  .select({ email: invites.email, usedAt: invites.usedAt })
+                  .from(invites)
+                  .where(eq(invites.code, code))
+                  .limit(1)
+              : []
+
+            const decision = decideSignUp({
+              email: user.email,
+              ownerEmail: env.OWNER_EMAIL,
+              ownerExists: owner !== undefined,
+              invite: invite ?? null,
+            })
+
+            if (!decision.allowed) throw new APIError("FORBIDDEN", { message: decision.reason })
+
+            if (!decision.spendsInvite || !code) return
+
+            // Claim atomically so two sign-ups cannot spend the same invite.
+            const claimed = await db
+              .update(invites)
+              .set({ usedAt: new Date() })
+              .where(and(eq(invites.code, code), isNull(invites.usedAt)))
+              .returning({ code: invites.code })
+
+            if (claimed.length === 0) {
+              throw new APIError("FORBIDDEN", { message: "This invite was already used" })
+            }
+          },
+          after: async (user, context) => {
+            const code = inviteCodeOf(context?.body)
+
+            const [owner] = await db
+              .select({ userId: userRoles.userId })
+              .from(userRoles)
+              .where(eq(userRoles.role, "owner"))
+              .limit(1)
+
+            const isOwner =
+              owner === undefined &&
+              user.email.trim().toLowerCase() === env.OWNER_EMAIL.trim().toLowerCase()
+
+            await db
+              .insert(userRoles)
+              .values({ userId: user.id, role: isOwner ? "owner" : "member" })
+
+            if (code && !isOwner) {
+              await db.update(invites).set({ usedBy: user.id }).where(eq(invites.code, code))
+            }
+          },
+        },
+      },
+    },
+  })
+}

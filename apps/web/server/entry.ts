@@ -12,7 +12,7 @@ export default {
 
     if (!target) return handler.fetch(request)
 
-    const user = await identify(request)
+    const user = await identify(request, env)
 
     if (!user) return new Response("Unauthorized", { status: 401 })
 
