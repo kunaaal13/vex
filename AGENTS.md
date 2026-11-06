@@ -35,4 +35,5 @@ One Worker runs everything: TanStack Start plus Durable Objects (`UserHub` per u
 
 - `feature-sliced-design`: load before placing frontend code (new slice or layer, cross-slice imports, public APIs, assets).
 - `tanstack-start-best-practices`: load before writing server functions, middleware, SSR/hydration, auth flows or deploy config.
+- `vercel-composition-patterns`: load before designing a React component's API, a context provider, or a component that is growing boolean props.
 - `d1-drizzle-schema`: load before adding or changing a D1 table, column, index or migration in `packages/database/src/d1/`. Schema docs live in `packages/database/README.md`, not a separate `DATABASE_SCHEMA.md`.

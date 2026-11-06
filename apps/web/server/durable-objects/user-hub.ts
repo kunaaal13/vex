@@ -2,6 +2,7 @@ import { botAgentName } from "@kriyabot/auth/access"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import { BotRow, toBot, USER_HUB_MIGRATIONS } from "@kriyabot/database/user-hub"
 import { DEFAULT_ENGINE } from "@kriyabot/engines/catalog"
+import { pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import { type Bot, CreateBotInput, DeleteBotInput } from "@kriyabot/protocol/hub-socket"
 import { Agent, callable, getAgentByName } from "agents"
 
@@ -13,11 +14,13 @@ export class UserHub extends Agent<Env> {
 
   @callable()
   async createBot(input: CreateBotInput): Promise<Bot> {
-    const { name, role, model } = CreateBotInput.parse(input)
+    const { name, role, model, avatar } = CreateBotInput.parse(input)
+
+    const taken = this.sql<{ avatar: string }>`SELECT avatar FROM bots`.map((row) => row.avatar)
 
     const [row] = BotRow.array().parse(
-      this.sql`INSERT INTO bots (name, role, engine_id, model, created_at)
-        VALUES (${name}, ${role}, ${DEFAULT_ENGINE.id}, ${model ?? DEFAULT_ENGINE.defaultModel}, ${Date.now()})
+      this.sql`INSERT INTO bots (name, role, avatar, engine_id, model, created_at)
+        VALUES (${name}, ${role}, ${avatar ?? pickAvatar(taken)}, ${DEFAULT_ENGINE.id}, ${model ?? DEFAULT_ENGINE.defaultModel}, ${Date.now()})
         RETURNING *`,
     )
 

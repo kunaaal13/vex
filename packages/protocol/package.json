@@ -8,7 +8,8 @@
     "./event-log": "./src/event-log.ts",
     "./bot-socket": "./src/bot-socket.ts",
     "./turn-input": "./src/turn-input.ts",
-    "./hub-socket": "./src/hub-socket.ts"
+    "./hub-socket": "./src/hub-socket.ts",
+    "./bot-avatars": "./src/bot-avatars.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

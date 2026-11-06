@@ -79,7 +79,7 @@ CREATE TABLE usage_day (user_id TEXT, day TEXT, turns INT, sandbox_sec INT, ai_n
 ### UserHub
 
 ```sql
-CREATE TABLE bots (id INTEGER PRIMARY KEY, name TEXT, role TEXT, engine_id TEXT, model TEXT,
+CREATE TABLE bots (id INTEGER PRIMARY KEY, name TEXT, role TEXT, avatar TEXT, engine_id TEXT, model TEXT,
   fallback_engine_id TEXT, level TEXT CHECK(level IN ('ask','edits','auto','full')), created_at INT);
 CREATE TABLE engine_profiles (id TEXT PRIMARY KEY, kind TEXT CHECK(kind IN ('api','cli')),
   protocol TEXT, cmd TEXT, args TEXT, env_strip TEXT, login_cmd TEXT, models_cmd TEXT, version TEXT);

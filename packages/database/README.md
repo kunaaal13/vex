@@ -6,7 +6,7 @@ Every table Kriyabot stores: the global D1 database, and each Durable Object's o
 | --------------------------------------- | ----------------------------------------------------------------------------------------------- | --------- |
 | `@kriyabot/database/d1/auth`            | Better Auth tables `user`, `session`, `account`, `verification` (Drizzle)                       | generated |
 | `@kriyabot/database/d1/membership`      | `invites`, `userRoles` (Drizzle), `ROLES`, `Role`                                               | schema    |
-| `@kriyabot/database/user-hub`           | `USER_HUB_MIGRATIONS` (`bots`), `BotRow`, `toBot(row)`                                          | schema    |
+| `@kriyabot/database/user-hub`           | `USER_HUB_MIGRATIONS` (`bots`, plus its `avatar` column), `BotRow`, `toBot(row)`                | schema    |
 | `@kriyabot/database/bot-agent`          | `BOT_AGENT_MIGRATIONS` (`threads`, `turns`, `events`, `messages`), row schemas, `TURN_OUTCOMES` | schema    |
 | `@kriyabot/database/durable-migrations` | `applyMigrations(storage, migrations)` for a DO's `onStart`                                     | effectful |
 

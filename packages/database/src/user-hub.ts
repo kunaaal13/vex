@@ -1,3 +1,4 @@
+import { BotAvatarKind, pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { z } from "zod"
 
@@ -13,6 +14,7 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     model TEXT NOT NULL,
     created_at INTEGER NOT NULL
   )`,
+  `ALTER TABLE bots ADD COLUMN avatar TEXT NOT NULL DEFAULT 'blue-rectangle'`,
 ]
 
 export const BotRow = z.object({
@@ -22,6 +24,7 @@ export const BotRow = z.object({
   engine_id: z.string(),
   model: z.string(),
   created_at: z.int(),
+  avatar: z.string(),
 })
 
 export type BotRow = z.infer<typeof BotRow>
@@ -32,6 +35,7 @@ export function toBot(row: BotRow): Bot {
     id: row.id,
     name: row.name,
     role: row.role,
+    avatar: BotAvatarKind.safeParse(row.avatar).data ?? pickAvatar([]),
     engineId: row.engine_id,
     model: row.model,
     createdAt: row.created_at,

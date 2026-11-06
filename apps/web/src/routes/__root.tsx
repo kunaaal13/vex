@@ -3,7 +3,7 @@ import { HeadContent, Scripts, createRootRoute } from "@tanstack/react-router"
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
 import type { ReactNode } from "react"
 
-import appCss from "../styles.css?url"
+import appCss from "@/app/styles/index.css?url"
 
 const devtoolsConfig = { position: "bottom-right" } as const
 const devtoolsPlugins = [{ name: "TanStack Router", render: <TanStackRouterDevtoolsPanel /> }]
