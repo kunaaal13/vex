@@ -21,7 +21,6 @@ One Worker runs everything: TanStack Start plus Durable Objects (`UserHub` per u
   - Every package has a `README.md` listing its subpath exports and their contents. Update it in the same change that adds, removes or renames an export.
 - **Naming:** folders and files are named after the domain they serve (`auth/`, `durable-objects/`, `access.ts`).
 - **Frontend structure:** Feature-Sliced Design layers.
-- **Class names:** combine or switch Tailwind classes with `cn` (from `cn`), never template strings or ternaries over whole class strings.
 - **Tooling:** use `bun` / `bunx` for every install and script.
   - Type checking: tsgo (`@typescript/native-preview`).
   - Linting: oxlint, type-aware.
@@ -32,10 +31,11 @@ One Worker runs everything: TanStack Start plus Durable Objects (`UserHub` per u
   - Sign in through the vendor CLI's own login flow, piped to the user. All credential handling stays inside the CLI.
   - Engine accounts belong to one user only.
 - **Commits:** Conventional Commits.
-- **Skills:** vendored in `.agents/skills/` and symlinked into `.claude/skills/`. `skills-lock.json` pins each source.
+- **Skills:** live in `.agents/skills/`, symlinked into `.claude/skills/`. `skills-lock.json` pins each vendored source; project-owned skills (`code-conventions`) are not in it.
 
 ## Skills
 
+- `code-conventions`: load before writing or editing code (TypeScript, React, Durable Objects, packages).
 - `feature-sliced-design`: load before placing frontend code (new slice or layer, cross-slice imports, public APIs, assets).
 - `tanstack-start-best-practices`: load before writing server functions, middleware, SSR/hydration, auth flows or deploy config.
 - `vercel-composition-patterns`: load before designing a React component's API, a context provider, or a component that is growing boolean props.

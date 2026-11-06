@@ -1,0 +1,35 @@
+---
+name: code-conventions
+description: Kriyabot's code conventions beyond what lint enforces. Load before writing or editing TypeScript, React components, Durable Objects or package code in this repo.
+---
+
+# Code conventions
+
+Conventions the tooling cannot check. `bun run check` (oxfmt, type-aware oxlint, tsgo) covers formatting and the rest; read its output rather than guessing.
+
+## Lint
+
+Fix the code until `bun run check` passes. Lint rules and generated files stay as they are: no rule overrides in `.oxlintrc.json`, no `oxlint-disable` comments. Generated shadcn components in `apps/web/src/shared/ui/` get fixed in place too.
+
+## React and styling
+
+- **Class names:** join and switch Tailwind classes with `cn` from `cn`. Keep the shared classes in the first argument and put only the varying ones behind the condition:
+
+  ```tsx
+  className={cn("rounded-xl border p-3", open ? "border-amber-500/40" : "opacity-70")}
+  ```
+
+- **Components:** build from `@/shared/ui` (shadcn). Reach for its `Select`, `Dialog`, `Button` and friends before a native `<select>` or a hand-rolled widget; add a missing one with the shadcn CLI.
+- **Icons:** `lucide-react`, marked `aria-hidden="true"` beside visible text, or given an `aria-label` when they stand alone.
+- **Copy:** user-facing text says what to do next, in plain words ("Sign in to Claude in Settings → Engines").
+
+## Boundaries
+
+- **Inputs:** every `@callable()` and DO RPC method parses its argument with its zod schema (`Input.parse(input)`) on the first line.
+- **DO RPC values** must survive structured clone: plain objects, strings, numbers. Send free-form data (JSON schemas, tool lists) as a JSON string and parse it on the other side.
+- **SQLite blobs** go through `ctx.storage.sql.exec`; the agents SDK's `this.sql` template rejects `ArrayBuffer`.
+- **Secrets** never reach logs, errors or the browser. Errors name what failed, not the value.
+
+## Comments
+
+Doc-comment every export with one or two lines on what it is for. Inside functions, comment only the reason behind a choice the code cannot show.
