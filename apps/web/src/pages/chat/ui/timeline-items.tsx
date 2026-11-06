@@ -2,6 +2,7 @@ import type { ApprovalCard } from "@kriyabot/chat/cards"
 import type { ToolCallView } from "@kriyabot/chat/tool-calls"
 import type { AnswerInput } from "@kriyabot/protocol/bot-socket"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
+import { cn } from "cn"
 import { Check, Loader2, ShieldQuestion, Wrench, X } from "lucide-react"
 
 import { Badge } from "@/shared/ui/badge"
@@ -48,11 +49,10 @@ export function ApprovalCardView({
   return (
     <div className={INDENT}>
       <div
-        className={
-          open
-            ? "grid max-w-xl gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/5 p-3"
-            : "grid max-w-xl gap-2.5 rounded-xl border p-3 opacity-70"
-        }
+        className={cn(
+          "grid max-w-xl gap-2.5 rounded-xl border p-3",
+          open ? "border-amber-500/40 bg-amber-500/5" : "opacity-70",
+        )}
       >
         <p className="flex items-center gap-2 text-sm">
           <ShieldQuestion className="size-4 shrink-0 text-amber-500" aria-hidden="true" />
@@ -98,7 +98,7 @@ export function ThinkingBubble({ reasoning }: { reasoning: string }) {
   const lastLine = reasoning.trim().split("\n").at(-1)?.slice(-160) ?? ""
 
   return (
-    <output className={`${INDENT} grid gap-1`} aria-live="polite">
+    <output className={cn(INDENT, "grid gap-1")} aria-live="polite">
       <span className="flex items-center gap-2 text-sm text-muted-foreground">
         <span className="flex gap-1" aria-hidden="true">
           <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.3s]" />

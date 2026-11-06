@@ -17,6 +17,12 @@ import {
   startTurn,
   threadExists,
   threadMessages,
+  listThreads,
+  createThread,
+  renameThread,
+  archiveThread,
+  titleFromFirstMessage,
+  backfillThreadTitles,
   threadToolEvents,
   turnOfClientId,
 } from "@kriyabot/chat/event-store"
@@ -35,7 +41,10 @@ import {
   SetRuleInput,
   type ServerMessage,
   type SocketErrorCode,
+  RenameThreadInput,
   SubscribeInput,
+  ThreadIdInput,
+  type ThreadSummary,
 } from "@kriyabot/protocol/bot-socket"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import type { CardDecision, EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
@@ -121,6 +130,7 @@ export class BotAgent extends Agent<Env> {
     // Every bot starts with one thread, so the first message has somewhere to go.
     this.sql`INSERT INTO threads (id, title, created_at)
       SELECT 1, NULL, ${Date.now()} WHERE NOT EXISTS (SELECT 1 FROM threads)`
+    backfillThreadTitles(this.ctx.storage)
 
     // A restart ends every running turn, so nothing can still be waiting on these cards.
     for (const card of openCards(this.ctx.storage)) {
@@ -132,6 +142,57 @@ export class BotAgent extends Agent<Env> {
     }
 
     for (const record of interruptOpenTurns(this.ctx.storage, Date.now())) this.publish(record)
+  }
+
+  // ── Chats ─────────────────────────────────────────────────────────────
+
+  @callable()
+  listThreads(): ThreadSummary[] {
+    return listThreads(this.ctx.storage)
+  }
+
+  /** Opens a new, empty chat; every tab gets the new list. */
+  @callable()
+  createThread(): ThreadSummary {
+    const threadId = createThread(this.ctx.storage, Date.now())
+
+    this.publishThreads()
+
+    const created = listThreads(this.ctx.storage).find((thread) => thread.id === threadId)
+
+    if (!created) throw socketError("not_found", "The new chat vanished")
+
+    return created
+  }
+
+  @callable()
+  renameThread(input: RenameThreadInput): void {
+    const { threadId, title } = RenameThreadInput.parse(input)
+
+    renameThread(this.ctx.storage, threadId, title)
+    this.publishThreads()
+  }
+
+  /** Hides a chat. A running turn in it must finish first. The last visible chat is replaced. */
+  @callable()
+  archiveThread(input: ThreadIdInput): void {
+    const { threadId } = ThreadIdInput.parse(input)
+
+    if (openTurnOf(this.ctx.storage, threadId)) {
+      throw socketError("busy", "A reply is still being written in this chat")
+    }
+
+    archiveThread(this.ctx.storage, threadId)
+
+    if (listThreads(this.ctx.storage).length === 0) createThread(this.ctx.storage, Date.now())
+
+    this.publishThreads()
+  }
+
+  private publishThreads(): void {
+    const message: ServerMessage = { type: "threads", threads: listThreads(this.ctx.storage) }
+
+    this.broadcast(JSON.stringify(message))
   }
 
   /** Replays a thread's events after `fromSeq`. Live events then arrive as `events` broadcasts. */
@@ -167,6 +228,8 @@ export class BotAgent extends Agent<Env> {
     const turnId = startTurn(this.ctx.storage, threadId, Date.now())
 
     this.append(threadId, turnId, { type: "user_msg", text, clientId })
+
+    if (titleFromFirstMessage(this.ctx.storage, threadId, text)) this.publishThreads()
 
     this.ctx.waitUntil(this.runTurn(threadId, turnId))
 

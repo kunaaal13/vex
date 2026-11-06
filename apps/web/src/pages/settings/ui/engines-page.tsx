@@ -1,5 +1,6 @@
 import type { LoginPrompt } from "@kriyabot/engines/cli-login"
 import type { ApiKeyProvider, LoginEngineId } from "@kriyabot/protocol/hub-socket"
+import { cn } from "cn"
 import { Check, Copy, ExternalLink, Loader2 } from "lucide-react"
 import { type FormEvent, useEffect, useState } from "react"
 
@@ -366,9 +367,10 @@ function SandboxCard() {
       {status.kind === "ok" || status.kind === "failed" ? (
         <CardContent>
           <p
-            className={
-              status.kind === "ok" ? "text-sm text-muted-foreground" : "text-sm text-destructive"
-            }
+            className={cn(
+              "text-sm",
+              status.kind === "ok" ? "text-muted-foreground" : "text-destructive",
+            )}
           >
             {status.text}
           </p>

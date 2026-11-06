@@ -1,3 +1,4 @@
+import { cn } from "cn"
 import ReactMarkdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 
@@ -49,7 +50,7 @@ const COMPONENTS: Components = {
   hr: () => <hr className="my-4 border-border" />,
   code: ({ node: _node, className, ...props }) =>
     className ? (
-      <code className={`${className} font-mono text-xs`} {...props} />
+      <code className={cn(className, "font-mono text-xs")} {...props} />
     ) : (
       <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.85em]" {...props} />
     ),

@@ -6,6 +6,7 @@ import {
   type TURN_OUTCOMES,
   TurnRow,
 } from "@kriyabot/database/bot-agent"
+import { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
 
 import { type CardChange, cardChangeFor } from "./cards"
@@ -295,4 +296,90 @@ export function setResumeCursor(
   cursor: string | null,
 ): void {
   storage.sql.exec("UPDATE threads SET resume_cursor = ? WHERE id = ?", cursor, threadId)
+}
+
+/** Titles from a first message are cut to this many characters. */
+const AUTO_TITLE_LENGTH = 60
+
+/** The bot's chats that are not archived, most recently active first. */
+export function listThreads(storage: DurableObjectStorage): ThreadSummary[] {
+  return storage.sql
+    .exec(
+      `SELECT t.id, t.title, t.created_at, COALESCE(MAX(e.at), t.created_at) AS last_at
+        FROM threads t LEFT JOIN events e ON e.thread_id = t.id
+        WHERE t.archived = 0
+        GROUP BY t.id
+        ORDER BY last_at DESC, t.id DESC`,
+    )
+    .toArray()
+    .map((row) =>
+      ThreadSummary.parse({
+        id: row.id,
+        title: row.title,
+        createdAt: row.created_at,
+        lastAt: row.last_at,
+      }),
+    )
+}
+
+/** Opens a new, empty chat and returns its id. */
+export function createThread(
+  storage: DurableObjectStorage,
+  now: number,
+  title: string | null = null,
+) {
+  const [row] = storage.sql
+    .exec("INSERT INTO threads (title, created_at) VALUES (?, ?) RETURNING id", title, now)
+    .toArray()
+
+  const id = row?.id
+
+  if (typeof id !== "number") throw new Error("The new chat was not created")
+
+  return id
+}
+
+export function renameThread(storage: DurableObjectStorage, threadId: number, title: string): void {
+  storage.sql.exec("UPDATE threads SET title = ? WHERE id = ?", title, threadId)
+}
+
+export function archiveThread(storage: DurableObjectStorage, threadId: number): void {
+  storage.sql.exec("UPDATE threads SET archived = 1 WHERE id = ?", threadId)
+}
+
+/** A chat without a title takes one from its first message. Returns whether it changed. */
+export function titleFromFirstMessage(
+  storage: DurableObjectStorage,
+  threadId: number,
+  text: string,
+): boolean {
+  const firstLine = text.trim().split("\n")[0]?.trim() ?? ""
+  const title =
+    firstLine.length > AUTO_TITLE_LENGTH
+      ? `${firstLine.slice(0, AUTO_TITLE_LENGTH - 1)}…`
+      : firstLine
+
+  if (!title) return false
+
+  return (
+    storage.sql.exec("UPDATE threads SET title = ? WHERE id = ? AND title IS NULL", title, threadId)
+      .rowsWritten > 0
+  )
+}
+
+/** Gives untitled chats that already have messages a title from their first one (older chats). */
+export function backfillThreadTitles(storage: DurableObjectStorage): void {
+  const rows = storage.sql
+    .exec(
+      `SELECT t.id, (SELECT m.text FROM messages m WHERE m.thread_id = t.id AND m.role = 'user'
+          ORDER BY m.first_seq LIMIT 1) AS first_text
+        FROM threads t WHERE t.title IS NULL`,
+    )
+    .toArray()
+
+  for (const row of rows) {
+    if (typeof row.id === "number" && typeof row.first_text === "string") {
+      titleFromFirstMessage(storage, row.id, row.first_text)
+    }
+  }
 }

@@ -1,6 +1,7 @@
 import { engineById, ENGINES } from "@kriyabot/engines/catalog"
 import { groupModels, locateModel, modelIdFor } from "@kriyabot/engines/model-groups"
 import type { Bot, ModelInfo } from "@kriyabot/protocol/hub-socket"
+import { cn } from "cn"
 import { CheckIcon, ChevronsUpDownIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 
@@ -73,9 +74,7 @@ function ModelCombobox({
                       setOpen(false)
                     }}
                   >
-                    <CheckIcon
-                      className={group.id === located?.group.id ? "opacity-100" : "opacity-0"}
-                    />
+                    <CheckIcon className={cn(group.id !== located?.group.id && "opacity-0")} />
                     <span className="truncate">{group.label}</span>
                     {group.toolCalling ? (
                       <span className="ml-auto text-xs text-muted-foreground">tools</span>

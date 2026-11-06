@@ -42,6 +42,30 @@ export const SetRuleInput = z.object({
 
 export type SetRuleInput = z.infer<typeof SetRuleInput>
 
+/** One chat with a bot, as the chat list shows it. */
+export const ThreadSummary = z.object({
+  id: ThreadId,
+  /** From the first message unless renamed; null until then. */
+  title: z.string().nullable(),
+  createdAt: z.int(),
+  /** When anything last happened in it, for ordering the list. */
+  lastAt: z.int(),
+})
+
+export type ThreadSummary = z.infer<typeof ThreadSummary>
+
+export const RenameThreadInput = z.object({
+  threadId: ThreadId,
+  title: z.string().trim().min(1).max(80),
+})
+
+export type RenameThreadInput = z.infer<typeof RenameThreadInput>
+
+/** Archive hides a chat from the list; its log stays. */
+export const ThreadIdInput = z.object({ threadId: ThreadId })
+
+export type ThreadIdInput = z.infer<typeof ThreadIdInput>
+
 export const SocketErrorCode = z.enum(["busy", "invalid_input", "not_found", "engine_failed"])
 
 export type SocketErrorCode = z.infer<typeof SocketErrorCode>
@@ -58,6 +82,16 @@ export const SocketErrorMessage = z.object({
   message: z.string(),
 })
 
-export const ServerMessage = z.discriminatedUnion("type", [EventsMessage, SocketErrorMessage])
+/** The chat list changed (new, renamed, archived, or a first message gave one a title). */
+export const ThreadsMessage = z.object({
+  type: z.literal("threads"),
+  threads: z.array(ThreadSummary),
+})
+
+export const ServerMessage = z.discriminatedUnion("type", [
+  EventsMessage,
+  SocketErrorMessage,
+  ThreadsMessage,
+])
 
 export type ServerMessage = z.infer<typeof ServerMessage>

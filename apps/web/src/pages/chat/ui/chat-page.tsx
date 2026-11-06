@@ -1,11 +1,13 @@
 import type { ChatMessage } from "@kriyabot/chat/messages"
 import { engineById } from "@kriyabot/engines/catalog"
+import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { Link } from "@tanstack/react-router"
 import { ArrowUp, Settings2 } from "lucide-react"
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react"
 
 import { useBotThread } from "@/shared/api/bot-thread"
+import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
 import { useHub } from "@/shared/api/hub"
 import type { SessionUser } from "@/shared/auth/session.functions"
 import { Badge } from "@/shared/ui/badge"
@@ -14,6 +16,7 @@ import { Button } from "@/shared/ui/button"
 import { Markdown } from "@/shared/ui/markdown"
 import { Textarea } from "@/shared/ui/textarea"
 
+import { ThreadList, ThreadPicker } from "./thread-list"
 import { ApprovalCardView, ThinkingBubble, ToolChip } from "./timeline-items"
 
 /** What the bot's face shows, read off the newest message. */
@@ -24,9 +27,6 @@ function activityOf(last: ChatMessage | undefined): BotActivity {
 
   return "idle"
 }
-
-/** Phase 1 has one thread per bot. */
-const THREAD_ID = 1
 
 /** "Codex (your ChatGPT plan…)" → "Codex": the header has room for the name only. */
 const engineName = (engineId: string) => engineById(engineId)?.label.split(" (")[0] ?? engineId
@@ -75,14 +75,69 @@ function EmptyState({ bot }: { bot: Bot }) {
   )
 }
 
-export function ChatPage({ user, botId }: { user: SessionUser; botId: number }) {
+/** A bot's page: its chats on the left, the open chat on the right. */
+export function ChatPage({
+  user,
+  botId,
+  threadId,
+}: {
+  user: SessionUser
+  botId: number
+  threadId: number | undefined
+}) {
+  const { state } = useHub()
+  const bot = state.bots?.find((candidate) => candidate.id === botId)
+  const chats = useBotThreads(user.id, botId)
+  // The asked-for chat if it still exists, else the most recent one.
+  const current =
+    chats.threads?.find((thread) => thread.id === threadId) ?? chats.threads?.[0] ?? null
+
+  if (!bot) {
+    return (
+      <main className="grid flex-1 place-items-center p-8 text-sm text-muted-foreground">
+        {state.bots === null ? (
+          "Loading…"
+        ) : (
+          <Link to="/" className="hover:text-foreground">
+            This bot no longer exists. Create one
+          </Link>
+        )}
+      </main>
+    )
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1">
+      <ThreadList bot={bot} chats={chats} currentId={current?.id ?? null} />
+      {current ? (
+        <Conversation key={current.id} user={user} bot={bot} thread={current} chats={chats} />
+      ) : (
+        <main className="grid flex-1 place-items-center text-sm text-muted-foreground">
+          Loading chats…
+        </main>
+      )}
+    </div>
+  )
+}
+
+/** One chat with the bot, live. */
+function Conversation({
+  user,
+  bot,
+  thread,
+  chats,
+}: {
+  user: SessionUser
+  bot: Bot
+  thread: ThreadSummary
+  chats: BotThreads
+}) {
+  const botId = bot.id
   const { messages, cards, toolCalls, reasoning, error, send, answer, busy } = useBotThread(
     user.id,
     botId,
-    THREAD_ID,
+    thread.id,
   )
-  const { state } = useHub()
-  const bot = state.bots?.find((candidate) => candidate.id === botId)
   const [draft, setDraft] = useState("")
   const bottom = useRef<HTMLDivElement>(null)
 
@@ -100,20 +155,6 @@ export function ChatPage({ user, botId }: { user: SessionUser; botId: number }) 
   useEffect(() => {
     if (items > 0 || lastText) bottom.current?.scrollIntoView({ block: "end" })
   }, [items, lastText])
-
-  if (!bot) {
-    return (
-      <main className="grid flex-1 place-items-center p-8 text-sm text-muted-foreground">
-        {state.bots === null ? (
-          "Loading…"
-        ) : (
-          <Link to="/" className="hover:text-foreground">
-            This bot no longer exists. Create one
-          </Link>
-        )}
-      </main>
-    )
-  }
 
   // One timeline in log order: messages, tool chips and approval cards.
   const timeline = [
@@ -177,12 +218,19 @@ export function ChatPage({ user, botId }: { user: SessionUser; botId: number }) 
           activity={waiting ? "idle" : activityOf(messages.at(-1))}
         />
         <div className="grid min-w-0 flex-1">
-          <h1 className="truncate text-sm font-semibold">{bot.name}</h1>
+          <h1 className="truncate text-sm font-semibold">
+            {bot.name}
+            <span className="font-normal text-muted-foreground">
+              {" "}
+              · {thread.title ?? "New chat"}
+            </span>
+          </h1>
           <p className="truncate text-xs text-muted-foreground">
             {engineName(bot.engineId)} · {bot.model}
             {busy ? (waiting ? " · waiting for you" : " · working…") : ""}
           </p>
         </div>
+        <ThreadPicker bot={bot} chats={chats} currentId={thread.id} />
         <Button asChild variant="ghost" size="sm">
           <Link to="/bots/$botId/settings" params={{ botId }}>
             <Settings2 aria-hidden="true" />
