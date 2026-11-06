@@ -7,12 +7,11 @@
   },
   "scripts": {
     "dev": "vite dev --port 3000",
-    "generate-routes": "tsr generate",
     "build": "vite build",
     "preview": "bun run build && vite preview",
     "deploy": "bun run build && wrangler deploy",
     "cf-typegen": "wrangler types",
-    "typecheck": "tsr generate && tsgo --noEmit"
+    "typecheck": "tsgo --noEmit"
   },
   "dependencies": {
     "@kriyabot/auth": "workspace:*",
@@ -29,7 +28,6 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.26.0",
     "@tanstack/devtools-vite": "0.8.6",
-    "@tanstack/router-cli": "^1.132.0",
     "@types/node": "^26.6.6",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",

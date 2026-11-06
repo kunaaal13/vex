@@ -25,7 +25,9 @@
     "es2024": true
   },
   "settings": {
-    "react": { "version": "19" }
+    "react": {
+      "version": "19"
+    }
   },
   "rules": {
     "typescript/consistent-type-imports": "error",
@@ -33,8 +35,42 @@
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",
     "import/no-cycle": "error",
-    "react/react-in-jsx-scope": "off"
+    "react/react-in-jsx-scope": "off",
+    "@stylistic/padding-line-between-statements": [
+      "error",
+      {
+        "blankLine": "always",
+        "prev": "*",
+        "next": ["return", "throw", "if", "for", "while", "switch", "try"]
+      },
+      {
+        "blankLine": "always",
+        "prev": ["block-like", "if", "for", "while", "switch", "try"],
+        "next": "*"
+      },
+      {
+        "blankLine": "always",
+        "prev": ["const", "let"],
+        "next": "*"
+      },
+      {
+        "blankLine": "any",
+        "prev": ["const", "let"],
+        "next": ["const", "let"]
+      },
+      {
+        "blankLine": "always",
+        "prev": "import",
+        "next": "*"
+      },
+      {
+        "blankLine": "any",
+        "prev": "import",
+        "next": "import"
+      }
+    ]
   },
+  "jsPlugins": ["@stylistic/eslint-plugin"],
   "ignorePatterns": [
     "**/routeTree.gen.ts",
     "**/worker-configuration.d.ts",

@@ -43,7 +43,9 @@ export const isObject = (v: unknown): v is Record<string, unknown> =>
 /** Object literal or `Object.create(null)`: prototype is `Object.prototype` or `null`. */
 export const isPlainObject = (v: unknown): v is Record<string, unknown> => {
   if (typeof v !== "object" || v === null) return false
+
   const proto: unknown = Object.getPrototypeOf(v)
+
   return proto === Object.prototype || proto === null
 }
 
