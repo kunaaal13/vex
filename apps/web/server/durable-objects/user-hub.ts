@@ -31,11 +31,11 @@ import {
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import { isObject } from "@kriyabot/shared/guards"
+import { isNonEmptyString, isObject } from "@kriyabot/shared/guards"
 import { mcpToolDefs } from "@kriyabot/tools/mcp-catalog"
 import { MCP_REGISTRY_URL, registryEntries } from "@kriyabot/tools/mcp-directory"
 import { mcpResultText, type ToolResultText } from "@kriyabot/tools/mcp-results"
-import { open, seal } from "@kriyabot/vault/sealing"
+import { openWithAny, seal } from "@kriyabot/vault/sealing"
 import { deriveUserKey } from "@kriyabot/vault/user-key"
 import { Agent, callable, getAgentByName } from "agents"
 
@@ -52,6 +52,7 @@ export class UserHub extends Agent<Env> {
 
   override onStart(): void {
     applyMigrations(this.ctx.storage, USER_HUB_MIGRATIONS)
+    this.ctx.waitUntil(this.resealOld())
 
     // MCP OAuth lands on /agents/user-hub/<userId>/callback, then back to Settings.
     this.mcp.configureOAuthCallback({
@@ -266,6 +267,27 @@ export class UserHub extends Agent<Env> {
     return this.userKey
   }
 
+  /**
+   * Keys that may open a stored secret, current first. During a `MASTER_KEY` rotation the old one
+   * is set as the optional secret `MASTER_KEY_PREVIOUS`.
+   */
+  private async openingKeys(): Promise<CryptoKey[]> {
+    const previous: unknown = Reflect.get(this.env, "MASTER_KEY_PREVIOUS")
+
+    return isNonEmptyString(previous)
+      ? [await this.key(), await deriveUserKey(previous, this.name)]
+      : [await this.key()]
+  }
+
+  /** Re-seals every secret still sealed with the previous master key. Safe to run any time. */
+  private async resealOld(): Promise<void> {
+    if (!isNonEmptyString(Reflect.get(this.env, "MASTER_KEY_PREVIOUS"))) return
+
+    const providers = this.sql<{ provider: ApiKeyProvider }>`SELECT provider FROM api_keys`
+
+    for (const { provider } of providers) await this.getApiKey(provider).catch(() => null)
+  }
+
   @callable()
   async setApiKey(input: SetApiKeyInput): Promise<ApiKeySummary> {
     const { provider, key } = SetApiKeyInput.parse(input)
@@ -419,11 +441,26 @@ export class UserHub extends Agent<Env> {
 
     if (!row) return null
 
-    return open(
-      await this.key(),
+    const context = `api_keys:${provider}`
+    const { plaintext, keyIndex } = await openWithAny(
+      await this.openingKeys(),
       { ciphertext: row.ciphertext, iv: row.iv },
-      `api_keys:${provider}`,
+      context,
     )
+
+    // Sealed with the previous master key (a rotation is under way): seal it again with the new one.
+    if (keyIndex > 0) {
+      const sealed = await seal(await this.key(), plaintext, context)
+
+      this.ctx.storage.sql.exec(
+        "UPDATE api_keys SET ciphertext = ?, iv = ? WHERE provider = ?",
+        sealed.ciphertext,
+        sealed.iv,
+        provider,
+      )
+    }
+
+    return plaintext
   }
 
   @callable()

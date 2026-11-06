@@ -33,3 +33,23 @@ export async function open(key: CryptoKey, sealed: Sealed, context: string): Pro
 
   return decoder.decode(plaintext)
 }
+
+/**
+ * Opens with the first key that works, newest first, and says which one did: index 0 means the
+ * current key; anything later means the value should be sealed again with the current key.
+ */
+export async function openWithAny(
+  keys: readonly CryptoKey[],
+  sealed: Sealed,
+  context: string,
+): Promise<{ plaintext: string; keyIndex: number }> {
+  for (const [keyIndex, key] of keys.entries()) {
+    try {
+      return { plaintext: await open(key, sealed, context), keyIndex }
+    } catch {
+      // Not sealed with this key; try the next.
+    }
+  }
+
+  throw new Error(`Cannot open ${context}: sealed with an unknown MASTER_KEY`)
+}

@@ -11,7 +11,6 @@ Small follow-ups deferred while building, each judged easy to add later. When on
 
 3. **Smaller instance.** The sandbox runs on `standard-1` (4 GiB). Measure whether `basic` (1 GiB, ~¼ the memory cost) fits. Where: `Sandbox.container()`.
 4. **Egress allowlist.** The sandbox can reach the whole internet; a prompt injection could exfiltrate the CLI's login. Allow only vendor domains (`interceptOutboundHttp` / outbound rules). Where: Sandbox DO.
-5. **Key rotation.** Rotating `MASTER_KEY` makes every sealed secret unreadable. Add a re-seal migration (decrypt with old, seal with new). Where: `@kriyabot/vault`, UserHub.
 
 ## Local-dev caveats (not code)
 

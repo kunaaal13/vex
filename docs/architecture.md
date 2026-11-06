@@ -383,6 +383,7 @@ A routine is skipped while paused, or while its previous run (started under 30 m
 ## 12. Security
 
 - **Per-user key:** `HKDF(MASTER_KEY, userId)` derives it. It encrypts that user's API keys, secrets and login snapshots with AES-GCM.
+- **Rotation:** set the old value as `MASTER_KEY_PREVIOUS` and a new `MASTER_KEY`. Each UserHub opens with either key and re-seals with the new one on start and on every read; remove `MASTER_KEY_PREVIOUS` once every user has been active.
 - **The container holds no Kriyabot credentials:** no API keys, MCP tokens or bot secrets. Its only credential is a turn token valid for 30 minutes and one turn. Outbound internet is open, for the CLIs.
 - **Bot secrets:**
   - `request_secret` opens a masked card; the value goes straight to `BotAgent.provideSecret`.
