@@ -57,6 +57,8 @@ export interface ContextOptions {
   memory?: string | null
   /** Earlier tool calls in this thread, folded into the replies around them. */
   tools?: readonly ToolNote[]
+  /** The skills section (names and descriptions), from `skillIndex`. */
+  skills?: string
 }
 
 /**
@@ -67,7 +69,7 @@ export function buildContext(
   bot: BotPersona,
   history: readonly ChatMessage[],
   now: Date,
-  { limit = CONTEXT_MESSAGES, memory = null, tools = [] }: ContextOptions = {},
+  { limit = CONTEXT_MESSAGES, memory = null, tools = [], skills = "" }: ContextOptions = {},
 ): TurnInput | null {
   const entries = [
     ...history
@@ -97,7 +99,10 @@ export function buildContext(
     memory
       ? `Your memory (MEMORY.md; update it with memory_write when you learn something lasting):\n${memory}`
       : "You have a memory: save lasting facts with memory_write to MEMORY.md.",
-  ].join("\n")
+    skills,
+  ]
+    .filter(Boolean)
+    .join("\n")
 
   return { system, messages }
 }

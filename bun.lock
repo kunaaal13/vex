@@ -24,6 +24,7 @@
         "@kriyabot/protocol": "workspace:*",
         "@kriyabot/rules": "workspace:*",
         "@kriyabot/shared": "workspace:*",
+        "@kriyabot/skills": "workspace:*",
         "@kriyabot/tools": "workspace:*",
         "@kriyabot/vault": "workspace:*",
         "@tailwindcss/vite": "^4.1.18",
@@ -142,12 +143,22 @@
     "packages/shared": {
       "name": "@kriyabot/shared",
     },
+    "packages/skills": {
+      "name": "@kriyabot/skills",
+      "dependencies": {
+        "@kriyabot/shared": "workspace:*",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "^5.20261106.1",
+      },
+    },
     "packages/tools": {
       "name": "@kriyabot/tools",
       "dependencies": {
         "@kriyabot/database": "workspace:*",
         "@kriyabot/protocol": "workspace:*",
         "@kriyabot/shared": "workspace:*",
+        "@kriyabot/skills": "workspace:*",
       },
       "devDependencies": {
         "@cloudflare/workers-types": "^5.20261106.1",
@@ -470,6 +481,8 @@
     "@kriyabot/rules": ["@kriyabot/rules@workspace:packages/rules"],
 
     "@kriyabot/shared": ["@kriyabot/shared@workspace:packages/shared"],
+
+    "@kriyabot/skills": ["@kriyabot/skills@workspace:packages/skills"],
 
     "@kriyabot/tools": ["@kriyabot/tools@workspace:packages/tools"],
 

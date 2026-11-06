@@ -21,6 +21,8 @@ export const Bot = z.object({
   mcpServerIds: z.array(z.string()),
   /** Single tools switched off on those servers, as `mcpToolKey(serverId, toolName)`. */
   toolsOff: z.array(z.string()),
+  /** Skills given to this bot on top of the global ones. */
+  skillIds: z.array(z.int()),
 })
 
 /** One MCP tool on one of the user's servers, as `Bot.toolsOff` lists it. */
@@ -212,3 +214,42 @@ export type SubscribePushInput = z.infer<typeof SubscribePushInput>
 export const UnsubscribePushInput = z.object({ endpoint: z.string().min(1) })
 
 export type UnsubscribePushInput = z.infer<typeof UnsubscribePushInput>
+
+/** A skill in the user's library. `global` skills reach every bot. */
+export const Skill = z.object({
+  id: z.int(),
+  name: z.string(),
+  description: z.string(),
+  body: z.string(),
+  /** Where it was imported from, if anywhere. */
+  source: z.string().nullable(),
+  global: z.boolean(),
+  updatedAt: z.int(),
+})
+
+export type Skill = z.infer<typeof Skill>
+
+/** A whole `SKILL.md`, pasted or edited. A skill with the same name is replaced. */
+export const SaveSkillInput = z.object({
+  markdown: z.string().min(10).max(200_000),
+  /** When editing: the skill being replaced (its name may change). */
+  id: z.int().optional(),
+})
+
+export type SaveSkillInput = z.infer<typeof SaveSkillInput>
+
+export const ImportSkillInput = z.object({ url: z.url().startsWith("https://") })
+
+export type ImportSkillInput = z.infer<typeof ImportSkillInput>
+
+export const SkillIdInput = z.object({ id: z.int() })
+
+export type SkillIdInput = z.infer<typeof SkillIdInput>
+
+export const SetSkillGlobalInput = z.object({ id: z.int(), global: z.boolean() })
+
+export type SetSkillGlobalInput = z.infer<typeof SetSkillGlobalInput>
+
+export const SetBotSkillsInput = z.object({ botId: BotId, skillIds: z.array(z.int()).max(200) })
+
+export type SetBotSkillsInput = z.infer<typeof SetBotSkillsInput>

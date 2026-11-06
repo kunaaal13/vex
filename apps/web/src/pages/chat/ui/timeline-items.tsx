@@ -60,7 +60,7 @@ export function ApprovalCardView({
             Wants to use <span className="font-medium">{toolLabel(card.action)}</span>
           </span>
         </p>
-        <pre className="max-h-32 overflow-auto rounded-md bg-muted px-3 py-2 text-[11px] whitespace-pre-wrap break-all">
+        <pre className="max-h-64 overflow-auto rounded-md bg-muted px-3 py-2 text-[11px] whitespace-pre-wrap break-all">
           {card.detail}
         </pre>
         {card.state === "open" ? (

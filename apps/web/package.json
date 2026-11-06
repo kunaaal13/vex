@@ -25,6 +25,7 @@
     "@kriyabot/protocol": "workspace:*",
     "@kriyabot/rules": "workspace:*",
     "@kriyabot/shared": "workspace:*",
+    "@kriyabot/skills": "workspace:*",
     "@kriyabot/tools": "workspace:*",
     "@kriyabot/vault": "workspace:*",
     "@tailwindcss/vite": "^4.1.18",

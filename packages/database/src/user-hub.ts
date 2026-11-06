@@ -1,5 +1,5 @@
 import { BotAvatarKind, pickAvatar } from "@kriyabot/protocol/bot-avatars"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
+import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
 import { z } from "zod"
 
 import type { Migrations } from "./durable-migrations"
@@ -50,6 +50,25 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     auth TEXT NOT NULL,
     created_at INTEGER NOT NULL
   )`,
+  // The user's skill library (SKILL.md: name, description, instructions).
+  `CREATE TABLE skills (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    body TEXT NOT NULL,
+    source TEXT,
+    global INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  // Skills given to one bot (global skills reach every bot without a row here).
+  `CREATE TABLE bot_skills (
+    bot_id INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    skill_id INTEGER NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+    PRIMARY KEY (bot_id, skill_id)
+  )`,
+  // Bundled skills already offered to this user, so deleting one keeps it deleted.
+  `CREATE TABLE seeded_skills (name TEXT PRIMARY KEY)`,
 ]
 
 export const BotRow = z.object({
@@ -69,6 +88,7 @@ export function toBot(
   row: BotRow,
   mcpServerIds: readonly string[] = [],
   toolsOff: readonly string[] = [],
+  skillIds: readonly number[] = [],
 ): Bot {
   return {
     id: row.id,
@@ -80,6 +100,7 @@ export function toBot(
     createdAt: row.created_at,
     mcpServerIds: [...mcpServerIds],
     toolsOff: [...toolsOff],
+    skillIds: [...skillIds],
   }
 }
 
@@ -92,3 +113,28 @@ export const ApiKeyRow = z.object({
 })
 
 export type ApiKeyRow = z.infer<typeof ApiKeyRow>
+
+export const SkillRow = z.object({
+  id: z.int(),
+  name: z.string(),
+  description: z.string(),
+  body: z.string(),
+  source: z.string().nullable(),
+  global: z.union([z.literal(0), z.literal(1)]),
+  created_at: z.int(),
+  updated_at: z.int(),
+})
+
+export type SkillRow = z.infer<typeof SkillRow>
+
+export function toSkill(row: SkillRow): Skill {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    body: row.body,
+    source: row.source,
+    global: row.global === 1,
+    updatedAt: row.updated_at,
+  }
+}

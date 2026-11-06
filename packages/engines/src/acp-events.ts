@@ -32,10 +32,16 @@ function toolOutputText(
 }
 
 /**
- * The CLI's own chip for a call to Kriyabot's tools. The gateway logs that call itself, so the
- * CLI's copy would show twice.
+ * How each CLI names a call to Kriyabot's own tools (the `kriyabot` MCP server): Codex
+ * `mcp.kriyabot.<tool>`, Claude Code `mcp__kriyabot__<tool>`. The gateway logs and gates those calls
+ * itself, so the CLI's chip and permission ask for them would be duplicates.
  */
-const GATEWAY_TOOL_PREFIX = "mcp.kriyabot."
+const GATEWAY_TOOL_PREFIXES = ["mcp.kriyabot.", "mcp__kriyabot__"]
+
+/** Whether a CLI tool call (by its title) is a call to Kriyabot's own tools through the gateway. */
+export function isGatewayToolCall(title: string): boolean {
+  return GATEWAY_TOOL_PREFIXES.some((prefix) => title.startsWith(prefix))
+}
 
 /**
  * One `session/update` → zero or more log events. Plans, modes and usage are dropped for now.
@@ -59,7 +65,7 @@ export function eventsFromUpdate(
     }
 
     case "tool_call": {
-      if (update.title.startsWith(GATEWAY_TOOL_PREFIX)) {
+      if (isGatewayToolCall(update.title)) {
         hidden.add(update.toolCallId)
 
         return []

@@ -11,6 +11,7 @@ import type {
   ModelInfo,
   SetApiKeyInput,
   SetBotToolInput,
+  Skill,
   SubscribePushInput,
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
@@ -48,6 +49,12 @@ export interface HubContextValue {
     refresh: () => Promise<void>
     checkSandbox: () => Promise<{ running: boolean; codex: string; claude: string }>
     searchMcpDirectory: (query: string) => Promise<McpDirectoryEntry[]>
+    listSkills: () => Promise<Skill[]>
+    saveSkill: (markdown: string, id?: number) => Promise<Skill>
+    importSkill: (url: string) => Promise<Skill>
+    deleteSkill: (id: number) => Promise<void>
+    setSkillGlobal: (id: number, global: boolean) => Promise<void>
+    setBotSkills: (botId: number, skillIds: number[]) => Promise<void>
     pushPublicKey: () => Promise<string>
     subscribePush: (input: SubscribePushInput) => Promise<void>
     unsubscribePush: (endpoint: string) => Promise<void>
@@ -186,6 +193,39 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [hub],
   )
 
+  const listSkills = useCallback(() => hub.call<Skill[]>("listSkills"), [hub])
+
+  const saveSkill = useCallback(
+    (markdown: string, id?: number) =>
+      hub.call<Skill>("saveSkill", [{ markdown, ...(id === undefined ? {} : { id }) }]),
+    [hub],
+  )
+
+  const importSkill = useCallback((url: string) => hub.call<Skill>("importSkill", [{ url }]), [hub])
+
+  const deleteSkill = useCallback(
+    async (id: number) => {
+      await hub.call("deleteSkill", [{ id }])
+      await refresh()
+    },
+    [hub, refresh],
+  )
+
+  const setSkillGlobal = useCallback(
+    async (id: number, global: boolean) => {
+      await hub.call("setSkillGlobal", [{ id, global }])
+    },
+    [hub],
+  )
+
+  const setBotSkills = useCallback(
+    async (botId: number, skillIds: number[]) => {
+      await hub.call("setBotSkills", [{ botId, skillIds }])
+      await refresh()
+    },
+    [hub, refresh],
+  )
+
   const pushPublicKey = useCallback(() => hub.call<string>("pushPublicKey"), [hub])
 
   const subscribePush = useCallback(
@@ -253,6 +293,12 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         refresh,
         checkSandbox,
         searchMcpDirectory,
+        listSkills,
+        saveSkill,
+        importSkill,
+        deleteSkill,
+        setSkillGlobal,
+        setBotSkills,
         pushPublicKey,
         subscribePush,
         unsubscribePush,
@@ -280,6 +326,12 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       refresh,
       checkSandbox,
       searchMcpDirectory,
+      listSkills,
+      saveSkill,
+      importSkill,
+      deleteSkill,
+      setSkillGlobal,
+      setBotSkills,
       pushPublicKey,
       subscribePush,
       unsubscribePush,

@@ -2,13 +2,13 @@
 
 Every table Kriyabot stores: the global D1 database, and each Durable Object's own SQLite.
 
-| Import                                  | Contents                                                                                                                                                                                  | Kind      |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| `@kriyabot/database/d1/auth`            | Better Auth tables `user`, `session`, `account`, `verification` (Drizzle)                                                                                                                 | generated |
-| `@kriyabot/database/d1/membership`      | `invites`, `userRoles` (Drizzle), `ROLES`, `Role`                                                                                                                                         | schema    |
-| `@kriyabot/database/user-hub`           | `USER_HUB_MIGRATIONS` (`bots` with `avatar`, `api_keys`, `bot_mcp_servers`, `bot_mcp_tools_off`, `model_lists`, `push_subs`), `ApiKeyRow`, `toBot(row, mcpServerIds, toolsOff)`, `BotRow` | schema    |
-| `@kriyabot/database/bot-agent`          | `BOT_AGENT_MIGRATIONS` (`threads`, `turns`, `events`, `messages`, `rules`, `cards`, `memory`), row schemas, `TURN_OUTCOMES`                                                               | schema    |
-| `@kriyabot/database/durable-migrations` | `applyMigrations(storage, migrations)` for a DO's `onStart`                                                                                                                               | effectful |
+| Import                                  | Contents                                                                                                                                                                                                                                 | Kind      |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `@kriyabot/database/d1/auth`            | Better Auth tables `user`, `session`, `account`, `verification` (Drizzle)                                                                                                                                                                | generated |
+| `@kriyabot/database/d1/membership`      | `invites`, `userRoles` (Drizzle), `ROLES`, `Role`                                                                                                                                                                                        | schema    |
+| `@kriyabot/database/user-hub`           | `USER_HUB_MIGRATIONS` (`bots` with `avatar`, `api_keys`, `bot_mcp_servers`, `bot_mcp_tools_off`, `model_lists`, `push_subs`, `skills`, `bot_skills`), `SkillRow`, `toSkill`, `ApiKeyRow`, `toBot(row, mcpServerIds, toolsOff)`, `BotRow` | schema    |
+| `@kriyabot/database/bot-agent`          | `BOT_AGENT_MIGRATIONS` (`threads`, `turns`, `events`, `messages`, `rules`, `cards`, `memory`), row schemas, `TURN_OUTCOMES`                                                                                                              | schema    |
+| `@kriyabot/database/durable-migrations` | `applyMigrations(storage, migrations)` for a DO's `onStart`                                                                                                                                                                              | effectful |
 
 ## D1
 

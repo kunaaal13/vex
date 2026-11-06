@@ -228,6 +228,13 @@ each CLI turn: hub opens it → Sandbox writes ~/.codex/auth.json (mode 600) →
 
 A bot has many chats (`threads`). The chat list (`listThreads`, newest activity first) is a BotAgent callable and is broadcast as a `threads` message whenever it changes. A chat takes its title from its first message, then, once the first turn is done, from a small Workers AI model (`TITLE_MODEL`) for every bot; a renamed chat keeps its name (`threads.title_source`); deleting archives it (the log stays), and the last chat is replaced by a new empty one. Each chat keeps its own CLI session (`threads.resume_cursor`). The URL carries `?thread=`; without it the most recent chat opens.
 
+### Skills
+
+A skill is a `SKILL.md` (name, description, instructions) in the user's library (UserHub `skills`). It reaches every bot (`global`) or chosen bots (`bot_skills`). Skills arrive three ways: written or pasted in Settings → Skills, imported from a GitHub link, or drafted by a bot with the `skill_save` tool (a card asks first; the skill is given to that bot). `writing-for-agents` is seeded into every library as a global skill, and an API bot must `skill_read` it before `skill_save` succeeds.
+
+- API engines see the skills index (names and descriptions) in the system prompt and load a skill's instructions with `skill_read`.
+- CLI engines get each skill written as `skills/<name>/SKILL.md` in their state dir before every turn and load them natively; `skill_save` reaches them through `/gw/mcp`.
+
 ### Connect an MCP server
 
 Settings → MCP servers lists a curated directory of official vendor servers (`@kriyabot/tools/mcp-directory`) and searches the public MCP Registry through `UserHub.searchMcpDirectory` (results are unvetted; the page says so). Connect calls `UserHub.connectMcpServer(name, url)`; servers with OAuth hand back an `authUrl`, the user signs in there, and the agents SDK callback returns them to `/settings/mcp`. Servers without self-registration (GitHub) take a bearer token in the custom-server form. Bots then opt in per server on their own settings page (`/bots/$botId/settings`).

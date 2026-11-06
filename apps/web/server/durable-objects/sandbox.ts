@@ -30,6 +30,8 @@ export interface SandboxCheck {
 export interface SandboxTurn extends AcpTurn {
   engineId: string
   credentials: AcpCredentials
+  /** The bot's skills as `SKILL.md` files, written where the CLI loads skills from. */
+  skills: { name: string; markdown: string }[]
 }
 
 export interface SandboxTurnResult extends AcpTurnResult {
@@ -336,6 +338,13 @@ export class Sandbox extends DurableObject<Env> {
     await this.run(["mkdir", "-p", turn.cwd])
 
     for (const file of launch.files) await this.writeFile(file.path, file.content)
+
+    // This bot's skills only: another bot's (or a removed skill) must not linger from an earlier turn.
+    await this.run(["rm", "-rf", launch.skillsDir])
+
+    for (const skill of turn.skills) {
+      await this.writeFile(`${launch.skillsDir}/${skill.name}/SKILL.md`, skill.markdown)
+    }
 
     // The launch sets PATH and HOME itself and only the credential variables it chose.
     const process = await container.exec(launch.cmd, {

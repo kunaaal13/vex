@@ -19,7 +19,8 @@
   "dependencies": {
     "@kriyabot/database": "workspace:*",
     "@kriyabot/protocol": "workspace:*",
-    "@kriyabot/shared": "workspace:*"
+    "@kriyabot/shared": "workspace:*",
+    "@kriyabot/skills": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261106.1"

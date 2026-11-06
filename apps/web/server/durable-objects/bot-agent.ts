@@ -1,5 +1,6 @@
 import { parseBotAgentName } from "@kriyabot/auth/access"
 import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@kriyabot/auth/turn-token"
+import { describeToolInput } from "@kriyabot/chat/cards"
 import { buildContext, toolNotes, transcriptForCli } from "@kriyabot/chat/context"
 import {
   appendEvent,
@@ -31,7 +32,12 @@ import {
 import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import type { AcpBridge } from "@kriyabot/engines/acp-client"
-import { EFFECT_OF_KIND, isAuthFailure, type PermissionAsk } from "@kriyabot/engines/acp-events"
+import {
+  EFFECT_OF_KIND,
+  isAuthFailure,
+  isGatewayToolCall,
+  type PermissionAsk,
+} from "@kriyabot/engines/acp-events"
 import { GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
 import { type EngineProfile, engineById } from "@kriyabot/engines/catalog"
 import { cleanTitle, titlePrompt } from "@kriyabot/engines/chat-titles"
@@ -56,7 +62,11 @@ import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { decide } from "@kriyabot/rules/decide"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { BUILTIN_TOOLS, MEMORY_FILE } from "@kriyabot/tools/builtin-catalog"
+import { hasKey, isString } from "@kriyabot/shared/guards"
+import { SKILL_WRITING_GUIDE } from "@kriyabot/skills/bundled-skills"
+import { type SkillDoc, toSkillMd } from "@kriyabot/skills/skill-md"
+import { skillIndex } from "@kriyabot/skills/skill-prompt"
+import { BUILTIN_TOOLS, MEMORY_FILE, SKILL_READ, SKILL_SAVE } from "@kriyabot/tools/builtin-catalog"
 import { runBuiltin } from "@kriyabot/tools/builtin-tools"
 import { callFingerprint, isRunaway } from "@kriyabot/tools/loop-guard"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
@@ -79,13 +89,6 @@ function socketError(code: SocketErrorCode, message: string): Error {
   return new Error(`${code}: ${message}`)
 }
 
-/** Shortens a tool call's arguments for an approval card. */
-function describeInput(input: unknown): string {
-  const text = JSON.stringify(input) ?? ""
-
-  return text.length > 600 ? `${text.slice(0, 600)}…` : text
-}
-
 /** What one running turn needs to execute tools. */
 interface TurnTools {
   threadId: number
@@ -93,6 +96,10 @@ interface TurnTools {
   botId: number
   userId: string
   defs: ReadonlyMap<string, ToolDef>
+  /** The bot's skills this turn, by name, for `skill_read` and the CLI's skill files. */
+  skills: ReadonlyMap<string, SkillDoc>
+  /** Skills loaded with `skill_read` this turn. CLI engines load skills from files, untracked. */
+  skillsRead: Set<string> | null
   background: boolean
   /** Fingerprints of this turn's calls, for the loop guard. */
   calls: string[]
@@ -429,7 +436,7 @@ export class BotAgent extends Agent<Env> {
       type: "approval",
       cardId,
       action: def.name,
-      detail: describeInput(call.input),
+      detail: describeToolInput(call.input),
     })
 
     await this.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
@@ -462,6 +469,44 @@ export class BotAgent extends Agent<Env> {
       })
 
       return { ok: !shaped.isError, output: shaped.text }
+    }
+
+    if (def.name === SKILL_READ.name) {
+      const name = hasKey(call.input, "name") && isString(call.input.name) ? call.input.name : ""
+      const skill = turn.skills.get(name)
+
+      if (skill) turn.skillsRead?.add(name)
+
+      return skill
+        ? { ok: true, output: skill.body }
+        : {
+            ok: false,
+            output: `No skill named ${name}. Yours: ${[...turn.skills.keys()].join(", ")}`,
+          }
+    }
+
+    if (def.name === SKILL_SAVE.name) {
+      const markdown =
+        hasKey(call.input, "markdown") && isString(call.input.markdown) ? call.input.markdown : ""
+
+      // Skills are drafted by the guide: an API bot reads it first (a CLI bot has it as a file).
+      if (
+        turn.skills.has(SKILL_WRITING_GUIDE) &&
+        turn.skillsRead &&
+        !turn.skillsRead.has(SKILL_WRITING_GUIDE)
+      ) {
+        return {
+          ok: false,
+          output: `Load the ${SKILL_WRITING_GUIDE} skill with skill_read first, draft the skill by it, then save.`,
+        }
+      }
+
+      const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
+      const saved = await hub.saveSkill({ markdown })
+
+      await hub.giveSkillToBot(turn.botId, saved.id)
+
+      return { ok: true, output: `Saved the skill ${saved.name} and gave it to this bot.` }
     }
 
     return runBuiltin(this.ctx.storage, def.name, call.input, Date.now())
@@ -537,6 +582,9 @@ export class BotAgent extends Agent<Env> {
 
   /** A CLI agent's own permission ask (edit, run a command, …): same rules and cards as our tools. */
   private async cliPermission(turn: TurnTools, ask: PermissionAsk): Promise<boolean> {
+    // Kriyabot's own tools get their rules and card at the gateway; the CLI's ask would be a second card.
+    if (isGatewayToolCall(ask.title)) return true
+
     const def: ToolDef = {
       name: ask.title,
       description: ask.title,
@@ -598,6 +646,10 @@ export class BotAgent extends Agent<Env> {
         text,
         persona: [`You are ${bot.name}.`, bot.role].filter(Boolean).join("\n"),
         transcript: transcriptForCli(history),
+        skills: [...turn.skills.values()].map((skill) => ({
+          name: skill.name,
+          markdown: toSkillMd(skill),
+        })),
         mode: profile.acpMode,
         resumeCursor: resumeCursorOf(this.ctx.storage, turn.threadId),
         mcpServers: [
@@ -637,14 +689,18 @@ export class BotAgent extends Agent<Env> {
       if (!bot || !profile) throw new Error("This bot or its engine no longer exists")
 
       const apiKey = profile.keyProvider ? await hub.getApiKey(profile.keyProvider) : null
+      const skills = await hub.skillsForBot(owner.botId)
       const tools = [
         ...BUILTIN_TOOLS,
+        ...(skills.length > 0 ? [SKILL_READ] : []),
+        SKILL_SAVE,
         ...ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId))),
       ]
 
       const input = buildContext(bot, threadMessages(this.ctx.storage, threadId), new Date(), {
         memory: readMemory(this.ctx.storage, MEMORY_FILE)?.body ?? null,
         tools: toolNotes(threadToolEvents(this.ctx.storage, threadId)),
+        skills: skillIndex(skills),
       })
 
       if (!input) throw new Error("Nothing to answer in this thread")
@@ -655,6 +711,8 @@ export class BotAgent extends Agent<Env> {
         botId: owner.botId,
         userId: owner.userId,
         defs: new Map(tools.map((def) => [def.name, def])),
+        skills: new Map(skills.map((skill) => [skill.name, skill])),
+        skillsRead: profile.protocol === "acp" ? null : new Set(),
         background: false,
         calls: [],
         declined: new Set(),

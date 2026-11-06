@@ -10,6 +10,8 @@ export interface AcpLaunch {
    * file: if the CLI rewrites it (token refresh), the new contents are sealed back.
    */
   files: { path: string; content: string; login?: true }[]
+  /** Where the CLI looks for skills (`<dir>/<name>/SKILL.md`); rewritten before every turn. */
+  skillsDir: string
 }
 
 export interface AcpCredentials {
@@ -56,7 +58,11 @@ export function acpLaunch(
   switch (engineId) {
     case "codex": {
       // No API key variables unless chosen below, so a subscription login is never silently replaced.
-      const base = { env: { HOME, PATH, CODEX_HOME: stateDir }, files: [] }
+      const base = {
+        env: { HOME, PATH, CODEX_HOME: stateDir },
+        files: [],
+        skillsDir: `${stateDir}/skills`,
+      }
 
       if (creds.codexAuth) {
         return {
@@ -91,6 +97,7 @@ export function acpLaunch(
           cmd: ["claude-agent-acp"],
           env: { ...env, CLAUDE_CODE_OAUTH_TOKEN: creds.claudeAuth },
           files: [],
+          skillsDir: `${stateDir}/skills`,
         }
       }
 
@@ -101,6 +108,7 @@ export function acpLaunch(
           files: [
             { path: `${stateDir}/.credentials.json`, content: creds.claudeAuth, login: true },
           ],
+          skillsDir: `${stateDir}/skills`,
         }
       }
 
@@ -109,6 +117,7 @@ export function acpLaunch(
           cmd: ["claude-agent-acp"],
           env: { ...env, ANTHROPIC_API_KEY: creds.anthropicKey },
           files: [],
+          skillsDir: `${stateDir}/skills`,
         }
       }
 

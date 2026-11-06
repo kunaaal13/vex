@@ -50,3 +50,40 @@ export const BUILTIN_TOOLS: readonly ToolDef[] = [
     origin: { kind: "builtin" },
   },
 ]
+
+/** Loads a skill's full instructions; offered when the bot has skills. Runs in the BotAgent. */
+export const SKILL_READ: ToolDef = {
+  name: "skill_read",
+  description:
+    "Load the full instructions of one of your skills by name before doing a task it covers.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      name: { type: "string", description: "The skill's name, e.g. writing-for-agents" },
+    },
+    required: ["name"],
+    additionalProperties: false,
+  },
+  effect: "read",
+  actionClass: "skills",
+  origin: { kind: "builtin" },
+}
+
+/**
+ * Saves a skill to the user's library and gives it to this bot: how a bot turns a workflow or a
+ * conversation into a reusable skill. Asks the user first by default.
+ */
+export const SKILL_SAVE: ToolDef = {
+  name: "skill_save",
+  description:
+    "Save a reusable skill to the user's library as a whole SKILL.md: a --- block with name (lowercase-with-dashes) and description (what it does and when to use it), then the instructions in markdown. Before drafting, load the writing-for-agents skill and write by it. Saving under an existing name replaces that skill. Use when the user asks you to create, draft or update a skill, or to turn this conversation into one.",
+  inputSchema: {
+    type: "object",
+    properties: { markdown: { type: "string", description: "The complete SKILL.md" } },
+    required: ["markdown"],
+    additionalProperties: false,
+  },
+  effect: "write",
+  actionClass: "skills",
+  origin: { kind: "builtin" },
+}

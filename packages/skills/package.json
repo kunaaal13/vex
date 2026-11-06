@@ -1,0 +1,20 @@
+{
+  "name": "@kriyabot/skills",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./skill-md": "./src/skill-md.ts",
+    "./skill-sources": "./src/skill-sources.ts",
+    "./skill-prompt": "./src/skill-prompt.ts",
+    "./bundled-skills": "./src/bundled-skills.ts"
+  },
+  "scripts": {
+    "typecheck": "tsgo --noEmit"
+  },
+  "dependencies": {
+    "@kriyabot/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261106.1"
+  }
+}

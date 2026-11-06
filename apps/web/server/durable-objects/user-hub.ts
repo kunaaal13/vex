@@ -1,6 +1,13 @@
 import { botAgentName } from "@kriyabot/auth/access"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
-import { ApiKeyRow, BotRow, toBot, USER_HUB_MIGRATIONS } from "@kriyabot/database/user-hub"
+import {
+  ApiKeyRow,
+  BotRow,
+  SkillRow,
+  toBot,
+  toSkill,
+  USER_HUB_MIGRATIONS,
+} from "@kriyabot/database/user-hub"
 import type { AcpModel } from "@kriyabot/engines/acp-client"
 import type { AcpCredentials } from "@kriyabot/engines/acp-profiles"
 import { DEFAULT_ENGINE, ENGINES, type EngineProfile, engineById } from "@kriyabot/engines/catalog"
@@ -24,6 +31,12 @@ import {
   type McpServerSummary,
   SetBotServersInput,
   SetBotToolInput,
+  SetBotSkillsInput,
+  SetSkillGlobalInput,
+  SaveSkillInput,
+  ImportSkillInput,
+  SkillIdInput,
+  type Skill,
   SubscribePushInput,
   UnsubscribePushInput,
   mcpToolKey,
@@ -36,6 +49,9 @@ import {
 } from "@kriyabot/protocol/hub-socket"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { isNonEmptyString, isObject } from "@kriyabot/shared/guards"
+import { BUNDLED_SKILLS } from "@kriyabot/skills/bundled-skills"
+import { parseSkillMd, type SkillDoc } from "@kriyabot/skills/skill-md"
+import { skillMdUrl } from "@kriyabot/skills/skill-sources"
 import { mcpToolDefs } from "@kriyabot/tools/mcp-catalog"
 import { MCP_REGISTRY_URL, registryEntries } from "@kriyabot/tools/mcp-directory"
 import { mcpResultText, type ToolResultText } from "@kriyabot/tools/mcp-results"
@@ -56,6 +72,7 @@ export class UserHub extends Agent<Env> {
 
   override onStart(): void {
     applyMigrations(this.ctx.storage, USER_HUB_MIGRATIONS)
+    this.seedSkills()
     this.ctx.waitUntil(this.resealOld())
 
     // MCP OAuth lands on /agents/user-hub/<userId>/callback, then back to Settings.
@@ -109,6 +126,131 @@ export class UserHub extends Agent<Env> {
     }
 
     return status
+  }
+
+  // ── Skills ────────────────────────────────────────────────────────────
+
+  /** Adds each bundled skill once, as a global skill, unless the user has one with that name. */
+  private seedSkills(): void {
+    const now = Date.now()
+
+    for (const skill of BUNDLED_SKILLS) {
+      const [seen] = this.sql`SELECT 1 AS seen FROM seeded_skills WHERE name = ${skill.name}`
+
+      if (seen) continue
+
+      this.sql`INSERT OR IGNORE INTO skills (name, description, body, source, global, created_at, updated_at)
+        VALUES (${skill.name}, ${skill.description}, ${skill.body}, ${"Kriyabot"}, 1, ${now}, ${now})`
+      this.sql`INSERT INTO seeded_skills (name) VALUES (${skill.name})`
+    }
+  }
+
+  @callable()
+  listSkills(): Skill[] {
+    return SkillRow.array()
+      .parse(this.sql`SELECT * FROM skills ORDER BY name`)
+      .map(toSkill)
+  }
+
+  /** Adds a skill from a whole `SKILL.md`, or replaces the one with that name (or `id`). */
+  @callable()
+  saveSkill(input: SaveSkillInput, source: string | null = null): Skill {
+    const { markdown, id } = SaveSkillInput.parse(input)
+    const parsed = parseSkillMd(markdown)
+
+    if (!parsed.ok) throw new Error(parsed.error)
+
+    const { name, description, body } = parsed.skill
+    const now = Date.now()
+    const [clash] = this.sql<{ id: number }>`SELECT id FROM skills WHERE name = ${name}`
+
+    if (id !== undefined && clash && clash.id !== id) {
+      throw new Error(`Another skill is already called ${name}`)
+    }
+
+    const targetId = id ?? clash?.id
+
+    if (targetId === undefined) {
+      this.sql`INSERT INTO skills (name, description, body, source, created_at, updated_at)
+        VALUES (${name}, ${description}, ${body}, ${source}, ${now}, ${now})`
+    } else {
+      this.sql`UPDATE skills SET name = ${name}, description = ${description}, body = ${body},
+        source = COALESCE(${source}, source), updated_at = ${now} WHERE id = ${targetId}`
+    }
+
+    const saved = this.listSkills().find((skill) => skill.name === name)
+
+    if (!saved) throw new Error("The skill was not saved")
+
+    return saved
+  }
+
+  /** Downloads a `SKILL.md` from a GitHub file or folder link (or a raw URL) and saves it. */
+  @callable()
+  async importSkill(input: ImportSkillInput): Promise<Skill> {
+    const { url } = ImportSkillInput.parse(input)
+    const target = skillMdUrl(url)
+
+    if (!target) throw new Error("Paste a GitHub link to a skill folder or its SKILL.md")
+
+    const response = await fetch(target, { headers: { Accept: "text/plain" } })
+
+    if (!response.ok) {
+      throw new Error(`Could not download SKILL.md (${response.status}). Is the link public?`)
+    }
+
+    return this.saveSkill({ markdown: await response.text() }, url)
+  }
+
+  @callable()
+  deleteSkill(input: SkillIdInput): void {
+    const { id } = SkillIdInput.parse(input)
+
+    this.sql`DELETE FROM bot_skills WHERE skill_id = ${id}`
+    this.sql`DELETE FROM skills WHERE id = ${id}`
+  }
+
+  @callable()
+  setSkillGlobal(input: SetSkillGlobalInput): void {
+    const { id, global } = SetSkillGlobalInput.parse(input)
+
+    this.sql`UPDATE skills SET global = ${global ? 1 : 0} WHERE id = ${id}`
+  }
+
+  @callable()
+  setBotSkills(input: SetBotSkillsInput): void {
+    const { botId, skillIds } = SetBotSkillsInput.parse(input)
+    const known = new Set(this.listSkills().map((skill) => skill.id))
+
+    this.ctx.storage.transactionSync(() => {
+      this.sql`DELETE FROM bot_skills WHERE bot_id = ${botId}`
+
+      for (const skillId of skillIds) {
+        if (known.has(skillId))
+          this.sql`INSERT INTO bot_skills (bot_id, skill_id) VALUES (${botId}, ${skillId})`
+      }
+    })
+  }
+
+  /** Gives one skill to one bot (a bot saved it). Global skills need no row. DO RPC. */
+  giveSkillToBot(botId: number, skillId: number): void {
+    this.sql`INSERT OR IGNORE INTO bot_skills (bot_id, skill_id) VALUES (${botId}, ${skillId})`
+  }
+
+  private skillIdsOf(botId: number): number[] {
+    return this.sql<{ skill_id: number }>`
+      SELECT skill_id FROM bot_skills WHERE bot_id = ${botId}`.map((row) => row.skill_id)
+  }
+
+  /** The skills a bot has this turn: every global one plus its own. DO RPC for the bot's BotAgent. */
+  skillsForBot(botId: number): SkillDoc[] {
+    return SkillRow.array()
+      .parse(
+        this.sql`SELECT * FROM skills
+          WHERE global = 1 OR id IN (SELECT skill_id FROM bot_skills WHERE bot_id = ${botId})
+          ORDER BY name`,
+      )
+      .map((row) => ({ name: row.name, description: row.description, body: row.body }))
   }
 
   // ── Notifications ─────────────────────────────────────────────────────
@@ -547,7 +689,9 @@ export class UserHub extends Agent<Env> {
   listBots(): Bot[] {
     return BotRow.array()
       .parse(this.sql`SELECT * FROM bots ORDER BY created_at`)
-      .map((row) => toBot(row, this.serverIdsOf(row.id), this.toolsOffOf(row.id)))
+      .map((row) =>
+        toBot(row, this.serverIdsOf(row.id), this.toolsOffOf(row.id), this.skillIdsOf(row.id)),
+      )
   }
 
   /** Patches a bot. Switching engine without a model resets the model to that engine's default. */
@@ -591,6 +735,7 @@ export class UserHub extends Agent<Env> {
 
     this.sql`DELETE FROM bot_mcp_servers WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bot_mcp_tools_off WHERE bot_id = ${botId}`
+    this.sql`DELETE FROM bot_skills WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bots WHERE id = ${botId}`
   }
 
@@ -598,6 +743,8 @@ export class UserHub extends Agent<Env> {
   getBot(botId: number): Bot | null {
     const [row] = BotRow.array().parse(this.sql`SELECT * FROM bots WHERE id = ${botId}`)
 
-    return row ? toBot(row, this.serverIdsOf(row.id), this.toolsOffOf(row.id)) : null
+    return row
+      ? toBot(row, this.serverIdsOf(row.id), this.toolsOffOf(row.id), this.skillIdsOf(row.id))
+      : null
   }
 }

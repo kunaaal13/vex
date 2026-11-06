@@ -15,6 +15,7 @@ import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { Textarea } from "@/shared/ui/textarea"
 
+import { BotSkills } from "./bot-skills"
 import { EnginePicker } from "./engine-picker"
 import { ToolAccess } from "./tool-access"
 
@@ -78,6 +79,19 @@ export function BotSettingsPage({ userId, botId }: { userId: string; botId: numb
           </CardHeader>
           <CardContent>
             <ToolAccess userId={userId} bot={bot} />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Skills</CardTitle>
+            <CardDescription>
+              Instructions this bot follows for particular tasks. "All bots" skills are set in
+              Settings → Skills.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <BotSkills bot={bot} />
           </CardContent>
         </Card>
 
