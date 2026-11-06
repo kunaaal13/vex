@@ -51,6 +51,9 @@ import { RpcTarget } from "cloudflare:workers"
 /** Unanswered approval cards close as `expired` (denied) after this long. */
 const CARD_TTL_SECONDS = 24 * 60 * 60
 
+/** How often merged reasoning text is written and sent while a model thinks. */
+const REASONING_FLUSH_MS = 250
+
 /** Errors a browser can branch on: the message starts with a `SocketErrorCode`. */
 function socketError(code: SocketErrorCode, message: string): Error {
   return new Error(`${code}: ${message}`)
@@ -102,6 +105,9 @@ export class BotAgent extends Agent<Env> {
 
   /** Turns running right now, by turn id: the gateway serves tools only to these. */
   private readonly running = new Map<number, TurnTools>()
+
+  /** Reasoning text held back per turn so a burst of tiny deltas becomes one log row. */
+  private readonly reasoning = new Map<number, { threadId: number; delta: string }>()
 
   override onStart(): void {
     applyMigrations(this.ctx.storage, BOT_AGENT_MIGRATIONS)
@@ -239,11 +245,53 @@ export class BotAgent extends Agent<Env> {
   }
 
   private append(threadId: number, turnId: number, event: LogEvent): EventRecord {
+    this.flushReasoning(turnId)
+
     const record = appendEvent(this.ctx.storage, { threadId, turnId, event, at: Date.now() })
 
     this.publish(record)
 
     return record
+  }
+
+  /**
+   * Logs an engine event. Reasoning deltas are merged and written every `REASONING_FLUSH_MS`, or
+   * as soon as any other event of the turn arrives, so the log keeps its order.
+   */
+  private appendEngineEvent(threadId: number, turnId: number, event: EngineEvent): void {
+    if (event.type !== "reasoning") {
+      this.append(threadId, turnId, event)
+
+      return
+    }
+
+    const pending = this.reasoning.get(turnId)
+
+    if (pending) {
+      pending.delta += event.delta
+
+      return
+    }
+
+    this.reasoning.set(turnId, { threadId, delta: event.delta })
+    setTimeout(() => this.flushReasoning(turnId), REASONING_FLUSH_MS)
+  }
+
+  private flushReasoning(turnId: number): void {
+    const pending = this.reasoning.get(turnId)
+
+    if (!pending) return
+
+    this.reasoning.delete(turnId)
+
+    const record = appendEvent(this.ctx.storage, {
+      threadId: pending.threadId,
+      turnId,
+      event: { type: "reasoning", delta: pending.delta },
+      at: Date.now(),
+    })
+
+    this.publish(record)
   }
 
   private publish(record: EventRecord): void {
@@ -414,7 +462,7 @@ export class BotAgent extends Agent<Env> {
 
     const bridge = new CliBridge(
       (event) => {
-        this.append(turn.threadId, turn.turnId, event)
+        this.appendEngineEvent(turn.threadId, turn.turnId, event)
       },
       (ask) => this.cliPermission(turn, ask),
     )
@@ -515,7 +563,7 @@ export class BotAgent extends Agent<Env> {
       )
 
       for await (const event of stream) {
-        this.append(threadId, turnId, event)
+        this.appendEngineEvent(threadId, turnId, event)
 
         if (event.type === "done") outcome = "done"
 
