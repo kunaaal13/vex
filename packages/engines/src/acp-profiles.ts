@@ -21,6 +21,9 @@ export interface AcpCredentials {
 
 const HOME = "/home/agent"
 
+/** The made-up host the sandbox reaches Kriyabot's `/gw/mcp` on; the Sandbox DO routes it to the Worker. */
+export const GATEWAY_HOST = "kriyabot.internal"
+
 /** Set explicitly: `exec` may not inherit the image's environment. */
 const PATH = "/usr/local/bin:/usr/bin:/bin"
 
@@ -31,9 +34,17 @@ const PATH = "/usr/local/bin:/usr/bin:/bin"
  */
 const CODEX_CONFIG = `sandbox_mode = "danger-full-access"\napproval_policy = "on-request"\n`
 
-export function acpLaunch(engineId: string, creds: AcpCredentials): AcpLaunch {
+/**
+ * `stateDir` gives this process its own CLI state (Codex keeps a SQLite database there), so two
+ * processes at once (a turn and a model listing) never share it.
+ */
+export function acpLaunch(
+  engineId: string,
+  creds: AcpCredentials,
+  stateDir = `${HOME}/.codex`,
+): AcpLaunch {
   // No API key variables unless chosen below, so a subscription login is never silently replaced.
-  const base = { env: { HOME, PATH }, files: [] }
+  const base = { env: { HOME, PATH, CODEX_HOME: stateDir }, files: [] }
 
   switch (engineId) {
     case "codex": {
@@ -42,8 +53,8 @@ export function acpLaunch(engineId: string, creds: AcpCredentials): AcpLaunch {
           ...base,
           cmd: ["codex-acp"],
           files: [
-            { path: `${HOME}/.codex/auth.json`, content: creds.codexAuth, login: true },
-            { path: `${HOME}/.codex/config.toml`, content: CODEX_CONFIG },
+            { path: `${stateDir}/auth.json`, content: creds.codexAuth, login: true },
+            { path: `${stateDir}/config.toml`, content: CODEX_CONFIG },
           ],
         }
       }
@@ -53,7 +64,7 @@ export function acpLaunch(engineId: string, creds: AcpCredentials): AcpLaunch {
           ...base,
           cmd: ["codex-acp"],
           env: { ...base.env, OPENAI_API_KEY: creds.openaiKey },
-          files: [{ path: `${HOME}/.codex/config.toml`, content: CODEX_CONFIG }],
+          files: [{ path: `${stateDir}/config.toml`, content: CODEX_CONFIG }],
         }
       }
 

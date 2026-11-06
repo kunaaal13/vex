@@ -1,4 +1,4 @@
-import { ClientApp, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk"
+import { ClientApp, type McpServer, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import { z } from "zod"
 
@@ -25,6 +25,8 @@ export interface AcpTurn {
   persona: string
   /** The CLI's session id from an earlier turn of this thread, to continue it. */
   resumeCursor: string | null
+  /** MCP servers the CLI gets this turn: Kriyabot's own gateway, with a turn token. */
+  mcpServers: McpServer[]
 }
 
 export interface AcpTurnResult {
@@ -69,7 +71,7 @@ export async function runAcpTurn(
         await context.request("session/load", {
           sessionId: turn.resumeCursor,
           cwd: turn.cwd,
-          mcpServers: [],
+          mcpServers: turn.mcpServers,
         })
         sessionId = turn.resumeCursor
       } catch {
@@ -81,8 +83,9 @@ export async function runAcpTurn(
 
     const resumed = sessionId !== null
 
-    sessionId ??= (await context.request("session/new", { cwd: turn.cwd, mcpServers: [] }))
-      .sessionId
+    sessionId ??= (
+      await context.request("session/new", { cwd: turn.cwd, mcpServers: turn.mcpServers })
+    ).sessionId
 
     if (turn.model && turn.model !== "default") {
       // ACP's model switch (still marked unstable); a CLI without it keeps its default model.

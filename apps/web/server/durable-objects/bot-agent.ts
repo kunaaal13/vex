@@ -1,4 +1,5 @@
 import { parseBotAgentName } from "@kriyabot/auth/access"
+import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@kriyabot/auth/turn-token"
 import { buildContext } from "@kriyabot/chat/context"
 import {
   appendEvent,
@@ -22,6 +23,7 @@ import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import type { AcpBridge } from "@kriyabot/engines/acp-client"
 import { EFFECT_OF_KIND, type PermissionAsk } from "@kriyabot/engines/acp-events"
+import { GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
 import { type EngineProfile, engineById } from "@kriyabot/engines/catalog"
 import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import { runEngine } from "@kriyabot/engines/run-engine"
@@ -401,6 +403,16 @@ export class BotAgent extends Agent<Env> {
 
     const credentials = await hub.credentialsFor(profile.id)
 
+    // Kriyabot's own tools (memory, web_fetch, the user's MCP servers) reach the CLI through
+    // /gw/mcp, authorised for this turn only.
+    const token = await mintTurnToken(this.env.GATEWAY_SECRET, {
+      userId: turn.userId,
+      botId: turn.botId,
+      threadId: turn.threadId,
+      turnId: turn.turnId,
+      exp: Date.now() + TURN_TOKEN_TTL_MS,
+    })
+
     const bridge = new CliBridge(
       (event) => {
         this.append(turn.threadId, turn.turnId, event)
@@ -417,6 +429,14 @@ export class BotAgent extends Agent<Env> {
         text,
         persona: [`You are ${bot.name}.`, bot.role].filter(Boolean).join("\n"),
         resumeCursor: resumeCursorOf(this.ctx.storage, turn.threadId),
+        mcpServers: [
+          {
+            type: "http",
+            name: "kriyabot",
+            url: `http://${GATEWAY_HOST}/gw/mcp`,
+            headers: [{ name: "Authorization", value: `Bearer ${token}` }],
+          },
+        ],
       },
       bridge,
     )

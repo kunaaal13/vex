@@ -13,8 +13,8 @@ Small follow-ups deferred while building, each judged easy to add later. When on
 
 5. **Per-tool allowlist.** A bot gets a whole MCP server on or off (`bot_mcp_servers`). Allow choosing single tools. Where: UserHub schema + `mcpToolDefs`.
 6. **Card reminder.** Unanswered approval cards only expire (24 h, `CARD_TTL_SECONDS`). Add the 4 h push reminder once Web Push exists. Where: `BotAgent.approve`.
-7. **Stricter Codex gating.** Codex runs with `approval_policy = "on-request"` (its auto-review asks only for risky actions), looser than our default "ask before edits". Map per-bot approval levels onto Codex's modes. Where: `@kriyabot/engines/acp-profiles` (`CODEX_CONFIG`) + rules.
-8. **Per-turn gateway token.** Mint a `/gw/mcp` turn token at each CLI turn's start and pass the gateway as an MCP server, so Codex can use memory, `web_fetch` and the user's MCP servers. Where: `BotAgent.runCliTurn`, `acp-client` (`mcpServers`), container egress to the Worker.
+7. **Codex's own tools bypass our cards.** `codex-acp` starts sessions in its "agent" mode (Auto review): Codex's Guardian approves its own shell commands and edits, even `rm -rf` the user asked for, so only Kriyabot's tools (via `/gw/mcp`) reach our approval cards. Tried and not effective in that mode: `[features] guardian_approval = false`, `approvals_reviewer = "user"`, `~/.codex/rules/*.rules` with `decision = "prompt"`. The modes that do ask the user (`read-only`, `workspace-write`) run commands through Codex's bwrap sandbox, which needs user namespaces that local Docker blocks; Cloudflare's VM-based containers may allow it. Next: on a deploy, try `session/set_mode` to `workspace-write`. Where: `@kriyabot/engines/acp-profiles`, `acp-client`.
+8. **Duplicate tool chips for gateway calls.** A Codex call to a Kriyabot tool shows twice: Codex's own `mcp.kriyabot.<tool>` chip and the gateway's chip. Drop ACP tool events whose name starts with `mcp.kriyabot.`. Where: `@kriyabot/engines/acp-events`.
 
 ## Engines and sandbox
 
@@ -31,4 +31,4 @@ Small follow-ups deferred while building, each judged easy to add later. When on
 
 ## Local-dev caveats (not code)
 
-- Colima runs x86 images under emulation without AVX. Claude Code (set aside) crashed and Codex's code-mode host gets `SIGKILL`, so Codex tool execution is untested locally until Colima uses Rosetta (`colima start --vz-rosetta`) or the app is deployed.
+- Colima now runs x86 images through Rosetta (`colima start --vz-rosetta`, Rosetta 2 installed 2026-11-06). Before that, QEMU lacked AVX and Codex's code-mode host was killed (`SIGKILL`).

@@ -6,7 +6,7 @@ import {
   listAcpModels,
   runAcpTurn,
 } from "@kriyabot/engines/acp-client"
-import { type AcpCredentials, acpLaunch } from "@kriyabot/engines/acp-profiles"
+import { type AcpCredentials, acpLaunch, GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
 import { DurableObject } from "cloudflare:workers"
 
 /** Stop an idle container after this long; the next turn starts it again. */
@@ -51,6 +51,9 @@ export class Sandbox extends DurableObject<Env> {
 
       // standard-1: enough for one CLI agent at a time. The DO decides size, not wrangler config.
       container.start({ image, enableInternet: true, instance: "standard-1" })
+
+      // The CLIs reach Kriyabot's tool gateway at http://kriyabot.internal; send it to this Worker.
+      await container.interceptOutboundHttp(`${GATEWAY_HOST}:80`, this.ctx.exports.default)
     }
 
     await container.setInactivityTimeout(IDLE_TIMEOUT_MS)
@@ -101,7 +104,8 @@ export class Sandbox extends DurableObject<Env> {
 
   /** The models a CLI offers for this login, asked of the CLI itself (one throwaway session). */
   async listModels(engineId: string, credentials: AcpCredentials): Promise<AcpModel[]> {
-    const launch = acpLaunch(engineId, credentials)
+    // Its own state dir: a turn may be running Codex at the same time.
+    const launch = acpLaunch(engineId, credentials, "/home/agent/.codex-models")
     const container = await this.container()
     const cwd = "/workspace"
 
