@@ -15,6 +15,14 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     created_at INTEGER NOT NULL
   )`,
   `ALTER TABLE bots ADD COLUMN avatar TEXT NOT NULL DEFAULT 'blue-rectangle'`,
+  // Sealed with the user's derived key; see @kriyabot/vault. AAD is `api_keys:<provider>`.
+  `CREATE TABLE api_keys (
+    provider TEXT PRIMARY KEY,
+    ciphertext BLOB NOT NULL,
+    iv BLOB NOT NULL,
+    last4 TEXT NOT NULL,
+    added_at INTEGER NOT NULL
+  )`,
 ]
 
 export const BotRow = z.object({
@@ -41,3 +49,13 @@ export function toBot(row: BotRow): Bot {
     createdAt: row.created_at,
   }
 }
+
+export const ApiKeyRow = z.object({
+  provider: z.string(),
+  ciphertext: z.instanceof(ArrayBuffer),
+  iv: z.instanceof(ArrayBuffer),
+  last4: z.string(),
+  added_at: z.int(),
+})
+
+export type ApiKeyRow = z.infer<typeof ApiKeyRow>

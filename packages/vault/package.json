@@ -1,0 +1,15 @@
+{
+  "name": "@kriyabot/vault",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./user-key": "./src/user-key.ts",
+    "./sealing": "./src/sealing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsgo --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261106.1"
+  }
+}

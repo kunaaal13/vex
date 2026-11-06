@@ -1,4 +1,9 @@
-import type { Bot, CreateBotInput } from "@kriyabot/protocol/hub-socket"
+import type {
+  ApiKeySummary,
+  Bot,
+  CreateBotInput,
+  SetApiKeyInput,
+} from "@kriyabot/protocol/hub-socket"
 import { useAgent } from "agents/react"
 import {
   createContext,
@@ -12,10 +17,12 @@ import {
 
 /** The bots roster, as every signed-in screen sees it. Only `HubProvider` knows it is a UserHub socket. */
 export interface HubContextValue {
-  state: { bots: Bot[] | null; error: string | null }
+  state: { bots: Bot[] | null; apiKeys: ApiKeySummary[] | null; error: string | null }
   actions: {
     createBot: (input: CreateBotInput) => Promise<Bot>
     deleteBot: (botId: number) => Promise<void>
+    setApiKey: (input: SetApiKeyInput) => Promise<void>
+    removeApiKey: (provider: ApiKeySummary["provider"]) => Promise<void>
   }
 }
 
@@ -24,13 +31,20 @@ const HubContext = createContext<HubContextValue | null>(null)
 /** One UserHub connection shared by the whole signed-in app. */
 export function HubProvider({ userId, children }: { userId: string; children: ReactNode }) {
   const [bots, setBots] = useState<Bot[] | null>(null)
+  const [apiKeys, setApiKeys] = useState<ApiKeySummary[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const hub = useAgent({ agent: "user-hub", name: userId })
 
   const refresh = useCallback(async () => {
     try {
-      setBots(await hub.call<Bot[]>("listBots"))
+      const [nextBots, nextKeys] = await Promise.all([
+        hub.call<Bot[]>("listBots"),
+        hub.call<ApiKeySummary[]>("listApiKeys"),
+      ])
+
+      setBots(nextBots)
+      setApiKeys(nextKeys)
 
       setError(null)
     } catch (cause) {
@@ -62,9 +76,30 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [hub, refresh],
   )
 
+  const setApiKey = useCallback(
+    async (input: SetApiKeyInput) => {
+      await hub.call("setApiKey", [input])
+
+      await refresh()
+    },
+    [hub, refresh],
+  )
+
+  const removeApiKey = useCallback(
+    async (provider: ApiKeySummary["provider"]) => {
+      await hub.call("removeApiKey", [{ provider }])
+
+      await refresh()
+    },
+    [hub, refresh],
+  )
+
   const value = useMemo<HubContextValue>(
-    () => ({ state: { bots, error }, actions: { createBot, deleteBot } }),
-    [bots, error, createBot, deleteBot],
+    () => ({
+      state: { bots, apiKeys, error },
+      actions: { createBot, deleteBot, setApiKey, removeApiKey },
+    }),
+    [bots, apiKeys, error, createBot, deleteBot, setApiKey, removeApiKey],
   )
 
   return <HubContext value={value}>{children}</HubContext>

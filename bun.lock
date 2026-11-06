@@ -22,6 +22,7 @@
         "@kriyabot/engines": "workspace:*",
         "@kriyabot/protocol": "workspace:*",
         "@kriyabot/shared": "workspace:*",
+        "@kriyabot/vault": "workspace:*",
         "@tailwindcss/vite": "^4.1.18",
         "@tanstack/react-devtools": "0.10.14",
         "@tanstack/react-router": "1.170.46",
@@ -110,6 +111,12 @@
     },
     "packages/shared": {
       "name": "@kriyabot/shared",
+    },
+    "packages/vault": {
+      "name": "@kriyabot/vault",
+      "devDependencies": {
+        "@cloudflare/workers-types": "^5.20261106.1",
+      },
     },
   },
   "packages": {
@@ -408,6 +415,8 @@
     "@kriyabot/protocol": ["@kriyabot/protocol@workspace:packages/protocol"],
 
     "@kriyabot/shared": ["@kriyabot/shared@workspace:packages/shared"],
+
+    "@kriyabot/vault": ["@kriyabot/vault@workspace:packages/vault"],
 
     "@kriyabot/web": ["@kriyabot/web@workspace:apps/web"],
 

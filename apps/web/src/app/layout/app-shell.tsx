@@ -88,6 +88,9 @@ export function AppShell({ user }: { user: SessionUser }) {
 
         <div className="grid gap-1 border-t p-2">
           <p className="truncate px-2 text-xs text-muted-foreground max-md:hidden">{user.email}</p>
+          <Button asChild variant="ghost" size="sm">
+            <Link to="/settings">Settings</Link>
+          </Button>
           <Button variant="ghost" size="sm" onClick={() => void onInvite()}>
             Invite
           </Button>

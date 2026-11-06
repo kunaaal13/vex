@@ -33,3 +33,28 @@ export type CreateBotInput = z.infer<typeof CreateBotInput>
 export const DeleteBotInput = z.object({ botId: BotId })
 
 export type DeleteBotInput = z.infer<typeof DeleteBotInput>
+
+/** Providers a user can bring their own API key for. */
+export const ApiKeyProvider = z.enum(["anthropic", "openai", "openrouter", "google"])
+
+export type ApiKeyProvider = z.infer<typeof ApiKeyProvider>
+
+export const SetApiKeyInput = z.object({
+  provider: ApiKeyProvider,
+  key: z.string().trim().min(8).max(500),
+})
+
+export type SetApiKeyInput = z.infer<typeof SetApiKeyInput>
+
+export const RemoveApiKeyInput = z.object({ provider: ApiKeyProvider })
+
+export type RemoveApiKeyInput = z.infer<typeof RemoveApiKeyInput>
+
+/** What the browser may know about a stored key: never the key itself. */
+export const ApiKeySummary = z.object({
+  provider: ApiKeyProvider,
+  last4: z.string(),
+  addedAt: z.int(),
+})
+
+export type ApiKeySummary = z.infer<typeof ApiKeySummary>
