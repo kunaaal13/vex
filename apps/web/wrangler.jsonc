@@ -1,43 +1,39 @@
-/**
- * For more details on how to configure Wrangler, refer to:
- * https://developers.cloudflare.com/workers/wrangler/configuration/
- */
+// Wrangler config: https://developers.cloudflare.com/workers/wrangler/configuration/
+// Bindings and secrets are described in docs/architecture.md §15.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "kriyabot",
+  // you@example.com's account; pinned because the login has more than one.
+  "account_id": "<your-account-id>",
   "compatibility_date": "2026-11-04",
   "compatibility_flags": ["nodejs_compat"],
-  "main": "@tanstack/react-start/server-entry",
-  "observability": {
-    "enabled": true,
-  },
+  // Custom entry: routes /agents/* to the Durable Objects, everything else to TanStack Start.
+  "main": "./server/entry.ts",
+  "observability": { "enabled": true },
   "upload_source_maps": true,
-  /**
-   * Smart Placement
-   * https://developers.cloudflare.com/workers/configuration/smart-placement/#smart-placement
-   */
-  // "placement": {  "mode": "smart" }
-  /**
-   * Bindings
-   * Bindings allow your Worker to interact with resources on the Cloudflare Developer Platform, including
-   * databases, object storage, AI inference, real-time communication and more.
-   * https://developers.cloudflare.com/workers/runtime-apis/bindings/
-   */
-  /**
-   * Environment Variables
-   * https://developers.cloudflare.com/workers/wrangler/configuration/#environment-variables
-   * Note: Use secrets to store sensitive data.
-   * https://developers.cloudflare.com/workers/configuration/secrets/
-   */
-  // "vars": {  "MY_VARIABLE": "production_value" }
-  /**
-   * Static Assets
-   * https://developers.cloudflare.com/workers/static-assets/binding/
-   */
-  // "assets": {  "directory": "./public/",  "binding": "ASSETS" }
-  /**
-   * Service Bindings (communicate between multiple Workers)
-   * https://developers.cloudflare.com/workers/wrangler/configuration/#service-bindings
-   */
-  // "services": [  {   "binding": "MY_SERVICE",   "service": "my-service"  } ]
+
+  "ai": { "binding": "AI", "remote": true },
+
+  // database_id is omitted on purpose: wrangler provisions the database on first deploy.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "kriyabot-core",
+      "migrations_dir": "server/schema/d1/migrations",
+    },
+  ],
+
+  "durable_objects": {
+    "bindings": [
+      { "name": "USER_HUB", "class_name": "UserHub" },
+      { "name": "BOT_AGENT", "class_name": "BotAgent" },
+    ],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserHub", "BotAgent"] }],
+
+  "vars": {
+    "AI_GATEWAY_ID": "kriyabot",
+    "OWNER_EMAIL": "you@example.com",
+  },
+  // Secrets (set with `wrangler secret put`, locally in .dev.vars): BETTER_AUTH_SECRET, BETTER_AUTH_URL
 }

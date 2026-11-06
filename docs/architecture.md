@@ -40,25 +40,26 @@ The schema is the source of truth. Code transforms rows into rows.
   - Swapping engines never changes the projections.
 - **Behavior as data.** Engine profiles, tools, rules and routines are rows. Adding one means inserting a row.
   - Drivers dispatch on `engine_profiles.protocol`: `acp`, `ai-sdk`, or `stream-json` (reserved).
-- **Pure systems, I/O edges.**
-  - `systems/` holds pure functions only. They are tested with fixture rows.
-  - `io/` is the only code that touches the network, the container, MCP, R2 or push.
-  - DO classes stay thin: load rows, call systems, append and persist.
+- **Pure logic, effects at the edges.**
+  - Each domain is a package (§15). Inside it, pure functions and effectful code (network, container, MCP, R2, push) live in separate files; a pure file imports nothing effectful.
+  - DO classes stay thin: load rows, call the pure functions, append and persist.
 - **Hot/cold split.**
   - Rows are small and fixed-shape.
   - Any payload over 12k characters (tool output, files, screenshots) goes to R2. The row keeps a `blob_ref`.
 - **Keys.** Integer or ULID ids, with a per-bot `seq`. The only JSON column is the opaque `payload`.
 
-**Systems:**
+**Pure functions** (home package in brackets):
 
 ```ts
-reduce(p: Projections, e: EventRow): Projections
-decide(rules: RuleRow[], tool: ToolRow, ctx: TurnCtx): "allow" | "ask" | "block"
-buildContext(bot: BotRow, mem: MemoryRow[], tools: ToolRow[], recent: EventRow[]): TurnInput
-shapeResults(events: EventRow[]): EventRow[]      // 12k cap, newest 3 pages, newest 2 images
-loopGuard(recent: EventRow[]): { blocked: boolean; reason?: string }   // 5 identical calls
-dueRoutines(rows: RoutineRow[], now: number): RoutineRow[]
-toAcpArgs(profile: EngineProfileRow, input: TurnInput): { cmd: string; args: string[]; env: Env }
+reduce(p: Projections, e: EventRow): Projections                          // [chat]
+buildContext(bot: BotRow, mem: MemoryRow[], tools: ToolRow[], recent: EventRow[]): TurnInput  // [chat]
+decide(rules: RuleRow[], tool: ToolRow, ctx: TurnCtx): "allow" | "ask" | "block"  // [rules]
+shapeResults(events: EventRow[]): EventRow[]      // [tools] 12k cap, newest 3 pages, newest 2 images
+loopGuard(recent: EventRow[]): { blocked: boolean; reason?: string }   // [tools] 5 identical calls
+dueRoutines(rows: RoutineRow[], now: number): RoutineRow[]              // [routines]
+toAcpArgs(profile: EngineProfileRow, input: TurnInput): { cmd: string; args: string[]; env: Env }  // [engines]
+parseAgentPath(pathname: string): AgentTarget | null                    // [auth]
+ownsInstance(userId: string, target: AgentTarget): boolean              // [auth]
 ```
 
 ## 3. Schema
@@ -223,7 +224,7 @@ A masked card sends the key to `UserHub.setApiKey(provider, key)`. The hub encry
 ```
 1  UI ─WS─► BotAgent.send({threadId, text, clientId}) → append user_msg → reduce → broadcast
 2  input = buildContext(bot, memory, tools, recent)
-3  io/engine-api streams via AI Gateway (key decrypted for this request only)
+3  @kriyabot/engines (api driver) streams via AI Gateway (key decrypted for this request only)
 4  per event: append → reduce → broadcast
      tool call → decide(): allow → run (§7) · ask → card (§8) · block → "blocked by rule"
      loopGuard trips → error event, turn ends
@@ -269,7 +270,7 @@ The gateway runs `decide()` on Kriyabot and MCP tools whatever the CLI mode.
   2. The tool must appear in the bot's `bot_tools`.
   3. `decide(rules, tool, ctx)` returns allow, ask or block.
   4. Dispatch:
-     - `builtin` → systems plus DO calls;
+     - `builtin` → `@kriyabot/tools` functions plus DO calls;
      - `mcp` → `UserHub.callTool` → remote server.
   5. `shapeResults` caps the output. Overflow goes to R2 with a summary returned.
   6. Append `tool_end` to the BotAgent log.
@@ -395,23 +396,28 @@ A routine is skipped while paused, or while its previous run (started under 30 m
 | Kriyabot as an MCP server | `/mcp` via `workers-oauth-provider` with read/act/manage scopes, reusing gateway operations                                                                              |
 | Rooms (multi-bot chat)    | a `rooms` table. Each member turn is a normal turn on a shared thread log                                                                                                |
 | Browser                   | built-in tools via Browser Rendering                                                                                                                                     |
-| Voice                     | an `io/` module for speech-to-text and text-to-speech; events unchanged                                                                                                  |
+| Voice                     | a `@kriyabot/voice` package for speech-to-text and text-to-speech; events unchanged                                                                                      |
 | Self-host                 | a one-click deploy into the user's own Cloudflare account                                                                                                                |
 
 ## 15. Layout
 
 ```
-apps/web/            TanStack Start app + Worker
-  src/               frontend, Feature-Sliced Design layers
+apps/web/                 TanStack Start app + Worker
+  src/                    frontend, Feature-Sliced Design layers
   server/
-    entry.ts         custom server entry: /agents, /gw/mcp, /hooks, email(), DO exports
-    schema/          DDL + zod row types (protocol types derive from here)
-    systems/         pure functions (§2)
-    io/              engine-api, engine-cli, mcp, blobs, push
-    do/              UserHub, BotAgent: load rows → systems → append
-apps/runner/         stateless runner + Dockerfile
-packages/protocol/   EngineEvent, TurnInput, runner messages
-packages/shared/     runtime-agnostic utilities, one subpath export per module (@kriyabot/shared/guards)
+    entry.ts              custom Worker entry: /agents, /gw/mcp, /hooks, email(), DO exports
+    durable-objects/      UserHub, BotAgent: thin; load rows → package functions → append
+apps/runner/              stateless runner + Dockerfile
+packages/                 one package per domain, one subpath export per file
+  protocol/               EngineEvent, TurnInput, client and runner messages (zod)
+  database/               D1 Drizzle schema + migrations, DO SQLite DDL + row types
+  auth/                   Better Auth setup, identify(), access rules
+  chat/                   event log reduce, buildContext, projections
+  engines/                Engine interface, API driver (AI SDK), CLI driver (runner client)
+  tools/                  gateway, built-in tools, shapeResults, loopGuard
+  rules/                  decide(), approval levels
+  routines/               dueRoutines, watch checks
+  shared/                 runtime-agnostic utilities (@kriyabot/shared/guards)
 ```
 
 **Stack:**

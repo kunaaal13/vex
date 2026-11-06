@@ -14,7 +14,9 @@ One Worker runs everything: TanStack Start plus Durable Objects (`UserHub` per u
   - Schemas are the source of truth.
   - Each bot has an append-only `events` log; messages, cards and usage are projections of it.
   - Engines, tools, rules and routines are data rows.
-  - Pure functions live in `systems/`; side effects live only in `io/`.
+  - Domain logic lives in `packages/<domain>` (`auth`, `chat`, `engines`, ...), one subpath export per file. `apps/web/server/` holds only the Worker entry and the Durable Object classes.
+  - Inside a package, pure logic and side effects live in separate files; a pure file imports nothing that does I/O.
+- **Naming:** folders and files are named after the domain they serve (`auth/`, `durable-objects/`, `access.ts`).
 - **Frontend structure:** Feature-Sliced Design layers.
 - **Tooling:** use `bun` / `bunx` for every install and script.
   - Type checking: tsgo (`@typescript/native-preview`).
