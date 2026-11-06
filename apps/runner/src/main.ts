@@ -5,7 +5,7 @@
  *   bun run runner pair <token> [--url http://localhost:3000] [--name "My Mac"]
  *   bun run runner [--root ~/kriyabot-workspace]
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, hostname } from "node:os"
 import { dirname, join } from "node:path"
 
@@ -23,6 +23,27 @@ const DEFAULT_ROOT = join(homedir(), "kriyabot-workspace")
 const ADAPTERS: Record<RunnerEngine, string> = {
   codex: "codex-acp",
   "claude-code": "claude-agent-acp",
+}
+
+/**
+ * Where each CLI looks for project skills in its working folder. Project skills, so the user's own
+ * `~/.codex` and `~/.claude` skills stay as they are.
+ */
+const SKILLS_DIRS: Record<RunnerEngine, string> = {
+  codex: ".agents/skills",
+  "claude-code": ".claude/skills",
+}
+
+/** Writes the bot's skills into its folder, replacing the last turn's (Kriyabot owns this dir). */
+function writeSkills(engine: RunnerEngine, cwd: string, skills: RunnerTurn["skills"]): void {
+  const dir = join(cwd, SKILLS_DIRS[engine])
+
+  rmSync(dir, { recursive: true, force: true })
+
+  for (const skill of skills) {
+    mkdirSync(join(dir, skill.name), { recursive: true })
+    writeFileSync(join(dir, skill.name, "SKILL.md"), skill.markdown)
+  }
 }
 
 const Config = z.object({
@@ -177,6 +198,8 @@ function connect(config: Config, root: string, attempt = 0): void {
     console.log(`Turn ${turnId.slice(0, 8)}: ${turn.engineId} in ${cwd}`)
 
     try {
+      mkdirSync(cwd, { recursive: true })
+      writeSkills(turn.engineId, cwd, turn.skills)
       spawned = spawnAdapter(turn.engineId, cwd)
 
       const bridge: AcpBridge = {

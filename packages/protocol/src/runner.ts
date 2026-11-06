@@ -32,6 +32,10 @@ export const RunnerTurn = z.object({
   transcript: z.string(),
   resumeCursor: z.string().nullable(),
   mcpServers: z.array(McpServer),
+  /** The bot's skills as `SKILL.md` files; the runner writes them as project skills in `folder`. */
+  skills: z
+    .array(z.object({ name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/), markdown: z.string() }))
+    .default([]),
 })
 
 export type RunnerTurn = z.infer<typeof RunnerTurn>

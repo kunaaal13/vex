@@ -1227,6 +1227,10 @@ export class BotAgent extends Agent<Env> {
       resumeCursor !== null && personaHashOf(this.ctx.storage, turn.threadId) !== personaHash
 
     const shared = {
+      skills: [...turn.skills.values()].map((skill) => ({
+        name: skill.name,
+        markdown: toSkillMd(skill),
+      })),
       model: bot.model,
       text: stale ? withChangedInstructions(persona, text) : text,
       persona,
@@ -1266,10 +1270,6 @@ export class BotAgent extends Agent<Env> {
               engineId: profile.id,
               credentials: await hub.credentialsFor(profile.id),
               cwd: `/workspace/${turn.botId}`,
-              skills: [...turn.skills.values()].map((skill) => ({
-                name: skill.name,
-                markdown: toSkillMd(skill),
-              })),
               mcpServers: gateway(`http://${GATEWAY_HOST}/gw/mcp`),
             },
             bridge,

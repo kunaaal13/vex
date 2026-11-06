@@ -377,7 +377,8 @@ A bot whose CLI engine has `bots.runner_id` set runs its turns on the user's own
 - **Logins:** the runner uses the computer's own CLI logins (`~/.codex`, Claude's Keychain entry). Kriyabot never sees or stores them.
 - **MCP:** the bot's tools reach the gateway at `${BETTER_AUTH_URL}/gw/mcp`, so the runner needs to reach the app's public URL.
 - **Models:** when a CLI engine has no sandbox login, the hub asks an online runner for its model list.
-- **Not yet:** skills are not written into the runner's folder; the runner has no auto-update.
+- **Skills:** each turn, the runner rewrites the bot's skills as project skills in its folder (`.agents/skills` for Codex, `.claude/skills` for Claude Code). The CLIs also load the computer's own global skills; Kriyabot leaves those as they are.
+- **Not yet:** the runner has no auto-update.
 
 ## 10. Sandbox lifecycle and recovery
 
@@ -437,16 +438,16 @@ A routine is skipped while paused, or while its previous run is still going. Rou
 
 ## 14. Extension points
 
-| Want                      | Add                                                                                                   |
-| ------------------------- | ----------------------------------------------------------------------------------------------------- |
-| New CLI engine            | an `engine_profiles` row plus its binary in the image                                                 |
-| New API provider          | an `engine_profiles` row (`protocol: ai-sdk`) plus a key                                              |
-| Local runner (Mac/VPS)    | built (§9 Local runner). Next: skills in the runner folder, a packaged binary, more engines (Cursor). |
-| Kriyabot as an MCP server | `/mcp` via `workers-oauth-provider` with read/act/manage scopes, reusing gateway operations           |
-| Rooms (multi-bot chat)    | a `rooms` table. Each member turn is a normal turn on a shared thread log                             |
-| Browser                   | built-in tools via Browser Rendering                                                                  |
-| Voice                     | a `@kriyabot/voice` package for speech-to-text and text-to-speech; events unchanged                   |
-| Self-host                 | a one-click deploy into the user's own Cloudflare account                                             |
+| Want                      | Add                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------- |
+| New CLI engine            | an `engine_profiles` row plus its binary in the image                                       |
+| New API provider          | an `engine_profiles` row (`protocol: ai-sdk`) plus a key                                    |
+| Local runner (Mac/VPS)    | built (§9 Local runner). Next: a packaged binary, more engines (Cursor).                    |
+| Kriyabot as an MCP server | `/mcp` via `workers-oauth-provider` with read/act/manage scopes, reusing gateway operations |
+| Rooms (multi-bot chat)    | a `rooms` table. Each member turn is a normal turn on a shared thread log                   |
+| Browser                   | built-in tools via Browser Rendering                                                        |
+| Voice                     | a `@kriyabot/voice` package for speech-to-text and text-to-speech; events unchanged         |
+| Self-host                 | a one-click deploy into the user's own Cloudflare account                                   |
 
 ## 15. Layout
 
