@@ -9,7 +9,8 @@
     "./builtin-catalog": "./src/builtin-catalog.ts",
     "./builtin-tools": "./src/builtin-tools.ts",
     "./memory-store": "./src/memory-store.ts",
-    "./web-fetch": "./src/web-fetch.ts"
+    "./web-fetch": "./src/web-fetch.ts",
+    "./mcp-gateway": "./src/mcp-gateway.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

@@ -35,6 +35,7 @@ import { decide } from "@kriyabot/rules/decide"
 import { BUILTIN_TOOLS, MEMORY_FILE } from "@kriyabot/tools/builtin-catalog"
 import { runBuiltin } from "@kriyabot/tools/builtin-tools"
 import { callFingerprint, isRunaway } from "@kriyabot/tools/loop-guard"
+import { handleGatewayMessage } from "@kriyabot/tools/mcp-gateway"
 import { readMemory } from "@kriyabot/tools/memory-store"
 import { getAgentByName, Agent, callable } from "agents"
 
@@ -71,6 +72,9 @@ interface TurnTools {
 export class BotAgent extends Agent<Env> {
   /** Approval cards a running turn is waiting on, by card id. Lost on restart; see `onStart`. */
   private readonly waiting = new Map<string, (decision: CardDecision) => void>()
+
+  /** Turns running right now, by turn id: the gateway serves tools only to these. */
+  private readonly running = new Map<number, TurnTools>()
 
   override onStart(): void {
     applyMigrations(this.ctx.storage, BOT_AGENT_MIGRATIONS)
@@ -128,6 +132,43 @@ export class BotAgent extends Agent<Env> {
     this.ctx.waitUntil(this.runTurn(threadId, turnId))
 
     return { turnId }
+  }
+
+  /**
+   * One MCP JSON-RPC message from `/gw/mcp`, for a turn the caller's token names. The entry has
+   * verified the token; the turn must still be running here. Returns the JSON response, or null
+   * for a notification. DO RPC only.
+   */
+  async gatewayRequest(turnId: number, body: string): Promise<string | null> {
+    const turn = this.running.get(turnId)
+
+    if (!turn) {
+      return JSON.stringify({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32_000, message: "That turn is not running" },
+      })
+    }
+
+    let message: unknown
+
+    try {
+      message = JSON.parse(body)
+    } catch {
+      return JSON.stringify({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32_700, message: "Parse error" },
+      })
+    }
+
+    const response = await handleGatewayMessage(message, {
+      tools: [...turn.defs.values()],
+      callTool: (name, args) =>
+        this.runTool(turn, { callId: `gw-${crypto.randomUUID()}`, name, input: args }),
+    })
+
+    return response ? JSON.stringify(response) : null
   }
 
   /** Settles an open approval card. `always` also saves an allow rule for the tool's action class. */
@@ -338,6 +379,8 @@ export class BotAgent extends Agent<Env> {
         declined: new Set(),
       }
 
+      this.running.set(turnId, turn)
+
       const stream = runEngine(
         profile,
         { ai: this.env.AI, gatewayId: this.env.AI_GATEWAY_ID },
@@ -368,6 +411,7 @@ export class BotAgent extends Agent<Env> {
 
       this.append(threadId, turnId, { type: "error", message })
     } finally {
+      this.running.delete(turnId)
       endTurn(this.ctx.storage, turnId, outcome, Date.now())
     }
   }

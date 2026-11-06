@@ -288,6 +288,7 @@ The gateway runs `decide()` on Kriyabot and MCP tools whatever the CLI mode.
      - `mcp` → `UserHub.callTool` → remote server.
   5. `shapeResults` caps the output. Overflow goes to R2 with a summary returned.
   6. Append `tool_end` to the BotAgent log.
+- **`/gw/mcp` today:** stateless Streamable HTTP, JSON responses only (`initialize`, `ping`, `tools/list`, `tools/call`). The entry verifies the turn token and calls `BotAgent.gatewayRequest(turnId, body)`; it serves only a turn that is still running, with that turn's tool rows, through the same `runTool` (log, loop guard, `decide()`, cards). Gateway calls appear in the chat like any other tool call.
 - **Built-in tools:**
   - `memory_read` / `memory_write`
   - `message_bot`

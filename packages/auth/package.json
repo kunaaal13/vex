@@ -7,7 +7,8 @@
     "./better-auth": "./src/better-auth.ts",
     "./invites": "./src/invites.ts",
     "./session": "./src/session.ts",
-    "./sign-up-policy": "./src/sign-up-policy.ts"
+    "./sign-up-policy": "./src/sign-up-policy.ts",
+    "./turn-token": "./src/turn-token.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"
