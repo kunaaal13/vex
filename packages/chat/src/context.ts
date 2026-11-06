@@ -1,3 +1,4 @@
+import type { EventRecord } from "@kriyabot/protocol/event-log"
 import type { TurnInput, TurnMessage } from "@kriyabot/protocol/turn-input"
 
 import type { ChatMessage } from "./messages"
@@ -11,22 +12,80 @@ export interface BotPersona {
 /** How many prior messages a turn sees. */
 export const CONTEXT_MESSAGES = 40
 
+/** Caps on how much of a past tool call's input and output goes back into the prompt. */
+const NOTE_INPUT_CHARS = 300
+const NOTE_OUTPUT_CHARS = 600
+
+/** An earlier tool call, as the bot is reminded of it. `seq` is its `tool_start`. */
+export interface ToolNote {
+  seq: number
+  text: string
+}
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text)
+
+const asText = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value ?? {}))
+
+/** A thread's finished tool calls (`tool_start` + `tool_end` records) as one-line notes. */
+export function toolNotes(records: readonly EventRecord[]): ToolNote[] {
+  const ends = new Map<string, { ok: boolean; output: unknown }>()
+
+  for (const { event } of records) {
+    if (event.type === "tool_end") ends.set(event.callId, { ok: event.ok, output: event.output })
+  }
+
+  return records.flatMap(({ event, seq }) => {
+    const end = event.type === "tool_start" ? ends.get(event.callId) : undefined
+
+    if (event.type !== "tool_start" || !end) return []
+
+    const input = clip(asText(event.input), NOTE_INPUT_CHARS)
+    const output = clip(asText(end.output), NOTE_OUTPUT_CHARS)
+
+    return [
+      { seq, text: `[tool ${event.name}(${input}) → ${end.ok ? "ok" : "failed"}: ${output}]` },
+    ]
+  })
+}
+
+/** Options for `buildContext`. */
+export interface ContextOptions {
+  /** How many messages (tool notes count as part of their reply) the turn sees. */
+  limit?: number
+  /** The bot's MEMORY.md, if it wrote one. */
+  memory?: string | null
+  /** Earlier tool calls in this thread, folded into the replies around them. */
+  tools?: readonly ToolNote[]
+}
+
 /**
  * The engine input for the turn that answers the thread's last user message. Failed and
- * still-streaming replies are left out.
+ * still-streaming replies are left out; tool calls join the assistant reply they belong to.
  */
 export function buildContext(
   bot: BotPersona,
   history: readonly ChatMessage[],
   now: Date,
-  limit: number = CONTEXT_MESSAGES,
-  /** The bot's MEMORY.md, if it wrote one. */
-  memory: string | null = null,
+  { limit = CONTEXT_MESSAGES, memory = null, tools = [] }: ContextOptions = {},
 ): TurnInput | null {
-  const messages: TurnMessage[] = history
-    .filter((message) => message.status === "done")
-    .slice(-limit)
-    .map((message) => ({ role: message.role, content: message.text }))
+  const entries = [
+    ...history
+      .filter((message) => message.status === "done")
+      .map((message) => ({ seq: message.firstSeq, role: message.role, content: message.text })),
+    ...tools.map((note) => ({ seq: note.seq, role: "assistant" as const, content: note.text })),
+  ].toSorted((a, b) => a.seq - b.seq)
+
+  // One message per run of the same role: a reply split by tool calls reads as one reply.
+  const merged = entries.reduce<TurnMessage[]>((out, entry) => {
+    const last = out.at(-1)
+
+    if (last?.role === entry.role) last.content = `${last.content}\n\n${entry.content}`
+    else out.push({ role: entry.role, content: entry.content })
+
+    return out
+  }, [])
+
+  const messages = merged.slice(-limit)
 
   if (messages.at(-1)?.role !== "user") return null
 

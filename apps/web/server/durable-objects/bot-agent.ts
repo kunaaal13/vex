@@ -1,6 +1,6 @@
 import { parseBotAgentName } from "@kriyabot/auth/access"
 import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@kriyabot/auth/turn-token"
-import { buildContext, transcriptForCli } from "@kriyabot/chat/context"
+import { buildContext, toolNotes, transcriptForCli } from "@kriyabot/chat/context"
 import {
   appendEvent,
   cardById,
@@ -17,6 +17,7 @@ import {
   startTurn,
   threadExists,
   threadMessages,
+  threadToolEvents,
   turnOfClientId,
 } from "@kriyabot/chat/event-store"
 import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
@@ -518,13 +519,10 @@ export class BotAgent extends Agent<Env> {
         ...ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId))),
       ]
 
-      const input = buildContext(
-        bot,
-        threadMessages(this.ctx.storage, threadId),
-        new Date(),
-        undefined,
-        readMemory(this.ctx.storage, MEMORY_FILE)?.body ?? null,
-      )
+      const input = buildContext(bot, threadMessages(this.ctx.storage, threadId), new Date(), {
+        memory: readMemory(this.ctx.storage, MEMORY_FILE)?.body ?? null,
+        tools: toolNotes(threadToolEvents(this.ctx.storage, threadId)),
+      })
 
       if (!input) throw new Error("Nothing to answer in this thread")
 
