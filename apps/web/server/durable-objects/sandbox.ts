@@ -35,15 +35,13 @@ export interface SandboxTurnResult extends AcpTurnResult {
   refreshed: { path: string; content: string }[]
 }
 
-/** A device-code sign-in in progress: the CLI waits in the container until the user finishes. */
+/** A device-code sign-in in progress, kept in storage: the CLI waits in the container meanwhile. */
 interface PendingLogin {
   engineId: string
   prompt: DeviceLogin
-  status: EngineLoginStatus
-  /** The login file the CLI wrote, held until the hub collects and seals it. */
-  loginFile: string | null
-  process: ExecProcess
 }
+
+const LOGIN_KEY = "pending-login"
 
 /** Where a device-code sign-in writes its login, apart from the turns' state dir. */
 const LOGIN_HOME = "/home/agent/.codex-login"
@@ -56,7 +54,9 @@ const encoder = new TextEncoder()
  * run. Reached only over DO RPC from the user's UserHub and BotAgents, never from a browser.
  */
 export class Sandbox extends DurableObject<Env> {
-  private login: PendingLogin | null = null
+  /** The sign-in CLI, while this object has stayed in memory since starting it. */
+  private loginProcess: ExecProcess | null = null
+  private loginFailure: string | null = null
 
   /** The container, started if needed. The CLIs need the internet to reach their vendors. */
   private async container(): Promise<Container> {
@@ -126,15 +126,19 @@ export class Sandbox extends DurableObject<Env> {
 
   /**
    * Starts the CLI's own device-code sign-in and returns its link and code. The CLI keeps waiting
-   * in the container; `loginStatus` reports when the user finished.
+   * in the container; `collectLogin` reports when the user finished. The pending sign-in is kept in
+   * storage, so it survives this object being evicted while the user signs in.
    */
   async startLogin(engineId: string): Promise<DeviceLogin> {
-    if (this.login?.status.state === "pending" && this.login.prompt.expiresAt > Date.now()) {
-      return this.login.prompt
+    const pending = await this.pendingLogin()
+
+    if (pending && pending.engineId === engineId && pending.prompt.expiresAt > Date.now()) {
+      return pending.prompt
     }
 
-    this.login?.process.kill()
-    this.login = null
+    this.loginProcess?.kill()
+    this.loginProcess = null
+    this.loginFailure = null
 
     const container = await this.container()
 
@@ -164,17 +168,11 @@ export class Sandbox extends DurableObject<Env> {
       prompt = parseDeviceLogin(output, Date.now())
     }
 
-    const login: PendingLogin = {
-      engineId,
-      prompt,
-      status: { state: "pending" },
-      loginFile: null,
-      process,
-    }
+    await this.ctx.storage.put(LOGIN_KEY, { engineId, prompt } satisfies PendingLogin)
+    this.loginProcess = process
 
-    this.login = login
-
-    // Drain the rest of the output, then pick up the login file once the CLI exits.
+    // While this object stays in memory, a failed exit is reported right away. Success is read
+    // from the login file, which also works after an eviction.
     void (async () => {
       while (!(await reader.read()).done) {
         // The CLI prints nothing we need after the code.
@@ -182,20 +180,8 @@ export class Sandbox extends DurableObject<Env> {
 
       const exitCode = await process.exitCode
 
-      if (this.login !== login) return
-
-      if (exitCode !== 0) {
-        login.status = { state: "failed", error: "Sign-in was cancelled or the code expired" }
-
-        return
-      }
-
-      try {
-        login.loginFile = await this.run(["cat", `${LOGIN_HOME}/auth.json`])
-        await this.run(["rm", "-rf", LOGIN_HOME])
-        login.status = { state: "done" }
-      } catch {
-        login.status = { state: "failed", error: "The CLI finished but wrote no login" }
+      if (this.loginProcess === process && exitCode !== 0) {
+        this.loginFailure = "Sign-in was cancelled or the code expired"
       }
     })()
 
@@ -203,22 +189,45 @@ export class Sandbox extends DurableObject<Env> {
   }
 
   /**
-   * Where the sign-in stands. Once it is done, hands the login file over exactly once, for the
-   * hub to seal; the sandbox keeps no copy.
+   * Where the sign-in stands. Once the CLI has written its login, hands the file over exactly once
+   * for the hub to seal, and deletes it from the container.
    */
   async collectLogin(): Promise<{ status: EngineLoginStatus; loginFile: string | null }> {
-    const login = this.login
+    const pending = await this.pendingLogin()
 
-    if (!login) return { status: { state: "none" }, loginFile: null }
+    if (!pending) return { status: { state: "none" }, loginFile: null }
 
-    if (login.status.state === "pending" && login.prompt.expiresAt < Date.now()) {
-      login.process.kill()
-      login.status = { state: "failed", error: "The code expired; start again" }
+    const loginFile = await this.run(["cat", `${LOGIN_HOME}/auth.json`]).catch(() => null)
+
+    if (loginFile) {
+      await this.run(["rm", "-rf", LOGIN_HOME])
+      await this.endLogin()
+
+      return { status: { state: "done" }, loginFile }
     }
 
-    if (login.status.state !== "pending") this.login = null
+    const failure =
+      this.loginFailure ??
+      (pending.prompt.expiresAt < Date.now() ? "The code expired; start again" : null)
 
-    return { status: login.status, loginFile: login.loginFile }
+    if (failure) {
+      this.loginProcess?.kill()
+      await this.endLogin()
+
+      return { status: { state: "failed", error: failure }, loginFile: null }
+    }
+
+    return { status: { state: "pending" }, loginFile: null }
+  }
+
+  private async pendingLogin(): Promise<PendingLogin | null> {
+    return (await this.ctx.storage.get<PendingLogin>(LOGIN_KEY)) ?? null
+  }
+
+  private async endLogin(): Promise<void> {
+    this.loginProcess = null
+    this.loginFailure = null
+    await this.ctx.storage.delete(LOGIN_KEY)
   }
 
   /** The models a CLI offers for this login, asked of the CLI itself (one throwaway session). */

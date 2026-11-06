@@ -9,10 +9,9 @@ Small follow-ups deferred while building, each judged easy to add later. When on
 
 ## Engines and sandbox
 
-3. **Login survives DO eviction.** A device-code sign-in lives in the Sandbox DO's memory; the UI's 3 s poll keeps the DO awake, but if it is evicted mid-sign-in the user starts again. Persist the pending login if this bites. Where: `Sandbox.startLogin`.
-4. **Smaller instance.** The sandbox runs on `standard-1` (4 GiB). Measure whether `basic` (1 GiB, ~¼ the memory cost) fits. Where: `Sandbox.container()`.
-5. **Egress allowlist.** The sandbox can reach the whole internet; a prompt injection could exfiltrate the CLI's login. Allow only vendor domains (`interceptOutboundHttp` / outbound rules). Where: Sandbox DO.
-6. **Key rotation.** Rotating `MASTER_KEY` makes every sealed secret unreadable. Add a re-seal migration (decrypt with old, seal with new). Where: `@kriyabot/vault`, UserHub.
+3. **Smaller instance.** The sandbox runs on `standard-1` (4 GiB). Measure whether `basic` (1 GiB, ~¼ the memory cost) fits. Where: `Sandbox.container()`.
+4. **Egress allowlist.** The sandbox can reach the whole internet; a prompt injection could exfiltrate the CLI's login. Allow only vendor domains (`interceptOutboundHttp` / outbound rules). Where: Sandbox DO.
+5. **Key rotation.** Rotating `MASTER_KEY` makes every sealed secret unreadable. Add a re-seal migration (decrypt with old, seal with new). Where: `@kriyabot/vault`, UserHub.
 
 ## Local-dev caveats (not code)
 

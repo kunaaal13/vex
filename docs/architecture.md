@@ -212,7 +212,8 @@ Settings "Sign in to Codex" → UserHub.startEngineLogin → Sandbox.startLogin
   ─► runs `codex login --device-auth` in the container (CODEX_HOME=~/.codex-login)
   ─► returns the CLI's link + one-time code; the user signs in to ChatGPT in their own browser
 UI polls UserHub.engineLoginStatus every 3 s → Sandbox.collectLogin
-  ─► once the CLI exits 0: hands over ~/.codex-login/auth.json once, deletes it in the container
+  ─► the pending sign-in lives in Sandbox storage, so it survives the DO being evicted
+  ─► once the CLI has written ~/.codex-login/auth.json: hands it over once, deletes it in the container
   ─► hub seals it as "codex-auth" with the user key (§12), same as a pasted key
 fallback: paste ~/.codex/auth.json from `codex login` on the user's own machine
 expired login: a 401/unauthorized from the CLI becomes "Sign in again in Settings"
