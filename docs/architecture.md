@@ -458,7 +458,7 @@ packages/                 one package per domain, one subpath export per file
 - `MASTER_KEY`
 - `GATEWAY_SECRET`
 - `BETTER_AUTH_SECRET`
-- `VAPID_PUBLIC`, `VAPID_PRIVATE`
+- `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`
 
 ## 16. Build phases
 
