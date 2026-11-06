@@ -26,6 +26,18 @@ const VENDOR_MODELS: Record<
  * (`vendorKey: "request"`), so the gateway never pays for them.
  */
 export function languageModelFor(profile: EngineProfile, deps: EngineDeps, request: EngineRequest) {
+  return modelFor(profile, deps, request)
+}
+
+/** Which model to call and with whose key: the part of a request `modelFor` needs. */
+export interface ModelChoice {
+  model: string
+  apiKey?: string
+  metadata?: Record<string, string>
+}
+
+/** The AI SDK model for one call (a turn or a one-off like a chat title). */
+export function modelFor(profile: EngineProfile, deps: EngineDeps, request: ModelChoice) {
   const ai = createAI({ binding: deps.ai, ...(deps.gatewayId ? { id: deps.gatewayId } : {}) })
   const metadata = request.metadata ? { metadata: request.metadata } : {}
 

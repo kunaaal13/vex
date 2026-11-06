@@ -14,7 +14,9 @@
     "./acp-client": "./src/acp-client.ts",
     "./acp-profiles": "./src/acp-profiles.ts",
     "./model-groups": "./src/model-groups.ts",
-    "./cli-login": "./src/cli-login.ts"
+    "./cli-login": "./src/cli-login.ts",
+    "./chat-titles": "./src/chat-titles.ts",
+    "./title-gen": "./src/title-gen.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

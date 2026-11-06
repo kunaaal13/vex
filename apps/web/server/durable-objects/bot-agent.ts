@@ -23,6 +23,8 @@ import {
   archiveThread,
   titleFromFirstMessage,
   backfillThreadTitles,
+  firstExchangeToName,
+  setModelTitle,
   threadToolEvents,
   turnOfClientId,
 } from "@kriyabot/chat/event-store"
@@ -32,8 +34,10 @@ import type { AcpBridge } from "@kriyabot/engines/acp-client"
 import { EFFECT_OF_KIND, isAuthFailure, type PermissionAsk } from "@kriyabot/engines/acp-events"
 import { GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
 import { type EngineProfile, engineById } from "@kriyabot/engines/catalog"
+import { cleanTitle, titlePrompt } from "@kriyabot/engines/chat-titles"
 import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import { runEngine } from "@kriyabot/engines/run-engine"
+import { generateTitle } from "@kriyabot/engines/title-gen"
 import { approvalNotice } from "@kriyabot/notify/push-messages"
 import {
   AnswerInput,
@@ -188,6 +192,25 @@ export class BotAgent extends Agent<Env> {
     if (listThreads(this.ctx.storage).length === 0) createThread(this.ctx.storage, Date.now())
 
     this.publishThreads()
+  }
+
+  /** After a chat's first reply, a small model names it. Best effort: a failure keeps the old title. */
+  private async nameThread(threadId: number): Promise<void> {
+    const exchange = firstExchangeToName(this.ctx.storage, threadId)
+
+    if (!exchange) return
+
+    try {
+      const raw = await generateTitle(
+        { ai: this.env.AI, gatewayId: this.env.AI_GATEWAY_ID },
+        titlePrompt(exchange.user, exchange.reply),
+      )
+      const title = cleanTitle(raw)
+
+      if (title && setModelTitle(this.ctx.storage, threadId, title)) this.publishThreads()
+    } catch {
+      // Titles are cosmetic; the first-message title stays.
+    }
   }
 
   private publishThreads(): void {
@@ -682,6 +705,8 @@ export class BotAgent extends Agent<Env> {
     } finally {
       this.running.delete(turnId)
       endTurn(this.ctx.storage, turnId, outcome, Date.now())
+
+      if (outcome === "done") this.ctx.waitUntil(this.nameThread(threadId))
     }
   }
 }

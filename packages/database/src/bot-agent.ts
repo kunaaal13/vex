@@ -70,6 +70,9 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   )`,
   // The CLI engine's own session id for a thread (a Codex session), so turns resume it.
   `ALTER TABLE threads ADD COLUMN resume_cursor TEXT`,
+  // Where a chat's title came from: 'auto' (first message), 'model' (named after the first reply)
+  // or 'user' (renamed). Only an 'auto' title is replaced by a model's.
+  `ALTER TABLE threads ADD COLUMN title_source TEXT`,
 ]
 
 export const ThreadRow = z.object({

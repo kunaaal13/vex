@@ -341,7 +341,11 @@ export function createThread(
 }
 
 export function renameThread(storage: DurableObjectStorage, threadId: number, title: string): void {
-  storage.sql.exec("UPDATE threads SET title = ? WHERE id = ?", title, threadId)
+  storage.sql.exec(
+    "UPDATE threads SET title = ?, title_source = 'user' WHERE id = ?",
+    title,
+    threadId,
+  )
 }
 
 export function archiveThread(storage: DurableObjectStorage, threadId: number): void {
@@ -363,8 +367,11 @@ export function titleFromFirstMessage(
   if (!title) return false
 
   return (
-    storage.sql.exec("UPDATE threads SET title = ? WHERE id = ? AND title IS NULL", title, threadId)
-      .rowsWritten > 0
+    storage.sql.exec(
+      "UPDATE threads SET title = ?, title_source = 'auto' WHERE id = ? AND title IS NULL",
+      title,
+      threadId,
+    ).rowsWritten > 0
   )
 }
 
@@ -383,4 +390,44 @@ export function backfillThreadTitles(storage: DurableObjectStorage): void {
       titleFromFirstMessage(storage, row.id, row.first_text)
     }
   }
+}
+
+/**
+ * A chat's first exchange, when it still carries an automatic title and holds only that one user
+ * message: the moment to name it properly. Null otherwise.
+ */
+export function firstExchangeToName(
+  storage: DurableObjectStorage,
+  threadId: number,
+): { user: string; reply: string } | null {
+  const [thread] = storage.sql
+    .exec("SELECT title_source FROM threads WHERE id = ?", threadId)
+    .toArray()
+
+  if (!thread || (thread.title_source !== null && thread.title_source !== "auto")) return null
+
+  const messages = threadMessages(storage, threadId).filter((message) => message.status === "done")
+  const users = messages.filter((message) => message.role === "user")
+  const [user] = users
+  // A reply split by tool calls is several bubbles of one turn: join them.
+  const reply = messages
+    .filter((message) => message.role === "assistant" && message.turnId === user?.turnId)
+    .map((message) => message.text)
+    .join("\n\n")
+
+  if (users.length !== 1 || !user || !reply) return null
+
+  return { user: user.text, reply }
+}
+
+/** Sets a model-written title unless the user renamed the chat meanwhile. Returns whether it did. */
+export function setModelTitle(storage: DurableObjectStorage, threadId: number, title: string) {
+  return (
+    storage.sql.exec(
+      `UPDATE threads SET title = ?, title_source = 'model'
+        WHERE id = ? AND COALESCE(title_source, 'auto') = 'auto'`,
+      title,
+      threadId,
+    ).rowsWritten > 0
+  )
 }
