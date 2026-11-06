@@ -21,7 +21,7 @@ export interface AcpTurn {
   model: string
   /** The user's message for this turn. */
   text: string
-  /** Prepended to the first prompt of a new session: CLI agents have no system prompt slot. */
+  /** The bot's persona: the session's system prompt, or the first prompt's preamble if the agent has no slot. */
   persona: string
   /** Earlier messages as text, replayed into a new session when the old one cannot be loaded. */
   transcript: string
@@ -66,6 +66,12 @@ export async function runAcpTurn(
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
     })
 
+    // Agents that take a system prompt get the persona there (and again on load, so edits apply to
+    // a resumed session); others get it prepended to the first prompt of a new session.
+    const promptSlot = SystemPromptSlot.safeParse(init.agentCapabilities).success
+    const systemPrompt = promptSlot
+      ? { mode: "append" as const, content: [{ type: "text" as const, text: turn.persona }] }
+      : undefined
     let sessionId: string | null = null
 
     if (turn.resumeCursor && init.agentCapabilities?.loadSession) {
@@ -76,6 +82,7 @@ export async function runAcpTurn(
           sessionId: turn.resumeCursor,
           cwd: turn.cwd,
           mcpServers: turn.mcpServers,
+          ...(systemPrompt ? { systemPrompt } : {}),
         })
         sessionId = turn.resumeCursor
       } catch {
@@ -88,7 +95,11 @@ export async function runAcpTurn(
     const resumed = sessionId !== null
 
     sessionId ??= (
-      await context.request("session/new", { cwd: turn.cwd, mcpServers: turn.mcpServers })
+      await context.request("session/new", {
+        cwd: turn.cwd,
+        mcpServers: turn.mcpServers,
+        ...(systemPrompt ? { systemPrompt } : {}),
+      })
     ).sessionId
 
     if (turn.model && turn.model !== "default") {
@@ -101,7 +112,8 @@ export async function runAcpTurn(
     const earlier = turn.transcript
       ? `\n\nEarlier in this conversation (your previous session was lost):\n${turn.transcript}`
       : ""
-    const text = resumed ? turn.text : `${turn.persona}${earlier}\n\n${turn.text}`
+    const preamble = promptSlot ? earlier.trimStart() : `${turn.persona}${earlier}`
+    const text = resumed || !preamble ? turn.text : `${preamble}\n\n${turn.text}`
     const response = await context.request("session/prompt", {
       sessionId,
       prompt: [{ type: "text", text }],
@@ -110,6 +122,11 @@ export async function runAcpTurn(
     return { resumeCursor: sessionId, stopReason: response.stopReason, resumed }
   })
 }
+
+/** `agentCapabilities.sessionCapabilities.systemPrompt` (newer than the SDK's types). */
+const SystemPromptSlot = z.object({
+  sessionCapabilities: z.object({ systemPrompt: z.object({}).loose() }),
+})
 
 /** A model the CLI offers for this login, as `session/new` reports it. */
 export interface AcpModel {
