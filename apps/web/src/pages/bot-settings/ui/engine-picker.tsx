@@ -15,6 +15,7 @@ import {
   CommandList,
 } from "@/shared/ui/command"
 import { Input } from "@/shared/ui/input"
+import { Label } from "@/shared/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 
@@ -43,12 +44,11 @@ function ModelCombobox({
         <PopoverTrigger asChild>
           <Button
             variant="outline"
-            size="sm"
             aria-haspopup="listbox"
             aria-label="Model"
             aria-expanded={open}
             disabled={list.status === "loading"}
-            className="w-48 justify-between font-normal"
+            className="min-w-0 flex-1 justify-between font-normal"
           >
             <span className="truncate">
               {list.status === "loading"
@@ -58,7 +58,7 @@ function ModelCombobox({
             <ChevronsUpDownIcon className="opacity-50" />
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="w-72 p-0" align="end">
+        <PopoverContent className="w-(--radix-popover-trigger-width) min-w-72 p-0" align="start">
           <Command>
             <CommandInput placeholder="Search models…" />
             <CommandList>
@@ -90,7 +90,7 @@ function ModelCombobox({
 
       {located && located.group.levels.length > 0 ? (
         <Select value={value} onValueChange={onChange}>
-          <SelectTrigger size="sm" aria-label="Reasoning" className="w-28">
+          <SelectTrigger aria-label="Reasoning" className="w-32">
             <SelectValue />
           </SelectTrigger>
           <SelectContent align="end">
@@ -106,13 +106,14 @@ function ModelCombobox({
   )
 }
 
-/** Engine + model switcher for one bot. Models come live from the provider (or the CLI) via the hub. */
+/** Engine and model for one bot. Models come live from the provider (or the CLI) via the hub. */
 export function EnginePicker({ bot }: { bot: Bot }) {
   const { actions } = useHub()
   const [engineId, setEngineId] = useState(bot.engineId)
   const [model, setModel] = useState(bot.model)
   const [list, setList] = useState<ModelList>({ status: "loading" })
   const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
 
   useEffect(() => {
     let current = true
@@ -148,44 +149,57 @@ export function EnginePicker({ bot }: { bot: Bot }) {
 
     try {
       await actions.updateBot({ botId: bot.id, engineId, model })
+      setSaved(true)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save")
     }
   }
 
+  const dirty = engineId !== bot.engineId || model !== bot.model
+
   return (
-    <div className="ml-auto flex flex-wrap items-center gap-2">
-      <Select value={engineId} onValueChange={onEngine}>
-        <SelectTrigger size="sm" aria-label="Engine" className="w-64">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent align="end">
-          {ENGINES.map((option) => (
-            <SelectItem key={option.id} value={option.id}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+    <div className="grid gap-5">
+      <div className="grid gap-2">
+        <Label htmlFor="engine">Engine</Label>
+        <Select value={engineId} onValueChange={onEngine}>
+          <SelectTrigger id="engine" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {ENGINES.map((option) => (
+              <SelectItem key={option.id} value={option.id}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
 
-      {list.status === "failed" ? (
-        <Input
-          aria-label="Model"
-          value={model}
-          onChange={(event) => setModel(event.target.value)}
-          className="h-8 w-56 text-xs"
-        />
-      ) : (
-        <ModelCombobox list={list} value={model} onChange={setModel} />
-      )}
+      <div className="grid gap-2">
+        <Label>Model</Label>
+        <div className="flex gap-2">
+          {list.status === "failed" ? (
+            <Input
+              aria-label="Model"
+              value={model}
+              onChange={(event) => setModel(event.target.value)}
+            />
+          ) : (
+            <ModelCombobox list={list} value={model} onChange={setModel} />
+          )}
+        </div>
+        {list.status === "failed" ? (
+          <p className="text-xs text-destructive">{list.message} Type a model id instead.</p>
+        ) : null}
+      </div>
 
-      <Button size="sm" variant="outline" disabled={!model} onClick={() => void onSave()}>
-        Save
-      </Button>
-      {list.status === "failed" ? (
-        <span className="text-xs text-destructive">{list.message}</span>
-      ) : null}
-      {error ? <span className="text-xs text-destructive">{error}</span> : null}
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      <div className="flex items-center justify-end gap-3">
+        {saved && !dirty ? <span className="text-xs text-muted-foreground">Saved</span> : null}
+        <Button disabled={!model || !dirty} onClick={() => void onSave()}>
+          Save engine
+        </Button>
+      </div>
     </div>
   )
 }

@@ -1,4 +1,6 @@
+import { engineById } from "@kriyabot/engines/catalog"
 import { Link, Outlet, useNavigate } from "@tanstack/react-router"
+import { LogOut, type LucideIcon, Plus, Settings, UserPlus, X } from "lucide-react"
 import { useState } from "react"
 import { z } from "zod"
 
@@ -55,59 +57,142 @@ export function AppShell({ user }: { user: SessionUser }) {
 
   return (
     <div className="flex h-svh">
-      <aside className="flex w-64 shrink-0 flex-col border-r max-md:w-20">
-        <div className="flex items-center justify-between p-4 max-md:justify-center">
-          <span className="font-semibold tracking-tight max-md:hidden">Kriyabot</span>
-          <Button asChild size="sm" variant="outline">
-            <Link to="/">New</Link>
+      <aside className="flex w-64 shrink-0 flex-col border-r bg-muted/30 max-md:w-16">
+        <div className="flex items-center justify-between gap-2 px-3 py-3 max-md:justify-center">
+          <Link to="/" className="flex items-center gap-2 px-1 max-md:hidden">
+            <span
+              aria-hidden="true"
+              className="grid size-7 place-items-center rounded-lg bg-foreground text-xs font-bold text-background"
+            >
+              K
+            </span>
+            <span className="font-semibold tracking-tight">Kriyabot</span>
+          </Link>
+          <Button asChild variant="ghost" size="icon" aria-label="New bot" title="New bot">
+            <Link to="/">
+              <Plus aria-hidden="true" />
+            </Link>
           </Button>
         </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto px-2" aria-label="Bots">
+        <p className="px-4 pt-2 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase max-md:hidden">
+          Bots
+        </p>
+        <nav className="flex-1 space-y-0.5 overflow-y-auto px-2" aria-label="Bots">
           {state.bots === null ? (
-            <p className="px-2 text-sm text-muted-foreground max-md:hidden">Loading…</p>
+            <p className="px-2 py-1 text-sm text-muted-foreground max-md:hidden">Loading…</p>
+          ) : null}
+          {state.bots?.length === 0 ? (
+            <p className="px-2 py-1 text-sm text-muted-foreground max-md:hidden">
+              No bots yet. Create your first one.
+            </p>
           ) : null}
           {state.bots?.map((bot) => (
             <Link
               key={bot.id}
               to="/bots/$botId"
               params={{ botId: bot.id }}
-              className="flex items-center gap-3 rounded-lg p-2 hover:bg-accent max-md:justify-center"
-              activeProps={{ className: "bg-accent" }}
+              title={bot.name}
+              className="flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent max-md:justify-center"
+              activeProps={ACTIVE_BOT}
             >
-              <BotAvatar avatar={bot.avatar} size={36} />
+              <BotAvatar avatar={bot.avatar} size={32} />
               <span className="min-w-0 max-md:hidden">
                 <span className="block truncate text-sm font-medium">{bot.name}</span>
                 <span className="block truncate text-xs text-muted-foreground">
-                  {bot.role || "No role yet"}
+                  {engineById(bot.engineId)?.label.split(" (")[0] ?? bot.engineId}
                 </span>
               </span>
             </Link>
           ))}
         </nav>
 
-        <div className="grid gap-1 border-t p-2">
-          <p className="truncate px-2 text-xs text-muted-foreground max-md:hidden">{user.email}</p>
-          <Button asChild variant="ghost" size="sm">
-            <Link to="/settings">Settings</Link>
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => void onInvite()}>
-            Invite
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => void onSignOut()}>
-            Sign out
-          </Button>
+        <div className="grid gap-0.5 border-t p-2">
+          <FooterLink to="/settings" icon={Settings} label="Settings" />
+          <FooterButton icon={UserPlus} label="Invite someone" onClick={() => void onInvite()} />
+          <div className="mt-1 flex items-center gap-2 rounded-lg px-2 py-1.5 max-md:justify-center">
+            <span
+              aria-hidden="true"
+              className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-xs font-medium uppercase"
+            >
+              {user.email.slice(0, 1)}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground max-md:hidden">
+              {user.email}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Sign out"
+              title="Sign out"
+              className="max-md:hidden"
+              onClick={() => void onSignOut()}
+            >
+              <LogOut aria-hidden="true" />
+            </Button>
+          </div>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
         {notice || state.error ? (
-          <p className="border-b px-4 py-2 text-xs break-all text-muted-foreground">
-            {notice ?? state.error}
-          </p>
+          <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-2 text-xs">
+            <p className="min-w-0 flex-1 break-all text-muted-foreground">
+              {notice ?? state.error}
+            </p>
+            {notice ? (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Dismiss"
+                onClick={() => setNotice(null)}
+              >
+                <X aria-hidden="true" />
+              </Button>
+            ) : null}
+          </div>
         ) : null}
         <Outlet />
       </div>
     </div>
+  )
+}
+
+const ACTIVE_BOT = { className: "bg-accent" }
+
+const FOOTER_ITEM =
+  "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-md:justify-center"
+
+function FooterLink({
+  to,
+  icon: Icon,
+  label,
+}: {
+  to: "/settings"
+  icon: LucideIcon
+  label: string
+}) {
+  return (
+    <Link to={to} title={label} className={FOOTER_ITEM} activeProps={ACTIVE_BOT}>
+      <Icon className="size-4 shrink-0" aria-hidden="true" />
+      <span className="max-md:sr-only">{label}</span>
+    </Link>
+  )
+}
+
+function FooterButton({
+  icon: Icon,
+  label,
+  onClick,
+}: {
+  icon: LucideIcon
+  label: string
+  onClick: () => void
+}) {
+  return (
+    <button type="button" title={label} className={FOOTER_ITEM} onClick={onClick}>
+      <Icon className="size-4 shrink-0" aria-hidden="true" />
+      <span className="max-md:sr-only">{label}</span>
+    </button>
   )
 }

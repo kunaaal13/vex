@@ -14,6 +14,8 @@ import {
   CreateBotInput,
   DisconnectMcpServerInput,
   EngineLoginInput,
+  type McpDirectoryEntry,
+  SearchMcpDirectoryInput,
   type EngineLoginStatus,
   type McpServerSummary,
   SetBotServersInput,
@@ -27,6 +29,7 @@ import {
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { isObject } from "@kriyabot/shared/guards"
 import { mcpToolDefs } from "@kriyabot/tools/mcp-catalog"
+import { MCP_REGISTRY_URL, registryEntries } from "@kriyabot/tools/mcp-directory"
 import { mcpResultText, type ToolResultText } from "@kriyabot/tools/mcp-results"
 import { open, seal } from "@kriyabot/vault/sealing"
 import { deriveUserKey } from "@kriyabot/vault/user-key"
@@ -44,8 +47,8 @@ export class UserHub extends Agent<Env> {
 
     // MCP OAuth lands on /agents/user-hub/<userId>/callback, then back to Settings.
     this.mcp.configureOAuthCallback({
-      successRedirect: `${this.env.BETTER_AUTH_URL}/settings`,
-      errorRedirect: `${this.env.BETTER_AUTH_URL}/settings?mcp=error`,
+      successRedirect: `${this.env.BETTER_AUTH_URL}/settings/mcp`,
+      errorRedirect: `${this.env.BETTER_AUTH_URL}/settings/mcp?error=sign-in`,
     })
   }
 
@@ -104,6 +107,18 @@ export class UserHub extends Agent<Env> {
     if (!summary) throw new Error("The server did not register")
 
     return summary
+  }
+
+  /** Searches the public MCP Registry for remote servers (unvetted; the UI says so). */
+  @callable()
+  async searchMcpDirectory(input: SearchMcpDirectoryInput): Promise<McpDirectoryEntry[]> {
+    const { query } = SearchMcpDirectoryInput.parse(input)
+    const url = `${MCP_REGISTRY_URL}?${new URLSearchParams({ search: query, limit: "100" })}`
+    const response = await fetch(url, { headers: { Accept: "application/json" } })
+
+    if (!response.ok) throw new Error(`The MCP Registry answered ${response.status}`)
+
+    return registryEntries(await response.json()).slice(0, 30)
   }
 
   @callable()

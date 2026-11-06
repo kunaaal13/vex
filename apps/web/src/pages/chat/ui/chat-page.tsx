@@ -1,5 +1,8 @@
 import type { ChatMessage } from "@kriyabot/chat/messages"
+import { engineById } from "@kriyabot/engines/catalog"
+import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { Link } from "@tanstack/react-router"
+import { ArrowUp, Settings2 } from "lucide-react"
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react"
 
 import { useBotThread } from "@/shared/api/bot-thread"
@@ -8,11 +11,10 @@ import type { SessionUser } from "@/shared/auth/session.functions"
 import { Badge } from "@/shared/ui/badge"
 import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
+import { Markdown } from "@/shared/ui/markdown"
 import { Textarea } from "@/shared/ui/textarea"
 
-import { EnginePicker } from "./engine-picker"
 import { ApprovalCardView, ThinkingBubble, ToolChip } from "./timeline-items"
-import { ToolAccess } from "./tool-access"
 
 /** What the bot's face shows, read off the newest message. */
 function activityOf(last: ChatMessage | undefined): BotActivity {
@@ -26,27 +28,48 @@ function activityOf(last: ChatMessage | undefined): BotActivity {
 /** Phase 1 has one thread per bot. */
 const THREAD_ID = 1
 
-function Bubble({ message }: { message: ChatMessage }) {
-  const mine = message.role === "user"
+/** "Codex (your ChatGPT plan…)" → "Codex": the header has room for the name only. */
+const engineName = (engineId: string) => engineById(engineId)?.label.split(" (")[0] ?? engineId
 
+function UserMessage({ message }: { message: ChatMessage }) {
   return (
-    <div className={mine ? "flex justify-end" : "flex justify-start"}>
-      <div
-        className={
-          mine
-            ? "max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-4 py-2 text-primary-foreground"
-            : "max-w-[85%] rounded-2xl rounded-bl-sm bg-muted px-4 py-2"
-        }
-      >
-        <p className="text-sm whitespace-pre-wrap">
-          {message.text}
-          {message.status === "streaming" ? <span className="animate-pulse">▍</span> : null}
-        </p>
+    <div className="flex justify-end">
+      <p className="max-w-[80%] rounded-2xl rounded-br-md bg-muted px-4 py-2.5 text-sm whitespace-pre-wrap">
+        {message.text}
+      </p>
+    </div>
+  )
+}
+
+function BotMessage({ message, bot }: { message: ChatMessage; bot: Bot }) {
+  return (
+    <div className="flex gap-3">
+      <BotAvatar avatar={bot.avatar} size={28} />
+      <div className="min-w-0 flex-1 pt-1">
+        <Markdown text={message.text} />
+        {message.status === "streaming" ? (
+          <span className="inline-block h-4 w-1.5 animate-pulse rounded-sm bg-foreground/70 align-middle" />
+        ) : null}
         {message.status === "error" ? (
           <Badge variant="destructive" className="mt-2">
             Reply failed
           </Badge>
         ) : null}
+      </div>
+    </div>
+  )
+}
+
+function EmptyState({ bot }: { bot: Bot }) {
+  return (
+    <div className="grid flex-1 place-items-center p-8">
+      <div className="grid max-w-md justify-items-center gap-3 text-center">
+        <BotAvatar avatar={bot.avatar} size={80} />
+        <h2 className="text-lg font-semibold">{bot.name}</h2>
+        <p className="line-clamp-4 text-sm text-muted-foreground">
+          {bot.role || "No role yet. Give it one in the bot's settings."}
+        </p>
+        <p className="text-xs text-muted-foreground">Send a message to start.</p>
       </div>
     </div>
   )
@@ -63,11 +86,45 @@ export function ChatPage({ user, botId }: { user: SessionUser; botId: number }) 
   const [draft, setDraft] = useState("")
   const bottom = useRef<HTMLDivElement>(null)
 
-  // One timeline in log order: bubbles, tool chips and approval cards.
+  // Working but not writing yet, and not waiting on the user: show the thinking bubble.
+  const thinking =
+    busy &&
+    messages.at(-1)?.status !== "streaming" &&
+    !cards.some((card) => card.state === "open") &&
+    !toolCalls.some((call) => call.status === "running")
+
+  const items = messages.length + toolCalls.length + cards.length + (thinking ? 1 : 0)
+  const lastText = messages.at(-1)?.text
+
+  // Follow the conversation: new items and streaming text both scroll to the end.
+  useEffect(() => {
+    if (items > 0 || lastText) bottom.current?.scrollIntoView({ block: "end" })
+  }, [items, lastText])
+
+  if (!bot) {
+    return (
+      <main className="grid flex-1 place-items-center p-8 text-sm text-muted-foreground">
+        {state.bots === null ? (
+          "Loading…"
+        ) : (
+          <Link to="/" className="hover:text-foreground">
+            This bot no longer exists. Create one
+          </Link>
+        )}
+      </main>
+    )
+  }
+
+  // One timeline in log order: messages, tool chips and approval cards.
   const timeline = [
     ...messages.map((message) => ({
       seq: message.firstSeq,
-      node: <Bubble key={`m${message.firstSeq}`} message={message} />,
+      node:
+        message.role === "user" ? (
+          <UserMessage key={`m${message.firstSeq}`} message={message} />
+        ) : (
+          <BotMessage key={`m${message.firstSeq}`} message={message} bot={bot} />
+        ),
     })),
     ...toolCalls.map((call) => ({
       seq: call.firstSeq,
@@ -84,21 +141,6 @@ export function ChatPage({ user, botId }: { user: SessionUser; botId: number }) 
       ),
     })),
   ].toSorted((a, b) => a.seq - b.seq)
-
-  // Working but not writing yet, and not waiting on the user: show the thinking bubble.
-  const thinking =
-    busy &&
-    messages.at(-1)?.status !== "streaming" &&
-    !cards.some((card) => card.state === "open") &&
-    !toolCalls.some((call) => call.status === "running")
-
-  const items = timeline.length + (thinking ? 1 : 0)
-  const lastText = messages.at(-1)?.text
-
-  // Follow the conversation: new items and streaming text both scroll to the end.
-  useEffect(() => {
-    if (items > 0 || lastText) bottom.current?.scrollIntoView({ block: "end" })
-  }, [items, lastText])
 
   async function submit() {
     const text = draft.trim()
@@ -117,66 +159,82 @@ export function ChatPage({ user, botId }: { user: SessionUser; botId: number }) 
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && !event.shiftKey) {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
 
       void submit()
     }
   }
 
+  const waiting = busy && cards.some((card) => card.state === "open")
+
   return (
     <main className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-3 border-b p-3">
-        {bot ? (
-          <>
-            <BotAvatar
-              avatar={bot.avatar}
-              size={40}
-              activity={
-                busy && cards.some((card) => card.state === "open")
-                  ? "idle"
-                  : activityOf(messages.at(-1))
-              }
-            />
-            <div className="min-w-0">
-              <h1 className="truncate text-sm font-semibold">{bot.name}</h1>
-              <p className="truncate text-xs text-muted-foreground">{bot.role || "No role yet"}</p>
-            </div>
-            <EnginePicker key={bot.id} bot={bot} />
-          </>
-        ) : (
-          <Link to="/" className="text-sm text-muted-foreground hover:text-foreground">
-            This bot no longer exists. Create one
+      <header className="flex items-center gap-3 border-b px-4 py-3">
+        <BotAvatar
+          avatar={bot.avatar}
+          size={36}
+          activity={waiting ? "idle" : activityOf(messages.at(-1))}
+        />
+        <div className="grid min-w-0 flex-1">
+          <h1 className="truncate text-sm font-semibold">{bot.name}</h1>
+          <p className="truncate text-xs text-muted-foreground">
+            {engineName(bot.engineId)} · {bot.model}
+            {busy ? (waiting ? " · waiting for you" : " · working…") : ""}
+          </p>
+        </div>
+        <Button asChild variant="ghost" size="sm">
+          <Link to="/bots/$botId/settings" params={{ botId }}>
+            <Settings2 aria-hidden="true" />
+            <span className="max-sm:sr-only">Edit bot</span>
           </Link>
-        )}
+        </Button>
       </header>
 
-      {bot ? <ToolAccess userId={user.id} bot={bot} /> : null}
+      {messages.length === 0 ? (
+        <EmptyState bot={bot} />
+      ) : (
+        <section className="flex-1 overflow-y-auto" aria-label="Conversation">
+          <div className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-6">
+            {timeline.map((item) => item.node)}
+            {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
+            <div ref={bottom} />
+          </div>
+        </section>
+      )}
 
-      <section className="flex-1 space-y-3 overflow-y-auto p-4">
-        {messages.length === 0 ? (
-          <p className="text-center text-sm text-muted-foreground">Say hello to start.</p>
-        ) : null}
-        {timeline.map((item) => item.node)}
-        {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
-        <div ref={bottom} />
-      </section>
-
-      {error ? <p className="px-4 text-sm text-destructive">{error}</p> : null}
-
-      <form className="flex items-end gap-2 border-t p-4" onSubmit={onSubmit}>
-        <Textarea
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="Message your bot…"
-          rows={1}
-          className="max-h-40 min-h-10 resize-none"
-        />
-        <Button type="submit" disabled={busy || !draft.trim()}>
-          Send
-        </Button>
-      </form>
+      <div className="px-4 pb-4">
+        <form className="mx-auto grid w-full max-w-3xl gap-1.5" onSubmit={onSubmit}>
+          {error ? (
+            <p className="text-sm text-destructive" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <div className="flex items-end gap-2 rounded-2xl border bg-background p-2 shadow-sm focus-within:ring-2 focus-within:ring-ring/40">
+            <Textarea
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={onKeyDown}
+              placeholder={`Message ${bot.name}…`}
+              aria-label={`Message ${bot.name}`}
+              rows={1}
+              className="max-h-48 min-h-9 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
+            />
+            <Button
+              type="submit"
+              size="icon"
+              className="shrink-0 rounded-full"
+              aria-label="Send"
+              disabled={busy || !draft.trim()}
+            >
+              <ArrowUp aria-hidden="true" />
+            </Button>
+          </div>
+          <p className="text-center text-[11px] text-muted-foreground">
+            Enter to send · Shift + Enter for a new line
+          </p>
+        </form>
+      </div>
     </main>
   )
 }

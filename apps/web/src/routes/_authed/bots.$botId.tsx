@@ -1,16 +1,10 @@
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, Outlet } from "@tanstack/react-router"
 import { z } from "zod"
 
-import { ChatPage } from "@/pages/chat"
-
+/** One bot: its chat (index) and its settings page share the parsed `botId`. */
 export const Route = createFileRoute("/_authed/bots/$botId")({
   params: {
     parse: (params) => ({ botId: z.coerce.number().int().positive().parse(params.botId) }),
   },
-  component: function ChatRoute() {
-    const { user } = Route.useRouteContext()
-    const { botId } = Route.useParams()
-
-    return <ChatPage key={botId} user={user} botId={botId} />
-  },
+  component: Outlet,
 })

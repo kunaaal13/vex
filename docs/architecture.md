@@ -220,6 +220,10 @@ each CLI turn: hub opens it → Sandbox writes ~/.codex/auth.json (mode 600) →
   ─► if Codex refreshed the file during the turn, the hub re-seals the new contents
 ```
 
+### Connect an MCP server
+
+Settings → MCP servers lists a curated directory of official vendor servers (`@kriyabot/tools/mcp-directory`) and searches the public MCP Registry through `UserHub.searchMcpDirectory` (results are unvetted; the page says so). Connect calls `UserHub.connectMcpServer(name, url)`; servers with OAuth hand back an `authUrl`, the user signs in there, and the agents SDK callback returns them to `/settings/mcp`. Servers without self-registration (GitHub) take a bearer token in the custom-server form. Bots then opt in per server on their own settings page (`/bots/$botId/settings`).
+
 ### Connect an API key
 
 A masked card sends the key to `UserHub.setApiKey(provider, key)`. The hub encrypts it with the user key and writes an `api_keys` row. The key never appears in chat or in the log.

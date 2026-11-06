@@ -13,10 +13,16 @@ import { Route as AuthedRouteImport } from './routes/_authed'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as AuthedIndexRouteImport } from './routes/_authed/index'
-import { Route as AuthedSettingsRouteImport } from './routes/_authed/settings'
+import { Route as AuthedSettingsRouteRouteImport } from './routes/_authed/settings/route'
 import { Route as ApiInvitesRouteImport } from './routes/api/invites'
 import { Route as AuthedBotsBotIdRouteImport } from './routes/_authed/bots.$botId'
+import { Route as AuthedSettingsIndexRouteImport } from './routes/_authed/settings/index'
+import { Route as AuthedSettingsApiKeysRouteImport } from './routes/_authed/settings/api-keys'
+import { Route as AuthedSettingsEnginesRouteImport } from './routes/_authed/settings/engines'
+import { Route as AuthedSettingsMcpRouteImport } from './routes/_authed/settings/mcp'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as AuthedBotsBotIdIndexRouteImport } from './routes/_authed/bots.$botId.index'
+import { Route as AuthedBotsBotIdSettingsRouteImport } from './routes/_authed/bots.$botId.settings'
 
 const AuthedRoute = AuthedRouteImport.update({
   id: '/_authed',
@@ -37,7 +43,7 @@ const AuthedIndexRoute = AuthedIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AuthedRoute,
 } as any)
-const AuthedSettingsRoute = AuthedSettingsRouteImport.update({
+const AuthedSettingsRouteRoute = AuthedSettingsRouteRouteImport.update({
   id: '/settings',
   path: '/settings',
   getParentRoute: () => AuthedRoute,
@@ -52,40 +58,86 @@ const AuthedBotsBotIdRoute = AuthedBotsBotIdRouteImport.update({
   path: '/bots/$botId',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedSettingsIndexRoute = AuthedSettingsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
+const AuthedSettingsApiKeysRoute = AuthedSettingsApiKeysRouteImport.update({
+  id: '/api-keys',
+  path: '/api-keys',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
+const AuthedSettingsEnginesRoute = AuthedSettingsEnginesRouteImport.update({
+  id: '/engines',
+  path: '/engines',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
+const AuthedSettingsMcpRoute = AuthedSettingsMcpRouteImport.update({
+  id: '/mcp',
+  path: '/mcp',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AuthedBotsBotIdIndexRoute = AuthedBotsBotIdIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthedBotsBotIdRoute,
+} as any)
+const AuthedBotsBotIdSettingsRoute = AuthedBotsBotIdSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AuthedBotsBotIdRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthedIndexRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
-  '/settings': typeof AuthedSettingsRoute
+  '/settings': typeof AuthedSettingsRouteRouteWithChildren
   '/api/invites': typeof ApiInvitesRoute
-  '/bots/$botId': typeof AuthedBotsBotIdRoute
+  '/bots/$botId': typeof AuthedBotsBotIdRouteWithChildren
+  '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
+  '/settings/engines': typeof AuthedSettingsEnginesRoute
+  '/settings/mcp': typeof AuthedSettingsMcpRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/settings/': typeof AuthedSettingsIndexRoute
+  '/bots/$botId/settings': typeof AuthedBotsBotIdSettingsRoute
+  '/bots/$botId/': typeof AuthedBotsBotIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
-  '/settings': typeof AuthedSettingsRoute
   '/api/invites': typeof ApiInvitesRoute
   '/': typeof AuthedIndexRoute
-  '/bots/$botId': typeof AuthedBotsBotIdRoute
+  '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
+  '/settings/engines': typeof AuthedSettingsEnginesRoute
+  '/settings/mcp': typeof AuthedSettingsMcpRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/settings': typeof AuthedSettingsIndexRoute
+  '/bots/$botId/settings': typeof AuthedBotsBotIdSettingsRoute
+  '/bots/$botId': typeof AuthedBotsBotIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_authed': typeof AuthedRouteWithChildren
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
-  '/_authed/settings': typeof AuthedSettingsRoute
+  '/_authed/settings': typeof AuthedSettingsRouteRouteWithChildren
   '/api/invites': typeof ApiInvitesRoute
   '/_authed/': typeof AuthedIndexRoute
-  '/_authed/bots/$botId': typeof AuthedBotsBotIdRoute
+  '/_authed/bots/$botId': typeof AuthedBotsBotIdRouteWithChildren
+  '/_authed/settings/api-keys': typeof AuthedSettingsApiKeysRoute
+  '/_authed/settings/engines': typeof AuthedSettingsEnginesRoute
+  '/_authed/settings/mcp': typeof AuthedSettingsMcpRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/_authed/settings/': typeof AuthedSettingsIndexRoute
+  '/_authed/bots/$botId/settings': typeof AuthedBotsBotIdSettingsRoute
+  '/_authed/bots/$botId/': typeof AuthedBotsBotIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -96,16 +148,26 @@ export interface FileRouteTypes {
     | '/settings'
     | '/api/invites'
     | '/bots/$botId'
+    | '/settings/api-keys'
+    | '/settings/engines'
+    | '/settings/mcp'
     | '/api/auth/$'
+    | '/settings/'
+    | '/bots/$botId/settings'
+    | '/bots/$botId/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/sign-in'
     | '/sign-up'
-    | '/settings'
     | '/api/invites'
     | '/'
-    | '/bots/$botId'
+    | '/settings/api-keys'
+    | '/settings/engines'
+    | '/settings/mcp'
     | '/api/auth/$'
+    | '/settings'
+    | '/bots/$botId/settings'
+    | '/bots/$botId'
   id:
     | '__root__'
     | '/_authed'
@@ -115,7 +177,13 @@ export interface FileRouteTypes {
     | '/api/invites'
     | '/_authed/'
     | '/_authed/bots/$botId'
+    | '/_authed/settings/api-keys'
+    | '/_authed/settings/engines'
+    | '/_authed/settings/mcp'
     | '/api/auth/$'
+    | '/_authed/settings/'
+    | '/_authed/bots/$botId/settings'
+    | '/_authed/bots/$botId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -160,7 +228,7 @@ declare module '@tanstack/react-router' {
       id: '/_authed/settings'
       path: '/settings'
       fullPath: '/settings'
-      preLoaderRoute: typeof AuthedSettingsRouteImport
+      preLoaderRoute: typeof AuthedSettingsRouteRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/api/invites': {
@@ -177,6 +245,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedBotsBotIdRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/settings/': {
+      id: '/_authed/settings/'
+      path: '/'
+      fullPath: '/settings/'
+      preLoaderRoute: typeof AuthedSettingsIndexRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/api-keys': {
+      id: '/_authed/settings/api-keys'
+      path: '/api-keys'
+      fullPath: '/settings/api-keys'
+      preLoaderRoute: typeof AuthedSettingsApiKeysRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/engines': {
+      id: '/_authed/settings/engines'
+      path: '/engines'
+      fullPath: '/settings/engines'
+      preLoaderRoute: typeof AuthedSettingsEnginesRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/mcp': {
+      id: '/_authed/settings/mcp'
+      path: '/mcp'
+      fullPath: '/settings/mcp'
+      preLoaderRoute: typeof AuthedSettingsMcpRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -184,19 +280,64 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authed/bots/$botId/': {
+      id: '/_authed/bots/$botId/'
+      path: '/'
+      fullPath: '/bots/$botId/'
+      preLoaderRoute: typeof AuthedBotsBotIdIndexRouteImport
+      parentRoute: typeof AuthedBotsBotIdRoute
+    }
+    '/_authed/bots/$botId/settings': {
+      id: '/_authed/bots/$botId/settings'
+      path: '/settings'
+      fullPath: '/bots/$botId/settings'
+      preLoaderRoute: typeof AuthedBotsBotIdSettingsRouteImport
+      parentRoute: typeof AuthedBotsBotIdRoute
+    }
   }
 }
 
+interface AuthedSettingsRouteRouteChildren {
+  AuthedSettingsApiKeysRoute: typeof AuthedSettingsApiKeysRoute
+  AuthedSettingsEnginesRoute: typeof AuthedSettingsEnginesRoute
+  AuthedSettingsMcpRoute: typeof AuthedSettingsMcpRoute
+  AuthedSettingsIndexRoute: typeof AuthedSettingsIndexRoute
+}
+
+const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
+  AuthedSettingsApiKeysRoute: AuthedSettingsApiKeysRoute,
+  AuthedSettingsEnginesRoute: AuthedSettingsEnginesRoute,
+  AuthedSettingsMcpRoute: AuthedSettingsMcpRoute,
+  AuthedSettingsIndexRoute: AuthedSettingsIndexRoute,
+}
+
+const AuthedSettingsRouteRouteWithChildren =
+  AuthedSettingsRouteRoute._addFileChildren(AuthedSettingsRouteRouteChildren)
+
+interface AuthedBotsBotIdRouteChildren {
+  AuthedBotsBotIdSettingsRoute: typeof AuthedBotsBotIdSettingsRoute
+  AuthedBotsBotIdIndexRoute: typeof AuthedBotsBotIdIndexRoute
+}
+
+const AuthedBotsBotIdRouteChildren: AuthedBotsBotIdRouteChildren = {
+  AuthedBotsBotIdSettingsRoute: AuthedBotsBotIdSettingsRoute,
+  AuthedBotsBotIdIndexRoute: AuthedBotsBotIdIndexRoute,
+}
+
+const AuthedBotsBotIdRouteWithChildren = AuthedBotsBotIdRoute._addFileChildren(
+  AuthedBotsBotIdRouteChildren,
+)
+
 interface AuthedRouteChildren {
-  AuthedSettingsRoute: typeof AuthedSettingsRoute
+  AuthedSettingsRouteRoute: typeof AuthedSettingsRouteRouteWithChildren
   AuthedIndexRoute: typeof AuthedIndexRoute
-  AuthedBotsBotIdRoute: typeof AuthedBotsBotIdRoute
+  AuthedBotsBotIdRoute: typeof AuthedBotsBotIdRouteWithChildren
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
-  AuthedSettingsRoute: AuthedSettingsRoute,
+  AuthedSettingsRouteRoute: AuthedSettingsRouteRouteWithChildren,
   AuthedIndexRoute: AuthedIndexRoute,
-  AuthedBotsBotIdRoute: AuthedBotsBotIdRoute,
+  AuthedBotsBotIdRoute: AuthedBotsBotIdRouteWithChildren,
 }
 
 const AuthedRouteWithChildren =

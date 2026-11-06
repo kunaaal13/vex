@@ -10,7 +10,8 @@
     "./builtin-tools": "./src/builtin-tools.ts",
     "./memory-store": "./src/memory-store.ts",
     "./web-fetch": "./src/web-fetch.ts",
-    "./mcp-gateway": "./src/mcp-gateway.ts"
+    "./mcp-gateway": "./src/mcp-gateway.ts",
+    "./mcp-directory": "./src/mcp-directory.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

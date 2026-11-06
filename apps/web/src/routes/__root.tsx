@@ -1,11 +1,18 @@
 import { TanStackDevtools } from "@tanstack/react-devtools"
-import { HeadContent, Scripts, createRootRoute } from "@tanstack/react-router"
+import {
+  type ErrorComponentProps,
+  HeadContent,
+  Link,
+  Scripts,
+  createRootRoute,
+} from "@tanstack/react-router"
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
 import type { ReactNode } from "react"
 
 import appCss from "@/app/styles/index.css?url"
 
-const devtoolsConfig = { position: "bottom-right" } as const
+// Out of the way of the chat composer: middle of the right edge, shown on hover.
+const devtoolsConfig = { position: "middle-right", hideUntilHover: true } as const
 const devtoolsPlugins = [{ name: "TanStack Router", render: <TanStackRouterDevtoolsPanel /> }]
 
 export const Route = createRootRoute({
@@ -18,7 +25,46 @@ export const Route = createRootRoute({
     links: [{ rel: "stylesheet", href: appCss }],
   }),
   shellComponent: RootDocument,
+  errorComponent: RootError,
+  notFoundComponent: NotFound,
 })
+
+/** Any page that throws lands here instead of a blank screen. */
+function RootError({ error, reset }: ErrorComponentProps) {
+  return (
+    <main className="grid min-h-svh place-items-center p-8">
+      <div className="grid max-w-md justify-items-center gap-3 text-center">
+        <h1 className="text-lg font-semibold">Something went wrong</h1>
+        <p className="text-sm break-words text-muted-foreground">
+          {error instanceof Error ? error.message : "The page failed to load."}
+        </p>
+        <button
+          type="button"
+          className="rounded-md border px-3 py-1.5 text-sm hover:bg-accent"
+          onClick={() => {
+            reset()
+            window.location.reload()
+          }}
+        >
+          Reload
+        </button>
+      </div>
+    </main>
+  )
+}
+
+function NotFound() {
+  return (
+    <main className="grid min-h-svh place-items-center p-8">
+      <div className="grid justify-items-center gap-3 text-center">
+        <h1 className="text-lg font-semibold">Page not found</h1>
+        <Link to="/" className="text-sm underline underline-offset-4">
+          Back to your bots
+        </Link>
+      </div>
+    </main>
+  )
+}
 
 function RootDocument({ children }: { children: ReactNode }) {
   return (

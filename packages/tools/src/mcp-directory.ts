@@ -1,0 +1,144 @@
+import type { McpDirectoryEntry } from "@kriyabot/protocol/hub-socket"
+import { hasKey, isObject, isString } from "@kriyabot/shared/guards"
+
+/** The public MCP Registry (modelcontextprotocol.io): anyone can publish, so results are unvetted. */
+export const MCP_REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0/servers"
+
+const cloudflare = (id: string, title: string, description: string): McpDirectoryEntry => ({
+  id: `cloudflare-${id}`,
+  title: `Cloudflare ${title}`,
+  description,
+  url: `https://${id}.mcp.cloudflare.com/mcp`,
+  publisher: "Cloudflare",
+  auth: "oauth",
+})
+
+const vendor = (
+  id: string,
+  title: string,
+  url: string,
+  description: string,
+): McpDirectoryEntry => ({ id, title, description, url, publisher: title, auth: "oauth" })
+
+/**
+ * Official remote servers from their vendors. Each was checked to answer with an OAuth challenge
+ * (or to be open) on 2026-11-06; GitHub has no self-registration, so it takes a token.
+ */
+export const FEATURED_MCP_SERVERS: readonly McpDirectoryEntry[] = [
+  {
+    id: "cloudflare-docs",
+    title: "Cloudflare Docs",
+    description: "Search Cloudflare's documentation. No sign-in.",
+    url: "https://docs.mcp.cloudflare.com/mcp",
+    publisher: "Cloudflare",
+    auth: "none",
+  },
+  cloudflare("bindings", "Bindings", "Workers, KV, R2, D1 and Hyperdrive in your account."),
+  cloudflare("builds", "Builds", "Workers Builds: list builds and read their logs."),
+  cloudflare("observability", "Observability", "Query your Workers' logs and analytics."),
+  cloudflare("radar", "Radar", "Internet traffic trends, scans and outages."),
+  cloudflare("browser", "Browser Rendering", "Fetch pages, take screenshots, convert to markdown."),
+  cloudflare("ai-gateway", "AI Gateway", "Search your AI Gateway logs and prompts."),
+  vendor("linear", "Linear", "https://mcp.linear.app/mcp", "Issues, projects and documents."),
+  vendor("notion", "Notion", "https://mcp.notion.com/mcp", "Search, read and write pages."),
+  vendor("sentry", "Sentry", "https://mcp.sentry.dev/mcp", "Errors, issues and releases."),
+  vendor("atlassian", "Atlassian", "https://mcp.atlassian.com/v2/mcp", "Jira and Confluence."),
+  vendor("stripe", "Stripe", "https://mcp.stripe.com", "Customers, payments and the Stripe docs."),
+  vendor("supabase", "Supabase", "https://mcp.supabase.com/mcp", "Projects, tables and SQL."),
+  vendor("neon", "Neon", "https://mcp.neon.tech/mcp", "Postgres projects, branches and SQL."),
+  vendor("vercel", "Vercel", "https://mcp.vercel.com", "Projects, deployments and logs."),
+  vendor(
+    "posthog",
+    "PostHog",
+    "https://mcp.posthog.com/mcp",
+    "Product analytics, flags and errors.",
+  ),
+  vendor("figma", "Figma", "https://mcp.figma.com/mcp", "Read designs and their context."),
+  vendor("canva", "Canva", "https://mcp.canva.com/mcp", "Find, create and edit designs."),
+  vendor("paypal", "PayPal", "https://mcp.paypal.com/mcp", "Invoices, orders and transactions."),
+  vendor("webflow", "Webflow", "https://mcp.webflow.com/mcp", "Sites, pages and CMS collections."),
+  vendor("intercom", "Intercom", "https://mcp.intercom.com/mcp", "Conversations and contacts."),
+  {
+    id: "github",
+    title: "GitHub",
+    description: "Repositories, issues and pull requests.",
+    url: "https://api.githubcopilot.com/mcp/",
+    publisher: "GitHub",
+    auth: "token",
+    tokenHint:
+      "A fine-grained personal access token from github.com/settings/personal-access-tokens",
+  },
+]
+
+/** A connection name from any title: lowercase, dashes, at most 32 characters. */
+export function serverSlug(text: string): string {
+  const slug = text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32)
+    .replace(/-+$/, "")
+
+  return slug || "server"
+}
+
+const text = (value: unknown, key: string): string =>
+  isObject(value) && hasKey(value, key) && isString(value[key]) ? value[key] : ""
+
+/** A registry remote we can connect as is: streamable HTTP, a fixed URL, no required headers. */
+function usableUrl(remotes: unknown): string | null {
+  if (!Array.isArray(remotes)) return null
+
+  const usable = remotes.find(
+    (remote: unknown) =>
+      text(remote, "type") === "streamable-http" &&
+      !text(remote, "url").includes("{") &&
+      !(
+        isObject(remote) &&
+        hasKey(remote, "headers") &&
+        Array.isArray(remote.headers) &&
+        remote.headers.length > 0
+      ),
+  )
+
+  return text(usable, "url") || null
+}
+
+/**
+ * A registry `/v0/servers` response → directory entries: latest versions with a usable remote only,
+ * one per server name. Sign-in, if any, is found out on connect, so these are marked `oauth`.
+ */
+export function registryEntries(response: unknown): McpDirectoryEntry[] {
+  const servers = isObject(response) && hasKey(response, "servers") ? response.servers : []
+
+  if (!Array.isArray(servers)) return []
+
+  const byName = new Map<string, McpDirectoryEntry>()
+
+  for (const item of servers) {
+    const server = isObject(item) && hasKey(item, "server") ? item.server : null
+    const meta = isObject(item) ? item["_meta"] : null
+    const official =
+      isObject(meta) && hasKey(meta, "io.modelcontextprotocol.registry/official")
+        ? meta["io.modelcontextprotocol.registry/official"]
+        : null
+    const latest = isObject(official) && hasKey(official, "isLatest") && official.isLatest === true
+    const name = text(server, "name")
+    const url = isObject(server) && hasKey(server, "remotes") ? usableUrl(server.remotes) : null
+
+    if (!latest || !name || !url || byName.has(name)) continue
+
+    const title = text(server, "title") || name.split("/").at(-1) || name
+
+    byName.set(name, {
+      id: serverSlug(title),
+      title,
+      description: text(server, "description"),
+      url,
+      publisher: name,
+      auth: "oauth",
+    })
+  }
+
+  return [...byName.values()]
+}

@@ -141,3 +141,24 @@ export type EngineLoginStatus = z.infer<typeof EngineLoginStatus>
 export const EngineLoginInput = z.object({ engineId: z.literal("codex") })
 
 export type EngineLoginInput = z.infer<typeof EngineLoginInput>
+
+/** A remote MCP server the user can connect from the directory instead of typing its URL. */
+export const McpDirectoryEntry = z.object({
+  /** Also the connection name: lowercase letters, digits and dashes, like `ConnectMcpServerInput.name`. */
+  id: z.string(),
+  title: z.string(),
+  description: z.string(),
+  url: z.url(),
+  /** Who runs it: a vendor for featured entries, the registry name for search results. */
+  publisher: z.string(),
+  /** `oauth`: sign in on connect. `none`: open. `token`: paste a token in the custom form. */
+  auth: z.enum(["oauth", "none", "token"]),
+  /** For `token` servers: where the user gets one. */
+  tokenHint: z.string().optional(),
+})
+
+export type McpDirectoryEntry = z.infer<typeof McpDirectoryEntry>
+
+export const SearchMcpDirectoryInput = z.object({ query: z.string().trim().min(2).max(60) })
+
+export type SearchMcpDirectoryInput = z.infer<typeof SearchMcpDirectoryInput>

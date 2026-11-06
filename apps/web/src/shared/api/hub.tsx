@@ -5,6 +5,7 @@ import type {
   ConnectMcpServerInput,
   CreateBotInput,
   EngineLoginStatus,
+  McpDirectoryEntry,
   McpServerSummary,
   ModelInfo,
   SetApiKeyInput,
@@ -41,6 +42,7 @@ export interface HubContextValue {
     setBotServers: (botId: number, serverIds: string[]) => Promise<void>
     refresh: () => Promise<void>
     checkSandbox: () => Promise<{ running: boolean; codex: string }>
+    searchMcpDirectory: (query: string) => Promise<McpDirectoryEntry[]>
     startEngineLogin: (engineId: "codex") => Promise<DeviceLogin>
     engineLoginStatus: (engineId: "codex") => Promise<EngineLoginStatus>
   }
@@ -165,6 +167,11 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [hub],
   )
 
+  const searchMcpDirectory = useCallback(
+    (query: string) => hub.call<McpDirectoryEntry[]>("searchMcpDirectory", [{ query }]),
+    [hub],
+  )
+
   const startEngineLogin = useCallback(
     (engineId: "codex") => hub.call<DeviceLogin>("startEngineLogin", [{ engineId }]),
     [hub],
@@ -196,6 +203,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         setBotServers,
         refresh,
         checkSandbox,
+        searchMcpDirectory,
         startEngineLogin,
         engineLoginStatus,
       },
@@ -216,6 +224,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       setBotServers,
       refresh,
       checkSandbox,
+      searchMcpDirectory,
       startEngineLogin,
       engineLoginStatus,
     ],
