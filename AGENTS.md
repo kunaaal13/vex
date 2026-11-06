@@ -8,6 +8,8 @@ One Worker runs everything: TanStack Start plus Durable Objects (`UserHub` per u
 
 `docs/architecture.md`: read it before adding or changing a DO, table, engine, tool, route, runner message, trigger, auth step or storage path. Update it in the same change when the design moves.
 
+`docs/cross-cuttings.md`: deferred small follow-ups. Check it before touching the area an entry names; delete the entry when you do it.
+
 ## How we work
 
 - **Data-oriented design.**
