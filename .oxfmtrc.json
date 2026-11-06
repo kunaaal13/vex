@@ -11,6 +11,14 @@
   "insertFinalNewline": true,
   "sortImports": true,
   "sortPackageJson": true,
-  "sortTailwindcss": { "stylesheet": "./apps/web/src/styles.css" },
-  "ignorePatterns": ["**/routeTree.gen.ts", "**/worker-configuration.d.ts", "bun.lock"]
+  "sortTailwindcss": {
+    "stylesheet": "./apps/web/src/styles.css"
+  },
+  "ignorePatterns": [
+    "**/routeTree.gen.ts",
+    "**/worker-configuration.d.ts",
+    "bun.lock",
+    ".agents/**",
+    "skills-lock.json"
+  ]
 }
