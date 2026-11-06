@@ -108,6 +108,18 @@ export function EnginesCard() {
                 {login.prompt.code}
               </code>
             </p>
+            <p className="text-muted-foreground">
+              If ChatGPT asks you to enable device code sign-in, turn it on in{" "}
+              <a
+                className="underline"
+                href="https://chatgpt.com/#settings/Security"
+                target="_blank"
+                rel="noreferrer"
+              >
+                ChatGPT Security settings
+              </a>
+              , then start again here.
+            </p>
             <p className="text-muted-foreground">Waiting for you to finish…</p>
           </div>
         ) : (
