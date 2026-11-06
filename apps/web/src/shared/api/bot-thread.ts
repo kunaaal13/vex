@@ -1,6 +1,7 @@
 import { type ApprovalCard, reduceCards } from "@kriyabot/chat/cards"
 import { type ChatMessage, reduce } from "@kriyabot/chat/messages"
 import { reduceToolCalls, type ToolCallView } from "@kriyabot/chat/tool-calls"
+import { reduceTurns, type TurnView } from "@kriyabot/chat/turns"
 import { type AnswerInput, ServerMessage } from "@kriyabot/protocol/bot-socket"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
 import { errorMessage } from "@kriyabot/shared/errors"
@@ -24,11 +25,11 @@ export interface ThreadView {
   toolCalls: ToolCallView[]
   /** A turn is running: its last event is not `done` or `error`. */
   running: boolean
-  /** The running turn's reasoning so far, for the thinking indicator; cleared when text arrives. */
-  reasoning: string
+  /** Each turn's timing and reasoning, for the chat's trace. */
+  turns: TurnView[]
 }
 
-const EMPTY: ThreadView = { messages: [], cards: [], toolCalls: [], running: false, reasoning: "" }
+const EMPTY: ThreadView = { messages: [], cards: [], toolCalls: [], running: false, turns: [] }
 
 function fold(view: ThreadView, record: EventRecord): ThreadView {
   return {
@@ -36,12 +37,7 @@ function fold(view: ThreadView, record: EventRecord): ThreadView {
     cards: reduceCards(view.cards, record),
     toolCalls: reduceToolCalls(view.toolCalls, record),
     running: record.event.type !== "done" && record.event.type !== "error",
-    reasoning:
-      record.event.type === "reasoning"
-        ? (view.reasoning + record.event.delta).slice(-2000)
-        : record.event.type === "user_msg" || record.event.type === "text"
-          ? ""
-          : view.reasoning,
+    turns: reduceTurns(view.turns, record),
   }
 }
 
