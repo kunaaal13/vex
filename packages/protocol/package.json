@@ -11,7 +11,8 @@
     "./hub-socket": "./src/hub-socket.ts",
     "./bot-avatars": "./src/bot-avatars.ts",
     "./tool-catalog": "./src/tool-catalog.ts",
-    "./routines": "./src/routines.ts"
+    "./routines": "./src/routines.ts",
+    "./triggers": "./src/triggers.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

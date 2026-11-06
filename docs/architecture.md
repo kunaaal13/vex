@@ -396,7 +396,7 @@ Every trigger becomes a normal turn and carries an idempotency key. A duplicate 
 | Watch routine | alarm → `watch` check (URL hash or command output) | only when the output changed             |
 | Check-in      | every N hours, outside quiet hours                 | speaks only if something is worth saying |
 | Email         | Email Routing → `email()` → `bot@domain`           | raw mail to R2, `trigger:email`          |
-| Webhook       | `/hooks/:bot/:token`                               | `trigger:webhook`                        |
+| Webhook       | `/hooks/:userId/:botId/:hookId/:secret` (POST)     | background turn in the webhook's chat    |
 | Bot-to-bot    | `message_bot` → target BotAgent RPC                | `trigger:bot`, hop cap 6                 |
 
 A routine is skipped while paused, or while its previous run is still going. Routines are built (`@kriyabot/routines`): schedules are data (daily, weekdays, weekly, every N hours) read in the routine's IANA timezone; each routine runs in its own chat as a background turn (asks become blocks, reads run); one alarm per run carries the expected `next_at`, so edits and pauses make older alarms no-ops; a run nobody watched ends with a push of the reply's start. A watch routine fetches its URL on every scheduled run and runs the bot only when the page's text hash changed (first check records a baseline; Run now always runs); the bot gets the changed lines and the page with the prompt.
@@ -490,7 +490,7 @@ Each phase ends on its **done** check.
    _Done:_ a bot calls a remote MCP tool after the user approves its card.
 3. **Subscription engines.** Sandbox image, ACP driver, in-app sign-in, Codex and Claude Code turns (done); Cursor later.
    _Done:_ a Claude-subscription bot edits a file in `/workspace`, survives the sandbox sleeping, and resumes its session.
-4. **Proactive.** Routines (done), Web Push (done), URL watch (done; command watch later), memory tools and pages (done), check-ins, email, webhooks; quotas and admin parked in cross-cuttings.
+4. **Proactive.** Routines (done), Web Push (done), URL watch (done; command watch later), memory tools and pages (done), webhooks (done), check-ins, email; quotas and admin parked in cross-cuttings.
    _Done:_ a 9am routine posts a summary and sends a push.
 5. **Extensions.** Local runner, Kriyabot as an MCP server, rooms, browser, light computer.
 

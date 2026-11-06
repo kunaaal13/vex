@@ -28,6 +28,7 @@
     "@kriyabot/shared": "workspace:*",
     "@kriyabot/skills": "workspace:*",
     "@kriyabot/tools": "workspace:*",
+    "@kriyabot/triggers": "workspace:*",
     "@kriyabot/vault": "workspace:*",
     "@tailwindcss/vite": "^4.1.18",
     "@tanstack/react-devtools": "0.10.14",

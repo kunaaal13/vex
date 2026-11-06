@@ -16,7 +16,7 @@ One Worker runs everything: TanStack Start plus Durable Objects (`UserHub` per u
   - Schemas are the source of truth.
   - Each bot has an append-only `events` log; messages, cards and usage are projections of it.
   - Engines, tools, rules and routines are data rows.
-  - Domain logic lives in `packages/<domain>` (`auth`, `chat`, `engines`, `notify`, `routines`, `skills`, ...), one subpath export per file. `apps/web/server/` holds only the Worker entry and the Durable Object classes.
+  - Domain logic lives in `packages/<domain>` (`auth`, `chat`, `engines`, `notify`, `routines`, `skills`, `triggers`, ...), one subpath export per file. `apps/web/server/` holds only the Worker entry and the Durable Object classes.
   - Inside a package, pure logic and side effects live in separate files; a pure file imports nothing that does I/O.
   - Every package has a `README.md` listing its subpath exports and their contents. Update it in the same change that adds, removes or renames an export.
 - **Naming:** folders and files are named after the domain they serve (`auth/`, `durable-objects/`, `access.ts`).

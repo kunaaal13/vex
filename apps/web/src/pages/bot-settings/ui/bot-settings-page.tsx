@@ -20,6 +20,7 @@ import { EnginePicker } from "./engine-picker"
 import { MemoryCard } from "./memory-card"
 import { RoutinesCard } from "./routines-card"
 import { ToolAccess } from "./tool-access"
+import { WebhooksCard } from "./webhooks-card"
 
 /** One bot's edit page: profile, engine and model, tools, and deleting it. */
 export function BotSettingsPage({ userId, botId }: { userId: string; botId: number }) {
@@ -107,6 +108,18 @@ export function BotSettingsPage({ userId, botId }: { userId: string; botId: numb
           </CardHeader>
           <CardContent>
             <RoutinesCard userId={userId} bot={bot} />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Webhooks</CardTitle>
+            <CardDescription>
+              Secret URLs that wake this bot when another service sends something.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <WebhooksCard userId={userId} bot={bot} />
           </CardContent>
         </Card>
 

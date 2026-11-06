@@ -94,6 +94,16 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   // Hash of the instructions (persona, role, memory) a chat's CLI session last received: a CLI
   // keeps a session's first system prompt, so a change is restated in the next message.
   `ALTER TABLE threads ADD COLUMN persona_hash TEXT`,
+  // Secret URLs that start a background turn in their own chat. Only the secret's hash is kept.
+  `CREATE TABLE webhooks (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    instruction TEXT NOT NULL,
+    secret_hash TEXT NOT NULL,
+    thread_id INTEGER NOT NULL REFERENCES threads(id),
+    created_at INTEGER NOT NULL,
+    last_at INTEGER
+  )`,
 ]
 
 export const ThreadRow = z.object({
@@ -192,3 +202,15 @@ export const RoutineRow = z.object({
 })
 
 export type RoutineRow = z.infer<typeof RoutineRow>
+
+export const WebhookRow = z.object({
+  id: z.int(),
+  name: z.string(),
+  instruction: z.string(),
+  secret_hash: z.string(),
+  thread_id: z.int(),
+  created_at: z.int(),
+  last_at: z.int().nullable(),
+})
+
+export type WebhookRow = z.infer<typeof WebhookRow>

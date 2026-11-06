@@ -53,7 +53,7 @@ import { cleanTitle, titlePrompt } from "@kriyabot/engines/chat-titles"
 import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import { runEngine } from "@kriyabot/engines/run-engine"
 import { generateTitle } from "@kriyabot/engines/title-gen"
-import { approvalNotice, routineNotice } from "@kriyabot/notify/push-messages"
+import { approvalNotice, backgroundNotice } from "@kriyabot/notify/push-messages"
 import {
   AnswerInput,
   SendInput,
@@ -81,6 +81,8 @@ import {
   SetRoutinePausedInput,
 } from "@kriyabot/protocol/routines"
 import { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import type { CreatedWebhook } from "@kriyabot/protocol/triggers"
+import { CreateWebhookInput, type Webhook, WebhookIdInput } from "@kriyabot/protocol/triggers"
 import {
   deleteRoutine,
   insertRoutine,
@@ -121,8 +123,42 @@ import {
   writeMemory,
 } from "@kriyabot/tools/memory-store"
 import { webFetch } from "@kriyabot/tools/web-fetch"
+import {
+  deleteWebhook,
+  insertWebhook,
+  markWebhookDelivery,
+  setWebhookSecret,
+  toWebhook,
+  webhookRow,
+  webhookRows,
+} from "@kriyabot/triggers/webhook-store"
+import { webhookPath, webhookPrompt } from "@kriyabot/triggers/webhooks"
 import { getAgentByName, Agent, callable } from "agents"
 import { RpcTarget } from "cloudflare:workers"
+
+/** A URL-safe random secret (32 bytes). */
+function randomSecret(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+
+  return btoa(String.fromCharCode(...bytes))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "")
+}
+
+/** Whether `secret` hashes to `expected`, compared in constant time. */
+async function secretMatches(secret: string, expected: string): Promise<boolean> {
+  const actual = new TextEncoder().encode(await sha256(secret))
+  const wanted = new TextEncoder().encode(expected)
+
+  if (actual.length !== wanted.length) return false
+
+  let difference = 0
+
+  for (const [index, byte] of actual.entries()) difference |= byte ^ (wanted[index] ?? 0)
+
+  return difference === 0
+}
 
 /** Hex SHA-256 of a text, for telling whether a watched page changed. */
 async function sha256(text: string): Promise<string> {
@@ -364,34 +400,62 @@ export class BotAgent extends Agent<Env> {
 
   /** Posts the routine's prompt (with a watch's changes) into its chat; runs it in the background. */
   private async fireRoutine(row: RoutineRow, at: number, prompt: string): Promise<void> {
-    const turnId = startTurn(this.ctx.storage, row.thread_id, Date.now())
-
-    this.append(row.thread_id, turnId, {
-      type: "user_msg",
-      text: prompt.slice(0, MAX_MESSAGE_LENGTH),
-      clientId: `routine:${row.id}:${at}`,
-    })
     markRoutineRun(this.ctx.storage, row.id, Date.now())
+    await this.backgroundTurn({
+      threadId: row.thread_id,
+      text: prompt,
+      clientId: `routine:${row.id}:${at}`,
+      label: row.name,
+    })
+  }
+
+  /**
+   * Posts `text` into a chat and answers it as a background turn (asks become blocks, reads run),
+   * then pushes the start of the reply if nobody watched. Every trigger (routines, webhooks,
+   * check-ins, other bots, email) comes through here. `clientId` makes a repeat a no-op. Returns
+   * the reply text, or null when the chat was busy or the message already ran.
+   */
+  private async backgroundTurn(input: {
+    threadId: number
+    text: string
+    clientId: string
+    label: string
+    /** Skip the push when the reply says nothing worth telling (a quiet check-in). */
+    quiet?: (reply: string) => boolean
+  }): Promise<string | null> {
+    const { threadId, clientId, label } = input
+
+    if (turnOfClientId(this.ctx.storage, clientId) !== null) return null
+
+    if (openTurnOf(this.ctx.storage, threadId)) return null
+
+    const turnId = startTurn(this.ctx.storage, threadId, Date.now())
+
+    this.append(threadId, turnId, {
+      type: "user_msg",
+      text: input.text.slice(0, MAX_MESSAGE_LENGTH),
+      clientId,
+    })
     this.publishThreads()
 
-    await this.runTurn(row.thread_id, turnId, true)
+    await this.runTurn(threadId, turnId, true)
 
-    // Nobody watched it run: send the start of the reply as a push.
-    if ([...this.getConnections()].length === 0) {
+    const reply = threadMessages(this.ctx.storage, threadId)
+      .filter((message) => message.turnId === turnId && message.role === "assistant")
+      .map((message) => message.text)
+      .join("\n\n")
+
+    if ([...this.getConnections()].length === 0 && !input.quiet?.(reply)) {
       const owner = parseBotAgentName(this.name)
       const hub = owner ? await getAgentByName(this.env.USER_HUB, owner.userId) : null
       const bot = owner && hub ? await hub.getBot(owner.botId) : null
-      const reply = threadMessages(this.ctx.storage, row.thread_id)
-        .filter((message) => message.turnId === turnId && message.role === "assistant")
-        .map((message) => message.text)
-        .join(" ")
 
       if (bot && hub) {
-        await hub
-          .notify(routineNotice(bot, { name: row.name, threadId: row.thread_id }, reply))
-          .catch(() => undefined)
+        await hub.notify(backgroundNotice(bot, { label, threadId }, reply)).catch(() => undefined)
       }
     }
+
+    return reply
   }
 
   private routine(id: number): Routine {
@@ -408,6 +472,99 @@ export class BotAgent extends Agent<Env> {
     if (!owner) throw new Error(`Malformed bot name: ${this.name}`)
 
     return owner.botId
+  }
+
+  // ── Webhooks ──────────────────────────────────────────────────────────
+
+  @callable()
+  listWebhooks(): Webhook[] {
+    return webhookRows(this.ctx.storage).map(toWebhook)
+  }
+
+  /** Creates a webhook with its own chat. The URL path is returned this once; only its hash is kept. */
+  @callable()
+  async createWebhook(input: CreateWebhookInput): Promise<CreatedWebhook> {
+    const { name, instruction } = CreateWebhookInput.parse(input)
+    const owner = parseBotAgentName(this.name)
+
+    if (!owner) throw new Error(`Malformed bot name: ${this.name}`)
+
+    const now = Date.now()
+    const threadId = createThread(this.ctx.storage, now)
+    const secret = randomSecret()
+
+    renameThread(this.ctx.storage, threadId, `Webhook · ${name}`)
+
+    const id = insertWebhook(
+      this.ctx.storage,
+      { name, instruction, secretHash: await sha256(secret), threadId },
+      now,
+    )
+    const row = webhookRow(this.ctx.storage, id)
+
+    if (!row) throw new Error("The webhook was not created")
+
+    this.publishThreads()
+
+    return { webhook: toWebhook(row), path: webhookPath(owner.userId, owner.botId, id, secret) }
+  }
+
+  /** A new secret: the old URL stops working. Returns the new path, shown once. */
+  @callable()
+  async rotateWebhook(input: WebhookIdInput): Promise<CreatedWebhook> {
+    const { id } = WebhookIdInput.parse(input)
+    const row = webhookRow(this.ctx.storage, id)
+    const owner = parseBotAgentName(this.name)
+
+    if (!row || !owner) throw socketError("not_found", "No such webhook")
+
+    const secret = randomSecret()
+
+    setWebhookSecret(this.ctx.storage, id, await sha256(secret))
+
+    return { webhook: toWebhook(row), path: webhookPath(owner.userId, owner.botId, id, secret) }
+  }
+
+  /** Deletes a webhook; its chat stays, with past deliveries. */
+  @callable()
+  deleteWebhook(input: WebhookIdInput): void {
+    const { id } = WebhookIdInput.parse(input)
+
+    deleteWebhook(this.ctx.storage, id)
+  }
+
+  /**
+   * One delivery from `/hooks/...` (DO RPC from the Worker entry, which checked size and method).
+   * Answers with an HTTP status: 202 accepted (or already seen), 404 unknown or wrong secret,
+   * 409 while the webhook's chat is still answering the last delivery.
+   */
+  async webhookDelivery(
+    hookId: number,
+    secret: string,
+    delivery: { body: string; contentType: string | null; deliveryId: string | null },
+  ): Promise<number> {
+    const row = webhookRow(this.ctx.storage, hookId)
+
+    if (!row || !(await secretMatches(secret, row.secret_hash))) return 404
+
+    const key = delivery.deliveryId ?? (await sha256(delivery.body)).slice(0, 24)
+    const clientId = `hook:${row.id}:${key}`
+
+    if (turnOfClientId(this.ctx.storage, clientId) !== null) return 202
+
+    if (openTurnOf(this.ctx.storage, row.thread_id)) return 409
+
+    markWebhookDelivery(this.ctx.storage, row.id, Date.now())
+    this.ctx.waitUntil(
+      this.backgroundTurn({
+        threadId: row.thread_id,
+        text: webhookPrompt(row, delivery),
+        clientId,
+        label: row.name,
+      }),
+    )
+
+    return 202
   }
 
   // ── Memory ────────────────────────────────────────────────────────────
