@@ -9,12 +9,17 @@
     "./ai-sdk": "./src/ai-sdk.ts",
     "./run-engine": "./src/run-engine.ts",
     "./model-catalogs": "./src/model-catalogs.ts",
-    "./model-lists": "./src/model-lists.ts"
+    "./model-lists": "./src/model-lists.ts",
+    "./acp-events": "./src/acp-events.ts",
+    "./acp-client": "./src/acp-client.ts",
+    "./acp-profiles": "./src/acp-profiles.ts",
+    "./model-groups": "./src/model-groups.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.4.0",
     "@ai-sdk/anthropic": "^4.0.97",
     "@ai-sdk/google": "^4.0.112",
     "@ai-sdk/openai": "^4.0.109",

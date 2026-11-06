@@ -265,3 +265,23 @@ export function openCards(storage: DurableObjectStorage): CardRow[] {
 export function deleteRule(storage: DurableObjectStorage, actionClass: string): void {
   storage.sql.exec("DELETE FROM rules WHERE action_class = ?", actionClass)
 }
+
+/** The CLI engine's session id for a thread, if a CLI turn ran there before. */
+export function resumeCursorOf(storage: DurableObjectStorage, threadId: number): string | null {
+  const [row] = storage.sql
+    .exec<{ resume_cursor: string | null }>(
+      "SELECT resume_cursor FROM threads WHERE id = ?",
+      threadId,
+    )
+    .toArray()
+
+  return row?.resume_cursor ?? null
+}
+
+export function setResumeCursor(
+  storage: DurableObjectStorage,
+  threadId: number,
+  cursor: string | null,
+): void {
+  storage.sql.exec("UPDATE threads SET resume_cursor = ? WHERE id = ?", cursor, threadId)
+}

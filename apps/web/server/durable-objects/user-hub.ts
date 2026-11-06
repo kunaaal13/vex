@@ -1,6 +1,7 @@
 import { botAgentName } from "@kriyabot/auth/access"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import { ApiKeyRow, BotRow, toBot, USER_HUB_MIGRATIONS } from "@kriyabot/database/user-hub"
+import type { AcpCredentials } from "@kriyabot/engines/acp-profiles"
 import { DEFAULT_ENGINE, engineById } from "@kriyabot/engines/catalog"
 import { listModels } from "@kriyabot/engines/model-lists"
 import { pickAvatar } from "@kriyabot/protocol/bot-avatars"
@@ -210,6 +211,30 @@ export class UserHub extends Agent<Env> {
     }))
   }
 
+  /** A CLI's own model list for this login, from the sandbox. "Default" stays first. */
+  private async cliModels(engineId: string): Promise<ModelInfo[]> {
+    const listed = await this.env.SANDBOX.getByName(this.name).listModels(
+      engineId,
+      await this.credentialsFor(engineId),
+    )
+
+    return [
+      { id: "default", label: "Default (the CLI picks)" },
+      ...listed.map((model) => ({ id: model.id, label: model.name })),
+    ]
+  }
+
+  /** A CLI engine's login, opened for one sandbox call. DO RPC for this user's BotAgents only. */
+  async credentialsFor(engineId: string): Promise<AcpCredentials> {
+    if (engineId === "codex") {
+      const codexAuth = await this.getApiKey("codex-auth")
+
+      return { codexAuth, openaiKey: codexAuth ? null : await this.getApiKey("openai") }
+    }
+
+    return { claudeToken: await this.getApiKey("claude-code") }
+  }
+
   /** The models an engine offers, for the bot's model picker. */
   @callable()
   async listModels(input: ListModelsInput): Promise<ModelInfo[]> {
@@ -222,8 +247,14 @@ export class UserHub extends Agent<Env> {
 
     if (cached && Date.now() - cached.at < 10 * 60_000) return cached.models
 
-    const apiKey = engine.keyProvider ? await this.getApiKey(engine.keyProvider) : null
-    const models = await listModels(engine, { ai: this.env.AI }, apiKey)
+    const models =
+      engine.kind === "cli"
+        ? await this.cliModels(engine.id)
+        : await listModels(
+            engine,
+            { ai: this.env.AI },
+            engine.keyProvider ? await this.getApiKey(engine.keyProvider) : null,
+          )
 
     this.modelLists.set(engineId, { at: Date.now(), models })
 

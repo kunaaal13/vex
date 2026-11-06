@@ -1,17 +1,112 @@
 import { engineById, ENGINES } from "@kriyabot/engines/catalog"
+import { groupModels, locateModel, modelIdFor } from "@kriyabot/engines/model-groups"
 import type { Bot, ModelInfo } from "@kriyabot/protocol/hub-socket"
+import { CheckIcon, ChevronsUpDownIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
 import { Button } from "@/shared/ui/button"
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/shared/ui/command"
 import { Input } from "@/shared/ui/input"
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 
 type ModelList =
   | { status: "loading" }
   | { status: "ready"; models: ModelInfo[] }
   | { status: "failed"; message: string }
 
-/** Basic engine + model switcher for one bot. Models come live from the provider via the hub. */
+/** Searchable model picker, one entry per model; reasoning levels get their own select. */
+function ModelCombobox({
+  list,
+  value,
+  onChange,
+}: {
+  list: ModelList
+  value: string
+  onChange: (model: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const groups = list.status === "ready" ? groupModels(list.models) : []
+  const located = locateModel(groups, value)
+
+  return (
+    <>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-haspopup="listbox"
+            aria-label="Model"
+            aria-expanded={open}
+            disabled={list.status === "loading"}
+            className="w-48 justify-between font-normal"
+          >
+            <span className="truncate">
+              {list.status === "loading"
+                ? "Loading models…"
+                : (located?.group.label ?? (value || "Pick a model"))}
+            </span>
+            <ChevronsUpDownIcon className="opacity-50" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-72 p-0" align="end">
+          <Command>
+            <CommandInput placeholder="Search models…" />
+            <CommandList>
+              <CommandEmpty>No model matches.</CommandEmpty>
+              <CommandGroup>
+                {groups.map((group) => (
+                  <CommandItem
+                    key={group.id}
+                    value={`${group.label} ${group.id}`}
+                    onSelect={() => {
+                      onChange(modelIdFor(group, located?.level ?? null))
+                      setOpen(false)
+                    }}
+                  >
+                    <CheckIcon
+                      className={group.id === located?.group.id ? "opacity-100" : "opacity-0"}
+                    />
+                    <span className="truncate">{group.label}</span>
+                    {group.toolCalling ? (
+                      <span className="ml-auto text-xs text-muted-foreground">tools</span>
+                    ) : null}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
+
+      {located && located.group.levels.length > 0 ? (
+        <Select value={value} onValueChange={onChange}>
+          <SelectTrigger size="sm" aria-label="Reasoning" className="w-28">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="end">
+            {located.group.levels.map((entry) => (
+              <SelectItem key={entry.modelId} value={entry.modelId}>
+                {entry.level}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : null}
+    </>
+  )
+}
+
+/** Engine + model switcher for one bot. Models come live from the provider (or the CLI) via the hub. */
 export function EnginePicker({ bot }: { bot: Bot }) {
   const { actions } = useHub()
   const [engineId, setEngineId] = useState(bot.engineId)
@@ -58,23 +153,20 @@ export function EnginePicker({ bot }: { bot: Bot }) {
     }
   }
 
-  const models = list.status === "ready" ? list.models : []
-  const known = models.some((option) => option.id === model)
-
   return (
     <div className="ml-auto flex flex-wrap items-center gap-2">
-      <select
-        aria-label="Engine"
-        value={engineId}
-        onChange={(event) => onEngine(event.target.value)}
-        className="h-8 rounded-md border bg-transparent px-2 text-xs"
-      >
-        {ENGINES.map((option) => (
-          <option key={option.id} value={option.id}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      <Select value={engineId} onValueChange={onEngine}>
+        <SelectTrigger size="sm" aria-label="Engine" className="w-64">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent align="end">
+          {ENGINES.map((option) => (
+            <SelectItem key={option.id} value={option.id}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
 
       {list.status === "failed" ? (
         <Input
@@ -84,24 +176,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
           className="h-8 w-56 text-xs"
         />
       ) : (
-        <select
-          aria-label="Model"
-          value={model}
-          disabled={list.status === "loading"}
-          onChange={(event) => setModel(event.target.value)}
-          className="h-8 max-w-64 rounded-md border bg-transparent px-2 text-xs"
-        >
-          {list.status === "loading" ? <option value={model}>Loading models…</option> : null}
-          {list.status === "ready" && !known ? (
-            <option value={model}>{model || "Pick a model"}</option>
-          ) : null}
-          {models.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-              {option.toolCalling ? " · tools" : ""}
-            </option>
-          ))}
-        </select>
+        <ModelCombobox list={list} value={model} onChange={setModel} />
       )}
 
       <Button size="sm" variant="outline" disabled={!model} onClick={() => void onSave()}>

@@ -75,7 +75,8 @@
         "allowTaggedTemplates": true
       }
     ],
-    "react-perf/jsx-no-new-function-as-prop": "off"
+    "react-perf/jsx-no-new-function-as-prop": "off",
+    "no-await-in-loop": "off"
   },
   "jsPlugins": ["@stylistic/eslint-plugin"],
   "ignorePatterns": [

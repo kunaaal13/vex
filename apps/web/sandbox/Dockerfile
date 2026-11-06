@@ -8,6 +8,7 @@ RUN apt-get update \
 
 # Pinned so an image rebuild never changes an engine silently.
 RUN npm install -g @anthropic-ai/claude-code@2.1.318 @agentclientprotocol/claude-agent-acp@0.101.0 \
+    @openai/codex@0.167.0 @agentclientprotocol/codex-acp@2.5.0 \
   && npm cache clean --force
 
 RUN useradd --create-home --shell /bin/bash agent && mkdir -p /workspace && chown agent:agent /workspace

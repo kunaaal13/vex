@@ -68,6 +68,8 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     rev INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   )`,
+  // The CLI engine's own session id for a thread (Claude Code session), so turns resume it.
+  `ALTER TABLE threads ADD COLUMN resume_cursor TEXT`,
 ]
 
 export const ThreadRow = z.object({
@@ -75,6 +77,7 @@ export const ThreadRow = z.object({
   title: z.string().nullable(),
   created_at: z.int(),
   archived: z.union([z.literal(0), z.literal(1)]),
+  resume_cursor: z.string().nullable().default(null),
 })
 
 export type ThreadRow = z.infer<typeof ThreadRow>

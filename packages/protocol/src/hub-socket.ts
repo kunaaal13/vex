@@ -48,14 +48,25 @@ export const DeleteBotInput = z.object({ botId: BotId })
 
 export type DeleteBotInput = z.infer<typeof DeleteBotInput>
 
-/** Providers a user can bring their own API key for. */
-export const ApiKeyProvider = z.enum(["anthropic", "openai", "openrouter", "google"])
+/**
+ * Providers a user can bring their own key for. `claude-code` is a subscription token from
+ * `claude setup-token` (CLAUDE_CODE_OAUTH_TOKEN); `codex-auth` is `~/.codex/auth.json` after
+ * `codex login` (ChatGPT plan). Neither is an API key.
+ */
+export const ApiKeyProvider = z.enum([
+  "anthropic",
+  "openai",
+  "openrouter",
+  "google",
+  "claude-code",
+  "codex-auth",
+])
 
 export type ApiKeyProvider = z.infer<typeof ApiKeyProvider>
 
 export const SetApiKeyInput = z.object({
   provider: ApiKeyProvider,
-  key: z.string().trim().min(8).max(500),
+  key: z.string().trim().min(8).max(20_000),
 })
 
 export type SetApiKeyInput = z.infer<typeof SetApiKeyInput>

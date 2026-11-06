@@ -9,8 +9,10 @@ import {
   interruptOpenTurns,
   openCards,
   openTurnOf,
+  resumeCursorOf,
   rulesOf,
   saveRule,
+  setResumeCursor,
   startTurn,
   threadExists,
   threadMessages,
@@ -18,7 +20,9 @@ import {
 } from "@kriyabot/chat/event-store"
 import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
-import { engineById } from "@kriyabot/engines/catalog"
+import type { AcpBridge } from "@kriyabot/engines/acp-client"
+import { EFFECT_OF_KIND, type PermissionAsk } from "@kriyabot/engines/acp-events"
+import { type EngineProfile, engineById } from "@kriyabot/engines/catalog"
 import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import { runEngine } from "@kriyabot/engines/run-engine"
 import {
@@ -29,7 +33,9 @@ import {
   type SocketErrorCode,
   SubscribeInput,
 } from "@kriyabot/protocol/bot-socket"
+import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import type { CardDecision, EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
+import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { decide } from "@kriyabot/rules/decide"
 import { BUILTIN_TOOLS, MEMORY_FILE } from "@kriyabot/tools/builtin-catalog"
@@ -38,6 +44,7 @@ import { callFingerprint, isRunaway } from "@kriyabot/tools/loop-guard"
 import { handleGatewayMessage } from "@kriyabot/tools/mcp-gateway"
 import { readMemory } from "@kriyabot/tools/memory-store"
 import { getAgentByName, Agent, callable } from "agents"
+import { RpcTarget } from "cloudflare:workers"
 
 /** Unanswered approval cards close as `expired` (denied) after this long. */
 const CARD_TTL_SECONDS = 24 * 60 * 60
@@ -66,6 +73,24 @@ interface TurnTools {
   calls: string[]
   /** Action classes the user declined this turn: later calls skip the card and are declined. */
   declined: Set<string>
+}
+
+/** The BotAgent end of a CLI turn, handed to the Sandbox over DO RPC. */
+class CliBridge extends RpcTarget implements AcpBridge {
+  constructor(
+    private readonly onEvent: (event: EngineEvent) => void,
+    private readonly onPermission: (ask: PermissionAsk) => Promise<boolean>,
+  ) {
+    super()
+  }
+
+  event(event: EngineEvent): void {
+    this.onEvent(event)
+  }
+
+  permission(ask: PermissionAsk): Promise<boolean> {
+    return this.onPermission(ask)
+  }
 }
 
 /** One per bot (instance name = userId:botId): the event log, its projections, and turns. */
@@ -338,6 +363,73 @@ export class BotAgent extends Agent<Env> {
     }
   }
 
+  /** A CLI agent's own permission ask (edit, run a command, …): same rules and cards as our tools. */
+  private async cliPermission(turn: TurnTools, ask: PermissionAsk): Promise<boolean> {
+    const def: ToolDef = {
+      name: ask.title,
+      description: ask.title,
+      inputSchema: {},
+      effect: EFFECT_OF_KIND[ask.kind],
+      actionClass: `cli:${ask.kind}`,
+      origin: { kind: "builtin" },
+    }
+    const mode = decide(rulesOf(this.ctx.storage), def, { background: turn.background })
+
+    if (mode !== "ask") return mode === "allow"
+
+    if (turn.declined.has(def.actionClass)) return false
+
+    const decision = await this.approve(
+      turn,
+      { callId: ask.callId, name: ask.title, input: ask.input },
+      def,
+    )
+
+    if (decision === "deny") turn.declined.add(def.actionClass)
+
+    return decision === "allow" || decision === "always"
+  }
+
+  /** One turn on a subscription CLI (Claude Code, Codex) in the user's sandbox, over ACP. */
+  private async runCliTurn(turn: TurnTools, bot: Bot, profile: EngineProfile): Promise<void> {
+    const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
+    const text = threadMessages(this.ctx.storage, turn.threadId).findLast(
+      (m) => m.role === "user",
+    )?.text
+
+    if (!text) throw new Error("Nothing to answer in this thread")
+
+    const credentials = await hub.credentialsFor(profile.id)
+
+    const bridge = new CliBridge(
+      (event) => {
+        this.append(turn.threadId, turn.turnId, event)
+      },
+      (ask) => this.cliPermission(turn, ask),
+    )
+
+    const result = await this.env.SANDBOX.getByName(turn.userId).runAcpTurn(
+      {
+        engineId: profile.id,
+        model: bot.model,
+        credentials,
+        cwd: `/workspace/${turn.botId}`,
+        text,
+        persona: [`You are ${bot.name}.`, bot.role].filter(Boolean).join("\n"),
+        resumeCursor: resumeCursorOf(this.ctx.storage, turn.threadId),
+      },
+      bridge,
+    )
+
+    setResumeCursor(this.ctx.storage, turn.threadId, result.resumeCursor)
+
+    // The CLI refreshed its own login during the turn: seal the new one in place of the old.
+    for (const file of result.refreshed) {
+      if (profile.keyProvider)
+        await hub.setApiKey({ provider: profile.keyProvider, key: file.content })
+    }
+  }
+
   private async runTurn(threadId: number, turnId: number): Promise<void> {
     let outcome: "done" | "error" = "error"
 
@@ -380,6 +472,14 @@ export class BotAgent extends Agent<Env> {
       }
 
       this.running.set(turnId, turn)
+
+      if (profile.protocol === "acp") {
+        await this.runCliTurn(turn, bot, profile)
+        this.append(threadId, turnId, { type: "done" })
+        outcome = "done"
+
+        return
+      }
 
       const stream = runEngine(
         profile,

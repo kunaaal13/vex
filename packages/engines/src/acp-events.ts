@@ -1,0 +1,133 @@
+import type {
+  ContentBlock,
+  PermissionOption,
+  RequestPermissionRequest,
+  RequestPermissionResponse,
+  SessionUpdate,
+  ToolCallContent,
+  ToolKind,
+} from "@agentclientprotocol/sdk"
+import type { EngineEvent } from "@kriyabot/protocol/engine-event"
+import type { ToolEffect } from "@kriyabot/protocol/tool-catalog"
+
+/** Pure translation between ACP and Kriyabot. No I/O. */
+
+const OUTPUT_LIMIT = 4000
+
+function blockText(block: ContentBlock): string {
+  return block.type === "text" ? block.text : ""
+}
+
+function toolOutputText(
+  content: readonly ToolCallContent[] | null | undefined,
+  raw: unknown,
+): string {
+  const text = (content ?? [])
+    .map((item) => (item.type === "content" ? blockText(item.content) : ""))
+    .filter(Boolean)
+    .join("\n")
+  const output = text || (raw === undefined ? "" : JSON.stringify(raw))
+
+  return output.length > OUTPUT_LIMIT ? `${output.slice(0, OUTPUT_LIMIT)}…` : output
+}
+
+/** One `session/update` → zero or more log events. Plans, modes and usage are dropped for now. */
+export function eventsFromUpdate(update: SessionUpdate): EngineEvent[] {
+  switch (update.sessionUpdate) {
+    case "agent_message_chunk": {
+      const text = blockText(update.content)
+
+      return text ? [{ type: "text", delta: text }] : []
+    }
+
+    case "agent_thought_chunk": {
+      const text = blockText(update.content)
+
+      return text ? [{ type: "reasoning", delta: text }] : []
+    }
+
+    case "tool_call": {
+      const start: EngineEvent = {
+        type: "tool_start",
+        callId: update.toolCallId,
+        name: update.title,
+        input: update.rawInput ?? {},
+      }
+
+      if (update.status !== "completed" && update.status !== "failed") return [start]
+
+      return [
+        start,
+        {
+          type: "tool_end",
+          callId: update.toolCallId,
+          ok: update.status === "completed",
+          output: toolOutputText(update.content, update.rawOutput),
+        },
+      ]
+    }
+
+    case "tool_call_update": {
+      if (update.status !== "completed" && update.status !== "failed") return []
+
+      return [
+        {
+          type: "tool_end",
+          callId: update.toolCallId,
+          ok: update.status === "completed",
+          output: toolOutputText(update.content, update.rawOutput),
+        },
+      ]
+    }
+
+    default: {
+      return []
+    }
+  }
+}
+
+/** What the CLI wants to do, as our approval flow sees it. */
+export interface PermissionAsk {
+  callId: string
+  title: string
+  kind: ToolKind
+  input: unknown
+}
+
+export function permissionAsk(request: RequestPermissionRequest): PermissionAsk {
+  return {
+    callId: request.toolCall.toolCallId,
+    title: request.toolCall.title ?? "a tool",
+    kind: request.toolCall.kind ?? "other",
+    input: request.toolCall.rawInput ?? {},
+  }
+}
+
+/** ACP tool kinds → our effects, so `decide()` treats CLI tools like any other. */
+export const EFFECT_OF_KIND: Readonly<Record<ToolKind, ToolEffect>> = {
+  read: "read",
+  search: "read",
+  think: "read",
+  fetch: "read",
+  switch_mode: "read",
+  edit: "write",
+  move: "write",
+  other: "write",
+  execute: "destructive",
+  delete: "destructive",
+}
+
+/** Our decision → the CLI's option. Allow picks a one-time allow; anything else rejects. */
+export function permissionResponse(
+  options: readonly PermissionOption[],
+  allow: boolean,
+): RequestPermissionResponse {
+  const wanted = allow ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"]
+  const option = wanted
+    .map((kind) => options.find((candidate) => candidate.kind === kind))
+    .find(Boolean)
+
+  return option
+    ? { outcome: { outcome: "selected", optionId: option.optionId } }
+    : { outcome: { outcome: "cancelled" } }
+}

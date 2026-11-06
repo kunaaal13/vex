@@ -331,7 +331,9 @@ Background turns treat `ask` as `block`. The exception is tools with `effect = r
 - Each engine CLI runs with `ctx.container.exec(cmd, { stdin: "pipe" })`. Its stdin/stdout carry ACP (newline-delimited JSON-RPC), so the ACP client (`@agentclientprotocol/sdk`) lives in the Worker, not the container.
 - **Logins as sealed tokens:** a subscription login is a long-lived token (Claude: `claude setup-token` → `CLAUDE_CODE_OAUTH_TOKEN`), sealed in the vault like an API key and passed as `env` on each `exec`. Nothing needs to survive inside the container, so there are no login snapshots.
 
-**Image** (`apps/web/sandbox/Dockerfile`): Node 24, git, ripgrep, `@anthropic-ai/claude-code` and `@agentclientprotocol/claude-agent-acp` (Codex and Cursor in step 5), pinned. It runs as user `agent` in `/workspace` with `sleep infinity` as its entrypoint, so `exec` always has a running container. An update means a new image.
+**Models and turns:** the hub asks the CLI for its models (`session/new` → `models.availableModels`, cached 10 minutes); each turn applies the bot's model with `session/set_model`, keeps the CLI's session id per thread (`threads.resume_cursor`) and replays nothing on `session/load`. CLI permission asks map tool kinds to effects (`execute`/`delete` → destructive, `edit` → write, reads → read) and go through `decide()` and the same approval cards. Codex's `auth.json` is written into the container per turn and re-sealed if the CLI refreshed it.
+
+**Image** (`apps/web/sandbox/Dockerfile`): Node 24, git, ripgrep, `@anthropic-ai/claude-code` and `@agentclientprotocol/claude-agent-acp`, `@openai/codex`, `@agentclientprotocol/codex-acp` (Cursor later), pinned. It runs as user `agent` in `/workspace` with `sleep infinity` as its entrypoint, so `exec` always has a running container. An update means a new image.
 
 **Local dev:** wrangler builds the image with Docker BuildKit (`docker buildx`) and runs it next to a `cloudflare/proxy-everything` container that carries its network traffic.
 
