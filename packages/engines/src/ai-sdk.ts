@@ -1,8 +1,9 @@
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import { isError, isString } from "@kriyabot/shared/guards"
 import { streamText } from "ai"
-import { createWorkersAI } from "workers-ai-provider"
 
+import { languageModelFor } from "./api-models"
+import type { EngineProfile } from "./catalog"
 import type { EngineDeps, EngineRequest } from "./engine"
 
 function messageOf(error: unknown): string {
@@ -11,25 +12,24 @@ function messageOf(error: unknown): string {
   return isString(error) ? error : "The model failed without a message"
 }
 
-/** Workers AI through AI Gateway, via AI SDK. Maps the SDK's stream parts onto `EngineEvent`s. */
-export async function* streamWorkersAi(
+/** Any API engine through AI SDK `streamText`, mapped onto `EngineEvent`s. */
+export async function* streamAiSdk(
+  profile: EngineProfile,
   deps: EngineDeps,
   request: EngineRequest,
 ): AsyncGenerator<EngineEvent> {
-  const workersAi = createWorkersAI({
-    binding: deps.ai,
-    ...(deps.gatewayId
-      ? {
-          gateway: {
-            id: deps.gatewayId,
-            ...(request.metadata ? { metadata: request.metadata } : {}),
-          },
-        }
-      : {}),
-  })
+  let model: ReturnType<typeof languageModelFor>
+
+  try {
+    model = languageModelFor(profile, deps, request)
+  } catch (error) {
+    yield { type: "error", message: messageOf(error) }
+
+    return
+  }
 
   const result = streamText({
-    model: workersAi(request.model),
+    model,
     system: request.input.system,
     messages: request.input.messages,
     ...(request.signal ? { abortSignal: request.signal } : {}),

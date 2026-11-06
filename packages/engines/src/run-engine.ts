@@ -1,8 +1,8 @@
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 
+import { streamAiSdk } from "./ai-sdk"
 import type { EngineProfile } from "./catalog"
 import type { EngineDeps, EngineRequest, EngineStream } from "./engine"
-import { streamWorkersAi } from "./workers-ai"
 
 async function* unavailable(message: string): AsyncGenerator<EngineEvent> {
   yield { type: "error", message }
@@ -14,7 +14,7 @@ export function runEngine(
   deps: EngineDeps,
   request: EngineRequest,
 ): EngineStream {
-  if (profile.protocol === "ai-sdk") return streamWorkersAi(deps, request)
+  if (profile.protocol === "ai-sdk") return streamAiSdk(profile, deps, request)
 
   return unavailable(`${profile.label} runs on the sandbox runner, which arrives in phase 3`)
 }

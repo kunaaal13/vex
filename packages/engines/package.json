@@ -5,17 +5,25 @@
   "exports": {
     "./catalog": "./src/catalog.ts",
     "./engine": "./src/engine.ts",
-    "./workers-ai": "./src/workers-ai.ts",
-    "./run-engine": "./src/run-engine.ts"
+    "./api-models": "./src/api-models.ts",
+    "./ai-sdk": "./src/ai-sdk.ts",
+    "./run-engine": "./src/run-engine.ts",
+    "./model-catalogs": "./src/model-catalogs.ts",
+    "./model-lists": "./src/model-lists.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.97",
+    "@ai-sdk/google": "^4.0.112",
+    "@ai-sdk/openai": "^4.0.109",
+    "@ai-sdk/provider": "^4.0.36",
     "@kriyabot/protocol": "workspace:*",
     "@kriyabot/shared": "workspace:*",
+    "agents": "^0.33.0",
     "ai": "^7.0.163",
-    "workers-ai-provider": "^4.0.1"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261106.1"

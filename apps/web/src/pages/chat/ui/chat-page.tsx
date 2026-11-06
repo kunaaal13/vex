@@ -10,6 +10,8 @@ import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Textarea } from "@/shared/ui/textarea"
 
+import { EnginePicker } from "./engine-picker"
+
 /** What the bot's face shows, read off the newest message. */
 function activityOf(last: ChatMessage | undefined): BotActivity {
   if (last?.role === "user") return "thinking"
@@ -93,6 +95,7 @@ export function ChatPage({ user, botId }: { user: SessionUser; botId: number }) 
               <h1 className="truncate text-sm font-semibold">{bot.name}</h1>
               <p className="truncate text-xs text-muted-foreground">{bot.role || "No role yet"}</p>
             </div>
+            <EnginePicker key={bot.id} bot={bot} />
           </>
         ) : (
           <Link to="/" className="text-sm text-muted-foreground hover:text-foreground">

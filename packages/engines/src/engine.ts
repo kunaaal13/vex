@@ -5,6 +5,8 @@ import type { TurnInput } from "@kriyabot/protocol/turn-input"
 export interface EngineRequest {
   model: string
   input: TurnInput
+  /** The user's own key, when the engine's profile names a `keyProvider`. Never logged. */
+  apiKey?: string
   signal?: AbortSignal
   /** Tags the request in AI Gateway logs (userId, botId, turnId). */
   metadata?: Record<string, string>

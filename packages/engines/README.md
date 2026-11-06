@@ -1,15 +1,18 @@
 # @kriyabot/engines
 
-The engines a bot can run on, and the drivers that run a turn on them. The CLI driver (sandbox runner) arrives in phase 3.
+The engines a bot can run on, the models each offers, and the driver that runs a turn. The CLI driver (sandbox runner) arrives in phase 3.
 
-| Import                         | Contents                                                                                                          | Kind      |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------- | --------- |
-| `@kriyabot/engines/catalog`    | `EngineProfile`, `WORKERS_AI`, `ENGINES`, `DEFAULT_ENGINE`, `engineById(id)`                                      | data      |
-| `@kriyabot/engines/engine`     | `EngineRequest` (model, `TurnInput`, signal, gateway metadata), `EngineDeps` (`ai`, `gatewayId`), `EngineStream`  | types     |
-| `@kriyabot/engines/workers-ai` | `streamWorkersAi(deps, request)`: AI SDK `streamText` on Workers AI through AI Gateway, mapped to `EngineEvent`s  | effectful |
-| `@kriyabot/engines/run-engine` | `runEngine(profile, deps, request)`: picks the driver by `profile.protocol` (`acp` yields an error until phase 3) | effectful |
+| Import                             | Contents                                                                                                                                                    | Kind      |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `@kriyabot/engines/catalog`        | `EngineProfile` (`keyProvider`, `vendor`, `defaultModel`), `ENGINES` (Workers AI, Anthropic, OpenAI, Google AI, OpenRouter), `DEFAULT_ENGINE`, `engineById` | data      |
+| `@kriyabot/engines/engine`         | `EngineRequest` (model, `TurnInput`, `apiKey`, signal, gateway metadata), `EngineDeps`, `EngineStream`                                                      | types     |
+| `@kriyabot/engines/api-models`     | `languageModelFor(profile, deps, request)`: the AI SDK model via `createAI` (agents SDK); vendor models use the user's key with `vendorKey: "request"`      | effectful |
+| `@kriyabot/engines/ai-sdk`         | `streamAiSdk(profile, deps, request)`: `streamText` mapped to `EngineEvent`s                                                                                | effectful |
+| `@kriyabot/engines/run-engine`     | `runEngine(profile, deps, request)`: picks the driver by `profile.protocol` (`acp` yields an error until phase 3)                                           | effectful |
+| `@kriyabot/engines/model-catalogs` | `workersAiModels`, `anthropicModels`, `openAiModels`, `googleModels`, `openRouterModels`: provider list responses → chat `ModelInfo[]`                      | pure      |
+| `@kriyabot/engines/model-lists`    | `listModels(profile, { ai }, apiKey)`: asks the provider for its models right now                                                                           | effectful |
 
-- Engines are data rows. A new bot gets `DEFAULT_ENGINE` and its `defaultModel` (`@cf/openai/gpt-oss-120b` on Workers AI) unless it asks for another model.
-- Phase 3 moves these rows into UserHub's `engine_profiles` table (`docs/architecture.md` §4).
+- Every call goes through AI Gateway (`AI_GATEWAY_ID`, `default` is auto-created). Vendor calls forward the user's own key, so they bill to the user's provider account.
+- Model pickers use live lists: Workers AI from the AI binding's catalog, Anthropic, OpenAI and Google from their `/models` endpoints with the user's key, OpenRouter from its public list. The hub caches each list for 10 minutes and drops it when that provider's key changes.
+- `defaultModel` is only the starting choice when an engine is picked; the live list is the source of truth.
 - Streams end with exactly one `done` or `error`. The `finish` part becomes `usage` then `done`.
-- `AI_GATEWAY_ID` is `default`, the gateway Cloudflare creates automatically. A named gateway must be created in the dashboard first, or every call fails with `2001: Please configure AI Gateway`.

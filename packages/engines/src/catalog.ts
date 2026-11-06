@@ -1,9 +1,15 @@
+import type { ApiKeyProvider } from "@kriyabot/protocol/hub-socket"
+
 /** Engines as data. Phase 3 moves these rows into UserHub's `engine_profiles` table. */
 export interface EngineProfile {
   id: string
   kind: "api" | "cli"
   protocol: "ai-sdk" | "acp"
   label: string
+  /** Who runs the model, for messages: "Anthropic", "Workers AI". */
+  vendor: string
+  /** Whose API key the engine needs; null runs on the account's Workers AI. */
+  keyProvider: ApiKeyProvider | null
   defaultModel: string
 }
 
@@ -12,10 +18,50 @@ export const WORKERS_AI: EngineProfile = {
   kind: "api",
   protocol: "ai-sdk",
   label: "Workers AI",
+  vendor: "Workers AI",
+  keyProvider: null,
   defaultModel: "@cf/openai/gpt-oss-120b",
 }
 
-export const ENGINES: readonly EngineProfile[] = [WORKERS_AI]
+export const ENGINES: readonly EngineProfile[] = [
+  WORKERS_AI,
+  {
+    id: "anthropic",
+    kind: "api",
+    protocol: "ai-sdk",
+    label: "Anthropic (your key)",
+    vendor: "Anthropic",
+    keyProvider: "anthropic",
+    defaultModel: "claude-sonnet-5-5",
+  },
+  {
+    id: "openai",
+    kind: "api",
+    protocol: "ai-sdk",
+    label: "OpenAI (your key)",
+    vendor: "OpenAI",
+    keyProvider: "openai",
+    defaultModel: "gpt-5.5",
+  },
+  {
+    id: "google",
+    kind: "api",
+    protocol: "ai-sdk",
+    label: "Google AI (your key)",
+    vendor: "Google AI",
+    keyProvider: "google",
+    defaultModel: "gemini-2.5-flash",
+  },
+  {
+    id: "openrouter",
+    kind: "api",
+    protocol: "ai-sdk",
+    label: "OpenRouter (your key)",
+    vendor: "OpenRouter",
+    keyProvider: "openrouter",
+    defaultModel: "openrouter/auto",
+  },
+]
 
 export const DEFAULT_ENGINE = WORKERS_AI
 

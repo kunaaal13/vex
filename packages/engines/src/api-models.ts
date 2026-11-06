@@ -1,0 +1,40 @@
+import { createAnthropic } from "@ai-sdk/anthropic"
+import { createGoogleGenerativeAI } from "@ai-sdk/google"
+import { createOpenAI } from "@ai-sdk/openai"
+import type { LanguageModelV4 } from "@ai-sdk/provider"
+import type { ApiKeyProvider } from "@kriyabot/protocol/hub-socket"
+import { type CloudflareLanguageModelId, createAI } from "agents/models/ai-sdk"
+
+import type { EngineProfile } from "./catalog"
+import type { EngineDeps, EngineRequest } from "./engine"
+
+/** Each provider's own AI SDK model, built with the user's key. Data: add a provider by adding a row. */
+const VENDOR_MODELS: Record<ApiKeyProvider, (apiKey: string, model: string) => LanguageModelV4> = {
+  anthropic: (apiKey, model) => createAnthropic({ apiKey })(model),
+  openai: (apiKey, model) => createOpenAI({ apiKey })(model),
+  google: (apiKey, model) => createGoogleGenerativeAI({ apiKey })(model),
+  openrouter: (apiKey, model) =>
+    createOpenAI({ apiKey, baseURL: "https://openrouter.ai/api/v1" }).chat(model),
+}
+
+/**
+ * The AI SDK language model for a turn, always routed through AI Gateway. Workers AI models use
+ * the account binding; vendor models are built with the user's own key and forward it
+ * (`vendorKey: "request"`), so the gateway never pays for them.
+ */
+export function languageModelFor(profile: EngineProfile, deps: EngineDeps, request: EngineRequest) {
+  const ai = createAI({ binding: deps.ai, ...(deps.gatewayId ? { id: deps.gatewayId } : {}) })
+  const metadata = request.metadata ? { metadata: request.metadata } : {}
+
+  if (profile.keyProvider === null) {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- model ids are user data; the gateway rejects unknown ones
+    return ai(request.model as CloudflareLanguageModelId, metadata)
+  }
+
+  if (!request.apiKey)
+    throw new Error(`Add your ${profile.vendor} key in Settings to use this engine`)
+
+  const model = VENDOR_MODELS[profile.keyProvider](request.apiKey, request.model)
+
+  return ai(model, { ...metadata, vendorKey: "request" })
+}

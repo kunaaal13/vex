@@ -155,11 +155,12 @@ type EngineEvent =
 
 ### API engines
 
-- They run inside the BotAgent through AI SDK, routed via AI Gateway.
-- **Providers:**
+- They run inside the BotAgent through AI SDK `streamText`, with the model from `createAI` (`agents/models/ai-sdk`). Every call goes through AI Gateway.
+- **Providers** (engine rows in `@kriyabot/engines/catalog`):
   - Workers AI, the zero-setup default.
-  - Bring-your-own keys: Anthropic, OpenAI, OpenRouter, Google, xAI, or any OpenAI-compatible endpoint.
-- **Keys:** decrypted per request, from the user's derived key (§12).
+  - Bring-your-own keys: Anthropic, OpenAI, Google AI, OpenRouter. The vendor's `@ai-sdk/*` model is built with the user's key and sent with `vendorKey: "request"`, so the user's provider account pays.
+- **Keys:** sealed in the UserHub (§12). The BotAgent asks `UserHub.getApiKey` over DO RPC per turn; the key never enters the log.
+- **Models:** pickers list models live from each provider (`UserHub.listModels`, cached 10 minutes). `defaultModel` is only the first choice when an engine is picked.
 - **Gateway:** metadata tags every call with `userId`, `botId` and `turnId`.
 - **Tool loop:** the harness runs it, with `maxSteps` 40.
 - **Light computer:** an optional tool for these bots, built on Dynamic Workers. It gives JS scripts and a virtual filesystem stored in the DO, so a bot can work without waking a container.

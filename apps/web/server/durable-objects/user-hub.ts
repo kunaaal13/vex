@@ -1,16 +1,20 @@
 import { botAgentName } from "@kriyabot/auth/access"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import { ApiKeyRow, BotRow, toBot, USER_HUB_MIGRATIONS } from "@kriyabot/database/user-hub"
-import { DEFAULT_ENGINE } from "@kriyabot/engines/catalog"
+import { DEFAULT_ENGINE, engineById } from "@kriyabot/engines/catalog"
+import { listModels } from "@kriyabot/engines/model-lists"
 import { pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import {
   type ApiKeyProvider,
   type ApiKeySummary,
   type Bot,
   CreateBotInput,
+  ListModelsInput,
+  type ModelInfo,
   DeleteBotInput,
   RemoveApiKeyInput,
   SetApiKeyInput,
+  UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
 import { open, seal } from "@kriyabot/vault/sealing"
 import { deriveUserKey } from "@kriyabot/vault/user-key"
@@ -19,6 +23,9 @@ import { Agent, callable, getAgentByName } from "agents"
 /** One per user (instance name = userId). Owns the bots roster. */
 export class UserHub extends Agent<Env> {
   private userKey: Promise<CryptoKey> | undefined
+
+  /** Provider model lists change rarely; ask at most every 10 minutes per engine. */
+  private readonly modelLists = new Map<string, { at: number; models: ModelInfo[] }>()
 
   override onStart(): void {
     applyMigrations(this.ctx.storage, USER_HUB_MIGRATIONS)
@@ -48,6 +55,10 @@ export class UserHub extends Agent<Env> {
       summary.addedAt,
     )
 
+    for (const [engineId] of this.modelLists) {
+      if (engineById(engineId)?.keyProvider === provider) this.modelLists.delete(engineId)
+    }
+
     return summary
   }
 
@@ -66,6 +77,26 @@ export class UserHub extends Agent<Env> {
       last4: row.last4,
       addedAt: row.added_at,
     }))
+  }
+
+  /** The models an engine offers, for the bot's model picker. */
+  @callable()
+  async listModels(input: ListModelsInput): Promise<ModelInfo[]> {
+    const { engineId } = ListModelsInput.parse(input)
+    const engine = engineById(engineId)
+
+    if (!engine) throw new Error(`Unknown engine: ${engineId}`)
+
+    const cached = this.modelLists.get(engineId)
+
+    if (cached && Date.now() - cached.at < 10 * 60_000) return cached.models
+
+    const apiKey = engine.keyProvider ? await this.getApiKey(engine.keyProvider) : null
+    const models = await listModels(engine, { ai: this.env.AI }, apiKey)
+
+    this.modelLists.set(engineId, { at: Date.now(), models })
+
+    return models
   }
 
   /** The plaintext key, for this user's own BotAgents over DO RPC only; never a browser callable. */
@@ -108,6 +139,37 @@ export class UserHub extends Agent<Env> {
     return BotRow.array()
       .parse(this.sql`SELECT * FROM bots ORDER BY created_at`)
       .map(toBot)
+  }
+
+  /** Patches a bot. Switching engine without a model resets the model to that engine's default. */
+  @callable()
+  updateBot(input: UpdateBotInput): Bot {
+    const patch = UpdateBotInput.parse(input)
+    const current = this.getBot(patch.botId)
+
+    if (!current) throw new Error("No such bot")
+
+    const engine = patch.engineId ? engineById(patch.engineId) : undefined
+
+    if (patch.engineId && !engine) throw new Error(`Unknown engine: ${patch.engineId}`)
+
+    const model =
+      patch.model ??
+      (engine && engine.id !== current.engineId ? engine.defaultModel : current.model)
+
+    this.sql`UPDATE bots SET
+      name = ${patch.name ?? current.name},
+      role = ${patch.role ?? current.role},
+      avatar = ${patch.avatar ?? current.avatar},
+      engine_id = ${engine?.id ?? current.engineId},
+      model = ${model}
+      WHERE id = ${patch.botId}`
+
+    const updated = this.getBot(patch.botId)
+
+    if (!updated) throw new Error("No such bot")
+
+    return updated
   }
 
   @callable()

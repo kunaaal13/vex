@@ -108,6 +108,8 @@ export class BotAgent extends Agent<Env> {
 
       if (!bot || !profile) throw new Error("This bot or its engine no longer exists")
 
+      const apiKey = profile.keyProvider ? await hub.getApiKey(profile.keyProvider) : null
+
       const input = buildContext(bot, threadMessages(this.ctx.storage, threadId), new Date())
 
       if (!input) throw new Error("Nothing to answer in this thread")
@@ -118,6 +120,7 @@ export class BotAgent extends Agent<Env> {
         {
           model: bot.model,
           input,
+          ...(apiKey ? { apiKey } : {}),
           metadata: { userId: owner.userId, botId: String(owner.botId), turnId: String(turnId) },
         },
       )

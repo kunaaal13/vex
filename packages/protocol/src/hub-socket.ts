@@ -30,6 +30,18 @@ export const CreateBotInput = z.object({
 
 export type CreateBotInput = z.infer<typeof CreateBotInput>
 
+/** Change a bot's look or its brain. `engineId` must be in the engine catalog. */
+export const UpdateBotInput = z.object({
+  botId: BotId,
+  name: z.string().trim().min(1).max(40).optional(),
+  role: z.string().trim().max(2000).optional(),
+  avatar: BotAvatarKind.optional(),
+  engineId: z.string().min(1).optional(),
+  model: z.string().trim().min(1).max(200).optional(),
+})
+
+export type UpdateBotInput = z.infer<typeof UpdateBotInput>
+
 export const DeleteBotInput = z.object({ botId: BotId })
 
 export type DeleteBotInput = z.infer<typeof DeleteBotInput>
@@ -58,3 +70,17 @@ export const ApiKeySummary = z.object({
 })
 
 export type ApiKeySummary = z.infer<typeof ApiKeySummary>
+
+/** One model an engine offers, as a picker shows it. */
+export const ModelInfo = z.object({
+  id: z.string(),
+  label: z.string(),
+  /** Whether the provider says the model can call tools; undefined when it does not say. */
+  toolCalling: z.boolean().optional(),
+})
+
+export type ModelInfo = z.infer<typeof ModelInfo>
+
+export const ListModelsInput = z.object({ engineId: z.string().min(1) })
+
+export type ListModelsInput = z.infer<typeof ListModelsInput>

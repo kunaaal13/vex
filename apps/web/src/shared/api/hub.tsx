@@ -2,7 +2,9 @@ import type {
   ApiKeySummary,
   Bot,
   CreateBotInput,
+  ModelInfo,
   SetApiKeyInput,
+  UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
 import { useAgent } from "agents/react"
 import {
@@ -20,9 +22,11 @@ export interface HubContextValue {
   state: { bots: Bot[] | null; apiKeys: ApiKeySummary[] | null; error: string | null }
   actions: {
     createBot: (input: CreateBotInput) => Promise<Bot>
+    updateBot: (input: UpdateBotInput) => Promise<void>
     deleteBot: (botId: number) => Promise<void>
     setApiKey: (input: SetApiKeyInput) => Promise<void>
     removeApiKey: (provider: ApiKeySummary["provider"]) => Promise<void>
+    listModels: (engineId: string) => Promise<ModelInfo[]>
   }
 }
 
@@ -67,6 +71,15 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [hub, refresh],
   )
 
+  const updateBot = useCallback(
+    async (input: UpdateBotInput) => {
+      await hub.call("updateBot", [input])
+
+      await refresh()
+    },
+    [hub, refresh],
+  )
+
   const deleteBot = useCallback(
     async (botId: number) => {
       await hub.call("deleteBot", [{ botId }])
@@ -94,12 +107,17 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [hub, refresh],
   )
 
+  const listModels = useCallback(
+    (engineId: string) => hub.call<ModelInfo[]>("listModels", [{ engineId }]),
+    [hub],
+  )
+
   const value = useMemo<HubContextValue>(
     () => ({
       state: { bots, apiKeys, error },
-      actions: { createBot, deleteBot, setApiKey, removeApiKey },
+      actions: { createBot, updateBot, deleteBot, setApiKey, removeApiKey, listModels },
     }),
-    [bots, apiKeys, error, createBot, deleteBot, setApiKey, removeApiKey],
+    [bots, apiKeys, error, createBot, updateBot, deleteBot, setApiKey, removeApiKey, listModels],
   )
 
   return <HubContext value={value}>{children}</HubContext>
