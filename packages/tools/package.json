@@ -5,13 +5,21 @@
   "exports": {
     "./mcp-catalog": "./src/mcp-catalog.ts",
     "./mcp-results": "./src/mcp-results.ts",
-    "./loop-guard": "./src/loop-guard.ts"
+    "./loop-guard": "./src/loop-guard.ts",
+    "./builtin-catalog": "./src/builtin-catalog.ts",
+    "./builtin-tools": "./src/builtin-tools.ts",
+    "./memory-store": "./src/memory-store.ts",
+    "./web-fetch": "./src/web-fetch.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"
   },
   "dependencies": {
+    "@kriyabot/database": "workspace:*",
     "@kriyabot/protocol": "workspace:*",
     "@kriyabot/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261106.1"
   }
 }

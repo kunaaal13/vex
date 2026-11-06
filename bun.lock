@@ -128,8 +128,12 @@
     "packages/tools": {
       "name": "@kriyabot/tools",
       "dependencies": {
+        "@kriyabot/database": "workspace:*",
         "@kriyabot/protocol": "workspace:*",
         "@kriyabot/shared": "workspace:*",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "^5.20261106.1",
       },
     },
     "packages/vault": {

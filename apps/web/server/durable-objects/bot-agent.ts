@@ -32,7 +32,10 @@ import {
 import type { CardDecision, EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
 import { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { decide } from "@kriyabot/rules/decide"
+import { BUILTIN_TOOLS, MEMORY_FILE } from "@kriyabot/tools/builtin-catalog"
+import { runBuiltin } from "@kriyabot/tools/builtin-tools"
 import { callFingerprint, isRunaway } from "@kriyabot/tools/loop-guard"
+import { readMemory } from "@kriyabot/tools/memory-store"
 import { getAgentByName, Agent, callable } from "agents"
 
 /** Unanswered approval cards close as `expired` (denied) after this long. */
@@ -223,7 +226,7 @@ export class BotAgent extends Agent<Env> {
       return { ok: !shaped.isError, output: shaped.text }
     }
 
-    return { ok: false, output: `No built-in tool named ${def.name}` }
+    return runBuiltin(this.ctx.storage, def.name, call.input, Date.now())
   }
 
   /** Every tool call of a turn: log it, apply the rules (maybe asking first), run it, log the result. */
@@ -309,9 +312,18 @@ export class BotAgent extends Agent<Env> {
       if (!bot || !profile) throw new Error("This bot or its engine no longer exists")
 
       const apiKey = profile.keyProvider ? await hub.getApiKey(profile.keyProvider) : null
-      const tools = ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId)))
+      const tools = [
+        ...BUILTIN_TOOLS,
+        ...ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId))),
+      ]
 
-      const input = buildContext(bot, threadMessages(this.ctx.storage, threadId), new Date())
+      const input = buildContext(
+        bot,
+        threadMessages(this.ctx.storage, threadId),
+        new Date(),
+        undefined,
+        readMemory(this.ctx.storage, MEMORY_FILE)?.body ?? null,
+      )
 
       if (!input) throw new Error("Nothing to answer in this thread")
 

@@ -20,6 +20,8 @@ export function buildContext(
   history: readonly ChatMessage[],
   now: Date,
   limit: number = CONTEXT_MESSAGES,
+  /** The bot's MEMORY.md, if it wrote one. */
+  memory: string | null = null,
 ): TurnInput | null {
   const messages: TurnMessage[] = history
     .filter((message) => message.status === "done")
@@ -32,6 +34,9 @@ export function buildContext(
     `You are ${bot.name}.`,
     bot.role,
     `Today is ${now.toISOString().slice(0, 10)}.`,
+    memory
+      ? `Your memory (MEMORY.md; update it with memory_write when you learn something lasting):\n${memory}`
+      : "You have a memory: save lasting facts with memory_write to MEMORY.md.",
   ].join("\n")
 
   return { system, messages }

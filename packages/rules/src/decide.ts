@@ -15,15 +15,15 @@ export interface DecideContext {
 }
 
 /**
- * The single rule check for every tool call. A saved rule for the tool's action class wins over
- * the effect default. In the background, "ask" becomes "block" unless the tool only reads.
+ * The single rule check for every tool call. A saved rule for the tool's action class wins, then
+ * the tool's own `defaultMode`, then the effect default. In the background, "ask" becomes "block" unless the tool only reads.
  */
 export function decide(
   rules: ReadonlyMap<string, RuleMode>,
-  tool: Pick<ToolDef, "actionClass" | "effect">,
+  tool: Pick<ToolDef, "actionClass" | "effect" | "defaultMode">,
   context: DecideContext,
 ): RuleMode {
-  const mode = rules.get(tool.actionClass) ?? DEFAULT_MODES[tool.effect]
+  const mode = rules.get(tool.actionClass) ?? tool.defaultMode ?? DEFAULT_MODES[tool.effect]
 
   if (mode !== "ask" || !context.background) return mode
 

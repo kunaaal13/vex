@@ -61,6 +61,13 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     opened_seq INTEGER NOT NULL,
     closed_seq INTEGER
   )`,
+  // The bot's own notes. MEMORY.md is read into every prompt; other paths on demand.
+  `CREATE TABLE memory (
+    path TEXT PRIMARY KEY,
+    body TEXT NOT NULL,
+    rev INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
 ]
 
 export const ThreadRow = z.object({
@@ -130,3 +137,12 @@ export const CardRow = z.object({
 })
 
 export type CardRow = z.infer<typeof CardRow>
+
+export const MemoryRow = z.object({
+  path: z.string(),
+  body: z.string(),
+  rev: z.int().positive(),
+  updated_at: z.int(),
+})
+
+export type MemoryRow = z.infer<typeof MemoryRow>

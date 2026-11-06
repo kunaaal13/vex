@@ -23,6 +23,8 @@ export const ToolDef = z.object({
   effect: ToolEffect,
   /** The rule key: `mcp:<server name>` or a built-in class like `memory`. */
   actionClass: z.string(),
+  /** The mode when no rule is saved, if this tool's effect default does not fit (memory writes run). */
+  defaultMode: z.enum(["allow", "ask", "block"]).optional(),
   origin: ToolOrigin,
 })
 
