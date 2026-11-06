@@ -4,7 +4,7 @@ The target design. Status: **planned**. The repo holds only the scaffold. When c
 
 ## 1. Shape
 
-Kriyabot is a roster of AI bots you chat with. Each bot has its own role, memory, model, rules, routines and tools. One Cloudflare Worker serves the UI and the backend. Durable Objects hold all state. Subscription agents (Codex today; Cursor later) run as unmodified vendor CLIs inside a per-user Cloudflare Sandbox.
+Kriyabot is a roster of AI bots you chat with. Each bot has its own role, memory, model, rules, routines and tools. One Cloudflare Worker serves the UI and the backend. Durable Objects hold all state. Subscription agents (Codex and Claude Code; Cursor later) run as unmodified vendor CLIs inside a per-user Cloudflare Sandbox.
 
 ```
 Browser (TanStack Start UI)
@@ -468,7 +468,7 @@ Each phase ends on its **done** check.
    _Done:_ sign in, chat, refresh, and history replays from `seq`.
 2. **API engines + MCP.** Encrypted keys, AI Gateway, hub MCP client with OAuth, `/gw/mcp`, rules, cards.
    _Done:_ a bot calls a remote MCP tool after the user approves its card.
-3. **Subscription engines.** Runner image, ACP driver, Codex login and turn (done); Cursor later. Claude Code is set aside.
+3. **Subscription engines.** Sandbox image, ACP driver, in-app sign-in, Codex and Claude Code turns (done); Cursor later.
    _Done:_ a Claude-subscription bot edits a file in `/workspace`, survives the sandbox sleeping, and resumes its session.
 4. **Proactive.** Routines, watch, check-ins, email, webhooks, Web Push, memory tools, quotas, admin.
    _Done:_ a 9am routine posts a summary and sends a push.

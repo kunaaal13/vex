@@ -3,7 +3,7 @@
 FROM node:24-bookworm-slim
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git curl ripgrep \
+  && apt-get install -y --no-install-recommends ca-certificates git curl ripgrep python3 python3-venv \
   && rm -rf /var/lib/apt/lists/*
 
 # Pinned so an image rebuild never changes an engine silently.
