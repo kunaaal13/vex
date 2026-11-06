@@ -1,0 +1,15 @@
+{
+  "name": "@kriyabot/tools",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./mcp-catalog": "./src/mcp-catalog.ts"
+  },
+  "scripts": {
+    "typecheck": "tsgo --noEmit"
+  },
+  "dependencies": {
+    "@kriyabot/protocol": "workspace:*",
+    "@kriyabot/shared": "workspace:*"
+  }
+}

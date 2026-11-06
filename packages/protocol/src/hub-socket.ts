@@ -17,6 +17,8 @@ export const Bot = z.object({
   engineId: z.string(),
   model: z.string(),
   createdAt: z.int(),
+  /** MCP servers this bot may use. */
+  mcpServerIds: z.array(z.string()),
 })
 
 export type Bot = z.infer<typeof Bot>
@@ -84,3 +86,41 @@ export type ModelInfo = z.infer<typeof ModelInfo>
 export const ListModelsInput = z.object({ engineId: z.string().min(1) })
 
 export type ListModelsInput = z.infer<typeof ListModelsInput>
+
+/** A remote MCP server to connect, once per user; bots then opt in per server. */
+export const ConnectMcpServerInput = z.object({
+  name: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9][a-z0-9-]{0,31}$/, "Use 1–32 lowercase letters, digits or dashes"),
+  url: z.url(),
+  /** Optional static bearer token for servers without OAuth. */
+  bearerToken: z.string().trim().min(1).max(4000).optional(),
+})
+
+export type ConnectMcpServerInput = z.infer<typeof ConnectMcpServerInput>
+
+export const DisconnectMcpServerInput = z.object({ serverId: z.string().min(1) })
+
+export type DisconnectMcpServerInput = z.infer<typeof DisconnectMcpServerInput>
+
+export const McpServerSummary = z.object({
+  id: z.string(),
+  name: z.string(),
+  url: z.string(),
+  /** The SDK's connection state: `authenticating`, `connecting`, `ready`, `failed`, … */
+  state: z.string(),
+  /** Set while the server waits for the user to sign in. */
+  authUrl: z.string().nullable(),
+  error: z.string().nullable(),
+  toolCount: z.int().nonnegative(),
+})
+
+export type McpServerSummary = z.infer<typeof McpServerSummary>
+
+export const SetBotServersInput = z.object({
+  botId: BotId,
+  serverIds: z.array(z.string().min(1)).max(50),
+})
+
+export type SetBotServersInput = z.infer<typeof SetBotServersInput>

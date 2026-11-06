@@ -275,6 +275,7 @@ The gateway runs `decide()` on Kriyabot and MCP tools whatever the CLI mode.
 ## 7. Tools and MCP
 
 - **The UserHub is the only MCP client.**
+  - Tool rows are derived per turn, never stored: built-ins from code, MCP tools from the agents SDK's server state. The stored fact is `bot_mcp_servers` (which servers a bot may use); per-tool allowlists can come later.
   - Connections use the agents SDK `addMcpServer` with an OAuth callback at `/oauth/callback`.
   - Tokens never leave the hub.
   - Each bot reaches only the servers listed in its `bot_tools` rows.

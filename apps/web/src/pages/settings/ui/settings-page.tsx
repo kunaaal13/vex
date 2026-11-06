@@ -8,6 +8,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/sha
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 
+import { McpServersCard } from "./mcp-servers-card"
+
 const PROVIDER_LABELS: Record<ApiKeyProvider, string> = {
   anthropic: "Anthropic",
   openai: "OpenAI",
@@ -45,7 +47,7 @@ export function SettingsPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-xl overflow-y-auto p-4 sm:p-8">
+    <main className="mx-auto grid w-full max-w-xl gap-6 overflow-y-auto p-4 sm:p-8">
       <Card>
         <CardHeader>
           <CardTitle>API keys</CardTitle>
@@ -116,6 +118,7 @@ export function SettingsPage() {
           </form>
         </CardContent>
       </Card>
+      <McpServersCard />
     </main>
   )
 }

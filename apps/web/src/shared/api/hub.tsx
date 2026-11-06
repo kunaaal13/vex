@@ -1,7 +1,9 @@
 import type {
   ApiKeySummary,
   Bot,
+  ConnectMcpServerInput,
   CreateBotInput,
+  McpServerSummary,
   ModelInfo,
   SetApiKeyInput,
   UpdateBotInput,
@@ -19,7 +21,12 @@ import {
 
 /** The bots roster, as every signed-in screen sees it. Only `HubProvider` knows it is a UserHub socket. */
 export interface HubContextValue {
-  state: { bots: Bot[] | null; apiKeys: ApiKeySummary[] | null; error: string | null }
+  state: {
+    bots: Bot[] | null
+    apiKeys: ApiKeySummary[] | null
+    mcpServers: McpServerSummary[] | null
+    error: string | null
+  }
   actions: {
     createBot: (input: CreateBotInput) => Promise<Bot>
     updateBot: (input: UpdateBotInput) => Promise<void>
@@ -27,6 +34,10 @@ export interface HubContextValue {
     setApiKey: (input: SetApiKeyInput) => Promise<void>
     removeApiKey: (provider: ApiKeySummary["provider"]) => Promise<void>
     listModels: (engineId: string) => Promise<ModelInfo[]>
+    connectMcpServer: (input: ConnectMcpServerInput) => Promise<McpServerSummary>
+    disconnectMcpServer: (serverId: string) => Promise<void>
+    setBotServers: (botId: number, serverIds: string[]) => Promise<void>
+    refresh: () => Promise<void>
   }
 }
 
@@ -36,19 +47,22 @@ const HubContext = createContext<HubContextValue | null>(null)
 export function HubProvider({ userId, children }: { userId: string; children: ReactNode }) {
   const [bots, setBots] = useState<Bot[] | null>(null)
   const [apiKeys, setApiKeys] = useState<ApiKeySummary[] | null>(null)
+  const [mcpServers, setMcpServers] = useState<McpServerSummary[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const hub = useAgent({ agent: "user-hub", name: userId })
 
   const refresh = useCallback(async () => {
     try {
-      const [nextBots, nextKeys] = await Promise.all([
+      const [nextBots, nextKeys, nextServers] = await Promise.all([
         hub.call<Bot[]>("listBots"),
         hub.call<ApiKeySummary[]>("listApiKeys"),
+        hub.call<McpServerSummary[]>("listMcpServers"),
       ])
 
       setBots(nextBots)
       setApiKeys(nextKeys)
+      setMcpServers(nextServers)
 
       setError(null)
     } catch (cause) {
@@ -112,12 +126,67 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [hub],
   )
 
+  const connectMcpServer = useCallback(
+    async (input: ConnectMcpServerInput) => {
+      const summary = await hub.call<McpServerSummary>("connectMcpServer", [input])
+
+      await refresh()
+
+      return summary
+    },
+    [hub, refresh],
+  )
+
+  const disconnectMcpServer = useCallback(
+    async (serverId: string) => {
+      await hub.call("disconnectMcpServer", [{ serverId }])
+
+      await refresh()
+    },
+    [hub, refresh],
+  )
+
+  const setBotServers = useCallback(
+    async (botId: number, serverIds: string[]) => {
+      await hub.call("setBotServers", [{ botId, serverIds }])
+
+      await refresh()
+    },
+    [hub, refresh],
+  )
+
   const value = useMemo<HubContextValue>(
     () => ({
-      state: { bots, apiKeys, error },
-      actions: { createBot, updateBot, deleteBot, setApiKey, removeApiKey, listModels },
+      state: { bots, apiKeys, mcpServers, error },
+      actions: {
+        createBot,
+        updateBot,
+        deleteBot,
+        setApiKey,
+        removeApiKey,
+        listModels,
+        connectMcpServer,
+        disconnectMcpServer,
+        setBotServers,
+        refresh,
+      },
     }),
-    [bots, apiKeys, error, createBot, updateBot, deleteBot, setApiKey, removeApiKey, listModels],
+    [
+      bots,
+      apiKeys,
+      mcpServers,
+      error,
+      createBot,
+      updateBot,
+      deleteBot,
+      setApiKey,
+      removeApiKey,
+      listModels,
+      connectMcpServer,
+      disconnectMcpServer,
+      setBotServers,
+      refresh,
+    ],
   )
 
   return <HubContext value={value}>{children}</HubContext>

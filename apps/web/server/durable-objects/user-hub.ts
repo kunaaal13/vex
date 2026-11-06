@@ -8,7 +8,11 @@ import {
   type ApiKeyProvider,
   type ApiKeySummary,
   type Bot,
+  ConnectMcpServerInput,
   CreateBotInput,
+  DisconnectMcpServerInput,
+  type McpServerSummary,
+  SetBotServersInput,
   ListModelsInput,
   type ModelInfo,
   DeleteBotInput,
@@ -16,6 +20,8 @@ import {
   SetApiKeyInput,
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
+import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import { mcpToolDefs } from "@kriyabot/tools/mcp-catalog"
 import { open, seal } from "@kriyabot/vault/sealing"
 import { deriveUserKey } from "@kriyabot/vault/user-key"
 import { Agent, callable, getAgentByName } from "agents"
@@ -29,6 +35,107 @@ export class UserHub extends Agent<Env> {
 
   override onStart(): void {
     applyMigrations(this.ctx.storage, USER_HUB_MIGRATIONS)
+
+    // MCP OAuth lands on /agents/user-hub/<userId>/callback, then back to Settings.
+    this.mcp.configureOAuthCallback({
+      successRedirect: `${this.env.BETTER_AUTH_URL}/settings`,
+      errorRedirect: `${this.env.BETTER_AUTH_URL}/settings?mcp=error`,
+    })
+  }
+
+  // ── MCP servers ───────────────────────────────────────────────────────
+
+  /** Connects a remote MCP server for this user. OAuth servers come back with an `authUrl` to visit. */
+  @callable()
+  async connectMcpServer(input: ConnectMcpServerInput): Promise<McpServerSummary> {
+    const { name, url, bearerToken } = ConnectMcpServerInput.parse(input)
+
+    if (Object.values(this.getMcpServers().servers).some((server) => server.name === name)) {
+      throw new Error(`A server named ${name} is already connected`)
+    }
+
+    const { id } = await this.addMcpServer(name, url, {
+      callbackHost: this.env.BETTER_AUTH_URL,
+      ...(bearerToken
+        ? { transport: { headers: { Authorization: `Bearer ${bearerToken}` } } }
+        : {}),
+    })
+
+    const summary = this.listMcpServers().find((server) => server.id === id)
+
+    if (!summary) throw new Error("The server did not register")
+
+    return summary
+  }
+
+  @callable()
+  async disconnectMcpServer(input: DisconnectMcpServerInput): Promise<void> {
+    const { serverId } = DisconnectMcpServerInput.parse(input)
+
+    await this.removeMcpServer(serverId)
+
+    this.sql`DELETE FROM bot_mcp_servers WHERE server_id = ${serverId}`
+  }
+
+  @callable()
+  listMcpServers(): McpServerSummary[] {
+    const state = this.getMcpServers()
+
+    return Object.entries(state.servers).map(([id, server]) => ({
+      id,
+      name: server.name,
+      url: server.server_url,
+      state: server.state,
+      authUrl: server.auth_url,
+      error: server.error,
+      toolCount: state.tools.filter((tool) => tool.serverId === id).length,
+    }))
+  }
+
+  /** Replaces the set of MCP servers a bot may use. */
+  @callable()
+  setBotServers(input: SetBotServersInput): void {
+    const { botId, serverIds } = SetBotServersInput.parse(input)
+    const known = new Set(Object.keys(this.getMcpServers().servers))
+
+    this.ctx.storage.transactionSync(() => {
+      this.sql`DELETE FROM bot_mcp_servers WHERE bot_id = ${botId}`
+
+      for (const serverId of serverIds) {
+        if (known.has(serverId))
+          this.sql`INSERT INTO bot_mcp_servers (bot_id, server_id) VALUES (${botId}, ${serverId})`
+      }
+    })
+  }
+
+  private serverIdsOf(botId: number): string[] {
+    return this.sql<{
+      server_id: string
+    }>`SELECT server_id FROM bot_mcp_servers WHERE bot_id = ${botId}`.map((row) => row.server_id)
+  }
+
+  /** The MCP tool rows a bot may call this turn. DO RPC for the bot's own BotAgent. */
+  async toolsForBot(botId: number): Promise<ToolDef[]> {
+    await this.mcp.waitForConnections({ timeout: 10_000 })
+
+    const state = this.getMcpServers()
+    const names = new Map(Object.entries(state.servers).map(([id, server]) => [id, server.name]))
+
+    return mcpToolDefs(state.tools, names, new Set(this.serverIdsOf(botId)))
+  }
+
+  /** Runs one MCP tool for a bot, after checking the bot may use that server. DO RPC only. */
+  async callMcpTool(
+    botId: number,
+    call: { serverId: string; toolName: string; args: Record<string, unknown> },
+  ): Promise<unknown> {
+    if (!this.serverIdsOf(botId).includes(call.serverId)) {
+      throw new Error("This bot is not allowed to use that server")
+    }
+
+    await this.mcp.waitForConnections({ timeout: 10_000 })
+
+    return this.mcp.callTool({ serverId: call.serverId, name: call.toolName, arguments: call.args })
   }
 
   /** This user's sealing key, derived from MASTER_KEY once per instance. */
@@ -138,7 +245,7 @@ export class UserHub extends Agent<Env> {
   listBots(): Bot[] {
     return BotRow.array()
       .parse(this.sql`SELECT * FROM bots ORDER BY created_at`)
-      .map(toBot)
+      .map((row) => toBot(row, this.serverIdsOf(row.id)))
   }
 
   /** Patches a bot. Switching engine without a model resets the model to that engine's default. */
@@ -180,6 +287,7 @@ export class UserHub extends Agent<Env> {
 
     await bot.destroy()
 
+    this.sql`DELETE FROM bot_mcp_servers WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bots WHERE id = ${botId}`
   }
 
@@ -187,6 +295,6 @@ export class UserHub extends Agent<Env> {
   getBot(botId: number): Bot | null {
     const [row] = BotRow.array().parse(this.sql`SELECT * FROM bots WHERE id = ${botId}`)
 
-    return row ? toBot(row) : null
+    return row ? toBot(row, this.serverIdsOf(row.id)) : null
   }
 }

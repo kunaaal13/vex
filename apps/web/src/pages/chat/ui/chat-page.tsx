@@ -11,6 +11,7 @@ import { Button } from "@/shared/ui/button"
 import { Textarea } from "@/shared/ui/textarea"
 
 import { EnginePicker } from "./engine-picker"
+import { ToolAccess } from "./tool-access"
 
 /** What the bot's face shows, read off the newest message. */
 function activityOf(last: ChatMessage | undefined): BotActivity {
@@ -103,6 +104,8 @@ export function ChatPage({ user, botId }: { user: SessionUser; botId: number }) 
           </Link>
         )}
       </header>
+
+      {bot ? <ToolAccess bot={bot} /> : null}
 
       <section className="flex-1 space-y-3 overflow-y-auto p-4">
         {messages.length === 0 ? (

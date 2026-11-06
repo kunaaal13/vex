@@ -23,6 +23,12 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     last4 TEXT NOT NULL,
     added_at INTEGER NOT NULL
   )`,
+  // Which of the user's MCP servers a bot may use. Server ids are the agents SDK's own.
+  `CREATE TABLE bot_mcp_servers (
+    bot_id INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    server_id TEXT NOT NULL,
+    PRIMARY KEY (bot_id, server_id)
+  )`,
 ]
 
 export const BotRow = z.object({
@@ -38,7 +44,7 @@ export const BotRow = z.object({
 export type BotRow = z.infer<typeof BotRow>
 
 /** Row → the wire shape the browser sees. */
-export function toBot(row: BotRow): Bot {
+export function toBot(row: BotRow, mcpServerIds: readonly string[] = []): Bot {
   return {
     id: row.id,
     name: row.name,
@@ -47,6 +53,7 @@ export function toBot(row: BotRow): Bot {
     engineId: row.engine_id,
     model: row.model,
     createdAt: row.created_at,
+    mcpServerIds: [...mcpServerIds],
   }
 }
 
