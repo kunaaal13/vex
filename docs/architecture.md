@@ -330,6 +330,16 @@ The gateway runs `decide()` on Kriyabot and MCP tools whatever the CLI mode.
 - **Lazy catalog:** past 20 tools, the model sees only `tool_search` and `tool_call`.
 - API engines call the same functions in-process. CLI engines receive `/gw/mcp` as their only MCP server, in `session/new`.
 
+### Browser
+
+Every bot has browser tools (`@kriyabot/browser`), built-ins that run in the BotAgent on Browser Rendering (`env.BROWSER`):
+
+- One tab per chat, kept in the BotAgent's memory and closed after 5 idle minutes or on a restart. Public http(s) URLs only.
+- Each call returns the page as text plus its controls numbered `[n]` (marked `data-kb-ref` in the page); `browser_click` and `browser_type` take that number.
+- `browser_open`, `browser_snapshot` and `browser_screenshot` are reads. `browser_click` and `browser_type` are writes, so they ask by default and are blocked in background turns. They share the rule key `browser`.
+- Screenshots are JPEGs in the BotAgent's `screenshots` table (newest 50), served by its `onRequest` at `/agents/bot-agent/<userId>:<botId>/screenshots/<id>.jpg` behind the usual owner check. The tool hands the model a Markdown image to put in its reply.
+- CLI engines reach the same tools through `/gw/mcp`.
+
 ## 8. Approvals
 
 All approvals share one **card** type, whatever produced them:
@@ -475,6 +485,7 @@ packages/                 one package per domain, one subpath export per file
   engines/                Engine interface, API driver (AI SDK), CLI driver (runner client)
   tools/                  gateway, built-in tools, shapeResults, loopGuard
   rules/                  decide(), approval levels
+  browser/                browser tools: tabs, page snapshots, screenshots
   rooms/                  who answers a room message, what each bot sees
   routines/               dueRoutines, watch checks
   shared/                 runtime-agnostic utilities (@kriyabot/shared/guards)
@@ -513,7 +524,7 @@ Each phase ends on its **done** check.
    _Done:_ a Claude-subscription bot edits a file in `/workspace`, survives the sandbox sleeping, and resumes its session.
 4. **Proactive.** Routines (done), Web Push (done), URL watch (done; command watch later), memory tools and pages (done), webhooks (done), check-ins and quiet hours (done), bot-to-bot (done); email parked; quotas and admin parked in cross-cuttings.
    _Done:_ a 9am routine posts a summary and sends a push.
-5. **Extensions.** Local runner (done), rooms (done), Kriyabot as an MCP server (parked), browser, light computer.
+5. **Extensions.** Local runner (done), rooms (done), browser (done), Kriyabot as an MCP server (parked), light computer.
 
 ## References
 

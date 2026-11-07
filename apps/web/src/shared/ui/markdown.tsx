@@ -9,6 +9,14 @@ import remarkGfm from "remark-gfm"
 const COMPONENTS: Components = {
   p: ({ node: _node, ...props }) => <p className="my-2 first:mt-0 last:mb-0" {...props} />,
   strong: ({ node: _node, ...props }) => <strong className="font-semibold" {...props} />,
+  img: ({ node: _node, alt, ...props }) => (
+    <img
+      className="my-2 max-h-[32rem] w-auto max-w-full rounded-lg border"
+      alt={alt ?? ""}
+      loading="lazy"
+      {...props}
+    />
+  ),
   a: ({ node: _node, children, ...props }) => (
     <a
       className="font-medium underline underline-offset-4 hover:opacity-80"

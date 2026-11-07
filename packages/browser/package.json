@@ -1,0 +1,22 @@
+{
+  "name": "@kriyabot/browser",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./browser-catalog": "./src/browser-catalog.ts",
+    "./page-snapshot": "./src/page-snapshot.ts",
+    "./browser-tabs": "./src/browser-tabs.ts"
+  },
+  "scripts": {
+    "typecheck": "tsgo --noEmit"
+  },
+  "dependencies": {
+    "@cloudflare/puppeteer": "1.4.0",
+    "@kriyabot/protocol": "workspace:*",
+    "@kriyabot/shared": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261106.1"
+  }
+}

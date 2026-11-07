@@ -1,5 +1,7 @@
 import { botAgentName, parseBotAgentName } from "@kriyabot/auth/access"
 import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@kriyabot/auth/turn-token"
+import { BROWSER_TOOLS, isBrowserTool } from "@kriyabot/browser/browser-catalog"
+import { BrowserTabs } from "@kriyabot/browser/browser-tabs"
 import { describeToolInput } from "@kriyabot/chat/cards"
 import {
   buildContext,
@@ -238,6 +240,8 @@ export class BotAgent extends Agent<Env> {
 
   /** Turns running right now, by turn id: the gateway serves tools only to these. */
   private readonly running = new Map<number, TurnTools>()
+  /** This bot's browser tabs, one per chat; opened by the first browser tool call. */
+  private browserTabs: BrowserTabs | undefined
 
   /** Reasoning text held back per turn so a burst of tiny deltas becomes one log row. */
   private readonly reasoning = new Map<number, { threadId: number; delta: string }>()
@@ -1027,6 +1031,99 @@ export class BotAgent extends Agent<Env> {
     return answer
   }
 
+  /** One browser tool call, in this chat's tab. Failures go back to the model as text. */
+  private async runBrowserTool(
+    threadId: number,
+    name: string,
+    input: unknown,
+  ): Promise<ToolCallOutcome> {
+    this.browserTabs ??= new BrowserTabs(this.env.BROWSER)
+
+    const tabs = this.browserTabs
+    const key = String(threadId)
+    const field = (field: string) => (hasKey(input, field) ? input[field] : undefined)
+    const ref = Number(field("ref"))
+
+    try {
+      switch (name) {
+        case "browser_open": {
+          const url = field("url")
+
+          return { ok: true, output: await tabs.open(key, isString(url) ? url : "") }
+        }
+
+        case "browser_snapshot": {
+          const part = Number(field("page") ?? 1)
+
+          return { ok: true, output: await tabs.snapshot(key, Number.isInteger(part) ? part : 1) }
+        }
+
+        case "browser_click": {
+          return { ok: true, output: await tabs.click(key, ref) }
+        }
+
+        case "browser_screenshot": {
+          const shot = await tabs.screenshot(key, field("fullPage") === true)
+          const id = this.saveScreenshot(threadId, shot.image)
+          // The instance name stays as is: the agents SDK routes `%3A` to a different instance.
+          const path = `/agents/bot-agent/${this.name}/screenshots/${id}.jpg`
+
+          return {
+            ok: true,
+            output: `Took a screenshot of ${shot.url}. To show it, put this in your reply: ![${shot.title || "Screenshot"}](${path})`,
+          }
+        }
+
+        default: {
+          const text = field("text")
+
+          return {
+            ok: true,
+            output: await tabs.type(key, ref, isString(text) ? text : "", field("submit") === true),
+          }
+        }
+      }
+    } catch (cause) {
+      return { ok: false, output: errorMessage(cause, "The browser failed") }
+    }
+  }
+
+  /** Keeps a browser screenshot (the newest 50 per bot) and returns its id. */
+  private saveScreenshot(threadId: number, image: Uint8Array): number {
+    const bytes = image.slice().buffer
+    const [row] = this.ctx.storage.sql
+      .exec(
+        "INSERT INTO screenshots (thread_id, image, created_at) VALUES (?, ?, ?) RETURNING id",
+        threadId,
+        bytes,
+        Date.now(),
+      )
+      .toArray()
+
+    this.ctx.storage.sql.exec(
+      "DELETE FROM screenshots WHERE id NOT IN (SELECT id FROM screenshots ORDER BY id DESC LIMIT 50)",
+    )
+
+    return Number(row?.id)
+  }
+
+  /** `GET …/screenshots/<id>.jpg`: a browser screenshot. The Worker entry checked the owner. */
+  override async onRequest(request: Request): Promise<Response> {
+    const match = /\/screenshots\/(\d+)\.jpg$/.exec(new URL(request.url).pathname)
+    const [row] = match
+      ? this.ctx.storage.sql
+          .exec("SELECT image FROM screenshots WHERE id = ?", Number(match[1]))
+          .toArray()
+      : []
+    const image = row?.image
+
+    if (!(image instanceof ArrayBuffer)) return new Response("Not found", { status: 404 })
+
+    return new Response(image, {
+      headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=86400" },
+    })
+  }
+
   /** Runs an allowed call where its tool lives. */
   private async dispatch(
     turn: TurnTools,
@@ -1122,6 +1219,8 @@ export class BotAgent extends Agent<Env> {
 
       return { ok: true, output: "Saved USER.md; every bot of this user sees it from now on." }
     }
+
+    if (isBrowserTool(def.name)) return this.runBrowserTool(turn.threadId, def.name, call.input)
 
     return runBuiltin(this.ctx.storage, def.name, call.input, Date.now())
   }
@@ -1353,6 +1452,7 @@ export class BotAgent extends Agent<Env> {
       const others = (await hub.listBots()).filter((other) => other.id !== owner.botId)
       const tools = [
         ...BUILTIN_TOOLS,
+        ...BROWSER_TOOLS,
         ...(skills.length > 0 ? [SKILL_READ] : []),
         SKILL_SAVE,
         USER_MEMORY_WRITE,
