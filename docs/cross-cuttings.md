@@ -6,16 +6,14 @@ Small follow-ups deferred while building, each judged easy to add later. When on
 
 Being built in this order; delete each line when it ships.
 
-- **Routines:** "stop when" condition, off after 3 failures in a row, structured run result (notify/quiet), misfire policy, bot-proposed routines accepted by card.
 - **Delegation watch:** nudge, then retry once, then "waiting on you" for quiet `message_bot` and room work; one key per task so a retry never repeats a change.
-- **Needs-you inbox:** open cards first, then working, unread finished, failed; a sidebar badge.
+- **Inbox page:** `/inbox` listing what needs the user (open cards, usage limits, failed runs) first, then working, unread finished, failed; a sidebar entry with a badge.
 - **Chat scroll:** follow new content only near the bottom; a jump-to-latest arrow otherwise (chat and rooms).
 - **Approval keys:** 1–4 answer the card (ignored while typing); a fourth choice, "Deny and stop".
 - **Status dots:** Waiting on you / Working / Done on every bot and room in the sidebar.
 - **Delayed loading:** loading text appears only after 150 ms.
 - **Turn timer:** "Worked for 1m 4s" on each turn.
 - **Drafts per chat:** keep each chat's unsent text when switching away (chat and rooms).
-- **Routine outcomes:** each run ends "Messaged you" / "Nothing to report" / "Couldn't finish", with a recent-runs list (part of Routines).
 - **Memory gauge:** MEMORY.md lines and characters against its budget in bot settings.
 - **Quote to reply:** select text in a reply, "Add to chat" quotes it into the composer.
 - **Status ticker:** one line showing the bot's newest action instead of "working…".

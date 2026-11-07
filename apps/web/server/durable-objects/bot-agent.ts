@@ -98,15 +98,27 @@ import {
   deleteRoutine,
   insertRoutine,
   markRoutineRun,
+  pauseRoutineWithReason,
   quietHoursOf,
+  recordRoutineRun,
   routineRow,
   routineRows,
+  routineRuns,
+  setRoutineFailures,
   setRoutineNext,
   setRoutinePaused,
   setWatchState,
   toRoutine,
   updateRoutine,
 } from "@kriyabot/routines/routine-store"
+import { ROUTINE_PROPOSE } from "@kriyabot/routines/routine-tools"
+import {
+  isStopReply,
+  MAX_FAILURES,
+  MISFIRE_GRACE_MS,
+  runOutcome,
+  stopWhenNote,
+} from "@kriyabot/routines/run-rules"
 import { isTimezone, nextRunOutsideQuiet } from "@kriyabot/routines/schedule"
 import {
   checkInPrompt,
@@ -294,7 +306,9 @@ export class BotAgent extends Agent<Env> {
   listRoutines(): Routine[] {
     const botId = this.botId()
 
-    return routineRows(this.ctx.storage).map((row) => toRoutine(row, botId))
+    return routineRows(this.ctx.storage).map((row) =>
+      toRoutine(row, botId, routineRuns(this.ctx.storage, row.id)),
+    )
   }
 
   /** Creates a routine (with its own chat) or changes one, and schedules its next run. */
@@ -411,6 +425,17 @@ export class BotAgent extends Agent<Env> {
     setRoutineNext(this.ctx.storage, row.id, nextAt)
     await this.schedule(new Date(nextAt), "runRoutine", { id: row.id, at: nextAt })
 
+    // Woken long after the run was due (asleep or down): skip it rather than fire stale runs.
+    if (Date.now() - payload.at > MISFIRE_GRACE_MS) {
+      recordRoutineRun(this.ctx.storage, row.id, {
+        at: Date.now(),
+        outcome: "skipped",
+        note: "Missed while offline",
+      })
+
+      return
+    }
+
     // The previous run is still going: skip this one rather than queue behind it.
     if (openTurnOf(this.ctx.storage, row.thread_id)) return
 
@@ -471,13 +496,44 @@ export class BotAgent extends Agent<Env> {
   /** Posts the routine's prompt (with a watch's changes) into its chat; runs it in the background. */
   private async fireRoutine(row: RoutineRow, at: number, prompt: string): Promise<void> {
     markRoutineRun(this.ctx.storage, row.id, Date.now())
-    await this.backgroundTurn({
+
+    const reply = await this.backgroundTurn({
       threadId: row.thread_id,
-      text: prompt,
+      text: row.stop_when ? `${prompt}\n\n${stopWhenNote(row.stop_when)}` : prompt,
       clientId: `routine:${row.id}:${at}`,
       label: row.name,
       ...(row.check_in === 1 ? { quiet: isQuietReply } : {}),
     })
+    const failed = reply !== null && this.lastTurnFailed(row.thread_id)
+    const outcome = runOutcome({ failed, reply })
+
+    recordRoutineRun(this.ctx.storage, row.id, {
+      at: Date.now(),
+      outcome,
+      note: outcome === "skipped" ? "Its chat was busy" : null,
+    })
+
+    if (outcome === "skipped") return
+
+    const failures = setRoutineFailures(this.ctx.storage, row.id, failed)
+
+    if (failures >= MAX_FAILURES) {
+      pauseRoutineWithReason(
+        this.ctx.storage,
+        row.id,
+        `Paused after ${MAX_FAILURES} failed runs in a row. Check its chat, then resume it.`,
+      )
+    } else if (reply && row.stop_when && isStopReply(reply)) {
+      pauseRoutineWithReason(this.ctx.storage, row.id, `Finished: ${row.stop_when}`)
+    }
+  }
+
+  /** Whether the thread's newest turn ended in an error. */
+  private lastTurnFailed(threadId: number): boolean {
+    const [row] = this.sql<{ outcome: string | null }>`
+      SELECT outcome FROM turns WHERE thread_id = ${threadId} ORDER BY id DESC LIMIT 1`
+
+    return row?.outcome === "error"
   }
 
   /** A routine's turn text: its prompt, or for a check-in the prompt with recent activity. */
@@ -545,7 +601,7 @@ export class BotAgent extends Agent<Env> {
 
     if (!row) throw socketError("not_found", "No such routine")
 
-    return toRoutine(row, this.botId())
+    return toRoutine(row, this.botId(), routineRuns(this.ctx.storage, row.id))
   }
 
   private botId(): number {
@@ -1510,6 +1566,24 @@ export class BotAgent extends Agent<Env> {
         : { ok: true, output: reply || `${to.name} gave no answer.` }
     }
 
+    if (def.name === ROUTINE_PROPOSE.name) {
+      const proposal = SaveRoutineInput.omit({ id: true }).safeParse(call.input)
+
+      if (!proposal.success) {
+        return {
+          ok: false,
+          output: `Not a valid routine: ${proposal.error.issues[0]?.message ?? "check the fields"}`,
+        }
+      }
+
+      const routine = await this.saveRoutine(proposal.data)
+
+      return {
+        ok: true,
+        output: `Created the routine "${routine.name}"; its first run is ${routine.nextAt ? new Date(routine.nextAt).toISOString() : "not scheduled"}. It runs in its own chat.`,
+      }
+    }
+
     if (def.name === USER_MEMORY_WRITE.name) {
       const content =
         hasKey(call.input, "content") && isString(call.input.content) ? call.input.content : ""
@@ -1764,6 +1838,7 @@ export class BotAgent extends Agent<Env> {
         ...(skills.length > 0 ? [SKILL_READ] : []),
         SKILL_SAVE,
         USER_MEMORY_WRITE,
+        ROUTINE_PROPOSE,
         ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),
         ...ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId))),
       ]

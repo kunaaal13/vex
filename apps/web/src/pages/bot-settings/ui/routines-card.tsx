@@ -2,6 +2,7 @@ import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type {
   QuietHours,
   Routine,
+  RoutineRun,
   RoutineSchedule,
   RoutineWatch,
 } from "@kriyabot/protocol/routines"
@@ -161,6 +162,13 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
                 </Badge>
               </div>
               <p className="line-clamp-2 text-xs text-muted-foreground">{routine.prompt}</p>
+              {routine.stopWhen ? (
+                <p className="text-xs text-muted-foreground">Stops when: {routine.stopWhen}</p>
+              ) : null}
+              {routine.pausedReason ? (
+                <p className="text-xs text-amber-600 dark:text-amber-400">{routine.pausedReason}</p>
+              ) : null}
+              <RecentRuns runs={routine.runs} />
               <div className="flex flex-wrap items-center gap-1">
                 <Button size="sm" variant="outline" onClick={() => void onRunNow(routine)}>
                   <Play aria-hidden="true" /> Run now
@@ -256,6 +264,7 @@ function RoutineDialog({
     current ? current.quietHours : (preset.quietHours ?? null),
   )
   const [checkIn, setCheckIn] = useState(current?.checkIn ?? preset.checkIn ?? false)
+  const [stopWhen, setStopWhen] = useState(current?.stopWhen ?? "")
   const [timezone, setTimezone] = useState(current?.timezone ?? browserTimezone())
   const [watch, setWatch] = useState<WatchDraft>(toDraft(current?.watch ?? null))
   const [error, setError] = useState<string | null>(null)
@@ -279,6 +288,7 @@ function RoutineDialog({
         watch: fromDraft(watch),
         quietHours,
         checkIn,
+        stopWhen: stopWhen.trim() || null,
       })
       onClose()
     } catch (cause) {
@@ -325,7 +335,20 @@ function RoutineDialog({
               className="min-h-56 resize-none bg-transparent text-sm leading-relaxed outline-none placeholder:text-muted-foreground/60"
             />
           </div>
-          <p className="mx-6 border-t pt-3 text-xs text-muted-foreground">
+          <div className="mx-6 grid gap-1 border-t pt-3">
+            <label htmlFor="routine-stop-when" className="text-xs text-muted-foreground">
+              Stop when (optional)
+            </label>
+            <input
+              id="routine-stop-when"
+              value={stopWhen}
+              onChange={(event) => setStopWhen(event.target.value)}
+              maxLength={500}
+              placeholder="e.g. the PR is merged, or the price drops below ₹50,000"
+              className="bg-transparent text-sm outline-none placeholder:text-muted-foreground/60"
+            />
+          </div>
+          <p className="mx-6 mt-3 border-t pt-3 text-xs text-muted-foreground">
             Runs in its own chat. While you are away the bot only reads; anything that needs your OK
             is skipped.
           </p>
@@ -708,5 +731,40 @@ function TimezonePicker({ value, onChange }: { value: string; onChange: (tz: str
         <p className="text-xs text-muted-foreground">An IANA name, like Europe/London.</p>
       </PopoverContent>
     </Popover>
+  )
+}
+
+const OUTCOME: Record<RoutineRun["outcome"], { label: string; dot: string }> = {
+  messaged: { label: "Messaged you", dot: "bg-emerald-500" },
+  quiet: { label: "Nothing to report", dot: "bg-muted-foreground/50" },
+  failed: { label: "Couldn't finish", dot: "bg-destructive" },
+  skipped: { label: "Skipped", dot: "bg-amber-500" },
+}
+
+/** The last run's outcome, and the recent runs on demand. */
+function RecentRuns({ runs }: { runs: RoutineRun[] }) {
+  const [last] = runs
+
+  if (!last) return null
+
+  return (
+    <details className="group text-xs text-muted-foreground">
+      <summary className="flex cursor-pointer items-center gap-2 select-none hover:text-foreground">
+        <span className={cn("size-2 rounded-full", OUTCOME[last.outcome].dot)} aria-hidden="true" />
+        Last run: {OUTCOME[last.outcome].label}, {new Date(last.at).toLocaleString()}
+      </summary>
+      <ul className="mt-2 grid gap-1 pl-4">
+        {runs.map((run) => (
+          <li key={run.at} className="flex items-center gap-2">
+            <span
+              className={cn("size-1.5 rounded-full", OUTCOME[run.outcome].dot)}
+              aria-hidden="true"
+            />
+            {new Date(run.at).toLocaleString()} · {OUTCOME[run.outcome].label}
+            {run.note ? ` · ${run.note}` : ""}
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }

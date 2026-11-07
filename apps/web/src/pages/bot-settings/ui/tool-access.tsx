@@ -26,6 +26,7 @@ const BUILTIN_GROUPS: { actionClass: string; name: string; detail: string }[] = 
   { actionClass: "web", name: "Web fetch", detail: "Read public pages and APIs" },
   { actionClass: "memory", name: "Memory", detail: "This bot's notes (MEMORY.md and files)" },
   { actionClass: "skills", name: "Skills", detail: "Read and save skills" },
+  { actionClass: "routines", name: "Routine proposals", detail: "Set up routines it suggests" },
 ]
 
 /** One rule picker: how calls with this rule key are gated. */

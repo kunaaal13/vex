@@ -36,6 +36,19 @@ export const QuietHours = z.object({ start: TimeOfDay, end: TimeOfDay })
 export type QuietHours = z.infer<typeof QuietHours>
 
 /** A routine as the browser sees it. Its runs land in its own chat (`threadId`). */
+/** How one run ended: the bot said something, said nothing worth a push, failed, or did not run. */
+export const RoutineOutcome = z.enum(["messaged", "quiet", "failed", "skipped"])
+
+export type RoutineOutcome = z.infer<typeof RoutineOutcome>
+
+export const RoutineRun = z.object({
+  at: z.int(),
+  outcome: RoutineOutcome,
+  note: z.string().nullable(),
+})
+
+export type RoutineRun = z.infer<typeof RoutineRun>
+
 export const Routine = z.object({
   id: z.int(),
   botId: BotId,
@@ -55,6 +68,12 @@ export const Routine = z.object({
   /** Epoch ms of the next run; null while paused. */
   nextAt: z.int().nullable(),
   lastRunAt: z.int().nullable(),
+  /** When this becomes true (the bot judges each run), the routine stops. */
+  stopWhen: z.string().nullable(),
+  /** Why the routine paused itself (finished, or failed too often); null when the user paused it. */
+  pausedReason: z.string().nullable(),
+  /** The newest runs first. */
+  runs: z.array(RoutineRun),
 })
 
 export type Routine = z.infer<typeof Routine>
@@ -70,6 +89,7 @@ export const SaveRoutineInput = z.object({
   watch: RoutineWatch.nullable().optional(),
   quietHours: QuietHours.nullable().optional(),
   checkIn: z.boolean().optional(),
+  stopWhen: z.string().trim().max(500).nullable().optional(),
 })
 
 export type SaveRoutineInput = z.infer<typeof SaveRoutineInput>

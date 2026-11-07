@@ -135,6 +135,18 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     auto_resume INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL
   )`,
+  // Routine hygiene: a condition that ends it, consecutive failures, and why it paused itself.
+  `ALTER TABLE routines ADD COLUMN stop_when TEXT`,
+  `ALTER TABLE routines ADD COLUMN failures INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE routines ADD COLUMN paused_reason TEXT`,
+  // Each routine run's outcome (messaged, quiet, failed, skipped); the newest 20 per routine kept.
+  `CREATE TABLE routine_runs (
+    id INTEGER PRIMARY KEY,
+    routine_id INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    outcome TEXT NOT NULL,
+    note TEXT
+  )`,
 ]
 
 export const ThreadRow = z.object({
@@ -233,6 +245,9 @@ export const RoutineRow = z.object({
   quiet_start: z.string().nullable().default(null),
   quiet_end: z.string().nullable().default(null),
   check_in: z.union([z.literal(0), z.literal(1)]).default(0),
+  stop_when: z.string().nullable().default(null),
+  failures: z.int().default(0),
+  paused_reason: z.string().nullable().default(null),
 })
 
 export type RoutineRow = z.infer<typeof RoutineRow>
