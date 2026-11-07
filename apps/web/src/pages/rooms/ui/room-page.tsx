@@ -9,6 +9,7 @@ import { type FormEvent, useMemo, useState } from "react"
 import { MessageAttachments, PendingFiles, useAttachments } from "@/features/attachments"
 import { useHub } from "@/shared/api/hub"
 import { useRoom } from "@/shared/api/room"
+import { useTags } from "@/shared/api/tags"
 import { readDraft, saveDraft } from "@/shared/lib/drafts"
 import { useStickToBottom } from "@/shared/lib/use-stick-to-bottom"
 import { useAlert } from "@/shared/ui/alert"
@@ -25,8 +26,8 @@ import {
 } from "@/shared/ui/dialog"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
-import type { Mentionable } from "@/shared/ui/mention"
 import { RoomAvatar } from "@/shared/ui/room-avatar"
+import type { Tag } from "@/shared/ui/tag"
 
 import { LiveTurn } from "./live-turn"
 import { RoomForm } from "./room-form"
@@ -77,15 +78,17 @@ function RoomChat({
   const messages = state?.messages ?? []
   const working = state?.working ?? null
   const workingBot = members.find((bot) => bot.id === working?.botId)
-  const mentions = useMemo<Mentionable[]>(
+  const memberTags = useMemo<Tag[]>(
     () =>
       members.map((bot) => ({
+        kind: "bot",
         name: bot.name,
         avatar: bot.avatar,
         detail: engineById(bot.engineId)?.label.split(" (")[0] ?? bot.engineId,
       })),
     [members],
   )
+  const tags = useTags({ bots: memberTags })
 
   const { scroller, content, atEnd, jump } = useStickToBottom(
     messages.length > 0 || working !== null,
@@ -152,7 +155,7 @@ function RoomChat({
                   key={message.id}
                   message={message}
                   bot={members.find((bot) => bot.id === message.botId) ?? null}
-                  mentions={mentions}
+                  tags={tags}
                 />
               ))}
               {working && workingBot && working.threadId ? (
@@ -162,7 +165,7 @@ function RoomChat({
                   bot={workingBot}
                   name={working.name}
                   threadId={working.threadId}
-                  mentions={mentions}
+                  tags={tags}
                 />
               ) : null}
               {working && !(workingBot && working.threadId) ? (
@@ -202,7 +205,7 @@ function RoomChat({
             }}
             onPaste={files.onPaste}
             above={files.items.length > 0 || files.error ? <PendingFiles files={files} /> : null}
-            mentions={mentions}
+            tags={tags}
           />
         </form>
       </div>
@@ -221,11 +224,11 @@ function RoomChat({
 function RoomLine({
   message,
   bot,
-  mentions,
+  tags,
 }: {
   message: RoomMessage
   bot: Bot | null
-  mentions: readonly Mentionable[]
+  tags: readonly Tag[]
 }) {
   if (message.failed) {
     return <p className="ml-10 text-xs text-muted-foreground italic">{message.text}</p>
@@ -240,7 +243,7 @@ function RoomLine({
             <Markdown
               variant="user"
               text={message.text}
-              mentions={mentions}
+              tags={tags}
               className="[overflow-wrap:anywhere]"
             />
           ) : null}
@@ -258,7 +261,7 @@ function RoomLine({
       )}
       <div className="grid min-w-0 flex-1 gap-0.5">
         <p className="text-2xs font-medium text-muted-foreground">{message.name}</p>
-        <Markdown text={message.text} mentions={mentions} />
+        <Markdown text={message.text} tags={tags} />
       </div>
     </div>
   )

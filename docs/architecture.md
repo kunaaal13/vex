@@ -281,6 +281,7 @@ A skill is a `SKILL.md` (name, description, instructions) in the user's library 
 
 - API engines see the skills index (names and descriptions) in the system prompt and load a skill's instructions with `skill_read`.
 - CLI engines get each skill written as `skills/<name>/SKILL.md` in their state dir before every turn and load them natively; `skill_save` reaches them through `/gw/mcp`.
+- **Tags:** the composer (Lexical) inserts pills that are plain text: `@Name` for a bot (rooms), `/name` for a skill, `#name` for an MCP server; `@` lists all three, `/` skills, `#` servers. When the message being answered tags one of the bot's skills or servers (`tagHint` in `@kriyabot/chat/tags`; server names from `UserHub.serverNamesForBot`), the turn gets one `[The user tagged …]` line after it: appended to the last user message for API engines and to the prompt for CLI engines. Stored text is unchanged; chats render known tags as pills.
 
 ### Connect an MCP server
 

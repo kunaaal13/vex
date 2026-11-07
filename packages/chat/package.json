@@ -12,7 +12,8 @@
     "./plans": "./src/plans.ts",
     "./turn-times": "./src/turn-times.ts",
     "./inbox": "./src/inbox.ts",
-    "./inbox-store": "./src/inbox-store.ts"
+    "./inbox-store": "./src/inbox-store.ts",
+    "./tags": "./src/tags.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

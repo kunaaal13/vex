@@ -569,6 +569,13 @@ export class UserHub extends Agent<Env> {
     return JSON.stringify(defs)
   }
 
+  /** Names of the MCP servers a bot may use, for `#name` tags in its messages. DO RPC only. */
+  serverNamesForBot(botId: number): string[] {
+    const servers = this.getMcpServers().servers
+
+    return this.serverIdsOf(botId).flatMap((id) => servers[id]?.name ?? [])
+  }
+
   /** Runs one MCP tool for a bot, after checking the bot may use that server. DO RPC only. */
   async callMcpTool(
     botId: number,

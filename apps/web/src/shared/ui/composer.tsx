@@ -17,8 +17,8 @@ import { useVoiceRecorder, type VoiceState } from "@/shared/lib/voice-recorder"
 
 import { Button } from "./button"
 import { type BeamPhase, HandoffBeam } from "./handoff-beam"
-import type { Mentionable } from "./mention"
 import { PromptEditor, type PromptEditorHandle } from "./prompt-editor"
+import type { Tag } from "./tag"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 
 /** The composer's round buttons: one 32px size with 16px glyphs, so the row lines up. */
@@ -61,7 +61,7 @@ export function Composer({
   attach,
   above,
   onPaste,
-  mentions,
+  tags,
   children,
   className,
 }: {
@@ -80,8 +80,8 @@ export function Composer({
   above?: ReactNode
   /** Pasting into the text field (files from the clipboard). */
   onPaste?: ((event: ClipboardEvent<HTMLElement>) => void) | undefined
-  /** Bots `@` can mention (a room's members): a list opens on `@`, and mentions show as pills. */
-  mentions?: readonly Mentionable[] | undefined
+  /** What `@`, `/` and `#` can tag (bots, skills, MCP servers): a list opens, tags show as pills. */
+  tags?: readonly Tag[] | undefined
   /** Left of the action row: small status bits such as the context ring. */
   children?: ReactNode
   className?: string
@@ -161,7 +161,7 @@ export function Composer({
       onPaste={onPaste}
       placeholder={placeholder}
       label={label}
-      mentions={mentions}
+      tags={tags}
       className={editorPadding}
     />
   )

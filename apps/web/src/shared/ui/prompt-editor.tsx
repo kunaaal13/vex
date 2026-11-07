@@ -47,37 +47,36 @@ import {
 } from "react"
 import { createPortal } from "react-dom"
 
-import { BotAvatar } from "./bot-avatar"
-import { type Mentionable, MentionPill } from "./mention"
+import { type Tag, TagIcon, TagPill, tagToken } from "./tag"
 
 /** New on every module reload, so hot reload remounts the editor with the new node classes. */
 const EDITOR_RELOAD_KEY = Math.random().toString(36).slice(2)
 
-type SerializedMentionNode = Spread<{ bot: Mentionable }, SerializedLexicalNode>
+type SerializedTagNode = Spread<{ tag: Tag }, SerializedLexicalNode>
 
-/** A bot mention inside the editor: a pill that reads as `@Name` in the text. */
-class MentionNode extends DecoratorNode<ReactNode> {
-  __bot: Mentionable
+/** A tag inside the editor: a pill that reads as `@Name`, `/skill` or `#server` in the text. */
+class TagNode extends DecoratorNode<ReactNode> {
+  __tag: Tag
 
   static override getType(): string {
-    return "bot-mention"
+    return "tag"
   }
 
-  static override clone(node: MentionNode): MentionNode {
-    return new MentionNode(node.__bot, node.__key)
+  static override clone(node: TagNode): TagNode {
+    return new TagNode(node.__tag, node.__key)
   }
 
-  static override importJSON(serialized: SerializedMentionNode): MentionNode {
-    return new MentionNode(serialized.bot)
+  static override importJSON(serialized: SerializedTagNode): TagNode {
+    return new TagNode(serialized.tag)
   }
 
-  constructor(bot: Mentionable, key?: NodeKey) {
+  constructor(tag: Tag, key?: NodeKey) {
     super(key)
-    this.__bot = bot
+    this.__tag = tag
   }
 
-  override exportJSON(): SerializedMentionNode {
-    return { ...super.exportJSON(), type: "bot-mention", version: 1, bot: this.__bot }
+  override exportJSON(): SerializedTagNode {
+    return { ...super.exportJSON(), type: "tag", version: 1, tag: this.__tag }
   }
 
   override createDOM(): HTMLElement {
@@ -102,44 +101,45 @@ class MentionNode extends DecoratorNode<ReactNode> {
   }
 
   override getTextContent(): string {
-    return `@${this.__bot.name}`
+    return tagToken(this.__tag)
   }
 
   override decorate(): ReactNode {
-    return <MentionPill bot={this.__bot} className="select-none" />
+    return <TagPill tag={this.__tag} className="select-none" />
   }
 }
 
-const $createMentionNode = (bot: Mentionable) => new MentionNode(bot)
+const $createTagNode = (tag: Tag) => new TagNode(tag)
 
-/** `@Name` of a known bot, not glued to a word before or after it. */
-function mentionPattern(bots: readonly Mentionable[]): RegExp | null {
-  if (bots.length === 0) return null
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
-  const names = bots
-    .map((bot) => bot.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .toSorted((a, b) => b.length - a.length)
+/** Any known tag's token, not glued to a word before or after it. */
+function tagPattern(tags: readonly Tag[]): RegExp | null {
+  if (tags.length === 0) return null
 
-  return new RegExp(`(?<![\\p{L}\\p{N}_@])@(${names.join("|")})(?![\\p{L}\\p{N}_-])`, "giu")
+  const tokens = tags.map((tag) => escape(tagToken(tag))).toSorted((a, b) => b.length - a.length)
+
+  return new RegExp(`(?<![\\p{L}\\p{N}_@/#])(${tokens.join("|")})(?![\\p{L}\\p{N}_-])`, "giu")
 }
 
-/** One line's text as text nodes and mention pills. */
-function lineNodes(line: string, bots: readonly Mentionable[]): LexicalNode[] {
-  const pattern = mentionPattern(bots)
+/** One line's text as text nodes and tag pills. */
+function lineNodes(line: string, tags: readonly Tag[]): LexicalNode[] {
+  const pattern = tagPattern(tags)
 
   if (!pattern || !line) return line ? [$createTextNode(line)] : []
 
+  const byToken = new Map(tags.map((tag) => [tagToken(tag).toLowerCase(), tag]))
   const nodes: LexicalNode[] = []
   let last = 0
 
   for (const match of line.matchAll(pattern)) {
-    const bot = bots.find((candidate) => candidate.name.toLowerCase() === match[1]?.toLowerCase())
+    const tag = byToken.get(match[0].toLowerCase())
 
-    if (!bot) continue
+    if (!tag) continue
 
     if (match.index > last) nodes.push($createTextNode(line.slice(last, match.index)))
 
-    nodes.push($createMentionNode(bot))
+    nodes.push($createTagNode(tag))
     last = match.index + match[0].length
   }
 
@@ -148,15 +148,15 @@ function lineNodes(line: string, bots: readonly Mentionable[]): LexicalNode[] {
   return nodes
 }
 
-/** Replaces the editor's content with `text`, known `@Name`s as pills, caret at the end. */
-function $setPlainText(text: string, bots: readonly Mentionable[]) {
+/** Replaces the editor's content with `text`, known tags as pills, caret at the end. */
+function $setPlainText(text: string, tags: readonly Tag[]) {
   const root = $getRoot()
   const paragraph = $createParagraphNode()
 
   text.split("\n").forEach((line, index) => {
     if (index > 0) paragraph.append($createLineBreakNode())
 
-    paragraph.append(...lineNodes(line, bots))
+    paragraph.append(...lineNodes(line, tags))
   })
 
   root.clear().append(paragraph)
@@ -192,29 +192,53 @@ function EnterPlugin({ onEnter }: { onEnter: () => void }) {
   return null
 }
 
-class BotOption extends MenuOption {
-  bot: Mentionable
+class TagOption extends MenuOption {
+  tag: Tag
 
-  constructor(bot: Mentionable) {
-    super(bot.name)
-    this.bot = bot
+  constructor(tag: Tag) {
+    super(tagToken(tag))
+    this.tag = tag
   }
 }
 
-/** Typing `@` lists the bots; picking one drops its pill in place of what was typed. */
-function MentionMenuPlugin({ bots }: { bots: readonly Mentionable[] }) {
+/** What each trigger lists: `@` everything, `/` skills, `#` MCP servers. */
+const TRIGGER_KINDS: Record<string, readonly Tag["kind"][]> = {
+  "@": ["bot", "skill", "server"],
+  "/": ["skill"],
+  "#": ["server"],
+}
+
+const GROUP_TITLE: Record<Tag["kind"], string> = {
+  bot: "Bots",
+  skill: "Skills",
+  server: "MCP servers",
+}
+
+/**
+ * Typing `@` lists everything that can be tagged, grouped; `/` lists skills and `#` MCP servers.
+ * Picking one drops its pill in place of what was typed.
+ */
+function TagMenuPlugin({ tags }: { tags: readonly Tag[] }) {
   const [query, setQuery] = useState<string | null>(null)
-  const trigger = useBasicTypeaheadTriggerMatch("@", { minLength: 0, maxLength: 40 })
+  const [trigger, setTrigger] = useState("@")
+  const at = useBasicTypeaheadTriggerMatch("@", { minLength: 0, maxLength: 40 })
+  const slash = useBasicTypeaheadTriggerMatch("/", { minLength: 0, maxLength: 40 })
+  const hash = useBasicTypeaheadTriggerMatch("#", { minLength: 0, maxLength: 40 })
+
   const options = useMemo(() => {
     const needle = (query ?? "").toLowerCase()
+    const kinds = TRIGGER_KINDS[trigger] ?? []
 
-    return bots
-      .filter((bot) => bot.name.toLowerCase().includes(needle))
-      .map((bot) => new BotOption(bot))
-  }, [bots, query])
+    // Grouped in kind order, so each group's rows sit together under one heading.
+    return kinds.flatMap((kind) =>
+      tags
+        .filter((tag) => tag.kind === kind && tag.name.toLowerCase().includes(needle))
+        .map((tag) => new TagOption(tag)),
+    )
+  }, [tags, query, trigger])
 
-  function onSelect(option: BotOption, replace: TextNode | null, close: () => void) {
-    const pill = $createMentionNode(option.bot)
+  function onSelect(option: TagOption, replace: TextNode | null, close: () => void) {
+    const pill = $createTagNode(option.tag)
     const space = $createTextNode(" ")
 
     if (replace) {
@@ -229,12 +253,18 @@ function MentionMenuPlugin({ bots }: { bots: readonly Mentionable[] }) {
   }
 
   return (
-    <LexicalTypeaheadMenuPlugin<BotOption>
+    <LexicalTypeaheadMenuPlugin<TagOption>
       options={options}
       onQueryChange={setQuery}
       onSelectOption={onSelect}
-      triggerFn={trigger}
-      // Ahead of Enter-to-send, so Enter picks a bot while the list is open.
+      triggerFn={(text, editor) => {
+        const match = at(text, editor) ?? slash(text, editor) ?? hash(text, editor)
+
+        if (match) setTrigger(match.replaceableString.charAt(0))
+
+        return match
+      }}
+      // Ahead of Enter-to-send, so Enter picks a tag while the list is open.
       commandPriority={COMMAND_PRIORITY_NORMAL}
       anchorClassName="z-50"
       menuRenderFn={(anchor, { selectedIndex, selectOptionAndCleanUp, setHighlightedIndex }) =>
@@ -243,41 +273,49 @@ function MentionMenuPlugin({ bots }: { bots: readonly Mentionable[] }) {
               // Lexical anchors below the caret line; the list opens above it instead, since the
               // composer sits at the bottom of the screen.
               <ul
-                aria-label="Bots"
-                className="absolute bottom-[calc(200%+0.5rem)] left-0 grid w-56 gap-0.5 rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
+                aria-label="Tag a bot, skill or server"
+                className="absolute bottom-[calc(200%+0.5rem)] left-0 grid max-h-72 w-72 gap-0.5 overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
               >
-                <li className="px-2 pt-1 pb-0.5 text-2xs font-medium text-muted-foreground">
-                  Mention a bot
-                </li>
-                {options.map((option, index) => (
-                  <li key={option.key}>
-                    <button
-                      type="button"
-                      // Arrow keys move the list from the editor; the rows never take focus.
-                      tabIndex={-1}
-                      ref={(element) => option.setRefElement(element)}
-                      data-highlighted={selectedIndex === index || undefined}
-                      onMouseEnter={() => setHighlightedIndex(index)}
-                      onMouseDown={(event) => {
-                        // Keep focus in the editor so the pill lands at the caret.
-                        event.preventDefault()
-                        selectOptionAndCleanUp(option)
-                      }}
-                      className={cn(
-                        "flex w-full cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm",
-                        "data-highlighted:bg-accent data-highlighted:text-accent-foreground",
-                      )}
-                    >
-                      <BotAvatar avatar={option.bot.avatar} size={20} />
-                      <span className="min-w-0 flex-1 truncate">{option.bot.name}</span>
-                      {option.bot.detail ? (
-                        <span className="shrink-0 text-2xs text-muted-foreground">
-                          {option.bot.detail}
+                {options.map((option, index) => {
+                  const heading = options[index - 1]?.tag.kind !== option.tag.kind
+
+                  return (
+                    <li key={option.key} className="grid min-w-0">
+                      {heading ? (
+                        <span className="px-2 pt-1.5 pb-0.5 text-2xs font-medium text-muted-foreground">
+                          {GROUP_TITLE[option.tag.kind]}
                         </span>
                       ) : null}
-                    </button>
-                  </li>
-                ))}
+                      <button
+                        type="button"
+                        // Arrow keys move the list from the editor; the rows never take focus.
+                        tabIndex={-1}
+                        ref={(element) => option.setRefElement(element)}
+                        data-highlighted={selectedIndex === index || undefined}
+                        onMouseEnter={() => setHighlightedIndex(index)}
+                        onMouseDown={(event) => {
+                          // Keep focus in the editor so the pill lands at the caret.
+                          event.preventDefault()
+                          selectOptionAndCleanUp(option)
+                        }}
+                        className={cn(
+                          "flex w-full min-w-0 cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm",
+                          "data-highlighted:bg-accent data-highlighted:text-accent-foreground",
+                        )}
+                      >
+                        <span className="grid size-5 shrink-0 place-items-center text-muted-foreground [&_img]:size-4 [&_svg]:size-4">
+                          <TagIcon tag={option.tag} size={20} />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate">{option.tag.name}</span>
+                        {option.tag.detail ? (
+                          <span className="max-w-32 min-w-0 truncate text-2xs text-muted-foreground">
+                            {option.tag.detail}
+                          </span>
+                        ) : null}
+                      </button>
+                    </li>
+                  )
+                })}
               </ul>,
               anchor.current,
             )
@@ -294,8 +332,9 @@ export interface PromptEditorHandle {
 }
 
 /**
- * A plain-text prompt field. Enter calls `onEnter`; Shift+Enter breaks the line. With `mentions`,
- * `@` opens a bot list and mentions show as pills; `onChange` still gets plain `@Name` text.
+ * A plain-text prompt field. Enter calls `onEnter`; Shift+Enter breaks the line. With `tags`, `@`
+ * (all), `/` (skills) and `#` (servers) open a list and tags show as pills; `onChange` still gets
+ * plain text (`@Muse`, `/skill`, `#server`).
  */
 export function PromptEditor({
   ref,
@@ -305,7 +344,7 @@ export function PromptEditor({
   onPaste,
   placeholder,
   label,
-  mentions,
+  tags,
   className,
 }: {
   ref?: Ref<PromptEditorHandle>
@@ -315,20 +354,20 @@ export function PromptEditor({
   onPaste?: ((event: ClipboardEvent<HTMLElement>) => void) | undefined
   placeholder: string
   label: string
-  mentions?: readonly Mentionable[] | undefined
+  tags?: readonly Tag[] | undefined
   className?: string
 }) {
-  const bots = useMemo(() => mentions ?? [], [mentions])
+  const known = useMemo(() => tags ?? [], [tags])
   const reported = useRef(value)
   const field = useRef<HTMLDivElement>(null)
   const editorRef = useRef<LexicalEditor>(null)
   const [initialConfig] = useState(() => ({
     namespace: "prompt",
-    nodes: [MentionNode],
+    nodes: [TagNode],
     onError: (error: Error) => {
       throw error
     },
-    editorState: () => $setPlainText(value, bots),
+    editorState: () => $setPlainText(value, known),
   }))
 
   // The parent's `value` goes into the editor only when it changed from outside (sent, voice,
@@ -337,8 +376,8 @@ export function PromptEditor({
     if (value === reported.current) return
 
     reported.current = value
-    editorRef.current?.update(() => $setPlainText(value, bots))
-  }, [value, bots])
+    editorRef.current?.update(() => $setPlainText(value, known))
+  }, [value, known])
 
   useImperativeHandle(ref, () => ({
     focus: () => field.current?.focus(),
@@ -390,7 +429,7 @@ export function PromptEditor({
       <OnChangePlugin onChange={onEditorChange} ignoreSelectionChange />
       <EditorRefPlugin editorRef={editorRef} />
       <EnterPlugin onEnter={onEnter} />
-      {bots.length > 0 ? <MentionMenuPlugin bots={bots} /> : null}
+      {known.length > 0 ? <TagMenuPlugin tags={known} /> : null}
     </LexicalComposer>
   )
 }

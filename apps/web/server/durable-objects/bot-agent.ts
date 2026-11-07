@@ -46,6 +46,8 @@ import {
   turnOfClientId,
 } from "@kriyabot/chat/event-store"
 import { inboxItems, markSeen } from "@kriyabot/chat/inbox-store"
+import type { ChatMessage } from "@kriyabot/chat/messages"
+import { tagHint } from "@kriyabot/chat/tags"
 import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
 import type { RoutineRow } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
@@ -214,6 +216,20 @@ async function sha256(text: string): Promise<string> {
 }
 
 /** Log events that change what the inbox shows: a turn starting or ending, a card opening or answered. */
+/** The thread with a `[The user tagged …]` line after the message being answered, if it tags any. */
+function withTagHint(
+  history: ChatMessage[],
+  known: { skills: readonly string[]; servers: readonly string[] },
+): ChatMessage[] {
+  const last = history.findLastIndex((message) => message.role === "user")
+  const asked = history[last]
+  const hint = asked ? tagHint(asked.text, known) : ""
+
+  if (!asked || !hint) return history
+
+  return history.with(last, { ...asked, text: [asked.text, hint].filter(Boolean).join("\n\n") })
+}
+
 /** A `queued.attachments` cell → its references (none when empty or unreadable). */
 function queuedAttachments(cell: string | null): AttachmentRef[] {
   if (!cell) return []
@@ -1983,7 +1999,11 @@ export class BotAgent extends Agent<Env> {
 
     // The message's files go into the bot's folder before the turn; the prompt lists their paths.
     const files = workspaceFiles(asked.firstSeq, asked.attachments ?? [])
-    const text = workspacePrompt(asked.text, files)
+    const hint = tagHint(asked.text, {
+      skills: (await hub.skillsForBot(turn.botId)).map((skill) => skill.name),
+      servers: await hub.serverNamesForBot(turn.botId),
+    })
+    const text = [workspacePrompt(asked.text, files), hint].filter(Boolean).join("\n\n")
 
     // Kriyabot's own tools (memory, web_fetch, the user's MCP servers) reach the CLI through
     // /gw/mcp, authorised for this turn only.
@@ -2121,7 +2141,11 @@ export class BotAgent extends Agent<Env> {
       ]
       const userMemory = (await hub.getUserMemory()).body
 
-      const input = buildContext(bot, threadMessages(this.ctx.storage, threadId), new Date(), {
+      const history = withTagHint(threadMessages(this.ctx.storage, threadId), {
+        skills: skills.map((skill) => skill.name),
+        servers: await hub.serverNamesForBot(owner.botId),
+      })
+      const input = buildContext(bot, history, new Date(), {
         memory: this.memoryForPrompt(),
         userMemory,
         tools: toolNotes(threadToolEvents(this.ctx.storage, threadId)),

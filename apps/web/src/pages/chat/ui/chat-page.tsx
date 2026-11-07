@@ -11,13 +11,14 @@ import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
 import { ArrowUpRight, MessageSquareText, Settings2 } from "lucide-react"
-import { type FormEvent, type ReactNode, useCallback, useState } from "react"
+import { type FormEvent, type ReactNode, useCallback, useMemo, useState } from "react"
 
 import { MessageAttachments, PendingFiles, useAttachments } from "@/features/attachments"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
 import { useHub } from "@/shared/api/hub"
 import { useModelFacts } from "@/shared/api/model-facts"
+import { useTags } from "@/shared/api/tags"
 import type { SessionUser } from "@/shared/auth/session.functions"
 import { readDraft, saveDraft } from "@/shared/lib/drafts"
 import { PICKER_ENGINES } from "@/shared/lib/picker-engines"
@@ -32,6 +33,7 @@ import { ExpandableText } from "@/shared/ui/expandable-text"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
 import { type ModelChoice, ModelPicker } from "@/shared/ui/model-picker"
+import { TagsContext, tagMap } from "@/shared/ui/tag"
 import {
   ApprovalCardView,
   PlanCard,
@@ -368,6 +370,8 @@ function Conversation({
   const facts = useModelFacts(bot.engineId, bot.model)
   const support = attachmentSupport(bot.engineId, bot.model, facts)
   const files = useAttachments({ accept: support.accept })
+  const tags = useTags({ bot })
+  const knownTags = useMemo(() => tagMap(tags), [tags])
   const draftKey = `bot:${botId}:${thread.id}`
   const [draft, setDraftText] = useState(() => readDraft(draftKey))
   const setDraft = (text: string) => {
@@ -458,146 +462,152 @@ function Conversation({
   }
 
   return (
-    <main className="relative flex min-h-0 flex-1 flex-col" {...files.dropProps}>
-      <input {...files.inputProps} />
-      {files.dragging ? (
-        <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-brand/60 bg-background/80 text-md font-medium backdrop-blur-sm">
-          Drop files to attach them
-        </div>
-      ) : null}
-      <header className="flex h-(--app-header-height) shrink-0 items-center gap-1 px-3">
-        <nav aria-label="Chat" className="flex min-w-0 flex-1 items-center gap-1">
-          <Link
-            to="/bots/$botId/settings"
-            params={{ botId }}
-            className="flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-secondary"
-            title={`${bot.name}'s settings`}
-          >
-            <BotAvatar
-              avatar={bot.avatar}
-              size={24}
-              activity={waiting ? "idle" : activityOf(messages.at(-1))}
-            />
-            <h1 className="text-md font-semibold">{bot.name}</h1>
-          </Link>
-          <span aria-hidden="true" className="text-muted-foreground/40">
-            /
-          </span>
-          <ChatSwitcher bot={bot} chats={chats} current={thread} />
-          {busy ? (
-            <output
-              key={activity}
-              className="flex min-w-0 animate-in items-center gap-1.5 truncate pl-1 text-2xs text-muted-foreground fade-in"
-            >
-              <span
-                aria-hidden="true"
-                className="size-1.5 shrink-0 animate-pulse rounded-full bg-info"
-              />
-              <span className="truncate">{activity}</span>
-            </output>
-          ) : null}
-        </nav>
-        <ModelChip botId={botId} engineId={bot.engineId} model={bot.model} />
-        <NewChatButton bot={bot} chats={chats} />
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="text-muted-foreground"
-                render={
-                  <Link to="/bots/$botId/settings" params={{ botId }} aria-label="Bot settings" />
-                }
-              />
-            }
-          >
-            <Settings2 aria-hidden="true" />
-          </TooltipTrigger>
-          <TooltipContent>Bot settings</TooltipContent>
-        </Tooltip>
-      </header>
-
-      {messages.length === 0 ? (
-        <EmptyState bot={bot} onPrompt={setDraft} />
-      ) : (
-        <div className="relative flex min-h-0 flex-1 flex-col">
-          <section
-            ref={scroller}
-            className="relative flex-1 overflow-y-auto mask-[linear-gradient(to_bottom,transparent,black_1.5rem)]"
-            aria-label="Conversation"
-          >
-            <div
-              ref={content}
-              className="mx-auto grid w-full max-w-(--app-chat-max-width) gap-5 px-4 py-6"
-            >
-              {shown.map((item) => item.node)}
-              {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
-            </div>
-          </section>
-          <JumpToLatest visible={!atEnd} onJump={jump} />
-          <QuoteSelection
-            container={scroller}
-            onQuote={(text) => {
-              const quote = text
-                .split("\n")
-                .map((line) => `> ${line}`)
-                .join("\n")
-
-              setDraft(draft ? `${draft}\n\n${quote}\n\n` : `${quote}\n\n`)
-            }}
-          />
-        </div>
-      )}
-
-      <div className="px-4 pb-4">
-        <form
-          className="mx-auto grid w-full max-w-(--app-chat-max-width) gap-1.5"
-          onSubmit={onSubmit}
-        >
-          {error ? (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <div>
-            {limit ? (
-              <UsageLimitStrip
-                limit={limit}
-                onAutoResume={(on) => void setLimitResume(on)}
-                onDismiss={() => void dismissLimit()}
-              />
-            ) : null}
-            <QueuePanel
-              queue={queue}
-              onSteer={(id) => void steer(id)}
-              onRemove={(id) => void unqueue(id)}
-              onResume={() => void resumeQueue()}
-            />
-            <Composer
-              value={draft}
-              onChange={setDraft}
-              onSubmit={() => void submit()}
-              label={`Message ${bot.name}`}
-              placeholder={busy ? `Queue a message for ${bot.name}…` : `Message ${bot.name}…`}
-              canSend={(draft.trim().length > 0 || files.refs.length > 0) && !files.uploading}
-              attach={{
-                onClick: files.openPicker,
-                disabled: support.reason !== null,
-                tooltip: support.reason ?? support.hint ?? "Attach files",
-              }}
-              onPaste={files.onPaste}
-              above={files.items.length > 0 || files.error ? <PendingFiles files={files} /> : null}
-              sendLabel={busy ? "Queue" : "Send"}
-              onStop={busy ? () => void stop() : undefined}
-              className={cn((queue.items.length > 0 || limit !== null) && "rounded-t-none")}
-            >
-              <BotModelPicker bot={bot} />
-              <ContextRing context={context} windowSize={facts?.context ?? null} />
-            </Composer>
+    // Tags (skills, servers) in every message of this chat show as pills.
+    <TagsContext value={knownTags}>
+      <main className="relative flex min-h-0 flex-1 flex-col" {...files.dropProps}>
+        <input {...files.inputProps} />
+        {files.dragging ? (
+          <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-brand/60 bg-background/80 text-md font-medium backdrop-blur-sm">
+            Drop files to attach them
           </div>
-        </form>
-      </div>
-    </main>
+        ) : null}
+        <header className="flex h-(--app-header-height) shrink-0 items-center gap-1 px-3">
+          <nav aria-label="Chat" className="flex min-w-0 flex-1 items-center gap-1">
+            <Link
+              to="/bots/$botId/settings"
+              params={{ botId }}
+              className="flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-secondary"
+              title={`${bot.name}'s settings`}
+            >
+              <BotAvatar
+                avatar={bot.avatar}
+                size={24}
+                activity={waiting ? "idle" : activityOf(messages.at(-1))}
+              />
+              <h1 className="text-md font-semibold">{bot.name}</h1>
+            </Link>
+            <span aria-hidden="true" className="text-muted-foreground/40">
+              /
+            </span>
+            <ChatSwitcher bot={bot} chats={chats} current={thread} />
+            {busy ? (
+              <output
+                key={activity}
+                className="flex min-w-0 animate-in items-center gap-1.5 truncate pl-1 text-2xs text-muted-foreground fade-in"
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 shrink-0 animate-pulse rounded-full bg-info"
+                />
+                <span className="truncate">{activity}</span>
+              </output>
+            ) : null}
+          </nav>
+          <ModelChip botId={botId} engineId={bot.engineId} model={bot.model} />
+          <NewChatButton bot={bot} chats={chats} />
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-muted-foreground"
+                  render={
+                    <Link to="/bots/$botId/settings" params={{ botId }} aria-label="Bot settings" />
+                  }
+                />
+              }
+            >
+              <Settings2 aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipContent>Bot settings</TooltipContent>
+          </Tooltip>
+        </header>
+
+        {messages.length === 0 ? (
+          <EmptyState bot={bot} onPrompt={setDraft} />
+        ) : (
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <section
+              ref={scroller}
+              className="relative flex-1 overflow-y-auto mask-[linear-gradient(to_bottom,transparent,black_1.5rem)]"
+              aria-label="Conversation"
+            >
+              <div
+                ref={content}
+                className="mx-auto grid w-full max-w-(--app-chat-max-width) gap-5 px-4 py-6"
+              >
+                {shown.map((item) => item.node)}
+                {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
+              </div>
+            </section>
+            <JumpToLatest visible={!atEnd} onJump={jump} />
+            <QuoteSelection
+              container={scroller}
+              onQuote={(text) => {
+                const quote = text
+                  .split("\n")
+                  .map((line) => `> ${line}`)
+                  .join("\n")
+
+                setDraft(draft ? `${draft}\n\n${quote}\n\n` : `${quote}\n\n`)
+              }}
+            />
+          </div>
+        )}
+
+        <div className="px-4 pb-4">
+          <form
+            className="mx-auto grid w-full max-w-(--app-chat-max-width) gap-1.5"
+            onSubmit={onSubmit}
+          >
+            {error ? (
+              <p className="text-sm text-destructive" role="alert">
+                {error}
+              </p>
+            ) : null}
+            <div>
+              {limit ? (
+                <UsageLimitStrip
+                  limit={limit}
+                  onAutoResume={(on) => void setLimitResume(on)}
+                  onDismiss={() => void dismissLimit()}
+                />
+              ) : null}
+              <QueuePanel
+                queue={queue}
+                onSteer={(id) => void steer(id)}
+                onRemove={(id) => void unqueue(id)}
+                onResume={() => void resumeQueue()}
+              />
+              <Composer
+                value={draft}
+                onChange={setDraft}
+                onSubmit={() => void submit()}
+                label={`Message ${bot.name}`}
+                placeholder={busy ? `Queue a message for ${bot.name}…` : `Message ${bot.name}…`}
+                canSend={(draft.trim().length > 0 || files.refs.length > 0) && !files.uploading}
+                attach={{
+                  onClick: files.openPicker,
+                  disabled: support.reason !== null,
+                  tooltip: support.reason ?? support.hint ?? "Attach files",
+                }}
+                onPaste={files.onPaste}
+                tags={tags}
+                above={
+                  files.items.length > 0 || files.error ? <PendingFiles files={files} /> : null
+                }
+                sendLabel={busy ? "Queue" : "Send"}
+                onStop={busy ? () => void stop() : undefined}
+                className={cn((queue.items.length > 0 || limit !== null) && "rounded-t-none")}
+              >
+                <BotModelPicker bot={bot} />
+                <ContextRing context={context} windowSize={facts?.context ?? null} />
+              </Composer>
+            </div>
+          </form>
+        </div>
+      </main>
+    </TagsContext>
   )
 }
