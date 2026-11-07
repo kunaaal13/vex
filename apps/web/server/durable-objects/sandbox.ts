@@ -36,6 +36,8 @@ export interface SandboxCheck {
 /** One CLI turn as the BotAgent asks for it. Credentials were opened by the hub for this turn only. */
 export interface SandboxTurn extends AcpTurn {
   engineId: string
+  /** Names the turn for `stopTurn`. */
+  stopKey: string
   credentials: AcpCredentials
   /** The bot's skills as `SKILL.md` files, written where the CLI loads skills from. */
   skills: { name: string; markdown: string }[]
@@ -65,6 +67,8 @@ const encoder = new TextEncoder()
  * run. Reached only over DO RPC from the user's UserHub and BotAgents, never from a browser.
  */
 export class Sandbox extends DurableObject<Env> {
+  /** Running turns, by their `stopKey`, so the bot can stop one. */
+  private readonly stops = new Map<string, AbortController>()
   /** The sign-in CLI, while this object has stayed in memory since starting it. */
   private loginProcess: ExecProcess | null = null
   private loginFailure: string | null = null
@@ -359,6 +363,11 @@ export class Sandbox extends DurableObject<Env> {
   }
 
   /** Runs one turn of a CLI agent over ACP, reporting events and permission asks to `bridge`. */
+  /** Cancels a running turn (`session/cancel` to its CLI); it then ends with `cancelled`. */
+  stopTurn(stopKey: string): void {
+    this.stops.get(stopKey)?.abort()
+  }
+
   async runAcpTurn(turn: SandboxTurn, bridge: AcpBridge): Promise<SandboxTurnResult> {
     const launch = acpLaunch(turn.engineId, turn.credentials)
     const container = await this.container()
@@ -396,11 +405,16 @@ export class Sandbox extends DurableObject<Env> {
       }),
     )
 
+    const stop = new AbortController()
+
+    this.stops.set(turn.stopKey, stop)
+
     try {
       const result = await runAcpTurn(
         { stdin: process.stdin, stdout: process.stdout },
         turn,
         bridge,
+        stop.signal,
       ).catch((error: unknown) => {
         const reason = errorMessage(error, "Unknown error")
         const detail = stderrTail.trim().split("\n").slice(-3).join(" ").slice(0, 600)
@@ -417,6 +431,7 @@ export class Sandbox extends DurableObject<Env> {
 
       return { ...result, refreshed }
     } finally {
+      this.stops.delete(turn.stopKey)
       process.kill()
     }
   }

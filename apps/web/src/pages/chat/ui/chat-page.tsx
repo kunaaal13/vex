@@ -5,7 +5,7 @@ import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { isQuietReply } from "@kriyabot/routines/watch"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
-import { ArrowUp, Settings2 } from "lucide-react"
+import { ArrowUp, Settings2, Square } from "lucide-react"
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react"
 
 import { useBotThread } from "@/shared/api/bot-thread"
@@ -20,6 +20,7 @@ import { Textarea } from "@/shared/ui/textarea"
 import { ApprovalCardView, ThinkingBubble, ToolChip } from "@/shared/ui/timeline-items"
 
 import { AgentScreen, isBrowserCall } from "./agent-screen"
+import { QueuePanel } from "./queue-panel"
 import { ThreadList, ThreadPicker } from "./thread-list"
 
 /** What the bot's face shows, read off the newest message. */
@@ -165,11 +166,21 @@ function Conversation({
   chats: BotThreads
 }) {
   const botId = bot.id
-  const { messages, cards, toolCalls, reasoning, error, send, answer, busy } = useBotThread(
-    user.id,
-    botId,
-    thread.id,
-  )
+  const {
+    messages,
+    cards,
+    toolCalls,
+    reasoning,
+    error,
+    send,
+    answer,
+    busy,
+    queue,
+    stop,
+    steer,
+    unqueue,
+    resumeQueue,
+  } = useBotThread(user.id, botId, thread.id)
   const [draft, setDraft] = useState("")
   const bottom = useRef<HTMLDivElement>(null)
 
@@ -225,7 +236,8 @@ function Conversation({
   async function submit() {
     const text = draft.trim()
 
-    if (!text || busy) return
+    // While a reply runs, the message queues and sends when the thread is free.
+    if (!text) return
 
     setDraft("")
 
@@ -298,28 +310,56 @@ function Conversation({
               {error}
             </p>
           ) : null}
-          <div className="flex items-end gap-2 rounded-2xl border bg-background p-2 shadow-sm focus-within:ring-2 focus-within:ring-ring/40">
-            <Textarea
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder={`Message ${bot.name}…`}
-              aria-label={`Message ${bot.name}`}
-              rows={1}
-              className="max-h-48 min-h-9 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
+          <div>
+            <QueuePanel
+              queue={queue}
+              onSteer={(id) => void steer(id)}
+              onRemove={(id) => void unqueue(id)}
+              onResume={() => void resumeQueue()}
             />
-            <Button
-              type="submit"
-              size="icon"
-              className="shrink-0 rounded-full"
-              aria-label="Send"
-              disabled={busy || !draft.trim()}
+            <div
+              className={cn(
+                "flex items-end gap-2 rounded-2xl border bg-background p-2 shadow-sm focus-within:ring-2 focus-within:ring-ring/40",
+                queue.items.length > 0 && "rounded-t-none",
+              )}
             >
-              <ArrowUp aria-hidden="true" />
-            </Button>
+              <Textarea
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={onKeyDown}
+                placeholder={busy ? `Queue a message for ${bot.name}…` : `Message ${bot.name}…`}
+                aria-label={`Message ${bot.name}`}
+                rows={1}
+                className="max-h-48 min-h-9 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
+              />
+              {busy ? (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  className="shrink-0 rounded-full"
+                  aria-label="Stop"
+                  title="Stop the reply"
+                  onClick={() => void stop()}
+                >
+                  <Square className="fill-current" aria-hidden="true" />
+                </Button>
+              ) : null}
+              <Button
+                type="submit"
+                size="icon"
+                className="shrink-0 rounded-full"
+                aria-label={busy ? "Queue" : "Send"}
+                disabled={!draft.trim()}
+              >
+                <ArrowUp aria-hidden="true" />
+              </Button>
+            </div>
           </div>
           <p className="text-center text-[11px] text-muted-foreground">
-            Enter to send · Shift + Enter for a new line
+            {busy
+              ? "Enter queues it for after this reply · Stop ends the reply"
+              : "Enter to send · Shift + Enter for a new line"}
           </p>
         </form>
       </div>

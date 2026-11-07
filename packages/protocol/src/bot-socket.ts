@@ -14,6 +14,20 @@ export const SendInput = z.object({
 
 export type SendInput = z.infer<typeof SendInput>
 
+/** A message waiting for the running turn to finish. */
+export const QueuedMessage = z.object({ id: z.int().positive(), text: z.string() })
+
+export type QueuedMessage = z.infer<typeof QueuedMessage>
+
+/** A thread's queue; `paused` after a stop or a failed turn, until Resume or Steer. */
+export const ThreadQueue = z.object({ items: z.array(QueuedMessage), paused: z.boolean() })
+
+export type ThreadQueue = z.infer<typeof ThreadQueue>
+
+export const QueuedItemInput = z.object({ threadId: ThreadId, id: z.int().positive() })
+
+export type QueuedItemInput = z.infer<typeof QueuedItemInput>
+
 /** Replay the thread's events after `fromSeq` (0 for all), then stream live ones. */
 export const SubscribeInput = z.object({
   threadId: ThreadId,
@@ -122,6 +136,9 @@ export type BrowserScreen = z.infer<typeof BrowserScreen>
 
 export const ScreenMessage = BrowserScreen.extend({ type: z.literal("screen") })
 
+/** A thread's queue changed. */
+export const QueueMessage = ThreadQueue.extend({ type: z.literal("queue"), threadId: ThreadId })
+
 export const ScreenInput = z.object({ threadId: ThreadId })
 
 export type ScreenInput = z.infer<typeof ScreenInput>
@@ -131,6 +148,7 @@ export const ServerMessage = z.discriminatedUnion("type", [
   SocketErrorMessage,
   ThreadsMessage,
   ScreenMessage,
+  QueueMessage,
 ])
 
 export type ServerMessage = z.infer<typeof ServerMessage>

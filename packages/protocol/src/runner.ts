@@ -66,6 +66,8 @@ const PermissionAsk = z.object({
 /** Kriyabot → runner. */
 export const ToRunner = z.discriminatedUnion("type", [
   z.object({ type: z.literal("turn.start"), turnId: z.string(), turn: RunnerTurn }),
+  /** Stop a running turn: the runner cancels its prompt; the turn ends with `cancelled`. */
+  z.object({ type: z.literal("turn.cancel"), turnId: z.string() }),
   z.object({ type: z.literal("permission.result"), askId: z.string(), allow: z.boolean() }),
   z.object({ type: z.literal("models.list"), requestId: z.string(), engineId: RunnerEngine }),
 ])

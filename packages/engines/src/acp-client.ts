@@ -49,6 +49,8 @@ export async function runAcpTurn(
   io: { stdin: WritableStream<Uint8Array>; stdout: ReadableStream<Uint8Array> },
   turn: AcpTurn,
   bridge: AcpBridge,
+  /** Aborting it cancels the prompt (`session/cancel`); the turn then ends with `cancelled`. */
+  signal?: AbortSignal,
 ): Promise<AcpTurnResult> {
   let replaying = false
 
@@ -138,6 +140,14 @@ export async function runAcpTurn(
       : ""
     const preamble = promptSlot ? earlier.trimStart() : `${turn.persona}${earlier}`
     const text = resumed || !preamble ? turn.text : `${preamble}\n\n${turn.text}`
+    const cancel = () => {
+      void context.notify("session/cancel", { sessionId }).catch(() => undefined)
+    }
+
+    signal?.addEventListener("abort", cancel, { once: true })
+
+    if (signal?.aborted) cancel()
+
     const response = await context.request("session/prompt", {
       sessionId,
       prompt: [{ type: "text", text }],

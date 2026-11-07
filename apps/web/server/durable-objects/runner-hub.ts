@@ -75,6 +75,8 @@ export class RunnerHub extends DurableObject<Env> {
   private readonly turns = new Map<string, PendingTurn>()
   private readonly asks = new Map<string, { turnId: string }>()
   private readonly modelRequests = new Map<string, PendingModels>()
+  /** The caller's stop key → this hub's turn id, while the turn runs. */
+  private readonly stopKeys = new Map<string, string>()
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
@@ -272,7 +274,12 @@ export class RunnerHub extends DurableObject<Env> {
    * Runs one CLI turn on a runner (DO RPC from the bot's BotAgent): events and permission asks
    * go to `bridge` as they arrive; resolves with the turn's result.
    */
-  runTurn(runnerId: string, turn: RunnerTurn, bridge: AcpBridge): Promise<AcpTurnResult> {
+  runTurn(
+    runnerId: string,
+    turn: RunnerTurn,
+    bridge: AcpBridge,
+    stopKey: string,
+  ): Promise<AcpTurnResult> {
     if (this.ctx.getWebSockets(runnerId).length === 0) {
       const name = this.rows().find((row) => row.id === runnerId)?.name ?? "This bot's runner"
 
@@ -280,6 +287,8 @@ export class RunnerHub extends DurableObject<Env> {
     }
 
     const turnId = crypto.randomUUID()
+
+    this.stopKeys.set(stopKey, turnId)
 
     return new Promise<AcpTurnResult>((resolve, reject) => {
       this.turns.set(turnId, {
@@ -291,6 +300,14 @@ export class RunnerHub extends DurableObject<Env> {
       })
       this.send(runnerId, { type: "turn.start", turnId, turn })
     })
+  }
+
+  /** Stops a turn started with this `stopKey`: the runner cancels its prompt. */
+  stopTurn(stopKey: string): void {
+    const turnId = this.stopKeys.get(stopKey)
+    const turn = turnId ? this.turns.get(turnId) : undefined
+
+    if (turnId && turn) this.send(turn.runnerId, { type: "turn.cancel", turnId })
   }
 
   /** The models an engine offers on a runner, asked of its CLI there. */
@@ -351,6 +368,8 @@ export class RunnerHub extends DurableObject<Env> {
 
     clearTimeout(turn.timer)
     this.turns.delete(turnId)
+
+    for (const [key, id] of this.stopKeys) if (id === turnId) this.stopKeys.delete(key)
 
     return turn
   }

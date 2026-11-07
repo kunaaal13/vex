@@ -60,6 +60,8 @@ import { approvalNotice, backgroundNotice } from "@kriyabot/notify/push-messages
 import {
   AnswerInput,
   type BrowserScreen,
+  QueuedItemInput,
+  type ThreadQueue,
   ScreenInput,
   SendInput,
   SetRuleInput,
@@ -219,6 +221,10 @@ interface TurnTools {
   calls: string[]
   /** Action classes the user declined this turn: later calls skip the card and are declined. */
   declined: Set<string>
+  /** Aborted by Stop (or Steer): ends the engine call; a CLI turn is also cancelled where it runs. */
+  stop: AbortController
+  /** Where a CLI turn runs, so Stop reaches it; null for API engines. */
+  cli: "sandbox" | "runner" | null
 }
 
 /** The BotAgent end of a CLI turn, handed to the Sandbox over DO RPC. */
@@ -248,6 +254,8 @@ export class BotAgent extends Agent<Env> {
   private readonly running = new Map<number, TurnTools>()
   /** This bot's browser tabs, one per chat; opened by the first browser tool call. */
   private browserTabs: BrowserTabs | undefined
+  /** Threads whose queue waits for the user (after Stop or a failed turn). In memory only. */
+  private readonly pausedQueues = new Set<number>()
   /** Per chat: when its last screen frame went out, and the newest one waiting for the next slot. */
   private readonly screens = new Map<
     number,
@@ -834,9 +842,12 @@ export class BotAgent extends Agent<Env> {
     return eventsAfter(this.ctx.storage, threadId, fromSeq)
   }
 
-  /** Starts a turn answering `text`. Repeating a `clientId` returns the turn it already started. */
+  /**
+   * Starts a turn answering `text`, or queues it while a turn runs (it starts when the thread is
+   * free). Repeating a `clientId` returns what it already did.
+   */
   @callable()
-  send(input: SendInput): { turnId: number } {
+  send(input: SendInput): { turnId: number | null } {
     const parsed = SendInput.safeParse(input)
 
     if (!parsed.success)
@@ -851,18 +862,131 @@ export class BotAgent extends Agent<Env> {
     if (!threadExists(this.ctx.storage, threadId)) throw socketError("not_found", "No such thread")
 
     if (openTurnOf(this.ctx.storage, threadId)) {
-      throw socketError("busy", "A reply is still being written in this thread")
+      this.sql`INSERT OR IGNORE INTO queued (thread_id, text, client_id, position, created_at)
+        SELECT ${threadId}, ${text}, ${clientId},
+          COALESCE((SELECT MAX(position) FROM queued WHERE thread_id = ${threadId}), 0) + 1,
+          ${Date.now()}`
+      this.publishQueue(threadId)
+
+      return { turnId: null }
     }
 
+    const turnId = this.startUserTurn(threadId, text, clientId)
+
+    this.ctx.waitUntil(this.runTurn(threadId, turnId))
+
+    return { turnId }
+  }
+
+  private startUserTurn(threadId: number, text: string, clientId: string): number {
     const turnId = startTurn(this.ctx.storage, threadId, Date.now())
 
     this.append(threadId, turnId, { type: "user_msg", text, clientId })
 
     if (titleFromFirstMessage(this.ctx.storage, threadId, text)) this.publishThreads()
 
-    this.ctx.waitUntil(this.runTurn(threadId, turnId))
+    return turnId
+  }
 
-    return { turnId }
+  // ── Stop, queue and steer ─────────────────────────────────────────────
+
+  /** The thread's queued messages, and whether the queue waits for the user. */
+  @callable()
+  listQueue(input: ThreadIdInput): ThreadQueue {
+    const { threadId } = ThreadIdInput.parse(input)
+
+    return this.queueOf(threadId)
+  }
+
+  /** Stops the running turn; queued messages wait until the user resumes or steers. */
+  @callable()
+  async stop(input: ThreadIdInput): Promise<void> {
+    const { threadId } = ThreadIdInput.parse(input)
+
+    this.pausedQueues.add(threadId)
+    this.publishQueue(threadId)
+    await this.stopThread(threadId)
+  }
+
+  /** Sends a queued message now: it moves to the front and the running turn stops for it. */
+  @callable()
+  async steer(input: QueuedItemInput): Promise<void> {
+    const { threadId, id } = QueuedItemInput.parse(input)
+
+    this.sql`UPDATE queued SET position =
+      COALESCE((SELECT MIN(position) FROM queued WHERE thread_id = ${threadId}), 0) - 1
+      WHERE id = ${id} AND thread_id = ${threadId}`
+    this.pausedQueues.delete(threadId)
+    this.publishQueue(threadId)
+
+    if (openTurnOf(this.ctx.storage, threadId)) await this.stopThread(threadId)
+    else await this.drainQueue(threadId)
+  }
+
+  @callable()
+  unqueue(input: QueuedItemInput): void {
+    const { threadId, id } = QueuedItemInput.parse(input)
+
+    this.sql`DELETE FROM queued WHERE id = ${id} AND thread_id = ${threadId}`
+    this.publishQueue(threadId)
+  }
+
+  /** Lets a paused queue run again. */
+  @callable()
+  async resumeQueue(input: ThreadIdInput): Promise<void> {
+    const { threadId } = ThreadIdInput.parse(input)
+
+    this.pausedQueues.delete(threadId)
+    this.publishQueue(threadId)
+    await this.drainQueue(threadId)
+  }
+
+  /** Ends the thread's running turn: aborts the engine call, cancels a CLI prompt, closes its cards. */
+  private async stopThread(threadId: number): Promise<void> {
+    const turn = [...this.running.values()].find((running) => running.threadId === threadId)
+
+    if (!turn) return
+
+    turn.stop.abort()
+
+    // Nobody can answer a card for a stopped turn; closing them releases the waiting CLI.
+    for (const card of openCards(this.ctx.storage)) {
+      if (card.turn_id === turn.turnId) this.settleCard(card.id, "expired")
+    }
+
+    const key = String(turn.turnId)
+
+    if (turn.cli === "sandbox") await this.env.SANDBOX.getByName(turn.userId).stopTurn(key)
+
+    if (turn.cli === "runner") await this.env.RUNNER_HUB.getByName(turn.userId).stopTurn(key)
+  }
+
+  /** Starts the next queued message when the thread is free and the queue is not paused. */
+  private async drainQueue(threadId: number): Promise<void> {
+    if (this.pausedQueues.has(threadId) || openTurnOf(this.ctx.storage, threadId)) return
+
+    const [next] = this.sql<{ id: number; text: string; client_id: string }>`
+      SELECT id, text, client_id FROM queued WHERE thread_id = ${threadId}
+      ORDER BY position, id LIMIT 1`
+
+    if (!next) return
+
+    this.sql`DELETE FROM queued WHERE id = ${next.id}`
+    this.publishQueue(threadId)
+    await this.runTurn(threadId, this.startUserTurn(threadId, next.text, next.client_id))
+  }
+
+  private queueOf(threadId: number): ThreadQueue {
+    const items = this.sql<{ id: number; text: string }>`
+      SELECT id, text FROM queued WHERE thread_id = ${threadId} ORDER BY position, id`
+
+    return { items, paused: this.pausedQueues.has(threadId) && items.length > 0 }
+  }
+
+  private publishQueue(threadId: number): void {
+    const message: ServerMessage = { type: "queue", threadId, ...this.queueOf(threadId) }
+
+    this.broadcast(JSON.stringify(message))
   }
 
   /**
@@ -1462,6 +1586,11 @@ export class BotAgent extends Agent<Env> {
     ]
     const runnerEngine = RunnerEngine.safeParse(profile.id)
 
+    const onRunner = Boolean(bot.runnerId && runnerEngine.success)
+    const stopKey = String(turn.turnId)
+
+    turn.cli = onRunner ? "runner" : "sandbox"
+
     // On the user's own machine: its logins and files, Kriyabot's tools over the public URL.
     const result =
       bot.runnerId && runnerEngine.success
@@ -1475,6 +1604,7 @@ export class BotAgent extends Agent<Env> {
                 mcpServers: gateway(`${this.env.BETTER_AUTH_URL}/gw/mcp`),
               },
               bridge,
+              stopKey,
             )),
             refreshed: [],
           }
@@ -1482,6 +1612,7 @@ export class BotAgent extends Agent<Env> {
             {
               ...shared,
               engineId: profile.id,
+              stopKey,
               credentials: await hub.credentialsFor(profile.id),
               cwd: `/workspace/${turn.botId}`,
               mcpServers: gateway(`http://${GATEWAY_HOST}/gw/mcp`),
@@ -1558,6 +1689,8 @@ export class BotAgent extends Agent<Env> {
         background,
         calls: [],
         declined: new Set(),
+        stop: new AbortController(),
+        cli: null,
       }
 
       this.running.set(turnId, turn)
@@ -1580,6 +1713,7 @@ export class BotAgent extends Agent<Env> {
           metadata: { userId: owner.userId, botId: String(owner.botId), turnId: String(turnId) },
           tools,
           runTool: (call) => this.runTool(turn, call),
+          signal: turn.stop.signal,
         },
       )
 
@@ -1596,6 +1730,14 @@ export class BotAgent extends Agent<Env> {
         message: "The engine stopped without finishing",
       })
     } catch (error) {
+      // Stopped by the user: what was written so far stands as the reply.
+      if (this.running.get(turnId)?.stop.signal.aborted) {
+        this.append(threadId, turnId, { type: "done" })
+        outcome = "done"
+
+        return
+      }
+
       const raw = errorMessage(error, "The reply failed")
       const message = isAuthFailure(raw)
         ? "Your Codex login has expired. Sign in again in Settings → Subscription engines."
@@ -1605,6 +1747,11 @@ export class BotAgent extends Agent<Env> {
     } finally {
       this.running.delete(turnId)
       endTurn(this.ctx.storage, turnId, outcome, Date.now())
+
+      // A failed turn holds the queue until the user resumes it; otherwise the next message runs.
+      if (outcome !== "done") this.pausedQueues.add(threadId)
+
+      this.ctx.waitUntil(this.drainQueue(threadId))
 
       if (outcome === "done") this.ctx.waitUntil(this.nameThread(threadId))
     }

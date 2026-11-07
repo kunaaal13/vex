@@ -341,6 +341,13 @@ Every bot has browser tools (`@kriyabot/browser`), built-ins that run in the Bot
 - CLI engines reach the same tools through `/gw/mcp`.
 - **Agent's screen:** each tab runs a CDP screencast (`Page.startScreencast`, JPEG). The BotAgent broadcasts frames as `screen` messages (at most 4 a second, the newest always last; `frame: null` when the tab closes), and the `screen` callable returns the newest frame to a page that opens late. The chat shows it inline, right after the latest browser call, with Working/Idle; it is view-only.
 
+### Stop, queue and steer
+
+- **Stop** (`BotAgent.stop`) aborts the running turn: API engines through the AI SDK's abort signal; CLI turns through `session/cancel` (Sandbox `stopTurn(stopKey)`, or RunnerHub `stopTurn` → `turn.cancel` to the runner). The turn's open cards close as expired, and what was written stands as the reply.
+- **Queue:** a message sent while a turn runs goes to the `queued` table and starts its own turn when the thread is free (`drainQueue` after every turn). `queue` broadcasts keep the composer's queue panel live; `listQueue` loads it.
+- **Pause:** Stop or a failed turn pauses the thread's queue (in memory) until Resume or Steer.
+- **Steer** moves a queued message to the front and stops the running turn, so it runs next.
+
 ## 8. Approvals
 
 All approvals share one **card** type, whatever produced them:

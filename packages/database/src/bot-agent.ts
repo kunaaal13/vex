@@ -117,6 +117,15 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     image BLOB NOT NULL,
     created_at INTEGER NOT NULL
   )`,
+  // Messages sent while a turn ran; each starts its own turn when the thread is free, lowest position first.
+  `CREATE TABLE queued (
+    id INTEGER PRIMARY KEY,
+    thread_id INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    client_id TEXT NOT NULL UNIQUE,
+    position REAL NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
 ]
 
 export const ThreadRow = z.object({

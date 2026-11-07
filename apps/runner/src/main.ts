@@ -152,6 +152,8 @@ function connect(config: Config, root: string, attempt = 0): void {
   })
   /** Permission asks waiting for Kriyabot's answer (an approval card). */
   const asks = new Map<string, (allow: boolean) => void>()
+  /** Running turns, to cancel one when Kriyabot says stop. */
+  const stops = new Map<string, AbortController>()
   const send = (message: FromRunner) => socket.send(JSON.stringify(FromRunner.parse(message)))
 
   socket.addEventListener("open", () => {
@@ -169,7 +171,9 @@ function connect(config: Config, root: string, attempt = 0): void {
 
     const data = message.data
 
-    if (data.type === "permission.result") {
+    if (data.type === "turn.cancel") {
+      stops.get(data.turnId)?.abort()
+    } else if (data.type === "permission.result") {
       asks.get(data.askId)?.(data.allow)
       asks.delete(data.askId)
     } else if (data.type === "turn.start") {
@@ -212,12 +216,17 @@ function connect(config: Config, root: string, attempt = 0): void {
             send({ type: "permission.ask", turnId, askId, ask })
           }),
       }
-      const result = await runAcpTurn(spawned.io, { ...turn, cwd }, bridge)
+      const stop = new AbortController()
+
+      stops.set(turnId, stop)
+
+      const result = await runAcpTurn(spawned.io, { ...turn, cwd }, bridge, stop.signal)
 
       send({ type: "turn.done", turnId, result })
     } catch (cause) {
       send({ type: "turn.failed", turnId, error: errorMessage(cause, "The turn failed") })
     } finally {
+      stops.delete(turnId)
       spawned?.process.kill()
     }
   }
