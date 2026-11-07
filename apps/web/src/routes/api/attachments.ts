@@ -33,7 +33,7 @@ export const Route = createFileRoute("/api/attachments")({
         if (!mime) {
           return Response.json(
             {
-              error: `Kriyabot cannot take ${name}. Attach an image, PDF, text, CSV, Markdown, JSON, spreadsheet, audio or video file.`,
+              error: `Kriya cannot take ${name}. Attach an image, PDF, text, CSV, Markdown, JSON, spreadsheet, audio or video file.`,
             },
             { status: 415 },
           )

@@ -78,7 +78,7 @@ function Brand() {
       <span className="grid size-8 place-items-center rounded-lg bg-foreground text-sm font-bold text-background">
         K
       </span>
-      <span className="text-lg font-semibold tracking-tight">Kriyabot</span>
+      <span className="text-lg font-semibold tracking-tight">Kriya</span>
     </span>
   )
 }

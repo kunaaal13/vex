@@ -125,7 +125,7 @@ function upload(
 
 /** Why a file cannot be attached, or null when it can. */
 function rejectReason(file: File, mime: string | null): string | null {
-  if (!mime) return `Kriyabot cannot take ${file.name}. ${WRONG_TYPE}`
+  if (!mime) return `Kriya cannot take ${file.name}. ${WRONG_TYPE}`
 
   if (file.size === 0) return `${file.name} is empty.`
 

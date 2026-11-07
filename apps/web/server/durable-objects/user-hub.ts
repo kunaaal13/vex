@@ -272,7 +272,7 @@ export class UserHub extends Agent<Env> {
       if (seen) continue
 
       this.sql`INSERT OR IGNORE INTO skills (name, description, body, source, global, created_at, updated_at)
-        VALUES (${skill.name}, ${skill.description}, ${skill.body}, ${"Kriyabot"}, 1, ${now}, ${now})`
+        VALUES (${skill.name}, ${skill.description}, ${skill.body}, ${"Kriya"}, 1, ${now}, ${now})`
       this.sql`INSERT INTO seeded_skills (name) VALUES (${skill.name})`
     }
   }

@@ -13,7 +13,7 @@ import {
   SOURCED_RESEARCH,
 } from "./template-skills"
 
-const KRIYABOT = "Kriyabot"
+const KRIYABOT = "Kriya"
 
 /**
  * The templates every user can install, as data rows. Each role follows the bundled

@@ -158,7 +158,7 @@ export function BotGalleryPage() {
             </SettingsEmptyState>
           ) : null}
           <div className="space-y-6">
-            <TemplateSection title="From Kriyabot" templates={builtIn} onOpen={setOpen} />
+            <TemplateSection title="From Kriya" templates={builtIn} onOpen={setOpen} />
             <TemplateSection title="Shared by people here" templates={published} onOpen={setOpen} />
           </div>
         </div>

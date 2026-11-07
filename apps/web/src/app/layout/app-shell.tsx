@@ -101,12 +101,12 @@ function SidebarBrand() {
     <div className="flex items-center gap-1 px-1">
       <Link
         to="/inbox"
-        aria-label="Kriyabot home"
+        aria-label="Kriya home"
         className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-0.5 py-1"
       >
         <BrandMark size={24} />
         <span className="truncate text-[0.95rem] font-semibold tracking-[-0.02em] text-foreground">
-          kriyabot
+          kriya
         </span>
       </Link>
       <SidebarTrigger className="text-muted-foreground" />

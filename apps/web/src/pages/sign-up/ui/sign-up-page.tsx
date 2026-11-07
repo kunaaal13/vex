@@ -45,8 +45,8 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
       title="Create your account"
       description={
         invite
-          ? "You've been invited to Kriyabot. Pick a password to join."
-          : "Kriyabot is invite-only. Paste the code from your invite link."
+          ? "You've been invited to Kriya. Pick a password to join."
+          : "Kriya is invite-only. Paste the code from your invite link."
       }
       footer={
         <>
@@ -90,7 +90,7 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
             <Label htmlFor="inviteCode">Invite code</Label>
             <Input id="inviteCode" name="inviteCode" autoComplete="off" />
             <p className="text-xs text-muted-foreground">
-              Leave empty only if you are setting up Kriyabot as its owner.
+              Leave empty only if you are setting up Kriya as its owner.
             </p>
           </div>
         )}

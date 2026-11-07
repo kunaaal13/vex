@@ -4,7 +4,7 @@
 self.addEventListener("push", (event) => {
   const notice = event.data
     ? event.data.json()
-    : { title: "Kriyabot", body: "", url: "/", tag: "kriyabot" }
+    : { title: "Kriya", body: "", url: "/", tag: "kriyabot" }
 
   event.waitUntil(
     self.registration.showNotification(notice.title, {

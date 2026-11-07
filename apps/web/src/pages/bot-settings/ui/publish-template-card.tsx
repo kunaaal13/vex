@@ -131,7 +131,7 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
       <SettingsCard>
         <SettingsRow
           title={published ? "Published in the gallery" : "Publish as template"}
-          description="Everyone on this Kriyabot can add a copy: role, look, engine, this bot's own skills, its MCP servers from the directory, its routines and starter prompts. Memory, chats, webhooks, keys and custom servers stay private."
+          description="Everyone on this Kriya can add a copy: role, look, engine, this bot's own skills, its MCP servers from the directory, its routines and starter prompts. Memory, chats, webhooks, keys and custom servers stay private."
           control={published ? <StatusChip tone="success">Published</StatusChip> : null}
         />
         <form

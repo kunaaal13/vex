@@ -61,7 +61,7 @@ export function EnginesPage() {
     <>
       <SettingsHeader
         title="Engines"
-        description="Run bots on your own subscriptions. Each engine's CLI runs in your private sandbox and signs in with its vendor's own login; Kriyabot never sees your password."
+        description="Run bots on your own subscriptions. Each engine's CLI runs in your private sandbox and signs in with its vendor's own login; Kriya never sees your password."
       />
       <div className="grid gap-3">
         {ENGINE_CARDS.map((engine) => (

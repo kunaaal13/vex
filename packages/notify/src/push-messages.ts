@@ -24,7 +24,7 @@ export function approvalNotice(
 
 /** Sent from Settings to check the whole path. */
 export const TEST_NOTICE: PushNotice = {
-  title: "Kriyabot notifications are on",
+  title: "Kriya notifications are on",
   body: "You will hear from your bots when they need you.",
   url: "/settings/notifications",
   tag: "test",

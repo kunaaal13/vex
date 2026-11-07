@@ -204,8 +204,8 @@ function PairDialog({
         <DialogHeader>
           <DialogTitle>Add a runner</DialogTitle>
           <DialogDescription>
-            In a terminal at the Kriyabot repo on the computer to add, run these. The token works
-            once, for 10 minutes. The runner uses that computer&apos;s Codex and Claude logins.
+            In a terminal at the Kriya repo on the computer to add, run these. The token works once,
+            for 10 minutes. The runner uses that computer&apos;s Codex and Claude logins.
           </DialogDescription>
         </DialogHeader>
         <ol className="grid gap-3">

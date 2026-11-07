@@ -26,7 +26,7 @@ export async function webFetch(rawUrl: string): Promise<string> {
   const response = await fetch(url, {
     headers: {
       Accept: "text/html, text/plain, application/json;q=0.9, */*;q=0.5",
-      "User-Agent": "Kriyabot",
+      "User-Agent": "Kriya",
     },
     redirect: "follow",
     signal: AbortSignal.timeout(20_000),

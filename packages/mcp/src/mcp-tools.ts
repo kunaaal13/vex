@@ -69,7 +69,7 @@ export function buildMcpServer(api: KriyabotApi, scopes: readonly string[]): Mcp
 
   server.registerTool(
     "list_bots",
-    { description: "List the user's Kriyabot bots: id, name, engine and what each is for." },
+    { description: "List the user's Kriya bots: id, name, engine and what each is for." },
     async () => json(await api.listBots()),
   )
 

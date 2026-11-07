@@ -51,13 +51,13 @@ function ThemePreview({ theme }: { theme: Theme }) {
   )
 }
 
-/** How Kriyabot looks on this device: follow the OS, or always light or dark. */
+/** How Kriya looks on this device: follow the OS, or always light or dark. */
 export function AppearancePage() {
   const { theme, setTheme } = useTheme()
 
   return (
     <>
-      <SettingsHeader title="Appearance" description="How Kriyabot looks on this device." />
+      <SettingsHeader title="Appearance" description="How Kriya looks on this device." />
       <SettingsSection title="Theme">
         <fieldset className="grid grid-cols-3 gap-3">
           <legend className="sr-only">Theme</legend>

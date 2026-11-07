@@ -168,7 +168,7 @@ async function writeAttachments(
 
 function readConfig(): Config {
   if (!existsSync(CONFIG_FILE)) {
-    console.error("Not paired yet. In Kriyabot: Settings → Runners → Add runner.")
+    console.error("Not paired yet. In Kriya: Settings → Runners → Add runner.")
     process.exit(1)
   }
 
@@ -215,7 +215,7 @@ function connect(config: Config, root: string, attempt = 0): void {
 
   socket.addEventListener("close", (event) => {
     if (event.code === 4001) {
-      console.error("This runner was removed in Kriyabot. Pair it again to use it.")
+      console.error("This runner was removed in Kriya. Pair it again to use it.")
       process.exit(1)
     }
 

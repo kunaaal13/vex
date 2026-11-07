@@ -281,7 +281,7 @@ function WebhookUrlDialog({
           </div>
           <p className="text-xs text-muted-foreground">Try it:</p>
           <pre className="overflow-x-auto rounded-md bg-chat-code-surface p-3 text-xs">
-            {`curl -X POST '${url}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"hello": "kriyabot"}'`}
+            {`curl -X POST '${url}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"hello": "kriya"}'`}
           </pre>
         </div>
       </DialogContent>
