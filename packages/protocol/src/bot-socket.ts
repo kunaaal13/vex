@@ -136,6 +136,28 @@ export type BrowserScreen = z.infer<typeof BrowserScreen>
 
 export const ScreenMessage = BrowserScreen.extend({ type: z.literal("screen") })
 
+/** A chat hit its engine's plan or rate limit. `estimated`: the engine named no reset time. */
+export const UsageLimit = z.object({
+  engine: z.string(),
+  resetsAt: z.int(),
+  estimated: z.boolean(),
+  /** The bot carries on by itself when the limit lifts. */
+  autoResume: z.boolean(),
+})
+
+export type UsageLimit = z.infer<typeof UsageLimit>
+
+/** A chat's usage limit changed (null: lifted or dismissed). */
+export const LimitMessage = z.object({
+  type: z.literal("limit"),
+  threadId: ThreadId,
+  limit: UsageLimit.nullable(),
+})
+
+export const SetLimitResumeInput = z.object({ threadId: ThreadId, on: z.boolean() })
+
+export type SetLimitResumeInput = z.infer<typeof SetLimitResumeInput>
+
 /** A thread's queue changed. */
 export const QueueMessage = ThreadQueue.extend({ type: z.literal("queue"), threadId: ThreadId })
 
@@ -149,6 +171,7 @@ export const ServerMessage = z.discriminatedUnion("type", [
   ThreadsMessage,
   ScreenMessage,
   QueueMessage,
+  LimitMessage,
 ])
 
 export type ServerMessage = z.infer<typeof ServerMessage>

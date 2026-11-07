@@ -6,7 +6,6 @@ Small follow-ups deferred while building, each judged easy to add later. When on
 
 Being built in this order; delete each line when it ships.
 
-- **Usage limits:** a CLI plan limit becomes a card with the reset time; the bot continues by itself after reset.
 - **Richer CLI events:** map ACP `plan` and usage/context updates to events the chat shows.
 - **Routines:** "stop when" condition, off after 3 failures in a row, structured run result (notify/quiet), misfire policy, bot-proposed routines accepted by card.
 - **Delegation watch:** nudge, then retry once, then "waiting on you" for quiet `message_bot` and room work; one key per task so a retry never repeats a change.
@@ -21,7 +20,6 @@ Being built in this order; delete each line when it ships.
 - **Context ring:** how full the CLI's context is, amber at 75%, red at 90% (part of Richer CLI events).
 - **Memory gauge:** MEMORY.md lines and characters against its budget in bot settings.
 - **Quote to reply:** select text in a reply, "Add to chat" quotes it into the composer.
-- **Usage-limit strip:** "Codex usage limit reached · resets in 2h" above the composer, with "Resume at reset" (part of Usage limits).
 - **Status ticker:** one line showing the bot's newest action instead of "working…".
 - **Unread counts:** replies finished while a chat was out of view, per chat and bot.
 

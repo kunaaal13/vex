@@ -22,6 +22,7 @@ import { ApprovalCardView, ThinkingBubble, ToolChip } from "@/shared/ui/timeline
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { QueuePanel } from "./queue-panel"
 import { ThreadList, ThreadPicker } from "./thread-list"
+import { UsageLimitStrip } from "./usage-limit-strip"
 
 /** What the bot's face shows, read off the newest message. */
 function activityOf(last: ChatMessage | undefined): BotActivity {
@@ -180,6 +181,9 @@ function Conversation({
     steer,
     unqueue,
     resumeQueue,
+    limit,
+    dismissLimit,
+    setLimitResume,
   } = useBotThread(user.id, botId, thread.id)
   const [draft, setDraft] = useState("")
   const bottom = useRef<HTMLDivElement>(null)
@@ -311,6 +315,13 @@ function Conversation({
             </p>
           ) : null}
           <div>
+            {limit ? (
+              <UsageLimitStrip
+                limit={limit}
+                onAutoResume={(on) => void setLimitResume(on)}
+                onDismiss={() => void dismissLimit()}
+              />
+            ) : null}
             <QueuePanel
               queue={queue}
               onSteer={(id) => void steer(id)}
@@ -320,7 +331,7 @@ function Conversation({
             <div
               className={cn(
                 "flex items-end gap-2 rounded-2xl border bg-background p-2 shadow-sm focus-within:ring-2 focus-within:ring-ring/40",
-                queue.items.length > 0 && "rounded-t-none",
+                (queue.items.length > 0 || limit !== null) && "rounded-t-none",
               )}
             >
               <Textarea

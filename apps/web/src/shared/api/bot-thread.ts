@@ -1,7 +1,12 @@
 import { type ApprovalCard, reduceCards } from "@kriyabot/chat/cards"
 import { type ChatMessage, reduce } from "@kriyabot/chat/messages"
 import { reduceToolCalls, type ToolCallView } from "@kriyabot/chat/tool-calls"
-import { type AnswerInput, ServerMessage, type ThreadQueue } from "@kriyabot/protocol/bot-socket"
+import {
+  type AnswerInput,
+  ServerMessage,
+  type ThreadQueue,
+  type UsageLimit,
+} from "@kriyabot/protocol/bot-socket"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { isUndefined } from "@kriyabot/shared/guards"
@@ -58,6 +63,7 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
   const [view, setView] = useState<ThreadView>(EMPTY)
   const [error, setError] = useState<string | null>(null)
   const [queue, setQueue] = useState<ThreadQueue>({ items: [], paused: false })
+  const [limit, setLimit] = useState<UsageLimit | null>(null)
 
   const lastSeq = useRef(0)
   const replaying = useRef(true)
@@ -78,6 +84,12 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
     name: `${userId}:${botId}`,
     onMessage: (event: MessageEvent) => {
       const message = parseServerMessage(event.data)
+
+      if (message?.type === "limit" && message.threadId === threadId) {
+        setLimit(message.limit)
+
+        return
+      }
 
       if (message?.type === "queue" && message.threadId === threadId) {
         setQueue({ items: message.items, paused: message.paused })
@@ -100,6 +112,7 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
             await bot.call<EventRecord[]>("subscribe", [{ threadId, fromSeq: lastSeq.current }]),
           )
           setQueue(await bot.call<ThreadQueue>("listQueue", [{ threadId }]))
+          setLimit(await bot.call<UsageLimit | null>("limitState", [{ threadId }]))
           apply(buffered.current.toSorted((a, b) => a.seq - b.seq))
           setError(null)
         } catch (cause) {
@@ -127,7 +140,7 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
 
   /** Runs one queue or stop action on the bot, reporting a failure like a send. */
   const act = useCallback(
-    async (method: "stop" | "steer" | "unqueue" | "resumeQueue", id?: number) => {
+    async (method: "stop" | "steer" | "unqueue" | "resumeQueue" | "dismissLimit", id?: number) => {
       try {
         await bot.call(method, [isUndefined(id) ? { threadId } : { threadId, id }])
       } catch (cause) {
@@ -159,5 +172,14 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
     steer: (id: number) => act("steer", id),
     unqueue: (id: number) => act("unqueue", id),
     resumeQueue: () => act("resumeQueue"),
+    limit,
+    dismissLimit: () => act("dismissLimit"),
+    setLimitResume: async (on: boolean) => {
+      try {
+        await bot.call("setLimitResume", [{ threadId, on }])
+      } catch (cause) {
+        setError(errorMessage(cause, "That did not work"))
+      }
+    },
   }
 }

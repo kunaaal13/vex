@@ -126,6 +126,15 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     position REAL NOT NULL,
     created_at INTEGER NOT NULL
   )`,
+  // A CLI plan or API rate limit a chat hit: when it lifts, and whether the bot carries on then.
+  `CREATE TABLE usage_limits (
+    thread_id INTEGER PRIMARY KEY,
+    engine TEXT NOT NULL,
+    resets_at INTEGER NOT NULL,
+    estimated INTEGER NOT NULL,
+    auto_resume INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL
+  )`,
 ]
 
 export const ThreadRow = z.object({

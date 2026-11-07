@@ -348,6 +348,12 @@ Every bot has browser tools (`@kriyabot/browser`), built-ins that run in the Bot
 - **Pause:** Stop or a failed turn pauses the thread's queue (in memory) until Resume or Steer.
 - **Steer** moves a queued message to the front and stops the running turn, so it runs next.
 
+### Usage limits
+
+- `usageLimitIn(text, now)` (`@kriyabot/engines/usage-limits`) reads a plan or rate limit from what an engine said: Codex's "try again in 2 hours", Claude Code's `usage limit reached|<epoch>` (an error, or a short reply), `resets_in_seconds`, 429/quota. No reset time means about an hour.
+- On a limit the BotAgent stores it in `usage_limits` (one per chat), pauses the chat's queue, broadcasts `limit`, and schedules `resumeAfterLimit` 30 s after the reset. Then, unless the user turned "Carry on at reset" off, it starts a turn ("Your usage limit has reset. Carry on where you stopped.") and the queue drains. A reply that gets through clears the limit.
+- The composer shows the limit as a strip with the reset time, the toggle and Dismiss.
+
 ## 8. Approvals
 
 All approvals share one **card** type, whatever produced them:

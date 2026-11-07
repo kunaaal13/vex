@@ -56,12 +56,15 @@ import { cleanTitle, titlePrompt } from "@kriyabot/engines/chat-titles"
 import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import { runEngine } from "@kriyabot/engines/run-engine"
 import { generateTitle } from "@kriyabot/engines/title-gen"
+import { usageLimitIn } from "@kriyabot/engines/usage-limits"
 import { approvalNotice, backgroundNotice } from "@kriyabot/notify/push-messages"
 import {
   AnswerInput,
   type BrowserScreen,
   QueuedItemInput,
+  SetLimitResumeInput,
   type ThreadQueue,
+  type UsageLimit,
   ScreenInput,
   SendInput,
   SetRuleInput,
@@ -941,6 +944,108 @@ export class BotAgent extends Agent<Env> {
     await this.drainQueue(threadId)
   }
 
+  // ── Usage limits ──────────────────────────────────────────────────────
+
+  /** The chat's current usage limit, if it hit one. */
+  @callable()
+  limitState(input: ThreadIdInput): UsageLimit | null {
+    const { threadId } = ThreadIdInput.parse(input)
+
+    return this.limitOf(threadId)
+  }
+
+  /** Whether the bot carries on by itself when the chat's limit lifts. */
+  @callable()
+  setLimitResume(input: SetLimitResumeInput): void {
+    const { threadId, on } = SetLimitResumeInput.parse(input)
+
+    this.sql`UPDATE usage_limits SET auto_resume = ${on ? 1 : 0} WHERE thread_id = ${threadId}`
+    this.publishLimit(threadId)
+  }
+
+  /** Forgets the chat's limit (the user will retry or switch engines themselves). */
+  @callable()
+  dismissLimit(input: ThreadIdInput): void {
+    const { threadId } = ThreadIdInput.parse(input)
+
+    this.sql`DELETE FROM usage_limits WHERE thread_id = ${threadId}`
+    this.publishLimit(threadId)
+  }
+
+  /** Records a limit, holds the chat's queue, and schedules the bot to carry on when it lifts. */
+  private async hitLimit(
+    threadId: number,
+    engine: string,
+    limit: { resetsAt: number; estimated: boolean },
+  ): Promise<void> {
+    this.sql`INSERT OR REPLACE INTO usage_limits
+      (thread_id, engine, resets_at, estimated, auto_resume, created_at)
+      VALUES (${threadId}, ${engine}, ${limit.resetsAt}, ${limit.estimated ? 1 : 0}, 1, ${Date.now()})`
+    this.pausedQueues.add(threadId)
+    this.publishLimit(threadId)
+    // A little after the reset, so the engine has really lifted it.
+    await this.schedule(new Date(limit.resetsAt + 30_000), "resumeAfterLimit", {
+      threadId,
+      resetsAt: limit.resetsAt,
+    })
+  }
+
+  /** Scheduled: the limit lifted. Unless the user turned it off, the bot picks up where it stopped. */
+  async resumeAfterLimit(payload: { threadId: number; resetsAt: number }): Promise<void> {
+    const { threadId } = payload
+    const limit = this.limitOf(threadId)
+
+    // Dismissed, replaced by a later limit, or already lifted by a reply.
+    if (!limit || limit.resetsAt !== payload.resetsAt) return
+
+    this.sql`DELETE FROM usage_limits WHERE thread_id = ${threadId}`
+    this.publishLimit(threadId)
+    this.pausedQueues.delete(threadId)
+
+    if (!limit.autoResume || openTurnOf(this.ctx.storage, threadId)) {
+      await this.drainQueue(threadId)
+
+      return
+    }
+
+    const clientId = `limit:${threadId}:${limit.resetsAt}`
+
+    if (turnOfClientId(this.ctx.storage, clientId) !== null) return
+
+    await this.runTurn(
+      threadId,
+      this.startUserTurn(
+        threadId,
+        "Your usage limit has reset. Carry on where you stopped.",
+        clientId,
+      ),
+    )
+  }
+
+  private limitOf(threadId: number): UsageLimit | null {
+    const [row] = this.sql<{
+      engine: string
+      resets_at: number
+      estimated: number
+      auto_resume: number
+    }>`SELECT engine, resets_at, estimated, auto_resume FROM usage_limits WHERE thread_id = ${threadId}`
+
+    return row
+      ? {
+          engine: row.engine,
+          resetsAt: row.resets_at,
+          estimated: row.estimated === 1,
+          autoResume: row.auto_resume === 1,
+        }
+      : null
+  }
+
+  private publishLimit(threadId: number): void {
+    const message: ServerMessage = { type: "limit", threadId, limit: this.limitOf(threadId) }
+
+    this.broadcast(JSON.stringify(message))
+  }
+
   /** Ends the thread's running turn: aborts the engine call, cancels a CLI prompt, closes its cards. */
   private async stopThread(threadId: number): Promise<void> {
     const turn = [...this.running.values()].find((running) => running.threadId === threadId)
@@ -1642,6 +1747,7 @@ export class BotAgent extends Agent<Env> {
     hops = 0,
   ): Promise<void> {
     let outcome: "done" | "error" = "error"
+    let engineLabel = "This engine"
 
     try {
       const owner = parseBotAgentName(this.name)
@@ -1653,6 +1759,8 @@ export class BotAgent extends Agent<Env> {
       const profile = bot ? engineById(bot.engineId) : undefined
 
       if (!bot || !profile) throw new Error("This bot or its engine no longer exists")
+
+      engineLabel = profile.label.split(" (")[0] ?? profile.label
 
       const apiKey = profile.keyProvider ? await hub.getApiKey(profile.keyProvider) : null
       const skills = await hub.skillsForBot(owner.botId)
@@ -1700,6 +1808,19 @@ export class BotAgent extends Agent<Env> {
         this.append(threadId, turnId, { type: "done" })
         outcome = "done"
 
+        // Claude Code reports its plan limit as a short reply rather than an error.
+        const reply = threadMessages(this.ctx.storage, threadId)
+          .filter((message) => message.turnId === turnId && message.role === "assistant")
+          .map((message) => message.text)
+          .join("\n")
+        const limit =
+          reply.length < 400 && /usage limit/i.test(reply) ? usageLimitIn(reply, Date.now()) : null
+
+        if (limit) {
+          await this.hitLimit(threadId, engineLabel, limit)
+          outcome = "error"
+        }
+
         return
       }
 
@@ -1739,6 +1860,18 @@ export class BotAgent extends Agent<Env> {
       }
 
       const raw = errorMessage(error, "The reply failed")
+      const limit = usageLimitIn(raw, Date.now())
+
+      if (limit) {
+        await this.hitLimit(threadId, engineLabel, limit)
+        this.append(threadId, turnId, {
+          type: "error",
+          message: `${engineLabel} usage limit reached. ${limit.estimated ? "Trying again in about an hour." : `It resets at ${new Date(limit.resetsAt).toUTCString()}.`}`,
+        })
+
+        return
+      }
+
       const message = isAuthFailure(raw)
         ? "Your Codex login has expired. Sign in again in Settings → Subscription engines."
         : raw
@@ -1750,6 +1883,12 @@ export class BotAgent extends Agent<Env> {
 
       // A failed turn holds the queue until the user resumes it; otherwise the next message runs.
       if (outcome !== "done") this.pausedQueues.add(threadId)
+
+      // A reply got through: whatever limit this chat hit has lifted.
+      if (outcome === "done" && this.limitOf(threadId)) {
+        this.sql`DELETE FROM usage_limits WHERE thread_id = ${threadId}`
+        this.publishLimit(threadId)
+      }
 
       this.ctx.waitUntil(this.drainQueue(threadId))
 

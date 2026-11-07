@@ -3,9 +3,9 @@ import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
 import { MessageSquarePlus, Pencil, Trash2 } from "lucide-react"
-import { useEffect, useState } from "react"
 
 import type { BotThreads } from "@/shared/api/bot-threads"
+import { useNow } from "@/shared/lib/use-now"
 import { Button } from "@/shared/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 
@@ -27,19 +27,6 @@ function ago(at: number, now: number): string {
   return minutes < 7 * 24 * 60
     ? date.toLocaleDateString(undefined, { weekday: "short" })
     : date.toLocaleDateString(undefined, { day: "numeric", month: "short" })
-}
-
-/** The current time, refreshed every `everyMs`, for relative times in a list. */
-function useNow(everyMs: number): number {
-  const [now, setNow] = useState(() => Date.now())
-
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), everyMs)
-
-    return () => clearInterval(timer)
-  }, [everyMs])
-
-  return now
 }
 
 const titleOf = (thread: ThreadSummary) => thread.title ?? "New chat"
