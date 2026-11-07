@@ -1,5 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, redirect } from "@tanstack/react-router"
 
-import { InvitePage } from "@/pages/settings"
-
-export const Route = createFileRoute("/_authed/settings/invite")({ component: InvitePage })
+/** Invites moved to the People page; old links land there. */
+export const Route = createFileRoute("/_authed/settings/invite")({
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/people" })
+  },
+})

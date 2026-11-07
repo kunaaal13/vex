@@ -1,16 +1,19 @@
 import type { Person } from "@kriyabot/auth/usage"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { Link } from "@tanstack/react-router"
-import { UserPlus } from "lucide-react"
 import { useCallback, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
 import { useRunOnce } from "@/shared/hooks/use-run-once"
-import { Button } from "@/shared/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
-import { SettingsCard, SettingsEmptyState, SettingsRow } from "@/shared/ui/settings-panel"
+import {
+  SettingsCard,
+  SettingsEmptyState,
+  SettingsRow,
+  SettingsSection,
+} from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
+import { InviteLink } from "./invite-link"
 import { SettingsHeader } from "./settings-layout"
 
 /** The monthly turn caps the owner picks from; "none" is no cap. */
@@ -134,13 +137,10 @@ export function PeoplePage({ userId }: { userId: string }) {
       <SettingsHeader
         title="People"
         description="Everyone on this Kriya, what they used this month, and their limits. A person at their limit gets a message instead of a reply until the month resets."
-        action={
-          <Button variant="outline" size="sm" render={<Link to="/settings/invite" />}>
-            <UserPlus aria-hidden="true" />
-            Invite
-          </Button>
-        }
       />
+      <SettingsSection title="Invite someone" className="mb-6">
+        <InviteLink />
+      </SettingsSection>
       {error ? (
         <p role="alert" className="mb-3 text-md text-destructive">
           {error}

@@ -1,7 +1,6 @@
 export { ApiKeysPage } from "./ui/api-keys-page"
 export { AppearancePage } from "./ui/appearance-page"
 export { EnginesPage } from "./ui/engines-page"
-export { InvitePage } from "./ui/invite-page"
 export { McpServersPage } from "./ui/mcp-servers-page"
 export { MemoryPage } from "./ui/memory-page"
 export { NotificationsPage } from "./ui/notifications-page"

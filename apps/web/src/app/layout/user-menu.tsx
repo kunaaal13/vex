@@ -98,10 +98,12 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
             <Settings aria-hidden="true" className="text-muted-foreground" />
             Settings
           </DropdownMenuItem>
-          <DropdownMenuItem className="h-8 gap-2.5" render={<Link to="/settings/invite" />}>
-            <UserPlus aria-hidden="true" className="text-muted-foreground" />
-            Invite someone
-          </DropdownMenuItem>
+          {user.role === "owner" || user.role === "admin" ? (
+            <DropdownMenuItem className="h-8 gap-2.5" render={<Link to="/settings/people" />}>
+              <UserPlus aria-hidden="true" className="text-muted-foreground" />
+              Invite and people
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuSeparator className="my-1.5" />
           <DropdownMenuItem
             className="h-8 gap-2.5 text-muted-foreground data-highlighted:text-destructive data-highlighted:[&_svg]:text-destructive"

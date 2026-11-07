@@ -9,7 +9,6 @@ import {
   type LucideIcon,
   Palette,
   Plug,
-  UserPlus,
   Users,
 } from "lucide-react"
 import type { ReactNode } from "react"
@@ -27,7 +26,6 @@ export interface SettingsSection {
     | "/settings/memory"
     | "/settings/notifications"
     | "/settings/appearance"
-    | "/settings/invite"
     | "/settings/people"
   label: string
   icon: LucideIcon
@@ -45,7 +43,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { to: "/settings/memory", label: "Memory", icon: Brain },
   { to: "/settings/notifications", label: "Notifications", icon: Bell },
   { to: "/settings/appearance", label: "Appearance", icon: Palette },
-  { to: "/settings/invite", label: "Invite", icon: UserPlus },
   { to: "/settings/people", label: "People", icon: Users, adminOnly: true },
 ]
 
