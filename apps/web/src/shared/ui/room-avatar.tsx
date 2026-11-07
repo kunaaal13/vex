@@ -17,7 +17,7 @@ const FRONT_SHADOW = "drop-shadow(-1.5px -1.5px 1.5px rgb(0 0 0 / 0.45))"
 
 /**
  * A room's face: its bots' faces overlapping in one square, Slack-style, each one in front lifted
- * by a soft shadow. One bot shows alone; three or more show two with a "+N" for the rest.
+ * by a soft shadow. One bot shows alone; more show the first two (the member list beside it names the rest).
  */
 export function RoomAvatar({
   avatars,
@@ -29,7 +29,6 @@ export function RoomAvatar({
   className?: string
 }) {
   const shown = avatars.slice(0, 2)
-  const extra = avatars.length - shown.length
   const box = cn("relative shrink-0", className)
   const only = shown.length === 1 ? shown[0] : undefined
 
@@ -53,7 +52,6 @@ export function RoomAvatar({
   }
 
   const face = Math.round(size * FACE)
-  const chip = Math.round(size * 0.4)
 
   return (
     <span className={box} style={{ width: size, height: size }} aria-hidden="true">
@@ -75,15 +73,6 @@ export function RoomAvatar({
           </span>
         )
       })}
-      {extra > 0 ? (
-        // The diagonal leaves the top-right corner free: the count sits there, inside the square.
-        <span
-          className="absolute top-0 right-0 grid place-items-center rounded-full bg-foreground/10 leading-none font-semibold text-muted-foreground tabular-nums"
-          style={{ width: chip, height: chip, fontSize: Math.max(8, Math.round(chip * 0.48)) }}
-        >
-          +{extra}
-        </span>
-      ) : null}
     </span>
   )
 }
