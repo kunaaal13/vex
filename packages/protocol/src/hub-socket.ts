@@ -348,3 +348,20 @@ export const SetPersonLimitInput = z.object({
 })
 
 export type SetPersonLimitInput = z.infer<typeof SetPersonLimitInput>
+
+/** One person on the instance, as the People page and Karta's people tools see them. */
+export interface Person {
+  id: string
+  name: string
+  email: string
+  role: "owner" | "admin" | "member" | null
+  createdAt: number
+  /** Monthly turn cap; null is none. */
+  turnsPerMonth: number | null
+  /** Turned off by the owner: no sign-in, no turns. */
+  disabled: boolean
+  /** This month (UTC). */
+  turns: number
+  inputTokens: number
+  outputTokens: number
+}

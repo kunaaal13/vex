@@ -157,6 +157,26 @@ function describe(name: string, input: unknown): string | null {
       return `Delete ${call.bots.length} bots, each with its chats, memory, routines and files. This cannot be undone.\n${call.bots.map((bot) => `• ${bot}`).join("\n")}`
     }
 
+    case "invite_create": {
+      const call = KartaInputs.invite_create.parse(input)
+
+      return `Create a one-time invite link${call.email ? ` for ${call.email}` : ""}.`
+    }
+
+    case "cap_set": {
+      const call = KartaInputs.cap_set.parse(input)
+
+      return `${call.person}: ${call.turnsPerMonth === null ? "no monthly cap" : `${call.turnsPerMonth} turns a month`}`
+    }
+
+    case "person_turn_off": {
+      const call = KartaInputs.person_turn_off.parse(input)
+
+      return call.off
+        ? `Turn ${call.person} off: they cannot sign in and their bots stop until turned back on.`
+        : `Turn ${call.person} back on.`
+    }
+
     default:
       return null
   }

@@ -6,8 +6,9 @@ import { attachmentKey, headAttachment, putAttachment } from "@kriyabot/attachme
 import { attachmentCaps } from "@kriyabot/attachments/support"
 import { threadFiles, workspaceFiles, workspacePrompt } from "@kriyabot/attachments/workspace"
 import { botAgentName, parseBotAgentName } from "@kriyabot/auth/access"
+import { createInvite, roleOf } from "@kriyabot/auth/invites"
 import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@kriyabot/auth/turn-token"
-import { addTokens, claimTurn, refusalText } from "@kriyabot/auth/usage"
+import { addTokens, claimTurn, listPeople, refusalText, setLimit } from "@kriyabot/auth/usage"
 import { BROWSER_TOOLS, isBrowserTool } from "@kriyabot/browser/browser-catalog"
 import { BrowserTabs, type ScreenFrame } from "@kriyabot/browser/browser-tabs"
 import { describeToolInput } from "@kriyabot/chat/cards"
@@ -75,7 +76,7 @@ import { describeKartaCall } from "@kriyabot/karta/describe"
 import { KARTA_CHECK_IN, KARTA_ROLE } from "@kriyabot/karta/role"
 import { type KartaDeps, runKartaTool } from "@kriyabot/karta/run"
 import { type BotDiagnostics, type Setup, setupNote } from "@kriyabot/karta/snapshot"
-import { isKartaTool, KARTA_TOOLS } from "@kriyabot/karta/tools"
+import { isKartaTool, KARTA_ADMIN_TOOLS, KARTA_TOOLS } from "@kriyabot/karta/tools"
 import { approvalNotice, backgroundNotice } from "@kriyabot/notify/push-messages"
 import { type AttachmentRef, AttachmentRefs } from "@kriyabot/protocol/attachments"
 import {
@@ -1151,6 +1152,14 @@ export class BotAgent extends Agent<Env> {
     )
   }
 
+  /** Throws unless `userId` is the owner or an admin (checked again on every people call). */
+  private async requireAdminFor(userId: string): Promise<void> {
+    const role = await roleOf(this.env.DB, userId)
+
+    if (role !== "owner" && role !== "admin")
+      throw new Error("Only the owner or an admin can do that")
+  }
+
   /** Karta's view of the user's setup: bots (not Karta), their routines, rooms, skills, services. */
   private async kartaSetup(userId: string): Promise<Setup> {
     const hub = await getAgentByName(this.env.USER_HUB, userId)
@@ -1253,6 +1262,26 @@ export class BotAgent extends Agent<Env> {
       },
       diagnostics: async (botId) =>
         (await getAgentByName(this.env.BOT_AGENT, botAgentName(userId, botId))).diagnostics(),
+      selfId: userId,
+      people: async () => {
+        await this.requireAdminFor(userId)
+
+        return listPeople(this.env.DB, Date.now())
+      },
+      createInvite: async (email) => {
+        const code = await createInvite(this.env.DB, {
+          createdBy: userId,
+          ...(email ? { email } : {}),
+        })
+
+        if (!code) throw new Error("Only the owner or an admin can invite")
+
+        return `${this.env.BETTER_AUTH_URL}/sign-up?invite=${code}`
+      },
+      setLimit: async (personId, patch) => {
+        await this.requireAdminFor(userId)
+        await setLimit(this.env.DB, personId, patch)
+      },
       runners: async () =>
         (await (await hub()).listRunners()).map((runner) => ({
           id: runner.id,
@@ -2417,6 +2446,8 @@ export class BotAgent extends Agent<Env> {
 
       engineLabel = profile.label.split(" (")[0] ?? profile.label
       const karta = bot.kind === "karta"
+      // Karta's people tools are for the instance's owner and admins only.
+      const role = karta ? await roleOf(this.env.DB, owner.userId) : null
       const setupNoteText = karta ? setupNote(await this.kartaSetup(owner.userId)) : ""
 
       const apiKey = profile.keyProvider ? await hub.getApiKey(profile.keyProvider) : null
@@ -2433,6 +2464,7 @@ export class BotAgent extends Agent<Env> {
         ROUTINE_PROPOSE,
         FILE_CREATE,
         ...(karta ? KARTA_TOOLS : []),
+        ...(karta && (role === "owner" || role === "admin") ? KARTA_ADMIN_TOOLS : []),
         ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),
         ...ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId))),
       ]

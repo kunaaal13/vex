@@ -34,6 +34,9 @@ const TITLES: Record<string, string> = {
   routine_delete: "Delete a routine",
   room_delete: "Delete a room",
   service_disconnect: "Disconnect a service",
+  invite_create: "Create an invite link",
+  cap_set: "Set a monthly limit",
+  person_turn_off: "Turn someone off or on",
 }
 
 /** The card's title for a Karta tool; null for any other tool. */
@@ -540,6 +543,26 @@ function LossPreview({ action, input }: { action: string; input: unknown }) {
     </div>
   )
 }
+
+/** Karta actions whose card draws a preview instead of the text summary. */
+const PREVIEWED = new Set([
+  "bot_create",
+  "bot_update",
+  "routine_save",
+  "routine_control",
+  "room_create",
+  "room_update",
+  "skill_create",
+  "bot_delete",
+  "bots_delete",
+  "chats_archive",
+  "room_delete",
+  "routine_delete",
+  "service_disconnect",
+])
+
+/** Whether a card for `action` draws a preview (else it keeps its text summary). */
+export const hasKartaPreview = (action: string) => PREVIEWED.has(action)
 
 /** A Karta card's preview for its action; null for actions that keep the text summary. */
 export function KartaCardPreview({

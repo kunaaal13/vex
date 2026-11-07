@@ -1,5 +1,5 @@
-import type { Person } from "@kriyabot/auth/usage"
 import type { LoginPrompt } from "@kriyabot/engines/cli-login"
+import type { Person } from "@kriyabot/protocol/hub-socket"
 import type {
   ApiKeySummary,
   Bot,

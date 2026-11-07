@@ -1,5 +1,6 @@
 import { user } from "@kriyabot/database/d1/auth"
-import { type Role, usageMonths, userLimits, userRoles } from "@kriyabot/database/d1/membership"
+import { usageMonths, userLimits, userRoles } from "@kriyabot/database/d1/membership"
+import type { Person } from "@kriyabot/protocol/hub-socket"
 import { and, eq, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
@@ -104,20 +105,6 @@ export async function isDisabled(db: D1Database, userId: string): Promise<boolea
     .limit(1)
 
   return row?.disabled ?? false
-}
-
-/** One person on the instance, as the People page shows them. */
-export interface Person {
-  id: string
-  name: string
-  email: string
-  role: Role | null
-  createdAt: number
-  turnsPerMonth: number | null
-  disabled: boolean
-  turns: number
-  inputTokens: number
-  outputTokens: number
 }
 
 /** Everyone on the instance with this month's usage and their limits, oldest account first. */

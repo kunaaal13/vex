@@ -1,4 +1,4 @@
-import type { Person } from "@kriyabot/auth/usage"
+import type { Person } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useCallback, useState } from "react"
 

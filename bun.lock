@@ -110,6 +110,7 @@
       "name": "@kriyabot/auth",
       "dependencies": {
         "@kriyabot/database": "workspace:*",
+        "@kriyabot/protocol": "workspace:*",
         "@kriyabot/shared": "workspace:*",
         "better-auth": "^1.7.18",
         "drizzle-orm": "^0.45.4",

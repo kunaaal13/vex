@@ -1,7 +1,7 @@
 import { deleteOrphanUploads } from "@kriyabot/attachments/cleanup"
 import { botAgentName, roomAgentName } from "@kriyabot/auth/access"
 import { roleOf } from "@kriyabot/auth/invites"
-import { listPeople, type Person, setLimit } from "@kriyabot/auth/usage"
+import { listPeople, setLimit } from "@kriyabot/auth/usage"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import {
   ApiKeyRow,
@@ -26,6 +26,7 @@ import { usualEngine } from "@kriyabot/karta/snapshot"
 import { type PushNotice, TEST_NOTICE } from "@kriyabot/notify/push-messages"
 import { sendPush } from "@kriyabot/notify/web-push"
 import { pickAvatar } from "@kriyabot/protocol/bot-avatars"
+import type { Person } from "@kriyabot/protocol/hub-socket"
 import {
   SetPersonLimitInput,
   type SetupChangedMessage,

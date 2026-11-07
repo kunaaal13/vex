@@ -1,6 +1,6 @@
 import { engineById } from "@kriyabot/engines/catalog"
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
-import type { Bot, Skill, UpdateBotInput } from "@kriyabot/protocol/hub-socket"
+import type { Person, Bot, Skill, UpdateBotInput } from "@kriyabot/protocol/hub-socket"
 import type { Routine, SaveRoutineInput } from "@kriyabot/protocol/routines"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { isString } from "@kriyabot/shared/guards"
@@ -57,6 +57,15 @@ export interface KartaDeps {
   deleteRoom(roomId: number): Promise<void>
   diagnostics(botId: number): Promise<BotDiagnostics>
   runners(): Promise<RunnerState[]>
+  /** Owner and admins only (the BotAgent offers these tools to them alone). */
+  people(): Promise<Person[]>
+  createInvite(email?: string): Promise<string>
+  setLimit(
+    userId: string,
+    patch: { turnsPerMonth?: number | null; disabled?: boolean },
+  ): Promise<void>
+  /** The user Karta works for, so it never turns them off. */
+  selfId: string
 }
 
 /** What a tool call gives back to the model. */
@@ -603,6 +612,57 @@ async function deleteBots(deps: KartaDeps, input: unknown): Promise<KartaResult>
   }
 }
 
+/** A person by email or name (case-insensitive), or the reason they cannot be found. */
+function findPerson(people: readonly Person[], wanted: string): Person | string {
+  const key = wanted.trim().toLowerCase()
+  const person = people.find(
+    (candidate) => candidate.email.toLowerCase() === key || candidate.name.toLowerCase() === key,
+  )
+
+  return person ?? `No one named ${wanted}. People: ${people.map((p) => p.email).join(", ")}.`
+}
+
+async function peopleList(deps: KartaDeps): Promise<KartaResult> {
+  const people = await deps.people()
+
+  return {
+    ok: true,
+    output: people
+      .map(
+        (p) =>
+          `- ${p.name || p.email} <${p.email}>${p.role ? ` (${p.role})` : ""}: ${p.turns} turns, ${p.inputTokens + p.outputTokens} tokens this month; cap ${p.turnsPerMonth ?? "none"}${p.disabled ? "; TURNED OFF" : ""}`,
+      )
+      .join("\n"),
+  }
+}
+
+async function setCap(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const call = KartaInputs.cap_set.parse(input)
+  const person = findPerson(await deps.people(), call.person)
+
+  if (isString(person)) return fail(person)
+
+  await deps.setLimit(person.id, { turnsPerMonth: call.turnsPerMonth })
+
+  return {
+    ok: true,
+    output: `${person.email} now has ${call.turnsPerMonth === null ? "no monthly cap" : `a cap of ${call.turnsPerMonth} turns a month`}.`,
+  }
+}
+
+async function turnOff(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const call = KartaInputs.person_turn_off.parse(input)
+  const person = findPerson(await deps.people(), call.person)
+
+  if (isString(person)) return fail(person)
+
+  if (person.id === deps.selfId && call.off) return fail("You cannot turn yourself off.")
+
+  await deps.setLimit(person.id, { disabled: call.off })
+
+  return { ok: true, output: `${person.email} is ${call.off ? "turned off" : "back on"}.` }
+}
+
 const RUNNERS: Record<KartaToolName, (deps: KartaDeps, input: unknown) => Promise<KartaResult>> = {
   setup_overview: async (deps) => ({ ok: true, output: overviewText(await deps.setup()) }),
   bot_details: async (deps, input) => {
@@ -636,6 +696,18 @@ const RUNNERS: Record<KartaToolName, (deps: KartaDeps, input: unknown) => Promis
   room_update: updateRoom,
   room_delete: deleteRoom,
   bot_delete: deleteBot,
+  people_list: peopleList,
+  invite_create: async (deps, input) => {
+    const { email } = KartaInputs.invite_create.parse(input)
+    const link = await deps.createInvite(email)
+
+    return {
+      ok: true,
+      output: `Invite link (works once${email ? `, only for ${email}` : ""}): ${link}`,
+    }
+  },
+  cap_set: setCap,
+  person_turn_off: turnOff,
   chats_find_old: findOldChats,
   chats_archive: archiveChats,
   bots_delete: deleteBots,

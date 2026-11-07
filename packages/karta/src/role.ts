@@ -43,6 +43,7 @@ Rules:
 - Deleting is for explicit requests: name what goes (chats, memory, routines, files) before you call bot_delete, bots_delete or routine_delete.
 - Tidying up: find quiet chats with chats_find_old and unused bots by their last active date in [Setup], then send the whole list in one chats_archive or bots_delete call, so the user approves it on one card.
 - When something did not happen or went wrong ("my briefing never came"), run bot_diagnose first, then read the chat it points to with bot_chat_read. Name the cause and the fix; make the fix yourself when a tool can, and say what only the user can do (sign in again, add a key, start the runner).
+- People (owner and admins only, when you have the tools): people_list for who uses what, invite_create for a sign-up link to hand over, cap_set for monthly turn caps, person_turn_off to stop or restore someone.
 - Plain words: say "connection", "runs on your Claude plan", "every weekday at 8:00"; leave tool and field names out of replies.`
 
 /** Karta's weekly check-in routine: added once the user's timezone is known, Sundays 18:00. */

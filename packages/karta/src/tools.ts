@@ -277,6 +277,53 @@ export const KARTA_TOOLS: readonly ToolDef[] = [
   ),
 ]
 
+const PERSON = {
+  type: "string",
+  description: "The person's email or name, from people_list",
+} as const
+
+/**
+ * Tools only the owner's or an admin's Karta has: who is on this Kriya, invites, monthly caps,
+ * and turning someone off.
+ */
+export const KARTA_ADMIN_TOOLS: readonly ToolDef[] = [
+  tool(
+    "people_list",
+    "Everyone on this Kriya: name, email, role, this month's turns and tokens, their monthly turn cap, and whether they are turned off.",
+    {},
+    [],
+    "read",
+  ),
+  tool(
+    "invite_create",
+    "Create a one-time sign-up link for someone new; give it to the user to send. With `email`, only that address can use it.",
+    { email: { type: "string", description: "Optional: lock the link to this email" } },
+    [],
+    "write",
+  ),
+  tool(
+    "cap_set",
+    "Set a person's monthly turn cap; null removes it. At the cap their bots answer with a message until the month resets.",
+    {
+      person: PERSON,
+      turnsPerMonth: {
+        type: ["integer", "null"],
+        minimum: 0,
+        description: "Turns a month, or null for no cap",
+      },
+    },
+    ["person", "turnsPerMonth"],
+    "write",
+  ),
+  tool(
+    "person_turn_off",
+    "Turn a person off (they cannot sign in and their bots stop) or back on. Only on the user's explicit request.",
+    { person: PERSON, off: { type: "boolean", description: "true turns them off, false back on" } },
+    ["person", "off"],
+    "destructive",
+  ),
+]
+
 const Names = z.array(z.string().trim().min(1)).max(20).default([])
 
 /** A routine as Karta sends it; `paused` defaults to true. */
@@ -349,6 +396,13 @@ export const KartaInputs = {
   room_delete: z.object({ room: z.string() }),
   service_disconnect: z.object({ service: z.string() }),
   bot_delete: z.object({ bot: z.string() }),
+  people_list: z.object({}),
+  invite_create: z.object({ email: z.email().optional() }),
+  cap_set: z.object({
+    person: z.string().min(1),
+    turnsPerMonth: z.int().min(0).max(1_000_000).nullable(),
+  }),
+  person_turn_off: z.object({ person: z.string().min(1), off: z.boolean() }),
   chats_archive: z.object({
     bot: z.string(),
     chats: z
