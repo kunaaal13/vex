@@ -62,9 +62,15 @@ export async function runAcpTurn(
 
       for (const event of eventsFromUpdate(params.update, gatewayCalls)) await bridge.event(event)
     })
-    .onRequest("session/request_permission", async ({ params }) =>
-      permissionResponse(params.options, await bridge.permission(permissionAsk(params))),
-    )
+    .onRequest("session/request_permission", async ({ params }) => {
+      // The CLI's own approval for a Kriya tool (Codex in read-only mode asks before MCP calls,
+      // untitled): the gateway applies Kriya's rules and card to that call, so this one is allowed.
+      if (gatewayCalls.has(params.toolCall.toolCallId)) {
+        return permissionResponse(params.options, true)
+      }
+
+      return permissionResponse(params.options, await bridge.permission(permissionAsk(params)))
+    })
 
   return app.connectWith(ndJsonStream(io.stdin, io.stdout), async (context) => {
     const init = await context.request("initialize", {
