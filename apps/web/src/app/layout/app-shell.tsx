@@ -8,6 +8,7 @@ import {
   LogOut,
   type LucideIcon,
   Plus,
+  Search,
   Settings,
   UserPlus,
   UsersRound,
@@ -22,6 +23,8 @@ import type { SessionUser } from "@/shared/auth/session.functions"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
+
+import { CommandPalette } from "./command-palette"
 
 const InviteResponse = z.object({ code: z.string() })
 
@@ -50,6 +53,7 @@ export function AppShell({ user }: { user: SessionUser }) {
   const { state } = useHub()
   const [notice, setNotice] = useState<string | null>(null)
   const needsYou = needsYouCount(state.inbox)
+  const [paletteOpen, setPaletteOpen] = useState(false)
 
   async function onInvite() {
     try {
@@ -187,6 +191,11 @@ export function AppShell({ user }: { user: SessionUser }) {
         </nav>
 
         <div className="grid gap-0.5 border-t p-2">
+          <FooterButton
+            icon={Search}
+            label="Search (⌘K / Ctrl K)"
+            onClick={() => setPaletteOpen(true)}
+          />
           <FooterLink to="/settings" icon={Settings} label="Settings" />
           <FooterButton icon={UserPlus} label="Invite someone" onClick={() => void onInvite()} />
           <div className="mt-1 flex items-center gap-2 rounded-lg px-2 py-1.5 max-md:justify-center">
@@ -233,6 +242,7 @@ export function AppShell({ user }: { user: SessionUser }) {
         ) : null}
         <Outlet />
       </div>
+      <CommandPalette userId={user.id} open={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>
   )
 }

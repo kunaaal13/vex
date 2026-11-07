@@ -1,0 +1,214 @@
+import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { useNavigate, useParams } from "@tanstack/react-router"
+import {
+  Bell,
+  BookOpen,
+  Brain,
+  Cpu,
+  Inbox,
+  KeyRound,
+  Laptop,
+  type LucideIcon,
+  MessageSquare,
+  MessageSquarePlus,
+  Plug,
+  Plus,
+  Settings2,
+  UsersRound,
+} from "lucide-react"
+import { useEffect } from "react"
+
+import { useBotThreads } from "@/shared/api/bot-threads"
+import { useHub } from "@/shared/api/hub"
+import { BotAvatar } from "@/shared/ui/bot-avatar"
+import {
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/shared/ui/command"
+
+type SettingsPath =
+  | "/settings/engines"
+  | "/settings/runners"
+  | "/settings/api-keys"
+  | "/settings/mcp"
+  | "/settings/skills"
+  | "/settings/memory"
+  | "/settings/notifications"
+
+const SETTINGS: readonly { to: SettingsPath; label: string; icon: LucideIcon }[] = [
+  { to: "/settings/engines", label: "Engines", icon: Cpu },
+  { to: "/settings/runners", label: "Runners", icon: Laptop },
+  { to: "/settings/api-keys", label: "API keys", icon: KeyRound },
+  { to: "/settings/mcp", label: "MCP servers", icon: Plug },
+  { to: "/settings/skills", label: "Skills", icon: BookOpen },
+  { to: "/settings/memory", label: "Memory", icon: Brain },
+  { to: "/settings/notifications", label: "Notifications", icon: Bell },
+]
+
+/**
+ * ⌘K / Ctrl+K: jump anywhere (inbox, bots, rooms, the current bot's chats, settings) or start
+ * something new. `open` and `onOpenChange` let the sidebar button open it too.
+ */
+export function CommandPalette({
+  userId,
+  open,
+  onOpenChange,
+}: {
+  userId: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault()
+        onOpenChange(!open)
+      }
+    }
+
+    document.addEventListener("keydown", onKey)
+
+    return () => document.removeEventListener("keydown", onKey)
+  }, [open, onOpenChange])
+
+  return (
+    <CommandDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Go to"
+      description="Jump to a bot, room, chat or setting, or start something new."
+    >
+      {open ? <PaletteItems userId={userId} onDone={() => onOpenChange(false)} /> : null}
+    </CommandDialog>
+  )
+}
+
+/** The palette's contents, mounted only while it is open (the current bot's chats load then). */
+function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }) {
+  const navigate = useNavigate()
+  const { state } = useHub()
+  const params = useParams({ strict: false })
+  const currentBot = state.bots?.find((bot) => bot.id === Number(params.botId)) ?? null
+
+  async function go(run: () => Promise<void>) {
+    onDone()
+    await run()
+  }
+
+  return (
+    <Command>
+      <CommandInput placeholder="Search bots, rooms, chats and settings…" />
+      <CommandList>
+        <CommandEmpty>Nothing matches.</CommandEmpty>
+        <CommandGroup heading="Go to">
+          <CommandItem onSelect={() => void go(() => navigate({ to: "/inbox" }))}>
+            <Inbox aria-hidden="true" />
+            Inbox
+          </CommandItem>
+          {state.bots?.map((bot) => (
+            <CommandItem
+              key={`bot-${bot.id}`}
+              value={`bot ${bot.name}`}
+              onSelect={() =>
+                void go(() => navigate({ to: "/bots/$botId", params: { botId: bot.id } }))
+              }
+            >
+              <BotAvatar avatar={bot.avatar} size={18} />
+              {bot.name}
+            </CommandItem>
+          ))}
+          {state.rooms?.map((room) => (
+            <CommandItem
+              key={`room-${room.id}`}
+              value={`room ${room.name}`}
+              onSelect={() =>
+                void go(() => navigate({ to: "/rooms/$roomId", params: { roomId: room.id } }))
+              }
+            >
+              <UsersRound aria-hidden="true" />
+              {room.name}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+        {currentBot ? <BotChats userId={userId} bot={currentBot} onDone={onDone} /> : null}
+        <CommandGroup heading="New">
+          <CommandItem onSelect={() => void go(() => navigate({ to: "/" }))}>
+            <Plus aria-hidden="true" />
+            New bot
+          </CommandItem>
+          <CommandItem onSelect={() => void go(() => navigate({ to: "/rooms/new" }))}>
+            <UsersRound aria-hidden="true" />
+            New room
+          </CommandItem>
+        </CommandGroup>
+        <CommandGroup heading="Settings">
+          {state.bots?.map((bot) => (
+            <CommandItem
+              key={`edit-${bot.id}`}
+              value={`edit settings ${bot.name}`}
+              onSelect={() =>
+                void go(() => navigate({ to: "/bots/$botId/settings", params: { botId: bot.id } }))
+              }
+            >
+              <Settings2 aria-hidden="true" />
+              Edit {bot.name}
+            </CommandItem>
+          ))}
+          {SETTINGS.map(({ to, label, icon: Icon }) => (
+            <CommandItem
+              key={to}
+              value={`settings ${label}`}
+              onSelect={() => void go(() => navigate({ to }))}
+            >
+              <Icon aria-hidden="true" />
+              {label}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      </CommandList>
+    </Command>
+  )
+}
+
+/** The open bot's chats, and a new one. */
+function BotChats({ userId, bot, onDone }: { userId: string; bot: Bot; onDone: () => void }) {
+  const navigate = useNavigate()
+  const chats = useBotThreads(userId, bot.id)
+
+  async function openChat(threadId: number) {
+    onDone()
+    await navigate({ to: "/bots/$botId", params: { botId: bot.id }, search: { thread: threadId } })
+  }
+
+  async function newChat() {
+    onDone()
+
+    const thread = await chats.create()
+
+    await navigate({ to: "/bots/$botId", params: { botId: bot.id }, search: { thread: thread.id } })
+  }
+
+  return (
+    <CommandGroup heading={`${bot.name}'s chats`}>
+      <CommandItem value={`new chat ${bot.name}`} onSelect={() => void newChat()}>
+        <MessageSquarePlus aria-hidden="true" />
+        New chat with {bot.name}
+      </CommandItem>
+      {chats.threads?.map((thread) => (
+        <CommandItem
+          key={`chat-${thread.id}`}
+          value={`chat ${thread.title ?? "New chat"} ${thread.id}`}
+          onSelect={() => void openChat(thread.id)}
+        >
+          <MessageSquare aria-hidden="true" />
+          {thread.title ?? "New chat"}
+        </CommandItem>
+      ))}
+    </CommandGroup>
+  )
+}
