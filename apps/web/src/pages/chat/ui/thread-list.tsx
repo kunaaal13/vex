@@ -1,7 +1,19 @@
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useNavigate } from "@tanstack/react-router"
-import { ChevronsUpDown, MessageSquare, MessageSquarePlus, Pencil, Trash2 } from "lucide-react"
+import { cn } from "cn"
+import {
+  CalendarClock,
+  Check,
+  ChevronsUpDown,
+  type LucideIcon,
+  MessageSquarePlus,
+  Pencil,
+  Plug,
+  SquarePen,
+  Trash2,
+  UsersRound,
+} from "lucide-react"
 import { type MouseEvent, useEffect, useState } from "react"
 
 import type { BotThreads } from "@/shared/api/bot-threads"
@@ -39,6 +51,48 @@ function ago(at: number, now: number): string {
 
 const titleOf = (thread: ThreadSummary) => thread.title ?? "New chat"
 
+/** Chats Kriyabot opens itself, named "<Kind> · <name>": a glyph and a tag instead of the prefix. */
+type ChatKind = "MCP" | "Room" | "Routine"
+
+const KIND_ICON: Record<ChatKind, LucideIcon> = {
+  MCP: Plug,
+  Room: UsersRound,
+  Routine: CalendarClock,
+}
+
+const KIND_PREFIX = /^(MCP|Room|Routine) · (.+)$/
+
+function describeThread(title: string): { kind: ChatKind | null; title: string } {
+  const match = KIND_PREFIX.exec(title)
+  const kind = match?.[1]
+  const name = match?.[2]
+
+  if (!name || (kind !== "MCP" && kind !== "Room" && kind !== "Routine")) {
+    return { kind: null, title }
+  }
+
+  return { kind, title: name }
+}
+
+const DAY = 24 * 60 * 60 * 1000
+
+/** Chats grouped by their last activity: Today, Yesterday, This week, Older (empty groups left out). */
+function groupByAge(threads: readonly ThreadSummary[], now: number) {
+  const startOfToday = new Date(now).setHours(0, 0, 0, 0)
+  const buckets: { title: string; from: number; threads: ThreadSummary[] }[] = [
+    { title: "Today", from: startOfToday, threads: [] },
+    { title: "Yesterday", from: startOfToday - DAY, threads: [] },
+    { title: "This week", from: startOfToday - 7 * DAY, threads: [] },
+    { title: "Older", from: Number.NEGATIVE_INFINITY, threads: [] },
+  ]
+
+  for (const thread of threads) {
+    buckets.find((bucket) => thread.lastAt >= bucket.from)?.threads.push(thread)
+  }
+
+  return buckets.filter((bucket) => bucket.threads.length > 0)
+}
+
 /** Row actions must not also select the row (cmdk selects on click). */
 const stop = (event: MouseEvent) => {
   event.preventDefault()
@@ -59,6 +113,7 @@ export function ChatSwitcher({
   current: ThreadSummary
 }) {
   const [open, setOpen] = useState(false)
+  const currentTitle = describeThread(titleOf(current))
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -82,7 +137,12 @@ export function ChatSwitcher({
         title="Switch chat (⌘J)"
         onClick={() => setOpen(true)}
       >
-        <span className="truncate">{titleOf(current)}</span>
+        <span className="truncate">{currentTitle.title}</span>
+        {currentTitle.kind ? (
+          <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-3xs">
+            {currentTitle.kind}
+          </span>
+        ) : null}
         <ChevronsUpDown className="size-3 shrink-0 opacity-60" aria-hidden="true" />
       </Button>
       <CommandDialog
@@ -185,68 +245,93 @@ function ChatList({
     await chats.archive(thread.id)
   }
 
+  const groups = groupByAge(chats.threads ?? [], now)
+
   return (
     <Command>
-      <CommandInput placeholder={`Search ${bot.name}'s chats…`} />
-      <CommandList>
+      <div className="relative">
+        <CommandInput placeholder={`Search ${bot.name}'s chats…`} className="pr-28" />
+        <Button
+          variant="ghost"
+          size="sm"
+          className="absolute top-1/2 right-2 h-7 -translate-y-1/2 gap-1.5 text-muted-foreground hover:text-foreground"
+          onClick={() => void newChat()}
+        >
+          <SquarePen aria-hidden="true" />
+          New chat
+        </Button>
+      </div>
+      <CommandList className="max-h-[min(28rem,60svh)]">
         <CommandEmpty>No chat matches.</CommandEmpty>
-        <CommandGroup>
-          <CommandItem value="new chat" onSelect={() => void newChat()}>
-            <MessageSquarePlus aria-hidden="true" />
-            New chat
-          </CommandItem>
-        </CommandGroup>
-        <CommandGroup heading="Chats">
-          {chats.threads?.map((thread) => (
-            <CommandItem
-              key={thread.id}
-              value={`${titleOf(thread)} ${thread.id}`}
-              onSelect={() => void open(thread.id)}
-              className="group"
-              data-current={thread.id === currentId}
-            >
-              <MessageSquare aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate">{titleOf(thread)}</span>
-              {attention.has(thread.id) && thread.id !== currentId ? (
-                <span className="size-2 shrink-0 rounded-full bg-info" title="New">
-                  <span className="sr-only">New</span>
-                </span>
-              ) : null}
-              {thread.id === currentId ? (
-                <span className="text-2xs text-muted-foreground">Open</span>
-              ) : null}
-              <span className="text-2xs text-muted-foreground group-hover:hidden group-data-[selected=true]:hidden">
-                {ago(thread.lastAt, now)}
-              </span>
-              <span className="hidden items-center gap-0.5 group-hover:flex group-data-[selected=true]:flex">
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`Rename ${titleOf(thread)}`}
-                  onPointerDown={stop}
-                  onClick={(event) => {
-                    stop(event)
-                    void rename(thread)
-                  }}
+        {groups.map((group) => (
+          <CommandGroup key={group.title} heading={group.title}>
+            {group.threads.map((thread) => {
+              const { kind, title } = describeThread(titleOf(thread))
+              const KindIcon = kind ? KIND_ICON[kind] : null
+              const current = thread.id === currentId
+              const unread = attention.has(thread.id) && !current
+
+              return (
+                <CommandItem
+                  key={thread.id}
+                  value={`${titleOf(thread)} ${thread.id}`}
+                  onSelect={() => void open(thread.id)}
+                  className="group h-9 gap-2.5"
+                  data-current={current}
                 >
-                  <Pencil aria-hidden="true" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`Delete ${titleOf(thread)}`}
-                  onPointerDown={stop}
-                  onClick={(event) => {
-                    stop(event)
-                    void remove(thread)
-                  }}
-                >
-                  <Trash2 aria-hidden="true" />
-                </Button>
-              </span>
-            </CommandItem>
-          ))}
-        </CommandGroup>
+                  <span className="grid size-4 shrink-0 place-items-center" aria-hidden="true">
+                    {KindIcon ? <KindIcon className="size-3.5 text-muted-foreground" /> : null}
+                    {!KindIcon && unread ? (
+                      <span className="size-1.5 rounded-full bg-info" />
+                    ) : null}
+                  </span>
+                  <span className={cn("min-w-0 flex-1 truncate", current && "font-medium")}>
+                    {title}
+                  </span>
+                  {kind ? (
+                    <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-3xs text-muted-foreground">
+                      {kind}
+                    </span>
+                  ) : null}
+                  {unread ? <span className="sr-only">New</span> : null}
+                  <span className="flex shrink-0 items-center gap-1.5 text-2xs text-muted-foreground tabular-nums group-hover:hidden group-data-[selected=true]:hidden">
+                    {ago(thread.lastAt, now)}
+                    {current ? (
+                      <Check className="size-3.5 text-foreground" aria-label="Open now" />
+                    ) : null}
+                  </span>
+                  <span className="hidden items-center gap-0.5 group-hover:flex group-data-[selected=true]:flex">
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`Rename ${titleOf(thread)}`}
+                      onPointerDown={stop}
+                      onClick={(event) => {
+                        stop(event)
+                        void rename(thread)
+                      }}
+                    >
+                      <Pencil aria-hidden="true" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      className="hover:text-destructive"
+                      aria-label={`Delete ${titleOf(thread)}`}
+                      onPointerDown={stop}
+                      onClick={(event) => {
+                        stop(event)
+                        void remove(thread)
+                      }}
+                    >
+                      <Trash2 aria-hidden="true" />
+                    </Button>
+                  </span>
+                </CommandItem>
+              )
+            })}
+          </CommandGroup>
+        ))}
       </CommandList>
     </Command>
   )
