@@ -1,4 +1,4 @@
-import type { ModelInfo } from "@kriyabot/protocol/hub-socket"
+import type { ModelFacts, ModelInfo } from "@kriyabot/protocol/hub-socket"
 import { isUndefined } from "@kriyabot/shared/guards"
 
 /** One model a picker shows, with its reasoning levels when the provider lists them separately. */
@@ -7,6 +7,8 @@ export interface ModelGroup {
   id: string
   label: string
   toolCalling?: boolean
+  /** models.dev facts for the model on this engine, when known (the same for every level). */
+  facts?: ModelFacts
   /** Reasoning levels in the provider's order; empty when the model has only one entry. */
   levels: { level: string; modelId: string }[]
   /** The full id to use when the model has no levels. */
@@ -35,6 +37,7 @@ export function groupModels(models: readonly ModelInfo[]): ModelGroup[] {
       levels: [],
       modelId: model.id,
       ...(isUndefined(model.toolCalling) ? {} : { toolCalling: model.toolCalling }),
+      ...(model.facts ? { facts: model.facts } : {}),
     }
 
     if (match?.[2]) group.levels.push({ level: match[2], modelId: model.id })

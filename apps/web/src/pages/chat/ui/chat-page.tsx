@@ -21,6 +21,7 @@ import {
 import { useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
 import { useHub } from "@/shared/api/hub"
+import { useModelFacts } from "@/shared/api/model-facts"
 import type { SessionUser } from "@/shared/auth/session.functions"
 import { readDraft, saveDraft } from "@/shared/lib/drafts"
 import { PICKER_ENGINES } from "@/shared/lib/picker-engines"
@@ -403,7 +404,8 @@ function Conversation({
     context,
     turnTimes,
   } = useBotThread(user.id, botId, thread.id)
-  const support = attachmentSupport(bot.engineId, bot.model)
+  const facts = useModelFacts(bot.engineId, bot.model)
+  const support = attachmentSupport(bot.engineId, bot.model, facts)
   const files = useAttachments({ accept: support.accept })
   const draftKey = `bot:${botId}:${thread.id}`
   const [draft, setDraftText] = useState(() => readDraft(draftKey))
@@ -630,7 +632,7 @@ function Conversation({
               className={cn((queue.items.length > 0 || limit !== null) && "rounded-t-none")}
             >
               <BotModelPicker bot={bot} />
-              <ContextRing context={context} />
+              <ContextRing context={context} windowSize={facts?.context ?? null} />
             </Composer>
           </div>
         </form>

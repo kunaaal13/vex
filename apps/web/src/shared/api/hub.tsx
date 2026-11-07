@@ -8,6 +8,7 @@ import type {
   LoginEngineId,
   McpDirectoryEntry,
   McpServerSummary,
+  ModelFacts,
   ModelInfo,
   SetApiKeyInput,
   SetBotToolInput,
@@ -59,6 +60,8 @@ export interface HubContextValue {
     setApiKey: (input: SetApiKeyInput) => Promise<void>
     removeApiKey: (provider: ApiKeySummary["provider"]) => Promise<void>
     listModels: (engineId: string) => Promise<ModelInfo[]>
+    /** models.dev facts for one model on one engine; null when models.dev does not know it. */
+    modelFacts: (engineId: string, model: string) => Promise<ModelFacts | null>
     connectMcpServer: (input: ConnectMcpServerInput) => Promise<McpServerSummary>
     disconnectMcpServer: (serverId: string) => Promise<void>
     setBotServers: (botId: number, serverIds: string[]) => Promise<void>
@@ -193,6 +196,12 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
 
   const listModels = useCallback(
     (engineId: string) => hub.call<ModelInfo[]>("listModels", [{ engineId }]),
+    [hub],
+  )
+
+  const modelFacts = useCallback(
+    (engineId: string, model: string) =>
+      hub.call<ModelFacts | null>("modelFacts", [{ engineId, model }]),
     [hub],
   )
 
@@ -437,6 +446,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         setApiKey,
         removeApiKey,
         listModels,
+        modelFacts,
         connectMcpServer,
         disconnectMcpServer,
         setBotServers,
@@ -487,6 +497,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       setApiKey,
       removeApiKey,
       listModels,
+      modelFacts,
       connectMcpServer,
       disconnectMcpServer,
       setBotServers,

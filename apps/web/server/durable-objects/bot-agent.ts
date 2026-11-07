@@ -61,6 +61,8 @@ import { TURN_ATTACHMENTS } from "@kriyabot/engines/attachment-parts"
 import { type EngineProfile, engineById } from "@kriyabot/engines/catalog"
 import { cleanTitle, titlePrompt } from "@kriyabot/engines/chat-titles"
 import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
+import { modelFacts } from "@kriyabot/engines/model-facts"
+import { loadModelsDev } from "@kriyabot/engines/models-dev"
 import { runEngine } from "@kriyabot/engines/run-engine"
 import { generateTitle } from "@kriyabot/engines/title-gen"
 import { usageLimitIn } from "@kriyabot/engines/usage-limits"
@@ -2153,12 +2155,15 @@ export class BotAgent extends Agent<Env> {
       }
 
       const refs = recentAttachments(input.messages, TURN_ATTACHMENTS)
+      // models.dev says which models see images; only needed when the turn carries files.
+      const factsTable = refs.length > 0 ? await loadModelsDev() : null
+      const facts = factsTable ? modelFacts(factsTable, profile.id, bot.model) : null
       const attachments =
         refs.length > 0
           ? await loadAttachments(
               { bucket: this.env.BLOBS, ai: this.env.AI, userId: owner.userId },
               refs,
-              attachmentCaps(profile.id, bot.model),
+              attachmentCaps(profile.id, bot.model, facts),
             )
           : undefined
 

@@ -11,10 +11,11 @@ import {
   modelIdFor,
   type ModelGroup,
 } from "@kriyabot/engines/model-groups"
-import type { ModelInfo } from "@kriyabot/protocol/hub-socket"
+import type { ModelFacts, ModelInfo, ModelPrice } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
+import { isUndefined } from "@kriyabot/shared/guards"
 import { cn } from "cn"
-import { ChevronDownIcon } from "lucide-react"
+import { BrainIcon, ChevronDownIcon, ImageIcon, WrenchIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { EngineLogo } from "@/shared/ui/brand-logo"
@@ -69,6 +70,82 @@ function modelLogoKey(engineId: string, modelId: string): string {
   const maker = modelId.replace(/^@cf\//, "").split("/")[0]
 
   return maker && maker !== modelId ? maker : engineId
+}
+
+/** 200000 → "200k", 1048576 → "1M": a context window at a glance. */
+function contextLabel(tokens: number): string {
+  // Floor, so 1,048,576 and 1,050,000 both read "1M" rather than "1.1M".
+  if (tokens >= 1_000_000) return `${Math.floor(tokens / 100_000) / 10}M`
+
+  return `${Math.round(tokens / 1000)}k`
+}
+
+/** USD per million tokens, short: 15 → "$15", 0.35 → "$0.35", 0.016 → "$0.016". */
+function dollars(perM: number): string {
+  return `$${Number(perM.toPrecision(perM >= 1 ? 3 : 2))}`
+}
+
+/** The row's price: input and output per million, "In plan" on a subscription, or nothing. */
+function priceLabel(price: ModelPrice): { short: string; long: string } | null {
+  if (price.kind === "unknown") return null
+
+  if (price.kind === "plan") {
+    return { short: "In plan", long: `In your ${price.plan} plan: no per-token cost` }
+  }
+
+  if (price.inputPerM === 0 && price.outputPerM === 0) {
+    return { short: "Free", long: "Free on this engine" }
+  }
+
+  const cached = isUndefined(price.cacheReadPerM)
+    ? ""
+    : `, cached input ${dollars(price.cacheReadPerM)}`
+
+  return {
+    short: `${dollars(price.inputPerM)} · ${dollars(price.outputPerM)} /M`,
+    long: `${dollars(price.inputPerM)} input, ${dollars(price.outputPerM)} output per million tokens${cached}`,
+  }
+}
+
+/** What the model does beyond text, for the row's glyphs and screen readers. */
+function capabilities(facts: ModelFacts): { key: string; label: string; Icon: typeof ImageIcon }[] {
+  return [
+    { key: "image", label: "Sees images", Icon: ImageIcon, on: facts.input.image },
+    { key: "tools", label: "Calls tools", Icon: WrenchIcon, on: facts.toolCall },
+    { key: "reasoning", label: "Reasons", Icon: BrainIcon, on: facts.reasoning },
+  ].filter((capability) => capability.on)
+}
+
+/** A model row's muted right-hand line: capability glyphs, context window and price. */
+function ModelMeta({ facts }: { facts: ModelFacts }) {
+  const price = priceLabel(facts.price)
+  const caps = capabilities(facts)
+  const context = facts.context > 0 ? contextLabel(facts.context) : null
+  const summary = [
+    ...caps.map((capability) => capability.label),
+    context ? `${context} context` : null,
+    price?.long,
+  ]
+    .filter(Boolean)
+    .join(", ")
+
+  return (
+    <span
+      title={summary}
+      className="ms-auto flex shrink-0 items-center gap-2 ps-2 text-2xs text-muted-foreground tabular-nums"
+    >
+      <span className="sr-only">{summary}</span>
+      {caps.length > 0 ? (
+        <span aria-hidden="true" className="flex items-center gap-1">
+          {caps.map(({ key, Icon }) => (
+            <Icon key={key} className="size-3 opacity-60" />
+          ))}
+        </span>
+      ) : null}
+      {context ? <span aria-hidden="true">{context}</span> : null}
+      {price ? <span aria-hidden="true">{price.short}</span> : null}
+    </span>
+  )
 }
 
 /** Fetches each engine's models once per mount, so flipping tabs back and forth is instant. */
@@ -332,7 +409,8 @@ export function ModelPicker({
                           <span className={cn("truncate", selected && "font-medium")}>
                             {group.label}
                           </span>
-                          {group.toolCalling ? (
+                          {group.facts ? <ModelMeta facts={group.facts} /> : null}
+                          {!group.facts && group.toolCalling ? (
                             <span className="shrink-0 rounded-full bg-secondary px-1.5 text-3xs text-muted-foreground">
                               tools
                             </span>

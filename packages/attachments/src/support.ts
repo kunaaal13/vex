@@ -1,3 +1,5 @@
+import type { ModelFacts } from "@kriyabot/protocol/hub-socket"
+
 import { ATTACHMENT_TYPES, type AttachmentKind } from "./kinds"
 
 /**
@@ -18,8 +20,8 @@ const API_ENGINES: Readonly<Record<string, { rawPdfs: boolean }>> = {
 const CLI_ENGINES = new Set(["codex", "claude-code"])
 
 /**
- * Workers AI models that take images, by id. The catalog does not say which models see, so this
- * names the families that do; any other Workers AI model gets a note instead of the image.
+ * Workers AI models that take images, by id: the fallback when models.dev does not know the model
+ * (the Workers AI catalog does not say which models see). Any other model gets a note instead.
  */
 const WORKERS_AI_VISION =
   /(vision|llava|gemma-3|llama-4|mistral-small-3\.1|kimi-k2\.5|qwen2\.5-vl|qwen3-vl)/i
@@ -30,11 +32,28 @@ export interface AttachmentCaps {
   pdfs: boolean
 }
 
-/** Raw-file capabilities of an API engine's model (CLI engines read files from disk instead). */
-export function attachmentCaps(engineId: string, model: string): AttachmentCaps {
-  if (engineId === "workers-ai") return { images: WORKERS_AI_VISION.test(model), pdfs: false }
+/** Whether a model sees images: models.dev's input modalities when known, else today's rule. */
+function seesImages(engineId: string, model: string, facts: ModelFacts | null): boolean {
+  if (facts) return facts.input.image
 
-  return { images: true, pdfs: API_ENGINES[engineId]?.rawPdfs ?? false }
+  return engineId === "workers-ai" ? WORKERS_AI_VISION.test(model) : true
+}
+
+/**
+ * Raw-file capabilities of an API engine's model (CLI engines read files from disk instead).
+ * `facts` (models.dev) decides images and raw PDFs when known; without it the old rules apply.
+ */
+export function attachmentCaps(
+  engineId: string,
+  model: string,
+  facts: ModelFacts | null = null,
+): AttachmentCaps {
+  const rawPdfs = API_ENGINES[engineId]?.rawPdfs ?? false
+
+  return {
+    images: seesImages(engineId, model, facts),
+    pdfs: facts ? rawPdfs && facts.input.pdf : rawPdfs,
+  }
 }
 
 /** What the composer may offer for one bot. */
@@ -79,9 +98,14 @@ const NOTHING: AttachmentSupport = {
 /**
  * What `engineId` with `model` can do with attachments. CLI engines get every type (files land
  * in the bot's folder). API engines read text, PDFs, spreadsheets and audio as text everywhere,
- * so the picker stays on; images only for models that see, and video never.
+ * so the picker stays on; images only for models that see (models.dev `facts` when known), and
+ * video never.
  */
-export function attachmentSupport(engineId: string, model: string): AttachmentSupport {
+export function attachmentSupport(
+  engineId: string,
+  model: string,
+  facts: ModelFacts | null = null,
+): AttachmentSupport {
   if (CLI_ENGINES.has(engineId)) {
     return {
       images: true,
@@ -97,7 +121,7 @@ export function attachmentSupport(engineId: string, model: string): AttachmentSu
 
   if (!API_ENGINES[engineId]) return NOTHING
 
-  const { images } = attachmentCaps(engineId, model)
+  const { images } = attachmentCaps(engineId, model, facts)
   const kinds = new Set<AttachmentKind>(["pdf", "text", "spreadsheet", "audio"])
 
   if (images) kinds.add("image")

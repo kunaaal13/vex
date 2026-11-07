@@ -18,6 +18,8 @@
     "./role-gen": "./src/role-gen.ts",
     "./acp-profiles": "./src/acp-profiles.ts",
     "./model-groups": "./src/model-groups.ts",
+    "./model-facts": "./src/model-facts.ts",
+    "./models-dev": "./src/models-dev.ts",
     "./cli-login": "./src/cli-login.ts",
     "./chat-titles": "./src/chat-titles.ts",
     "./title-gen": "./src/title-gen.ts"

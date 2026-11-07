@@ -5,14 +5,26 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 const RADIUS = 6
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS
 
-/** How full the CLI's context window is: a small ring, amber from 75%, red from 90%. */
-export function ContextRing({ context }: { context: { used: number; size: number } | null }) {
-  if (!context) return null
+/**
+ * How full the model's context window is: a small ring, amber from 75%, red from 90%. The window
+ * size is the engine's own report (CLIs) or else `windowSize` (models.dev); without either, none.
+ */
+export function ContextRing({
+  context,
+  windowSize,
+}: {
+  context: { used: number; size: number | null } | null
+  /** The model's context window from models.dev, for engines that do not report one. */
+  windowSize: number | null
+}) {
+  const total = context?.size ?? windowSize
 
-  const share = Math.min(1, context.used / context.size)
+  if (!context || !total) return null
+
+  const share = Math.min(1, context.used / total)
   const percent = Math.round(share * 100)
   const used = Math.round(context.used / 1000)
-  const size = Math.round(context.size / 1000)
+  const size = Math.round(total / 1000)
   const label = `Context ${percent}% full (${used}k of ${size}k tokens)`
 
   return (

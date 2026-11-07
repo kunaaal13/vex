@@ -65,6 +65,9 @@ export async function* streamAiSdk(
     ...(request.signal ? { abortSignal: request.signal } : {}),
   })
 
+  // The last step's tokens: what the next request carries, so how full the context is.
+  let contextTokens: number | undefined
+
   for await (const part of result.stream) {
     switch (part.type) {
       case "text-delta": {
@@ -79,11 +82,18 @@ export async function* streamAiSdk(
         break
       }
 
+      case "finish-step": {
+        contextTokens = (part.usage.inputTokens ?? 0) + (part.usage.outputTokens ?? 0)
+
+        break
+      }
+
       case "finish": {
         yield {
           type: "usage",
           inputTokens: part.totalUsage.inputTokens ?? 0,
           outputTokens: part.totalUsage.outputTokens ?? 0,
+          ...(contextTokens ? { contextTokens } : {}),
         }
 
         yield { type: "done" }

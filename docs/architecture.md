@@ -152,7 +152,13 @@ type EngineEvent =
   | { type: "tool_end"; callId: string; output: unknown; ok: boolean }
   | { type: "approval"; cardId: string; action: string; detail: string }
   | { type: "question"; cardId: string; text: string; options?: string[] }
-  | { type: "usage"; inputTokens: number; outputTokens: number; costMicros?: number }
+  | {
+      type: "usage"
+      inputTokens: number
+      outputTokens: number
+      costMicros?: number
+      contextTokens?: number
+    }
   | { type: "done"; resumeCursor?: string }
   | { type: "error"; message: string }
 ```
@@ -165,6 +171,10 @@ type EngineEvent =
   - Bring-your-own keys: Anthropic, OpenAI, Google AI, OpenRouter. The vendor's `@ai-sdk/*` model is built with the user's key and sent with `vendorKey: "request"`, so the user's provider account pays.
 - **Keys:** sealed in the UserHub (§12). The BotAgent asks `UserHub.getApiKey` over DO RPC per turn; the key never enters the log.
 - **Models:** pickers list models live from each provider (`UserHub.listModels`, cached 10 minutes). `defaultModel` is only the first choice when an engine is picked.
+- **Model facts (models.dev):** `UserHub.listModels` attaches `facts` (`ModelFacts` in `@kriyabot/protocol/hub-socket`) to each model it knows, and `UserHub.modelFacts({ engineId, model })` answers for one model (the chat page's attach button and context ring).
+  - Source: `https://models.dev/api.json`, fetched by `loadModelsDev` (`@kriyabot/engines/models-dev`), trimmed to the five mapped providers and the fields we read (about 160 KB of 6 MB), and kept 24 hours in isolate memory plus the Cache API (`models-dev` cache, one entry per data centre, shared by all users). Cache API over KV: no binding, no writes billed, and a miss costs one public fetch. A failed fetch is retried after 10 minutes; until then there are no facts and everything behaves as before.
+  - Mapping (`FACT_SOURCES`): each engine reads its own provider entry, so price and window come from where the model runs (gpt-oss-120b is $0.35/$0.75 per M on Workers AI, $0.016/$0.059 on OpenRouter). Codex and Claude Code read `openai` / `anthropic` for capabilities only and always price as `{ kind: "plan" }`; a direct-API price never shows for a subscription engine, and a plan never for an API one.
+  - Uses: picker rows show glyphs (images, tools, reasoning), the context window and the price ("$3 · $15 /M", "In plan"); `attachmentSupport` / `attachmentCaps` take image and raw-PDF support from the input modalities, falling back to the old rules (Workers AI vision regex); the context ring uses `facts.context` when the engine reports no window.
 - **Gateway:** metadata tags every call with `userId`, `botId` and `turnId`.
 - **Tool loop:** the harness runs it, with `maxSteps` 40.
 - **Light computer:** an optional tool for these bots, built on Dynamic Workers. It gives JS scripts and a virtual filesystem stored in the DO, so a bot can work without waking a container.
@@ -251,7 +261,7 @@ Users attach files to a chat message (rooms: not yet, see `docs/cross-cuttings.m
 - **Upload:** `POST /api/attachments?name=<file name>` (signed in; raw body, `Content-Type` = the file's type) stores the file in R2 `BLOBS` at `u/<userId>/attachments/<uuid>` and returns its ref. Limits: 25 MiB per file, 10 files per message. Types are allow-listed (`ATTACHMENT_TYPES`: PNG, JPEG, GIF, WebP, PDF, text, Markdown, CSV, TSV, JSON, XLSX/XLS/ODS, MP3/M4A/WAV/OGG/WebM/FLAC audio, MP4/WebM/MOV video); images, PDFs and text must match their leading bytes. No HTML or SVG is ever stored.
 - **Serve:** `GET /api/attachments/<id>` to its owner only (the key is built from the session). Raster images are inline for previews; everything else, or `?download=1`, is `application/octet-stream` with an RFC 6266 `Content-Disposition`, `nosniff` and a `sandbox` CSP.
 - **Send:** `SendInput.attachments` carries refs; text may be empty when files are attached. The BotAgent re-reads each ref's name, type and size from R2 (a missing file fails the send), and the `user_msg` event stores the refs, never bytes. The `messages` projection (`messages.attachments`) and `queued.attachments` keep them as JSON, so the browser's `ChatMessage.attachments` renders chips and thumbnails.
-- **API engines:** `buildContext` carries refs on `TurnMessage.attachments`; the newest 10 in context are loaded (`loadAttachments`), older ones become one-line notes. `attachmentSupport` / `attachmentCaps` decide per engine and model: images become image parts (Workers AI only for vision models, else a note); PDFs are file parts for Anthropic, OpenAI and Google, and Markdown from Workers AI `toMarkdown` elsewhere; text files are inlined (40k characters, then a truncation marker); spreadsheets go through `toMarkdown`; audio becomes a Whisper transcript; video is a note. Conversions and transcripts are cached in R2 beside the file (`.md`, `.transcript`). Images over 10 MB and raw bytes beyond 40 MB per turn become notes.
+- **API engines:** `buildContext` carries refs on `TurnMessage.attachments`; the newest 10 in context are loaded (`loadAttachments`), older ones become one-line notes. `attachmentSupport` / `attachmentCaps` decide per engine and model: images become image parts for models that see (models.dev input modalities when known, else Workers AI only for vision models), otherwise a note; PDFs are file parts for Anthropic, OpenAI and Google models that read PDFs, and Markdown from Workers AI `toMarkdown` elsewhere; text files are inlined (40k characters, then a truncation marker); spreadsheets go through `toMarkdown`; audio becomes a Whisper transcript; video is a note. Conversions and transcripts are cached in R2 beside the file (`.md`, `.transcript`). Images over 10 MB and raw bytes beyond 40 MB per turn become notes.
 - **CLI engines:** before the turn, the message's files are written into the bot's folder at `attachments/<seq>/<name>` (sandbox: streamed from R2 into the container; local runner: downloaded from `GET /runner/attachments/<id>` with the runner's token), and the prompt lists their paths as information.
 
 ### Memory
@@ -377,7 +387,7 @@ Every bot has browser tools (`@kriyabot/browser`), built-ins that run in the Bot
 
 ### Plans and context
 
-ACP `plan` updates become `plan` events (the turn's task list; the chat shows it as a checklist that updates in place) and `usage_update` becomes `context` events (`used`/`size` tokens; a ring in the composer, amber from 75%, red from 90%). Neither changes whether the turn is running.
+ACP `plan` updates become `plan` events (the turn's task list; the chat shows it as a checklist that updates in place) and `usage_update` becomes `context` events (`used`/`size` tokens; a ring in the composer, amber from 75%, red from 90%). API engines report no window: their `usage` event carries `contextTokens` (the last step's input plus output), and the ring takes the size from models.dev (`facts.context`). Neither changes whether the turn is running.
 
 ### Stop, queue and steer
 

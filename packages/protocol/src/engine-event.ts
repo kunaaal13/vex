@@ -39,6 +39,8 @@ export const UsageEvent = z.object({
   inputTokens: z.int().nonnegative(),
   outputTokens: z.int().nonnegative(),
   costMicros: z.int().nonnegative().optional(),
+  /** Tokens the last request carried (its input plus output): how full the context is now. */
+  contextTokens: z.int().nonnegative().optional(),
 })
 
 /** The agent's plan for this turn (a CLI's task list); each event replaces the last. */

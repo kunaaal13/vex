@@ -13,7 +13,9 @@ import type { AcpModel } from "@kriyabot/engines/acp-client"
 import type { AcpCredentials } from "@kriyabot/engines/acp-profiles"
 import { DEFAULT_ENGINE, ENGINES, type EngineProfile, engineById } from "@kriyabot/engines/catalog"
 import type { LoginPrompt } from "@kriyabot/engines/cli-login"
+import { modelFacts, withFacts } from "@kriyabot/engines/model-facts"
 import { listModels } from "@kriyabot/engines/model-lists"
+import { loadModelsDev } from "@kriyabot/engines/models-dev"
 import { generateRole } from "@kriyabot/engines/role-gen"
 import { cleanRole, rolePrompt } from "@kriyabot/engines/role-prompts"
 import { type PushNotice, TEST_NOTICE } from "@kriyabot/notify/push-messages"
@@ -45,6 +47,8 @@ import {
   UnsubscribePushInput,
   mcpToolKey,
   ListModelsInput,
+  type ModelFacts,
+  ModelFactsInput,
   ModelInfo,
   DeleteBotInput,
   DraftRoleInput,
@@ -720,7 +724,29 @@ export class UserHub extends Agent<Env> {
     throw new Error(`No sandbox login for engine ${engineId}`)
   }
 
-  /** The models an engine offers, for the bot's model picker. */
+  /** `models` with models.dev facts for `engineId` attached; unchanged when models.dev is out of reach. */
+  private static async attachFacts(
+    engineId: string,
+    models: readonly ModelInfo[],
+  ): Promise<ModelInfo[]> {
+    const table = await loadModelsDev()
+
+    return table ? withFacts(table, engineId, models) : [...models]
+  }
+
+  /**
+   * models.dev facts for one model on one engine (context, inputs, price on that engine), or null
+   * when models.dev does not know it. For the chat page's attach button and context ring.
+   */
+  @callable()
+  async modelFacts(input: ModelFactsInput): Promise<ModelFacts | null> {
+    const { engineId, model } = ModelFactsInput.parse(input)
+    const table = await loadModelsDev()
+
+    return table ? modelFacts(table, engineId, model) : null
+  }
+
+  /** The models an engine offers, for the bot's model picker, with models.dev facts per model. */
   @callable()
   async listModels(input: ListModelsInput): Promise<ModelInfo[]> {
     const { engineId } = ListModelsInput.parse(input)
@@ -740,14 +766,14 @@ export class UserHub extends Agent<Env> {
 
       if (age > MODEL_LIST_TTL_MS || thin) this.refreshModels(engine)
 
-      return models
+      return UserHub.attachFacts(engineId, models)
     }
 
     const models = await this.fetchModels(engine)
 
     this.saveModels(engineId, models)
 
-    return models
+    return UserHub.attachFacts(engineId, models)
   }
 
   /** The plaintext key, for this user's own BotAgents over DO RPC only; never a browser callable. */

@@ -38,8 +38,11 @@ export interface ThreadView {
   reasoning: string
   /** Each turn's latest plan (CLI task lists). */
   plans: PlanView[]
-  /** How full the CLI's context window was at its last report. */
-  context: { used: number; size: number } | null
+  /**
+   * How full the context was at its last report. CLIs report the window `size`; API engines
+   * report only the tokens `used` (size null), and the chat takes the size from models.dev.
+   */
+  context: { used: number; size: number | null } | null
   /** Each turn's start and end, for "Worked for …". */
   turnTimes: TurnTime[]
 }
@@ -69,11 +72,18 @@ function fold(view: ThreadView, record: EventRecord): ThreadView {
     reasoning: nextReasoning(view.reasoning, record),
     plans: reducePlans(view.plans, record),
     turnTimes: reduceTurnTimes(view.turnTimes, record),
-    context:
-      record.event.type === "context"
-        ? { used: record.event.used, size: record.event.size }
-        : view.context,
+    context: nextContext(view.context, record),
   }
+}
+
+/** A CLI's `context` report, or an API turn's `usage` with the last request's tokens. */
+function nextContext(context: ThreadView["context"], record: EventRecord): ThreadView["context"] {
+  if (record.event.type === "context") return { used: record.event.used, size: record.event.size }
+
+  if (record.event.type === "usage" && !isUndefined(record.event.contextTokens))
+    return { used: record.event.contextTokens, size: null }
+
+  return context
 }
 
 /** The running turn's reasoning: grows with each delta, clears when a message or its text starts. */
