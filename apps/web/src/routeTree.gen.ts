@@ -27,7 +27,6 @@ import { Route as AuthedSettingsIndexRouteImport } from './routes/_authed/settin
 import { Route as AuthedSettingsApiKeysRouteImport } from './routes/_authed/settings/api-keys'
 import { Route as AuthedSettingsAppearanceRouteImport } from './routes/_authed/settings/appearance'
 import { Route as AuthedSettingsEnginesRouteImport } from './routes/_authed/settings/engines'
-import { Route as AuthedSettingsInviteRouteImport } from './routes/_authed/settings/invite'
 import { Route as AuthedSettingsMcpRouteImport } from './routes/_authed/settings/mcp'
 import { Route as AuthedSettingsMemoryRouteImport } from './routes/_authed/settings/memory'
 import { Route as AuthedSettingsNotificationsRouteImport } from './routes/_authed/settings/notifications'
@@ -134,11 +133,6 @@ const AuthedSettingsAppearanceRoute =
 const AuthedSettingsEnginesRoute = AuthedSettingsEnginesRouteImport.update({
   id: '/engines',
   path: '/engines',
-  getParentRoute: () => AuthedSettingsRouteRoute,
-} as any)
-const AuthedSettingsInviteRoute = AuthedSettingsInviteRouteImport.update({
-  id: '/invite',
-  path: '/invite',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
 const AuthedSettingsMcpRoute = AuthedSettingsMcpRouteImport.update({
@@ -252,7 +246,6 @@ export interface FileRoutesByFullPath {
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/settings/appearance': typeof AuthedSettingsAppearanceRoute
   '/settings/engines': typeof AuthedSettingsEnginesRoute
-  '/settings/invite': typeof AuthedSettingsInviteRoute
   '/settings/mcp': typeof AuthedSettingsMcpRoute
   '/settings/memory': typeof AuthedSettingsMemoryRoute
   '/settings/notifications': typeof AuthedSettingsNotificationsRoute
@@ -287,7 +280,6 @@ export interface FileRoutesByTo {
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/settings/appearance': typeof AuthedSettingsAppearanceRoute
   '/settings/engines': typeof AuthedSettingsEnginesRoute
-  '/settings/invite': typeof AuthedSettingsInviteRoute
   '/settings/mcp': typeof AuthedSettingsMcpRoute
   '/settings/memory': typeof AuthedSettingsMemoryRoute
   '/settings/notifications': typeof AuthedSettingsNotificationsRoute
@@ -325,7 +317,6 @@ export interface FileRoutesById {
   '/_authed/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/_authed/settings/appearance': typeof AuthedSettingsAppearanceRoute
   '/_authed/settings/engines': typeof AuthedSettingsEnginesRoute
-  '/_authed/settings/invite': typeof AuthedSettingsInviteRoute
   '/_authed/settings/mcp': typeof AuthedSettingsMcpRoute
   '/_authed/settings/memory': typeof AuthedSettingsMemoryRoute
   '/_authed/settings/notifications': typeof AuthedSettingsNotificationsRoute
@@ -364,7 +355,6 @@ export interface FileRouteTypes {
     | '/settings/api-keys'
     | '/settings/appearance'
     | '/settings/engines'
-    | '/settings/invite'
     | '/settings/mcp'
     | '/settings/memory'
     | '/settings/notifications'
@@ -399,7 +389,6 @@ export interface FileRouteTypes {
     | '/settings/api-keys'
     | '/settings/appearance'
     | '/settings/engines'
-    | '/settings/invite'
     | '/settings/mcp'
     | '/settings/memory'
     | '/settings/notifications'
@@ -436,7 +425,6 @@ export interface FileRouteTypes {
     | '/_authed/settings/api-keys'
     | '/_authed/settings/appearance'
     | '/_authed/settings/engines'
-    | '/_authed/settings/invite'
     | '/_authed/settings/mcp'
     | '/_authed/settings/memory'
     | '/_authed/settings/notifications'
@@ -596,13 +584,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsEnginesRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
-    '/_authed/settings/invite': {
-      id: '/_authed/settings/invite'
-      path: '/invite'
-      fullPath: '/settings/invite'
-      preLoaderRoute: typeof AuthedSettingsInviteRouteImport
-      parentRoute: typeof AuthedSettingsRouteRoute
-    }
     '/_authed/settings/mcp': {
       id: '/_authed/settings/mcp'
       path: '/mcp'
@@ -729,7 +710,6 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsApiKeysRoute: typeof AuthedSettingsApiKeysRoute
   AuthedSettingsAppearanceRoute: typeof AuthedSettingsAppearanceRoute
   AuthedSettingsEnginesRoute: typeof AuthedSettingsEnginesRoute
-  AuthedSettingsInviteRoute: typeof AuthedSettingsInviteRoute
   AuthedSettingsMcpRoute: typeof AuthedSettingsMcpRoute
   AuthedSettingsMemoryRoute: typeof AuthedSettingsMemoryRoute
   AuthedSettingsNotificationsRoute: typeof AuthedSettingsNotificationsRoute
@@ -743,7 +723,6 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsApiKeysRoute: AuthedSettingsApiKeysRoute,
   AuthedSettingsAppearanceRoute: AuthedSettingsAppearanceRoute,
   AuthedSettingsEnginesRoute: AuthedSettingsEnginesRoute,
-  AuthedSettingsInviteRoute: AuthedSettingsInviteRoute,
   AuthedSettingsMcpRoute: AuthedSettingsMcpRoute,
   AuthedSettingsMemoryRoute: AuthedSettingsMemoryRoute,
   AuthedSettingsNotificationsRoute: AuthedSettingsNotificationsRoute,
