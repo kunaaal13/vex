@@ -144,6 +144,7 @@ import {
   USER_MEMORY_WRITE,
 } from "@kriyabot/tools/builtin-catalog"
 import { runBuiltin } from "@kriyabot/tools/builtin-tools"
+import { DELEGATION_CHECK_MS, GAVE_UP_TEXT, isStuck, retryText } from "@kriyabot/tools/delegation"
 import { callFingerprint, isCycling, isRunaway } from "@kriyabot/tools/loop-guard"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { handleGatewayMessage } from "@kriyabot/tools/mcp-gateway"
@@ -240,6 +241,8 @@ interface TurnTools {
   stop: AbortController
   /** Where a CLI turn runs, so Stop reaches it; null for API engines. */
   cli: "sandbox" | "runner" | null
+  /** When this turn last logged anything, for the delegation watch. */
+  lastActivity: number
 }
 
 /** The BotAgent end of a CLI turn, handed to the Sandbox over DO RPC. */
@@ -560,6 +563,8 @@ export class BotAgent extends Agent<Env> {
     hops?: number
     /** Someone can answer approval cards (a room): asks open cards instead of being blocked. */
     interactive?: boolean
+    /** Work another bot or a room is waiting on: stopped if it goes quiet, then tried once more. */
+    watched?: boolean
   }): Promise<string | null> {
     const { threadId, clientId, label } = input
 
@@ -576,7 +581,22 @@ export class BotAgent extends Agent<Env> {
     })
     this.publishThreads()
 
-    await this.runTurn(threadId, turnId, !input.interactive, input.hops ?? 0)
+    const stuck = input.watched
+      ? await this.watchTurn(threadId, turnId, () =>
+          this.runTurn(threadId, turnId, !input.interactive, input.hops ?? 0),
+        )
+      : (await this.runTurn(threadId, turnId, !input.interactive, input.hops ?? 0), false)
+
+    // Quiet for too long: one more try, then give up and say so to whoever was waiting.
+    if (stuck) {
+      if (input.clientId.endsWith(":retry")) return GAVE_UP_TEXT
+
+      return this.backgroundTurn({
+        ...input,
+        text: retryText(input.text),
+        clientId: `${input.clientId}:retry`,
+      })
+    }
 
     const reply = threadMessages(this.ctx.storage, threadId)
       .filter((message) => message.turnId === turnId && message.role === "assistant")
@@ -730,6 +750,7 @@ export class BotAgent extends Agent<Env> {
       clientId: `bot:${from.id}:${requestId}`,
       label: title,
       hops,
+      watched: true,
       // The asking bot reports back to the user; this one stays quiet.
       quiet: () => true,
     })
@@ -777,6 +798,7 @@ export class BotAgent extends Agent<Env> {
       label: `Room · ${room.name}`,
       hops: 1,
       interactive: true,
+      watched: true,
       // The room sends its own push when the round ends.
       quiet: () => true,
     })
@@ -1102,6 +1124,32 @@ export class BotAgent extends Agent<Env> {
     this.broadcast(JSON.stringify(message))
   }
 
+  /**
+   * Runs a delegated turn, checking every minute that it still makes progress. A turn quiet for
+   * `DELEGATION_SILENCE_MS` with no card waiting on the user is stopped. Resolves true when it was.
+   */
+  private async watchTurn(threadId: number, turnId: number, run: () => Promise<void>) {
+    let stuck = false
+    const timer = setInterval(() => {
+      const turn = this.running.get(turnId)
+      const waitingOnUser = openCards(this.ctx.storage).some((card) => card.turn_id === turnId)
+
+      if (turn && isStuck({ lastActivity: turn.lastActivity, waitingOnUser }, Date.now())) {
+        stuck = true
+        clearInterval(timer)
+        void this.stopThread(threadId)
+      }
+    }, DELEGATION_CHECK_MS)
+
+    try {
+      await run()
+    } finally {
+      clearInterval(timer)
+    }
+
+    return stuck
+  }
+
   /** Ends the thread's running turn: aborts the engine call, cancels a CLI prompt, closes its cards. */
   private async stopThread(threadId: number): Promise<void> {
     const turn = [...this.running.values()].find((running) => running.threadId === threadId)
@@ -1254,6 +1302,9 @@ export class BotAgent extends Agent<Env> {
     this.flushReasoning(turnId)
 
     const record = appendEvent(this.ctx.storage, { threadId, turnId, event, at: Date.now() })
+    const running = this.running.get(turnId)
+
+    if (running) running.lastActivity = record.at
 
     this.publish(record)
 
@@ -1867,6 +1918,7 @@ export class BotAgent extends Agent<Env> {
         declined: new Set(),
         stop: new AbortController(),
         cli: null,
+        lastActivity: Date.now(),
       }
 
       this.running.set(turnId, turn)

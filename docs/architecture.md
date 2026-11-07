@@ -352,6 +352,10 @@ ACP `plan` updates become `plan` events (the turn's task list; the chat shows it
 - **Pause:** Stop or a failed turn pauses the thread's queue (in memory) until Resume or Steer.
 - **Steer** moves a queued message to the front and stops the running turn, so it runs next.
 
+### Delegation watch
+
+Work one bot hands another (`message_bot`, room turns) runs `watched`: every minute the BotAgent checks the turn's last activity. Quiet for 10 minutes with no card waiting on the user, the turn is stopped and run once more (`<clientId>:retry`, the text saying the first try went quiet); quiet again, the reply is `GAVE_UP_TEXT` ("ask me directly"). The client ids already make each hand-off idempotent, so a retry never repeats a finished change.
+
 ### Usage limits
 
 - `usageLimitIn(text, now)` (`@kriyabot/engines/usage-limits`) reads a plan or rate limit from what an engine said: Codex's "try again in 2 hours", Claude Code's `usage limit reached|<epoch>` (an error, or a short reply), `resets_in_seconds`, 429/quota. No reset time means about an hour.

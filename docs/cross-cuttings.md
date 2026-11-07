@@ -6,7 +6,6 @@ Small follow-ups deferred while building, each judged easy to add later. When on
 
 Being built in this order; delete each line when it ships.
 
-- **Delegation watch:** nudge, then retry once, then "waiting on you" for quiet `message_bot` and room work; one key per task so a retry never repeats a change.
 - **Inbox page:** `/inbox` listing what needs the user (open cards, usage limits, failed runs) first, then working, unread finished, failed; a sidebar entry with a badge.
 - **Chat scroll:** follow new content only near the bottom; a jump-to-latest arrow otherwise (chat and rooms).
 - **Approval keys:** 1–4 answer the card (ignored while typing); a fourth choice, "Deny and stop".
