@@ -94,42 +94,40 @@ export function openMessageIn(
   )
 }
 
-/** Applies one change to an in-memory projection, returning a new array. */
+/**
+ * Applies one change to an in-memory projection. Returns a new array when something changed and
+ * `messages` itself otherwise; untouched messages keep their identity, so their rows skip renders.
+ */
 export function applyMessageChange(
   messages: readonly ChatMessage[],
   change: MessageChange,
-): ChatMessage[] {
-  switch (change.kind) {
-    case "open": {
-      return [...messages, change.message]
-    }
+): readonly ChatMessage[] {
+  if (change.kind === "none") return messages
 
-    case "append": {
-      return messages.map((message) =>
-        message.firstSeq === change.firstSeq
-          ? { ...message, text: message.text + change.delta, lastSeq: change.seq }
-          : message,
-      )
-    }
+  if (change.kind === "open") return [...messages, change.message]
 
-    case "close": {
-      return messages.map((message) =>
-        message.firstSeq === change.firstSeq
-          ? { ...message, status: change.status, lastSeq: change.seq }
-          : message,
-      )
-    }
+  // The changed message is the streaming one, at or near the end.
+  const index = messages.findLastIndex((message) => message.firstSeq === change.firstSeq)
+  const message = messages[index]
 
-    case "none": {
-      break
-    }
+  if (!message) return messages
+
+  if (change.kind === "append") {
+    return messages.with(index, {
+      ...message,
+      text: message.text + change.delta,
+      lastSeq: change.seq,
+    })
   }
 
-  return [...messages]
+  return messages.with(index, { ...message, status: change.status, lastSeq: change.seq })
 }
 
 /** Folds one event into the projection. Replaying a thread's events from seq 1 rebuilds its messages exactly. */
-export function reduce(messages: readonly ChatMessage[], record: EventRecord): ChatMessage[] {
+export function reduce(
+  messages: readonly ChatMessage[],
+  record: EventRecord,
+): readonly ChatMessage[] {
   return applyMessageChange(
     messages,
     messageChangeFor(record, openMessageIn(messages, record.turnId)),

@@ -8,8 +8,8 @@ export interface PlanView {
 }
 
 /** Folds `plan` events: a turn's newest plan replaces its last, keeping its place. Pure. */
-export function reducePlans(plans: readonly PlanView[], record: EventRecord): PlanView[] {
-  if (record.event.type !== "plan") return [...plans]
+export function reducePlans(plans: readonly PlanView[], record: EventRecord): readonly PlanView[] {
+  if (record.event.type !== "plan") return plans
 
   const { entries } = record.event
   const existing = plans.find((plan) => plan.turnId === record.turnId)

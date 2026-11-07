@@ -167,6 +167,9 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     reason TEXT
   )`,
   `CREATE INDEX webhook_deliveries_key ON webhook_deliveries (webhook_id, delivery_key)`,
+  // A chat opens on its latest turns and pages older ones by turn (`threadWindow`), and an opened
+  // tool chip looks up its call within one turn.
+  `CREATE INDEX events_thread_turn ON events(thread_id, turn_id)`,
 ]
 
 export const ThreadRow = z.object({

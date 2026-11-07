@@ -2,7 +2,8 @@ import type { ApprovalCard } from "@kriyabot/chat/cards"
 import type { PlanView } from "@kriyabot/chat/plans"
 import { summarizeToolRun, type ToolCallView } from "@kriyabot/chat/tool-calls"
 import { formatDuration, type TurnTime } from "@kriyabot/chat/turn-times"
-import type { AnswerInput } from "@kriyabot/protocol/bot-socket"
+import type { AnswerInput, ToolCallDetail } from "@kriyabot/protocol/bot-socket"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { cn } from "cn"
 import {
@@ -17,7 +18,7 @@ import {
   Wrench,
   X,
 } from "lucide-react"
-import { useRef } from "react"
+import { memo, type SyntheticEvent, useRef, useState } from "react"
 
 import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { useNow } from "@/shared/hooks/use-now"
@@ -41,22 +42,36 @@ function CallStatus({ status }: { status: ToolCallView["status"] }) {
   return <X className="size-3 shrink-0 text-destructive" aria-label="failed" />
 }
 
-/** A call's arguments and result, shown when its row is opened. */
-function CallDetails({ call }: { call: ToolCallView }) {
+/** Fetches a call's whole input and result, for a chip whose events carried previews. */
+export type ToolDetailLoader = (call: ToolCallView) => Promise<ToolCallDetail>
+
+/** A call's whole input and result once fetched, and the status it was fetched at. */
+type LoadedDetail =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "loaded"; detail: ToolCallDetail; status: ToolCallView["status"] }
+  | { kind: "failed"; message: string }
+
+/** A call's arguments and result, shown when its row is opened (previews until `detail` loads). */
+function CallDetails({ call, loaded }: { call: ToolCallView; loaded: LoadedDetail }) {
+  const detail = loaded.kind === "loaded" && loaded.status === call.status ? loaded.detail : call
+  const pre =
+    "max-h-48 overflow-auto rounded-md bg-chat-code-surface px-2.5 py-1.5 text-2xs break-all whitespace-pre-wrap"
+
   return (
     <div className="mt-1.5 grid gap-1.5">
       <p className="text-3xs font-medium">Input</p>
-      <pre className="max-h-48 overflow-auto rounded-md bg-chat-code-surface px-2.5 py-1.5 text-2xs break-all whitespace-pre-wrap">
-        {call.input}
-      </pre>
-      {call.output === null ? null : (
+      <pre className={pre}>{detail.input}</pre>
+      {detail.output === null ? null : (
         <>
           <p className="text-3xs font-medium">Result</p>
-          <pre className="max-h-48 overflow-auto rounded-md bg-chat-code-surface px-2.5 py-1.5 text-2xs break-all whitespace-pre-wrap">
-            {call.output}
-          </pre>
+          <pre className={pre}>{detail.output}</pre>
         </>
       )}
+      {loaded.kind === "loading" ? <p className="text-3xs">Loading the whole call…</p> : null}
+      {loaded.kind === "failed" ? (
+        <p className="text-3xs text-destructive">{loaded.message}</p>
+      ) : null}
     </div>
   )
 }
@@ -64,22 +79,62 @@ function CallDetails({ call }: { call: ToolCallView }) {
 const CHIP =
   "inline-flex max-w-full cursor-pointer list-none items-center gap-1.5 rounded-md border bg-secondary px-2 py-0.5 text-2xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden"
 
-/** One tool call as a small line between messages; opens to show its input and result. */
-export function ToolChip({ call, nested = false }: { call: ToolCallView; nested?: boolean }) {
+/**
+ * One tool call as a small line between messages; opens to show its input and result. A `clipped`
+ * call's events carried previews, so opening it fetches the whole with `loadDetail`.
+ */
+export const ToolChip = memo(function ToolChip({
+  call,
+  nested = false,
+  loadDetail,
+}: {
+  call: ToolCallView
+  nested?: boolean
+  loadDetail?: ToolDetailLoader | undefined
+}) {
+  const [loaded, setLoaded] = useState<LoadedDetail>({ kind: "idle" })
+
+  async function onToggle(event: SyntheticEvent<HTMLDetailsElement>) {
+    const fresh = loaded.kind === "loaded" && loaded.status === call.status
+
+    if (!event.currentTarget.open || !call.clipped || !loadDetail || fresh) return
+
+    if (loaded.kind === "loading") return
+
+    setLoaded({ kind: "loading" })
+
+    try {
+      const detail = await loadDetail(call)
+
+      setLoaded({ kind: "loaded", detail, status: call.status })
+    } catch (cause) {
+      setLoaded({ kind: "failed", message: errorMessage(cause, "Could not load the whole call") })
+    }
+  }
+
   return (
-    <details className={cn(!nested && INDENT, "group text-muted-foreground")}>
+    <details
+      className={cn(!nested && INDENT, "group text-muted-foreground")}
+      onToggle={(event) => void onToggle(event)}
+    >
       <summary className={CHIP}>
         <Wrench className="size-3 shrink-0" aria-hidden="true" />
         <span className="truncate">Used {toolLabel(call.name)}</span>
         <CallStatus status={call.status} />
       </summary>
-      <CallDetails call={call} />
+      <CallDetails call={call} loaded={loaded} />
     </details>
   )
-}
+})
 
 /** Several finished calls in a row, as one line ("Used x, y and 2 more"); opens to each call. */
-export function ToolRun({ calls }: { calls: readonly ToolCallView[] }) {
+export function ToolRun({
+  calls,
+  loadDetail,
+}: {
+  calls: readonly ToolCallView[]
+  loadDetail?: ToolDetailLoader | undefined
+}) {
   const failed = calls.filter((call) => call.status === "failed").length
 
   return (
@@ -99,7 +154,7 @@ export function ToolRun({ calls }: { calls: readonly ToolCallView[] }) {
       </summary>
       <div className="mt-1.5 grid gap-1 border-l pl-3">
         {calls.map((call) => (
-          <ToolChip key={call.callId} call={call} nested />
+          <ToolChip key={call.callId} call={call} nested loadDetail={loadDetail} />
         ))}
       </div>
     </details>

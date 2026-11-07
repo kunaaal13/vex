@@ -25,7 +25,7 @@ export function LiveTurn({
   /** The room's bots, skills and servers, so their tags in the reply show as pills. */
   tags: readonly Tag[]
 }) {
-  const { messages, cards, toolCalls, reasoning, answer, busy, stop } = useBotThread(
+  const { messages, cards, toolCalls, reasoning, answer, busy, stop, toolDetail } = useBotThread(
     userId,
     bot.id,
     threadId,
@@ -59,7 +59,7 @@ export function LiveTurn({
           .filter((call) => call.turnId === turnId)
           .map((call) => ({
             seq: call.firstSeq,
-            node: <ToolChip key={`t${call.callId}`} call={call} />,
+            node: <ToolChip key={`t${call.callId}`} call={call} loadDetail={toolDetail} />,
           })),
         ...toolCalls
           .filter((call) => call.turnId === turnId && call.files.length > 0)

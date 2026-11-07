@@ -28,6 +28,9 @@ import {
   endTurn,
   eventsAfter,
   interruptOpenTurns,
+  lastSeqOf,
+  threadWindow,
+  toolCallRecords,
   openCards,
   openTurnOf,
   resumeCursorOf,
@@ -53,7 +56,9 @@ import {
 } from "@kriyabot/chat/event-store"
 import { inboxItems, markSeen } from "@kriyabot/chat/inbox-store"
 import type { ChatMessage } from "@kriyabot/chat/messages"
+import { compactRecords, forBrowser, WINDOW_MESSAGES } from "@kriyabot/chat/replay"
 import { tagHint } from "@kriyabot/chat/tags"
+import { toolDetailText } from "@kriyabot/chat/tool-calls"
 import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
 import type { RoutineRow } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
@@ -100,6 +105,11 @@ import {
   SubscribeInput,
   ThreadIdInput,
   type ThreadSummary,
+  HistoryInput,
+  type HistoryPage,
+  type ThreadReplay,
+  type ToolCallDetail,
+  ToolCallInput,
 } from "@kriyabot/protocol/bot-socket"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import type { CardDecision, EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
@@ -1117,14 +1127,65 @@ export class BotAgent extends Agent<Env> {
     this.broadcast(JSON.stringify(message))
   }
 
-  /** Replays a thread's events after `fromSeq`. Live events then arrive as `events` broadcasts. */
+  /**
+   * Replays a thread for a browser, compacted: from `fromSeq` 0 only its latest turns (`history`
+   * pages older ones), else the events after `fromSeq`. Live events then arrive as `events`
+   * broadcasts; the reply's `cursor` is the newest seq it covers.
+   */
   @callable()
-  subscribe(input: SubscribeInput): EventRecord[] {
+  subscribe(input: SubscribeInput): ThreadReplay {
     const { threadId, fromSeq } = SubscribeInput.parse(input)
 
     if (!threadExists(this.ctx.storage, threadId)) throw socketError("not_found", "No such thread")
 
-    return eventsAfter(this.ctx.storage, threadId, fromSeq)
+    const cursor = Math.max(fromSeq, lastSeqOf(this.ctx.storage, threadId))
+
+    if (fromSeq > 0) {
+      const events = compactRecords(eventsAfter(this.ctx.storage, threadId, fromSeq))
+
+      return { events, cursor, window: null }
+    }
+
+    const slice = threadWindow(this.ctx.storage, threadId, { messages: WINDOW_MESSAGES })
+
+    return {
+      events: compactRecords(slice.records),
+      cursor,
+      window: { fromTurn: slice.fromTurn, hasEarlier: slice.hasEarlier },
+    }
+  }
+
+  /** The turns before `beforeTurn`, about a window's worth, compacted like a replay. */
+  @callable()
+  history(input: HistoryInput): HistoryPage {
+    const { threadId, beforeTurn } = HistoryInput.parse(input)
+
+    if (!threadExists(this.ctx.storage, threadId)) throw socketError("not_found", "No such thread")
+
+    const slice = threadWindow(this.ctx.storage, threadId, {
+      messages: WINDOW_MESSAGES,
+      beforeTurn,
+    })
+
+    return {
+      events: compactRecords(slice.records),
+      fromTurn: slice.fromTurn,
+      hasEarlier: slice.hasEarlier,
+    }
+  }
+
+  /** One tool call's whole input and result, for a chip whose events carried previews. */
+  @callable()
+  toolCall(input: ToolCallInput): ToolCallDetail {
+    const { threadId, turnId, callId } = ToolCallInput.parse(input)
+    const { start, end } = toolCallRecords(this.ctx.storage, threadId, turnId, callId)
+
+    if (start?.event.type !== "tool_start") throw socketError("not_found", "No such tool call")
+
+    return {
+      input: toolDetailText(start.event.input),
+      output: end?.event.type === "tool_end" ? toolDetailText(end.event.output) : null,
+    }
   }
 
   /**
@@ -1981,7 +2042,11 @@ export class BotAgent extends Agent<Env> {
   }
 
   private publish(record: EventRecord): void {
-    const message: ServerMessage = { type: "events", threadId: record.threadId, events: [record] }
+    const message: ServerMessage = {
+      type: "events",
+      threadId: record.threadId,
+      events: [forBrowser(record)],
+    }
 
     this.broadcast(JSON.stringify(message))
   }

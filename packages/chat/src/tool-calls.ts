@@ -3,13 +3,22 @@ import type { EventRecord } from "@kriyabot/protocol/event-log"
 import type { PageRef } from "@kriyabot/protocol/pages"
 import { isString } from "@kriyabot/shared/guards"
 
-/** How much of a call's input and output the browser keeps for its details view. */
-const DETAIL_CHARS = 6000
+/** How much of a call's input and output its opened chip shows (`toolCall` returns this much). */
+export const DETAIL_CHARS = 20_000
 
-const asDetail = (value: unknown): string => {
-  const text = isString(value) ? value : JSON.stringify(value ?? {}, null, 2)
+/** A call's input or output as text: strings as they are, anything else as indented JSON. */
+export function toolText(value: unknown): string {
+  return isString(value) ? value : (JSON.stringify(value ?? {}, null, 2) ?? "")
+}
 
-  return text.length > DETAIL_CHARS ? `${text.slice(0, DETAIL_CHARS)}…` : text
+/** `text` cut to `max` characters, with an ellipsis when it was longer. */
+export function capText(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max)}…` : text
+}
+
+/** A call's input or output as its details view shows it: text, capped at `DETAIL_CHARS`. */
+export function toolDetailText(value: unknown): string {
+  return capText(toolText(value), DETAIL_CHARS)
 }
 
 /** A tool chip in the chat: the projection of `tool_start` and `tool_end`. Browser-side only. */
@@ -27,13 +36,17 @@ export interface ToolCallView {
   files: AttachmentRef[]
   /** Pages the call published, shown sandboxed under it. */
   pages: PageRef[]
+  /** `input` or `output` is only a preview; the BotAgent's `toolCall` returns the whole. */
+  clipped: boolean
 }
 
+/** Folds `tool_start` and `tool_end` into the chips; any other event returns `calls` unchanged. */
 export function reduceToolCalls(
   calls: readonly ToolCallView[],
   record: EventRecord,
-): ToolCallView[] {
+): readonly ToolCallView[] {
   const { event } = record
+  const clipped = record.clipped === true
 
   if (event.type === "tool_start") {
     return [
@@ -45,29 +58,31 @@ export function reduceToolCalls(
         name: event.name,
         status: "running",
         firstSeq: record.seq,
-        input: asDetail(event.input),
+        input: toolDetailText(event.input),
         output: null,
         files: [],
         pages: [],
+        clipped,
       },
     ]
   }
 
-  if (event.type === "tool_end") {
-    return calls.map((call) =>
-      call.callId === event.callId
-        ? {
-            ...call,
-            status: event.ok ? "ok" : "failed",
-            output: asDetail(event.output),
-            files: event.files ?? [],
-            pages: event.pages ?? [],
-          }
-        : call,
-    )
-  }
+  if (event.type !== "tool_end") return calls
 
-  return [...calls]
+  // The call is almost always among the newest, so look from the end.
+  const index = calls.findLastIndex((call) => call.callId === event.callId)
+  const call = calls[index]
+
+  if (!call) return calls
+
+  return calls.with(index, {
+    ...call,
+    status: event.ok ? "ok" : "failed",
+    output: toolDetailText(event.output),
+    files: event.files ?? [],
+    pages: event.pages ?? [],
+    clipped: call.clipped || clipped,
+  })
 }
 
 /** One line for a run of finished calls: "Used browser open, web fetch and 2 more · 1 failed". */
