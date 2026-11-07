@@ -54,7 +54,11 @@ function signalGroup(pgid: number, signal: NodeJS.Signals): boolean {
  * Starts an engine's ACP adapter in `cwd`, as web streams for the ACP client. It leads its own
  * process group (`detached`), so stopping it also ends the `codex`/`claude` processes it started.
  */
-export function spawnAdapter(engine: RunnerEngine, cwd: string): RunningAdapter {
+export function spawnAdapter(
+  engine: RunnerEngine,
+  cwd: string,
+  env: Record<string, string> = {},
+): RunningAdapter {
   const path = adapterPath(engine)
 
   if (!path) throw new Error(`${ADAPTERS[engine]} is not installed next to the runner`)
@@ -63,7 +67,7 @@ export function spawnAdapter(engine: RunnerEngine, cwd: string): RunningAdapter 
 
   const child = Bun.spawn([path], {
     cwd,
-    env: Bun.env,
+    env: { ...Bun.env, ...env },
     detached: true,
     stdin: "pipe",
     stdout: "pipe",

@@ -219,6 +219,21 @@ const ConfigOptions = z.object({
 /** `opus[high]` → model `opus`, level `high` (the picker's id for a model at an effort level). */
 const LEVELED = /^(.+)\[([^\]]+)\]$/
 
+/**
+ * Extra environment for the adapter process of one turn. Codex reopens a resumed thread with its
+ * configured model before Kriya can switch it, and warns in the reply when that differs from the
+ * model the thread was recorded with; `CODEX_CONFIG` (JSON, read by codex-acp) starts it on the
+ * bot's model and effort instead. Empty for other engines and for the CLI's own default.
+ */
+export function turnLaunchEnv(engineId: string, model: string): Record<string, string> {
+  if (engineId !== "codex" || model === "default") return {}
+
+  const leveled = LEVELED.exec(model)
+  const config = leveled ? { model: leveled[1], model_reasoning_effort: leveled[2] } : { model }
+
+  return { CODEX_CONFIG: JSON.stringify(config) }
+}
+
 /** Claude Code's effort selector in `configOptions`. */
 const EFFORT_OPTION = "effort"
 

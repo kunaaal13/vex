@@ -11,7 +11,12 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { hostname } from "node:os"
 import { dirname, join, relative, resolve as resolvePath } from "node:path"
 
-import { type AcpBridge, listAcpModels, runAcpTurn } from "@kriyabot/engines/acp-client"
+import {
+  type AcpBridge,
+  listAcpModels,
+  runAcpTurn,
+  turnLaunchEnv,
+} from "@kriyabot/engines/acp-client"
 import type { PermissionAsk } from "@kriyabot/engines/acp-events"
 import {
   RUNNER_PROTOCOL,
@@ -259,7 +264,7 @@ function serve(config: Config, root: string): void {
       mkdirSync(cwd, { recursive: true })
       writeSkills(turn.engineId, cwd, turn.skills)
       await writeAttachments(config, cwd, turn.attachments)
-      adapter = spawnAdapter(turn.engineId, cwd)
+      adapter = spawnAdapter(turn.engineId, cwd, turnLaunchEnv(turn.engineId, turn.model))
 
       const bridge: AcpBridge = {
         event: (engineEvent) => emit(turnId, { type: "turn.event", turnId, event: engineEvent }),

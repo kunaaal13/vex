@@ -6,6 +6,7 @@ import {
   listAcpModels,
   runAcpTurn,
 } from "@kriyabot/engines/acp-client"
+import { turnLaunchEnv } from "@kriyabot/engines/acp-client"
 import { type AcpCredentials, acpLaunch, GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
 import { engineById } from "@kriyabot/engines/catalog"
 import {
@@ -456,7 +457,7 @@ export class Sandbox extends DurableObject<Env> {
     // The launch sets PATH and HOME itself and only the credential variables it chose.
     const process = await container.exec(launch.cmd, {
       cwd: turn.cwd,
-      env: launch.env,
+      env: { ...launch.env, ...turnLaunchEnv(turn.engineId, turn.model) },
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
