@@ -274,7 +274,7 @@ function TagMenuPlugin({ tags }: { tags: readonly Tag[] }) {
               // composer sits at the bottom of the screen.
               <ul
                 aria-label="Tag a bot, skill or server"
-                className="absolute bottom-[calc(200%+0.5rem)] left-0 grid max-h-72 w-72 gap-0.5 overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
+                className="absolute bottom-[calc(200%+0.5rem)] left-0 grid max-h-80 w-80 max-w-[calc(100vw-2rem)] gap-0.5 overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
               >
                 {options.map((option, index) => {
                   const heading = options[index - 1]?.tag.kind !== option.tag.kind
@@ -308,7 +308,7 @@ function TagMenuPlugin({ tags }: { tags: readonly Tag[] }) {
                         </span>
                         <span className="min-w-0 flex-1 truncate">{option.tag.name}</span>
                         {option.tag.detail ? (
-                          <span className="max-w-32 min-w-0 truncate text-2xs text-muted-foreground">
+                          <span className="shrink-0 text-2xs text-muted-foreground">
                             {option.tag.detail}
                           </span>
                         ) : null}
