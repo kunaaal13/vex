@@ -3,7 +3,11 @@
 /** How old an unreferenced upload must be before it goes: a day leaves time to send a draft. */
 export const ORPHAN_AGE_MS = 24 * 60 * 60 * 1000
 
-/** The folders under `u/<userId>/` the sweep lists: uploads and shared files, and bot pages. */
+/**
+ * The folders under `u/<userId>/` the sweep lists: uploads and shared files, and `pages`, where
+ * bot pages were stored before views moved into the chat itself. Nothing refers to those any
+ * more, so the sweep deletes them.
+ */
 export const SWEPT_FOLDERS = ["attachments", "pages"] as const
 
 /** An object in one of `SWEPT_FOLDERS`: its key and when it was written (ms). */

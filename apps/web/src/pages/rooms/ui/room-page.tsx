@@ -6,12 +6,7 @@ import { useNavigate } from "@tanstack/react-router"
 import { Settings2 } from "lucide-react"
 import { type FormEvent, useMemo, useState } from "react"
 
-import {
-  MessageAttachments,
-  PendingFiles,
-  PublishedPages,
-  useAttachments,
-} from "@/features/attachments"
+import { HtmlViews, MessageAttachments, PendingFiles, useAttachments } from "@/features/attachments"
 import { useHub } from "@/shared/api/hub"
 import { useRoom } from "@/shared/api/room"
 import { useTags } from "@/shared/api/tags"
@@ -275,7 +270,7 @@ function RoomLine({
         <p className="text-2xs font-medium text-muted-foreground">{message.name}</p>
         <Markdown text={message.text} tags={tags} />
         <MessageAttachments attachments={message.attachments} className="mt-1" />
-        <PublishedPages pages={message.pages} className="mt-1" />
+        <HtmlViews views={message.views} className="mt-1" />
       </div>
     </div>
   )

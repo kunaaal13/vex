@@ -1,6 +1,6 @@
 import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
-import type { PageRef } from "@kriyabot/protocol/pages"
+import type { HtmlView } from "@kriyabot/protocol/html-view"
 import { isString } from "@kriyabot/shared/guards"
 
 /** How much of a call's input and output its opened chip shows (`toolCall` returns this much). */
@@ -34,8 +34,8 @@ export interface ToolCallView {
   output: string | null
   /** Files the call shared with the user, shown as download chips. */
   files: AttachmentRef[]
-  /** Pages the call published, shown sandboxed under it. */
-  pages: PageRef[]
+  /** The view the call rendered (`render_html`), shown sandboxed under it. */
+  view: HtmlView | null
   /** `input` or `output` is only a preview; the BotAgent's `toolCall` returns the whole. */
   clipped: boolean
 }
@@ -61,7 +61,7 @@ export function reduceToolCalls(
         input: toolDetailText(event.input),
         output: null,
         files: [],
-        pages: [],
+        view: null,
         clipped,
       },
     ]
@@ -80,7 +80,7 @@ export function reduceToolCalls(
     status: event.ok ? "ok" : "failed",
     output: toolDetailText(event.output),
     files: event.files ?? [],
-    pages: event.pages ?? [],
+    view: event.view ?? null,
     clipped: call.clipped || clipped,
   })
 }

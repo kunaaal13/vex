@@ -1,9 +1,8 @@
 import { prepareBotFile } from "@kriyabot/attachments/bot-files"
 import { recentAttachments } from "@kriyabot/attachments/content"
+import { prepareView } from "@kriyabot/attachments/html-view"
 import { formatBytes } from "@kriyabot/attachments/kinds"
 import { loadAttachments } from "@kriyabot/attachments/load"
-import { putPage } from "@kriyabot/attachments/page-store"
-import { preparePage } from "@kriyabot/attachments/pages"
 import { attachmentKey, headAttachment, putAttachment } from "@kriyabot/attachments/store"
 import { attachmentCaps } from "@kriyabot/attachments/support"
 import { threadFiles, workspaceFiles, workspacePrompt } from "@kriyabot/attachments/workspace"
@@ -114,9 +113,9 @@ import {
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import type { CardDecision, EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
 import { MAX_MESSAGE_LENGTH } from "@kriyabot/protocol/event-log"
+import { HtmlView } from "@kriyabot/protocol/html-view"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { type InboxItem, MarkSeenInput } from "@kriyabot/protocol/inbox"
-import { PageRef } from "@kriyabot/protocol/pages"
 import {
   type Routine,
   RoutineIdInput,
@@ -170,7 +169,14 @@ import {
 } from "@kriyabot/routines/watch"
 import { decide } from "@kriyabot/rules/decide"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isArrayBuffer, isInteger, isString, isUndefined } from "@kriyabot/shared/guards"
+import {
+  hasKey,
+  isArrayBuffer,
+  isInteger,
+  isObject,
+  isString,
+  isUndefined,
+} from "@kriyabot/shared/guards"
 import { SKILL_WRITING_GUIDE } from "@kriyabot/skills/bundled-skills"
 import { type SkillDoc, toSkillMd } from "@kriyabot/skills/skill-md"
 import { skillIndex } from "@kriyabot/skills/skill-prompt"
@@ -179,7 +185,7 @@ import {
   MEMORY_FILE,
   SKILL_READ,
   FILE_CREATE,
-  PAGE_PUBLISH,
+  RENDER_HTML,
   SKILL_SAVE,
   BOT_HOPS_MAX,
   messageBotTool,
@@ -275,11 +281,25 @@ function withTagHint(
   return history.with(last, { ...asked, text: [asked.text, hint].filter(Boolean).join("\n\n") })
 }
 
-/** A `tool_end` event's `pages` cell → its references (none when empty or unreadable). */
-function storedPages(cell: string | null): PageRef[] {
+/**
+ * A call's input as the event log keeps it. `render_html`'s HTML is kept once, as the view on its
+ * `tool_end`, so the start records only its size.
+ */
+function loggedInput(name: string, input: unknown): unknown {
+  if (name !== RENDER_HTML.name || !isObject(input) || !hasKey(input, "html")) return input
+
+  const html = isString(input.html) ? input.html : ""
+
+  return { ...input, html: `(${formatBytes(new TextEncoder().encode(html).byteLength)} of HTML)` }
+}
+
+/** A `tool_end` event's `view` cell → the view (none when empty or unreadable). */
+function storedViews(cell: string | null): HtmlView[] {
   if (!cell) return []
 
-  return PageRef.array().safeParse(JSON.parse(cell)).data ?? []
+  const view = HtmlView.safeParse(JSON.parse(cell))
+
+  return view.success ? [view.data] : []
 }
 
 /** A `queued.attachments` cell → its references (none when empty or unreadable). */
@@ -969,14 +989,14 @@ export class BotAgent extends Agent<Env> {
    * bot last spoke. Runs in the room's chat here as a normal turn, so asks open approval cards the
    * room page shows, and returns the reply; null when that chat is busy or this message already ran.
    * `attachments` are the room's files this bot has not seen; each is checked against R2 again.
-   * The answer carries the files the bot shared and the pages it published in that turn.
+   * The answer carries the files the bot shared and the views it rendered in that turn.
    */
   async roomMessage(
     room: { id: number; name: string },
     text: string,
     clientId: string,
     attachments: readonly AttachmentRef[] = [],
-  ): Promise<{ text: string; files: AttachmentRef[]; pages: PageRef[] } | null> {
+  ): Promise<{ text: string; files: AttachmentRef[]; views: HtmlView[] } | null> {
     const files = await this.storedAttachments(attachments)
     const threadId = this.roomThread(room)
 
@@ -999,22 +1019,22 @@ export class BotAgent extends Agent<Env> {
   }
 
   /**
-   * Files (`file_create`) and pages (`page_publish`) the thread's latest turn shared, for the room
+   * Files (`file_create`) and views (`render_html`) the thread's latest turn shared, for the room
    * log.
    */
-  private latestTurnShares(threadId: number): { files: AttachmentRef[]; pages: PageRef[] } {
-    const rows = this.sql<{ files: string | null; pages: string | null }>`
-      SELECT json_extract(payload, '$.files') AS files, json_extract(payload, '$.pages') AS pages
+  private latestTurnShares(threadId: number): { files: AttachmentRef[]; views: HtmlView[] } {
+    const rows = this.sql<{ files: string | null; view: string | null }>`
+      SELECT json_extract(payload, '$.files') AS files, json_extract(payload, '$.view') AS view
       FROM events
       WHERE thread_id = ${threadId} AND type = 'tool_end'
         AND turn_id = (SELECT MAX(turn_id) FROM events WHERE thread_id = ${threadId})
         AND (json_extract(payload, '$.files') IS NOT NULL
-          OR json_extract(payload, '$.pages') IS NOT NULL)
+          OR json_extract(payload, '$.view') IS NOT NULL)
       ORDER BY seq`
 
     return {
       files: rows.flatMap((row) => queuedAttachments(row.files)),
-      pages: rows.flatMap((row) => storedPages(row.pages)),
+      views: rows.flatMap((row) => storedViews(row.view)),
     }
   }
 
@@ -1463,25 +1483,20 @@ export class BotAgent extends Agent<Env> {
   }
 
   /**
-   * Every file and page id this bot's chats, queue, shared files and published pages refer to (DO
-   * RPC for the upload sweep).
+   * Every file id this bot's chats, queue and shared files refer to (DO RPC for the upload sweep).
    */
   attachmentIds(): string[] {
     const rows = this.sql<{ attachments: string }>`
       SELECT attachments FROM messages WHERE attachments IS NOT NULL
       UNION ALL SELECT attachments FROM queued WHERE attachments IS NOT NULL`
-    // Files the bot shared and pages it published live on their tool_end events.
-    const shared = this.sql<{ files: string | null; pages: string | null }>`
-      SELECT json_extract(payload, '$.files') AS files, json_extract(payload, '$.pages') AS pages
+    // Files the bot shared live on their tool_end events.
+    const shared = this.sql<{ files: string }>`
+      SELECT json_extract(payload, '$.files') AS files
       FROM events
-      WHERE type = 'tool_end' AND (json_extract(payload, '$.files') IS NOT NULL
-        OR json_extract(payload, '$.pages') IS NOT NULL)`
+      WHERE type = 'tool_end' AND json_extract(payload, '$.files') IS NOT NULL`
     const files = [...rows.map((row) => row.attachments), ...shared.map((row) => row.files)]
 
-    return [
-      ...files.flatMap((cell) => queuedAttachments(cell).map((ref) => ref.id)),
-      ...shared.flatMap((row) => storedPages(row.pages).map((ref) => ref.id)),
-    ]
+    return files.flatMap((cell) => queuedAttachments(cell).map((ref) => ref.id))
   }
 
   /**
@@ -2356,17 +2371,15 @@ export class BotAgent extends Agent<Env> {
       }
     }
 
-    if (def.name === PAGE_PUBLISH.name) {
-      const prepared = preparePage(call.input)
+    if (def.name === RENDER_HTML.name) {
+      const prepared = prepareView(call.input)
 
       if ("error" in prepared) return { ok: false, output: prepared.error }
 
-      const ref = await putPage(this.env.BLOBS, turn.userId, prepared.page)
-
       return {
         ok: true,
-        output: `Published "${ref.title}" (${formatBytes(ref.size)}); the user sees it in the chat under this call and can open it full size.`,
-        pages: [ref],
+        output: `Showing "${prepared.view.title}" to the user in the chat, under this call.`,
+        view: prepared.view,
       }
     }
 
@@ -2394,7 +2407,7 @@ export class BotAgent extends Agent<Env> {
       type: "tool_start",
       callId: call.callId,
       name: call.name,
-      input: call.input,
+      input: loggedInput(call.name, call.input),
     })
 
     const finish = (outcome: ToolCallOutcome): ToolCallOutcome => {
@@ -2404,7 +2417,7 @@ export class BotAgent extends Agent<Env> {
         output: outcome.output,
         ok: outcome.ok,
         ...(outcome.files?.length ? { files: outcome.files } : {}),
-        ...(outcome.pages?.length ? { pages: outcome.pages } : {}),
+        ...(outcome.view ? { view: outcome.view } : {}),
       })
 
       return outcome
@@ -2660,7 +2673,7 @@ export class BotAgent extends Agent<Env> {
         USER_MEMORY_WRITE,
         ROUTINE_PROPOSE,
         FILE_CREATE,
-        PAGE_PUBLISH,
+        RENDER_HTML,
         ...(karta ? KARTA_TOOLS : []),
         ...(karta && (role === "owner" || role === "admin") ? KARTA_ADMIN_TOOLS : []),
         ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),

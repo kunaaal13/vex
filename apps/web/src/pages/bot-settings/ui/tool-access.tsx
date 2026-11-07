@@ -66,8 +66,8 @@ const BUILTIN_GROUPS: { actionClass: string; name: string; detail: string; icon:
     icon: FileDown,
   },
   {
-    actionClass: "pages",
-    name: "Pages",
+    actionClass: "views",
+    name: "Views",
     detail: "Show charts, tables and small dashboards in the chat",
     icon: PanelsTopLeft,
   },

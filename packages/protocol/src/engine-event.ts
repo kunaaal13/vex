@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import { AttachmentRef } from "./attachments"
-import { PageRef } from "./pages"
+import { HtmlView } from "./html-view"
 
 /** What every engine (API or CLI) emits during a turn. The `type` values are also event-log types. */
 
@@ -23,8 +23,8 @@ export const ToolEndEvent = z.object({
   ok: z.boolean(),
   /** Files the call shared with the user (`file_create`), stored in R2 like uploads. */
   files: z.array(AttachmentRef).optional(),
-  /** Pages the call published (`page_publish`), shown sandboxed in the chat. */
-  pages: z.array(PageRef).optional(),
+  /** The view the call rendered (`render_html`), shown sandboxed under it. */
+  view: HtmlView.optional(),
 })
 
 export const ApprovalEvent = z.object({

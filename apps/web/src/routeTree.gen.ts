@@ -35,7 +35,6 @@ import { Route as AuthedSettingsRunnersRouteImport } from './routes/_authed/sett
 import { Route as AuthedSettingsSkillsRouteImport } from './routes/_authed/settings/skills'
 import { Route as ApiAttachmentsIdRouteImport } from './routes/api/attachments.$id'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
-import { Route as ApiPagesIdRouteImport } from './routes/api/pages.$id'
 import { Route as AuthedBotsBotIdIndexRouteImport } from './routes/_authed/bots.$botId.index'
 import { Route as AuthedBotsBotIdSettingsRouteImport } from './routes/_authed/bots.$botId.settings'
 import { Route as AuthedBotsBotIdSettingsIndexRouteImport } from './routes/_authed/bots.$botId.settings.index'
@@ -177,11 +176,6 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPagesIdRoute = ApiPagesIdRouteImport.update({
-  id: '/api/pages/$id',
-  path: '/api/pages/$id',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const AuthedBotsBotIdIndexRoute = AuthedBotsBotIdIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -260,7 +254,6 @@ export interface FileRoutesByFullPath {
   '/settings/skills': typeof AuthedSettingsSkillsRoute
   '/api/attachments/$id': typeof ApiAttachmentsIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/pages/$id': typeof ApiPagesIdRoute
   '/settings/': typeof AuthedSettingsIndexRoute
   '/bots/$botId/settings': typeof AuthedBotsBotIdSettingsRouteWithChildren
   '/bots/$botId/': typeof AuthedBotsBotIdIndexRoute
@@ -295,7 +288,6 @@ export interface FileRoutesByTo {
   '/settings/skills': typeof AuthedSettingsSkillsRoute
   '/api/attachments/$id': typeof ApiAttachmentsIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/pages/$id': typeof ApiPagesIdRoute
   '/settings': typeof AuthedSettingsIndexRoute
   '/bots/$botId': typeof AuthedBotsBotIdIndexRoute
   '/bots/$botId/settings/engine': typeof AuthedBotsBotIdSettingsEngineRoute
@@ -333,7 +325,6 @@ export interface FileRoutesById {
   '/_authed/settings/skills': typeof AuthedSettingsSkillsRoute
   '/api/attachments/$id': typeof ApiAttachmentsIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/pages/$id': typeof ApiPagesIdRoute
   '/_authed/settings/': typeof AuthedSettingsIndexRoute
   '/_authed/bots/$botId/settings': typeof AuthedBotsBotIdSettingsRouteWithChildren
   '/_authed/bots/$botId/': typeof AuthedBotsBotIdIndexRoute
@@ -372,7 +363,6 @@ export interface FileRouteTypes {
     | '/settings/skills'
     | '/api/attachments/$id'
     | '/api/auth/$'
-    | '/api/pages/$id'
     | '/settings/'
     | '/bots/$botId/settings'
     | '/bots/$botId/'
@@ -407,7 +397,6 @@ export interface FileRouteTypes {
     | '/settings/skills'
     | '/api/attachments/$id'
     | '/api/auth/$'
-    | '/api/pages/$id'
     | '/settings'
     | '/bots/$botId'
     | '/bots/$botId/settings/engine'
@@ -444,7 +433,6 @@ export interface FileRouteTypes {
     | '/_authed/settings/skills'
     | '/api/attachments/$id'
     | '/api/auth/$'
-    | '/api/pages/$id'
     | '/_authed/settings/'
     | '/_authed/bots/$botId/settings'
     | '/_authed/bots/$botId/'
@@ -466,7 +454,6 @@ export interface RootRouteChildren {
   ApiSiteFaviconRoute: typeof ApiSiteFaviconRoute
   ApiTranscribeRoute: typeof ApiTranscribeRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
-  ApiPagesIdRoute: typeof ApiPagesIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -653,13 +640,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/pages/$id': {
-      id: '/api/pages/$id'
-      path: '/api/pages/$id'
-      fullPath: '/api/pages/$id'
-      preLoaderRoute: typeof ApiPagesIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/_authed/bots/$botId/': {
       id: '/_authed/bots/$botId/'
       path: '/'
@@ -839,7 +819,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSiteFaviconRoute: ApiSiteFaviconRoute,
   ApiTranscribeRoute: ApiTranscribeRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
-  ApiPagesIdRoute: ApiPagesIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

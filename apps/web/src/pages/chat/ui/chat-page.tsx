@@ -21,12 +21,7 @@ import {
   useState,
 } from "react"
 
-import {
-  MessageAttachments,
-  PendingFiles,
-  PublishedPages,
-  useAttachments,
-} from "@/features/attachments"
+import { HtmlViews, MessageAttachments, PendingFiles, useAttachments } from "@/features/attachments"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
 import { useHub } from "@/shared/api/hub"
@@ -496,10 +491,16 @@ function Conversation({
       })),
     // Pages a bot published show, sandboxed, right under the call too.
     ...toolCalls
-      .filter((call) => call.pages.length > 0)
+      .filter((call) => call.view !== null)
       .map((call) => ({
         seq: call.firstSeq + 0.2,
-        node: <PublishedPages key={`g${call.callId}`} pages={call.pages} className="ml-10" />,
+        node: (
+          <HtmlViews
+            key={`g${call.callId}`}
+            views={call.view ? [call.view] : []}
+            className="ml-10"
+          />
+        ),
       })),
     ...turnTimes.map((time) => ({
       seq: time.lastSeq + 0.4,

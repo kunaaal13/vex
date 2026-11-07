@@ -1,0 +1,219 @@
+import type { ViewAppearance } from "@kriyabot/protocol/html-view"
+
+/**
+ * The frame every `render_html` view is shown in: its content security policy, Kriya's colours
+ * and fonts as CSS variables on `:root`, a base sheet that puts the view straight on the chat
+ * background and gives plain elements the chat's look, Chart.js defaults to match, and a small
+ * script that reports the view's height to the chat, takes light/dark switches from it, and hands
+ * link clicks up (a sandboxed frame cannot open them). Pure and browser-safe; the view's own
+ * styles come later in the document, so they win over all of it.
+ */
+
+/** The one outside host a view may load scripts, styles and fonts from (chart libraries). */
+export const VIEW_CDN = "https://cdn.jsdelivr.net"
+
+/** Colours a view reads, per appearance. `--chart-1` is Kriya's accent. */
+const COLORS = {
+  light: {
+    "--background": "#ffffff",
+    "--foreground": "#0d0d0d",
+    "--muted": "rgb(13 13 13 / 0.04)",
+    "--muted-foreground": "rgb(13 13 13 / 0.6)",
+    "--card": "#ffffff",
+    "--card-foreground": "#0d0d0d",
+    "--popover": "#ffffff",
+    "--popover-foreground": "#0d0d0d",
+    "--secondary": "rgb(13 13 13 / 0.03)",
+    "--secondary-foreground": "#0d0d0d",
+    "--border": "rgb(13 13 13 / 0.09)",
+    "--ring": "#c74614",
+    "--primary": "#0d0d0d",
+    "--primary-foreground": "#ffffff",
+    "--accent": "#c74614",
+    "--accent-foreground": "#ffffff",
+    "--accent-surface": "#faefea",
+    "--accent-surface-foreground": "#9c3610",
+    "--destructive": "#e02e2a",
+    "--destructive-foreground": "#ffffff",
+    "--destructive-surface": "#fdecec",
+    "--warning": "#a14a04",
+    "--warning-foreground": "#ffffff",
+    "--warning-surface": "#fdf3e6",
+    "--success": "#047a32",
+    "--success-foreground": "#ffffff",
+    "--info": "#1d4ed8",
+    "--info-foreground": "#ffffff",
+    "--code-background": "rgb(13 13 13 / 0.03)",
+    "--code-foreground": "#0d0d0d",
+    "--chart-1": "#c74614",
+    "--chart-2": "#0d9488",
+    "--chart-3": "#2563eb",
+    "--chart-4": "#9333ea",
+    "--chart-5": "#e11d48",
+    "--chart-6": "#65a30d",
+  },
+  dark: {
+    "--background": "#111111",
+    "--foreground": "#fcfcfc",
+    "--muted": "rgb(252 252 252 / 0.04)",
+    "--muted-foreground": "rgb(252 252 252 / 0.58)",
+    "--card": "#161616",
+    "--card-foreground": "#fcfcfc",
+    "--popover": "#171717",
+    "--popover-foreground": "#fcfcfc",
+    "--secondary": "rgb(252 252 252 / 0.03)",
+    "--secondary-foreground": "#fcfcfc",
+    "--border": "rgb(252 252 252 / 0.09)",
+    "--ring": "#f58056",
+    "--primary": "#fcfcfc",
+    "--primary-foreground": "#111111",
+    "--accent": "#f2612d",
+    "--accent-foreground": "#111111",
+    "--accent-surface": "#230e06",
+    "--accent-surface-foreground": "#f58056",
+    "--destructive": "#f05a56",
+    "--destructive-foreground": "#111111",
+    "--destructive-surface": "#2a0d0c",
+    "--warning": "#f5b44a",
+    "--warning-foreground": "#111111",
+    "--warning-surface": "#2a1d06",
+    "--success": "#34c46a",
+    "--success-foreground": "#111111",
+    "--info": "#60a5fa",
+    "--info-foreground": "#111111",
+    "--code-background": "rgb(252 252 252 / 0.04)",
+    "--code-foreground": "#fcfcfc",
+    "--chart-1": "#f2612d",
+    "--chart-2": "#2dd4bf",
+    "--chart-3": "#60a5fa",
+    "--chart-4": "#c084fc",
+    "--chart-5": "#fb7185",
+    "--chart-6": "#a3e635",
+  },
+} as const
+
+/** The same faces the chat uses, from the one CDN views may load from. */
+const FONT_SHEETS = [
+  `${VIEW_CDN}/npm/@fontsource-variable/geist@5.3.0/index.css`,
+  `${VIEW_CDN}/npm/@fontsource-variable/jetbrains-mono@5.3.0/index.css`,
+]
+
+const SHARED =
+  '--radius:0.625rem;--font-sans:"Geist Variable",ui-sans-serif,system-ui,sans-serif;--font-mono:"JetBrains Mono Variable",ui-monospace,Menlo,monospace;'
+
+const declarations = (appearance: keyof typeof COLORS) =>
+  `color-scheme:${appearance};${Object.entries(COLORS[appearance])
+    .map(([name, value]) => `${name}:${value};`)
+    .join("")}`
+
+/**
+ * The policy every view runs under, as a `<meta>` (the frame's `sandbox="allow-scripts"` without
+ * `allow-same-origin` already gives it an opaque origin, away from the app's cookies, storage and
+ * DOM). It may run its own inline script and style and load from `VIEW_CDN`; it may not fetch,
+ * submit forms or load outside images (no beacons).
+ */
+export const VIEW_CSP = [
+  "default-src 'none'",
+  `script-src 'unsafe-inline' ${VIEW_CDN}`,
+  `style-src 'unsafe-inline' ${VIEW_CDN}`,
+  `font-src data: ${VIEW_CDN}`,
+  "img-src data: blob:",
+  "media-src data: blob:",
+  "connect-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+].join("; ")
+
+/** The attribute that forces light or dark; without it the OS decides. */
+const THEME_ATTRIBUTE = "data-kriya-theme"
+
+/**
+ * The 8px gutter leaves room for focus rings and shadows at the frame's edge. Element defaults sit
+ * in `:where()` (no specificity), so any rule the view writes wins; they give a view that styles
+ * little the chat's compact type scale, tables and controls.
+ */
+const BASE_CSS =
+  "html{box-sizing:border-box;padding:8px;background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none;font-variant-numeric:tabular-nums}" +
+  "html::-webkit-scrollbar{display:none}*,*::before,*::after{box-sizing:inherit}body{margin:0}" +
+  ":where(h1,h2,h3,h4){margin:0 0 8px;font-weight:600;line-height:1.3;letter-spacing:-0.01em;text-wrap:balance}" +
+  ":where(h1){font-size:18px}:where(h2){font-size:15px}:where(h3,h4){font-size:13px}" +
+  ":where(p,ul,ol){margin:0 0 10px}:where(small,figcaption,caption){color:var(--muted-foreground);font-size:12px}" +
+  ":where(a){color:var(--accent);text-decoration:underline;text-underline-offset:2px;text-decoration-color:color-mix(in srgb,currentColor 40%,transparent)}" +
+  ":where(hr){border:0;border-top:1px solid var(--border);margin:16px 0}" +
+  ":where(table){width:100%;border-collapse:collapse;font-size:12px}" +
+  ":where(th){text-align:left;font-weight:500;color:var(--muted-foreground)}" +
+  ":where(th,td){padding:6px 8px;border-bottom:1px solid var(--border)}:where(td){font-variant-numeric:tabular-nums}" +
+  ":where(button,select,input){font:inherit;font-size:12px;color:inherit}" +
+  ":where(button){height:28px;padding:0 10px;border:1px solid var(--border);border-radius:calc(var(--radius) - 2px);background:var(--secondary);cursor:pointer}" +
+  ":where(button:hover){background:var(--muted)}:where(button[aria-pressed=true],button[aria-selected=true]){background:var(--accent-surface);color:var(--accent-surface-foreground);border-color:transparent}" +
+  ":where(details>summary){cursor:pointer;color:var(--muted-foreground);font-size:12px}" +
+  ":where(canvas,svg,img){max-width:100%}" +
+  "code,kbd,pre,samp{font-family:var(--font-mono);font-size:12px}" +
+  ":where(pre){background:var(--code-background);padding:12px;border-radius:var(--radius);overflow:auto}" +
+  ":where(:focus-visible){outline:2px solid var(--ring);outline-offset:-2px}"
+
+const THEME_CSS =
+  `:root{${SHARED}${declarations("light")}}` +
+  `@media (prefers-color-scheme: dark){:root:not([${THEME_ATTRIBUTE}=light]){${declarations("dark")}}}` +
+  `:root[${THEME_ATTRIBUTE}=dark]{${declarations("dark")}}` +
+  BASE_CSS
+
+/**
+ * Chart.js defaults in the chat's look (font, muted ticks, hairline grid, small legend dots,
+ * popover tooltips), applied the moment its UMD build assigns `window.Chart`, before the view's
+ * own script makes a chart. A view that sets its own options still wins.
+ */
+const CHART_DEFAULTS = `var K;try{Object.defineProperty(window,"Chart",{configurable:true,get:function(){return K},set:function(c){K=c;try{var s=getComputedStyle(r),v=function(n){return s.getPropertyValue(n).trim()},d=c.defaults,p=d.plugins;d.font.family=v("--font-sans");d.font.size=12;d.color=v("--muted-foreground");d.borderColor=v("--border");d.maintainAspectRatio=false;d.elements.line.borderWidth=2;d.elements.line.tension=0.3;d.elements.point.radius=0;d.elements.point.hoverRadius=4;d.elements.bar.borderRadius=4;p.legend.labels.usePointStyle=true;p.legend.labels.boxWidth=6;p.legend.labels.boxHeight=6;p.legend.align="start";var t=p.tooltip;t.backgroundColor=v("--popover");t.titleColor=v("--foreground");t.bodyColor=v("--foreground");t.borderColor=v("--border");t.borderWidth=1;t.padding=8;t.cornerRadius=6;t.usePointStyle=true;t.boxWidth=6;t.boxHeight=6}catch(e){}}})}catch(e){}`
+
+/**
+ * Sets the chat's appearance before paint, then listens for switches; posts the view's height on
+ * every resize and turns http(s) link clicks into requests to the chat.
+ */
+const frameScript = (appearance: ViewAppearance) =>
+  `(function(){var r=document.documentElement;function set(t){if(t==="light"||t==="dark")r.setAttribute(${JSON.stringify(THEME_ATTRIBUTE)},t)}set(${JSON.stringify(appearance)});${CHART_DEFAULTS};if(window.parent===window)return;var P=window.parent;window.addEventListener("message",function(e){var d=e.data;if(e.source===P&&d&&d.kriya==="theme")set(d.appearance)});var h=0,z=function(){var v=Math.ceil(r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height);if(v===h||v<=0)return;h=v;P.postMessage({kriya:"size",height:v},"*")};if(window.ResizeObserver){var o=new ResizeObserver(z);o.observe(r);document.addEventListener("DOMContentLoaded",function(){if(document.body)o.observe(document.body)})}document.addEventListener("DOMContentLoaded",z);window.addEventListener("load",z);document.addEventListener("click",function(e){var l=e.target&&e.target.closest?e.target.closest("a[href]"):null,u;if(!l||!e.isTrusted)return;try{u=new URL(l.getAttribute("href"),document.baseURI)}catch(x){return}if(!/^https?:$/.test(u.protocol))return;e.preventDefault();P.postMessage({kriya:"link",url:u.href},"*")},true)})();`
+
+/** The frame's head markup: policy first, so it covers everything after it. */
+const frameMarkup = (appearance: ViewAppearance) =>
+  [
+    `<meta http-equiv="Content-Security-Policy" content="${VIEW_CSP}">`,
+    ...FONT_SHEETS.map((href) => `<link rel="stylesheet" href="${href}">`),
+    `<style id="kriya-frame">${THEME_CSS}</style>`,
+    `<script>${frameScript(appearance)}</script>`,
+  ].join("")
+
+/**
+ * Blanks comments and raw-text elements (script, style, textarea, title …) without moving any
+ * offsets, so a `<head>` written inside one is never taken for the real one.
+ */
+const blankInert = (html: string) =>
+  html.replace(
+    /<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title|xmp|iframe|noembed|noframes|noscript|template)\b[\s\S]*?(?:<\/\1\s*>|$)/gi,
+    (match) => " ".repeat(match.length),
+  )
+
+/** Where the frame goes: just inside `<head>`, else inside `<html>`, else after the doctype. */
+function insertAt(html: string): number {
+  const scan = blankInert(html)
+
+  for (const pattern of [/<head(?:\s[^>]*)?>/i, /<html(?:\s[^>]*)?>/i, /<!doctype[^>]*>/i]) {
+    const found = pattern.exec(scan)
+
+    if (found) return found.index + found[0].length
+  }
+
+  return 0
+}
+
+/**
+ * A view's HTML with Kriya's frame (policy, theme in `appearance`, base sheet, Chart.js defaults,
+ * height and link script) put at the top of its head, ready for an iframe's `srcdoc`.
+ */
+export function frameView(html: string, appearance: ViewAppearance): string {
+  const at = insertAt(html)
+  const charset = /<meta\s[^>]*charset/i.test(html.slice(0, 4096)) ? "" : '<meta charset="utf-8">'
+  const viewport = /<meta\s[^>]*name\s*=\s*["']?viewport/i.test(html)
+    ? ""
+    : '<meta name="viewport" content="width=device-width, initial-scale=1">'
+
+  return `${html.slice(0, at)}${charset}${viewport}${frameMarkup(appearance)}${html.slice(at)}`
+}

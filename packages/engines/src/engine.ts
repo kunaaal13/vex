@@ -1,7 +1,7 @@
 import type { LoadedAttachment } from "@kriyabot/attachments/content"
 import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
-import type { PageRef } from "@kriyabot/protocol/pages"
+import type { HtmlView } from "@kriyabot/protocol/html-view"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import type { TurnInput } from "@kriyabot/protocol/turn-input"
 
@@ -13,14 +13,14 @@ export interface ToolCallRequest {
 }
 
 /**
- * What the model sees back from a tool call; `files` are ones it shared with the user and `pages`
- * the HTML pages it published.
+ * What the model sees back from a tool call; `files` are ones it shared with the user and `view`
+ * the HTML view it rendered.
  */
 export interface ToolCallOutcome {
   ok: boolean
   output: string
   files?: AttachmentRef[]
-  pages?: PageRef[]
+  view?: HtmlView
 }
 
 /** One turn asked of an engine. */

@@ -1,8 +1,8 @@
 import { z } from "zod"
 
 import { AttachmentRef, AttachmentRefs } from "./attachments"
+import { HtmlView } from "./html-view"
 import { BotId } from "./hub-socket"
-import { PageRef } from "./pages"
 
 /**
  * Rooms: one chat shared by the user and several of their bots. The roster lives in the UserHub;
@@ -51,8 +51,8 @@ export const RoomMessage = z.object({
   failed: z.boolean(),
   /** Files the user attached, or a bot shared with `file_create`. */
   attachments: z.array(AttachmentRef),
-  /** Pages a bot published with `page_publish` (user lines have none). */
-  pages: z.array(PageRef),
+  /** Views a bot rendered with `render_html` (user lines have none). */
+  views: z.array(HtmlView),
 })
 
 export type RoomMessage = z.infer<typeof RoomMessage>

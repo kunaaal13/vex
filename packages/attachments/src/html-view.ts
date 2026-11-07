@@ -1,0 +1,86 @@
+import { type HtmlView, MAX_VIEW_BYTES, MAX_VIEW_TITLE } from "@kriyabot/protocol/html-view"
+import { errorMessage } from "@kriyabot/shared/errors"
+import { hasKey, isObject, isString } from "@kriyabot/shared/guards"
+import { parse } from "acorn"
+
+import { formatBytes } from "./kinds"
+import { VIEW_CDN } from "./view-frame"
+
+/** Views bots render with `render_html`: checking one before it goes on the chat. Pure. */
+
+const field = (input: unknown, key: string): string =>
+  isObject(input) && hasKey(input, key) && isString(input[key]) ? input[key] : ""
+
+/** A C0 control character or DEL, which a title shown in the chat must not carry. */
+const isControl = (char: string): boolean => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127
+
+/** Control characters out, whitespace runs folded, at most `MAX_VIEW_TITLE` characters. */
+function cleanTitle(value: string): string {
+  return Array.from(value, (char) => (isControl(char) ? " " : char))
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_VIEW_TITLE)
+}
+
+/** Inline `<script>` blocks that hold JavaScript (no `src`, no JSON or template type). */
+const INLINE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi
+
+/** Script types the browser runs; anything else (JSON, templates) is data. */
+const isJavaScript = (attributes: string) => {
+  const type = /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attributes)?.[1]?.toLowerCase()
+
+  return !type || type === "module" || type.endsWith("javascript")
+}
+
+/**
+ * Why the view's inline script would not run, or null. A syntax error leaves a blank chart in the
+ * chat with nothing telling the bot, so it is refused here with the line and column to fix.
+ */
+function scriptError(html: string): string | null {
+  const scripts = [...html.matchAll(INLINE_SCRIPT)].filter(
+    ([, attributes = ""]) => !/\bsrc\s*=/i.test(attributes) && isJavaScript(attributes),
+  )
+
+  for (const [index, [, attributes = "", code = ""]] of scripts.entries()) {
+    try {
+      parse(code, {
+        ecmaVersion: "latest",
+        sourceType: /\btype\s*=\s*["']?module/i.test(attributes) ? "module" : "script",
+      })
+    } catch (cause) {
+      return `Inline script ${index + 1} of ${scripts.length} has a syntax error and would not run: ${errorMessage(cause, "unreadable")}. Line and column count from the start of that script. Fix it and publish again.`
+    }
+  }
+
+  return null
+}
+
+/**
+ * A `render_html` call's input → the view to show, or why it cannot be. The title is required and
+ * cleaned; the HTML must be non-empty, at most `MAX_VIEW_BYTES` as UTF-8, and its inline scripts
+ * must parse.
+ */
+export function prepareView(input: unknown): { view: HtmlView } | { error: string } {
+  const title = cleanTitle(field(input, "title"))
+
+  if (!title) return { error: "Give the view a title." }
+
+  const html = field(input, "html")
+
+  if (!html.trim()) return { error: "The view is empty: pass the whole HTML document in html." }
+
+  const bytes = new TextEncoder().encode(html).byteLength
+
+  if (bytes > MAX_VIEW_BYTES) {
+    return {
+      error: `The view is ${formatBytes(bytes)}; the limit is ${formatBytes(MAX_VIEW_BYTES)}. Load chart libraries from ${VIEW_CDN} instead of inlining them, and trim the data.`,
+    }
+  }
+
+  const broken = scriptError(html)
+
+  if (broken) return { error: broken }
+
+  return { view: { title, html } }
+}

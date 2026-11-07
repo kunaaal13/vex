@@ -172,23 +172,25 @@ export const FILE_CREATE: ToolDef = {
 }
 
 /**
- * Shows the user a self-contained HTML page (chart, table, small dashboard) in the chat. Stored
- * in R2 and served only sandboxed (`PAGE_CSP` in `@kriyabot/attachments/pages`).
+ * Shows the user a self-contained HTML view (chart, table, small dashboard) in the chat. The HTML
+ * lives on the call's `tool_end` event and is shown only sandboxed (`frameView` in
+ * `@kriyabot/attachments/view-frame`).
  */
-export const PAGE_PUBLISH: ToolDef = {
-  name: "page_publish",
+export const RENDER_HTML: ToolDef = {
+  name: "render_html",
   description: [
-    "Show the user a chart, table or small dashboard as a web page inside your reply, under this call. Mention it in your reply.",
-    "Pass one self-contained HTML document: inline its CSS, script and data. Scripts, styles and fonts may also load from https://cdn.jsdelivr.net (Chart.js, D3). The page cannot fetch URLs, load outside images or submit forms; http(s) links open in a new tab. At most 500 KB.",
-    "Layout: the page sits straight on the chat background at reply width (about 720 px on desktop, 360 px on phones). Leave html, body and the outer element without a background, card, border, side padding or title banner: the reply already says what it is. Kriya adds an 8 px gutter. Use fluid widths. A box that needs its own background gets 16 px padding and var(--radius) corners. Give charts a fixed pixel height. Let content set the page height: no vh units, no height:100% on html or body.",
-    "Theme: Kriya puts its light and dark colours on :root and switches them with the chat, so use these variables, never fixed colours: --background, --foreground, --muted, --muted-foreground, --card, --border, --primary, --accent, --destructive, --warning, --success, --info, --code-background (each -foreground is the text on a fill of that colour; accent, destructive and warning have a pale -surface), --chart-1 to --chart-6 for series, --radius, --font-sans, --font-mono. Text, font and background are already set. For Chart.js, read the colours with getComputedStyle(document.documentElement).",
+    "Show the user a finished chart, table or small dashboard inline in this chat, under this call. Keep your reply to what the view does not already show.",
+    "Pass one self-contained HTML document: inline its CSS, script and data. Scripts, styles and fonts may also load from https://cdn.jsdelivr.net (Chart.js, D3). The view cannot fetch URLs, load outside images or submit forms; http(s) links open in a new tab. At most 500 KB; inline scripts must parse.",
+    "Layout: the view sits straight on the chat background at reply width (about 720 px on desktop, 360 px on phones). Leave html, body and the outer element without a background, card, border, side padding or title banner. Kriya adds an 8 px gutter. Use fluid widths. A box that needs its own background gets 16 px padding and var(--radius) corners. Give charts a fixed pixel height (180 to 280 px). Let content set the height: no vh units, no height:100% on html or body.",
+    'Design: match the chat\'s quiet, compact look. Body text is 13 px; labels, legends, axes and notes 12 px in --muted-foreground; a key figure at most 20 px, weight 600. Plain h1-h3, p, table, button, details and small elements already have that look, so style them sparingly. Buttons are 28 px tall; mark the active one with aria-pressed="true". Use one accent series colour and the muted text colour for the rest of the chrome; no gradients, heavy shadows or emoji.',
+    'Theme: Kriya puts its light and dark colours on :root and switches them with the chat, so use these variables, never fixed colours: --background, --foreground, --muted, --muted-foreground, --card, --border, --primary, --accent, --destructive, --warning, --success, --info, --code-background (each -foreground is the text on a fill of that colour; accent, destructive and warning have a pale -surface), --chart-1 to --chart-6 for series, --radius, --font-sans, --font-mono. Chart.js already defaults to the chat\'s font, colours, small legend and tooltips; read series colours with getComputedStyle(document.documentElement).getPropertyValue("--chart-1").',
   ].join(" "),
   inputSchema: {
     type: "object",
     properties: {
       title: {
         type: "string",
-        description: "Short name for the page, read by screen readers, e.g. Q3 revenue",
+        description: "Short name for the view, read by screen readers, e.g. Q3 revenue",
       },
       html: { type: "string", description: "The whole HTML document, from <!doctype html> on" },
     },
@@ -196,7 +198,7 @@ export const PAGE_PUBLISH: ToolDef = {
     additionalProperties: false,
   },
   effect: "write",
-  actionClass: "pages",
+  actionClass: "views",
   defaultMode: "allow",
   origin: { kind: "builtin" },
 }

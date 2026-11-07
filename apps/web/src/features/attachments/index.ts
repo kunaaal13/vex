@@ -1,6 +1,6 @@
 /**
  * Attaching files to chat and room messages: the composer hook, its chips, a message's file list,
- * and the sandboxed pages bots publish.
+ * and the sandboxed views bots render.
  */
 export { attachmentUrl } from "./model/attachment-url"
 export {
@@ -12,4 +12,4 @@ export {
 export { AttachmentChip } from "./ui/attachment-chip"
 export { MessageAttachments } from "./ui/message-attachments"
 export { PendingFiles } from "./ui/pending-files"
-export { PublishedPages } from "./ui/published-pages"
+export { HtmlViews } from "./ui/html-views"

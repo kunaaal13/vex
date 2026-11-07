@@ -1,10 +1,10 @@
-import type { PageAppearance } from "@kriyabot/protocol/pages"
+import type { ViewAppearance } from "@kriyabot/protocol/html-view"
 import { useSyncExternalStore } from "react"
 
 const DARK_QUERY = "(prefers-color-scheme: dark)"
 
 /** Light or dark as the app shows it now: `.light`/`.dark` on <html> win, else the OS. */
-function readAppearance(): PageAppearance {
+function readAppearance(): ViewAppearance {
   const root = document.documentElement
 
   if (root.classList.contains("dark")) return "dark"
@@ -15,7 +15,7 @@ function readAppearance(): PageAppearance {
 }
 
 /** Whether the app is showing light or dark right now, updating on a theme or OS switch. */
-export function useAppearance(): PageAppearance {
+export function useAppearance(): ViewAppearance {
   return useSyncExternalStore(
     (onChange) => {
       const list = window.matchMedia(DARK_QUERY)
