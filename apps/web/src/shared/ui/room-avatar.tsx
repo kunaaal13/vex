@@ -53,8 +53,7 @@ export function RoomAvatar({
   }
 
   const face = Math.round(size * FACE)
-  const ring = Math.max(1.5, size / 16)
-  const badge = Math.max(14, Math.round(size * 0.44))
+  const chip = Math.round(size * 0.4)
 
   return (
     <span className={box} style={{ width: size, height: size }} aria-hidden="true">
@@ -77,14 +76,10 @@ export function RoomAvatar({
         )
       })}
       {extra > 0 ? (
+        // The diagonal leaves the top-right corner free: the count sits there, inside the square.
         <span
-          className="absolute -right-1 -bottom-1 grid place-items-center rounded-full bg-secondary px-1 leading-none font-semibold text-foreground tabular-nums"
-          style={{
-            height: badge,
-            minWidth: badge,
-            fontSize: Math.max(9, Math.round(badge * 0.5)),
-            boxShadow: `0 0 0 ${ring}px rgb(0 0 0 / 0.35)`,
-          }}
+          className="absolute top-0 right-0 grid place-items-center rounded-full bg-foreground/10 leading-none font-semibold text-muted-foreground tabular-nums"
+          style={{ width: chip, height: chip, fontSize: Math.max(8, Math.round(chip * 0.48)) }}
         >
           +{extra}
         </span>
