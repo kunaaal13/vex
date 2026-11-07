@@ -203,6 +203,15 @@ Each CLI engine is the unmodified vendor CLI, driven over ACP by the runner (§9
    - Owners and admins mint codes with `POST /api/invites` (`{ email? }` → `{ code }`).
 5. Quota middleware checks `quotas` and `usage_day` before each turn and before waking a sandbox. Over the limit, the user gets a "limit reached" card.
 
+### MCP server
+
+Kriyabot is itself an MCP server at `/mcp`, so MCP clients (Claude Code, Cursor, …) can use the user's bots.
+
+- **Sign-in:** the Worker's default export is `@cloudflare/workers-oauth-provider` (`OAuthProvider`, made on the first request because its resource is `${BETTER_AUTH_URL}/mcp`). It serves discovery, dynamic client registration (`/oauth/register`) and tokens (`/oauth/token`); grants live hashed in KV (`OAUTH_KV`).
+- **Consent:** `/oauth/authorize` is ours. Not signed in: to `/sign-in?redirect=…` and back. Then the library's `describeConsent` / `beginConsent` render `consentPage` (client name, verified domain or "not verified", where access goes, a warning for local apps, the scopes); Allow runs `approveConsent` and `completeAuthorization` with props `{ userId, client }`.
+- **Scopes:** `kriyabot:read` (bots, rooms, chats, inbox, routines) is required; `kriyabot:act` adds `message_bot`, `message_room`, `answer_card`, `run_routine`, all as the user. Bots still ask before changing anything; their cards wait in the inbox.
+- **Tools:** the stateless `createMcpHandler` (agents SDK) runs `buildMcpServer` with a `KriyabotApi` bound to the token's user (UserHub, BotAgents, RoomAgents). `message_bot` writes in the client's own chat ("MCP · <client>") unless given one, queues if busy, and waits up to 90 s for the reply.
+
 ## 6. Flows
 
 ### Connect a subscription engine
@@ -486,15 +495,15 @@ A routine is skipped while paused, or while its previous run is still going. Rou
 
 ## 14. Extension points
 
-| Want                      | Add                                                                                         |
-| ------------------------- | ------------------------------------------------------------------------------------------- |
-| New CLI engine            | an `engine_profiles` row plus its binary in the image                                       |
-| New API provider          | an `engine_profiles` row (`protocol: ai-sdk`) plus a key                                    |
-| Local runner (Mac/VPS)    | built (§9 Local runner). Next: a packaged binary, more engines (Cursor).                    |
-| Kriyabot as an MCP server | `/mcp` via `workers-oauth-provider` with read/act/manage scopes, reusing gateway operations |
-| Browser                   | built-in tools via Browser Rendering                                                        |
-| Voice                     | a `@kriyabot/voice` package for speech-to-text and text-to-speech; events unchanged         |
-| Self-host                 | a one-click deploy into the user's own Cloudflare account                                   |
+| Want                   | Add                                                                                                                                                                                                                                           |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| New CLI engine         | an `engine_profiles` row plus its binary in the image                                                                                                                                                                                         |
+| New API provider       | an `engine_profiles` row (`protocol: ai-sdk`) plus a key                                                                                                                                                                                      |
+| Local runner (Mac/VPS) | built (§9 Local runner). Next: a packaged binary, more engines (Cursor).                                                                                                                                                                      |
+| Super bot (parked)     | one built-in bot that knows the whole setup and manages it for the user: creates and edits bots, routines, rooms, skills, MCP access and settings through management tools (each change on an approval card). Parked 2026-11-07; build later. |
+| Browser                | built-in tools via Browser Rendering                                                                                                                                                                                                          |
+| Voice                  | a `@kriyabot/voice` package for speech-to-text and text-to-speech; events unchanged                                                                                                                                                           |
+| Self-host              | a one-click deploy into the user's own Cloudflare account                                                                                                                                                                                     |
 
 ## 15. Layout
 
@@ -553,7 +562,7 @@ Each phase ends on its **done** check.
    _Done:_ a Claude-subscription bot edits a file in `/workspace`, survives the sandbox sleeping, and resumes its session.
 4. **Proactive.** Routines (done), Web Push (done), URL watch (done; command watch later), memory tools and pages (done), webhooks (done), check-ins and quiet hours (done), bot-to-bot (done); email parked; quotas and admin parked in cross-cuttings.
    _Done:_ a 9am routine posts a summary and sends a push.
-5. **Extensions.** Local runner (done), rooms (done), browser (done), Kriyabot as an MCP server (parked), light computer.
+5. **Extensions.** Local runner (done), rooms (done), browser (done), Kriyabot as an MCP server (done), light computer.
 
 ## References
 

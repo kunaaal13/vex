@@ -207,6 +207,9 @@ async function sha256(text: string): Promise<string> {
 /** Log events that change what the inbox shows: a turn starting or ending, a card opening or answered. */
 const INBOX_EVENTS = new Set(["user_msg", "approval", "answer", "done", "error"])
 
+/** How long an MCP message waits for the bot's reply before answering "still working". */
+const MCP_WAIT_MS = 90_000
+
 /** How long inbox changes gather before one push to the UserHub. */
 const INBOX_PUSH_MS = 500
 
@@ -983,6 +986,80 @@ export class BotAgent extends Agent<Env> {
   }
 
   // ── Stop, queue and steer ─────────────────────────────────────────────
+
+  // ── MCP (Kriyabot as an MCP server) ───────────────────────────────────
+
+  /** A chat's latest finished messages, oldest first. DO RPC for the MCP tools. */
+  chatTranscript(threadId: number, limit: number): { role: string; text: string }[] {
+    if (!threadExists(this.ctx.storage, threadId)) throw new Error("No such chat")
+
+    return threadMessages(this.ctx.storage, threadId)
+      .filter((message) => message.status === "done")
+      .slice(-limit)
+      .map((message) => ({ role: message.role, text: message.text }))
+  }
+
+  /**
+   * A message from an MCP client, as the user: into `threadId`, or the client's own chat
+   * ("MCP · <client>"). Queued when the chat is busy. Waits up to `MCP_WAIT_MS` for the reply.
+   */
+  async mcpMessage(input: {
+    threadId: number | null
+    text: string
+    clientId: string
+    client: string
+  }): Promise<{
+    threadId: number
+    reply: string | null
+    status: "replied" | "working" | "queued"
+  }> {
+    const threadId = input.threadId ?? this.mcpThread(input.client)
+    const { turnId } = this.send({ threadId, text: input.text, clientId: input.clientId })
+
+    if (turnId === null) return { threadId, reply: null, status: "queued" }
+
+    const deadline = Date.now() + MCP_WAIT_MS
+    // The turn's own row says when it ended; the running map fills only after its setup.
+    const outcome = () =>
+      this.sql<{ outcome: string | null }>`
+        SELECT outcome FROM turns WHERE id = ${turnId} AND ended_at IS NOT NULL`[0]?.outcome
+
+    while (Date.now() < deadline && isUndefined(outcome())) {
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+    }
+
+    const ended = outcome()
+
+    if (isUndefined(ended)) return { threadId, reply: null, status: "working" }
+
+    const reply = threadMessages(this.ctx.storage, threadId)
+      .filter((message) => message.turnId === turnId && message.role === "assistant")
+      .map((message) => message.text)
+      .join("\n\n")
+
+    return {
+      threadId,
+      reply:
+        reply ||
+        (ended === "done" ? "(no reply)" : "The reply failed. Read the chat for the error."),
+      status: "replied",
+    }
+  }
+
+  /** The chat an MCP client talks in when it names none, made on first use. */
+  private mcpThread(client: string): number {
+    const title = `MCP · ${client}`.slice(0, 60)
+    const existing = listThreads(this.ctx.storage).find((thread) => thread.title === title)
+
+    if (existing) return existing.id
+
+    const threadId = createThread(this.ctx.storage, Date.now())
+
+    renameThread(this.ctx.storage, threadId, title)
+    this.publishThreads()
+
+    return threadId
+  }
 
   // ── Inbox ─────────────────────────────────────────────────────────────
 

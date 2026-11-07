@@ -35,6 +35,13 @@ export function SignInPage({ redirectTo }: { redirectTo: string | undefined }) {
       return
     }
 
+    // An MCP app's sign-in continues on the Worker's /oauth page, outside the app's routes.
+    if (redirectTo?.startsWith("/oauth/")) {
+      window.location.assign(redirectTo)
+
+      return
+    }
+
     await navigate({ to: redirectTo ?? "/" })
   }
 

@@ -29,12 +29,14 @@
     "apps/web": {
       "name": "@kriyabot/web",
       "dependencies": {
+        "@cloudflare/workers-oauth-provider": "1.2.4",
         "@fontsource-variable/geist": "^5.3.0",
         "@kriyabot/auth": "workspace:*",
         "@kriyabot/browser": "workspace:*",
         "@kriyabot/chat": "workspace:*",
         "@kriyabot/database": "workspace:*",
         "@kriyabot/engines": "workspace:*",
+        "@kriyabot/mcp": "workspace:*",
         "@kriyabot/notify": "workspace:*",
         "@kriyabot/protocol": "workspace:*",
         "@kriyabot/rooms": "workspace:*",
@@ -45,6 +47,7 @@
         "@kriyabot/tools": "workspace:*",
         "@kriyabot/triggers": "workspace:*",
         "@kriyabot/vault": "workspace:*",
+        "@modelcontextprotocol/server": "2.4.0",
         "@tailwindcss/vite": "^4.1.18",
         "@tanstack/react-devtools": "0.10.14",
         "@tanstack/react-router": "1.170.46",
@@ -141,6 +144,18 @@
         "@kriyabot/shared": "workspace:*",
         "agents": "^0.33.0",
         "ai": "^7.0.163",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "^5.20261106.1",
+      },
+    },
+    "packages/mcp": {
+      "name": "@kriyabot/mcp",
+      "dependencies": {
+        "@kriyabot/protocol": "workspace:*",
+        "@kriyabot/shared": "workspace:*",
+        "@modelcontextprotocol/server": "2.4.0",
         "zod": "^4.6.7",
       },
       "devDependencies": {
@@ -374,6 +389,8 @@
 
     "@cloudflare/workerd-windows-64": ["@cloudflare/workerd-windows-64@1.20261104.1", "", { "os": "win32", "cpu": "x64" }, "sha512-b/fnEU1leVm8UrI2EHQ4MSrK2vmnWdR1jefRyEUDZe3ucpKY0PWi4bVxWh5niZdlL0MIc4C5tXNXTlAMZpKDdA=="],
 
+    "@cloudflare/workers-oauth-provider": ["@cloudflare/workers-oauth-provider@1.2.4", "", {}, "sha512-ayo6Z8DBHdAxwDpplFU8BrEoxoSn6wNo+E7ypTENRHUOc8R89A8/+nZ+a8pMZjjXzF0JXfpYXhw/7qqG+DC18Q=="],
+
     "@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261106.1", "", {}, "sha512-uQtZyYehF0hwImaFi0/z/BWeTC/DMKpEo+nCySs5WZwoMhnIqLnN3sVjS7GCBc222EWf+F6khsHPWIvPEaP6JA=="],
 
     "@cspotcode/source-map-support": ["@cspotcode/source-map-support@0.8.1", "", { "dependencies": { "@jridgewell/trace-mapping": "0.3.9" } }, "sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw=="],
@@ -559,6 +576,8 @@
     "@kriyabot/database": ["@kriyabot/database@workspace:packages/database"],
 
     "@kriyabot/engines": ["@kriyabot/engines@workspace:packages/engines"],
+
+    "@kriyabot/mcp": ["@kriyabot/mcp@workspace:packages/mcp"],
 
     "@kriyabot/notify": ["@kriyabot/notify@workspace:packages/notify"],
 

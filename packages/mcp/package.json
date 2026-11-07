@@ -1,0 +1,21 @@
+{
+  "name": "@kriyabot/mcp",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./mcp-tools": "./src/mcp-tools.ts",
+    "./consent-page": "./src/consent-page.ts"
+  },
+  "scripts": {
+    "typecheck": "tsgo --noEmit"
+  },
+  "dependencies": {
+    "@kriyabot/protocol": "workspace:*",
+    "@kriyabot/shared": "workspace:*",
+    "@modelcontextprotocol/server": "2.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261106.1"
+  }
+}

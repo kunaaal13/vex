@@ -16,12 +16,14 @@
     "db:migrate:remote": "wrangler d1 migrations apply kriyabot-core --remote"
   },
   "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.2.4",
     "@fontsource-variable/geist": "^5.3.0",
     "@kriyabot/auth": "workspace:*",
     "@kriyabot/browser": "workspace:*",
     "@kriyabot/chat": "workspace:*",
     "@kriyabot/database": "workspace:*",
     "@kriyabot/engines": "workspace:*",
+    "@kriyabot/mcp": "workspace:*",
     "@kriyabot/notify": "workspace:*",
     "@kriyabot/protocol": "workspace:*",
     "@kriyabot/rooms": "workspace:*",
@@ -32,6 +34,7 @@
     "@kriyabot/tools": "workspace:*",
     "@kriyabot/triggers": "workspace:*",
     "@kriyabot/vault": "workspace:*",
+    "@modelcontextprotocol/server": "2.4.0",
     "@tailwindcss/vite": "^4.1.18",
     "@tanstack/react-devtools": "0.10.14",
     "@tanstack/react-router": "1.170.46",

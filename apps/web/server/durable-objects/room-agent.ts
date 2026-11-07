@@ -68,6 +68,13 @@ export class RoomAgent extends Agent<Env, RoomState> {
     this.publish(null)
   }
 
+  /** The room's latest messages, oldest first. DO RPC for the MCP tools. */
+  recent(limit: number): { name: string; text: string }[] {
+    return this.log()
+      .slice(-limit)
+      .map((message) => ({ name: message.name, text: message.text }))
+  }
+
   /** Posts the user's message and starts the round of replies. A repeated `clientId` is a no-op. */
   @callable()
   send(input: RoomSendInput): void {

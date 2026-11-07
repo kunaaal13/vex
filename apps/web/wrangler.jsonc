@@ -26,6 +26,9 @@
     },
   ],
 
+  // OAuth grants, clients and tokens for MCP clients (@cloudflare/workers-oauth-provider; hashed).
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+
   "durable_objects": {
     "bindings": [
       { "name": "USER_HUB", "class_name": "UserHub" },
