@@ -23,6 +23,7 @@ import { useNow } from "@/shared/lib/use-now"
 
 import { Badge } from "./badge"
 import { Button } from "./button"
+import { KartaBotPlan, kartaCardTitle } from "./karta-plan"
 
 /** Timeline items sit under the bot's text, past its 28px avatar and the 12px gap. */
 const INDENT = "ml-10"
@@ -139,6 +140,7 @@ export function ApprovalCardView({
 }) {
   const cardRef = useRef<HTMLDivElement>(null)
   const open = card.state === "open"
+  const kartaTitle = kartaCardTitle(card.action)
   const choices = [
     {
       label: "Allow once",
@@ -198,13 +200,21 @@ export function ApprovalCardView({
       >
         <p className="flex items-center gap-2 text-sm">
           <ShieldQuestion className="size-4 shrink-0 text-warning" aria-hidden="true" />
-          <span className="min-w-0">
-            Wants to use <span className="font-medium">{toolLabel(card.action)}</span>
-          </span>
+          {kartaTitle ? (
+            <span className="min-w-0 font-medium">{kartaTitle}</span>
+          ) : (
+            <span className="min-w-0">
+              Wants to use <span className="font-medium">{toolLabel(card.action)}</span>
+            </span>
+          )}
         </p>
-        <pre className="max-h-64 overflow-auto rounded-md bg-chat-code-surface px-3 py-2 text-2xs break-all whitespace-pre-wrap">
-          {card.detail}
-        </pre>
+        {card.action === "bot_create" && card.input !== undefined ? (
+          <KartaBotPlan input={card.input} settled={!open} />
+        ) : (
+          <pre className="max-h-64 overflow-auto rounded-md bg-chat-code-surface px-3 py-2 text-2xs break-all whitespace-pre-wrap">
+            {card.detail}
+          </pre>
+        )}
         {open ? (
           <div className="flex flex-wrap gap-2">
             {choices.map((choice, index) => (

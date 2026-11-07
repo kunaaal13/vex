@@ -1,4 +1,4 @@
-import { engineById } from "@kriyabot/engines/catalog"
+import { DEFAULT_ENGINE, engineById } from "@kriyabot/engines/catalog"
 import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
 import type { Room } from "@kriyabot/protocol/rooms"
 import type { Routine, RoutineRun } from "@kriyabot/protocol/routines"
@@ -36,6 +36,34 @@ export function usualEngine(bots: readonly Bot[]): { engineId: string; model: st
   const [top] = [...counts.entries()].toSorted((a, b) => b[1].count - a[1].count)
 
   return top ? { engineId: top[0], model: top[1].model } : null
+}
+
+/** Workers AI model Karta's plans use when the user has no other engine. */
+const FREE_MODEL = "@cf/openai/gpt-oss-120b"
+
+/**
+ * The engine and model a new bot starts on: the asked engine if it exists (with the usual bot's
+ * model when it is the same engine), else the user's usual one, else free Workers AI. Shared by
+ * `bot_create` and its plan card, so the card shows what will happen.
+ */
+export function planEngine(
+  bots: readonly Bot[],
+  engine?: string,
+  model?: string,
+): { engineId: string; model: string } {
+  const asked = engine ? engineById(engine) : undefined
+  const usual = usualEngine(bots)
+
+  if (asked) {
+    return {
+      engineId: asked.id,
+      model: model ?? (usual?.engineId === asked.id ? usual.model : asked.defaultModel),
+    }
+  }
+
+  if (usual) return { engineId: usual.engineId, model: model ?? usual.model }
+
+  return { engineId: DEFAULT_ENGINE.id, model: model ?? FREE_MODEL }
 }
 
 const skillNames = (bot: Bot, skills: readonly Skill[]) =>

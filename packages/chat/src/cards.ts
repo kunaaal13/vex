@@ -10,6 +10,8 @@ export interface ApprovalCard {
   turnId: number
   action: string
   detail: string
+  /** The call's arguments when the event carries them (Karta's plan cards). */
+  input?: unknown
   state: CardState
   openedSeq: number
   closedSeq: number | null
@@ -40,6 +42,7 @@ export function cardChangeFor(record: EventRecord): CardChange {
         turnId,
         action: event.action,
         detail: event.detail,
+        ...(event.input === undefined ? {} : { input: event.input }),
         state: "open",
         openedSeq: seq,
         closedSeq: null,

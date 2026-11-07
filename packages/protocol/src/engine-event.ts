@@ -29,6 +29,8 @@ export const ApprovalEvent = z.object({
   cardId: z.string(),
   action: z.string(),
   detail: z.string(),
+  /** The call's arguments, for cards that draw a preview of them (Karta's plans). */
+  input: z.unknown().optional(),
 })
 
 export const QuestionEvent = z.object({

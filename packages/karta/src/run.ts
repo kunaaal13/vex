@@ -1,4 +1,4 @@
-import { DEFAULT_ENGINE, engineById } from "@kriyabot/engines/catalog"
+import { engineById } from "@kriyabot/engines/catalog"
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot, Skill, UpdateBotInput } from "@kriyabot/protocol/hub-socket"
 import type { Routine, SaveRoutineInput } from "@kriyabot/protocol/routines"
@@ -7,16 +7,15 @@ import { isString } from "@kriyabot/shared/guards"
 import type { InstallTemplateResult, TemplateListing } from "@kriyabot/templates/template-schema"
 import { FEATURED_MCP_SERVERS } from "@kriyabot/tools/mcp-directory"
 
-import { KARTA_FREE_MODEL } from "./role"
 import {
   type BotDiagnostics,
   botText,
   diagnosisText,
   engineName,
   overviewText,
+  planEngine,
   type RunnerState,
   type Setup,
-  usualEngine,
 } from "./snapshot"
 import { type KartaRoutine, KartaInputs, type KartaToolName } from "./tools"
 
@@ -84,22 +83,6 @@ function match<T>(names: readonly string[], items: readonly T[], nameOf: (item: 
   return { found, missing }
 }
 
-/** The engine and model a new bot starts on: the asked one if it exists, else the usual one. */
-function pickEngine(setup: Setup, engine?: string, model?: string) {
-  const asked = engine ? engineById(engine) : undefined
-  const usual = usualEngine(setup.bots)
-
-  if (asked) {
-    const sameAsUsual = usual?.engineId === asked.id
-
-    return { engineId: asked.id, model: model ?? (sameAsUsual ? usual.model : asked.defaultModel) }
-  }
-
-  if (usual) return { engineId: usual.engineId, model: model ?? usual.model }
-
-  return { engineId: DEFAULT_ENGINE.id, model: model ?? KARTA_FREE_MODEL }
-}
-
 /** A Karta routine as the BotAgent saves it, in the user's timezone (UTC when unknown). */
 const toSaveInput = (routine: KartaRoutine, timezone: string | null): SaveRoutineInput => ({
   name: routine.name,
@@ -135,7 +118,7 @@ async function createBot(deps: KartaDeps, input: unknown): Promise<KartaResult> 
     return fail(`A bot named ${plan.name} already exists. Pick another name or change that bot.`)
   }
 
-  const engine = pickEngine(setup, plan.engine, plan.model)
+  const engine = planEngine(setup.bots, plan.engine, plan.model)
   const skills = match(plan.skills, setup.skills, (skill) => skill.name)
   const services = match(
     plan.services,

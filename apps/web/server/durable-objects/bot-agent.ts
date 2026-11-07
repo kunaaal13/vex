@@ -1779,6 +1779,8 @@ export class BotAgent extends Agent<Env> {
       cardId,
       action: def.name,
       detail: describeKartaCall(def.name, call.input) ?? describeToolInput(call.input),
+      // Karta's cards draw a preview of the plan from its arguments.
+      ...(isKartaTool(def.name) ? { input: call.input } : {}),
     })
 
     await this.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
