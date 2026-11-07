@@ -356,6 +356,12 @@ ACP `plan` updates become `plan` events (the turn's task list; the chat shows it
 
 Work one bot hands another (`message_bot`, room turns) runs `watched`: every minute the BotAgent checks the turn's last activity. Quiet for 10 minutes with no card waiting on the user, the turn is stopped and run once more (`<clientId>:retry`, the text saying the first try went quiet); quiet again, the reply is `GAVE_UP_TEXT` ("ask me directly"). The client ids already make each hand-off idempotent, so a retry never repeats a finished change.
 
+### Inbox
+
+- Each BotAgent derives its inbox from its own tables (`inboxItems`, `@kriyabot/chat/inbox-store`): open cards, usage limits and routines that paused themselves (needs you), running turns (working), and the newest reply or a failed turn past `thread_seen` (unread, failed).
+- Events, not polling: after a turn starts or ends, a card opens or is answered, a chat is read (`markSeen`), a limit changes or a routine pauses, the BotAgent pushes its items to `UserHub.setBotInbox` (debounced 500 ms). The hub keeps every bot's latest items in memory and broadcasts the whole inbox (`inbox` message); a page loads it once with `inbox()`.
+- `/inbox` shows the sections in order (Needs you, Working, New replies, Failed); the sidebar shows a badge for what needs the user and a dot per bot (waiting, working, new reply). Opening a chat marks it seen.
+
 ### Usage limits
 
 - `usageLimitIn(text, now)` (`@kriyabot/engines/usage-limits`) reads a plan or rate limit from what an engine said: Codex's "try again in 2 hours", Claude Code's `usage limit reached|<epoch>` (an error, or a short reply), `resets_in_seconds`, 429/quota. No reset time means about an hour.

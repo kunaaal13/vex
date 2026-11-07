@@ -9,7 +9,9 @@
     "./event-store": "./src/event-store.ts",
     "./cards": "./src/cards.ts",
     "./tool-calls": "./src/tool-calls.ts",
-    "./plans": "./src/plans.ts"
+    "./plans": "./src/plans.ts",
+    "./inbox": "./src/inbox.ts",
+    "./inbox-store": "./src/inbox-store.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

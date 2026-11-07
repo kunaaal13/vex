@@ -6,10 +6,8 @@ Small follow-ups deferred while building, each judged easy to add later. When on
 
 Being built in this order; delete each line when it ships.
 
-- **Inbox page:** `/inbox` listing what needs the user (open cards, usage limits, failed runs) first, then working, unread finished, failed; a sidebar entry with a badge.
 - **Chat scroll:** follow new content only near the bottom; a jump-to-latest arrow otherwise (chat and rooms).
 - **Approval keys:** 1–4 answer the card (ignored while typing); a fourth choice, "Deny and stop".
-- **Status dots:** Waiting on you / Working / Done on every bot and room in the sidebar.
 - **Delayed loading:** loading text appears only after 150 ms.
 - **Turn timer:** "Worked for 1m 4s" on each turn.
 - **Drafts per chat:** keep each chat's unsent text when switching away (chat and rooms).

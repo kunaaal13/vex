@@ -147,6 +147,10 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     outcome TEXT NOT NULL,
     note TEXT
   )`,
+  // How far the user has read each chat, for unread replies in the inbox. Existing chats start read.
+  `CREATE TABLE thread_seen (thread_id INTEGER PRIMARY KEY, seq INTEGER NOT NULL)`,
+  `INSERT INTO thread_seen (thread_id, seq)
+    SELECT t.id, COALESCE((SELECT MAX(e.seq) FROM events e WHERE e.thread_id = t.id), 0) FROM threads t`,
 ]
 
 export const ThreadRow = z.object({

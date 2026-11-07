@@ -1,7 +1,18 @@
+import { type BotStatus, botStatus, needsYouCount } from "@kriyabot/chat/inbox"
 import { engineById } from "@kriyabot/engines/catalog"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { Link, Outlet, useNavigate } from "@tanstack/react-router"
-import { LogOut, type LucideIcon, Plus, Settings, UserPlus, UsersRound, X } from "lucide-react"
+import { cn } from "cn"
+import {
+  Inbox,
+  LogOut,
+  type LucideIcon,
+  Plus,
+  Settings,
+  UserPlus,
+  UsersRound,
+  X,
+} from "lucide-react"
 import { useState } from "react"
 import { z } from "zod"
 
@@ -37,6 +48,7 @@ export function AppShell({ user }: { user: SessionUser }) {
   const navigate = useNavigate()
   const { state } = useHub()
   const [notice, setNotice] = useState<string | null>(null)
+  const needsYou = needsYouCount(state.inbox)
 
   async function onInvite() {
     try {
@@ -76,6 +88,33 @@ export function AppShell({ user }: { user: SessionUser }) {
           </Button>
         </div>
 
+        <div className="px-2 pb-2">
+          <Link
+            to="/inbox"
+            title="Inbox"
+            className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-accent max-md:justify-center"
+            activeProps={ACTIVE_BOT}
+          >
+            <span className="relative grid size-8 shrink-0 place-items-center">
+              <Inbox className="size-4" aria-hidden="true" />
+              {needsYou > 0 ? (
+                <span className="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold text-background md:hidden">
+                  {needsYou}
+                </span>
+              ) : null}
+            </span>
+            <span className="flex-1 font-medium max-md:hidden">Inbox</span>
+            {needsYou > 0 ? (
+              <span
+                className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-600 max-md:hidden dark:text-amber-400"
+                aria-label={`${needsYou} need you`}
+              >
+                {needsYou}
+              </span>
+            ) : null}
+          </Link>
+        </div>
+
         <p className="px-4 pt-2 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase max-md:hidden">
           Bots
         </p>
@@ -97,7 +136,10 @@ export function AppShell({ user }: { user: SessionUser }) {
               className="flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent max-md:justify-center"
               activeProps={ACTIVE_BOT}
             >
-              <BotAvatar avatar={bot.avatar} size={32} />
+              <span className="relative shrink-0">
+                <BotAvatar avatar={bot.avatar} size={32} />
+                <StatusDot status={botStatus(state.inbox, bot.id)} />
+              </span>
               <span className="min-w-0 max-md:hidden">
                 <span className="block truncate text-sm font-medium">{bot.name}</span>
                 <span className="block truncate text-xs text-muted-foreground">
@@ -228,5 +270,28 @@ function FooterButton({
       <Icon className="size-4 shrink-0" aria-hidden="true" />
       <span className="max-md:sr-only">{label}</span>
     </button>
+  )
+}
+
+const STATUS: Record<Exclude<BotStatus, null>, { label: string; dot: string }> = {
+  waiting: { label: "Waiting on you", dot: "bg-amber-500" },
+  working: { label: "Working", dot: "bg-emerald-500 animate-pulse" },
+  unread: { label: "New reply", dot: "bg-sky-500" },
+}
+
+/** A bot's state on its sidebar avatar: waiting on you, working, or a new reply. */
+function StatusDot({ status }: { status: BotStatus }) {
+  if (status === null) return null
+
+  return (
+    <span
+      title={STATUS[status].label}
+      className={cn(
+        "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-background",
+        STATUS[status].dot,
+      )}
+    >
+      <span className="sr-only">{STATUS[status].label}</span>
+    </span>
   )
 }

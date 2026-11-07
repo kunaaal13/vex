@@ -14,7 +14,8 @@
     "./routines": "./src/routines.ts",
     "./triggers": "./src/triggers.ts",
     "./runner": "./src/runner.ts",
-    "./rooms": "./src/rooms.ts"
+    "./rooms": "./src/rooms.ts",
+    "./inbox": "./src/inbox.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

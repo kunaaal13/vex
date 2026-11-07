@@ -13,6 +13,7 @@ import { Route as AuthedRouteImport } from './routes/_authed'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as AuthedIndexRouteImport } from './routes/_authed/index'
+import { Route as AuthedInboxRouteImport } from './routes/_authed/inbox'
 import { Route as AuthedSettingsRouteRouteImport } from './routes/_authed/settings/route'
 import { Route as ApiInvitesRouteImport } from './routes/api/invites'
 import { Route as AuthedBotsBotIdRouteImport } from './routes/_authed/bots.$botId'
@@ -47,6 +48,11 @@ const SignUpRoute = SignUpRouteImport.update({
 const AuthedIndexRoute = AuthedIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedInboxRoute = AuthedInboxRouteImport.update({
+  id: '/inbox',
+  path: '/inbox',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedSettingsRouteRoute = AuthedSettingsRouteRouteImport.update({
@@ -136,6 +142,7 @@ export interface FileRoutesByFullPath {
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/settings': typeof AuthedSettingsRouteRouteWithChildren
+  '/inbox': typeof AuthedInboxRoute
   '/api/invites': typeof ApiInvitesRoute
   '/bots/$botId': typeof AuthedBotsBotIdRouteWithChildren
   '/rooms/$roomId': typeof AuthedRoomsRoomIdRoute
@@ -155,6 +162,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
+  '/inbox': typeof AuthedInboxRoute
   '/api/invites': typeof ApiInvitesRoute
   '/': typeof AuthedIndexRoute
   '/rooms/$roomId': typeof AuthedRoomsRoomIdRoute
@@ -177,6 +185,7 @@ export interface FileRoutesById {
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/_authed/settings': typeof AuthedSettingsRouteRouteWithChildren
+  '/_authed/inbox': typeof AuthedInboxRoute
   '/api/invites': typeof ApiInvitesRoute
   '/_authed/': typeof AuthedIndexRoute
   '/_authed/bots/$botId': typeof AuthedBotsBotIdRouteWithChildren
@@ -201,6 +210,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/settings'
+    | '/inbox'
     | '/api/invites'
     | '/bots/$botId'
     | '/rooms/$roomId'
@@ -220,6 +230,7 @@ export interface FileRouteTypes {
   to:
     | '/sign-in'
     | '/sign-up'
+    | '/inbox'
     | '/api/invites'
     | '/'
     | '/rooms/$roomId'
@@ -241,6 +252,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/_authed/settings'
+    | '/_authed/inbox'
     | '/api/invites'
     | '/_authed/'
     | '/_authed/bots/$botId'
@@ -295,6 +307,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AuthedIndexRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/inbox': {
+      id: '/_authed/inbox'
+      path: '/inbox'
+      fullPath: '/inbox'
+      preLoaderRoute: typeof AuthedInboxRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/settings': {
@@ -453,6 +472,7 @@ const AuthedBotsBotIdRouteWithChildren = AuthedBotsBotIdRoute._addFileChildren(
 
 interface AuthedRouteChildren {
   AuthedSettingsRouteRoute: typeof AuthedSettingsRouteRouteWithChildren
+  AuthedInboxRoute: typeof AuthedInboxRoute
   AuthedIndexRoute: typeof AuthedIndexRoute
   AuthedBotsBotIdRoute: typeof AuthedBotsBotIdRouteWithChildren
   AuthedRoomsRoomIdRoute: typeof AuthedRoomsRoomIdRoute
@@ -461,6 +481,7 @@ interface AuthedRouteChildren {
 
 const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedSettingsRouteRoute: AuthedSettingsRouteRouteWithChildren,
+  AuthedInboxRoute: AuthedInboxRoute,
   AuthedIndexRoute: AuthedIndexRoute,
   AuthedBotsBotIdRoute: AuthedBotsBotIdRouteWithChildren,
   AuthedRoomsRoomIdRoute: AuthedRoomsRoomIdRoute,

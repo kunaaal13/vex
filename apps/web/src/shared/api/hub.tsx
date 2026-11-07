@@ -15,6 +15,7 @@ import type {
   SubscribePushInput,
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
+import { type InboxItem, InboxMessage } from "@kriyabot/protocol/inbox"
 import type { CreateRoomInput, Room, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import type { RunnerSummary } from "@kriyabot/protocol/runner"
 import { errorMessage } from "@kriyabot/shared/errors"
@@ -37,6 +38,8 @@ export interface HubContextValue {
     apiKeys: ApiKeySummary[] | null
     mcpServers: McpServerSummary[] | null
     rooms: Room[] | null
+    /** Across all bots: what needs the user, what runs, what finished unseen. */
+    inbox: InboxItem[]
     error: string | null
   }
   actions: {
@@ -46,6 +49,7 @@ export interface HubContextValue {
     createRoom: (input: CreateRoomInput) => Promise<Room>
     updateRoom: (input: UpdateRoomInput) => Promise<void>
     deleteRoom: (roomId: number) => Promise<void>
+    refreshInbox: () => Promise<void>
     setApiKey: (input: SetApiKeyInput) => Promise<void>
     removeApiKey: (provider: ApiKeySummary["provider"]) => Promise<void>
     listModels: (engineId: string) => Promise<ModelInfo[]>
@@ -85,9 +89,23 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
   const [apiKeys, setApiKeys] = useState<ApiKeySummary[] | null>(null)
   const [mcpServers, setMcpServers] = useState<McpServerSummary[] | null>(null)
   const [rooms, setRooms] = useState<Room[] | null>(null)
+  const [inbox, setInbox] = useState<InboxItem[]>([])
   const [error, setError] = useState<string | null>(null)
 
-  const hub = useAgent({ agent: "user-hub", name: userId })
+  const hub = useAgent({
+    agent: "user-hub",
+    name: userId,
+    // Bots push inbox changes through the hub; nothing polls.
+    onMessage: (event: MessageEvent) => {
+      try {
+        const message = InboxMessage.safeParse(JSON.parse(String(event.data)))
+
+        if (message.success) setInbox(message.data.items)
+      } catch {
+        // Not JSON: an agents SDK frame this hook does not read.
+      }
+    },
+  })
 
   const refresh = useCallback(async () => {
     try {
@@ -330,6 +348,15 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [hub, refresh],
   )
 
+  const refreshInbox = useCallback(async () => {
+    setInbox(await hub.call<InboxItem[]>("inbox").catch(() => []))
+  }, [hub])
+
+  // The inbox loads once; after that, `inbox` broadcasts keep it current.
+  useEffect(() => {
+    void hub.ready.then(refreshInbox)
+  }, [hub, refreshInbox])
+
   const createRunnerPairing = useCallback(
     () => hub.call<{ pairToken: string; expiresAt: number }>("createRunnerPairing"),
     [hub],
@@ -347,7 +374,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
 
   const value = useMemo<HubContextValue>(
     () => ({
-      state: { bots, apiKeys, mcpServers, rooms, error },
+      state: { bots, apiKeys, mcpServers, rooms, inbox, error },
       actions: {
         createBot,
         updateBot,
@@ -355,6 +382,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         createRoom,
         updateRoom,
         deleteRoom,
+        refreshInbox,
         setApiKey,
         removeApiKey,
         listModels,
@@ -390,6 +418,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       apiKeys,
       mcpServers,
       rooms,
+      inbox,
       error,
       createBot,
       updateBot,
@@ -397,6 +426,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       createRoom,
       updateRoom,
       deleteRoom,
+      refreshInbox,
       setApiKey,
       removeApiKey,
       listModels,

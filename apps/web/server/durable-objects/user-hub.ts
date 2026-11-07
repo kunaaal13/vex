@@ -49,6 +49,7 @@ import {
   SetApiKeyInput,
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
+import type { InboxItem, InboxMessage } from "@kriyabot/protocol/inbox"
 import { CreateRoomInput, type Room, RoomIdInput, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@kriyabot/protocol/runner"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
@@ -70,6 +71,8 @@ const MODEL_LIST_TTL_MS = 6 * 60 * 60_000
 
 export class UserHub extends Agent<Env> {
   private userKey: Promise<CryptoKey> | undefined
+  /** Each bot's latest inbox items, as the bots last pushed them. In memory only. */
+  private readonly inboxes = new Map<number, InboxItem[]>()
 
   /** Provider model lists change rarely; ask at most every 10 minutes per engine. */
   /** Engines whose model list is being refreshed right now, so a refresh never runs twice. */
@@ -819,6 +822,43 @@ export class UserHub extends Agent<Env> {
     this.sql`DELETE FROM bot_skills WHERE bot_id = ${botId}`
     this.sql`DELETE FROM room_members WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bots WHERE id = ${botId}`
+  }
+
+  // ── Inbox ─────────────────────────────────────────────────────────────
+
+  /**
+   * Everything across the user's bots that needs them, is running, or finished unseen. Bots push
+   * their part on every change (`setBotInbox`); a bot not heard from since this hub started is
+   * asked once.
+   */
+  @callable()
+  async inbox(): Promise<InboxItem[]> {
+    const bots = this.listBots()
+
+    await Promise.all(
+      bots
+        .filter((bot) => !this.inboxes.has(bot.id))
+        .map(async (bot) => {
+          const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, bot.id))
+
+          this.inboxes.set(bot.id, await agent.inboxItems().catch(() => []))
+        }),
+    )
+
+    return bots.flatMap((bot) => this.inboxes.get(bot.id) ?? [])
+  }
+
+  /** A bot's inbox changed (DO RPC from its BotAgent): store it and tell every open page. */
+  setBotInbox(botId: number, items: InboxItem[]): void {
+    this.inboxes.set(botId, items)
+
+    const known = new Set(this.listBots().map((bot) => bot.id))
+    const message: InboxMessage = {
+      type: "inbox",
+      items: [...this.inboxes].flatMap(([id, list]) => (known.has(id) ? list : [])),
+    }
+
+    this.broadcast(JSON.stringify(message))
   }
 
   // ── Rooms ─────────────────────────────────────────────────────────────

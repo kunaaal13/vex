@@ -40,6 +40,7 @@ import {
   threadToolEvents,
   turnOfClientId,
 } from "@kriyabot/chat/event-store"
+import { inboxItems, markSeen } from "@kriyabot/chat/inbox-store"
 import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
 import type { RoutineRow } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
@@ -82,6 +83,7 @@ import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import type { CardDecision, EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
 import { MAX_MESSAGE_LENGTH } from "@kriyabot/protocol/event-log"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { type InboxItem, MarkSeenInput } from "@kriyabot/protocol/inbox"
 import {
   type Routine,
   RoutineIdInput,
@@ -202,6 +204,12 @@ async function sha256(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("")
 }
 
+/** Log events that change what the inbox shows: a turn starting or ending, a card opening or answered. */
+const INBOX_EVENTS = new Set(["user_msg", "approval", "answer", "done", "error"])
+
+/** How long inbox changes gather before one push to the UserHub. */
+const INBOX_PUSH_MS = 500
+
 /** The fastest the Agent's screen sends frames: 4 a second. */
 const SCREEN_FRAME_MS = 250
 
@@ -272,6 +280,8 @@ export class BotAgent extends Agent<Env> {
   private readonly running = new Map<number, TurnTools>()
   /** This bot's browser tabs, one per chat; opened by the first browser tool call. */
   private browserTabs: BrowserTabs | undefined
+  /** A pending inbox push to the UserHub. */
+  private inboxTimer: ReturnType<typeof setTimeout> | null = null
   /** Threads whose queue waits for the user (after Stop or a failed turn). In memory only. */
   private readonly pausedQueues = new Set<number>()
   /** Per chat: when its last screen frame went out, and the newest one waiting for the next slot. */
@@ -359,6 +369,7 @@ export class BotAgent extends Agent<Env> {
     if (!row) throw socketError("not_found", "No such routine")
 
     setRoutinePaused(this.ctx.storage, id, paused)
+    this.pushInbox()
 
     if (!paused) {
       const nextAt = nextRunOutsideQuiet(
@@ -529,6 +540,8 @@ export class BotAgent extends Agent<Env> {
     } else if (reply && row.stop_when && isStopReply(reply)) {
       pauseRoutineWithReason(this.ctx.storage, row.id, `Finished: ${row.stop_when}`)
     }
+
+    this.pushInbox()
   }
 
   /** Whether the thread's newest turn ended in an error. */
@@ -971,6 +984,41 @@ export class BotAgent extends Agent<Env> {
 
   // ── Stop, queue and steer ─────────────────────────────────────────────
 
+  // ── Inbox ─────────────────────────────────────────────────────────────
+
+  /** What this bot puts in the user's inbox. DO RPC from the UserHub. */
+  inboxItems(): InboxItem[] {
+    return inboxItems(this.ctx.storage, this.botId())
+  }
+
+  /** The user read a chat up to `seq`; its replies so far leave the inbox. */
+  @callable()
+  markSeen(input: MarkSeenInput): void {
+    const { threadId, seq } = MarkSeenInput.parse(input)
+
+    markSeen(this.ctx.storage, threadId, seq)
+    this.pushInbox()
+  }
+
+  /** Sends this bot's inbox to the UserHub soon; changes close together go as one push. */
+  private pushInbox(): void {
+    if (this.inboxTimer) return
+
+    this.inboxTimer = setTimeout(() => {
+      this.inboxTimer = null
+
+      const owner = parseBotAgentName(this.name)
+
+      if (!owner) return
+
+      this.ctx.waitUntil(
+        getAgentByName(this.env.USER_HUB, owner.userId)
+          .then((hub) => hub.setBotInbox(owner.botId, inboxItems(this.ctx.storage, owner.botId)))
+          .catch(() => undefined),
+      )
+    }, INBOX_PUSH_MS)
+  }
+
   /** The thread's queued messages, and whether the queue waits for the user. */
   @callable()
   listQueue(input: ThreadIdInput): ThreadQueue {
@@ -1122,6 +1170,7 @@ export class BotAgent extends Agent<Env> {
     const message: ServerMessage = { type: "limit", threadId, limit: this.limitOf(threadId) }
 
     this.broadcast(JSON.stringify(message))
+    this.pushInbox()
   }
 
   /**
@@ -1305,6 +1354,8 @@ export class BotAgent extends Agent<Env> {
     const running = this.running.get(turnId)
 
     if (running) running.lastActivity = record.at
+
+    if (INBOX_EVENTS.has(event.type)) this.pushInbox()
 
     this.publish(record)
 

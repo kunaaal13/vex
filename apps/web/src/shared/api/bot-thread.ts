@@ -12,7 +12,7 @@ import type { EventRecord } from "@kriyabot/protocol/event-log"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { isUndefined } from "@kriyabot/shared/guards"
 import { useAgent } from "agents/react"
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 function parseServerMessage(data: unknown): ServerMessage | null {
   try {
@@ -183,6 +183,13 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
     },
     [bot],
   )
+
+  // Reading a finished chat marks it seen, so its replies leave the inbox.
+  useEffect(() => {
+    if (view.running || lastSeq.current === 0 || document.visibilityState !== "visible") return
+
+    void bot.call("markSeen", [{ threadId, seq: lastSeq.current }]).catch(() => undefined)
+  }, [bot, threadId, view.messages, view.running])
 
   return {
     ...view,
