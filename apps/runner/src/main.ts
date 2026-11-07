@@ -4,26 +4,39 @@
  *
  *   bun run runner pair <token> [--url http://localhost:3000] [--name "My Mac"]
  *   bun run runner [--root ~/kriyabot-workspace]
+ *   bun run runner install [--root ~/kriyabot-workspace]   # start at login (launchd / systemd)
+ *   bun run runner uninstall
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { homedir, hostname } from "node:os"
+import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { hostname } from "node:os"
 import { dirname, join, relative, resolve as resolvePath } from "node:path"
 
 import { type AcpBridge, listAcpModels, runAcpTurn } from "@kriyabot/engines/acp-client"
 import type { PermissionAsk } from "@kriyabot/engines/acp-events"
-import { FromRunner, RunnerEngine, type RunnerTurn, ToRunner } from "@kriyabot/protocol/runner"
+import {
+  RUNNER_PROTOCOL,
+  RunnerCapability,
+  RunnerEngine,
+  type RunnerTurn,
+  type ToRunner,
+} from "@kriyabot/protocol/runner"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { z } from "zod"
 
-const VERSION = "0.1.0"
-const CONFIG_FILE = join(homedir(), ".kriyabot", "runner.json")
-const DEFAULT_ROOT = join(homedir(), "kriyabot-workspace")
+import { adapterPath, type RunningAdapter, spawnAdapter, stopAllAdapters } from "./adapter"
+import { CONFIG_FILE, type Config, DEFAULT_ROOT, flag, readConfig } from "./config"
+import { RunnerConnection } from "./connection"
+import { installService, uninstallService } from "./service"
+import { TurnLog, type UnnumberedTurnMessage } from "./turn-log"
 
-/** The ACP adapter each engine runs, from this package's dependencies. */
-const ADAPTERS: Record<RunnerEngine, string> = {
-  codex: "codex-acp",
-  "claude-code": "claude-agent-acp",
-}
+/** This runner's version, shown in Settings → Runners. */
+const VERSION = "0.2.0"
+
+/**
+ * How long an ended turn's last messages wait for the hub's ack before they are dropped anyway
+ * (the hub may have given up on the turn while this runner was offline).
+ */
+const ENDED_TURN_TTL_MS = 15 * 60_000
 
 /**
  * Where each CLI looks for project skills in its working folder. Project skills, so the user's own
@@ -32,6 +45,14 @@ const ADAPTERS: Record<RunnerEngine, string> = {
 const SKILLS_DIRS: Record<RunnerEngine, string> = {
   codex: ".agents/skills",
   "claude-code": ".claude/skills",
+}
+
+/** A turn this runner is running, or has ended but not yet heard the hub acknowledge. */
+interface LiveTurn {
+  log: TurnLog
+  stop: AbortController
+  /** Permission asks waiting for Kriyabot's answer (an approval card), by ask id. */
+  asks: Map<string, (allow: boolean) => void>
 }
 
 /** Writes the bot's skills into its folder, replacing the last turn's (Kriyabot owns this dir). */
@@ -44,62 +65,6 @@ function writeSkills(engine: RunnerEngine, cwd: string, skills: RunnerTurn["skil
     mkdirSync(join(dir, skill.name), { recursive: true })
     writeFileSync(join(dir, skill.name, "SKILL.md"), skill.markdown)
   }
-}
-
-const Config = z.object({
-  url: z.string(),
-  userId: z.string(),
-  runnerId: z.string(),
-  secret: z.string(),
-  name: z.string(),
-})
-
-type Config = z.infer<typeof Config>
-
-function flag(args: string[], name: string): string | undefined {
-  const index = args.indexOf(`--${name}`)
-
-  return index === -1 ? undefined : args[index + 1]
-}
-
-/** The adapter's executable in node_modules/.bin, if installed. */
-function adapterPath(engine: RunnerEngine): string | null {
-  for (let dir = import.meta.dir; dir !== dirname(dir); dir = dirname(dir)) {
-    const candidate = join(dir, "node_modules", ".bin", ADAPTERS[engine])
-
-    if (existsSync(candidate)) return candidate
-  }
-
-  return null
-}
-
-/** Starts an engine's ACP adapter in `cwd`, as web streams for the ACP client. */
-function spawnAdapter(engine: RunnerEngine, cwd: string) {
-  const path = adapterPath(engine)
-
-  if (!path) throw new Error(`${ADAPTERS[engine]} is not installed next to the runner`)
-
-  mkdirSync(cwd, { recursive: true })
-
-  const process = Bun.spawn([path], {
-    cwd,
-    env: Bun.env,
-    stdin: "pipe",
-    stdout: "pipe",
-    // The adapter's own logs, straight to this terminal.
-    stderr: "inherit",
-  })
-  const stdin = new WritableStream<Uint8Array>({
-    async write(chunk) {
-      await process.stdin.write(chunk)
-      await process.stdin.flush()
-    },
-    async close() {
-      await process.stdin.end()
-    },
-  })
-
-  return { process, io: { stdin, stdout: process.stdout } }
 }
 
 // ── pair ────────────────────────────────────────────────────────────────
@@ -131,7 +96,9 @@ async function pair(args: string[]): Promise<void> {
 
   mkdirSync(dirname(CONFIG_FILE), { recursive: true })
   writeFileSync(CONFIG_FILE, JSON.stringify({ url, name, ...body }, null, 2), { mode: 0o600 })
-  console.log(`Paired as "${name}". Start it with: bun run runner`)
+  console.log(
+    `Paired as "${name}". Start it with: bun run runner (or keep it running: bun run runner install)`,
+  )
 }
 
 // ── run ─────────────────────────────────────────────────────────────────
@@ -166,133 +133,202 @@ async function writeAttachments(
   }
 }
 
-function readConfig(): Config {
-  if (!existsSync(CONFIG_FILE)) {
-    console.error("Not paired yet. In Kriya: Settings → Runners → Add runner.")
-    process.exit(1)
+/**
+ * Runs the runner: one kept-alive connection to Kriya, and the turns it hands over. A turn keeps
+ * running while the connection is down; its messages wait in its {@link TurnLog} and are replayed
+ * once the hub welcomes the next connection.
+ */
+function serve(config: Config, root: string): void {
+  const turns = new Map<string, LiveTurn>()
+  const connection = new RunnerConnection(config, {
+    hello: () => ({
+      type: "hello",
+      name: config.name,
+      engines: RunnerEngine.options.filter((engine) => adapterPath(engine)),
+      version: VERSION,
+      protocol: RUNNER_PROTOCOL,
+      capabilities: RunnerCapability.options,
+      turns: [...turns.values()].map((turn) => ({
+        turnId: turn.log.turnId,
+        seq: turn.log.lastSeq,
+        asks: [...turn.asks.keys()],
+      })),
+    }),
+    welcome: (message) => {
+      for (const { turnId, seq } of message.resume) {
+        const turn = turns.get(turnId)
+
+        if (!turn) continue
+
+        for (const pending of turn.log.after(seq)) connection.send(pending)
+
+        settleIfDone(turnId)
+      }
+
+      for (const turnId of message.drop) drop(turnId)
+    },
+    message: (message) => onMessage(message),
+    removed: () => {
+      console.error("This runner was removed in Kriya. Pair it again to use it.")
+      void shutdown(1)
+    },
+  })
+
+  /** Numbers a turn message, keeps it for replay, and sends it now if the hub is listening. */
+  function emit(turnId: string, message: UnnumberedTurnMessage): void {
+    const turn = turns.get(turnId)
+
+    if (!turn) return
+
+    const numbered = turn.log.append(message)
+
+    if (connection.attached) connection.send(numbered)
   }
 
-  return Config.parse(JSON.parse(readFileSync(CONFIG_FILE, "utf8")))
-}
+  /** Forgets a turn whose last message the hub has. */
+  function settleIfDone(turnId: string): void {
+    if (turns.get(turnId)?.log.settled) turns.delete(turnId)
+  }
 
-function connect(config: Config, root: string, attempt = 0): void {
-  const engines = RunnerEngine.options.filter((engine) => adapterPath(engine))
-  const socket = new WebSocket(`${config.url.replace(/^http/, "ws")}/runner/connect`, {
-    headers: { Authorization: `Bearer ${config.userId}.${config.runnerId}.${config.secret}` },
-  })
-  /** Permission asks waiting for Kriyabot's answer (an approval card). */
-  const asks = new Map<string, (allow: boolean) => void>()
-  /** Running turns, to cancel one when Kriyabot says stop. */
-  const stops = new Map<string, AbortController>()
-  const send = (message: FromRunner) => socket.send(JSON.stringify(FromRunner.parse(message)))
+  /** Stops and forgets a turn the hub gave up on. */
+  function drop(turnId: string): void {
+    const turn = turns.get(turnId)
 
-  socket.addEventListener("open", () => {
-    attempt = 0
-    send({ type: "hello", name: config.name, engines, version: VERSION })
-    console.log(
-      `Connected to ${config.url} as "${config.name}" (${engines.join(", ") || "no engines"})`,
-    )
-  })
+    if (!turn) return
 
-  socket.addEventListener("message", (event) => {
-    const message = ToRunner.safeParse(JSON.parse(String(event.data)))
+    turns.delete(turnId)
+    turn.stop.abort()
 
-    if (!message.success) return
+    // Release the CLI from any ask nobody will answer now.
+    for (const answer of turn.asks.values()) answer(false)
+  }
 
-    const data = message.data
+  function onMessage(message: Exclude<ToRunner, { type: "welcome" | "pong" }>): void {
+    switch (message.type) {
+      case "turn.start": {
+        // The hub resends a start it never heard back on; once is enough.
+        if (!turns.has(message.turnId)) void runTurn(message.turnId, message.turn)
 
-    if (data.type === "turn.cancel") {
-      stops.get(data.turnId)?.abort()
-    } else if (data.type === "permission.result") {
-      asks.get(data.askId)?.(data.allow)
-      asks.delete(data.askId)
-    } else if (data.type === "turn.start") {
-      void runTurn(data.turnId, data.turn)
-    } else {
-      void listModels(data.requestId, data.engineId)
+        break
+      }
+
+      case "turn.cancel": {
+        turns.get(message.turnId)?.stop.abort()
+        break
+      }
+
+      case "permission.result": {
+        for (const turn of turns.values()) {
+          const answer = turn.asks.get(message.askId)
+
+          if (!answer) continue
+
+          turn.asks.delete(message.askId)
+          answer(message.allow)
+        }
+
+        break
+      }
+
+      case "turn.ack": {
+        turns.get(message.turnId)?.log.ack(message.seq)
+        settleIfDone(message.turnId)
+        break
+      }
+
+      case "models.list": {
+        void listModels(message.requestId, message.engineId)
+        break
+      }
     }
-  })
-
-  socket.addEventListener("close", (event) => {
-    if (event.code === 4001) {
-      console.error("This runner was removed in Kriya. Pair it again to use it.")
-      process.exit(1)
-    }
-
-    const wait = Math.min(30_000, 1000 * 2 ** attempt)
-
-    console.log(`Disconnected; retrying in ${wait / 1000}s`)
-    setTimeout(() => connect(config, root, attempt + 1), wait)
-  })
+  }
 
   async function runTurn(turnId: string, turn: RunnerTurn): Promise<void> {
     const cwd = join(root, turn.folder)
-    let spawned: ReturnType<typeof spawnAdapter> | null = null
+    const live: LiveTurn = {
+      log: new TurnLog(turnId),
+      stop: new AbortController(),
+      asks: new Map(),
+    }
+    let adapter: RunningAdapter | null = null
 
+    turns.set(turnId, live)
     console.log(`Turn ${turnId.slice(0, 8)}: ${turn.engineId} in ${cwd}`)
 
     try {
       mkdirSync(cwd, { recursive: true })
       writeSkills(turn.engineId, cwd, turn.skills)
       await writeAttachments(config, cwd, turn.attachments)
-      spawned = spawnAdapter(turn.engineId, cwd)
+      adapter = spawnAdapter(turn.engineId, cwd)
 
       const bridge: AcpBridge = {
-        event: (engineEvent) => send({ type: "turn.event", turnId, event: engineEvent }),
+        event: (engineEvent) => emit(turnId, { type: "turn.event", turnId, event: engineEvent }),
         permission: (ask: PermissionAsk) =>
           new Promise<boolean>((resolve) => {
             const askId = crypto.randomUUID()
 
-            asks.set(askId, resolve)
-            send({ type: "permission.ask", turnId, askId, ask })
+            live.asks.set(askId, resolve)
+            emit(turnId, { type: "permission.ask", turnId, askId, ask })
           }),
       }
-      const stop = new AbortController()
+      const result = await runAcpTurn(adapter.io, { ...turn, cwd }, bridge, live.stop.signal)
 
-      stops.set(turnId, stop)
-
-      const result = await runAcpTurn(spawned.io, { ...turn, cwd }, bridge, stop.signal)
-
-      send({ type: "turn.done", turnId, result })
+      emit(turnId, { type: "turn.done", turnId, result })
     } catch (cause) {
-      send({ type: "turn.failed", turnId, error: errorMessage(cause, "The turn failed") })
+      emit(turnId, { type: "turn.failed", turnId, error: errorMessage(cause, "The turn failed") })
     } finally {
-      stops.delete(turnId)
-      spawned?.process.kill()
+      // The adapter's whole process group: the CLI and anything it started.
+      adapter?.stop()
+      settleIfDone(turnId)
+      setTimeout(() => {
+        if (turns.get(turnId) === live) turns.delete(turnId)
+      }, ENDED_TURN_TTL_MS).unref()
     }
   }
 
   async function listModels(requestId: string, engine: RunnerEngine): Promise<void> {
-    let spawned: ReturnType<typeof spawnAdapter> | null = null
+    let adapter: RunningAdapter | null = null
 
     try {
-      spawned = spawnAdapter(engine, root)
-      send({
-        type: "models.result",
-        requestId,
-        models: await listAcpModels(spawned.io, root),
-      })
+      adapter = spawnAdapter(engine, root)
+
+      const models = await listAcpModels(adapter.io, root)
+
+      connection.send({ type: "models.result", requestId, models })
     } catch (cause) {
-      send({
+      connection.send({
         type: "models.result",
         requestId,
         models: [],
         error: errorMessage(cause, "Could not list models"),
       })
     } finally {
-      spawned?.process.kill()
+      adapter?.stop()
     }
   }
+
+  connection.start()
+}
+
+/** Ends the CLIs this runner started (they lead their own process groups), then exits. */
+async function shutdown(code: number): Promise<void> {
+  await stopAllAdapters()
+  process.exit(code)
 }
 
 const [command, ...rest] = Bun.argv.slice(2)
+const args = command ? [command, ...rest] : rest
+const root = resolvePath(flag(args, "root") ?? DEFAULT_ROOT)
 
 if (command === "pair") {
   await pair(rest)
+} else if (command === "install") {
+  installService(root)
+} else if (command === "uninstall") {
+  uninstallService()
 } else {
-  const args = command ? [command, ...rest] : rest
-  const root = flag(args, "root") ?? DEFAULT_ROOT
-
   mkdirSync(root, { recursive: true })
-  connect(readConfig(), root)
+  process.on("SIGINT", () => void shutdown(0))
+  process.on("SIGTERM", () => void shutdown(0))
+  serve(readConfig(), root)
 }

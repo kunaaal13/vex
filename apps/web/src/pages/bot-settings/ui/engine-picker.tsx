@@ -115,7 +115,9 @@ export function EnginePicker({ bot }: { bot: Bot }) {
   )
 }
 
-/** A runner's name, marked when it is offline. */
+/** A runner's name, marked when it needs an update or is offline. */
 function runnerLabel(runner: RunnerSummary) {
+  if (runner.outdated) return `${runner.name} (update needed)`
+
   return runner.online ? runner.name : `${runner.name} (offline)`
 }

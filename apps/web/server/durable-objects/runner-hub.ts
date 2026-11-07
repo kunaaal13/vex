@@ -2,12 +2,16 @@ import type { AcpBridge, AcpModel, AcpTurnResult } from "@kriyabot/engines/acp-c
 import type { PermissionAsk } from "@kriyabot/engines/acp-events"
 import {
   FromRunner,
-  type RunnerEngine,
+  RUNNER_PING,
+  RUNNER_PONG,
+  RUNNER_PROTOCOL,
+  RunnerEngine,
   type RunnerSummary,
   type RunnerTurn,
+  type RunnerTurnMessage,
   type ToRunner,
 } from "@kriyabot/protocol/runner"
-import { isString } from "@kriyabot/shared/guards"
+import { isNull, isString, isUndefined } from "@kriyabot/shared/guards"
 import { DurableObject } from "cloudflare:workers"
 import { z } from "zod"
 
@@ -17,24 +21,55 @@ const PAIR_TTL_MS = 10 * 60_000
 /** A turn with no word from its runner for this long fails (the runner may have hung). */
 const TURN_SILENCE_MS = 10 * 60_000
 
+/**
+ * A turn whose runner disconnected fails if the runner is not back within this long. Until then
+ * the runner keeps the turn going and replays what the hub missed when it reconnects.
+ */
+const OFFLINE_GRACE_MS = 3 * 60_000
+
+/** The hub acknowledges a turn's messages every this many, so the runner can free its buffer. */
+const ACK_EVERY = 32
+
 const RunnerRow = z.object({
   id: z.string(),
   name: z.string(),
   token_hash: z.string(),
   engines: z.string(),
+  version: z.string().nullable(),
+  protocol: z.int(),
+  capabilities: z.string(),
   created_at: z.int(),
   last_seen: z.int().nullable(),
 })
 
 type RunnerRow = z.infer<typeof RunnerRow>
 
-/** A turn waiting on a runner: where its events go, and how it ends. */
+/** A turn waiting on a runner: where its events go, how far it got, and how it ends. */
 interface PendingTurn {
   runnerId: string
+  /** The turn as sent, to send again if the runner never got it. */
+  turn: RunnerTurn
   bridge: AcpBridge
   resolve: (result: AcpTurnResult) => void
   reject: (error: Error) => void
-  timer: ReturnType<typeof setTimeout>
+  /** The last message `seq` taken from the runner; anything at or below it is a replay. */
+  seq: number
+  /** The last `seq` acknowledged to the runner. */
+  acked: number
+  /** Permission answers given, by ask id: resent when the runner reconnects still waiting. */
+  answers: Map<string, boolean>
+  /** Whether the user stopped it: resent as `turn.cancel` when the runner reconnects. */
+  cancelled: boolean
+  silence: ReturnType<typeof setTimeout>
+  /** Running while the runner is disconnected; the turn fails when it fires. */
+  offline: ReturnType<typeof setTimeout> | null
+}
+
+/** The text of an old runner's "update me" error, named so Settings and turns say the same. */
+function updateHint(name: string, version: string | null): string {
+  const which = version ? `version ${version}` : "an old version"
+
+  return `${name} runs ${which} of the runner, which this Kriya no longer supports. Update it: in the Kriya folder on that computer run git pull && bun install, then restart the runner.`
 }
 
 interface PendingModels {
@@ -73,7 +108,6 @@ function pairCode(): string {
  */
 export class RunnerHub extends DurableObject<Env> {
   private readonly turns = new Map<string, PendingTurn>()
-  private readonly asks = new Map<string, { turnId: string }>()
   private readonly modelRequests = new Map<string, PendingModels>()
   /** The caller's stop key → this hub's turn id, while the turn runs. */
   private readonly stopKeys = new Map<string, string>()
@@ -88,6 +122,27 @@ export class RunnerHub extends DurableObject<Env> {
       created_at INTEGER NOT NULL,
       last_seen INTEGER
     )`)
+
+    // Columns added after the table first shipped; SQLite has no ADD COLUMN IF NOT EXISTS.
+    const columns = new Set(
+      ctx.storage.sql
+        .exec("PRAGMA table_info(runners)")
+        .toArray()
+        .map((column) => z.object({ name: z.string() }).parse(column).name),
+    )
+
+    if (!columns.has("version")) ctx.storage.sql.exec("ALTER TABLE runners ADD COLUMN version TEXT")
+
+    if (!columns.has("protocol")) {
+      ctx.storage.sql.exec("ALTER TABLE runners ADD COLUMN protocol INTEGER NOT NULL DEFAULT 1")
+    }
+
+    if (!columns.has("capabilities")) {
+      ctx.storage.sql.exec("ALTER TABLE runners ADD COLUMN capabilities TEXT NOT NULL DEFAULT '[]'")
+    }
+
+    // Keepalive pings are answered without waking the hub from hibernation.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(RUNNER_PING, RUNNER_PONG))
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS pair_codes (code TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)",
     )
@@ -134,17 +189,28 @@ export class RunnerHub extends DurableObject<Env> {
     return { runnerId, secret }
   }
 
+  /** The paired runners for Settings: online state, version, and whether each needs an update. */
   listRunners(): RunnerSummary[] {
-    const online = new Set(this.ctx.getWebSockets().flatMap((socket) => this.ctx.getTags(socket)))
+    return this.rows().map((row) => {
+      const sockets = this.ctx.getWebSockets(row.id)
+      // A ping answered by auto-response does not wake the hub to touch `last_seen`.
+      const pinged = sockets
+        .map((socket) => this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? 0)
+        .reduce((latest, time) => Math.max(latest, time), 0)
+      const lastSeenAt = Math.max(row.last_seen ?? 0, pinged)
 
-    return this.rows().map((row) => ({
-      id: row.id,
-      name: row.name,
-      engines: z.array(z.enum(["codex", "claude-code"])).parse(JSON.parse(row.engines)),
-      online: online.has(row.id),
-      lastSeenAt: row.last_seen,
-      createdAt: row.created_at,
-    }))
+      return {
+        id: row.id,
+        name: row.name,
+        engines: z.array(RunnerEngine).catch([]).parse(JSON.parse(row.engines)),
+        online: sockets.length > 0,
+        version: row.version,
+        outdated: this.outdated(row),
+        capabilities: z.array(z.string()).catch([]).parse(JSON.parse(row.capabilities)),
+        lastSeenAt: lastSeenAt > 0 ? lastSeenAt : null,
+        createdAt: row.created_at,
+      }
+    })
   }
 
   /** Forgets a runner: its token stops working and its connection closes. */
@@ -189,7 +255,7 @@ export class RunnerHub extends DurableObject<Env> {
   }
 
   override webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): void {
-    const [runnerId] = this.ctx.getTags(socket)
+    const [runnerId = ""] = this.ctx.getTags(socket)
     let message: FromRunner
 
     try {
@@ -198,42 +264,33 @@ export class RunnerHub extends DurableObject<Env> {
       return
     }
 
-    if (runnerId) this.touch(runnerId)
+    this.touch(runnerId)
 
     switch (message.type) {
       case "hello": {
-        this.ctx.storage.sql.exec(
-          "UPDATE runners SET engines = ? WHERE id = ?",
-          JSON.stringify(message.engines),
-          runnerId,
-        )
+        this.hello(runnerId, message)
         break
       }
 
       case "turn.event": {
-        const turn = this.turns.get(message.turnId)
+        const turn = this.take(runnerId, message)
 
-        if (turn) {
-          this.keepAlive(message.turnId)
-          void turn.bridge.event(message.event)
-        }
+        if (turn) void turn.bridge.event(message.event)
 
         break
       }
 
       case "permission.ask": {
-        const turn = this.turns.get(message.turnId)
+        const turn = this.take(runnerId, message)
 
         if (!turn) break
-
-        this.asks.set(message.askId, { turnId: message.turnId })
 
         const ask: PermissionAsk = message.ask
 
         void Promise.resolve(turn.bridge.permission(ask))
           .catch(() => false)
           .then((allow) => {
-            this.asks.delete(message.askId)
+            turn.answers.set(message.askId, allow)
             this.send(turn.runnerId, { type: "permission.result", askId: message.askId, allow })
 
             return allow
@@ -242,12 +299,18 @@ export class RunnerHub extends DurableObject<Env> {
       }
 
       case "turn.done": {
-        this.finish(message.turnId)?.resolve(message.result)
+        const turn = this.take(runnerId, message)
+
+        if (turn) this.finish(message.turnId)?.resolve(message.result)
+
         break
       }
 
       case "turn.failed": {
-        this.finish(message.turnId)?.reject(new Error(message.error))
+        const turn = this.take(runnerId, message)
+
+        if (turn) this.finish(message.turnId)?.reject(new Error(message.error))
+
         break
       }
 
@@ -261,18 +324,21 @@ export class RunnerHub extends DurableObject<Env> {
 
         break
       }
+
+      case "ping": {
+        // Normally answered by auto-response; this covers a ping that reached the handler anyway.
+        socket.send(RUNNER_PONG)
+        break
+      }
     }
   }
 
   override webSocketClose(socket: WebSocket): void {
-    const [runnerId] = this.ctx.getTags(socket)
+    this.disconnected(socket)
+  }
 
-    // Its turns can no longer finish.
-    for (const [turnId, turn] of this.turns) {
-      if (turn.runnerId === runnerId) {
-        this.finish(turnId)?.reject(new Error("The runner disconnected during the turn"))
-      }
-    }
+  override webSocketError(socket: WebSocket): void {
+    this.disconnected(socket)
   }
 
   // ── Work ──────────────────────────────────────────────────────────────
@@ -287,11 +353,15 @@ export class RunnerHub extends DurableObject<Env> {
     bridge: AcpBridge,
     stopKey: string,
   ): Promise<AcpTurnResult> {
-    if (this.ctx.getWebSockets(runnerId).length === 0) {
-      const name = this.rows().find((row) => row.id === runnerId)?.name ?? "This bot's runner"
+    const row = this.rows().find((candidate) => candidate.id === runnerId)
+    const name = row?.name ?? "This bot's runner"
 
+    if (this.ctx.getWebSockets(runnerId).length === 0) {
       return Promise.reject(new Error(`${name} is offline. Start it with: bun run runner`))
     }
+
+    // An old runner would take the turn and drop its unnumbered events: say so instead.
+    if (row && this.outdated(row)) return Promise.reject(new Error(updateHint(name, row.version)))
 
     const turnId = crypto.randomUUID()
 
@@ -300,10 +370,16 @@ export class RunnerHub extends DurableObject<Env> {
     return new Promise<AcpTurnResult>((resolve, reject) => {
       this.turns.set(turnId, {
         runnerId,
+        turn,
         bridge,
         resolve,
         reject,
-        timer: setTimeout(() => this.expire(turnId), TURN_SILENCE_MS),
+        seq: 0,
+        acked: 0,
+        answers: new Map(),
+        cancelled: false,
+        silence: setTimeout(() => this.expire(turnId), TURN_SILENCE_MS),
+        offline: null,
       })
       this.send(runnerId, { type: "turn.start", turnId, turn })
     })
@@ -312,9 +388,12 @@ export class RunnerHub extends DurableObject<Env> {
   /** Stops a turn started with this `stopKey`: the runner cancels its prompt. */
   stopTurn(stopKey: string): void {
     const turnId = this.stopKeys.get(stopKey)
-    const turn = turnId ? this.turns.get(turnId) : undefined
+    const turn = isUndefined(turnId) ? undefined : this.turns.get(turnId)
 
-    if (turnId && turn) this.send(turn.runnerId, { type: "turn.cancel", turnId })
+    if (isUndefined(turnId) || !turn) return
+
+    turn.cancelled = true
+    this.send(turn.runnerId, { type: "turn.cancel", turnId })
   }
 
   /** The models an engine offers on a runner, asked of its CLI there. */
@@ -330,7 +409,7 @@ export class RunnerHub extends DurableObject<Env> {
     })
   }
 
-  /** An online runner that can run `engineId`, if any. */
+  /** An online runner that can run `engineId`, if any (an outdated one still lists models). */
   onlineRunnerFor(engineId: RunnerEngine): string | null {
     return (
       this.listRunners().find((runner) => runner.online && runner.engines.includes(engineId))?.id ??
@@ -355,17 +434,180 @@ export class RunnerHub extends DurableObject<Env> {
     this.ctx.storage.sql.exec("UPDATE runners SET last_seen = ? WHERE id = ?", Date.now(), runnerId)
   }
 
+  /** Whether a runner speaks too old a protocol to be given turns. */
+  private outdated(row: RunnerRow): boolean {
+    // Never connected yet: nothing known, so nothing to complain about.
+    if (isNull(row.version)) return false
+
+    return row.protocol < RUNNER_PROTOCOL
+  }
+
+  /** Whether a runner's turns can outlive its socket (it replays them on reconnect). */
+  private resumable(runnerId: string): boolean {
+    const row = this.rows().find((candidate) => candidate.id === runnerId)
+    const capabilities = z
+      .array(z.string())
+      .catch([])
+      .parse(JSON.parse(row?.capabilities ?? "[]"))
+
+    return capabilities.includes("resume")
+  }
+
+  /**
+   * A runner's `hello`: records what it is, then re-attaches the turns it still holds. The
+   * `welcome` tells it which to replay (after the hub's last `seq`) and which to drop; open asks
+   * already answered and stops already asked for are sent again, since they may have been lost.
+   */
+  private hello(runnerId: string, message: Extract<FromRunner, { type: "hello" }>): void {
+    this.ctx.storage.sql.exec(
+      "UPDATE runners SET engines = ?, version = ?, protocol = ?, capabilities = ? WHERE id = ?",
+      JSON.stringify(message.engines),
+      message.version,
+      message.protocol,
+      JSON.stringify(message.capabilities),
+      runnerId,
+    )
+
+    // An old runner gets no welcome (it would not understand it) and no turns; runTurn says why.
+    if (message.protocol < RUNNER_PROTOCOL) return
+
+    const held = new Map(message.turns.map((live) => [live.turnId, live]))
+    const resume: { turnId: string; seq: number }[] = []
+    const drop: string[] = []
+
+    for (const live of message.turns) {
+      const turn = this.turns.get(live.turnId)
+
+      if (turn?.runnerId === runnerId) resume.push({ turnId: live.turnId, seq: turn.seq })
+      else drop.push(live.turnId)
+    }
+
+    this.send(runnerId, { type: "welcome", resume, drop })
+
+    for (const [turnId, turn] of this.turns) {
+      if (turn.runnerId !== runnerId) continue
+
+      const live = held.get(turnId)
+
+      if (live) {
+        this.reattach(turnId, turn, live.asks)
+        continue
+      }
+
+      // It never reached the runner (lost with the old socket): send it again.
+      if (turn.seq === 0) {
+        this.reattach(turnId, turn, [])
+        this.send(runnerId, { type: "turn.start", turnId, turn: turn.turn })
+        continue
+      }
+
+      this.finish(turnId)?.reject(
+        new Error("The runner restarted during the turn, so the turn stopped. Send it again."),
+      )
+    }
+  }
+
+  /** Puts a turn back on its runner's new socket and resends what may have been lost. */
+  private reattach(turnId: string, turn: PendingTurn, openAsks: string[]): void {
+    if (turn.offline) clearTimeout(turn.offline)
+
+    turn.offline = null
+    this.keepAlive(turnId)
+
+    for (const askId of openAsks) {
+      const allow = turn.answers.get(askId)
+
+      if (!isUndefined(allow)) this.send(turn.runnerId, { type: "permission.result", askId, allow })
+    }
+
+    if (turn.cancelled) this.send(turn.runnerId, { type: "turn.cancel", turnId })
+  }
+
+  /** A runner's socket closed. Its turns wait for it to come back, or fail at once if they cannot. */
+  private disconnected(socket: WebSocket): void {
+    const [runnerId = ""] = this.ctx.getTags(socket)
+    // A reconnect closes the old socket after the new one is in: nothing was lost then.
+    const replaced = this.ctx.getWebSockets(runnerId).some((other) => other !== socket)
+
+    if (replaced) return
+
+    const resumable = this.resumable(runnerId)
+
+    for (const [turnId, turn] of this.turns) {
+      if (turn.runnerId !== runnerId) continue
+
+      if (!resumable) {
+        this.finish(turnId)?.reject(new Error("The runner disconnected during the turn"))
+        continue
+      }
+
+      if (turn.offline) continue
+
+      turn.offline = setTimeout(() => {
+        this.finish(turnId)?.reject(
+          new Error("The runner went offline during the turn and did not come back"),
+        )
+      }, OFFLINE_GRACE_MS)
+    }
+  }
+
+  /**
+   * Takes one numbered turn message: a replay already seen is skipped, a gap (messages lost while
+   * offline) fails the turn, and every so often the runner hears what the hub has.
+   */
+  private take(runnerId: string, message: RunnerTurnMessage): PendingTurn | null {
+    const turn = this.turns.get(message.turnId)
+    const terminal = message.type === "turn.done" || message.type === "turn.failed"
+
+    if (!turn) {
+      // A turn the hub already ended: once the runner's side ends too, let it free the turn.
+      if (terminal)
+        this.send(runnerId, { type: "turn.ack", turnId: message.turnId, seq: message.seq })
+
+      return null
+    }
+
+    if (message.seq <= turn.seq) return null
+
+    if (message.seq > turn.seq + 1) {
+      this.send(turn.runnerId, { type: "turn.cancel", turnId: message.turnId })
+      this.finish(message.turnId)?.reject(
+        new Error("The runner lost part of this turn while it was offline. Send it again."),
+      )
+
+      return null
+    }
+
+    turn.seq = message.seq
+    this.keepAlive(message.turnId)
+
+    const due = terminal || turn.seq - turn.acked >= ACK_EVERY
+
+    if (due) {
+      turn.acked = turn.seq
+      this.send(turn.runnerId, { type: "turn.ack", turnId: message.turnId, seq: turn.seq })
+    }
+
+    return turn
+  }
+
   private keepAlive(turnId: string): void {
     const turn = this.turns.get(turnId)
 
     if (!turn) return
 
-    clearTimeout(turn.timer)
-    turn.timer = setTimeout(() => this.expire(turnId), TURN_SILENCE_MS)
+    clearTimeout(turn.silence)
+    turn.silence = setTimeout(() => this.expire(turnId), TURN_SILENCE_MS)
   }
 
   private expire(turnId: string): void {
-    this.finish(turnId)?.reject(new Error("The runner stopped answering"))
+    const turn = this.finish(turnId)
+
+    if (!turn) return
+
+    // In case it is still working on it: nobody is waiting any more.
+    this.send(turn.runnerId, { type: "turn.cancel", turnId })
+    turn.reject(new Error("The runner stopped answering"))
   }
 
   private finish(turnId: string): PendingTurn | null {
@@ -373,7 +615,10 @@ export class RunnerHub extends DurableObject<Env> {
 
     if (!turn) return null
 
-    clearTimeout(turn.timer)
+    clearTimeout(turn.silence)
+
+    if (turn.offline) clearTimeout(turn.offline)
+
     this.turns.delete(turnId)
 
     for (const [key, id] of this.stopKeys) if (id === turnId) this.stopKeys.delete(key)
