@@ -91,9 +91,10 @@ function SidebarBrand() {
         onClick={toggleSidebar}
         aria-label="Expand sidebar"
         title="Expand sidebar"
+        data-brand-trigger
         className="group/brand mx-auto grid size-9 cursor-pointer place-items-center rounded-lg transition-colors hover:bg-sidebar-accent"
       >
-        <BrandMark size={26} className="group-hover/brand:hidden" />
+        <BrandMark size={28} className="group-hover/brand:hidden" />
         <PanelLeft
           className="hidden size-4 text-muted-foreground group-hover/brand:block"
           aria-hidden="true"
@@ -107,11 +108,12 @@ function SidebarBrand() {
       <Link
         to="/inbox"
         aria-label="Kriya home"
+        data-brand-trigger
         className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-0.5 py-1"
       >
-        <BrandMark size={24} />
+        <BrandMark size={28} />
         <span className="truncate font-display text-[1.05rem] font-bold tracking-[-0.03em] text-foreground">
-          kriya
+          Kriya
         </span>
       </Link>
       <SidebarTrigger className="text-muted-foreground" />

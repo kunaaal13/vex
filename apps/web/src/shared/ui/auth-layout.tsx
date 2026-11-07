@@ -2,6 +2,7 @@ import type { BotAvatarKind } from "@kriyabot/protocol/bot-avatars"
 import type { ReactNode } from "react"
 
 import { BotAvatar } from "./bot-avatar"
+import { BrandMark } from "./brand-mark"
 
 const CREW: readonly BotAvatarKind[] = [
   "blue-rectangle",
@@ -75,10 +76,8 @@ export function AuthLayout({
 function Brand() {
   return (
     <span className="flex items-center gap-2">
-      <span className="grid size-8 place-items-center rounded-lg bg-foreground text-sm font-bold text-background">
-        K
-      </span>
-      <span className="text-lg font-semibold tracking-tight">Kriya</span>
+      <BrandMark size={32} />
+      <span className="font-display text-xl font-bold tracking-[-0.03em]">Kriya</span>
     </span>
   )
 }

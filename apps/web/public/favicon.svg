@@ -1,20 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">Kriya Sidekick</title>
   <defs>
-    <linearGradient id="f" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ff7d3f"/>
-      <stop offset="1" stop-color="#dd4a10"/>
-    </linearGradient>
-    <linearGradient id="s" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fff" stop-opacity="0.28"/>
-      <stop offset="0.5" stop-color="#fff" stop-opacity="0"/>
+    <linearGradient id="sidekick" gradientUnits="userSpaceOnUse" x1="38.4" y1="256" x2="192" y2="0">
+      <stop stop-color="#c74614"/>
+      <stop offset="0.5" stop-color="#f2612d"/>
+      <stop offset="1" stop-color="#f58056"/>
     </linearGradient>
   </defs>
-  <rect width="24" height="24" rx="6.5" fill="url(#f)"/>
-  <rect width="24" height="24" rx="6.5" fill="url(#s)"/>
-  <g stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
-    <path d="M8 5.6v12.8"/>
-    <path d="M8 13.2l5.6-5.1"/>
-    <path d="M10.7 11.3l4.8 7.1"/>
-  </g>
-  <path d="M17.4 3.7l.55 1.6 1.6.55-1.6.55-.55 1.6-.55-1.6-1.6-.55 1.6-.55z" fill="#fff"/>
+  <path fill="url(#sidekick)" fill-rule="evenodd" d="M48 98C40 66 54 34 78 30C100 26 114 44 116 62C126 36 152 24 174 34C196 44 202 68 198 94L218 78C232 68 244 86 232 102L204 134C202 156 194 172 182 184L194 204.78C202 218 184 226 172 216L152 196H106L88 216C78 228 58 218 66 204L76 184C56 170 44 150 44 128C26 132 14 118 18 102C22 90 36 90 48 98ZM92 98A16 16 0 1 0 92 130A16 16 0 1 0 92 98ZM152 94A16 16 0 1 0 152 126A16 16 0 1 0 152 94Z"/>
 </svg>

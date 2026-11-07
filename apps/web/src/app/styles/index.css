@@ -499,6 +499,62 @@ input:-webkit-autofill:focus {
   transition: background-color 9999s ease-out 0s;
 }
 
+/* Sidekick greets once per hover or keyboard focus; never loops or moves at rest. */
+.sidekick-body {
+  transform-origin: 128px 190px;
+}
+
+.sidekick-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes sidekick-nod {
+  0%,
+  100% {
+    transform: rotate(0deg) scaleY(1);
+  }
+
+  45% {
+    transform: rotate(-8deg) scaleY(0.96);
+  }
+}
+
+@keyframes sidekick-blink {
+  0%,
+  20%,
+  48%,
+  100% {
+    transform: scaleY(1);
+  }
+
+  32% {
+    transform: scaleY(0.08);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-brand-trigger]:focus-visible .sidekick-body {
+    animation: sidekick-nod 700ms ease-in-out;
+  }
+
+  [data-brand-trigger]:focus-visible .sidekick-eye {
+    animation: sidekick-blink 700ms ease-in-out;
+  }
+
+  @media (hover: hover) {
+    .sidekick:hover .sidekick-body,
+    [data-brand-trigger]:hover .sidekick-body {
+      animation: sidekick-nod 700ms ease-in-out;
+    }
+
+    .sidekick:hover .sidekick-eye,
+    [data-brand-trigger]:hover .sidekick-eye {
+      animation: sidekick-blink 700ms ease-in-out;
+    }
+  }
+}
+
 /* The Agent's screen while the bot works: a soft band sweeping down the frame. */
 @keyframes screen-sweep {
   from {

@@ -28,7 +28,7 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: "stylesheet", href: appCss },
-      // The k mark (shared/ui/brand-mark.tsx) as a static file, for the browser tab.
+      // The Sidekick mark (shared/ui/brand-mark.tsx) as a static file, for the browser tab.
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
     ],
   }),
