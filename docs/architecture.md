@@ -341,6 +341,10 @@ Every bot has browser tools (`@kriyabot/browser`), built-ins that run in the Bot
 - CLI engines reach the same tools through `/gw/mcp`.
 - **Agent's screen:** each tab runs a CDP screencast (`Page.startScreencast`, JPEG). The BotAgent broadcasts frames as `screen` messages (at most 4 a second, the newest always last; `frame: null` when the tab closes), and the `screen` callable returns the newest frame to a page that opens late. The chat shows it inline, right after the latest browser call, with Working/Idle; it is view-only.
 
+### Plans and context
+
+ACP `plan` updates become `plan` events (the turn's task list; the chat shows it as a checklist that updates in place) and `usage_update` becomes `context` events (`used`/`size` tokens; a ring in the composer, amber from 75%, red from 90%). Neither changes whether the turn is running.
+
 ### Stop, queue and steer
 
 - **Stop** (`BotAgent.stop`) aborts the running turn: API engines through the AI SDK's abort signal; CLI turns through `session/cancel` (Sandbox `stopTurn(stopKey)`, or RunnerHub `stopTurn` → `turn.cancel` to the runner). The turn's open cards close as expired, and what was written stands as the reply.
