@@ -127,7 +127,7 @@ import {
   USER_MEMORY_WRITE,
 } from "@kriyabot/tools/builtin-catalog"
 import { runBuiltin } from "@kriyabot/tools/builtin-tools"
-import { callFingerprint, isRunaway } from "@kriyabot/tools/loop-guard"
+import { callFingerprint, isCycling, isRunaway } from "@kriyabot/tools/loop-guard"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { handleGatewayMessage } from "@kriyabot/tools/mcp-gateway"
 import {
@@ -1317,6 +1317,14 @@ export class BotAgent extends Agent<Env> {
 
     if (isRunaway(turn.calls, fingerprint)) {
       return finish({ ok: false, output: "Stopped: the same call was repeated too many times" })
+    }
+
+    if (isCycling(turn.calls, fingerprint)) {
+      return finish({
+        ok: false,
+        output:
+          "Stopped: the same steps keep repeating in a loop. Try a different approach or tell the user what is blocking you.",
+      })
     }
 
     turn.calls.push(fingerprint)
