@@ -16,6 +16,8 @@ import {
   useState,
 } from "react"
 
+import { useLatest } from "@/shared/hooks/use-latest"
+
 /** Where one file is on its way to being attached. */
 export type AttachmentStatus = "uploading" | "done" | "failed"
 
@@ -275,17 +277,13 @@ export function useAttachments({
   }, [items, forget])
 
   // Leaving the page stops uploads and frees the previews.
-  const latest = useRef(items)
-
-  useEffect(() => {
-    latest.current = items
-  }, [items])
+  const latest = useLatest(items)
 
   useEffect(
     () => () => {
       for (const item of latest.current) forget(item)
     },
-    [forget],
+    [forget, latest],
   )
 
   const onPaste = useCallback(

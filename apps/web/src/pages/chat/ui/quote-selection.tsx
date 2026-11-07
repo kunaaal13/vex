@@ -1,6 +1,7 @@
 import { Quote } from "lucide-react"
-import { type RefObject, useEffect, useState } from "react"
+import { type RefObject, useState } from "react"
 
+import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { Button } from "@/shared/ui/button"
 
 interface Spot {
@@ -22,34 +23,32 @@ export function QuoteSelection({
 }) {
   const [spot, setSpot] = useState<Spot | null>(null)
 
-  useEffect(() => {
-    const onSelection = () => {
-      const selection = document.getSelection()
-      const text = selection?.toString().trim() ?? ""
-      const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
-      const inside = range ? container.current?.contains(range.commonAncestorContainer) : false
+  useEventListener("selectionchange", () => {
+    const selection = document.getSelection()
+    const text = selection?.toString().trim() ?? ""
+    const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+    const inside = range ? container.current?.contains(range.commonAncestorContainer) : false
 
-      if (!text || !range || !inside) {
-        setSpot(null)
+    if (!text || !range || !inside) {
+      setSpot(null)
 
-        return
-      }
-
-      const box = range.getBoundingClientRect()
-
-      setSpot({ text, top: box.top - 40, left: box.left + box.width / 2 })
+      return
     }
-    const hide = () => setSpot(null)
-    const scroller = container.current
 
-    document.addEventListener("selectionchange", onSelection)
-    scroller?.addEventListener("scroll", hide, { passive: true })
+    const box = range.getBoundingClientRect()
 
-    return () => {
-      document.removeEventListener("selectionchange", onSelection)
-      scroller?.removeEventListener("scroll", hide)
-    }
-  }, [container])
+    setSpot({ text, top: box.top - 40, left: box.left + box.width / 2 })
+  })
+
+  // Scroll does not bubble, but it passes the document on the way down: catching it there means
+  // the conversation's scroller never has to be read from its ref during render.
+  useEventListener(
+    "scroll",
+    (event) => {
+      if (event.target === container.current) setSpot(null)
+    },
+    { capture: true },
+  )
 
   if (!spot) return null
 

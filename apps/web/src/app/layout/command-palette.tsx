@@ -22,7 +22,8 @@ import { useState } from "react"
 import { useBotThreads } from "@/shared/api/bot-threads"
 import { useHub } from "@/shared/api/hub"
 import { useHotkey } from "@/shared/hooks/use-hotkey"
-import { THEME_NAMES, THEMES, useTheme } from "@/shared/lib/theme"
+import { useTheme } from "@/shared/hooks/use-theme"
+import { THEME_NAMES, THEMES } from "@/shared/lib/theme"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import {
   Command,

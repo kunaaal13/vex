@@ -38,6 +38,7 @@ import remarkBreaks from "remark-breaks"
 import remarkGfm from "remark-gfm"
 import remarkMath from "remark-math"
 
+import { useStreamingMarkdownChildren } from "@/shared/hooks/use-streaming-markdown-children"
 import { useThrottledValue } from "@/shared/hooks/use-throttled-value"
 import { isBareLink, isExternalHttp } from "@/shared/lib/link-chips"
 import {
@@ -49,10 +50,7 @@ import { repairMarkdownTableDelimiters } from "@/shared/lib/markdown-table-repai
 import { type GithubAlertKind, remarkGithubAlerts } from "@/shared/lib/remark-github-alerts"
 import { remarkHtmlBreaks } from "@/shared/lib/remark-html-breaks"
 import { remarkTags } from "@/shared/lib/remark-tags"
-import {
-  type StreamingMarkdownBlock,
-  useStreamingMarkdownChildren,
-} from "@/shared/lib/streaming-markdown-blocks"
+import type { StreamingMarkdownBlock } from "@/shared/lib/streaming-markdown-blocks"
 import {
   highlighterFor,
   highlightToHtml,

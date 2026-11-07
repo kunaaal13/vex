@@ -5,6 +5,7 @@ import { Check, Copy, Laptop, Loader2, Plus } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
+import { useInterval } from "@/shared/hooks/use-interval"
 import { useAlert } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
@@ -49,11 +50,9 @@ export function RunnersPage() {
 
   useEffect(() => {
     void actions.listRunners().then(setRunners)
-
-    const timer = setInterval(() => void actions.listRunners().then(setRunners), POLL_MS)
-
-    return () => clearInterval(timer)
   }, [actions])
+
+  useInterval(() => void actions.listRunners().then(setRunners), POLL_MS)
 
   async function onAdd() {
     setError(null)

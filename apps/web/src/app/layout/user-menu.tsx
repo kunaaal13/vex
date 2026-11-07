@@ -3,7 +3,8 @@ import { ChevronsUpDown, LogOut, Monitor, Moon, Settings, Sun, UserPlus } from "
 
 import { authClient } from "@/shared/auth/auth-client"
 import type { SessionUser } from "@/shared/auth/session.functions"
-import { type Theme, THEME_NAMES, THEMES, useTheme } from "@/shared/lib/theme"
+import { useTheme } from "@/shared/hooks/use-theme"
+import { type Theme, THEME_NAMES, THEMES } from "@/shared/lib/theme"
 import {
   DropdownMenu,
   DropdownMenuContent,

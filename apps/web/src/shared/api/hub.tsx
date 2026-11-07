@@ -37,9 +37,10 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react"
+
+import { useLatest } from "@/shared/hooks/use-latest"
 
 /** The bots roster, as every signed-in screen sees it. Only `HubProvider` knows it is a UserHub socket. */
 export interface HubContextValue {
@@ -116,9 +117,6 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
   const [inbox, setInbox] = useState<InboxItem[]>([])
   const [error, setError] = useState<string | null>(null)
 
-  // The hub's "setup changed" push calls the latest `refresh`, defined after the socket.
-  const refreshRef = useRef<() => Promise<void>>(async () => undefined)
-
   const hub = useAgent({
     agent: "user-hub",
     name: userId,
@@ -157,9 +155,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     }
   }, [hub])
 
-  useEffect(() => {
-    refreshRef.current = refresh
-  }, [refresh])
+  // The hub's "setup changed" push calls the latest `refresh`, defined after the socket.
+  const refreshRef = useLatest(refresh)
 
   useEffect(() => {
     void hub.ready.then(refresh)

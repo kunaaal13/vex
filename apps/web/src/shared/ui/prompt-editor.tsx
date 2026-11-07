@@ -47,6 +47,8 @@ import {
 } from "react"
 import { createPortal } from "react-dom"
 
+import { useLatest } from "@/shared/hooks/use-latest"
+
 import { type Tag, TagIcon, TagPill, tagToken } from "./tag"
 
 /** New on every module reload, so hot reload remounts the editor with the new node classes. */
@@ -166,11 +168,7 @@ function $setPlainText(text: string, tags: readonly Tag[]) {
 /** Enter sends; Shift+Enter and IME composition keep their normal behaviour. */
 function EnterPlugin({ onEnter }: { onEnter: () => void }) {
   const [editor] = useLexicalComposerContext()
-  const latest = useRef(onEnter)
-
-  useEffect(() => {
-    latest.current = onEnter
-  }, [onEnter])
+  const latest = useLatest(onEnter)
 
   useEffect(
     () =>
@@ -186,7 +184,7 @@ function EnterPlugin({ onEnter }: { onEnter: () => void }) {
         },
         COMMAND_PRIORITY_LOW,
       ),
-    [editor],
+    [editor, latest],
   )
 
   return null

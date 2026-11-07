@@ -1,4 +1,6 @@
-import { type RefObject, useEffect, useRef } from "react"
+import { type RefObject, useEffect } from "react"
+
+import { useLatest } from "./use-latest"
 
 /** The longest step a frame may take, so a tab returning from the background does not jump. */
 const MAX_STEP_S = 0.1
@@ -12,11 +14,7 @@ export function useVisibleLoop(
   frame: (dt: number) => void,
   { fpsCap = 0 }: { fpsCap?: number } = {},
 ) {
-  const latest = useRef(frame)
-
-  useEffect(() => {
-    latest.current = frame
-  })
+  const latest = useLatest(frame)
 
   useEffect(() => {
     const element = ref.current
@@ -52,5 +50,5 @@ export function useVisibleLoop(
       cancelAnimationFrame(view.handle)
       observer.disconnect()
     }
-  }, [ref, fpsCap])
+  }, [ref, fpsCap, latest])
 }

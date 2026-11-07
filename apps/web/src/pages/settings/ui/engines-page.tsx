@@ -3,9 +3,10 @@ import type { ApiKeyProvider, LoginEngineId } from "@kriyabot/protocol/hub-socke
 import { errorMessage } from "@kriyabot/shared/errors"
 import { cn } from "cn"
 import { Box, Check, Copy, ExternalLink, Loader2 } from "lucide-react"
-import { type FormEvent, useEffect, useState } from "react"
+import { type FormEvent, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
+import { useInterval } from "@/shared/hooks/use-interval"
 import { formText } from "@/shared/lib/form-data"
 import { EngineLogo, LogoTile } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
@@ -82,27 +83,21 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
 
   // While the user signs in, ask the hub every few seconds how it stands. For a device code this
   // is how success shows up; for a pasted code it only catches expiry.
-  useEffect(() => {
-    if (!waiting) return undefined
+  async function poll() {
+    try {
+      const result = await actions.engineLoginStatus(engine.engineId)
 
-    async function poll() {
-      try {
-        const result = await actions.engineLoginStatus(engine.engineId)
-
-        if (result.state === "done") setLogin({ kind: "done" })
-        else if (result.state === "failed") setLogin({ kind: "failed", text: result.error })
-        else if (result.state === "none") {
-          setLogin({ kind: "failed", text: "The sign-in stopped; start again" })
-        }
-      } catch (cause) {
-        setLogin({ kind: "failed", text: errorMessage(cause, "Sign-in failed") })
+      if (result.state === "done") setLogin({ kind: "done" })
+      else if (result.state === "failed") setLogin({ kind: "failed", text: result.error })
+      else if (result.state === "none") {
+        setLogin({ kind: "failed", text: "The sign-in stopped; start again" })
       }
+    } catch (cause) {
+      setLogin({ kind: "failed", text: errorMessage(cause, "Sign-in failed") })
     }
+  }
 
-    const timer = setInterval(() => void poll(), POLL_MS)
-
-    return () => clearInterval(timer)
-  }, [waiting, actions, engine.engineId])
+  useInterval(() => void poll(), waiting ? POLL_MS : null)
 
   async function onSignIn() {
     setLogin({ kind: "starting" })

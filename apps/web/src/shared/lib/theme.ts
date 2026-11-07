@@ -1,5 +1,3 @@
-import { useEffect, useState } from "react"
-
 /** The user's colour scheme: follow the OS, or force light or dark. */
 export type Theme = "system" | "light" | "dark"
 
@@ -37,23 +35,11 @@ export function applyTheme(theme: Theme): void {
  */
 export const THEME_BOOT_SCRIPT = `try{var t=localStorage.getItem("${STORAGE_KEY}");if(t==="light"||t==="dark")document.documentElement.classList.add(t)}catch(e){}`
 
-/** The current theme and a setter that applies and saves it. */
-export function useTheme() {
-  const [theme, setThemeState] = useState<Theme>(readTheme)
-
-  useEffect(() => {
-    applyTheme(theme)
-  }, [theme])
-
-  function setTheme(next: Theme) {
-    setThemeState(next)
-
-    try {
-      localStorage.setItem(STORAGE_KEY, next)
-    } catch {
-      // Storage blocked (private window): the choice lasts this visit only.
-    }
+/** Saves the theme for the next visit; blocked storage keeps it for this visit only. */
+export function saveTheme(theme: Theme): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, theme)
+  } catch {
+    // Storage blocked (private window): the choice lasts this visit only.
   }
-
-  return { theme, setTheme }
 }

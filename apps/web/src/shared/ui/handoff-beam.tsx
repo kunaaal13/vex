@@ -6,13 +6,14 @@ import { cn } from "cn"
 import { useReducedMotion } from "motion/react"
 import { type ReactNode, useEffect, useRef, useSyncExternalStore } from "react"
 
-import { LiveRegion } from "@/shared/lib/handoff-beam/a11y"
-import { useElementSize } from "@/shared/lib/handoff-beam/canvas"
-import { useVisibleLoop } from "@/shared/lib/handoff-beam/loop"
+import { useBjorkTone } from "@/shared/hooks/use-bjork-tone"
+import { useElementSize } from "@/shared/hooks/use-element-size"
+import { useVisibleLoop } from "@/shared/hooks/use-visible-loop"
 import { beamColors, type BjorkTone } from "@/shared/lib/handoff-beam/palette"
 import { valueNoise1D } from "@/shared/lib/handoff-beam/random"
 import { type SpringConfig, type SpringState, stepSpring } from "@/shared/lib/handoff-beam/spring"
-import { useBjorkTone } from "@/shared/lib/handoff-beam/tone"
+
+import { LiveRegion } from "./live-region"
 
 /** What the beam shows: resting, hearing the user, working, or answering. */
 export type BeamPhase = "idle" | "listening" | "thinking" | "speaking"

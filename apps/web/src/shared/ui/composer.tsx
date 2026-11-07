@@ -4,17 +4,12 @@
 import { cn } from "cn"
 import { ArrowUp, Loader2, Mic, Paperclip, X } from "lucide-react"
 import { MotionConfig, motion } from "motion/react"
-import {
-  type ClipboardEvent,
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react"
+import { type ClipboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react"
 
 import { useHotkey } from "@/shared/hooks/use-hotkey"
-import { useVoiceRecorder, type VoiceState } from "@/shared/lib/voice-recorder"
+import { useLatest } from "@/shared/hooks/use-latest"
+import { useVoiceRecorder } from "@/shared/hooks/use-voice-recorder"
+import type { VoiceState } from "@/shared/lib/voice-recorder"
 
 import { Button } from "./button"
 import { type BeamPhase, HandoffBeam } from "./handoff-beam"
@@ -88,11 +83,7 @@ export function Composer({
   className?: string
 }) {
   const field = useRef<PromptEditorHandle>(null)
-  const draft = useRef(value)
-
-  useEffect(() => {
-    draft.current = value
-  }, [value])
+  const draft = useLatest(value)
 
   const voice = useVoiceRecorder((text) => {
     const current = draft.current.trimEnd()

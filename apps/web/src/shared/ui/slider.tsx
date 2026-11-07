@@ -8,6 +8,8 @@ import { isNumber } from "@kriyabot/shared/guards"
 import { cn } from "cn"
 import { useEffect, useState } from "react"
 
+import { useEventListener } from "@/shared/hooks/use-event-listener"
+
 /**
  * Snap motion: quick, with a touch of overshoot so the thumb visibly lands on a stop. Base UI
  * places the thumb with `inset-inline-start` and sizes the fill with `width`.
@@ -77,19 +79,8 @@ export function Slider({
 
   useGrabbingCursor(pressed)
 
-  useEffect(() => {
-    if (!pressed) return undefined
-
-    const release = () => setPressed(false)
-
-    window.addEventListener("pointerup", release)
-    window.addEventListener("pointercancel", release)
-
-    return () => {
-      window.removeEventListener("pointerup", release)
-      window.removeEventListener("pointercancel", release)
-    }
-  }, [pressed])
+  useEventListener("pointerup", () => setPressed(false), { target: window, enabled: pressed })
+  useEventListener("pointercancel", () => setPressed(false), { target: window, enabled: pressed })
 
   return (
     <SliderPrimitive.Root

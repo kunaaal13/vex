@@ -6,6 +6,7 @@ import { LogIn, Loader2, MoreHorizontal, Plug, Plus, Search, Unplug } from "luci
 import { type FormEvent, type ReactNode, useEffect, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
+import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
 import { formText } from "@/shared/lib/form-data"
 import { useAlert } from "@/shared/ui/alert"
 import { LogoTile, ServiceLogo } from "@/shared/ui/brand-logo"
@@ -297,25 +298,23 @@ function Directory({
   const searching = trimmed.length >= 2 && !current
   const results = current?.results ?? null
   const searchError = current?.error ?? null
+  // Searches once typing pauses, not on every keystroke.
+  const settled = useDebouncedValue(trimmed, SEARCH_DELAY_MS)
 
   useEffect(() => {
-    if (trimmed.length < 2) return undefined
+    if (settled.length < 2) return
 
-    const timer = setTimeout(() => {
-      actions
-        .searchMcpDirectory(trimmed)
-        .then((found) => {
-          setSearch({ query: trimmed, results: found })
+    actions
+      .searchMcpDirectory(settled)
+      .then((found) => {
+        setSearch({ query: settled, results: found })
 
-          return found
-        })
-        .catch((cause: unknown) => {
-          setSearch({ query: trimmed, results: [], error: errorMessage(cause, "Search failed") })
-        })
-    }, SEARCH_DELAY_MS)
-
-    return () => clearTimeout(timer)
-  }, [trimmed, actions])
+        return found
+      })
+      .catch((cause: unknown) => {
+        setSearch({ query: settled, results: [], error: errorMessage(cause, "Search failed") })
+      })
+  }, [settled, actions])
 
   const needle = trimmed.toLowerCase()
   // Connected servers sit in the list above, so the shelves only offer what is left.

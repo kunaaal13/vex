@@ -15,10 +15,12 @@ import {
   Trash2,
   UsersRound,
 } from "lucide-react"
-import { type CSSProperties, useState, useSyncExternalStore } from "react"
+import { type CSSProperties, useState } from "react"
+import { z } from "zod"
 
 import { useHub } from "@/shared/api/hub"
 import type { SessionUser } from "@/shared/auth/session.functions"
+import { useStoredState } from "@/shared/hooks/use-stored-state"
 import { useAlert } from "@/shared/ui/alert"
 import { AskKartaLink } from "@/shared/ui/ask-karta"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
@@ -127,7 +129,7 @@ export function AppShell({ user }: { user: SessionUser }) {
   })
   const [paletteOpen, setPaletteOpen] = useState(false)
   const needsYou = needsYouCount(state.inbox)
-  const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false)
+  const [collapsed, setCollapsed] = useStoredState(SIDEBAR_KEY, SidebarCollapsed, false)
 
   async function onDeleteBot(bot: Bot) {
     const remove = await alert.confirm({
@@ -371,7 +373,7 @@ export function AppShell({ user }: { user: SessionUser }) {
   return (
     <SidebarProvider
       open={!collapsed}
-      onOpenChange={(open) => saveCollapsed(!open)}
+      onOpenChange={(open) => setCollapsed(!open)}
       style={SIDEBAR_SIZES}
       className="h-svh min-h-0 bg-app-shell"
     >
@@ -439,38 +441,11 @@ const ACTIVE_ROW = {
 
 const SIDEBAR_KEY = "kriyabot-sidebar-collapsed"
 
-/** In-memory fallback when storage is blocked: the choice lasts this visit only. */
-let collapsedFallback = false
-
-/** Listeners to the collapsed state, so every reader re-renders on a change. */
-const collapsedListeners = new Set<() => void>()
-
-/** Whether the sidebar was left collapsed on this device. */
-function readCollapsed(): boolean {
-  try {
-    return localStorage.getItem(SIDEBAR_KEY) === "1"
-  } catch {
-    return collapsedFallback
-  }
-}
-
-function saveCollapsed(collapsed: boolean): void {
-  collapsedFallback = collapsed
-
-  try {
-    localStorage.setItem(SIDEBAR_KEY, collapsed ? "1" : "0")
-  } catch {
-    // Storage blocked: `collapsedFallback` carries it.
-  }
-
-  for (const listener of collapsedListeners) listener()
-}
-
-function subscribeCollapsed(listener: () => void): () => void {
-  collapsedListeners.add(listener)
-
-  return () => collapsedListeners.delete(listener)
-}
+/**
+ * Whether the sidebar was left collapsed. Saved as JSON `true`/`false`; older builds wrote "1"/"0",
+ * which parse as numbers and still read back the same way.
+ */
+const SidebarCollapsed = z.union([z.boolean(), z.literal([0, 1]).transform((flag) => flag === 1)])
 
 const STATUS: Record<Exclude<BotStatus, null>, { label: string; dot: string }> = {
   waiting: { label: "Waiting on you", dot: "bg-warning" },

@@ -1,7 +1,8 @@
 import { cn } from "cn"
 import { Check, Monitor, Moon, Sun } from "lucide-react"
 
-import { type Theme, THEME_NAMES, THEMES, useTheme } from "@/shared/lib/theme"
+import { useTheme } from "@/shared/hooks/use-theme"
+import { type Theme, THEME_NAMES, THEMES } from "@/shared/lib/theme"
 import { SettingsSection } from "@/shared/ui/settings-panel"
 
 import { SettingsHeader } from "./settings-layout"
