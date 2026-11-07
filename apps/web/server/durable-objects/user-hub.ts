@@ -52,7 +52,7 @@ import {
 import { CreateRoomInput, type Room, RoomIdInput, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@kriyabot/protocol/runner"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import { isNonEmptyString, isObject } from "@kriyabot/shared/guards"
+import { isNonEmptyString, isObject, isUndefined } from "@kriyabot/shared/guards"
 import { BUNDLED_SKILLS } from "@kriyabot/skills/bundled-skills"
 import { parseSkillMd, type SkillDoc } from "@kriyabot/skills/skill-md"
 import { skillMdUrl } from "@kriyabot/skills/skill-sources"
@@ -217,13 +217,13 @@ export class UserHub extends Agent<Env> {
     const now = Date.now()
     const [clash] = this.sql<{ id: number }>`SELECT id FROM skills WHERE name = ${name}`
 
-    if (id !== undefined && clash && clash.id !== id) {
+    if (!isUndefined(id) && clash && clash.id !== id) {
       throw new Error(`Another skill is already called ${name}`)
     }
 
     const targetId = id ?? clash?.id
 
-    if (targetId === undefined) {
+    if (isUndefined(targetId)) {
       this.sql`INSERT INTO skills (name, description, body, source, created_at, updated_at)
         VALUES (${name}, ${description}, ${body}, ${source}, ${now}, ${now})`
     } else {
@@ -780,7 +780,7 @@ export class UserHub extends Agent<Env> {
       avatar = ${patch.avatar ?? current.avatar},
       engine_id = ${engine?.id ?? current.engineId},
       model = ${model},
-      runner_id = ${patch.runnerId === undefined ? current.runnerId : patch.runnerId}
+      runner_id = ${isUndefined(patch.runnerId) ? current.runnerId : patch.runnerId}
       WHERE id = ${patch.botId}`
 
     const updated = this.getBot(patch.botId)

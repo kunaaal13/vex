@@ -1,3 +1,5 @@
+import { isUndefined } from "@kriyabot/shared/guards"
+
 /**
  * `SKILL.md` files (Agent Skills format): YAML frontmatter with `name` and `description`, then the
  * instructions as markdown. Only the frontmatter subset skills use is read: plain, quoted and
@@ -30,7 +32,7 @@ function frontmatterFields(block: string): Map<string, string> {
   for (const line of block.split(/\r?\n/)) {
     const field = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line)
 
-    if (field?.[1] !== undefined) {
+    if (!isUndefined(field?.[1])) {
       flush()
       key = field[1]
       const value = field[2]?.trim() ?? ""

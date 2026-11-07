@@ -24,6 +24,16 @@ type Status =
   | { kind: "off" }
   | { kind: "on"; endpoint: string }
 
+/** The card's description for states that need explaining; others use the default line. */
+const STATUS_TEXT: Partial<Record<Status["kind"], string>> = {
+  unsupported: "This browser cannot receive push notifications.",
+  blocked:
+    "Notifications are blocked for this site. Allow them in the browser's site settings, then reload.",
+}
+
+/** The badge for states other than off. */
+const STATUS_BADGE: Partial<Record<Status["kind"], string>> = { on: "On", checking: "…" }
+
 const SW_URL = "/sw.js"
 
 /** VAPID public keys travel as base64url; `PushManager.subscribe` wants the raw bytes. */
@@ -163,15 +173,11 @@ export function NotificationsPage() {
             This browser
           </CardTitle>
           <CardDescription>
-            {status.kind === "unsupported"
-              ? "This browser cannot receive push notifications."
-              : status.kind === "blocked"
-                ? "Notifications are blocked for this site. Allow them in the browser's site settings, then reload."
-                : "Each browser you use signs up on its own."}
+            {STATUS_TEXT[status.kind] ?? "Each browser you use signs up on its own."}
           </CardDescription>
           <CardAction>
             <Badge variant={status.kind === "on" ? "secondary" : "outline"}>
-              {status.kind === "on" ? "On" : status.kind === "checking" ? "…" : "Off"}
+              {STATUS_BADGE[status.kind] ?? "Off"}
             </Badge>
           </CardAction>
         </CardHeader>

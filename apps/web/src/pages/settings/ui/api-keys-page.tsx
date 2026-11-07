@@ -31,6 +31,12 @@ const PROVIDERS: Record<ApiKeyProvider, { label: string; hint: string }> = {
 /** Login files (a pasted auth.json) have no meaningful tail; keys show their last 4 characters. */
 const LOGIN_PROVIDERS = new Set<ApiKeyProvider>(["codex-auth", "claude-auth"])
 
+/** The key field's label for providers whose credential is not called a key. */
+const KEY_LABEL: Partial<Record<ApiKeyProvider, string>> = {
+  "codex-auth": "auth.json",
+  "claude-auth": "Token",
+}
+
 /** Bring-your-own API keys. Keys are sealed in the hub; only the last 4 characters come back. */
 export function ApiKeysPage() {
   const { state, actions } = useHub()
@@ -132,13 +138,7 @@ export function ApiKeysPage() {
                   </Select>
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="key">
-                    {provider === "codex-auth"
-                      ? "auth.json"
-                      : provider === "claude-auth"
-                        ? "Token"
-                        : "Key"}
-                  </Label>
+                  <Label htmlFor="key">{KEY_LABEL[provider] ?? "Key"}</Label>
                   <Input
                     id="key"
                     name="key"

@@ -266,7 +266,8 @@ function Conversation({
           </h1>
           <p className="truncate text-xs text-muted-foreground">
             {engineName(bot.engineId)} · {bot.model}
-            {busy ? (waiting ? " · waiting for you" : " · working…") : ""}
+            {busy && waiting ? " · waiting for you" : null}
+            {busy && !waiting ? " · working…" : null}
           </p>
         </div>
         <ThreadPicker bot={bot} chats={chats} currentId={thread.id} />

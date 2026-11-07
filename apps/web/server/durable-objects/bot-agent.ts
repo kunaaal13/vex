@@ -113,7 +113,7 @@ import {
 } from "@kriyabot/routines/watch"
 import { decide } from "@kriyabot/rules/decide"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isString } from "@kriyabot/shared/guards"
+import { hasKey, isArrayBuffer, isInteger, isString, isUndefined } from "@kriyabot/shared/guards"
 import { SKILL_WRITING_GUIDE } from "@kriyabot/skills/bundled-skills"
 import { type SkillDoc, toSkillMd } from "@kriyabot/skills/skill-md"
 import { skillIndex } from "@kriyabot/skills/skill-prompt"
@@ -303,7 +303,7 @@ export class BotAgent extends Agent<Env> {
     const title = `Routine · ${routine.name}`
     let id = routine.id
 
-    if (id === undefined) {
+    if (isUndefined(id)) {
       const threadId = createThread(this.ctx.storage, now)
 
       renameThread(this.ctx.storage, threadId, title)
@@ -1078,7 +1078,7 @@ export class BotAgent extends Agent<Env> {
         case "browser_snapshot": {
           const part = Number(field("page") ?? 1)
 
-          return { ok: true, output: await tabs.snapshot(key, Number.isInteger(part) ? part : 1) }
+          return { ok: true, output: await tabs.snapshot(key, isInteger(part) ? part : 1) }
         }
 
         case "browser_click": {
@@ -1181,7 +1181,7 @@ export class BotAgent extends Agent<Env> {
       : []
     const image = row?.image
 
-    if (!(image instanceof ArrayBuffer)) return new Response("Not found", { status: 404 })
+    if (!isArrayBuffer(image)) return new Response("Not found", { status: 404 })
 
     return new Response(image, {
       headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=86400" },
@@ -1192,7 +1192,7 @@ export class BotAgent extends Agent<Env> {
   private memoryForPrompt(): string | null {
     const body = readMemory(this.ctx.storage, MEMORY_FILE)?.body
 
-    return body === undefined ? null : memoryForPrompt(body, Date.now())
+    return isUndefined(body) ? null : memoryForPrompt(body, Date.now())
   }
 
   /** Runs an allowed call where its tool lives. */

@@ -18,6 +18,7 @@ import type {
 import type { CreateRoomInput, Room, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import type { RunnerSummary } from "@kriyabot/protocol/runner"
 import { errorMessage } from "@kriyabot/shared/errors"
+import { isUndefined } from "@kriyabot/shared/guards"
 import { useAgent } from "agents/react"
 import {
   createContext,
@@ -223,7 +224,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
 
   const saveSkill = useCallback(
     (markdown: string, id?: number) =>
-      hub.call<Skill>("saveSkill", [{ markdown, ...(id === undefined ? {} : { id }) }]),
+      hub.call<Skill>("saveSkill", [{ markdown, ...(isUndefined(id) ? {} : { id }) }]),
     [hub],
   )
 

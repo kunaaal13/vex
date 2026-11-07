@@ -1,6 +1,6 @@
 import * as authSchema from "@kriyabot/database/d1/auth"
 import { invites, userRoles } from "@kriyabot/database/d1/membership"
-import { hasKey, isNonEmptyString } from "@kriyabot/shared/guards"
+import { hasKey, isNonEmptyString, isUndefined } from "@kriyabot/shared/guards"
 import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { APIError } from "better-auth/api"
@@ -72,7 +72,7 @@ function createAuth(env: AuthEnv) {
             const decision = decideSignUp({
               email: user.email,
               ownerEmail: env.OWNER_EMAIL,
-              ownerExists: owner !== undefined,
+              ownerExists: !isUndefined(owner),
               invite: invite ?? null,
             })
 
@@ -101,7 +101,7 @@ function createAuth(env: AuthEnv) {
               .limit(1)
 
             const isOwner =
-              owner === undefined &&
+              isUndefined(owner) &&
               user.email.trim().toLowerCase() === env.OWNER_EMAIL.trim().toLowerCase()
 
             await db

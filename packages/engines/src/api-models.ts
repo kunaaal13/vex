@@ -36,14 +36,21 @@ export interface ModelChoice {
   metadata?: Record<string, string>
 }
 
+/**
+ * Narrows a stored model id to the Workers AI id type. Ids are user data, so any non-empty one is
+ * passed on; the gateway rejects an unknown model with a readable error.
+ */
+const isWorkersModelId = (model: string): model is CloudflareLanguageModelId => model.length > 0
+
 /** The AI SDK model for one call (a turn or a one-off like a chat title). */
 export function modelFor(profile: EngineProfile, deps: EngineDeps, request: ModelChoice) {
   const ai = createAI({ binding: deps.ai, ...(deps.gatewayId ? { id: deps.gatewayId } : {}) })
   const metadata = request.metadata ? { metadata: request.metadata } : {}
 
   if (profile.keyProvider === null) {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- model ids are user data; the gateway rejects unknown ones
-    return ai(request.model as CloudflareLanguageModelId, metadata)
+    if (!isWorkersModelId(request.model)) throw new Error("Choose a Workers AI model for this bot")
+
+    return ai(request.model, metadata)
   }
 
   if (!request.apiKey)

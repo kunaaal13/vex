@@ -15,6 +15,7 @@ import {
 } from "@kriyabot/engines/cli-login"
 import type { EngineLoginStatus } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
+import { isUndefined } from "@kriyabot/shared/guards"
 import { DurableObject } from "cloudflare:workers"
 
 /** A watch command is stopped after this long. */
@@ -101,10 +102,10 @@ export class Sandbox extends DurableObject<Env> {
     const process = await container.exec(cmd, {
       stdout: "pipe",
       stderr: "combined",
-      ...(stdin === undefined ? {} : { stdin: "pipe" as const }),
+      ...(isUndefined(stdin) ? {} : { stdin: "pipe" as const }),
     })
 
-    if (stdin !== undefined && process.stdin) {
+    if (!isUndefined(stdin) && process.stdin) {
       const writer = process.stdin.getWriter()
 
       await writer.write(encoder.encode(stdin))

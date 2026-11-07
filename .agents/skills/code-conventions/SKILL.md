@@ -11,6 +11,10 @@ Conventions the tooling cannot check. `bun run check` (oxfmt, type-aware oxlint,
 
 Fix the code until `bun run check` passes. Lint rules and generated files stay as they are: no rule overrides in `.oxlintrc.json`, no `oxlint-disable` comments. Generated shadcn components in `apps/web/src/shared/ui/` get fixed in place too.
 
+## Branching
+
+- **One condition per expression.** A ternary picks between two values. For three or more outcomes, use an early-return helper function, a lookup map (`Record<Kind, Label>`), or sibling JSX blocks (`{a ? <A /> : null}{b ? <B /> : null}`).
+
 ## React and styling
 
 - **Class names:** join and switch Tailwind classes with `cn` from `cn`. Keep the shared classes in the first argument and put only the varying ones behind the condition:
@@ -32,7 +36,7 @@ Fix the code until `bun run check` passes. Lint rules and generated files stay a
 
 ## Shared helpers
 
-- **Type checks:** narrow `unknown` with `@kriyabot/shared/guards` (`isString`, `isNumber`, `isObject`, `hasKey`, `isArray`, `isNonEmptyString`, …) in place of inline `typeof` and `Array.isArray`. A guard missing there gets added there.
+- **Type checks:** every runtime type or presence check goes through `@kriyabot/shared/guards` (`isString`, `isNumber`, `isInteger`, `isObject`, `hasKey`, `isArray`, `isUndefined`, `isArrayBuffer`, …) in place of `typeof`, `Array.isArray`, `Number.isInteger`, `instanceof` and `=== undefined`. A guard missing there gets added there.
 - **Caught errors:** turn a caught value into text with `errorMessage(cause, fallback)` from `@kriyabot/shared/errors`.
 
 ## Comments

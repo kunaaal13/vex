@@ -83,6 +83,15 @@ const CHECK_IN_PRESET: Preset = {
 
 type Editing = { kind: "new"; preset: Preset } | { kind: "edit"; routine: Routine } | null
 
+/** A fresh dialog per routine (or per new-routine kind), so its form starts from the right values. */
+function dialogKey(editing: Editing): string {
+  if (editing === null) return "closed"
+
+  if (editing.kind === "edit") return String(editing.routine.id)
+
+  return `new-${editing.preset.checkIn ? "check-in" : "routine"}`
+}
+
 /** A bot's routines: prompts it runs on a schedule, each into its own chat. */
 export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
   const agent = useAgent({ agent: "bot-agent", name: `${userId}:${bot.id}` })
@@ -217,13 +226,7 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
         </Button>
       </span>
       <RoutineDialog
-        key={
-          editing?.kind === "edit"
-            ? editing.routine.id
-            : editing
-              ? `new-${editing.preset.checkIn ? "check-in" : "routine"}`
-              : "closed"
-        }
+        key={dialogKey(editing)}
         editing={editing}
         onClose={() => setEditing(null)}
         onSave={async (input) => {
@@ -470,7 +473,8 @@ function SchedulePicker({
               }
             />
           </div>
-        ) : value.kind === "minutes" ? (
+        ) : null}
+        {value.kind === "minutes" ? (
           <div className="grid gap-2">
             <Label htmlFor="routine-minutes">Every (minutes, 5 to 55)</Label>
             <Input
@@ -488,7 +492,8 @@ function SchedulePicker({
               }
             />
           </div>
-        ) : (
+        ) : null}
+        {value.kind !== "every" && value.kind !== "minutes" ? (
           <div className="grid gap-2">
             <Label htmlFor="routine-time">At</Label>
             <Input
@@ -502,7 +507,7 @@ function SchedulePicker({
               }}
             />
           </div>
-        )}
+        ) : null}
       </PopoverContent>
     </Popover>
   )

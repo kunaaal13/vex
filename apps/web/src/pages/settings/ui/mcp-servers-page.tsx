@@ -311,11 +311,7 @@ function EntryGrid({
             </p>
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
-                {entry.auth === "none"
-                  ? "No sign-in"
-                  : entry.auth === "token"
-                    ? "Token"
-                    : "Sign-in"}
+                {AUTH_LABEL[entry.auth] ?? "Sign-in"}
               </span>
               <Button
                 size="sm"
@@ -323,15 +319,13 @@ function EntryGrid({
                 disabled={connected || busyId === entry.id}
                 onClick={() => void onPick(entry)}
               >
-                {connected ? (
-                  "Connected"
-                ) : busyId === entry.id ? (
+                {connected ? "Connected" : null}
+                {!connected && busyId === entry.id ? (
                   <>
                     <Loader2 className="animate-spin" aria-hidden="true" /> Connecting
                   </>
-                ) : (
-                  "Connect"
-                )}
+                ) : null}
+                {!connected && busyId !== entry.id ? "Connect" : null}
               </Button>
             </div>
           </li>
@@ -340,6 +334,9 @@ function EntryGrid({
     </ul>
   )
 }
+
+/** How a directory server signs in, as its row says it. */
+const AUTH_LABEL: Record<string, string> = { none: "No sign-in", token: "Token" }
 
 /** A two-letter tile standing in for a server's logo. */
 function ServerMark({ title }: { title: string }) {

@@ -139,7 +139,8 @@ function RoomChat({
                 name={working.name}
                 threadId={working.threadId}
               />
-            ) : working ? (
+            ) : null}
+            {working && !(workingBot && working.threadId) ? (
               <Typing name={working.name} bot={workingBot ?? null} />
             ) : null}
             <div ref={bottom} />

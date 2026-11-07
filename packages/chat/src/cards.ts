@@ -73,20 +73,24 @@ export function reduceCards(cards: readonly ApprovalCard[], record: EventRecord)
 /** How much of a tool call's arguments an approval card shows. */
 const CARD_DETAIL_MAX = 4000
 
+function inputText(input: unknown, show: (value: unknown) => string): string {
+  if (!isObject(input)) return show(input)
+
+  const entries = Object.entries(input)
+  const [only] = entries
+
+  if (entries.length === 1 && only && isString(only[1])) return only[1]
+
+  return entries.map(([key, value]) => `${key}: ${show(value)}`).join("\n")
+}
+
 /**
  * A tool call's arguments as an approval card shows them: text as text (a skill's markdown reads
  * as markdown, not escaped JSON), other values as JSON, one argument per line.
  */
 export function describeToolInput(input: unknown): string {
   const show = (value: unknown) => (isString(value) ? value : JSON.stringify(value))
-  const entries = isObject(input) ? Object.entries(input) : null
-  const [only] = entries ?? []
-  const text =
-    entries === null
-      ? show(input)
-      : entries.length === 1 && only && isString(only[1])
-        ? only[1]
-        : entries.map(([key, value]) => `${key}: ${show(value)}`).join("\n")
+  const text = inputText(input, show)
 
   return text.length > CARD_DETAIL_MAX ? `${text.slice(0, CARD_DETAIL_MAX)}…` : text
 }

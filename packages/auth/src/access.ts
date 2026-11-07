@@ -1,3 +1,5 @@
+import { isInteger } from "@kriyabot/shared/guards"
+
 /** A request aimed at one Durable Object instance: `/agents/<agent>/<instance>/...`. */
 export interface AgentTarget {
   agent: string
@@ -34,7 +36,7 @@ export function parseBotAgentName(name: string): { userId: string; botId: number
   const separator = name.lastIndexOf(":")
   const botId = Number(name.slice(separator + 1))
 
-  if (separator <= 0 || !Number.isInteger(botId) || botId <= 0) return null
+  if (separator <= 0 || !isInteger(botId) || botId <= 0) return null
 
   return { userId: name.slice(0, separator), botId }
 }

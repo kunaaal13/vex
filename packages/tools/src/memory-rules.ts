@@ -1,3 +1,5 @@
+import { isString, isUndefined } from "@kriyabot/shared/guards"
+
 /**
  * How a bot's memory stays useful: secrets never saved, dated entries that can expire, forgotten
  * entries struck through rather than deleted, and a budget that moves old entries to an archive.
@@ -33,9 +35,7 @@ export function redactSecrets(text: string): string {
   return SECRET_PATTERNS.reduce(
     (out, pattern) =>
       out.replace(pattern, (match, prefix?: unknown) =>
-        typeof prefix === "string" && match.startsWith(prefix)
-          ? `${prefix}[redacted]`
-          : "[redacted]",
+        isString(prefix) && match.startsWith(prefix) ? `${prefix}[redacted]` : "[redacted]",
       ),
     text,
   )
@@ -60,7 +60,7 @@ export function noteLine(text: string, now: number, until?: string | null): stri
 const expired = (line: string, today: string) => {
   const until = UNTIL.exec(line)?.[1]
 
-  return until !== undefined && until < today
+  return !isUndefined(until) && until < today
 }
 
 /**

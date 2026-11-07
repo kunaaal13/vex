@@ -202,11 +202,9 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
               <>
                 <Loader2 className="animate-spin" aria-hidden="true" /> Starting sign-in…
               </>
-            ) : signedIn ? (
-              "Sign in again"
-            ) : (
-              `Sign in with ${engine.plan}`
-            )}
+            ) : null}
+            {login.kind !== "starting" && signedIn ? "Sign in again" : null}
+            {login.kind !== "starting" && !signedIn ? `Sign in with ${engine.plan}` : null}
           </Button>
         </CardFooter>
       )}

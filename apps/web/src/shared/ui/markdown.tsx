@@ -1,3 +1,4 @@
+import { isString } from "@kriyabot/shared/guards"
 import { cn } from "cn"
 import ReactMarkdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
@@ -11,8 +12,7 @@ import { ZoomableImage } from "./image-viewer"
 const COMPONENTS: Components = {
   p: ({ node: _node, ...props }) => <p className="my-2 first:mt-0 last:mb-0" {...props} />,
   strong: ({ node: _node, ...props }) => <strong className="font-semibold" {...props} />,
-  img: ({ src, alt }) =>
-    typeof src === "string" ? <ZoomableImage src={src} alt={alt ?? ""} /> : null,
+  img: ({ src, alt }) => (isString(src) ? <ZoomableImage src={src} alt={alt ?? ""} /> : null),
   a: ({ node: _node, children, ...props }) => (
     <a
       className="font-medium underline underline-offset-4 hover:opacity-80"

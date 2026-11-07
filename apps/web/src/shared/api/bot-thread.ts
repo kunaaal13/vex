@@ -36,13 +36,17 @@ function fold(view: ThreadView, record: EventRecord): ThreadView {
     cards: reduceCards(view.cards, record),
     toolCalls: reduceToolCalls(view.toolCalls, record),
     running: record.event.type !== "done" && record.event.type !== "error",
-    reasoning:
-      record.event.type === "reasoning"
-        ? (view.reasoning + record.event.delta).slice(-2000)
-        : record.event.type === "user_msg" || record.event.type === "text"
-          ? ""
-          : view.reasoning,
+    reasoning: nextReasoning(view.reasoning, record),
   }
+}
+
+/** The running turn's reasoning: grows with each delta, clears when a message or its text starts. */
+function nextReasoning(reasoning: string, record: EventRecord): string {
+  if (record.event.type === "reasoning") return (reasoning + record.event.delta).slice(-2000)
+
+  if (record.event.type === "user_msg" || record.event.type === "text") return ""
+
+  return reasoning
 }
 
 /**

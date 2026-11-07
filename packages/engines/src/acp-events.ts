@@ -9,6 +9,7 @@ import type {
 } from "@agentclientprotocol/sdk"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import type { ToolEffect } from "@kriyabot/protocol/tool-catalog"
+import { isUndefined } from "@kriyabot/shared/guards"
 
 /** Pure translation between ACP and Kriyabot. No I/O. */
 
@@ -26,7 +27,7 @@ function toolOutputText(
     .map((item) => (item.type === "content" ? blockText(item.content) : ""))
     .filter(Boolean)
     .join("\n")
-  const output = text || (raw === undefined ? "" : JSON.stringify(raw))
+  const output = text || (isUndefined(raw) ? "" : JSON.stringify(raw))
 
   return output.length > OUTPUT_LIMIT ? `${output.slice(0, OUTPUT_LIMIT)}…` : output
 }

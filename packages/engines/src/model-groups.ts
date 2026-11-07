@@ -1,4 +1,5 @@
 import type { ModelInfo } from "@kriyabot/protocol/hub-socket"
+import { isUndefined } from "@kriyabot/shared/guards"
 
 /** One model a picker shows, with its reasoning levels when the provider lists them separately. */
 export interface ModelGroup {
@@ -33,7 +34,7 @@ export function groupModels(models: readonly ModelInfo[]): ModelGroup[] {
       label: match ? model.label.replace(LEVEL_SUFFIX, "") : model.label,
       levels: [],
       modelId: model.id,
-      ...(model.toolCalling === undefined ? {} : { toolCalling: model.toolCalling }),
+      ...(isUndefined(model.toolCalling) ? {} : { toolCalling: model.toolCalling }),
     }
 
     if (match?.[2]) group.levels.push({ level: match[2], modelId: model.id })

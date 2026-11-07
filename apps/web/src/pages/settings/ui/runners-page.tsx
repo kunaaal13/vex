@@ -82,13 +82,13 @@ export function RunnersPage() {
         }
       />
       <div className="grid gap-3">
-        {runners === null ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
-        ) : runners.length === 0 ? (
+        {runners === null ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+        {runners?.length === 0 ? (
           <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
             No runners yet. Add one to run bots on this computer.
           </p>
-        ) : (
+        ) : null}
+        {runners && runners.length > 0 ? (
           <ul className="divide-y rounded-xl border">
             {runners.map((runner) => (
               <li key={runner.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
@@ -133,7 +133,7 @@ export function RunnersPage() {
               </li>
             ))}
           </ul>
-        )}
+        ) : null}
         {error ? (
           <p className="text-sm text-destructive" role="alert">
             {error}

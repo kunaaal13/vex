@@ -66,6 +66,9 @@ export const isError = (v: unknown): v is Error => v instanceof Error
 
 export const isRegExp = (v: unknown): v is RegExp => v instanceof RegExp
 
+/** A raw binary buffer, e.g. a SQLite BLOB column. */
+export const isArrayBuffer = (v: unknown): v is ArrayBuffer => v instanceof ArrayBuffer
+
 export const isMap = (v: unknown): v is Map<unknown, unknown> => v instanceof Map
 
 export const isSet = (v: unknown): v is Set<unknown> => v instanceof Set

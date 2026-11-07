@@ -88,13 +88,13 @@ export function SkillsPage() {
         </span>
       </p>
 
-      {skills === null ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : skills.length === 0 ? (
+      {skills === null ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+      {skills?.length === 0 ? (
         <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
           No skills yet.
         </p>
-      ) : (
+      ) : null}
+      {skills && skills.length > 0 ? (
         <ul className="divide-y rounded-xl border">
           {skills.map((skill) => (
             <li key={skill.id} className="grid gap-2 p-4">
@@ -141,7 +141,7 @@ export function SkillsPage() {
             </li>
           ))}
         </ul>
-      )}
+      ) : null}
 
       <SkillEditor
         editing={editing}

@@ -1,4 +1,4 @@
-import { isNumber, isObject, isString } from "@kriyabot/shared/guards"
+import { isInteger, isNumber, isObject, isString, isUndefined } from "@kriyabot/shared/guards"
 
 /** Who a gateway call acts for: one running turn of one bot. */
 export interface TurnClaims {
@@ -56,7 +56,7 @@ function parseClaims(value: unknown): TurnClaims | null {
 
   if (!isString(userId) || !isNumber(exp)) return null
 
-  if (![botId, threadId, turnId].every((id) => Number.isInteger(id))) return null
+  if (![botId, threadId, turnId].every((id) => isInteger(id))) return null
 
   return { userId, botId: Number(botId), threadId: Number(threadId), turnId: Number(turnId), exp }
 }
@@ -69,7 +69,7 @@ export async function verifyTurnToken(
 ): Promise<TurnClaims | null> {
   const [payload, signature, extra] = token.split(".")
 
-  if (!payload || !signature || extra !== undefined) return null
+  if (!payload || !signature || !isUndefined(extra)) return null
 
   try {
     const valid = await crypto.subtle.verify(

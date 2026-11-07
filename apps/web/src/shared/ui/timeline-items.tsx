@@ -20,11 +20,13 @@ export function ToolChip({ call }: { call: ToolCallView }) {
         <span className="truncate">Used {toolLabel(call.name)}</span>
         {call.status === "running" ? (
           <Loader2 className="size-3 shrink-0 animate-spin" aria-label="running" />
-        ) : call.status === "ok" ? (
+        ) : null}
+        {call.status === "ok" ? (
           <Check className="size-3 shrink-0 text-emerald-500" aria-label="done" />
-        ) : (
+        ) : null}
+        {call.status === "failed" ? (
           <X className="size-3 shrink-0 text-destructive" aria-label="failed" />
-        )}
+        ) : null}
       </span>
     </div>
   )
