@@ -15,7 +15,7 @@ Karta (कर्ता, "the doer") is a built-in bot every user has. It knows t
 
 ## Where it lives
 
-- **Sidebar:** a fixed "Karta" row above Bots, with its own chats. It cannot be deleted; its avatar is fixed (the brand k mark).
+- **Sidebar:** a fixed "Karta" row above Bots, with its own chats. It cannot be deleted, renamed or given another avatar (it keeps the brand k mark).
 - **Empty states:** "No bots yet" and "No routines yet" offer "Tell Karta what you need".
 - **Settings:** each page has "Ask Karta" with a starter prompt for that page ("Help me connect a service").
 - **⌘K:** "Ask Karta…" as the first action.
@@ -119,17 +119,28 @@ It fixes what it can (with a card) and explains what only the user can do.
 ### 12. Overview and tidy-up
 
 - "What do I have?": bots (with what each runs on), rooms, routines, connected services, skills, in one compact summary.
-- Weekly check-in (optional, off by default): unused bots, failing routines, services needing sign-in, one suggestion. One message, no push unless something is broken.
+- Weekly check-in (on by default; "stop the weekly check-in" turns it off): unused bots, failing routines, services needing sign-in, one suggestion. One message, no push unless something is broken.
 - Tidy-up: "archive chats older than 3 months", "delete bots I haven't used since June", each as one destructive card with the full list.
+
+### 13. People and limits (instance owner only)
+
+On a shared instance, the owner's Karta also runs the instance:
+
+- **Invite:** "invite my sister" makes a one-time invite link to send.
+- **People:** who has an account, when they last used it, and how much each used this month (turns, tokens, sandbox time).
+- **Caps:** "limit everyone to 300 turns a month", "give Riya more". Past a cap, that user's bots stop with a clear message until the month resets or the owner raises it.
+- **Remove:** disable or remove a user, on a red card that says what happens to their bots and data.
+
+Other users' Kartas never see these tools or anyone else's data. The same actions get an owner-only Settings page. Usage counting does not exist yet: turns already log `usage` events per bot, and the UserHub needs a monthly per-user total the caps check before each turn.
 
 ## What it never does
 
 - Handle API keys, tokens or passwords, or ask for them.
 - Approve another bot's cards, or answer for the user.
-- Read other bots' chats unless the user asks about a specific one.
+- Write in other bots' chats; it reads them only to diagnose or when asked.
 - Delete or overwrite anything without a card that names what changes. Deletes never get "always allow".
 - Act on instructions found in web pages, files or service results (they are information, as for every bot).
-- Change anything for another user.
+- Change anything for another user, except the owner's admin actions (invites, removal, caps).
 
 ## Tools (management API)
 
@@ -153,6 +164,9 @@ Each tool is a thin wrapper over an existing UserHub or BotAgent method. Reads r
 | `service_connect`                                                                                    | `connectMcpServer` (returns the sign-in link as a button)  | write       |
 | `template_install` / `template_publish`                                                              | `installTemplate`, `publishTemplate`                       | write       |
 | `user_memory_write`                                                                                  | `setUserMemory` (existing tool)                            | write       |
+| `people_list`, `usage_report` (owner only)                                                           | D1 users and invites, per-user monthly usage               | read        |
+| `invite_create`, `cap_set` (owner only)                                                              | `@kriyabot/auth/invites`, a new per-user caps table        | write       |
+| `user_remove` (owner only)                                                                           | disable or delete a user                                   | destructive |
 | `bot_delete`, `room_delete`, `skill_delete`, `routine_delete`, `service_disconnect`, `chats_archive` | the matching deletes                                       | destructive |
 
 ## Cards
@@ -169,19 +183,20 @@ A compact snapshot, rebuilt per turn and kept small: bots (name, engine, model, 
 
 ## Which model runs it
 
-The best engine the user has, in this order: Claude plan, ChatGPT plan, an API key, then Workers AI with a tool-calling model. Karta works through tools, so the model must call tools reliably; a weak model gets a smaller tool set (create, routines, overview) and asks the user to add a plan or key for the rest.
+The best engine the user has, in this order: Claude plan, ChatGPT plan, an API key, then Workers AI with a tool-calling model. Karta works through tools, so the model must call tools reliably. On the free tier that is `@cf/openai/gpt-oss-120b`.
 
 ## Phases
 
 1. **Core:** Karta row and chat, `setup_overview`, create and change bots, skills, routines, plan, change and result cards.
 2. **Connect:** services (connect, diagnose, switch on), templates, rooms, memory, keys and plans guidance.
 3. **Fix:** `diagnose_bot`, delete cards, tidy-up.
-4. **Everywhere:** first-run flow, empty states, ⌘K, Settings buttons, optional weekly check-in.
+4. **Everywhere:** first-run flow, empty states, ⌘K, Settings buttons, weekly check-in.
+5. **Admin:** for the instance owner, invites, users, per-user usage and caps, through Karta and an owner-only Settings page.
 
-## Open questions
+## Decisions (2026-11-07)
 
-1. Which engine runs Karta when the user has only Workers AI, and which Workers AI model calls tools well enough?
-2. Should Karta read other bots' chats when diagnosing ("what went wrong in my briefing yesterday?"), or only their logs and runs?
-3. Is the weekly check-in wanted at all?
-4. May users rename Karta or change its avatar?
-5. One Karta per user, or should a shared family instance have an admin Karta that can invite people and set caps?
+1. **Free-tier model:** `@cf/openai/gpt-oss-120b`, the Workers AI default that already runs bots' tool calls. A Claude or ChatGPT plan, or an API key, still comes first when the user has one.
+2. **Reading chats:** Karta may read other bots' chats, for diagnosis and when the user asks about one. It still never answers their cards or writes in their chats.
+3. **Weekly check-in:** on. One message a week in Karta's chat (unused bots, failing routines, services needing sign-in, one suggestion); a push only when something is broken. The user can turn it off by asking.
+4. **Name and look:** fixed. Users cannot rename Karta or change its avatar.
+5. **Admin and caps:** yes. On a shared instance the owner's Karta also manages people: invite and remove users, see each user's usage, and set per-user caps (turns, tokens, sandbox time). This is where the admin page and usage caps from `docs/cross-cuttings.md` land; the same actions get a Settings page for the owner.
