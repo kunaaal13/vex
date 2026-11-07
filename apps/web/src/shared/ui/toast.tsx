@@ -1,6 +1,7 @@
 // Synara's notification card (synara apps/web/src/components/ui/notificationSurface.ts, toast.tsx)
-// on Base UI Toast: rounded-xl popover card at 94% over a backdrop blur, neutral copy, the tone
-// carried by the icon; errors add a light destructive wash. Base UI owns the list of toasts:
+// on Base UI Toast, laid out as one compact row: text on the left, the action and dismiss on the
+// right, as wide as its content. Neutral copy, the tone carried by the icon; errors add a light
+// destructive wash. Base UI owns the list of toasts:
 // mount <ToastProvider> and <ToastViewport /> once, then call `useToast().add({ title, … })`;
 // `type: "error"` picks the error tone.
 // Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
@@ -39,7 +40,7 @@ function ToastViewport({ className, ...props }: ToastPrimitive.Viewport.Props) {
       <ToastPrimitive.Viewport
         data-slot="toast-viewport"
         className={cn(
-          "fixed inset-x-4 bottom-4 z-[100] m-0 flex flex-col gap-2 outline-none sm:inset-x-auto sm:right-4 sm:w-[min(calc(100vw-2rem),28rem)]",
+          "fixed inset-x-4 bottom-4 z-[100] m-0 flex flex-col items-stretch gap-2 outline-none sm:inset-x-auto sm:right-4 sm:items-end",
           className,
         )}
         {...props}
@@ -49,11 +50,11 @@ function ToastViewport({ className, ...props }: ToastPrimitive.Viewport.Props) {
 
           return (
             <Toast key={toast.id} toast={toast} tone={tone}>
-              <div className="grid gap-0.5">
+              <div className="grid min-w-0 flex-1 gap-0.5">
                 <ToastTitle />
                 <ToastDescription />
-                {isDefined(toast.actionProps) ? <ToastAction /> : null}
               </div>
+              {isDefined(toast.actionProps) ? <ToastAction /> : null}
               <ToastClose />
             </Toast>
           )
@@ -75,7 +76,7 @@ function Toast({
       data-tone={tone}
       swipeDirection="right"
       className={cn(
-        "relative flex w-full items-start gap-2 rounded-xl border border-border bg-popover/94 px-3.5 py-3 pe-10 text-md leading-normal text-popover-foreground shadow-lg/10 backdrop-blur-xl transition-[opacity,translate] duration-200 data-ending-style:opacity-0 data-starting-style:translate-y-2 data-starting-style:opacity-0 data-swiping:translate-x-(--toast-swipe-movement-x) data-swiping:duration-0 dark:shadow-lg/15 [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-(--toast-icon,currentColor)",
+        "flex w-full items-center gap-3 rounded-xl border border-border bg-popover/94 py-2 ps-3.5 pe-2 text-md leading-normal sm:w-auto sm:max-w-sm sm:min-w-64 text-popover-foreground shadow-lg/10 backdrop-blur-xl transition-[opacity,translate] duration-200 data-ending-style:opacity-0 data-starting-style:translate-y-2 data-starting-style:opacity-0 data-swiping:translate-x-(--toast-swipe-movement-x) data-swiping:duration-0 dark:shadow-lg/15 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-(--toast-icon,currentColor)",
         TONE_CLASS[tone],
         className,
       )}
@@ -86,25 +87,25 @@ function Toast({
 
 /** The toast's first line. */
 function ToastTitle({ className, ...props }: ToastPrimitive.Title.Props) {
-  return <ToastPrimitive.Title className={cn("font-medium", className)} {...props} />
+  return <ToastPrimitive.Title className={cn("truncate font-medium", className)} {...props} />
 }
 
-/** Up to two lines of detail. */
+/** One line of detail, under the title. */
 function ToastDescription({ className, ...props }: ToastPrimitive.Description.Props) {
   return (
     <ToastPrimitive.Description
-      className={cn("line-clamp-2 leading-snug text-popover-foreground/72", className)}
+      className={cn("truncate text-sm leading-snug text-muted-foreground empty:hidden", className)}
       {...props}
     />
   )
 }
 
-/** Inline action such as Undo, from the toast's `actionProps`. */
+/** The action button (Undo …) from the toast's `actionProps`, right of the text. */
 function ToastAction({ className, ...props }: ToastPrimitive.Action.Props) {
   return (
     <ToastPrimitive.Action
       className={cn(
-        "-ms-2 mt-1.5 self-start rounded-md px-2 py-0.5 font-medium text-popover-foreground/80 transition-colors hover:bg-popover-foreground/10 hover:text-popover-foreground focus-visible:ring-2 focus-visible:ring-popover-foreground/35 focus-visible:outline-none",
+        "h-7 shrink-0 rounded-md border border-border bg-secondary px-2.5 text-sm font-medium text-popover-foreground transition-[background-color,scale] duration-150 ease-out hover:bg-hover-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none enabled:active:scale-[0.96]",
         className,
       )}
       {...props}
@@ -112,13 +113,13 @@ function ToastAction({ className, ...props }: ToastPrimitive.Action.Props) {
   )
 }
 
-/** Dismiss button in the top-right corner. */
+/** Dismiss button, last in the row. */
 function ToastClose({ className, ...props }: ToastPrimitive.Close.Props) {
   return (
     <ToastPrimitive.Close
       aria-label="Dismiss"
       className={cn(
-        "absolute end-2 top-2 rounded-md p-1 text-popover-foreground/76 transition-colors hover:bg-popover-foreground/10 hover:text-popover-foreground focus-visible:ring-2 focus-visible:ring-popover-foreground/35 focus-visible:outline-none",
+        "grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-hover-strong hover:text-popover-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         className,
       )}
       {...props}
