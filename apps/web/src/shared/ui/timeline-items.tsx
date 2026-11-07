@@ -17,8 +17,9 @@ import {
   Wrench,
   X,
 } from "lucide-react"
-import { useEffect, useRef } from "react"
+import { useRef } from "react"
 
+import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { useNow } from "@/shared/hooks/use-now"
 
 import { Badge } from "./badge"
@@ -175,10 +176,9 @@ export function ApprovalCardView({
       : []),
   ]
 
-  useEffect(() => {
-    if (!open || !shortcuts) return undefined
-
-    const onKey = (event: KeyboardEvent) => {
+  useEventListener(
+    "keydown",
+    (event) => {
       if (event.metaKey || event.ctrlKey || event.altKey || !keysReachCard(cardRef.current)) return
 
       const choice = choices[Number(event.key) - 1]
@@ -187,12 +187,9 @@ export function ApprovalCardView({
         event.preventDefault()
         choice.run()
       }
-    }
-
-    document.addEventListener("keydown", onKey)
-
-    return () => document.removeEventListener("keydown", onKey)
-  })
+    },
+    { enabled: open && shortcuts },
+  )
 
   return (
     <div ref={cardRef} className={INDENT}>

@@ -9,6 +9,8 @@ import {
   type WheelEvent,
 } from "react"
 
+import { useEventListener } from "@/shared/hooks/use-event-listener"
+
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./dialog"
 
 const MIN_SCALE = 0.05
@@ -187,27 +189,22 @@ function Stage({ src, alt, onClose }: { src: string; alt: string; onClose: () =>
     setView((current) => ({ ...current, scale: clamp(current.scale * factor), fit: false }))
 
   // Shortcuts while the viewer is open; each one also has a toolbar button.
-  useEffect(() => {
-    const actions: Record<string, () => void> = {
-      "+": () => zoomBy(STEP),
-      "=": () => zoomBy(STEP),
-      "-": () => zoomBy(1 / STEP),
-      "0": fit,
-      "1": () => zoomTo(1),
-      r: rotate,
+  const actions: Record<string, () => void> = {
+    "+": () => zoomBy(STEP),
+    "=": () => zoomBy(STEP),
+    "-": () => zoomBy(1 / STEP),
+    "0": fit,
+    "1": () => zoomTo(1),
+    r: rotate,
+  }
+
+  useEventListener("keydown", (event) => {
+    const action = actions[event.key]
+
+    if (action && !event.metaKey && !event.ctrlKey) {
+      event.preventDefault()
+      action()
     }
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      const action = actions[event.key]
-
-      if (action && !event.metaKey && !event.ctrlKey) {
-        event.preventDefault()
-        action()
-      }
-    }
-
-    document.addEventListener("keydown", onKey)
-
-    return () => document.removeEventListener("keydown", onKey)
   })
 
   const name = src.split("/").at(-1) ?? "image"
