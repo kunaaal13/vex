@@ -3,16 +3,54 @@
 /** The longest role kept (matches the role field's limit). */
 export const ROLE_MAX = 2000
 
-/** The one-off prompt that turns a user's rough notes into a bot's instructions. */
+/** Notes this short are a hint to write from; longer text is a role to reformat, keeping all of it. */
+const HINT_WORDS = 25
+
+/** Write from nothing (or a hint), or reformat a role the user already wrote. */
+export type RoleMode = "write" | "reformat"
+
+/** Which mode a "Write with AI" press means for the text in the field. */
+export function roleMode(notes: string): RoleMode {
+  return notes.trim().split(/\s+/).filter(Boolean).length > HINT_WORDS ? "reformat" : "write"
+}
+
+const VOICE =
+  'Write TO the assistant, as its instructions ("You help …", "Suggest …"). Never describe it to the user (not "Wanderer helps you …" or "You can use …").'
+
+const SHAPE = [
+  "Shape:",
+  '- First line: one sentence on its purpose, starting "You help the user …" or "You are …".',
+  "- Then bullet points, each an instruction starting with a verb: what to do, how to answer (tone, length, format), and what to check with the user before acting.",
+]
+
+/** The one-off prompt that writes a bot's instructions, or reformats the ones the user wrote. */
 export function rolePrompt(input: { name: string; notes: string }): string {
+  const name = input.name || "this bot"
+  const notes = input.notes.trim()
+
+  if (roleMode(notes) === "reformat") {
+    return [
+      `Reformat these instructions for an AI assistant named ${name}. Keep everything they say: every rule, detail, name and preference. Only restructure, tighten wording and fix grammar.`,
+      "",
+      VOICE,
+      "",
+      ...SHAPE,
+      "- Use as many bullet points as the content needs; group related rules.",
+      "",
+      "Add nothing new. Reply with the instructions only: no heading, no preamble, no quotes.",
+      "",
+      "The instructions:",
+      notes,
+    ].join("\n")
+  }
+
   return [
-    `Write the instructions for an AI assistant named ${input.name || "this bot"}, from the user's notes below.`,
+    `Write the instructions for an AI assistant named ${name}, from the user's notes below.`,
     "",
-    'Write TO the assistant, as its instructions ("You help …", "Suggest …"). Never describe it to the user (not "Wanderer helps you …" or "You can use …").',
+    VOICE,
     "",
-    "Shape:",
-    '- First line: one sentence on its purpose, starting "You help the user …" or "You are …".',
-    "- Then 3 to 6 bullet points, each an instruction starting with a verb: what to do, how to answer (tone, length, format), and what to check with the user before acting.",
+    ...SHAPE,
+    "- 3 to 6 bullet points.",
     "",
     "Rules:",
     "- Keep every specific detail from the notes (names, tools, sites, preferences).",
@@ -20,7 +58,7 @@ export function rolePrompt(input: { name: string; notes: string }): string {
     "- Plain words, under 150 words. Reply with the instructions only: no heading, no preamble, no quotes.",
     "",
     "The user's notes:",
-    input.notes.trim() || `(none: a general helpful assistant called ${input.name})`,
+    notes || `(none: a general helpful assistant called ${name}; keep it short and general)`,
   ].join("\n")
 }
 

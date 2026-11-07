@@ -12,7 +12,7 @@ export async function generateRole(deps: EngineDeps, prompt: string): Promise<st
   const { text } = await generateText({
     model: modelFor(WORKERS_AI, deps, { model: ROLE_MODEL, metadata: { purpose: "bot-role" } }),
     prompt,
-    maxOutputTokens: 400,
+    maxOutputTokens: 900,
   })
 
   return text

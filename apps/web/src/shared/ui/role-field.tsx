@@ -1,3 +1,4 @@
+import { roleMode } from "@kriyabot/engines/role-prompts"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { Loader2, Sparkles, Undo2 } from "lucide-react"
 import { useRef, useState } from "react"
@@ -31,6 +32,7 @@ export function RoleField({
   const [before, setBefore] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const mode = roleMode(value)
 
   async function onWrite() {
     const form = field.current?.form
@@ -77,14 +79,18 @@ export function RoleField({
             size="xs"
             disabled={busy}
             onClick={() => void onWrite()}
-            title="Turn your notes into clear instructions for the bot"
+            title={
+              mode === "write"
+                ? "Write clear instructions for the bot from your notes"
+                : "Reformat what you wrote into clear instructions, keeping all of it"
+            }
           >
             {busy ? (
               <Loader2 className="animate-spin" aria-hidden="true" />
             ) : (
               <Sparkles aria-hidden="true" />
             )}
-            Write with AI
+            {mode === "write" ? "Write with AI" : "Reformat with AI"}
           </Button>
         </span>
       </div>
@@ -104,7 +110,8 @@ export function RoleField({
         </p>
       ) : (
         <p className="text-xs text-muted-foreground">
-          Rough notes are fine: Write with AI turns them into instructions you can edit.
+          Empty or a few words: AI writes the instructions. Longer text: AI reformats it, keeping
+          everything.
         </p>
       )}
     </div>
