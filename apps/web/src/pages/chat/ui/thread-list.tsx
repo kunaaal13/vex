@@ -2,7 +2,7 @@ import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
-import { Check, ChevronsUpDown, MessageSquarePlus, Pencil, SquarePen, Trash2 } from "lucide-react"
+import { ChevronsUpDown, MessageSquarePlus, Pencil, SquarePen, Trash2 } from "lucide-react"
 import { type MouseEvent, useEffect, useState } from "react"
 
 import type { BotThreads } from "@/shared/api/bot-threads"
@@ -261,57 +261,52 @@ function ChatList({
                   onSelect={() => void open(thread.id)}
                   className="group h-9 gap-2.5 px-3"
                   data-current={current}
+                  data-checked={current}
                 >
-                  <span className={cn("min-w-0 flex-1 truncate", current && "font-medium")}>
-                    {title}
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className={cn("truncate", current && "font-medium")}>{title}</span>
+                    {unread ? (
+                      <span className="size-1.5 shrink-0 rounded-full bg-info" aria-label="New" />
+                    ) : null}
                   </span>
                   {kind ? (
                     <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-3xs text-muted-foreground">
                       {kind}
                     </span>
                   ) : null}
-                  {unread ? <span className="sr-only">New</span> : null}
-                  {/* A fixed right column, so every row's time and check line up; actions
-                      take its place on hover instead of pushing the row around. */}
-                  <span className="relative flex w-14 shrink-0 items-center justify-end gap-1.5">
-                    {unread ? (
-                      <span className="size-1.5 rounded-full bg-info group-hover:invisible group-data-[selected=true]:invisible" />
-                    ) : null}
+                  {/* The time, swapped for quiet rename and delete icons on hover. The open chat
+                      gets CommandItem's own check at the far right. */}
+                  <span className="relative flex h-6 w-12 shrink-0 items-center justify-end">
                     <span className="text-2xs text-muted-foreground tabular-nums group-hover:invisible group-data-[selected=true]:invisible">
                       {ago(thread.lastAt, now)}
                     </span>
-                    <span
-                      className="grid size-3.5 place-items-center group-hover:invisible group-data-[selected=true]:invisible"
-                      aria-hidden={!current}
-                    >
-                      {current ? <Check className="size-3.5" aria-label="Open now" /> : null}
-                    </span>
-                    <span className="absolute inset-y-0 right-0 hidden items-center gap-0.5 group-hover:flex group-data-[selected=true]:flex">
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
+                    <span className="absolute inset-y-0 right-0 hidden items-center group-hover:flex group-data-[selected=true]:flex">
+                      <button
+                        type="button"
                         aria-label={`Rename ${titleOf(thread)}`}
+                        title="Rename"
                         onPointerDown={stop}
                         onClick={(event) => {
                           stop(event)
                           void rename(thread)
                         }}
+                        className="grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/8 hover:text-foreground"
                       >
-                        <Pencil aria-hidden="true" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        className="hover:text-destructive"
+                        <Pencil className="size-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
                         aria-label={`Delete ${titleOf(thread)}`}
+                        title="Delete"
                         onPointerDown={stop}
                         onClick={(event) => {
                           stop(event)
                           void remove(thread)
                         }}
+                        className="grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
                       >
-                        <Trash2 aria-hidden="true" />
-                      </Button>
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                      </button>
                     </span>
                   </span>
                 </CommandItem>
