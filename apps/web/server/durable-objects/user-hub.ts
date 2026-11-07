@@ -1,5 +1,7 @@
 import { deleteOrphanUploads } from "@kriyabot/attachments/cleanup"
 import { botAgentName, roomAgentName } from "@kriyabot/auth/access"
+import { roleOf } from "@kriyabot/auth/invites"
+import { listPeople, type Person, setLimit } from "@kriyabot/auth/usage"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import {
   ApiKeyRow,
@@ -25,6 +27,7 @@ import { type PushNotice, TEST_NOTICE } from "@kriyabot/notify/push-messages"
 import { sendPush } from "@kriyabot/notify/web-push"
 import { pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import {
+  SetPersonLimitInput,
   type SetupChangedMessage,
   type ApiKeyProvider,
   type ApiKeySummary,
@@ -132,6 +135,40 @@ export class UserHub extends Agent<Env> {
     this.mcp.configureOAuthCallback({
       successRedirect: `${this.env.BETTER_AUTH_URL}/settings/mcp`,
       errorRedirect: `${this.env.BETTER_AUTH_URL}/settings/mcp?error=sign-in`,
+    })
+  }
+
+  // ── People (owner and admins) ─────────────────────────────────────────
+
+  /** Throws unless this hub's user is the owner or an admin of the instance. */
+  private async requireAdmin(): Promise<void> {
+    const role = await roleOf(this.env.DB, this.name)
+
+    if (role !== "owner" && role !== "admin")
+      throw new Error("Only the owner or an admin can do that")
+  }
+
+  /** Everyone on the instance, with this month's usage and limits. Owner and admins only. */
+  @callable()
+  async listPeople(): Promise<Person[]> {
+    await this.requireAdmin()
+
+    return listPeople(this.env.DB, Date.now())
+  }
+
+  /** Sets a person's monthly turn cap or turns them off. Owner and admins only; never yourself. */
+  @callable()
+  async setPersonLimit(input: SetPersonLimitInput): Promise<void> {
+    const patch = SetPersonLimitInput.parse(input)
+
+    await this.requireAdmin()
+
+    if (patch.userId === this.name && patch.disabled)
+      throw new Error("You cannot turn yourself off")
+
+    await setLimit(this.env.DB, patch.userId, {
+      ...(patch.turnsPerMonth === undefined ? {} : { turnsPerMonth: patch.turnsPerMonth }),
+      ...(patch.disabled === undefined ? {} : { disabled: patch.disabled }),
     })
   }
 

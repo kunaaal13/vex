@@ -380,7 +380,14 @@ export function AppShell({ user }: { user: SessionUser }) {
           <SidebarBrand />
         </SidebarHeader>
 
-        {inSettings ? <SettingsNav rowClassName={ICON_ROW} /> : appNav}
+        {inSettings ? (
+          <SettingsNav
+            rowClassName={ICON_ROW}
+            admin={user.role === "owner" || user.role === "admin"}
+          />
+        ) : (
+          appNav
+        )}
 
         <SidebarFooter className="border-t border-sidebar-border/60">
           <SidebarMenu className="flex-row items-center gap-1 group-data-[collapsible=icon]:flex-col">

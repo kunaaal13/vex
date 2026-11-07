@@ -7,6 +7,7 @@ import { attachmentCaps } from "@kriyabot/attachments/support"
 import { workspaceFiles, workspacePrompt } from "@kriyabot/attachments/workspace"
 import { botAgentName, parseBotAgentName } from "@kriyabot/auth/access"
 import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@kriyabot/auth/turn-token"
+import { addTokens, claimTurn, refusalText } from "@kriyabot/auth/usage"
 import { BROWSER_TOOLS, isBrowserTool } from "@kriyabot/browser/browser-catalog"
 import { BrowserTabs, type ScreenFrame } from "@kriyabot/browser/browser-tabs"
 import { describeToolInput } from "@kriyabot/chat/cards"
@@ -1136,6 +1137,17 @@ export class BotAgent extends Agent<Env> {
     })
   }
 
+  /** Adds a turn's tokens to the user's monthly usage (the owner's People page). */
+  private recordTokens(input: number, output: number): void {
+    const owner = parseBotAgentName(this.name)
+
+    if (!owner) return
+
+    this.ctx.waitUntil(
+      addTokens(this.env.DB, owner.userId, Date.now(), { input, output }).catch(() => undefined),
+    )
+  }
+
   /** Karta's view of the user's setup: bots (not Karta), their routines, rooms, skills, services. */
   private async kartaSetup(userId: string): Promise<Setup> {
     const hub = await getAgentByName(this.env.USER_HUB, userId)
@@ -1782,6 +1794,8 @@ export class BotAgent extends Agent<Env> {
    * as soon as any other event of the turn arrives, so the log keeps its order.
    */
   private appendEngineEvent(threadId: number, turnId: number, event: EngineEvent): void {
+    if (event.type === "usage") this.recordTokens(event.inputTokens, event.outputTokens)
+
     if (event.type !== "reasoning") {
       this.append(threadId, turnId, event)
 
@@ -2382,6 +2396,11 @@ export class BotAgent extends Agent<Env> {
       const owner = parseBotAgentName(this.name)
 
       if (!owner) throw new Error(`Malformed bot name: ${this.name}`)
+
+      // The owner's limits: a turned-off user or one at the monthly cap gets no turn.
+      const refused = await claimTurn(this.env.DB, owner.userId, Date.now())
+
+      if (refused) throw new Error(refusalText(refused))
 
       const hub = await getAgentByName(this.env.USER_HUB, owner.userId)
       const stored = await hub.getBot(owner.botId)

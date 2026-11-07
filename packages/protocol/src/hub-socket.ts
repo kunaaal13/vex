@@ -339,3 +339,12 @@ export type SetUserMemoryInput = z.infer<typeof SetUserMemoryInput>
 export const SetupChangedMessage = z.object({ type: z.literal("setup-changed") })
 
 export type SetupChangedMessage = z.infer<typeof SetupChangedMessage>
+
+/** The owner's change to one person's limits: a monthly turn cap (null = none), or turned off. */
+export const SetPersonLimitInput = z.object({
+  userId: z.string().min(1),
+  turnsPerMonth: z.int().min(0).max(1_000_000).nullable().optional(),
+  disabled: z.boolean().optional(),
+})
+
+export type SetPersonLimitInput = z.infer<typeof SetPersonLimitInput>

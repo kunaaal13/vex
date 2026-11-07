@@ -6,6 +6,7 @@
     "./access": "./src/access.ts",
     "./better-auth": "./src/better-auth.ts",
     "./invites": "./src/invites.ts",
+    "./usage": "./src/usage.ts",
     "./session": "./src/session.ts",
     "./sign-up-policy": "./src/sign-up-policy.ts",
     "./turn-token": "./src/turn-token.ts"

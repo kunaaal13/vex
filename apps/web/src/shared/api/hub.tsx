@@ -1,3 +1,4 @@
+import type { Person } from "@kriyabot/auth/usage"
 import type { LoginPrompt } from "@kriyabot/engines/cli-login"
 import type {
   ApiKeySummary,
@@ -12,6 +13,7 @@ import type {
   ModelInfo,
   SetApiKeyInput,
   SetBotToolInput,
+  SetPersonLimitInput,
   Skill,
   SubscribePushInput,
   UpdateBotInput,
@@ -74,6 +76,10 @@ export interface HubContextValue {
     getUserMemory: () => Promise<{ body: string; updatedAt: number | null }>
     setUserMemory: (body: string) => Promise<void>
     listSkills: () => Promise<Skill[]>
+    /** Owner and admins: everyone with this month's usage and limits. */
+    listPeople: () => Promise<Person[]>
+    /** Owner and admins: a person's monthly turn cap, or turning them off. */
+    setPersonLimit: (input: SetPersonLimitInput) => Promise<void>
     saveSkill: (markdown: string, id?: number) => Promise<Skill>
     importSkill: (url: string) => Promise<Skill>
     deleteSkill: (id: number) => Promise<void>
@@ -273,6 +279,13 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
   )
 
   const listSkills = useCallback(() => hub.call<Skill[]>("listSkills"), [hub])
+  const listPeople = useCallback(() => hub.call<Person[]>("listPeople"), [hub])
+  const setPersonLimit = useCallback(
+    async (input: SetPersonLimitInput) => {
+      await hub.call("setPersonLimit", [input])
+    },
+    [hub],
+  )
 
   const saveSkill = useCallback(
     (markdown: string, id?: number) =>
@@ -469,6 +482,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         getUserMemory,
         setUserMemory,
         listSkills,
+        listPeople,
+        setPersonLimit,
         saveSkill,
         importSkill,
         deleteSkill,
@@ -520,6 +535,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       getUserMemory,
       setUserMemory,
       listSkills,
+      listPeople,
+      setPersonLimit,
       saveSkill,
       importSkill,
       deleteSkill,

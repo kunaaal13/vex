@@ -17,7 +17,14 @@ const ACTIVE_ROW = {
 }
 
 /** The sidebar while settings is open: a way back to the app and the settings sections. */
-export function SettingsNav({ rowClassName }: { rowClassName: string }) {
+export function SettingsNav({
+  rowClassName,
+  admin,
+}: {
+  rowClassName: string
+  /** The owner or an admin: they also see People. */
+  admin: boolean
+}) {
   return (
     <SidebarContent>
       <SidebarGroup>
@@ -37,18 +44,20 @@ export function SettingsNav({ rowClassName }: { rowClassName: string }) {
       <SidebarGroup>
         <SidebarGroupLabel>Settings</SidebarGroupLabel>
         <SidebarMenu>
-          {SETTINGS_SECTIONS.map(({ to, label, icon: Icon }) => (
-            <SidebarMenuItem key={to}>
-              <SidebarMenuButton
-                tooltip={label}
-                className={rowClassName}
-                render={<Link to={to} activeProps={ACTIVE_ROW} />}
-              >
-                <Icon aria-hidden="true" />
-                <span>{label}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ))}
+          {SETTINGS_SECTIONS.filter((section) => admin || !section.adminOnly).map(
+            ({ to, label, icon: Icon }) => (
+              <SidebarMenuItem key={to}>
+                <SidebarMenuButton
+                  tooltip={label}
+                  className={rowClassName}
+                  render={<Link to={to} activeProps={ACTIVE_ROW} />}
+                >
+                  <Icon aria-hidden="true" />
+                  <span>{label}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ),
+          )}
         </SidebarMenu>
       </SidebarGroup>
     </SidebarContent>

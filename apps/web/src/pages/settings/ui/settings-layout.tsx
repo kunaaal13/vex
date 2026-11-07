@@ -10,6 +10,7 @@ import {
   Palette,
   Plug,
   UserPlus,
+  Users,
 } from "lucide-react"
 import type { ReactNode } from "react"
 
@@ -27,8 +28,11 @@ export interface SettingsSection {
     | "/settings/notifications"
     | "/settings/appearance"
     | "/settings/invite"
+    | "/settings/people"
   label: string
   icon: LucideIcon
+  /** Shown only to the owner and admins. */
+  adminOnly?: boolean
 }
 
 /** The settings sections, in nav order. The app sidebar lists them while settings is open. */
@@ -42,6 +46,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { to: "/settings/notifications", label: "Notifications", icon: Bell },
   { to: "/settings/appearance", label: "Appearance", icon: Palette },
   { to: "/settings/invite", label: "Invite", icon: UserPlus },
+  { to: "/settings/people", label: "People", icon: Users, adminOnly: true },
 ]
 
 /** Settings frame: the open section, centred. The app sidebar shows the section list. */
