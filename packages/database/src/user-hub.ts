@@ -1,5 +1,6 @@
 import { BotAvatarKind, pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
+import type { InboxThreadState } from "@kriyabot/protocol/inbox"
 import { z } from "zod"
 
 import type { Migrations } from "./durable-migrations"
@@ -88,6 +89,16 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `ALTER TABLE bots ADD COLUMN kind TEXT NOT NULL DEFAULT 'bot'`,
   // Saved model lists are refetched once: CLI lists now carry effort levels (model[level]).
   `DELETE FROM model_lists`,
+  // What the user did with each chat in the inbox: pinned, snoozed until, marked done (epoch ms).
+  `CREATE TABLE inbox_threads (
+    bot_id INTEGER NOT NULL,
+    thread_id INTEGER NOT NULL,
+    pinned_at INTEGER,
+    snoozed_at INTEGER,
+    snoozed_until INTEGER,
+    done_at INTEGER,
+    PRIMARY KEY (bot_id, thread_id)
+  )`,
 ]
 
 export const BotRow = z.object({
@@ -135,6 +146,28 @@ function starterPromptsOf(json: string): string[] {
     return z.array(z.string()).catch([]).parse(JSON.parse(json))
   } catch {
     return []
+  }
+}
+
+/** One row of `inbox_threads`: the user's pin, snooze and done mark for one chat. */
+export const InboxThreadRow = z.object({
+  bot_id: z.int().positive(),
+  thread_id: z.int().positive(),
+  pinned_at: z.int().nullable(),
+  snoozed_at: z.int().nullable(),
+  snoozed_until: z.int().nullable(),
+  done_at: z.int().nullable(),
+})
+
+export type InboxThreadRow = z.infer<typeof InboxThreadRow>
+
+/** Row → the inbox state the UserHub applies. */
+export function toInboxThreadState(row: InboxThreadRow): InboxThreadState {
+  return {
+    pinnedAt: row.pinned_at,
+    snoozedAt: row.snoozed_at,
+    snoozedUntil: row.snoozed_until,
+    doneAt: row.done_at,
   }
 }
 

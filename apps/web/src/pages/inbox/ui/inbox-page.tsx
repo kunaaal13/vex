@@ -1,8 +1,12 @@
 import { groupInbox } from "@kriyabot/chat/inbox"
-import type { InboxItem, InboxKind } from "@kriyabot/protocol/inbox"
+import { snoozePresets } from "@kriyabot/chat/inbox-lifecycle"
+import type { InboxAction, InboxEntry, InboxKind } from "@kriyabot/protocol/inbox"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
 import {
+  AlarmClock,
+  Check,
   ChevronRight,
   CircleAlert,
   Clock,
@@ -10,6 +14,8 @@ import {
   Loader2,
   type LucideIcon,
   MessageSquareText,
+  Pin,
+  PinOff,
   ShieldQuestion,
   TriangleAlert,
 } from "lucide-react"
@@ -19,7 +25,23 @@ import { useHub } from "@/shared/api/hub"
 import { useNow } from "@/shared/hooks/use-now"
 import { KartaWelcome } from "@/shared/ui/ask-karta"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
+import { Button } from "@/shared/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
+import { useToast } from "@/shared/ui/toast"
+
+/** How long the Undo toast after pin, snooze or done stays up. */
+const UNDO_MS = 5000
+
+/** "Sat 8:00 AM": when a snooze ends, in the user's locale. */
+const wakeTime = (at: number) =>
+  new Date(at).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })
 
 /** Each kind's word, glyph and colour; the badge on the bot's face carries it in the list. */
 const KIND: Record<InboxKind, { label: string; icon: LucideIcon; badge: string }> = {
@@ -133,7 +155,18 @@ export function InboxPage() {
   )
 }
 
-function InboxRow({ item, now }: { item: InboxItem; now: number }) {
+/** What the Undo toast says after each action. */
+function actionTitle(action: InboxAction): string {
+  if (action.type === "pin") return "Pinned"
+
+  if (action.type === "unpin") return "Unpinned"
+
+  if (action.type === "snooze") return `Snoozed until ${wakeTime(action.until)}`
+
+  return "Marked done"
+}
+
+function InboxRow({ item, now }: { item: InboxEntry; now: number }) {
   const { state } = useHub()
   const bot = state.bots?.find((candidate) => candidate.id === item.botId)
   const kind = KIND[item.kind]
@@ -141,7 +174,7 @@ function InboxRow({ item, now }: { item: InboxItem; now: number }) {
   const unread = item.kind === "unread"
 
   return (
-    <li>
+    <li className="group/row relative">
       <Link
         to="/bots/$botId"
         params={{ botId: item.botId }}
@@ -174,7 +207,10 @@ function InboxRow({ item, now }: { item: InboxItem; now: number }) {
             <span className="text-foreground/80">{bot?.name ?? "A bot"}</span> · {item.text}
           </span>
         </span>
-        <span className="flex shrink-0 items-center gap-2">
+        <span className="flex shrink-0 items-center gap-2 transition-opacity group-focus-within/row:opacity-0 group-hover/row:opacity-0 pointer-coarse:opacity-0">
+          {item.pinned ? (
+            <Pin className="size-3 text-muted-foreground" aria-label="Pinned" />
+          ) : null}
           {unread ? <span className="size-2 rounded-full bg-info" aria-hidden="true" /> : null}
           <time
             dateTime={new Date(item.at).toISOString()}
@@ -188,6 +224,80 @@ function InboxRow({ item, now }: { item: InboxItem; now: number }) {
           />
         </span>
       </Link>
+      <RowActions item={item} now={now} />
     </li>
+  )
+}
+
+/**
+ * Pin, snooze and done for one row's chat, shown on hover or focus (always on touch). Each
+ * action offers Undo in a toast, which puts the chat's previous state back.
+ */
+function RowActions({ item, now }: { item: InboxEntry; now: number }) {
+  const { actions } = useHub()
+  const toast = useToast()
+  const chat = { botId: item.botId, threadId: item.threadId }
+
+  async function act(action: InboxAction) {
+    try {
+      const previous = await actions.updateInboxThread({ ...chat, action })
+      const id = toast.add({
+        title: actionTitle(action),
+        description: item.threadTitle,
+        timeout: UNDO_MS,
+        actionProps: {
+          children: "Undo",
+          onClick: () => {
+            toast.close(id)
+            void actions.restoreInboxThread({ ...chat, state: previous }).catch(() => undefined)
+          },
+        },
+      })
+    } catch (cause) {
+      toast.add({ type: "error", title: errorMessage(cause, "That did not work. Try again.") })
+    }
+  }
+
+  return (
+    <div className="absolute inset-y-0 right-2 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100">
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label={item.pinned ? "Unpin" : "Pin to top"}
+        title={item.pinned ? "Unpin" : "Pin to top"}
+        onClick={() => void act({ type: item.pinned ? "unpin" : "pin" })}
+      >
+        {item.pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={<Button variant="ghost" size="icon-xs" aria-label="Snooze" title="Snooze" />}
+        >
+          <AlarmClock aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-60">
+          {snoozePresets(new Date(now)).map((preset) => (
+            <DropdownMenuItem
+              key={preset.id}
+              onSelect={() => void act({ type: "snooze", until: preset.until })}
+            >
+              {preset.label}
+              <DropdownMenuShortcut className="tracking-normal">
+                {wakeTime(preset.until)}
+              </DropdownMenuShortcut>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label="Done"
+        title="Done: hide until something new happens"
+        onClick={() => void act({ type: "done" })}
+      >
+        <Check aria-hidden="true" />
+      </Button>
+    </div>
   )
 }
