@@ -13,7 +13,12 @@ import { cn } from "cn"
 import { ArrowUpRight, MessageSquareText, Settings2 } from "lucide-react"
 import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
 
-import { MessageAttachments, PendingFiles, useAttachments } from "@/features/attachments"
+import {
+  MessageAttachments,
+  PendingFiles,
+  PublishedPages,
+  useAttachments,
+} from "@/features/attachments"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
 import { useHub } from "@/shared/api/hub"
@@ -457,6 +462,13 @@ function Conversation({
         node: (
           <MessageAttachments key={`f${call.callId}`} attachments={call.files} className="ml-10" />
         ),
+      })),
+    // Pages a bot published show, sandboxed, right under the call too.
+    ...toolCalls
+      .filter((call) => call.pages.length > 0)
+      .map((call) => ({
+        seq: call.firstSeq + 0.2,
+        node: <PublishedPages key={`g${call.callId}`} pages={call.pages} className="ml-10" />,
       })),
     ...turnTimes.map((time) => ({
       seq: time.lastSeq + 0.4,

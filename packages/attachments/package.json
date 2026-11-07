@@ -12,6 +12,8 @@
     "./support": "./src/support.ts",
     "./sweep": "./src/sweep.ts",
     "./bot-files": "./src/bot-files.ts",
+    "./pages": "./src/pages.ts",
+    "./page-store": "./src/page-store.ts",
     "./cleanup": "./src/cleanup.ts"
   },
   "scripts": {

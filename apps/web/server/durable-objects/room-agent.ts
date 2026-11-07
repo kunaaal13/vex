@@ -5,6 +5,7 @@ import { ROOM_AGENT_MIGRATIONS } from "@kriyabot/database/room-agent"
 import { roomNotice } from "@kriyabot/notify/push-messages"
 import { type AttachmentRef, AttachmentRefs } from "@kriyabot/protocol/attachments"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { PageRef } from "@kriyabot/protocol/pages"
 import {
   type Room,
   type RoomMessage,
@@ -32,6 +33,7 @@ const MessageRow = z.object({
   at: z.int(),
   failed: z.union([z.literal(0), z.literal(1)]),
   attachments: z.string().nullable(),
+  pages: z.string().nullable(),
 })
 
 type MessageRow = z.infer<typeof MessageRow>
@@ -43,6 +45,13 @@ function storedRefs(cell: string | null): AttachmentRef[] {
   return AttachmentRefs.safeParse(JSON.parse(cell)).data ?? []
 }
 
+/** A `messages.pages` cell → its refs (none when empty or unreadable). */
+function storedPages(cell: string | null): PageRef[] {
+  if (!cell) return []
+
+  return PageRef.array().safeParse(JSON.parse(cell)).data ?? []
+}
+
 const toMessage = (row: MessageRow): RoomMessage => ({
   id: row.id,
   botId: row.bot_id,
@@ -51,6 +60,7 @@ const toMessage = (row: MessageRow): RoomMessage => ({
   at: row.at,
   failed: row.failed === 1,
   attachments: storedRefs(row.attachments),
+  pages: storedPages(row.pages),
 })
 
 /**
@@ -81,9 +91,12 @@ export class RoomAgent extends Agent<Env, RoomState> {
       .map((message) => ({ name: message.name, text: message.text }))
   }
 
-  /** Every file id this room's messages refer to (DO RPC for the UserHub's upload sweep). */
+  /** Every file and page id this room's messages refer to (DO RPC for the UserHub's upload sweep). */
   attachmentIds(): string[] {
-    return this.log().flatMap((message) => message.attachments.map((ref) => ref.id))
+    return this.log().flatMap((message) => [
+      ...message.attachments.map((ref) => ref.id),
+      ...message.pages.map((ref) => ref.id),
+    ])
   }
 
   /**
@@ -209,7 +222,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
         return null
       }
 
-      this.add(bot.id, bot.name, reply.text || "(no reply)", false, reply.files)
+      this.add(bot.id, bot.name, reply.text || "(no reply)", false, reply.files, reply.pages)
 
       return reply.text
     } catch (cause) {
@@ -225,11 +238,13 @@ export class RoomAgent extends Agent<Env, RoomState> {
     text: string,
     failed: boolean,
     attachments: readonly AttachmentRef[] = [],
+    pages: readonly PageRef[] = [],
   ): void {
     const files = attachments.length > 0 ? JSON.stringify(attachments) : null
+    const published = pages.length > 0 ? JSON.stringify(pages) : null
 
-    this.sql`INSERT INTO messages (bot_id, name, text, at, failed, attachments)
-      VALUES (${botId}, ${name}, ${text}, ${Date.now()}, ${failed ? 1 : 0}, ${files})`
+    this.sql`INSERT INTO messages (bot_id, name, text, at, failed, attachments, pages)
+      VALUES (${botId}, ${name}, ${text}, ${Date.now()}, ${failed ? 1 : 0}, ${files}, ${published})`
     this.publish(this.state.working)
   }
 

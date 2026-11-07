@@ -1,18 +1,22 @@
-import { type StoredObject, orphanKeys } from "./sweep"
+import { type StoredObject, orphanKeys, SWEPT_FOLDERS } from "./sweep"
 
-/** Deleting a user's unreferenced uploads from R2. Effectful. */
+/** Deleting a user's unreferenced uploads and pages from R2. Effectful. */
 
 /** R2 deletes at most this many keys per call. */
 const DELETE_BATCH = 1000
 
-/** Every object under the user's attachments prefix, page by page. */
-async function listUploads(bucket: R2Bucket, userId: string): Promise<StoredObject[]> {
+/** Every object in one of the user's swept folders, listing page by listing page. */
+async function listFolder(
+  bucket: R2Bucket,
+  userId: string,
+  folder: (typeof SWEPT_FOLDERS)[number],
+): Promise<StoredObject[]> {
   const objects: StoredObject[] = []
   let cursor: string | undefined
 
   do {
     const page = await bucket.list({
-      prefix: `u/${userId}/attachments/`,
+      prefix: `u/${userId}/${folder}/`,
       ...(cursor ? { cursor } : {}),
     })
 
@@ -25,9 +29,18 @@ async function listUploads(bucket: R2Bucket, userId: string): Promise<StoredObje
   return objects
 }
 
+/** Every upload, shared file and published page of the user. */
+async function listUploads(bucket: R2Bucket, userId: string): Promise<StoredObject[]> {
+  const folders = await Promise.all(
+    SWEPT_FOLDERS.map((folder) => listFolder(bucket, userId, folder)),
+  )
+
+  return folders.flat()
+}
+
 /**
- * Deletes the user's uploads (and their cached conversions) that are older than a day and that
- * no chat or room in `referenced` names. Returns how many objects went.
+ * Deletes the user's uploads (and their cached conversions) and published pages that are older
+ * than a day and that no chat or room in `referenced` names. Returns how many objects went.
  */
 export async function deleteOrphanUploads(
   bucket: R2Bucket,
