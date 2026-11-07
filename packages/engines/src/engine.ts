@@ -1,4 +1,5 @@
 import type { LoadedAttachment } from "@kriyabot/attachments/content"
+import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import type { TurnInput } from "@kriyabot/protocol/turn-input"
@@ -10,10 +11,11 @@ export interface ToolCallRequest {
   input: unknown
 }
 
-/** What the model sees back from a tool call. */
+/** What the model sees back from a tool call; `files` are ones it shared with the user. */
 export interface ToolCallOutcome {
   ok: boolean
   output: string
+  files?: AttachmentRef[]
 }
 
 /** One turn asked of an engine. */

@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { AttachmentRef } from "./attachments"
+
 /** What every engine (API or CLI) emits during a turn. The `type` values are also event-log types. */
 
 export const TextEvent = z.object({ type: z.literal("text"), delta: z.string() })
@@ -18,6 +20,8 @@ export const ToolEndEvent = z.object({
   callId: z.string(),
   output: z.unknown(),
   ok: z.boolean(),
+  /** Files the call shared with the user (`file_create`), stored in R2 like uploads. */
+  files: z.array(AttachmentRef).optional(),
 })
 
 export const ApprovalEvent = z.object({

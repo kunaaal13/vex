@@ -1,6 +1,8 @@
+import { prepareBotFile } from "@kriyabot/attachments/bot-files"
 import { recentAttachments } from "@kriyabot/attachments/content"
+import { formatBytes } from "@kriyabot/attachments/kinds"
 import { loadAttachments } from "@kriyabot/attachments/load"
-import { attachmentKey, headAttachment } from "@kriyabot/attachments/store"
+import { attachmentKey, headAttachment, putAttachment } from "@kriyabot/attachments/store"
 import { attachmentCaps } from "@kriyabot/attachments/support"
 import { workspaceFiles, workspacePrompt } from "@kriyabot/attachments/workspace"
 import { botAgentName, parseBotAgentName } from "@kriyabot/auth/access"
@@ -151,6 +153,7 @@ import {
   BUILTIN_TOOLS,
   MEMORY_FILE,
   SKILL_READ,
+  FILE_CREATE,
   SKILL_SAVE,
   BOT_HOPS_MAX,
   messageBotTool,
@@ -835,17 +838,18 @@ export class BotAgent extends Agent<Env> {
    * bot last spoke. Runs in the room's chat here as a normal turn, so asks open approval cards the
    * room page shows, and returns the reply; null when that chat is busy or this message already ran.
    * `attachments` are the room's files this bot has not seen; each is checked against R2 again.
+   * The answer carries the files the bot shared in that turn.
    */
   async roomMessage(
     room: { id: number; name: string },
     text: string,
     clientId: string,
     attachments: readonly AttachmentRef[] = [],
-  ): Promise<string | null> {
+  ): Promise<{ text: string; files: AttachmentRef[] } | null> {
     const files = await this.storedAttachments(attachments)
     const threadId = this.roomThread(room)
 
-    return this.backgroundTurn({
+    const reply = await this.backgroundTurn({
       threadId,
       text,
       clientId,
@@ -857,6 +861,20 @@ export class BotAgent extends Agent<Env> {
       // The room sends its own push when the round ends.
       quiet: () => true,
     })
+
+    return reply === null ? null : { text: reply, files: this.latestTurnFiles(threadId) }
+  }
+
+  /** Files the thread's latest turn shared with `file_create`, for the room log. */
+  private latestTurnFiles(threadId: number): AttachmentRef[] {
+    const rows = this.sql<{ files: string }>`
+      SELECT json_extract(payload, '$.files') AS files FROM events
+      WHERE thread_id = ${threadId} AND type = 'tool_end'
+        AND turn_id = (SELECT MAX(turn_id) FROM events WHERE thread_id = ${threadId})
+        AND json_extract(payload, '$.files') IS NOT NULL
+      ORDER BY seq`
+
+    return rows.flatMap((row) => queuedAttachments(row.files))
   }
 
   // ── Memory ────────────────────────────────────────────────────────────
@@ -1018,13 +1036,19 @@ export class BotAgent extends Agent<Env> {
     return { turnId }
   }
 
-  /** Every file id this bot's chats and queue refer to (DO RPC for the UserHub's upload sweep). */
+  /** Every file id this bot's chats, queue and shared files refer to (DO RPC for the upload sweep). */
   attachmentIds(): string[] {
     const rows = this.sql<{ attachments: string }>`
       SELECT attachments FROM messages WHERE attachments IS NOT NULL
       UNION ALL SELECT attachments FROM queued WHERE attachments IS NOT NULL`
+    // Files the bot shared live on their tool_end events.
+    const shared = this.sql<{ files: string }>`
+      SELECT json_extract(payload, '$.files') AS files FROM events
+      WHERE type = 'tool_end' AND json_extract(payload, '$.files') IS NOT NULL`
 
-    return rows.flatMap((row) => queuedAttachments(row.attachments).map((ref) => ref.id))
+    return [...rows.map((row) => row.attachments), ...shared.map((row) => row.files)].flatMap(
+      (cell) => queuedAttachments(cell).map((ref) => ref.id),
+    )
   }
 
   /**
@@ -1866,6 +1890,20 @@ export class BotAgent extends Agent<Env> {
       }
     }
 
+    if (def.name === FILE_CREATE.name) {
+      const prepared = prepareBotFile(call.input)
+
+      if ("error" in prepared) return { ok: false, output: prepared.error }
+
+      const ref = await putAttachment(this.env.BLOBS, turn.userId, prepared.file)
+
+      return {
+        ok: true,
+        output: `Shared ${ref.name} (${formatBytes(ref.size)}); the user sees it in the chat with a download button.`,
+        files: [ref],
+      }
+    }
+
     if (def.name === USER_MEMORY_WRITE.name) {
       const content =
         hasKey(call.input, "content") && isString(call.input.content) ? call.input.content : ""
@@ -1899,6 +1937,7 @@ export class BotAgent extends Agent<Env> {
         callId: call.callId,
         output: outcome.output,
         ok: outcome.ok,
+        ...(outcome.files?.length ? { files: outcome.files } : {}),
       })
 
       return outcome
@@ -2136,6 +2175,7 @@ export class BotAgent extends Agent<Env> {
         SKILL_SAVE,
         USER_MEMORY_WRITE,
         ROUTINE_PROPOSE,
+        FILE_CREATE,
         ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),
         ...ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId))),
       ]

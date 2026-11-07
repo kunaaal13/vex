@@ -1,5 +1,6 @@
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 
+import { MessageAttachments } from "@/features/attachments"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Markdown } from "@/shared/ui/markdown"
@@ -59,6 +60,18 @@ export function LiveTurn({
           .map((call) => ({
             seq: call.firstSeq,
             node: <ToolChip key={`t${call.callId}`} call={call} />,
+          })),
+        ...toolCalls
+          .filter((call) => call.turnId === turnId && call.files.length > 0)
+          .map((call) => ({
+            seq: call.firstSeq + 0.1,
+            node: (
+              <MessageAttachments
+                key={`f${call.callId}`}
+                attachments={call.files}
+                className="ml-10"
+              />
+            ),
           })),
         ...cards
           .filter((card) => card.turnId === turnId)

@@ -209,9 +209,9 @@ export class RoomAgent extends Agent<Env, RoomState> {
         return null
       }
 
-      this.add(bot.id, bot.name, reply || "(no reply)", false)
+      this.add(bot.id, bot.name, reply.text || "(no reply)", false, reply.files)
 
-      return reply
+      return reply.text
     } catch (cause) {
       this.add(bot.id, bot.name, errorMessage(cause, `${bot.name} could not answer`), true)
 

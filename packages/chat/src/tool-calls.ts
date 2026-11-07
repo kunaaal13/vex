@@ -1,3 +1,4 @@
+import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
 import { isString } from "@kriyabot/shared/guards"
 
@@ -21,6 +22,8 @@ export interface ToolCallView {
   /** The call's arguments and result, capped, for its expandable details. */
   input: string
   output: string | null
+  /** Files the call shared with the user, shown as download chips. */
+  files: AttachmentRef[]
 }
 
 export function reduceToolCalls(
@@ -41,6 +44,7 @@ export function reduceToolCalls(
         firstSeq: record.seq,
         input: asDetail(event.input),
         output: null,
+        files: [],
       },
     ]
   }
@@ -48,7 +52,12 @@ export function reduceToolCalls(
   if (event.type === "tool_end") {
     return calls.map((call) =>
       call.callId === event.callId
-        ? { ...call, status: event.ok ? "ok" : "failed", output: asDetail(event.output) }
+        ? {
+            ...call,
+            status: event.ok ? "ok" : "failed",
+            output: asDetail(event.output),
+            files: event.files ?? [],
+          }
         : call,
     )
   }

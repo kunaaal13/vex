@@ -9,6 +9,7 @@ import {
   CalendarClock,
   ChevronRight,
   Download,
+  FileDown,
   Globe,
   type LucideIcon,
   Search,
@@ -57,6 +58,12 @@ const BUILTIN_GROUPS: { actionClass: string; name: string; detail: string; icon:
     icon: Brain,
   },
   { actionClass: "skills", name: "Skills", detail: "Read and save skills", icon: BookOpen },
+  {
+    actionClass: "files",
+    name: "Files",
+    detail: "Share files you can download from the chat",
+    icon: FileDown,
+  },
   {
     actionClass: "routines",
     name: "Routine proposals",

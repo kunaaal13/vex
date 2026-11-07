@@ -410,6 +410,15 @@ function Conversation({
       call,
       node: <ToolChip key={`t${call.callId}`} call={call} />,
     })),
+    // Files a bot shared sit right under the call that made them.
+    ...toolCalls
+      .filter((call) => call.files.length > 0)
+      .map((call) => ({
+        seq: call.firstSeq + 0.1,
+        node: (
+          <MessageAttachments key={`f${call.callId}`} attachments={call.files} className="ml-10" />
+        ),
+      })),
     ...turnTimes.map((time) => ({
       seq: time.lastSeq + 0.4,
       node: <TurnTimer key={`w${time.turnId}`} time={time} />,

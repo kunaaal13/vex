@@ -143,6 +143,34 @@ export const USER_MEMORY_WRITE: ToolDef = {
   origin: { kind: "builtin" },
 }
 
+/**
+ * Shares a file with the user: stored like an upload and shown in the chat with a download
+ * button. Text formats take the content as is; binary ones (xlsx, pdf, images) as base64.
+ */
+export const FILE_CREATE: ToolDef = {
+  name: "file_create",
+  description:
+    "Give the user a file they can download from the chat: a report, table, list or data export. The name's extension sets the type: .md, .txt, .csv, .tsv or .json for text; .xlsx, .pdf, .png, .jpg, .gif or .webp with encoding base64. At most 25 MB. Mention the file in your reply.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      name: { type: "string", description: "File name with extension, e.g. q3-summary.csv" },
+      content: { type: "string", description: "The whole file: text, or base64 for binary types" },
+      encoding: {
+        type: "string",
+        enum: ["text", "base64"],
+        description: "base64 for binary files; text (default) otherwise",
+      },
+    },
+    required: ["name", "content"],
+    additionalProperties: false,
+  },
+  effect: "write",
+  actionClass: "files",
+  defaultMode: "allow",
+  origin: { kind: "builtin" },
+}
+
 /** How many bots deep one request may go (A asks B asks C …) before `message_bot` refuses. */
 export const BOT_HOPS_MAX = 6
 

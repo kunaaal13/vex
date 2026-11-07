@@ -11,6 +11,7 @@
     "./load": "./src/load.ts",
     "./support": "./src/support.ts",
     "./sweep": "./src/sweep.ts",
+    "./bot-files": "./src/bot-files.ts",
     "./cleanup": "./src/cleanup.ts"
   },
   "scripts": {

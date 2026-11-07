@@ -48,7 +48,7 @@ export const RoomMessage = z.object({
   text: z.string(),
   at: z.int(),
   failed: z.boolean(),
-  /** Files the user attached (bots' lines have none). */
+  /** Files the user attached, or a bot shared with `file_create`. */
   attachments: z.array(AttachmentRef),
 })
 

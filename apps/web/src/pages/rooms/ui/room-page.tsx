@@ -262,6 +262,7 @@ function RoomLine({
       <div className="grid min-w-0 flex-1 gap-0.5">
         <p className="text-2xs font-medium text-muted-foreground">{message.name}</p>
         <Markdown text={message.text} tags={tags} />
+        <MessageAttachments attachments={message.attachments} className="mt-1" />
       </div>
     </div>
   )
