@@ -47,6 +47,7 @@ import {
 import { repairMarkdownTableDelimiters } from "@/shared/lib/markdown-table-repair"
 import { type GithubAlertKind, remarkGithubAlerts } from "@/shared/lib/remark-github-alerts"
 import { remarkHtmlBreaks } from "@/shared/lib/remark-html-breaks"
+import { remarkMentions } from "@/shared/lib/remark-mentions"
 import {
   type StreamingMarkdownBlock,
   useStreamingMarkdownChildren,
@@ -62,6 +63,7 @@ import { Button } from "@/shared/ui/button"
 
 import { ZoomableImage } from "./image-viewer"
 import { EXTERNAL_LINK_CLASS, InlineLinkChip, LinkIcon } from "./link-chip"
+import { MarkdownMention, type Mentionable, MentionsContext, mentionMap } from "./mention"
 
 type RemarkPlugins = NonNullable<Options["remarkPlugins"]>
 type RehypePlugins = NonNullable<Options["rehypePlugins"]>
@@ -73,6 +75,7 @@ const REMARK_PLUGINS: RemarkPlugins = [
   [remarkMath, { singleDollarTextMath: true }],
   remarkGithubAlerts,
   remarkHtmlBreaks,
+  remarkMentions,
 ]
 const REHYPE_PLUGINS: RehypePlugins = [
   [rehypeKatex, { output: "htmlAndMathml", strict: false, throwOnError: false }],
@@ -80,7 +83,12 @@ const REHYPE_PLUGINS: RehypePlugins = [
 ]
 
 // What people type is casual, not authored markdown: single newlines break, and there is no math.
-const USER_REMARK_PLUGINS: RemarkPlugins = [remarkGfm, remarkBreaks, remarkHtmlBreaks]
+const USER_REMARK_PLUGINS: RemarkPlugins = [
+  remarkGfm,
+  remarkBreaks,
+  remarkHtmlBreaks,
+  remarkMentions,
+]
 
 const ALERTS: Record<GithubAlertKind, { title: string; icon: LucideIcon }> = {
   note: { title: "Note", icon: InfoIcon },
@@ -268,6 +276,13 @@ const COMPONENTS: Components = {
       </a>
     )
   },
+  span: ({ node: _node, children, ...props }) => {
+    const name: unknown = hasKey(props, "data-mention") ? props["data-mention"] : null
+
+    if (!isString(name)) return <span {...props}>{children}</span>
+
+    return <MarkdownMention name={name}>{children}</MarkdownMention>
+  },
   // Task-list checkboxes show state; the reply is not a form.
   input: ({ node: _node, type, checked }) =>
     type === "checkbox" ? (
@@ -366,19 +381,24 @@ const ParsedMarkdown = memo(function ParsedMarkdown({
  * A model's reply as GitHub-flavoured markdown with Synara's chat typography. Pass `streaming`
  * while the reply is still arriving: settled blocks are then parsed once and only the growing
  * tail re-parses per token. Raw HTML in the text is not rendered. `variant="user"` renders what a
- * person typed: single newlines break and dollars are never math.
+ * person typed: single newlines break and dollars are never math. `@Name` of a bot in `mentions`
+ * shows as a pill.
  */
 export function Markdown({
   text,
   streaming = false,
   variant = "assistant",
+  mentions,
   className,
 }: {
   text: string
   streaming?: boolean
   variant?: MarkdownVariant
+  /** Bots whose `@Name` shows as a pill (a room's members). */
+  mentions?: readonly Mentionable[] | undefined
   className?: string
 }) {
+  const known = useMemo(() => mentionMap(mentions ?? []), [mentions])
   const repaired = useMemo(() => {
     const tables = repairMarkdownTableDelimiters(text)
 
@@ -394,9 +414,11 @@ export function Markdown({
         className,
       )}
     >
-      <StreamingContext value={streaming}>
-        <ParsedMarkdown text={rendered} streaming={streaming} variant={variant} />
-      </StreamingContext>
+      <MentionsContext value={known}>
+        <StreamingContext value={streaming}>
+          <ParsedMarkdown text={rendered} streaming={streaming} variant={variant} />
+        </StreamingContext>
+      </MentionsContext>
     </div>
   )
 }

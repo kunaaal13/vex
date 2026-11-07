@@ -6,7 +6,6 @@ import { ArrowUp, Loader2, Mic, Paperclip, X } from "lucide-react"
 import { MotionConfig, motion } from "motion/react"
 import {
   type ClipboardEvent,
-  type KeyboardEvent,
   type ReactNode,
   useEffect,
   useLayoutEffect,
@@ -18,6 +17,8 @@ import { useVoiceRecorder, type VoiceState } from "@/shared/lib/voice-recorder"
 
 import { Button } from "./button"
 import { type BeamPhase, HandoffBeam } from "./handoff-beam"
+import type { Mentionable } from "./mention"
+import { PromptEditor, type PromptEditorHandle } from "./prompt-editor"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 
 /** The composer's round buttons: one 32px size with 16px glyphs, so the row lines up. */
@@ -60,6 +61,7 @@ export function Composer({
   attach,
   above,
   onPaste,
+  mentions,
   children,
   className,
 }: {
@@ -77,12 +79,14 @@ export function Composer({
   /** Over the text (attached files): the composer opens up as a card while it is set. */
   above?: ReactNode
   /** Pasting into the text field (files from the clipboard). */
-  onPaste?: ((event: ClipboardEvent<HTMLTextAreaElement>) => void) | undefined
+  onPaste?: ((event: ClipboardEvent<HTMLElement>) => void) | undefined
+  /** Bots `@` can mention (a room's members): a list opens on `@`, and mentions show as pills. */
+  mentions?: readonly Mentionable[] | undefined
   /** Left of the action row: small status bits such as the context ring. */
   children?: ReactNode
   className?: string
 }) {
-  const field = useRef<HTMLTextAreaElement>(null)
+  const field = useRef<PromptEditorHandle>(null)
   const draft = useRef(value)
 
   useEffect(() => {
@@ -123,7 +127,7 @@ export function Composer({
   const footRow = hasAbove ? "row-start-3" : "row-start-2"
 
   useLayoutEffect(() => {
-    const element = field.current
+    const element = field.current?.element()
 
     if (!element || expanded || !value) return
 
@@ -132,29 +136,33 @@ export function Composer({
     if (element.scrollHeight > lineHeight * 1.6 + 8) setStacked(true)
   }, [value, expanded])
 
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return
+  const leading = voice.error ? (
+    <p
+      role="alert"
+      className="min-w-0 truncate px-1.5 text-xs text-destructive"
+      title={voice.error}
+    >
+      {voice.error}
+    </p>
+  ) : (
+    children
+  )
 
-    event.preventDefault()
-
-    if (canSend) onSubmit()
-  }
+  // In the pill, text without anything on its left sits further in from the round end.
+  const pillPadding = leading ? "px-1.5 py-1" : "px-2.5 py-1"
+  const editorPadding = expanded ? "w-full px-2.5 pt-2 pb-1" : pillPadding
 
   const editor = (
-    <textarea
+    <PromptEditor
       ref={field}
       value={value}
-      onChange={(event) => onChange(event.target.value)}
-      onKeyDown={onKeyDown}
+      onChange={onChange}
+      onEnter={() => canSend && onSubmit()}
       onPaste={onPaste}
       placeholder={placeholder}
-      aria-label={label}
-      autoComplete="off"
-      rows={1}
-      className={cn(
-        "field-sizing-content max-h-60 min-w-0 resize-none bg-transparent text-md leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/72",
-        expanded ? "w-full px-2.5 pt-2 pb-1" : "px-1.5 py-1",
-      )}
+      label={label}
+      mentions={mentions}
+      className={editorPadding}
     />
   )
 
@@ -262,18 +270,6 @@ export function Composer({
     </div>
   )
 
-  const leading = voice.error ? (
-    <p
-      role="alert"
-      className="min-w-0 truncate px-1.5 text-xs text-destructive"
-      title={voice.error}
-    >
-      {voice.error}
-    </p>
-  ) : (
-    children
-  )
-
   return (
     <MotionConfig reducedMotion="user" transition={SPRING}>
       <HandoffBeam
@@ -304,7 +300,9 @@ export function Composer({
           <motion.div
             layout="position"
             className={cn(
-              "flex min-w-7 items-center",
+              "flex items-center",
+              // An empty slot takes no room, so the text starts at the pill's edge.
+              leading ? "min-w-7" : "min-w-0",
               expanded && cn("col-start-1 min-w-0", footRow),
             )}
           >

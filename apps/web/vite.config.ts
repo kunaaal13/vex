@@ -7,7 +7,22 @@ import agents from "agents/vite"
 import { defineConfig } from "vite"
 
 const config = defineConfig({
-  resolve: { tsconfigPaths: true },
+  resolve: { tsconfigPaths: true, dedupe: ["react", "react-dom"] },
+  // Bundled up front: found mid-session, Vite re-bundles and the page loads two copies of React.
+  optimizeDeps: {
+    include: [
+      "lexical",
+      "@lexical/react/LexicalComposer",
+      "@lexical/react/LexicalComposerContext",
+      "@lexical/react/LexicalContentEditable",
+      "@lexical/react/LexicalEditorRefPlugin",
+      "@lexical/react/LexicalErrorBoundary",
+      "@lexical/react/LexicalHistoryPlugin",
+      "@lexical/react/LexicalOnChangePlugin",
+      "@lexical/react/LexicalPlainTextPlugin",
+      "@lexical/react/LexicalTypeaheadMenuPlugin",
+    ],
+  },
   plugins: [
     devtools(),
     // TC39 decorator transform for `@callable()` on the Durable Object classes.

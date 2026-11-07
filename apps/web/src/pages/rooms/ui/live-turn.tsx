@@ -3,6 +3,7 @@ import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Markdown } from "@/shared/ui/markdown"
+import type { Mentionable } from "@/shared/ui/mention"
 import { ApprovalCardView, ThinkingBubble, ToolChip } from "@/shared/ui/timeline-items"
 
 /**
@@ -14,11 +15,14 @@ export function LiveTurn({
   bot,
   name,
   threadId,
+  mentions,
 }: {
   userId: string
   bot: Bot
   name: string
   threadId: number
+  /** The room's bots, so `@Name` in the reply shows as a pill. */
+  mentions: readonly Mentionable[]
 }) {
   const { messages, cards, toolCalls, reasoning, answer, busy, stop } = useBotThread(
     userId,
@@ -42,7 +46,11 @@ export function LiveTurn({
             seq: message.firstSeq,
             node: (
               <div key={`m${message.firstSeq}`} className="ml-10 min-w-0">
-                <Markdown text={message.text} streaming={message.status === "streaming"} />
+                <Markdown
+                  text={message.text}
+                  streaming={message.status === "streaming"}
+                  mentions={mentions}
+                />
               </div>
             ),
           })),
