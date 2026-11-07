@@ -5,6 +5,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 const RADIUS = 6
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS
 
+const COMPACT = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 })
+
+/** A token count as "850", "12.5k" or "1m". */
+const tokens = (count: number) => COMPACT.format(count).toLowerCase()
+
 /**
  * How full the model's context window is: a small ring, amber from 75%, red from 90%. The window
  * size is the engine's own report (CLIs) or else `windowSize` (models.dev); without either, none.
@@ -23,9 +28,9 @@ export function ContextRing({
 
   const share = Math.min(1, context.used / total)
   const percent = Math.round(share * 100)
-  const used = Math.round(context.used / 1000)
-  const size = Math.round(total / 1000)
-  const label = `Context ${percent}% full (${used}k of ${size}k tokens)`
+  const used = tokens(context.used)
+  const size = tokens(total)
+  const label = `Context ${percent}% full (${used} of ${size} tokens)`
 
   return (
     <Tooltip>
@@ -71,7 +76,7 @@ export function ContextRing({
       <TooltipContent side="top" className="grid gap-1 py-2">
         <span className="font-medium">Context {percent}% full</span>
         <span className="text-muted-foreground tabular-nums">
-          {used}k of {size}k tokens
+          {used} of {size} tokens
         </span>
         {share >= 0.75 ? (
           <span className="text-muted-foreground">Nearly full: start a new chat with ⌘J.</span>
