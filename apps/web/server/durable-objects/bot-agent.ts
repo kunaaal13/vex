@@ -2,6 +2,8 @@ import { prepareBotFile } from "@kriyabot/attachments/bot-files"
 import { recentAttachments } from "@kriyabot/attachments/content"
 import { formatBytes } from "@kriyabot/attachments/kinds"
 import { loadAttachments } from "@kriyabot/attachments/load"
+import { putPage } from "@kriyabot/attachments/page-store"
+import { preparePage } from "@kriyabot/attachments/pages"
 import { attachmentKey, headAttachment, putAttachment } from "@kriyabot/attachments/store"
 import { attachmentCaps } from "@kriyabot/attachments/support"
 import { threadFiles, workspaceFiles, workspacePrompt } from "@kriyabot/attachments/workspace"
@@ -104,6 +106,7 @@ import type { CardDecision, EventRecord, LogEvent } from "@kriyabot/protocol/eve
 import { MAX_MESSAGE_LENGTH } from "@kriyabot/protocol/event-log"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { type InboxItem, MarkSeenInput } from "@kriyabot/protocol/inbox"
+import { PageRef } from "@kriyabot/protocol/pages"
 import {
   type Routine,
   RoutineIdInput,
@@ -161,6 +164,7 @@ import {
   MEMORY_FILE,
   SKILL_READ,
   FILE_CREATE,
+  PAGE_PUBLISH,
   SKILL_SAVE,
   BOT_HOPS_MAX,
   messageBotTool,
@@ -242,6 +246,13 @@ function withTagHint(
   if (!asked || !hint) return history
 
   return history.with(last, { ...asked, text: [asked.text, hint].filter(Boolean).join("\n\n") })
+}
+
+/** A `tool_end` event's `pages` cell → its references (none when empty or unreadable). */
+function storedPages(cell: string | null): PageRef[] {
+  if (!cell) return []
+
+  return PageRef.array().safeParse(JSON.parse(cell)).data ?? []
 }
 
 /** A `queued.attachments` cell → its references (none when empty or unreadable). */
@@ -860,14 +871,14 @@ export class BotAgent extends Agent<Env> {
    * bot last spoke. Runs in the room's chat here as a normal turn, so asks open approval cards the
    * room page shows, and returns the reply; null when that chat is busy or this message already ran.
    * `attachments` are the room's files this bot has not seen; each is checked against R2 again.
-   * The answer carries the files the bot shared in that turn.
+   * The answer carries the files the bot shared and the pages it published in that turn.
    */
   async roomMessage(
     room: { id: number; name: string },
     text: string,
     clientId: string,
     attachments: readonly AttachmentRef[] = [],
-  ): Promise<{ text: string; files: AttachmentRef[] } | null> {
+  ): Promise<{ text: string; files: AttachmentRef[]; pages: PageRef[] } | null> {
     const files = await this.storedAttachments(attachments)
     const threadId = this.roomThread(room)
 
@@ -884,19 +895,29 @@ export class BotAgent extends Agent<Env> {
       quiet: () => true,
     })
 
-    return reply === null ? null : { text: reply, files: this.latestTurnFiles(threadId) }
+    if (reply === null) return null
+
+    return { text: reply, ...this.latestTurnShares(threadId) }
   }
 
-  /** Files the thread's latest turn shared with `file_create`, for the room log. */
-  private latestTurnFiles(threadId: number): AttachmentRef[] {
-    const rows = this.sql<{ files: string }>`
-      SELECT json_extract(payload, '$.files') AS files FROM events
+  /**
+   * Files (`file_create`) and pages (`page_publish`) the thread's latest turn shared, for the room
+   * log.
+   */
+  private latestTurnShares(threadId: number): { files: AttachmentRef[]; pages: PageRef[] } {
+    const rows = this.sql<{ files: string | null; pages: string | null }>`
+      SELECT json_extract(payload, '$.files') AS files, json_extract(payload, '$.pages') AS pages
+      FROM events
       WHERE thread_id = ${threadId} AND type = 'tool_end'
         AND turn_id = (SELECT MAX(turn_id) FROM events WHERE thread_id = ${threadId})
-        AND json_extract(payload, '$.files') IS NOT NULL
+        AND (json_extract(payload, '$.files') IS NOT NULL
+          OR json_extract(payload, '$.pages') IS NOT NULL)
       ORDER BY seq`
 
-    return rows.flatMap((row) => queuedAttachments(row.files))
+    return {
+      files: rows.flatMap((row) => queuedAttachments(row.files)),
+      pages: rows.flatMap((row) => storedPages(row.pages)),
+    }
   }
 
   // ── Memory ────────────────────────────────────────────────────────────
@@ -1291,19 +1312,26 @@ export class BotAgent extends Agent<Env> {
     }
   }
 
-  /** Every file id this bot's chats, queue and shared files refer to (DO RPC for the upload sweep). */
+  /**
+   * Every file and page id this bot's chats, queue, shared files and published pages refer to (DO
+   * RPC for the upload sweep).
+   */
   attachmentIds(): string[] {
     const rows = this.sql<{ attachments: string }>`
       SELECT attachments FROM messages WHERE attachments IS NOT NULL
       UNION ALL SELECT attachments FROM queued WHERE attachments IS NOT NULL`
-    // Files the bot shared live on their tool_end events.
-    const shared = this.sql<{ files: string }>`
-      SELECT json_extract(payload, '$.files') AS files FROM events
-      WHERE type = 'tool_end' AND json_extract(payload, '$.files') IS NOT NULL`
+    // Files the bot shared and pages it published live on their tool_end events.
+    const shared = this.sql<{ files: string | null; pages: string | null }>`
+      SELECT json_extract(payload, '$.files') AS files, json_extract(payload, '$.pages') AS pages
+      FROM events
+      WHERE type = 'tool_end' AND (json_extract(payload, '$.files') IS NOT NULL
+        OR json_extract(payload, '$.pages') IS NOT NULL)`
+    const files = [...rows.map((row) => row.attachments), ...shared.map((row) => row.files)]
 
-    return [...rows.map((row) => row.attachments), ...shared.map((row) => row.files)].flatMap(
-      (cell) => queuedAttachments(cell).map((ref) => ref.id),
-    )
+    return [
+      ...files.flatMap((cell) => queuedAttachments(cell).map((ref) => ref.id)),
+      ...shared.flatMap((row) => storedPages(row.pages).map((ref) => ref.id)),
+    ]
   }
 
   /**
@@ -2174,6 +2202,20 @@ export class BotAgent extends Agent<Env> {
       }
     }
 
+    if (def.name === PAGE_PUBLISH.name) {
+      const prepared = preparePage(call.input)
+
+      if ("error" in prepared) return { ok: false, output: prepared.error }
+
+      const ref = await putPage(this.env.BLOBS, turn.userId, prepared.page)
+
+      return {
+        ok: true,
+        output: `Published "${ref.title}" (${formatBytes(ref.size)}); the user sees it in the chat under this call and can open it full size.`,
+        pages: [ref],
+      }
+    }
+
     if (def.name === USER_MEMORY_WRITE.name) {
       const content =
         hasKey(call.input, "content") && isString(call.input.content) ? call.input.content : ""
@@ -2208,6 +2250,7 @@ export class BotAgent extends Agent<Env> {
         output: outcome.output,
         ok: outcome.ok,
         ...(outcome.files?.length ? { files: outcome.files } : {}),
+        ...(outcome.pages?.length ? { pages: outcome.pages } : {}),
       })
 
       return outcome
@@ -2463,6 +2506,7 @@ export class BotAgent extends Agent<Env> {
         USER_MEMORY_WRITE,
         ROUTINE_PROPOSE,
         FILE_CREATE,
+        PAGE_PUBLISH,
         ...(karta ? KARTA_TOOLS : []),
         ...(karta && (role === "owner" || role === "admin") ? KARTA_ADMIN_TOOLS : []),
         ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),

@@ -16,4 +16,6 @@ export const ROOM_AGENT_MIGRATIONS: Migrations = [
   `CREATE TABLE IF NOT EXISTS client_ids (client_id TEXT PRIMARY KEY)`,
   // JSON AttachmentRef[] for user messages with files; the bytes live in R2.
   `ALTER TABLE messages ADD COLUMN attachments TEXT`,
+  // JSON PageRef[] for bot replies that published pages; the HTML lives in R2.
+  `ALTER TABLE messages ADD COLUMN pages TEXT`,
 ]

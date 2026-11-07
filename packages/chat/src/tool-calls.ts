@@ -1,5 +1,6 @@
 import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
+import type { PageRef } from "@kriyabot/protocol/pages"
 import { isString } from "@kriyabot/shared/guards"
 
 /** How much of a call's input and output the browser keeps for its details view. */
@@ -24,6 +25,8 @@ export interface ToolCallView {
   output: string | null
   /** Files the call shared with the user, shown as download chips. */
   files: AttachmentRef[]
+  /** Pages the call published, shown sandboxed under it. */
+  pages: PageRef[]
 }
 
 export function reduceToolCalls(
@@ -45,6 +48,7 @@ export function reduceToolCalls(
         input: asDetail(event.input),
         output: null,
         files: [],
+        pages: [],
       },
     ]
   }
@@ -57,6 +61,7 @@ export function reduceToolCalls(
             status: event.ok ? "ok" : "failed",
             output: asDetail(event.output),
             files: event.files ?? [],
+            pages: event.pages ?? [],
           }
         : call,
     )

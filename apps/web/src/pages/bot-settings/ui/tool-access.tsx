@@ -12,6 +12,7 @@ import {
   FileDown,
   Globe,
   type LucideIcon,
+  PanelsTopLeft,
   Search,
 } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
@@ -63,6 +64,12 @@ const BUILTIN_GROUPS: { actionClass: string; name: string; detail: string; icon:
     name: "Files",
     detail: "Share files you can download from the chat",
     icon: FileDown,
+  },
+  {
+    actionClass: "pages",
+    name: "Pages",
+    detail: "Show charts, tables and small dashboards in the chat",
+    icon: PanelsTopLeft,
   },
   {
     actionClass: "routines",

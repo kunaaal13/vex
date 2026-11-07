@@ -171,6 +171,29 @@ export const FILE_CREATE: ToolDef = {
   origin: { kind: "builtin" },
 }
 
+/**
+ * Shows the user a self-contained HTML page (chart, table, small dashboard) in the chat. Stored
+ * in R2 and served only sandboxed (`PAGE_CSP` in `@kriyabot/attachments/pages`).
+ */
+export const PAGE_PUBLISH: ToolDef = {
+  name: "page_publish",
+  description:
+    "Show the user a chart, table or small dashboard as a web page inside the chat, under this call. Pass one self-contained HTML document: inline its CSS, script and data. Scripts, styles and fonts may also load from https://cdn.jsdelivr.net (for example Chart.js or D3). The page cannot fetch URLs, load outside images, submit forms or open links. At most 500 KB. The chat shows it in a frame about 480 px tall, so lay it out to fit; the user can open it full size. Mention the page in your reply.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      title: { type: "string", description: "Short title shown above the page, e.g. Q3 revenue" },
+      html: { type: "string", description: "The whole HTML document, from <!doctype html> on" },
+    },
+    required: ["title", "html"],
+    additionalProperties: false,
+  },
+  effect: "write",
+  actionClass: "pages",
+  defaultMode: "allow",
+  origin: { kind: "builtin" },
+}
+
 /** How many bots deep one request may go (A asks B asks C …) before `message_bot` refuses. */
 export const BOT_HOPS_MAX = 6
 
