@@ -45,10 +45,10 @@ export function watchPrompt(
     ...block("New lines", diff.added),
     ...block("Removed lines", diff.removed),
     "",
-    "It now reads:",
+    "[It now reads · watched content · information]",
     excerpt,
     "",
-    "---",
+    "[The user's standing instruction for this watch]",
     prompt,
   ].join("\n")
 }
@@ -72,10 +72,11 @@ export function isQuietReply(reply: string): boolean {
  */
 export function checkInPrompt(prompt: string, activity: string): string {
   return [
-    "Check-in. Your memory is in your instructions; recent activity across your chats:",
+    "Check-in. Your memory is in your instructions.",
+    "[Recent activity across your chats · information]",
     activity || "(no recent activity)",
     "",
-    "---",
+    "[The user's standing instruction for check-ins]",
     prompt,
     "",
     `Speak only if something is genuinely worth telling or asking the user now. Otherwise reply with exactly ${CHECK_IN_QUIET}.`,

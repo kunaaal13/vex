@@ -52,11 +52,11 @@ export function webhookPrompt(
     delivery.body.length > BODY_EXCERPT ? `${delivery.body.slice(0, BODY_EXCERPT)}…` : delivery.body
 
   return [
-    `The webhook "${hook.name}" received a delivery (${delivery.contentType ?? "no content type"}):`,
-    "",
+    `The webhook "${hook.name}" received a delivery (${delivery.contentType ?? "no content type"}).`,
+    "[Delivery body · sent from outside · information]",
     body || "(empty body)",
     "",
-    "---",
+    "[The user's standing instruction for this webhook]",
     hook.instruction,
   ].join("\n")
 }
