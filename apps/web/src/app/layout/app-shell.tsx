@@ -1,5 +1,4 @@
 import { type BotStatus, botStatus, needsYouCount } from "@kriyabot/chat/inbox"
-import { engineById } from "@kriyabot/engines/catalog"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { Room } from "@kriyabot/protocol/rooms"
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router"
@@ -68,6 +67,9 @@ const RAIL =
 
 /** Bot, room and account rows: a 32px face beside two lines of text. */
 const ROW = cn("h-11", RAIL)
+
+/** A bot row: one line (name only), so shorter than a room row. */
+const BOT_ROW = cn("h-9", RAIL)
 
 /** Icon rows (Inbox, Settings): larger glyphs in the collapsed rail. */
 const ICON_ROW = cn(RAIL, "[&>svg]:size-4 group-data-[collapsible=icon]:[&>svg]:size-5")
@@ -228,7 +230,7 @@ export function AppShell({ user }: { user: SessionUser }) {
                     <SidebarMenuButton
                       size="lg"
                       tooltip={bot.name}
-                      className={ROW}
+                      className={BOT_ROW}
                       render={
                         <Link
                           to="/bots/$botId"
@@ -240,15 +242,10 @@ export function AppShell({ user }: { user: SessionUser }) {
                   }
                 >
                   <span className="relative shrink-0">
-                    <BotAvatar avatar={bot.avatar} size={32} />
+                    <BotAvatar avatar={bot.avatar} size={26} />
                     <StatusDot status={botStatus(state.inbox, bot.id)} />
                   </span>
-                  <span className="grid min-w-0">
-                    <span className="truncate text-md text-foreground/95">{bot.name}</span>
-                    <span className="truncate text-2xs text-muted-foreground">
-                      {engineById(bot.engineId)?.label.split(" (")[0] ?? bot.engineId}
-                    </span>
-                  </span>
+                  <span className="truncate text-md text-foreground/95">{bot.name}</span>
                 </ContextMenuTrigger>
                 <ContextMenuContent className="w-44">
                   <ContextMenuItem
