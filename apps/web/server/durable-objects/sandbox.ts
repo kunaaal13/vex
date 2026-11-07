@@ -7,6 +7,7 @@ import {
   runAcpTurn,
 } from "@kriyabot/engines/acp-client"
 import { type AcpCredentials, acpLaunch, GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
+import { engineById } from "@kriyabot/engines/catalog"
 import {
   LOGIN_TTL_MS,
   type LoginPrompt,
@@ -16,6 +17,7 @@ import {
 import type { EngineLoginStatus } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { isUndefined } from "@kriyabot/shared/guards"
+import { getAgentByName } from "agents"
 import { DurableObject } from "cloudflare:workers"
 
 /** A watch command is stopped after this long. */
@@ -43,10 +45,7 @@ export interface SandboxTurn extends AcpTurn {
   skills: { name: string; markdown: string }[]
 }
 
-export interface SandboxTurnResult extends AcpTurnResult {
-  /** Login files the CLI rewrote during the turn (token refresh); the hub re-seals them. */
-  refreshed: { path: string; content: string }[]
-}
+export type SandboxTurnResult = AcpTurnResult
 
 /** A device-code sign-in in progress, kept in storage: the CLI waits in the container meanwhile. */
 interface PendingLogin {
@@ -338,6 +337,10 @@ export class Sandbox extends DurableObject<Env> {
 
   /** The models a CLI offers for this login, asked of the CLI itself (one throwaway session). */
   async listModels(engineId: string, credentials: AcpCredentials): Promise<AcpModel[]> {
+    // Two CLIs refreshing one login at once would race its rotating refresh token; the hub keeps
+    // its cached list and tries again later.
+    if (this.stops.size > 0) throw new Error("A turn is running; listing models later")
+
     // Its own state dir: a turn may be running Codex at the same time.
     const launch = acpLaunch(engineId, credentials, `/home/agent/.models-${engineId}`)
     const container = await this.container()
@@ -359,10 +362,36 @@ export class Sandbox extends DurableObject<Env> {
       return await listAcpModels({ stdin: process.stdin, stdout: process.stdout }, cwd)
     } finally {
       process.kill()
+      await this.resealLogins(engineId, launch.files)
     }
   }
 
   /** Runs one turn of a CLI agent over ACP, reporting events and permission asks to `bridge`. */
+  /**
+   * Saves logins a CLI rewrote back to the user's vault. Claude's refresh token changes each time it
+   * is used, so a refresh that is not saved leaves the vault with a dead login hours later. Runs
+   * after every CLI process: turns, failed turns and model listings.
+   */
+  private async resealLogins(
+    engineId: string,
+    files: readonly { path: string; content: string; login?: true }[],
+  ): Promise<void> {
+    const userId = this.ctx.id.name
+    const provider = engineById(engineId)?.keyProvider
+
+    if (isUndefined(userId) || !provider) return
+
+    for (const file of files.filter((entry) => entry.login)) {
+      const content = await this.run(["cat", file.path]).catch(() => null)
+
+      if (content?.trim() && content.trim() !== file.content.trim()) {
+        const hub = await getAgentByName(this.env.USER_HUB, userId)
+
+        await hub.resealLogin({ provider, key: content })
+      }
+    }
+  }
+
   /** Cancels a running turn (`session/cancel` to its CLI); it then ends with `cancelled`. */
   stopTurn(stopKey: string): void {
     this.stops.get(stopKey)?.abort()
@@ -421,18 +450,13 @@ export class Sandbox extends DurableObject<Env> {
 
         throw new Error(detail ? `${reason} (${turn.engineId}: ${detail})` : reason)
       })
-      const refreshed: SandboxTurnResult["refreshed"] = []
 
-      for (const file of launch.files.filter((entry) => entry.login)) {
-        const content = await this.run(["cat", file.path]).catch(() => file.content)
-
-        if (content.trim() !== file.content.trim()) refreshed.push({ path: file.path, content })
-      }
-
-      return { ...result, refreshed }
+      return result
     } finally {
       this.stops.delete(turn.stopKey)
       process.kill()
+      // Also after a failed turn: the CLI may have rotated its login before it failed.
+      await this.resealLogins(turn.engineId, launch.files)
     }
   }
 }

@@ -546,6 +546,30 @@ export class UserHub extends Agent<Env> {
   @callable()
   async setApiKey(input: SetApiKeyInput): Promise<ApiKeySummary> {
     const { provider, key } = SetApiKeyInput.parse(input)
+    const summary = await this.storeKey(provider, key)
+
+    // A new key or login can see other models: drop the old lists, and fetch a CLI's list now so
+    // the bot's model picker is ready by the time the user opens it.
+    for (const engine of ENGINES.filter((candidate) => candidate.keyProvider === provider)) {
+      this.sql`DELETE FROM model_lists WHERE engine_id = ${engine.id}`
+
+      if (engine.kind === "cli") this.refreshModels(engine)
+    }
+
+    return summary
+  }
+
+  /**
+   * A CLI rewrote its own login (it rotates its refresh token): store the new one in place of the
+   * old, nothing else. DO RPC from the Sandbox after every CLI process.
+   */
+  async resealLogin(input: SetApiKeyInput): Promise<void> {
+    const { provider, key } = SetApiKeyInput.parse(input)
+
+    await this.storeKey(provider, key)
+  }
+
+  private async storeKey(provider: ApiKeyProvider, key: string): Promise<ApiKeySummary> {
     const sealed = await seal(await this.key(), key, `api_keys:${provider}`)
     const summary: ApiKeySummary = { provider, last4: key.slice(-4), addedAt: Date.now() }
 
@@ -559,14 +583,6 @@ export class UserHub extends Agent<Env> {
       summary.last4,
       summary.addedAt,
     )
-
-    // A new key or login can see other models: drop the old lists, and fetch a CLI's list now so
-    // the bot's model picker is ready by the time the user opens it.
-    for (const engine of ENGINES.filter((candidate) => candidate.keyProvider === provider)) {
-      this.sql`DELETE FROM model_lists WHERE engine_id = ${engine.id}`
-
-      if (engine.kind === "cli") this.refreshModels(engine)
-    }
 
     return summary
   }

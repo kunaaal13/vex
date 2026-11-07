@@ -17,9 +17,10 @@ import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Markdown } from "@/shared/ui/markdown"
 import { Textarea } from "@/shared/ui/textarea"
-import { ApprovalCardView, ThinkingBubble, ToolChip } from "@/shared/ui/timeline-items"
+import { ApprovalCardView, PlanCard, ThinkingBubble, ToolChip } from "@/shared/ui/timeline-items"
 
 import { AgentScreen, isBrowserCall } from "./agent-screen"
+import { ContextRing } from "./context-ring"
 import { QueuePanel } from "./queue-panel"
 import { ThreadList, ThreadPicker } from "./thread-list"
 import { UsageLimitStrip } from "./usage-limit-strip"
@@ -184,6 +185,8 @@ function Conversation({
     limit,
     dismissLimit,
     setLimitResume,
+    plans,
+    context,
   } = useBotThread(user.id, botId, thread.id)
   const [draft, setDraft] = useState("")
   const bottom = useRef<HTMLDivElement>(null)
@@ -217,6 +220,10 @@ function Conversation({
     ...toolCalls.map((call) => ({
       seq: call.firstSeq,
       node: <ToolChip key={`t${call.callId}`} call={call} />,
+    })),
+    ...plans.map((plan) => ({
+      seq: plan.firstSeq,
+      node: <PlanCard key={`p${plan.turnId}`} plan={plan} />,
     })),
     ...cards.map((card) => ({
       seq: card.openedSeq,
@@ -343,6 +350,7 @@ function Conversation({
                 rows={1}
                 className="max-h-48 min-h-9 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
               />
+              <ContextRing context={context} />
               {busy ? (
                 <Button
                   type="button"

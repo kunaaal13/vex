@@ -1,5 +1,6 @@
 import { type ApprovalCard, reduceCards } from "@kriyabot/chat/cards"
 import { type ChatMessage, reduce } from "@kriyabot/chat/messages"
+import { type PlanView, reducePlans } from "@kriyabot/chat/plans"
 import { reduceToolCalls, type ToolCallView } from "@kriyabot/chat/tool-calls"
 import {
   type AnswerInput,
@@ -32,17 +33,39 @@ export interface ThreadView {
   running: boolean
   /** The running turn's reasoning so far, for the thinking indicator; cleared when text arrives. */
   reasoning: string
+  /** Each turn's latest plan (CLI task lists). */
+  plans: PlanView[]
+  /** How full the CLI's context window was at its last report. */
+  context: { used: number; size: number } | null
 }
 
-const EMPTY: ThreadView = { messages: [], cards: [], toolCalls: [], running: false, reasoning: "" }
+const EMPTY: ThreadView = {
+  messages: [],
+  cards: [],
+  toolCalls: [],
+  running: false,
+  reasoning: "",
+  plans: [],
+  context: null,
+}
+
+/** Status reports that arrive during a turn without saying whether it still runs. */
+const SIDE_EVENTS = new Set(["plan", "context", "usage"])
 
 function fold(view: ThreadView, record: EventRecord): ThreadView {
   return {
     messages: reduce(view.messages, record),
     cards: reduceCards(view.cards, record),
     toolCalls: reduceToolCalls(view.toolCalls, record),
-    running: record.event.type !== "done" && record.event.type !== "error",
+    running: SIDE_EVENTS.has(record.event.type)
+      ? view.running
+      : record.event.type !== "done" && record.event.type !== "error",
     reasoning: nextReasoning(view.reasoning, record),
+    plans: reducePlans(view.plans, record),
+    context:
+      record.event.type === "context"
+        ? { used: record.event.used, size: record.event.size }
+        : view.context,
   }
 }
 

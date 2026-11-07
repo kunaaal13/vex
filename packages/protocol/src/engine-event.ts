@@ -41,6 +41,24 @@ export const UsageEvent = z.object({
   costMicros: z.int().nonnegative().optional(),
 })
 
+/** The agent's plan for this turn (a CLI's task list); each event replaces the last. */
+export const PlanEvent = z.object({
+  type: z.literal("plan"),
+  entries: z.array(
+    z.object({
+      content: z.string(),
+      status: z.enum(["pending", "in_progress", "completed"]),
+    }),
+  ),
+})
+
+/** How full the CLI's context window is, in tokens. */
+export const ContextEvent = z.object({
+  type: z.literal("context"),
+  used: z.int().nonnegative(),
+  size: z.int().positive(),
+})
+
 /** Turn finished. `resumeCursor` is the CLI's own session id, when the engine has one. */
 export const TurnDoneEvent = z.object({
   type: z.literal("done"),
@@ -58,6 +76,8 @@ export const EngineEvent = z.discriminatedUnion("type", [
   ApprovalEvent,
   QuestionEvent,
   UsageEvent,
+  PlanEvent,
+  ContextEvent,
   TurnDoneEvent,
   TurnErrorEvent,
 ])

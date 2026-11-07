@@ -92,6 +92,30 @@ export function eventsFromUpdate(
       ]
     }
 
+    case "plan": {
+      return [
+        {
+          type: "plan",
+          entries: update.entries.map((entry) => ({
+            content: entry.content,
+            status: entry.status,
+          })),
+        },
+      ]
+    }
+
+    case "usage_update": {
+      return update.size > 0
+        ? [
+            {
+              type: "context",
+              used: Math.max(0, Math.round(update.used)),
+              size: Math.round(update.size),
+            },
+          ]
+        : []
+    }
+
     case "tool_call_update": {
       if (hidden.has(update.toolCallId)) return []
 
