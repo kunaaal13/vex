@@ -180,6 +180,8 @@
         "@kriyabot/protocol": "workspace:*",
         "@kriyabot/routines": "workspace:*",
         "@kriyabot/shared": "workspace:*",
+        "@kriyabot/templates": "workspace:*",
+        "@kriyabot/tools": "workspace:*",
         "zod": "^4.6.7",
       },
     },

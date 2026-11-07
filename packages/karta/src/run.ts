@@ -4,6 +4,8 @@ import type { Bot, Skill, UpdateBotInput } from "@kriyabot/protocol/hub-socket"
 import type { Routine, SaveRoutineInput } from "@kriyabot/protocol/routines"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { isString } from "@kriyabot/shared/guards"
+import type { InstallTemplateResult, TemplateListing } from "@kriyabot/templates/template-schema"
+import { FEATURED_MCP_SERVERS } from "@kriyabot/tools/mcp-directory"
 
 import { KARTA_FREE_MODEL } from "./role"
 import { botText, engineName, overviewText, type Setup, usualEngine } from "./snapshot"
@@ -36,6 +38,13 @@ export interface KartaDeps {
   setSkillGlobal(skillId: number, global: boolean): Promise<void>
   deleteBot(botId: number): Promise<void>
   bot(botId: number): Promise<BotHandle>
+  connectService(input: { name: string; url: string }): Promise<{ authUrl: string | null }>
+  disconnectService(serverId: string): Promise<void>
+  templates(): Promise<TemplateListing[]>
+  installTemplate(templateId: string, timezone: string | null): Promise<InstallTemplateResult>
+  createRoom(input: { name: string; botIds: number[] }): Promise<void>
+  updateRoom(input: { roomId: number; name?: string; botIds?: number[] }): Promise<void>
+  deleteRoom(roomId: number): Promise<void>
 }
 
 /** What a tool call gives back to the model. */
@@ -374,6 +383,161 @@ async function deleteRoutine(deps: KartaDeps, input: unknown): Promise<KartaResu
   return { ok: true, output: `Deleted ${bot.name}'s routine ${routine.name}.` }
 }
 
+/** The vetted directory, each entry marked connected or not. */
+function servicesList(setup: Setup): string {
+  const connected = new Set(setup.services.map((service) => service.name))
+
+  return FEATURED_MCP_SERVERS.map((entry) => {
+    const how = entry.auth === "token" ? "needs a token: Settings → MCP servers" : "signs in"
+    const state = connected.has(entry.id) ? "connected" : how
+
+    return `- ${entry.title} (name ${entry.id}): ${entry.description} [${state}]`
+  }).join("\n")
+}
+
+async function connectService(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const { service } = KartaInputs.service_connect.parse(input)
+  const wanted = service.trim().toLowerCase()
+  const entry = FEATURED_MCP_SERVERS.find(
+    (candidate) => candidate.id === wanted || candidate.title.toLowerCase() === wanted,
+  )
+
+  if (!entry) {
+    return fail(
+      `${service} is not in the vetted directory. The user can add it in Settings → MCP servers.`,
+    )
+  }
+
+  if (entry.auth === "token") {
+    return fail(`${entry.title} needs a token, which only the user enters: Settings → MCP servers.`)
+  }
+
+  const setup = await deps.setup()
+
+  if (setup.services.some((connected) => connected.name === entry.id)) {
+    return { ok: true, output: `${entry.title} is already connected.` }
+  }
+
+  const { authUrl } = await deps.connectService({ name: entry.id, url: entry.url })
+
+  return {
+    ok: true,
+    output: authUrl
+      ? `Started connecting ${entry.title}. Give the user this sign-in link as a markdown link: ${authUrl} . After they sign in, switch it on for the bots that need it.`
+      : `Connected ${entry.title}; it needs no sign-in.`,
+  }
+}
+
+async function disconnectService(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const { service } = KartaInputs.service_disconnect.parse(input)
+  const setup = await deps.setup()
+  const found = setup.services.find((s) => s.name.toLowerCase() === service.trim().toLowerCase())
+
+  if (!found) return fail(`No connected service named ${service}.`)
+
+  await deps.disconnectService(found.id)
+
+  return { ok: true, output: `Disconnected ${found.name}; no bot can use it now.` }
+}
+
+async function templatesList(deps: KartaDeps): Promise<KartaResult> {
+  const templates = await deps.templates()
+
+  return {
+    ok: true,
+    output: templates
+      .map(
+        (t) =>
+          `- ${t.name} (${t.category}): ${t.tagline}. Skills: ${t.skillSummaries.map((s) => s.name).join(", ") || "none"}. Routines: ${t.routines.map((r) => r.name).join(", ") || "none"}. Services: ${t.servers.map((s) => `${s.title}${s.connected ? "" : " (not connected)"}`).join(", ") || "none"}.`,
+      )
+      .join("\n"),
+  }
+}
+
+async function installTemplate(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const { template } = KartaInputs.template_install.parse(input)
+  const listing = (await deps.templates()).find(
+    (candidate) => candidate.name.toLowerCase() === template.trim().toLowerCase(),
+  )
+
+  if (!listing) return fail(`No gallery bot named ${template}. Check templates_list.`)
+
+  const setup = await deps.setup()
+  const result = await deps.installTemplate(listing.id, setup.timezone)
+  const missing = result.missingServers.map((server) => server.title)
+
+  return {
+    ok: true,
+    output: [
+      `Added ${result.bot.name} from the gallery; its routines start paused.`,
+      ...(missing.length > 0 ? [`Still to connect: ${missing.join(", ")}.`] : []),
+    ].join(" "),
+  }
+}
+
+/** Bot ids for names, or the reason some cannot be found. */
+function botIds(setup: Setup, names: readonly string[]): number[] | string {
+  const found = match(names, setup.bots, (bot) => bot.name)
+
+  if (found.missing.length > 0) {
+    return `No bot named: ${found.missing.join(", ")}. The user's bots: ${setup.bots.map((b) => b.name).join(", ")}.`
+  }
+
+  return found.found.map((bot) => bot.id)
+}
+
+async function createRoom(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const call = KartaInputs.room_create.parse(input)
+  const setup = await deps.setup()
+  const ids = botIds(setup, call.bots)
+
+  if (isString(ids)) return fail(ids)
+
+  await deps.createRoom({ name: call.name, botIds: ids })
+
+  return { ok: true, output: `Created the room ${call.name} with ${call.bots.join(", ")}.` }
+}
+
+/** A room by name, or the reason it cannot be found. */
+function findRoom(setup: Setup, name: string) {
+  const room = setup.rooms.find((r) => r.name.toLowerCase() === name.trim().toLowerCase())
+
+  return (
+    room ?? `No room named ${name}. Rooms: ${setup.rooms.map((r) => r.name).join(", ") || "none"}.`
+  )
+}
+
+async function updateRoom(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const call = KartaInputs.room_update.parse(input)
+  const setup = await deps.setup()
+  const room = findRoom(setup, call.room)
+
+  if (isString(room)) return fail(room)
+
+  const ids = call.bots ? botIds(setup, call.bots) : undefined
+
+  if (isString(ids)) return fail(ids)
+
+  await deps.updateRoom({
+    roomId: room.id,
+    ...(call.name ? { name: call.name } : {}),
+    ...(ids ? { botIds: ids } : {}),
+  })
+
+  return { ok: true, output: `Updated the room ${call.name ?? room.name}.` }
+}
+
+async function deleteRoom(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const call = KartaInputs.room_delete.parse(input)
+  const room = findRoom(await deps.setup(), call.room)
+
+  if (isString(room)) return fail(room)
+
+  await deps.deleteRoom(room.id)
+
+  return { ok: true, output: `Deleted the room ${room.name}.` }
+}
+
 const RUNNERS: Record<KartaToolName, (deps: KartaDeps, input: unknown) => Promise<KartaResult>> = {
   setup_overview: async (deps) => ({ ok: true, output: overviewText(await deps.setup()) }),
   bot_details: async (deps, input) => {
@@ -388,6 +552,14 @@ const RUNNERS: Record<KartaToolName, (deps: KartaDeps, input: unknown) => Promis
   routine_save: saveRoutine,
   routine_control: controlRoutine,
   skill_create: createSkill,
+  services_list: async (deps) => ({ ok: true, output: servicesList(await deps.setup()) }),
+  service_connect: connectService,
+  service_disconnect: disconnectService,
+  templates_list: templatesList,
+  template_install: installTemplate,
+  room_create: createRoom,
+  room_update: updateRoom,
+  room_delete: deleteRoom,
   bot_delete: deleteBot,
   routine_delete: deleteRoutine,
 }

@@ -29,7 +29,6 @@ import { EngineLogo } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
 import { Delayed } from "@/shared/ui/delayed"
-import { ExpandableText } from "@/shared/ui/expandable-text"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
 import { type ModelChoice, ModelPicker } from "@/shared/ui/model-picker"
@@ -251,15 +250,24 @@ function activityLine({
 }
 
 /** A new chat: the bot, what it is for, and its starter prompts to fill the composer with. */
+/** What Karta's empty chat says about it (its role is instructions, not an introduction). */
+const KARTA_INTRO =
+  "I set up Kriya for you: new bots, routines, skills, rooms and connections. Tell me what you need."
+
 function EmptyState({ bot, onPrompt }: { bot: Bot; onPrompt: (text: string) => void }) {
+  const intro =
+    bot.kind === "karta"
+      ? KARTA_INTRO
+      : bot.role || "No role yet. Give it one in the bot's settings."
+
   return (
     <div className="grid flex-1 place-items-center p-8">
       <div className="grid w-full max-w-lg justify-items-center gap-3 text-center">
         <BotAvatar avatar={bot.avatar} size={80} />
         <h2 className="text-lg font-semibold">{bot.name}</h2>
-        <ExpandableText lines={3} className="text-md text-muted-foreground">
-          {bot.role || "No role yet. Give it one in the bot's settings."}
-        </ExpandableText>
+        <p className="line-clamp-3 text-md text-pretty whitespace-pre-line text-muted-foreground">
+          {intro}
+        </p>
         {bot.starterPrompts.length > 0 ? (
           <div className="mt-3 grid w-full gap-2">
             {bot.starterPrompts.map((prompt) => (

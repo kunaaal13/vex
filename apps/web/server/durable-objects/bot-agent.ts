@@ -1125,6 +1125,26 @@ export class BotAgent extends Agent<Env> {
           readChat: (chatId, limit) => agent.chatTranscript(chatId, limit),
         }
       },
+      connectService: async (input) => {
+        const server = await (await hub()).connectMcpServer(input)
+
+        return { authUrl: server.authUrl }
+      },
+      disconnectService: async (serverId) => {
+        await (await hub()).disconnectMcpServer({ serverId })
+      },
+      templates: async () => (await hub()).listTemplates(),
+      installTemplate: async (templateId, timezone) =>
+        (await hub()).installTemplate({ templateId, ...(timezone ? { timezone } : {}) }),
+      createRoom: async (input) => {
+        await (await hub()).createRoom(input)
+      },
+      updateRoom: async (input) => {
+        await (await hub()).updateRoom(input)
+      },
+      deleteRoom: async (roomId) => {
+        await (await hub()).deleteRoom({ roomId })
+      },
     }
   }
 

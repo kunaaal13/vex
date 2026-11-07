@@ -13,6 +13,14 @@ const names = (label: string, items: readonly string[]) =>
 
 /** The card text for a Karta call; null for other tools or input that does not parse. */
 export function describeKartaCall(name: string, input: unknown): string | null {
+  try {
+    return describe(name, input)
+  } catch {
+    return null
+  }
+}
+
+function describe(name: string, input: unknown): string | null {
   if (!isKartaTool(name)) return null
 
   switch (name) {
@@ -95,6 +103,46 @@ export function describeKartaCall(name: string, input: unknown): string | null {
       const call = KartaInputs.routine_delete.safeParse(input)
 
       return call.success ? `Delete ${call.data.bot}'s routine "${call.data.routine}".` : null
+    }
+
+    case "service_connect": {
+      const call = KartaInputs.service_connect.parse(input)
+
+      return `Connect ${call.service}. You get a sign-in link to open; nothing is shared until you sign in.`
+    }
+
+    case "service_disconnect": {
+      const call = KartaInputs.service_disconnect.parse(input)
+
+      return `Disconnect ${call.service}. Every bot that uses it loses its tools.`
+    }
+
+    case "template_install": {
+      const call = KartaInputs.template_install.parse(input)
+
+      return `Add ${call.template} from the gallery, with its skills, starter prompts and routines (paused).`
+    }
+
+    case "room_create": {
+      const call = KartaInputs.room_create.parse(input)
+
+      return `New room: ${call.name}\nBots: ${call.bots.join(", ")}`
+    }
+
+    case "room_update": {
+      const call = KartaInputs.room_update.parse(input)
+
+      return [
+        `Change the room ${call.room}:`,
+        ...(call.name ? [`Name → ${call.name}`] : []),
+        ...(call.bots ? [`Bots → ${call.bots.join(", ")}`] : []),
+      ].join("\n")
+    }
+
+    case "room_delete": {
+      const call = KartaInputs.room_delete.parse(input)
+
+      return `Delete the room ${call.room} and its messages. Its bots and their own chats stay.`
     }
 
     default:
