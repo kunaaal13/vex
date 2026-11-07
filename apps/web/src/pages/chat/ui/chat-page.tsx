@@ -8,10 +8,10 @@ import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { RunnerEngine } from "@kriyabot/protocol/runner"
 import { isQuietReply } from "@kriyabot/routines/watch"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
 import { ArrowUpRight, MessageSquareText, Settings2 } from "lucide-react"
-import { type FormEvent, type ReactNode, useCallback, useMemo, useState } from "react"
+import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
 
 import { MessageAttachments, PendingFiles, useAttachments } from "@/features/attachments"
 import { useBotThread } from "@/shared/api/bot-thread"
@@ -302,10 +302,13 @@ export function ChatPage({
   user,
   botId,
   threadId,
+  ask,
 }: {
   user: SessionUser
   botId: number
   threadId: number | undefined
+  /** Text for the composer, from an "Ask Karta" link. */
+  ask?: string | undefined
 }) {
   const { state } = useHub()
   const bot = state.bots?.find((candidate) => candidate.id === botId)
@@ -331,7 +334,14 @@ export function ChatPage({
   return (
     <div className="flex min-h-0 flex-1">
       {current ? (
-        <Conversation key={current.id} user={user} bot={bot} thread={current} chats={chats} />
+        <Conversation
+          key={current.id}
+          user={user}
+          bot={bot}
+          thread={current}
+          chats={chats}
+          ask={ask}
+        />
       ) : (
         <main className="grid flex-1 place-items-center text-sm text-muted-foreground">
           <Delayed>Loading chats…</Delayed>
@@ -347,11 +357,13 @@ function Conversation({
   bot,
   thread,
   chats,
+  ask,
 }: {
   user: SessionUser
   bot: Bot
   thread: ThreadSummary
   chats: BotThreads
+  ask?: string | undefined
 }) {
   const botId = bot.id
   const {
@@ -381,11 +393,31 @@ function Conversation({
   const tags = useTags({ bot })
   const knownTags = useMemo(() => tagMap(tags), [tags])
   const draftKey = `bot:${botId}:${thread.id}`
-  const [draft, setDraftText] = useState(() => readDraft(draftKey))
+  const [draft, setDraftText] = useState(() => ask || readDraft(draftKey))
   const setDraft = (text: string) => {
     setDraftText(text)
     saveDraft(draftKey, text)
   }
+  const navigate = useNavigate()
+  // A new `?ask=` while this chat is already open (⌘K from this page) replaces the draft too.
+  const [seenAsk, setSeenAsk] = useState(ask)
+
+  if (ask && ask !== seenAsk) {
+    setSeenAsk(ask)
+    setDraft(ask)
+  }
+
+  // `?ask=` filled the composer once; drop it from the URL so a reload does not fill it again.
+  useEffect(() => {
+    if (ask === undefined) return
+
+    void navigate({
+      to: "/bots/$botId",
+      params: { botId },
+      search: { thread: thread.id },
+      replace: true,
+    })
+  }, [ask, botId, thread.id, navigate])
 
   // Working but not writing yet, and not waiting on the user: show the thinking bubble.
   const thinking =

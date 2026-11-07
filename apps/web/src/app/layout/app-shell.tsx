@@ -20,6 +20,7 @@ import { type CSSProperties, useState, useSyncExternalStore } from "react"
 import { useHub } from "@/shared/api/hub"
 import type { SessionUser } from "@/shared/auth/session.functions"
 import { useAlert } from "@/shared/ui/alert"
+import { AskKartaLink } from "@/shared/ui/ask-karta"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { BrandMark } from "@/shared/ui/brand-mark"
 import {
@@ -219,7 +220,11 @@ export function AppShell({ user }: { user: SessionUser }) {
           ) : null}
           {bots?.length === 0 ? (
             <p className="px-2 py-1 text-md text-muted-foreground group-data-[collapsible=icon]:hidden">
-              No bots yet. Ask Karta, or pick one with +.
+              No bots yet.{" "}
+              <AskKartaLink prompt="" className="text-foreground underline underline-offset-4">
+                Ask Karta
+              </AskKartaLink>
+              , or pick one with +.
             </p>
           ) : null}
           {bots?.map((bot) => (

@@ -13,6 +13,8 @@ import {
 } from "lucide-react"
 import type { ReactNode } from "react"
 
+import { AskKartaButton } from "@/shared/ui/ask-karta"
+
 /** One settings section: its route, nav label and icon. */
 export interface SettingsSection {
   to:
@@ -58,10 +60,13 @@ export function SettingsHeader({
   title,
   description,
   action,
+  karta,
 }: {
   title: string
   description: ReactNode
   action?: ReactNode
+  /** What "Ask Karta" asks about this page; no button without it. */
+  karta?: string
 }) {
   return (
     <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -69,7 +74,12 @@ export function SettingsHeader({
         <h1 className="text-lg font-semibold">{title}</h1>
         <p className="max-w-prose text-md text-muted-foreground">{description}</p>
       </div>
-      {action ? <div className="flex shrink-0 gap-2">{action}</div> : null}
+      {action || karta ? (
+        <div className="flex shrink-0 gap-2">
+          {karta ? <AskKartaButton prompt={karta} /> : null}
+          {action}
+        </div>
+      ) : null}
     </header>
   )
 }

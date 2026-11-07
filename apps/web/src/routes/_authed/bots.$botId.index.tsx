@@ -3,16 +3,22 @@ import { z } from "zod"
 
 import { ChatPage } from "@/pages/chat"
 
-/** `?thread=` picks the chat; without it the most recent one opens. */
-const ChatSearch = z.object({ thread: z.coerce.number().int().positive().optional() })
+/**
+ * `?thread=` picks the chat; without it the most recent one opens. `?ask=` puts text in the
+ * composer (Karta's "Ask Karta" links), ready to send.
+ */
+const ChatSearch = z.object({
+  thread: z.coerce.number().int().positive().optional(),
+  ask: z.string().max(2000).optional(),
+})
 
 export const Route = createFileRoute("/_authed/bots/$botId/")({
   validateSearch: (search) => ChatSearch.parse(search),
   component: function ChatRoute() {
     const { user } = Route.useRouteContext()
     const { botId } = Route.useParams()
-    const { thread } = Route.useSearch()
+    const { thread, ask } = Route.useSearch()
 
-    return <ChatPage key={botId} user={user} botId={botId} threadId={thread} />
+    return <ChatPage key={botId} user={user} botId={botId} threadId={thread} ask={ask} />
   },
 })

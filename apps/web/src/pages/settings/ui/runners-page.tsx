@@ -84,6 +84,7 @@ export function RunnersPage() {
   return (
     <>
       <SettingsHeader
+        karta="Help me run my bots on this computer"
         title="Runners"
         description="Run Codex and Claude Code turns on your own computer, with its logins and files, instead of the cloud sandbox. Pick a runner per bot in its settings."
         action={

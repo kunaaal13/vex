@@ -71,7 +71,7 @@ import { runEngine } from "@kriyabot/engines/run-engine"
 import { generateTitle } from "@kriyabot/engines/title-gen"
 import { usageLimitIn } from "@kriyabot/engines/usage-limits"
 import { describeKartaCall } from "@kriyabot/karta/describe"
-import { KARTA_ROLE } from "@kriyabot/karta/role"
+import { KARTA_CHECK_IN, KARTA_ROLE } from "@kriyabot/karta/role"
 import { type KartaDeps, runKartaTool } from "@kriyabot/karta/run"
 import { type BotDiagnostics, type Setup, setupNote } from "@kriyabot/karta/snapshot"
 import { isKartaTool, KARTA_TOOLS } from "@kriyabot/karta/tools"
@@ -253,6 +253,9 @@ const INBOX_EVENTS = new Set(["user_msg", "approval", "answer", "done", "error"]
 
 /** Where the user's browser timezone is kept (sent with each message), for routines Karta adds. */
 const TIMEZONE_KEY = "user-timezone"
+
+/** Set once Karta's weekly check-in exists, so it is created only once. */
+const CHECK_IN_KEY = "karta-check-in"
 
 /** How long an MCP message waits for the bot's reply before answering "still working". */
 const MCP_WAIT_MS = 90_000
@@ -1023,7 +1026,10 @@ export class BotAgent extends Agent<Env> {
 
     const { threadId, text, clientId, timezone } = parsed.data
 
-    if (timezone && isTimezone(timezone)) await this.ctx.storage.put(TIMEZONE_KEY, timezone)
+    if (timezone && isTimezone(timezone)) {
+      await this.ctx.storage.put(TIMEZONE_KEY, timezone)
+      this.ctx.waitUntil(this.ensureKartaCheckIn(timezone))
+    }
 
     // Before any write: awaiting R2 lets other calls in, so the checks below run after it.
     const attachments = await this.storedAttachments(parsed.data.attachments)
@@ -1105,6 +1111,29 @@ export class BotAgent extends Agent<Env> {
         resetsAt: row.resets_at,
       })),
     }
+  }
+
+  /**
+   * Karta's weekly check-in, created once on its first message with a timezone (so it runs on the
+   * user's clock). Other bots skip it. The flag keeps a deleted check-in from coming back.
+   */
+  private async ensureKartaCheckIn(timezone: string): Promise<void> {
+    if (await this.ctx.storage.get<boolean>(CHECK_IN_KEY)) return
+
+    const owner = parseBotAgentName(this.name)
+    const hub = owner ? await getAgentByName(this.env.USER_HUB, owner.userId) : null
+    const bot = owner && hub ? await hub.getBot(owner.botId) : null
+
+    if (bot?.kind !== "karta") return
+
+    await this.ctx.storage.put(CHECK_IN_KEY, true)
+    await this.saveRoutine({
+      name: KARTA_CHECK_IN.name,
+      prompt: KARTA_CHECK_IN.prompt,
+      schedule: KARTA_CHECK_IN.schedule,
+      timezone,
+      checkIn: true,
+    })
   }
 
   /** Karta's view of the user's setup: bots (not Karta), their routines, rooms, skills, services. */

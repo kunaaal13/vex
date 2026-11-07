@@ -90,6 +90,7 @@ export function SkillsPage() {
   return (
     <>
       <SettingsHeader
+        karta="Help me write a skill for one of my bots"
         title="Skills"
         description="Instructions bots follow for particular tasks. A bot sees each name and description, and loads the rest when a task matches."
       />

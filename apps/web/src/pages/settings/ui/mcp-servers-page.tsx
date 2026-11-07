@@ -80,6 +80,7 @@ export function McpServersPage() {
   return (
     <>
       <SettingsHeader
+        karta="Help me connect a service to my bots"
         title="MCP servers"
         description="Connect a server once here, then turn it on for the bots that should use it. Servers that need an account open their own sign-in page."
         action={

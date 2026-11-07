@@ -17,7 +17,7 @@ import {
   Settings2,
   UsersRound,
 } from "lucide-react"
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 
 import { useBotThreads } from "@/shared/api/bot-threads"
 import { useHub } from "@/shared/api/hub"
@@ -97,6 +97,8 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
   const { setTheme } = useTheme()
   const params = useParams({ strict: false })
   const currentBot = state.bots?.find((bot) => bot.id === Number(params.botId)) ?? null
+  const karta = state.bots?.find((bot) => bot.kind === "karta") ?? null
+  const [query, setQuery] = useState("")
 
   async function go(run: () => Promise<void>) {
     onDone()
@@ -105,9 +107,41 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
 
   return (
     <Command>
-      <CommandInput placeholder="Search bots, rooms, chats and settings…" />
+      <CommandInput
+        placeholder="Search, or ask Karta to set something up…"
+        value={query}
+        onValueChange={setQuery}
+      />
       <CommandList>
         <CommandEmpty>Nothing matches.</CommandEmpty>
+        {karta ? (
+          <CommandGroup heading="Karta">
+            {/* Always shown, whatever the search: it carries the typed text over to Karta. */}
+            <CommandItem
+              forceMount
+              value="ask karta"
+              onSelect={() =>
+                void go(() =>
+                  navigate({
+                    to: "/bots/$botId",
+                    params: { botId: karta.id },
+                    search: { ask: query.trim() },
+                  }),
+                )
+              }
+            >
+              <BotAvatar avatar={karta.avatar} size={16} />
+              <span className="min-w-0 flex-1 truncate">
+                Ask Karta
+                {query.trim() ? (
+                  <span className="text-muted-foreground">: “{query.trim()}”</span>
+                ) : (
+                  <span className="text-muted-foreground"> to set something up</span>
+                )}
+              </span>
+            </CommandItem>
+          </CommandGroup>
+        ) : null}
         <CommandGroup heading="Go to">
           <CommandItem onSelect={() => void go(() => navigate({ to: "/inbox" }))}>
             <Inbox aria-hidden="true" />

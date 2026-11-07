@@ -37,7 +37,7 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
       return
     }
 
-    await navigate({ to: "/" })
+    await navigate({ to: "/inbox" })
   }
 
   return (

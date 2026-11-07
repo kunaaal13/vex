@@ -52,6 +52,7 @@ export function MemoryPage() {
   return (
     <>
       <SettingsHeader
+        karta="What do you know about me?"
         title="Memory"
         description="What every bot knows about you. It goes into each bot's instructions; bots can add to it too, after asking."
       />

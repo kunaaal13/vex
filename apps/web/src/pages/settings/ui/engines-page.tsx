@@ -60,6 +60,7 @@ export function EnginesPage() {
   return (
     <>
       <SettingsHeader
+        karta="Help me choose what my bots run on"
         title="Engines"
         description="Run bots on your own subscriptions. Each engine's CLI runs in your private sandbox and signs in with its vendor's own login; Kriya never sees your password."
       />

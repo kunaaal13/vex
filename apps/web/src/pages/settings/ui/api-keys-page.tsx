@@ -98,6 +98,7 @@ export function ApiKeysPage() {
   return (
     <>
       <SettingsHeader
+        karta="Do I need an API key? Help me decide"
         title="API keys"
         description="Optional. Bots run on Workers AI without any key; add a provider's key to use its models. Keys are encrypted for your account and never shown again."
       />
