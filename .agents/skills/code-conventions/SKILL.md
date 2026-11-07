@@ -25,6 +25,7 @@ Fix the code until `bun run check` passes. Lint rules and generated files stay a
   ```
 
 - **Components:** build from `@/shared/ui` (shadcn). Reach for its `Select`, `Dialog`, `Button` and friends before a native `<select>` or a hand-rolled widget; add a missing one with the shadcn CLI.
+- **Hooks:** read `apps/web/src/shared/hooks` before writing a `useEffect` for a listener, timer, hotkey, latest-value ref, stored state or prop change, and use the hook there. A new hook goes in that folder, one hook per file named after it (`use-hotkey.ts`); `shared/lib` stays free of React.
 - **Icons:** `lucide-react`, marked `aria-hidden="true"` beside visible text, or given an `aria-label` when they stand alone.
 - **Copy:** user-facing text says what to do next, in plain words ("Sign in to Claude in Settings → Engines").
 
