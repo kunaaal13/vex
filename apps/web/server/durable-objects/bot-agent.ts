@@ -4,7 +4,7 @@ import { formatBytes } from "@kriyabot/attachments/kinds"
 import { loadAttachments } from "@kriyabot/attachments/load"
 import { attachmentKey, headAttachment, putAttachment } from "@kriyabot/attachments/store"
 import { attachmentCaps } from "@kriyabot/attachments/support"
-import { workspaceFiles, workspacePrompt } from "@kriyabot/attachments/workspace"
+import { threadFiles, workspaceFiles, workspacePrompt } from "@kriyabot/attachments/workspace"
 import { botAgentName, parseBotAgentName } from "@kriyabot/auth/access"
 import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@kriyabot/auth/turn-token"
 import { addTokens, claimTurn, refusalText } from "@kriyabot/auth/usage"
@@ -254,6 +254,9 @@ const INBOX_EVENTS = new Set(["user_msg", "approval", "answer", "done", "error"]
 
 /** Where the user's browser timezone is kept (sent with each message), for routines Karta adds. */
 const TIMEZONE_KEY = "user-timezone"
+
+/** How many of a thread's newest files a sandbox turn makes sure are in the bot's folder. */
+const SANDBOX_FILES_KEPT = 10
 
 /** Set once Karta's weekly check-in exists, so it is created only once. */
 const CHECK_IN_KEY = "karta-check-in"
@@ -2314,6 +2317,9 @@ export class BotAgent extends Agent<Env> {
     const stale =
       resumeCursor !== null && personaHashOf(this.ctx.storage, turn.threadId) !== personaHash
 
+    const runnerEngine = RunnerEngine.safeParse(profile.id)
+    const onRunner = Boolean(bot.runnerId && runnerEngine.success)
+
     const shared = {
       skills: [...turn.skills.values()].map((skill) => ({
         name: skill.name,
@@ -2323,7 +2329,7 @@ export class BotAgent extends Agent<Env> {
       text: stale ? withChangedInstructions(persona, text) : text,
       persona,
       transcript: transcriptForCli(history),
-      mode: profile.acpMode,
+      mode: onRunner ? (profile.runnerAcpMode ?? profile.acpMode) : profile.acpMode,
       resumeCursor,
     }
     const gateway = (url: string) => [
@@ -2334,9 +2340,6 @@ export class BotAgent extends Agent<Env> {
         headers: [{ name: "Authorization", value: `Bearer ${token}` }],
       },
     ]
-    const runnerEngine = RunnerEngine.safeParse(profile.id)
-
-    const onRunner = Boolean(bot.runnerId && runnerEngine.success)
     const stopKey = String(turn.turnId)
 
     turn.cli = onRunner ? "runner" : "sandbox"
@@ -2366,10 +2369,12 @@ export class BotAgent extends Agent<Env> {
               credentials: await hub.credentialsFor(profile.id),
               cwd: `/workspace/${turn.botId}`,
               mcpServers: gateway(`http://${GATEWAY_HOST}/gw/mcp`),
-              files: files.map((file) => ({
-                key: attachmentKey(turn.userId, file.ref.id),
-                path: file.path,
-              })),
+              // The container may have restarted since earlier messages: their files go back too
+              // (the sandbox skips the ones still there).
+              files: threadFiles(
+                history.filter((message) => message.role === "user"),
+                SANDBOX_FILES_KEPT,
+              ).map((file) => ({ key: attachmentKey(turn.userId, file.ref.id), path: file.path })),
             },
             bridge,
           )

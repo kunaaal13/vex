@@ -32,6 +32,19 @@ export function workspaceFiles(seq: number, refs: readonly AttachmentRef[]): Wor
   })
 }
 
+/**
+ * The files of a thread's recent messages, newest `max` kept, each at its message's path. A
+ * container that restarted lost them; writing these back keeps earlier files readable.
+ */
+export function threadFiles(
+  messages: readonly { firstSeq: number; attachments?: readonly AttachmentRef[] | undefined }[],
+  max: number,
+): WorkspaceFile[] {
+  return messages
+    .flatMap((message) => workspaceFiles(message.firstSeq, message.attachments ?? []))
+    .slice(-max)
+}
+
 /** The lines added to a CLI prompt so the agent knows the files are there and may read them. */
 export function workspacePrompt(text: string, files: readonly WorkspaceFile[]): string {
   if (files.length === 0) return text

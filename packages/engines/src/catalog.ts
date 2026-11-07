@@ -13,6 +13,11 @@ export interface EngineProfile {
   defaultModel: string
   /** ACP session mode to switch to after opening a session (CLI engines that offer one). */
   acpMode?: string
+  /**
+   * The mode on the user's own computer (local runner), where the CLI's OS sandbox works, when it
+   * differs from `acpMode`.
+   */
+  runnerAcpMode?: string
 }
 
 export const WORKERS_AI: EngineProfile = {
@@ -62,6 +67,10 @@ export const ENGINES: readonly EngineProfile[] = [
     vendor: "Codex",
     keyProvider: "codex-auth",
     defaultModel: "default",
+    // Read-only: every edit and network use asks first, so Codex's own changes reach our cards.
+    // It needs Codex's OS sandbox (Seatbelt, bwrap), which works on the user's computer but not
+    // in a local Docker sandbox; the cloud sandbox keeps Codex's default (Auto review) for now.
+    runnerAcpMode: "read-only",
   },
   {
     id: "claude-code",

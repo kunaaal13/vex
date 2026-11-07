@@ -135,6 +135,14 @@ export class Sandbox extends DurableObject<Env> {
     )
   }
 
+  /** Whether a file is in the container already (an earlier turn wrote it). */
+  private async exists(path: string): Promise<boolean> {
+    return this.run(["test", "-f", path]).then(
+      () => true,
+      () => false,
+    )
+  }
+
   /**
    * Copies an R2 object into the container at `path`, streaming it through `cat`. The path is
    * built by `workspaceFiles` and passed as an argument, never through the shell.
@@ -438,7 +446,12 @@ export class Sandbox extends DurableObject<Env> {
       await this.writeFile(`${launch.skillsDir}/${skill.name}/SKILL.md`, skill.markdown)
     }
 
-    for (const file of turn.files ?? []) await this.copyBlob(file.key, `${turn.cwd}/${file.path}`)
+    for (const file of turn.files ?? []) {
+      const path = `${turn.cwd}/${file.path}`
+      const present = await this.exists(path)
+
+      if (!present) await this.copyBlob(file.key, path)
+    }
 
     // The launch sets PATH and HOME itself and only the credential variables it chose.
     const process = await container.exec(launch.cmd, {

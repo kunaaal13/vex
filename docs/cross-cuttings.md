@@ -4,7 +4,7 @@ Small follow-ups deferred while building, each judged easy to add later. When on
 
 ## Tools and approvals
 
-1. **Codex's own tools bypass our cards.** `codex-acp` starts sessions in its "agent" mode (Auto review): Codex's Guardian approves its own shell commands and edits, even `rm -rf` the user asked for, so only Kriyabot's tools (via `/gw/mcp`) reach our approval cards. Tried and not effective in that mode: `[features] guardian_approval = false`, `approvals_reviewer = "user"`, `~/.codex/rules/*.rules` with `decision = "prompt"`. The modes that do ask the user (`read-only`, `workspace-write`) run commands through Codex's bwrap sandbox, which needs user namespaces that local Docker blocks; Cloudflare's VM-based containers may allow it. Next: on a deploy, try `session/set_mode` to `workspace-write`. (Claude Code does not have this problem: its Manual mode routes edits to our cards.) Where: `@kriyabot/engines/acp-profiles`, `acp-client`.
+1. **Codex's own tools bypass our cards in the cloud sandbox.** On the local runner Codex now runs in its `read-only` mode (`runnerAcpMode`), so every edit, command and network use asks on our cards; verified 2026-11-07. In the sandbox `codex-acp` stays in "agent" mode (Auto review), where Codex's Guardian approves its own commands, because `read-only` and `workspace-write` need Codex's bwrap sandbox and local Docker blocks the user namespaces it needs. Next: on a deploy, check whether Cloudflare's VM-based containers allow bwrap, then set `acpMode: "read-only"` for Codex. Where: `@kriyabot/engines/catalog`, `acp-profiles`.
 
 ## Accounts
 
@@ -18,7 +18,6 @@ Small follow-ups deferred while building, each judged easy to add later. When on
 ## Attachments
 
 5. **Video audio track.** Video reaches API engines only as a note. Extracting the audio for Whisper needs a decoder the Worker does not have; revisit with Cloudflare Media Transformations or the sandbox's ffmpeg. Where: `@kriyabot/attachments/load`.
-6. **Earlier files after a sandbox restart.** CLI turns write only the current message's files; files from earlier messages are gone if the container restarted. Rewrite the thread's recent attachments when a session is not resumed. Where: BotAgent `runCliTurn`, Sandbox.
 
 ## Local-dev caveats (not code)
 
