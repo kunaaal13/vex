@@ -12,6 +12,7 @@ import { consentPage } from "@kriyabot/mcp/consent-page"
 import { buildMcpServer, type KriyabotApi, MCP_SCOPES, READ_SCOPE } from "@kriyabot/mcp/mcp-tools"
 import { AttachmentId } from "@kriyabot/protocol/attachments"
 import { hasKey, isArray, isString } from "@kriyabot/shared/guards"
+import { signatureHeader } from "@kriyabot/triggers/webhook-signature"
 import { deliveryId, parseWebhookPath, WEBHOOK_BODY_MAX } from "@kriyabot/triggers/webhooks"
 import handler from "@tanstack/react-start/server-entry"
 import { getAgentByName, routeAgentRequest } from "agents"
@@ -100,7 +101,10 @@ async function runner(request: Request, env: Env, url: URL): Promise<Response> {
   return new Response("Not found", { status: 404 })
 }
 
-/** `/hooks/...`: a webhook delivery. The URL is the credential; the BotAgent checks it. */
+/**
+ * `/hooks/...`: a webhook delivery. The URL is the credential, plus an HMAC signature of the raw
+ * body when the webhook requires one; the BotAgent checks both.
+ */
 async function webhook(request: Request, env: Env, url: URL): Promise<Response> {
   const target = parseWebhookPath(url.pathname)
 
@@ -108,18 +112,21 @@ async function webhook(request: Request, env: Env, url: URL): Promise<Response> 
 
   if (request.method !== "POST") return new Response("Use POST", { status: 405 })
 
-  const body = await request.text()
+  const body = await request.arrayBuffer()
 
-  if (body.length > WEBHOOK_BODY_MAX) return new Response("Body too large", { status: 413 })
+  if (body.byteLength > WEBHOOK_BODY_MAX) return new Response("Body too large", { status: 413 })
 
   const bot = await getAgentByName(env.BOT_AGENT, botAgentName(target.userId, target.botId))
   const status = await bot.webhookDelivery(target.hookId, target.secret, {
     body,
     contentType: request.headers.get("content-type"),
     deliveryId: deliveryId(request.headers),
+    signature: signatureHeader(request.headers),
   })
   const text: Record<number, string> = {
+    200: "Already received",
     202: "Accepted",
+    401: "Missing or invalid signature",
     404: "Not found",
     409: "Busy with the last delivery; retry shortly",
   }

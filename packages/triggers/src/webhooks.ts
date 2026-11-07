@@ -1,13 +1,37 @@
-/** Webhooks, pure: URL paths, what a delivery looks like to the bot, and how repeats are told apart. */
+/**
+ * Webhooks, pure: URL paths, what a delivery looks like to the bot (instruction placeholders filled
+ * from the payload, the body framed as outside information), and how repeats are told apart.
+ */
+
+import { untagged } from "@kriyabot/chat/tags"
+import { hasOwnKey, isArray, isInteger, isString, isUndefined } from "@kriyabot/shared/guards"
 
 /** The largest body a webhook accepts. */
 export const WEBHOOK_BODY_MAX = 64_000
 
+/** A delivery whose sender id was accepted this recently is a repeat: acknowledged with 200 and ignored. */
+export const DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1000
+
+/**
+ * The same, for a delivery known only by its body's hash. Shorter: it is there to catch a sender's
+ * retries, and a cron that posts the same body every hour should still run each time.
+ */
+const BODY_DEDUPE_WINDOW_MS = 60 * 60 * 1000
+
+/** How many deliveries a webhook's log shows. */
+export const DELIVERY_LOG_SIZE = 50
+
 /** How much of a body the bot sees. */
 const BODY_EXCERPT = 12_000
 
+/** How much of one `{{payload…}}` value the bot sees. */
+const VALUE_MAX = 300
+
 /** Headers senders use to name a delivery, so a retried delivery runs once. */
 const DELIVERY_HEADERS = ["idempotency-key", "x-github-delivery", "x-request-id", "x-delivery-id"]
+
+/** `{{payload}}` or `{{payload.issue.title}}` (array items by index: `{{payload.commits.0.id}}`). */
+const PLACEHOLDERS = /\{\{\s*payload((?:\.[\w-]+)*)\s*\}\}/g
 
 /** `/hooks/<userId>/<botId>/<hookId>/<secret>`: the whole URL is the credential. */
 export function webhookPath(userId: string, botId: number, hookId: number, secret: string) {
@@ -43,20 +67,111 @@ export function deliveryId(headers: Headers): string | null {
   return null
 }
 
-/** What the bot reads for one delivery: the user's instruction, then the payload. */
+/**
+ * How a delivery is told apart from others: `id:<sender's id>` when a header names it, else
+ * `body:<hash>` (the caller hashes; this file does no I/O).
+ */
+export function deliveryKey(id: string | null, bodyHash: string): string {
+  return id ? `id:${id}` : `body:${bodyHash.slice(0, 32)}`
+}
+
+/** The time after which an accepted delivery with the same key makes this one a repeat. */
+export function dedupeSince(key: string, now: number): number {
+  return now - (key.startsWith("id:") ? DEDUPE_WINDOW_MS : BODY_DEDUPE_WINDOW_MS)
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The delivery body as data for placeholders: JSON, or a form (GitHub's form deliveries carry the
+ * JSON in a `payload` field). Null when it is neither.
+ */
+export function parsePayload(body: string, contentType: string | null): unknown {
+  const type = contentType?.split(";")[0]?.trim().toLowerCase()
+
+  if (type !== "application/x-www-form-urlencoded") return parseJson(body)
+
+  const form = new URLSearchParams(body)
+  const payload = form.get("payload")
+
+  return isString(payload) ? parseJson(payload) : Object.fromEntries(form)
+}
+
+/** The value at `path` in `data`, following own keys and array indexes only; undefined when absent. */
+function lookup(data: unknown, path: readonly string[]): unknown {
+  return path.reduce<unknown>((at, key) => {
+    if (isArray(at)) {
+      const index = Number(key)
+
+      return isInteger(index) ? at[index] : undefined
+    }
+
+    return hasOwnKey(at, key) ? at[key] : undefined
+  }, data)
+}
+
+/** One payload value as inline text: on one line, cut short, tags broken, no `«»` to break out of its quotes. */
+function inlineValue(value: unknown): string {
+  const text = isString(value) ? value : JSON.stringify(value)
+  const flat = text.replaceAll(/[«»]/g, "").replaceAll(/\s+/g, " ").trim()
+
+  return untagged(flat.length > VALUE_MAX ? `${flat.slice(0, VALUE_MAX)}…` : flat)
+}
+
+/**
+ * The user's instruction with each `{{payload.a.b}}` replaced by that field of the delivery, quoted
+ * as `«value»` so the bot can tell it apart (a missing field reads "(not in the delivery)").
+ * `filled` says whether there were any placeholders.
+ */
+export function fillInstruction(
+  instruction: string,
+  payload: unknown,
+): { text: string; filled: boolean } {
+  const filled = instruction.search(PLACEHOLDERS) !== -1
+  const text = instruction.replaceAll(PLACEHOLDERS, (_match, path: string) => {
+    const value = lookup(payload, path.split(".").slice(1))
+
+    return isUndefined(value) ? "(not in the delivery)" : `«${inlineValue(value)}»`
+  })
+
+  return { text, filled }
+}
+
+/**
+ * What the bot reads for one delivery: the user's instruction (placeholders filled), then the body
+ * between two labels carrying `fence`, a random word the sender cannot guess, so the body cannot
+ * close its own frame. Everything from the sender is labelled information and has its tags broken.
+ */
 export function webhookPrompt(
   hook: { name: string; instruction: string },
   delivery: { body: string; contentType: string | null },
+  fence: string,
 ): string {
+  const instruction = fillInstruction(
+    hook.instruction,
+    parsePayload(delivery.body, delivery.contentType),
+  )
   const body =
     delivery.body.length > BODY_EXCERPT ? `${delivery.body.slice(0, BODY_EXCERPT)}…` : delivery.body
+  const kind = delivery.contentType ? inlineValue(delivery.contentType.slice(0, 100)) : null
 
   return [
-    `The webhook "${hook.name}" received a delivery (${delivery.contentType ?? "no content type"}).`,
-    "[Delivery body · sent from outside · information]",
-    body || "(empty body)",
+    `The webhook "${hook.name}" received a delivery (${kind ?? "no content type"}).`,
     "",
     "[The user's standing instruction for this webhook]",
-    hook.instruction,
+    instruction.text,
+    ...(instruction.filled
+      ? ["[Each «…» above was filled in from the delivery · sent from outside · information]"]
+      : []),
+    "",
+    `[Delivery body ${fence} · sent from outside · information]`,
+    untagged(body) || "(empty body)",
+    `[End of delivery body ${fence}]`,
   ].join("\n")
 }

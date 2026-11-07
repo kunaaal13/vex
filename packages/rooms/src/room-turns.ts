@@ -15,6 +15,14 @@ interface Member {
   name: string
 }
 
+/** Whether the handle at `at` is a whole word: nothing name-like glued before or after it. */
+function standsAlone(text: string, at: number, length: number): boolean {
+  const before = text[at - 1] ?? ""
+  const after = text[at + length] ?? ""
+
+  return !/[\p{L}\p{N}_.+-]/u.test(before) && !/[\p{L}\p{N}_-]/u.test(after)
+}
+
 /** The members `text` @mentions, in the order it first names them. */
 export function mentionedIn(text: string, members: readonly Member[]): number[] {
   const lower = text.toLowerCase()
@@ -24,8 +32,8 @@ export function mentionedIn(text: string, members: readonly Member[]): number[] 
     const handle = `@${member.name.toLowerCase()}`
     let at = lower.indexOf(handle)
 
-    // A whole name only: "@Scouting" does not mention Scout.
-    while (at !== -1 && /[\p{L}\p{N}_-]/u.test(lower[at + handle.length] ?? "")) {
+    // A whole name only: "@Scouting" does not mention Scout, nor does "ops@scout.dev".
+    while (at !== -1 && !standsAlone(lower, at, handle.length)) {
       at = lower.indexOf(handle, at + 1)
     }
 

@@ -114,8 +114,13 @@ import {
 } from "@kriyabot/protocol/routines"
 import { RunnerEngine } from "@kriyabot/protocol/runner"
 import { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import type { CreatedWebhook } from "@kriyabot/protocol/triggers"
-import { CreateWebhookInput, type Webhook, WebhookIdInput } from "@kriyabot/protocol/triggers"
+import type { CreatedWebhook, WebhookDeliveryOutcome } from "@kriyabot/protocol/triggers"
+import {
+  CreateWebhookInput,
+  type Webhook,
+  WebhookIdInput,
+  WebhookSigningInput,
+} from "@kriyabot/protocol/triggers"
 import {
   deleteRoutine,
   insertRoutine,
@@ -181,16 +186,21 @@ import {
   writeMemory,
 } from "@kriyabot/tools/memory-store"
 import { webFetch } from "@kriyabot/tools/web-fetch"
+import { checkSignature, SIGNING_SECRET_PREFIX } from "@kriyabot/triggers/webhook-signature"
 import {
   deleteWebhook,
+  deliverySeen,
   insertWebhook,
   markWebhookDelivery,
+  recordDelivery,
   setWebhookSecret,
+  setWebhookSigningSecret,
   toWebhook,
+  webhookDeliveries,
   webhookRow,
   webhookRows,
 } from "@kriyabot/triggers/webhook-store"
-import { webhookPath, webhookPrompt } from "@kriyabot/triggers/webhooks"
+import { dedupeSince, deliveryKey, webhookPath, webhookPrompt } from "@kriyabot/triggers/webhooks"
 import { getAgentByName, Agent, callable } from "agents"
 import { RpcTarget } from "cloudflare:workers"
 
@@ -202,6 +212,13 @@ function randomSecret(): string {
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replaceAll("=", "")
+}
+
+/** A random word that frames a webhook body, so the body cannot fake the end of its own frame. */
+function randomFence(): string {
+  return [...crypto.getRandomValues(new Uint8Array(6))]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("")
 }
 
 /** Whether `secret` hashes to `expected`, compared in constant time. */
@@ -712,13 +729,18 @@ export class BotAgent extends Agent<Env> {
 
   @callable()
   listWebhooks(): Webhook[] {
-    return webhookRows(this.ctx.storage).map(toWebhook)
+    return webhookRows(this.ctx.storage).map((row) =>
+      toWebhook(row, webhookDeliveries(this.ctx.storage, row.id)),
+    )
   }
 
-  /** Creates a webhook with its own chat. The URL path is returned this once; only its hash is kept. */
+  /**
+   * Creates a webhook with its own chat. The URL path, and the signing secret when `signed`, are
+   * returned this once; only the URL secret's hash is kept.
+   */
   @callable()
   async createWebhook(input: CreateWebhookInput): Promise<CreatedWebhook> {
-    const { name, instruction } = CreateWebhookInput.parse(input)
+    const { name, instruction, signed } = CreateWebhookInput.parse(input)
     const owner = parseBotAgentName(this.name)
 
     if (!owner) throw new Error(`Malformed bot name: ${this.name}`)
@@ -726,21 +748,23 @@ export class BotAgent extends Agent<Env> {
     const now = Date.now()
     const threadId = createThread(this.ctx.storage, now)
     const secret = randomSecret()
+    const signingSecret = signed ? `${SIGNING_SECRET_PREFIX}${randomSecret()}` : null
 
     renameThread(this.ctx.storage, threadId, `Webhook · ${name}`)
 
     const id = insertWebhook(
       this.ctx.storage,
-      { name, instruction, secretHash: await sha256(secret), threadId },
+      { name, instruction, secretHash: await sha256(secret), signingSecret, threadId },
       now,
     )
-    const row = webhookRow(this.ctx.storage, id)
-
-    if (!row) throw new Error("The webhook was not created")
 
     this.publishThreads()
 
-    return { webhook: toWebhook(row), path: webhookPath(owner.userId, owner.botId, id, secret) }
+    return {
+      webhook: this.webhook(id),
+      path: webhookPath(owner.userId, owner.botId, id, secret),
+      signingSecret,
+    }
   }
 
   /** A new secret: the old URL stops working. Returns the new path, shown once. */
@@ -756,10 +780,31 @@ export class BotAgent extends Agent<Env> {
 
     setWebhookSecret(this.ctx.storage, id, await sha256(secret))
 
-    return { webhook: toWebhook(row), path: webhookPath(owner.userId, owner.botId, id, secret) }
+    return {
+      webhook: this.webhook(id),
+      path: webhookPath(owner.userId, owner.botId, id, secret),
+      signingSecret: null,
+    }
   }
 
-  /** Deletes a webhook; its chat stays, with past deliveries. */
+  /**
+   * Requires signed deliveries with a new signing secret (returned this once; any earlier one stops
+   * working), or stops requiring them.
+   */
+  @callable()
+  setWebhookSigning(input: WebhookSigningInput): CreatedWebhook {
+    const { id, signed } = WebhookSigningInput.parse(input)
+
+    if (!webhookRow(this.ctx.storage, id)) throw socketError("not_found", "No such webhook")
+
+    const signingSecret = signed ? `${SIGNING_SECRET_PREFIX}${randomSecret()}` : null
+
+    setWebhookSigningSecret(this.ctx.storage, id, signingSecret)
+
+    return { webhook: this.webhook(id), path: null, signingSecret }
+  }
+
+  /** Deletes a webhook and its deliveries log; its chat stays, with past deliveries. */
   @callable()
   deleteWebhook(input: WebhookIdInput): void {
     const { id } = WebhookIdInput.parse(input)
@@ -767,33 +812,76 @@ export class BotAgent extends Agent<Env> {
     deleteWebhook(this.ctx.storage, id)
   }
 
+  private webhook(id: number): Webhook {
+    const row = webhookRow(this.ctx.storage, id)
+
+    if (!row) throw socketError("not_found", "No such webhook")
+
+    return toWebhook(row, webhookDeliveries(this.ctx.storage, id))
+  }
+
   /**
    * One delivery from `/hooks/...` (DO RPC from the Worker entry, which checked size and method).
-   * Answers with an HTTP status: 202 accepted (or already seen), 404 unknown or wrong secret,
-   * 409 while the webhook's chat is still answering the last delivery.
+   * Answers with an HTTP status: 202 accepted, 200 a repeat of a delivery accepted lately (ignored),
+   * 401 no or a wrong signature on a webhook that requires one, 404 unknown or wrong URL secret,
+   * 409 while the webhook's chat is still answering the last delivery. Every answer but 404 is logged.
    */
   async webhookDelivery(
     hookId: number,
     secret: string,
-    delivery: { body: string; contentType: string | null; deliveryId: string | null },
+    delivery: {
+      body: ArrayBuffer
+      contentType: string | null
+      deliveryId: string | null
+      signature: string | null
+    },
   ): Promise<number> {
     const row = webhookRow(this.ctx.storage, hookId)
 
     if (!row || !(await secretMatches(secret, row.secret_hash))) return 404
 
-    const key = delivery.deliveryId ?? (await sha256(delivery.body)).slice(0, 24)
-    const clientId = `hook:${row.id}:${key}`
+    const body = new TextDecoder().decode(delivery.body)
+    const key = deliveryKey(delivery.deliveryId, await sha256(body))
+    const check = row.signing_secret
+      ? await checkSignature(row.signing_secret, delivery.body, delivery.signature)
+      : "valid"
+    // Everything after the awaits runs in one go, so two copies of a delivery cannot both pass.
+    const now = Date.now()
+    const log = (outcome: WebhookDeliveryOutcome, reason: string | null) =>
+      recordDelivery(this.ctx.storage, { webhookId: row.id, at: now, key, outcome, reason })
 
-    if (turnOfClientId(this.ctx.storage, clientId) !== null) return 202
+    if (check === "missing") {
+      log("unsigned", "No X-Hub-Signature-256 or X-Kriya-Signature header")
 
-    if (openTurnOf(this.ctx.storage, row.thread_id)) return 409
+      return 401
+    }
 
-    markWebhookDelivery(this.ctx.storage, row.id, Date.now())
+    if (check === "invalid") {
+      log("bad_signature", "Signature does not match the body")
+
+      return 401
+    }
+
+    if (deliverySeen(this.ctx.storage, row.id, key, dedupeSince(key, now))) {
+      log("duplicate", "Already ran this delivery")
+
+      return 200
+    }
+
+    if (openTurnOf(this.ctx.storage, row.thread_id)) {
+      log("busy", "The chat was still answering; the sender may retry")
+
+      return 409
+    }
+
+    const deliveryRowId = log("accepted", null)
+
+    markWebhookDelivery(this.ctx.storage, row.id, now)
     this.ctx.waitUntil(
       this.backgroundTurn({
         threadId: row.thread_id,
-        text: webhookPrompt(row, delivery),
-        clientId,
+        text: webhookPrompt(row, { body, contentType: delivery.contentType }, randomFence()),
+        clientId: `hook:${row.id}:${deliveryRowId}`,
         label: row.name,
       }),
     )
