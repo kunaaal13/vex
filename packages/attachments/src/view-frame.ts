@@ -135,9 +135,10 @@ const THEME_ATTRIBUTE = "data-kriya-theme"
 const BASE_CSS =
   "html{box-sizing:border-box;padding:8px;background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none;font-variant-numeric:tabular-nums}" +
   "html::-webkit-scrollbar{display:none}*,*::before,*::after{box-sizing:inherit}body{margin:0}" +
-  ":where(h1,h2,h3,h4){margin:0 0 8px;font-weight:600;line-height:1.3;letter-spacing:-0.01em;text-wrap:balance}" +
+  ":where(body>*+*,section>*+*,article>*+*){margin-top:16px}" +
+  ":where(h1,h2,h3,h4){margin:0;font-weight:600;line-height:1.3;letter-spacing:-0.01em;text-wrap:balance}" +
   ":where(h1){font-size:18px}:where(h2){font-size:15px}:where(h3,h4){font-size:13px}" +
-  ":where(p,ul,ol){margin:0 0 10px}:where(small,figcaption,caption){color:var(--muted-foreground);font-size:12px}" +
+  ":where(h1,h2,h3,h4)+*{margin-top:6px}:where(p,ul,ol,figure){margin:0}:where(p+p){margin-top:6px}:where(small,figcaption,caption){color:var(--muted-foreground);font-size:12px}" +
   ":where(a){color:var(--accent);text-decoration:underline;text-underline-offset:2px;text-decoration-color:color-mix(in srgb,currentColor 40%,transparent)}" +
   ":where(hr){border:0;border-top:1px solid var(--border);margin:16px 0}" +
   ":where(table){width:100%;border-collapse:collapse;font-size:12px}" +
@@ -145,8 +146,8 @@ const BASE_CSS =
   ":where(th,td){padding:6px 8px;border-bottom:1px solid var(--border)}:where(td){font-variant-numeric:tabular-nums}" +
   ":where(button,select,input){font:inherit;font-size:12px;color:inherit}" +
   ":where(button){height:28px;padding:0 10px;border:1px solid var(--border);border-radius:calc(var(--radius) - 2px);background:var(--secondary);cursor:pointer}" +
-  ":where(button:hover){background:var(--muted)}:where(button[aria-pressed=true],button[aria-selected=true]){background:var(--accent-surface);color:var(--accent-surface-foreground);border-color:transparent}" +
-  ":where(details>summary){cursor:pointer;color:var(--muted-foreground);font-size:12px}" +
+  ":where(button+button){margin-left:6px}:where(button:hover){background:var(--muted)}:where(button[aria-pressed=true],button[aria-selected=true]){background:var(--accent-surface);color:var(--accent-surface-foreground);border-color:transparent}" +
+  ":where(details>summary){cursor:pointer;color:var(--muted-foreground);font-size:12px}:where(details[open]>summary){margin-bottom:8px}" +
   ":where(canvas,svg,img){max-width:100%}" +
   "code,kbd,pre,samp{font-family:var(--font-mono);font-size:12px}" +
   ":where(pre){background:var(--code-background);padding:12px;border-radius:var(--radius);overflow:auto}" +
@@ -163,7 +164,7 @@ const THEME_CSS =
  * popover tooltips), applied the moment its UMD build assigns `window.Chart`, before the view's
  * own script makes a chart. A view that sets its own options still wins.
  */
-const CHART_DEFAULTS = `var K;try{Object.defineProperty(window,"Chart",{configurable:true,get:function(){return K},set:function(c){K=c;try{var s=getComputedStyle(r),v=function(n){return s.getPropertyValue(n).trim()},d=c.defaults,p=d.plugins;d.font.family=v("--font-sans");d.font.size=12;d.color=v("--muted-foreground");d.borderColor=v("--border");d.maintainAspectRatio=false;d.elements.line.borderWidth=2;d.elements.line.tension=0.3;d.elements.point.radius=0;d.elements.point.hoverRadius=4;d.elements.bar.borderRadius=4;p.legend.labels.usePointStyle=true;p.legend.labels.boxWidth=6;p.legend.labels.boxHeight=6;p.legend.align="start";var t=p.tooltip;t.backgroundColor=v("--popover");t.titleColor=v("--foreground");t.bodyColor=v("--foreground");t.borderColor=v("--border");t.borderWidth=1;t.padding=8;t.cornerRadius=6;t.usePointStyle=true;t.boxWidth=6;t.boxHeight=6}catch(e){}}})}catch(e){}`
+const CHART_DEFAULTS = `var K;try{Object.defineProperty(window,"Chart",{configurable:true,get:function(){return K},set:function(c){K=c;try{var s=getComputedStyle(r),v=function(n){return s.getPropertyValue(n).trim()},d=c.defaults,p=d.plugins;d.font.family=v("--font-sans");d.font.size=12;d.color=v("--muted-foreground");d.borderColor=v("--border");d.maintainAspectRatio=false;d.elements.line.borderWidth=2;d.elements.line.tension=0.3;d.elements.point.radius=0;d.elements.point.hoverRadius=4;d.elements.bar.borderRadius=4;p.legend.labels.usePointStyle=true;p.legend.labels.boxWidth=6;p.legend.labels.boxHeight=6;p.legend.labels.padding=14;p.legend.align="start";d.layout.padding={top:4,bottom:4};d.scale.ticks.padding=8;d.scale.border.display=false;var t=p.tooltip;t.backgroundColor=v("--popover");t.titleColor=v("--foreground");t.bodyColor=v("--foreground");t.borderColor=v("--border");t.borderWidth=1;t.padding=8;t.cornerRadius=6;t.usePointStyle=true;t.boxWidth=6;t.boxHeight=6}catch(e){}}})}catch(e){}`
 
 /**
  * Sets the chat's appearance before paint, then listens for switches; posts the view's height on
