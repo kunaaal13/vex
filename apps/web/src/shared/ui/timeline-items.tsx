@@ -23,7 +23,7 @@ import { useNow } from "@/shared/lib/use-now"
 
 import { Badge } from "./badge"
 import { Button } from "./button"
-import { KartaBotPlan, kartaCardTitle } from "./karta-plan"
+import { KartaCardPreview, kartaCardTitle } from "./karta-plan"
 
 /** Timeline items sit under the bot's text, past its 28px avatar and the 12px gap. */
 const INDENT = "ml-10"
@@ -141,6 +141,10 @@ export function ApprovalCardView({
   const cardRef = useRef<HTMLDivElement>(null)
   const open = card.state === "open"
   const kartaTitle = kartaCardTitle(card.action)
+  const preview =
+    card.input === undefined ? null : (
+      <KartaCardPreview action={card.action} input={card.input} settled={!open} />
+    )
   const choices = [
     {
       label: "Allow once",
@@ -208,8 +212,8 @@ export function ApprovalCardView({
             </span>
           )}
         </p>
-        {card.action === "bot_create" && card.input !== undefined ? (
-          <KartaBotPlan input={card.input} settled={!open} />
+        {preview ? (
+          preview
         ) : (
           <pre className="max-h-64 overflow-auto rounded-md bg-chat-code-surface px-3 py-2 text-2xs break-all whitespace-pre-wrap">
             {card.detail}

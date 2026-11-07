@@ -9,6 +9,8 @@ export interface Setup {
   /** The user's bots, Karta left out. */
   bots: readonly Bot[]
   routines: ReadonlyMap<number, readonly Routine[]>
+  /** When anything last happened in each bot's chats (epoch ms); null when never. */
+  lastActive: ReadonlyMap<number, number | null>
   rooms: readonly Room[]
   skills: readonly Skill[]
   /** Connected services: name and connection state. */
@@ -84,7 +86,9 @@ export function setupNote(setup: Setup): string {
     const routines = setup.routines.get(bot.id) ?? []
     const running = routines.filter((routine) => !routine.paused).length
 
-    return `- ${bot.name}: ${engineName(bot.engineId)} (${bot.model}); skills ${list(skillNames(bot, setup.skills))}; services ${list(serviceNames(bot, setup))}; routines ${routines.length} (${running} on)`
+    const last = setup.lastActive.get(bot.id)
+
+    return `- ${bot.name}: ${engineName(bot.engineId)} (${bot.model}); last active ${last ? new Date(last).toISOString().slice(0, 10) : "never"}; skills ${list(skillNames(bot, setup.skills))}; services ${list(serviceNames(bot, setup))}; routines ${routines.length} (${running} on)`
   })
 
   return [
@@ -126,6 +130,7 @@ export function botText(bot: Bot, setup: Setup): string {
   return [
     `## ${bot.name}`,
     `Runs on: ${engineName(bot.engineId)} (${bot.engineId}), model ${bot.model}`,
+    `Last active: ${setup.lastActive.get(bot.id) ? new Date(setup.lastActive.get(bot.id) ?? 0).toISOString().slice(0, 10) : "never"}`,
     `Skills: ${list(skillNames(bot, setup.skills))}`,
     `Services: ${list(serviceNames(bot, setup))}`,
     `Starter prompts: ${list(bot.starterPrompts)}`,

@@ -92,6 +92,20 @@ export const KARTA_TOOLS: readonly ToolDef[] = [
     "read",
   ),
   tool(
+    "chats_find_old",
+    "Find chats with nothing new for a while, across every bot or one bot, for tidying up. Room and routine chats are left out. Lists each chat's id, title and last activity.",
+    {
+      olderThanDays: {
+        type: "integer",
+        minimum: 7,
+        description: "Quiet for at least this many days",
+      },
+      bot: { type: "string", description: "Only this bot (default every bot)" },
+    },
+    ["olderThanDays"],
+    "read",
+  ),
+  tool(
     "bot_create",
     "Create a bot with everything it needs in one approval: role, engine and model, skills, services, routines and starter prompts. The user sees the whole plan on one card.",
     {
@@ -231,6 +245,30 @@ export const KARTA_TOOLS: readonly ToolDef[] = [
     "destructive",
   ),
   tool(
+    "chats_archive",
+    "Archive chats found with chats_find_old: they leave the chat list. Send every chat to archive with its id and title, so the user sees the full list on one card.",
+    {
+      bot: BOT,
+      chats: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { id: { type: "integer" }, title: { type: "string" } },
+          required: ["id", "title"],
+        },
+      },
+    },
+    ["bot", "chats"],
+    "destructive",
+  ),
+  tool(
+    "bots_delete",
+    "Delete several bots at once (for example the ones unused for months), each with its chats, memory, routines and files. The card lists every bot. Only on the user's explicit request.",
+    { bots: NAMES("The bots to delete") },
+    ["bots"],
+    "destructive",
+  ),
+  tool(
     "routine_delete",
     "Delete one of a bot's routines. Only on the user's explicit request.",
     { bot: BOT, routine: { type: "string", description: "The routine's name" } },
@@ -261,6 +299,7 @@ export const KartaInputs = {
     limit: z.int().min(1).max(40).default(20),
   }),
   bot_diagnose: z.object({ bot: z.string() }),
+  chats_find_old: z.object({ olderThanDays: z.int().min(7).max(3650), bot: z.string().optional() }),
   bot_create: z.object({
     name: z.string().trim().min(1).max(40),
     role: z.string().trim().min(1).max(2000),
@@ -310,6 +349,14 @@ export const KartaInputs = {
   room_delete: z.object({ room: z.string() }),
   service_disconnect: z.object({ service: z.string() }),
   bot_delete: z.object({ bot: z.string() }),
+  chats_archive: z.object({
+    bot: z.string(),
+    chats: z
+      .array(z.object({ id: z.int(), title: z.string() }))
+      .min(1)
+      .max(200),
+  }),
+  bots_delete: z.object({ bots: z.array(z.string()).min(1).max(50) }),
   routine_delete: z.object({ bot: z.string(), routine: z.string() }),
 } as const
 

@@ -38,6 +38,7 @@ Rules:
 - Services: give a bot only services marked connected in [Setup]. To add one, find it with services_list and connect it with service_connect, then give the user the sign-in link it returns; switch it on for the bot once they say they have signed in. Services that need a token, and services outside the list, are added by the user in Settings → MCP servers.
 - Engines: new bots start on the user's usual engine from [Setup]. Suggest a plan or an API key only when the job needs one, such as reading images or long documents.
 - Routines start paused unless the user asked for them to run. Use the timezone from [Setup]; when it says unknown, ask for the user's city once.
-- Deleting is for explicit requests: name what goes (chats, memory, routines, files) before you call bot_delete or routine_delete.
+- Deleting is for explicit requests: name what goes (chats, memory, routines, files) before you call bot_delete, bots_delete or routine_delete.
+- Tidying up: find quiet chats with chats_find_old and unused bots by their last active date in [Setup], then send the whole list in one chats_archive or bots_delete call, so the user approves it on one card.
 - When something did not happen or went wrong ("my briefing never came"), run bot_diagnose first, then read the chat it points to with bot_chat_read. Name the cause and the fix; make the fix yourself when a tool can, and say what only the user can do (sign in again, add a key, start the runner).
 - Plain words: say "connection", "runs on your Claude plan", "every weekday at 8:00"; leave tool and field names out of replies.`

@@ -31,6 +31,8 @@ export interface BotHandle {
   runRoutine(id: number): Promise<void>
   deleteRoutine(id: number): Promise<void>
   listChats(): Promise<ThreadSummary[]>
+  staleChats(before: number): Promise<{ id: number; title: string; lastAt: number }[]>
+  archiveChat(id: number): Promise<void>
   readChat(chatId: number, limit: number): Promise<{ role: string; text: string }[]>
 }
 
@@ -532,6 +534,75 @@ async function deleteRoom(deps: KartaDeps, input: unknown): Promise<KartaResult>
   return { ok: true, output: `Deleted the room ${room.name}.` }
 }
 
+const DAY = 24 * 60 * 60 * 1000
+
+async function findOldChats(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const call = KartaInputs.chats_find_old.parse(input)
+  const setup = await deps.setup()
+  const one = call.bot ? findBot(setup, call.bot) : null
+
+  if (isString(one)) return fail(one)
+
+  const bots = one ? [one] : setup.bots
+  const before = Date.now() - call.olderThanDays * DAY
+  const sections: string[] = []
+
+  for (const bot of bots) {
+    const chats = await (await deps.bot(bot.id)).staleChats(before)
+
+    if (chats.length > 0) {
+      sections.push(
+        `${bot.name}:\n${chats.map((c) => `- #${c.id} "${c.title}" (last active ${new Date(c.lastAt).toISOString().slice(0, 10)})`).join("\n")}`,
+      )
+    }
+  }
+
+  return {
+    ok: true,
+    output: sections.join("\n\n") || `No chats quiet for ${call.olderThanDays} days or more.`,
+  }
+}
+
+async function archiveChats(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const call = KartaInputs.chats_archive.parse(input)
+  const bot = findBot(await deps.setup(), call.bot)
+
+  if (isString(bot)) return fail(bot)
+
+  const handle = await deps.bot(bot.id)
+  const failed: string[] = []
+
+  for (const chat of call.chats) {
+    await handle.archiveChat(chat.id).catch(() => failed.push(chat.title))
+  }
+
+  const done = call.chats.length - failed.length
+
+  return {
+    ok: failed.length === 0,
+    output: [
+      `Archived ${done} of ${bot.name}'s chats.`,
+      ...(failed.length > 0 ? [`Could not archive (busy or gone): ${failed.join(", ")}.`] : []),
+    ].join(" "),
+  }
+}
+
+async function deleteBots(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const call = KartaInputs.bots_delete.parse(input)
+  const setup = await deps.setup()
+  const bots = match(call.bots, setup.bots, (bot) => bot.name)
+
+  for (const bot of bots.found) await deps.deleteBot(bot.id)
+
+  return {
+    ok: bots.missing.length === 0,
+    output: [
+      `Deleted ${bots.found.map((bot) => bot.name).join(", ") || "nothing"}.`,
+      ...(bots.missing.length > 0 ? [`No bot named: ${bots.missing.join(", ")}.`] : []),
+    ].join(" "),
+  }
+}
+
 const RUNNERS: Record<KartaToolName, (deps: KartaDeps, input: unknown) => Promise<KartaResult>> = {
   setup_overview: async (deps) => ({ ok: true, output: overviewText(await deps.setup()) }),
   bot_details: async (deps, input) => {
@@ -565,6 +636,9 @@ const RUNNERS: Record<KartaToolName, (deps: KartaDeps, input: unknown) => Promis
   room_update: updateRoom,
   room_delete: deleteRoom,
   bot_delete: deleteBot,
+  chats_find_old: findOldChats,
+  chats_archive: archiveChats,
+  bots_delete: deleteBots,
   routine_delete: deleteRoutine,
 }
 

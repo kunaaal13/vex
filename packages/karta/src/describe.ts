@@ -145,6 +145,18 @@ function describe(name: string, input: unknown): string | null {
       return `Delete the room ${call.room} and its messages. Its bots and their own chats stay.`
     }
 
+    case "chats_archive": {
+      const call = KartaInputs.chats_archive.parse(input)
+
+      return `Archive ${call.chats.length} of ${call.bot}'s chats:\n${call.chats.map((chat) => `• ${chat.title}`).join("\n")}`
+    }
+
+    case "bots_delete": {
+      const call = KartaInputs.bots_delete.parse(input)
+
+      return `Delete ${call.bots.length} bots, each with its chats, memory, routines and files. This cannot be undone.\n${call.bots.map((bot) => `• ${bot}`).join("\n")}`
+    }
+
     default:
       return null
   }

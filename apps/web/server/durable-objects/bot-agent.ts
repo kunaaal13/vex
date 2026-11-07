@@ -1054,6 +1054,27 @@ export class BotAgent extends Agent<Env> {
   }
 
   /**
+   * Chats with nothing new since `before` (DO RPC for Karta's tidy-up), leaving out the chats a
+   * room or a routine writes in, since those must stay.
+   */
+  staleChats(before: number): { id: number; title: string; lastAt: number }[] {
+    const kept = new Set([
+      ...this.sql<{ thread_id: number }>`SELECT thread_id FROM room_threads`.map(
+        (r) => r.thread_id,
+      ),
+      ...routineRows(this.ctx.storage).map((routine) => routine.thread_id),
+    ])
+
+    return listThreads(this.ctx.storage)
+      .filter((thread) => thread.lastAt < before && !kept.has(thread.id))
+      .map((thread) => ({
+        id: thread.id,
+        title: thread.title ?? "New chat",
+        lastAt: thread.lastAt,
+      }))
+  }
+
+  /**
    * Facts for diagnosing this bot (DO RPC for Karta's `bot_diagnose`): each routine with its last
    * runs, the latest errors in its chats, and usage limits still in force.
    */
@@ -1094,16 +1115,20 @@ export class BotAgent extends Agent<Env> {
       bots.map(async (bot) => {
         const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(userId, bot.id))
 
-        return [bot.id, await agent.listRoutines()] as const
+        return [bot.id, await agent.listRoutines(), await agent.listThreads()] as const
       }),
     )
     const keys = new Set((await hub.listApiKeys()).map((key) => key.provider))
     const stored = await this.ctx.storage.get<string>(TIMEZONE_KEY)
     const fromRoutines = routines.flatMap(([, list]) => list).at(0)?.timezone ?? null
+    const lastActive = new Map(
+      routines.map(([id, , threads]) => [id, Math.max(0, ...threads.map((t) => t.lastAt)) || null]),
+    )
 
     return {
       bots,
-      routines: new Map(routines),
+      routines: new Map(routines.map(([id, list]) => [id, list])),
+      lastActive,
       rooms: await hub.listRooms(),
       skills: await hub.listSkills(),
       services: (await hub.listMcpServers()).map((server) => ({
@@ -1155,6 +1180,10 @@ export class BotAgent extends Agent<Env> {
             await agent.deleteRoutine({ id })
           },
           listChats: () => agent.listThreads(),
+          staleChats: (before) => agent.staleChats(before),
+          archiveChat: async (id) => {
+            await agent.archiveThread({ threadId: id })
+          },
           readChat: (chatId, limit) => agent.chatTranscript(chatId, limit),
         }
       },
