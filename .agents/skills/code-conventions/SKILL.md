@@ -13,6 +13,7 @@ Fix the code until `bun run check` passes. Lint rules and generated files stay a
 
 ## Branching
 
+- **Name, then branch.** Put an awaited answer or a long call in a named `const`, then return early (`const remove = await alert.confirm({…}); if (!remove) return`). An `await`, an object literal or a `.then` chain never sits inside an `if (…)` or a `&&`.
 - **One condition per expression.** A ternary picks between two values. For three or more outcomes, use an early-return helper function, a lookup map (`Record<Kind, Label>`), or sibling JSX blocks (`{a ? <A /> : null}{b ? <B /> : null}`).
 
 ## React and styling

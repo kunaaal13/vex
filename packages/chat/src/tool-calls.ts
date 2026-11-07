@@ -1,4 +1,14 @@
 import type { EventRecord } from "@kriyabot/protocol/event-log"
+import { isString } from "@kriyabot/shared/guards"
+
+/** How much of a call's input and output the browser keeps for its details view. */
+const DETAIL_CHARS = 6000
+
+const asDetail = (value: unknown): string => {
+  const text = isString(value) ? value : JSON.stringify(value ?? {}, null, 2)
+
+  return text.length > DETAIL_CHARS ? `${text.slice(0, DETAIL_CHARS)}…` : text
+}
 
 /** A tool chip in the chat: the projection of `tool_start` and `tool_end`. Browser-side only. */
 export interface ToolCallView {
@@ -8,6 +18,9 @@ export interface ToolCallView {
   name: string
   status: "running" | "ok" | "failed"
   firstSeq: number
+  /** The call's arguments and result, capped, for its expandable details. */
+  input: string
+  output: string | null
 }
 
 export function reduceToolCalls(
@@ -26,15 +39,29 @@ export function reduceToolCalls(
         name: event.name,
         status: "running",
         firstSeq: record.seq,
+        input: asDetail(event.input),
+        output: null,
       },
     ]
   }
 
   if (event.type === "tool_end") {
     return calls.map((call) =>
-      call.callId === event.callId ? { ...call, status: event.ok ? "ok" : "failed" } : call,
+      call.callId === event.callId
+        ? { ...call, status: event.ok ? "ok" : "failed", output: asDetail(event.output) }
+        : call,
     )
   }
 
   return [...calls]
+}
+
+/** One line for a run of finished calls: "Used browser open, web fetch and 2 more · 1 failed". */
+export function summarizeToolRun(names: readonly string[], failed: number): string {
+  const unique = [...new Set(names)]
+  const shown = unique.slice(0, 2).join(", ")
+  const more = unique.length > 2 ? ` and ${unique.length - 2} more` : ""
+  const failures = failed > 0 ? ` · ${failed} failed` : ""
+
+  return `Used ${shown}${more} (${names.length} calls)${failures}`
 }

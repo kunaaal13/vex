@@ -8,6 +8,7 @@ import { useHub } from "@/shared/api/hub"
 import { useRoom } from "@/shared/api/room"
 import { readDraft, saveDraft } from "@/shared/lib/drafts"
 import { useStickToBottom } from "@/shared/lib/use-stick-to-bottom"
+import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
@@ -256,13 +257,19 @@ function EditRoomDialog({
   open: boolean
   onClose: () => void
 }) {
+  const alert = useAlert()
   const navigate = useNavigate()
   const { actions } = useHub()
 
   async function onDelete() {
-    if (!window.confirm(`Delete ${room.name} and its messages? The bots keep their own chats.`)) {
-      return
-    }
+    const remove = await alert.confirm({
+      title: `Delete ${room.name}?`,
+      description: "Its messages go too; the bots keep their own chats.",
+      destructive: true,
+      confirmLabel: "Delete",
+    })
+
+    if (!remove) return
 
     await actions.deleteRoom(room.id)
     await navigate({ to: "/rooms/new" })

@@ -7,6 +7,7 @@ import { MessageSquarePlus, Pencil, Trash2 } from "lucide-react"
 import type { BotThreads } from "@/shared/api/bot-threads"
 import { useHub } from "@/shared/api/hub"
 import { useNow } from "@/shared/lib/use-now"
+import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 
@@ -52,6 +53,7 @@ export function ThreadList({
   chats: BotThreads
   currentId: number | null
 }) {
+  const alert = useAlert()
   const newChat = useNewChat(bot, chats)
   const now = useNow(60_000)
   const { state } = useHub()
@@ -62,15 +64,27 @@ export function ThreadList({
   )
 
   async function onRename(thread: ThreadSummary) {
-    const title = window.prompt("Rename chat", titleOf(thread))?.trim()
+    const title = await alert.prompt({
+      title: "Rename chat",
+      label: "Name",
+      defaultValue: titleOf(thread),
+      confirmLabel: "Rename",
+    })
 
     if (title) await chats.rename(thread.id, title)
   }
 
   async function onArchive(thread: ThreadSummary) {
-    if (window.confirm(`Delete “${titleOf(thread)}”? It disappears from the list.`)) {
-      await chats.archive(thread.id)
-    }
+    const remove = await alert.confirm({
+      title: `Delete “${titleOf(thread)}”?`,
+      description: "It disappears from the list.",
+      destructive: true,
+      confirmLabel: "Delete",
+    })
+
+    if (!remove) return
+
+    await chats.archive(thread.id)
   }
 
   return (

@@ -7,6 +7,7 @@ import { cn } from "cn"
 import { FileText, Loader2, Plus } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
+import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import {
   Dialog,
@@ -28,6 +29,7 @@ const kb = (size: number) => (size < 1024 ? `${size} B` : `${(size / 1024).toFix
 
 /** A bot's own memory: MEMORY.md (in every prompt) and other notes it reads on demand. */
 export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
+  const alert = useAlert()
   const agent = useAgent({ agent: "bot-agent", name: `${userId}:${bot.id}` })
   const [files, setFiles] = useState<MemoryFileSummary[] | null>(null)
   const [editing, setEditing] = useState<Editing>(null)
@@ -54,7 +56,14 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
   }
 
   async function onDelete(path: string) {
-    if (!window.confirm(`Delete ${path}? The bot forgets what it says.`)) return
+    const remove = await alert.confirm({
+      title: `Delete ${path}?`,
+      description: "The bot forgets what it says.",
+      destructive: true,
+      confirmLabel: "Delete",
+    })
+
+    if (!remove) return
 
     await agent.call("deleteMemoryFile", [{ path }])
     await reload()

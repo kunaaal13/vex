@@ -3,6 +3,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router"
 import { AppShell } from "@/app/layout/app-shell"
 import { HubProvider } from "@/shared/api/hub"
 import { getSessionUser } from "@/shared/auth/session.functions"
+import { AlertProvider } from "@/shared/ui/alert"
 
 /**
  * Every signed-in page lives under this layout. Client-rendered: its pages hold live WebSockets
@@ -22,7 +23,9 @@ export const Route = createFileRoute("/_authed")({
 
     return (
       <HubProvider userId={user.id}>
-        <AppShell user={user} />
+        <AlertProvider>
+          <AppShell user={user} />
+        </AlertProvider>
       </HubProvider>
     )
   },

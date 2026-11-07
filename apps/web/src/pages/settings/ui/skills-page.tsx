@@ -6,6 +6,7 @@ import { type FormEvent, useCallback, useEffect, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
 import { formText } from "@/shared/lib/form-data"
+import { useAlert } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
@@ -38,6 +39,7 @@ type Editing = { kind: "new" } | { kind: "edit"; skill: Skill } | null
 
 /** The user's skill library: write, import or edit skills, and choose which reach every bot. */
 export function SkillsPage() {
+  const alert = useAlert()
   const { state, actions } = useHub()
   const [skills, setSkills] = useState<Skill[] | null>(null)
   const [editing, setEditing] = useState<Editing>(null)
@@ -58,10 +60,17 @@ export function SkillsPage() {
   }
 
   async function onDelete(skill: Skill) {
-    if (window.confirm(`Delete the ${skill.name} skill? Bots lose it.`)) {
-      await actions.deleteSkill(skill.id)
-      await reload()
-    }
+    const remove = await alert.confirm({
+      title: `Delete the ${skill.name} skill?`,
+      description: "Bots that use it lose it.",
+      destructive: true,
+      confirmLabel: "Delete",
+    })
+
+    if (!remove) return
+
+    await actions.deleteSkill(skill.id)
+    await reload()
   }
 
   return (

@@ -25,6 +25,7 @@ import {
 import { type FormEvent, useCallback, useEffect, useState } from "react"
 
 import { formText } from "@/shared/lib/form-data"
+import { useAlert } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import {
@@ -95,6 +96,7 @@ function dialogKey(editing: Editing): string {
 
 /** A bot's routines: prompts it runs on a schedule, each into its own chat. */
 export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
+  const alert = useAlert()
   const agent = useAgent({ agent: "bot-agent", name: `${userId}:${bot.id}` })
   const navigate = useNavigate()
   const [routines, setRoutines] = useState<Routine[] | null>(null)
@@ -108,6 +110,19 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
   useEffect(() => {
     void agent.ready.then(() => agent.call<Routine[]>("listRoutines")).then(setRoutines)
   }, [agent])
+
+  async function onDelete(routine: Routine) {
+    const remove = await alert.confirm({
+      title: `Delete the ${routine.name} routine?`,
+      description: "Its chat stays.",
+      destructive: true,
+      confirmLabel: "Delete",
+    })
+
+    if (!remove) return
+
+    await act(() => agent.call("deleteRoutine", [{ id: routine.id }]))
+  }
 
   async function act(run: () => Promise<unknown>) {
     setError(null)
@@ -204,11 +219,7 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
                   size="sm"
                   variant="ghost"
                   className="text-muted-foreground hover:text-destructive"
-                  onClick={() => {
-                    if (window.confirm(`Delete the ${routine.name} routine? Its chat stays.`)) {
-                      void act(() => agent.call("deleteRoutine", [{ id: routine.id }]))
-                    }
-                  }}
+                  onClick={() => void onDelete(routine)}
                 >
                   Delete
                 </Button>

@@ -5,6 +5,7 @@ import { Check, Copy, Laptop, Loader2, Plus } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
+import { useAlert } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
@@ -35,6 +36,7 @@ const POLL_MS = 5000
 
 /** Runners: the user's own computers, running CLI engine turns with their own logins and files. */
 export function RunnersPage() {
+  const alert = useAlert()
   const { actions } = useHub()
   const [runners, setRunners] = useState<RunnerSummary[] | null>(null)
   const [pairing, setPairing] = useState<Pairing | null>(null)
@@ -65,7 +67,14 @@ export function RunnersPage() {
   }
 
   async function onDelete(runner: RunnerSummary) {
-    if (!window.confirm(`Remove ${runner.name}? Its bots move back to the cloud sandbox.`)) return
+    const remove = await alert.confirm({
+      title: `Remove ${runner.name}?`,
+      description: "Its bots move back to the cloud sandbox.",
+      destructive: true,
+      confirmLabel: "Remove",
+    })
+
+    if (!remove) return
 
     await actions.deleteRunner(runner.id)
     await reload()

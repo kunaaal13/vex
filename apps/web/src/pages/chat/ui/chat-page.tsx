@@ -8,7 +8,7 @@ import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
 import { ArrowUp, Settings2, Square } from "lucide-react"
-import { type FormEvent, type KeyboardEvent, useState } from "react"
+import { type FormEvent, type ReactNode, type KeyboardEvent, useState } from "react"
 
 import { useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
@@ -28,6 +28,7 @@ import {
   PlanCard,
   ThinkingBubble,
   ToolChip,
+  ToolRun,
   TurnTimer,
 } from "@/shared/ui/timeline-items"
 
@@ -106,6 +107,47 @@ function BotMessage({ message, bot }: { message: ChatMessage; bot: Bot }) {
       </div>
     </div>
   )
+}
+
+interface TimelineEntry {
+  seq: number
+  node: ReactNode
+  /** Set on tool calls, so neighbouring finished ones can fold into one line. */
+  call?: ToolCallView
+}
+
+/** Folds runs of two or more neighbouring finished tool calls into one expandable line. */
+function groupToolRuns(entries: readonly TimelineEntry[]): TimelineEntry[] {
+  const out: TimelineEntry[] = []
+  let run: ToolCallView[] = []
+  let runSeq = 0
+
+  const flush = () => {
+    const [only] = run
+
+    if (run.length > 1) {
+      out.push({ seq: runSeq, node: <ToolRun key={`r${runSeq}`} calls={run} /> })
+    } else if (only) {
+      out.push({ seq: runSeq, node: <ToolChip key={`t${only.callId}`} call={only} /> })
+    }
+
+    run = []
+  }
+
+  for (const entry of entries) {
+    if (entry.call && entry.call.status !== "running") {
+      if (run.length === 0) runSeq = entry.seq
+
+      run.push(entry.call)
+    } else {
+      flush()
+      out.push(entry)
+    }
+  }
+
+  flush()
+
+  return out
 }
 
 /** The bot's newest action, for the header: waiting, the tool it is using, writing or thinking. */
@@ -256,6 +298,7 @@ function Conversation({
     })),
     ...toolCalls.map((call) => ({
       seq: call.firstSeq,
+      call,
       node: <ToolChip key={`t${call.callId}`} call={call} />,
     })),
     ...turnTimes.map((time) => ({
@@ -286,6 +329,7 @@ function Conversation({
       ),
     },
   ].toSorted((a, b) => a.seq - b.seq)
+  const shown = groupToolRuns(timeline)
 
   async function submit() {
     const text = draft.trim()
@@ -357,7 +401,7 @@ function Conversation({
             aria-label="Conversation"
           >
             <div ref={content} className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-6">
-              {timeline.map((item) => item.node)}
+              {shown.map((item) => item.node)}
               {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
             </div>
           </section>

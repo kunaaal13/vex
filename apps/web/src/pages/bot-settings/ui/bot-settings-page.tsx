@@ -7,6 +7,7 @@ import { type FormEvent, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
 import { formText } from "@/shared/lib/form-data"
+import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card"
@@ -208,12 +209,18 @@ function ProfileForm({ bot }: { bot: Bot }) {
 
 function DangerZone({ bot }: { bot: Bot }) {
   const { actions } = useHub()
+  const alert = useAlert()
   const navigate = useNavigate()
 
   async function onDelete() {
-    if (!window.confirm(`Delete ${bot.name} and its whole conversation? This cannot be undone.`)) {
-      return
-    }
+    const remove = await alert.confirm({
+      title: `Delete ${bot.name}?`,
+      description: "Its whole conversation goes too. This cannot be undone.",
+      destructive: true,
+      confirmLabel: "Delete",
+    })
+
+    if (!remove) return
 
     await actions.deleteBot(bot.id)
     await navigate({ to: "/" })

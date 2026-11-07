@@ -1,6 +1,6 @@
 import type { ApprovalCard } from "@kriyabot/chat/cards"
 import type { PlanView } from "@kriyabot/chat/plans"
-import type { ToolCallView } from "@kriyabot/chat/tool-calls"
+import { summarizeToolRun, type ToolCallView } from "@kriyabot/chat/tool-calls"
 import { formatDuration, type TurnTime } from "@kriyabot/chat/turn-times"
 import type { AnswerInput } from "@kriyabot/protocol/bot-socket"
 import { hasKey, isString } from "@kriyabot/shared/guards"
@@ -8,6 +8,7 @@ import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { cn } from "cn"
 import {
   Check,
+  ChevronRight,
   Circle,
   CircleCheck,
   CircleDot,
@@ -28,23 +29,80 @@ import { Button } from "./button"
 const INDENT = "ml-10"
 
 /** One tool call, as a small line between messages. */
-export function ToolChip({ call }: { call: ToolCallView }) {
+/** A call's status mark: spinner, check or cross. */
+function CallStatus({ status }: { status: ToolCallView["status"] }) {
+  if (status === "running") {
+    return <Loader2 className="size-3 shrink-0 animate-spin" aria-label="running" />
+  }
+
+  if (status === "ok")
+    return <Check className="size-3 shrink-0 text-emerald-500" aria-label="done" />
+
+  return <X className="size-3 shrink-0 text-destructive" aria-label="failed" />
+}
+
+/** A call's arguments and result, shown when its row is opened. */
+function CallDetails({ call }: { call: ToolCallView }) {
   return (
-    <div className={INDENT}>
-      <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground">
+    <div className="mt-1.5 grid gap-1.5">
+      <p className="text-[10px] font-medium tracking-wide uppercase">Input</p>
+      <pre className="max-h-48 overflow-auto rounded-md bg-muted px-2.5 py-1.5 text-[11px] whitespace-pre-wrap break-all">
+        {call.input}
+      </pre>
+      {call.output === null ? null : (
+        <>
+          <p className="text-[10px] font-medium tracking-wide uppercase">Result</p>
+          <pre className="max-h-48 overflow-auto rounded-md bg-muted px-2.5 py-1.5 text-[11px] whitespace-pre-wrap break-all">
+            {call.output}
+          </pre>
+        </>
+      )}
+    </div>
+  )
+}
+
+const CHIP =
+  "inline-flex max-w-full cursor-pointer list-none items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden"
+
+/** One tool call as a small line between messages; opens to show its input and result. */
+export function ToolChip({ call, nested = false }: { call: ToolCallView; nested?: boolean }) {
+  return (
+    <details className={cn(!nested && INDENT, "group text-muted-foreground")}>
+      <summary className={CHIP}>
         <Wrench className="size-3 shrink-0" aria-hidden="true" />
         <span className="truncate">Used {toolLabel(call.name)}</span>
-        {call.status === "running" ? (
-          <Loader2 className="size-3 shrink-0 animate-spin" aria-label="running" />
-        ) : null}
-        {call.status === "ok" ? (
-          <Check className="size-3 shrink-0 text-emerald-500" aria-label="done" />
-        ) : null}
-        {call.status === "failed" ? (
-          <X className="size-3 shrink-0 text-destructive" aria-label="failed" />
-        ) : null}
-      </span>
-    </div>
+        <CallStatus status={call.status} />
+      </summary>
+      <CallDetails call={call} />
+    </details>
+  )
+}
+
+/** Several finished calls in a row, as one line ("Used x, y and 2 more"); opens to each call. */
+export function ToolRun({ calls }: { calls: readonly ToolCallView[] }) {
+  const failed = calls.filter((call) => call.status === "failed").length
+
+  return (
+    <details className={cn(INDENT, "group text-muted-foreground")}>
+      <summary className={CHIP}>
+        <Wrench className="size-3 shrink-0" aria-hidden="true" />
+        <span className="truncate">
+          {summarizeToolRun(
+            calls.map((call) => toolLabel(call.name)),
+            failed,
+          )}
+        </span>
+        <ChevronRight
+          className="size-3 shrink-0 transition-transform group-open:rotate-90"
+          aria-hidden="true"
+        />
+      </summary>
+      <div className="mt-1.5 grid gap-1 border-l pl-3">
+        {calls.map((call) => (
+          <ToolChip key={call.callId} call={call} nested />
+        ))}
+      </div>
+    </details>
   )
 }
 

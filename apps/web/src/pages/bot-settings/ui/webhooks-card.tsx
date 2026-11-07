@@ -7,6 +7,7 @@ import { Check, Copy, Loader2, Plus, Webhook as WebhookIcon } from "lucide-react
 import { type FormEvent, useCallback, useEffect, useState } from "react"
 
 import { formText } from "@/shared/lib/form-data"
+import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import {
   Dialog,
@@ -24,6 +25,7 @@ const fullUrl = (path: string) => `${window.location.origin}${path}`
 
 /** A bot's webhooks: secret URLs that start a turn in their own chat when something POSTs to them. */
 export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
+  const alert = useAlert()
   const agent = useAgent({ agent: "bot-agent", name: `${userId}:${bot.id}` })
   const [hooks, setHooks] = useState<Webhook[] | null>(null)
   const [creating, setCreating] = useState(false)
@@ -39,7 +41,13 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
   }, [agent])
 
   async function onRotate(hook: Webhook) {
-    if (!window.confirm(`Make a new URL for ${hook.name}? The old one stops working.`)) return
+    const rotate = await alert.confirm({
+      title: `Make a new URL for ${hook.name}?`,
+      description: "The old one stops working.",
+      confirmLabel: "New URL",
+    })
+
+    if (!rotate) return
 
     try {
       setShown(await agent.call<CreatedWebhook>("rotateWebhook", [{ id: hook.id }]))
@@ -49,7 +57,14 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
   }
 
   async function onDelete(hook: Webhook) {
-    if (!window.confirm(`Delete ${hook.name}? Its URL stops working; its chat stays.`)) return
+    const remove = await alert.confirm({
+      title: `Delete ${hook.name}?`,
+      description: "Its URL stops working; its chat stays.",
+      destructive: true,
+      confirmLabel: "Delete",
+    })
+
+    if (!remove) return
 
     await agent.call("deleteWebhook", [{ id: hook.id }])
     await reload()
