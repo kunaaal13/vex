@@ -121,6 +121,10 @@ export async function runAcpTurn(
 
     if (turn.model && turn.model !== "default") {
       const option = modelOption(opened)
+      // Codex lists `model[level]` ids itself; for a config-option agent (Claude Code) the level
+      // is Kriya's suffix, set through the agent's effort option after the model.
+      const leveled = option ? LEVELED.exec(turn.model) : null
+      const model = leveled?.[1] ?? turn.model
 
       // Agents with a model selector take it as a config option; others take ACP's (unstable)
       // model switch. An agent with neither keeps its default model.
@@ -129,10 +133,20 @@ export async function runAcpTurn(
           ? context.request("session/set_config_option", {
               sessionId,
               configId: option.id,
-              value: turn.model,
+              value: model,
             })
-          : context.request("session/set_model", { sessionId, modelId: turn.model })
+          : context.request("session/set_model", { sessionId, modelId: model })
       ).catch(() => undefined)
+
+      if (leveled?.[2]) {
+        await context
+          .request("session/set_config_option", {
+            sessionId,
+            configId: EFFORT_OPTION,
+            value: leveled[2],
+          })
+          .catch(() => undefined)
+      }
     }
 
     const earlier = turn.transcript
@@ -182,6 +196,8 @@ const SessionModels = z.object({
 
 /** A select option, possibly grouped (ACP `configOptions`). */
 const ConfigValue = z.object({ value: z.string(), name: z.string() })
+
+type ConfigValueType = z.infer<typeof ConfigValue>
 const ConfigOptions = z.object({
   configOptions: z.array(
     z.object({
@@ -193,6 +209,23 @@ const ConfigOptions = z.object({
     }),
   ),
 })
+
+/** `opus[high]` → model `opus`, level `high` (the picker's id for a model at an effort level). */
+const LEVELED = /^(.+)\[([^\]]+)\]$/
+
+/** Claude Code's effort selector in `configOptions`. */
+const EFFORT_OPTION = "effort"
+
+/** The effort levels a config-option response offers for the current model ("default" left out). */
+function effortLevels(response: unknown): ConfigValueType[] {
+  const option = ConfigOptions.safeParse(response).data?.configOptions.find(
+    (candidate) => candidate.id === EFFORT_OPTION || candidate.category === "thought_level",
+  )
+
+  return (option?.options ?? [])
+    .flatMap((entry) => ("value" in entry ? [entry] : entry.options))
+    .filter((entry) => entry.value !== "default")
+}
 
 /** The session's model selector in ACP `configOptions` (newer agents, e.g. Claude Code), if any. */
 function modelOption(response: unknown) {
@@ -226,6 +259,33 @@ export async function listAcpModels(
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
     })
 
-    return sessionModels(await context.request("session/new", { cwd, mcpServers: [] }))
+    const created = await context.request("session/new", { cwd, mcpServers: [] })
+    const models = sessionModels(created)
+    const option = modelOption(created)
+
+    if (!option) return models
+
+    // A config-option agent (Claude Code) lists effort per model: select each to read its levels,
+    // and list it once per level as `model[level]`, the shape Codex uses, so one picker serves both.
+    const leveled: AcpModel[] = []
+
+    for (const model of models) {
+      const selected = await context
+        .request("session/set_config_option", {
+          sessionId: created.sessionId,
+          configId: option.id,
+          value: model.id,
+        })
+        .catch(() => null)
+      const levels = effortLevels(selected)
+
+      if (levels.length === 0) leveled.push(model)
+
+      for (const level of levels) {
+        leveled.push({ id: `${model.id}[${level.value}]`, name: `${model.name} (${level.name})` })
+      }
+    }
+
+    return leveled
   })
 }

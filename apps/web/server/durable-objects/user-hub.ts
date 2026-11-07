@@ -717,8 +717,11 @@ export class UserHub extends Agent<Env> {
   /** CLI models as the picker lists them. "Default" stays first. */
   private static cliModelInfo(listed: readonly AcpModel[]): ModelInfo[] {
     return [
-      { id: "default", label: "Default (the CLI picks)" },
-      ...listed.map((model) => ({ id: model.id, label: model.name })),
+      { id: "default", label: "Default" },
+      // The CLI's own "default" entry (and its effort variants) would repeat the first row.
+      ...listed
+        .filter((model) => model.id !== "default" && !model.id.startsWith("default["))
+        .map((model) => ({ id: model.id, label: model.name })),
     ]
   }
 

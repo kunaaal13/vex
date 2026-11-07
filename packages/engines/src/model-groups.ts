@@ -59,6 +59,9 @@ export function locateModel(
     if (level) return { group, level: level.level }
 
     if (group.modelId === modelId && group.levels.length === 0) return { group, level: null }
+
+    // A model stored before its engine listed levels (Claude Code's bare `opus`).
+    if (group.id === modelId) return { group, level: null }
   }
 
   return null

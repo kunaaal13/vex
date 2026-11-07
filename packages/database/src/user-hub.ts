@@ -86,6 +86,8 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `ALTER TABLE bots ADD COLUMN starter_prompts TEXT NOT NULL DEFAULT '[]'`,
   // 'karta' marks the built-in setup bot (one per user); every other bot is 'bot'.
   `ALTER TABLE bots ADD COLUMN kind TEXT NOT NULL DEFAULT 'bot'`,
+  // Saved model lists are refetched once: CLI lists now carry effort levels (model[level]).
+  `DELETE FROM model_lists`,
 ]
 
 export const BotRow = z.object({
