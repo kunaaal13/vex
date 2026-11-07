@@ -126,13 +126,21 @@ export function RunnersPage() {
                       </span>
                     </span>
                     <span className="text-xs text-muted-foreground">
+                      {runner.version ? `Version ${runner.version} · ` : null}
                       {runner.lastSeenAt
                         ? `Last seen ${new Date(runner.lastSeenAt).toLocaleString()}`
                         : "Never connected"}
                     </span>
+                    {runner.outdated ? (
+                      <span className="text-xs text-warning">
+                        Update this runner to run turns: in the Kriya folder on that computer, run
+                        git pull && bun install, then restart it.
+                      </span>
+                    ) : null}
                   </span>
                 </span>
                 <span className="flex flex-wrap items-center gap-2">
+                  {runner.outdated ? <Badge variant="warning">Update needed</Badge> : null}
                   {runner.engines.map((engine) => (
                     <Badge key={engine} variant="secondary">
                       {ENGINE_LABEL[engine]}
@@ -212,7 +220,9 @@ function PairDialog({
           {commands.map((command, index) => (
             <li key={command} className="grid gap-1.5">
               <span className="text-xs text-muted-foreground">
-                {index === 0 ? "1. Pair" : "2. Start (keep it running)"}
+                {index === 0
+                  ? "1. Pair"
+                  : "2. Start (keep it running, or use bun run runner install to start it at login)"}
               </span>
               <div className="flex items-center gap-2">
                 <code className="min-w-0 flex-1 rounded-md border bg-chat-code-surface px-3 py-2 text-xs break-all">

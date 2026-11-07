@@ -151,6 +151,15 @@ export interface RunnerState {
   id: string
   name: string
   online: boolean
+  /** Too old a runner for this Kriya: its turns fail until it is updated. */
+  outdated: boolean
+}
+
+/** How diagnosis names a runner's state. */
+function runnerStatus(runner: RunnerState): string {
+  if (runner.outdated) return "OUTDATED: update it with git pull && bun install, then restart it"
+
+  return runner.online ? "online" : "OFFLINE"
 }
 
 const when = (at: number) => new Date(at).toISOString().replace("T", " ").slice(0, 16)
@@ -184,7 +193,7 @@ export function diagnosisText(
 
   return [
     `[Diagnosis of ${bot.name} · information]`,
-    `Runs on: ${engineName(bot.engineId)} (${bot.model})${bot.runnerId ? `, on the local runner ${runner ? `${runner.name} (${runner.online ? "online" : "OFFLINE"})` : "that no longer exists"}` : ""}`,
+    `Runs on: ${engineName(bot.engineId)} (${bot.model})${bot.runnerId ? `, on the local runner ${runner ? `${runner.name} (${runnerStatus(runner)})` : "that no longer exists"}` : ""}`,
     `Routines:${routines.length > 0 ? `\n${routines.join("\n")}` : " none"}`,
     `Recent errors: ${facts.errors.map((error) => `${when(error.at)} in "${error.chat}": ${error.message}`).join("; ") || "none"}`,
     `Usage limits in force: ${facts.limits.map((limit) => `${limit.engine} in "${limit.chat}" until ${when(limit.resetsAt)} UTC`).join("; ") || "none"}`,

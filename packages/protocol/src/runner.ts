@@ -78,6 +78,40 @@ const PermissionAsk = z.object({
   input: z.unknown(),
 })
 
+/**
+ * The runner protocol this build speaks. A runner whose `hello` carries a lower one (or none: the
+ * first runners) is told to update instead of being given turns.
+ */
+export const RUNNER_PROTOCOL = 2
+
+/** What this build's runner can do, sent in `hello`; the hub gates features on these flags. */
+export const RunnerCapability = z.enum([
+  /** Turns outlive a dropped socket: numbered messages, replayed after `welcome`. */
+  "resume",
+  /** Downloads `RunnerTurn.attachments` before the turn. */
+  "attachments",
+  /** Writes `RunnerTurn.skills` as project skills. */
+  "skills",
+])
+
+export type RunnerCapability = z.infer<typeof RunnerCapability>
+
+/**
+ * The app-level keepalive frames, as exact strings: the hub answers `ping` without waking
+ * (`setWebSocketAutoResponse`), and a runner that hears nothing for a while drops a half-open socket.
+ */
+export const RUNNER_PING = JSON.stringify({ type: "ping" })
+
+/** The hub's answer to {@link RUNNER_PING}. */
+export const RUNNER_PONG = JSON.stringify({ type: "pong" })
+
+/** A turn the runner still holds when it (re)connects: the last `seq` it sent and its open asks. */
+const LiveTurn = z.object({
+  turnId: z.string(),
+  seq: z.int().min(0),
+  asks: z.array(z.string()).default([]),
+})
+
 /** Kriyabot → runner. */
 export const ToRunner = z.discriminatedUnion("type", [
   z.object({ type: z.literal("turn.start"), turnId: z.string(), turn: RunnerTurn }),
@@ -85,9 +119,25 @@ export const ToRunner = z.discriminatedUnion("type", [
   z.object({ type: z.literal("turn.cancel"), turnId: z.string() }),
   z.object({ type: z.literal("permission.result"), askId: z.string(), allow: z.boolean() }),
   z.object({ type: z.literal("models.list"), requestId: z.string(), engineId: RunnerEngine }),
+  /**
+   * The answer to `hello`. `resume`: turns the hub still waits on, with the last `seq` it got, so
+   * the runner replays what came after. `drop`: turns the hub has given up on; the runner stops
+   * them. Turn messages flow only after this, so replay comes before anything new.
+   */
+  z.object({
+    type: z.literal("welcome"),
+    resume: z.array(z.object({ turnId: z.string(), seq: z.int().min(0) })),
+    drop: z.array(z.string()),
+  }),
+  /** The hub has every turn message up to `seq`; the runner frees them (and the turn, once ended). */
+  z.object({ type: z.literal("turn.ack"), turnId: z.string(), seq: z.int().min(0) }),
+  z.object({ type: z.literal("pong") }),
 ])
 
 export type ToRunner = z.infer<typeof ToRunner>
+
+/** A turn's messages carry `seq`: 1, 2, 3… per turn, so a reconnect replays the gap once. */
+const Seq = z.int().min(1)
 
 /** Runner → Kriyabot. */
 export const FromRunner = z.discriminatedUnion("type", [
@@ -95,18 +145,25 @@ export const FromRunner = z.discriminatedUnion("type", [
     type: z.literal("hello"),
     name: z.string().max(80),
     engines: z.array(RunnerEngine),
-    version: z.string(),
+    version: z.string().max(40),
+    /** Missing on the first runners, which predate resumable turns. */
+    protocol: z.int().min(1).default(1),
+    /** Free strings, so a newer runner's flags never fail an older hub's parse. */
+    capabilities: z.array(z.string().max(40)).max(32).default([]),
+    turns: z.array(LiveTurn).default([]),
   }),
-  z.object({ type: z.literal("turn.event"), turnId: z.string(), event: EngineEvent }),
+  z.object({ type: z.literal("turn.event"), turnId: z.string(), seq: Seq, event: EngineEvent }),
   z.object({
     type: z.literal("permission.ask"),
     turnId: z.string(),
+    seq: Seq,
     askId: z.string(),
     ask: PermissionAsk,
   }),
   z.object({
     type: z.literal("turn.done"),
     turnId: z.string(),
+    seq: Seq,
     result: z.object({
       resumeCursor: z.string(),
       stopReason: z.string(),
@@ -114,16 +171,23 @@ export const FromRunner = z.discriminatedUnion("type", [
       models: z.array(AcpModel),
     }),
   }),
-  z.object({ type: z.literal("turn.failed"), turnId: z.string(), error: z.string() }),
+  z.object({ type: z.literal("turn.failed"), turnId: z.string(), seq: Seq, error: z.string() }),
   z.object({
     type: z.literal("models.result"),
     requestId: z.string(),
     models: z.array(AcpModel),
     error: z.string().optional(),
   }),
+  z.object({ type: z.literal("ping") }),
 ])
 
 export type FromRunner = z.infer<typeof FromRunner>
+
+/** The runner messages that belong to a turn and carry its `seq`. */
+export type RunnerTurnMessage = Extract<
+  FromRunner,
+  { type: "turn.event" | "permission.ask" | "turn.done" | "turn.failed" }
+>
 
 /** A runner as Settings lists it. */
 export const RunnerSummary = z.object({
@@ -131,6 +195,11 @@ export const RunnerSummary = z.object({
   name: z.string(),
   engines: z.array(RunnerEngine),
   online: z.boolean(),
+  /** The runner's own version from its last `hello`, if it has connected. */
+  version: z.string().nullable(),
+  /** Too old to run turns here: it must be updated (`git pull && bun install`, then restart). */
+  outdated: z.boolean(),
+  capabilities: z.array(z.string()),
   lastSeenAt: z.int().nullable(),
   createdAt: z.int(),
 })
@@ -145,6 +214,7 @@ export const PairRunnerInput = z.object({
 
 export type PairRunnerInput = z.infer<typeof PairRunnerInput>
 
+/** A runner id, for the Settings actions on one runner. */
 export const RunnerIdInput = z.object({ runnerId: z.string().min(1) })
 
 export type RunnerIdInput = z.infer<typeof RunnerIdInput>

@@ -1,0 +1,176 @@
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
+import { dirname, join } from "node:path"
+
+import { CONFIG_FILE } from "./config"
+
+/** launchd's name for the runner (macOS). */
+const LAUNCHD_LABEL = "dev.kriya.runner"
+
+/** systemd's name for the runner (Linux). */
+const SYSTEMD_UNIT = "kriya-runner.service"
+
+/** Where the service writes the runner's output. */
+const LOG_FILE = join(homedir(), ".kriyabot", "runner.log")
+
+const PLIST_FILE = join(homedir(), "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`)
+
+const UNIT_FILE = join(homedir(), ".config", "systemd", "user", SYSTEMD_UNIT)
+
+/** The command the service runs: this Bun, this runner, the chosen workspace root. */
+function runnerCommand(root: string): string[] {
+  return [process.execPath, join(import.meta.dir, "main.ts"), "--root", root]
+}
+
+function xml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+}
+
+/** One systemd argument, quoted; `%` is systemd's specifier character, so it is doubled. */
+function systemdQuote(text: string): string {
+  return `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`
+}
+
+/**
+ * A launchd agent that starts the runner at login and restarts it if it exits. PATH is the
+ * installing shell's, since launchd's own lacks the folders `node` and the CLIs live in.
+ */
+function launchdPlist(root: string): string {
+  const args = runnerCommand(root)
+    .map((arg) => `    <string>${xml(arg)}</string>`)
+    .join("\n")
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>${LAUNCHD_LABEL}</string>
+  <key>ProgramArguments</key>
+  <array>
+${args}
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>${xml(Bun.env.PATH ?? "/usr/bin:/bin")}</string>
+  </dict>
+  <key>WorkingDirectory</key>
+  <string>${xml(import.meta.dir)}</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>StandardOutPath</key>
+  <string>${xml(LOG_FILE)}</string>
+  <key>StandardErrorPath</key>
+  <string>${xml(LOG_FILE)}</string>
+</dict>
+</plist>
+`
+}
+
+/** A systemd user unit that starts the runner with the user's session and restarts it on exit. */
+function systemdUnit(root: string): string {
+  return `[Unit]
+Description=Kriya runner
+After=network-online.target
+
+[Service]
+ExecStart=${runnerCommand(root).map(systemdQuote).join(" ")}
+WorkingDirectory=${systemdQuote(import.meta.dir)}
+Environment=${systemdQuote(`PATH=${Bun.env.PATH ?? "/usr/bin:/bin"}`)}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+`
+}
+
+/** Runs a service-manager command, echoing it; false when it failed. */
+function run(command: string[]): boolean {
+  console.log(`$ ${command.join(" ")}`)
+
+  const result = Bun.spawnSync(command, { stdout: "inherit", stderr: "inherit" })
+
+  return result.exitCode === 0
+}
+
+function launchdDomain(): string {
+  return `gui/${process.getuid?.() ?? 0}`
+}
+
+/**
+ * `bun run runner install`: registers the runner as a login service (launchd on macOS, a systemd
+ * user unit on Linux) that keeps it running, then starts it.
+ */
+export function installService(root: string): void {
+  if (!existsSync(CONFIG_FILE)) {
+    console.error("Pair the runner first: bun run runner pair <token> --url <Kriya URL>")
+    process.exit(1)
+  }
+
+  mkdirSync(dirname(LOG_FILE), { recursive: true })
+
+  if (process.platform === "darwin") {
+    mkdirSync(dirname(PLIST_FILE), { recursive: true })
+    writeFileSync(PLIST_FILE, launchdPlist(root))
+    // A previous install may still be loaded; replacing it needs a bootout first.
+    run(["launchctl", "bootout", `${launchdDomain()}/${LAUNCHD_LABEL}`])
+
+    const started = run(["launchctl", "bootstrap", launchdDomain(), PLIST_FILE])
+
+    if (!started) process.exit(1)
+
+    console.log(`Installed. It starts at login and logs to ${LOG_FILE}.`)
+
+    return
+  }
+
+  if (process.platform === "linux") {
+    mkdirSync(dirname(UNIT_FILE), { recursive: true })
+    writeFileSync(UNIT_FILE, systemdUnit(root))
+
+    const loaded = run(["systemctl", "--user", "daemon-reload"])
+    const started = loaded && run(["systemctl", "--user", "enable", "--now", SYSTEMD_UNIT])
+
+    if (!started) process.exit(1)
+
+    console.log(`Installed. See its log with: journalctl --user -u ${SYSTEMD_UNIT} -f`)
+
+    return
+  }
+
+  console.error(`No service support on ${process.platform}; run it with: bun run runner`)
+  process.exit(1)
+}
+
+/** `bun run runner uninstall`: stops the login service and removes its file. */
+export function uninstallService(): void {
+  if (process.platform === "darwin") {
+    run(["launchctl", "bootout", `${launchdDomain()}/${LAUNCHD_LABEL}`])
+    rmSync(PLIST_FILE, { force: true })
+    console.log("Uninstalled. The runner no longer starts at login.")
+
+    return
+  }
+
+  if (process.platform === "linux") {
+    run(["systemctl", "--user", "disable", "--now", SYSTEMD_UNIT])
+    rmSync(UNIT_FILE, { force: true })
+    run(["systemctl", "--user", "daemon-reload"])
+    console.log("Uninstalled. The runner no longer starts at login.")
+
+    return
+  }
+
+  console.error(`No service support on ${process.platform}.`)
+  process.exit(1)
+}

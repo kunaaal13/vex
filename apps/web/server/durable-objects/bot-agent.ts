@@ -1287,6 +1287,7 @@ export class BotAgent extends Agent<Env> {
           id: runner.id,
           name: runner.name,
           online: runner.online,
+          outdated: runner.outdated,
         })),
     }
   }
