@@ -184,7 +184,13 @@ function RoomChat({
         </form>
       </div>
 
-      <EditRoomDialog room={room} bots={bots} open={editing} onClose={() => setEditing(false)} />
+      <EditRoomDialog
+        room={room}
+        bots={bots}
+        members={members}
+        open={editing}
+        onClose={() => setEditing(false)}
+      />
     </main>
   )
 }
@@ -251,11 +257,13 @@ function Typing({ name, bot }: { name: string; bot: Bot | null }) {
 function EditRoomDialog({
   room,
   bots,
+  members,
   open,
   onClose,
 }: {
   room: Room
   bots: Bot[]
+  members: Bot[]
   open: boolean
   onClose: () => void
 }) {
@@ -279,28 +287,30 @@ function EditRoomDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Edit room</DialogTitle>
-          <DialogDescription>Rename it or change who is in it.</DialogDescription>
+      <DialogContent className="flex max-h-[min(40rem,calc(100dvh-6rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+        <DialogHeader className="shrink-0 flex-row items-center gap-3 border-b border-border-light p-5 pb-4">
+          <RoomAvatar avatars={members.map((bot) => bot.avatar)} size={40} />
+          <div className="grid min-w-0 gap-0.5">
+            <DialogTitle>Edit room</DialogTitle>
+            <DialogDescription>Rename it or change which bots are in it.</DialogDescription>
+          </div>
         </DialogHeader>
         <RoomForm
           key={`${room.id}:${String(open)}`}
           bots={bots}
           initial={{ name: room.name, botIds: room.botIds }}
           submitLabel="Save"
+          onCancel={onClose}
           onSubmit={async (input) => {
             await actions.updateRoom({ roomId: room.id, ...input })
             onClose()
           }}
+          aside={
+            <Button variant="destructive-outline" type="button" onClick={() => void onDelete()}>
+              Delete room
+            </Button>
+          }
         />
-        <Button
-          variant="ghost"
-          className="justify-self-start text-muted-foreground hover:text-destructive"
-          onClick={() => void onDelete()}
-        >
-          Delete room
-        </Button>
       </DialogContent>
     </Dialog>
   )

@@ -1,9 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { UsersRound } from "lucide-react"
 
 import { useHub } from "@/shared/api/hub"
-import { Button } from "@/shared/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card"
+import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 
 import { RoomForm } from "./room-form"
 
@@ -14,39 +12,38 @@ export function NewRoomPage() {
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto w-full max-w-xl p-4 sm:p-8">
-        <Card>
-          <CardHeader className="justify-items-center text-center">
-            <span className="grid size-12 place-items-center rounded-full bg-secondary">
-              <UsersRound className="size-6" aria-hidden="true" />
-            </span>
-            <CardTitle>New room</CardTitle>
-            <CardDescription>
-              One chat with several bots. They read each other and can hand over with @Name.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {state.bots?.length === 0 ? (
-              <div className="grid justify-items-center gap-3 text-center text-sm text-muted-foreground">
-                <p>Create a bot first; a room needs at least one.</p>
-                <Button variant="outline" render={<Link to="/" />}>
-                  New bot
-                </Button>
-              </div>
-            ) : (
-              <RoomForm
-                bots={state.bots ?? []}
-                initial={{ name: "", botIds: [] }}
-                submitLabel="Create room"
-                onSubmit={async (input) => {
-                  const room = await actions.createRoom(input)
+      <div className="mx-auto grid w-full max-w-xl gap-5 p-4 sm:p-8">
+        <header className="grid gap-1">
+          <h1 className="text-lg font-semibold">New room</h1>
+          <p className="text-sm text-muted-foreground">
+            One chat with several bots. They read each other and hand over with @Name.
+          </p>
+        </header>
+        {state.bots?.length === 0 ? (
+          <SettingsEmptyState>
+            A room needs at least one bot.{" "}
+            <Link
+              to="/bots/gallery"
+              className="font-medium text-foreground underline underline-offset-4"
+            >
+              Add a bot
+            </Link>{" "}
+            first.
+          </SettingsEmptyState>
+        ) : (
+          <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-card">
+            <RoomForm
+              bots={state.bots ?? []}
+              initial={{ name: "", botIds: [] }}
+              submitLabel="Create room"
+              onSubmit={async (input) => {
+                const room = await actions.createRoom(input)
 
-                  await navigate({ to: "/rooms/$roomId", params: { roomId: room.id } })
-                }}
-              />
-            )}
-          </CardContent>
-        </Card>
+                await navigate({ to: "/rooms/$roomId", params: { roomId: room.id } })
+              }}
+            />
+          </div>
+        )}
       </div>
     </main>
   )
