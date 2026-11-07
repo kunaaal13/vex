@@ -14,13 +14,7 @@ import {
   useState,
 } from "react"
 
-import {
-  durationLabel,
-  MAX_WAVEFORM_SAMPLES,
-  useVoiceRecorder,
-  type VoiceState,
-  type WaveSample,
-} from "@/shared/lib/voice-recorder"
+import { durationLabel, useVoiceRecorder, type VoiceState } from "@/shared/lib/voice-recorder"
 
 import { Button } from "./button"
 import { type BeamPhase, HandoffBeam } from "./handoff-beam"
@@ -38,42 +32,16 @@ const PILL_RADIUS = 999
 /** The card's radius, matching --composer-radius (1.2rem). */
 const EXPANDED_RADIUS = 19.2
 
-/** The beam under the composer follows the mic: listening, then thinking while it transcribes. */
+/** The beam under the composer shows only while the mic is listening. */
 const BEAM_PHASE: Record<VoiceState, BeamPhase> = {
   idle: "idle",
   starting: "idle",
   recording: "listening",
-  transcribing: "thinking",
+  transcribing: "idle",
 }
 
 /** What the beam announces to screen readers. */
 const BEAM_LABELS = { idle: "", listening: "Recording", thinking: "Transcribing" } as const
-
-const BAR_MIN = 3
-const BAR_MAX = 22
-
-/** Live waveform while recording, newest bars on the right. */
-function Waveform({ levels, dim }: { levels: readonly WaveSample[]; dim: boolean }) {
-  return (
-    <div
-      className="relative flex h-7 min-w-0 flex-1 items-center overflow-hidden"
-      aria-hidden="true"
-    >
-      <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-border" />
-      <div className={cn("relative ml-auto flex h-full items-center gap-0.5", dim && "opacity-55")}>
-        {levels.slice(-MAX_WAVEFORM_SAMPLES).map(({ id, level }) => (
-          <span
-            key={id}
-            className="w-0.5 shrink-0 rounded-[1px] bg-foreground"
-            style={{
-              height: `${Math.round(BAR_MIN + Math.max(0.04, level) * (BAR_MAX - BAR_MIN))}px`,
-            }}
-          />
-        ))}
-      </div>
-    </div>
-  )
-}
 
 /**
  * The prompt bar under a chat: a growing text field over a row of actions (the caller's
@@ -173,11 +141,22 @@ export function Composer({
   }
 
   const editor = recording ? (
-    <div className="flex min-w-0 items-center gap-2.5 px-2">
-      <Waveform levels={voice.levels} dim={transcribing} />
-      <span className="shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
-        {transcribing ? "Transcribing…" : durationLabel(voice.seconds)}
-      </span>
+    <div className="flex h-8 min-w-0 items-center gap-2 px-2 text-md text-muted-foreground">
+      {transcribing ? (
+        <>
+          <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+          Transcribing…
+        </>
+      ) : (
+        <>
+          <span className="relative flex size-2" aria-hidden="true">
+            <span className="absolute inset-0 animate-ping rounded-full bg-destructive/60 motion-reduce:hidden" />
+            <span className="relative size-2 rounded-full bg-destructive" />
+          </span>
+          Listening
+          <span className="tabular-nums">{durationLabel(voice.seconds)}</span>
+        </>
+      )}
     </div>
   ) : (
     <textarea
