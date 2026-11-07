@@ -51,7 +51,14 @@ export function RoomPage({ userId, roomId }: { userId: string; roomId: number })
 
   const members = room.botIds.flatMap((id) => state.bots?.find((bot) => bot.id === id) ?? [])
 
-  return <RoomChat userId={userId} room={room} members={members} bots={state.bots ?? []} />
+  return (
+    <RoomChat
+      userId={userId}
+      room={room}
+      members={members}
+      bots={(state.bots ?? []).filter((bot) => bot.kind === "bot")}
+    />
+  )
 }
 
 function RoomChat({

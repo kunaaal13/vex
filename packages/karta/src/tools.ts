@@ -1,0 +1,234 @@
+import { RoutineSchedule } from "@kriyabot/protocol/routines"
+import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import { z } from "zod"
+
+/**
+ * Karta's management tools: data rows for the engines, and the zod schemas their calls are parsed
+ * with. Reads run on their own; changes wait for the user on a card; deletes always ask.
+ */
+
+/** Rule keys: changes and deletes are separate, so "always allow" on a change never covers a delete. */
+export const KARTA_READ = "karta-read"
+export const KARTA_CHANGE = "karta"
+export const KARTA_DELETE = "karta-delete"
+
+const BOT = { type: "string", description: "The bot's name" } as const
+
+const SCHEDULE = {
+  type: "object",
+  description:
+    'When it runs, in the user\'s timezone. kind "daily" or "weekdays" with time "HH:MM"; "weekly" with day (0 = Sunday … 6 = Saturday) and time; "every" with hours (1–24); "minutes" with minutes (5–55).',
+  properties: {
+    kind: { type: "string", enum: ["daily", "weekdays", "weekly", "every", "minutes"] },
+    time: { type: "string", description: "HH:MM, 24-hour" },
+    day: { type: "integer", minimum: 0, maximum: 6 },
+    hours: { type: "integer", minimum: 1, maximum: 24 },
+    minutes: { type: "integer", minimum: 5, maximum: 55 },
+  },
+  required: ["kind"],
+} as const
+
+const ROUTINE = {
+  type: "object",
+  properties: {
+    name: { type: "string", description: "Short name, e.g. Morning briefing" },
+    prompt: { type: "string", description: "What the bot does on each run, as a message to it" },
+    schedule: SCHEDULE,
+    paused: { type: "boolean", description: "Start paused (default true)" },
+  },
+  required: ["name", "prompt", "schedule"],
+} as const
+
+const NAMES = (description: string) =>
+  ({ type: "array", items: { type: "string" }, description }) as const
+
+const tool = (
+  name: string,
+  description: string,
+  properties: Record<string, unknown>,
+  required: readonly string[],
+  effect: ToolDef["effect"],
+): ToolDef => ({
+  name,
+  description,
+  inputSchema: { type: "object", properties, required: [...required], additionalProperties: false },
+  effect,
+  actionClass: { read: KARTA_READ, write: KARTA_CHANGE, destructive: KARTA_DELETE }[effect],
+  origin: { kind: "builtin" },
+})
+
+/** Every tool Karta has, on top of the built-ins every bot has. */
+export const KARTA_TOOLS: readonly ToolDef[] = [
+  tool(
+    "setup_overview",
+    "Overview of the user's whole setup in full: every bot with its role, engine, model, skills, services, starter prompts and routines (prompts, schedules, paused), plus rooms, the skill library and connected services. Use when the [Setup] note is not enough.",
+    {},
+    [],
+    "read",
+  ),
+  tool(
+    "bot_details",
+    "Details of one bot: full role, engine and model, skills, services, starter prompts, and its routines with prompts, schedules and last runs.",
+    { bot: BOT },
+    ["bot"],
+    "read",
+  ),
+  tool(
+    "bot_chat_read",
+    "Read a bot's chats: without `chat`, its recent chats; with `chat` (a title), that chat's latest messages. For finding out why something went wrong, or what was said.",
+    {
+      bot: BOT,
+      chat: { type: "string", description: "Chat title, from the list" },
+      limit: { type: "integer", minimum: 1, maximum: 40, description: "Messages (default 20)" },
+    },
+    ["bot"],
+    "read",
+  ),
+  tool(
+    "bot_create",
+    "Create a bot with everything it needs in one approval: role, engine and model, skills, services, routines and starter prompts. The user sees the whole plan on one card.",
+    {
+      name: { type: "string", description: "Short and friendly, at most 40 characters" },
+      role: {
+        type: "string",
+        description: "Second person, four to eight short lines, written by writing-for-agents",
+      },
+      engine: { type: "string", description: "Engine id from [Setup]; default the usual one" },
+      model: { type: "string", description: "Model id; default the engine's default" },
+      skills: NAMES("Library skill names to give it"),
+      services: NAMES("Connected service names to switch on for it"),
+      routines: { type: "array", items: ROUTINE, description: "Scheduled jobs" },
+      starterPrompts: NAMES("Up to three example first messages"),
+    },
+    ["name", "role"],
+    "write",
+  ),
+  tool(
+    "bot_update",
+    "Change an existing bot: name, role, engine, model, starter prompts, and the skills and services it has. Send only what changes.",
+    {
+      bot: BOT,
+      name: { type: "string" },
+      role: { type: "string", description: "The whole new role" },
+      engine: { type: "string" },
+      model: { type: "string" },
+      starterPrompts: NAMES("The whole new list, up to three"),
+      addSkills: NAMES("Skill names to give it"),
+      removeSkills: NAMES("Skill names to take away"),
+      addServices: NAMES("Connected service names to switch on"),
+      removeServices: NAMES("Service names to switch off"),
+    },
+    ["bot"],
+    "write",
+  ),
+  tool(
+    "routine_save",
+    "Add a routine to a bot, or change the one with this name: what it does (prompt), when (schedule), and whether it starts paused.",
+    { bot: BOT, ...ROUTINE.properties },
+    ["bot", ...ROUTINE.required],
+    "write",
+  ),
+  tool(
+    "routine_control",
+    "Pause, resume or run now one of a bot's routines.",
+    {
+      bot: BOT,
+      routine: { type: "string", description: "The routine's name" },
+      action: { type: "string", enum: ["pause", "resume", "run"] },
+    },
+    ["bot", "routine", "action"],
+    "write",
+  ),
+  tool(
+    "skill_create",
+    "Save a new skill to the library and give it to bots, or to every bot. Draft it with writing-for-agents first.",
+    {
+      markdown: {
+        type: "string",
+        description: "The whole SKILL.md: front matter with name and description, then the body",
+      },
+      bots: NAMES("Bots to give it to"),
+      everyBot: { type: "boolean", description: "Give it to every bot (global)" },
+    },
+    ["markdown"],
+    "write",
+  ),
+  tool(
+    "bot_delete",
+    "Delete a bot with its chats, memory, routines and files. Only on the user's explicit request.",
+    { bot: BOT },
+    ["bot"],
+    "destructive",
+  ),
+  tool(
+    "routine_delete",
+    "Delete one of a bot's routines. Only on the user's explicit request.",
+    { bot: BOT, routine: { type: "string", description: "The routine's name" } },
+    ["bot", "routine"],
+    "destructive",
+  ),
+]
+
+const Names = z.array(z.string().trim().min(1)).max(20).default([])
+
+/** A routine as Karta sends it; `paused` defaults to true. */
+export const KartaRoutine = z.object({
+  name: z.string().trim().min(1).max(80),
+  prompt: z.string().trim().min(1).max(8000),
+  schedule: RoutineSchedule,
+  paused: z.boolean().default(true),
+})
+
+export type KartaRoutine = z.infer<typeof KartaRoutine>
+
+/** Each tool's arguments, parsed before it runs. */
+export const KartaInputs = {
+  setup_overview: z.object({}),
+  bot_details: z.object({ bot: z.string() }),
+  bot_chat_read: z.object({
+    bot: z.string(),
+    chat: z.string().optional(),
+    limit: z.int().min(1).max(40).default(20),
+  }),
+  bot_create: z.object({
+    name: z.string().trim().min(1).max(40),
+    role: z.string().trim().min(1).max(2000),
+    engine: z.string().optional(),
+    model: z.string().optional(),
+    skills: Names,
+    services: Names,
+    routines: z.array(KartaRoutine).max(5).default([]),
+    starterPrompts: z.array(z.string().trim().min(1).max(200)).max(3).default([]),
+  }),
+  bot_update: z.object({
+    bot: z.string(),
+    name: z.string().trim().min(1).max(40).optional(),
+    role: z.string().trim().min(1).max(2000).optional(),
+    engine: z.string().optional(),
+    model: z.string().optional(),
+    starterPrompts: z.array(z.string().trim().min(1).max(200)).max(3).optional(),
+    addSkills: Names,
+    removeSkills: Names,
+    addServices: Names,
+    removeServices: Names,
+  }),
+  routine_save: KartaRoutine.extend({ bot: z.string() }),
+  routine_control: z.object({
+    bot: z.string(),
+    routine: z.string(),
+    action: z.enum(["pause", "resume", "run"]),
+  }),
+  skill_create: z.object({
+    markdown: z.string().min(1).max(40_000),
+    bots: Names,
+    everyBot: z.boolean().default(false),
+  }),
+  bot_delete: z.object({ bot: z.string() }),
+  routine_delete: z.object({ bot: z.string(), routine: z.string() }),
+} as const
+
+/** A Karta tool's name. */
+export type KartaToolName = keyof typeof KartaInputs
+
+/** Whether `name` is one of Karta's tools. */
+export const isKartaTool = (name: string): name is KartaToolName => name in KartaInputs

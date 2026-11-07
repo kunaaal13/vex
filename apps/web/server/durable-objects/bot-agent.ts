@@ -62,7 +62,7 @@ import {
 } from "@kriyabot/engines/acp-events"
 import { GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
 import { TURN_ATTACHMENTS } from "@kriyabot/engines/attachment-parts"
-import { type EngineProfile, engineById } from "@kriyabot/engines/catalog"
+import { ENGINES, type EngineProfile, engineById } from "@kriyabot/engines/catalog"
 import { cleanTitle, titlePrompt } from "@kriyabot/engines/chat-titles"
 import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import { modelFacts } from "@kriyabot/engines/model-facts"
@@ -70,6 +70,11 @@ import { loadModelsDev } from "@kriyabot/engines/models-dev"
 import { runEngine } from "@kriyabot/engines/run-engine"
 import { generateTitle } from "@kriyabot/engines/title-gen"
 import { usageLimitIn } from "@kriyabot/engines/usage-limits"
+import { describeKartaCall } from "@kriyabot/karta/describe"
+import { KARTA_ROLE } from "@kriyabot/karta/role"
+import { type KartaDeps, runKartaTool } from "@kriyabot/karta/run"
+import { type Setup, setupNote } from "@kriyabot/karta/snapshot"
+import { isKartaTool, KARTA_TOOLS } from "@kriyabot/karta/tools"
 import { approvalNotice, backgroundNotice } from "@kriyabot/notify/push-messages"
 import { type AttachmentRef, AttachmentRefs } from "@kriyabot/protocol/attachments"
 import {
@@ -219,14 +224,18 @@ async function sha256(text: string): Promise<string> {
 }
 
 /** Log events that change what the inbox shows: a turn starting or ending, a card opening or answered. */
-/** The thread with a `[The user tagged …]` line after the message being answered, if it tags any. */
+/**
+ * The thread with notes after the message being answered: a `[The user tagged …]` line when it
+ * tags skills or servers, and `note` (Karta's [Setup]) when given.
+ */
 function withTagHint(
   history: ChatMessage[],
   known: { skills: readonly string[]; servers: readonly string[] },
+  note = "",
 ): ChatMessage[] {
   const last = history.findLastIndex((message) => message.role === "user")
   const asked = history[last]
-  const hint = asked ? tagHint(asked.text, known) : ""
+  const hint = asked ? [tagHint(asked.text, known), note].filter(Boolean).join("\n\n") : ""
 
   if (!asked || !hint) return history
 
@@ -241,6 +250,9 @@ function queuedAttachments(cell: string | null): AttachmentRef[] {
 }
 
 const INBOX_EVENTS = new Set(["user_msg", "approval", "answer", "done", "error"])
+
+/** Where the user's browser timezone is kept (sent with each message), for routines Karta adds. */
+const TIMEZONE_KEY = "user-timezone"
 
 /** How long an MCP message waits for the bot's reply before answering "still working". */
 const MCP_WAIT_MS = 90_000
@@ -289,6 +301,8 @@ interface TurnTools {
   cli: "sandbox" | "runner" | null
   /** When this turn last logged anything, for the delegation watch. */
   lastActivity: number
+  /** Karta only: the [Setup] note added after the message being answered; empty for other bots. */
+  setupNote: string
 }
 
 /** The BotAgent end of a CLI turn, handed to the Sandbox over DO RPC. */
@@ -1007,7 +1021,10 @@ export class BotAgent extends Agent<Env> {
     if (!parsed.success)
       throw socketError("invalid_input", parsed.error.issues[0]?.message ?? "Invalid message")
 
-    const { threadId, text, clientId } = parsed.data
+    const { threadId, text, clientId, timezone } = parsed.data
+
+    if (timezone && isTimezone(timezone)) await this.ctx.storage.put(TIMEZONE_KEY, timezone)
+
     // Before any write: awaiting R2 lets other calls in, so the checks below run after it.
     const attachments = await this.storedAttachments(parsed.data.attachments)
 
@@ -1034,6 +1051,81 @@ export class BotAgent extends Agent<Env> {
     this.ctx.waitUntil(this.runTurn(threadId, turnId))
 
     return { turnId }
+  }
+
+  /** Karta's view of the user's setup: bots (not Karta), their routines, rooms, skills, services. */
+  private async kartaSetup(userId: string): Promise<Setup> {
+    const hub = await getAgentByName(this.env.USER_HUB, userId)
+    const bots = (await hub.listBots()).filter((bot) => bot.kind === "bot")
+    const routines = await Promise.all(
+      bots.map(async (bot) => {
+        const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(userId, bot.id))
+
+        return [bot.id, await agent.listRoutines()] as const
+      }),
+    )
+    const keys = new Set((await hub.listApiKeys()).map((key) => key.provider))
+    const stored = await this.ctx.storage.get<string>(TIMEZONE_KEY)
+    const fromRoutines = routines.flatMap(([, list]) => list).at(0)?.timezone ?? null
+
+    return {
+      bots,
+      routines: new Map(routines),
+      rooms: await hub.listRooms(),
+      skills: await hub.listSkills(),
+      services: (await hub.listMcpServers()).map((server) => ({
+        id: server.id,
+        name: server.name,
+        state: server.state,
+      })),
+      // CLI engines need a sign-in Karta cannot see; key engines are ready once a key is added.
+      enginesReady: ENGINES.filter((engine) =>
+        engine.keyProvider ? keys.has(engine.keyProvider) : engine.protocol !== "acp",
+      ).map((engine) => engine.id),
+      timezone: stored ?? fromRoutines,
+    }
+  }
+
+  /** What Karta's tools reach: the user's UserHub, and each bot's BotAgent. */
+  private kartaDeps(userId: string): KartaDeps {
+    const hub = () => getAgentByName(this.env.USER_HUB, userId)
+
+    return {
+      setup: () => this.kartaSetup(userId),
+      createBot: async (input) => (await hub()).createBot(input),
+      updateBot: async (input) => (await hub()).updateBot(input),
+      setBotSkills: async (botId, skillIds) => {
+        await (await hub()).setBotSkills({ botId, skillIds })
+      },
+      setBotServers: async (botId, serverIds) => {
+        await (await hub()).setBotServers({ botId, serverIds })
+      },
+      saveSkill: async (markdown) => (await hub()).saveSkill({ markdown }),
+      setSkillGlobal: async (id, global) => {
+        await (await hub()).setSkillGlobal({ id, global })
+      },
+      deleteBot: async (botId) => {
+        await (await hub()).deleteBot({ botId })
+      },
+      bot: async (botId) => {
+        const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(userId, botId))
+
+        return {
+          saveRoutine: (input) => agent.saveRoutine(input),
+          setRoutinePaused: async (id, paused) => {
+            await agent.setRoutinePaused({ id, paused })
+          },
+          runRoutine: async (id) => {
+            await agent.runRoutineNow({ id })
+          },
+          deleteRoutine: async (id) => {
+            await agent.deleteRoutine({ id })
+          },
+          listChats: () => agent.listThreads(),
+          readChat: (chatId, limit) => agent.chatTranscript(chatId, limit),
+        }
+      },
+    }
   }
 
   /** Every file id this bot's chats, queue and shared files refer to (DO RPC for the upload sweep). */
@@ -1625,7 +1717,7 @@ export class BotAgent extends Agent<Env> {
       type: "approval",
       cardId,
       action: def.name,
-      detail: describeToolInput(call.input),
+      detail: describeKartaCall(def.name, call.input) ?? describeToolInput(call.input),
     })
 
     await this.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
@@ -1890,6 +1982,17 @@ export class BotAgent extends Agent<Env> {
       }
     }
 
+    if (isKartaTool(def.name)) {
+      const result = await runKartaTool(this.kartaDeps(turn.userId), def.name, call.input)
+
+      // Open pages show the new or changed bots, rooms and skills without a reload.
+      if (def.effect !== "read") {
+        await (await getAgentByName(this.env.USER_HUB, turn.userId)).announceSetupChange()
+      }
+
+      return result
+    }
+
     if (def.name === FILE_CREATE.name) {
       const prepared = prepareBotFile(call.input)
 
@@ -2042,7 +2145,9 @@ export class BotAgent extends Agent<Env> {
       skills: (await hub.skillsForBot(turn.botId)).map((skill) => skill.name),
       servers: await hub.serverNamesForBot(turn.botId),
     })
-    const text = [workspacePrompt(asked.text, files), hint].filter(Boolean).join("\n\n")
+    const text = [workspacePrompt(asked.text, files), hint, turn.setupNote]
+      .filter(Boolean)
+      .join("\n\n")
 
     // Kriyabot's own tools (memory, web_fetch, the user's MCP servers) reach the CLI through
     // /gw/mcp, authorised for this turn only.
@@ -2158,16 +2263,22 @@ export class BotAgent extends Agent<Env> {
       if (!owner) throw new Error(`Malformed bot name: ${this.name}`)
 
       const hub = await getAgentByName(this.env.USER_HUB, owner.userId)
-      const bot = await hub.getBot(owner.botId)
+      const stored = await hub.getBot(owner.botId)
+      // Karta's role is code, so a change to it reaches every user's Karta.
+      const bot = stored?.kind === "karta" ? { ...stored, role: KARTA_ROLE } : stored
       const profile = bot ? engineById(bot.engineId) : undefined
 
       if (!bot || !profile) throw new Error("This bot or its engine no longer exists")
 
       engineLabel = profile.label.split(" (")[0] ?? profile.label
+      const karta = bot.kind === "karta"
+      const setupNoteText = karta ? setupNote(await this.kartaSetup(owner.userId)) : ""
 
       const apiKey = profile.keyProvider ? await hub.getApiKey(profile.keyProvider) : null
       const skills = await hub.skillsForBot(owner.botId)
-      const others = (await hub.listBots()).filter((other) => other.id !== owner.botId)
+      const others = (await hub.listBots()).filter(
+        (other) => other.id !== owner.botId && other.kind === "bot",
+      )
       const tools = [
         ...BUILTIN_TOOLS,
         ...BROWSER_TOOLS,
@@ -2176,15 +2287,20 @@ export class BotAgent extends Agent<Env> {
         USER_MEMORY_WRITE,
         ROUTINE_PROPOSE,
         FILE_CREATE,
+        ...(karta ? KARTA_TOOLS : []),
         ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),
         ...ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId))),
       ]
       const userMemory = (await hub.getUserMemory()).body
 
-      const history = withTagHint(threadMessages(this.ctx.storage, threadId), {
-        skills: skills.map((skill) => skill.name),
-        servers: await hub.serverNamesForBot(owner.botId),
-      })
+      const history = withTagHint(
+        threadMessages(this.ctx.storage, threadId),
+        {
+          skills: skills.map((skill) => skill.name),
+          servers: await hub.serverNamesForBot(owner.botId),
+        },
+        setupNoteText,
+      )
       const input = buildContext(bot, history, new Date(), {
         memory: this.memoryForPrompt(),
         userMemory,
@@ -2209,6 +2325,7 @@ export class BotAgent extends Agent<Env> {
         stop: new AbortController(),
         cli: null,
         lastActivity: Date.now(),
+        setupNote: setupNoteText,
       }
 
       this.running.set(turnId, turn)

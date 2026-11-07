@@ -154,6 +154,10 @@ export function AppShell({ user }: { user: SessionUser }) {
     await navigate({ to: "/inbox" })
   }
 
+  // Karta has its own row; the Bots list is everything else.
+  const karta = state.bots?.find((bot) => bot.kind === "karta") ?? null
+  const bots = state.bots?.filter((bot) => bot.kind === "bot") ?? null
+
   const appNav = (
     <SidebarContent>
       <SidebarGroup>
@@ -176,6 +180,24 @@ export function AppShell({ user }: { user: SessionUser }) {
               </SidebarMenuBadge>
             ) : null}
           </SidebarMenuItem>
+          {karta ? (
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                tooltip="Karta: set up anything"
+                className={ICON_ROW}
+                render={
+                  <Link to="/bots/$botId" params={{ botId: karta.id }} activeProps={ACTIVE_ROW} />
+                }
+              >
+                <BotAvatar
+                  avatar={karta.avatar}
+                  size={18}
+                  className="shrink-0 group-data-[collapsible=icon]:size-5"
+                />
+                <span>Karta</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
         </SidebarMenu>
       </SidebarGroup>
 
@@ -193,12 +215,12 @@ export function AppShell({ user }: { user: SessionUser }) {
               <p className="px-2 py-1 text-md text-muted-foreground">Loading…</p>
             </Delayed>
           ) : null}
-          {state.bots?.length === 0 ? (
+          {bots?.length === 0 ? (
             <p className="px-2 py-1 text-md text-muted-foreground group-data-[collapsible=icon]:hidden">
-              No bots yet. Create your first one.
+              No bots yet. Ask Karta, or pick one with +.
             </p>
           ) : null}
-          {state.bots?.map((bot) => (
+          {bots?.map((bot) => (
             <SidebarMenuItem key={bot.id}>
               <ContextMenu>
                 <ContextMenuTrigger

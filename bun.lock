@@ -39,6 +39,7 @@
         "@kriyabot/chat": "workspace:*",
         "@kriyabot/database": "workspace:*",
         "@kriyabot/engines": "workspace:*",
+        "@kriyabot/karta": "workspace:*",
         "@kriyabot/mcp": "workspace:*",
         "@kriyabot/notify": "workspace:*",
         "@kriyabot/protocol": "workspace:*",
@@ -170,6 +171,16 @@
       },
       "devDependencies": {
         "@cloudflare/workers-types": "^5.20261106.1",
+      },
+    },
+    "packages/karta": {
+      "name": "@kriyabot/karta",
+      "dependencies": {
+        "@kriyabot/engines": "workspace:*",
+        "@kriyabot/protocol": "workspace:*",
+        "@kriyabot/routines": "workspace:*",
+        "@kriyabot/shared": "workspace:*",
+        "zod": "^4.6.7",
       },
     },
     "packages/mcp": {
@@ -623,6 +634,8 @@
     "@kriyabot/database": ["@kriyabot/database@workspace:packages/database"],
 
     "@kriyabot/engines": ["@kriyabot/engines@workspace:packages/engines"],
+
+    "@kriyabot/karta": ["@kriyabot/karta@workspace:packages/karta"],
 
     "@kriyabot/mcp": ["@kriyabot/mcp@workspace:packages/mcp"],
 

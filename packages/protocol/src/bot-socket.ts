@@ -14,6 +14,8 @@ export const SendInput = z
     clientId: ClientId,
     /** Files uploaded with `POST /api/attachments`; the BotAgent re-reads their name and type from R2. */
     attachments: AttachmentRefs.default([]),
+    /** The browser's IANA timezone, so routines set up from chat run on the user's clock. */
+    timezone: z.string().max(64).optional(),
   })
   .refine((input) => input.text.length > 0 || input.attachments.length > 0, {
     message: "Write a message or attach a file",

@@ -19,10 +19,13 @@ import { listModels } from "@kriyabot/engines/model-lists"
 import { loadModelsDev } from "@kriyabot/engines/models-dev"
 import { generateRole } from "@kriyabot/engines/role-gen"
 import { cleanRole, rolePrompt } from "@kriyabot/engines/role-prompts"
+import { KARTA_AVATAR, KARTA_FREE_MODEL, KARTA_NAME, KARTA_STARTERS } from "@kriyabot/karta/role"
+import { usualEngine } from "@kriyabot/karta/snapshot"
 import { type PushNotice, TEST_NOTICE } from "@kriyabot/notify/push-messages"
 import { sendPush } from "@kriyabot/notify/web-push"
 import { pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import {
+  type SetupChangedMessage,
   type ApiKeyProvider,
   type ApiKeySummary,
   type Bot,
@@ -121,6 +124,7 @@ export class UserHub extends Agent<Env> {
   override onStart(): void {
     applyMigrations(this.ctx.storage, USER_HUB_MIGRATIONS)
     this.seedSkills()
+    this.ensureKarta()
     this.ctx.waitUntil(this.resealOld())
     this.ctx.waitUntil(this.scheduleUploadSweep())
 
@@ -129,6 +133,26 @@ export class UserHub extends Agent<Env> {
       successRedirect: `${this.env.BETTER_AUTH_URL}/settings/mcp`,
       errorRedirect: `${this.env.BETTER_AUTH_URL}/settings/mcp?error=sign-in`,
     })
+  }
+
+  // ── Karta ─────────────────────────────────────────────────────────────
+
+  /**
+   * Every user has one Karta, the built-in setup bot. It starts on the engine most of their bots
+   * use, else free Workers AI; its role is code (`KARTA_ROLE`), so the stored one stays empty.
+   */
+  private ensureKarta(): void {
+    const [existing] = this.sql<{ id: number }>`SELECT id FROM bots WHERE kind = 'karta'`
+
+    if (existing) return
+
+    const usual = usualEngine(this.listBots())
+    const engineId = usual?.engineId ?? DEFAULT_ENGINE.id
+    const model = usual?.model ?? KARTA_FREE_MODEL
+
+    this.sql`INSERT INTO bots (name, role, avatar, engine_id, model, created_at, starter_prompts, kind)
+      VALUES (${KARTA_NAME}, '', ${KARTA_AVATAR}, ${engineId}, ${model}, ${Date.now()},
+        ${JSON.stringify(KARTA_STARTERS)}, 'karta')`
   }
 
   // ── Uploads ───────────────────────────────────────────────────────────
@@ -913,10 +937,13 @@ export class UserHub extends Agent<Env> {
       patch.model ??
       (engine && engine.id !== current.engineId ? engine.defaultModel : current.model)
 
+    // Karta keeps its name and look; its role lives in code.
+    const fixed = current.kind === "karta"
+
     this.sql`UPDATE bots SET
-      name = ${patch.name ?? current.name},
-      role = ${patch.role ?? current.role},
-      avatar = ${patch.avatar ?? current.avatar},
+      name = ${fixed ? current.name : (patch.name ?? current.name)},
+      role = ${fixed ? current.role : (patch.role ?? current.role)},
+      avatar = ${fixed ? current.avatar : (patch.avatar ?? current.avatar)},
       engine_id = ${engine?.id ?? current.engineId},
       model = ${model},
       runner_id = ${isUndefined(patch.runnerId) ? current.runnerId : patch.runnerId},
@@ -933,6 +960,8 @@ export class UserHub extends Agent<Env> {
   @callable()
   async deleteBot(input: DeleteBotInput): Promise<void> {
     const { botId } = DeleteBotInput.parse(input)
+
+    if (this.getBot(botId)?.kind === "karta") throw new Error("Karta cannot be deleted")
 
     const bot = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, botId))
 
@@ -1013,7 +1042,7 @@ export class UserHub extends Agent<Env> {
     const counts = new Map<string, { count: number; model: string }>()
 
     for (const bot of this.listBots()) {
-      if (bot.id === newBotId || !this.engineUsable(bot.engineId)) continue
+      if (bot.id === newBotId || bot.kind === "karta" || !this.engineUsable(bot.engineId)) continue
 
       const entry = counts.get(bot.engineId)
 
@@ -1114,7 +1143,7 @@ export class UserHub extends Agent<Env> {
     const publish = PublishTemplateInput.parse(input)
     const bot = this.getBot(publish.botId)
 
-    if (!bot) throw new Error("No such bot")
+    if (!bot || bot.kind === "karta") throw new Error("No such bot")
 
     const servers = this.getMcpServers().servers
     const serverNames = bot.mcpServerIds.flatMap((id) => {
@@ -1181,6 +1210,13 @@ export class UserHub extends Agent<Env> {
     )
 
     return bots.flatMap((bot) => this.inboxes.get(bot.id) ?? [])
+  }
+
+  /** The setup changed outside the browser (Karta): every open page refetches it. DO RPC only. */
+  announceSetupChange(): void {
+    const message: SetupChangedMessage = { type: "setup-changed" }
+
+    this.broadcast(JSON.stringify(message))
   }
 
   /** A bot's inbox changed (DO RPC from its BotAgent): store it and tell every open page. */
@@ -1257,7 +1293,9 @@ export class UserHub extends Agent<Env> {
 
   /** Replaces a room's members, in the given order; ids that are not this user's bots are dropped. */
   private setMembers(roomId: number, botIds: readonly number[]): void {
-    const owned = new Set(this.sql<{ id: number }>`SELECT id FROM bots`.map((row) => row.id))
+    const owned = new Set(
+      this.sql<{ id: number }>`SELECT id FROM bots WHERE kind = 'bot'`.map((row) => row.id),
+    )
 
     this.sql`DELETE FROM room_members WHERE room_id = ${roomId}`
 

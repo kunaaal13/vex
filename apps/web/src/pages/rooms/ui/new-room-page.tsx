@@ -9,6 +9,8 @@ import { RoomForm } from "./room-form"
 export function NewRoomPage() {
   const navigate = useNavigate()
   const { state, actions } = useHub()
+  // Karta sets things up; it does not join rooms.
+  const memberBots = state.bots?.filter((bot) => bot.kind === "bot") ?? []
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -19,7 +21,7 @@ export function NewRoomPage() {
             One chat with several bots. They read each other and hand over with @Name.
           </p>
         </header>
-        {state.bots?.length === 0 ? (
+        {memberBots.length === 0 ? (
           <SettingsEmptyState>
             A room needs at least one bot.{" "}
             <Link
@@ -33,7 +35,7 @@ export function NewRoomPage() {
         ) : (
           <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-card">
             <RoomForm
-              bots={state.bots ?? []}
+              bots={memberBots}
               initial={{ name: "", botIds: [] }}
               submitLabel="Create room"
               onSubmit={async (input) => {

@@ -26,6 +26,7 @@
     "@kriyabot/chat": "workspace:*",
     "@kriyabot/database": "workspace:*",
     "@kriyabot/engines": "workspace:*",
+    "@kriyabot/karta": "workspace:*",
     "@kriyabot/mcp": "workspace:*",
     "@kriyabot/notify": "workspace:*",
     "@kriyabot/protocol": "workspace:*",

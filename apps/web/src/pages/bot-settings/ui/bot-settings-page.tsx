@@ -26,6 +26,7 @@ import { FacePicker } from "@/shared/ui/face-picker"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { RoleField } from "@/shared/ui/role-field"
+import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 
 import { BotSkills } from "./bot-skills"
 import { EnginePicker } from "./engine-picker"
@@ -162,13 +163,20 @@ export function BotProfilePage({ botId }: { botId: number }) {
       title="Profile"
       description="How the bot looks and what it is told to be."
     >
-      {(bot) => (
-        <div className="grid gap-8">
-          <ProfileForm key={bot.id} bot={bot} />
-          <PublishTemplateCard bot={bot} />
-          <DangerZone bot={bot} />
-        </div>
-      )}
+      {(bot) =>
+        bot.kind === "karta" ? (
+          <SettingsEmptyState>
+            Karta's name, look and instructions are built in, so it always knows how to set up
+            Kriya. You can change the engine and model it runs on under Engine.
+          </SettingsEmptyState>
+        ) : (
+          <div className="grid gap-8">
+            <ProfileForm key={bot.id} bot={bot} />
+            <PublishTemplateCard bot={bot} />
+            <DangerZone bot={bot} />
+          </div>
+        )
+      }
     </Section>
   )
 }

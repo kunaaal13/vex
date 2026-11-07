@@ -1,6 +1,6 @@
 # Karta: the bot that sets up Kriya for you
 
-Status: design, not built. Replaces the parked "Super bot" in `docs/architecture.md`.
+Status: phase 1 built (2026-11-07): the Karta row and chat, `setup_overview`, `bot_details`, `bot_chat_read`, `bot_create`, `bot_update`, routines, `skill_create` and deletes, with plain-text approval cards. Rich plan cards and phases 2–5 are next. Replaces the parked "Super bot" in `docs/architecture.md`.
 
 Karta (कर्ता, "the doer") is a built-in bot every user has. It knows the user's whole setup and changes it by conversation: "I want a bot that tracks my plants and reminds me to water them" becomes a bot with a role, a skill, a routine and starter prompts, after one approval. Settings pages stay; Karta is the way people who never open them get the same result.
 

@@ -1,0 +1,103 @@
+import { describeSchedule } from "@kriyabot/routines/schedule"
+
+import { engineName } from "./snapshot"
+import { isKartaTool, type KartaRoutine, KartaInputs } from "./tools"
+
+/** Approval-card text for Karta's tools: what will change, in the user's words. Pure. */
+
+const routineLine = (routine: KartaRoutine) =>
+  `• ${routine.name}: ${describeSchedule(routine.schedule)}${routine.paused ? ", starts paused" : ", starts on"}\n  "${routine.prompt}"`
+
+const names = (label: string, items: readonly string[]) =>
+  items.length > 0 ? [`${label}: ${items.join(", ")}`] : []
+
+/** The card text for a Karta call; null for other tools or input that does not parse. */
+export function describeKartaCall(name: string, input: unknown): string | null {
+  if (!isKartaTool(name)) return null
+
+  switch (name) {
+    case "bot_create": {
+      const plan = KartaInputs.bot_create.safeParse(input)
+
+      if (!plan.success) return null
+
+      const { data } = plan
+
+      return [
+        `New bot: ${data.name}`,
+        `Runs on: ${data.engine ? engineName(data.engine) : "your usual engine"}${data.model ? ` (${data.model})` : ""}`,
+        ...names("Skills", data.skills),
+        ...names("Services", data.services),
+        ...(data.routines.length > 0 ? ["Routines:", ...data.routines.map(routineLine)] : []),
+        ...names("Starter prompts", data.starterPrompts),
+        "",
+        "Role:",
+        data.role,
+      ].join("\n")
+    }
+
+    case "bot_update": {
+      const patch = KartaInputs.bot_update.safeParse(input)
+
+      if (!patch.success) return null
+
+      const { data } = patch
+
+      return [
+        `Change ${data.bot}:`,
+        ...(data.name ? [`Name → ${data.name}`] : []),
+        ...(data.engine ? [`Runs on → ${engineName(data.engine)}`] : []),
+        ...(data.model ? [`Model → ${data.model}`] : []),
+        ...names("Add skills", data.addSkills),
+        ...names("Remove skills", data.removeSkills),
+        ...names("Switch on", data.addServices),
+        ...names("Switch off", data.removeServices),
+        ...(data.starterPrompts ? [`Starter prompts → ${data.starterPrompts.join(" · ")}`] : []),
+        ...(data.role ? ["", "New role:", data.role] : []),
+      ].join("\n")
+    }
+
+    case "routine_save": {
+      const routine = KartaInputs.routine_save.safeParse(input)
+
+      return routine.success ? `${routine.data.bot}'s routine\n${routineLine(routine.data)}` : null
+    }
+
+    case "routine_control": {
+      const call = KartaInputs.routine_control.safeParse(input)
+
+      if (!call.success) return null
+
+      const verb = { pause: "Pause", resume: "Resume", run: "Run now" }[call.data.action]
+
+      return `${verb}: ${call.data.bot}'s "${call.data.routine}"`
+    }
+
+    case "skill_create": {
+      const skill = KartaInputs.skill_create.safeParse(input)
+
+      if (!skill.success) return null
+
+      const to = skill.data.everyBot ? "every bot" : skill.data.bots.join(", ") || "no bot yet"
+
+      return `New skill for ${to}:\n\n${skill.data.markdown}`
+    }
+
+    case "bot_delete": {
+      const call = KartaInputs.bot_delete.safeParse(input)
+
+      return call.success
+        ? `Delete ${call.data.bot} with its chats, memory, routines and shared files. This cannot be undone.`
+        : null
+    }
+
+    case "routine_delete": {
+      const call = KartaInputs.routine_delete.safeParse(input)
+
+      return call.success ? `Delete ${call.data.bot}'s routine "${call.data.routine}".` : null
+    }
+
+    default:
+      return null
+  }
+}

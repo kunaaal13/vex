@@ -535,15 +535,15 @@ A routine is skipped while paused, or while its previous run is still going. Rou
 
 ## 14. Extension points
 
-| Want                   | Add                                                                                                                                                                                                                                           |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| New CLI engine         | an `engine_profiles` row plus its binary in the image                                                                                                                                                                                         |
-| New API provider       | an `engine_profiles` row (`protocol: ai-sdk`) plus a key                                                                                                                                                                                      |
-| Local runner (Mac/VPS) | built (§9 Local runner). Next: a packaged binary, more engines (Cursor).                                                                                                                                                                      |
-| Super bot (parked)     | one built-in bot that knows the whole setup and manages it for the user: creates and edits bots, routines, rooms, skills, MCP access and settings through management tools (each change on an approval card). Parked 2026-11-07; build later. |
-| Browser                | built-in tools via Browser Rendering                                                                                                                                                                                                          |
-| Voice                  | a `@kriyabot/voice` package for speech-to-text and text-to-speech; events unchanged                                                                                                                                                           |
-| Self-host              | a one-click deploy into the user's own Cloudflare account                                                                                                                                                                                     |
+| Want                   | Add                                                                                                                                                                                                                              |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| New CLI engine         | an `engine_profiles` row plus its binary in the image                                                                                                                                                                            |
+| New API provider       | an `engine_profiles` row (`protocol: ai-sdk`) plus a key                                                                                                                                                                         |
+| Local runner (Mac/VPS) | built (§9 Local runner). Next: a packaged binary, more engines (Cursor).                                                                                                                                                         |
+| Karta                  | the built-in setup bot (`bots.kind = 'karta'`, one per user, created by `UserHub.ensureKarta`); see `docs/karta.md`. Phase 1 built: management tools in `@kriyabot/karta`, run in its BotAgent through UserHub and BotAgent RPC. |
+| Browser                | built-in tools via Browser Rendering                                                                                                                                                                                             |
+| Voice                  | a `@kriyabot/voice` package for speech-to-text and text-to-speech; events unchanged                                                                                                                                              |
+| Self-host              | a one-click deploy into the user's own Cloudflare account                                                                                                                                                                        |
 
 ## 15. Layout
 
@@ -566,6 +566,7 @@ packages/                 one package per domain, one subpath export per file
   browser/                browser tools: tabs, page snapshots, screenshots
   rooms/                  who answers a room message, what each bot sees
   routines/               dueRoutines, watch checks
+  karta/                  Karta: role, management tools, setup notes, tool runs
   attachments/            chat attachments: allow-list, R2 store, loading for models, workspace paths
   shared/                 runtime-agnostic utilities (@kriyabot/shared/guards)
   templates/              bot templates: schema, built-in rows, publish snapshots, D1 store

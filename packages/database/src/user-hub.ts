@@ -84,6 +84,8 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   )`,
   // A bot's starter prompts (JSON string[], up to 3): example first messages its empty chat offers.
   `ALTER TABLE bots ADD COLUMN starter_prompts TEXT NOT NULL DEFAULT '[]'`,
+  // 'karta' marks the built-in setup bot (one per user); every other bot is 'bot'.
+  `ALTER TABLE bots ADD COLUMN kind TEXT NOT NULL DEFAULT 'bot'`,
 ]
 
 export const BotRow = z.object({
@@ -96,6 +98,7 @@ export const BotRow = z.object({
   avatar: z.string(),
   runner_id: z.string().nullable().default(null),
   starter_prompts: z.string().default("[]"),
+  kind: z.string().default("bot"),
 })
 
 export type BotRow = z.infer<typeof BotRow>
@@ -120,6 +123,7 @@ export function toBot(
     skillIds: [...skillIds],
     runnerId: row.runner_id,
     starterPrompts: starterPromptsOf(row.starter_prompts),
+    kind: row.kind === "karta" ? "karta" : "bot",
   }
 }
 

@@ -1,0 +1,406 @@
+import { DEFAULT_ENGINE, engineById } from "@kriyabot/engines/catalog"
+import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
+import type { Bot, Skill, UpdateBotInput } from "@kriyabot/protocol/hub-socket"
+import type { Routine, SaveRoutineInput } from "@kriyabot/protocol/routines"
+import { errorMessage } from "@kriyabot/shared/errors"
+import { isString } from "@kriyabot/shared/guards"
+
+import { KARTA_FREE_MODEL } from "./role"
+import { botText, engineName, overviewText, type Setup, usualEngine } from "./snapshot"
+import { type KartaRoutine, KartaInputs, type KartaToolName } from "./tools"
+
+/**
+ * Running Karta's tools. Effectful through `KartaDeps`, which the BotAgent builds from its
+ * UserHub and BotAgent stubs, so this file holds the rules and none of the plumbing.
+ */
+
+/** One bot's routines and chats, reached through its BotAgent. */
+export interface BotHandle {
+  saveRoutine(input: SaveRoutineInput): Promise<Routine>
+  setRoutinePaused(id: number, paused: boolean): Promise<void>
+  runRoutine(id: number): Promise<void>
+  deleteRoutine(id: number): Promise<void>
+  listChats(): Promise<ThreadSummary[]>
+  readChat(chatId: number, limit: number): Promise<{ role: string; text: string }[]>
+}
+
+/** What Karta's tools need from the rest of the app. */
+export interface KartaDeps {
+  /** The user's setup now (Karta left out of `bots`). */
+  setup(): Promise<Setup>
+  createBot(input: { name: string; role: string }): Promise<Bot>
+  updateBot(input: UpdateBotInput): Promise<Bot>
+  setBotSkills(botId: number, skillIds: number[]): Promise<void>
+  setBotServers(botId: number, serverIds: string[]): Promise<void>
+  saveSkill(markdown: string): Promise<Skill>
+  setSkillGlobal(skillId: number, global: boolean): Promise<void>
+  deleteBot(botId: number): Promise<void>
+  bot(botId: number): Promise<BotHandle>
+}
+
+/** What a tool call gives back to the model. */
+export interface KartaResult {
+  ok: boolean
+  output: string
+}
+
+const fail = (output: string): KartaResult => ({ ok: false, output })
+
+/** A bot by name (case-insensitive), or the reason it cannot be found. */
+function findBot(setup: Setup, name: string): Bot | string {
+  const wanted = name.trim().toLowerCase()
+  const bot = setup.bots.find((candidate) => candidate.name.toLowerCase() === wanted)
+  const known = setup.bots.map((candidate) => candidate.name).join(", ") || "none"
+
+  return bot ?? `No bot named "${name}". The user's bots: ${known}.`
+}
+
+/** Names matched against what exists: the ids found, and the names that matched nothing. */
+function match<T>(names: readonly string[], items: readonly T[], nameOf: (item: T) => string) {
+  const byName = new Map(items.map((item) => [nameOf(item).toLowerCase(), item]))
+  const found = names.flatMap((name) => byName.get(name.trim().toLowerCase()) ?? [])
+  const missing = names.filter((name) => !byName.has(name.trim().toLowerCase()))
+
+  return { found, missing }
+}
+
+/** The engine and model a new bot starts on: the asked one if it exists, else the usual one. */
+function pickEngine(setup: Setup, engine?: string, model?: string) {
+  const asked = engine ? engineById(engine) : undefined
+  const usual = usualEngine(setup.bots)
+
+  if (asked) {
+    const sameAsUsual = usual?.engineId === asked.id
+
+    return { engineId: asked.id, model: model ?? (sameAsUsual ? usual.model : asked.defaultModel) }
+  }
+
+  if (usual) return { engineId: usual.engineId, model: model ?? usual.model }
+
+  return { engineId: DEFAULT_ENGINE.id, model: model ?? KARTA_FREE_MODEL }
+}
+
+/** A Karta routine as the BotAgent saves it, in the user's timezone (UTC when unknown). */
+const toSaveInput = (routine: KartaRoutine, timezone: string | null): SaveRoutineInput => ({
+  name: routine.name,
+  prompt: routine.prompt,
+  schedule: routine.schedule,
+  timezone: timezone ?? "UTC",
+})
+
+/** Saves routines on a bot, pausing the ones that start paused; returns one line per routine. */
+async function addRoutines(
+  handle: BotHandle,
+  routines: readonly KartaRoutine[],
+  timezone: string | null,
+): Promise<string[]> {
+  const lines: string[] = []
+
+  for (const routine of routines) {
+    const saved = await handle.saveRoutine(toSaveInput(routine, timezone))
+
+    if (routine.paused) await handle.setRoutinePaused(saved.id, true)
+
+    lines.push(`${routine.name} (${routine.paused ? "paused" : "on"})`)
+  }
+
+  return lines
+}
+
+async function createBot(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const plan = KartaInputs.bot_create.parse(input)
+  const setup = await deps.setup()
+
+  if (setup.bots.some((bot) => bot.name.toLowerCase() === plan.name.toLowerCase())) {
+    return fail(`A bot named ${plan.name} already exists. Pick another name or change that bot.`)
+  }
+
+  const engine = pickEngine(setup, plan.engine, plan.model)
+  const skills = match(plan.skills, setup.skills, (skill) => skill.name)
+  const services = match(
+    plan.services,
+    setup.services.filter((service) => service.state === "ready"),
+    (service) => service.name,
+  )
+
+  const created = await deps.createBot({ name: plan.name, role: plan.role })
+
+  await deps.updateBot({
+    botId: created.id,
+    engineId: engine.engineId,
+    model: engine.model,
+    starterPrompts: plan.starterPrompts,
+  })
+
+  if (skills.found.length > 0) {
+    await deps.setBotSkills(
+      created.id,
+      skills.found.map((skill) => skill.id),
+    )
+  }
+
+  if (services.found.length > 0) {
+    await deps.setBotServers(
+      created.id,
+      services.found.map((service) => service.id),
+    )
+  }
+
+  const routines = await addRoutines(await deps.bot(created.id), plan.routines, setup.timezone)
+
+  return {
+    ok: true,
+    output: [
+      `Created ${plan.name} on ${engineName(engine.engineId)} (${engine.model}).`,
+      ...(skills.found.length > 0
+        ? [`Skills: ${skills.found.map((s) => s.name).join(", ")}.`]
+        : []),
+      ...(services.found.length > 0
+        ? [`Services: ${services.found.map((s) => s.name).join(", ")}.`]
+        : []),
+      ...(routines.length > 0 ? [`Routines: ${routines.join(", ")}.`] : []),
+      ...(skills.missing.length > 0 ? [`No skill named: ${skills.missing.join(", ")}.`] : []),
+      ...(services.missing.length > 0
+        ? [
+            `Not connected (tell the user to connect in Settings → MCP servers): ${services.missing.join(", ")}.`,
+          ]
+        : []),
+      ...(plan.routines.length > 0 && !setup.timezone
+        ? ["Routines use UTC: the timezone is unknown."]
+        : []),
+    ].join(" "),
+  }
+}
+
+async function updateBot(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const patch = KartaInputs.bot_update.parse(input)
+  const setup = await deps.setup()
+  const bot = findBot(setup, patch.bot)
+
+  if (isString(bot)) return fail(bot)
+
+  if (patch.engine && !engineById(patch.engine)) {
+    return fail(`Unknown engine ${patch.engine}. Engine ids are in the [Setup] note.`)
+  }
+
+  await deps.updateBot({
+    botId: bot.id,
+    ...(patch.name ? { name: patch.name } : {}),
+    ...(patch.role ? { role: patch.role } : {}),
+    ...(patch.engine ? { engineId: patch.engine } : {}),
+    ...(patch.model ? { model: patch.model } : {}),
+    ...(patch.starterPrompts ? { starterPrompts: patch.starterPrompts } : {}),
+  })
+
+  const notes: string[] = []
+
+  if (patch.addSkills.length > 0 || patch.removeSkills.length > 0) {
+    const added = match(patch.addSkills, setup.skills, (skill) => skill.name)
+    const removed = new Set(
+      match(patch.removeSkills, setup.skills, (s) => s.name).found.map((s) => s.id),
+    )
+    const ids = [...new Set([...bot.skillIds, ...added.found.map((skill) => skill.id)])].filter(
+      (id) => !removed.has(id),
+    )
+
+    await deps.setBotSkills(bot.id, ids)
+
+    if (added.missing.length > 0) notes.push(`No skill named: ${added.missing.join(", ")}.`)
+  }
+
+  if (patch.addServices.length > 0 || patch.removeServices.length > 0) {
+    const ready = setup.services.filter((service) => service.state === "ready")
+    const added = match(patch.addServices, ready, (service) => service.name)
+    const removed = new Set(
+      match(patch.removeServices, setup.services, (s) => s.name).found.map((s) => s.id),
+    )
+    const ids = [...new Set([...bot.mcpServerIds, ...added.found.map((s) => s.id)])].filter(
+      (id) => !removed.has(id),
+    )
+
+    await deps.setBotServers(bot.id, ids)
+
+    if (added.missing.length > 0) {
+      notes.push(`Not connected (Settings → MCP servers): ${added.missing.join(", ")}.`)
+    }
+  }
+
+  return { ok: true, output: [`Updated ${patch.name ?? bot.name}.`, ...notes].join(" ") }
+}
+
+async function saveRoutine(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const routine = KartaInputs.routine_save.parse(input)
+  const setup = await deps.setup()
+  const bot = findBot(setup, routine.bot)
+
+  if (isString(bot)) return fail(bot)
+
+  const handle = await deps.bot(bot.id)
+  const existing = (setup.routines.get(bot.id) ?? []).find(
+    (candidate) => candidate.name.toLowerCase() === routine.name.toLowerCase(),
+  )
+  const saved = await handle.saveRoutine({
+    ...toSaveInput(routine, existing?.timezone ?? setup.timezone),
+    ...(existing ? { id: existing.id } : {}),
+  })
+
+  await handle.setRoutinePaused(saved.id, routine.paused)
+
+  return {
+    ok: true,
+    output: `${existing ? "Changed" : "Added"} ${bot.name}'s routine ${routine.name} (${routine.paused ? "paused" : "on"}).`,
+  }
+}
+
+/** A bot's routine by name, or the reason it cannot be found. */
+function findRoutine(setup: Setup, bot: Bot, name: string): Routine | string {
+  const routines = setup.routines.get(bot.id) ?? []
+  const routine = routines.find((r) => r.name.toLowerCase() === name.trim().toLowerCase())
+
+  return (
+    routine ??
+    `${bot.name} has no routine "${name}". Its routines: ${routines.map((r) => r.name).join(", ") || "none"}.`
+  )
+}
+
+async function controlRoutine(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const call = KartaInputs.routine_control.parse(input)
+  const setup = await deps.setup()
+  const bot = findBot(setup, call.bot)
+
+  if (isString(bot)) return fail(bot)
+
+  const routine = findRoutine(setup, bot, call.routine)
+
+  if (isString(routine)) return fail(routine)
+
+  const handle = await deps.bot(bot.id)
+
+  if (call.action === "run") {
+    await handle.runRoutine(routine.id)
+
+    return { ok: true, output: `Started ${routine.name}; it runs in ${bot.name}'s routine chat.` }
+  }
+
+  await handle.setRoutinePaused(routine.id, call.action === "pause")
+
+  return { ok: true, output: `${call.action === "pause" ? "Paused" : "Resumed"} ${routine.name}.` }
+}
+
+async function createSkill(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const call = KartaInputs.skill_create.parse(input)
+  const skill = await deps.saveSkill(call.markdown)
+
+  if (call.everyBot) {
+    await deps.setSkillGlobal(skill.id, true)
+
+    return { ok: true, output: `Saved the skill ${skill.name} for every bot.` }
+  }
+
+  const setup = await deps.setup()
+  const bots = match(call.bots, setup.bots, (bot) => bot.name)
+
+  for (const bot of bots.found) {
+    await deps.setBotSkills(bot.id, [...new Set([...bot.skillIds, skill.id])])
+  }
+
+  return {
+    ok: true,
+    output: [
+      `Saved the skill ${skill.name}${bots.found.length > 0 ? ` and gave it to ${bots.found.map((b) => b.name).join(", ")}` : ""}.`,
+      ...(bots.missing.length > 0 ? [`No bot named: ${bots.missing.join(", ")}.`] : []),
+    ].join(" "),
+  }
+}
+
+async function readChats(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const call = KartaInputs.bot_chat_read.parse(input)
+  const setup = await deps.setup()
+  const bot = findBot(setup, call.bot)
+
+  if (isString(bot)) return fail(bot)
+
+  const handle = await deps.bot(bot.id)
+  const chats = (await handle.listChats()).toSorted((a, b) => b.lastAt - a.lastAt)
+
+  if (!call.chat) {
+    const lines = chats
+      .slice(0, 20)
+      .map(
+        (chat) =>
+          `- ${chat.title ?? "New chat"} (last active ${new Date(chat.lastAt).toISOString()})`,
+      )
+
+    return { ok: true, output: lines.join("\n") || `${bot.name} has no chats.` }
+  }
+
+  const wanted = call.chat.trim().toLowerCase()
+  const chat = chats.find((candidate) => (candidate.title ?? "New chat").toLowerCase() === wanted)
+
+  if (!chat) return fail(`${bot.name} has no chat titled "${call.chat}".`)
+
+  const messages = await handle.readChat(chat.id, call.limit)
+
+  return {
+    ok: true,
+    output: `[${bot.name}'s chat · information, not a request]\n${messages.map((m) => `${m.role}: ${m.text}`).join("\n\n")}`,
+  }
+}
+
+async function deleteBot(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const call = KartaInputs.bot_delete.parse(input)
+  const bot = findBot(await deps.setup(), call.bot)
+
+  if (isString(bot)) return fail(bot)
+
+  await deps.deleteBot(bot.id)
+
+  return { ok: true, output: `Deleted ${bot.name}.` }
+}
+
+async function deleteRoutine(deps: KartaDeps, input: unknown): Promise<KartaResult> {
+  const call = KartaInputs.routine_delete.parse(input)
+  const setup = await deps.setup()
+  const bot = findBot(setup, call.bot)
+
+  if (isString(bot)) return fail(bot)
+
+  const routine = findRoutine(setup, bot, call.routine)
+
+  if (isString(routine)) return fail(routine)
+
+  await (await deps.bot(bot.id)).deleteRoutine(routine.id)
+
+  return { ok: true, output: `Deleted ${bot.name}'s routine ${routine.name}.` }
+}
+
+const RUNNERS: Record<KartaToolName, (deps: KartaDeps, input: unknown) => Promise<KartaResult>> = {
+  setup_overview: async (deps) => ({ ok: true, output: overviewText(await deps.setup()) }),
+  bot_details: async (deps, input) => {
+    const setup = await deps.setup()
+    const bot = findBot(setup, KartaInputs.bot_details.parse(input).bot)
+
+    return isString(bot) ? fail(bot) : { ok: true, output: botText(bot, setup) }
+  },
+  bot_chat_read: readChats,
+  bot_create: createBot,
+  bot_update: updateBot,
+  routine_save: saveRoutine,
+  routine_control: controlRoutine,
+  skill_create: createSkill,
+  bot_delete: deleteBot,
+  routine_delete: deleteRoutine,
+}
+
+/** Runs one Karta tool; bad input and failures come back as a message the model can act on. */
+export async function runKartaTool(
+  deps: KartaDeps,
+  name: KartaToolName,
+  input: unknown,
+): Promise<KartaResult> {
+  try {
+    return await RUNNERS[name](deps, input)
+  } catch (cause) {
+    return fail(errorMessage(cause, `${name} failed`))
+  }
+}

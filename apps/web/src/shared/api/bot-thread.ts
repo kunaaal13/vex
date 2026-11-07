@@ -176,6 +176,7 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
           text,
           clientId: crypto.randomUUID(),
           attachments: [...attachments],
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         }
 
         await bot.call("send", [input])

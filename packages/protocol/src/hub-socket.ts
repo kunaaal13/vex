@@ -27,6 +27,8 @@ export const Bot = z.object({
   runnerId: z.string().nullable(),
   /** Example first messages the chat offers on an empty thread (set by a template; up to 3). */
   starterPrompts: z.array(z.string()),
+  /** `karta`: the built-in setup bot every user has (fixed name and look, cannot be deleted). */
+  kind: z.enum(["bot", "karta"]),
 })
 
 /** One MCP tool on one of the user's servers, as `Bot.toolsOff` lists it. */
@@ -332,3 +334,8 @@ export type SetBotSkillsInput = z.infer<typeof SetBotSkillsInput>
 export const SetUserMemoryInput = z.object({ body: z.string().max(20_000) })
 
 export type SetUserMemoryInput = z.infer<typeof SetUserMemoryInput>
+
+/** The hub tells open pages the setup changed elsewhere (Karta made a change): refetch it. */
+export const SetupChangedMessage = z.object({ type: z.literal("setup-changed") })
+
+export type SetupChangedMessage = z.infer<typeof SetupChangedMessage>

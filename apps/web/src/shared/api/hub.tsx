@@ -16,6 +16,7 @@ import type {
   SubscribePushInput,
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
+import { SetupChangedMessage } from "@kriyabot/protocol/hub-socket"
 import { type InboxItem, InboxMessage } from "@kriyabot/protocol/inbox"
 import type { CreateRoomInput, Room, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import type { RunnerSummary } from "@kriyabot/protocol/runner"
@@ -34,6 +35,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react"
 
@@ -108,15 +110,21 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
   const [inbox, setInbox] = useState<InboxItem[]>([])
   const [error, setError] = useState<string | null>(null)
 
+  // The hub's "setup changed" push calls the latest `refresh`, defined after the socket.
+  const refreshRef = useRef<() => Promise<void>>(async () => undefined)
+
   const hub = useAgent({
     agent: "user-hub",
     name: userId,
     // Bots push inbox changes through the hub; nothing polls.
     onMessage: (event: MessageEvent) => {
       try {
-        const message = InboxMessage.safeParse(JSON.parse(String(event.data)))
+        const data: unknown = JSON.parse(String(event.data))
+        const message = InboxMessage.safeParse(data)
 
         if (message.success) setInbox(message.data.items)
+
+        if (SetupChangedMessage.safeParse(data).success) void refreshRef.current()
       } catch {
         // Not JSON: an agents SDK frame this hook does not read.
       }
@@ -142,6 +150,10 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       setError(errorMessage(cause, "Could not load bots"))
     }
   }, [hub])
+
+  useEffect(() => {
+    refreshRef.current = refresh
+  }, [refresh])
 
   useEffect(() => {
     void hub.ready.then(refresh)
