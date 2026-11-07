@@ -2,32 +2,71 @@ import { RuleMode } from "@kriyabot/protocol/bot-socket"
 import { type Bot, mcpToolKey } from "@kriyabot/protocol/hub-socket"
 import { Link } from "@tanstack/react-router"
 import { useAgent } from "agents/react"
+import { cn } from "cn"
+import {
+  BookOpen,
+  Brain,
+  CalendarClock,
+  ChevronRight,
+  Download,
+  Globe,
+  type LucideIcon,
+  Search,
+} from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
+import { ServiceLogo } from "@/shared/ui/brand-logo"
+import { ExpandableText } from "@/shared/ui/expandable-text"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
+import {
+  SettingsCard,
+  SettingsEmptyState,
+  SettingsRow,
+  SettingsSection,
+} from "@/shared/ui/settings-panel"
+import { Switch } from "@/shared/ui/switch"
 
 type Rules = Record<string, RuleMode>
 
-const RULE_OPTIONS: { value: RuleMode | "default"; label: string }[] = [
-  { value: "default", label: "Reads run, changes ask" },
-  { value: "allow", label: "Always allow" },
-  { value: "ask", label: "Ask every time" },
-  { value: "block", label: "Block" },
+/** How a kind of tool call is gated, in the words the picker shows. */
+const RULE_OPTIONS: { value: RuleMode | "default"; label: string; detail: string }[] = [
+  {
+    value: "default",
+    label: "Ask before changes",
+    detail: "Reading runs on its own; anything that changes something waits for you.",
+  },
+  { value: "allow", label: "Allow everything", detail: "Never asks. Use for tools you trust." },
+  { value: "ask", label: "Ask every time", detail: "Every call waits for your OK." },
+  { value: "block", label: "Off", detail: "The bot cannot use these tools." },
 ]
 
 /** Built-in tool groups, by the rule key their tools share. */
-const BUILTIN_GROUPS: { actionClass: string; name: string; detail: string }[] = [
+const BUILTIN_GROUPS: { actionClass: string; name: string; detail: string; icon: LucideIcon }[] = [
   {
     actionClass: "browser",
     name: "Browser",
     detail: "Open, read and screenshot pages; click and type",
+    icon: Globe,
   },
-  { actionClass: "web", name: "Web fetch", detail: "Read public pages and APIs" },
-  { actionClass: "memory", name: "Memory", detail: "This bot's notes (MEMORY.md and files)" },
-  { actionClass: "skills", name: "Skills", detail: "Read and save skills" },
-  { actionClass: "routines", name: "Routine proposals", detail: "Set up routines it suggests" },
+  { actionClass: "web", name: "Web fetch", detail: "Read public pages and APIs", icon: Download },
+  {
+    actionClass: "memory",
+    name: "Memory",
+    detail: "This bot's notes (MEMORY.md and files)",
+    icon: Brain,
+  },
+  { actionClass: "skills", name: "Skills", detail: "Read and save skills", icon: BookOpen },
+  {
+    actionClass: "routines",
+    name: "Routine proposals",
+    detail: "Set up routines it suggests",
+    icon: CalendarClock,
+  },
 ]
+
+/** Tool lists longer than this get a filter box. */
+const FILTER_FROM = 8
 
 /** One rule picker: how calls with this rule key are gated. */
 function RuleSelect({
@@ -40,18 +79,114 @@ function RuleSelect({
   onChange: (value: string) => void
 }) {
   return (
-    <Select value={value ?? "default"} onValueChange={onChange}>
-      <SelectTrigger size="sm" aria-label={label} className="w-48">
+    <Select value={value ?? "default"} onValueChange={onChange} items={RULE_OPTIONS}>
+      <SelectTrigger size="sm" aria-label={label} className="w-44">
         <SelectValue />
       </SelectTrigger>
-      <SelectContent align="end">
+      <SelectContent align="end" className="w-72">
         {RULE_OPTIONS.map((option) => (
           <SelectItem key={option.value} value={option.value}>
-            {option.label}
+            <span className="grid gap-0.5 py-0.5">
+              <span>{option.label}</span>
+              <span className="text-xs text-muted-foreground">{option.detail}</span>
+            </span>
           </SelectItem>
         ))}
       </SelectContent>
     </Select>
+  )
+}
+
+/** An MCP server's tools, each on or off for this bot, filterable when there are many. */
+function ServerTools({
+  tools,
+  isOn,
+  onToggle,
+}: {
+  tools: readonly { name: string; description?: string | undefined }[]
+  isOn: (name: string) => boolean
+  onToggle: (name: string, on: boolean) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
+  const needle = query.trim().toLowerCase()
+  const shown = needle
+    ? tools.filter(
+        (tool) =>
+          tool.name.toLowerCase().includes(needle) ||
+          (tool.description ?? "").toLowerCase().includes(needle),
+      )
+    : tools
+  const onCount = tools.filter((tool) => isOn(tool.name)).length
+
+  return (
+    <div className="mt-2.5 ml-11 rounded-lg border border-border bg-background/40">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <ChevronRight
+          className={cn("size-3.5 transition-transform", open && "rotate-90")}
+          aria-hidden="true"
+        />
+        <span className="flex-1">Choose tools</span>
+        <span className="tabular-nums">
+          {onCount} of {tools.length} on
+        </span>
+      </button>
+      {open ? (
+        <div className="border-t border-border">
+          {tools.length > FILTER_FROM ? (
+            <div className="relative border-b border-border">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={`Filter ${tools.length} tools…`}
+                aria-label="Filter tools"
+                autoComplete="off"
+                className="h-9 w-full bg-transparent pr-3 pl-8 text-xs outline-none placeholder:text-muted-foreground/70"
+              />
+            </div>
+          ) : null}
+          <ul className="max-h-72 divide-y divide-border overflow-y-auto">
+            {shown.map((tool) => {
+              const on = isOn(tool.name)
+
+              return (
+                <li key={tool.name} className="flex items-start gap-3 px-3 py-2">
+                  <span className="grid min-w-0 flex-1 gap-0.5">
+                    <code className="truncate text-xs text-foreground" title={tool.name}>
+                      {tool.name}
+                    </code>
+                    {tool.description ? (
+                      <ExpandableText lines={1} className="text-xs text-muted-foreground">
+                        {tool.description}
+                      </ExpandableText>
+                    ) : null}
+                  </span>
+                  <Switch
+                    aria-label={`Allow ${tool.name}`}
+                    checked={on}
+                    onCheckedChange={(checked) => onToggle(tool.name, checked)}
+                  />
+                </li>
+              )
+            })}
+            {shown.length === 0 ? (
+              <li className="px-3 py-4 text-center text-xs text-muted-foreground">
+                No tool matches “{query}”.
+              </li>
+            ) : null}
+          </ul>
+        </div>
+      ) : null}
+    </div>
   )
 }
 
@@ -87,126 +222,110 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
   }
 
   return (
-    <div className="grid gap-5">
-      <section className="grid gap-3" aria-label="Built-in tools">
-        <p className="text-sm text-muted-foreground">
-          Built-in tools are always on. Choose how each kind is gated; "Always allow" from an
-          approval card shows up here.
-        </p>
-        <ul className="divide-y rounded-xl border">
-          {BUILTIN_GROUPS.map((group) => (
-            <li
-              key={group.actionClass}
-              className="flex flex-wrap items-center justify-between gap-3 p-3"
-            >
-              <span className="grid min-w-0">
-                <span className="text-sm font-medium">{group.name}</span>
-                <span className="text-xs text-muted-foreground">{group.detail}</span>
-              </span>
-              <RuleSelect
-                label={`${group.name} rule`}
-                value={rules[group.actionClass]}
-                onChange={(value) => void setMode(group.actionClass, value)}
+    <>
+      <SettingsSection title="Built-in tools">
+        <SettingsCard>
+          {BUILTIN_GROUPS.map((group) => {
+            const Icon = group.icon
+
+            return (
+              <SettingsRow
+                key={group.actionClass}
+                leading={<Icon aria-hidden="true" />}
+                title={group.name}
+                description={group.detail}
+                control={
+                  <RuleSelect
+                    label={`${group.name} rule`}
+                    value={rules[group.actionClass]}
+                    onChange={(value) => void setMode(group.actionClass, value)}
+                  />
+                }
               />
-            </li>
-          ))}
-        </ul>
-      </section>
-      {servers.length === 0 ? (
-        <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-          No MCP servers connected yet.{" "}
+            )
+          })}
+        </SettingsCard>
+        <p className="px-1 pt-1 text-xs text-muted-foreground">
+          Always on. &ldquo;Always allow&rdquo; on an approval card changes the rule here.
+        </p>
+      </SettingsSection>
+
+      <SettingsSection
+        title="MCP servers"
+        action={
           <Link
             to="/settings/mcp"
-            className="font-medium text-foreground underline underline-offset-4"
+            className="text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
-            Connect one in Settings
+            Manage servers
           </Link>
-          .
-        </p>
-      ) : (
-        <fieldset className="grid gap-3">
-          <legend className="sr-only">MCP servers this bot may use</legend>
-          <p className="text-sm text-muted-foreground">Turn on the MCP servers this bot may use.</p>
-          <ul className="divide-y rounded-xl border">
+        }
+      >
+        {servers.length === 0 ? (
+          <SettingsEmptyState>
+            No MCP servers connected.{" "}
+            <Link
+              to="/settings/mcp"
+              className="font-medium text-foreground underline underline-offset-4"
+            >
+              Connect one in Settings
+            </Link>
+            , then turn it on here.
+          </SettingsEmptyState>
+        ) : (
+          <SettingsCard>
             {servers.map((server) => {
               const enabled = bot.mcpServerIds.includes(server.id)
               const actionClass = `mcp:${server.name}`
+              const isOn = (name: string) => !bot.toolsOff.includes(mcpToolKey(server.id, name))
+              const toolsOn = server.tools.filter((tool) => isOn(tool.name)).length
+              const summary = enabled
+                ? `${toolsOn} of ${server.toolCount} tools on`
+                : `${server.toolCount} tools · off for this bot`
 
               return (
-                <li key={server.id} className="grid gap-3 p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <label className="flex min-w-0 cursor-pointer items-center gap-3">
-                      <input
-                        type="checkbox"
+                <SettingsRow
+                  key={server.id}
+                  leading={<ServiceLogo name={server.name} url={server.url} />}
+                  title={server.name}
+                  description={summary}
+                  control={
+                    <>
+                      {enabled ? (
+                        <RuleSelect
+                          label={`${server.name} rule`}
+                          value={rules[actionClass]}
+                          onChange={(value) => void setMode(actionClass, value)}
+                        />
+                      ) : null}
+                      <Switch
                         aria-label={`Let this bot use ${server.name}`}
-                        className="size-4 accent-primary"
                         checked={enabled}
-                        onChange={(event) => toggle(server.id, event.target.checked)}
+                        onCheckedChange={(checked) => toggle(server.id, checked)}
                       />
-                      <span className="grid min-w-0">
-                        <span className="truncate text-sm font-medium">{server.name}</span>
-                        <span className="text-xs text-muted-foreground">
-                          {enabled
-                            ? `${server.tools.filter((tool) => !bot.toolsOff.includes(mcpToolKey(server.id, tool.name))).length} of ${server.toolCount} tools on`
-                            : `${server.toolCount} tools`}
-                        </span>
-                      </span>
-                    </label>
-                    {enabled ? (
-                      <RuleSelect
-                        label={`${server.name} rule`}
-                        value={rules[actionClass]}
-                        onChange={(value) => void setMode(actionClass, value)}
-                      />
-                    ) : null}
-                  </div>
+                    </>
+                  }
+                >
                   {enabled && server.tools.length > 0 ? (
-                    <details className="group ml-7">
-                      <summary className="cursor-pointer text-xs text-muted-foreground select-none hover:text-foreground">
-                        Choose tools
-                      </summary>
-                      <ul className="mt-2 grid gap-1.5">
-                        {server.tools.map((tool) => {
-                          const on = !bot.toolsOff.includes(mcpToolKey(server.id, tool.name))
-
-                          return (
-                            <li key={tool.name}>
-                              <label className="flex cursor-pointer items-start gap-2.5 rounded-md px-1 py-1 hover:bg-muted/50">
-                                <input
-                                  type="checkbox"
-                                  aria-label={`Allow ${tool.name}`}
-                                  className="mt-0.5 size-3.5 accent-primary"
-                                  checked={on}
-                                  onChange={(event) =>
-                                    void actions.setBotTool({
-                                      botId: bot.id,
-                                      serverId: server.id,
-                                      toolName: tool.name,
-                                      enabled: event.target.checked,
-                                    })
-                                  }
-                                />
-                                <span className="grid min-w-0">
-                                  <code className="truncate text-xs">{tool.name}</code>
-                                  {tool.description ? (
-                                    <span className="line-clamp-2 text-xs text-muted-foreground">
-                                      {tool.description}
-                                    </span>
-                                  ) : null}
-                                </span>
-                              </label>
-                            </li>
-                          )
-                        })}
-                      </ul>
-                    </details>
+                    <ServerTools
+                      tools={server.tools}
+                      isOn={isOn}
+                      onToggle={(toolName, on) =>
+                        void actions.setBotTool({
+                          botId: bot.id,
+                          serverId: server.id,
+                          toolName,
+                          enabled: on,
+                        })
+                      }
+                    />
                   ) : null}
-                </li>
+                </SettingsRow>
               )
             })}
-          </ul>
-        </fieldset>
-      )}
-    </div>
+          </SettingsCard>
+        )}
+      </SettingsSection>
+    </>
   )
 }

@@ -11,6 +11,7 @@ import {
   type LucideIcon,
   MessageSquare,
   MessageSquarePlus,
+  Palette,
   Plug,
   Plus,
   Settings2,
@@ -20,6 +21,7 @@ import { useEffect } from "react"
 
 import { useBotThreads } from "@/shared/api/bot-threads"
 import { useHub } from "@/shared/api/hub"
+import { THEME_NAMES, THEMES, useTheme } from "@/shared/lib/theme"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import {
   Command,
@@ -92,6 +94,7 @@ export function CommandPalette({
 function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }) {
   const navigate = useNavigate()
   const { state } = useHub()
+  const { setTheme } = useTheme()
   const params = useParams({ strict: false })
   const currentBot = state.bots?.find((bot) => bot.id === Number(params.botId)) ?? null
 
@@ -145,6 +148,21 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
             <UsersRound aria-hidden="true" />
             New room
           </CommandItem>
+        </CommandGroup>
+        <CommandGroup heading="Theme">
+          {THEMES.map((theme) => (
+            <CommandItem
+              key={`theme-${theme}`}
+              value={`theme ${theme}`}
+              onSelect={() => {
+                setTheme(theme)
+                onDone()
+              }}
+            >
+              <Palette aria-hidden="true" />
+              Theme: {THEME_NAMES[theme]}
+            </CommandItem>
+          ))}
         </CommandGroup>
         <CommandGroup heading="Settings">
           {state.bots?.map((bot) => (

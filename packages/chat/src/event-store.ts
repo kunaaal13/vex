@@ -72,8 +72,8 @@ function applyToTable(storage: DurableObjectStorage, change: MessageChange): voi
       const m = change.message
 
       storage.sql.exec(
-        `INSERT INTO messages (thread_id, turn_id, role, text, status, first_seq, last_seq)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO messages (thread_id, turn_id, role, text, status, first_seq, last_seq, attachments)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         m.threadId,
         m.turnId,
         m.role,
@@ -81,6 +81,7 @@ function applyToTable(storage: DurableObjectStorage, change: MessageChange): voi
         m.status,
         m.firstSeq,
         m.lastSeq,
+        m.attachments?.length ? JSON.stringify(m.attachments) : null,
       )
 
       break

@@ -21,7 +21,7 @@ Chat logic shared by the BotAgent and the browser: how log events become chat bu
 
 | Event         | Change                                                                                 |
 | ------------- | -------------------------------------------------------------------------------------- |
-| `user_msg`    | open a `user` message, `done`                                                          |
+| `user_msg`    | open a `user` message, `done`, with the event's `attachments` refs                     |
 | `text`        | append to the turn's streaming assistant message, or open one                          |
 | `tool_start`  | close the streaming message as `done`, so text after the tool starts a new bubble      |
 | `done`        | close the streaming message as `done`                                                  |
@@ -30,4 +30,5 @@ Chat logic shared by the BotAgent and the browser: how log events become chat bu
 
 - The BotAgent applies each `MessageChange` to its `messages` table. The browser folds the same events with `reduce`, so both sides always agree.
 - A message's identity is its `firstSeq`.
+- `buildContext` carries a user message's `attachments` onto its `TurnMessage`; `transcriptForCli` names them (`[attached: a.pdf]`).
 - `buildContext` keeps only `done` messages plus earlier tool calls as `[tool name(input) → ok: output]` notes (input 300, output 600 characters), merges each run of one role into one message, keeps the last `CONTEXT_MESSAGES`, and returns `null` unless the thread ends on a user message.

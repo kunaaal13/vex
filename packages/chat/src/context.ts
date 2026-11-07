@@ -105,16 +105,37 @@ export function buildContext(
   const entries = [
     ...history
       .filter((message) => message.status === "done")
-      .map((message) => ({ seq: message.firstSeq, role: message.role, content: message.text })),
-    ...tools.map((note) => ({ seq: note.seq, role: "assistant" as const, content: note.text })),
+      .map((message) => ({
+        seq: message.firstSeq,
+        role: message.role,
+        content: message.text,
+        attachments: message.attachments ?? [],
+      })),
+    ...tools.map((note) => ({
+      seq: note.seq,
+      role: "assistant" as const,
+      content: note.text,
+      attachments: [],
+    })),
   ].toSorted((a, b) => a.seq - b.seq)
 
   // One message per run of the same role: a reply split by tool calls reads as one reply.
   const merged = entries.reduce<TurnMessage[]>((out, entry) => {
     const last = out.at(-1)
 
-    if (last?.role === entry.role) last.content = `${last.content}\n\n${entry.content}`
-    else out.push({ role: entry.role, content: entry.content })
+    if (last?.role === entry.role) {
+      last.content = [last.content, entry.content].filter(Boolean).join("\n\n")
+
+      if (entry.attachments.length > 0) {
+        last.attachments = [...(last.attachments ?? []), ...entry.attachments]
+      }
+    } else {
+      out.push({
+        role: entry.role,
+        content: entry.content,
+        ...(entry.attachments.length > 0 ? { attachments: entry.attachments } : {}),
+      })
+    }
 
     return out
   }, [])
@@ -136,6 +157,15 @@ export function buildContext(
   return { system, messages }
 }
 
+/** A message's text, with the names of any files the user attached to it. */
+function withFileNames(message: ChatMessage): string {
+  const names = (message.attachments ?? []).map((ref) => ref.name)
+
+  if (names.length === 0) return message.text
+
+  return [message.text, `[attached: ${names.join(", ")}]`].filter(Boolean).join(" ")
+}
+
 /**
  * The conversation so far as plain text, for a CLI agent that lost its own session (its container
  * restarted). Only finished messages, oldest first, excluding the message being answered.
@@ -149,7 +179,7 @@ export function transcriptForCli(
 
   return earlier
     .slice(-limit)
-    .map((message) => `${message.role === "user" ? "User" : "You"}: ${message.text}`)
+    .map((message) => `${message.role === "user" ? "User" : "You"}: ${withFileNames(message)}`)
     .join("\n\n")
 }
 

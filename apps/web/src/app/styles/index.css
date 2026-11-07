@@ -1,62 +1,291 @@
+/*
+ * Synara design tokens for Kriyabot (Tailwind v4).
+ *
+ * Drop-in replacement for the theme part of apps/web/src/app/styles/index.css.
+ * Values are Synara's default "synara" theme preset (contrast 0, opaque browser window),
+ * resolved from synara apps/web/src/theme/theme.logic.ts (buildThemeCssVariables) with the
+ * seed in apps/web/src/theme/theme.seed.generated.ts (accent #c74614 light / #f2612d dark,
+ * ink #0d0d0d / #fcfcfc, surface #ffffff / #111111). Static fallbacks, radius scale, type
+ * scale and motion come from synara apps/web/src/index.css.
+ *
+ * Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+ *
+ * Kriyabot compatibility decisions (Synara's own value in brackets where it differs):
+ *   --accent  = neutral hover fill, as shadcn components expect [Synara: orange tint, unused
+ *               by its components]. The orange tint lives on --accent-tint.
+ *   --input   = the border colour, because shadcn draws input borders with border-input
+ *               [Synara: opaque control fill]. The control fill lives on --control.
+ *   --sidebar = the rail-layout panel tone [Synara: same in light, #151515 vs #111111 in dark].
+ */
+
 @import "tailwindcss";
 @import "tw-animate-css";
+/* UI font: Geist; code font: JetBrains Mono (both SIL OFL 1.1). */
 @import "@fontsource-variable/geist";
+@import "@fontsource-variable/jetbrains-mono";
+/* Math in chat replies. bun add katex@^0.16.45 (MIT). */
+@import "katex/dist/katex.min.css";
+@import "../../shared/ui/chat-markdown.css";
 
-/* shadcn/ui neutral theme. Components read these tokens; dark mode follows the `.dark` class or the OS. */
+/*
+ * Dark mode follows the OS unless <html> carries `.light`, or is forced with `.dark`.
+ * One variant covers both, so `dark:` utilities and the tokens below always agree
+ * (today Kriyabot's tokens follow the OS while `dark:` utilities only follow `.dark`).
+ */
+@custom-variant dark {
+  &:where(.dark, .dark *) {
+    @slot;
+  }
 
-@custom-variant dark (&:where(.dark, .dark *));
-
-:root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not(.light), :root:not(.light) *) {
+      @slot;
+    }
+  }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
+:root {
+  color-scheme: light;
+
+  /* ── Shape ───────────────────────────────────────────── */
+  --radius: 0.625rem;
+  --radius-user-message: 1rem;
+  --composer-radius: 1.2rem;
+  /* Inset content block of the rail layout (sidebar panel + route body). */
+  --app-inset-radius: calc(var(--radius) * 1.3);
+  --app-inset-gap: 3px;
+  --app-inset-border-width: 0.5px;
+  --scroll-edge-fade-size: 1.5rem;
+
+  /* ── Layout ──────────────────────────────────────────── */
+  --app-rail-width: calc(3.25rem - 1px);
+  --app-sidebar-width: 16rem;
+  --app-header-height: 44px;
+  --app-chat-max-width: 46rem;
+  --app-density-row-height: 1.75rem;
+  --app-density-row-padding-y: 0.125rem;
+  --app-density-row-gap: 0.5rem;
+
+  /* ── Type ────────────────────────────────────────────── */
+  /* UI in Geist (the user's choice over Synara's system font); code in JetBrains Mono. */
+  --font-ui-family: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono-family:
+    "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", "SFMono-Regular", Consolas,
+    "Liberation Mono", Menlo, monospace;
+  /* Wordmark face. Load Cal Sans (SIL OFL 1.1) from Google Fonts only if the logo uses it. */
+  --font-display-family: "Cal Sans", var(--font-ui-family);
+  /* Synara's default 13px base (appSettings DEFAULT_CHAT_FONT_SIZE_PX) and its scale
+     (lib/appTypography.ts). Synara rewrites these at runtime from Settings; Kriyabot keeps
+     them static unless it adds a text-size setting. */
+  --app-font-size-ui: 13px;
+  --app-font-size-ui-lg: 14px;
+  --app-font-size-ui-sm: 12px;
+  --app-font-size-ui-xs: 11px;
+  --app-font-size-ui-2xs: 10px;
+  --app-font-size-ui-meta: 11px;
+  --app-font-size-ui-timestamp: 9px;
+  --app-font-size-chat: 13px;
+  --app-font-size-chat-code: 12px;
+  --app-font-size-chat-meta: 9px;
+  --app-font-size-chat-tiny: 9px;
+
+  /* ── Colour: shadcn names Kriyabot components read ───── */
+  --background: #ffffff;
+  --foreground: #0d0d0d;
+  --card: #ffffff;
+  --card-foreground: #0d0d0d;
+  --popover: #ffffff;
+  --popover-foreground: #0d0d0d;
+  --primary: #0d0d0d;
+  --primary-foreground: #ffffff;
+  --secondary: rgb(13 13 13 / 0.03);
+  --secondary-foreground: #0d0d0d;
+  --muted: rgb(13 13 13 / 0.04);
+  --muted-foreground: rgb(13 13 13 / 0.598);
+  --accent: rgb(13 13 13 / 0.03);
+  --accent-foreground: #0d0d0d;
+  --destructive: #e02e2a;
+  /* On-fill ink only: never use it as text on a tint or a plain surface. */
+  --destructive-foreground: #ffffff;
+  --border: rgb(13 13 13 / 0.069);
+  --input: rgb(13 13 13 / 0.069);
+  --ring: #c74614;
+
+  /* ── Colour: Synara extras ───────────────────────────── */
+  --brand: #c74614;
+  --accent-tint: #faefea;
+  --link: #c74614;
+  --control: #ffffff;
+  --border-light: rgb(13 13 13 / 0.06);
+  --border-heavy: rgb(13 13 13 / 0.059);
+  --hover: rgb(13 13 13 / 0.03);
+  --hover-strong: rgb(13 13 13 / 0.059);
+  --text-secondary: rgb(13 13 13 / 0.598);
+  --text-tertiary: rgb(13 13 13 / 0.398);
+  /* Darker than Synara's #00a240 / #d97706 so status text passes 4.5:1, on white and on its own tint. */
+  --success: #047a32;
+  --success-foreground: #ffffff;
+  --warning: #a14a04;
+  --warning-foreground: #ffffff;
+  /* Synara's preset points info at the brand accent, so info and links read orange. */
+  --info: #c74614;
+  --info-foreground: #c74614;
+  --skill: #751ed9;
+  --status-success: var(--success);
+  --status-failure: var(--destructive);
+  --status-open: #00a240;
+  --status-merged: var(--color-indigo-500);
+  --status-neutral: var(--color-zinc-500);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+
+  /* ── App chrome surfaces ─────────────────────────────── */
+  /* Window band behind the rail and the inset block. */
+  --app-shell: #f7f7f7;
+  /* Route body: chat column, settings page. */
+  --app-content: #ffffff;
+  --app-inset-border: rgb(0 0 0 / 0.1);
+  --app-inset-border-hover: rgb(0 0 0 / 0.2);
+  /* Internal hairlines (header bottoms, pane splits) sit lighter than --border. */
+  --app-surface-divider: color-mix(in srgb, var(--border) 60%, transparent);
+  --sidebar: #ffffff;
+  --sidebar-foreground: #0d0d0d;
+  --sidebar-primary: #0d0d0d;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: rgb(13 13 13 / 0.035);
+  --sidebar-accent-foreground: #0d0d0d;
+  --sidebar-selected: rgb(13 13 13 / 0.075);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+
+  /* ── Chat surfaces ───────────────────────────────────── */
+  --user-message: rgb(13 13 13 / 0.03);
+  --chat-code-surface: rgb(13 13 13 / 0.03);
+  --composer-surface: color-mix(in oklab, rgb(255 255 255 / 0.96) 90%, transparent);
+  --composer-focus-border: #ededed;
+  /* Raised chrome over the transcript (composer shell, docked panels). */
+  --surface-border-strength: 55%;
+  --surface-border: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--border-heavy) 95%, var(--foreground) 5%) var(--surface-border-strength),
+    transparent
+  );
+  /* Floating menus, popovers and tooltips: thin fill over a backdrop blur. */
+  --overlay-surface: color-mix(in srgb, var(--popover) 55%, transparent);
+
+  /* ── Shadows ─────────────────────────────────────────── */
+  --app-shadow-composer: 0 4px 18px -6px color-mix(in srgb, var(--foreground) 7%, transparent);
+  --app-shadow-dialog: 0 16px 50px -12px rgb(0 0 0 / 0.34);
+
+  @variant dark {
+    color-scheme: dark;
+
+    --background: #101010;
+    --foreground: #fcfcfc;
+    --card: #131313;
+    --card-foreground: #fcfcfc;
+    --popover: #171717;
+    --popover-foreground: #fcfcfc;
+    --primary: #fcfcfc;
+    --primary-foreground: #111111;
+    --secondary: rgb(252 252 252 / 0.026);
+    --secondary-foreground: #686868;
+    --muted: rgb(252 252 252 / 0.006);
+    --muted-foreground: rgb(252 252 252 / 0.58);
+    --accent: rgb(252 252 252 / 0.039);
+    --accent-foreground: #fcfcfc;
+    --destructive: #e02e2a;
+    --destructive-foreground: #111111;
+    --border: rgb(252 252 252 / 0.072);
+    --input: rgb(252 252 252 / 0.072);
+    --ring: rgb(245 128 86 / 0.63);
+
+    --brand: #f2612d;
+    --accent-tint: #230e06;
+    --link: #f58056;
+    --control: #171717;
+    --border-light: rgb(252 252 252 / 0.046);
+    --border-heavy: rgb(252 252 252 / 0.118);
+    --hover: rgb(252 252 252 / 0.039);
+    --hover-strong: rgb(252 252 252 / 0.029);
+    --text-secondary: rgb(252 252 252 / 0.58);
+    --text-tertiary: rgb(252 252 252 / 0.329);
+    --success: #00a240;
+    --success-foreground: #111111;
+    --warning: #f5b44a;
+    --warning-foreground: #111111;
+    --info: #f2612d;
+    --info-foreground: #f58056;
+    --skill: #b06dff;
+    /* Status tints step toward white so they do not read as heavy blocks on near-black. */
+    --status-success: color-mix(in srgb, var(--success) 72%, white);
+    --status-failure: color-mix(in srgb, var(--destructive) 72%, white);
+    --status-open: color-mix(in srgb, #00a240 72%, white);
+    --status-merged: color-mix(in srgb, var(--color-indigo-500) 72%, white);
+    --status-neutral: color-mix(in srgb, var(--color-zinc-500) 72%, white);
+
+    --app-shell: #1d1d1d;
+    --app-content: #111111;
+    --app-inset-border: rgb(255 255 255 / 0.09);
+    --app-inset-border-hover: rgb(255 255 255 / 0.18);
+    --sidebar: #151515;
+    --sidebar-foreground: #fcfcfc;
+    --sidebar-primary: #fcfcfc;
+    --sidebar-primary-foreground: #111111;
+    --sidebar-accent: rgb(252 252 252 / 0.035);
+    --sidebar-accent-foreground: #fcfcfc;
+    --sidebar-selected: rgb(252 252 252 / 0.08);
+
+    --user-message: rgb(252 252 252 / 0.026);
+    --chat-code-surface: rgb(252 252 252 / 0.026);
+    --composer-surface: #171717;
+    --composer-focus-border: #252525;
+    --surface-border: color-mix(in srgb, var(--border) var(--surface-border-strength), transparent);
+
+    --app-shadow-composer: 0 6px 24px -10px rgb(0 0 0 / 0.3);
+    --app-shadow-dialog: 0 16px 50px -12px rgb(0 0 0 / 0.7);
   }
 }
 
 @theme inline {
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  /* Fonts */
+  --font-sans: var(--font-ui-family);
+  --font-mono: var(--font-mono-family);
+  --font-display: var(--font-display-family);
+
+  /*
+   * Type scale. Synara names these text-ui / text-ui-sm / text-chat; Kriyabot's `cn` (the
+   * "cn" package, a fixed tailwind-merge) reads any unknown `text-*` as a COLOUR and drops it
+   * when a real colour follows (cn("text-ui text-foreground") === "text-foreground"). So the
+   * Synara steps get names cn already knows as sizes, and Tailwind's defaults stay as they are:
+   *   Synara        px   Kriyabot class
+   *   ui, chat      13   text-md      (new: body, chat prose, inputs, buttons)
+   *   ui-lg         14   text-sm      (Tailwind default, unchanged)
+   *   ui-sm         12   text-xs      (Tailwind default, unchanged; also chat-code)
+   *   ui-xs, meta   11   text-2xs     (new)
+   *   ui-2xs        10   text-3xs     (new)
+   *   timestamp      9   text-4xs     (new)
+   *   ui-xl         18   text-lg      (Tailwind default, unchanged)
+   * New steps carry no line-height, like Synara's: they inherit the parent's.
+   */
+  --text-md: var(--app-font-size-ui);
+  --text-2xs: var(--app-font-size-ui-xs);
+  --text-3xs: var(--app-font-size-ui-2xs);
+  --text-4xs: var(--app-font-size-ui-timestamp);
+
+  /* Radius: multiplicative scale (sm-xl equal Kriyabot's current px; 2xl-4xl differ). */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* shadcn colours */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -72,22 +301,193 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+
+  /* Synara extras */
+  --color-brand: var(--brand);
+  --color-accent-tint: var(--accent-tint);
+  --color-link: var(--link);
+  --color-control: var(--control);
+  --color-border-light: var(--border-light);
+  --color-border-heavy: var(--border-heavy);
+  --color-hover: var(--hover);
+  --color-hover-strong: var(--hover-strong);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-tertiary: var(--text-tertiary);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-skill: var(--skill);
+  --color-status-success: var(--status-success);
+  --color-status-failure: var(--status-failure);
+  --color-status-open: var(--status-open);
+  --color-status-merged: var(--status-merged);
+  --color-status-neutral: var(--status-neutral);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-app-shell: var(--app-shell);
+  --color-app-content: var(--app-content);
+  --color-app-inset-border: var(--app-inset-border);
+  --color-app-surface-divider: var(--app-surface-divider);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-selected: var(--sidebar-selected);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-user-message: var(--user-message);
+  --color-chat-code-surface: var(--chat-code-surface);
+  --color-composer-surface: var(--composer-surface);
+  --color-composer-focus-border: var(--composer-focus-border);
+  --color-surface-border: var(--surface-border);
+  --color-overlay-surface: var(--overlay-surface);
+
+  /* Shadows: shadow-composer, shadow-dialog */
+  --shadow-composer: var(--app-shadow-composer);
+  --shadow-dialog: var(--app-shadow-dialog);
+
+  /* Motion. ease-sheet: sidebar slide and seam fades (300ms). ease-emphasized: label
+     reveals (240ms). Everything else is 100-200ms ease-out / ease-in-out. */
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-skeleton: skeleton 2s -1s infinite linear;
+  /* Status spinners step at 50ms (20 fps) so many live rows share repaint frames. */
+  --animate-spin-stepped: spin-stepped 1.3s steps(26, end) infinite;
+  --animate-spin-stepped-slow: spin-stepped 2.6s steps(52, end) infinite;
+  --animate-pane-enter: pane-enter 140ms ease-out;
+  --animate-label-enter: label-enter 240ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  @keyframes skeleton {
+    to {
+      background-position: -200% 0;
+    }
+  }
+
+  @keyframes spin-stepped {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes pane-enter {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes label-enter {
+    from {
+      opacity: 0;
+      filter: blur(4px);
+      transform: translateY(3px);
+    }
+
+    to {
+      opacity: 1;
+      filter: blur(0);
+      transform: translateY(0);
+    }
+  }
+}
+
+/* Continuous ("squircle") corners where the browser supports corner-shape; plain
+   rounded corners elsewhere. Synara uses it on the composer, user bubbles and palettes. */
+@utility squircle {
+  @supports (corner-shape: squircle) {
+    corner-shape: squircle;
+  }
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
   }
 
   body {
-    @apply bg-background font-sans text-foreground antialiased;
+    @apply bg-app-shell font-sans text-foreground antialiased;
+    /* Synara keeps the system font's own tracking instead of tightening it. */
+    letter-spacing: normal;
+  }
+
+  pre,
+  code,
+  kbd {
+    font-family: var(--font-mono-family);
+  }
+
+  /* Synara turns every animation off for users who ask for less motion. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
-/* Browser autofill paints inputs light blue; keep them on the theme's colours. */
+/* Scrollbars float 2px off the track edge (synara index.css "Scrollbar styling"). */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: rgb(0 0 0 / 0.1);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(0 0 0 / 0.18);
+}
+
+:root:where(.dark) ::-webkit-scrollbar-thumb {
+  background-color: rgb(255 255 255 / 0.07);
+}
+
+:root:where(.dark) ::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(255 255 255 / 0.14);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) ::-webkit-scrollbar-thumb {
+    background-color: rgb(255 255 255 / 0.07);
+  }
+
+  :root:not(.light) ::-webkit-scrollbar-thumb:hover {
+    background-color: rgb(255 255 255 / 0.14);
+  }
+}
+
+/* Browser autofill paints inputs light blue; keep them on the theme's colours (Kriyabot). */
 input:-webkit-autofill,
 input:-webkit-autofill:hover,
 input:-webkit-autofill:focus {
@@ -95,4 +495,15 @@ input:-webkit-autofill:focus {
   caret-color: var(--foreground);
   box-shadow: 0 0 0 1000px var(--background) inset;
   transition: background-color 9999s ease-out 0s;
+}
+
+/* The Agent's screen while the bot works: a soft band sweeping down the frame. */
+@keyframes screen-sweep {
+  from {
+    background-position: 0 -60%;
+  }
+
+  to {
+    background-position: 0 160%;
+  }
 }

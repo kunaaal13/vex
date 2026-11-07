@@ -16,9 +16,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import { Empty, EmptyDescription } from "@/shared/ui/empty"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
-import { Textarea } from "@/shared/ui/textarea"
+import { MarkdownEditor } from "@/shared/ui/markdown-editor"
 
 /** The bot's main notes file, read into every prompt. */
 const MAIN_FILE = "MEMORY.md"
@@ -74,10 +75,12 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
   return (
     <div className="grid gap-3">
       {files?.length === 0 ? (
-        <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-          Nothing remembered yet. The bot writes notes here as it learns, or start {MAIN_FILE}{" "}
-          yourself.
-        </p>
+        <Empty>
+          <EmptyDescription>
+            Nothing remembered yet. The bot writes notes here as it learns, or start {MAIN_FILE}{" "}
+            yourself.
+          </EmptyDescription>
+        </Empty>
       ) : (
         <ul className="divide-y rounded-xl border">
           {files?.map((file) => (
@@ -192,12 +195,11 @@ function MemoryEditor({
               />
             </div>
           ) : null}
-          <Textarea
-            aria-label="Contents"
+          <MarkdownEditor
+            label={path.trim() || "New file"}
             value={body}
-            onChange={(event) => setBody(event.target.value)}
-            spellCheck={false}
-            className="h-[50svh] resize-none font-mono text-xs leading-relaxed"
+            onChange={setBody}
+            className="max-h-[60svh]"
           />
           {error ? (
             <p className="text-sm text-destructive" role="alert">
@@ -225,17 +227,17 @@ function MemoryGauge({ size }: { size: number }) {
 
   return (
     <div className="grid gap-1 pl-6">
-      <div className="h-1 overflow-hidden rounded-full bg-muted">
+      <div className="h-1 overflow-hidden rounded-full bg-secondary">
         <div
           className={cn(
             "h-full rounded-full bg-muted-foreground/50",
-            share >= 0.8 && "bg-amber-500",
+            share >= 0.8 && "bg-warning",
             share >= 1 && "bg-destructive",
           )}
           style={{ width: `${Math.round(share * 100)}%` }}
         />
       </div>
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-2xs text-muted-foreground">
         {size.toLocaleString()} of {MEMORY_CHAR_BUDGET.toLocaleString()} characters
         {share >= 0.8 ? ` · past this, the oldest entries move to ${ARCHIVE_FILE}` : ""}
       </p>

@@ -12,7 +12,7 @@
   "sortImports": true,
   "sortPackageJson": true,
   "sortTailwindcss": {
-    "stylesheet": "./apps/web/src/styles.css"
+    "stylesheet": "./apps/web/src/app/styles/index.css"
   },
   "ignorePatterns": [
     "**/routeTree.gen.ts",

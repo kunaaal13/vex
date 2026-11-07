@@ -1,12 +1,17 @@
-import { cn } from "cn"
-import * as React from "react"
+// Synara's textarea (synara apps/web/src/components/ui/textarea.tsx) as a single <textarea>.
+// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
 
-function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
+import { cn } from "cn"
+import type * as React from "react"
+
+/** Multi-line text field that grows with its content. */
+function Textarea({ className, autoComplete = "off", ...props }: React.ComponentProps<"textarea">) {
   return (
     <textarea
+      autoComplete={autoComplete}
       data-slot="textarea"
       className={cn(
-        "flex field-sizing-content min-h-16 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-base transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
+        "field-sizing-content flex min-h-17.5 w-full resize-none rounded-lg border border-border bg-background px-[calc(--spacing(3)-1px)] py-[calc(--spacing(1.5)-1px)] font-sans text-md text-foreground transition-colors outline-none placeholder:text-muted-foreground/72 focus-visible:border-foreground/30 disabled:cursor-not-allowed disabled:opacity-64 aria-invalid:border-destructive/36 focus-visible:aria-invalid:border-destructive/64 max-sm:min-h-20.5 dark:bg-control/32",
         className,
       )}
       {...props}

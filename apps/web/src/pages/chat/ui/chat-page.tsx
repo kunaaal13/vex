@@ -1,28 +1,40 @@
+import { attachmentSupport } from "@kriyabot/attachments/support"
 import type { ChatMessage } from "@kriyabot/chat/messages"
 import type { ToolCallView } from "@kriyabot/chat/tool-calls"
 import { engineById } from "@kriyabot/engines/catalog"
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { RunnerEngine } from "@kriyabot/protocol/runner"
 import { isQuietReply } from "@kriyabot/routines/watch"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
-import { ArrowUp, Settings2, Square } from "lucide-react"
-import { type FormEvent, type ReactNode, type KeyboardEvent, useState } from "react"
+import { ArrowUpRight, MessageSquareText, Settings2 } from "lucide-react"
+import { type FormEvent, type ReactNode, useCallback, useState } from "react"
 
+import {
+  AttachmentChip,
+  type Attachments,
+  MessageAttachments,
+  useAttachments,
+} from "@/features/attachments"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
 import { useHub } from "@/shared/api/hub"
 import type { SessionUser } from "@/shared/auth/session.functions"
 import { readDraft, saveDraft } from "@/shared/lib/drafts"
+import { PICKER_ENGINES } from "@/shared/lib/picker-engines"
 import { useStickToBottom } from "@/shared/lib/use-stick-to-bottom"
 import { Badge } from "@/shared/ui/badge"
 import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"
+import { EngineLogo } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
+import { Composer } from "@/shared/ui/composer"
 import { Delayed } from "@/shared/ui/delayed"
+import { ExpandableText } from "@/shared/ui/expandable-text"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
-import { Textarea } from "@/shared/ui/textarea"
+import { type ModelChoice, ModelPicker } from "@/shared/ui/model-picker"
 import {
   ApprovalCardView,
   PlanCard,
@@ -31,12 +43,13 @@ import {
   ToolRun,
   TurnTimer,
 } from "@/shared/ui/timeline-items"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ContextRing } from "./context-ring"
 import { QueuePanel } from "./queue-panel"
 import { QuoteSelection } from "./quote-selection"
-import { ThreadList, ThreadPicker } from "./thread-list"
+import { ChatSwitcher, NewChatButton } from "./thread-list"
 import { UsageLimitStrip } from "./usage-limit-strip"
 
 /** What the bot's face shows, read off the newest message. */
@@ -51,6 +64,113 @@ function activityOf(last: ChatMessage | undefined): BotActivity {
 /** "Codex (your ChatGPT plan…)" → "Codex": the header has room for the name only. */
 const engineName = (engineId: string) => engineById(engineId)?.label.split(" (")[0] ?? engineId
 
+/** `gpt-6.1-sol[low]` → name and effort; gateway ids drop their path; `default` reads as Default. */
+function splitModel(model: string): { name: string; effort: string | null } {
+  const match = /^(.*)\[([a-z-]+)\]$/.exec(model)
+  const bare = match?.[1] ?? model
+  const name = bare.split("/").at(-1) ?? bare
+
+  return { name: name === "default" ? "Default" : name, effort: match?.[2] ?? null }
+}
+
+/** The bot's engine and model in the header: its logo, the model, the effort. Opens engine settings. */
+function ModelChip({ botId, engineId, model }: { botId: number; engineId: string; model: string }) {
+  const { name, effort } = splitModel(model)
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Link
+            to="/bots/$botId/settings/engine"
+            params={{ botId }}
+            className="mr-1 hidden h-7 shrink-0 items-center gap-1.5 rounded-full border border-border bg-foreground/2 pr-1 pl-2 text-xs transition-colors hover:border-foreground/20 hover:bg-secondary md:inline-flex"
+          />
+        }
+      >
+        <EngineLogo engine={engineId} className="size-3.5" />
+        <span className="max-w-48 truncate font-medium">{name}</span>
+        {effort ? (
+          <span className="rounded-full bg-secondary px-1.5 py-0.5 text-3xs text-muted-foreground">
+            {effort}
+          </span>
+        ) : (
+          <span className="w-0.5" />
+        )}
+      </TooltipTrigger>
+      <TooltipContent>
+        {engineName(engineId)} · {model}. Change it in engine settings.
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** The composer's model pill: picking saves the bot's engine and model straight away. */
+function BotModelPicker({ bot }: { bot: Bot }) {
+  const { actions } = useHub()
+  const loadModels = useCallback((id: string) => actions.listModels(id), [actions])
+
+  function onChange(choice: ModelChoice) {
+    const onRunner = RunnerEngine.safeParse(choice.engineId).success
+
+    void actions.updateBot({
+      botId: bot.id,
+      engineId: choice.engineId,
+      model: choice.model,
+      runnerId: onRunner ? bot.runnerId : null,
+    })
+  }
+
+  return (
+    <ModelPicker
+      compact
+      engines={PICKER_ENGINES}
+      engineId={bot.engineId}
+      model={bot.model}
+      onChange={onChange}
+      loadModels={loadModels}
+    />
+  )
+}
+
+/** Files picked for the next message: a chip each (upload state, remove, retry), and any error. */
+function PendingFiles({ files }: { files: Attachments }) {
+  return (
+    <div className="grid gap-1.5">
+      {files.items.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {files.items.map((item) => (
+            <AttachmentChip
+              key={item.key}
+              name={item.name}
+              size={item.size}
+              mime={item.mime}
+              previewUrl={item.previewUrl}
+              status={item.status}
+              progress={item.progress}
+              error={item.error}
+              onRemove={() => files.remove(item.key)}
+              onRetry={() => files.retry(item.key)}
+            />
+          ))}
+        </div>
+      ) : null}
+      {files.error ? (
+        <p role="alert" className="flex items-center gap-2 text-xs text-destructive">
+          {files.error}
+          <button
+            type="button"
+            className="cursor-pointer text-muted-foreground underline underline-offset-2 hover:text-foreground"
+            onClick={files.dismissError}
+          >
+            Dismiss
+          </button>
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 /** Longer user messages (a routine's page excerpt, a pasted log) start folded. */
 const FOLD_CHARS = 600
 
@@ -60,15 +180,15 @@ function UserMessage({ message }: { message: ChatMessage }) {
 
   return (
     <div className="flex justify-end">
-      <div className="grid max-w-[80%] min-w-0 gap-1 rounded-2xl rounded-br-md bg-muted px-4 py-2.5">
-        <p
-          className={cn(
-            "text-sm whitespace-pre-wrap [overflow-wrap:anywhere]",
-            long && !open && "line-clamp-6",
-          )}
-        >
-          {message.text}
-        </p>
+      <div className="grid max-w-[80%] min-w-0 gap-1 rounded-(--radius-user-message) bg-user-message px-3.5 py-2.5 text-md squircle">
+        <MessageAttachments attachments={message.attachments} />
+        {message.text ? (
+          <Markdown
+            variant="user"
+            text={message.text}
+            className={cn("[overflow-wrap:anywhere]", long && !open && "line-clamp-6")}
+          />
+        ) : null}
         {long ? (
           <button
             type="button"
@@ -95,10 +215,7 @@ function BotMessage({ message, bot }: { message: ChatMessage; bot: Bot }) {
     <div className="flex gap-3">
       <BotAvatar avatar={bot.avatar} size={28} />
       <div className="min-w-0 flex-1 pt-1">
-        <Markdown text={message.text} />
-        {message.status === "streaming" ? (
-          <span className="inline-block h-4 w-1.5 animate-pulse rounded-sm bg-foreground/70 align-middle" />
-        ) : null}
+        <Markdown text={message.text} streaming={message.status === "streaming"} />
         {message.status === "error" ? (
           <Badge variant="destructive" className="mt-2">
             Reply failed
@@ -169,16 +286,40 @@ function activityLine({
   return messages.at(-1)?.status === "streaming" ? "writing…" : "thinking…"
 }
 
-function EmptyState({ bot }: { bot: Bot }) {
+/** A new chat: the bot, what it is for, and its starter prompts to fill the composer with. */
+function EmptyState({ bot, onPrompt }: { bot: Bot; onPrompt: (text: string) => void }) {
   return (
     <div className="grid flex-1 place-items-center p-8">
-      <div className="grid max-w-md justify-items-center gap-3 text-center">
+      <div className="grid w-full max-w-lg justify-items-center gap-3 text-center">
         <BotAvatar avatar={bot.avatar} size={80} />
         <h2 className="text-lg font-semibold">{bot.name}</h2>
-        <p className="line-clamp-4 text-sm text-muted-foreground">
+        <ExpandableText lines={3} className="text-md text-muted-foreground">
           {bot.role || "No role yet. Give it one in the bot's settings."}
-        </p>
-        <p className="text-xs text-muted-foreground">Send a message to start.</p>
+        </ExpandableText>
+        {bot.starterPrompts.length > 0 ? (
+          <div className="mt-3 grid w-full gap-2">
+            {bot.starterPrompts.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => onPrompt(prompt)}
+                className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-border bg-foreground/2 px-4 py-3 text-left text-md transition-colors hover:border-foreground/20 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <MessageSquareText
+                  className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground"
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1">{prompt}</span>
+                <ArrowUpRight
+                  className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
+                  aria-hidden="true"
+                />
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">Send a message to start.</p>
+        )}
       </div>
     </div>
   )
@@ -217,7 +358,6 @@ export function ChatPage({
 
   return (
     <div className="flex min-h-0 flex-1">
-      <ThreadList bot={bot} chats={chats} currentId={current?.id ?? null} />
       {current ? (
         <Conversation key={current.id} user={user} bot={bot} thread={current} chats={chats} />
       ) : (
@@ -263,6 +403,8 @@ function Conversation({
     context,
     turnTimes,
   } = useBotThread(user.id, botId, thread.id)
+  const support = attachmentSupport(bot.engineId, bot.model)
+  const files = useAttachments({ accept: support.accept })
   const draftKey = `bot:${botId}:${thread.id}`
   const [draft, setDraftText] = useState(() => readDraft(draftKey))
   const setDraft = (text: string) => {
@@ -333,13 +475,17 @@ function Conversation({
 
   async function submit() {
     const text = draft.trim()
+    const refs = files.refs
 
     // While a reply runs, the message queues and sends when the thread is free.
-    if (!text) return
+    if (!text && refs.length === 0) return
+
+    if (files.uploading) return
 
     setDraft("")
+    files.clear()
 
-    await send(text)
+    await send(text, refs)
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -348,59 +494,80 @@ function Conversation({
     void submit()
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault()
-
-      void submit()
-    }
-  }
-
   return (
-    <main className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-3 border-b px-4 py-3">
-        <BotAvatar
-          avatar={bot.avatar}
-          size={36}
-          activity={waiting ? "idle" : activityOf(messages.at(-1))}
-        />
-        <div className="grid min-w-0 flex-1">
-          <h1 className="truncate text-sm font-semibold">
-            {bot.name}
-            <span className="font-normal text-muted-foreground">
-              {" "}
-              · {thread.title ?? "New chat"}
-            </span>
-          </h1>
-          <p className="truncate text-xs text-muted-foreground">
-            {engineName(bot.engineId)} · {bot.model}
-            {busy ? (
-              <span key={activity} className="animate-in fade-in slide-in-from-bottom-1">
-                {" "}
-                · {activity}
-              </span>
-            ) : null}
-          </p>
+    <main className="relative flex min-h-0 flex-1 flex-col" {...files.dropProps}>
+      <input {...files.inputProps} />
+      {files.dragging ? (
+        <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-brand/60 bg-background/80 text-md font-medium backdrop-blur-sm">
+          Drop files to attach them
         </div>
-        <ThreadPicker bot={bot} chats={chats} currentId={thread.id} />
-        <Button asChild variant="ghost" size="sm">
-          <Link to="/bots/$botId/settings" params={{ botId }}>
-            <Settings2 aria-hidden="true" />
-            <span className="max-sm:sr-only">Edit bot</span>
+      ) : null}
+      <header className="flex h-(--app-header-height) shrink-0 items-center gap-1 px-3">
+        <nav aria-label="Chat" className="flex min-w-0 flex-1 items-center gap-1">
+          <Link
+            to="/bots/$botId/settings"
+            params={{ botId }}
+            className="flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-secondary"
+            title={`${bot.name}'s settings`}
+          >
+            <BotAvatar
+              avatar={bot.avatar}
+              size={24}
+              activity={waiting ? "idle" : activityOf(messages.at(-1))}
+            />
+            <h1 className="text-md font-semibold">{bot.name}</h1>
           </Link>
-        </Button>
+          <span aria-hidden="true" className="text-muted-foreground/40">
+            /
+          </span>
+          <ChatSwitcher bot={bot} chats={chats} current={thread} />
+          {busy ? (
+            <output
+              key={activity}
+              className="flex min-w-0 animate-in items-center gap-1.5 truncate pl-1 text-2xs text-muted-foreground fade-in"
+            >
+              <span
+                aria-hidden="true"
+                className="size-1.5 shrink-0 animate-pulse rounded-full bg-info"
+              />
+              <span className="truncate">{activity}</span>
+            </output>
+          ) : null}
+        </nav>
+        <ModelChip botId={botId} engineId={bot.engineId} model={bot.model} />
+        <NewChatButton bot={bot} chats={chats} />
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground"
+                render={
+                  <Link to="/bots/$botId/settings" params={{ botId }} aria-label="Bot settings" />
+                }
+              />
+            }
+          >
+            <Settings2 aria-hidden="true" />
+          </TooltipTrigger>
+          <TooltipContent>Bot settings</TooltipContent>
+        </Tooltip>
       </header>
 
       {messages.length === 0 ? (
-        <EmptyState bot={bot} />
+        <EmptyState bot={bot} onPrompt={setDraft} />
       ) : (
         <div className="relative flex min-h-0 flex-1 flex-col">
           <section
             ref={scroller}
-            className="relative flex-1 overflow-y-auto"
+            className="relative flex-1 overflow-y-auto mask-[linear-gradient(to_bottom,transparent,black_1.5rem)]"
             aria-label="Conversation"
           >
-            <div ref={content} className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-6">
+            <div
+              ref={content}
+              className="mx-auto grid w-full max-w-(--app-chat-max-width) gap-5 px-4 py-6"
+            >
               {shown.map((item) => item.node)}
               {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
             </div>
@@ -421,7 +588,10 @@ function Conversation({
       )}
 
       <div className="px-4 pb-4">
-        <form className="mx-auto grid w-full max-w-3xl gap-1.5" onSubmit={onSubmit}>
+        <form
+          className="mx-auto grid w-full max-w-(--app-chat-max-width) gap-1.5"
+          onSubmit={onSubmit}
+        >
           {error ? (
             <p className="text-sm text-destructive" role="alert">
               {error}
@@ -441,51 +611,28 @@ function Conversation({
               onRemove={(id) => void unqueue(id)}
               onResume={() => void resumeQueue()}
             />
-            <div
-              className={cn(
-                "flex items-end gap-2 rounded-2xl border bg-background p-2 shadow-sm focus-within:ring-2 focus-within:ring-ring/40",
-                (queue.items.length > 0 || limit !== null) && "rounded-t-none",
-              )}
+            <Composer
+              value={draft}
+              onChange={setDraft}
+              onSubmit={() => void submit()}
+              label={`Message ${bot.name}`}
+              placeholder={busy ? `Queue a message for ${bot.name}…` : `Message ${bot.name}…`}
+              canSend={(draft.trim().length > 0 || files.refs.length > 0) && !files.uploading}
+              attach={{
+                onClick: files.openPicker,
+                disabled: support.reason !== null,
+                tooltip: support.reason ?? support.hint ?? "Attach files",
+              }}
+              onPaste={files.onPaste}
+              above={files.items.length > 0 || files.error ? <PendingFiles files={files} /> : null}
+              sendLabel={busy ? "Queue" : "Send"}
+              onStop={busy ? () => void stop() : undefined}
+              className={cn((queue.items.length > 0 || limit !== null) && "rounded-t-none")}
             >
-              <Textarea
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={onKeyDown}
-                placeholder={busy ? `Queue a message for ${bot.name}…` : `Message ${bot.name}…`}
-                aria-label={`Message ${bot.name}`}
-                rows={1}
-                className="max-h-48 min-h-9 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
-              />
+              <BotModelPicker bot={bot} />
               <ContextRing context={context} />
-              {busy ? (
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="outline"
-                  className="shrink-0 rounded-full"
-                  aria-label="Stop"
-                  title="Stop the reply"
-                  onClick={() => void stop()}
-                >
-                  <Square className="fill-current" aria-hidden="true" />
-                </Button>
-              ) : null}
-              <Button
-                type="submit"
-                size="icon"
-                className="shrink-0 rounded-full"
-                aria-label={busy ? "Queue" : "Send"}
-                disabled={!draft.trim()}
-              >
-                <ArrowUp aria-hidden="true" />
-              </Button>
-            </div>
+            </Composer>
           </div>
-          <p className="text-center text-[11px] text-muted-foreground">
-            {busy
-              ? "Enter queues it for after this reply · Stop ends the reply"
-              : "Enter to send · Shift + Enter for a new line"}
-          </p>
         </form>
       </div>
     </main>

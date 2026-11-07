@@ -1,92 +1,402 @@
-import { isString } from "@kriyabot/shared/guards"
+// Chat markdown in Synara's style: compact headings, tinted inline code, fenced code blocks
+// with a language label, wrap toggle, copy button and Shiki highlighting, GFM tables and task
+// lists, GitHub alerts, KaTeX math, and streaming-safe parsing (settled blocks are parsed once).
+// After synara apps/web/src/components/ChatMarkdown.tsx, without its workspace-file chips,
+// find-in-chat and composer chips. Styles live in ./chat-markdown.css.
+// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+
+// KaTeX's stylesheet is imported once in app/styles/index.css (tokens.css).
+import { hasKey, isArray, isNil, isNull, isObject, isString } from "@kriyabot/shared/guards"
 import { cn } from "cn"
-import ReactMarkdown, { type Components } from "react-markdown"
+import {
+  CheckIcon,
+  CopyIcon,
+  InfoIcon,
+  LightbulbIcon,
+  type LucideIcon,
+  OctagonAlertIcon,
+  TriangleAlertIcon,
+  WrapTextIcon,
+} from "lucide-react"
+import {
+  createContext,
+  Fragment,
+  isValidElement,
+  memo,
+  type ReactNode,
+  Suspense,
+  use,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
+import ReactMarkdown, { type Components, type Options } from "react-markdown"
+import rehypeKatex from "rehype-katex"
+import remarkBreaks from "remark-breaks"
 import remarkGfm from "remark-gfm"
+import remarkMath from "remark-math"
+
+import { isBareLink, isExternalHttp } from "@/shared/lib/link-chips"
+import {
+  markdownUrlTransform,
+  protectLiteralMarkdownDollars,
+  rehypeRestoreLiteralDollars,
+} from "@/shared/lib/markdown-dollars"
+import { repairMarkdownTableDelimiters } from "@/shared/lib/markdown-table-repair"
+import { type GithubAlertKind, remarkGithubAlerts } from "@/shared/lib/remark-github-alerts"
+import { remarkHtmlBreaks } from "@/shared/lib/remark-html-breaks"
+import {
+  type StreamingMarkdownBlock,
+  useStreamingMarkdownChildren,
+} from "@/shared/lib/streaming-markdown-blocks"
+import {
+  highlighterFor,
+  highlightToHtml,
+  MAX_HIGHLIGHT_CHARS,
+  streamingHighlightIntervalMs,
+} from "@/shared/lib/syntax-highlight"
+import { useThrottledValue } from "@/shared/lib/use-throttled-value"
+import { Button } from "@/shared/ui/button"
 
 import { ZoomableImage } from "./image-viewer"
+import { EXTERNAL_LINK_CLASS, InlineLinkChip, LinkIcon } from "./link-chip"
 
-/**
- * Every element styled with the theme's own tokens, so replies read the same in light and dark.
- * Wide tables and code scroll inside the message; links open in a new tab.
- */
-const COMPONENTS: Components = {
-  p: ({ node: _node, ...props }) => <p className="my-2 first:mt-0 last:mb-0" {...props} />,
-  strong: ({ node: _node, ...props }) => <strong className="font-semibold" {...props} />,
-  img: ({ src, alt }) => (isString(src) ? <ZoomableImage src={src} alt={alt ?? ""} /> : null),
-  a: ({ node: _node, children, ...props }) => (
-    <a
-      className="font-medium underline underline-offset-4 hover:opacity-80"
-      target="_blank"
-      rel="noreferrer"
-      {...props}
-    >
-      {children}
-    </a>
-  ),
-  ul: ({ node: _node, ...props }) => <ul className="my-2 list-disc space-y-1 pl-5" {...props} />,
-  ol: ({ node: _node, ...props }) => <ol className="my-2 list-decimal space-y-1 pl-5" {...props} />,
-  li: ({ node: _node, ...props }) => (
-    <li className="pl-1 marker:text-muted-foreground" {...props} />
-  ),
-  h1: ({ node: _node, children, ...props }) => (
-    <h3 className="mt-4 mb-2 text-base font-semibold" {...props}>
-      {children}
-    </h3>
-  ),
-  h2: ({ node: _node, children, ...props }) => (
-    <h3 className="mt-4 mb-2 text-base font-semibold" {...props}>
-      {children}
-    </h3>
-  ),
-  h3: ({ node: _node, children, ...props }) => (
-    <h4 className="mt-3 mb-1.5 font-semibold" {...props}>
-      {children}
-    </h4>
-  ),
-  h4: ({ node: _node, children, ...props }) => (
-    <h4 className="mt-3 mb-1.5 font-semibold" {...props}>
-      {children}
-    </h4>
-  ),
-  blockquote: ({ node: _node, ...props }) => (
-    <blockquote className="my-2 border-l-2 pl-3 text-muted-foreground" {...props} />
-  ),
-  hr: () => <hr className="my-4 border-border" />,
-  code: ({ node: _node, className, ...props }) =>
-    className ? (
-      <code className={cn(className, "font-mono text-xs")} {...props} />
-    ) : (
-      <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.85em]" {...props} />
-    ),
-  pre: ({ node: _node, ...props }) => (
-    <pre
-      className="my-3 overflow-x-auto rounded-lg border bg-muted p-3 text-xs leading-relaxed"
-      {...props}
-    />
-  ),
-  table: ({ node: _node, ...props }) => (
-    <div className="my-3 overflow-x-auto rounded-lg border">
-      <table className="w-full border-collapse text-left text-sm" {...props} />
-    </div>
-  ),
-  thead: ({ node: _node, ...props }) => <thead className="bg-muted/60" {...props} />,
-  th: ({ node: _node, ...props }) => (
-    <th className="border-b px-3 py-2 text-xs font-medium text-muted-foreground" {...props} />
-  ),
-  td: ({ node: _node, ...props }) => (
-    <td className="border-b px-3 py-2 align-top [tr:last-child>&]:border-b-0" {...props} />
-  ),
+type RemarkPlugins = NonNullable<Options["remarkPlugins"]>
+type RehypePlugins = NonNullable<Options["rehypePlugins"]>
+
+// Single-dollar math is on; protectLiteralMarkdownDollars keeps prices ("$5 to $10") literal
+// before parsing, and rehypeRestoreLiteralDollars puts them back after KaTeX.
+const REMARK_PLUGINS: RemarkPlugins = [
+  remarkGfm,
+  [remarkMath, { singleDollarTextMath: true }],
+  remarkGithubAlerts,
+  remarkHtmlBreaks,
+]
+const REHYPE_PLUGINS: RehypePlugins = [
+  [rehypeKatex, { output: "htmlAndMathml", strict: false, throwOnError: false }],
+  rehypeRestoreLiteralDollars,
+]
+
+// What people type is casual, not authored markdown: single newlines break, and there is no math.
+const USER_REMARK_PLUGINS: RemarkPlugins = [remarkGfm, remarkBreaks, remarkHtmlBreaks]
+
+const ALERTS: Record<GithubAlertKind, { title: string; icon: LucideIcon }> = {
+  note: { title: "Note", icon: InfoIcon },
+  tip: { title: "Tip", icon: LightbulbIcon },
+  important: { title: "Important", icon: InfoIcon },
+  warning: { title: "Warning", icon: TriangleAlertIcon },
+  caution: { title: "Caution", icon: OctagonAlertIcon },
 }
 
-const PLUGINS = [remarkGfm]
+const LANGUAGE_CLASS = /(?:^|\s)language-(\S+)/
 
-/** A model's reply as GitHub-flavoured markdown. Raw HTML in the text is not rendered. */
-export function Markdown({ text }: { text: string }) {
+// Whether the reply is still streaming; code blocks throttle their re-highlighting then.
+const StreamingContext = createContext(false)
+
+function isAlertKind(value: unknown): value is GithubAlertKind {
+  return isString(value) && hasKey(ALERTS, value)
+}
+
+// Plain text of a hast node.
+function hastText(node: unknown): string {
+  if (hasKey(node, "value") && isString(node.value)) {
+    return node.value
+  }
+
+  if (hasKey(node, "children") && isArray(node.children)) {
+    return node.children.map(hastText).join("")
+  }
+
+  return ""
+}
+
+// The fenced code element inside a `pre`: its language and source text.
+function fencedCode(preNode: unknown): { language: string; code: string } | null {
+  const child =
+    hasKey(preNode, "children") && isArray(preNode.children) ? preNode.children[0] : undefined
+
+  if (!hasKey(child, "tagName") || child.tagName !== "code") {
+    return null
+  }
+
+  const properties =
+    hasKey(child, "properties") && isObject(child.properties) ? child.properties : {}
+  const classNames = isArray(properties.className) ? properties.className.join(" ") : ""
+  const language = LANGUAGE_CLASS.exec(classNames)?.[1] ?? "text"
+
+  return { language, code: hastText(child).replace(/\n$/, "") }
+}
+
+function CopyCodeButton({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false)
+  const timerRef = useRef<number | null>(null)
+
+  useEffect(
+    () => () => {
+      if (!isNull(timerRef.current)) {
+        window.clearTimeout(timerRef.current)
+      }
+    },
+    [],
+  )
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code)
+    } catch {
+      // Clipboard access denied: the button simply stays in its resting state.
+      return
+    }
+
+    setCopied(true)
+
+    if (!isNull(timerRef.current)) {
+      window.clearTimeout(timerRef.current)
+    }
+
+    timerRef.current = window.setTimeout(() => setCopied(false), 1200)
+  }
+
   return (
-    <div className="text-sm leading-relaxed break-words text-foreground">
-      <ReactMarkdown remarkPlugins={PLUGINS} components={COMPONENTS}>
-        {text}
-      </ReactMarkdown>
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      onClick={() => void copy()}
+      aria-label={copied ? "Copied" : "Copy code"}
+      title={copied ? "Copied" : "Copy code"}
+    >
+      {copied ? (
+        <CheckIcon aria-hidden="true" className="size-3" />
+      ) : (
+        <CopyIcon aria-hidden="true" className="size-3" />
+      )}
+    </Button>
+  )
+}
+
+function PlainCode({ code }: { code: string }) {
+  return (
+    <pre>
+      <code>{code}</code>
+    </pre>
+  )
+}
+
+function HighlightedCode({ code, language }: { code: string; language: string }) {
+  const streaming = use(StreamingContext)
+  const throttledCode = useThrottledValue(
+    code,
+    streaming,
+    streamingHighlightIntervalMs(code.length),
+  )
+  const loaded = use(highlighterFor(language))
+  // Shiki escapes the code; the HTML holds only its own <pre>/<span> markup.
+  const html = useMemo(
+    () => (isNull(loaded) ? null : { __html: highlightToHtml(loaded, throttledCode) }),
+    [loaded, throttledCode],
+  )
+
+  if (isNull(html)) {
+    return <PlainCode code={code} />
+  }
+
+  return <div dangerouslySetInnerHTML={html} />
+}
+
+function CodeBlock({ code, language }: { code: string; language: string }) {
+  const [wrap, setWrap] = useState(false)
+  const label = wrap ? "Turn off line wrap" : "Wrap long lines"
+  const plain = useMemo(() => <PlainCode code={code} />, [code])
+
+  return (
+    <div className="chat-markdown-codeblock" data-wrap={wrap}>
+      <div className="chat-markdown-codeblock__header">
+        <span className="chat-markdown-codeblock__lang">{language}</span>
+        <div className="chat-markdown-codeblock__actions">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            onClick={() => setWrap((value) => !value)}
+            aria-pressed={wrap}
+            aria-label={label}
+            title={label}
+          >
+            <WrapTextIcon aria-hidden="true" className="size-3" />
+          </Button>
+          <CopyCodeButton code={code} />
+        </div>
+      </div>
+      <div className="chat-markdown-codeblock__body">
+        {code.length > MAX_HIGHLIGHT_CHARS ? (
+          plain
+        ) : (
+          <Suspense fallback={plain}>
+            <HighlightedCode code={code} language={language} />
+          </Suspense>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// Module-level so React keeps each code block's wrap and copy state between renders.
+const COMPONENTS: Components = {
+  a: ({ node, href, children, ...props }) => {
+    if (!isExternalHttp(href)) {
+      return (
+        <a target="_blank" rel="noopener noreferrer" href={href} {...props}>
+          {children}
+        </a>
+      )
+    }
+
+    // A pasted or autolinked URL reads as a chip; an authored [label](url) keeps its label.
+    if (isBareLink(hastText(node), href)) return <InlineLinkChip url={href} />
+
+    return (
+      <a
+        {...props}
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={EXTERNAL_LINK_CLASS}
+      >
+        <LinkIcon url={href} />
+        {children}
+      </a>
+    )
+  },
+  // Task-list checkboxes show state; the reply is not a form.
+  input: ({ node: _node, type, checked }) =>
+    type === "checkbox" ? (
+      <input type="checkbox" checked={checked === true} disabled readOnly />
+    ) : null,
+  img: ({ src, alt }) => (isString(src) ? <ZoomableImage src={src} alt={alt ?? ""} /> : null),
+  pre: ({ node, children, ...props }) => {
+    const fenced = fencedCode(node)
+
+    if (isNull(fenced)) {
+      return <pre {...props}>{children}</pre>
+    }
+
+    return <CodeBlock code={fenced.code} language={fenced.language} />
+  },
+  table: ({ node: _node, ...props }) => (
+    <div className="table-scroll">
+      <table {...props} />
+    </div>
+  ),
+  blockquote: ({ node: _node, children, ...props }) => {
+    const kind: unknown = hasKey(props, "data-github-alert") ? props["data-github-alert"] : null
+
+    if (!isAlertKind(kind)) {
+      return <blockquote {...props}>{children}</blockquote>
+    }
+
+    const { title, icon: Icon } = ALERTS[kind]
+
+    return (
+      <blockquote {...props}>
+        <p className="markdown-alert-title">
+          <Icon aria-hidden="true" className="size-[1.1em] shrink-0" />
+          {title}
+        </p>
+        {children}
+      </blockquote>
+    )
+  },
+}
+
+function isNodeList(value: ReactNode): value is readonly ReactNode[] {
+  return isArray(value)
+}
+
+// One block's top-level elements. react-markdown's default export is synchronous and
+// hook-free, so calling it yields the same tree it renders as a component.
+function parseBlock(block: StreamingMarkdownBlock, options: Options): readonly ReactNode[] {
+  const root = ReactMarkdown({ ...options, children: block.text })
+
+  if (
+    isValidElement<{ children?: ReactNode }>(root) &&
+    root.type === Fragment &&
+    isNull(root.key)
+  ) {
+    const children = root.props.children
+
+    if (isNodeList(children)) {
+      return children
+    }
+
+    return isNil(children) ? [] : [children]
+  }
+
+  return isNull(root) ? [] : [root]
+}
+
+/** `assistant` is a model's authored markdown; `user` is what a person typed. */
+export type MarkdownVariant = "assistant" | "user"
+
+const PARSE_OPTIONS: Record<MarkdownVariant, Options> = {
+  assistant: {
+    remarkPlugins: REMARK_PLUGINS,
+    rehypePlugins: REHYPE_PLUGINS,
+    components: COMPONENTS,
+    urlTransform: markdownUrlTransform,
+  },
+  user: { remarkPlugins: USER_REMARK_PLUGINS, components: COMPONENTS },
+}
+
+const ParsedMarkdown = memo(function ParsedMarkdown({
+  text,
+  streaming,
+  variant,
+}: {
+  text: string
+  streaming: boolean
+  variant: MarkdownVariant
+}) {
+  const children = useStreamingMarkdownChildren(text, streaming, PARSE_OPTIONS[variant], parseBlock)
+
+  return <>{children}</>
+})
+
+/**
+ * A model's reply as GitHub-flavoured markdown with Synara's chat typography. Pass `streaming`
+ * while the reply is still arriving: settled blocks are then parsed once and only the growing
+ * tail re-parses per token. Raw HTML in the text is not rendered. `variant="user"` renders what a
+ * person typed: single newlines break and dollars are never math.
+ */
+export function Markdown({
+  text,
+  streaming = false,
+  variant = "assistant",
+  className,
+}: {
+  text: string
+  streaming?: boolean
+  variant?: MarkdownVariant
+  className?: string
+}) {
+  const repaired = useMemo(() => {
+    const tables = repairMarkdownTableDelimiters(text)
+
+    return variant === "assistant" ? protectLiteralMarkdownDollars(tables) : tables
+  }, [text, variant])
+  const deferred = useDeferredValue(repaired)
+  const rendered = streaming ? deferred : repaired
+
+  return (
+    <div
+      className={cn(
+        "chat-markdown w-full min-w-0 text-md leading-relaxed text-foreground",
+        className,
+      )}
+    >
+      <StreamingContext value={streaming}>
+        <ParsedMarkdown text={rendered} streaming={streaming} variant={variant} />
+      </StreamingContext>
     </div>
   )
 }

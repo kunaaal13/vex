@@ -1,0 +1,276 @@
+import { describeSchedule } from "@kriyabot/routines/schedule"
+import { errorMessage } from "@kriyabot/shared/errors"
+import type { InstallTemplateResult, TemplateListing } from "@kriyabot/templates/template-schema"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { CalendarClock, MessageSquareText, ScrollText } from "lucide-react"
+import { type ReactNode, useState } from "react"
+
+import { useHub } from "@/shared/api/hub"
+import { useAlert } from "@/shared/ui/alert"
+import { BotAvatar } from "@/shared/ui/bot-avatar"
+import { ServiceLogo } from "@/shared/ui/brand-logo"
+import { Button } from "@/shared/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/shared/ui/dialog"
+import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
+import { StatusChip } from "@/shared/ui/status-chip"
+
+/** The browser's IANA timezone, so a template's routines run on the user's clock. */
+function browserTimezone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone
+  } catch {
+    return undefined
+  }
+}
+
+/** A titled block inside the dialog. */
+function DetailSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <SettingsSection title={title} className="not-first:mt-4">
+      <SettingsCard>{children}</SettingsCard>
+    </SettingsSection>
+  )
+}
+
+/** What the template brings: skills, MCP servers, routines and starter prompts. */
+function TemplateDetails({ template }: { template: TemplateListing }) {
+  return (
+    <div className="grid">
+      <DetailSection title="What it can do">
+        {template.skillSummaries.map((skill) => (
+          <SettingsRow
+            key={skill.name}
+            leading={<ScrollText aria-hidden="true" className="text-skill" />}
+            title={skill.name}
+            description={skill.description}
+          />
+        ))}
+      </DetailSection>
+
+      {template.servers.length > 0 ? (
+        <DetailSection title="MCP servers it uses">
+          {template.servers.map((server) => (
+            <SettingsRow
+              key={server.id}
+              leading={<ServiceLogo name={server.id} url={server.url} />}
+              title={server.title}
+              control={
+                server.connected ? (
+                  <StatusChip tone="success">Connected</StatusChip>
+                ) : (
+                  <StatusChip tone="warning">Not connected</StatusChip>
+                )
+              }
+            />
+          ))}
+        </DetailSection>
+      ) : null}
+
+      {template.routines.length > 0 ? (
+        <DetailSection title="Routines it adds">
+          {template.routines.map((routine) => (
+            <SettingsRow
+              key={routine.name}
+              leading={<CalendarClock aria-hidden="true" />}
+              title={routine.name}
+              description={`${describeSchedule(routine.schedule)}, your time. Added paused: turn it on in the bot's settings.`}
+            />
+          ))}
+        </DetailSection>
+      ) : null}
+
+      {template.starterPrompts.length > 0 ? (
+        <DetailSection title="Try asking">
+          {template.starterPrompts.map((prompt) => (
+            <SettingsRow
+              key={prompt}
+              leading={<MessageSquareText aria-hidden="true" />}
+              title={<span className="font-normal">{prompt}</span>}
+            />
+          ))}
+        </DetailSection>
+      ) : null}
+    </div>
+  )
+}
+
+/** After an install that left something to do: the servers to connect. */
+function InstalledNotice({
+  result,
+  onOpenBot,
+}: {
+  result: InstallTemplateResult
+  onOpenBot: () => void
+}) {
+  const { bot, missingServers } = result
+  const serverNames = missingServers.map((server) => server.title).join(" and ")
+  const pronoun = missingServers.length === 1 ? "it" : "them"
+  const summary =
+    missingServers.length > 0
+      ? `Connect ${serverNames} so ${bot.name} can use ${pronoun}.`
+      : `${bot.name} is set up.`
+
+  return (
+    <div className="grid gap-4 overflow-y-auto p-5">
+      <DialogHeader className="items-center pe-0 text-center">
+        <BotAvatar avatar={bot.avatar} size={72} activity="speaking" />
+        <DialogTitle>{bot.name} is ready</DialogTitle>
+        <DialogDescription>{summary}</DialogDescription>
+      </DialogHeader>
+      {missingServers.length > 0 ? (
+        <SettingsCard>
+          {missingServers.map((server) => (
+            <SettingsRow
+              key={server.id}
+              leading={<ServiceLogo name={server.id} url={server.url} />}
+              title={server.title}
+              description={
+                server.auth === "token"
+                  ? "Needs a token: add it in the custom server form."
+                  : "Sign in once; then allow it in the bot's Tools settings."
+              }
+            />
+          ))}
+        </SettingsCard>
+      ) : null}
+      <DialogFooter>
+        {missingServers.length > 0 ? (
+          <Button variant="outline" render={<Link to="/settings/mcp" />}>
+            Connect MCP servers
+          </Button>
+        ) : null}
+        <Button onClick={onOpenBot}>Open {bot.name}</Button>
+      </DialogFooter>
+    </div>
+  )
+}
+
+/**
+ * A template's details with its Add button. Adding installs the bot and opens it, or first says
+ * what is left to connect. The creator of a published template can unpublish it here.
+ */
+export function TemplateDialog({
+  template,
+  onOpenChange,
+  onUnpublished,
+}: {
+  template: TemplateListing | null
+  onOpenChange: (open: boolean) => void
+  onUnpublished: () => void
+}) {
+  const navigate = useNavigate()
+  const alert = useAlert()
+  const { actions } = useHub()
+  const [adding, setAdding] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [result, setResult] = useState<InstallTemplateResult | null>(null)
+
+  function onOpenChangeAndReset(open: boolean) {
+    if (!open) {
+      setResult(null)
+      setError(null)
+    }
+
+    onOpenChange(open)
+  }
+
+  async function openBot(botId: number) {
+    onOpenChangeAndReset(false)
+    await navigate({ to: "/bots/$botId", params: { botId } })
+  }
+
+  async function onAdd(target: TemplateListing) {
+    setAdding(true)
+    setError(null)
+
+    try {
+      const installed = await actions.installTemplate(target.id, browserTimezone())
+      const needsMore = installed.missingServers.length > 0
+
+      setAdding(false)
+
+      if (needsMore) {
+        setResult(installed)
+
+        return
+      }
+
+      await openBot(installed.bot.id)
+    } catch (cause) {
+      setError(errorMessage(cause, "Could not add the bot"))
+      setAdding(false)
+    }
+  }
+
+  async function onUnpublish(target: TemplateListing) {
+    const confirmed = await alert.confirm({
+      title: `Unpublish ${target.name}?`,
+      description:
+        "It leaves the gallery for everyone. Bots people already added from it keep working.",
+      confirmLabel: "Unpublish",
+      destructive: true,
+    })
+
+    if (!confirmed) return
+
+    try {
+      await actions.unpublishTemplate(target.id)
+      onOpenChangeAndReset(false)
+      onUnpublished()
+    } catch (cause) {
+      setError(errorMessage(cause, "Could not unpublish the template"))
+    }
+  }
+
+  return (
+    <Dialog open={template !== null} onOpenChange={onOpenChangeAndReset}>
+      <DialogContent className="flex max-h-[min(40rem,calc(100dvh-6rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+        {template && result ? (
+          <InstalledNotice result={result} onOpenBot={() => void openBot(result.bot.id)} />
+        ) : null}
+        {template && !result ? (
+          <>
+            <DialogHeader className="shrink-0 flex-row items-center gap-4 border-b border-border-light p-5 pb-4">
+              <BotAvatar
+                avatar={template.avatar}
+                size={64}
+                activity={adding ? "thinking" : "idle"}
+              />
+              <div className="grid min-w-0 gap-1">
+                <DialogTitle>{template.name}</DialogTitle>
+                <p className="text-xs text-muted-foreground">
+                  {template.category} · by {template.creator}
+                </p>
+              </div>
+            </DialogHeader>
+            {/* Only the details scroll; the name and the Add button stay in view. */}
+            <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto px-5 py-4">
+              <DialogDescription className="whitespace-pre-line">
+                {template.description}
+              </DialogDescription>
+              <TemplateDetails template={template} />
+            </div>
+            <DialogFooter className="shrink-0 items-center border-t border-border-light px-5 py-3">
+              {error ? <p className="mr-auto text-md text-destructive">{error}</p> : null}
+              {template.mine ? (
+                <Button variant="destructive-outline" onClick={() => void onUnpublish(template)}>
+                  Unpublish
+                </Button>
+              ) : null}
+              <Button disabled={adding} onClick={() => void onAdd(template)}>
+                {adding ? "Adding…" : "Add"}
+              </Button>
+            </DialogFooter>
+          </>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  )
+}

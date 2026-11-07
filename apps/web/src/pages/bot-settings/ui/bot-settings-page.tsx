@@ -1,9 +1,19 @@
 import type { BotAvatarKind } from "@kriyabot/protocol/bot-avatars"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { Link, useNavigate } from "@tanstack/react-router"
-import { ArrowLeft } from "lucide-react"
-import { type FormEvent, useState } from "react"
+import { Link, Outlet, useNavigate } from "@tanstack/react-router"
+import {
+  ArrowLeft,
+  BookOpen,
+  Brain,
+  CalendarClock,
+  Cpu,
+  type LucideIcon,
+  UserRound,
+  Webhook as WebhookIcon,
+  Wrench,
+} from "lucide-react"
+import { type FormEvent, type ReactNode, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
 import { formText } from "@/shared/lib/form-data"
@@ -20,127 +30,218 @@ import { RoleField } from "@/shared/ui/role-field"
 import { BotSkills } from "./bot-skills"
 import { EnginePicker } from "./engine-picker"
 import { MemoryCard } from "./memory-card"
+import { PublishTemplateCard } from "./publish-template-card"
 import { RoutinesCard } from "./routines-card"
 import { ToolAccess } from "./tool-access"
 import { WebhooksCard } from "./webhooks-card"
 
-/** One bot's edit page: profile, engine and model, tools, and deleting it. */
-export function BotSettingsPage({ userId, botId }: { userId: string; botId: number }) {
+/** The bot a settings section edits, or null while the roster loads or once it is gone. */
+function useBot(botId: number): Bot | null | undefined {
   const { state } = useHub()
-  const bot = state.bots?.find((candidate) => candidate.id === botId)
+
+  if (state.bots === null) return undefined
+
+  return state.bots.find((candidate) => candidate.id === botId) ?? null
+}
+
+type SectionPath =
+  | "/bots/$botId/settings"
+  | "/bots/$botId/settings/engine"
+  | "/bots/$botId/settings/tools"
+  | "/bots/$botId/settings/skills"
+  | "/bots/$botId/settings/memory"
+  | "/bots/$botId/settings/routines"
+  | "/bots/$botId/settings/webhooks"
+
+const SECTIONS: readonly { to: SectionPath; label: string; icon: LucideIcon }[] = [
+  { to: "/bots/$botId/settings", label: "Profile", icon: UserRound },
+  { to: "/bots/$botId/settings/engine", label: "Engine", icon: Cpu },
+  { to: "/bots/$botId/settings/tools", label: "Tools", icon: Wrench },
+  { to: "/bots/$botId/settings/skills", label: "Skills", icon: BookOpen },
+  { to: "/bots/$botId/settings/memory", label: "Memory", icon: Brain },
+  { to: "/bots/$botId/settings/routines", label: "Routines", icon: CalendarClock },
+  { to: "/bots/$botId/settings/webhooks", label: "Webhooks", icon: WebhookIcon },
+]
+
+const ACTIVE_SECTION = { className: "bg-sidebar-selected text-foreground" }
+
+/** One bot's settings: its sections in a side list (tabs on phones), the open one beside it. */
+export function BotSettingsLayout({ botId }: { botId: number }) {
+  const bot = useBot(botId)
 
   if (!bot) {
     return (
-      <main className="grid flex-1 place-items-center p-8 text-sm text-muted-foreground">
-        {state.bots === null ? <Delayed>Loading…</Delayed> : "This bot no longer exists."}
+      <main className="grid flex-1 place-items-center p-8 text-md text-muted-foreground">
+        {bot === undefined ? <Delayed>Loading…</Delayed> : "This bot no longer exists."}
       </main>
     )
   }
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto grid w-full max-w-2xl gap-6 p-4 sm:p-8">
-        <header className="flex items-center gap-4">
-          <Button asChild variant="ghost" size="icon" aria-label={`Back to ${bot.name}`}>
-            <Link to="/bots/$botId" params={{ botId }}>
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 sm:p-8 md:flex-row md:gap-10">
+        <nav aria-label={`${bot.name} settings`} className="shrink-0 md:w-52">
+          <div className="mb-4 flex items-center gap-3">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Back to ${bot.name}`}
+              render={<Link to="/bots/$botId" params={{ botId }} />}
+            >
               <ArrowLeft aria-hidden="true" />
-            </Link>
-          </Button>
-          <BotAvatar avatar={bot.avatar} size={44} />
-          <div className="grid min-w-0">
-            <h1 className="truncate text-xl font-semibold tracking-tight">{bot.name}</h1>
-            <p className="text-sm text-muted-foreground">Bot settings</p>
+            </Button>
+            <BotAvatar avatar={bot.avatar} size={32} />
+            <div className="grid min-w-0">
+              <p className="truncate text-md font-semibold">{bot.name}</p>
+              <p className="text-2xs text-muted-foreground">Bot settings</p>
+            </div>
           </div>
-        </header>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Profile</CardTitle>
-            <CardDescription>How the bot looks and what it is told to be.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ProfileForm key={bot.id} bot={bot} />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Engine</CardTitle>
-            <CardDescription>
-              The model that answers. Subscription engines use your own sign-in from Settings.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <EnginePicker key={bot.id} bot={bot} />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Tools</CardTitle>
-            <CardDescription>
-              Which MCP servers the bot may call, and when it must ask you first.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ToolAccess userId={userId} bot={bot} />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Memory</CardTitle>
-            <CardDescription>
-              What this bot remembers. It also reads what all your bots know about you, in Settings
-              → Memory.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <MemoryCard userId={userId} bot={bot} />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Routines</CardTitle>
-            <CardDescription>
-              Prompts this bot runs on a schedule, each in its own chat. You get a notification when
-              one finishes while you are away.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <RoutinesCard userId={userId} bot={bot} />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Webhooks</CardTitle>
-            <CardDescription>
-              Secret URLs that wake this bot when another service sends something.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <WebhooksCard userId={userId} bot={bot} />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Skills</CardTitle>
-            <CardDescription>
-              Instructions this bot follows for particular tasks. "All bots" skills are set in
-              Settings → Skills.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <BotSkills bot={bot} />
-          </CardContent>
-        </Card>
-
-        <DangerZone bot={bot} />
+          <ul className="flex gap-0.5 overflow-x-auto md:flex-col">
+            {SECTIONS.map(({ to, label, icon: Icon }) => (
+              <li key={to}>
+                <Link
+                  to={to}
+                  params={{ botId }}
+                  activeOptions={{ exact: true }}
+                  className="flex h-(--app-density-row-height) items-center gap-2 rounded-md px-2 text-md whitespace-nowrap text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                  activeProps={ACTIVE_SECTION}
+                >
+                  <Icon className="size-4" aria-hidden="true" />
+                  {label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className="min-w-0 flex-1">
+          <Outlet />
+        </div>
       </div>
     </main>
+  )
+}
+
+/** The title block every bot settings section opens with. */
+function SectionHeader({ title, description }: { title: string; description: string }) {
+  return (
+    <header className="mb-5 grid gap-1 border-b border-app-surface-divider pb-4">
+      <h1 className="text-lg font-semibold">{title}</h1>
+      <p className="max-w-prose text-md text-muted-foreground">{description}</p>
+    </header>
+  )
+}
+
+/** Renders a section for a bot that exists (the layout shows loading and missing states). */
+function Section({
+  botId,
+  title,
+  description,
+  children,
+}: {
+  botId: number
+  title: string
+  description: string
+  children: (bot: Bot) => ReactNode
+}) {
+  const bot = useBot(botId)
+
+  if (!bot) return null
+
+  return (
+    <section aria-label={title}>
+      <SectionHeader title={title} description={description} />
+      {children(bot)}
+    </section>
+  )
+}
+
+export function BotProfilePage({ botId }: { botId: number }) {
+  return (
+    <Section
+      botId={botId}
+      title="Profile"
+      description="How the bot looks and what it is told to be."
+    >
+      {(bot) => (
+        <div className="grid gap-8">
+          <ProfileForm key={bot.id} bot={bot} />
+          <PublishTemplateCard bot={bot} />
+          <DangerZone bot={bot} />
+        </div>
+      )}
+    </Section>
+  )
+}
+
+export function BotEnginePage({ botId }: { botId: number }) {
+  return (
+    <Section
+      botId={botId}
+      title="Engine"
+      description="The model that answers. Subscription engines use your own sign-in from Settings."
+    >
+      {(bot) => <EnginePicker key={bot.id} bot={bot} />}
+    </Section>
+  )
+}
+
+export function BotToolsPage({ userId, botId }: { userId: string; botId: number }) {
+  return (
+    <Section
+      botId={botId}
+      title="Tools"
+      description="Which tools the bot may use, and when it must ask you first."
+    >
+      {(bot) => <ToolAccess userId={userId} bot={bot} />}
+    </Section>
+  )
+}
+
+export function BotSkillsPage({ botId }: { botId: number }) {
+  return (
+    <Section
+      botId={botId}
+      title="Skills"
+      description='Instructions this bot follows for particular tasks. "All bots" skills are set in Settings → Skills.'
+    >
+      {(bot) => <BotSkills bot={bot} />}
+    </Section>
+  )
+}
+
+export function BotMemoryPage({ userId, botId }: { userId: string; botId: number }) {
+  return (
+    <Section
+      botId={botId}
+      title="Memory"
+      description="What this bot remembers. It also reads what all your bots know about you, in Settings → Memory."
+    >
+      {(bot) => <MemoryCard userId={userId} bot={bot} />}
+    </Section>
+  )
+}
+
+export function BotRoutinesPage({ userId, botId }: { userId: string; botId: number }) {
+  return (
+    <Section
+      botId={botId}
+      title="Routines"
+      description="Prompts this bot runs on a schedule, each in its own chat. You get a notification when one finishes while you are away."
+    >
+      {(bot) => <RoutinesCard userId={userId} bot={bot} />}
+    </Section>
+  )
+}
+
+export function BotWebhooksPage({ userId, botId }: { userId: string; botId: number }) {
+  return (
+    <Section
+      botId={botId}
+      title="Webhooks"
+      description="Secret URLs that wake this bot when another service sends something."
+    >
+      {(bot) => <WebhooksCard userId={userId} bot={bot} />}
+    </Section>
   )
 }
 

@@ -74,13 +74,17 @@ CREATE TABLE invites (code TEXT PRIMARY KEY, email TEXT, created_by TEXT, used_a
 CREATE TABLE user_roles (user_id TEXT PRIMARY KEY, role TEXT CHECK(role IN ('owner','admin','member')));
 CREATE TABLE quotas (user_id TEXT PRIMARY KEY, turns_day INT, sandbox_min_day INT, bots_max INT, disabled INT DEFAULT 0);
 CREATE TABLE usage_day (user_id TEXT, day TEXT, turns INT, sandbox_sec INT, ai_neurons INT, PRIMARY KEY(user_id, day));
+-- templates users published for everyone on this instance (built-ins live in code)
+CREATE TABLE bot_templates (id TEXT PRIMARY KEY, creator_user_id TEXT, creator_name TEXT, source_bot_id INT,
+  name TEXT, category TEXT, template TEXT, created_at INT, updated_at INT, UNIQUE(creator_user_id, source_bot_id));
 ```
 
 ### UserHub
 
 ```sql
 CREATE TABLE bots (id INTEGER PRIMARY KEY, name TEXT, role TEXT, avatar TEXT, engine_id TEXT, model TEXT,
-  fallback_engine_id TEXT, level TEXT CHECK(level IN ('ask','edits','auto','full')), created_at INT);
+  fallback_engine_id TEXT, level TEXT CHECK(level IN ('ask','edits','auto','full')), created_at INT,
+  starter_prompts TEXT);  -- JSON string[], up to 3 example first messages (set by templates)
 CREATE TABLE engine_profiles (id TEXT PRIMARY KEY, kind TEXT CHECK(kind IN ('api','cli')),
   protocol TEXT, cmd TEXT, args TEXT, env_strip TEXT, login_cmd TEXT, models_cmd TEXT, version TEXT);
 CREATE TABLE engine_accounts (engine_id TEXT PRIMARY KEY, status TEXT, auth_blob_ref TEXT, checked_at INT);
@@ -195,12 +199,15 @@ Each CLI engine is the unmodified vendor CLI, driven over ACP by the runner (§9
    | `/hooks/:bot/:token` | per-hook secret, compared in constant time |
    | `/oauth/callback`    | MCP OAuth state                            |
    | `/api/auth/*`        | Better Auth itself                         |
+   | `/runner/*`          | the runner's own `userId.runnerId.secret`  |
 
 4. Sign-up is email + password and invite-only (`decideSignUp` in `@kriyabot/auth/sign-up-policy`):
    - The first account on `OWNER_EMAIL` needs no invite and becomes `owner`.
    - Everyone else sends `inviteCode` in the `/api/auth/sign-up/email` body. Better Auth's `user.create.before` hook claims the invite atomically, so a code is spent once; an invite locked to an email accepts only that email.
    - New accounts get a `user_roles` row: `owner` or `member`.
    - Owners and admins mint codes with `POST /api/invites` (`{ email? }` → `{ code }`).
+   - `GET /api/site-favicon?domain=<host>` (signed in) returns a site's raster favicon for chat link chips. The Worker fetches it (Google, then DuckDuckGo) so the browser never asks a third party, and keeps it a week in the Cache API.
+   - `POST /api/transcribe` (signed in) turns a composer voice note (16 kHz mono WAV, under 5 minutes) into `{ text }` with Whisper (`@cf/openai/whisper-large-v3-turbo`) on Workers AI. The audio is not stored; usage runs on the Workers AI free daily allowance.
 5. Quota middleware checks `quotas` and `usage_day` before each turn and before waking a sandbox. Over the limit, the user gets a "limit reached" card.
 
 ### MCP server
@@ -237,6 +244,16 @@ each CLI turn: hub opens it → Sandbox writes ~/.codex/auth.json (mode 600) →
 
 A bot has many chats (`threads`). The chat list (`listThreads`, newest activity first) is a BotAgent callable and is broadcast as a `threads` message whenever it changes. A chat takes its title from its first message, then, once the first turn is done, from a small Workers AI model (`TITLE_MODEL`) for every bot; a renamed chat keeps its name (`threads.title_source`); deleting archives it (the log stays), and the last chat is replaced by a new empty one. Each chat keeps its own CLI session (`threads.resume_cursor`). The URL carries `?thread=`; without it the most recent chat opens.
 
+### Attachments
+
+Users attach files to a chat message (rooms: not yet, see `docs/cross-cuttings.md`). `@kriyabot/attachments` owns the rules; `AttachmentRef` (`{ id, name, mime, size }`) is in `@kriyabot/protocol/attachments`.
+
+- **Upload:** `POST /api/attachments?name=<file name>` (signed in; raw body, `Content-Type` = the file's type) stores the file in R2 `BLOBS` at `u/<userId>/attachments/<uuid>` and returns its ref. Limits: 25 MiB per file, 10 files per message. Types are allow-listed (`ATTACHMENT_TYPES`: PNG, JPEG, GIF, WebP, PDF, text, Markdown, CSV, TSV, JSON, XLSX/XLS/ODS, MP3/M4A/WAV/OGG/WebM/FLAC audio, MP4/WebM/MOV video); images, PDFs and text must match their leading bytes. No HTML or SVG is ever stored.
+- **Serve:** `GET /api/attachments/<id>` to its owner only (the key is built from the session). Raster images are inline for previews; everything else, or `?download=1`, is `application/octet-stream` with an RFC 6266 `Content-Disposition`, `nosniff` and a `sandbox` CSP.
+- **Send:** `SendInput.attachments` carries refs; text may be empty when files are attached. The BotAgent re-reads each ref's name, type and size from R2 (a missing file fails the send), and the `user_msg` event stores the refs, never bytes. The `messages` projection (`messages.attachments`) and `queued.attachments` keep them as JSON, so the browser's `ChatMessage.attachments` renders chips and thumbnails.
+- **API engines:** `buildContext` carries refs on `TurnMessage.attachments`; the newest 10 in context are loaded (`loadAttachments`), older ones become one-line notes. `attachmentSupport` / `attachmentCaps` decide per engine and model: images become image parts (Workers AI only for vision models, else a note); PDFs are file parts for Anthropic, OpenAI and Google, and Markdown from Workers AI `toMarkdown` elsewhere; text files are inlined (40k characters, then a truncation marker); spreadsheets go through `toMarkdown`; audio becomes a Whisper transcript; video is a note. Conversions and transcripts are cached in R2 beside the file (`.md`, `.transcript`). Images over 10 MB and raw bytes beyond 40 MB per turn become notes.
+- **CLI engines:** before the turn, the message's files are written into the bot's folder at `attachments/<seq>/<name>` (sandbox: streamed from R2 into the container; local runner: downloaded from `GET /runner/attachments/<id>` with the runner's token), and the prompt lists their paths as information.
+
 ### Memory
 
 Two layers, both plain markdown files:
@@ -269,6 +286,14 @@ A masked card sends the key to `UserHub.setApiKey(provider, key)`. The hub encry
 - writes `MEMORY.md` from the role brief;
 - creates thread #1;
 - inserts `bot_tools` rows (default toolset plus the MCP servers the user selected).
+
+### Bot templates
+
+A template is an installable bot as data (`BotTemplate` in `@kriyabot/templates/template-schema`): name, category, tagline, description, creator, avatar, role brief, suggested engine, skills (whole `SKILL.md` text), required MCP servers (curated directory ids), routines (name, prompt, schedule, timezone) and starter prompts. It never carries memory, chats, webhook secrets, keys or tokens.
+
+- **Gallery** (`/bots/gallery`): `UserHub.listTemplates` returns the built-in rows (`BUILTIN_TEMPLATES`) then every published one (D1 `bot_templates`, newest first), each with its skills' names and descriptions and its servers marked connected or not for this user. Category tabs and search run in the browser.
+- **Install** (`UserHub.installTemplate({ templateId, timezone? })`): creates the bot through `createBot`, puts it on an engine the gallery never shows: the template's preferred engine if the user can run it (only Eng Supervisor has one, a coding CLI), else the engine and model most of the user's bots use, else the first engine they have a sign-in or key for, else Workers AI; saves its starter prompts, adds each skill to the library unless one with that name exists (then reuses it) and gives it to the bot, allows the required servers the user has connected, and creates its routines on the BotAgent in the browser's timezone, paused. Returns the bot, the servers still to connect, the skills added and the routine count.
+- **Publish** (`UserHub.publishTemplate({ botId, category, tagline, description, starterPrompts? })`): snapshots the bot (`snapshotTemplate`): role, avatar, engine, its own skills' text (not global ones), the names of its MCP servers that are curated directory ids (custom URLs and their tokens stay behind), its routines without watches. One row per creator and bot, so publishing again updates it. `templateOfBot` reads it back; `unpublishTemplate` deletes it for its creator only. Creator name comes from the D1 `user` row.
 
 ### Turn on an API engine
 
@@ -480,6 +505,7 @@ A routine is skipped while paused, or while its previous run is still going. Rou
   - `secret_fetch` injects the header, uses manual redirects, and redacts the raw, URL-encoded and base64 forms of the value from the response.
   - The value never enters the prompt, the log or the container.
 - **R2 paths** are built only from the verified `userId`.
+- **Attachments** are served only to their owner, and only raster images inline; nothing stored can run script in the app's origin (§6 Attachments).
 
 ## 13. Scaling
 
@@ -526,7 +552,9 @@ packages/                 one package per domain, one subpath export per file
   browser/                browser tools: tabs, page snapshots, screenshots
   rooms/                  who answers a room message, what each bot sees
   routines/               dueRoutines, watch checks
+  attachments/            chat attachments: allow-list, R2 store, loading for models, workspace paths
   shared/                 runtime-agnostic utilities (@kriyabot/shared/guards)
+  templates/              bot templates: schema, built-in rows, publish snapshots, D1 store
 ```
 
 **Stack:**

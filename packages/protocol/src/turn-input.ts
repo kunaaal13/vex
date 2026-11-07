@@ -1,9 +1,12 @@
 import { z } from "zod"
 
-/** One prior message as an engine sees it. */
+import { AttachmentRefs } from "./attachments"
+
+/** One prior message as an engine sees it. `attachments` are the user's files, by reference. */
 export const TurnMessage = z.object({
   role: z.enum(["user", "assistant"]),
   content: z.string(),
+  attachments: AttachmentRefs.optional(),
 })
 
 export type TurnMessage = z.infer<typeof TurnMessage>

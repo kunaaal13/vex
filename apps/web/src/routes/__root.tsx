@@ -10,6 +10,9 @@ import {
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
 import type { ReactNode } from "react"
 
+import { THEME_BOOT_SCRIPT } from "@/shared/lib/theme"
+import { TooltipProvider } from "@/shared/ui/tooltip"
+
 import appCss from "@/app/styles/index.css?url"
 
 // Out of the way of the chat composer: middle of the right edge, shown on hover.
@@ -23,7 +26,11 @@ export const Route = createRootRoute({
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Kriyabot" },
     ],
-    links: [{ rel: "stylesheet", href: appCss }],
+    links: [
+      { rel: "stylesheet", href: appCss },
+      // The k mark (shared/ui/brand-mark.tsx) as a static file, for the browser tab.
+      { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
+    ],
   }),
   shellComponent: RootDocument,
   errorComponent: RootError,
@@ -69,12 +76,14 @@ function NotFound() {
 
 function RootDocument({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    // The theme script sets a class on <html> before React hydrates.
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         <HeadContent />
       </head>
       <body className="antialiased">
-        {children}
+        <TooltipProvider>{children}</TooltipProvider>
         <TanStackDevtools config={devtoolsConfig} plugins={devtoolsPlugins} />
         <Scripts />
       </body>

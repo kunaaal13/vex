@@ -3,7 +3,6 @@ import type { PlanView } from "@kriyabot/chat/plans"
 import { summarizeToolRun, type ToolCallView } from "@kriyabot/chat/tool-calls"
 import { formatDuration, type TurnTime } from "@kriyabot/chat/turn-times"
 import type { AnswerInput } from "@kriyabot/protocol/bot-socket"
-import { hasKey, isString } from "@kriyabot/shared/guards"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { cn } from "cn"
 import {
@@ -18,7 +17,7 @@ import {
   Wrench,
   X,
 } from "lucide-react"
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 
 import { useNow } from "@/shared/lib/use-now"
 
@@ -35,8 +34,7 @@ function CallStatus({ status }: { status: ToolCallView["status"] }) {
     return <Loader2 className="size-3 shrink-0 animate-spin" aria-label="running" />
   }
 
-  if (status === "ok")
-    return <Check className="size-3 shrink-0 text-emerald-500" aria-label="done" />
+  if (status === "ok") return <Check className="size-3 shrink-0 text-success" aria-label="done" />
 
   return <X className="size-3 shrink-0 text-destructive" aria-label="failed" />
 }
@@ -45,14 +43,14 @@ function CallStatus({ status }: { status: ToolCallView["status"] }) {
 function CallDetails({ call }: { call: ToolCallView }) {
   return (
     <div className="mt-1.5 grid gap-1.5">
-      <p className="text-[10px] font-medium tracking-wide uppercase">Input</p>
-      <pre className="max-h-48 overflow-auto rounded-md bg-muted px-2.5 py-1.5 text-[11px] whitespace-pre-wrap break-all">
+      <p className="text-3xs font-medium">Input</p>
+      <pre className="max-h-48 overflow-auto rounded-md bg-chat-code-surface px-2.5 py-1.5 text-2xs break-all whitespace-pre-wrap">
         {call.input}
       </pre>
       {call.output === null ? null : (
         <>
-          <p className="text-[10px] font-medium tracking-wide uppercase">Result</p>
-          <pre className="max-h-48 overflow-auto rounded-md bg-muted px-2.5 py-1.5 text-[11px] whitespace-pre-wrap break-all">
+          <p className="text-3xs font-medium">Result</p>
+          <pre className="max-h-48 overflow-auto rounded-md bg-chat-code-surface px-2.5 py-1.5 text-2xs break-all whitespace-pre-wrap">
             {call.output}
           </pre>
         </>
@@ -62,7 +60,7 @@ function CallDetails({ call }: { call: ToolCallView }) {
 }
 
 const CHIP =
-  "inline-flex max-w-full cursor-pointer list-none items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden"
+  "inline-flex max-w-full cursor-pointer list-none items-center gap-1.5 rounded-md border bg-secondary px-2 py-0.5 text-2xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden"
 
 /** One tool call as a small line between messages; opens to show its input and result. */
 export function ToolChip({ call, nested = false }: { call: ToolCallView; nested?: boolean }) {
@@ -113,13 +111,14 @@ const CLOSED_TEXT: Record<Exclude<ApprovalCard["state"], "open">, string> = {
 }
 
 /** An approval card: the bot waits here until Allow, Deny or Always. */
-/** Whether a key press belongs to a text field, where digits are typing, not answers. */
-function isTyping(target: EventTarget | null): boolean {
-  if (hasKey(target, "isContentEditable") && target.isContentEditable === true) return true
+/**
+ * Whether a number key may answer the card: only when nothing else has focus (the page itself) or
+ * focus is inside this card, so typing elsewhere, or a stray key in another control, never answers.
+ */
+function keysReachCard(card: HTMLElement | null): boolean {
+  const active = document.activeElement
 
-  return hasKey(target, "tagName") && isString(target.tagName)
-    ? ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
-    : false
+  return active === null || active === document.body || Boolean(card?.contains(active))
 }
 
 /**
@@ -138,6 +137,7 @@ export function ApprovalCardView({
   onStop?: () => void
   shortcuts?: boolean
 }) {
+  const cardRef = useRef<HTMLDivElement>(null)
   const open = card.state === "open"
   const choices = [
     {
@@ -173,7 +173,7 @@ export function ApprovalCardView({
     if (!open || !shortcuts) return undefined
 
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return
+      if (event.metaKey || event.ctrlKey || event.altKey || !keysReachCard(cardRef.current)) return
 
       const choice = choices[Number(event.key) - 1]
 
@@ -189,20 +189,20 @@ export function ApprovalCardView({
   })
 
   return (
-    <div className={INDENT}>
+    <div ref={cardRef} className={INDENT}>
       <div
         className={cn(
           "grid max-w-xl gap-2.5 rounded-xl border p-3",
-          open ? "border-amber-500/40 bg-amber-500/5" : "opacity-70",
+          open ? "border-warning/40 bg-warning/5" : "opacity-70",
         )}
       >
         <p className="flex items-center gap-2 text-sm">
-          <ShieldQuestion className="size-4 shrink-0 text-amber-500" aria-hidden="true" />
+          <ShieldQuestion className="size-4 shrink-0 text-warning" aria-hidden="true" />
           <span className="min-w-0">
             Wants to use <span className="font-medium">{toolLabel(card.action)}</span>
           </span>
         </p>
-        <pre className="max-h-64 overflow-auto rounded-md bg-muted px-3 py-2 text-[11px] whitespace-pre-wrap break-all">
+        <pre className="max-h-64 overflow-auto rounded-md bg-chat-code-surface px-3 py-2 text-2xs break-all whitespace-pre-wrap">
           {card.detail}
         </pre>
         {open ? (
@@ -210,7 +210,7 @@ export function ApprovalCardView({
             {choices.map((choice, index) => (
               <Button key={choice.label} size="sm" variant={choice.variant} onClick={choice.run}>
                 {shortcuts ? (
-                  <kbd className="rounded border px-1 font-mono text-[10px] opacity-70">
+                  <kbd className="rounded border px-1 font-mono text-3xs opacity-70">
                     {index + 1}
                   </kbd>
                 ) : null}
@@ -252,8 +252,8 @@ export function ThinkingBubble({ reasoning }: { reasoning: string }) {
 
 const PLAN_ICON = {
   pending: <Circle className="size-3.5 shrink-0 text-muted-foreground" aria-label="to do" />,
-  in_progress: <CircleDot className="size-3.5 shrink-0 text-amber-500" aria-label="doing" />,
-  completed: <CircleCheck className="size-3.5 shrink-0 text-emerald-500" aria-label="done" />,
+  in_progress: <CircleDot className="size-3.5 shrink-0 text-warning" aria-label="doing" />,
+  completed: <CircleCheck className="size-3.5 shrink-0 text-success" aria-label="done" />,
 } as const
 
 /** A CLI's plan for the turn: its steps and how far along it is. Updates in place as it works. */
@@ -290,7 +290,7 @@ export function PlanCard({ plan }: { plan: PlanView }) {
 /** "Worked for 1m 4s" under a turn; a running turn ticks in place without re-rendering the chat. */
 export function TurnTimer({ time }: { time: TurnTime }) {
   return (
-    <p className={cn(INDENT, "text-[11px] text-muted-foreground/80 tabular-nums")}>
+    <p className={cn(INDENT, "text-2xs text-muted-foreground/80 tabular-nums")}>
       {time.endedAt === null ? <LiveElapsed since={time.startedAt} /> : null}
       {time.endedAt !== null && !time.failed
         ? `Worked for ${formatDuration(time.endedAt - time.startedAt)}`

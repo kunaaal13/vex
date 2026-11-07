@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { AttachmentId } from "./attachments"
 import { EngineEvent } from "./engine-event"
 
 /**
@@ -35,6 +36,20 @@ export const RunnerTurn = z.object({
   /** The bot's skills as `SKILL.md` files; the runner writes them as project skills in `folder`. */
   skills: z
     .array(z.object({ name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/), markdown: z.string() }))
+    .default([]),
+  /**
+   * Files the user attached to this turn's message. The runner downloads each from
+   * `GET /runner/attachments/<id>` (its own bearer token) to `path`, relative to `folder`.
+   */
+  attachments: z
+    .array(
+      z.object({
+        id: AttachmentId,
+        path: z
+          .string()
+          .regex(/^attachments\/\d+\/[^/\\]+$/, "An attachment path is attachments/<seq>/<name>"),
+      }),
+    )
     .default([]),
 })
 

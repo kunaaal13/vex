@@ -17,10 +17,16 @@ export function roleMode(notes: string): RoleMode {
 const VOICE =
   'Write TO the assistant, as its instructions ("You help …", "Suggest …"). Never describe it to the user (not "Wanderer helps you …" or "You can use …").'
 
+// The writing-for-agents skill (packages/skills BUNDLED_SKILLS), boiled down for a bot's role:
+// the same rules the built-in templates are written to.
 const SHAPE = [
-  "Shape:",
-  '- First line: one sentence on its purpose, starting "You help the user …" or "You are …".',
+  "Shape (follow the writing-for-agents rules):",
+  '- First line: one sentence on its purpose, starting "You help the user …" or "You are …", that names one anchor term for the bot\'s job (e.g. "sourced answers", "ranked fixes"). Reuse that term below.',
   "- Then bullet points, each an instruction starting with a verb: what to do, how to answer (tone, length, format), and what to check with the user before acting.",
+  "- One bullet per distinct case; merge bullets that say the same thing in other words.",
+  '- State behaviour positively: write what to do ("Ask before sending"), not only what to avoid.',
+  '- Where a bullet is a task, end it on when it is done ("… until every claim has a source").',
+  "- Leave out what any assistant already does by default (be helpful, be polite, be accurate).",
 ]
 
 /** The one-off prompt that writes a bot's instructions, or reformats the ones the user wrote. */

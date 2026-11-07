@@ -1,3 +1,4 @@
+import type { LoadedAttachment } from "@kriyabot/attachments/content"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import type { TurnInput } from "@kriyabot/protocol/turn-input"
@@ -27,6 +28,8 @@ export interface EngineRequest {
   /** Tools the model may call this turn, and how to run one. Both or neither. */
   tools?: readonly ToolDef[]
   runTool?: (call: ToolCallRequest) => Promise<ToolCallOutcome>
+  /** The turn's attachments, loaded by id (`loadAttachments`); refs missing here become notes. */
+  attachments?: ReadonlyMap<string, LoadedAttachment>
 }
 
 /** The most model ↔ tool round trips one turn may take. */

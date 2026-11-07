@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./ids": "./src/ids.ts",
+    "./attachments": "./src/attachments.ts",
     "./engine-event": "./src/engine-event.ts",
     "./event-log": "./src/event-log.ts",
     "./bot-socket": "./src/bot-socket.ts",

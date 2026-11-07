@@ -1,3 +1,4 @@
+import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
 
 export type MessageStatus = "streaming" | "done" | "error"
@@ -11,6 +12,8 @@ export interface ChatMessage {
   status: MessageStatus
   firstSeq: number
   lastSeq: number
+  /** Files on a user message, by reference (`/api/attachments/<id>` serves each to its owner). */
+  attachments?: AttachmentRef[]
 }
 
 /** What one event does to the message projection. The server applies it to SQL, the client to memory. */
@@ -41,7 +44,12 @@ export function messageChangeFor(
 
   switch (event.type) {
     case "user_msg": {
-      return opened("user", event.text, "done")
+      const change = opened("user", event.text, "done")
+      const attachments = event.attachments ?? []
+
+      if (change.kind !== "open" || attachments.length === 0) return change
+
+      return { kind: "open", message: { ...change.message, attachments } }
     }
 
     case "text": {

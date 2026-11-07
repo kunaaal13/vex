@@ -8,3 +8,5 @@ bun run runner [--root ~/kriyabot-workspace]                 # keep it running
 ```
 
 Each bot works in `<root>/bot-<id>`. Pairing is saved in `~/.kriyabot/runner.json`; removing the runner in Settings revokes it.
+
+Files the user attaches to a message are downloaded before the turn to `<root>/bot-<id>/attachments/<seq>/<name>` (from `GET /runner/attachments/<id>`, with the runner's own token), and the prompt lists their paths.

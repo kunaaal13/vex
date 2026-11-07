@@ -1,0 +1,17 @@
+# @kriyabot/attachments
+
+Files users attach to chat messages: which types are allowed, how they are stored in R2, and how each becomes something a model or CLI agent can read. `kinds`, `content`, `workspace` and `support` are pure and browser-safe; `store`, `transcribe` and `load` do I/O.
+
+| Import                             | Contents                                                                                                                                                                                                                                               | Kind      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- |
+| `@kriyabot/attachments/kinds`      | `ATTACHMENT_TYPES` (the MIME allow-list → `AttachmentKind`), `allowedMime(type, name)`, `attachmentKind`, `contentMatches(mime, head)` (magic bytes), `INLINE_TYPES`, `ACCEPT`, `safeFileName`, `contentDisposition`, `formatBytes`, `MAX_NAME_LENGTH` | pure      |
+| `@kriyabot/attachments/support`    | `attachmentSupport(engineId, model)` → `{ images, pdf, files, audio, video, accept, reason, hint }` for the composer; `attachmentCaps(engineId, model)` → `{ images, pdfs }` raw-file caps for the engines; `AttachmentCaps`                           | pure      |
+| `@kriyabot/attachments/content`    | `LoadedAttachment` (image/pdf bytes, text, or note), `truncateText` (40k chars + marker), `TEXT_ATTACHMENT_CHARS`, `describeAttachment`, `attachmentTextBlock`, `attachmentNote`, `recentAttachments(messages, max)`                                   | pure      |
+| `@kriyabot/attachments/workspace`  | `workspaceFiles(seq, refs)` → `attachments/<seq>/<name>` paths (deduped), `workspacePrompt(text, files)`, `WorkspaceFile`                                                                                                                              | pure      |
+| `@kriyabot/attachments/store`      | `attachmentKey(userId, id)` (`u/<userId>/attachments/<id>`), `transcriptKey`, `markdownKey`, `putAttachment`, `headAttachment`, `getAttachment` (name and type from R2 metadata, never the client)                                                     | effectful |
+| `@kriyabot/attachments/transcribe` | `transcribeAudio(ai, bytes)` on `WHISPER_MODEL` (`@cf/openai/whisper-large-v3-turbo`); also used by `/api/transcribe`                                                                                                                                  | effectful |
+| `@kriyabot/attachments/load`       | `loadAttachments(deps, refs, caps)` → `Map<id, LoadedAttachment>`: images/PDFs as bytes when the model takes them, `toMarkdown` for other documents and spreadsheets, Whisper for audio (both cached in R2), notes otherwise                           | effectful |
+
+- Limits: 25 MiB per file, 10 files per message (`@kriyabot/protocol/attachments`); a turn loads the newest 10 attachments, images up to 10 MB, and at most 40 MB of raw bytes.
+- `attachmentSupport` never disables the picker for a known engine: API engines read text, PDFs, spreadsheets and audio as text, so only the types narrow (no images on text-only Workers AI models, no video on any API engine). `reason` is set only for an unknown engine.
+- Design context: `docs/architecture.md` §6 Attachments.

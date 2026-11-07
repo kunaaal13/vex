@@ -3,8 +3,10 @@ import { type ChatMessage, reduce } from "@kriyabot/chat/messages"
 import { type PlanView, reducePlans } from "@kriyabot/chat/plans"
 import { reduceToolCalls, type ToolCallView } from "@kriyabot/chat/tool-calls"
 import { reduceTurnTimes, type TurnTime } from "@kriyabot/chat/turn-times"
+import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import {
   type AnswerInput,
+  type SendInput,
   ServerMessage,
   type ThreadQueue,
   type UsageLimit,
@@ -153,12 +155,20 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
     },
   })
 
+  /** Sends the user's text and any uploaded files (`AttachmentRef`s from `useAttachments`). */
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, attachments: readonly AttachmentRef[] = []) => {
       setError(null)
 
       try {
-        await bot.call("send", [{ threadId, text, clientId: crypto.randomUUID() }])
+        const input: SendInput = {
+          threadId,
+          text,
+          clientId: crypto.randomUUID(),
+          attachments: [...attachments],
+        }
+
+        await bot.call("send", [input])
       } catch (cause) {
         setError(errorMessage(cause, "Could not send"))
       }

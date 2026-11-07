@@ -1,21 +1,33 @@
 import { z } from "zod"
 
+import { AttachmentRefs } from "./attachments"
 import { EventRecord, MAX_MESSAGE_LENGTH } from "./event-log"
 import { ClientId, ThreadId } from "./ids"
 
 /** Messages on a browser ↔ BotAgent WebSocket. Inputs are callable arguments; server messages are broadcasts. */
 
-/** Start a turn with the user's text. */
-export const SendInput = z.object({
-  threadId: ThreadId,
-  text: z.string().trim().min(1).max(MAX_MESSAGE_LENGTH),
-  clientId: ClientId,
-})
+/** Start a turn with the user's text and files; a message needs one or the other. */
+export const SendInput = z
+  .object({
+    threadId: ThreadId,
+    text: z.string().trim().max(MAX_MESSAGE_LENGTH),
+    clientId: ClientId,
+    /** Files uploaded with `POST /api/attachments`; the BotAgent re-reads their name and type from R2. */
+    attachments: AttachmentRefs.default([]),
+  })
+  .refine((input) => input.text.length > 0 || input.attachments.length > 0, {
+    message: "Write a message or attach a file",
+    path: ["text"],
+  })
 
-export type SendInput = z.infer<typeof SendInput>
+export type SendInput = z.input<typeof SendInput>
 
 /** A message waiting for the running turn to finish. */
-export const QueuedMessage = z.object({ id: z.int().positive(), text: z.string() })
+export const QueuedMessage = z.object({
+  id: z.int().positive(),
+  text: z.string(),
+  attachments: AttachmentRefs.default([]),
+})
 
 export type QueuedMessage = z.infer<typeof QueuedMessage>
 

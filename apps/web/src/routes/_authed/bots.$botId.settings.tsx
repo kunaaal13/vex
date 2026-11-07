@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router"
 
-import { BotSettingsPage } from "@/pages/bot-settings"
+import { BotSettingsLayout } from "@/pages/bot-settings"
 
+/** A bot's settings: a section list beside the open section (child routes). */
 export const Route = createFileRoute("/_authed/bots/$botId/settings")({
   component: function BotSettingsRoute() {
-    const { user } = Route.useRouteContext()
     const { botId } = Route.useParams()
 
-    return <BotSettingsPage key={botId} userId={user.id} botId={botId} />
+    return <BotSettingsLayout key={botId} botId={botId} />
   },
 })

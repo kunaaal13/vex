@@ -11,14 +11,19 @@ const cloudflare = (id: string, title: string, description: string): McpDirector
   url: `https://${id}.mcp.cloudflare.com/mcp`,
   publisher: "Cloudflare",
   auth: "oauth",
+  category: "cloudflare",
 })
+
+/** Which shelf each vendor server sits on (Cloudflare's servers have their own). */
+type Shelf = NonNullable<McpDirectoryEntry["category"]>
 
 const vendor = (
   id: string,
   title: string,
   url: string,
   description: string,
-): McpDirectoryEntry => ({ id, title, description, url, publisher: title, auth: "oauth" })
+  category: Shelf,
+): McpDirectoryEntry => ({ id, title, description, url, publisher: title, auth: "oauth", category })
 
 /**
  * Official remote servers from their vendors. Each was checked to answer with an OAuth challenge
@@ -32,6 +37,7 @@ export const FEATURED_MCP_SERVERS: readonly McpDirectoryEntry[] = [
     url: "https://docs.mcp.cloudflare.com/mcp",
     publisher: "Cloudflare",
     auth: "none",
+    category: "cloudflare",
   },
   cloudflare("bindings", "Bindings", "Workers, KV, R2, D1 and Hyperdrive in your account."),
   cloudflare("builds", "Builds", "Workers Builds: list builds and read their logs."),
@@ -39,25 +45,104 @@ export const FEATURED_MCP_SERVERS: readonly McpDirectoryEntry[] = [
   cloudflare("radar", "Radar", "Internet traffic trends, scans and outages."),
   cloudflare("browser", "Browser Rendering", "Fetch pages, take screenshots, convert to markdown."),
   cloudflare("ai-gateway", "AI Gateway", "Search your AI Gateway logs and prompts."),
-  vendor("linear", "Linear", "https://mcp.linear.app/mcp", "Issues, projects and documents."),
-  vendor("notion", "Notion", "https://mcp.notion.com/mcp", "Search, read and write pages."),
-  vendor("sentry", "Sentry", "https://mcp.sentry.dev/mcp", "Errors, issues and releases."),
-  vendor("atlassian", "Atlassian", "https://mcp.atlassian.com/v2/mcp", "Jira and Confluence."),
-  vendor("stripe", "Stripe", "https://mcp.stripe.com", "Customers, payments and the Stripe docs."),
-  vendor("supabase", "Supabase", "https://mcp.supabase.com/mcp", "Projects, tables and SQL."),
-  vendor("neon", "Neon", "https://mcp.neon.tech/mcp", "Postgres projects, branches and SQL."),
-  vendor("vercel", "Vercel", "https://mcp.vercel.com", "Projects, deployments and logs."),
+  vendor(
+    "linear",
+    "Linear",
+    "https://mcp.linear.app/mcp",
+    "Issues, projects and documents.",
+    "popular",
+  ),
+  vendor(
+    "notion",
+    "Notion",
+    "https://mcp.notion.com/mcp",
+    "Search, read and write pages.",
+    "popular",
+  ),
+  vendor(
+    "sentry",
+    "Sentry",
+    "https://mcp.sentry.dev/mcp",
+    "Errors, issues and releases.",
+    "developer",
+  ),
+  vendor(
+    "atlassian",
+    "Atlassian",
+    "https://mcp.atlassian.com/v2/mcp",
+    "Jira and Confluence.",
+    "productivity",
+  ),
+  vendor(
+    "stripe",
+    "Stripe",
+    "https://mcp.stripe.com",
+    "Customers, payments and the Stripe docs.",
+    "popular",
+  ),
+  vendor(
+    "supabase",
+    "Supabase",
+    "https://mcp.supabase.com/mcp",
+    "Projects, tables and SQL.",
+    "popular",
+  ),
+  vendor(
+    "neon",
+    "Neon",
+    "https://mcp.neon.tech/mcp",
+    "Postgres projects, branches and SQL.",
+    "developer",
+  ),
+  vendor(
+    "vercel",
+    "Vercel",
+    "https://mcp.vercel.com",
+    "Projects, deployments and logs.",
+    "developer",
+  ),
   vendor(
     "posthog",
     "PostHog",
     "https://mcp.posthog.com/mcp",
     "Product analytics, flags and errors.",
+    "developer",
   ),
-  vendor("figma", "Figma", "https://mcp.figma.com/mcp", "Read designs and their context."),
-  vendor("canva", "Canva", "https://mcp.canva.com/mcp", "Find, create and edit designs."),
-  vendor("paypal", "PayPal", "https://mcp.paypal.com/mcp", "Invoices, orders and transactions."),
-  vendor("webflow", "Webflow", "https://mcp.webflow.com/mcp", "Sites, pages and CMS collections."),
-  vendor("intercom", "Intercom", "https://mcp.intercom.com/mcp", "Conversations and contacts."),
+  vendor(
+    "figma",
+    "Figma",
+    "https://mcp.figma.com/mcp",
+    "Read designs and their context.",
+    "popular",
+  ),
+  vendor(
+    "canva",
+    "Canva",
+    "https://mcp.canva.com/mcp",
+    "Find, create and edit designs.",
+    "productivity",
+  ),
+  vendor(
+    "paypal",
+    "PayPal",
+    "https://mcp.paypal.com/mcp",
+    "Invoices, orders and transactions.",
+    "productivity",
+  ),
+  vendor(
+    "webflow",
+    "Webflow",
+    "https://mcp.webflow.com/mcp",
+    "Sites, pages and CMS collections.",
+    "productivity",
+  ),
+  vendor(
+    "intercom",
+    "Intercom",
+    "https://mcp.intercom.com/mcp",
+    "Conversations and contacts.",
+    "productivity",
+  ),
   {
     id: "github",
     title: "GitHub",
@@ -65,6 +150,7 @@ export const FEATURED_MCP_SERVERS: readonly McpDirectoryEntry[] = [
     url: "https://api.githubcopilot.com/mcp/",
     publisher: "GitHub",
     auth: "token",
+    category: "popular",
     tokenHint:
       "A fine-grained personal access token from github.com/settings/personal-access-tokens",
   },

@@ -1,15 +1,18 @@
 import { z } from "zod"
 
+import { AttachmentRefs } from "./attachments"
 import { EngineEvent } from "./engine-event"
 import { ClientId, Seq, ThreadId, TurnId } from "./ids"
 
 export const MAX_MESSAGE_LENGTH = 32_000
 
-/** The user's message that starts a turn. */
+/** The user's message that starts a turn. Text may be empty when files are attached. */
 export const UserMessageEvent = z.object({
   type: z.literal("user_msg"),
-  text: z.string().min(1).max(MAX_MESSAGE_LENGTH),
+  text: z.string().max(MAX_MESSAGE_LENGTH),
   clientId: ClientId,
+  /** References only; the bytes live in R2. */
+  attachments: AttachmentRefs.optional(),
 })
 
 /** How a user (or the clock) settled an approval card. `always` also saves an allow rule. */

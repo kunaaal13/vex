@@ -20,6 +20,11 @@ import type { CreateRoomInput, Room, UpdateRoomInput } from "@kriyabot/protocol/
 import type { RunnerSummary } from "@kriyabot/protocol/runner"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { isUndefined } from "@kriyabot/shared/guards"
+import type {
+  InstallTemplateResult,
+  PublishTemplateInput,
+  TemplateListing,
+} from "@kriyabot/templates/template-schema"
 import { useAgent } from "agents/react"
 import {
   createContext,
@@ -79,6 +84,13 @@ export interface HubContextValue {
     startEngineLogin: (engineId: LoginEngineId) => Promise<LoginPrompt>
     engineLoginStatus: (engineId: LoginEngineId) => Promise<EngineLoginStatus>
     submitEngineLogin: (engineId: LoginEngineId, code: string) => Promise<EngineLoginStatus>
+    /** The bot gallery: built-in and published templates. */
+    listTemplates: () => Promise<TemplateListing[]>
+    /** Adds a bot from a template; `timezone` is the browser's, for the template's routines. */
+    installTemplate: (templateId: string, timezone?: string) => Promise<InstallTemplateResult>
+    publishTemplate: (input: PublishTemplateInput) => Promise<TemplateListing>
+    templateOfBot: (botId: number) => Promise<TemplateListing | null>
+    unpublishTemplate: (templateId: string) => Promise<void>
   }
 }
 
@@ -378,6 +390,38 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [hub, refresh],
   )
 
+  const listTemplates = useCallback(() => hub.call<TemplateListing[]>("listTemplates"), [hub])
+
+  const installTemplate = useCallback(
+    async (templateId: string, timezone?: string) => {
+      const result = await hub.call<InstallTemplateResult>("installTemplate", [
+        { templateId, ...(isUndefined(timezone) ? {} : { timezone }) },
+      ])
+
+      await refresh()
+
+      return result
+    },
+    [hub, refresh],
+  )
+
+  const publishTemplate = useCallback(
+    (input: PublishTemplateInput) => hub.call<TemplateListing>("publishTemplate", [input]),
+    [hub],
+  )
+
+  const templateOfBot = useCallback(
+    (botId: number) => hub.call<TemplateListing | null>("templateOfBot", [{ botId }]),
+    [hub],
+  )
+
+  const unpublishTemplate = useCallback(
+    async (templateId: string) => {
+      await hub.call("unpublishTemplate", [{ templateId }])
+    },
+    [hub],
+  )
+
   const value = useMemo<HubContextValue>(
     () => ({
       state: { bots, apiKeys, mcpServers, rooms, inbox, error },
@@ -418,6 +462,11 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         startEngineLogin,
         engineLoginStatus,
         submitEngineLogin,
+        listTemplates,
+        installTemplate,
+        publishTemplate,
+        templateOfBot,
+        unpublishTemplate,
       },
     }),
     [
@@ -463,6 +512,11 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       startEngineLogin,
       engineLoginStatus,
       submitEngineLogin,
+      listTemplates,
+      installTemplate,
+      publishTemplate,
+      templateOfBot,
+      unpublishTemplate,
     ],
   )
 

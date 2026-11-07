@@ -1,14 +1,14 @@
 import type { Skill } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { toSkillMd } from "@kriyabot/skills/skill-md"
-import { Download, Loader2, Plus, Sparkles } from "lucide-react"
+import { Download, Loader2, MoreHorizontal, Eye, Plus, Sparkles, Trash2 } from "lucide-react"
 import { type FormEvent, useCallback, useEffect, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
 import { formText } from "@/shared/lib/form-data"
 import { useAlert } from "@/shared/ui/alert"
-import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
+import { SkillLogo, skillOrigin } from "@/shared/ui/catalog-card"
 import { Delayed } from "@/shared/ui/delayed"
 import {
   Dialog,
@@ -18,9 +18,23 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
-import { Textarea } from "@/shared/ui/textarea"
+import { MarkdownEditor } from "@/shared/ui/markdown-editor"
+import {
+  SettingsCard,
+  SettingsEmptyState,
+  SettingsRow,
+  SettingsSection,
+} from "@/shared/ui/settings-panel"
+import { Switch } from "@/shared/ui/switch"
 
 import { SettingsHeader } from "./settings-layout"
 
@@ -77,85 +91,52 @@ export function SkillsPage() {
     <>
       <SettingsHeader
         title="Skills"
-        description="Written instructions bots follow for particular tasks. A bot sees each skill's name and description, and loads the full instructions when a task matches."
-        action={
-          <span className="flex gap-2">
-            <Button variant="outline" onClick={() => setImporting(true)}>
-              <Download aria-hidden="true" /> Import
-            </Button>
-            <Button onClick={() => setEditing({ kind: "new" })}>
-              <Plus aria-hidden="true" /> New skill
-            </Button>
-          </span>
-        }
+        description="Instructions bots follow for particular tasks. A bot sees each name and description, and loads the rest when a task matches."
       />
 
-      <p className="mb-6 flex items-start gap-2 rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
-        <Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <span>
-          Or ask any bot to <span className="text-foreground">turn this into a skill</span>. It
-          drafts one following the writing-for-agents skill and asks before saving it.
-        </span>
-      </p>
-
-      {skills === null ? (
-        <Delayed>
-          <p className="text-sm text-muted-foreground">Loading…</p>
-        </Delayed>
-      ) : null}
-      {skills?.length === 0 ? (
-        <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-          No skills yet.
+      <SettingsSection
+        title="Your skills"
+        action={
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setImporting(true)}>
+              <Download aria-hidden="true" /> Import
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setEditing({ kind: "new" })}>
+              <Plus aria-hidden="true" /> New skill
+            </Button>
+          </>
+        }
+      >
+        {skills === null ? (
+          <Delayed>
+            <SettingsEmptyState>Loading…</SettingsEmptyState>
+          </Delayed>
+        ) : null}
+        {skills?.length === 0 ? (
+          <SettingsEmptyState>
+            No skills yet. Write one, import one from a GitHub link, or ask a bot to turn a chat
+            into a skill.
+          </SettingsEmptyState>
+        ) : null}
+        {skills && skills.length > 0 ? (
+          <SettingsCard>
+            {skills.map((skill) => (
+              <SkillRow
+                key={skill.id}
+                skill={skill}
+                usedBy={botsWith(skill)}
+                onGlobal={(global) => void onGlobal(skill, global)}
+                onEdit={() => setEditing({ kind: "edit", skill })}
+                onDelete={() => void onDelete(skill)}
+              />
+            ))}
+          </SettingsCard>
+        ) : null}
+        <p className="flex items-center gap-1.5 px-1 pt-1 text-xs text-muted-foreground">
+          <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
+          Ask any bot to “turn this into a skill”; it drafts one and asks before saving.
         </p>
-      ) : null}
-      {skills && skills.length > 0 ? (
-        <ul className="divide-y rounded-xl border">
-          {skills.map((skill) => (
-            <li key={skill.id} className="grid gap-2 p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="grid min-w-0 gap-1">
-                  <code className="text-sm font-medium">{skill.name}</code>
-                  <p className="line-clamp-2 text-sm text-muted-foreground">{skill.description}</p>
-                </div>
-                <span className="flex shrink-0 items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setEditing({ kind: "edit", skill })}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-muted-foreground hover:text-destructive"
-                    onClick={() => void onDelete(skill)}
-                  >
-                    Delete
-                  </Button>
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                <label className="flex cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    className="size-3.5 accent-primary"
-                    checked={skill.global}
-                    onChange={(event) => void onGlobal(skill, event.target.checked)}
-                  />
-                  All bots
-                </label>
-                {skill.global ? null : (
-                  <Badge variant="outline">
-                    {botsWith(skill)} bot{botsWith(skill) === 1 ? "" : "s"}
-                  </Badge>
-                )}
-                {skill.source ? <span className="truncate">From {skill.source}</span> : null}
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      </SettingsSection>
 
       <SkillEditor
         editing={editing}
@@ -171,6 +152,67 @@ export function SkillsPage() {
   )
 }
 
+/** One skill in the library: what it is, whether every bot gets it, and edit or delete. */
+function SkillRow({
+  skill,
+  usedBy,
+  onGlobal,
+  onEdit,
+  onDelete,
+}: {
+  skill: Skill
+  usedBy: number
+  onGlobal: (global: boolean) => void
+  onEdit: () => void
+  onDelete: () => void
+}) {
+  const origin = skillOrigin(skill.source)
+  const reach = skill.global ? "On for every bot" : `On for ${usedBy} bot${usedBy === 1 ? "" : "s"}`
+
+  return (
+    <SettingsRow
+      leading={<SkillLogo source={skill.source} />}
+      title={skill.name}
+      description={skill.description}
+      status={`${origin} · ${reach}`}
+      control={
+        <>
+          <Switch
+            checked={skill.global}
+            onCheckedChange={onGlobal}
+            aria-label={`Give ${skill.name} to every bot`}
+          />
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-muted-foreground"
+                  aria-label={`More for ${skill.name}`}
+                />
+              }
+            >
+              <MoreHorizontal aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-40">
+              <DropdownMenuItem onSelect={onEdit}>
+                <Eye aria-hidden="true" />
+                Open
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+                <Trash2 aria-hidden="true" />
+                Delete…
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      }
+    />
+  )
+}
+
 function SkillEditor({
   editing,
   onClose,
@@ -180,10 +222,48 @@ function SkillEditor({
   onClose: () => void
   onSaved: () => void
 }) {
+  const initial = editing?.kind === "edit" ? toSkillMd(editing.skill) : NEW_SKILL
+
+  return (
+    <Dialog
+      open={editing !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <DialogContent className="flex max-h-[min(48rem,calc(100dvh-4rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+        {editing ? (
+          <SkillForm
+            key={initial}
+            initial={initial}
+            editing={editing}
+            onClose={onClose}
+            onSaved={onSaved}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** The skill window's body: its SKILL.md, previewed or edited, and Save. */
+function SkillForm({
+  initial,
+  editing,
+  onClose,
+  onSaved,
+}: {
+  initial: string
+  editing: NonNullable<Editing>
+  onClose: () => void
+  onSaved: () => void
+}) {
   const { actions } = useHub()
+  const [markdown, setMarkdown] = useState(initial)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const initial = editing?.kind === "edit" ? toSkillMd(editing.skill) : NEW_SKILL
+  const isNew = editing.kind === "new"
+  const dirty = markdown !== initial
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -191,10 +271,7 @@ function SkillEditor({
     setError(null)
 
     try {
-      await actions.saveSkill(
-        formText(new FormData(event.currentTarget), "markdown"),
-        editing?.kind === "edit" ? editing.skill.id : undefined,
-      )
+      await actions.saveSkill(markdown, editing.kind === "edit" ? editing.skill.id : undefined)
       onSaved()
       onClose()
     } catch (cause) {
@@ -205,48 +282,38 @@ function SkillEditor({
   }
 
   return (
-    <Dialog
-      open={editing !== null}
-      onOpenChange={(open) => {
-        if (!open) {
-          setError(null)
-          onClose()
-        }
-      }}
-    >
-      <DialogContent className="sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>
-            {editing?.kind === "edit" ? `Edit ${editing.skill.name}` : "New skill"}
-          </DialogTitle>
-          <DialogDescription>
-            A SKILL.md: a --- block with a name and a description of when to use it, then the
-            instructions in markdown.
-          </DialogDescription>
-        </DialogHeader>
-        <form key={initial} className="grid gap-4" onSubmit={(event) => void onSubmit(event)}>
-          <Textarea
-            name="markdown"
-            aria-label="SKILL.md"
-            defaultValue={initial}
-            spellCheck={false}
-            className="h-[55svh] resize-none font-mono text-xs leading-relaxed"
-            required
-          />
-          {error ? (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <DialogFooter>
-            <Button type="submit" disabled={saving}>
-              {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-              Save skill
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => void onSubmit(event)}>
+      <DialogHeader className="shrink-0 border-b border-border-light p-5 pb-4">
+        <DialogTitle>{isNew ? "New skill" : editing.skill.name}</DialogTitle>
+        <DialogDescription>
+          {isNew
+            ? "A SKILL.md: a --- block with a name and when to use it, then the instructions."
+            : "What bots read when this skill applies. Switch to Edit to change it."}
+        </DialogDescription>
+      </DialogHeader>
+      <div className="min-h-0 flex-1 overflow-y-auto p-5">
+        <MarkdownEditor
+          label="SKILL.md"
+          value={markdown}
+          onChange={setMarkdown}
+          defaultMode={isNew ? "edit" : "preview"}
+        />
+      </div>
+      <DialogFooter className="shrink-0 items-center border-t border-border-light px-5 py-3">
+        {error ? (
+          <p className="mr-auto text-sm text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <Button type="button" variant="ghost" onClick={onClose}>
+          {dirty ? "Discard" : "Close"}
+        </Button>
+        <Button type="submit" disabled={saving || (!isNew && !dirty)}>
+          {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+          Save skill
+        </Button>
+      </DialogFooter>
+    </form>
   )
 }
 

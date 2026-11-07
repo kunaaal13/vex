@@ -156,6 +156,13 @@ export class RunnerHub extends DurableObject<Env> {
 
   // ── Connection ────────────────────────────────────────────────────────
 
+  /** Whether a runner's id and secret match a paired runner: for its plain HTTPS calls. */
+  async verifyRunner(runnerId: string, secret: string): Promise<boolean> {
+    const row = this.rows().find((candidate) => candidate.id === runnerId)
+
+    return Boolean(row && secret && row.token_hash === (await sha256(secret)))
+  }
+
   /** `/runner/connect`: a runner's WebSocket, after its secret checks out. */
   override async fetch(request: Request): Promise<Response> {
     const runnerId = request.headers.get("x-runner-id") ?? ""

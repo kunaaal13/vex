@@ -151,6 +151,9 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   `CREATE TABLE thread_seen (thread_id INTEGER PRIMARY KEY, seq INTEGER NOT NULL)`,
   `INSERT INTO thread_seen (thread_id, seq)
     SELECT t.id, COALESCE((SELECT MAX(e.seq) FROM events e WHERE e.thread_id = t.id), 0) FROM threads t`,
+  // A user message's attached files: JSON `AttachmentRef[]` (references; the bytes are in R2).
+  `ALTER TABLE messages ADD COLUMN attachments TEXT`,
+  `ALTER TABLE queued ADD COLUMN attachments TEXT`,
 ]
 
 export const ThreadRow = z.object({
@@ -197,6 +200,8 @@ export const MessageRow = z.object({
   status: z.enum(["streaming", "done", "error"]),
   first_seq: z.int().positive(),
   last_seq: z.int().positive(),
+  /** JSON `AttachmentRef[]` on user messages with files; null otherwise. */
+  attachments: z.string().nullable().default(null),
 })
 
 export type MessageRow = z.infer<typeof MessageRow>

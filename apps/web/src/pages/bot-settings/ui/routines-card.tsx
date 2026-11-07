@@ -35,6 +35,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import { Empty, EmptyDescription } from "@/shared/ui/empty"
+import { ExpandableText } from "@/shared/ui/expandable-text"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
@@ -51,6 +53,9 @@ const KINDS: { value: Kind; label: string }[] = [
 ]
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+/** Day names keyed by their index as a string, for the weekly select's trigger label. */
+const DAY_ITEMS = DAYS.map((label, index) => ({ value: String(index), label }))
 
 const browserTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 
@@ -152,10 +157,12 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
   return (
     <div className="grid gap-3">
       {routines?.length === 0 ? (
-        <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-          No routines yet. A routine runs a prompt on a schedule, like a 9am summary of your issues,
-          and posts the answer in its own chat.
-        </p>
+        <Empty>
+          <EmptyDescription>
+            No routines yet. A routine runs a prompt on a schedule, like a 9am summary of your
+            issues, and posts the answer in its own chat.
+          </EmptyDescription>
+        </Empty>
       ) : (
         <ul className="divide-y rounded-xl border">
           {routines?.map((routine) => (
@@ -176,26 +183,32 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
                   {routine.paused ? "Paused" : `Next ${whenNext(routine.nextAt)}`}
                 </Badge>
               </div>
-              <p className="line-clamp-2 text-xs text-muted-foreground">{routine.prompt}</p>
+              <ExpandableText className="text-xs text-muted-foreground">
+                {routine.prompt}
+              </ExpandableText>
               {routine.stopWhen ? (
                 <p className="text-xs text-muted-foreground">Stops when: {routine.stopWhen}</p>
               ) : null}
               {routine.pausedReason ? (
-                <p className="text-xs text-amber-600 dark:text-amber-400">{routine.pausedReason}</p>
+                <p className="text-xs text-warning">{routine.pausedReason}</p>
               ) : null}
               <RecentRuns runs={routine.runs} />
               <div className="flex flex-wrap items-center gap-1">
                 <Button size="sm" variant="outline" onClick={() => void onRunNow(routine)}>
                   <Play aria-hidden="true" /> Run now
                 </Button>
-                <Button size="sm" variant="ghost" asChild>
-                  <Link
-                    to="/bots/$botId"
-                    params={{ botId: bot.id }}
-                    search={{ thread: routine.threadId }}
-                  >
-                    Open chat
-                  </Link>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  render={
+                    <Link
+                      to="/bots/$botId"
+                      params={{ botId: bot.id }}
+                      search={{ thread: routine.threadId }}
+                    />
+                  }
+                >
+                  Open chat
                 </Button>
                 <Button
                   size="sm"
@@ -330,6 +343,7 @@ function RoutineDialog({
           <div className="grid gap-3 px-6 pt-6">
             <input
               name="name"
+              autoComplete="off"
               aria-label="Routine title"
               maxLength={80}
               defaultValue={current?.name ?? preset.name}
@@ -352,6 +366,7 @@ function RoutineDialog({
             </label>
             <input
               id="routine-stop-when"
+              autoComplete="off"
               value={stopWhen}
               onChange={(event) => setStopWhen(event.target.value)}
               maxLength={500}
@@ -440,18 +455,17 @@ function SchedulePicker({
 
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <Button type="button" variant="ghost" className={PILL}>
-          <Clock aria-hidden="true" />
-          {describeSchedule(value)}
-          <ChevronDown className="opacity-60" aria-hidden="true" />
-        </Button>
+      <PopoverTrigger render={<Button type="button" variant="ghost" className={PILL} />}>
+        <Clock aria-hidden="true" />
+        {describeSchedule(value)}
+        <ChevronDown className="opacity-60" aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent align="start" className="grid w-72 gap-4">
         <div className="grid gap-2">
           <Label htmlFor="routine-kind">Repeats</Label>
           <Select
             value={value.kind}
+            items={KINDS}
             onValueChange={(next) => {
               const picked = KINDS.find((option) => option.value === next)
 
@@ -475,6 +489,7 @@ function SchedulePicker({
             <Label htmlFor="routine-day">On</Label>
             <Select
               value={String(value.day)}
+              items={DAY_ITEMS}
               onValueChange={(day) => onChange({ ...value, day: Number(day) })}
             >
               <SelectTrigger id="routine-day" className="w-full">
@@ -599,18 +614,21 @@ function WatchPicker({
 
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <Button type="button" variant="ghost" className={cn(PILL, watch && "text-foreground")}>
-          <Eye aria-hidden="true" />
-          {watch ? `Watching ${watchLabel(watch)}` : "Watch something"}
-          <ChevronDown className="opacity-60" aria-hidden="true" />
-        </Button>
+      <PopoverTrigger
+        render={
+          <Button type="button" variant="ghost" className={cn(PILL, watch && "text-foreground")} />
+        }
+      >
+        <Eye aria-hidden="true" />
+        {watch ? `Watching ${watchLabel(watch)}` : "Watch something"}
+        <ChevronDown className="opacity-60" aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent align="start" className="grid w-96 gap-3">
         <div className="grid gap-2">
           <Label htmlFor="routine-watch-kind">Run only when this changes</Label>
           <Select
             value={value.kind}
+            items={WATCH_KINDS}
             onValueChange={(next) => {
               const picked = WATCH_KINDS.find((option) => option.value === next)
 
@@ -669,12 +687,14 @@ function QuietPicker({
 
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <Button type="button" variant="ghost" className={cn(PILL, value && "text-foreground")}>
-          <Moon aria-hidden="true" />
-          {value ? `Quiet ${value.start}–${value.end}` : "Quiet hours"}
-          <ChevronDown className="opacity-60" aria-hidden="true" />
-        </Button>
+      <PopoverTrigger
+        render={
+          <Button type="button" variant="ghost" className={cn(PILL, value && "text-foreground")} />
+        }
+      >
+        <Moon aria-hidden="true" />
+        {value ? `Quiet ${value.start}–${value.end}` : "Quiet hours"}
+        <ChevronDown className="opacity-60" aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent align="start" className="grid w-72 gap-3">
         <label className="flex items-center gap-2 text-sm">
@@ -724,12 +744,10 @@ function QuietPicker({
 function TimezonePicker({ value, onChange }: { value: string; onChange: (tz: string) => void }) {
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <Button type="button" variant="ghost" className={PILL}>
-          <Globe aria-hidden="true" />
-          {value}
-          <ChevronDown className="opacity-60" aria-hidden="true" />
-        </Button>
+      <PopoverTrigger render={<Button type="button" variant="ghost" className={PILL} />}>
+        <Globe aria-hidden="true" />
+        {value}
+        <ChevronDown className="opacity-60" aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent align="start" className="grid w-72 gap-2">
         <Label htmlFor="routine-timezone">Timezone</Label>
@@ -746,10 +764,10 @@ function TimezonePicker({ value, onChange }: { value: string; onChange: (tz: str
 }
 
 const OUTCOME: Record<RoutineRun["outcome"], { label: string; dot: string }> = {
-  messaged: { label: "Messaged you", dot: "bg-emerald-500" },
+  messaged: { label: "Messaged you", dot: "bg-success" },
   quiet: { label: "Nothing to report", dot: "bg-muted-foreground/50" },
   failed: { label: "Couldn't finish", dot: "bg-destructive" },
-  skipped: { label: "Skipped", dot: "bg-amber-500" },
+  skipped: { label: "Skipped", dot: "bg-warning" },
 }
 
 /** The last run's outcome, and the recent runs on demand. */

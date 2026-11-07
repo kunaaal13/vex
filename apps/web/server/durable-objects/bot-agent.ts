@@ -1,3 +1,8 @@
+import { recentAttachments } from "@kriyabot/attachments/content"
+import { loadAttachments } from "@kriyabot/attachments/load"
+import { attachmentKey, headAttachment } from "@kriyabot/attachments/store"
+import { attachmentCaps } from "@kriyabot/attachments/support"
+import { workspaceFiles, workspacePrompt } from "@kriyabot/attachments/workspace"
 import { botAgentName, parseBotAgentName } from "@kriyabot/auth/access"
 import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@kriyabot/auth/turn-token"
 import { BROWSER_TOOLS, isBrowserTool } from "@kriyabot/browser/browser-catalog"
@@ -52,6 +57,7 @@ import {
   type PermissionAsk,
 } from "@kriyabot/engines/acp-events"
 import { GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
+import { TURN_ATTACHMENTS } from "@kriyabot/engines/attachment-parts"
 import { type EngineProfile, engineById } from "@kriyabot/engines/catalog"
 import { cleanTitle, titlePrompt } from "@kriyabot/engines/chat-titles"
 import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
@@ -59,6 +65,7 @@ import { runEngine } from "@kriyabot/engines/run-engine"
 import { generateTitle } from "@kriyabot/engines/title-gen"
 import { usageLimitIn } from "@kriyabot/engines/usage-limits"
 import { approvalNotice, backgroundNotice } from "@kriyabot/notify/push-messages"
+import { type AttachmentRef, AttachmentRefs } from "@kriyabot/protocol/attachments"
 import {
   AnswerInput,
   type BrowserScreen,
@@ -205,6 +212,13 @@ async function sha256(text: string): Promise<string> {
 }
 
 /** Log events that change what the inbox shows: a turn starting or ending, a card opening or answered. */
+/** A `queued.attachments` cell → its references (none when empty or unreadable). */
+function queuedAttachments(cell: string | null): AttachmentRef[] {
+  if (!cell) return []
+
+  return AttachmentRefs.safeParse(JSON.parse(cell)).data ?? []
+}
+
 const INBOX_EVENTS = new Set(["user_msg", "approval", "answer", "done", "error"])
 
 /** How long an MCP message waits for the bot's reply before answering "still working". */
@@ -940,17 +954,19 @@ export class BotAgent extends Agent<Env> {
   }
 
   /**
-   * Starts a turn answering `text`, or queues it while a turn runs (it starts when the thread is
-   * free). Repeating a `clientId` returns what it already did.
+   * Starts a turn answering `text` and its files, or queues it while a turn runs (it starts when
+   * the thread is free). Repeating a `clientId` returns what it already did.
    */
   @callable()
-  send(input: SendInput): { turnId: number | null } {
+  async send(input: SendInput): Promise<{ turnId: number | null }> {
     const parsed = SendInput.safeParse(input)
 
     if (!parsed.success)
       throw socketError("invalid_input", parsed.error.issues[0]?.message ?? "Invalid message")
 
     const { threadId, text, clientId } = parsed.data
+    // Before any write: awaiting R2 lets other calls in, so the checks below run after it.
+    const attachments = await this.storedAttachments(parsed.data.attachments)
 
     const repeated = turnOfClientId(this.ctx.storage, clientId)
 
@@ -959,28 +975,65 @@ export class BotAgent extends Agent<Env> {
     if (!threadExists(this.ctx.storage, threadId)) throw socketError("not_found", "No such thread")
 
     if (openTurnOf(this.ctx.storage, threadId)) {
-      this.sql`INSERT OR IGNORE INTO queued (thread_id, text, client_id, position, created_at)
+      const files = attachments.length > 0 ? JSON.stringify(attachments) : null
+
+      this.sql`INSERT OR IGNORE INTO queued (thread_id, text, client_id, position, created_at, attachments)
         SELECT ${threadId}, ${text}, ${clientId},
           COALESCE((SELECT MAX(position) FROM queued WHERE thread_id = ${threadId}), 0) + 1,
-          ${Date.now()}`
+          ${Date.now()}, ${files}`
       this.publishQueue(threadId)
 
       return { turnId: null }
     }
 
-    const turnId = this.startUserTurn(threadId, text, clientId)
+    const turnId = this.startUserTurn(threadId, text, clientId, attachments)
 
     this.ctx.waitUntil(this.runTurn(threadId, turnId))
 
     return { turnId }
   }
 
-  private startUserTurn(threadId: number, text: string, clientId: string): number {
+  /**
+   * The owner's stored copy of each attached file (name, type and size from R2, not the
+   * client). A file that is not in this user's bucket fails the send.
+   */
+  private async storedAttachments(refs: readonly AttachmentRef[]): Promise<AttachmentRef[]> {
+    if (refs.length === 0) return []
+
+    const owner = parseBotAgentName(this.name)
+
+    if (!owner) throw socketError("invalid_input", "This bot cannot take files")
+
+    const stored = await Promise.all(
+      refs.map((ref) => headAttachment(this.env.BLOBS, owner.userId, ref.id)),
+    )
+    const missing = refs.find((_, index) => !stored[index])
+
+    if (missing) {
+      throw socketError("invalid_input", `${missing.name} is no longer uploaded. Attach it again.`)
+    }
+
+    return stored.filter((ref) => ref !== null)
+  }
+
+  private startUserTurn(
+    threadId: number,
+    text: string,
+    clientId: string,
+    attachments: readonly AttachmentRef[] = [],
+  ): number {
     const turnId = startTurn(this.ctx.storage, threadId, Date.now())
 
-    this.append(threadId, turnId, { type: "user_msg", text, clientId })
+    this.append(threadId, turnId, {
+      type: "user_msg",
+      text,
+      clientId,
+      ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
+    })
 
-    if (titleFromFirstMessage(this.ctx.storage, threadId, text)) this.publishThreads()
+    const title = text || attachments.map((ref) => ref.name).join(", ")
+
+    if (titleFromFirstMessage(this.ctx.storage, threadId, title)) this.publishThreads()
 
     return turnId
   }
@@ -1014,7 +1067,7 @@ export class BotAgent extends Agent<Env> {
     status: "replied" | "working" | "queued"
   }> {
     const threadId = input.threadId ?? this.mcpThread(input.client)
-    const { turnId } = this.send({ threadId, text: input.text, clientId: input.clientId })
+    const { turnId } = await this.send({ threadId, text: input.text, clientId: input.clientId })
 
     if (turnId === null) return { threadId, reply: null, status: "queued" }
 
@@ -1300,20 +1353,36 @@ export class BotAgent extends Agent<Env> {
   private async drainQueue(threadId: number): Promise<void> {
     if (this.pausedQueues.has(threadId) || openTurnOf(this.ctx.storage, threadId)) return
 
-    const [next] = this.sql<{ id: number; text: string; client_id: string }>`
-      SELECT id, text, client_id FROM queued WHERE thread_id = ${threadId}
+    const [next] = this.sql<{
+      id: number
+      text: string
+      client_id: string
+      attachments: string | null
+    }>`
+      SELECT id, text, client_id, attachments FROM queued WHERE thread_id = ${threadId}
       ORDER BY position, id LIMIT 1`
 
     if (!next) return
 
     this.sql`DELETE FROM queued WHERE id = ${next.id}`
     this.publishQueue(threadId)
-    await this.runTurn(threadId, this.startUserTurn(threadId, next.text, next.client_id))
+
+    const attachments = queuedAttachments(next.attachments)
+
+    await this.runTurn(
+      threadId,
+      this.startUserTurn(threadId, next.text, next.client_id, attachments),
+    )
   }
 
   private queueOf(threadId: number): ThreadQueue {
-    const items = this.sql<{ id: number; text: string }>`
-      SELECT id, text FROM queued WHERE thread_id = ${threadId} ORDER BY position, id`
+    const items = this.sql<{ id: number; text: string; attachments: string | null }>`
+      SELECT id, text, attachments FROM queued WHERE thread_id = ${threadId}
+      ORDER BY position, id`.map((item) => ({
+      id: item.id,
+      text: item.text,
+      attachments: queuedAttachments(item.attachments),
+    }))
 
     return { items, paused: this.pausedQueues.has(threadId) && items.length > 0 }
   }
@@ -1888,9 +1957,15 @@ export class BotAgent extends Agent<Env> {
   private async runCliTurn(turn: TurnTools, bot: Bot, profile: EngineProfile): Promise<void> {
     const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
     const history = threadMessages(this.ctx.storage, turn.threadId)
-    const text = history.findLast((m) => m.role === "user")?.text
+    const asked = history.findLast((m) => m.role === "user")
 
-    if (!text) throw new Error("Nothing to answer in this thread")
+    if (!asked || (!asked.text && !asked.attachments?.length)) {
+      throw new Error("Nothing to answer in this thread")
+    }
+
+    // The message's files go into the bot's folder before the turn; the prompt lists their paths.
+    const files = workspaceFiles(asked.firstSeq, asked.attachments ?? [])
+    const text = workspacePrompt(asked.text, files)
 
     // Kriyabot's own tools (memory, web_fetch, the user's MCP servers) reach the CLI through
     // /gw/mcp, authorised for this turn only.
@@ -1960,6 +2035,7 @@ export class BotAgent extends Agent<Env> {
                 engineId: runnerEngine.data,
                 folder: `bot-${turn.botId}`,
                 mcpServers: gateway(`${this.env.BETTER_AUTH_URL}/gw/mcp`),
+                attachments: files.map((file) => ({ id: file.ref.id, path: file.path })),
               },
               bridge,
               stopKey,
@@ -1973,6 +2049,10 @@ export class BotAgent extends Agent<Env> {
               credentials: await hub.credentialsFor(profile.id),
               cwd: `/workspace/${turn.botId}`,
               mcpServers: gateway(`http://${GATEWAY_HOST}/gw/mcp`),
+              files: files.map((file) => ({
+                key: attachmentKey(turn.userId, file.ref.id),
+                path: file.path,
+              })),
             },
             bridge,
           )
@@ -2072,12 +2152,23 @@ export class BotAgent extends Agent<Env> {
         return
       }
 
+      const refs = recentAttachments(input.messages, TURN_ATTACHMENTS)
+      const attachments =
+        refs.length > 0
+          ? await loadAttachments(
+              { bucket: this.env.BLOBS, ai: this.env.AI, userId: owner.userId },
+              refs,
+              attachmentCaps(profile.id, bot.model),
+            )
+          : undefined
+
       const stream = runEngine(
         profile,
         { ai: this.env.AI, gatewayId: this.env.AI_GATEWAY_ID },
         {
           model: bot.model,
           input,
+          ...(attachments ? { attachments } : {}),
           ...(apiKey ? { apiKey } : {}),
           metadata: { userId: owner.userId, botId: String(owner.botId), turnId: String(turnId) },
           tools,

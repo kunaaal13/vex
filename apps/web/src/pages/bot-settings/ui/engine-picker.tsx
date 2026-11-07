@@ -1,112 +1,15 @@
-import { engineById, ENGINES } from "@kriyabot/engines/catalog"
-import { groupModels, locateModel, modelIdFor } from "@kriyabot/engines/model-groups"
-import type { Bot, ModelInfo } from "@kriyabot/protocol/hub-socket"
+import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { RunnerEngine, type RunnerSummary } from "@kriyabot/protocol/runner"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { Link } from "@tanstack/react-router"
-import { cn } from "cn"
-import { CheckIcon, ChevronsUpDownIcon } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
+import { PICKER_ENGINES } from "@/shared/lib/picker-engines"
 import { Button } from "@/shared/ui/button"
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/shared/ui/command"
-import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
-import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
+import { type ModelChoice, ModelPicker } from "@/shared/ui/model-picker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
-
-type ModelList =
-  | { status: "loading" }
-  | { status: "ready"; models: ModelInfo[] }
-  | { status: "failed"; message: string }
-
-/** Searchable model picker, one entry per model; reasoning levels get their own select. */
-function ModelCombobox({
-  list,
-  value,
-  onChange,
-}: {
-  list: ModelList
-  value: string
-  onChange: (model: string) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const groups = list.status === "ready" ? groupModels(list.models) : []
-  const located = locateModel(groups, value)
-
-  return (
-    <>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <Button
-            variant="outline"
-            aria-haspopup="listbox"
-            aria-label="Model"
-            aria-expanded={open}
-            disabled={list.status === "loading"}
-            className="min-w-0 flex-1 justify-between font-normal"
-          >
-            <span className="truncate">
-              {list.status === "loading"
-                ? "Loading models…"
-                : (located?.group.label ?? (value || "Pick a model"))}
-            </span>
-            <ChevronsUpDownIcon className="opacity-50" />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className="w-(--radix-popover-trigger-width) min-w-72 p-0" align="start">
-          <Command>
-            <CommandInput placeholder="Search models…" />
-            <CommandList>
-              <CommandEmpty>No model matches.</CommandEmpty>
-              <CommandGroup>
-                {groups.map((group) => (
-                  <CommandItem
-                    key={group.id}
-                    value={`${group.label} ${group.id}`}
-                    onSelect={() => {
-                      onChange(modelIdFor(group, located?.level ?? null))
-                      setOpen(false)
-                    }}
-                  >
-                    <CheckIcon className={cn(group.id !== located?.group.id && "opacity-0")} />
-                    <span className="truncate">{group.label}</span>
-                    {group.toolCalling ? (
-                      <span className="ml-auto text-xs text-muted-foreground">tools</span>
-                    ) : null}
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            </CommandList>
-          </Command>
-        </PopoverContent>
-      </Popover>
-
-      {located && located.group.levels.length > 0 ? (
-        <Select value={value} onValueChange={onChange}>
-          <SelectTrigger aria-label="Reasoning" className="w-32">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="end">
-            {located.group.levels.map((entry) => (
-              <SelectItem key={entry.modelId} value={entry.modelId}>
-                {entry.level}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ) : null}
-    </>
-  )
-}
 
 /** The "Runs on" value for the cloud sandbox (runner ids are random base64url, never this). */
 const SANDBOX = "sandbox"
@@ -116,44 +19,20 @@ export function EnginePicker({ bot }: { bot: Bot }) {
   const { actions } = useHub()
   const [engineId, setEngineId] = useState(bot.engineId)
   const [model, setModel] = useState(bot.model)
-  const [list, setList] = useState<ModelList>({ status: "loading" })
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [runnerId, setRunnerId] = useState(bot.runnerId)
   const [runners, setRunners] = useState<RunnerSummary[]>([])
   const onRunner = RunnerEngine.safeParse(engineId).success
+  const loadModels = useCallback((id: string) => actions.listModels(id), [actions])
 
   useEffect(() => {
     void actions.listRunners().then(setRunners)
   }, [actions])
 
-  useEffect(() => {
-    let current = true
-
-    void (async () => {
-      try {
-        const models = await actions.listModels(engineId)
-
-        if (current) setList({ status: "ready", models })
-      } catch (cause) {
-        if (current) {
-          setList({
-            status: "failed",
-            message: errorMessage(cause, "Could not load models"),
-          })
-        }
-      }
-    })()
-
-    return () => {
-      current = false
-    }
-  }, [actions, engineId])
-
-  function onEngine(next: string) {
-    setEngineId(next)
-    setList({ status: "loading" })
-    setModel(next === bot.engineId ? bot.model : (engineById(next)?.defaultModel ?? ""))
+  function onPick(choice: ModelChoice) {
+    setEngineId(choice.engineId)
+    setModel(choice.model)
   }
 
   async function onSave() {
@@ -177,22 +56,23 @@ export function EnginePicker({ bot }: { bot: Bot }) {
     model !== bot.model ||
     (onRunner ? runnerId : null) !== bot.runnerId
 
+  const runnerItems = [
+    { value: SANDBOX, label: "Cloud sandbox" },
+    ...runners.map((runner) => ({ value: runner.id, label: runnerLabel(runner) })),
+  ]
+
   return (
     <div className="grid gap-5">
       <div className="grid gap-2">
-        <Label htmlFor="engine">Engine</Label>
-        <Select value={engineId} onValueChange={onEngine}>
-          <SelectTrigger id="engine" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {ENGINES.map((option) => (
-              <SelectItem key={option.id} value={option.id}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <Label htmlFor="engine-model">Engine and model</Label>
+        <ModelPicker
+          id="engine-model"
+          engines={PICKER_ENGINES}
+          engineId={engineId}
+          model={model}
+          onChange={onPick}
+          loadModels={loadModels}
+        />
       </div>
 
       {onRunner ? (
@@ -200,6 +80,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
           <Label htmlFor="runs-on">Runs on</Label>
           <Select
             value={runnerId ?? SANDBOX}
+            items={runnerItems}
             onValueChange={(next) => setRunnerId(next === SANDBOX ? null : next)}
           >
             <SelectTrigger id="runs-on" className="w-full">
@@ -209,7 +90,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
               <SelectItem value={SANDBOX}>Cloud sandbox</SelectItem>
               {runners.map((runner) => (
                 <SelectItem key={runner.id} value={runner.id}>
-                  {runner.name} {runner.online ? "" : "(offline)"}
+                  {runnerLabel(runner)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -223,24 +104,6 @@ export function EnginePicker({ bot }: { bot: Bot }) {
         </div>
       ) : null}
 
-      <div className="grid gap-2">
-        <Label>Model</Label>
-        <div className="flex gap-2">
-          {list.status === "failed" ? (
-            <Input
-              aria-label="Model"
-              value={model}
-              onChange={(event) => setModel(event.target.value)}
-            />
-          ) : (
-            <ModelCombobox list={list} value={model} onChange={setModel} />
-          )}
-        </div>
-        {list.status === "failed" ? (
-          <p className="text-xs text-destructive">{list.message} Type a model id instead.</p>
-        ) : null}
-      </div>
-
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       <div className="flex items-center justify-end gap-3">
         {saved && !dirty ? <span className="text-xs text-muted-foreground">Saved</span> : null}
@@ -250,4 +113,9 @@ export function EnginePicker({ bot }: { bot: Bot }) {
       </div>
     </div>
   )
+}
+
+/** A runner's name, marked when it is offline. */
+function runnerLabel(runner: RunnerSummary) {
+  return runner.online ? runner.name : `${runner.name} (offline)`
 }

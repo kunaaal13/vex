@@ -1,5 +1,5 @@
 import { cn } from "cn"
-import { Download, ExternalLink, Maximize, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react"
+import { Download, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react"
 import {
   type PointerEvent,
   type ReactNode,
@@ -9,7 +9,6 @@ import {
   type WheelEvent,
 } from "react"
 
-import { Button } from "./button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./dialog"
 
 const MIN_SCALE = 0.05
@@ -78,7 +77,8 @@ export function ImageViewer({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
-        className="grid h-[calc(100svh-2rem)] max-w-[calc(100vw-2rem)] grid-rows-[auto_1fr] gap-0 overflow-hidden p-0 sm:max-w-[calc(100vw-2rem)]"
+        // Synara's image overlay: the whole screen dims and the image floats, framed, in the middle.
+        className="fixed inset-0 top-0 left-0 grid h-svh max-h-none w-screen max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none border-0 bg-black/80 p-0 shadow-none sm:max-w-none"
       >
         <DialogDescription className="sr-only">
           Scroll or pinch to zoom, drag to move, double-click to zoom in or out. Plus, minus and 0
@@ -214,60 +214,11 @@ function Stage({ src, alt, onClose }: { src: string; alt: string; onClose: () =>
 
   return (
     <>
-      <header className="flex items-center gap-1 border-b px-3 py-2">
-        <DialogTitle className="min-w-0 flex-1 truncate text-sm font-medium">
-          {alt || name}
-        </DialogTitle>
-        <ToolbarButton label="Zoom out (−)" onClick={() => zoomBy(1 / STEP)}>
-          <ZoomOut aria-hidden="true" />
-        </ToolbarButton>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="w-16 tabular-nums"
-          title="Fit to screen (0)"
-          onClick={fit}
-        >
-          {Math.round(view.scale * 100)}%
-        </Button>
-        <ToolbarButton label="Zoom in (+)" onClick={() => zoomBy(STEP)}>
-          <ZoomIn aria-hidden="true" />
-        </ToolbarButton>
-        <ToolbarButton label="Fit to screen (0)" onClick={fit}>
-          <Maximize aria-hidden="true" />
-        </ToolbarButton>
-        <ToolbarButton label="Actual size (1)" onClick={() => zoomTo(1)}>
-          <span className="text-xs font-semibold tabular-nums" aria-hidden="true">
-            1:1
-          </span>
-        </ToolbarButton>
-        <ToolbarButton label="Rotate (R)" onClick={rotate}>
-          <RotateCw aria-hidden="true" />
-        </ToolbarButton>
-        <Button asChild variant="ghost" size="icon-sm" title="Download" aria-label="Download">
-          <a href={src} download={name}>
-            <Download aria-hidden="true" />
-          </a>
-        </Button>
-        <Button
-          asChild
-          variant="ghost"
-          size="icon-sm"
-          title="Open in a new tab"
-          aria-label="Open in a new tab"
-        >
-          <a href={src} target="_blank" rel="noreferrer">
-            <ExternalLink aria-hidden="true" />
-          </a>
-        </Button>
-        <ToolbarButton label="Close (Esc)" onClick={onClose}>
-          <X aria-hidden="true" />
-        </ToolbarButton>
-      </header>
-      {/* The stage takes wheel and drag; every action also has a toolbar button. */}
+      <DialogTitle className="sr-only">{alt || name}</DialogTitle>
+      {/* The stage takes wheel and drag; every action also has a button in the bar below. */}
       <div
         ref={stage}
-        className="relative cursor-grab touch-none overflow-hidden bg-muted/40 select-none focus-visible:outline-none active:cursor-grabbing"
+        className="relative cursor-grab touch-none overflow-hidden select-none focus-visible:outline-none active:cursor-grabbing"
         onWheel={onWheel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -280,7 +231,7 @@ function Stage({ src, alt, onClose }: { src: string; alt: string; onClose: () =>
           src={src}
           alt={alt}
           draggable={false}
-          className="absolute top-1/2 left-1/2 max-w-none"
+          className="absolute top-1/2 left-1/2 max-w-none rounded-lg border border-white/10 shadow-2xl"
           style={{
             width: natural?.width,
             height: natural?.height,
@@ -292,19 +243,63 @@ function Stage({ src, alt, onClose }: { src: string; alt: string; onClose: () =>
             const size = { width: image.naturalWidth, height: image.naturalHeight }
             const box = stage.current?.getBoundingClientRect()
             const scale = box
-              ? clamp(Math.min((box.width - 32) / size.width, (box.height - 32) / size.height, 1))
+              ? clamp(
+                  Math.min((box.width * 0.92) / size.width, (box.height * 0.82) / size.height, 1),
+                )
               : 1
 
             setNatural(size)
             setView({ scale, x: 0, y: 0, rotation: 0, fit: true })
           }}
         />
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close (Esc)"
+          title="Close (Esc)"
+          className="absolute top-4 right-4 grid size-9 cursor-pointer place-items-center rounded-full bg-white/10 text-white/80 backdrop-blur-md transition-colors hover:bg-white/20 hover:text-white"
+        >
+          <X className="size-4" aria-hidden="true" />
+        </button>
+        <div className="pointer-events-none absolute inset-x-0 bottom-5 grid justify-items-center gap-2">
+          <p className="max-w-[80vw] truncate text-xs text-white/60">{alt || name}</p>
+          <div className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-white/10 bg-black/55 p-1 text-white/80 backdrop-blur-md">
+            <BarButton label="Zoom out (−)" onClick={() => zoomBy(1 / STEP)}>
+              <ZoomOut aria-hidden="true" />
+            </BarButton>
+            <button
+              type="button"
+              onClick={fit}
+              title="Fit to screen (0)"
+              className="h-7 min-w-14 cursor-pointer rounded-full px-2 text-xs tabular-nums hover:bg-white/10"
+            >
+              {Math.round(view.scale * 100)}%
+            </button>
+            <BarButton label="Zoom in (+)" onClick={() => zoomBy(STEP)}>
+              <ZoomIn aria-hidden="true" />
+            </BarButton>
+            <span className="mx-1 h-4 w-px bg-white/15" aria-hidden="true" />
+            <BarButton label="Rotate (R)" onClick={rotate}>
+              <RotateCw aria-hidden="true" />
+            </BarButton>
+            <a
+              href={src}
+              download={name}
+              aria-label="Download"
+              title="Download"
+              className="grid size-7 place-items-center rounded-full hover:bg-white/10 [&_svg]:size-3.5"
+            >
+              <Download aria-hidden="true" />
+            </a>
+          </div>
+        </div>
       </div>
     </>
   )
 }
 
-function ToolbarButton({
+/** A round button in the viewer's floating bar. */
+function BarButton({
   label,
   onClick,
   children,
@@ -314,8 +309,14 @@ function ToolbarButton({
   children: ReactNode
 }) {
   return (
-    <Button variant="ghost" size="icon-sm" title={label} aria-label={label} onClick={onClick}>
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className="grid size-7 cursor-pointer place-items-center rounded-full hover:bg-white/10 [&_svg]:size-3.5"
+    >
       {children}
-    </Button>
+    </button>
   )
 }

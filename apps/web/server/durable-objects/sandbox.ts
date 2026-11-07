@@ -43,6 +43,8 @@ export interface SandboxTurn extends AcpTurn {
   credentials: AcpCredentials
   /** The bot's skills as `SKILL.md` files, written where the CLI loads skills from. */
   skills: { name: string; markdown: string }[]
+  /** Attached files: each R2 key is copied to `path` (`attachments/<seq>/<name>`, under `cwd`). */
+  files?: { key: string; path: string }[]
 }
 
 export type SandboxTurnResult = AcpTurnResult
@@ -131,6 +133,30 @@ export class Sandbox extends DurableObject<Env> {
       ["sh", "-c", 'mkdir -p "$(dirname "$1")" && cat > "$1" && chmod 600 "$1"', "sh", path],
       content,
     )
+  }
+
+  /**
+   * Copies an R2 object into the container at `path`, streaming it through `cat`. The path is
+   * built by `workspaceFiles` and passed as an argument, never through the shell.
+   */
+  private async copyBlob(key: string, path: string): Promise<void> {
+    const object = await this.env.BLOBS.get(key)
+
+    if (!object) throw new Error("An attached file is no longer stored")
+
+    const container = await this.container()
+    const process = await container.exec(
+      ["sh", "-c", 'mkdir -p "$(dirname "$1")" && cat > "$1"', "sh", path],
+      { stdin: "pipe", stdout: "pipe", stderr: "combined" },
+    )
+
+    if (!process.stdin) throw new Error("Could not write an attached file")
+
+    await object.body.pipeTo(process.stdin)
+
+    const { exitCode } = await process.output()
+
+    if (exitCode !== 0) throw new Error(`Writing an attached file failed (exit ${exitCode})`)
   }
 
   /** Starts the container if needed and reports the installed engines. */
@@ -411,6 +437,8 @@ export class Sandbox extends DurableObject<Env> {
     for (const skill of turn.skills) {
       await this.writeFile(`${launch.skillsDir}/${skill.name}/SKILL.md`, skill.markdown)
     }
+
+    for (const file of turn.files ?? []) await this.copyBlob(file.key, `${turn.cwd}/${file.path}`)
 
     // The launch sets PATH and HOME itself and only the credential variables it chose.
     const process = await container.exec(launch.cmd, {

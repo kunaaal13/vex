@@ -4,11 +4,13 @@ import OAuthProvider, {
   getOAuthApi,
   type OAuthProviderOptions,
 } from "@cloudflare/workers-oauth-provider"
+import { getAttachment } from "@kriyabot/attachments/store"
 import { botAgentName, ownsInstance, parseAgentPath, roomAgentName } from "@kriyabot/auth/access"
 import { identify } from "@kriyabot/auth/session"
 import { verifyTurnToken } from "@kriyabot/auth/turn-token"
 import { consentPage } from "@kriyabot/mcp/consent-page"
 import { buildMcpServer, type KriyabotApi, MCP_SCOPES, READ_SCOPE } from "@kriyabot/mcp/mcp-tools"
+import { AttachmentId } from "@kriyabot/protocol/attachments"
 import { hasKey, isArray, isString } from "@kriyabot/shared/guards"
 import { deliveryId, parseWebhookPath, WEBHOOK_BODY_MAX } from "@kriyabot/triggers/webhooks"
 import handler from "@tanstack/react-start/server-entry"
@@ -29,11 +31,43 @@ export { Sandbox } from "./durable-objects/sandbox"
 export { UserHub } from "./durable-objects/user-hub"
 
 /**
+ * `GET /runner/attachments/<id>`: a file the user attached, for their runner to put in the bot's
+ * folder. The runner's own bearer token picks the user, so it reaches only that user's files.
+ */
+async function runnerAttachment(request: Request, env: Env, id: string): Promise<Response> {
+  const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? ""
+  const [userId = "", runnerId = "", secret = ""] = token.split(".")
+  const valid = userId
+    ? await env.RUNNER_HUB.getByName(userId).verifyRunner(runnerId, secret)
+    : false
+
+  if (!valid) return new Response("Unauthorized", { status: 401 })
+
+  const attachmentId = AttachmentId.safeParse(id)
+  const stored = attachmentId.success
+    ? await getAttachment(env.BLOBS, userId, attachmentId.data)
+    : null
+
+  if (!stored) return new Response("Not found", { status: 404 })
+
+  return new Response(stored.body.body, {
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "Content-Length": String(stored.ref.size),
+    },
+  })
+}
+
+/**
  * `/runner/...`: the local runner. `POST /runner/pair` spends a pairing token from Settings
  * (`<userId>.<code>`) and returns the runner's credentials; `/runner/connect` is its WebSocket,
- * authorised by `Bearer <userId>.<runnerId>.<secret>`.
+ * authorised by `Bearer <userId>.<runnerId>.<secret>`; `/runner/attachments/<id>` serves files.
  */
 async function runner(request: Request, env: Env, url: URL): Promise<Response> {
+  const attachment = /^\/runner\/attachments\/([^/]+)$/.exec(url.pathname)?.[1]
+
+  if (attachment && request.method === "GET") return runnerAttachment(request, env, attachment)
+
   if (url.pathname === "/runner/pair" && request.method === "POST") {
     const body = PairRunnerRequest.safeParse(await request.json().catch(() => null))
 

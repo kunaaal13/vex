@@ -25,12 +25,19 @@ export const Bot = z.object({
   skillIds: z.array(z.int()),
   /** For CLI engines: the local runner it runs on, or null for the cloud sandbox. */
   runnerId: z.string().nullable(),
+  /** Example first messages the chat offers on an empty thread (set by a template; up to 3). */
+  starterPrompts: z.array(z.string()),
 })
 
 /** One MCP tool on one of the user's servers, as `Bot.toolsOff` lists it. */
 export const mcpToolKey = (serverId: string, toolName: string) => `${serverId}/${toolName}`
 
 export type Bot = z.infer<typeof Bot>
+
+/** Up to three example first messages for a bot's empty chat. */
+export const StarterPrompts = z.array(z.string().trim().min(1).max(300)).max(3)
+
+export type StarterPrompts = z.infer<typeof StarterPrompts>
 
 export const CreateBotInput = z.object({
   name: z.string().trim().min(1).max(40),
@@ -51,6 +58,7 @@ export const UpdateBotInput = z.object({
   model: z.string().trim().min(1).max(200).optional(),
   /** null moves a CLI bot back to the cloud sandbox. */
   runnerId: z.string().min(1).nullable().optional(),
+  starterPrompts: StarterPrompts.optional(),
 })
 
 export type UpdateBotInput = z.infer<typeof UpdateBotInput>
@@ -188,6 +196,8 @@ export const McpDirectoryEntry = z.object({
   auth: z.enum(["oauth", "none", "token"]),
   /** For `token` servers: where the user gets one. */
   tokenHint: z.string().optional(),
+  /** The directory shelf a featured server sits on; registry results have none. */
+  category: z.enum(["popular", "developer", "productivity", "cloudflare"]).optional(),
 })
 
 export type McpDirectoryEntry = z.infer<typeof McpDirectoryEntry>

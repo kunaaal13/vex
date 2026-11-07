@@ -15,21 +15,35 @@ import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as AuthedIndexRouteImport } from './routes/_authed/index'
 import { Route as AuthedInboxRouteImport } from './routes/_authed/inbox'
 import { Route as AuthedSettingsRouteRouteImport } from './routes/_authed/settings/route'
+import { Route as ApiAttachmentsRouteImport } from './routes/api/attachments'
 import { Route as ApiInvitesRouteImport } from './routes/api/invites'
+import { Route as ApiSiteFaviconRouteImport } from './routes/api/site-favicon'
+import { Route as ApiTranscribeRouteImport } from './routes/api/transcribe'
 import { Route as AuthedBotsBotIdRouteImport } from './routes/_authed/bots.$botId'
+import { Route as AuthedBotsGalleryRouteImport } from './routes/_authed/bots.gallery'
 import { Route as AuthedRoomsRoomIdRouteImport } from './routes/_authed/rooms.$roomId'
 import { Route as AuthedRoomsNewRouteImport } from './routes/_authed/rooms.new'
 import { Route as AuthedSettingsIndexRouteImport } from './routes/_authed/settings/index'
 import { Route as AuthedSettingsApiKeysRouteImport } from './routes/_authed/settings/api-keys'
+import { Route as AuthedSettingsAppearanceRouteImport } from './routes/_authed/settings/appearance'
 import { Route as AuthedSettingsEnginesRouteImport } from './routes/_authed/settings/engines'
+import { Route as AuthedSettingsInviteRouteImport } from './routes/_authed/settings/invite'
 import { Route as AuthedSettingsMcpRouteImport } from './routes/_authed/settings/mcp'
 import { Route as AuthedSettingsMemoryRouteImport } from './routes/_authed/settings/memory'
 import { Route as AuthedSettingsNotificationsRouteImport } from './routes/_authed/settings/notifications'
 import { Route as AuthedSettingsRunnersRouteImport } from './routes/_authed/settings/runners'
 import { Route as AuthedSettingsSkillsRouteImport } from './routes/_authed/settings/skills'
+import { Route as ApiAttachmentsIdRouteImport } from './routes/api/attachments.$id'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as AuthedBotsBotIdIndexRouteImport } from './routes/_authed/bots.$botId.index'
 import { Route as AuthedBotsBotIdSettingsRouteImport } from './routes/_authed/bots.$botId.settings'
+import { Route as AuthedBotsBotIdSettingsIndexRouteImport } from './routes/_authed/bots.$botId.settings.index'
+import { Route as AuthedBotsBotIdSettingsEngineRouteImport } from './routes/_authed/bots.$botId.settings.engine'
+import { Route as AuthedBotsBotIdSettingsMemoryRouteImport } from './routes/_authed/bots.$botId.settings.memory'
+import { Route as AuthedBotsBotIdSettingsRoutinesRouteImport } from './routes/_authed/bots.$botId.settings.routines'
+import { Route as AuthedBotsBotIdSettingsSkillsRouteImport } from './routes/_authed/bots.$botId.settings.skills'
+import { Route as AuthedBotsBotIdSettingsToolsRouteImport } from './routes/_authed/bots.$botId.settings.tools'
+import { Route as AuthedBotsBotIdSettingsWebhooksRouteImport } from './routes/_authed/bots.$botId.settings.webhooks'
 
 const AuthedRoute = AuthedRouteImport.update({
   id: '/_authed',
@@ -60,14 +74,34 @@ const AuthedSettingsRouteRoute = AuthedSettingsRouteRouteImport.update({
   path: '/settings',
   getParentRoute: () => AuthedRoute,
 } as any)
+const ApiAttachmentsRoute = ApiAttachmentsRouteImport.update({
+  id: '/api/attachments',
+  path: '/api/attachments',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiInvitesRoute = ApiInvitesRouteImport.update({
   id: '/api/invites',
   path: '/api/invites',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSiteFaviconRoute = ApiSiteFaviconRouteImport.update({
+  id: '/api/site-favicon',
+  path: '/api/site-favicon',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTranscribeRoute = ApiTranscribeRouteImport.update({
+  id: '/api/transcribe',
+  path: '/api/transcribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthedBotsBotIdRoute = AuthedBotsBotIdRouteImport.update({
   id: '/bots/$botId',
   path: '/bots/$botId',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedBotsGalleryRoute = AuthedBotsGalleryRouteImport.update({
+  id: '/bots/gallery',
+  path: '/bots/gallery',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedRoomsRoomIdRoute = AuthedRoomsRoomIdRouteImport.update({
@@ -90,9 +124,20 @@ const AuthedSettingsApiKeysRoute = AuthedSettingsApiKeysRouteImport.update({
   path: '/api-keys',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
+const AuthedSettingsAppearanceRoute =
+  AuthedSettingsAppearanceRouteImport.update({
+    id: '/appearance',
+    path: '/appearance',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
 const AuthedSettingsEnginesRoute = AuthedSettingsEnginesRouteImport.update({
   id: '/engines',
   path: '/engines',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
+const AuthedSettingsInviteRoute = AuthedSettingsInviteRouteImport.update({
+  id: '/invite',
+  path: '/invite',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
 const AuthedSettingsMcpRoute = AuthedSettingsMcpRouteImport.update({
@@ -121,6 +166,11 @@ const AuthedSettingsSkillsRoute = AuthedSettingsSkillsRouteImport.update({
   path: '/skills',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
+const ApiAttachmentsIdRoute = ApiAttachmentsIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => ApiAttachmentsRoute,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -136,6 +186,48 @@ const AuthedBotsBotIdSettingsRoute = AuthedBotsBotIdSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AuthedBotsBotIdRoute,
 } as any)
+const AuthedBotsBotIdSettingsIndexRoute =
+  AuthedBotsBotIdSettingsIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AuthedBotsBotIdSettingsRoute,
+  } as any)
+const AuthedBotsBotIdSettingsEngineRoute =
+  AuthedBotsBotIdSettingsEngineRouteImport.update({
+    id: '/engine',
+    path: '/engine',
+    getParentRoute: () => AuthedBotsBotIdSettingsRoute,
+  } as any)
+const AuthedBotsBotIdSettingsMemoryRoute =
+  AuthedBotsBotIdSettingsMemoryRouteImport.update({
+    id: '/memory',
+    path: '/memory',
+    getParentRoute: () => AuthedBotsBotIdSettingsRoute,
+  } as any)
+const AuthedBotsBotIdSettingsRoutinesRoute =
+  AuthedBotsBotIdSettingsRoutinesRouteImport.update({
+    id: '/routines',
+    path: '/routines',
+    getParentRoute: () => AuthedBotsBotIdSettingsRoute,
+  } as any)
+const AuthedBotsBotIdSettingsSkillsRoute =
+  AuthedBotsBotIdSettingsSkillsRouteImport.update({
+    id: '/skills',
+    path: '/skills',
+    getParentRoute: () => AuthedBotsBotIdSettingsRoute,
+  } as any)
+const AuthedBotsBotIdSettingsToolsRoute =
+  AuthedBotsBotIdSettingsToolsRouteImport.update({
+    id: '/tools',
+    path: '/tools',
+    getParentRoute: () => AuthedBotsBotIdSettingsRoute,
+  } as any)
+const AuthedBotsBotIdSettingsWebhooksRoute =
+  AuthedBotsBotIdSettingsWebhooksRouteImport.update({
+    id: '/webhooks',
+    path: '/webhooks',
+    getParentRoute: () => AuthedBotsBotIdSettingsRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthedIndexRoute
@@ -143,41 +235,68 @@ export interface FileRoutesByFullPath {
   '/sign-up': typeof SignUpRoute
   '/settings': typeof AuthedSettingsRouteRouteWithChildren
   '/inbox': typeof AuthedInboxRoute
+  '/api/attachments': typeof ApiAttachmentsRouteWithChildren
   '/api/invites': typeof ApiInvitesRoute
+  '/api/site-favicon': typeof ApiSiteFaviconRoute
+  '/api/transcribe': typeof ApiTranscribeRoute
   '/bots/$botId': typeof AuthedBotsBotIdRouteWithChildren
+  '/bots/gallery': typeof AuthedBotsGalleryRoute
   '/rooms/$roomId': typeof AuthedRoomsRoomIdRoute
   '/rooms/new': typeof AuthedRoomsNewRoute
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
+  '/settings/appearance': typeof AuthedSettingsAppearanceRoute
   '/settings/engines': typeof AuthedSettingsEnginesRoute
+  '/settings/invite': typeof AuthedSettingsInviteRoute
   '/settings/mcp': typeof AuthedSettingsMcpRoute
   '/settings/memory': typeof AuthedSettingsMemoryRoute
   '/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/settings/runners': typeof AuthedSettingsRunnersRoute
   '/settings/skills': typeof AuthedSettingsSkillsRoute
+  '/api/attachments/$id': typeof ApiAttachmentsIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/settings/': typeof AuthedSettingsIndexRoute
-  '/bots/$botId/settings': typeof AuthedBotsBotIdSettingsRoute
+  '/bots/$botId/settings': typeof AuthedBotsBotIdSettingsRouteWithChildren
   '/bots/$botId/': typeof AuthedBotsBotIdIndexRoute
+  '/bots/$botId/settings/engine': typeof AuthedBotsBotIdSettingsEngineRoute
+  '/bots/$botId/settings/memory': typeof AuthedBotsBotIdSettingsMemoryRoute
+  '/bots/$botId/settings/routines': typeof AuthedBotsBotIdSettingsRoutinesRoute
+  '/bots/$botId/settings/skills': typeof AuthedBotsBotIdSettingsSkillsRoute
+  '/bots/$botId/settings/tools': typeof AuthedBotsBotIdSettingsToolsRoute
+  '/bots/$botId/settings/webhooks': typeof AuthedBotsBotIdSettingsWebhooksRoute
+  '/bots/$botId/settings/': typeof AuthedBotsBotIdSettingsIndexRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/inbox': typeof AuthedInboxRoute
+  '/api/attachments': typeof ApiAttachmentsRouteWithChildren
   '/api/invites': typeof ApiInvitesRoute
+  '/api/site-favicon': typeof ApiSiteFaviconRoute
+  '/api/transcribe': typeof ApiTranscribeRoute
   '/': typeof AuthedIndexRoute
+  '/bots/gallery': typeof AuthedBotsGalleryRoute
   '/rooms/$roomId': typeof AuthedRoomsRoomIdRoute
   '/rooms/new': typeof AuthedRoomsNewRoute
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
+  '/settings/appearance': typeof AuthedSettingsAppearanceRoute
   '/settings/engines': typeof AuthedSettingsEnginesRoute
+  '/settings/invite': typeof AuthedSettingsInviteRoute
   '/settings/mcp': typeof AuthedSettingsMcpRoute
   '/settings/memory': typeof AuthedSettingsMemoryRoute
   '/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/settings/runners': typeof AuthedSettingsRunnersRoute
   '/settings/skills': typeof AuthedSettingsSkillsRoute
+  '/api/attachments/$id': typeof ApiAttachmentsIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/settings': typeof AuthedSettingsIndexRoute
-  '/bots/$botId/settings': typeof AuthedBotsBotIdSettingsRoute
   '/bots/$botId': typeof AuthedBotsBotIdIndexRoute
+  '/bots/$botId/settings/engine': typeof AuthedBotsBotIdSettingsEngineRoute
+  '/bots/$botId/settings/memory': typeof AuthedBotsBotIdSettingsMemoryRoute
+  '/bots/$botId/settings/routines': typeof AuthedBotsBotIdSettingsRoutinesRoute
+  '/bots/$botId/settings/skills': typeof AuthedBotsBotIdSettingsSkillsRoute
+  '/bots/$botId/settings/tools': typeof AuthedBotsBotIdSettingsToolsRoute
+  '/bots/$botId/settings/webhooks': typeof AuthedBotsBotIdSettingsWebhooksRoute
+  '/bots/$botId/settings': typeof AuthedBotsBotIdSettingsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -186,22 +305,36 @@ export interface FileRoutesById {
   '/sign-up': typeof SignUpRoute
   '/_authed/settings': typeof AuthedSettingsRouteRouteWithChildren
   '/_authed/inbox': typeof AuthedInboxRoute
+  '/api/attachments': typeof ApiAttachmentsRouteWithChildren
   '/api/invites': typeof ApiInvitesRoute
+  '/api/site-favicon': typeof ApiSiteFaviconRoute
+  '/api/transcribe': typeof ApiTranscribeRoute
   '/_authed/': typeof AuthedIndexRoute
   '/_authed/bots/$botId': typeof AuthedBotsBotIdRouteWithChildren
+  '/_authed/bots/gallery': typeof AuthedBotsGalleryRoute
   '/_authed/rooms/$roomId': typeof AuthedRoomsRoomIdRoute
   '/_authed/rooms/new': typeof AuthedRoomsNewRoute
   '/_authed/settings/api-keys': typeof AuthedSettingsApiKeysRoute
+  '/_authed/settings/appearance': typeof AuthedSettingsAppearanceRoute
   '/_authed/settings/engines': typeof AuthedSettingsEnginesRoute
+  '/_authed/settings/invite': typeof AuthedSettingsInviteRoute
   '/_authed/settings/mcp': typeof AuthedSettingsMcpRoute
   '/_authed/settings/memory': typeof AuthedSettingsMemoryRoute
   '/_authed/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/_authed/settings/runners': typeof AuthedSettingsRunnersRoute
   '/_authed/settings/skills': typeof AuthedSettingsSkillsRoute
+  '/api/attachments/$id': typeof ApiAttachmentsIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/_authed/settings/': typeof AuthedSettingsIndexRoute
-  '/_authed/bots/$botId/settings': typeof AuthedBotsBotIdSettingsRoute
+  '/_authed/bots/$botId/settings': typeof AuthedBotsBotIdSettingsRouteWithChildren
   '/_authed/bots/$botId/': typeof AuthedBotsBotIdIndexRoute
+  '/_authed/bots/$botId/settings/engine': typeof AuthedBotsBotIdSettingsEngineRoute
+  '/_authed/bots/$botId/settings/memory': typeof AuthedBotsBotIdSettingsMemoryRoute
+  '/_authed/bots/$botId/settings/routines': typeof AuthedBotsBotIdSettingsRoutinesRoute
+  '/_authed/bots/$botId/settings/skills': typeof AuthedBotsBotIdSettingsSkillsRoute
+  '/_authed/bots/$botId/settings/tools': typeof AuthedBotsBotIdSettingsToolsRoute
+  '/_authed/bots/$botId/settings/webhooks': typeof AuthedBotsBotIdSettingsWebhooksRoute
+  '/_authed/bots/$botId/settings/': typeof AuthedBotsBotIdSettingsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -211,41 +344,68 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/settings'
     | '/inbox'
+    | '/api/attachments'
     | '/api/invites'
+    | '/api/site-favicon'
+    | '/api/transcribe'
     | '/bots/$botId'
+    | '/bots/gallery'
     | '/rooms/$roomId'
     | '/rooms/new'
     | '/settings/api-keys'
+    | '/settings/appearance'
     | '/settings/engines'
+    | '/settings/invite'
     | '/settings/mcp'
     | '/settings/memory'
     | '/settings/notifications'
     | '/settings/runners'
     | '/settings/skills'
+    | '/api/attachments/$id'
     | '/api/auth/$'
     | '/settings/'
     | '/bots/$botId/settings'
     | '/bots/$botId/'
+    | '/bots/$botId/settings/engine'
+    | '/bots/$botId/settings/memory'
+    | '/bots/$botId/settings/routines'
+    | '/bots/$botId/settings/skills'
+    | '/bots/$botId/settings/tools'
+    | '/bots/$botId/settings/webhooks'
+    | '/bots/$botId/settings/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/sign-in'
     | '/sign-up'
     | '/inbox'
+    | '/api/attachments'
     | '/api/invites'
+    | '/api/site-favicon'
+    | '/api/transcribe'
     | '/'
+    | '/bots/gallery'
     | '/rooms/$roomId'
     | '/rooms/new'
     | '/settings/api-keys'
+    | '/settings/appearance'
     | '/settings/engines'
+    | '/settings/invite'
     | '/settings/mcp'
     | '/settings/memory'
     | '/settings/notifications'
     | '/settings/runners'
     | '/settings/skills'
+    | '/api/attachments/$id'
     | '/api/auth/$'
     | '/settings'
-    | '/bots/$botId/settings'
     | '/bots/$botId'
+    | '/bots/$botId/settings/engine'
+    | '/bots/$botId/settings/memory'
+    | '/bots/$botId/settings/routines'
+    | '/bots/$botId/settings/skills'
+    | '/bots/$botId/settings/tools'
+    | '/bots/$botId/settings/webhooks'
+    | '/bots/$botId/settings'
   id:
     | '__root__'
     | '/_authed'
@@ -253,29 +413,46 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/_authed/settings'
     | '/_authed/inbox'
+    | '/api/attachments'
     | '/api/invites'
+    | '/api/site-favicon'
+    | '/api/transcribe'
     | '/_authed/'
     | '/_authed/bots/$botId'
+    | '/_authed/bots/gallery'
     | '/_authed/rooms/$roomId'
     | '/_authed/rooms/new'
     | '/_authed/settings/api-keys'
+    | '/_authed/settings/appearance'
     | '/_authed/settings/engines'
+    | '/_authed/settings/invite'
     | '/_authed/settings/mcp'
     | '/_authed/settings/memory'
     | '/_authed/settings/notifications'
     | '/_authed/settings/runners'
     | '/_authed/settings/skills'
+    | '/api/attachments/$id'
     | '/api/auth/$'
     | '/_authed/settings/'
     | '/_authed/bots/$botId/settings'
     | '/_authed/bots/$botId/'
+    | '/_authed/bots/$botId/settings/engine'
+    | '/_authed/bots/$botId/settings/memory'
+    | '/_authed/bots/$botId/settings/routines'
+    | '/_authed/bots/$botId/settings/skills'
+    | '/_authed/bots/$botId/settings/tools'
+    | '/_authed/bots/$botId/settings/webhooks'
+    | '/_authed/bots/$botId/settings/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AuthedRoute: typeof AuthedRouteWithChildren
   SignInRoute: typeof SignInRoute
   SignUpRoute: typeof SignUpRoute
+  ApiAttachmentsRoute: typeof ApiAttachmentsRouteWithChildren
   ApiInvitesRoute: typeof ApiInvitesRoute
+  ApiSiteFaviconRoute: typeof ApiSiteFaviconRoute
+  ApiTranscribeRoute: typeof ApiTranscribeRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
@@ -323,6 +500,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsRouteRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/api/attachments': {
+      id: '/api/attachments'
+      path: '/api/attachments'
+      fullPath: '/api/attachments'
+      preLoaderRoute: typeof ApiAttachmentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/invites': {
       id: '/api/invites'
       path: '/api/invites'
@@ -330,11 +514,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiInvitesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/site-favicon': {
+      id: '/api/site-favicon'
+      path: '/api/site-favicon'
+      fullPath: '/api/site-favicon'
+      preLoaderRoute: typeof ApiSiteFaviconRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/transcribe': {
+      id: '/api/transcribe'
+      path: '/api/transcribe'
+      fullPath: '/api/transcribe'
+      preLoaderRoute: typeof ApiTranscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authed/bots/$botId': {
       id: '/_authed/bots/$botId'
       path: '/bots/$botId'
       fullPath: '/bots/$botId'
       preLoaderRoute: typeof AuthedBotsBotIdRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/bots/gallery': {
+      id: '/_authed/bots/gallery'
+      path: '/bots/gallery'
+      fullPath: '/bots/gallery'
+      preLoaderRoute: typeof AuthedBotsGalleryRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/rooms/$roomId': {
@@ -365,11 +570,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsApiKeysRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/appearance': {
+      id: '/_authed/settings/appearance'
+      path: '/appearance'
+      fullPath: '/settings/appearance'
+      preLoaderRoute: typeof AuthedSettingsAppearanceRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/engines': {
       id: '/_authed/settings/engines'
       path: '/engines'
       fullPath: '/settings/engines'
       preLoaderRoute: typeof AuthedSettingsEnginesRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/invite': {
+      id: '/_authed/settings/invite'
+      path: '/invite'
+      fullPath: '/settings/invite'
+      preLoaderRoute: typeof AuthedSettingsInviteRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
     '/_authed/settings/mcp': {
@@ -407,6 +626,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsSkillsRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/api/attachments/$id': {
+      id: '/api/attachments/$id'
+      path: '/$id'
+      fullPath: '/api/attachments/$id'
+      preLoaderRoute: typeof ApiAttachmentsIdRouteImport
+      parentRoute: typeof ApiAttachmentsRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -428,12 +654,63 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedBotsBotIdSettingsRouteImport
       parentRoute: typeof AuthedBotsBotIdRoute
     }
+    '/_authed/bots/$botId/settings/': {
+      id: '/_authed/bots/$botId/settings/'
+      path: '/'
+      fullPath: '/bots/$botId/settings/'
+      preLoaderRoute: typeof AuthedBotsBotIdSettingsIndexRouteImport
+      parentRoute: typeof AuthedBotsBotIdSettingsRoute
+    }
+    '/_authed/bots/$botId/settings/engine': {
+      id: '/_authed/bots/$botId/settings/engine'
+      path: '/engine'
+      fullPath: '/bots/$botId/settings/engine'
+      preLoaderRoute: typeof AuthedBotsBotIdSettingsEngineRouteImport
+      parentRoute: typeof AuthedBotsBotIdSettingsRoute
+    }
+    '/_authed/bots/$botId/settings/memory': {
+      id: '/_authed/bots/$botId/settings/memory'
+      path: '/memory'
+      fullPath: '/bots/$botId/settings/memory'
+      preLoaderRoute: typeof AuthedBotsBotIdSettingsMemoryRouteImport
+      parentRoute: typeof AuthedBotsBotIdSettingsRoute
+    }
+    '/_authed/bots/$botId/settings/routines': {
+      id: '/_authed/bots/$botId/settings/routines'
+      path: '/routines'
+      fullPath: '/bots/$botId/settings/routines'
+      preLoaderRoute: typeof AuthedBotsBotIdSettingsRoutinesRouteImport
+      parentRoute: typeof AuthedBotsBotIdSettingsRoute
+    }
+    '/_authed/bots/$botId/settings/skills': {
+      id: '/_authed/bots/$botId/settings/skills'
+      path: '/skills'
+      fullPath: '/bots/$botId/settings/skills'
+      preLoaderRoute: typeof AuthedBotsBotIdSettingsSkillsRouteImport
+      parentRoute: typeof AuthedBotsBotIdSettingsRoute
+    }
+    '/_authed/bots/$botId/settings/tools': {
+      id: '/_authed/bots/$botId/settings/tools'
+      path: '/tools'
+      fullPath: '/bots/$botId/settings/tools'
+      preLoaderRoute: typeof AuthedBotsBotIdSettingsToolsRouteImport
+      parentRoute: typeof AuthedBotsBotIdSettingsRoute
+    }
+    '/_authed/bots/$botId/settings/webhooks': {
+      id: '/_authed/bots/$botId/settings/webhooks'
+      path: '/webhooks'
+      fullPath: '/bots/$botId/settings/webhooks'
+      preLoaderRoute: typeof AuthedBotsBotIdSettingsWebhooksRouteImport
+      parentRoute: typeof AuthedBotsBotIdSettingsRoute
+    }
   }
 }
 
 interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsApiKeysRoute: typeof AuthedSettingsApiKeysRoute
+  AuthedSettingsAppearanceRoute: typeof AuthedSettingsAppearanceRoute
   AuthedSettingsEnginesRoute: typeof AuthedSettingsEnginesRoute
+  AuthedSettingsInviteRoute: typeof AuthedSettingsInviteRoute
   AuthedSettingsMcpRoute: typeof AuthedSettingsMcpRoute
   AuthedSettingsMemoryRoute: typeof AuthedSettingsMemoryRoute
   AuthedSettingsNotificationsRoute: typeof AuthedSettingsNotificationsRoute
@@ -444,7 +721,9 @@ interface AuthedSettingsRouteRouteChildren {
 
 const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsApiKeysRoute: AuthedSettingsApiKeysRoute,
+  AuthedSettingsAppearanceRoute: AuthedSettingsAppearanceRoute,
   AuthedSettingsEnginesRoute: AuthedSettingsEnginesRoute,
+  AuthedSettingsInviteRoute: AuthedSettingsInviteRoute,
   AuthedSettingsMcpRoute: AuthedSettingsMcpRoute,
   AuthedSettingsMemoryRoute: AuthedSettingsMemoryRoute,
   AuthedSettingsNotificationsRoute: AuthedSettingsNotificationsRoute,
@@ -456,13 +735,39 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
 const AuthedSettingsRouteRouteWithChildren =
   AuthedSettingsRouteRoute._addFileChildren(AuthedSettingsRouteRouteChildren)
 
+interface AuthedBotsBotIdSettingsRouteChildren {
+  AuthedBotsBotIdSettingsEngineRoute: typeof AuthedBotsBotIdSettingsEngineRoute
+  AuthedBotsBotIdSettingsMemoryRoute: typeof AuthedBotsBotIdSettingsMemoryRoute
+  AuthedBotsBotIdSettingsRoutinesRoute: typeof AuthedBotsBotIdSettingsRoutinesRoute
+  AuthedBotsBotIdSettingsSkillsRoute: typeof AuthedBotsBotIdSettingsSkillsRoute
+  AuthedBotsBotIdSettingsToolsRoute: typeof AuthedBotsBotIdSettingsToolsRoute
+  AuthedBotsBotIdSettingsWebhooksRoute: typeof AuthedBotsBotIdSettingsWebhooksRoute
+  AuthedBotsBotIdSettingsIndexRoute: typeof AuthedBotsBotIdSettingsIndexRoute
+}
+
+const AuthedBotsBotIdSettingsRouteChildren: AuthedBotsBotIdSettingsRouteChildren =
+  {
+    AuthedBotsBotIdSettingsEngineRoute: AuthedBotsBotIdSettingsEngineRoute,
+    AuthedBotsBotIdSettingsMemoryRoute: AuthedBotsBotIdSettingsMemoryRoute,
+    AuthedBotsBotIdSettingsRoutinesRoute: AuthedBotsBotIdSettingsRoutinesRoute,
+    AuthedBotsBotIdSettingsSkillsRoute: AuthedBotsBotIdSettingsSkillsRoute,
+    AuthedBotsBotIdSettingsToolsRoute: AuthedBotsBotIdSettingsToolsRoute,
+    AuthedBotsBotIdSettingsWebhooksRoute: AuthedBotsBotIdSettingsWebhooksRoute,
+    AuthedBotsBotIdSettingsIndexRoute: AuthedBotsBotIdSettingsIndexRoute,
+  }
+
+const AuthedBotsBotIdSettingsRouteWithChildren =
+  AuthedBotsBotIdSettingsRoute._addFileChildren(
+    AuthedBotsBotIdSettingsRouteChildren,
+  )
+
 interface AuthedBotsBotIdRouteChildren {
-  AuthedBotsBotIdSettingsRoute: typeof AuthedBotsBotIdSettingsRoute
+  AuthedBotsBotIdSettingsRoute: typeof AuthedBotsBotIdSettingsRouteWithChildren
   AuthedBotsBotIdIndexRoute: typeof AuthedBotsBotIdIndexRoute
 }
 
 const AuthedBotsBotIdRouteChildren: AuthedBotsBotIdRouteChildren = {
-  AuthedBotsBotIdSettingsRoute: AuthedBotsBotIdSettingsRoute,
+  AuthedBotsBotIdSettingsRoute: AuthedBotsBotIdSettingsRouteWithChildren,
   AuthedBotsBotIdIndexRoute: AuthedBotsBotIdIndexRoute,
 }
 
@@ -475,6 +780,7 @@ interface AuthedRouteChildren {
   AuthedInboxRoute: typeof AuthedInboxRoute
   AuthedIndexRoute: typeof AuthedIndexRoute
   AuthedBotsBotIdRoute: typeof AuthedBotsBotIdRouteWithChildren
+  AuthedBotsGalleryRoute: typeof AuthedBotsGalleryRoute
   AuthedRoomsRoomIdRoute: typeof AuthedRoomsRoomIdRoute
   AuthedRoomsNewRoute: typeof AuthedRoomsNewRoute
 }
@@ -484,6 +790,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedInboxRoute: AuthedInboxRoute,
   AuthedIndexRoute: AuthedIndexRoute,
   AuthedBotsBotIdRoute: AuthedBotsBotIdRouteWithChildren,
+  AuthedBotsGalleryRoute: AuthedBotsGalleryRoute,
   AuthedRoomsRoomIdRoute: AuthedRoomsRoomIdRoute,
   AuthedRoomsNewRoute: AuthedRoomsNewRoute,
 }
@@ -491,11 +798,26 @@ const AuthedRouteChildren: AuthedRouteChildren = {
 const AuthedRouteWithChildren =
   AuthedRoute._addFileChildren(AuthedRouteChildren)
 
+interface ApiAttachmentsRouteChildren {
+  ApiAttachmentsIdRoute: typeof ApiAttachmentsIdRoute
+}
+
+const ApiAttachmentsRouteChildren: ApiAttachmentsRouteChildren = {
+  ApiAttachmentsIdRoute: ApiAttachmentsIdRoute,
+}
+
+const ApiAttachmentsRouteWithChildren = ApiAttachmentsRoute._addFileChildren(
+  ApiAttachmentsRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   AuthedRoute: AuthedRouteWithChildren,
   SignInRoute: SignInRoute,
   SignUpRoute: SignUpRoute,
+  ApiAttachmentsRoute: ApiAttachmentsRouteWithChildren,
   ApiInvitesRoute: ApiInvitesRoute,
+  ApiSiteFaviconRoute: ApiSiteFaviconRoute,
+  ApiTranscribeRoute: ApiTranscribeRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport

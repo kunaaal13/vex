@@ -1,8 +1,8 @@
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { Room, RoomMessage } from "@kriyabot/protocol/rooms"
 import { useNavigate } from "@tanstack/react-router"
-import { ArrowUp, Settings2 } from "lucide-react"
-import { type FormEvent, type KeyboardEvent, useState } from "react"
+import { Settings2 } from "lucide-react"
+import { type FormEvent, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
 import { useRoom } from "@/shared/api/room"
@@ -11,6 +11,7 @@ import { useStickToBottom } from "@/shared/lib/use-stick-to-bottom"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
+import { Composer } from "@/shared/ui/composer"
 import { Delayed } from "@/shared/ui/delayed"
 import {
   Dialog,
@@ -21,7 +22,7 @@ import {
 } from "@/shared/ui/dialog"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
-import { Textarea } from "@/shared/ui/textarea"
+import { RoomAvatar } from "@/shared/ui/room-avatar"
 
 import { LiveTurn } from "./live-turn"
 import { RoomForm } from "./room-form"
@@ -89,30 +90,13 @@ function RoomChat({
     void submit()
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault()
-      void submit()
-    }
-  }
-
   return (
     <main className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-3 border-b px-4 py-3">
-        <div className="flex -space-x-2">
-          {members.slice(0, 4).map((bot) => (
-            <BotAvatar
-              key={bot.id}
-              avatar={bot.avatar}
-              size={30}
-              activity={bot.id === working?.botId ? "thinking" : "idle"}
-              className="rounded-full ring-2 ring-background"
-            />
-          ))}
-        </div>
+      <header className="flex h-(--app-header-height) shrink-0 items-center gap-3 border-b border-app-surface-divider px-4">
+        <RoomAvatar avatars={members.map((bot) => bot.avatar)} size={36} />
         <div className="grid min-w-0 flex-1">
-          <h1 className="truncate text-sm font-semibold">{room.name}</h1>
-          <p className="truncate text-xs text-muted-foreground">
+          <h1 className="truncate text-md font-semibold">{room.name}</h1>
+          <p className="truncate text-2xs text-muted-foreground">
             {members.map((bot) => bot.name).join(", ") || "No bots"}
             {working ? ` · ${working.name} is answering…` : ""}
           </p>
@@ -136,7 +120,10 @@ function RoomChat({
       ) : (
         <div className="relative flex min-h-0 flex-1 flex-col">
           <section ref={scroller} className="relative flex-1 overflow-y-auto" aria-label="Room">
-            <div ref={content} className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-6">
+            <div
+              ref={content}
+              className="mx-auto grid w-full max-w-(--app-chat-max-width) gap-5 px-4 py-6"
+            >
               {messages.map((message) => (
                 <RoomLine
                   key={message.id}
@@ -163,35 +150,23 @@ function RoomChat({
       )}
 
       <div className="px-4 pb-4">
-        <form className="mx-auto grid w-full max-w-3xl gap-1.5" onSubmit={onSubmit}>
+        <form
+          className="mx-auto grid w-full max-w-(--app-chat-max-width) gap-1.5"
+          onSubmit={onSubmit}
+        >
           {error ? (
             <p className="text-sm text-destructive" role="alert">
               {error}
             </p>
           ) : null}
-          <div className="flex items-end gap-2 rounded-2xl border bg-background p-2 shadow-sm focus-within:ring-2 focus-within:ring-ring/40">
-            <Textarea
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder={`Message ${room.name}… (@Name asks one bot)`}
-              aria-label={`Message ${room.name}`}
-              rows={1}
-              className="max-h-48 min-h-9 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
-            />
-            <Button
-              type="submit"
-              size="icon"
-              className="shrink-0 rounded-full"
-              aria-label="Send"
-              disabled={working !== null || !draft.trim()}
-            >
-              <ArrowUp aria-hidden="true" />
-            </Button>
-          </div>
-          <p className="text-center text-[11px] text-muted-foreground">
-            Bots ask before changing anything; answer their cards right here.
-          </p>
+          <Composer
+            value={draft}
+            onChange={setDraft}
+            onSubmit={() => void submit()}
+            label={`Message ${room.name}`}
+            placeholder={`Message ${room.name}… (@Name asks one bot)`}
+            canSend={working === null && draft.trim().length > 0}
+          />
         </form>
       </div>
 
@@ -208,9 +183,9 @@ function RoomLine({ message, bot }: { message: RoomMessage; bot: Bot | null }) {
   if (message.botId === null) {
     return (
       <div className="flex justify-end">
-        <p className="max-w-[80%] rounded-2xl rounded-br-md bg-muted px-4 py-2.5 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
-          {message.text}
-        </p>
+        <div className="max-w-[80%] min-w-0 rounded-(--radius-user-message) bg-user-message px-3.5 py-2.5 squircle">
+          <Markdown variant="user" text={message.text} className="[overflow-wrap:anywhere]" />
+        </div>
       </div>
     )
   }
@@ -220,10 +195,10 @@ function RoomLine({ message, bot }: { message: RoomMessage; bot: Bot | null }) {
       {bot ? (
         <BotAvatar avatar={bot.avatar} size={28} />
       ) : (
-        <span className="size-7 shrink-0 rounded-full bg-muted" aria-hidden="true" />
+        <span className="size-7 shrink-0 rounded-full bg-secondary" aria-hidden="true" />
       )}
       <div className="grid min-w-0 flex-1 gap-0.5">
-        <p className="text-xs font-medium text-muted-foreground">{message.name}</p>
+        <p className="text-2xs font-medium text-muted-foreground">{message.name}</p>
         <Markdown text={message.text} />
       </div>
     </div>

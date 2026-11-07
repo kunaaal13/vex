@@ -1,1 +1,10 @@
-export { BotSettingsPage } from "./ui/bot-settings-page"
+export {
+  BotEnginePage,
+  BotMemoryPage,
+  BotProfilePage,
+  BotRoutinesPage,
+  BotSettingsLayout,
+  BotSkillsPage,
+  BotToolsPage,
+  BotWebhooksPage,
+} from "./ui/bot-settings-page"

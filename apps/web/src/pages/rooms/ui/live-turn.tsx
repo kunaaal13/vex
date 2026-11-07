@@ -42,10 +42,7 @@ export function LiveTurn({
             seq: message.firstSeq,
             node: (
               <div key={`m${message.firstSeq}`} className="ml-10 min-w-0">
-                <Markdown text={message.text} />
-                {message.status === "streaming" ? (
-                  <span className="inline-block h-4 w-1.5 animate-pulse rounded-sm bg-foreground/70 align-middle" />
-                ) : null}
+                <Markdown text={message.text} streaming={message.status === "streaming"} />
               </div>
             ),
           })),

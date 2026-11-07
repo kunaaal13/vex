@@ -2,22 +2,13 @@ import type { LoginPrompt } from "@kriyabot/engines/cli-login"
 import type { ApiKeyProvider, LoginEngineId } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { cn } from "cn"
-import { Check, Copy, ExternalLink, Loader2 } from "lucide-react"
+import { Box, Check, Copy, ExternalLink, Loader2 } from "lucide-react"
 import { type FormEvent, useEffect, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
 import { formText } from "@/shared/lib/form-data"
-import { Badge } from "@/shared/ui/badge"
+import { EngineLogo, LogoTile } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/shared/ui/card"
 import { Input } from "@/shared/ui/input"
 
 import { SettingsHeader } from "./settings-layout"
@@ -40,7 +31,6 @@ type Login =
 interface EngineCard {
   engineId: LoginEngineId
   name: string
-  mark: string
   description: string
   plan: string
   provider: ApiKeyProvider
@@ -50,7 +40,6 @@ const ENGINE_CARDS: readonly EngineCard[] = [
   {
     engineId: "claude-code",
     name: "Claude Code",
-    mark: "Cc",
     description: "Anthropic's coding agent on your Claude Pro or Max plan.",
     plan: "Claude",
     provider: "claude-auth",
@@ -58,7 +47,6 @@ const ENGINE_CARDS: readonly EngineCard[] = [
   {
     engineId: "codex",
     name: "Codex",
-    mark: "Cx",
     description: "OpenAI's coding agent on your ChatGPT plan.",
     plan: "ChatGPT",
     provider: "codex-auth",
@@ -75,7 +63,7 @@ export function EnginesPage() {
         title="Engines"
         description="Run bots on your own subscriptions. Each engine's CLI runs in your private sandbox and signs in with its vendor's own login; Kriyabot never sees your password."
       />
-      <div className="grid gap-6">
+      <div className="grid gap-3">
         {ENGINE_CARDS.map((engine) => (
           <EngineLoginCard key={engine.engineId} engine={engine} />
         ))}
@@ -146,80 +134,100 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
 
   const active = login.kind === "waiting" || login.kind === "submitting"
 
+  const starting = login.kind === "starting"
+  const actionLabel = signedIn ? "Sign in again" : `Sign in with ${engine.plan}`
+  const showNotes = active || login.kind === "done" || login.kind === "failed"
+
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-3">
-          <span className="grid size-9 place-items-center rounded-lg bg-foreground text-sm font-semibold text-background">
-            {engine.mark}
+    <section
+      aria-label={engine.name}
+      className="overflow-hidden rounded-xl border border-border bg-card transition-colors hover:border-foreground/15"
+    >
+      <div className="flex items-center gap-3 p-4">
+        <LogoTile>
+          <EngineLogo engine={engine.engineId} />
+        </LogoTile>
+        <div className="grid min-w-0 flex-1 gap-0.5">
+          <span className="flex items-center gap-2">
+            <h2 className="text-md font-medium">{engine.name}</h2>
+            <StatusPill signedIn={signedIn} />
           </span>
-          {engine.name}
-        </CardTitle>
-        <CardDescription>{engine.description}</CardDescription>
-        <CardAction>
-          <Badge variant={signedIn ? "secondary" : "outline"}>
-            {signedIn ? (
-              <>
-                <Check className="size-3" aria-hidden="true" /> Signed in
-              </>
-            ) : (
-              "Not signed in"
-            )}
-          </Badge>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        {active && login.prompt.kind === "device" ? (
-          <DeviceCodeSteps prompt={login.prompt} />
-        ) : null}
-        {active && login.prompt.kind === "paste" ? (
-          <PasteCodeSteps
-            prompt={login.prompt}
-            plan={engine.plan}
-            submitting={login.kind === "submitting"}
-            onSubmit={(code) => void onSubmitCode(login.prompt, code)}
-          />
-        ) : null}
-        {login.kind === "done" ? (
-          <p className="text-sm text-muted-foreground">
-            Signed in. Bots on {engine.name} will use this login.
+          <p className="truncate text-xs text-muted-foreground" title={engine.description}>
+            {engine.description}
           </p>
-        ) : null}
-        {login.kind === "failed" ? (
-          <p className="text-sm text-destructive" role="alert">
-            {login.text}
-          </p>
-        ) : null}
-      </CardContent>
-      {active ? null : (
-        <CardFooter>
+        </div>
+        {active ? null : (
           <Button
+            size="sm"
             variant={signedIn ? "outline" : "default"}
-            disabled={login.kind === "starting"}
+            disabled={starting}
             onClick={() => void onSignIn()}
           >
-            {login.kind === "starting" ? (
-              <>
-                <Loader2 className="animate-spin" aria-hidden="true" /> Starting sign-in…
-              </>
-            ) : null}
-            {login.kind !== "starting" && signedIn ? "Sign in again" : null}
-            {login.kind !== "starting" && !signedIn ? `Sign in with ${engine.plan}` : null}
+            {starting ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+            {starting ? "Starting…" : actionLabel}
           </Button>
-        </CardFooter>
+        )}
+      </div>
+      {showNotes ? (
+        <div className="grid gap-4 border-t border-border bg-secondary/40 p-4">
+          {active && login.prompt.kind === "device" ? (
+            <DeviceCodeSteps prompt={login.prompt} />
+          ) : null}
+          {active && login.prompt.kind === "paste" ? (
+            <PasteCodeSteps
+              prompt={login.prompt}
+              plan={engine.plan}
+              submitting={login.kind === "submitting"}
+              onSubmit={(code) => void onSubmitCode(login.prompt, code)}
+            />
+          ) : null}
+          {login.kind === "done" ? (
+            <p className="text-sm text-muted-foreground">
+              Signed in. Bots on {engine.name} will use this login.
+            </p>
+          ) : null}
+          {login.kind === "failed" ? (
+            <p className="text-sm text-destructive" role="alert">
+              {login.text}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+/** Signed in or not, as a dot and a word (green when signed in). */
+function StatusPill({ signedIn }: { signedIn: boolean }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 text-2xs",
+        signedIn ? "text-success" : "text-muted-foreground",
       )}
-    </Card>
+    >
+      <span
+        aria-hidden="true"
+        className={cn("size-1.5 rounded-full", signedIn ? "bg-success" : "bg-muted-foreground/50")}
+      />
+      {signedIn ? "Signed in" : "Not signed in"}
+    </span>
   )
 }
 
 function SignInLink({ url, label }: { url: string; label: string }) {
   return (
-    <Button asChild variant="outline" size="sm" className="justify-self-start">
-      <a href={url} target="_blank" rel="noreferrer">
-        {label}
-        <ExternalLink aria-hidden="true" />
-      </a>
-    </Button>
+    <Button
+      variant="outline"
+      size="sm"
+      className="justify-self-start"
+      render={
+        <a href={url} target="_blank" rel="noreferrer">
+          {label}
+          <ExternalLink aria-hidden="true" />
+        </a>
+      }
+    />
   )
 }
 
@@ -233,7 +241,7 @@ function DeviceCodeSteps({ prompt }: { prompt: LoginPrompt }) {
   }
 
   return (
-    <ol className="grid gap-4 rounded-lg border bg-muted/40 p-4 text-sm">
+    <ol className="grid gap-4 rounded-lg border bg-secondary p-4 text-sm">
       <li className="grid gap-2">
         <span className="font-medium">1. Open the sign-in page and log in to ChatGPT</span>
         <SignInLink url={prompt.url} label={prompt.url.replace(/^https:\/\//, "")} />
@@ -288,7 +296,7 @@ function PasteCodeSteps({
   }
 
   return (
-    <ol className="grid gap-4 rounded-lg border bg-muted/40 p-4 text-sm">
+    <ol className="grid gap-4 rounded-lg border bg-secondary p-4 text-sm">
       <li className="grid gap-2">
         <span className="font-medium">
           1. Open the sign-in page and approve with your {plan} account
@@ -335,43 +343,39 @@ function SandboxCard() {
     }
   }
 
+  const checking = status.kind === "checking"
+
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Sandbox</CardTitle>
-        <CardDescription>
-          Your private container for engine CLIs. It starts on demand and sleeps after 10 idle
-          minutes.
-        </CardDescription>
-        <CardAction>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={status.kind === "checking"}
-            onClick={() => void onCheck()}
-          >
-            {status.kind === "checking" ? (
-              <>
-                <Loader2 className="animate-spin" aria-hidden="true" /> Starting…
-              </>
-            ) : (
-              "Check"
-            )}
-          </Button>
-        </CardAction>
-      </CardHeader>
-      {status.kind === "ok" || status.kind === "failed" ? (
-        <CardContent>
-          <p
-            className={cn(
-              "text-sm",
-              status.kind === "ok" ? "text-muted-foreground" : "text-destructive",
-            )}
-          >
-            {status.text}
+    <section
+      aria-label="Sandbox"
+      className="overflow-hidden rounded-xl border border-border bg-card transition-colors hover:border-foreground/15"
+    >
+      <div className="flex items-center gap-3 p-4">
+        <LogoTile>
+          <Box className="text-muted-foreground" aria-hidden="true" />
+        </LogoTile>
+        <div className="grid min-w-0 flex-1 gap-0.5">
+          <h2 className="text-md font-medium">Sandbox</h2>
+          <p className="text-xs text-muted-foreground">
+            Your private container for engine CLIs. Starts on demand, sleeps after 10 idle minutes.
           </p>
-        </CardContent>
+        </div>
+        <Button variant="outline" size="sm" disabled={checking} onClick={() => void onCheck()}>
+          {checking ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+          {checking ? "Starting…" : "Check"}
+        </Button>
+      </div>
+      {status.kind === "ok" || status.kind === "failed" ? (
+        <p
+          role={status.kind === "failed" ? "alert" : undefined}
+          className={cn(
+            "border-t border-border bg-secondary/40 px-4 py-3 text-sm",
+            status.kind === "ok" ? "text-muted-foreground" : "text-destructive",
+          )}
+        >
+          {status.text}
+        </p>
       ) : null}
-    </Card>
+    </section>
   )
 }

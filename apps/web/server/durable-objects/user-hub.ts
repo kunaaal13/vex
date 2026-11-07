@@ -56,10 +56,36 @@ import type { InboxItem, InboxMessage } from "@kriyabot/protocol/inbox"
 import { CreateRoomInput, type Room, RoomIdInput, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@kriyabot/protocol/runner"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import { isTimezone } from "@kriyabot/routines/schedule"
 import { isNonEmptyString, isObject, isUndefined } from "@kriyabot/shared/guards"
 import { BUNDLED_SKILLS } from "@kriyabot/skills/bundled-skills"
-import { parseSkillMd, type SkillDoc } from "@kriyabot/skills/skill-md"
+import { parseSkillMd, type SkillDoc, toSkillMd } from "@kriyabot/skills/skill-md"
 import { skillMdUrl } from "@kriyabot/skills/skill-sources"
+import { BUILTIN_TEMPLATES, builtinTemplate } from "@kriyabot/templates/builtin-templates"
+import {
+  type BotTemplate,
+  BotTemplateInput,
+  InstallTemplateInput,
+  type InstallTemplateResult,
+  PublishTemplateInput,
+  TemplateIdInput,
+  type TemplateListing,
+} from "@kriyabot/templates/template-schema"
+import {
+  snapshotTemplate,
+  templateServers,
+  templateSkillDocs,
+  toListing,
+} from "@kriyabot/templates/template-snapshot"
+import {
+  creatorName,
+  listPublishedTemplates,
+  type PublishedTemplate,
+  publishedTemplate,
+  savePublishedTemplate,
+  templateOfBot,
+  unpublishTemplate,
+} from "@kriyabot/templates/template-store"
 import { USER_MEMORY_FILE } from "@kriyabot/tools/builtin-catalog"
 import { mcpToolDefs } from "@kriyabot/tools/mcp-catalog"
 import { MCP_REGISTRY_URL, registryEntries } from "@kriyabot/tools/mcp-directory"
@@ -71,6 +97,9 @@ import { Agent, callable, getAgentByName } from "agents"
 /** One per user (instance name = userId). Owns the bots roster. */
 /** How old a saved model list may get before it is refreshed in the background. */
 const MODEL_LIST_TTL_MS = 6 * 60 * 60_000
+
+/** Engines a gallery bot may start on when the user has no bots yet, best first. */
+const INSTALL_ENGINE_ORDER = ["claude-code", "codex", "anthropic", "openai", "google", "openrouter"]
 
 export class UserHub extends Agent<Env> {
   private userKey: Promise<CryptoKey> | undefined
@@ -817,7 +846,8 @@ export class UserHub extends Agent<Env> {
       avatar = ${patch.avatar ?? current.avatar},
       engine_id = ${engine?.id ?? current.engineId},
       model = ${model},
-      runner_id = ${isUndefined(patch.runnerId) ? current.runnerId : patch.runnerId}
+      runner_id = ${isUndefined(patch.runnerId) ? current.runnerId : patch.runnerId},
+      starter_prompts = ${JSON.stringify(patch.starterPrompts ?? current.starterPrompts)}
       WHERE id = ${patch.botId}`
 
     const updated = this.getBot(patch.botId)
@@ -840,6 +870,220 @@ export class UserHub extends Agent<Env> {
     this.sql`DELETE FROM bot_skills WHERE bot_id = ${botId}`
     this.sql`DELETE FROM room_members WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bots WHERE id = ${botId}`
+  }
+
+  // ── Templates ─────────────────────────────────────────────────────────
+
+  /** Names of the user's connected MCP servers: a directory server is connected under its id. */
+  private connectedServerNames(): Set<string> {
+    return new Set(Object.values(this.getMcpServers().servers).map((server) => server.name))
+  }
+
+  private publishedListing(published: PublishedTemplate, connected: ReadonlySet<string>) {
+    const mine = published.creatorUserId === this.name
+
+    return toListing(
+      published.template,
+      {
+        source: "published",
+        mine,
+        sourceBotId: mine ? published.sourceBotId : null,
+        updatedAt: published.updatedAt,
+      },
+      connected,
+    )
+  }
+
+  /** The gallery: built-in templates, then everything published on this instance (newest first). */
+  @callable()
+  async listTemplates(): Promise<TemplateListing[]> {
+    const connected = this.connectedServerNames()
+    const published = await listPublishedTemplates(this.env.DB)
+
+    return [
+      ...BUILTIN_TEMPLATES.map((template) =>
+        toListing(
+          template,
+          { source: "builtin", mine: false, sourceBotId: null, updatedAt: null },
+          connected,
+        ),
+      ),
+      ...published.map((entry) => this.publishedListing(entry, connected)),
+    ]
+  }
+
+  /** Whether an engine can run for this user now: no key needed, or its key or sign-in is saved. */
+  private engineUsable(engineId: string): boolean {
+    const engine = engineById(engineId)
+
+    if (!engine) return false
+
+    if (!engine.keyProvider) return true
+
+    const [row] = this.sql<{ seen: number }>`
+      SELECT 1 AS seen FROM api_keys WHERE provider = ${engine.keyProvider}`
+
+    return !isUndefined(row)
+  }
+
+  /**
+   * The engine (and model) a template's bot starts on: the template's preferred engine when the user
+   * can run it, else the engine most of the user's bots use (with that bot's model), else the first
+   * engine they have a sign-in or key for, else Workers AI.
+   */
+  private installEngine(
+    preferred: string | undefined,
+    newBotId: number,
+  ): { engineId: string; model?: string } {
+    if (preferred && this.engineUsable(preferred)) return { engineId: preferred }
+
+    const counts = new Map<string, { count: number; model: string }>()
+
+    for (const bot of this.listBots()) {
+      if (bot.id === newBotId || !this.engineUsable(bot.engineId)) continue
+
+      const entry = counts.get(bot.engineId)
+
+      counts.set(bot.engineId, { count: (entry?.count ?? 0) + 1, model: entry?.model ?? bot.model })
+    }
+
+    const [usual] = [...counts.entries()].toSorted((a, b) => b[1].count - a[1].count)
+
+    if (usual) return { engineId: usual[0], model: usual[1].model }
+
+    const signedIn = INSTALL_ENGINE_ORDER.find((id) => this.engineUsable(id))
+
+    return { engineId: signedIn ?? "workers-ai" }
+  }
+
+  /**
+   * Adds a bot from a template through `createBot`: gives it the template's skills (reusing a
+   * library skill of the same name), the required MCP servers the user has connected, its starter
+   * prompts and its routines, created paused. Reports the servers still to connect.
+   */
+  @callable()
+  async installTemplate(input: InstallTemplateInput): Promise<InstallTemplateResult> {
+    const { templateId, timezone } = InstallTemplateInput.parse(input)
+    const template: BotTemplate | undefined =
+      builtinTemplate(templateId) ?? (await publishedTemplate(this.env.DB, templateId))?.template
+
+    if (!template) throw new Error("That template is no longer available")
+
+    const created = await this.createBot({
+      name: template.name,
+      role: template.role,
+      avatar: template.avatar,
+    })
+
+    this.updateBot({
+      botId: created.id,
+      starterPrompts: template.starterPrompts,
+      ...this.installEngine(template.engineId, created.id),
+    })
+
+    const known = new Map(this.listSkills().map((skill) => [skill.name, skill.id]))
+    const skillsAdded: string[] = []
+
+    for (const doc of templateSkillDocs(template)) {
+      const existingId = known.get(doc.name)
+
+      if (isUndefined(existingId)) {
+        const saved = this.saveSkill({ markdown: toSkillMd(doc) }, `${template.name} template`)
+
+        skillsAdded.push(saved.name)
+        this.giveSkillToBot(created.id, saved.id)
+      } else {
+        this.giveSkillToBot(created.id, existingId)
+      }
+    }
+
+    const connected = this.connectedServerNames()
+    const servers = templateServers(template.mcpServers, connected)
+    const serverIds = Object.entries(this.getMcpServers().servers)
+      .filter(([, server]) => template.mcpServers.includes(server.name))
+      .map(([id]) => id)
+
+    if (serverIds.length > 0) this.setBotServers({ botId: created.id, serverIds })
+
+    const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, created.id))
+
+    for (const routine of template.routines) {
+      const saved = await agent.saveRoutine({
+        name: routine.name,
+        prompt: routine.prompt,
+        schedule: routine.schedule,
+        timezone: timezone && isTimezone(timezone) ? timezone : routine.timezone,
+        checkIn: routine.checkIn,
+      })
+
+      await agent.setRoutinePaused({ id: saved.id, paused: true })
+    }
+
+    const bot = this.getBot(created.id)
+
+    if (!bot) throw new Error("The new bot went missing")
+
+    return {
+      bot,
+      missingServers: servers.filter((server) => !server.connected),
+      skillsAdded,
+      routinesAdded: template.routines.length,
+    }
+  }
+
+  /**
+   * Publishes one of the user's bots as a template for everyone on this instance, or updates the
+   * earlier publish of that bot. Snapshots role, look, engine, its own skills' text, the directory
+   * ids of its MCP servers and its routines; memory, chats, webhooks, keys and tokens stay behind.
+   */
+  @callable()
+  async publishTemplate(input: PublishTemplateInput): Promise<TemplateListing> {
+    const publish = PublishTemplateInput.parse(input)
+    const bot = this.getBot(publish.botId)
+
+    if (!bot) throw new Error("No such bot")
+
+    const servers = this.getMcpServers().servers
+    const serverNames = bot.mcpServerIds.flatMap((id) => {
+      const server = servers[id]
+
+      return server ? [server.name] : []
+    })
+    const skills = SkillRow.array()
+      .parse(
+        this.sql`SELECT * FROM skills
+          WHERE id IN (SELECT skill_id FROM bot_skills WHERE bot_id = ${bot.id}) ORDER BY name`,
+      )
+      .map((row) => ({ name: row.name, description: row.description, body: row.body }))
+    const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, bot.id))
+    const routines = await agent.listRoutines()
+    const creator = await creatorName(this.env.DB, this.name)
+
+    const saved = await savePublishedTemplate(this.env.DB, {
+      creatorUserId: this.name,
+      sourceBotId: bot.id,
+      build: (id) => snapshotTemplate({ id, creator, bot, publish, skills, serverNames, routines }),
+    })
+
+    return this.publishedListing(saved, this.connectedServerNames())
+  }
+
+  /** The template the user published from this bot, or null. */
+  @callable()
+  async templateOfBot(input: BotTemplateInput): Promise<TemplateListing | null> {
+    const { botId } = BotTemplateInput.parse(input)
+    const published = await templateOfBot(this.env.DB, this.name, botId)
+
+    return published ? this.publishedListing(published, this.connectedServerNames()) : null
+  }
+
+  /** Takes a published template out of the gallery. Only its creator can. */
+  @callable()
+  async unpublishTemplate(input: TemplateIdInput): Promise<void> {
+    const { templateId } = TemplateIdInput.parse(input)
+    const removed = await unpublishTemplate(this.env.DB, templateId, this.name)
+
+    if (!removed) throw new Error("Only the person who published a template can unpublish it")
   }
 
   // ── Inbox ─────────────────────────────────────────────────────────────

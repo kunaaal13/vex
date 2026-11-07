@@ -5,7 +5,7 @@ import { useEffect, useState } from "react"
 import { useHub } from "@/shared/api/hub"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
-import { Textarea } from "@/shared/ui/textarea"
+import { MarkdownEditor } from "@/shared/ui/markdown-editor"
 
 import { SettingsHeader } from "./settings-layout"
 
@@ -53,41 +53,54 @@ export function MemoryPage() {
     <>
       <SettingsHeader
         title="Memory"
-        description="What all your bots know about you (USER.md). It goes into every bot's instructions. Bots can add to it too; they ask you first."
+        description="What every bot knows about you. It goes into each bot's instructions; bots can add to it too, after asking."
       />
-      <div className="grid gap-3">
-        {body === null ? (
-          <Delayed>
-            <p className="text-sm text-muted-foreground">Loading…</p>
-          </Delayed>
-        ) : (
-          <Textarea
-            aria-label="USER.md"
-            value={body}
-            onChange={(event) => {
-              setBody(event.target.value)
-              setStatus("idle")
-            }}
-            placeholder={PLACEHOLDER}
-            spellCheck={false}
-            className="min-h-80 font-mono text-sm leading-relaxed"
-          />
-        )}
-        {error ? (
-          <p className="text-sm text-destructive" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <div className="flex items-center justify-end gap-3">
-          {status === "saved" && !dirty ? (
-            <span className="text-xs text-muted-foreground">Saved</span>
-          ) : null}
-          <Button disabled={!dirty || status === "saving"} onClick={() => void onSave()}>
-            {status === "saving" ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-            Save
-          </Button>
-        </div>
-      </div>
+      {body === null ? (
+        <Delayed>
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        </Delayed>
+      ) : (
+        <MarkdownEditor
+          label="USER.md"
+          value={body}
+          onChange={(next) => {
+            setBody(next)
+            setStatus("idle")
+          }}
+          placeholder={PLACEHOLDER}
+          empty="Your bots know nothing about you yet. Click to write who you are and how you like answers."
+          footer={
+            <>
+              {error ? (
+                <p className="mr-auto text-xs text-destructive" role="alert">
+                  {error}
+                </p>
+              ) : null}
+              {dirty ? (
+                <span className="text-xs text-muted-foreground">Unsaved changes</span>
+              ) : null}
+              {status === "saved" && !dirty ? (
+                <span className="text-xs text-muted-foreground">Saved</span>
+              ) : null}
+              {dirty ? (
+                <Button variant="ghost" size="sm" onClick={() => setBody(saved)}>
+                  Discard
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                disabled={!dirty || status === "saving"}
+                onClick={() => void onSave()}
+              >
+                {status === "saving" ? (
+                  <Loader2 className="animate-spin" aria-hidden="true" />
+                ) : null}
+                Save
+              </Button>
+            </>
+          }
+        />
+      )}
     </>
   )
 }

@@ -16,6 +16,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import { Empty, EmptyDescription } from "@/shared/ui/empty"
+import { ExpandableText } from "@/shared/ui/expandable-text"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { Textarea } from "@/shared/ui/textarea"
@@ -73,10 +75,12 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
   return (
     <div className="grid gap-3">
       {hooks?.length === 0 ? (
-        <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-          No webhooks yet. A webhook gives this bot a secret URL: when GitHub, Stripe, a cron job or
-          a script POSTs to it, the bot reads what arrived and acts on your instruction.
-        </p>
+        <Empty>
+          <EmptyDescription>
+            No webhooks yet. A webhook gives this bot a secret URL: when GitHub, Stripe, a cron job
+            or a script POSTs to it, the bot reads what arrived and acts on your instruction.
+          </EmptyDescription>
+        </Empty>
       ) : (
         <ul className="divide-y rounded-xl border">
           {hooks?.map((hook) => (
@@ -95,16 +99,22 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
                     : "No deliveries yet"}
                 </span>
               </div>
-              <p className="line-clamp-2 text-xs text-muted-foreground">{hook.instruction}</p>
+              <ExpandableText className="text-xs text-muted-foreground">
+                {hook.instruction}
+              </ExpandableText>
               <div className="flex flex-wrap items-center gap-1">
-                <Button size="sm" variant="ghost" asChild>
-                  <Link
-                    to="/bots/$botId"
-                    params={{ botId: bot.id }}
-                    search={{ thread: hook.threadId }}
-                  >
-                    Open chat
-                  </Link>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  render={
+                    <Link
+                      to="/bots/$botId"
+                      params={{ botId: bot.id }}
+                      search={{ thread: hook.threadId }}
+                    />
+                  }
+                >
+                  Open chat
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => void onRotate(hook)}>
                   New URL
@@ -257,7 +267,7 @@ function WebhookUrlDialog({
         </DialogHeader>
         <div className="grid gap-3">
           <div className="flex items-center gap-2">
-            <code className="min-w-0 flex-1 rounded-md border bg-muted px-3 py-2 text-xs break-all">
+            <code className="min-w-0 flex-1 rounded-md border bg-chat-code-surface px-3 py-2 text-xs break-all">
               {url}
             </code>
             <Button
@@ -270,7 +280,7 @@ function WebhookUrlDialog({
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">Try it:</p>
-          <pre className="overflow-x-auto rounded-md bg-muted p-3 text-xs">
+          <pre className="overflow-x-auto rounded-md bg-chat-code-surface p-3 text-xs">
             {`curl -X POST '${url}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"hello": "kriyabot"}'`}
           </pre>
         </div>

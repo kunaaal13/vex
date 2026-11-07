@@ -4,6 +4,7 @@ import { isError, isString } from "@kriyabot/shared/guards"
 import { dynamicTool, isStepCount, jsonSchema, streamText, type ToolSet } from "ai"
 
 import { languageModelFor } from "./api-models"
+import { modelMessages } from "./attachment-parts"
 import type { EngineProfile } from "./catalog"
 import { type EngineDeps, type EngineRequest, MAX_STEPS } from "./engine"
 
@@ -59,7 +60,7 @@ export async function* streamAiSdk(
   const result = streamText({
     model,
     system: request.input.system,
-    messages: request.input.messages,
+    messages: modelMessages(request.input, request.attachments ?? new Map()),
     ...(tools ? { tools, stopWhen: isStepCount(MAX_STEPS) } : {}),
     ...(request.signal ? { abortSignal: request.signal } : {}),
   })

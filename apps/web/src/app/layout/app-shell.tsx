@@ -1,295 +1,450 @@
 import { type BotStatus, botStatus, needsYouCount } from "@kriyabot/chat/inbox"
 import { engineById } from "@kriyabot/engines/catalog"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { Link, Outlet, useNavigate } from "@tanstack/react-router"
+import type { Bot } from "@kriyabot/protocol/hub-socket"
+import type { Room } from "@kriyabot/protocol/rooms"
+import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
 import {
+  CalendarClock,
+  Cpu,
   Inbox,
-  LogOut,
-  type LucideIcon,
+  MessageSquare,
+  PanelLeft,
   Plus,
-  Search,
   Settings,
-  UserPlus,
+  Settings2,
+  Trash2,
   UsersRound,
-  X,
 } from "lucide-react"
-import { useState } from "react"
-import { z } from "zod"
+import { type CSSProperties, useState, useSyncExternalStore } from "react"
 
 import { useHub } from "@/shared/api/hub"
-import { authClient } from "@/shared/auth/auth-client"
 import type { SessionUser } from "@/shared/auth/session.functions"
+import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
-import { Button } from "@/shared/ui/button"
+import { BrandMark } from "@/shared/ui/brand-mark"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/shared/ui/context-menu"
 import { Delayed } from "@/shared/ui/delayed"
+import { RoomAvatar } from "@/shared/ui/room-avatar"
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupAction,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+  useSidebar,
+} from "@/shared/ui/sidebar"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
 import { CommandPalette } from "./command-palette"
+import { SettingsNav } from "./settings-nav"
+import { UserMenu } from "./user-menu"
 
-const InviteResponse = z.object({ code: z.string() })
+/** The collapsed rail is wider than shadcn's 3rem, so bot faces and icons read at a glance. */
+const SIDEBAR_SIZES = {
+  "--sidebar-width": "16rem",
+  "--sidebar-width-icon": "3.75rem",
+} as CSSProperties
 
-/** Mints an invite link; the server answers 403 unless the user is an owner or admin. */
-async function mintInviteLink(): Promise<string> {
-  const response = await fetch("/api/invites", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: "{}",
-  })
+/** In the collapsed rail a row keeps only its first child (face, tile or icon), centred. */
+const RAIL =
+  "group-data-[collapsible=icon]:size-11! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! group-data-[collapsible=icon]:[&>:not(:first-child)]:hidden"
 
-  if (!response.ok) {
-    throw new Error(
-      response.status === 403 ? "Only owners can invite" : "Could not create an invite",
+/** Bot, room and account rows: a 32px face beside two lines of text. */
+const ROW = cn("h-11", RAIL)
+
+/** Icon rows (Inbox, Settings): larger glyphs in the collapsed rail. */
+const ICON_ROW = cn(RAIL, "[&>svg]:size-4 group-data-[collapsible=icon]:[&>svg]:size-5")
+
+/**
+ * The sidebar's top: the Kriyabot mark and name, and the collapse button. Collapsed, the mark
+ * alone shows and turns into the expand button on hover.
+ */
+function SidebarBrand() {
+  const { state, toggleSidebar } = useSidebar()
+
+  if (state === "collapsed") {
+    return (
+      <button
+        type="button"
+        onClick={toggleSidebar}
+        aria-label="Expand sidebar"
+        title="Expand sidebar"
+        className="group/brand mx-auto grid size-9 cursor-pointer place-items-center rounded-lg transition-colors hover:bg-sidebar-accent"
+      >
+        <BrandMark size={26} className="group-hover/brand:hidden" />
+        <PanelLeft
+          className="hidden size-4 text-muted-foreground group-hover/brand:block"
+          aria-hidden="true"
+        />
+      </button>
     )
   }
 
-  const { code } = InviteResponse.parse(await response.json())
-
-  return `${window.location.origin}/sign-up?invite=${code}`
-}
-
-/** The signed-in app: the bot roster on the left, the selected screen on the right. */
-export function AppShell({ user }: { user: SessionUser }) {
-  const navigate = useNavigate()
-  const { state } = useHub()
-  const [notice, setNotice] = useState<string | null>(null)
-  const needsYou = needsYouCount(state.inbox)
-  const [paletteOpen, setPaletteOpen] = useState(false)
-
-  async function onInvite() {
-    try {
-      const link = await mintInviteLink()
-
-      await navigator.clipboard.writeText(link).catch(() => undefined)
-
-      setNotice(`Invite link copied (works once): ${link}`)
-    } catch (cause) {
-      setNotice(errorMessage(cause, "Could not create an invite"))
-    }
-  }
-
-  async function onSignOut() {
-    await authClient.signOut()
-
-    await navigate({ to: "/sign-in" })
-  }
-
   return (
-    <div className="flex h-svh overflow-hidden">
-      <aside className="flex w-64 shrink-0 flex-col border-r bg-muted/30 max-md:w-16">
-        <div className="flex items-center justify-between gap-2 px-3 py-3 max-md:justify-center">
-          <Link to="/" className="flex items-center gap-2 px-1 max-md:hidden">
-            <span
-              aria-hidden="true"
-              className="grid size-7 place-items-center rounded-lg bg-foreground text-xs font-bold text-background"
-            >
-              K
-            </span>
-            <span className="font-semibold tracking-tight">Kriyabot</span>
-          </Link>
-          <Button asChild variant="ghost" size="icon" aria-label="New bot" title="New bot">
-            <Link to="/">
-              <Plus aria-hidden="true" />
-            </Link>
-          </Button>
-        </div>
-
-        <div className="px-2 pb-2">
-          <Link
-            to="/inbox"
-            title="Inbox"
-            className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-accent max-md:justify-center"
-            activeProps={ACTIVE_BOT}
-          >
-            <span className="relative grid size-8 shrink-0 place-items-center">
-              <Inbox className="size-4" aria-hidden="true" />
-              {needsYou > 0 ? (
-                <span className="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold text-background md:hidden">
-                  {needsYou}
-                </span>
-              ) : null}
-            </span>
-            <span className="flex-1 font-medium max-md:hidden">Inbox</span>
-            {needsYou > 0 ? (
-              <span
-                className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-600 max-md:hidden dark:text-amber-400"
-                aria-label={`${needsYou} need you`}
-              >
-                {needsYou}
-              </span>
-            ) : null}
-          </Link>
-        </div>
-
-        <p className="px-4 pt-2 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase max-md:hidden">
-          Bots
-        </p>
-        <nav className="relative flex-1 space-y-0.5 overflow-y-auto px-2" aria-label="Bots">
-          {state.bots === null ? (
-            <Delayed>
-              <p className="px-2 py-1 text-sm text-muted-foreground max-md:hidden">Loading…</p>
-            </Delayed>
-          ) : null}
-          {state.bots?.length === 0 ? (
-            <p className="px-2 py-1 text-sm text-muted-foreground max-md:hidden">
-              No bots yet. Create your first one.
-            </p>
-          ) : null}
-          {state.bots?.map((bot) => (
-            <Link
-              key={bot.id}
-              to="/bots/$botId"
-              params={{ botId: bot.id }}
-              title={bot.name}
-              className="flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent max-md:justify-center"
-              activeProps={ACTIVE_BOT}
-            >
-              <span className="relative shrink-0">
-                <BotAvatar avatar={bot.avatar} size={32} />
-                <StatusDot status={botStatus(state.inbox, bot.id)} />
-              </span>
-              <span className="min-w-0 max-md:hidden">
-                <span className="block truncate text-sm font-medium">{bot.name}</span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {engineById(bot.engineId)?.label.split(" (")[0] ?? bot.engineId}
-                </span>
-              </span>
-            </Link>
-          ))}
-
-          <div className="flex items-center justify-between px-2 pt-4 pb-1 max-md:justify-center">
-            <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase max-md:hidden">
-              Rooms
-            </p>
-            <Button asChild variant="ghost" size="icon-xs" aria-label="New room" title="New room">
-              <Link to="/rooms/new">
-                <Plus aria-hidden="true" />
-              </Link>
-            </Button>
-          </div>
-          {state.rooms?.map((room) => (
-            <Link
-              key={room.id}
-              to="/rooms/$roomId"
-              params={{ roomId: room.id }}
-              title={room.name}
-              className="flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent max-md:justify-center"
-              activeProps={ACTIVE_BOT}
-            >
-              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted">
-                <UsersRound className="size-4 text-muted-foreground" aria-hidden="true" />
-              </span>
-              <span className="min-w-0 max-md:hidden">
-                <span className="block truncate text-sm font-medium">{room.name}</span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {room.botIds
-                    .flatMap((id) => state.bots?.find((bot) => bot.id === id)?.name ?? [])
-                    .join(", ")}
-                </span>
-              </span>
-            </Link>
-          ))}
-        </nav>
-
-        <div className="grid gap-0.5 border-t p-2">
-          <FooterButton
-            icon={Search}
-            label="Search (⌘K / Ctrl K)"
-            onClick={() => setPaletteOpen(true)}
-          />
-          <FooterLink to="/settings" icon={Settings} label="Settings" />
-          <FooterButton icon={UserPlus} label="Invite someone" onClick={() => void onInvite()} />
-          <div className="mt-1 flex items-center gap-2 rounded-lg px-2 py-1.5 max-md:justify-center">
-            <span
-              aria-hidden="true"
-              className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-xs font-medium uppercase"
-            >
-              {user.email.slice(0, 1)}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground max-md:hidden">
-              {user.email}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Sign out"
-              title="Sign out"
-              className="max-md:hidden"
-              onClick={() => void onSignOut()}
-            >
-              <LogOut aria-hidden="true" />
-            </Button>
-          </div>
-        </div>
-      </aside>
-
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {notice || state.error ? (
-          <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-2 text-xs">
-            <p className="min-w-0 flex-1 break-all text-muted-foreground">
-              {notice ?? state.error}
-            </p>
-            {notice ? (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label="Dismiss"
-                onClick={() => setNotice(null)}
-              >
-                <X aria-hidden="true" />
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-        <Outlet />
-      </div>
-      <CommandPalette userId={user.id} open={paletteOpen} onOpenChange={setPaletteOpen} />
+    <div className="flex items-center gap-1 px-1">
+      <Link
+        to="/inbox"
+        aria-label="Kriyabot home"
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-0.5 py-1"
+      >
+        <BrandMark size={24} />
+        <span className="truncate text-[0.95rem] font-semibold tracking-[-0.02em] text-foreground">
+          kriyabot
+        </span>
+      </Link>
+      <SidebarTrigger className="text-muted-foreground" />
     </div>
   )
 }
 
-const ACTIVE_BOT = { className: "bg-accent" }
+/** The signed-in app: the sidebar (bots, rooms, inbox) beside the selected screen. */
+export function AppShell({ user }: { user: SessionUser }) {
+  const navigate = useNavigate()
+  const { state, actions } = useHub()
+  const alert = useAlert()
+  const inSettings = useLocation({
+    select: (location) => location.pathname.startsWith("/settings"),
+  })
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const needsYou = needsYouCount(state.inbox)
+  const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false)
 
-const FOOTER_ITEM =
-  "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-md:justify-center"
+  async function onDeleteBot(bot: Bot) {
+    const remove = await alert.confirm({
+      title: `Delete ${bot.name}?`,
+      description: "Its whole conversation and memory go too. This cannot be undone.",
+      destructive: true,
+      confirmLabel: "Delete bot",
+    })
 
-function FooterLink({
-  to,
-  icon: Icon,
-  label,
-}: {
-  to: "/settings"
-  icon: LucideIcon
-  label: string
-}) {
+    if (!remove) return
+
+    await actions.deleteBot(bot.id)
+    await navigate({ to: "/" })
+  }
+
+  async function onDeleteRoom(room: Room) {
+    const remove = await alert.confirm({
+      title: `Delete ${room.name}?`,
+      description: "Its messages go too; the bots keep their own chats.",
+      destructive: true,
+      confirmLabel: "Delete room",
+    })
+
+    if (!remove) return
+
+    await actions.deleteRoom(room.id)
+    await navigate({ to: "/inbox" })
+  }
+
+  const appNav = (
+    <SidebarContent>
+      <SidebarGroup>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              tooltip="Inbox"
+              className={ICON_ROW}
+              render={<Link to="/inbox" activeProps={ACTIVE_ROW} />}
+            >
+              <Inbox aria-hidden="true" />
+              <span>Inbox</span>
+            </SidebarMenuButton>
+            {needsYou > 0 ? (
+              <SidebarMenuBadge
+                className="bg-warning/16 text-warning"
+                aria-label={`${needsYou} need you`}
+              >
+                {needsYou}
+              </SidebarMenuBadge>
+            ) : null}
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarGroup>
+
+      <SidebarGroup>
+        <SidebarGroupLabel>Bots</SidebarGroupLabel>
+        <SidebarGroupAction
+          title="New bot"
+          render={<Link to="/bots/gallery" aria-label="New bot" />}
+        >
+          <Plus aria-hidden="true" />
+        </SidebarGroupAction>
+        <SidebarMenu>
+          {state.bots === null ? (
+            <Delayed>
+              <p className="px-2 py-1 text-md text-muted-foreground">Loading…</p>
+            </Delayed>
+          ) : null}
+          {state.bots?.length === 0 ? (
+            <p className="px-2 py-1 text-md text-muted-foreground group-data-[collapsible=icon]:hidden">
+              No bots yet. Create your first one.
+            </p>
+          ) : null}
+          {state.bots?.map((bot) => (
+            <SidebarMenuItem key={bot.id}>
+              <ContextMenu>
+                <ContextMenuTrigger
+                  render={
+                    <SidebarMenuButton
+                      size="lg"
+                      tooltip={bot.name}
+                      className={ROW}
+                      render={
+                        <Link
+                          to="/bots/$botId"
+                          params={{ botId: bot.id }}
+                          activeProps={ACTIVE_ROW}
+                        />
+                      }
+                    />
+                  }
+                >
+                  <span className="relative shrink-0">
+                    <BotAvatar avatar={bot.avatar} size={32} />
+                    <StatusDot status={botStatus(state.inbox, bot.id)} />
+                  </span>
+                  <span className="grid min-w-0">
+                    <span className="truncate text-md text-foreground/95">{bot.name}</span>
+                    <span className="truncate text-2xs text-muted-foreground">
+                      {engineById(bot.engineId)?.label.split(" (")[0] ?? bot.engineId}
+                    </span>
+                  </span>
+                </ContextMenuTrigger>
+                <ContextMenuContent className="w-48">
+                  <ContextMenuItem
+                    onSelect={() =>
+                      void navigate({ to: "/bots/$botId", params: { botId: bot.id } })
+                    }
+                  >
+                    <MessageSquare aria-hidden="true" />
+                    Open chat
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    onSelect={() =>
+                      void navigate({ to: "/bots/$botId/settings", params: { botId: bot.id } })
+                    }
+                  >
+                    <Settings2 aria-hidden="true" />
+                    Bot settings
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    onSelect={() =>
+                      void navigate({
+                        to: "/bots/$botId/settings/engine",
+                        params: { botId: bot.id },
+                      })
+                    }
+                  >
+                    <Cpu aria-hidden="true" />
+                    Engine and model
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    onSelect={() =>
+                      void navigate({
+                        to: "/bots/$botId/settings/routines",
+                        params: { botId: bot.id },
+                      })
+                    }
+                  >
+                    <CalendarClock aria-hidden="true" />
+                    Routines
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem variant="destructive" onSelect={() => void onDeleteBot(bot)}>
+                    <Trash2 aria-hidden="true" />
+                    Delete bot…
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
+            </SidebarMenuItem>
+          ))}
+        </SidebarMenu>
+      </SidebarGroup>
+
+      <SidebarGroup>
+        <SidebarGroupLabel>Rooms</SidebarGroupLabel>
+        <SidebarGroupAction
+          title="New room"
+          render={<Link to="/rooms/new" aria-label="New room" />}
+        >
+          <Plus aria-hidden="true" />
+        </SidebarGroupAction>
+        <SidebarMenu>
+          {state.rooms?.map((room) => (
+            <SidebarMenuItem key={room.id}>
+              <ContextMenu>
+                <ContextMenuTrigger
+                  render={
+                    <SidebarMenuButton
+                      size="lg"
+                      tooltip={room.name}
+                      className={ROW}
+                      render={
+                        <Link
+                          to="/rooms/$roomId"
+                          params={{ roomId: room.id }}
+                          activeProps={ACTIVE_ROW}
+                        />
+                      }
+                    />
+                  }
+                >
+                  <RoomAvatar
+                    avatars={room.botIds.flatMap(
+                      (id) => state.bots?.find((bot) => bot.id === id)?.avatar ?? [],
+                    )}
+                  />
+                  <span className="grid min-w-0">
+                    <span className="truncate text-md text-foreground/95">{room.name}</span>
+                    <span className="truncate text-2xs text-muted-foreground">
+                      {room.botIds
+                        .flatMap((id) => state.bots?.find((bot) => bot.id === id)?.name ?? [])
+                        .join(", ")}
+                    </span>
+                  </span>
+                </ContextMenuTrigger>
+                <ContextMenuContent className="w-44">
+                  <ContextMenuItem
+                    onSelect={() =>
+                      void navigate({ to: "/rooms/$roomId", params: { roomId: room.id } })
+                    }
+                  >
+                    <UsersRound aria-hidden="true" />
+                    Open room
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem variant="destructive" onSelect={() => void onDeleteRoom(room)}>
+                    <Trash2 aria-hidden="true" />
+                    Delete room…
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
+            </SidebarMenuItem>
+          ))}
+        </SidebarMenu>
+      </SidebarGroup>
+    </SidebarContent>
+  )
+
   return (
-    <Link to={to} title={label} className={FOOTER_ITEM} activeProps={ACTIVE_BOT}>
-      <Icon className="size-4 shrink-0" aria-hidden="true" />
-      <span className="max-md:sr-only">{label}</span>
-    </Link>
+    <SidebarProvider
+      open={!collapsed}
+      onOpenChange={(open) => saveCollapsed(!open)}
+      style={SIDEBAR_SIZES}
+      className="h-svh min-h-0 bg-app-shell"
+    >
+      <Sidebar collapsible="icon" variant="inset">
+        <SidebarHeader className="h-(--app-header-height) justify-center py-0">
+          <SidebarBrand />
+        </SidebarHeader>
+
+        {inSettings ? <SettingsNav rowClassName={ICON_ROW} /> : appNav}
+
+        <SidebarFooter className="border-t border-sidebar-border/60">
+          <SidebarMenu className="flex-row items-center gap-1 group-data-[collapsible=icon]:flex-col">
+            <UserMenu user={user} className={ICON_ROW} />
+            {inSettings ? null : (
+              <SidebarMenuItem className="shrink-0 group-data-[collapsible=icon]:hidden">
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Link
+                        to="/settings"
+                        aria-label="Settings"
+                        className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                        activeProps={{ className: "bg-sidebar-selected text-foreground" }}
+                      />
+                    }
+                  >
+                    <Settings className="size-4" aria-hidden="true" />
+                  </TooltipTrigger>
+                  <TooltipContent side="top">Settings</TooltipContent>
+                </Tooltip>
+              </SidebarMenuItem>
+            )}
+          </SidebarMenu>
+        </SidebarFooter>
+        <SidebarRail />
+      </Sidebar>
+
+      <SidebarInset className="min-h-0 overflow-hidden bg-app-content">
+        <div className="flex h-11 items-center border-b border-app-surface-divider px-2 md:hidden">
+          <SidebarTrigger />
+        </div>
+        {state.error ? (
+          <p className="border-b border-app-surface-divider bg-secondary px-4 py-2 text-xs break-all text-muted-foreground">
+            {state.error}
+          </p>
+        ) : null}
+        <Outlet />
+      </SidebarInset>
+      <CommandPalette userId={user.id} open={paletteOpen} onOpenChange={setPaletteOpen} />
+    </SidebarProvider>
   )
 }
 
-function FooterButton({
-  icon: Icon,
-  label,
-  onClick,
-}: {
-  icon: LucideIcon
-  label: string
-  onClick: () => void
-}) {
-  return (
-    <button type="button" title={label} className={FOOTER_ITEM} onClick={onClick}>
-      <Icon className="size-4 shrink-0" aria-hidden="true" />
-      <span className="max-md:sr-only">{label}</span>
-    </button>
-  )
+const ACTIVE_ROW = {
+  "data-active": true,
+  className: "bg-sidebar-selected font-medium text-foreground hover:bg-sidebar-selected",
+}
+
+const SIDEBAR_KEY = "kriyabot-sidebar-collapsed"
+
+/** In-memory fallback when storage is blocked: the choice lasts this visit only. */
+let collapsedFallback = false
+
+/** Listeners to the collapsed state, so every reader re-renders on a change. */
+const collapsedListeners = new Set<() => void>()
+
+/** Whether the sidebar was left collapsed on this device. */
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY) === "1"
+  } catch {
+    return collapsedFallback
+  }
+}
+
+function saveCollapsed(collapsed: boolean): void {
+  collapsedFallback = collapsed
+
+  try {
+    localStorage.setItem(SIDEBAR_KEY, collapsed ? "1" : "0")
+  } catch {
+    // Storage blocked: `collapsedFallback` carries it.
+  }
+
+  for (const listener of collapsedListeners) listener()
+}
+
+function subscribeCollapsed(listener: () => void): () => void {
+  collapsedListeners.add(listener)
+
+  return () => collapsedListeners.delete(listener)
 }
 
 const STATUS: Record<Exclude<BotStatus, null>, { label: string; dot: string }> = {
-  waiting: { label: "Waiting on you", dot: "bg-amber-500" },
-  working: { label: "Working", dot: "bg-emerald-500 animate-pulse" },
-  unread: { label: "New reply", dot: "bg-sky-500" },
+  waiting: { label: "Waiting on you", dot: "bg-warning" },
+  working: { label: "Working", dot: "bg-success animate-pulse" },
+  unread: { label: "New reply", dot: "bg-info" },
 }
 
 /** A bot's state on its sidebar avatar: waiting on you, working, or a new reply. */
@@ -300,7 +455,7 @@ function StatusDot({ status }: { status: BotStatus }) {
     <span
       title={STATUS[status].label}
       className={cn(
-        "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-background",
+        "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
         STATUS[status].dot,
       )}
     >

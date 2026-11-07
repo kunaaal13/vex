@@ -1,8 +1,12 @@
 import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
 import { Link } from "@tanstack/react-router"
+import { ScrollText } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
+import { CatalogCard, CatalogGrid, SkillLogo, skillOrigin } from "@/shared/ui/catalog-card"
+import { Empty, EmptyDescription, EmptyIcon, EmptyTitle } from "@/shared/ui/empty"
+import { Switch } from "@/shared/ui/switch"
 
 /** Which skills this bot has: every "All bots" skill, plus the ones switched on here. */
 export function BotSkills({ bot }: { bot: Bot }) {
@@ -21,46 +25,49 @@ export function BotSkills({ bot }: { bot: Bot }) {
 
   if (skills?.length === 0) {
     return (
-      <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-        No skills yet.{" "}
-        <Link
-          to="/settings/skills"
-          className="font-medium text-foreground underline underline-offset-4"
-        >
-          Add one in Settings
-        </Link>{" "}
-        or ask this bot to draft one.
-      </p>
+      <Empty bordered className="gap-3 p-6 md:p-8">
+        <EmptyIcon>
+          <ScrollText />
+        </EmptyIcon>
+        <EmptyTitle className="text-sm">No skills yet</EmptyTitle>
+        <EmptyDescription className="text-xs">
+          <Link
+            to="/settings/skills"
+            className="font-medium text-foreground underline underline-offset-4"
+          >
+            Add one in Settings
+          </Link>{" "}
+          or ask this bot to draft one.
+        </EmptyDescription>
+      </Empty>
     )
   }
 
   return (
-    <ul className="divide-y rounded-xl border">
-      {skills?.map((skill) => (
-        <li key={skill.id}>
-          <label className="flex cursor-pointer items-start gap-3 p-3">
-            <input
-              type="checkbox"
-              aria-label={`Give ${skill.name} to this bot`}
-              className="mt-0.5 size-4 accent-primary"
-              checked={skill.global || bot.skillIds.includes(skill.id)}
-              disabled={skill.global}
-              onChange={(event) => toggle(skill, event.target.checked)}
-            />
-            <span className="grid min-w-0 gap-0.5">
-              <span className="flex items-center gap-2">
-                <code className="truncate text-sm font-medium">{skill.name}</code>
-                {skill.global ? (
-                  <span className="text-xs text-muted-foreground">All bots</span>
-                ) : null}
-              </span>
-              <span className="line-clamp-2 text-xs text-muted-foreground">
-                {skill.description}
-              </span>
-            </span>
-          </label>
-        </li>
-      ))}
-    </ul>
+    <CatalogGrid>
+      {skills?.map((skill) => {
+        const on = skill.global || bot.skillIds.includes(skill.id)
+
+        return (
+          <CatalogCard
+            key={skill.id}
+            logo={<SkillLogo source={skill.source} />}
+            title={skill.name}
+            titleClassName="font-mono"
+            subtitle={skill.global ? "All bots · set in Settings" : skillOrigin(skill.source)}
+            description={skill.description}
+            active={on}
+            aside={
+              <Switch
+                aria-label={`Give ${skill.name} to this bot`}
+                checked={on}
+                disabled={skill.global}
+                onCheckedChange={(checked) => toggle(skill, checked)}
+              />
+            }
+          />
+        )
+      })}
+    </CatalogGrid>
   )
 }

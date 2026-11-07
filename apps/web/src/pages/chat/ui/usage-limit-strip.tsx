@@ -43,9 +43,9 @@ export function UsageLimitStrip({
   return (
     <section
       aria-label="Usage limit"
-      className="flex flex-wrap items-center gap-2 rounded-t-2xl border border-b-0 border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm"
+      className="flex flex-wrap items-center gap-2 rounded-t-2xl border border-b-0 border-warning/40 bg-warning/10 px-3 py-2 text-sm"
     >
-      <TriangleAlert className="size-4 shrink-0 text-amber-500" aria-hidden="true" />
+      <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
       <p className="min-w-0 flex-1">
         <span className="font-medium">{limit.engine} usage limit reached</span>
         <span className="text-muted-foreground"> · {when}</span>

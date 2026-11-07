@@ -1,18 +1,24 @@
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
-import { Link, useNavigate } from "@tanstack/react-router"
-import { cn } from "cn"
-import { MessageSquarePlus, Pencil, Trash2 } from "lucide-react"
+import { useNavigate } from "@tanstack/react-router"
+import { ChevronsUpDown, MessageSquare, MessageSquarePlus, Pencil, Trash2 } from "lucide-react"
+import { type MouseEvent, useEffect, useState } from "react"
 
 import type { BotThreads } from "@/shared/api/bot-threads"
 import { useHub } from "@/shared/api/hub"
 import { useNow } from "@/shared/lib/use-now"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
-
-/** Rows are highlighted by the resolved chat, not the URL: `/bots/1` with no `?thread=` still marks one. */
-const ACTIVE_OPTIONS = { includeSearch: true }
+import {
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/shared/ui/command"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
 /** "3m", "2h", "Tue", "12 Oct": short enough for a list row. */
 function ago(at: number, now: number): string {
@@ -33,28 +39,109 @@ function ago(at: number, now: number): string {
 
 const titleOf = (thread: ThreadSummary) => thread.title ?? "New chat"
 
-function useNewChat(bot: Bot, chats: BotThreads) {
+/** Row actions must not also select the row (cmdk selects on click). */
+const stop = (event: MouseEvent) => {
+  event.preventDefault()
+  event.stopPropagation()
+}
+
+/**
+ * The open chat's title in the header; opens the bot's chats in a dialog (search, new chat,
+ * rename, delete). ⌘J / Ctrl+J opens it too.
+ */
+export function ChatSwitcher({
+  bot,
+  chats,
+  current,
+}: {
+  bot: Bot
+  chats: BotThreads
+  current: ThreadSummary
+}) {
+  const [open, setOpen] = useState(false)
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() === "j" && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault()
+        setOpen((value) => !value)
+      }
+    }
+
+    document.addEventListener("keydown", onKey)
+
+    return () => document.removeEventListener("keydown", onKey)
+  }, [])
+
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="max-w-[min(28rem,50vw)] min-w-0 justify-start gap-1 px-1.5 font-normal text-muted-foreground hover:text-foreground"
+        title="Switch chat (⌘J)"
+        onClick={() => setOpen(true)}
+      >
+        <span className="truncate">{titleOf(current)}</span>
+        <ChevronsUpDown className="size-3 shrink-0 opacity-60" aria-hidden="true" />
+      </Button>
+      <CommandDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={`${bot.name}'s chats`}
+        description="Open, start, rename or delete a chat."
+      >
+        {open ? (
+          <ChatList bot={bot} chats={chats} currentId={current.id} onDone={() => setOpen(false)} />
+        ) : null}
+      </CommandDialog>
+    </>
+  )
+}
+
+/** Starts a fresh chat with the bot and opens it. */
+export function NewChatButton({ bot, chats }: { bot: Bot; chats: BotThreads }) {
   const navigate = useNavigate()
 
-  return async () => {
+  async function newChat() {
     const thread = await chats.create()
 
     await navigate({ to: "/bots/$botId", params: { botId: bot.id }, search: { thread: thread.id } })
   }
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground"
+            aria-label="New chat"
+            onClick={() => void newChat()}
+          />
+        }
+      >
+        <MessageSquarePlus aria-hidden="true" />
+      </TooltipTrigger>
+      <TooltipContent>New chat</TooltipContent>
+    </Tooltip>
+  )
 }
 
-/** The bot's chats, newest activity first, with New chat at the top. Wide screens only. */
-export function ThreadList({
+function ChatList({
   bot,
   chats,
   currentId,
+  onDone,
 }: {
   bot: Bot
   chats: BotThreads
-  currentId: number | null
+  currentId: number
+  onDone: () => void
 }) {
+  const navigate = useNavigate()
   const alert = useAlert()
-  const newChat = useNewChat(bot, chats)
   const now = useNow(60_000)
   const { state } = useHub()
   const attention = new Set(
@@ -63,7 +150,18 @@ export function ThreadList({
       .map((item) => item.threadId),
   )
 
-  async function onRename(thread: ThreadSummary) {
+  async function open(threadId: number) {
+    onDone()
+    await navigate({ to: "/bots/$botId", params: { botId: bot.id }, search: { thread: threadId } })
+  }
+
+  async function newChat() {
+    const thread = await chats.create()
+
+    await open(thread.id)
+  }
+
+  async function rename(thread: ThreadSummary) {
     const title = await alert.prompt({
       title: "Rename chat",
       label: "Name",
@@ -74,113 +172,82 @@ export function ThreadList({
     if (title) await chats.rename(thread.id, title)
   }
 
-  async function onArchive(thread: ThreadSummary) {
-    const remove = await alert.confirm({
+  async function remove(thread: ThreadSummary) {
+    const confirmed = await alert.confirm({
       title: `Delete “${titleOf(thread)}”?`,
       description: "It disappears from the list.",
       destructive: true,
       confirmLabel: "Delete",
     })
 
-    if (!remove) return
+    if (!confirmed) return
 
     await chats.archive(thread.id)
   }
 
   return (
-    <aside className="hidden w-60 shrink-0 flex-col border-r lg:flex" aria-label="Chats">
-      <div className="p-2">
-        <Button variant="outline" className="w-full justify-start" onClick={() => void newChat()}>
-          <MessageSquarePlus aria-hidden="true" /> New chat
-        </Button>
-      </div>
-      <nav className="relative flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
-        {chats.threads?.map((thread) => (
-          <div key={thread.id} className="group relative">
-            <Link
-              to="/bots/$botId"
-              params={{ botId: bot.id }}
-              search={{ thread: thread.id }}
-              className={cn(
-                "flex items-center gap-2 rounded-md px-2 py-1.5 pr-14 text-sm transition-colors hover:bg-accent hover:text-foreground",
-                thread.id === currentId ? "bg-accent text-foreground" : "text-muted-foreground",
-              )}
-              activeOptions={ACTIVE_OPTIONS}
+    <Command>
+      <CommandInput placeholder={`Search ${bot.name}'s chats…`} />
+      <CommandList>
+        <CommandEmpty>No chat matches.</CommandEmpty>
+        <CommandGroup>
+          <CommandItem value="new chat" onSelect={() => void newChat()}>
+            <MessageSquarePlus aria-hidden="true" />
+            New chat
+          </CommandItem>
+        </CommandGroup>
+        <CommandGroup heading="Chats">
+          {chats.threads?.map((thread) => (
+            <CommandItem
+              key={thread.id}
+              value={`${titleOf(thread)} ${thread.id}`}
+              onSelect={() => void open(thread.id)}
+              className="group"
+              data-current={thread.id === currentId}
             >
+              <MessageSquare aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate">{titleOf(thread)}</span>
               {attention.has(thread.id) && thread.id !== currentId ? (
-                <span className="size-2 shrink-0 rounded-full bg-sky-500" title="New">
+                <span className="size-2 shrink-0 rounded-full bg-info" title="New">
                   <span className="sr-only">New</span>
                 </span>
               ) : null}
-              <span className="shrink-0 text-[11px] text-muted-foreground group-hover:hidden">
+              {thread.id === currentId ? (
+                <span className="text-2xs text-muted-foreground">Open</span>
+              ) : null}
+              <span className="text-2xs text-muted-foreground group-hover:hidden group-data-[selected=true]:hidden">
                 {ago(thread.lastAt, now)}
               </span>
-            </Link>
-            <span className="absolute top-1/2 right-1 hidden -translate-y-1/2 gap-0.5 group-hover:flex group-focus-within:flex">
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Rename ${titleOf(thread)}`}
-                onClick={() => void onRename(thread)}
-              >
-                <Pencil aria-hidden="true" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Delete ${titleOf(thread)}`}
-                onClick={() => void onArchive(thread)}
-              >
-                <Trash2 aria-hidden="true" />
-              </Button>
-            </span>
-          </div>
-        ))}
-      </nav>
-    </aside>
-  )
-}
-
-/** The same chats as a dropdown, for narrow screens where the list is hidden. */
-export function ThreadPicker({
-  bot,
-  chats,
-  currentId,
-}: {
-  bot: Bot
-  chats: BotThreads
-  currentId: number
-}) {
-  const navigate = useNavigate()
-  const newChat = useNewChat(bot, chats)
-
-  return (
-    <div className="flex items-center gap-1 lg:hidden">
-      <Select
-        value={String(currentId)}
-        onValueChange={(value) =>
-          void navigate({
-            to: "/bots/$botId",
-            params: { botId: bot.id },
-            search: { thread: Number(value) },
-          })
-        }
-      >
-        <SelectTrigger size="sm" aria-label="Chat" className="max-w-40">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent align="end">
-          {chats.threads?.map((thread) => (
-            <SelectItem key={thread.id} value={String(thread.id)}>
-              {titleOf(thread)}
-            </SelectItem>
+              <span className="hidden items-center gap-0.5 group-hover:flex group-data-[selected=true]:flex">
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`Rename ${titleOf(thread)}`}
+                  onPointerDown={stop}
+                  onClick={(event) => {
+                    stop(event)
+                    void rename(thread)
+                  }}
+                >
+                  <Pencil aria-hidden="true" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`Delete ${titleOf(thread)}`}
+                  onPointerDown={stop}
+                  onClick={(event) => {
+                    stop(event)
+                    void remove(thread)
+                  }}
+                >
+                  <Trash2 aria-hidden="true" />
+                </Button>
+              </span>
+            </CommandItem>
           ))}
-        </SelectContent>
-      </Select>
-      <Button variant="ghost" size="icon-sm" aria-label="New chat" onClick={() => void newChat()}>
-        <MessageSquarePlus aria-hidden="true" />
-      </Button>
-    </div>
+        </CommandGroup>
+      </CommandList>
+    </Command>
   )
 }

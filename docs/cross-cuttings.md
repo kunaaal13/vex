@@ -20,6 +20,13 @@ Small follow-ups deferred while building, each judged easy to add later. When on
 5. **Smaller instance.** The sandbox runs on `standard-1` (4 GiB, ½ vCPU). Measured locally 2026-11-06 (x86 under Rosetta): one turn peaks at ~360 MiB for Codex, ~340 MiB for Claude Code, so `basic` (1 GiB, ¼ vCPU) fits one or two turns at once. Still unknown: whether ¼ vCPU makes CLI start-up and turns too slow. Measure turn time on `basic` after a deploy. Where: `Sandbox.container()`.
 6. **Egress allowlist.** The sandbox can reach the whole internet; a prompt injection could exfiltrate the CLI's login. Tried 2026-11-06: start with `enableInternet: false`, route allowed vendor hosts with `container.interceptOutboundHttps("host:443", ctx.exports.SandboxEgress)` to a `WorkerEntrypoint` that `fetch`es them, and trust `/etc/cloudflare/certs/cloudflare-containers-ca.crt` (`SSL_CERT_FILE` for Codex's Rust client, `NODE_EXTRA_CA_CERTS` for the Node adapters). Anthropic works this way (every `api.anthropic.com` call 200); chatgpt.com answers every Worker-forwarded request with 403 (OpenAI's bot protection), so Codex breaks. Since both engines share one container, it was reverted. Options: a separate locked-down container per engine (Claude only), or wait for direct-egress allowlists in Cloudflare Containers. Where: Sandbox DO, `entry.ts`.
 
+## Attachments
+
+7. **Room attachments.** Rooms take text only. Adding files means `RoomSendInput.attachments`, a column on the RoomAgent's `messages`, and passing refs through `unseenBy` → `BotAgent.roomMessage` → `backgroundTurn`'s `user_msg`. Where: `@kriyabot/protocol/rooms`, RoomAgent, BotAgent.
+8. **Orphaned uploads.** Files uploaded but never sent, and files of deleted chats or bots, stay in R2. Add a lifecycle rule or a sweep of `u/<userId>/attachments/` against the BotAgents' refs. Where: R2 bucket config, UserHub.
+9. **Video audio track.** Video reaches API engines only as a note. Extracting the audio for Whisper needs a decoder the Worker does not have; revisit with Cloudflare Media Transformations or the sandbox's ffmpeg. Where: `@kriyabot/attachments/load`.
+10. **Earlier files after a sandbox restart.** CLI turns write only the current message's files; files from earlier messages are gone if the container restarted. Rewrite the thread's recent attachments when a session is not resumed. Where: BotAgent `runCliTurn`, Sandbox.
+
 ## Local-dev caveats (not code)
 
 - Colima now runs x86 images through Rosetta (`colima start --vz-rosetta`, Rosetta 2 installed 2026-11-06). Before that, QEMU lacked AVX and Codex's code-mode host was killed (`SIGKILL`).

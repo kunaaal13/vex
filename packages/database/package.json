@@ -5,6 +5,7 @@
   "exports": {
     "./d1/auth": "./src/d1/auth.ts",
     "./d1/membership": "./src/d1/membership.ts",
+    "./d1/templates": "./src/d1/templates.ts",
     "./durable-migrations": "./src/durable-migrations.ts",
     "./user-hub": "./src/user-hub.ts",
     "./bot-agent": "./src/bot-agent.ts"

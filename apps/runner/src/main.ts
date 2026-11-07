@@ -7,7 +7,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, hostname } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, relative, resolve as resolvePath } from "node:path"
 
 import { type AcpBridge, listAcpModels, runAcpTurn } from "@kriyabot/engines/acp-client"
 import type { PermissionAsk } from "@kriyabot/engines/acp-events"
@@ -136,6 +136,36 @@ async function pair(args: string[]): Promise<void> {
 
 // ── run ─────────────────────────────────────────────────────────────────
 
+/**
+ * Downloads the files attached to a turn's message into the bot's folder. Each path comes from
+ * Kriyabot as `attachments/<seq>/<name>`; one that would land outside `cwd` is refused.
+ */
+async function writeAttachments(
+  config: Config,
+  cwd: string,
+  attachments: RunnerTurn["attachments"],
+): Promise<void> {
+  for (const attachment of attachments) {
+    const target = resolvePath(cwd, attachment.path)
+    const inside = relative(cwd, target)
+
+    if (inside.startsWith("..") || inside === target) {
+      throw new Error(`Refused an attachment path outside the bot's folder: ${attachment.path}`)
+    }
+
+    const response = await fetch(`${config.url}/runner/attachments/${attachment.id}`, {
+      headers: { Authorization: `Bearer ${config.userId}.${config.runnerId}.${config.secret}` },
+    })
+
+    if (!response.ok) {
+      throw new Error(`Could not download ${attachment.path} (HTTP ${response.status})`)
+    }
+
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, new Uint8Array(await response.arrayBuffer()))
+  }
+}
+
 function readConfig(): Config {
   if (!existsSync(CONFIG_FILE)) {
     console.error("Not paired yet. In Kriyabot: Settings → Runners → Add runner.")
@@ -204,6 +234,7 @@ function connect(config: Config, root: string, attempt = 0): void {
     try {
       mkdirSync(cwd, { recursive: true })
       writeSkills(turn.engineId, cwd, turn.skills)
+      await writeAttachments(config, cwd, turn.attachments)
       spawned = spawnAdapter(turn.engineId, cwd)
 
       const bridge: AcpBridge = {

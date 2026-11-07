@@ -23,7 +23,7 @@ export function QueuePanel({
   return (
     <section
       aria-label="Queued messages"
-      className="grid gap-1 rounded-t-2xl border border-b-0 bg-muted/40 px-3 pt-2 pb-3"
+      className="grid gap-1 rounded-t-2xl border border-b-0 bg-secondary px-3 pt-2 pb-3"
     >
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-medium text-muted-foreground">

@@ -17,7 +17,7 @@ export function NewRoomPage() {
       <div className="mx-auto w-full max-w-xl p-4 sm:p-8">
         <Card>
           <CardHeader className="justify-items-center text-center">
-            <span className="grid size-12 place-items-center rounded-full bg-muted">
+            <span className="grid size-12 place-items-center rounded-full bg-secondary">
               <UsersRound className="size-6" aria-hidden="true" />
             </span>
             <CardTitle>New room</CardTitle>
@@ -29,8 +29,8 @@ export function NewRoomPage() {
             {state.bots?.length === 0 ? (
               <div className="grid justify-items-center gap-3 text-center text-sm text-muted-foreground">
                 <p>Create a bot first; a room needs at least one.</p>
-                <Button asChild variant="outline">
-                  <Link to="/">New bot</Link>
+                <Button variant="outline" render={<Link to="/" />}>
+                  New bot
                 </Button>
               </div>
             ) : (

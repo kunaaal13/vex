@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import { Empty, EmptyDescription } from "@/shared/ui/empty"
 
 import { SettingsHeader } from "./settings-layout"
 
@@ -98,9 +99,11 @@ export function RunnersPage() {
           </Delayed>
         ) : null}
         {runners?.length === 0 ? (
-          <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-            No runners yet. Add one to run bots on this computer.
-          </p>
+          <Empty>
+            <EmptyDescription>
+              No runners yet. Add one to run bots on this computer.
+            </EmptyDescription>
+          </Empty>
         ) : null}
         {runners && runners.length > 0 ? (
           <ul className="divide-y rounded-xl border">
@@ -114,7 +117,7 @@ export function RunnersPage() {
                       <span
                         className={cn(
                           "size-2 shrink-0 rounded-full",
-                          runner.online ? "bg-emerald-500" : "bg-muted-foreground/40",
+                          runner.online ? "bg-success" : "bg-muted-foreground/40",
                         )}
                         aria-hidden="true"
                       />
@@ -212,7 +215,7 @@ function PairDialog({
                 {index === 0 ? "1. Pair" : "2. Start (keep it running)"}
               </span>
               <div className="flex items-center gap-2">
-                <code className="min-w-0 flex-1 rounded-md border bg-muted px-3 py-2 text-xs break-all">
+                <code className="min-w-0 flex-1 rounded-md border bg-chat-code-surface px-3 py-2 text-xs break-all">
                   {command}
                 </code>
                 <Button
@@ -230,8 +233,8 @@ function PairDialog({
         <p className="flex items-center gap-2 text-xs text-muted-foreground">
           {pairing && paired > pairing.before ? (
             <>
-              <Check className="size-3.5 text-emerald-500" aria-hidden="true" /> Paired. Close this
-              and start it.
+              <Check className="size-3.5 text-success" aria-hidden="true" /> Paired. Close this and
+              start it.
             </>
           ) : (
             <>

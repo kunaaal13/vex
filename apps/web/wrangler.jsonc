@@ -29,6 +29,10 @@
   // OAuth grants, clients and tokens for MCP clients (@cloudflare/workers-oauth-provider; hashed).
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
 
+  // Blobs: chat attachments (and later large payloads), always under `u/<userId>/…`. Create the
+  // bucket before the first deploy: `bunx wrangler r2 bucket create kriyabot-blobs`.
+  "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "kriyabot-blobs" }],
+
   "durable_objects": {
     "bindings": [
       { "name": "USER_HUB", "class_name": "UserHub" },
