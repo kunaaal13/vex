@@ -14,6 +14,8 @@ import type { AcpCredentials } from "@kriyabot/engines/acp-profiles"
 import { DEFAULT_ENGINE, ENGINES, type EngineProfile, engineById } from "@kriyabot/engines/catalog"
 import type { LoginPrompt } from "@kriyabot/engines/cli-login"
 import { listModels } from "@kriyabot/engines/model-lists"
+import { generateRole } from "@kriyabot/engines/role-gen"
+import { cleanRole, rolePrompt } from "@kriyabot/engines/role-prompts"
 import { type PushNotice, TEST_NOTICE } from "@kriyabot/notify/push-messages"
 import { sendPush } from "@kriyabot/notify/web-push"
 import { pickAvatar } from "@kriyabot/protocol/bot-avatars"
@@ -45,6 +47,7 @@ import {
   ListModelsInput,
   ModelInfo,
   DeleteBotInput,
+  DraftRoleInput,
   RemoveApiKeyInput,
   SetApiKeyInput,
   UpdateBotInput,
@@ -766,6 +769,21 @@ export class UserHub extends Agent<Env> {
     await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, row.id))
 
     return toBot(row)
+  }
+
+  /** Drafts a bot's role from the user's rough notes ("Write with AI"), on Workers AI. */
+  @callable()
+  async draftRole(input: DraftRoleInput): Promise<string> {
+    const { name, notes } = DraftRoleInput.parse(input)
+    const raw = await generateRole(
+      { ai: this.env.AI, gatewayId: this.env.AI_GATEWAY_ID },
+      rolePrompt({ name, notes }),
+    )
+    const role = cleanRole(raw)
+
+    if (!role) throw new Error("The draft came back empty. Try again, or add a few notes first.")
+
+    return role
   }
 
   @callable()

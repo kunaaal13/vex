@@ -46,6 +46,7 @@ export interface HubContextValue {
     createBot: (input: CreateBotInput) => Promise<Bot>
     updateBot: (input: UpdateBotInput) => Promise<void>
     deleteBot: (botId: number) => Promise<void>
+    draftRole: (input: { name: string; notes: string }) => Promise<string>
     createRoom: (input: CreateRoomInput) => Promise<Room>
     updateRoom: (input: UpdateRoomInput) => Promise<void>
     deleteRoom: (roomId: number) => Promise<void>
@@ -348,6 +349,11 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [hub, refresh],
   )
 
+  const draftRole = useCallback(
+    (input: { name: string; notes: string }) => hub.call<string>("draftRole", [input]),
+    [hub],
+  )
+
   const refreshInbox = useCallback(async () => {
     setInbox(await hub.call<InboxItem[]>("inbox").catch(() => []))
   }, [hub])
@@ -379,6 +385,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         createBot,
         updateBot,
         deleteBot,
+        draftRole,
         createRoom,
         updateRoom,
         deleteRoom,
@@ -423,6 +430,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       createBot,
       updateBot,
       deleteBot,
+      draftRole,
       createRoom,
       updateRoom,
       deleteRoom,

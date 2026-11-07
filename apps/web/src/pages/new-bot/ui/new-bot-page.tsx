@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/sha
 import { FacePicker } from "@/shared/ui/face-picker"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
-import { Textarea } from "@/shared/ui/textarea"
+import { RoleField } from "@/shared/ui/role-field"
 
 /** Create a bot: pick its face, name it, tell it what it is for. */
 export function NewBotPage() {
@@ -63,15 +63,11 @@ export function NewBotPage() {
                 <Label htmlFor="name">Name</Label>
                 <Input id="name" name="name" maxLength={40} placeholder="Scout" required />
               </div>
-              <div className="grid gap-2">
-                <Label htmlFor="role">Role</Label>
-                <Textarea
-                  id="role"
-                  name="role"
-                  maxLength={2000}
-                  placeholder="Researches topics and answers in short, sourced bullet points."
-                />
-              </div>
+              <RoleField
+                id="role"
+                rows={6}
+                placeholder="e.g. helps me plan trips, keeps it short, checks dates with me before booking"
+              />
               {error ? <p className="text-sm text-destructive">{error}</p> : null}
               <Button type="submit" disabled={creating}>
                 {creating ? "Creating…" : "Create bot"}

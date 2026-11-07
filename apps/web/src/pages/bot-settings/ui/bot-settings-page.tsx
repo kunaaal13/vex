@@ -15,7 +15,7 @@ import { Delayed } from "@/shared/ui/delayed"
 import { FacePicker } from "@/shared/ui/face-picker"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
-import { Textarea } from "@/shared/ui/textarea"
+import { RoleField } from "@/shared/ui/role-field"
 
 import { BotSkills } from "./bot-skills"
 import { EnginePicker } from "./engine-picker"
@@ -185,17 +185,12 @@ function ProfileForm({ bot }: { bot: Bot }) {
         <Label htmlFor="bot-name">Name</Label>
         <Input id="bot-name" name="name" maxLength={40} defaultValue={bot.name} required />
       </div>
-      <div className="grid gap-2">
-        <Label htmlFor="bot-role">Role</Label>
-        <Textarea
-          id="bot-role"
-          name="role"
-          maxLength={2000}
-          rows={5}
-          defaultValue={bot.role}
-          placeholder="What this bot is for and how it should answer."
-        />
-      </div>
+      <RoleField
+        id="bot-role"
+        rows={8}
+        defaultValue={bot.role}
+        placeholder="What this bot is for and how it should answer."
+      />
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       <div className="flex items-center justify-end gap-3">
         {status === "saved" ? <span className="text-xs text-muted-foreground">Saved</span> : null}

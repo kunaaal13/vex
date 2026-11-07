@@ -55,6 +55,14 @@ export const UpdateBotInput = z.object({
 
 export type UpdateBotInput = z.infer<typeof UpdateBotInput>
 
+/** Rough notes about a bot, for "Write with AI" to turn into its role. */
+export const DraftRoleInput = z.object({
+  name: z.string().trim().max(40),
+  notes: z.string().trim().max(2000),
+})
+
+export type DraftRoleInput = z.infer<typeof DraftRoleInput>
+
 export const DeleteBotInput = z.object({ botId: BotId })
 
 export type DeleteBotInput = z.infer<typeof DeleteBotInput>
