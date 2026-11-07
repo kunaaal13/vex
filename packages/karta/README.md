@@ -1,6 +1,6 @@
 # @kriyabot/karta
 
-Karta, the built-in bot that sets up the user's Kriya by conversation: its fixed role, its management tools, the setup notes it reads each turn, and how its tool calls run. Design: `docs/karta.md`.
+Karta, the built-in bot that sets up the user's Kriya by conversation: its fixed role, its management tools, the setup notes it reads each turn, and how its tool calls run.
 
 | Import                     | Contents                                                                                                                                                                                                                                    | Kind                    |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |

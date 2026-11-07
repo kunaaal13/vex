@@ -156,7 +156,7 @@ export interface RunnerState {
 const when = (at: number) => new Date(at).toISOString().replace("T", " ").slice(0, 16)
 
 /**
- * `bot_diagnose`'s report: each check from docs/karta.md in order (routines, failed runs, usage
+ * `bot_diagnose`'s report: each check in order (routines, failed runs, usage
  * limits, services, runner), with what it found. Pure.
  */
 export function diagnosisText(
