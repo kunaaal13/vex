@@ -73,7 +73,9 @@ export function SettingsHeader({
   return (
     <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div className="grid min-w-0 flex-1 gap-1">
-        <h1 className="font-display text-lg font-semibold tracking-[-0.01em]">{title}</h1>
+        <h1 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.02em]">
+          {title}
+        </h1>
         <p className="max-w-prose text-md text-muted-foreground">{description}</p>
       </div>
       {action || karta ? (

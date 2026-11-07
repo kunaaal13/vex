@@ -42,7 +42,7 @@ function RootError({ error, reset }: ErrorComponentProps) {
   return (
     <main className="grid min-h-svh place-items-center p-8">
       <div className="grid max-w-md justify-items-center gap-3 text-center">
-        <h1 className="font-display text-lg font-semibold tracking-[-0.01em]">
+        <h1 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.02em]">
           Something went wrong
         </h1>
         <p className="text-sm break-words text-muted-foreground">
@@ -67,7 +67,9 @@ function NotFound() {
   return (
     <main className="grid min-h-svh place-items-center p-8">
       <div className="grid justify-items-center gap-3 text-center">
-        <h1 className="font-display text-lg font-semibold tracking-[-0.01em]">Page not found</h1>
+        <h1 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.02em]">
+          Page not found
+        </h1>
         <Link to="/" className="text-sm underline underline-offset-4">
           Back to your bots
         </Link>
