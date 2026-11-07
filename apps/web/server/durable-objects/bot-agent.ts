@@ -1,7 +1,7 @@
 import { botAgentName, parseBotAgentName } from "@kriyabot/auth/access"
 import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@kriyabot/auth/turn-token"
 import { BROWSER_TOOLS, isBrowserTool } from "@kriyabot/browser/browser-catalog"
-import { BrowserTabs } from "@kriyabot/browser/browser-tabs"
+import { BrowserTabs, type ScreenFrame } from "@kriyabot/browser/browser-tabs"
 import { describeToolInput } from "@kriyabot/chat/cards"
 import {
   buildContext,
@@ -59,6 +59,8 @@ import { generateTitle } from "@kriyabot/engines/title-gen"
 import { approvalNotice, backgroundNotice } from "@kriyabot/notify/push-messages"
 import {
   AnswerInput,
+  type BrowserScreen,
+  ScreenInput,
   SendInput,
   SetRuleInput,
   type ServerMessage,
@@ -181,6 +183,9 @@ async function sha256(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("")
 }
 
+/** The fastest the Agent's screen sends frames: 4 a second. */
+const SCREEN_FRAME_MS = 250
+
 /** An unanswered approval card gets a reminder push after this long. */
 const CARD_REMINDER_SECONDS = 4 * 60 * 60
 
@@ -242,6 +247,11 @@ export class BotAgent extends Agent<Env> {
   private readonly running = new Map<number, TurnTools>()
   /** This bot's browser tabs, one per chat; opened by the first browser tool call. */
   private browserTabs: BrowserTabs | undefined
+  /** Per chat: when its last screen frame went out, and the newest one waiting for the next slot. */
+  private readonly screens = new Map<
+    number,
+    { sentAt: number; pending: ScreenFrame; timer: ReturnType<typeof setTimeout> | null }
+  >()
 
   /** Reasoning text held back per turn so a burst of tiny deltas becomes one log row. */
   private readonly reasoning = new Map<number, { threadId: number; delta: string }>()
@@ -1037,7 +1047,9 @@ export class BotAgent extends Agent<Env> {
     name: string,
     input: unknown,
   ): Promise<ToolCallOutcome> {
-    this.browserTabs ??= new BrowserTabs(this.env.BROWSER)
+    this.browserTabs ??= new BrowserTabs(this.env.BROWSER, (key, frame) =>
+      this.queueScreen(Number(key), frame),
+    )
 
     const tabs = this.browserTabs
     const key = String(threadId)
@@ -1086,6 +1098,47 @@ export class BotAgent extends Agent<Env> {
     } catch (cause) {
       return { ok: false, output: errorMessage(cause, "The browser failed") }
     }
+  }
+
+  /** The Agent's screen for a chat: its tab's newest frame, or null when no tab is open. */
+  @callable()
+  screen(input: ScreenInput): BrowserScreen | null {
+    const { threadId } = ScreenInput.parse(input)
+    const last = this.browserTabs?.lastFrame(String(threadId)) ?? null
+
+    return last ? { threadId, ...last, at: Date.now() } : null
+  }
+
+  /** Sends screen frames to open chats at most every 250 ms; the newest frame always goes out. */
+  private queueScreen(threadId: number, frame: ScreenFrame): void {
+    const state = this.screens.get(threadId) ?? { sentAt: 0, pending: null, timer: null }
+
+    state.pending = frame
+    this.screens.set(threadId, state)
+
+    if (state.timer) return
+
+    const send = () => {
+      state.timer = null
+      state.sentAt = Date.now()
+
+      const message: ServerMessage = {
+        type: "screen",
+        threadId,
+        frame: state.pending?.frame ?? null,
+        url: state.pending?.url ?? "",
+        at: state.sentAt,
+      }
+
+      this.broadcast(JSON.stringify(message))
+
+      if (!state.pending) this.screens.delete(threadId)
+    }
+    const wait = SCREEN_FRAME_MS - (Date.now() - state.sentAt)
+
+    // A closed tab goes out at once, so the panel never shows a dead page.
+    if (wait <= 0 || frame === null) send()
+    else state.timer = setTimeout(send, wait)
   }
 
   /** Keeps a browser screenshot (the newest 50 per bot) and returns its id. */

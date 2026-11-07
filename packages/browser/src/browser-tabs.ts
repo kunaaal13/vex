@@ -13,10 +13,15 @@ export interface BrowserBinding {
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>
 }
 
+/** One frame of a tab's screen; null when the tab closed. */
+export type ScreenFrame = { frame: string; url: string } | null
+
 interface Tab {
   browser: Browser
   page: Page
   timer: ReturnType<typeof setTimeout>
+  /** The newest screencast frame, for a viewer that arrives late. */
+  last: ScreenFrame
 }
 
 /**
@@ -26,7 +31,16 @@ interface Tab {
 export class BrowserTabs {
   private readonly tabs = new Map<string, Tab>()
 
-  constructor(private readonly binding: BrowserBinding) {}
+  /** `onFrame` gets every screencast frame of every tab (the Agent's screen), and null on close. */
+  constructor(
+    private readonly binding: BrowserBinding,
+    private readonly onFrame: (key: string, frame: ScreenFrame) => void = () => undefined,
+  ) {}
+
+  /** The newest frame of the chat's tab, or null when no tab is open. */
+  lastFrame(key: string): ScreenFrame {
+    return this.tabs.get(key)?.last ?? null
+  }
 
   /** Opens `url` in the chat's tab (starting a browser if needed) and returns the snapshot. */
   async open(key: string, rawUrl: string): Promise<string> {
@@ -100,6 +114,7 @@ export class BrowserTabs {
 
     clearTimeout(tab.timer)
     this.tabs.delete(key)
+    this.onFrame(key, null)
     await tab.browser.close().catch(() => undefined)
   }
 
@@ -123,13 +138,33 @@ export class BrowserTabs {
     }
     const browser = await launch(worker, { keep_alive: IDLE_MS })
     const page = await browser.newPage()
-    const tab: Tab = { browser, page, timer: setTimeout(() => undefined, 0) }
+    const tab: Tab = { browser, page, timer: setTimeout(() => undefined, 0), last: null }
 
     await page.setViewport({ width: 1280, height: 900 })
     this.tabs.set(key, tab)
     this.keepAlive(key, tab)
+    await this.screencast(key, tab)
 
     return tab
+  }
+
+  /** Streams the tab's screen: Chrome sends a JPEG whenever the page repaints. */
+  private async screencast(key: string, tab: Tab): Promise<void> {
+    const session = await tab.page.createCDPSession()
+
+    session.on("Page.screencastFrame", (event) => {
+      void session
+        .send("Page.screencastFrameAck", { sessionId: event.sessionId })
+        .catch(() => undefined)
+      tab.last = { frame: event.data, url: tab.page.url() }
+      this.onFrame(key, tab.last)
+    })
+    await session.send("Page.startScreencast", {
+      format: "jpeg",
+      quality: 55,
+      maxWidth: 1280,
+      maxHeight: 900,
+    })
   }
 
   private existing(key: string): Tab {

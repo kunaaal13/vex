@@ -109,10 +109,28 @@ export const ThreadsMessage = z.object({
   threads: z.array(ThreadSummary),
 })
 
+/** A frame of a chat's browser tab (the Agent's screen); null `frame` means the tab closed. */
+export const BrowserScreen = z.object({
+  threadId: ThreadId,
+  /** A JPEG, base64. */
+  frame: z.string().nullable(),
+  url: z.string(),
+  at: z.int(),
+})
+
+export type BrowserScreen = z.infer<typeof BrowserScreen>
+
+export const ScreenMessage = BrowserScreen.extend({ type: z.literal("screen") })
+
+export const ScreenInput = z.object({ threadId: ThreadId })
+
+export type ScreenInput = z.infer<typeof ScreenInput>
+
 export const ServerMessage = z.discriminatedUnion("type", [
   EventsMessage,
   SocketErrorMessage,
   ThreadsMessage,
+  ScreenMessage,
 ])
 
 export type ServerMessage = z.infer<typeof ServerMessage>

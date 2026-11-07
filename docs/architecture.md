@@ -339,6 +339,7 @@ Every bot has browser tools (`@kriyabot/browser`), built-ins that run in the Bot
 - `browser_open`, `browser_snapshot` and `browser_screenshot` are reads. `browser_click` and `browser_type` are writes, so they ask by default and are blocked in background turns. They share the rule key `browser`.
 - Screenshots are JPEGs in the BotAgent's `screenshots` table (newest 50), served by its `onRequest` at `/agents/bot-agent/<userId>:<botId>/screenshots/<id>.jpg` behind the usual owner check. The tool hands the model a Markdown image to put in its reply.
 - CLI engines reach the same tools through `/gw/mcp`.
+- **Agent's screen:** each tab runs a CDP screencast (`Page.startScreencast`, JPEG). The BotAgent broadcasts frames as `screen` messages (at most 4 a second, the newest always last; `frame: null` when the tab closes), and the `screen` callable returns the newest frame to a page that opens late. The chat shows it as a floating, minimisable panel with Working/Idle; it is view-only.
 
 ## 8. Approvals
 
