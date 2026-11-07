@@ -36,6 +36,9 @@ The schema is the source of truth. Code transforms rows into rows.
 
 - **Event log.** Every turn writes `EngineEvent`s to the bot's append-only `events` table. Messages, cards and usage are **projections**, rebuilt by `reduce(projections, event)`.
   - A client resumes a stream by sending its last `seq` (`subscribe` in `@kriyabot/protocol/bot-socket`). The client runs the same `reduce` over the replayed events, so there is no separate snapshot message.
+  - **Long chats.** Opening a chat (`fromSeq` 0) replays only its latest whole turns, about `WINDOW_MESSAGES` (200) bubbles, reaching back to any turn with an open card (`threadWindow`, index `events(thread_id, turn_id)`); "Load earlier" calls `history({ beforeTurn })` for the turns before, a window at a time, and the browser folds them in front. Events of turns older than the oldest shown are skipped.
+  - Replays are compacted for the browser (`compactRecords` in `@kriyabot/chat/replay`): each run of `text` deltas becomes one record at its first seq, reasoning before the last text is dropped, only the newest `context`/`usage` gauge stays, and a turn's plans fold into one. Folding the result gives the same bubbles, cards, chips, plans and timings; the reply's `cursor` (newest seq covered) is the next resume point.
+  - Tool bodies reach the browser as previews: a `tool_start` input or `tool_end` output over 600 characters is cut and the record marked `clipped` (`forBrowser`, live broadcasts too). Opening its chip fetches the whole (capped at 20k characters) with the `toolCall({ threadId, turnId, callId })` callable. The stored log is unchanged.
   - Replaying a turn reproduces it exactly.
   - Swapping engines never changes the projections.
 - **Behavior as data.** Engine profiles, tools, rules and routines are rows. Adding one means inserting a row.
@@ -109,6 +112,7 @@ CREATE TABLE turns (id INTEGER PRIMARY KEY, thread_id INT, started_at INT, ended
 CREATE TABLE events (seq INTEGER PRIMARY KEY, thread_id INT, turn_id INT, at INT, type TEXT,
   client_id TEXT, ref TEXT, payload TEXT, blob_ref TEXT);
 CREATE INDEX ev_thread ON events(thread_id, seq);
+CREATE INDEX ev_thread_turn ON events(thread_id, turn_id);  -- chat windows and history pages by turn
 CREATE UNIQUE INDEX ev_client_id ON events(client_id) WHERE client_id IS NOT NULL;  -- send idempotency
 
 -- projections (rebuildable from events)
@@ -490,7 +494,7 @@ A room is one chat shared by the user and several of their bots.
 | Runner WebSocket drops mid-turn | append `error`, then reconnect. The next turn calls `session/load(resumeCursor)`. If the sandbox died, the turn starts fresh from a summary. |
 | Container killed                | Logins restore from R2. Workspace changes made after the last snapshot are lost.                                                             |
 | DO evicted                      | SQLite persists. Cards and alarms survive.                                                                                                   |
-| UI disconnects                  | Reconnect with `from_seq`; the DO replays the gap.                                                                                           |
+| UI disconnects                  | Reconnect with `from_seq` (the last replay's `cursor`); the DO replays the gap, compacted.                                                   |
 | CLI login expired               | `auth_error` sets `engine_accounts.status = expired` and opens a "Reconnect" card. A configured `fallback_engine_id` takes over the turn.    |
 
 ## 11. Triggers

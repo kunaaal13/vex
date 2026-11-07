@@ -11,7 +11,15 @@ import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
 import { ArrowUpRight, MessageSquareText, Settings2 } from "lucide-react"
-import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
+import {
+  type FormEvent,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react"
 
 import { MessageAttachments, PendingFiles, useAttachments } from "@/features/attachments"
 import { useBotThread } from "@/shared/api/bot-thread"
@@ -20,6 +28,7 @@ import { useHub } from "@/shared/api/hub"
 import { useModelFacts } from "@/shared/api/model-facts"
 import { useTags } from "@/shared/api/tags"
 import type { SessionUser } from "@/shared/auth/session.functions"
+import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
 import { useOnChange } from "@/shared/hooks/use-on-change"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
 import { readDraft, saveDraft } from "@/shared/lib/drafts"
@@ -39,6 +48,7 @@ import {
   PlanCard,
   ThinkingBubble,
   ToolChip,
+  type ToolDetailLoader,
   ToolRun,
   TurnTimer,
 } from "@/shared/ui/timeline-items"
@@ -135,12 +145,19 @@ function BotModelPicker({ bot }: { bot: Bot }) {
 /** Longer user messages (a routine's page excerpt, a pasted log) start folded. */
 const FOLD_CHARS = 600
 
-function UserMessage({ message }: { message: ChatMessage }) {
+/**
+ * Settled bubbles off screen skip layout and paint; the browser remembers each one's last size, so
+ * the scrollbar and scroll position stay steady. Text in them is still selectable and findable.
+ */
+const SETTLED = "[contain-intrinsic-size:auto_6rem] [content-visibility:auto]"
+
+/** Memoized: a streaming reply re-renders the chat per delta, and only its own row changed. */
+const UserMessage = memo(function UserMessage({ message }: { message: ChatMessage }) {
   const long = message.text.length > FOLD_CHARS
   const [open, setOpen] = useState(false)
 
   return (
-    <div className="flex justify-end">
+    <div className={cn("flex justify-end", SETTLED)}>
       <div className="grid max-w-[80%] min-w-0 gap-1 rounded-(--radius-user-message) bg-user-message px-3.5 py-2.5 text-md squircle">
         <MessageAttachments attachments={message.attachments} />
         {message.text ? (
@@ -162,9 +179,10 @@ function UserMessage({ message }: { message: ChatMessage }) {
       </div>
     </div>
   )
-}
+})
 
-function BotMessage({ message, bot }: { message: ChatMessage; bot: Bot }) {
+/** Memoized like `UserMessage`; only the streaming reply re-renders per delta. */
+const BotMessage = memo(function BotMessage({ message, bot }: { message: ChatMessage; bot: Bot }) {
   // A check-in that found nothing worth saying: a quiet line, not a reply.
   if (message.status === "done" && isQuietReply(message.text)) {
     return (
@@ -173,7 +191,7 @@ function BotMessage({ message, bot }: { message: ChatMessage; bot: Bot }) {
   }
 
   return (
-    <div className="flex gap-3">
+    <div className={cn("flex gap-3", message.status !== "streaming" && SETTLED)}>
       <BotAvatar avatar={bot.avatar} size={28} />
       <div className="min-w-0 flex-1 pt-1">
         <Markdown
@@ -188,7 +206,7 @@ function BotMessage({ message, bot }: { message: ChatMessage; bot: Bot }) {
       </div>
     </div>
   )
-}
+})
 
 interface TimelineEntry {
   seq: number
@@ -198,7 +216,10 @@ interface TimelineEntry {
 }
 
 /** Folds runs of two or more neighbouring finished tool calls into one expandable line. */
-function groupToolRuns(entries: readonly TimelineEntry[]): TimelineEntry[] {
+function groupToolRuns(
+  entries: readonly TimelineEntry[],
+  loadDetail: ToolDetailLoader,
+): TimelineEntry[] {
   const out: TimelineEntry[] = []
   let run: ToolCallView[] = []
   let runSeq = 0
@@ -207,9 +228,15 @@ function groupToolRuns(entries: readonly TimelineEntry[]): TimelineEntry[] {
     const [only] = run
 
     if (run.length > 1) {
-      out.push({ seq: runSeq, node: <ToolRun key={`r${runSeq}`} calls={run} /> })
+      out.push({
+        seq: runSeq,
+        node: <ToolRun key={`r${runSeq}`} calls={run} loadDetail={loadDetail} />,
+      })
     } else if (only) {
-      out.push({ seq: runSeq, node: <ToolChip key={`t${only.callId}`} call={only} /> })
+      out.push({
+        seq: runSeq,
+        node: <ToolChip key={`t${only.callId}`} call={only} loadDetail={loadDetail} />,
+      })
     }
 
     run = []
@@ -238,8 +265,8 @@ function activityLine({
   toolCalls,
 }: {
   waiting: boolean
-  messages: ChatMessage[]
-  toolCalls: ToolCallView[]
+  messages: readonly ChatMessage[]
+  toolCalls: readonly ToolCallView[]
 }): string {
   if (waiting) return "waiting for you"
 
@@ -387,6 +414,10 @@ function Conversation({
     plans,
     context,
     turnTimes,
+    hasEarlier,
+    loadingEarlier,
+    loadEarlier,
+    toolDetail,
   } = useBotThread(user.id, botId, thread.id)
   const facts = useModelFacts(bot.engineId, bot.model)
   const support = attachmentSupport(bot.engineId, bot.model, facts)
@@ -447,7 +478,7 @@ function Conversation({
     ...toolCalls.map((call) => ({
       seq: call.firstSeq,
       call,
-      node: <ToolChip key={`t${call.callId}`} call={call} />,
+      node: <ToolChip key={`t${call.callId}`} call={call} loadDetail={toolDetail} />,
     })),
     // Files a bot shared sit right under the call that made them.
     ...toolCalls
@@ -486,7 +517,13 @@ function Conversation({
       ),
     },
   ].toSorted((a, b) => a.seq - b.seq)
-  const shown = groupToolRuns(timeline)
+  const shown = groupToolRuns(timeline, toolDetail)
+  const holdScroll = useKeepScrollOnPrepend(scroller, shown[0]?.seq)
+
+  function showEarlier() {
+    holdScroll()
+    void loadEarlier()
+  }
 
   async function submit() {
     const text = draft.trim()
@@ -585,6 +622,17 @@ function Conversation({
                 ref={content}
                 className="mx-auto grid w-full max-w-(--app-chat-max-width) gap-5 px-4 py-6"
               >
+                {hasEarlier ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="justify-self-center text-muted-foreground"
+                    disabled={loadingEarlier}
+                    onClick={showEarlier}
+                  >
+                    {loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
+                  </Button>
+                ) : null}
                 {shown.map((item) => item.node)}
                 {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
               </div>

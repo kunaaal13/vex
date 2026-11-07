@@ -196,6 +196,100 @@ export function eventsAfter(
     .map((row) => toEventRecord(EventRow.parse(row)))
 }
 
+/** The newest seq in a thread's log, or 0 while it is empty. */
+export function lastSeqOf(storage: DurableObjectStorage, threadId: number): number {
+  const row = storage.sql
+    .exec<{ seq: number | null }>(
+      "SELECT MAX(seq) AS seq FROM events WHERE thread_id = ?",
+      threadId,
+    )
+    .one()
+
+  return row.seq ?? 0
+}
+
+/** A page of a thread's log: whole turns from `fromTurn` on (0: from the first). */
+export interface ThreadSlice {
+  records: EventRecord[]
+  fromTurn: number
+  hasEarlier: boolean
+}
+
+/**
+ * The turns holding about the newest `messages` bubbles, before `beforeTurn` when given (an older
+ * page) or up to now (a chat opening, which also reaches back to any turn with an open card).
+ * Whole turns only, so a turn's tool calls, cards, plans and timing all come with it.
+ */
+export function threadWindow(
+  storage: DurableObjectStorage,
+  threadId: number,
+  { messages, beforeTurn }: { messages: number; beforeTurn?: number | undefined },
+): ThreadSlice {
+  const below = beforeTurn ?? Number.MAX_SAFE_INTEGER
+  const [edge] = storage.sql
+    .exec<{ turn_id: number }>(
+      `SELECT turn_id FROM messages WHERE thread_id = ? AND turn_id < ?
+        ORDER BY id DESC LIMIT 1 OFFSET ?`,
+      threadId,
+      below,
+      Math.max(0, messages - 1),
+    )
+    .toArray()
+  const [card] = isNumber(beforeTurn)
+    ? []
+    : storage.sql
+        .exec<{ turn_id: number | null }>(
+          "SELECT MIN(turn_id) AS turn_id FROM cards WHERE thread_id = ? AND state = 'open'",
+          threadId,
+        )
+        .toArray()
+  const fromTurn = Math.min(edge?.turn_id ?? 0, card?.turn_id ?? Number.MAX_SAFE_INTEGER)
+  const records = storage.sql
+    .exec(
+      "SELECT * FROM events WHERE thread_id = ? AND turn_id >= ? AND turn_id < ? ORDER BY seq",
+      threadId,
+      fromTurn,
+      below,
+    )
+    .toArray()
+    .map((row) => toEventRecord(EventRow.parse(row)))
+  const earlier =
+    fromTurn > 0 &&
+    storage.sql
+      .exec("SELECT 1 FROM events WHERE thread_id = ? AND turn_id < ? LIMIT 1", threadId, fromTurn)
+      .toArray().length > 0
+
+  return { records, fromTurn, hasEarlier: earlier }
+}
+
+/** One tool call's `tool_start` and `tool_end` records (either may be missing), by turn and call. */
+export function toolCallRecords(
+  storage: DurableObjectStorage,
+  threadId: number,
+  turnId: number,
+  callId: string,
+): { start: EventRecord | undefined; end: EventRecord | undefined } {
+  const records = storage.sql
+    .exec(
+      `SELECT * FROM events WHERE thread_id = ? AND turn_id = ?
+        AND type IN ('tool_start', 'tool_end') ORDER BY seq`,
+      threadId,
+      turnId,
+    )
+    .toArray()
+    .map((row) => toEventRecord(EventRow.parse(row)))
+  const ofCall = records.filter(
+    (record) =>
+      (record.event.type === "tool_start" || record.event.type === "tool_end") &&
+      record.event.callId === callId,
+  )
+
+  return {
+    start: ofCall.find((record) => record.event.type === "tool_start"),
+    end: ofCall.find((record) => record.event.type === "tool_end"),
+  }
+}
+
 /** A thread's `tool_start` and `tool_end` records, oldest first. */
 export function threadToolEvents(storage: DurableObjectStorage, threadId: number): EventRecord[] {
   return storage.sql

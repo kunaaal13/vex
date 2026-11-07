@@ -45,6 +45,11 @@ export const EventRecord = z.object({
   turnId: TurnId,
   at: z.int().nonnegative(),
   event: LogEvent,
+  /**
+   * Set only on records sent to a browser: the tool call's `input` or `output` is a capped text
+   * preview, and the BotAgent's `toolCall` callable returns the whole. Stored events never carry it.
+   */
+  clipped: z.literal(true).optional(),
 })
 
 export type EventRecord = z.infer<typeof EventRecord>

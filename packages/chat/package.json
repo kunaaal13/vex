@@ -9,6 +9,7 @@
     "./event-store": "./src/event-store.ts",
     "./cards": "./src/cards.ts",
     "./tool-calls": "./src/tool-calls.ts",
+    "./replay": "./src/replay.ts",
     "./plans": "./src/plans.ts",
     "./turn-times": "./src/turn-times.ts",
     "./inbox": "./src/inbox.ts",

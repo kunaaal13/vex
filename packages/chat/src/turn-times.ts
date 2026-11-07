@@ -12,9 +12,14 @@ export interface TurnTime {
 }
 
 /** Folds the log into per-turn timings. Pure. */
-export function reduceTurnTimes(times: readonly TurnTime[], record: EventRecord): TurnTime[] {
+export function reduceTurnTimes(
+  times: readonly TurnTime[],
+  record: EventRecord,
+): readonly TurnTime[] {
   const { event, turnId, at, seq } = record
-  const current = times.find((time) => time.turnId === turnId)
+  // The event's turn is almost always the newest, so look from the end.
+  const index = times.findLastIndex((time) => time.turnId === turnId)
+  const current = times[index]
 
   if (!current) {
     return [...times, { turnId, startedAt: at, endedAt: null, lastSeq: seq, failed: false }]
@@ -22,16 +27,12 @@ export function reduceTurnTimes(times: readonly TurnTime[], record: EventRecord)
 
   const ends = event.type === "done" || event.type === "error"
 
-  return times.map((time) =>
-    time.turnId === turnId
-      ? {
-          ...time,
-          lastSeq: seq,
-          endedAt: ends ? at : time.endedAt,
-          failed: ends ? event.type === "error" : time.failed,
-        }
-      : time,
-  )
+  return times.with(index, {
+    ...current,
+    lastSeq: seq,
+    endedAt: ends ? at : current.endedAt,
+    failed: ends ? event.type === "error" : current.failed,
+  })
 }
 
 /** "42s", "1m 4s", "1h 2m". */

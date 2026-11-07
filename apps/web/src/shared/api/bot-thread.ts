@@ -6,9 +6,13 @@ import { reduceTurnTimes, type TurnTime } from "@kriyabot/chat/turn-times"
 import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import {
   type AnswerInput,
+  type HistoryPage,
   type SendInput,
   ServerMessage,
   type ThreadQueue,
+  type ThreadReplay,
+  type ThreadWindow,
+  type ToolCallDetail,
   type UsageLimit,
 } from "@kriyabot/protocol/bot-socket"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
@@ -29,22 +33,22 @@ function parseServerMessage(data: unknown): ServerMessage | null {
 
 /** Everything the chat shows, folded from the same events the server stores. */
 export interface ThreadView {
-  messages: ChatMessage[]
-  cards: ApprovalCard[]
-  toolCalls: ToolCallView[]
+  messages: readonly ChatMessage[]
+  cards: readonly ApprovalCard[]
+  toolCalls: readonly ToolCallView[]
   /** A turn is running: its last event is not `done` or `error`. */
   running: boolean
   /** The running turn's reasoning so far, for the thinking indicator; cleared when text arrives. */
   reasoning: string
   /** Each turn's latest plan (CLI task lists). */
-  plans: PlanView[]
+  plans: readonly PlanView[]
   /**
    * How full the context was at its last report. CLIs report the window `size`; API engines
    * report only the tokens `used` (size null), and the chat takes the size from models.dev.
    */
   context: { used: number; size: number | null } | null
   /** Each turn's start and end, for "Worked for …". */
-  turnTimes: TurnTime[]
+  turnTimes: readonly TurnTime[]
 }
 
 const EMPTY: ThreadView = {
@@ -86,6 +90,22 @@ function nextContext(context: ThreadView["context"], record: EventRecord): Threa
   return context
 }
 
+/**
+ * An older page folded on its own, placed before what is shown. Pages hold whole turns, so the two
+ * never share a message, call, card, plan or turn; the live state comes from the newer view.
+ */
+function prepend(older: ThreadView, view: ThreadView): ThreadView {
+  return {
+    ...view,
+    messages: [...older.messages, ...view.messages],
+    cards: [...older.cards, ...view.cards],
+    toolCalls: [...older.toolCalls, ...view.toolCalls],
+    plans: [...older.plans, ...view.plans],
+    turnTimes: [...older.turnTimes, ...view.turnTimes],
+    context: view.context ?? older.context,
+  }
+}
+
 /** The running turn's reasoning: grows with each delta, clears when a message or its text starts. */
 function nextReasoning(reasoning: string, record: EventRecord): string {
   if (record.event.type === "reasoning") return (reasoning + record.event.delta).slice(-2000)
@@ -96,25 +116,35 @@ function nextReasoning(reasoning: string, record: EventRecord): string {
 }
 
 /**
- * One bot thread, live. On every (re)connect it replays events after the last one it applied,
- * buffering live broadcasts until the replay lands, so nothing is missed or applied twice.
+ * One bot thread, live. It opens on the chat's latest turns (`loadEarlier` pages older ones). On
+ * every reconnect it replays events after the last one it applied, buffering live broadcasts until
+ * the replay lands, so nothing is missed or applied twice. Tool chips carry previews;
+ * `toolDetail` fetches a call's whole input and result.
  */
 export function useBotThread(userId: string, botId: number, threadId: number) {
   const [view, setView] = useState<ThreadView>(EMPTY)
   const [error, setError] = useState<string | null>(null)
   const [queue, setQueue] = useState<ThreadQueue>({ items: [], paused: false })
   const [limit, setLimit] = useState<UsageLimit | null>(null)
+  const [paging, setPaging] = useState<ThreadWindow>({ fromTurn: 0, hasEarlier: false })
+  const [loadingEarlier, setLoadingEarlier] = useState(false)
 
   const lastSeq = useRef(0)
+  /** The oldest turn shown; events of older turns (a late answer to an old card) are skipped. */
+  const floorTurn = useRef(0)
   const replaying = useRef(true)
   const buffered = useRef<EventRecord[]>([])
 
-  const apply = useCallback((records: readonly EventRecord[]) => {
-    const fresh = records.filter((record) => record.seq > lastSeq.current)
+  /** Folds new records; `cursor` is the newest seq a compacted replay covered. */
+  const apply = useCallback((records: readonly EventRecord[], cursor = 0) => {
+    const fresh = records.filter(
+      (record) => record.seq > lastSeq.current && record.turnId >= floorTurn.current,
+    )
+
+    // Records arrive oldest first, so the last fresh one is the newest.
+    lastSeq.current = Math.max(lastSeq.current, cursor, fresh.at(-1)?.seq ?? 0)
 
     if (fresh.length === 0) return
-
-    lastSeq.current = fresh.at(-1)?.seq ?? lastSeq.current
 
     setView((current) => fresh.reduce(fold, current))
   }, [])
@@ -148,9 +178,16 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
 
       void (async () => {
         try {
-          apply(
-            await bot.call<EventRecord[]>("subscribe", [{ threadId, fromSeq: lastSeq.current }]),
-          )
+          const replay = await bot.call<ThreadReplay>("subscribe", [
+            { threadId, fromSeq: lastSeq.current },
+          ])
+
+          if (replay.window) {
+            floorTurn.current = replay.window.fromTurn
+            setPaging(replay.window)
+          }
+
+          apply(replay.events, replay.cursor)
           setQueue(await bot.call<ThreadQueue>("listQueue", [{ threadId }]))
           setLimit(await bot.call<UsageLimit | null>("limitState", [{ threadId }]))
           apply(buffered.current.toSorted((a, b) => a.seq - b.seq))
@@ -199,6 +236,37 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
     [bot, threadId],
   )
 
+  /** Folds the turns before the oldest one shown in front of them; one page at a time. */
+  const loadEarlier = useCallback(async () => {
+    if (loadingEarlier || !paging.hasEarlier || replaying.current) return
+
+    setLoadingEarlier(true)
+
+    try {
+      const page = await bot.call<HistoryPage>("history", [
+        { threadId, beforeTurn: paging.fromTurn },
+      ])
+      const older = page.events.reduce(fold, EMPTY)
+
+      floorTurn.current = page.fromTurn
+      setPaging({ fromTurn: page.fromTurn, hasEarlier: page.hasEarlier })
+      setView((current) => prepend(older, current))
+    } catch (cause) {
+      setError(errorMessage(cause, "Could not load earlier messages"))
+    } finally {
+      setLoadingEarlier(false)
+    }
+  }, [bot, threadId, paging, loadingEarlier])
+
+  /** A tool call's whole input and result, for a chip that opens with only previews. */
+  const toolDetail = useCallback(
+    (call: ToolCallView) =>
+      bot.call<ToolCallDetail>("toolCall", [
+        { threadId, turnId: call.turnId, callId: call.callId },
+      ]),
+    [bot, threadId],
+  )
+
   const answer = useCallback(
     async (input: AnswerInput) => {
       try {
@@ -223,6 +291,10 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
     send,
     answer,
     busy: view.running,
+    hasEarlier: paging.hasEarlier,
+    loadingEarlier,
+    loadEarlier,
+    toolDetail,
     queue,
     stop: () => act("stop"),
     steer: (id: number) => act("steer", id),

@@ -56,21 +56,23 @@ export function cardChangeFor(record: EventRecord): CardChange {
   return { kind: "none" }
 }
 
-/** Folds one event into an in-memory card list (browser side). */
-export function reduceCards(cards: readonly ApprovalCard[], record: EventRecord): ApprovalCard[] {
+/** Folds one event into an in-memory card list (browser side); unchanged lists come back as is. */
+export function reduceCards(
+  cards: readonly ApprovalCard[],
+  record: EventRecord,
+): readonly ApprovalCard[] {
   const change = cardChangeFor(record)
 
   if (change.kind === "open") return [...cards, change.card]
 
-  if (change.kind === "close") {
-    return cards.map((card) =>
-      card.id === change.id && card.state === "open"
-        ? { ...card, state: change.state, closedSeq: change.seq }
-        : card,
-    )
-  }
+  if (change.kind === "none") return cards
 
-  return [...cards]
+  const index = cards.findLastIndex((card) => card.id === change.id && card.state === "open")
+  const card = cards[index]
+
+  if (!card) return cards
+
+  return cards.with(index, { ...card, state: change.state, closedSeq: change.seq })
 }
 
 /** How much of a tool call's arguments an approval card shows. */

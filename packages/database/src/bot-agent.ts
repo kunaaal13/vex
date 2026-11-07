@@ -154,6 +154,9 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   // A user message's attached files: JSON `AttachmentRef[]` (references; the bytes are in R2).
   `ALTER TABLE messages ADD COLUMN attachments TEXT`,
   `ALTER TABLE queued ADD COLUMN attachments TEXT`,
+  // A chat opens on its latest turns and pages older ones by turn (`threadWindow`), and an opened
+  // tool chip looks up its call within one turn.
+  `CREATE INDEX events_thread_turn ON events(thread_id, turn_id)`,
 ]
 
 export const ThreadRow = z.object({
