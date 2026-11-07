@@ -2,10 +2,6 @@
 
 Small follow-ups deferred while building, each judged easy to add later. When one is done, delete its entry in the same change. Bigger deferred work lives in `docs/architecture.md` (§14 Extension points).
 
-## Port pipeline (from synara and monocode, 2026-11-07)
-
-Being built in this order; delete each line when it ships.
-
 ## Tools and approvals
 
 1. **Codex's own tools bypass our cards.** `codex-acp` starts sessions in its "agent" mode (Auto review): Codex's Guardian approves its own shell commands and edits, even `rm -rf` the user asked for, so only Kriyabot's tools (via `/gw/mcp`) reach our approval cards. Tried and not effective in that mode: `[features] guardian_approval = false`, `approvals_reviewer = "user"`, `~/.codex/rules/*.rules` with `decision = "prompt"`. The modes that do ask the user (`read-only`, `workspace-write`) run commands through Codex's bwrap sandbox, which needs user namespaces that local Docker blocks; Cloudflare's VM-based containers may allow it. Next: on a deploy, try `session/set_mode` to `workspace-write`. (Claude Code does not have this problem: its Manual mode routes edits to our cards.) Where: `@kriyabot/engines/acp-profiles`, `acp-client`.
