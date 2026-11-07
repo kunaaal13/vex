@@ -19,7 +19,7 @@ import {
 } from "lucide-react"
 import { useEffect, useRef } from "react"
 
-import { useNow } from "@/shared/lib/use-now"
+import { useNow } from "@/shared/hooks/use-now"
 
 import { Badge } from "./badge"
 import { Button } from "./button"

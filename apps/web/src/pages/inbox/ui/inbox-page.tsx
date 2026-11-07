@@ -16,7 +16,7 @@ import {
 import { useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
-import { useNow } from "@/shared/lib/use-now"
+import { useNow } from "@/shared/hooks/use-now"
 import { KartaWelcome } from "@/shared/ui/ask-karta"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"

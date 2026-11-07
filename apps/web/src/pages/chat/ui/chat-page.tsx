@@ -20,9 +20,10 @@ import { useHub } from "@/shared/api/hub"
 import { useModelFacts } from "@/shared/api/model-facts"
 import { useTags } from "@/shared/api/tags"
 import type { SessionUser } from "@/shared/auth/session.functions"
+import { useOnChange } from "@/shared/hooks/use-on-change"
+import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
 import { readDraft, saveDraft } from "@/shared/lib/drafts"
 import { PICKER_ENGINES } from "@/shared/lib/picker-engines"
-import { useStickToBottom } from "@/shared/lib/use-stick-to-bottom"
 import { Badge } from "@/shared/ui/badge"
 import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"
 import { EngineLogo } from "@/shared/ui/brand-logo"
@@ -399,13 +400,11 @@ function Conversation({
     saveDraft(draftKey, text)
   }
   const navigate = useNavigate()
-  // A new `?ask=` while this chat is already open (⌘K from this page) replaces the draft too.
-  const [seenAsk, setSeenAsk] = useState(ask)
 
-  if (ask && ask !== seenAsk) {
-    setSeenAsk(ask)
-    setDraft(ask)
-  }
+  // A new `?ask=` while this chat is already open (⌘K from this page) replaces the draft too.
+  useOnChange(ask, (next) => {
+    if (next) setDraft(next)
+  })
 
   // `?ask=` filled the composer once; drop it from the URL so a reload does not fill it again.
   useEffect(() => {

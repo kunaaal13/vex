@@ -38,6 +38,7 @@ import remarkBreaks from "remark-breaks"
 import remarkGfm from "remark-gfm"
 import remarkMath from "remark-math"
 
+import { useThrottledValue } from "@/shared/hooks/use-throttled-value"
 import { isBareLink, isExternalHttp } from "@/shared/lib/link-chips"
 import {
   markdownUrlTransform,
@@ -58,7 +59,6 @@ import {
   MAX_HIGHLIGHT_CHARS,
   streamingHighlightIntervalMs,
 } from "@/shared/lib/syntax-highlight"
-import { useThrottledValue } from "@/shared/lib/use-throttled-value"
 import { Button } from "@/shared/ui/button"
 
 import { ZoomableImage } from "./image-viewer"

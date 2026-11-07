@@ -17,10 +17,11 @@ import {
   Settings2,
   UsersRound,
 } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 
 import { useBotThreads } from "@/shared/api/bot-threads"
 import { useHub } from "@/shared/api/hub"
+import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { THEME_NAMES, THEMES, useTheme } from "@/shared/lib/theme"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import {
@@ -65,18 +66,7 @@ export function CommandPalette({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
-        event.preventDefault()
-        onOpenChange(!open)
-      }
-    }
-
-    document.addEventListener("keydown", onKey)
-
-    return () => document.removeEventListener("keydown", onKey)
-  }, [open, onOpenChange])
+  useHotkey("mod+k", () => onOpenChange(!open))
 
   return (
     <CommandDialog

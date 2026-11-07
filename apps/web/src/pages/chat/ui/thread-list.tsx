@@ -10,11 +10,12 @@ import {
   SquarePen,
   Trash2,
 } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 
 import type { BotThreads } from "@/shared/api/bot-threads"
 import { useHub } from "@/shared/api/hub"
-import { useNow } from "@/shared/lib/use-now"
+import { useHotkey } from "@/shared/hooks/use-hotkey"
+import { useNow } from "@/shared/hooks/use-now"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import {
@@ -145,18 +146,7 @@ export function ChatSwitcher({
   const [open, setOpen] = useState(false)
   const currentTitle = describeThread(titleOf(current))
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() === "j" && (event.metaKey || event.ctrlKey)) {
-        event.preventDefault()
-        setOpen((value) => !value)
-      }
-    }
-
-    document.addEventListener("keydown", onKey)
-
-    return () => document.removeEventListener("keydown", onKey)
-  }, [])
+  useHotkey("mod+j", () => setOpen((value) => !value))
 
   return (
     <>

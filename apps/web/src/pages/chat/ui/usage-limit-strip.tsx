@@ -1,7 +1,7 @@
 import type { UsageLimit } from "@kriyabot/protocol/bot-socket"
 import { TriangleAlert, X } from "lucide-react"
 
-import { useNow } from "@/shared/lib/use-now"
+import { useNow } from "@/shared/hooks/use-now"
 import { Button } from "@/shared/ui/button"
 
 /** "2h 15m", "40m", "under a minute": how long until `at`. */

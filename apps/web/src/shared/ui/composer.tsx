@@ -13,6 +13,7 @@ import {
   useState,
 } from "react"
 
+import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { useVoiceRecorder, type VoiceState } from "@/shared/lib/voice-recorder"
 
 import { Button } from "./button"
@@ -106,15 +107,7 @@ export function Composer({
   const { discard } = voice
   const listening = voice.state !== "idle"
 
-  useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (listening && event.key === "Escape") discard()
-    }
-
-    document.addEventListener("keydown", onKey)
-
-    return () => document.removeEventListener("keydown", onKey)
-  }, [listening, discard])
+  useHotkey("escape", discard, { enabled: listening, whileTyping: true })
 
   // One line of text sits in a pill beside its buttons; once it wraps, the composer stacks
   // (text above, buttons below) and stays stacked until the draft is cleared, so it never
