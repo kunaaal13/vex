@@ -166,21 +166,53 @@ function withFileNames(message: ChatMessage): string {
   return [message.text, `[attached: ${names.join(", ")}]`].filter(Boolean).join(" ")
 }
 
+/** How much earlier conversation a CLI agent that lost its session gets back (characters). */
+export const CLI_TRANSCRIPT_BUDGET = 24_000
+
+/** The most of one message the hand-back keeps (characters). */
+const CLI_MESSAGE_CHARS = 4_000
+
+const transcriptLine = (message: ChatMessage) => {
+  const text = withFileNames(message)
+  const clipped =
+    text.length > CLI_MESSAGE_CHARS ? `${text.slice(0, CLI_MESSAGE_CHARS)} […cut]` : text
+
+  return `${message.role === "user" ? "User" : "You"}: ${clipped}`
+}
+
 /**
  * The conversation so far as plain text, for a CLI agent that lost its own session (its container
- * restarted). Only finished messages, oldest first, excluding the message being answered.
+ * restarted). Within `budget` characters: the chat's first request (what it is about), then as
+ * many of the latest messages as fit, with a marker where messages were left out. Only finished
+ * messages, excluding the one being answered.
  */
 export function transcriptForCli(
   history: readonly ChatMessage[],
-  limit: number = CONTEXT_MESSAGES,
+  budget: number = CLI_TRANSCRIPT_BUDGET,
 ): string {
   const done = history.filter((message) => message.status === "done")
   const earlier = done.at(-1)?.role === "user" ? done.slice(0, -1) : done
+  const [first, ...rest] = earlier
 
-  return earlier
-    .slice(-limit)
-    .map((message) => `${message.role === "user" ? "User" : "You"}: ${withFileNames(message)}`)
-    .join("\n\n")
+  if (!first) return ""
+
+  const opening = transcriptLine(first)
+  const recent: string[] = []
+  let used = opening.length
+
+  for (const message of rest.toReversed()) {
+    const line = transcriptLine(message)
+
+    if (used + line.length > budget) break
+
+    recent.unshift(line)
+    used += line.length
+  }
+
+  const skipped = rest.length - recent.length
+  const gap = skipped > 0 ? [`[… ${skipped} earlier messages left out …]`] : []
+
+  return [opening, ...gap, ...recent].join("\n\n")
 }
 
 /**

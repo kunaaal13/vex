@@ -478,10 +478,16 @@ export class UserHub extends Agent<Env> {
   }
 
   /**
-   * Pushes one notice to every browser this user subscribed. Subscriptions the push service calls
-   * gone are deleted. DO RPC for this user's BotAgents.
+   * Pushes one notice to every browser this user subscribed, unless the app is open in any tab
+   * (then nothing is sent, except the Settings test). Subscriptions the push service calls gone are
+   * deleted. DO RPC for this user's BotAgents.
    */
   async notify(notice: PushNotice): Promise<{ sent: number; total: number }> {
+    // The app is open in some tab: the inbox and badges already show it, so stay quiet.
+    const watching = [...this.getConnections()].length > 0
+
+    if (watching && notice.kind !== "test") return { sent: 0, total: 0 }
+
     const subs = this.sql<{ endpoint: string; p256dh: string; auth: string }>`
       SELECT endpoint, p256dh, auth FROM push_subs`
     const vapid = {
