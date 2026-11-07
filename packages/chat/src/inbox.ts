@@ -1,4 +1,4 @@
-import type { InboxItem, InboxKind } from "@kriyabot/protocol/inbox"
+import type { InboxEntry, InboxItem, InboxKind } from "@kriyabot/protocol/inbox"
 
 /** Inbox sections in the order the page shows them. Pure. */
 export const INBOX_SECTIONS: readonly { title: string; kinds: readonly InboxKind[] }[] = [
@@ -10,14 +10,25 @@ export const INBOX_SECTIONS: readonly { title: string; kinds: readonly InboxKind
 
 const NEEDS_YOU = new Set<InboxKind>(["card", "limit", "routine"])
 
-/** Items in sections, newest first within each; empty sections dropped. */
-export function groupInbox(items: readonly InboxItem[]) {
-  return INBOX_SECTIONS.map((section) => ({
+/** Whether items of this kind wait on the user (an approval card, a usage limit, a paused routine). */
+export const needsYou = (kind: InboxKind): boolean => NEEDS_YOU.has(kind)
+
+const newestFirst = (a: InboxItem, b: InboxItem) => b.at - a.at
+
+/** Items in sections, newest first within each: pinned chats on top, then `INBOX_SECTIONS`; empty sections dropped. */
+export function groupInbox(items: readonly InboxEntry[]) {
+  const pinned = {
+    title: "Pinned",
+    items: items.filter((item) => item.pinned).toSorted(newestFirst),
+  }
+  const rest = INBOX_SECTIONS.map((section) => ({
     title: section.title,
     items: items
-      .filter((item) => section.kinds.includes(item.kind))
-      .toSorted((a, b) => b.at - a.at),
-  })).filter((section) => section.items.length > 0)
+      .filter((item) => !item.pinned && section.kinds.includes(item.kind))
+      .toSorted(newestFirst),
+  }))
+
+  return [pinned, ...rest].filter((section) => section.items.length > 0)
 }
 
 /** How many items need the user, for the sidebar badge. */
@@ -28,6 +39,7 @@ export function needsYouCount(items: readonly InboxItem[]): number {
 /** One bot's state for its sidebar dot: waiting on the user beats working beats new replies. */
 export type BotStatus = "waiting" | "working" | "unread" | null
 
+/** One bot's sidebar dot from the inbox as shown. */
 export function botStatus(items: readonly InboxItem[], botId: number): BotStatus {
   const mine = items.filter((item) => item.botId === botId)
 

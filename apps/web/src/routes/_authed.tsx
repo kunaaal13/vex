@@ -4,6 +4,7 @@ import { AppShell } from "@/app/layout/app-shell"
 import { HubProvider } from "@/shared/api/hub"
 import { getSessionUser } from "@/shared/auth/session.functions"
 import { AlertProvider } from "@/shared/ui/alert"
+import { ToastProvider, ToastViewport } from "@/shared/ui/toast"
 
 /**
  * Every signed-in page lives under this layout. Client-rendered: its pages hold live WebSockets
@@ -24,7 +25,10 @@ export const Route = createFileRoute("/_authed")({
     return (
       <HubProvider userId={user.id}>
         <AlertProvider>
-          <AppShell user={user} />
+          <ToastProvider>
+            <AppShell user={user} />
+            <ToastViewport />
+          </ToastProvider>
         </AlertProvider>
       </HubProvider>
     )

@@ -408,7 +408,12 @@ Work one bot hands another (`message_bot`, room turns) runs `watched`: every min
 
 - Each BotAgent derives its inbox from its own tables (`inboxItems`, `@kriyabot/chat/inbox-store`): open cards, usage limits and routines that paused themselves (needs you), running turns (working), and the newest reply or a failed turn past `thread_seen` (unread, failed).
 - Events, not polling: after a turn starts or ends, a card opens or is answered, a chat is read (`markSeen`), a limit changes or a routine pauses, the BotAgent pushes its items to `UserHub.setBotInbox` (debounced 500 ms). The hub keeps every bot's latest items in memory and broadcasts the whole inbox (`inbox` message); a page loads it once with `inbox()`.
-- `/inbox` shows the sections in order (Needs you, Working, New replies, Failed); the sidebar shows a badge for what needs the user and a dot per bot (waiting, working, new reply). Opening a chat marks it seen.
+- `/inbox` shows the sections in order (Pinned, Needs you, Working, New replies, Failed); the sidebar shows a badge for what needs the user and a dot per bot (waiting, working, new reply). Opening a chat marks it seen.
+- **Lifecycle.** Per chat (bot + thread), the user can pin it (Pinned section, on top), snooze it (later today, tomorrow 8:00, Monday 8:00, local time) or mark it done. The UserHub keeps this in `inbox_threads` and applies it to every `inbox()` answer and broadcast (`@kriyabot/chat/inbox-lifecycle`), so the page, the sidebar badge and dots, and the MCP `inbox` tool all count only what is shown.
+  - Done hides every item no newer than the mark; a new reply, card or turn shows the chat again.
+  - Snooze hides the chat until `snoozed_until`; a scheduled `wakeInbox` rebroadcasts then. A needs-you item newer than the snooze (an approval card opens, a limit, a routine pauses) wakes it early and clears the snooze. Pinning clears snooze and done; snoozing or done unpins.
+  - `updateInboxThread` returns the state before; the page's Undo toast (5 s) hands it back to `restoreInboxThread`.
+- **Working grace (server side).** When a bot's push ends a chat's working item without it needing the user, the UserHub keeps showing that working item for `WORKING_GRACE_MS` (1.5 s) in place of the new reply, then rebroadcasts. A turn ending and the next starting within that window never flickers in any tab, and counts stay the same everywhere.
 
 ### Usage limits
 

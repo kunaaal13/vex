@@ -2,13 +2,24 @@ import { deleteOrphanUploads } from "@kriyabot/attachments/cleanup"
 import { botAgentName, roomAgentName } from "@kriyabot/auth/access"
 import { roleOf } from "@kriyabot/auth/invites"
 import { listPeople, setLimit } from "@kriyabot/auth/usage"
+import {
+  applyInboxStates,
+  endedWork,
+  inboxThreadKey,
+  nextInboxThreadState,
+  WORKING_GRACE_MS,
+  withHeldWork,
+  wokenThreads,
+} from "@kriyabot/chat/inbox-lifecycle"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import {
   ApiKeyRow,
   BotRow,
+  InboxThreadRow,
   RoomRow,
   SkillRow,
   toBot,
+  toInboxThreadState,
   toSkill,
   USER_HUB_MIGRATIONS,
 } from "@kriyabot/database/user-hub"
@@ -64,7 +75,14 @@ import {
   SetApiKeyInput,
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
-import type { InboxItem, InboxMessage } from "@kriyabot/protocol/inbox"
+import {
+  type InboxEntry,
+  type InboxItem,
+  type InboxMessage,
+  type InboxThreadState,
+  RestoreInboxThreadInput,
+  UpdateInboxThreadInput,
+} from "@kriyabot/protocol/inbox"
 import { CreateRoomInput, type Room, RoomIdInput, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@kriyabot/protocol/runner"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
@@ -120,6 +138,8 @@ export class UserHub extends Agent<Env> {
   private userKey: Promise<CryptoKey> | undefined
   /** Each bot's latest inbox items, as the bots last pushed them. In memory only. */
   private readonly inboxes = new Map<number, InboxItem[]>()
+  /** Working items whose chat just stopped, shown until `until` (see `WORKING_GRACE_MS`). In memory only. */
+  private readonly heldWork = new Map<string, { item: InboxItem; until: number }>()
 
   /** Provider model lists change rarely; ask at most every 10 minutes per engine. */
   /** Engines whose model list is being refreshed right now, so a refresh never runs twice. */
@@ -1012,6 +1032,7 @@ export class UserHub extends Agent<Env> {
     this.sql`DELETE FROM bot_mcp_tools_off WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bot_skills WHERE bot_id = ${botId}`
     this.sql`DELETE FROM room_members WHERE bot_id = ${botId}`
+    this.sql`DELETE FROM inbox_threads WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bots WHERE id = ${botId}`
   }
 
@@ -1232,16 +1253,21 @@ export class UserHub extends Agent<Env> {
   // ── Inbox ─────────────────────────────────────────────────────────────
 
   /**
-   * Everything across the user's bots that needs them, is running, or finished unseen. Bots push
-   * their part on every change (`setBotInbox`); a bot not heard from since this hub started is
-   * asked once.
+   * Everything across the user's bots that needs them, is running, or finished unseen, as the
+   * user left it (pinned, snoozed, done). Bots push their part on every change (`setBotInbox`);
+   * a bot not heard from since this hub started is asked once.
    */
   @callable()
-  async inbox(): Promise<InboxItem[]> {
-    const bots = this.listBots()
+  async inbox(): Promise<InboxEntry[]> {
+    await this.loadInboxes()
 
+    return this.inboxView()
+  }
+
+  /** Asks every bot not heard from since this hub started for its inbox items. */
+  private async loadInboxes(): Promise<void> {
     await Promise.all(
-      bots
+      this.listBots()
         .filter((bot) => !this.inboxes.has(bot.id))
         .map(async (bot) => {
           const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, bot.id))
@@ -1249,8 +1275,6 @@ export class UserHub extends Agent<Env> {
           this.inboxes.set(bot.id, await agent.inboxItems().catch(() => []))
         }),
     )
-
-    return bots.flatMap((bot) => this.inboxes.get(bot.id) ?? [])
   }
 
   /** The setup changed outside the browser (Karta): every open page refetches it. DO RPC only. */
@@ -1260,15 +1284,118 @@ export class UserHub extends Agent<Env> {
     this.broadcast(JSON.stringify(message))
   }
 
-  /** A bot's inbox changed (DO RPC from its BotAgent): store it and tell every open page. */
+  /**
+   * A bot's inbox changed (DO RPC from its BotAgent): store it and tell every open page. A chat
+   * that just stopped working keeps its working item for `WORKING_GRACE_MS`.
+   */
   setBotInbox(botId: number, items: InboxItem[]): void {
-    this.inboxes.set(botId, items)
+    const now = Date.now()
+    const ended = endedWork(this.inboxes.get(botId) ?? [], items)
 
-    const known = new Set(this.listBots().map((bot) => bot.id))
-    const message: InboxMessage = {
-      type: "inbox",
-      items: [...this.inboxes].flatMap(([id, list]) => (known.has(id) ? list : [])),
+    for (const item of ended)
+      this.heldWork.set(inboxThreadKey(item.botId, item.threadId), {
+        item,
+        until: now + WORKING_GRACE_MS,
+      })
+
+    this.inboxes.set(botId, items)
+    this.broadcastInbox()
+
+    // Once the grace runs out, the held rows give way to what the bot reported.
+    if (ended.length > 0) setTimeout(() => this.broadcastInbox(), WORKING_GRACE_MS + 50)
+  }
+
+  /**
+   * Pins, unpins, snoozes or marks done one chat in the inbox, and returns its state before, so
+   * the browser can undo with `restoreInboxThread`.
+   */
+  @callable()
+  async updateInboxThread(input: UpdateInboxThreadInput): Promise<InboxThreadState | null> {
+    const { botId, threadId, action } = UpdateInboxThreadInput.parse(input)
+    const previous = this.inboxThreadStates().get(inboxThreadKey(botId, threadId)) ?? null
+
+    await this.writeInboxThread(botId, threadId, nextInboxThreadState(previous, action, Date.now()))
+
+    return previous
+  }
+
+  /** Puts one chat's inbox state back exactly as given (Undo); null clears it. */
+  @callable()
+  async restoreInboxThread(input: RestoreInboxThreadInput): Promise<void> {
+    const { botId, threadId, state } = RestoreInboxThreadInput.parse(input)
+
+    await this.writeInboxThread(botId, threadId, state)
+  }
+
+  /** A snooze ran out (scheduled by `writeInboxThread`): show those chats again. */
+  async wakeInbox(): Promise<void> {
+    this.sql`UPDATE inbox_threads SET snoozed_at = NULL, snoozed_until = NULL
+      WHERE snoozed_until <= ${Date.now()}`
+    this.sql`DELETE FROM inbox_threads WHERE pinned_at IS NULL AND snoozed_until IS NULL
+      AND done_at IS NULL`
+
+    await this.loadInboxes()
+    this.broadcastInbox()
+  }
+
+  /** Saves one chat's inbox state (null deletes it), plans its snooze's wake, and tells every page. */
+  private async writeInboxThread(
+    botId: number,
+    threadId: number,
+    state: InboxThreadState | null,
+  ): Promise<void> {
+    this.sql`DELETE FROM inbox_threads WHERE bot_id = ${botId} AND thread_id = ${threadId}`
+
+    if (state) {
+      this.sql`INSERT INTO inbox_threads
+        (bot_id, thread_id, pinned_at, snoozed_at, snoozed_until, done_at)
+        VALUES (${botId}, ${threadId}, ${state.pinnedAt}, ${state.snoozedAt},
+          ${state.snoozedUntil}, ${state.doneAt})`
     }
+
+    const wakeAt = state?.snoozedUntil ?? 0
+
+    if (wakeAt > Date.now()) await this.schedule(new Date(wakeAt), "wakeInbox")
+
+    this.broadcastInbox()
+  }
+
+  /** Every chat's inbox state, by `inboxThreadKey`. */
+  private inboxThreadStates(): Map<string, InboxThreadState> {
+    return new Map(
+      InboxThreadRow.array()
+        .parse(this.sql`SELECT * FROM inbox_threads`)
+        .map((row) => [inboxThreadKey(row.bot_id, row.thread_id), toInboxThreadState(row)]),
+    )
+  }
+
+  /**
+   * The inbox as shown, from what the bots last pushed: held working items, then the user's pins,
+   * snoozes and done marks. A snoozed chat that newly needs the user loses its snooze for good.
+   */
+  private inboxView(): InboxEntry[] {
+    const now = Date.now()
+    const known = new Set(this.listBots().map((bot) => bot.id))
+    const reported = [...this.inboxes].flatMap(([id, list]) => (known.has(id) ? list : []))
+
+    for (const [key, held] of this.heldWork) if (held.until <= now) this.heldWork.delete(key)
+
+    const items = withHeldWork(
+      reported,
+      [...this.heldWork.values()].map((held) => held.item),
+    )
+    const states = this.inboxThreadStates()
+
+    for (const { botId, threadId } of wokenThreads(items, states, now))
+      this.sql`UPDATE inbox_threads SET snoozed_at = NULL, snoozed_until = NULL
+        WHERE bot_id = ${botId} AND thread_id = ${threadId}`
+
+    return applyInboxStates(items, states, now)
+  }
+
+  /** Tells every open page the whole inbox as shown. */
+  private broadcastInbox(): void {
+    const message: InboxMessage = { type: "inbox", items: this.inboxView() }
 
     this.broadcast(JSON.stringify(message))
   }

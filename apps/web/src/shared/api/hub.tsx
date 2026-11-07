@@ -19,7 +19,13 @@ import type {
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
 import { SetupChangedMessage } from "@kriyabot/protocol/hub-socket"
-import { type InboxItem, InboxMessage } from "@kriyabot/protocol/inbox"
+import {
+  type InboxEntry,
+  InboxMessage,
+  type InboxThreadState,
+  type RestoreInboxThreadInput,
+  type UpdateInboxThreadInput,
+} from "@kriyabot/protocol/inbox"
 import type { CreateRoomInput, Room, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import type { RunnerSummary } from "@kriyabot/protocol/runner"
 import { errorMessage } from "@kriyabot/shared/errors"
@@ -50,7 +56,7 @@ export interface HubContextValue {
     mcpServers: McpServerSummary[] | null
     rooms: Room[] | null
     /** Across all bots: what needs the user, what runs, what finished unseen. */
-    inbox: InboxItem[]
+    inbox: InboxEntry[]
     error: string | null
   }
   actions: {
@@ -62,6 +68,10 @@ export interface HubContextValue {
     updateRoom: (input: UpdateRoomInput) => Promise<void>
     deleteRoom: (roomId: number) => Promise<void>
     refreshInbox: () => Promise<void>
+    /** Pins, unpins, snoozes or marks done a chat in the inbox; resolves to its state before. */
+    updateInboxThread: (input: UpdateInboxThreadInput) => Promise<InboxThreadState | null>
+    /** Puts a chat's inbox state back as it was (Undo). */
+    restoreInboxThread: (input: RestoreInboxThreadInput) => Promise<void>
     setApiKey: (input: SetApiKeyInput) => Promise<void>
     removeApiKey: (provider: ApiKeySummary["provider"]) => Promise<void>
     listModels: (engineId: string) => Promise<ModelInfo[]>
@@ -114,7 +124,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
   const [apiKeys, setApiKeys] = useState<ApiKeySummary[] | null>(null)
   const [mcpServers, setMcpServers] = useState<McpServerSummary[] | null>(null)
   const [rooms, setRooms] = useState<Room[] | null>(null)
-  const [inbox, setInbox] = useState<InboxItem[]>([])
+  const [inbox, setInbox] = useState<InboxEntry[]>([])
   const [error, setError] = useState<string | null>(null)
 
   const hub = useAgent({
@@ -398,8 +408,21 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
   )
 
   const refreshInbox = useCallback(async () => {
-    setInbox(await hub.call<InboxItem[]>("inbox").catch(() => []))
+    setInbox(await hub.call<InboxEntry[]>("inbox").catch(() => []))
   }, [hub])
+
+  const updateInboxThread = useCallback(
+    (input: UpdateInboxThreadInput) =>
+      hub.call<InboxThreadState | null>("updateInboxThread", [input]),
+    [hub],
+  )
+
+  const restoreInboxThread = useCallback(
+    async (input: RestoreInboxThreadInput) => {
+      await hub.call("restoreInboxThread", [input])
+    },
+    [hub],
+  )
 
   // The inbox loads once; after that, `inbox` broadcasts keep it current.
   useEffect(() => {
@@ -465,6 +488,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         updateRoom,
         deleteRoom,
         refreshInbox,
+        updateInboxThread,
+        restoreInboxThread,
         setApiKey,
         removeApiKey,
         listModels,
@@ -518,6 +543,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       updateRoom,
       deleteRoom,
       refreshInbox,
+      updateInboxThread,
+      restoreInboxThread,
       setApiKey,
       removeApiKey,
       listModels,

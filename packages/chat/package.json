@@ -13,6 +13,7 @@
     "./turn-times": "./src/turn-times.ts",
     "./inbox": "./src/inbox.ts",
     "./inbox-store": "./src/inbox-store.ts",
+    "./inbox-lifecycle": "./src/inbox-lifecycle.ts",
     "./tags": "./src/tags.ts"
   },
   "scripts": {
