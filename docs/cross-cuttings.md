@@ -6,11 +6,6 @@ Small follow-ups deferred while building, each judged easy to add later. When on
 
 Being built in this order; delete each line when it ships.
 
-- **Memory gauge:** MEMORY.md lines and characters against its budget in bot settings.
-- **Quote to reply:** select text in a reply, "Add to chat" quotes it into the composer.
-- **Status ticker:** one line showing the bot's newest action instead of "working…".
-- **Unread counts:** replies finished while a chat was out of view, per chat and bot.
-
 ## Tools and approvals
 
 1. **Codex's own tools bypass our cards.** `codex-acp` starts sessions in its "agent" mode (Auto review): Codex's Guardian approves its own shell commands and edits, even `rm -rf` the user asked for, so only Kriyabot's tools (via `/gw/mcp`) reach our approval cards. Tried and not effective in that mode: `[features] guardian_approval = false`, `approvals_reviewer = "user"`, `~/.codex/rules/*.rules` with `decision = "prompt"`. The modes that do ask the user (`read-only`, `workspace-write`) run commands through Codex's bwrap sandbox, which needs user namespaces that local Docker blocks; Cloudflare's VM-based containers may allow it. Next: on a deploy, try `session/set_mode` to `workspace-write`. (Claude Code does not have this problem: its Manual mode routes edits to our cards.) Where: `@kriyabot/engines/acp-profiles`, `acp-client`.

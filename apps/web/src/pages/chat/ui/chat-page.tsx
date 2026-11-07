@@ -1,8 +1,10 @@
 import type { ChatMessage } from "@kriyabot/chat/messages"
+import type { ToolCallView } from "@kriyabot/chat/tool-calls"
 import { engineById } from "@kriyabot/engines/catalog"
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { isQuietReply } from "@kriyabot/routines/watch"
+import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
 import { ArrowUp, Settings2, Square } from "lucide-react"
@@ -32,6 +34,7 @@ import {
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ContextRing } from "./context-ring"
 import { QueuePanel } from "./queue-panel"
+import { QuoteSelection } from "./quote-selection"
 import { ThreadList, ThreadPicker } from "./thread-list"
 import { UsageLimitStrip } from "./usage-limit-strip"
 
@@ -103,6 +106,25 @@ function BotMessage({ message, bot }: { message: ChatMessage; bot: Bot }) {
       </div>
     </div>
   )
+}
+
+/** The bot's newest action, for the header: waiting, the tool it is using, writing or thinking. */
+function activityLine({
+  waiting,
+  messages,
+  toolCalls,
+}: {
+  waiting: boolean
+  messages: ChatMessage[]
+  toolCalls: ToolCallView[]
+}): string {
+  if (waiting) return "waiting for you"
+
+  const running = toolCalls.findLast((call) => call.status === "running")
+
+  if (running) return `using ${toolLabel(running.name)}…`
+
+  return messages.at(-1)?.status === "streaming" ? "writing…" : "thinking…"
 }
 
 function EmptyState({ bot }: { bot: Bot }) {
@@ -215,6 +237,9 @@ function Conversation({
 
   const { scroller, content, atEnd, jump } = useStickToBottom(messages.length > 0)
 
+  const waiting = busy && cards.some((card) => card.state === "open")
+  const activity = activityLine({ waiting, messages, toolCalls })
+
   // Keys 1–4 answer the oldest open card only, so one press never answers two.
   const firstOpenCard = cards.find((card) => card.state === "open")
 
@@ -287,8 +312,6 @@ function Conversation({
     }
   }
 
-  const waiting = busy && cards.some((card) => card.state === "open")
-
   return (
     <main className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-center gap-3 border-b px-4 py-3">
@@ -307,8 +330,12 @@ function Conversation({
           </h1>
           <p className="truncate text-xs text-muted-foreground">
             {engineName(bot.engineId)} · {bot.model}
-            {busy && waiting ? " · waiting for you" : null}
-            {busy && !waiting ? " · working…" : null}
+            {busy ? (
+              <span key={activity} className="animate-in fade-in slide-in-from-bottom-1">
+                {" "}
+                · {activity}
+              </span>
+            ) : null}
           </p>
         </div>
         <ThreadPicker bot={bot} chats={chats} currentId={thread.id} />
@@ -335,6 +362,17 @@ function Conversation({
             </div>
           </section>
           <JumpToLatest visible={!atEnd} onJump={jump} />
+          <QuoteSelection
+            container={scroller}
+            onQuote={(text) => {
+              const quote = text
+                .split("\n")
+                .map((line) => `> ${line}`)
+                .join("\n")
+
+              setDraft(draft ? `${draft}\n\n${quote}\n\n` : `${quote}\n\n`)
+            }}
+          />
         </div>
       )}
 

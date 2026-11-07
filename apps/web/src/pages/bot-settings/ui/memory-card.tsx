@@ -1,7 +1,9 @@
 import type { MemoryFileSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
+import { ARCHIVE_FILE, MEMORY_CHAR_BUDGET } from "@kriyabot/tools/memory-rules"
 import { useAgent } from "agents/react"
+import { cn } from "cn"
 import { FileText, Loader2, Plus } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
@@ -70,29 +72,32 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
       ) : (
         <ul className="divide-y rounded-xl border">
           {files?.map((file) => (
-            <li key={file.path} className="flex items-center justify-between gap-3 px-3 py-2">
-              <button
-                type="button"
-                className="flex min-w-0 items-center gap-2 text-left hover:underline"
-                onClick={() => void onOpen(file.path)}
-              >
-                <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <code className="truncate text-sm">{file.path}</code>
-                {file.path === MAIN_FILE ? (
-                  <span className="text-xs text-muted-foreground">in every prompt</span>
-                ) : null}
-              </button>
-              <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                {kb(file.size)} · {new Date(file.updatedAt).toLocaleDateString()}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-muted-foreground hover:text-destructive"
-                  onClick={() => void onDelete(file.path)}
+            <li key={file.path} className="grid gap-1.5 px-3 py-2">
+              <div className="flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  className="flex min-w-0 items-center gap-2 text-left hover:underline"
+                  onClick={() => void onOpen(file.path)}
                 >
-                  Delete
-                </Button>
-              </span>
+                  <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <code className="truncate text-sm">{file.path}</code>
+                  {file.path === MAIN_FILE ? (
+                    <span className="text-xs text-muted-foreground">in every prompt</span>
+                  ) : null}
+                </button>
+                <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                  {kb(file.size)} · {new Date(file.updatedAt).toLocaleDateString()}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-muted-foreground hover:text-destructive"
+                    onClick={() => void onDelete(file.path)}
+                  >
+                    Delete
+                  </Button>
+                </span>
+              </div>
+              {file.path === MAIN_FILE ? <MemoryGauge size={file.size} /> : null}
             </li>
           ))}
         </ul>
@@ -202,5 +207,29 @@ function MemoryEditor({
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** How full MEMORY.md is against its budget; past it, the oldest entries move to the archive. */
+function MemoryGauge({ size }: { size: number }) {
+  const share = Math.min(1, size / MEMORY_CHAR_BUDGET)
+
+  return (
+    <div className="grid gap-1 pl-6">
+      <div className="h-1 overflow-hidden rounded-full bg-muted">
+        <div
+          className={cn(
+            "h-full rounded-full bg-muted-foreground/50",
+            share >= 0.8 && "bg-amber-500",
+            share >= 1 && "bg-destructive",
+          )}
+          style={{ width: `${Math.round(share * 100)}%` }}
+        />
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        {size.toLocaleString()} of {MEMORY_CHAR_BUDGET.toLocaleString()} characters
+        {share >= 0.8 ? ` · past this, the oldest entries move to ${ARCHIVE_FILE}` : ""}
+      </p>
+    </div>
   )
 }

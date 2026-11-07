@@ -5,6 +5,7 @@ import { cn } from "cn"
 import { MessageSquarePlus, Pencil, Trash2 } from "lucide-react"
 
 import type { BotThreads } from "@/shared/api/bot-threads"
+import { useHub } from "@/shared/api/hub"
 import { useNow } from "@/shared/lib/use-now"
 import { Button } from "@/shared/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
@@ -53,6 +54,12 @@ export function ThreadList({
 }) {
   const newChat = useNewChat(bot, chats)
   const now = useNow(60_000)
+  const { state } = useHub()
+  const attention = new Set(
+    state.inbox
+      .filter((item) => item.botId === bot.id && item.kind !== "working")
+      .map((item) => item.threadId),
+  )
 
   async function onRename(thread: ThreadSummary) {
     const title = window.prompt("Rename chat", titleOf(thread))?.trim()
@@ -87,6 +94,11 @@ export function ThreadList({
               activeOptions={ACTIVE_OPTIONS}
             >
               <span className="min-w-0 flex-1 truncate">{titleOf(thread)}</span>
+              {attention.has(thread.id) && thread.id !== currentId ? (
+                <span className="size-2 shrink-0 rounded-full bg-sky-500" title="New">
+                  <span className="sr-only">New</span>
+                </span>
+              ) : null}
               <span className="shrink-0 text-[11px] text-muted-foreground group-hover:hidden">
                 {ago(thread.lastAt, now)}
               </span>
