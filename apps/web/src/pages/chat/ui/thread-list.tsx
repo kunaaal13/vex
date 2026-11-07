@@ -2,8 +2,15 @@ import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
-import { ChevronsUpDown, MessageSquarePlus, Pencil, SquarePen, Trash2 } from "lucide-react"
-import { type MouseEvent, useEffect, useState } from "react"
+import {
+  ChevronsUpDown,
+  MessageSquarePlus,
+  MoreHorizontal,
+  Pencil,
+  SquarePen,
+  Trash2,
+} from "lucide-react"
+import { useEffect, useState } from "react"
 
 import type { BotThreads } from "@/shared/api/bot-threads"
 import { useHub } from "@/shared/api/hub"
@@ -19,6 +26,13 @@ import {
   CommandItem,
   CommandList,
 } from "@/shared/ui/command"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
 /** "3m", "2h", "Tue", "12 Oct": short enough for a list row. */
@@ -76,10 +90,43 @@ function groupByAge(threads: readonly ThreadSummary[], now: number) {
   return buckets.filter((bucket) => bucket.threads.length > 0)
 }
 
-/** Row actions must not also select the row (cmdk selects on click). */
-const stop = (event: MouseEvent) => {
-  event.preventDefault()
-  event.stopPropagation()
+/** Row actions must not also select the row: cmdk selects on click and on Enter. */
+const keep = (event: { stopPropagation: () => void }) => event.stopPropagation()
+
+/** A chat row's ⋯ menu (rename, delete), shown on hover, on the selected row and while open. */
+function ThreadMenu({
+  title,
+  onRename,
+  onDelete,
+}: {
+  title: string
+  onRename: () => void
+  onDelete: () => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`More for ${title}`}
+        onClick={keep}
+        onPointerDown={keep}
+        onKeyDown={keep}
+        className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground opacity-0 transition-[opacity,background-color] duration-150 outline-none group-hover:opacity-100 group-data-[selected=true]:opacity-100 hover:bg-foreground/8 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-foreground/8 data-popup-open:text-foreground data-popup-open:opacity-100"
+      >
+        <MoreHorizontal className="size-4" aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-36" onClick={keep}>
+        <DropdownMenuItem onSelect={onRename}>
+          <Pencil aria-hidden="true" />
+          Rename…
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+          <Trash2 aria-hidden="true" />
+          Delete…
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
 }
 
 /**
@@ -259,9 +306,8 @@ function ChatList({
                   key={thread.id}
                   value={`${titleOf(thread)} ${thread.id}`}
                   onSelect={() => void open(thread.id)}
-                  className="group h-9 gap-2.5 px-3"
-                  data-current={current}
-                  data-checked={current}
+                  check={false}
+                  className="group h-9 gap-2 ps-3 pe-1.5"
                 >
                   <span className="flex min-w-0 flex-1 items-center gap-2">
                     <span className={cn("truncate", current && "font-medium")}>{title}</span>
@@ -274,41 +320,20 @@ function ChatList({
                       {kind}
                     </span>
                   ) : null}
-                  {/* The time, swapped for quiet rename and delete icons on hover. The open chat
-                      gets CommandItem's own check at the far right. */}
-                  <span className="relative flex h-6 w-12 shrink-0 items-center justify-end">
-                    <span className="text-2xs text-muted-foreground tabular-nums group-hover:invisible group-data-[selected=true]:invisible">
-                      {ago(thread.lastAt, now)}
-                    </span>
-                    <span className="absolute inset-y-0 right-0 hidden items-center group-hover:flex group-data-[selected=true]:flex">
-                      <button
-                        type="button"
-                        aria-label={`Rename ${titleOf(thread)}`}
-                        title="Rename"
-                        onPointerDown={stop}
-                        onClick={(event) => {
-                          stop(event)
-                          void rename(thread)
-                        }}
-                        className="grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/8 hover:text-foreground"
-                      >
-                        <Pencil className="size-3.5" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Delete ${titleOf(thread)}`}
-                        title="Delete"
-                        onPointerDown={stop}
-                        onClick={(event) => {
-                          stop(event)
-                          void remove(thread)
-                        }}
-                        className="grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                      >
-                        <Trash2 className="size-3.5" aria-hidden="true" />
-                      </button>
-                    </span>
+                  {/* The time never moves; the menu sits in its own slot after it. */}
+                  <span
+                    className={cn(
+                      "w-12 shrink-0 text-right text-2xs tabular-nums",
+                      current ? "text-foreground" : "text-muted-foreground",
+                    )}
+                  >
+                    {current ? "Current" : ago(thread.lastAt, now)}
                   </span>
+                  <ThreadMenu
+                    title={titleOf(thread)}
+                    onRename={() => void rename(thread)}
+                    onDelete={() => void remove(thread)}
+                  />
                 </CommandItem>
               )
             })}

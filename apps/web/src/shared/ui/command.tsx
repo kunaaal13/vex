@@ -150,12 +150,16 @@ function CommandSeparator({
   )
 }
 
-/** One selectable row; a check shows when `data-checked` is set. */
+/**
+ * One selectable row; a check shows when `data-checked` is set. `check={false}` drops the check
+ * slot for rows that draw their own trailing content.
+ */
 function CommandItem({
   className,
   children,
+  check = true,
   ...props
-}: React.ComponentProps<typeof CommandPrimitive.Item>) {
+}: React.ComponentProps<typeof CommandPrimitive.Item> & { check?: boolean }) {
   return (
     <CommandPrimitive.Item
       data-slot="command-item"
@@ -166,10 +170,12 @@ function CommandItem({
       {...props}
     >
       {children}
-      <CheckIcon
-        aria-hidden="true"
-        className="ms-auto opacity-0! group-has-data-[slot=command-shortcut]/command-item:hidden group-data-[checked=true]/command-item:opacity-100!"
-      />
+      {check ? (
+        <CheckIcon
+          aria-hidden="true"
+          className="ms-auto opacity-0! group-has-data-[slot=command-shortcut]/command-item:hidden group-data-[checked=true]/command-item:opacity-100!"
+        />
+      ) : null}
     </CommandPrimitive.Item>
   )
 }
