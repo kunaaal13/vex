@@ -250,7 +250,7 @@ export function AppShell({ user }: { user: SessionUser }) {
                     </span>
                   </span>
                 </ContextMenuTrigger>
-                <ContextMenuContent className="w-48">
+                <ContextMenuContent className="w-44">
                   <ContextMenuItem
                     onSelect={() =>
                       void navigate({ to: "/bots/$botId", params: { botId: bot.id } })
