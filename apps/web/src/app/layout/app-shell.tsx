@@ -1,7 +1,7 @@
 import { engineById } from "@kriyabot/engines/catalog"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { Link, Outlet, useNavigate } from "@tanstack/react-router"
-import { LogOut, type LucideIcon, Plus, Settings, UserPlus, X } from "lucide-react"
+import { LogOut, type LucideIcon, Plus, Settings, UserPlus, UsersRound, X } from "lucide-react"
 import { useState } from "react"
 import { z } from "zod"
 
@@ -102,6 +102,39 @@ export function AppShell({ user }: { user: SessionUser }) {
                 <span className="block truncate text-sm font-medium">{bot.name}</span>
                 <span className="block truncate text-xs text-muted-foreground">
                   {engineById(bot.engineId)?.label.split(" (")[0] ?? bot.engineId}
+                </span>
+              </span>
+            </Link>
+          ))}
+
+          <div className="flex items-center justify-between px-2 pt-4 pb-1 max-md:justify-center">
+            <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase max-md:hidden">
+              Rooms
+            </p>
+            <Button asChild variant="ghost" size="icon-xs" aria-label="New room" title="New room">
+              <Link to="/rooms/new">
+                <Plus aria-hidden="true" />
+              </Link>
+            </Button>
+          </div>
+          {state.rooms?.map((room) => (
+            <Link
+              key={room.id}
+              to="/rooms/$roomId"
+              params={{ roomId: room.id }}
+              title={room.name}
+              className="flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent max-md:justify-center"
+              activeProps={ACTIVE_BOT}
+            >
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted">
+                <UsersRound className="size-4 text-muted-foreground" aria-hidden="true" />
+              </span>
+              <span className="min-w-0 max-md:hidden">
+                <span className="block truncate text-sm font-medium">{room.name}</span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {room.botIds
+                    .flatMap((id) => state.bots?.find((bot) => bot.id === id)?.name ?? [])
+                    .join(", ")}
                 </span>
               </span>
             </Link>

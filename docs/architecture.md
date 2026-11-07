@@ -380,6 +380,15 @@ A bot whose CLI engine has `bots.runner_id` set runs its turns on the user's own
 - **Skills:** each turn, the runner rewrites the bot's skills as project skills in its folder (`.agents/skills` for Codex, `.claude/skills` for Claude Code). The CLIs also load the computer's own global skills; Kriyabot leaves those as they are.
 - **Not yet:** the runner has no auto-update.
 
+### Rooms
+
+A room is one chat shared by the user and several of their bots.
+
+- **Roster:** the UserHub's `rooms` and `room_members` tables (`position` is the speaking order). The browser gets them from `listRooms`.
+- **Log:** each room has a `RoomAgent` (`userId:roomId`) with a `messages` table. Its agents SDK state carries the last 200 messages and who is answering; the room page reads it live.
+- **A round:** a user message goes to the members it @mentions, or else to every member in order. Each member answers in turn: the RoomAgent calls `BotAgent.roomMessage`, which runs a background turn in that bot's "Room · <name>" chat (mapped by `room_threads`) with the room messages the bot has not seen (`unseenBy`). A reply that @mentions another member hands that member the next turn. A round stops after `MAX_BOT_TURNS` replies, so bots cannot loop.
+- **Limits:** room turns are background turns, so writes and other asks are blocked; the user asks the bot in its own chat for changes. Replies arrive whole (no streaming in the room).
+
 ## 10. Sandbox lifecycle and recovery
 
 - **One sandbox per user, never shared.** Each bot gets `/workspace/<botId>`.
@@ -444,7 +453,6 @@ A routine is skipped while paused, or while its previous run is still going. Rou
 | New API provider          | an `engine_profiles` row (`protocol: ai-sdk`) plus a key                                    |
 | Local runner (Mac/VPS)    | built (§9 Local runner). Next: a packaged binary, more engines (Cursor).                    |
 | Kriyabot as an MCP server | `/mcp` via `workers-oauth-provider` with read/act/manage scopes, reusing gateway operations |
-| Rooms (multi-bot chat)    | a `rooms` table. Each member turn is a normal turn on a shared thread log                   |
 | Browser                   | built-in tools via Browser Rendering                                                        |
 | Voice                     | a `@kriyabot/voice` package for speech-to-text and text-to-speech; events unchanged         |
 | Self-host                 | a one-click deploy into the user's own Cloudflare account                                   |
@@ -456,7 +464,7 @@ apps/web/                 TanStack Start app + Worker
   src/                    frontend, Feature-Sliced Design layers
   server/
     entry.ts              custom Worker entry: /agents, /gw/mcp, /hooks, email(), DO exports
-    durable-objects/      UserHub, BotAgent: thin; load rows → package functions → append
+    durable-objects/      UserHub, BotAgent, RoomAgent, RunnerHub, Sandbox: thin; load rows → package functions → append
 apps/web/sandbox/         Dockerfile for the per-user container (no server inside)
 apps/runner/              local runner CLI (pair, then relay turns to the ACP adapters)
 packages/                 one package per domain, one subpath export per file
@@ -467,6 +475,7 @@ packages/                 one package per domain, one subpath export per file
   engines/                Engine interface, API driver (AI SDK), CLI driver (runner client)
   tools/                  gateway, built-in tools, shapeResults, loopGuard
   rules/                  decide(), approval levels
+  rooms/                  who answers a room message, what each bot sees
   routines/               dueRoutines, watch checks
   shared/                 runtime-agnostic utilities (@kriyabot/shared/guards)
 ```
@@ -504,7 +513,7 @@ Each phase ends on its **done** check.
    _Done:_ a Claude-subscription bot edits a file in `/workspace`, survives the sandbox sleeping, and resumes its session.
 4. **Proactive.** Routines (done), Web Push (done), URL watch (done; command watch later), memory tools and pages (done), webhooks (done), check-ins and quiet hours (done), bot-to-bot (done); email parked; quotas and admin parked in cross-cuttings.
    _Done:_ a 9am routine posts a summary and sends a push.
-5. **Extensions.** Local runner, Kriyabot as an MCP server, rooms, browser, light computer.
+5. **Extensions.** Local runner (done), rooms (done), Kriyabot as an MCP server (parked), browser, light computer.
 
 ## References
 

@@ -13,7 +13,8 @@
     "./tool-catalog": "./src/tool-catalog.ts",
     "./routines": "./src/routines.ts",
     "./triggers": "./src/triggers.ts",
-    "./runner": "./src/runner.ts"
+    "./runner": "./src/runner.ts",
+    "./rooms": "./src/rooms.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

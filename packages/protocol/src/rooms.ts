@@ -1,0 +1,67 @@
+import { z } from "zod"
+
+import { BotId } from "./hub-socket"
+
+/**
+ * Rooms: one chat shared by the user and several of their bots. The roster lives in the UserHub;
+ * each room's log lives in its own RoomAgent (`/agents/room-agent/<userId>:<roomId>`).
+ */
+
+export const RoomId = z.int().positive()
+
+/** A room as the browser sees it. `botIds` is the speaking order when nobody is @mentioned. */
+export const Room = z.object({
+  id: RoomId,
+  name: z.string(),
+  botIds: z.array(BotId),
+  createdAt: z.int(),
+})
+
+export type Room = z.infer<typeof Room>
+
+const RoomName = z.string().trim().min(1).max(60)
+
+const Members = z.array(BotId).min(1).max(8)
+
+export const CreateRoomInput = z.object({ name: RoomName, botIds: Members })
+
+export type CreateRoomInput = z.infer<typeof CreateRoomInput>
+
+export const UpdateRoomInput = z.object({
+  roomId: RoomId,
+  name: RoomName.optional(),
+  botIds: Members.optional(),
+})
+
+export type UpdateRoomInput = z.infer<typeof UpdateRoomInput>
+
+export const RoomIdInput = z.object({ roomId: RoomId })
+
+export type RoomIdInput = z.infer<typeof RoomIdInput>
+
+/** One line of a room's log. `botId` null is the user. `failed` marks a bot that could not answer. */
+export const RoomMessage = z.object({
+  id: z.int().positive(),
+  botId: BotId.nullable(),
+  name: z.string(),
+  text: z.string(),
+  at: z.int(),
+  failed: z.boolean(),
+})
+
+export type RoomMessage = z.infer<typeof RoomMessage>
+
+/** A RoomAgent's live state: the recent log and who is answering now. */
+export const RoomState = z.object({
+  messages: z.array(RoomMessage),
+  working: z.object({ botId: BotId, name: z.string() }).nullable(),
+})
+
+export type RoomState = z.infer<typeof RoomState>
+
+export const RoomSendInput = z.object({
+  text: z.string().trim().min(1).max(20_000),
+  clientId: z.string().min(1).max(100),
+})
+
+export type RoomSendInput = z.infer<typeof RoomSendInput>

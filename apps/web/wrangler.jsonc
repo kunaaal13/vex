@@ -29,12 +29,14 @@
       { "name": "BOT_AGENT", "class_name": "BotAgent" },
       { "name": "SANDBOX", "class_name": "Sandbox" },
       { "name": "RUNNER_HUB", "class_name": "RunnerHub" },
+      { "name": "ROOM_AGENT", "class_name": "RoomAgent" },
     ],
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["UserHub", "BotAgent"] },
     { "tag": "v2", "new_sqlite_classes": ["Sandbox"] },
     { "tag": "v3", "new_sqlite_classes": ["RunnerHub"] },
+    { "tag": "v4", "new_sqlite_classes": ["RoomAgent"] },
   ],
 
   // One container per user (Sandbox DO named by userId). Agent CLIs run inside it.

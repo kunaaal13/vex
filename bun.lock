@@ -36,6 +36,7 @@
         "@kriyabot/engines": "workspace:*",
         "@kriyabot/notify": "workspace:*",
         "@kriyabot/protocol": "workspace:*",
+        "@kriyabot/rooms": "workspace:*",
         "@kriyabot/routines": "workspace:*",
         "@kriyabot/rules": "workspace:*",
         "@kriyabot/shared": "workspace:*",
@@ -148,6 +149,12 @@
       "dependencies": {
         "@kriyabot/shared": "workspace:*",
         "zod": "^4.6.7",
+      },
+    },
+    "packages/rooms": {
+      "name": "@kriyabot/rooms",
+      "dependencies": {
+        "@kriyabot/protocol": "workspace:*",
       },
     },
     "packages/routines": {
@@ -539,6 +546,8 @@
     "@kriyabot/notify": ["@kriyabot/notify@workspace:packages/notify"],
 
     "@kriyabot/protocol": ["@kriyabot/protocol@workspace:packages/protocol"],
+
+    "@kriyabot/rooms": ["@kriyabot/rooms@workspace:packages/rooms"],
 
     "@kriyabot/routines": ["@kriyabot/routines@workspace:packages/routines"],
 

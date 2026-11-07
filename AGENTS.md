@@ -4,7 +4,7 @@ A personal, multi-user, Grok-Bot-style team of AI bots, deployed on Cloudflare. 
 
 ## Architecture
 
-One Worker runs everything: TanStack Start plus Durable Objects (`UserHub` per user, `BotAgent` per bot), D1 for auth, R2 for blobs. Subscription CLIs (Codex, Claude Code) run in a per-user Sandbox container, driven over ACP by the `Sandbox` Durable Object.
+One Worker runs everything: TanStack Start plus Durable Objects (`UserHub` per user, `BotAgent` per bot, `RoomAgent` per room), D1 for auth, R2 for blobs. Subscription CLIs (Codex, Claude Code) run in a per-user Sandbox container, driven over ACP by the `Sandbox` Durable Object.
 
 `docs/architecture.md`: read it before adding or changing a DO, table, engine, tool, route, runner message, trigger, auth step or storage path. Update it in the same change when the design moves.
 

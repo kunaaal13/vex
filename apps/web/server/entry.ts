@@ -13,6 +13,7 @@ const PairRunnerRequest = z.object({
 })
 
 export { BotAgent } from "./durable-objects/bot-agent"
+export { RoomAgent } from "./durable-objects/room-agent"
 export { RunnerHub } from "./durable-objects/runner-hub"
 export { Sandbox } from "./durable-objects/sandbox"
 export { UserHub } from "./durable-objects/user-hub"

@@ -13,11 +13,13 @@ export function parseAgentPath(pathname: string): AgentTarget | null {
   return { agent, instance: decodeURIComponent(instance) }
 }
 
-/** A user reaches only their own hub (`userId`) and their own bots (`userId:botId`). */
+/** A user reaches only their own hub (`userId`), bots (`userId:botId`) and rooms (`userId:roomId`). */
 export function ownsInstance(userId: string, target: AgentTarget): boolean {
   if (target.agent === "user-hub") return target.instance === userId
 
-  if (target.agent === "bot-agent") return target.instance.startsWith(`${userId}:`)
+  if (target.agent === "bot-agent" || target.agent === "room-agent") {
+    return target.instance.startsWith(`${userId}:`)
+  }
 
   return false
 }
@@ -35,4 +37,16 @@ export function parseBotAgentName(name: string): { userId: string; botId: number
   if (separator <= 0 || !Number.isInteger(botId) || botId <= 0) return null
 
   return { userId: name.slice(0, separator), botId }
+}
+
+/** The RoomAgent instance name for one user's room. */
+export function roomAgentName(userId: string, roomId: number): string {
+  return `${userId}:${roomId}`
+}
+
+/** Splits a RoomAgent instance name back into its owner and room id. */
+export function parseRoomAgentName(name: string): { userId: string; roomId: number } | null {
+  const parsed = parseBotAgentName(name)
+
+  return parsed ? { userId: parsed.userId, roomId: parsed.botId } : null
 }

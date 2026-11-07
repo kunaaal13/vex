@@ -1,0 +1,71 @@
+import type { RoomMessage } from "@kriyabot/protocol/rooms"
+
+/** Bot replies one user message may set off, hand-offs included, so two bots never loop. */
+export const MAX_BOT_TURNS = 6
+
+/** How much of the room a bot sees the first time it speaks there. */
+const FIRST_CONTEXT = 20
+
+/** How many messages a RoomAgent keeps in its live state (the full log stays in SQLite). */
+export const LIVE_MESSAGES = 200
+
+interface Member {
+  id: number
+  name: string
+}
+
+/** The members `text` @mentions, in the order it first names them. */
+export function mentionedIn(text: string, members: readonly Member[]): number[] {
+  const lower = text.toLowerCase()
+  const found: { id: number; at: number }[] = []
+
+  for (const member of members) {
+    const handle = `@${member.name.toLowerCase()}`
+    let at = lower.indexOf(handle)
+
+    // A whole name only: "@Scouting" does not mention Scout.
+    while (at !== -1 && /[\p{L}\p{N}_-]/u.test(lower[at + handle.length] ?? "")) {
+      at = lower.indexOf(handle, at + 1)
+    }
+
+    if (at !== -1) found.push({ id: member.id, at })
+  }
+
+  return found.toSorted((a, b) => a.at - b.at).map((hit) => hit.id)
+}
+
+/**
+ * Who answers a user message: the members it @mentions, or else every member in room order.
+ */
+export function firstSpeakers(text: string, members: readonly Member[]): number[] {
+  const mentioned = mentionedIn(text, members)
+
+  return mentioned.length > 0 ? mentioned : members.map((member) => member.id)
+}
+
+/** What a bot has not seen yet: everything after its last reply (the recent room on first contact). */
+export function unseenBy(log: readonly RoomMessage[], botId: number): RoomMessage[] {
+  const spoken = log.findLastIndex((message) => message.botId === botId && !message.failed)
+  const after = spoken === -1 ? log.slice(-FIRST_CONTEXT) : log.slice(spoken + 1)
+
+  return after.filter((message) => !message.failed)
+}
+
+/** The turn text a member bot gets: where it is, who is there, and what was said. */
+export function roomTurnText(input: {
+  room: string
+  members: readonly string[]
+  bot: string
+  unseen: readonly RoomMessage[]
+}): string {
+  const others = input.members.filter((name) => name !== input.bot)
+  const lines = input.unseen.map((message) => `${message.name}: ${message.text}`)
+
+  return [
+    `[Room "${input.room}": the user with ${others.join(", ") || "no other bots"}. You are ${input.bot}.]`,
+    "",
+    ...lines,
+    "",
+    `Reply to the room as ${input.bot}, briefly. To hand the next turn to another member, write @Name; do that only when you need them.`,
+  ].join("\n")
+}

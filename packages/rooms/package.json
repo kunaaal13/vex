@@ -1,0 +1,14 @@
+{
+  "name": "@kriyabot/rooms",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./room-turns": "./src/room-turns.ts"
+  },
+  "scripts": {
+    "typecheck": "tsgo --noEmit"
+  },
+  "dependencies": {
+    "@kriyabot/protocol": "workspace:*"
+  }
+}

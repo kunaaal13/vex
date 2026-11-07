@@ -1,8 +1,9 @@
-import { botAgentName } from "@kriyabot/auth/access"
+import { botAgentName, roomAgentName } from "@kriyabot/auth/access"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import {
   ApiKeyRow,
   BotRow,
+  RoomRow,
   SkillRow,
   toBot,
   toSkill,
@@ -48,6 +49,7 @@ import {
   SetApiKeyInput,
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
+import { CreateRoomInput, type Room, RoomIdInput, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@kriyabot/protocol/runner"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { isNonEmptyString, isObject } from "@kriyabot/shared/guards"
@@ -799,7 +801,93 @@ export class UserHub extends Agent<Env> {
     this.sql`DELETE FROM bot_mcp_servers WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bot_mcp_tools_off WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bot_skills WHERE bot_id = ${botId}`
+    this.sql`DELETE FROM room_members WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bots WHERE id = ${botId}`
+  }
+
+  // ── Rooms ─────────────────────────────────────────────────────────────
+
+  @callable()
+  listRooms(): Room[] {
+    return RoomRow.array()
+      .parse(this.sql`SELECT * FROM rooms ORDER BY created_at`)
+      .map((row) => this.toRoom(row))
+  }
+
+  @callable()
+  createRoom(input: CreateRoomInput): Room {
+    const { name, botIds } = CreateRoomInput.parse(input)
+    const [row] = RoomRow.array().parse(
+      this.sql`INSERT INTO rooms (name, created_at) VALUES (${name}, ${Date.now()}) RETURNING *`,
+    )
+
+    if (!row) throw new Error("Room insert returned no row")
+
+    this.setMembers(row.id, botIds)
+
+    return this.toRoom(row)
+  }
+
+  @callable()
+  updateRoom(input: UpdateRoomInput): Room {
+    const { roomId, name, botIds } = UpdateRoomInput.parse(input)
+
+    if (!this.getRoom(roomId)) throw new Error("No such room")
+
+    if (name) this.sql`UPDATE rooms SET name = ${name} WHERE id = ${roomId}`
+
+    if (botIds) this.setMembers(roomId, botIds)
+
+    const room = this.getRoom(roomId)
+
+    if (!room) throw new Error("No such room")
+
+    return room
+  }
+
+  /** Deletes the room and its log. The members' "Room · …" chats stay with each bot. */
+  @callable()
+  async deleteRoom(input: RoomIdInput): Promise<void> {
+    const { roomId } = RoomIdInput.parse(input)
+    const room = await getAgentByName(this.env.ROOM_AGENT, roomAgentName(this.name, roomId))
+
+    await room.destroy()
+
+    this.sql`DELETE FROM room_members WHERE room_id = ${roomId}`
+    this.sql`DELETE FROM rooms WHERE id = ${roomId}`
+  }
+
+  /** For the room's RoomAgent over DO RPC. */
+  getRoom(roomId: number): Room | null {
+    const [row] = RoomRow.array().parse(this.sql`SELECT * FROM rooms WHERE id = ${roomId}`)
+
+    return row ? this.toRoom(row) : null
+  }
+
+  /** Replaces a room's members, in the given order; ids that are not this user's bots are dropped. */
+  private setMembers(roomId: number, botIds: readonly number[]): void {
+    const owned = new Set(this.sql<{ id: number }>`SELECT id FROM bots`.map((row) => row.id))
+
+    this.sql`DELETE FROM room_members WHERE room_id = ${roomId}`
+
+    for (const [position, botId] of [...new Set(botIds)].entries()) {
+      if (owned.has(botId)) {
+        this.sql`INSERT INTO room_members (room_id, bot_id, position)
+          VALUES (${roomId}, ${botId}, ${position})`
+      }
+    }
+  }
+
+  private toRoom(row: RoomRow): Room {
+    const members = this.sql<{ bot_id: number }>`
+      SELECT bot_id FROM room_members WHERE room_id = ${row.id} ORDER BY position`
+
+    return {
+      id: row.id,
+      name: row.name,
+      botIds: members.map((member) => member.bot_id),
+      createdAt: row.created_at,
+    }
   }
 
   /** For the bot's own BotAgent over DO RPC; browsers use `listBots`. */

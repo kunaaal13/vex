@@ -73,6 +73,15 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `CREATE TABLE user_memory (path TEXT PRIMARY KEY, body TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
   // Which of the user's local runners a CLI bot runs on; null means the cloud sandbox.
   `ALTER TABLE bots ADD COLUMN runner_id TEXT`,
+  // Rooms: chats shared by several bots. Their logs live in each room's RoomAgent.
+  `CREATE TABLE rooms (id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL)`,
+  // `position` is the speaking order when a message @mentions nobody.
+  `CREATE TABLE room_members (
+    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    bot_id INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (room_id, bot_id)
+  )`,
 ]
 
 export const BotRow = z.object({
@@ -109,6 +118,10 @@ export function toBot(
     runnerId: row.runner_id,
   }
 }
+
+export const RoomRow = z.object({ id: z.int().positive(), name: z.string(), created_at: z.int() })
+
+export type RoomRow = z.infer<typeof RoomRow>
 
 export const ApiKeyRow = z.object({
   provider: z.string(),

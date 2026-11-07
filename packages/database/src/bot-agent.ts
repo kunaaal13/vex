@@ -108,6 +108,8 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   `ALTER TABLE routines ADD COLUMN quiet_start TEXT`,
   `ALTER TABLE routines ADD COLUMN quiet_end TEXT`,
   `ALTER TABLE routines ADD COLUMN check_in INTEGER NOT NULL DEFAULT 0`,
+  // Each room this bot is in answers in one chat of its own ("Room · <name>").
+  `CREATE TABLE room_threads (room_id INTEGER PRIMARY KEY, thread_id INTEGER NOT NULL)`,
 ]
 
 export const ThreadRow = z.object({

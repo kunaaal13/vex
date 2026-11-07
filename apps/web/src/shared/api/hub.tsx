@@ -15,6 +15,7 @@ import type {
   SubscribePushInput,
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
+import type { CreateRoomInput, Room, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import type { RunnerSummary } from "@kriyabot/protocol/runner"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useAgent } from "agents/react"
@@ -34,12 +35,16 @@ export interface HubContextValue {
     bots: Bot[] | null
     apiKeys: ApiKeySummary[] | null
     mcpServers: McpServerSummary[] | null
+    rooms: Room[] | null
     error: string | null
   }
   actions: {
     createBot: (input: CreateBotInput) => Promise<Bot>
     updateBot: (input: UpdateBotInput) => Promise<void>
     deleteBot: (botId: number) => Promise<void>
+    createRoom: (input: CreateRoomInput) => Promise<Room>
+    updateRoom: (input: UpdateRoomInput) => Promise<void>
+    deleteRoom: (roomId: number) => Promise<void>
     setApiKey: (input: SetApiKeyInput) => Promise<void>
     removeApiKey: (provider: ApiKeySummary["provider"]) => Promise<void>
     listModels: (engineId: string) => Promise<ModelInfo[]>
@@ -78,21 +83,24 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
   const [bots, setBots] = useState<Bot[] | null>(null)
   const [apiKeys, setApiKeys] = useState<ApiKeySummary[] | null>(null)
   const [mcpServers, setMcpServers] = useState<McpServerSummary[] | null>(null)
+  const [rooms, setRooms] = useState<Room[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const hub = useAgent({ agent: "user-hub", name: userId })
 
   const refresh = useCallback(async () => {
     try {
-      const [nextBots, nextKeys, nextServers] = await Promise.all([
+      const [nextBots, nextKeys, nextServers, nextRooms] = await Promise.all([
         hub.call<Bot[]>("listBots"),
         hub.call<ApiKeySummary[]>("listApiKeys"),
         hub.call<McpServerSummary[]>("listMcpServers"),
+        hub.call<Room[]>("listRooms"),
       ])
 
       setBots(nextBots)
       setApiKeys(nextKeys)
       setMcpServers(nextServers)
+      setRooms(nextRooms)
 
       setError(null)
     } catch (cause) {
@@ -294,6 +302,33 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [hub, refresh],
   )
 
+  const createRoom = useCallback(
+    async (input: CreateRoomInput) => {
+      const room = await hub.call<Room>("createRoom", [input])
+
+      await refresh()
+
+      return room
+    },
+    [hub, refresh],
+  )
+
+  const updateRoom = useCallback(
+    async (input: UpdateRoomInput) => {
+      await hub.call("updateRoom", [input])
+      await refresh()
+    },
+    [hub, refresh],
+  )
+
+  const deleteRoom = useCallback(
+    async (roomId: number) => {
+      await hub.call("deleteRoom", [{ roomId }])
+      await refresh()
+    },
+    [hub, refresh],
+  )
+
   const createRunnerPairing = useCallback(
     () => hub.call<{ pairToken: string; expiresAt: number }>("createRunnerPairing"),
     [hub],
@@ -311,11 +346,14 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
 
   const value = useMemo<HubContextValue>(
     () => ({
-      state: { bots, apiKeys, mcpServers, error },
+      state: { bots, apiKeys, mcpServers, rooms, error },
       actions: {
         createBot,
         updateBot,
         deleteBot,
+        createRoom,
+        updateRoom,
+        deleteRoom,
         setApiKey,
         removeApiKey,
         listModels,
@@ -350,10 +388,14 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       bots,
       apiKeys,
       mcpServers,
+      rooms,
       error,
       createBot,
       updateBot,
       deleteBot,
+      createRoom,
+      updateRoom,
+      deleteRoom,
       setApiKey,
       removeApiKey,
       listModels,
