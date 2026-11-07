@@ -4,27 +4,20 @@ import { UsersRound } from "lucide-react"
 
 import { BotAvatar } from "./bot-avatar"
 
-/** Where each face sits in the square, back to front, by how many faces show. */
-const LAYOUT: Record<2 | 3, { left: number; top: number }[]> = {
-  2: [
-    { left: 0, top: 0 },
-    { left: 0.3, top: 0.3 },
-  ],
-  3: [
-    { left: 0.22, top: 0 },
-    { left: 0, top: 0.42 },
-    { left: 0.44, top: 0.42 },
-  ],
-}
+/** Where the two faces sit in the square, back to front. */
+const LAYOUT = [
+  { left: 0, top: 0 },
+  { left: 0.3, top: 0.3 },
+]
 
-/** Face size as a share of the square, by how many faces show. */
-const FACE: Record<2 | 3, number> = { 2: 0.7, 3: 0.56 }
+/** Face size as a share of the square. */
+const FACE = 0.7
 
 const FRONT_SHADOW = "drop-shadow(-1.5px -1.5px 1.5px rgb(0 0 0 / 0.45))"
 
 /**
  * A room's face: its bots' faces overlapping in one square, Slack-style, each one in front lifted
- * by a soft shadow. One bot shows alone; four or more show three with a "+N".
+ * by a soft shadow. One bot shows alone; three or more show two with a "+N" for the rest.
  */
 export function RoomAvatar({
   avatars,
@@ -35,7 +28,7 @@ export function RoomAvatar({
   size?: number
   className?: string
 }) {
-  const shown = avatars.slice(0, 3)
+  const shown = avatars.slice(0, 2)
   const extra = avatars.length - shown.length
   const box = cn("relative shrink-0", className)
   const only = shown.length === 1 ? shown[0] : undefined
@@ -59,14 +52,14 @@ export function RoomAvatar({
     )
   }
 
-  const count = shown.length === 2 ? 2 : 3
-  const face = Math.round(size * FACE[count])
+  const face = Math.round(size * FACE)
   const ring = Math.max(1.5, size / 16)
+  const badge = Math.max(14, Math.round(size * 0.44))
 
   return (
     <span className={box} style={{ width: size, height: size }} aria-hidden="true">
       {shown.map((avatar, index) => {
-        const spot = LAYOUT[count][index] ?? { left: 0, top: 0 }
+        const spot = LAYOUT[index] ?? { left: 0, top: 0 }
 
         return (
           <span
@@ -85,8 +78,13 @@ export function RoomAvatar({
       })}
       {extra > 0 ? (
         <span
-          className="absolute -right-1 -bottom-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-secondary px-0.5 text-[0.55rem] font-semibold text-foreground tabular-nums"
-          style={{ boxShadow: `0 0 0 ${ring}px rgb(0 0 0 / 0.35)` }}
+          className="absolute -right-1 -bottom-1 grid place-items-center rounded-full bg-secondary px-1 leading-none font-semibold text-foreground tabular-nums"
+          style={{
+            height: badge,
+            minWidth: badge,
+            fontSize: Math.max(9, Math.round(badge * 0.5)),
+            boxShadow: `0 0 0 ${ring}px rgb(0 0 0 / 0.35)`,
+          }}
         >
           +{extra}
         </span>
