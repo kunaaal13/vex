@@ -84,7 +84,7 @@ export function KartaWelcome() {
       <div className="flex items-center gap-3">
         <BotAvatar avatar={karta.avatar} size={44} activity="speaking" />
         <div className="grid gap-0.5">
-          <h2 className="text-md font-semibold">Hi, I'm Karta</h2>
+          <h2 className="font-display text-md font-semibold">Hi, I'm Karta</h2>
           <p className="text-md text-muted-foreground">
             Tell me what you want help with, and I'll set up bots that do it for you.
           </p>

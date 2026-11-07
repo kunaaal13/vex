@@ -67,7 +67,9 @@ function TemplateSection({
 
   return (
     <section aria-label={title}>
-      <h2 className="px-3 pt-2 pb-1 text-[15px] font-semibold text-foreground">{title}</h2>
+      <h2 className="px-3 pt-2 pb-1 font-display text-[15px] font-semibold text-foreground">
+        {title}
+      </h2>
       <ul className="grid grid-cols-1 sm:grid-cols-2">
         {templates.map((template) => (
           <TemplateCard key={template.id} template={template} onOpen={onOpen} />
@@ -117,7 +119,9 @@ export function BotGalleryPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="px-6 pt-10 pb-6 text-center">
-          <h1 className="text-[28px] font-semibold text-foreground">Bot gallery</h1>
+          <h1 className="font-display text-[28px] font-semibold tracking-[-0.02em] text-foreground">
+            Bot gallery
+          </h1>
           <p className="mt-1 text-md text-muted-foreground">
             Add a ready-made bot, then make it yours in its settings.
           </p>

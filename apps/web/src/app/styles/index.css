@@ -20,8 +20,10 @@
 
 @import "tailwindcss";
 @import "tw-animate-css";
-/* UI font: Geist; code font: JetBrains Mono (both SIL OFL 1.1). */
+/* UI font: Geist; display font: Bricolage Grotesque (headings, as TanStack uses it); code font:
+   JetBrains Mono (all SIL OFL 1.1). */
 @import "@fontsource-variable/geist";
+@import "@fontsource-variable/bricolage-grotesque/opsz.css";
 @import "@fontsource-variable/jetbrains-mono";
 /* Math in chat replies. bun add katex@^0.16.45 (MIT). */
 @import "katex/dist/katex.min.css";
@@ -72,8 +74,8 @@
   --font-mono-family:
     "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", "SFMono-Regular", Consolas,
     "Liberation Mono", Menlo, monospace;
-  /* Wordmark face. Load Cal Sans (SIL OFL 1.1) from Google Fonts only if the logo uses it. */
-  --font-display-family: "Cal Sans", var(--font-ui-family);
+  /* Headings, the wordmark and empty-state names; body text stays in Geist. */
+  --font-display-family: "Bricolage Grotesque Variable", var(--font-ui-family);
   /* Synara's default 13px base (appSettings DEFAULT_CHAT_FONT_SIZE_PX) and its scale
      (lib/appTypography.ts). Synara rewrites these at runtime from Settings; Kriyabot keeps
      them static unless it adds a text-size setting. */

@@ -292,7 +292,7 @@ function EmptyState({ bot, onPrompt }: { bot: Bot; onPrompt: (text: string) => v
     <div className="grid flex-1 place-items-center p-8">
       <div className="grid w-full max-w-lg justify-items-center gap-3 text-center">
         <BotAvatar avatar={bot.avatar} size={80} />
-        <h2 className="text-lg font-semibold">{bot.name}</h2>
+        <h2 className="font-display text-lg font-semibold tracking-[-0.01em]">{bot.name}</h2>
         <p className="line-clamp-3 text-md text-pretty whitespace-pre-line text-muted-foreground">
           {intro}
         </p>

@@ -126,7 +126,7 @@ export function BotSettingsLayout({ botId }: { botId: number }) {
 function SectionHeader({ title, description }: { title: string; description: string }) {
   return (
     <header className="mb-5 grid gap-1 border-b border-app-surface-divider pb-4">
-      <h1 className="text-lg font-semibold">{title}</h1>
+      <h1 className="font-display text-lg font-semibold tracking-[-0.01em]">{title}</h1>
       <p className="max-w-prose text-md text-muted-foreground">{description}</p>
     </header>
   )

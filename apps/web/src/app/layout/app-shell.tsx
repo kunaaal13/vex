@@ -110,7 +110,7 @@ function SidebarBrand() {
         className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-0.5 py-1"
       >
         <BrandMark size={24} />
-        <span className="truncate text-[0.95rem] font-semibold tracking-[-0.02em] text-foreground">
+        <span className="truncate font-display text-[1.05rem] font-bold tracking-[-0.03em] text-foreground">
           kriya
         </span>
       </Link>

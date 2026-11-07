@@ -143,7 +143,7 @@ function RoomChat({
       {messages.length === 0 && !working ? (
         <div className="grid flex-1 place-items-center p-8">
           <div className="grid max-w-md justify-items-center gap-3 text-center">
-            <h2 className="text-lg font-semibold">{room.name}</h2>
+            <h2 className="font-display text-lg font-semibold tracking-[-0.01em]">{room.name}</h2>
             <p className="text-sm text-muted-foreground">
               Every bot here answers in turn. Start a message with @{members[0]?.name ?? "Name"} to
               ask just one; bots hand over to each other the same way.

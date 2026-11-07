@@ -102,7 +102,7 @@ export function InboxPage() {
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div className="mx-auto grid w-full max-w-3xl gap-5 p-4 sm:p-8">
         <header className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="flex items-center gap-2 text-lg font-semibold">
+          <h1 className="flex items-center gap-2 font-display text-lg font-semibold tracking-[-0.01em]">
             Inbox
             {count("needs") > 0 ? (
               <span className="rounded-full bg-warning/15 px-2 py-0.5 text-2xs font-medium text-warning tabular-nums">

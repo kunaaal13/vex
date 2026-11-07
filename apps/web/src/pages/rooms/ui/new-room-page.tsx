@@ -16,7 +16,7 @@ export function NewRoomPage() {
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div className="mx-auto grid w-full max-w-xl gap-5 p-4 sm:p-8">
         <header className="grid gap-1">
-          <h1 className="text-lg font-semibold">New room</h1>
+          <h1 className="font-display text-lg font-semibold tracking-[-0.01em]">New room</h1>
           <p className="text-sm text-muted-foreground">
             One chat with several bots. They read each other and hand over with @Name.
           </p>
