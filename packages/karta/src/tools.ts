@@ -85,6 +85,13 @@ export const KARTA_TOOLS: readonly ToolDef[] = [
     "read",
   ),
   tool(
+    "bot_diagnose",
+    "Diagnose a bot when something did not happen or went wrong: its routines (paused, schedule, recent runs), recent errors, usage limits, services and runner. Read the report, then name the cause and the fix.",
+    { bot: BOT },
+    ["bot"],
+    "read",
+  ),
+  tool(
     "bot_create",
     "Create a bot with everything it needs in one approval: role, engine and model, skills, services, routines and starter prompts. The user sees the whole plan on one card.",
     {
@@ -253,6 +260,7 @@ export const KartaInputs = {
     chat: z.string().optional(),
     limit: z.int().min(1).max(40).default(20),
   }),
+  bot_diagnose: z.object({ bot: z.string() }),
   bot_create: z.object({
     name: z.string().trim().min(1).max(40),
     role: z.string().trim().min(1).max(2000),

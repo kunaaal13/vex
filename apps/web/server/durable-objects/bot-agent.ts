@@ -73,7 +73,7 @@ import { usageLimitIn } from "@kriyabot/engines/usage-limits"
 import { describeKartaCall } from "@kriyabot/karta/describe"
 import { KARTA_ROLE } from "@kriyabot/karta/role"
 import { type KartaDeps, runKartaTool } from "@kriyabot/karta/run"
-import { type Setup, setupNote } from "@kriyabot/karta/snapshot"
+import { type BotDiagnostics, type Setup, setupNote } from "@kriyabot/karta/snapshot"
 import { isKartaTool, KARTA_TOOLS } from "@kriyabot/karta/tools"
 import { approvalNotice, backgroundNotice } from "@kriyabot/notify/push-messages"
 import { type AttachmentRef, AttachmentRefs } from "@kriyabot/protocol/attachments"
@@ -1053,6 +1053,39 @@ export class BotAgent extends Agent<Env> {
     return { turnId }
   }
 
+  /**
+   * Facts for diagnosing this bot (DO RPC for Karta's `bot_diagnose`): each routine with its last
+   * runs, the latest errors in its chats, and usage limits still in force.
+   */
+  diagnostics(): BotDiagnostics {
+    const now = Date.now()
+    const errors = this.sql<{ at: number; title: string | null; message: string | null }>`
+      SELECT e.at AS at, t.title AS title, json_extract(e.payload, '$.message') AS message
+      FROM events e JOIN threads t ON t.id = e.thread_id
+      WHERE e.type = 'error' ORDER BY e.seq DESC LIMIT 5`
+    const limits = this.sql<{ title: string | null; engine: string; resets_at: number }>`
+      SELECT t.title AS title, u.engine AS engine, u.resets_at AS resets_at
+      FROM usage_limits u JOIN threads t ON t.id = u.thread_id
+      WHERE u.resets_at > ${now}`
+
+    return {
+      routines: this.listRoutines().map((routine) => ({
+        ...routine,
+        runs: routineRuns(this.ctx.storage, routine.id).slice(0, 5),
+      })),
+      errors: errors.map((row) => ({
+        at: row.at,
+        chat: row.title ?? "New chat",
+        message: row.message ?? "unknown error",
+      })),
+      limits: limits.map((row) => ({
+        chat: row.title ?? "New chat",
+        engine: row.engine,
+        resetsAt: row.resets_at,
+      })),
+    }
+  }
+
   /** Karta's view of the user's setup: bots (not Karta), their routines, rooms, skills, services. */
   private async kartaSetup(userId: string): Promise<Setup> {
     const hub = await getAgentByName(this.env.USER_HUB, userId)
@@ -1145,6 +1178,14 @@ export class BotAgent extends Agent<Env> {
       deleteRoom: async (roomId) => {
         await (await hub()).deleteRoom({ roomId })
       },
+      diagnostics: async (botId) =>
+        (await getAgentByName(this.env.BOT_AGENT, botAgentName(userId, botId))).diagnostics(),
+      runners: async () =>
+        (await (await hub()).listRunners()).map((runner) => ({
+          id: runner.id,
+          name: runner.name,
+          online: runner.online,
+        })),
     }
   }
 

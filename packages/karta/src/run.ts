@@ -8,7 +8,16 @@ import type { InstallTemplateResult, TemplateListing } from "@kriyabot/templates
 import { FEATURED_MCP_SERVERS } from "@kriyabot/tools/mcp-directory"
 
 import { KARTA_FREE_MODEL } from "./role"
-import { botText, engineName, overviewText, type Setup, usualEngine } from "./snapshot"
+import {
+  type BotDiagnostics,
+  botText,
+  diagnosisText,
+  engineName,
+  overviewText,
+  type RunnerState,
+  type Setup,
+  usualEngine,
+} from "./snapshot"
 import { type KartaRoutine, KartaInputs, type KartaToolName } from "./tools"
 
 /**
@@ -45,6 +54,8 @@ export interface KartaDeps {
   createRoom(input: { name: string; botIds: number[] }): Promise<void>
   updateRoom(input: { roomId: number; name?: string; botIds?: number[] }): Promise<void>
   deleteRoom(roomId: number): Promise<void>
+  diagnostics(botId: number): Promise<BotDiagnostics>
+  runners(): Promise<RunnerState[]>
 }
 
 /** What a tool call gives back to the model. */
@@ -547,6 +558,16 @@ const RUNNERS: Record<KartaToolName, (deps: KartaDeps, input: unknown) => Promis
     return isString(bot) ? fail(bot) : { ok: true, output: botText(bot, setup) }
   },
   bot_chat_read: readChats,
+  bot_diagnose: async (deps, input) => {
+    const setup = await deps.setup()
+    const bot = findBot(setup, KartaInputs.bot_diagnose.parse(input).bot)
+
+    if (isString(bot)) return fail(bot)
+
+    const [facts, runners] = await Promise.all([deps.diagnostics(bot.id), deps.runners()])
+
+    return { ok: true, output: diagnosisText(bot, facts, setup, runners) }
+  },
   bot_create: createBot,
   bot_update: updateBot,
   routine_save: saveRoutine,

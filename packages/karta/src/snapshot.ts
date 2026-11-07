@@ -1,7 +1,7 @@
 import { engineById } from "@kriyabot/engines/catalog"
 import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
 import type { Room } from "@kriyabot/protocol/rooms"
-import type { Routine } from "@kriyabot/protocol/routines"
+import type { Routine, RoutineRun } from "@kriyabot/protocol/routines"
 import { describeSchedule } from "@kriyabot/routines/schedule"
 
 /** Everything Karta's notes are built from, gathered once per turn. Pure: no I/O here. */
@@ -103,5 +103,58 @@ export function botText(bot: Bot, setup: Setup): string {
     `Starter prompts: ${list(bot.starterPrompts)}`,
     `Role:\n${bot.role || "(none)"}`,
     `Routines:${routines.length > 0 ? `\n${routines.join("\n")}` : " none"}`,
+  ].join("\n")
+}
+
+/** What a BotAgent reports for diagnosis: routines with recent runs, errors, active limits. */
+export interface BotDiagnostics {
+  routines: (Routine & { runs: readonly RoutineRun[] })[]
+  errors: { at: number; chat: string; message: string }[]
+  limits: { chat: string; engine: string; resetsAt: number }[]
+}
+
+/** A local runner, as far as diagnosis cares. */
+export interface RunnerState {
+  id: string
+  name: string
+  online: boolean
+}
+
+const when = (at: number) => new Date(at).toISOString().replace("T", " ").slice(0, 16)
+
+/**
+ * `bot_diagnose`'s report: each check from docs/karta.md in order (routines, failed runs, usage
+ * limits, services, runner), with what it found. Pure.
+ */
+export function diagnosisText(
+  bot: Bot,
+  facts: BotDiagnostics,
+  setup: Setup,
+  runners: readonly RunnerState[],
+): string {
+  const routines = facts.routines.map((routine) => {
+    const state = routine.paused
+      ? `PAUSED${routine.pausedReason ? ` (${routine.pausedReason})` : " by the user"}`
+      : `on, next ${routine.nextAt ? when(routine.nextAt) : "not scheduled"} UTC`
+    const runs = routine.runs
+      .map((run) => `${when(run.at)} ${run.outcome}${run.note ? `: ${run.note}` : ""}`)
+      .join("; ")
+
+    return `- ${routine.name}: ${describeSchedule(routine.schedule)} ${routine.timezone}; ${state}. Recent runs: ${runs || "none"}`
+  })
+  const services = bot.mcpServerIds.map((id) => {
+    const service = setup.services.find((candidate) => candidate.id === id)
+
+    return service ? `${service.name}: ${service.state}` : `${id}: disconnected`
+  })
+  const runner = bot.runnerId ? runners.find((candidate) => candidate.id === bot.runnerId) : null
+
+  return [
+    `[Diagnosis of ${bot.name} · information]`,
+    `Runs on: ${engineName(bot.engineId)} (${bot.model})${bot.runnerId ? `, on the local runner ${runner ? `${runner.name} (${runner.online ? "online" : "OFFLINE"})` : "that no longer exists"}` : ""}`,
+    `Routines:${routines.length > 0 ? `\n${routines.join("\n")}` : " none"}`,
+    `Recent errors: ${facts.errors.map((error) => `${when(error.at)} in "${error.chat}": ${error.message}`).join("; ") || "none"}`,
+    `Usage limits in force: ${facts.limits.map((limit) => `${limit.engine} in "${limit.chat}" until ${when(limit.resetsAt)} UTC`).join("; ") || "none"}`,
+    `Services: ${services.join(", ") || "none"}`,
   ].join("\n")
 }
