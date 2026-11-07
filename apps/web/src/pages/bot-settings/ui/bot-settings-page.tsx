@@ -10,6 +10,7 @@ import { formText } from "@/shared/lib/form-data"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card"
+import { Delayed } from "@/shared/ui/delayed"
 import { FacePicker } from "@/shared/ui/face-picker"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
@@ -30,7 +31,7 @@ export function BotSettingsPage({ userId, botId }: { userId: string; botId: numb
   if (!bot) {
     return (
       <main className="grid flex-1 place-items-center p-8 text-sm text-muted-foreground">
-        {state.bots === null ? "Loading…" : "This bot no longer exists."}
+        {state.bots === null ? <Delayed>Loading…</Delayed> : "This bot no longer exists."}
       </main>
     )
   }

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
 import { Button } from "@/shared/ui/button"
+import { Delayed } from "@/shared/ui/delayed"
 import { Textarea } from "@/shared/ui/textarea"
 
 import { SettingsHeader } from "./settings-layout"
@@ -56,7 +57,9 @@ export function MemoryPage() {
       />
       <div className="grid gap-3">
         {body === null ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
+          <Delayed>
+            <p className="text-sm text-muted-foreground">Loading…</p>
+          </Delayed>
         ) : (
           <Textarea
             aria-label="USER.md"

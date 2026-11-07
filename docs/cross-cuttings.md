@@ -6,11 +6,6 @@ Small follow-ups deferred while building, each judged easy to add later. When on
 
 Being built in this order; delete each line when it ships.
 
-- **Chat scroll:** follow new content only near the bottom; a jump-to-latest arrow otherwise (chat and rooms).
-- **Approval keys:** 1–4 answer the card (ignored while typing); a fourth choice, "Deny and stop".
-- **Delayed loading:** loading text appears only after 150 ms.
-- **Turn timer:** "Worked for 1m 4s" on each turn.
-- **Drafts per chat:** keep each chat's unsent text when switching away (chat and rooms).
 - **Memory gauge:** MEMORY.md lines and characters against its budget in bot settings.
 - **Quote to reply:** select text in a reply, "Add to chat" quotes it into the composer.
 - **Status ticker:** one line showing the bot's newest action instead of "working…".

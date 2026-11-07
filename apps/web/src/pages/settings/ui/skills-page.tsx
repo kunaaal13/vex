@@ -8,6 +8,7 @@ import { useHub } from "@/shared/api/hub"
 import { formText } from "@/shared/lib/form-data"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
+import { Delayed } from "@/shared/ui/delayed"
 import {
   Dialog,
   DialogContent,
@@ -88,7 +89,11 @@ export function SkillsPage() {
         </span>
       </p>
 
-      {skills === null ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+      {skills === null ? (
+        <Delayed>
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        </Delayed>
+      ) : null}
       {skills?.length === 0 ? (
         <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
           No skills yet.

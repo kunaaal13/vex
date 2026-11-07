@@ -2,12 +2,15 @@ import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { Room, RoomMessage } from "@kriyabot/protocol/rooms"
 import { useNavigate } from "@tanstack/react-router"
 import { ArrowUp, Settings2 } from "lucide-react"
-import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react"
+import { type FormEvent, type KeyboardEvent, useState } from "react"
 
 import { useHub } from "@/shared/api/hub"
 import { useRoom } from "@/shared/api/room"
+import { readDraft, saveDraft } from "@/shared/lib/drafts"
+import { useStickToBottom } from "@/shared/lib/use-stick-to-bottom"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
+import { Delayed } from "@/shared/ui/delayed"
 import {
   Dialog,
   DialogContent,
@@ -15,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
 import { Textarea } from "@/shared/ui/textarea"
 
@@ -27,7 +31,11 @@ export function RoomPage({ userId, roomId }: { userId: string; roomId: number })
   const room = state.rooms?.find((candidate) => candidate.id === roomId)
 
   if (state.rooms === null) {
-    return <p className="p-8 text-sm text-muted-foreground">Loading…</p>
+    return (
+      <Delayed>
+        <p className="p-8 text-sm text-muted-foreground">Loading…</p>
+      </Delayed>
+    )
   }
 
   if (!room) {
@@ -51,17 +59,20 @@ function RoomChat({
   bots: Bot[]
 }) {
   const { state, error, send } = useRoom(userId, room.id)
-  const [draft, setDraft] = useState("")
+  const draftKey = `room:${room.id}`
+  const [draft, setDraftText] = useState(() => readDraft(draftKey))
+  const setDraft = (text: string) => {
+    setDraftText(text)
+    saveDraft(draftKey, text)
+  }
   const [editing, setEditing] = useState(false)
-  const bottom = useRef<HTMLDivElement>(null)
   const messages = state?.messages ?? []
   const working = state?.working ?? null
   const workingBot = members.find((bot) => bot.id === working?.botId)
 
-  // Follow the room as replies arrive.
-  useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" })
-  }, [messages.length, working?.botId])
+  const { scroller, content, atEnd, jump } = useStickToBottom(
+    messages.length > 0 || working !== null,
+  )
 
   async function submit() {
     const text = draft.trim()
@@ -122,30 +133,32 @@ function RoomChat({
           </div>
         </div>
       ) : (
-        <section className="relative flex-1 overflow-y-auto" aria-label="Room">
-          <div className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-6">
-            {messages.map((message) => (
-              <RoomLine
-                key={message.id}
-                message={message}
-                bot={members.find((bot) => bot.id === message.botId) ?? null}
-              />
-            ))}
-            {working && workingBot && working.threadId ? (
-              <LiveTurn
-                key={`${working.botId}:${working.threadId}`}
-                userId={userId}
-                bot={workingBot}
-                name={working.name}
-                threadId={working.threadId}
-              />
-            ) : null}
-            {working && !(workingBot && working.threadId) ? (
-              <Typing name={working.name} bot={workingBot ?? null} />
-            ) : null}
-            <div ref={bottom} />
-          </div>
-        </section>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <section ref={scroller} className="relative flex-1 overflow-y-auto" aria-label="Room">
+            <div ref={content} className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-6">
+              {messages.map((message) => (
+                <RoomLine
+                  key={message.id}
+                  message={message}
+                  bot={members.find((bot) => bot.id === message.botId) ?? null}
+                />
+              ))}
+              {working && workingBot && working.threadId ? (
+                <LiveTurn
+                  key={`${working.botId}:${working.threadId}`}
+                  userId={userId}
+                  bot={workingBot}
+                  name={working.name}
+                  threadId={working.threadId}
+                />
+              ) : null}
+              {working && !(workingBot && working.threadId) ? (
+                <Typing name={working.name} bot={workingBot ?? null} />
+              ) : null}
+            </div>
+          </section>
+          <JumpToLatest visible={!atEnd} onJump={jump} />
+        </div>
       )}
 
       <div className="px-4 pb-4">

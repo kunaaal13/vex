@@ -20,11 +20,12 @@ export function LiveTurn({
   name: string
   threadId: number
 }) {
-  const { messages, cards, toolCalls, reasoning, answer, busy } = useBotThread(
+  const { messages, cards, toolCalls, reasoning, answer, busy, stop } = useBotThread(
     userId,
     bot.id,
     threadId,
   )
+  const firstOpenCard = cards.find((card) => card.state === "open")
   const turnId = Math.max(
     0,
     ...messages.map((message) => message.turnId),
@@ -63,6 +64,8 @@ export function LiveTurn({
                 key={`c${card.id}`}
                 card={card}
                 onAnswer={(input) => void answer(input)}
+                onStop={() => void stop()}
+                shortcuts={card.id === firstOpenCard?.id}
               />
             ),
           })),

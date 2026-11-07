@@ -21,6 +21,7 @@ import { authClient } from "@/shared/auth/auth-client"
 import type { SessionUser } from "@/shared/auth/session.functions"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
+import { Delayed } from "@/shared/ui/delayed"
 
 const InviteResponse = z.object({ code: z.string() })
 
@@ -120,7 +121,9 @@ export function AppShell({ user }: { user: SessionUser }) {
         </p>
         <nav className="relative flex-1 space-y-0.5 overflow-y-auto px-2" aria-label="Bots">
           {state.bots === null ? (
-            <p className="px-2 py-1 text-sm text-muted-foreground max-md:hidden">Loading…</p>
+            <Delayed>
+              <p className="px-2 py-1 text-sm text-muted-foreground max-md:hidden">Loading…</p>
+            </Delayed>
           ) : null}
           {state.bots?.length === 0 ? (
             <p className="px-2 py-1 text-sm text-muted-foreground max-md:hidden">

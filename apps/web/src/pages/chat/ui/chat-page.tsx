@@ -6,18 +6,28 @@ import { isQuietReply } from "@kriyabot/routines/watch"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
 import { ArrowUp, Settings2, Square } from "lucide-react"
-import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react"
+import { type FormEvent, type KeyboardEvent, useState } from "react"
 
 import { useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
 import { useHub } from "@/shared/api/hub"
 import type { SessionUser } from "@/shared/auth/session.functions"
+import { readDraft, saveDraft } from "@/shared/lib/drafts"
+import { useStickToBottom } from "@/shared/lib/use-stick-to-bottom"
 import { Badge } from "@/shared/ui/badge"
 import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
+import { Delayed } from "@/shared/ui/delayed"
+import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
 import { Textarea } from "@/shared/ui/textarea"
-import { ApprovalCardView, PlanCard, ThinkingBubble, ToolChip } from "@/shared/ui/timeline-items"
+import {
+  ApprovalCardView,
+  PlanCard,
+  ThinkingBubble,
+  ToolChip,
+  TurnTimer,
+} from "@/shared/ui/timeline-items"
 
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ContextRing } from "./context-ring"
@@ -131,7 +141,7 @@ export function ChatPage({
     return (
       <main className="grid flex-1 place-items-center p-8 text-sm text-muted-foreground">
         {state.bots === null ? (
-          "Loading…"
+          <Delayed>Loading…</Delayed>
         ) : (
           <Link to="/" className="hover:text-foreground">
             This bot no longer exists. Create one
@@ -148,7 +158,7 @@ export function ChatPage({
         <Conversation key={current.id} user={user} bot={bot} thread={current} chats={chats} />
       ) : (
         <main className="grid flex-1 place-items-center text-sm text-muted-foreground">
-          Loading chats…
+          <Delayed>Loading chats…</Delayed>
         </main>
       )}
     </div>
@@ -187,9 +197,14 @@ function Conversation({
     setLimitResume,
     plans,
     context,
+    turnTimes,
   } = useBotThread(user.id, botId, thread.id)
-  const [draft, setDraft] = useState("")
-  const bottom = useRef<HTMLDivElement>(null)
+  const draftKey = `bot:${botId}:${thread.id}`
+  const [draft, setDraftText] = useState(() => readDraft(draftKey))
+  const setDraft = (text: string) => {
+    setDraftText(text)
+    saveDraft(draftKey, text)
+  }
 
   // Working but not writing yet, and not waiting on the user: show the thinking bubble.
   const thinking =
@@ -198,13 +213,10 @@ function Conversation({
     !cards.some((card) => card.state === "open") &&
     !toolCalls.some((call) => call.status === "running")
 
-  const items = messages.length + toolCalls.length + cards.length + (thinking ? 1 : 0)
-  const lastText = messages.at(-1)?.text
+  const { scroller, content, atEnd, jump } = useStickToBottom(messages.length > 0)
 
-  // Follow the conversation: new items and streaming text both scroll to the end.
-  useEffect(() => {
-    if (items > 0 || lastText) bottom.current?.scrollIntoView({ block: "end" })
-  }, [items, lastText])
+  // Keys 1–4 answer the oldest open card only, so one press never answers two.
+  const firstOpenCard = cards.find((card) => card.state === "open")
 
   // One timeline in log order: messages, tool chips and approval cards.
   const timeline = [
@@ -221,6 +233,10 @@ function Conversation({
       seq: call.firstSeq,
       node: <ToolChip key={`t${call.callId}`} call={call} />,
     })),
+    ...turnTimes.map((time) => ({
+      seq: time.lastSeq + 0.4,
+      node: <TurnTimer key={`w${time.turnId}`} time={time} />,
+    })),
     ...plans.map((plan) => ({
       seq: plan.firstSeq,
       node: <PlanCard key={`p${plan.turnId}`} plan={plan} />,
@@ -232,6 +248,8 @@ function Conversation({
           key={`c${card.id}`}
           card={card}
           onAnswer={(input) => void answer(input)}
+          onStop={() => void stop()}
+          shortcuts={card.id === firstOpenCard?.id}
         />
       ),
     })),
@@ -305,13 +323,19 @@ function Conversation({
       {messages.length === 0 ? (
         <EmptyState bot={bot} />
       ) : (
-        <section className="relative flex-1 overflow-y-auto" aria-label="Conversation">
-          <div className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-6">
-            {timeline.map((item) => item.node)}
-            {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
-            <div ref={bottom} />
-          </div>
-        </section>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <section
+            ref={scroller}
+            className="relative flex-1 overflow-y-auto"
+            aria-label="Conversation"
+          >
+            <div ref={content} className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-6">
+              {timeline.map((item) => item.node)}
+              {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
+            </div>
+          </section>
+          <JumpToLatest visible={!atEnd} onJump={jump} />
+        </div>
       )}
 
       <div className="px-4 pb-4">

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react"
 import { useHub } from "@/shared/api/hub"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
+import { Delayed } from "@/shared/ui/delayed"
 import {
   Dialog,
   DialogContent,
@@ -82,7 +83,11 @@ export function RunnersPage() {
         }
       />
       <div className="grid gap-3">
-        {runners === null ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+        {runners === null ? (
+          <Delayed>
+            <p className="text-sm text-muted-foreground">Loading…</p>
+          </Delayed>
+        ) : null}
         {runners?.length === 0 ? (
           <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
             No runners yet. Add one to run bots on this computer.

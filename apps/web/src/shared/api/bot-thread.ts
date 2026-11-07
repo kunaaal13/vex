@@ -2,6 +2,7 @@ import { type ApprovalCard, reduceCards } from "@kriyabot/chat/cards"
 import { type ChatMessage, reduce } from "@kriyabot/chat/messages"
 import { type PlanView, reducePlans } from "@kriyabot/chat/plans"
 import { reduceToolCalls, type ToolCallView } from "@kriyabot/chat/tool-calls"
+import { reduceTurnTimes, type TurnTime } from "@kriyabot/chat/turn-times"
 import {
   type AnswerInput,
   ServerMessage,
@@ -37,6 +38,8 @@ export interface ThreadView {
   plans: PlanView[]
   /** How full the CLI's context window was at its last report. */
   context: { used: number; size: number } | null
+  /** Each turn's start and end, for "Worked for …". */
+  turnTimes: TurnTime[]
 }
 
 const EMPTY: ThreadView = {
@@ -47,6 +50,7 @@ const EMPTY: ThreadView = {
   reasoning: "",
   plans: [],
   context: null,
+  turnTimes: [],
 }
 
 /** Status reports that arrive during a turn without saying whether it still runs. */
@@ -62,6 +66,7 @@ function fold(view: ThreadView, record: EventRecord): ThreadView {
       : record.event.type !== "done" && record.event.type !== "error",
     reasoning: nextReasoning(view.reasoning, record),
     plans: reducePlans(view.plans, record),
+    turnTimes: reduceTurnTimes(view.turnTimes, record),
     context:
       record.event.type === "context"
         ? { used: record.event.used, size: record.event.size }

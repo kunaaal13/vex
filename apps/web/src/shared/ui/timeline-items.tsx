@@ -1,7 +1,9 @@
 import type { ApprovalCard } from "@kriyabot/chat/cards"
 import type { PlanView } from "@kriyabot/chat/plans"
 import type { ToolCallView } from "@kriyabot/chat/tool-calls"
+import { formatDuration, type TurnTime } from "@kriyabot/chat/turn-times"
 import type { AnswerInput } from "@kriyabot/protocol/bot-socket"
+import { hasKey, isString } from "@kriyabot/shared/guards"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { cn } from "cn"
 import {
@@ -15,6 +17,9 @@ import {
   Wrench,
   X,
 } from "lucide-react"
+import { useEffect } from "react"
+
+import { useNow } from "@/shared/lib/use-now"
 
 import { Badge } from "./badge"
 import { Button } from "./button"
@@ -50,14 +55,80 @@ const CLOSED_TEXT: Record<Exclude<ApprovalCard["state"], "open">, string> = {
 }
 
 /** An approval card: the bot waits here until Allow, Deny or Always. */
+/** Whether a key press belongs to a text field, where digits are typing, not answers. */
+function isTyping(target: EventTarget | null): boolean {
+  if (hasKey(target, "isContentEditable") && target.isContentEditable === true) return true
+
+  return hasKey(target, "tagName") && isString(target.tagName)
+    ? ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
+    : false
+}
+
+/**
+ * An approval card: the bot waits here until Allow, Always, Deny, or Deny and stop. With
+ * `shortcuts` (the oldest open card on the page), keys 1–4 answer it, except while typing.
+ */
 export function ApprovalCardView({
   card,
   onAnswer,
+  onStop,
+  shortcuts = false,
 }: {
   card: ApprovalCard
   onAnswer: (input: AnswerInput) => void
+  /** Ends the turn after denying ("Deny and stop"); omitted, that choice is not offered. */
+  onStop?: () => void
+  shortcuts?: boolean
 }) {
   const open = card.state === "open"
+  const choices = [
+    {
+      label: "Allow once",
+      variant: "default" as const,
+      run: () => onAnswer({ cardId: card.id, decision: "allow" }),
+    },
+    {
+      label: "Always allow",
+      variant: "outline" as const,
+      run: () => onAnswer({ cardId: card.id, decision: "always" }),
+    },
+    {
+      label: "Deny",
+      variant: "ghost" as const,
+      run: () => onAnswer({ cardId: card.id, decision: "deny" }),
+    },
+    ...(onStop
+      ? [
+          {
+            label: "Deny and stop",
+            variant: "ghost" as const,
+            run: () => {
+              onAnswer({ cardId: card.id, decision: "deny" })
+              onStop()
+            },
+          },
+        ]
+      : []),
+  ]
+
+  useEffect(() => {
+    if (!open || !shortcuts) return undefined
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return
+
+      const choice = choices[Number(event.key) - 1]
+
+      if (choice) {
+        event.preventDefault()
+        choice.run()
+      }
+    }
+
+    document.addEventListener("keydown", onKey)
+
+    return () => document.removeEventListener("keydown", onKey)
+  })
 
   return (
     <div className={INDENT}>
@@ -76,27 +147,21 @@ export function ApprovalCardView({
         <pre className="max-h-64 overflow-auto rounded-md bg-muted px-3 py-2 text-[11px] whitespace-pre-wrap break-all">
           {card.detail}
         </pre>
-        {card.state === "open" ? (
+        {open ? (
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => onAnswer({ cardId: card.id, decision: "allow" })}>
-              Allow once
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => onAnswer({ cardId: card.id, decision: "always" })}
-            >
-              Always allow
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => onAnswer({ cardId: card.id, decision: "deny" })}
-            >
-              Deny
-            </Button>
+            {choices.map((choice, index) => (
+              <Button key={choice.label} size="sm" variant={choice.variant} onClick={choice.run}>
+                {shortcuts ? (
+                  <kbd className="rounded border px-1 font-mono text-[10px] opacity-70">
+                    {index + 1}
+                  </kbd>
+                ) : null}
+                {choice.label}
+              </Button>
+            ))}
           </div>
-        ) : (
+        ) : null}
+        {card.state === "open" ? null : (
           <Badge variant={card.state === "allowed" ? "secondary" : "outline"}>
             {CLOSED_TEXT[card.state]}
           </Badge>
@@ -162,4 +227,25 @@ export function PlanCard({ plan }: { plan: PlanView }) {
       </div>
     </div>
   )
+}
+
+/** "Worked for 1m 4s" under a turn; a running turn ticks in place without re-rendering the chat. */
+export function TurnTimer({ time }: { time: TurnTime }) {
+  return (
+    <p className={cn(INDENT, "text-[11px] text-muted-foreground/80 tabular-nums")}>
+      {time.endedAt === null ? <LiveElapsed since={time.startedAt} /> : null}
+      {time.endedAt !== null && !time.failed
+        ? `Worked for ${formatDuration(time.endedAt - time.startedAt)}`
+        : null}
+      {time.endedAt !== null && time.failed
+        ? `Stopped after ${formatDuration(time.endedAt - time.startedAt)}`
+        : null}
+    </p>
+  )
+}
+
+function LiveElapsed({ since }: { since: number }) {
+  const now = useNow(1000)
+
+  return `Working for ${formatDuration(now - since)}`
 }
