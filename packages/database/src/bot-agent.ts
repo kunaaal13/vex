@@ -1,3 +1,4 @@
+import { WebhookDeliveryOutcome } from "@kriyabot/protocol/triggers"
 import { z } from "zod"
 
 import type { Migrations } from "./durable-migrations"
@@ -154,6 +155,18 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   // A user message's attached files: JSON `AttachmentRef[]` (references; the bytes are in R2).
   `ALTER TABLE messages ADD COLUMN attachments TEXT`,
   `ALTER TABLE queued ADD COLUMN attachments TEXT`,
+  // A webhook's optional HMAC signing secret. Kept in the clear: checking a signature needs it.
+  `ALTER TABLE webhooks ADD COLUMN signing_secret TEXT`,
+  // Each webhook's recent deliveries (accepted, duplicate, busy, rejected), for its log and dedupe.
+  `CREATE TABLE webhook_deliveries (
+    id INTEGER PRIMARY KEY,
+    webhook_id INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    delivery_key TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    reason TEXT
+  )`,
+  `CREATE INDEX webhook_deliveries_key ON webhook_deliveries (webhook_id, delivery_key)`,
 ]
 
 export const ThreadRow = z.object({
@@ -269,6 +282,19 @@ export const WebhookRow = z.object({
   thread_id: z.int(),
   created_at: z.int(),
   last_at: z.int().nullable(),
+  signing_secret: z.string().nullable().default(null),
 })
 
 export type WebhookRow = z.infer<typeof WebhookRow>
+
+/** One row of a webhook's delivery log; `delivery_key` is the sender's id or the body's hash. */
+export const WebhookDeliveryRow = z.object({
+  id: z.int(),
+  webhook_id: z.int(),
+  at: z.int(),
+  delivery_key: z.string(),
+  outcome: WebhookDeliveryOutcome,
+  reason: z.string().nullable(),
+})
+
+export type WebhookDeliveryRow = z.infer<typeof WebhookDeliveryRow>

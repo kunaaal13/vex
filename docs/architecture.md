@@ -518,10 +518,12 @@ Every trigger becomes a normal turn and carries an idempotency key. A duplicate 
 | Watch routine | alarm → `watch` check (URL hash or command output)      | only when the output changed                                                       |
 | Check-in      | a routine in check-in mode (every N hours, quiet hours) | sees recent activity; replies `NOTHING` (no push) unless something is worth saying |
 | Email         | Email Routing → `email()` → `bot@domain`                | raw mail to R2, `trigger:email`                                                    |
-| Webhook       | `/hooks/:userId/:botId/:hookId/:secret` (POST)          | background turn in the webhook's chat                                              |
+| Webhook       | `/hooks/:userId/:botId/:hookId/:secret` (POST)          | background turn in the webhook's chat; optional HMAC signature, 24 h dedupe        |
 | Bot-to-bot    | `message_bot` → target BotAgent RPC                     | `trigger:bot`, hop cap 6                                                           |
 
 A routine is skipped while paused, or while its previous run is still going. Routines are built (`@kriyabot/routines`): schedules are data (daily, weekdays, weekly, every N hours) read in the routine's IANA timezone; each routine runs in its own chat as a background turn (asks become blocks, reads run); one alarm per run carries the expected `next_at`, so edits and pauses make older alarms no-ops; a run nobody watched ends with a push of the reply's start. A watch routine fetches its URL on every scheduled run and runs the bot only when the page's text hash changed (first check records a baseline; Run now always runs); the bot gets the changed lines and the page with the prompt.
+
+A webhook (`@kriyabot/triggers`) answers in its own chat. The URL is the credential; a webhook may also require an HMAC-SHA256 signature of the raw body (`X-Hub-Signature-256` or `X-Kriya-Signature`, `sha256=<hex>`) made with a signing secret shown once, and turns away unsigned or wrong ones with 401. A delivery whose sender id (or body hash) ran lately gets 200 and is ignored; one that arrives while the chat is busy gets 409. The BotAgent logs each delivery's outcome in `webhook_deliveries` (newest 50 shown in the webhooks card). What the bot reads is the user's instruction, with `{{payload.a.b}}` placeholders filled in as quoted `«…»` values, then the body inside a randomly fenced `[… · information]` frame; body and values have their `/skill`, `#server` and `@Name` tags broken with a zero-width space, so outside text cannot tag a skill or server or mention a room member.
 
 ## 12. Security
 

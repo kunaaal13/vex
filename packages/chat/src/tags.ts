@@ -9,6 +9,24 @@ const SKILL_TAG = /(?<![\p{L}\p{N}_./:-])\/([a-z0-9][a-z0-9-]*)(?![\p{L}\p{N}_/-
 /** `#name` not glued to a word before it. */
 const SERVER_TAG = /(?<![\p{L}\p{N}_#&])#([\p{L}\p{N}][\p{L}\p{N}_.-]*)(?![\p{L}\p{N}_-])/gu
 
+/** Zero-width space: put after a tag's first character, it stops the tag matching but reads the same. */
+const TAG_BREAK = "\u200B"
+
+/** Where a `/skill`, `#server` or `@Name` could start: the same left edges `SKILL_TAG`, `SERVER_TAG` and room @mentions use. */
+const TAG_STARTS = [
+  /(?<![\p{L}\p{N}_./:-])\/(?=[\p{L}\p{N}])/gu,
+  /(?<![\p{L}\p{N}_#&])#(?=[\p{L}\p{N}])/gu,
+  /(?<![\p{L}\p{N}_.+-])@(?=[\p{L}\p{N}_])/gu,
+]
+
+/**
+ * Text from outside (a webhook body) with every tag start broken by a zero-width space, so it
+ * cannot tag a skill or server (`tagHint`) or @mention a room member. URLs and emails read the same.
+ */
+export function untagged(text: string): string {
+  return TAG_STARTS.reduce((out, pattern) => out.replace(pattern, `$&${TAG_BREAK}`), text)
+}
+
 /** Names from `pattern` in `text` that are in `known` (case-insensitive), first use first. */
 function tagged(text: string, pattern: RegExp, known: readonly string[]): string[] {
   const byLower = new Map(known.map((name) => [name.toLowerCase(), name]))

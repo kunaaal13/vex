@@ -76,3 +76,7 @@ export const isSet = (v: unknown): v is Set<unknown> => v instanceof Set
 /** Own or inherited key check that narrows `obj` to include `key`. */
 export const hasKey = <K extends PropertyKey>(obj: unknown, key: K): obj is Record<K, unknown> =>
   isObject(obj) && key in obj
+
+/** Own-key check (never the prototype's) that narrows `obj` to include `key`: safe on untrusted JSON. */
+export const hasOwnKey = <K extends PropertyKey>(obj: unknown, key: K): obj is Record<K, unknown> =>
+  isObject(obj) && Object.hasOwn(obj, key)

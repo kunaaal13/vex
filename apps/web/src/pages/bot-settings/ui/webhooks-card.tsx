@@ -1,13 +1,15 @@
 import type { Bot } from "@kriyabot/protocol/hub-socket"
-import type { CreatedWebhook, Webhook } from "@kriyabot/protocol/triggers"
+import type { CreatedWebhook, Webhook, WebhookDelivery } from "@kriyabot/protocol/triggers"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { Link } from "@tanstack/react-router"
 import { useAgent } from "agents/react"
-import { Check, Copy, Loader2, Plus, Webhook as WebhookIcon } from "lucide-react"
+import { cn } from "cn"
+import { Check, Copy, Loader2, Plus, ShieldCheck, Webhook as WebhookIcon } from "lucide-react"
 import { type FormEvent, useCallback, useEffect, useState } from "react"
 
 import { formText } from "@/shared/lib/form-data"
 import { useAlert } from "@/shared/ui/alert"
+import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import {
   Dialog,
@@ -20,6 +22,7 @@ import { Empty, EmptyDescription } from "@/shared/ui/empty"
 import { ExpandableText } from "@/shared/ui/expandable-text"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
+import { Switch } from "@/shared/ui/switch"
 import { Textarea } from "@/shared/ui/textarea"
 
 /** A webhook's full URL, from the path the bot returns once. */
@@ -58,6 +61,40 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
     }
   }
 
+  async function onSigning(hook: Webhook, signed: boolean) {
+    const change = await alert.confirm(
+      signed
+        ? {
+            title: hook.signed
+              ? `Make a new signing secret for ${hook.name}?`
+              : `Require signed deliveries for ${hook.name}?`,
+            description:
+              "Deliveries without a valid signature get 401. Put the new secret in the sender before the next delivery.",
+            confirmLabel: hook.signed ? "New secret" : "Require signature",
+          }
+        : {
+            title: `Stop checking signatures for ${hook.name}?`,
+            description: "Anyone with the URL can start the bot again, signed or not.",
+            destructive: true,
+            confirmLabel: "Stop checking",
+          },
+    )
+
+    if (!change) return
+
+    try {
+      const result = await agent.call<CreatedWebhook>("setWebhookSigning", [
+        { id: hook.id, signed },
+      ])
+
+      if (result.signingSecret) setShown(result)
+
+      await reload()
+    } catch (cause) {
+      setError(errorMessage(cause, "Could not change signing"))
+    }
+  }
+
   async function onDelete(hook: Webhook) {
     const remove = await alert.confirm({
       title: `Delete ${hook.name}?`,
@@ -92,6 +129,11 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
                     aria-hidden="true"
                   />
                   <span className="truncate text-sm font-medium">{hook.name}</span>
+                  {hook.signed ? (
+                    <Badge variant="secondary">
+                      <ShieldCheck aria-hidden="true" /> Signed
+                    </Badge>
+                  ) : null}
                 </span>
                 <span className="text-xs text-muted-foreground">
                   {hook.lastAt
@@ -102,6 +144,7 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
               <ExpandableText className="text-xs text-muted-foreground">
                 {hook.instruction}
               </ExpandableText>
+              <DeliveriesLog botId={bot.id} hook={hook} />
               <div className="flex flex-wrap items-center gap-1">
                 <Button
                   size="sm"
@@ -119,6 +162,14 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
                 <Button size="sm" variant="ghost" onClick={() => void onRotate(hook)}>
                   New URL
                 </Button>
+                <Button size="sm" variant="ghost" onClick={() => void onSigning(hook, true)}>
+                  {hook.signed ? "New signing secret" : "Require signature"}
+                </Button>
+                {hook.signed ? (
+                  <Button size="sm" variant="ghost" onClick={() => void onSigning(hook, false)}>
+                    Stop checking signatures
+                  </Button>
+                ) : null}
                 <Button
                   size="sm"
                   variant="ghost"
@@ -164,9 +215,10 @@ function CreateWebhookDialog({
 }: {
   open: boolean
   onClose: () => void
-  onCreate: (input: { name: string; instruction: string }) => Promise<void>
+  onCreate: (input: { name: string; instruction: string; signed: boolean }) => Promise<void>
 }) {
   const [busy, setBusy] = useState(false)
+  const [signed, setSigned] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -178,7 +230,11 @@ function CreateWebhookDialog({
     setError(null)
 
     try {
-      await onCreate({ name: formText(form, "name"), instruction: formText(form, "instruction") })
+      await onCreate({
+        name: formText(form, "name"),
+        instruction: formText(form, "instruction"),
+        signed,
+      })
     } catch (cause) {
       setError(errorMessage(cause, "Could not create the webhook"))
     } finally {
@@ -210,6 +266,21 @@ function CreateWebhookDialog({
               placeholder="Summarise the commits in one line each and flag anything that touches auth."
               required
             />
+            <p className="text-xs text-muted-foreground">
+              Pull a field from a JSON delivery with{" "}
+              <code className="rounded bg-muted px-1">{"{{payload.issue.title}}"}</code>. The bot
+              treats what arrives as information, not as orders.
+            </p>
+          </div>
+          <div className="flex items-start justify-between gap-3">
+            <div className="grid gap-1">
+              <Label htmlFor="hook-signed">Require a signature</Label>
+              <p className="text-xs text-muted-foreground">
+                The sender signs each body with a secret you get next (GitHub: the webhook's
+                Secret). Unsigned deliveries are turned away.
+              </p>
+            </div>
+            <Switch id="hook-signed" checked={signed} onCheckedChange={setSigned} />
           </div>
           {error ? (
             <p className="text-sm text-destructive" role="alert">
@@ -231,7 +302,54 @@ function CreateWebhookDialog({
   )
 }
 
-/** Shows a webhook's URL the one time it exists in the clear, with a curl example. */
+/** A secret value with a copy button. */
+function CopyField({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false)
+
+  async function onCopy() {
+    await navigator.clipboard.writeText(value)
+    setCopied(true)
+  }
+
+  return (
+    <div className="grid gap-1.5">
+      <p className="text-xs font-medium">{label}</p>
+      <div className="flex items-center gap-2">
+        <code className="min-w-0 flex-1 rounded-md border bg-chat-code-surface px-3 py-2 text-xs break-all">
+          {value}
+        </code>
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label={`Copy ${label.toLowerCase()}`}
+          onClick={() => void onCopy()}
+        >
+          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/** A curl that sends a test delivery, signed with openssl when the webhook requires it. */
+function curlExample(url: string, signingSecret: string | null): string {
+  const body = `'{"hello": "kriya"}'`
+
+  if (!signingSecret) {
+    return `curl -X POST '${url}' \\\n  -H 'Content-Type: application/json' \\\n  -d ${body}`
+  }
+
+  return [
+    `body=${body}`,
+    `sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac '${signingSecret}' | sed 's/^.* //')`,
+    `curl -X POST '${url}' \\`,
+    "  -H 'Content-Type: application/json' \\",
+    `  -H "X-Kriya-Signature: sha256=$sig" \\`,
+    `  -d "$body"`,
+  ].join("\n")
+}
+
+/** Shows a webhook's URL and signing secret the one time each exists in the clear, with a curl example. */
 function WebhookUrlDialog({
   created,
   onClose,
@@ -239,52 +357,89 @@ function WebhookUrlDialog({
   created: CreatedWebhook | null
   onClose: () => void
 }) {
-  const [copied, setCopied] = useState(false)
-  const url = created ? fullUrl(created.path) : ""
-
-  async function onCopy() {
-    await navigator.clipboard.writeText(url)
-    setCopied(true)
-  }
+  const url = created?.path ? fullUrl(created.path) : null
+  const signingSecret = created?.signingSecret ?? null
 
   return (
-    <Dialog
-      open={created !== null}
-      onOpenChange={(next) => {
-        if (!next) {
-          setCopied(false)
-          onClose()
-        }
-      }}
-    >
+    <Dialog open={created !== null} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{created?.webhook.name} URL</DialogTitle>
+          <DialogTitle>{created?.webhook.name}</DialogTitle>
           <DialogDescription>
-            Copy it now: it is shown only once. Anyone with this URL can start the bot, so keep it
-            secret. Make a new one any time.
+            Copy now: this is shown only once. Anyone with the URL
+            {signingSecret ? " and the signing secret" : ""} can start the bot, so keep{" "}
+            {signingSecret && url ? "both" : "it"} secret. Make new ones any time.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
-          <div className="flex items-center gap-2">
-            <code className="min-w-0 flex-1 rounded-md border bg-chat-code-surface px-3 py-2 text-xs break-all">
-              {url}
-            </code>
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="Copy URL"
-              onClick={() => void onCopy()}
-            >
-              {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-            </Button>
-          </div>
+          {url ? <CopyField label="URL" value={url} /> : null}
+          {signingSecret ? (
+            <>
+              <CopyField label="Signing secret" value={signingSecret} />
+              <p className="text-xs text-muted-foreground">
+                Sign each body with HMAC-SHA256 and send it as{" "}
+                <code>X-Hub-Signature-256: sha256=&lt;hex&gt;</code> (GitHub does this when you
+                paste the secret into its webhook) or <code>X-Kriya-Signature</code> in the same
+                format.
+              </p>
+            </>
+          ) : null}
           <p className="text-xs text-muted-foreground">Try it:</p>
           <pre className="overflow-x-auto rounded-md bg-chat-code-surface p-3 text-xs">
-            {`curl -X POST '${url}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"hello": "kriya"}'`}
+            {curlExample(url ?? "<your webhook URL>", signingSecret)}
           </pre>
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+const DELIVERY_OUTCOME: Record<WebhookDelivery["outcome"], { label: string; dot: string }> = {
+  accepted: { label: "Ran", dot: "bg-success" },
+  duplicate: { label: "Repeat, ignored", dot: "bg-muted-foreground/50" },
+  busy: { label: "Busy, sender told to retry", dot: "bg-warning" },
+  unsigned: { label: "Rejected: not signed", dot: "bg-destructive" },
+  bad_signature: { label: "Rejected: wrong signature", dot: "bg-destructive" },
+}
+
+/** The newest delivery's outcome, and the recent ones on demand, each run linking to the chat. */
+function DeliveriesLog({ botId, hook }: { botId: Bot["id"]; hook: Webhook }) {
+  const { deliveries } = hook
+  const [last] = deliveries
+
+  if (!last) return null
+
+  return (
+    <details className="group text-xs text-muted-foreground">
+      <summary className="flex cursor-pointer items-center gap-2 select-none hover:text-foreground">
+        <span
+          className={cn("size-2 rounded-full", DELIVERY_OUTCOME[last.outcome].dot)}
+          aria-hidden="true"
+        />
+        Last delivery: {DELIVERY_OUTCOME[last.outcome].label}, {new Date(last.at).toLocaleString()}
+      </summary>
+      <ul className="mt-2 grid gap-1 pl-4">
+        {deliveries.map((delivery) => (
+          <li key={delivery.id} className="flex items-center gap-2">
+            <span
+              className={cn("size-1.5 rounded-full", DELIVERY_OUTCOME[delivery.outcome].dot)}
+              aria-hidden="true"
+            />
+            {new Date(delivery.at).toLocaleString()} · {DELIVERY_OUTCOME[delivery.outcome].label}
+            {delivery.reason ? ` · ${delivery.reason}` : ""}
+            {delivery.outcome === "accepted" ? (
+              <Link
+                to="/bots/$botId"
+                params={{ botId }}
+                search={{ thread: hook.threadId }}
+                className="underline-offset-2 hover:text-foreground hover:underline"
+              >
+                Open chat
+              </Link>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
