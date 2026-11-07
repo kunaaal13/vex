@@ -130,6 +130,7 @@ import { runBuiltin } from "@kriyabot/tools/builtin-tools"
 import { callFingerprint, isCycling, isRunaway } from "@kriyabot/tools/loop-guard"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { handleGatewayMessage } from "@kriyabot/tools/mcp-gateway"
+import { memoryForPrompt, redactSecrets } from "@kriyabot/tools/memory-rules"
 import {
   deleteMemory,
   isMemoryPath,
@@ -1187,6 +1188,13 @@ export class BotAgent extends Agent<Env> {
     })
   }
 
+  /** MEMORY.md as the prompt shows it: struck and expired entries hidden. */
+  private memoryForPrompt(): string | null {
+    const body = readMemory(this.ctx.storage, MEMORY_FILE)?.body
+
+    return body === undefined ? null : memoryForPrompt(body, Date.now())
+  }
+
   /** Runs an allowed call where its tool lives. */
   private async dispatch(
     turn: TurnTools,
@@ -1278,7 +1286,7 @@ export class BotAgent extends Agent<Env> {
         hasKey(call.input, "content") && isString(call.input.content) ? call.input.content : ""
       const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
 
-      await hub.setUserMemory({ body: content.slice(0, MEMORY_FILE_LIMIT) })
+      await hub.setUserMemory({ body: redactSecrets(content).slice(0, MEMORY_FILE_LIMIT) })
 
       return { ok: true, output: "Saved USER.md; every bot of this user sees it from now on." }
     }
@@ -1422,10 +1430,7 @@ export class BotAgent extends Agent<Env> {
     const persona = [
       `You are ${bot.name}.`,
       bot.role,
-      memoryNotes(
-        readMemory(this.ctx.storage, MEMORY_FILE)?.body ?? null,
-        (await hub.getUserMemory()).body,
-      ),
+      memoryNotes(this.memoryForPrompt(), (await hub.getUserMemory()).body),
     ]
       .filter(Boolean)
       .join("\n\n")
@@ -1533,7 +1538,7 @@ export class BotAgent extends Agent<Env> {
       const userMemory = (await hub.getUserMemory()).body
 
       const input = buildContext(bot, threadMessages(this.ctx.storage, threadId), new Date(), {
-        memory: readMemory(this.ctx.storage, MEMORY_FILE)?.body ?? null,
+        memory: this.memoryForPrompt(),
         userMemory,
         tools: toolNotes(threadToolEvents(this.ctx.storage, threadId)),
         skills: skillIndex(skills),

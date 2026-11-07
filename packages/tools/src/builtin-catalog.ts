@@ -37,6 +37,39 @@ export const BUILTIN_TOOLS: readonly ToolDef[] = [
     origin: { kind: "builtin" },
   },
   {
+    name: "memory_note",
+    description:
+      "Add one dated entry to MEMORY.md (the usual way to remember something). Give `until` (YYYY-MM-DD) for facts that stop mattering on a date. Secrets are never saved.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: "One fact, one line" },
+        until: { type: "string", description: "Optional last day it matters, YYYY-MM-DD" },
+      },
+      required: ["text"],
+      additionalProperties: false,
+    },
+    effect: "write",
+    actionClass: "memory",
+    defaultMode: "allow",
+    origin: { kind: "builtin" },
+  },
+  {
+    name: "memory_forget",
+    description:
+      "Mark a MEMORY.md entry as no longer true: it is struck through (kept for the record, hidden from your instructions) and later archived.",
+    inputSchema: {
+      type: "object",
+      properties: { match: { type: "string", description: "Words from the entry to drop" } },
+      required: ["match"],
+      additionalProperties: false,
+    },
+    effect: "write",
+    actionClass: "memory",
+    defaultMode: "allow",
+    origin: { kind: "builtin" },
+  },
+  {
     name: "web_fetch",
     description: "Fetch a public web page or API (GET) and read it as text.",
     inputSchema: {

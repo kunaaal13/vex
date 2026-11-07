@@ -9,6 +9,7 @@
     "./builtin-catalog": "./src/builtin-catalog.ts",
     "./builtin-tools": "./src/builtin-tools.ts",
     "./memory-store": "./src/memory-store.ts",
+    "./memory-rules": "./src/memory-rules.ts",
     "./web-fetch": "./src/web-fetch.ts",
     "./mcp-gateway": "./src/mcp-gateway.ts",
     "./mcp-directory": "./src/mcp-directory.ts"
