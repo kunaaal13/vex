@@ -18,7 +18,7 @@ import { Button } from "@/shared/ui/button"
 import { Markdown } from "@/shared/ui/markdown"
 import { Textarea } from "@/shared/ui/textarea"
 
-import { AgentScreen } from "./agent-screen"
+import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ThreadList, ThreadPicker } from "./thread-list"
 import { ApprovalCardView, ThinkingBubble, ToolChip } from "./timeline-items"
 
@@ -213,6 +213,13 @@ function Conversation({
         />
       ),
     })),
+    {
+      // Right after the latest browser call, so the screen sits where the browsing happens.
+      seq: (toolCalls.findLast((call) => isBrowserCall(call.name))?.firstSeq ?? Infinity) + 0.5,
+      node: (
+        <AgentScreen key="screen" userId={user.id} botId={botId} threadId={thread.id} busy={busy} />
+      ),
+    },
   ].toSorted((a, b) => a.seq - b.seq)
 
   async function submit() {
@@ -242,8 +249,7 @@ function Conversation({
   const waiting = busy && cards.some((card) => card.state === "open")
 
   return (
-    <main className="relative flex min-h-0 flex-1 flex-col">
-      <AgentScreen userId={user.id} botId={botId} threadId={thread.id} busy={busy} />
+    <main className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-center gap-3 border-b px-4 py-3">
         <BotAvatar
           avatar={bot.avatar}
