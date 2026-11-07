@@ -16,7 +16,45 @@ const RULE_OPTIONS: { value: RuleMode | "default"; label: string }[] = [
   { value: "block", label: "Block" },
 ]
 
-/** Which connected MCP servers this bot may use, and how each server's calls are gated. */
+/** Built-in tool groups, by the rule key their tools share. */
+const BUILTIN_GROUPS: { actionClass: string; name: string; detail: string }[] = [
+  {
+    actionClass: "browser",
+    name: "Browser",
+    detail: "Open, read and screenshot pages; click and type",
+  },
+  { actionClass: "web", name: "Web fetch", detail: "Read public pages and APIs" },
+  { actionClass: "memory", name: "Memory", detail: "This bot's notes (MEMORY.md and files)" },
+  { actionClass: "skills", name: "Skills", detail: "Read and save skills" },
+]
+
+/** One rule picker: how calls with this rule key are gated. */
+function RuleSelect({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: RuleMode | undefined
+  onChange: (value: string) => void
+}) {
+  return (
+    <Select value={value ?? "default"} onValueChange={onChange}>
+      <SelectTrigger size="sm" aria-label={label} className="w-48">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="end">
+        {RULE_OPTIONS.map((option) => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+/** How this bot's built-in tools are gated, which connected MCP servers it may use, and their rules. */
 export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
   const { state, actions } = useHub()
   const [rules, setRules] = useState<Rules>({})
@@ -47,115 +85,127 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
     await loadRules()
   }
 
-  if (servers.length === 0) {
-    return (
-      <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-        No MCP servers connected yet.{" "}
-        <Link
-          to="/settings/mcp"
-          className="font-medium text-foreground underline underline-offset-4"
-        >
-          Connect one in Settings
-        </Link>
-        .
-      </p>
-    )
-  }
-
   return (
-    <fieldset className="grid gap-3">
-      <legend className="sr-only">Tools this bot may use</legend>
-      <p className="text-sm text-muted-foreground">
-        Built-in tools (memory, web fetch) are always on. Turn on the servers this bot may use.
-      </p>
-      <ul className="divide-y rounded-xl border">
-        {servers.map((server) => {
-          const enabled = bot.mcpServerIds.includes(server.id)
-          const actionClass = `mcp:${server.name}`
-
-          return (
-            <li key={server.id} className="grid gap-3 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="flex min-w-0 cursor-pointer items-center gap-3">
-                  <input
-                    type="checkbox"
-                    aria-label={`Let this bot use ${server.name}`}
-                    className="size-4 accent-primary"
-                    checked={enabled}
-                    onChange={(event) => toggle(server.id, event.target.checked)}
-                  />
-                  <span className="grid min-w-0">
-                    <span className="truncate text-sm font-medium">{server.name}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {enabled
-                        ? `${server.tools.filter((tool) => !bot.toolsOff.includes(mcpToolKey(server.id, tool.name))).length} of ${server.toolCount} tools on`
-                        : `${server.toolCount} tools`}
-                    </span>
-                  </span>
-                </label>
-                {enabled ? (
-                  <Select
-                    value={rules[actionClass] ?? "default"}
-                    onValueChange={(value) => void setMode(actionClass, value)}
-                  >
-                    <SelectTrigger size="sm" aria-label={`${server.name} rule`} className="w-48">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent align="end">
-                      {RULE_OPTIONS.map((option) => (
-                        <SelectItem key={option.value} value={option.value}>
-                          {option.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : null}
-              </div>
-              {enabled && server.tools.length > 0 ? (
-                <details className="group ml-7">
-                  <summary className="cursor-pointer text-xs text-muted-foreground select-none hover:text-foreground">
-                    Choose tools
-                  </summary>
-                  <ul className="mt-2 grid gap-1.5">
-                    {server.tools.map((tool) => {
-                      const on = !bot.toolsOff.includes(mcpToolKey(server.id, tool.name))
-
-                      return (
-                        <li key={tool.name}>
-                          <label className="flex cursor-pointer items-start gap-2.5 rounded-md px-1 py-1 hover:bg-muted/50">
-                            <input
-                              type="checkbox"
-                              aria-label={`Allow ${tool.name}`}
-                              className="mt-0.5 size-3.5 accent-primary"
-                              checked={on}
-                              onChange={(event) =>
-                                void actions.setBotTool({
-                                  botId: bot.id,
-                                  serverId: server.id,
-                                  toolName: tool.name,
-                                  enabled: event.target.checked,
-                                })
-                              }
-                            />
-                            <span className="grid min-w-0">
-                              <code className="truncate text-xs">{tool.name}</code>
-                              {tool.description ? (
-                                <span className="line-clamp-2 text-xs text-muted-foreground">
-                                  {tool.description}
-                                </span>
-                              ) : null}
-                            </span>
-                          </label>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </details>
-              ) : null}
+    <div className="grid gap-5">
+      <section className="grid gap-3" aria-label="Built-in tools">
+        <p className="text-sm text-muted-foreground">
+          Built-in tools are always on. Choose how each kind is gated; "Always allow" from an
+          approval card shows up here.
+        </p>
+        <ul className="divide-y rounded-xl border">
+          {BUILTIN_GROUPS.map((group) => (
+            <li
+              key={group.actionClass}
+              className="flex flex-wrap items-center justify-between gap-3 p-3"
+            >
+              <span className="grid min-w-0">
+                <span className="text-sm font-medium">{group.name}</span>
+                <span className="text-xs text-muted-foreground">{group.detail}</span>
+              </span>
+              <RuleSelect
+                label={`${group.name} rule`}
+                value={rules[group.actionClass]}
+                onChange={(value) => void setMode(group.actionClass, value)}
+              />
             </li>
-          )
-        })}
-      </ul>
-    </fieldset>
+          ))}
+        </ul>
+      </section>
+      {servers.length === 0 ? (
+        <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+          No MCP servers connected yet.{" "}
+          <Link
+            to="/settings/mcp"
+            className="font-medium text-foreground underline underline-offset-4"
+          >
+            Connect one in Settings
+          </Link>
+          .
+        </p>
+      ) : (
+        <fieldset className="grid gap-3">
+          <legend className="sr-only">MCP servers this bot may use</legend>
+          <p className="text-sm text-muted-foreground">Turn on the MCP servers this bot may use.</p>
+          <ul className="divide-y rounded-xl border">
+            {servers.map((server) => {
+              const enabled = bot.mcpServerIds.includes(server.id)
+              const actionClass = `mcp:${server.name}`
+
+              return (
+                <li key={server.id} className="grid gap-3 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <label className="flex min-w-0 cursor-pointer items-center gap-3">
+                      <input
+                        type="checkbox"
+                        aria-label={`Let this bot use ${server.name}`}
+                        className="size-4 accent-primary"
+                        checked={enabled}
+                        onChange={(event) => toggle(server.id, event.target.checked)}
+                      />
+                      <span className="grid min-w-0">
+                        <span className="truncate text-sm font-medium">{server.name}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {enabled
+                            ? `${server.tools.filter((tool) => !bot.toolsOff.includes(mcpToolKey(server.id, tool.name))).length} of ${server.toolCount} tools on`
+                            : `${server.toolCount} tools`}
+                        </span>
+                      </span>
+                    </label>
+                    {enabled ? (
+                      <RuleSelect
+                        label={`${server.name} rule`}
+                        value={rules[actionClass]}
+                        onChange={(value) => void setMode(actionClass, value)}
+                      />
+                    ) : null}
+                  </div>
+                  {enabled && server.tools.length > 0 ? (
+                    <details className="group ml-7">
+                      <summary className="cursor-pointer text-xs text-muted-foreground select-none hover:text-foreground">
+                        Choose tools
+                      </summary>
+                      <ul className="mt-2 grid gap-1.5">
+                        {server.tools.map((tool) => {
+                          const on = !bot.toolsOff.includes(mcpToolKey(server.id, tool.name))
+
+                          return (
+                            <li key={tool.name}>
+                              <label className="flex cursor-pointer items-start gap-2.5 rounded-md px-1 py-1 hover:bg-muted/50">
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Allow ${tool.name}`}
+                                  className="mt-0.5 size-3.5 accent-primary"
+                                  checked={on}
+                                  onChange={(event) =>
+                                    void actions.setBotTool({
+                                      botId: bot.id,
+                                      serverId: server.id,
+                                      toolName: tool.name,
+                                      enabled: event.target.checked,
+                                    })
+                                  }
+                                />
+                                <span className="grid min-w-0">
+                                  <code className="truncate text-xs">{tool.name}</code>
+                                  {tool.description ? (
+                                    <span className="line-clamp-2 text-xs text-muted-foreground">
+                                      {tool.description}
+                                    </span>
+                                  ) : null}
+                                </span>
+                              </label>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </details>
+                  ) : null}
+                </li>
+              )
+            })}
+          </ul>
+        </fieldset>
+      )}
+    </div>
   )
 }

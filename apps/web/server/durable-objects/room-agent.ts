@@ -1,4 +1,5 @@
 import { botAgentName, parseRoomAgentName } from "@kriyabot/auth/access"
+import { roomNotice } from "@kriyabot/notify/push-messages"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import {
   type Room,
@@ -103,6 +104,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
     const bots = await hub.listBots()
     const members = room.botIds.flatMap((id) => bots.find((bot) => bot.id === id) ?? [])
     const queue = firstSpeakers(text, members)
+    const replies: { name: string; text: string }[] = []
 
     for (let turns = 0; turns < MAX_BOT_TURNS && queue.length > 0; turns++) {
       const next = queue.shift()
@@ -114,6 +116,8 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
       if (reply === null) continue
 
+      replies.push({ name: bot.name, text: reply })
+
       // A hand-off: members the reply @mentions answer next, once each per round.
       for (const id of mentionedIn(reply, members)) {
         if (id !== bot.id && !queue.includes(id)) queue.push(id)
@@ -121,6 +125,11 @@ export class RoomAgent extends Agent<Env, RoomState> {
     }
 
     this.publish(null)
+
+    // Nobody had the room open: one push for the whole round.
+    if (replies.length > 0 && [...this.getConnections()].length === 0) {
+      await hub.notify(roomNotice(room, replies)).catch(() => undefined)
+    }
   }
 
   /** One member's turn: show it what it has not seen, log its reply. Null when it could not answer. */
@@ -130,8 +139,6 @@ export class RoomAgent extends Agent<Env, RoomState> {
     members: readonly Bot[],
     bot: Bot,
   ): Promise<string | null> {
-    this.publish({ botId: bot.id, name: bot.name })
-
     const log = this.log()
     const turnText = roomTurnText({
       room: room.name,
@@ -142,6 +149,11 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
     try {
       const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(userId, bot.id))
+      const threadId = await agent.roomThread({ id: room.id, name: room.name })
+
+      // The room page watches this chat to stream the reply and show its approval cards.
+      this.publish({ botId: bot.id, name: bot.name, threadId })
+
       const reply = await agent.roomMessage(
         { id: room.id, name: room.name },
         turnText,

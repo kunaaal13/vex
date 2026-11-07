@@ -54,7 +54,8 @@ export type RoomMessage = z.infer<typeof RoomMessage>
 /** A RoomAgent's live state: the recent log and who is answering now. */
 export const RoomState = z.object({
   messages: z.array(RoomMessage),
-  working: z.object({ botId: BotId, name: z.string() }).nullable(),
+  /** Who is answering, and the chat on its bot the answer is written in (to watch it live). */
+  working: z.object({ botId: BotId, name: z.string(), threadId: z.int().positive() }).nullable(),
 })
 
 export type RoomState = z.infer<typeof RoomState>

@@ -397,8 +397,9 @@ A room is one chat shared by the user and several of their bots.
 
 - **Roster:** the UserHub's `rooms` and `room_members` tables (`position` is the speaking order). The browser gets them from `listRooms`.
 - **Log:** each room has a `RoomAgent` (`userId:roomId`) with a `messages` table. Its agents SDK state carries the last 200 messages and who is answering; the room page reads it live.
-- **A round:** a user message goes to the members it @mentions, or else to every member in order. Each member answers in turn: the RoomAgent calls `BotAgent.roomMessage`, which runs a background turn in that bot's "Room · <name>" chat (mapped by `room_threads`) with the room messages the bot has not seen (`unseenBy`). A reply that @mentions another member hands that member the next turn. A round stops after `MAX_BOT_TURNS` replies, so bots cannot loop.
-- **Limits:** room turns are background turns, so writes and other asks are blocked; the user asks the bot in its own chat for changes. Replies arrive whole (no streaming in the room).
+- **A round:** a user message goes to the members it @mentions, or else to every member in order. Each member answers in turn: the RoomAgent gets the bot's "Room · <name>" chat (`BotAgent.roomThread`, mapped by `room_threads`), publishes it in `working`, then calls `BotAgent.roomMessage`, which runs a normal (interactive) turn there with the room messages the bot has not seen (`unseenBy`). A reply that @mentions another member hands that member the next turn. A round stops after `MAX_BOT_TURNS` replies, so bots cannot loop.
+- **Live turn:** the room page subscribes to the working member's room chat (`useBotThread`), so the reply streams in, tool calls show, and approval cards are answered in the room. The finished reply then joins the room log.
+- **Push:** when a round ends and nobody has the room open, one `roomNotice` push names who replied and links to the room.
 
 ## 10. Sandbox lifecycle and recovery
 

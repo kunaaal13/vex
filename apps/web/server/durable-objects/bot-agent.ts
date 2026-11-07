@@ -490,6 +490,8 @@ export class BotAgent extends Agent<Env> {
     quiet?: (reply: string) => boolean
     /** Bots deep, when another bot asked. */
     hops?: number
+    /** Someone can answer approval cards (a room): asks open cards instead of being blocked. */
+    interactive?: boolean
   }): Promise<string | null> {
     const { threadId, clientId, label } = input
 
@@ -506,7 +508,7 @@ export class BotAgent extends Agent<Env> {
     })
     this.publishThreads()
 
-    await this.runTurn(threadId, turnId, true, input.hops ?? 0)
+    await this.runTurn(threadId, turnId, !input.interactive, input.hops ?? 0)
 
     const reply = threadMessages(this.ctx.storage, threadId)
       .filter((message) => message.turnId === turnId && message.role === "assistant")
@@ -665,16 +667,8 @@ export class BotAgent extends Agent<Env> {
     })
   }
 
-  /**
-   * A room's turn for this bot (DO RPC from its RoomAgent): `text` is what the room said since this
-   * bot last spoke. Runs as a background turn in the room's chat here and returns the reply; null
-   * when that chat is busy or this message already ran.
-   */
-  async roomMessage(
-    room: { id: number; name: string },
-    text: string,
-    clientId: string,
-  ): Promise<string | null> {
+  /** The chat this bot answers a room in ("Room · <name>"), made on first use and renamed with the room. */
+  roomThread(room: { id: number; name: string }): number {
     const title = `Room · ${room.name}`
     const [mapped] = this.sql<{ thread_id: number }>`
       SELECT thread_id FROM room_threads WHERE room_id = ${room.id}`
@@ -693,13 +687,29 @@ export class BotAgent extends Agent<Env> {
       this.publishThreads()
     }
 
+    return threadId
+  }
+
+  /**
+   * A room's turn for this bot (DO RPC from its RoomAgent): `text` is what the room said since this
+   * bot last spoke. Runs in the room's chat here as a normal turn, so asks open approval cards the
+   * room page shows, and returns the reply; null when that chat is busy or this message already ran.
+   */
+  async roomMessage(
+    room: { id: number; name: string },
+    text: string,
+    clientId: string,
+  ): Promise<string | null> {
+    const threadId = this.roomThread(room)
+
     return this.backgroundTurn({
       threadId,
       text,
       clientId,
-      label: title,
+      label: `Room · ${room.name}`,
       hops: 1,
-      // The room page shows the reply; no push.
+      interactive: true,
+      // The room sends its own push when the round ends.
       quiet: () => true,
     })
   }

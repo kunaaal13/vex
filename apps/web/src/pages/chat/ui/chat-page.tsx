@@ -17,10 +17,10 @@ import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Markdown } from "@/shared/ui/markdown"
 import { Textarea } from "@/shared/ui/textarea"
+import { ApprovalCardView, ThinkingBubble, ToolChip } from "@/shared/ui/timeline-items"
 
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ThreadList, ThreadPicker } from "./thread-list"
-import { ApprovalCardView, ThinkingBubble, ToolChip } from "./timeline-items"
 
 /** What the bot's face shows, read off the newest message. */
 function activityOf(last: ChatMessage | undefined): BotActivity {

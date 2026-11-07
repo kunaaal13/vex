@@ -18,6 +18,7 @@ import {
 import { Markdown } from "@/shared/ui/markdown"
 import { Textarea } from "@/shared/ui/textarea"
 
+import { LiveTurn } from "./live-turn"
 import { RoomForm } from "./room-form"
 
 /** A room: the shared chat between the user and its bots. */
@@ -130,7 +131,17 @@ function RoomChat({
                 bot={members.find((bot) => bot.id === message.botId) ?? null}
               />
             ))}
-            {working ? <Typing name={working.name} bot={workingBot ?? null} /> : null}
+            {working && workingBot && working.threadId ? (
+              <LiveTurn
+                key={`${working.botId}:${working.threadId}`}
+                userId={userId}
+                bot={workingBot}
+                name={working.name}
+                threadId={working.threadId}
+              />
+            ) : working ? (
+              <Typing name={working.name} bot={workingBot ?? null} />
+            ) : null}
             <div ref={bottom} />
           </div>
         </section>
@@ -164,7 +175,7 @@ function RoomChat({
             </Button>
           </div>
           <p className="text-center text-[11px] text-muted-foreground">
-            Bots in rooms can read and look things up; for changes, ask the bot in its own chat.
+            Bots ask before changing anything; answer their cards right here.
           </p>
         </form>
       </div>

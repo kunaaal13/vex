@@ -48,3 +48,19 @@ export function backgroundNotice(
     tag: `chat-${bot.id}-${source.threadId}`,
   }
 }
+
+/** A room round finished while nobody had the room open: who answered, and the first words. */
+export function roomNotice(
+  room: { id: number; name: string },
+  replies: readonly { name: string; text: string }[],
+): PushNotice {
+  const names = [...new Set(replies.map((reply) => reply.name))]
+  const first = replies[0]?.text.replaceAll(/\s+/g, " ").trim() ?? ""
+
+  return {
+    title: `${room.name} · ${names.join(", ")} replied`,
+    body: first.length > 160 ? `${first.slice(0, 159)}…` : first || "New replies.",
+    url: `/rooms/${room.id}`,
+    tag: `room-${room.id}`,
+  }
+}

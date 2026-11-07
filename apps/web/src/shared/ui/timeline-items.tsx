@@ -5,8 +5,8 @@ import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { cn } from "cn"
 import { Check, Loader2, ShieldQuestion, Wrench, X } from "lucide-react"
 
-import { Badge } from "@/shared/ui/badge"
-import { Button } from "@/shared/ui/button"
+import { Badge } from "./badge"
+import { Button } from "./button"
 
 /** Timeline items sit under the bot's text, past its 28px avatar and the 12px gap. */
 const INDENT = "ml-10"

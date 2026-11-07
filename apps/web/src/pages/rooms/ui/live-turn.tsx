@@ -1,0 +1,88 @@
+import type { Bot } from "@kriyabot/protocol/hub-socket"
+
+import { useBotThread } from "@/shared/api/bot-thread"
+import { BotAvatar } from "@/shared/ui/bot-avatar"
+import { Markdown } from "@/shared/ui/markdown"
+import { ApprovalCardView, ThinkingBubble, ToolChip } from "@/shared/ui/timeline-items"
+
+/**
+ * The member answering right now, live from its own room chat: the reply as it streams, its tool
+ * calls, and its approval cards, answered here. The finished reply then joins the room log.
+ */
+export function LiveTurn({
+  userId,
+  bot,
+  name,
+  threadId,
+}: {
+  userId: string
+  bot: Bot
+  name: string
+  threadId: number
+}) {
+  const { messages, cards, toolCalls, reasoning, answer, busy } = useBotThread(
+    userId,
+    bot.id,
+    threadId,
+  )
+  const turnId = Math.max(
+    0,
+    ...messages.map((message) => message.turnId),
+    ...toolCalls.map((call) => call.turnId),
+    ...cards.map((card) => card.turnId),
+  )
+
+  // Until the member's turn has started, its chat still shows the last one: wait for it.
+  const items = busy
+    ? [
+        ...messages
+          .filter((message) => message.turnId === turnId && message.role === "assistant")
+          .map((message) => ({
+            seq: message.firstSeq,
+            node: (
+              <div key={`m${message.firstSeq}`} className="ml-10 min-w-0">
+                <Markdown text={message.text} />
+                {message.status === "streaming" ? (
+                  <span className="inline-block h-4 w-1.5 animate-pulse rounded-sm bg-foreground/70 align-middle" />
+                ) : null}
+              </div>
+            ),
+          })),
+        ...toolCalls
+          .filter((call) => call.turnId === turnId)
+          .map((call) => ({
+            seq: call.firstSeq,
+            node: <ToolChip key={`t${call.callId}`} call={call} />,
+          })),
+        ...cards
+          .filter((card) => card.turnId === turnId)
+          .map((card) => ({
+            seq: card.openedSeq,
+            node: (
+              <ApprovalCardView
+                key={`c${card.id}`}
+                card={card}
+                onAnswer={(input) => void answer(input)}
+              />
+            ),
+          })),
+      ].toSorted((a, b) => a.seq - b.seq)
+    : []
+  const writing = messages.at(-1)?.turnId === turnId && messages.at(-1)?.status === "streaming"
+  const waiting = cards.some((card) => card.turnId === turnId && card.state === "open")
+
+  return (
+    <div className="grid gap-2">
+      <div className="flex items-center gap-3">
+        <BotAvatar avatar={bot.avatar} size={28} activity="thinking" />
+        <p className="text-xs font-medium text-muted-foreground">
+          {name}
+          {waiting ? " · waiting for you" : ""}
+        </p>
+      </div>
+      {items.map((item) => item.node)}
+      {busy && !writing && !waiting ? <ThinkingBubble reasoning={reasoning} /> : null}
+      {!busy ? <ThinkingBubble reasoning="" /> : null}
+    </div>
+  )
+}
