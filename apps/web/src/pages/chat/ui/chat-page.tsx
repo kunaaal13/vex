@@ -1,6 +1,7 @@
 import { attachmentSupport } from "@kriyabot/attachments/support"
 import type { ChatMessage } from "@kriyabot/chat/messages"
 import type { ToolCallView } from "@kriyabot/chat/tool-calls"
+import { withoutCliNotices } from "@kriyabot/engines/acp-events"
 import { engineById } from "@kriyabot/engines/catalog"
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
@@ -216,7 +217,10 @@ function BotMessage({ message, bot }: { message: ChatMessage; bot: Bot }) {
     <div className="flex gap-3">
       <BotAvatar avatar={bot.avatar} size={28} />
       <div className="min-w-0 flex-1 pt-1">
-        <Markdown text={message.text} streaming={message.status === "streaming"} />
+        <Markdown
+          text={withoutCliNotices(message.text)}
+          streaming={message.status === "streaming"}
+        />
         {message.status === "error" ? (
           <Badge variant="destructive" className="mt-2">
             Reply failed
