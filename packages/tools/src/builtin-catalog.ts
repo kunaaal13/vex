@@ -177,12 +177,19 @@ export const FILE_CREATE: ToolDef = {
  */
 export const PAGE_PUBLISH: ToolDef = {
   name: "page_publish",
-  description:
-    "Show the user a chart, table or small dashboard as a web page inside the chat, under this call. Pass one self-contained HTML document: inline its CSS, script and data. Scripts, styles and fonts may also load from https://cdn.jsdelivr.net (for example Chart.js or D3). The page cannot fetch URLs, load outside images, submit forms or open links. At most 500 KB. The chat shows it in a frame about 480 px tall, so lay it out to fit; the user can open it full size. Mention the page in your reply.",
+  description: [
+    "Show the user a chart, table or small dashboard as a web page inside your reply, under this call. Mention it in your reply.",
+    "Pass one self-contained HTML document: inline its CSS, script and data. Scripts, styles and fonts may also load from https://cdn.jsdelivr.net (Chart.js, D3). The page cannot fetch URLs, load outside images or submit forms; http(s) links open in a new tab. At most 500 KB.",
+    "Layout: the page sits straight on the chat background at reply width (about 720 px on desktop, 360 px on phones). Leave html, body and the outer element without a background, card, border, side padding or title banner: the reply already says what it is. Kriya adds an 8 px gutter. Use fluid widths. A box that needs its own background gets 16 px padding and var(--radius) corners. Give charts a fixed pixel height. Let content set the page height: no vh units, no height:100% on html or body.",
+    "Theme: Kriya puts its light and dark colours on :root and switches them with the chat, so use these variables, never fixed colours: --background, --foreground, --muted, --muted-foreground, --card, --border, --primary, --accent, --destructive, --warning, --success, --info, --code-background (each -foreground is the text on a fill of that colour; accent, destructive and warning have a pale -surface), --chart-1 to --chart-6 for series, --radius, --font-sans, --font-mono. Text, font and background are already set. For Chart.js, read the colours with getComputedStyle(document.documentElement).",
+  ].join(" "),
   inputSchema: {
     type: "object",
     properties: {
-      title: { type: "string", description: "Short title shown above the page, e.g. Q3 revenue" },
+      title: {
+        type: "string",
+        description: "Short name for the page, read by screen readers, e.g. Q3 revenue",
+      },
       html: { type: "string", description: "The whole HTML document, from <!doctype html> on" },
     },
     required: ["title", "html"],

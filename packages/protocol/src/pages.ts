@@ -22,3 +22,28 @@ export const PageRef = z.object({
 })
 
 export type PageRef = z.infer<typeof PageRef>
+
+/**
+ * Bumped whenever the frame the server wraps every page in (`framePage`) changes. Page URLs carry
+ * it (`?v=`), so browsers that cached a page under the old frame fetch it again.
+ */
+export const PAGE_FRAME_VERSION = 2
+
+/** The light or dark look the chat passes into a framed page. */
+export const PageAppearance = z.enum(["light", "dark"])
+
+export type PageAppearance = z.infer<typeof PageAppearance>
+
+/** What a framed page posts to the chat: its content height, or a link the user clicked. */
+export const PageFrameMessage = z.discriminatedUnion("kriya", [
+  z.object({ kriya: z.literal("size"), height: z.number().positive().finite() }),
+  z.object({ kriya: z.literal("link"), url: z.url({ protocol: /^https?$/ }) }),
+])
+
+export type PageFrameMessage = z.infer<typeof PageFrameMessage>
+
+/** What the chat posts to a framed page when the user switches between light and dark. */
+export interface PageThemeMessage {
+  kriya: "theme"
+  appearance: PageAppearance
+}

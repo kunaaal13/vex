@@ -1,5 +1,7 @@
 import { MAX_PAGE_BYTES, MAX_PAGE_TITLE } from "@kriyabot/protocol/pages"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { hasKey, isObject, isString } from "@kriyabot/shared/guards"
+import { parse } from "acorn"
 
 import { formatBytes } from "./kinds"
 
@@ -50,9 +52,43 @@ function cleanTitle(value: string): string {
     .slice(0, MAX_PAGE_TITLE)
 }
 
+/** Inline `<script>` blocks that hold JavaScript (no `src`, no JSON or template type). */
+const INLINE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi
+
+/** Script types the browser runs; anything else (JSON, templates) is data. */
+const isJavaScript = (attributes: string) => {
+  const type = /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attributes)?.[1]?.toLowerCase()
+
+  return !type || type === "module" || type.endsWith("javascript")
+}
+
+/**
+ * Why the page's inline script would not run, or null. A syntax error leaves a blank chart in the
+ * chat with nothing telling the bot, so it is refused here with the line and column to fix.
+ */
+function scriptError(html: string): string | null {
+  const scripts = [...html.matchAll(INLINE_SCRIPT)].filter(
+    ([, attributes = ""]) => !/\bsrc\s*=/i.test(attributes) && isJavaScript(attributes),
+  )
+
+  for (const [index, [, attributes = "", code = ""]] of scripts.entries()) {
+    try {
+      parse(code, {
+        ecmaVersion: "latest",
+        sourceType: /\btype\s*=\s*["']?module/i.test(attributes) ? "module" : "script",
+      })
+    } catch (cause) {
+      return `Inline script ${index + 1} of ${scripts.length} has a syntax error and would not run: ${errorMessage(cause, "unreadable")}. Line and column count from the start of that script. Fix it and publish again.`
+    }
+  }
+
+  return null
+}
+
 /**
  * A `page_publish` call's input → the page to store, or why it cannot be. The title is required
- * and cleaned; the HTML must be non-empty and at most `MAX_PAGE_BYTES` as UTF-8.
+ * and cleaned; the HTML must be non-empty, at most `MAX_PAGE_BYTES` as UTF-8, and its inline
+ * scripts must parse.
  */
 export function preparePage(input: unknown): { page: BotPage } | { error: string } {
   const title = cleanTitle(field(input, "title"))
@@ -70,6 +106,10 @@ export function preparePage(input: unknown): { page: BotPage } | { error: string
       error: `The page is ${formatBytes(bytes.byteLength)}; the limit is ${formatBytes(MAX_PAGE_BYTES)}. Load chart libraries from ${PAGE_CDN} instead of inlining them, and trim the data.`,
     }
   }
+
+  const broken = scriptError(html)
+
+  if (broken) return { error: broken }
 
   return { page: { title, bytes: bytes.slice().buffer } }
 }

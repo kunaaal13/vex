@@ -13,6 +13,7 @@
     "./sweep": "./src/sweep.ts",
     "./bot-files": "./src/bot-files.ts",
     "./pages": "./src/pages.ts",
+    "./page-frame": "./src/page-frame.ts",
     "./page-store": "./src/page-store.ts",
     "./cleanup": "./src/cleanup.ts"
   },
@@ -21,7 +22,8 @@
   },
   "dependencies": {
     "@kriyabot/protocol": "workspace:*",
-    "@kriyabot/shared": "workspace:*"
+    "@kriyabot/shared": "workspace:*",
+    "acorn": "8.19.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261106.1"
