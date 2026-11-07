@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { AttachmentRef, AttachmentRefs } from "./attachments"
 import { BotId } from "./hub-socket"
 
 /**
@@ -47,6 +48,8 @@ export const RoomMessage = z.object({
   text: z.string(),
   at: z.int(),
   failed: z.boolean(),
+  /** Files the user attached (bots' lines have none). */
+  attachments: z.array(AttachmentRef),
 })
 
 export type RoomMessage = z.infer<typeof RoomMessage>
@@ -60,9 +63,16 @@ export const RoomState = z.object({
 
 export type RoomState = z.infer<typeof RoomState>
 
-export const RoomSendInput = z.object({
-  text: z.string().trim().min(1).max(20_000),
-  clientId: z.string().min(1).max(100),
-})
+/** A user message: text, files, or both. */
+export const RoomSendInput = z
+  .object({
+    text: z.string().trim().max(20_000),
+    clientId: z.string().min(1).max(100),
+    attachments: AttachmentRefs.default([]),
+  })
+  .refine((input) => input.text.length > 0 || input.attachments.length > 0, {
+    message: "Write a message or attach a file",
+  })
 
-export type RoomSendInput = z.infer<typeof RoomSendInput>
+// What callers send: `attachments` may be left out.
+export type RoomSendInput = z.input<typeof RoomSendInput>

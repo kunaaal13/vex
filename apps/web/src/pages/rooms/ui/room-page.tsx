@@ -1,3 +1,4 @@
+import { ACCEPT } from "@kriyabot/attachments/kinds"
 import { engineById } from "@kriyabot/engines/catalog"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { Room, RoomMessage } from "@kriyabot/protocol/rooms"
@@ -5,6 +6,7 @@ import { useNavigate } from "@tanstack/react-router"
 import { Settings2 } from "lucide-react"
 import { type FormEvent, useMemo, useState } from "react"
 
+import { MessageAttachments, PendingFiles, useAttachments } from "@/features/attachments"
 import { useHub } from "@/shared/api/hub"
 import { useRoom } from "@/shared/api/room"
 import { readDraft, saveDraft } from "@/shared/lib/drafts"
@@ -63,6 +65,8 @@ function RoomChat({
   bots: Bot[]
 }) {
   const { state, error, send } = useRoom(userId, room.id)
+  // Members run different models; each reads what its model can and gets a note for the rest.
+  const files = useAttachments({ accept: ACCEPT })
   const draftKey = `room:${room.id}`
   const [draft, setDraftText] = useState(() => readDraft(draftKey))
   const setDraft = (text: string) => {
@@ -89,11 +93,13 @@ function RoomChat({
 
   async function submit() {
     const text = draft.trim()
+    const refs = files.refs
 
-    if (!text || working) return
+    if ((!text && refs.length === 0) || working || files.uploading) return
 
     setDraft("")
-    await send(text)
+    files.clear()
+    await send(text, refs)
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -102,7 +108,13 @@ function RoomChat({
   }
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col">
+    <main className="relative flex min-h-0 flex-1 flex-col" {...files.dropProps}>
+      <input {...files.inputProps} />
+      {files.dragging ? (
+        <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-brand/60 bg-background/80 text-md font-medium backdrop-blur-sm">
+          Drop files to attach them
+        </div>
+      ) : null}
       <header className="flex h-(--app-header-height) shrink-0 items-center gap-3 border-b border-app-surface-divider px-4">
         <RoomAvatar avatars={members.map((bot) => bot.avatar)} size={36} />
         <div className="grid min-w-0 flex-1">
@@ -178,7 +190,18 @@ function RoomChat({
             onSubmit={() => void submit()}
             label={`Message ${room.name}`}
             placeholder={`Message ${room.name}… (@ to ask one bot)`}
-            canSend={working === null && draft.trim().length > 0}
+            canSend={
+              working === null &&
+              (draft.trim().length > 0 || files.refs.length > 0) &&
+              !files.uploading
+            }
+            attach={{
+              onClick: files.openPicker,
+              disabled: false,
+              tooltip: "Attach files. Each bot reads what its model can.",
+            }}
+            onPaste={files.onPaste}
+            above={files.items.length > 0 || files.error ? <PendingFiles files={files} /> : null}
             mentions={mentions}
           />
         </form>
@@ -211,13 +234,16 @@ function RoomLine({
   if (message.botId === null) {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[80%] min-w-0 rounded-(--radius-user-message) bg-user-message px-3.5 py-2.5 squircle">
-          <Markdown
-            variant="user"
-            text={message.text}
-            mentions={mentions}
-            className="[overflow-wrap:anywhere]"
-          />
+        <div className="grid max-w-[80%] min-w-0 gap-1 rounded-(--radius-user-message) bg-user-message px-3.5 py-2.5 squircle">
+          <MessageAttachments attachments={message.attachments} />
+          {message.text ? (
+            <Markdown
+              variant="user"
+              text={message.text}
+              mentions={mentions}
+              className="[overflow-wrap:anywhere]"
+            />
+          ) : null}
         </div>
       </div>
     )

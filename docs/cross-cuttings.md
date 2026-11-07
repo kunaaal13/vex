@@ -22,10 +22,8 @@ Small follow-ups deferred while building, each judged easy to add later. When on
 
 ## Attachments
 
-7. **Room attachments.** Rooms take text only. Adding files means `RoomSendInput.attachments`, a column on the RoomAgent's `messages`, and passing refs through `unseenBy` → `BotAgent.roomMessage` → `backgroundTurn`'s `user_msg`. Where: `@kriyabot/protocol/rooms`, RoomAgent, BotAgent.
-8. **Orphaned uploads.** Files uploaded but never sent, and files of deleted chats or bots, stay in R2. Add a lifecycle rule or a sweep of `u/<userId>/attachments/` against the BotAgents' refs. Where: R2 bucket config, UserHub.
-9. **Video audio track.** Video reaches API engines only as a note. Extracting the audio for Whisper needs a decoder the Worker does not have; revisit with Cloudflare Media Transformations or the sandbox's ffmpeg. Where: `@kriyabot/attachments/load`.
-10. **Earlier files after a sandbox restart.** CLI turns write only the current message's files; files from earlier messages are gone if the container restarted. Rewrite the thread's recent attachments when a session is not resumed. Where: BotAgent `runCliTurn`, Sandbox.
+7. **Video audio track.** Video reaches API engines only as a note. Extracting the audio for Whisper needs a decoder the Worker does not have; revisit with Cloudflare Media Transformations or the sandbox's ffmpeg. Where: `@kriyabot/attachments/load`.
+8. **Earlier files after a sandbox restart.** CLI turns write only the current message's files; files from earlier messages are gone if the container restarted. Rewrite the thread's recent attachments when a session is not resumed. Where: BotAgent `runCliTurn`, Sandbox.
 
 ## Local-dev caveats (not code)
 

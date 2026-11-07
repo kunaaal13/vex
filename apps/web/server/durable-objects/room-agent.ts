@@ -1,5 +1,9 @@
+import { headAttachment } from "@kriyabot/attachments/store"
 import { botAgentName, parseRoomAgentName } from "@kriyabot/auth/access"
+import { applyMigrations } from "@kriyabot/database/durable-migrations"
+import { ROOM_AGENT_MIGRATIONS } from "@kriyabot/database/room-agent"
 import { roomNotice } from "@kriyabot/notify/push-messages"
+import { type AttachmentRef, AttachmentRefs } from "@kriyabot/protocol/attachments"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import {
   type Room,
@@ -13,6 +17,7 @@ import {
   MAX_BOT_TURNS,
   mentionedIn,
   roomTurnText,
+  unseenAttachments,
   unseenBy,
 } from "@kriyabot/rooms/room-turns"
 import { errorMessage } from "@kriyabot/shared/errors"
@@ -26,9 +31,17 @@ const MessageRow = z.object({
   text: z.string(),
   at: z.int(),
   failed: z.union([z.literal(0), z.literal(1)]),
+  attachments: z.string().nullable(),
 })
 
 type MessageRow = z.infer<typeof MessageRow>
+
+/** A `messages.attachments` cell → its refs (none when empty or unreadable). */
+function storedRefs(cell: string | null): AttachmentRef[] {
+  if (!cell) return []
+
+  return AttachmentRefs.safeParse(JSON.parse(cell)).data ?? []
+}
 
 const toMessage = (row: MessageRow): RoomMessage => ({
   id: row.id,
@@ -37,6 +50,7 @@ const toMessage = (row: MessageRow): RoomMessage => ({
   text: row.text,
   at: row.at,
   failed: row.failed === 1,
+  attachments: storedRefs(row.attachments),
 })
 
 /**
@@ -48,15 +62,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
   override initialState: RoomState = { messages: [], working: null }
 
   override onStart(): void {
-    this.sql`CREATE TABLE IF NOT EXISTS messages (
-      id INTEGER PRIMARY KEY,
-      bot_id INTEGER,
-      name TEXT NOT NULL,
-      text TEXT NOT NULL,
-      at INTEGER NOT NULL,
-      failed INTEGER NOT NULL DEFAULT 0
-    )`
-    this.sql`CREATE TABLE IF NOT EXISTS client_ids (client_id TEXT PRIMARY KEY)`
+    applyMigrations(this.ctx.storage, ROOM_AGENT_MIGRATIONS)
 
     // A restart ends the round that was running: its bot's reply is lost.
     if (this.state.working) {
@@ -75,10 +81,20 @@ export class RoomAgent extends Agent<Env, RoomState> {
       .map((message) => ({ name: message.name, text: message.text }))
   }
 
-  /** Posts the user's message and starts the round of replies. A repeated `clientId` is a no-op. */
+  /** Every file id this room's messages refer to (DO RPC for the UserHub's upload sweep). */
+  attachmentIds(): string[] {
+    return this.log().flatMap((message) => message.attachments.map((ref) => ref.id))
+  }
+
+  /**
+   * Posts the user's message and starts the round of replies. A repeated `clientId` is a no-op.
+   * Attached files must be in the owner's bucket; their name, type and size come from R2.
+   */
   @callable()
-  send(input: RoomSendInput): void {
-    const { text, clientId } = RoomSendInput.parse(input)
+  async send(input: RoomSendInput): Promise<void> {
+    const { text, clientId, attachments: claimed } = RoomSendInput.parse(input)
+    // Before any check: awaiting R2 lets other calls in, so the checks below run after it.
+    const attachments = await this.storedAttachments(claimed)
 
     if (this.state.working) throw new Error(`${this.state.working.name} is still answering`)
 
@@ -87,7 +103,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
     if (seen) return
 
     this.sql`INSERT INTO client_ids (client_id) VALUES (${clientId})`
-    this.add(null, "User", text, false)
+    this.add(null, "User", text, false, attachments)
     this.ctx.waitUntil(
       this.round(text).catch((cause: unknown) => {
         console.error("room round failed", cause)
@@ -95,6 +111,24 @@ export class RoomAgent extends Agent<Env, RoomState> {
         this.publish(null)
       }),
     )
+  }
+
+  /** The owner's stored copy of each file; a file that is not in their bucket fails the send. */
+  private async storedAttachments(refs: readonly AttachmentRef[]): Promise<AttachmentRef[]> {
+    if (refs.length === 0) return []
+
+    const owner = parseRoomAgentName(this.name)
+
+    if (!owner) throw new Error("This room cannot take files")
+
+    const stored = await Promise.all(
+      refs.map((ref) => headAttachment(this.env.BLOBS, owner.userId, ref.id)),
+    )
+    const missing = refs.find((_, index) => !stored[index])
+
+    if (missing) throw new Error(`${missing.name} is no longer uploaded. Attach it again.`)
+
+    return stored.filter((ref) => ref !== null)
   }
 
   /** Every member the message names (or all of them) answers in turn; @mentions hand over. */
@@ -147,11 +181,12 @@ export class RoomAgent extends Agent<Env, RoomState> {
     bot: Bot,
   ): Promise<string | null> {
     const log = this.log()
+    const unseen = unseenBy(log, bot.id)
     const turnText = roomTurnText({
       room: room.name,
       members: members.map((member) => member.name),
       bot: bot.name,
-      unseen: unseenBy(log, bot.id),
+      unseen,
     })
 
     try {
@@ -165,6 +200,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
         { id: room.id, name: room.name },
         turnText,
         `room:${room.id}:${log.at(-1)?.id ?? 0}:${bot.id}`,
+        unseenAttachments(unseen),
       )
 
       if (reply === null) {
@@ -183,9 +219,17 @@ export class RoomAgent extends Agent<Env, RoomState> {
     }
   }
 
-  private add(botId: number | null, name: string, text: string, failed: boolean): void {
-    this.sql`INSERT INTO messages (bot_id, name, text, at, failed)
-      VALUES (${botId}, ${name}, ${text}, ${Date.now()}, ${failed ? 1 : 0})`
+  private add(
+    botId: number | null,
+    name: string,
+    text: string,
+    failed: boolean,
+    attachments: readonly AttachmentRef[] = [],
+  ): void {
+    const files = attachments.length > 0 ? JSON.stringify(attachments) : null
+
+    this.sql`INSERT INTO messages (bot_id, name, text, at, failed, attachments)
+      VALUES (${botId}, ${name}, ${text}, ${Date.now()}, ${failed ? 1 : 0}, ${files})`
     this.publish(this.state.working)
   }
 

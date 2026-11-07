@@ -1,0 +1,19 @@
+import type { Migrations } from "./durable-migrations"
+
+/**
+ * RoomAgent SQLite (one per room). The first two entries are `IF NOT EXISTS` because rooms
+ * created before this list existed already have those tables. Append-only; see `applyMigrations`.
+ */
+export const ROOM_AGENT_MIGRATIONS: Migrations = [
+  `CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY,
+    bot_id INTEGER,
+    name TEXT NOT NULL,
+    text TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    failed INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE TABLE IF NOT EXISTS client_ids (client_id TEXT PRIMARY KEY)`,
+  // JSON AttachmentRef[] for user messages with files; the bytes live in R2.
+  `ALTER TABLE messages ADD COLUMN attachments TEXT`,
+]

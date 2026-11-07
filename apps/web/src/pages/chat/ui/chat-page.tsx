@@ -13,12 +13,7 @@ import { cn } from "cn"
 import { ArrowUpRight, MessageSquareText, Settings2 } from "lucide-react"
 import { type FormEvent, type ReactNode, useCallback, useState } from "react"
 
-import {
-  AttachmentChip,
-  type Attachments,
-  MessageAttachments,
-  useAttachments,
-} from "@/features/attachments"
+import { MessageAttachments, PendingFiles, useAttachments } from "@/features/attachments"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
 import { useHub } from "@/shared/api/hub"
@@ -132,44 +127,6 @@ function BotModelPicker({ bot }: { bot: Bot }) {
       onChange={onChange}
       loadModels={loadModels}
     />
-  )
-}
-
-/** Files picked for the next message: a chip each (upload state, remove, retry), and any error. */
-function PendingFiles({ files }: { files: Attachments }) {
-  return (
-    <div className="grid gap-1.5">
-      {files.items.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5">
-          {files.items.map((item) => (
-            <AttachmentChip
-              key={item.key}
-              name={item.name}
-              size={item.size}
-              mime={item.mime}
-              previewUrl={item.previewUrl}
-              status={item.status}
-              progress={item.progress}
-              error={item.error}
-              onRemove={() => files.remove(item.key)}
-              onRetry={() => files.retry(item.key)}
-            />
-          ))}
-        </div>
-      ) : null}
-      {files.error ? (
-        <p role="alert" className="flex items-center gap-2 text-xs text-destructive">
-          {files.error}
-          <button
-            type="button"
-            className="cursor-pointer text-muted-foreground underline underline-offset-2 hover:text-foreground"
-            onClick={files.dismissError}
-          >
-            Dismiss
-          </button>
-        </p>
-      ) : null}
-    </div>
   )
 }
 

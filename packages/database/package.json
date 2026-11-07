@@ -8,7 +8,8 @@
     "./d1/templates": "./src/d1/templates.ts",
     "./durable-migrations": "./src/durable-migrations.ts",
     "./user-hub": "./src/user-hub.ts",
-    "./bot-agent": "./src/bot-agent.ts"
+    "./bot-agent": "./src/bot-agent.ts",
+    "./room-agent": "./src/room-agent.ts"
   },
   "scripts": {
     "migrations:generate": "drizzle-kit generate",

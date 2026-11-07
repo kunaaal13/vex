@@ -597,6 +597,8 @@ export class BotAgent extends Agent<Env> {
     interactive?: boolean
     /** Work another bot or a room is waiting on: stopped if it goes quiet, then tried once more. */
     watched?: boolean
+    /** Files that came with the message (a room's), already checked against R2. */
+    attachments?: readonly AttachmentRef[]
   }): Promise<string | null> {
     const { threadId, clientId, label } = input
 
@@ -610,6 +612,7 @@ export class BotAgent extends Agent<Env> {
       type: "user_msg",
       text: input.text.slice(0, MAX_MESSAGE_LENGTH),
       clientId,
+      ...(input.attachments?.length ? { attachments: [...input.attachments] } : {}),
     })
     this.publishThreads()
 
@@ -815,18 +818,22 @@ export class BotAgent extends Agent<Env> {
    * A room's turn for this bot (DO RPC from its RoomAgent): `text` is what the room said since this
    * bot last spoke. Runs in the room's chat here as a normal turn, so asks open approval cards the
    * room page shows, and returns the reply; null when that chat is busy or this message already ran.
+   * `attachments` are the room's files this bot has not seen; each is checked against R2 again.
    */
   async roomMessage(
     room: { id: number; name: string },
     text: string,
     clientId: string,
+    attachments: readonly AttachmentRef[] = [],
   ): Promise<string | null> {
+    const files = await this.storedAttachments(attachments)
     const threadId = this.roomThread(room)
 
     return this.backgroundTurn({
       threadId,
       text,
       clientId,
+      attachments: files,
       label: `Room · ${room.name}`,
       hops: 1,
       interactive: true,
@@ -993,6 +1000,15 @@ export class BotAgent extends Agent<Env> {
     this.ctx.waitUntil(this.runTurn(threadId, turnId))
 
     return { turnId }
+  }
+
+  /** Every file id this bot's chats and queue refer to (DO RPC for the UserHub's upload sweep). */
+  attachmentIds(): string[] {
+    const rows = this.sql<{ attachments: string }>`
+      SELECT attachments FROM messages WHERE attachments IS NOT NULL
+      UNION ALL SELECT attachments FROM queued WHERE attachments IS NOT NULL`
+
+    return rows.flatMap((row) => queuedAttachments(row.attachments).map((ref) => ref.id))
   }
 
   /**

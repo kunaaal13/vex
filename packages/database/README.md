@@ -9,6 +9,7 @@ Every table Kriyabot stores: the global D1 database, and each Durable Object's o
 | `@kriyabot/database/d1/templates`       | `botTemplates` (Drizzle): templates published for everyone on the instance, one row per creator and bot; `BotTemplateRow`                                                                                                                                                                                                        | schema    |
 | `@kriyabot/database/user-hub`           | `USER_HUB_MIGRATIONS` (`bots` with `avatar` and `starter_prompts`, `api_keys`, `bot_mcp_servers`, `bot_mcp_tools_off`, `model_lists`, `push_subs`, `skills`, `bot_skills`, `rooms`, `room_members`), `SkillRow`, `toSkill`, `ApiKeyRow`, `RoomRow`, `toBot(row, mcpServerIds, toolsOff, skillIds)` (incl. `runner_id`), `BotRow` | schema    |
 | `@kriyabot/database/bot-agent`          | `BOT_AGENT_MIGRATIONS` (`threads`, `turns`, `events`, `messages`, `rules`, `cards`, `memory`, `routines`, `room_threads`, `screenshots`, `queued`, `usage_limits`, `routine_runs`, `thread_seen`), row schemas (incl. `RoutineRow`), `TURN_OUTCOMES`                                                                             | schema    |
+| `@kriyabot/database/room-agent`         | `ROOM_AGENT_MIGRATIONS` (`messages` with `attachments`, `client_ids`)                                                                                                                                                                                                                                                            | schema    |
 | `@kriyabot/database/durable-migrations` | `applyMigrations(storage, migrations)` for a DO's `onStart`                                                                                                                                                                                                                                                                      | effectful |
 
 ## D1
@@ -23,5 +24,5 @@ Every table Kriyabot stores: the global D1 database, and each Durable Object's o
 - Each DO's schema is an append-only list of DDL strings. A migration's version is its position in the list, recorded in `schema_migrations`. Change a schema by appending an entry.
 - Columns are `snake_case`, and row schemas mirror them exactly. Map rows to camelCase protocol types at the edge (for example `EventRow` to `EventRecord`).
 - `events.payload` holds a JSON `LogEvent`. `messages` is a projection rebuilt from `events`.
-- `messages.attachments` and `queued.attachments` hold JSON `AttachmentRef[]` (`@kriyabot/protocol/attachments`) for user messages with files; the bytes live in R2.
+- `messages.attachments` (BotAgent and RoomAgent) and `queued.attachments` hold JSON `AttachmentRef[]` (`@kriyabot/protocol/attachments`) for user messages with files; the bytes live in R2.
 - Design context: `docs/architecture.md` §2, §3.

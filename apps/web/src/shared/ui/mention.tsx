@@ -31,7 +31,9 @@ export function MentionPill({ bot, className }: { bot: Mentionable; className?: 
       <span className="mr-1 inline-grid size-4 -translate-y-px place-items-center align-middle">
         <BotAvatar avatar={bot.avatar} size={16} />
       </span>
-      @{bot.name}
+      {/* The "@" stays in the text for copying and screen readers, not on screen. */}
+      <span className="sr-only">@</span>
+      {bot.name}
     </span>
   )
 }

@@ -1,3 +1,4 @@
+import { deleteOrphanUploads } from "@kriyabot/attachments/cleanup"
 import { botAgentName, roomAgentName } from "@kriyabot/auth/access"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import {
@@ -99,6 +100,9 @@ import { deriveUserKey } from "@kriyabot/vault/user-key"
 import { Agent, callable, getAgentByName } from "agents"
 
 /** One per user (instance name = userId). Owns the bots roster. */
+/** The daily upload sweep: 04:17 UTC, off the hour so it never lines up with other work. */
+const UPLOAD_SWEEP_CRON = "17 4 * * *"
+
 /** How old a saved model list may get before it is refreshed in the background. */
 const MODEL_LIST_TTL_MS = 6 * 60 * 60_000
 
@@ -118,12 +122,48 @@ export class UserHub extends Agent<Env> {
     applyMigrations(this.ctx.storage, USER_HUB_MIGRATIONS)
     this.seedSkills()
     this.ctx.waitUntil(this.resealOld())
+    this.ctx.waitUntil(this.scheduleUploadSweep())
 
     // MCP OAuth lands on /agents/user-hub/<userId>/callback, then back to Settings.
     this.mcp.configureOAuthCallback({
       successRedirect: `${this.env.BETTER_AUTH_URL}/settings/mcp`,
       errorRedirect: `${this.env.BETTER_AUTH_URL}/settings/mcp?error=sign-in`,
     })
+  }
+
+  // ── Uploads ───────────────────────────────────────────────────────────
+
+  /** Once a day, at a quiet hour: delete uploads nothing refers to (see `sweepUploads`). */
+  private async scheduleUploadSweep(): Promise<void> {
+    const planned = this.getSchedules().some((task) => task.callback === "sweepUploads")
+
+    if (!planned) await this.schedule(UPLOAD_SWEEP_CRON, "sweepUploads")
+  }
+
+  /**
+   * Deletes this user's uploads older than a day that no chat, queue or room names: files never
+   * sent, and files of deleted bots and rooms. Every bot and room is asked first; if any of them
+   * does not answer, the sweep throws and deletes nothing.
+   */
+  async sweepUploads(): Promise<void> {
+    const ids = await Promise.all([
+      ...this.listBots().map(async (bot) =>
+        (await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, bot.id))).attachmentIds(),
+      ),
+      ...this.listRooms().map(async (room) =>
+        (
+          await getAgentByName(this.env.ROOM_AGENT, roomAgentName(this.name, room.id))
+        ).attachmentIds(),
+      ),
+    ])
+    const removed = await deleteOrphanUploads(
+      this.env.BLOBS,
+      this.name,
+      new Set(ids.flat()),
+      Date.now(),
+    )
+
+    if (removed > 0) console.log("deleted unreferenced uploads", { count: removed })
   }
 
   // ── Sandbox ───────────────────────────────────────────────────────────

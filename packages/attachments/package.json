@@ -9,7 +9,9 @@
     "./store": "./src/store.ts",
     "./transcribe": "./src/transcribe.ts",
     "./load": "./src/load.ts",
-    "./support": "./src/support.ts"
+    "./support": "./src/support.ts",
+    "./sweep": "./src/sweep.ts",
+    "./cleanup": "./src/cleanup.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"
