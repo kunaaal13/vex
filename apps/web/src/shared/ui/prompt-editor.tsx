@@ -361,14 +361,16 @@ export function PromptEditor({
   const reported = useRef(value)
   const field = useRef<HTMLDivElement>(null)
   const editorRef = useRef<LexicalEditor>(null)
-  const [initialConfig] = useState(() => ({
+  // Read only when the editor mounts. Built every render, not kept in state, so a hot reload
+  // (which remounts the editor through EDITOR_RELOAD_KEY) registers the reloaded TagNode class.
+  const initialConfig = {
     namespace: "prompt",
     nodes: [TagNode],
     onError: (error: Error) => {
       throw error
     },
     editorState: () => $setPlainText(value, known),
-  }))
+  }
 
   // The parent's `value` goes into the editor only when it changed from outside (sent, voice,
   // starter prompts), never as an echo of what was typed.
