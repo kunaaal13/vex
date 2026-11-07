@@ -1,5 +1,5 @@
 import { cn } from "cn"
-import { Download, ExternalLink, Maximize, RotateCw, Scan, X, ZoomIn, ZoomOut } from "lucide-react"
+import { Download, ExternalLink, Maximize, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react"
 import {
   type PointerEvent,
   type ReactNode,
