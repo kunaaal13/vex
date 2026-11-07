@@ -51,7 +51,8 @@ function CommandDialog({
     <Dialog {...props}>
       <DialogContent
         className={cn(
-          "squircle top-[20vh] max-h-105 translate-y-0 gap-0 overflow-hidden rounded-2xl bg-background p-0 sm:max-w-xl",
+          // A column, so a list inside can take the leftover height and scroll there.
+          "squircle top-[20vh] flex max-h-105 translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl bg-background p-0 sm:max-w-xl",
           className,
         )}
         showCloseButton={showCloseButton}

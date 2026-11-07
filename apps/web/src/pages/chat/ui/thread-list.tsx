@@ -2,18 +2,7 @@ import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
-import {
-  CalendarClock,
-  Check,
-  ChevronsUpDown,
-  type LucideIcon,
-  MessageSquarePlus,
-  Pencil,
-  Plug,
-  SquarePen,
-  Trash2,
-  UsersRound,
-} from "lucide-react"
+import { Check, ChevronsUpDown, MessageSquarePlus, Pencil, SquarePen, Trash2 } from "lucide-react"
 import { type MouseEvent, useEffect, useState } from "react"
 
 import type { BotThreads } from "@/shared/api/bot-threads"
@@ -51,14 +40,8 @@ function ago(at: number, now: number): string {
 
 const titleOf = (thread: ThreadSummary) => thread.title ?? "New chat"
 
-/** Chats Kriyabot opens itself, named "<Kind> · <name>": a glyph and a tag instead of the prefix. */
+/** Chats Kriyabot opens itself, named "<Kind> · <name>": a tag instead of the prefix. */
 type ChatKind = "MCP" | "Room" | "Routine"
-
-const KIND_ICON: Record<ChatKind, LucideIcon> = {
-  MCP: Plug,
-  Room: UsersRound,
-  Routine: CalendarClock,
-}
 
 const KIND_PREFIX = /^(MCP|Room|Routine) · (.+)$/
 
@@ -146,6 +129,7 @@ export function ChatSwitcher({
         <ChevronsUpDown className="size-3 shrink-0 opacity-60" aria-hidden="true" />
       </Button>
       <CommandDialog
+        className="max-h-[min(34rem,72svh)]"
         open={open}
         onOpenChange={setOpen}
         title={`${bot.name}'s chats`}
@@ -248,8 +232,8 @@ function ChatList({
   const groups = groupByAge(chats.threads ?? [], now)
 
   return (
-    <Command>
-      <div className="relative">
+    <Command className="min-h-0 flex-1">
+      <div className="relative shrink-0">
         <CommandInput placeholder={`Search ${bot.name}'s chats…`} className="pr-28" />
         <Button
           variant="ghost"
@@ -261,13 +245,12 @@ function ChatList({
           New chat
         </Button>
       </div>
-      <CommandList className="max-h-[min(28rem,60svh)]">
+      <CommandList className="max-h-none min-h-0 flex-1">
         <CommandEmpty>No chat matches.</CommandEmpty>
         {groups.map((group) => (
           <CommandGroup key={group.title} heading={group.title}>
             {group.threads.map((thread) => {
               const { kind, title } = describeThread(titleOf(thread))
-              const KindIcon = kind ? KIND_ICON[kind] : null
               const current = thread.id === currentId
               const unread = attention.has(thread.id) && !current
 
@@ -276,15 +259,9 @@ function ChatList({
                   key={thread.id}
                   value={`${titleOf(thread)} ${thread.id}`}
                   onSelect={() => void open(thread.id)}
-                  className="group h-9 gap-2.5"
+                  className="group h-9 gap-2.5 px-3"
                   data-current={current}
                 >
-                  <span className="grid size-4 shrink-0 place-items-center" aria-hidden="true">
-                    {KindIcon ? <KindIcon className="size-3.5 text-muted-foreground" /> : null}
-                    {!KindIcon && unread ? (
-                      <span className="size-1.5 rounded-full bg-info" />
-                    ) : null}
-                  </span>
                   <span className={cn("min-w-0 flex-1 truncate", current && "font-medium")}>
                     {title}
                   </span>
@@ -294,38 +271,48 @@ function ChatList({
                     </span>
                   ) : null}
                   {unread ? <span className="sr-only">New</span> : null}
-                  <span className="flex shrink-0 items-center gap-1.5 text-2xs text-muted-foreground tabular-nums group-hover:hidden group-data-[selected=true]:hidden">
-                    {ago(thread.lastAt, now)}
-                    {current ? (
-                      <Check className="size-3.5 text-foreground" aria-label="Open now" />
+                  {/* A fixed right column, so every row's time and check line up; actions
+                      take its place on hover instead of pushing the row around. */}
+                  <span className="relative flex w-14 shrink-0 items-center justify-end gap-1.5">
+                    {unread ? (
+                      <span className="size-1.5 rounded-full bg-info group-hover:invisible group-data-[selected=true]:invisible" />
                     ) : null}
-                  </span>
-                  <span className="hidden items-center gap-0.5 group-hover:flex group-data-[selected=true]:flex">
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={`Rename ${titleOf(thread)}`}
-                      onPointerDown={stop}
-                      onClick={(event) => {
-                        stop(event)
-                        void rename(thread)
-                      }}
+                    <span className="text-2xs text-muted-foreground tabular-nums group-hover:invisible group-data-[selected=true]:invisible">
+                      {ago(thread.lastAt, now)}
+                    </span>
+                    <span
+                      className="grid size-3.5 place-items-center group-hover:invisible group-data-[selected=true]:invisible"
+                      aria-hidden={!current}
                     >
-                      <Pencil aria-hidden="true" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      className="hover:text-destructive"
-                      aria-label={`Delete ${titleOf(thread)}`}
-                      onPointerDown={stop}
-                      onClick={(event) => {
-                        stop(event)
-                        void remove(thread)
-                      }}
-                    >
-                      <Trash2 aria-hidden="true" />
-                    </Button>
+                      {current ? <Check className="size-3.5" aria-label="Open now" /> : null}
+                    </span>
+                    <span className="absolute inset-y-0 right-0 hidden items-center gap-0.5 group-hover:flex group-data-[selected=true]:flex">
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`Rename ${titleOf(thread)}`}
+                        onPointerDown={stop}
+                        onClick={(event) => {
+                          stop(event)
+                          void rename(thread)
+                        }}
+                      >
+                        <Pencil aria-hidden="true" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        className="hover:text-destructive"
+                        aria-label={`Delete ${titleOf(thread)}`}
+                        onPointerDown={stop}
+                        onClick={(event) => {
+                          stop(event)
+                          void remove(thread)
+                        }}
+                      >
+                        <Trash2 aria-hidden="true" />
+                      </Button>
+                    </span>
                   </span>
                 </CommandItem>
               )
