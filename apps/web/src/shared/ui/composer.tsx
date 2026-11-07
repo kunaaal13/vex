@@ -14,7 +14,7 @@ import {
   useState,
 } from "react"
 
-import { durationLabel, useVoiceRecorder, type VoiceState } from "@/shared/lib/voice-recorder"
+import { useVoiceRecorder, type VoiceState } from "@/shared/lib/voice-recorder"
 
 import { Button } from "./button"
 import { type BeamPhase, HandoffBeam } from "./handoff-beam"
@@ -140,25 +140,7 @@ export function Composer({
     if (canSend) onSubmit()
   }
 
-  const editor = recording ? (
-    <div className="flex h-8 min-w-0 items-center gap-2 px-2 text-md text-muted-foreground">
-      {transcribing ? (
-        <>
-          <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-          Transcribing…
-        </>
-      ) : (
-        <>
-          <span className="relative flex size-2" aria-hidden="true">
-            <span className="absolute inset-0 animate-ping rounded-full bg-destructive/60 motion-reduce:hidden" />
-            <span className="relative size-2 rounded-full bg-destructive" />
-          </span>
-          Listening
-          <span className="tabular-nums">{durationLabel(voice.seconds)}</span>
-        </>
-      )}
-    </div>
-  ) : (
+  const editor = (
     <textarea
       ref={field}
       value={value}
