@@ -45,6 +45,7 @@ export function rehypeRestoreLiteralDollars() {
 }
 
 const INLINE_MATH_HINT_REGEX = /[\\^_=+\-*/<>()[\]{}]/
+
 const ALL_CAPS_DOLLAR_IDENTIFIER_REGEX = /^[A-Z][A-Z0-9_]{1,31}$/
 
 function isLineStart(value: string, index: number): boolean {
@@ -228,6 +229,7 @@ function findInlineMathClosingDollar(value: string, index: number): number {
 
 function protectLiteralDollarsInMarkdownLinks(value: string): string {
   let result = ""
+
   let cursor = 0
 
   while (cursor < value.length) {
@@ -295,6 +297,7 @@ function protectLiteralDollarsInMarkdownLinks(value: string): string {
 
 function findMarkdownBracketEnd(value: string, startIndex: number): number {
   let depth = 0
+
   let cursor = startIndex
 
   while (cursor < value.length) {
@@ -321,6 +324,7 @@ function findMarkdownBracketEnd(value: string, startIndex: number): number {
 
 function findMarkdownParenEnd(value: string, startIndex: number): number {
   let depth = 0
+
   let cursor = startIndex
 
   while (cursor < value.length) {
@@ -366,6 +370,7 @@ function findInlineMarkdownLinkEnd(value: string, index: number): number {
 /** Marks every dollar that is not a math delimiter, leaving code spans and fences alone. */
 export function protectLiteralMarkdownDollars(value: string): string {
   let result = ""
+
   let cursor = 0
 
   while (cursor < value.length) {

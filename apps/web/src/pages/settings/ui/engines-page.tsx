@@ -1,11 +1,13 @@
 import type { LoginPrompt } from "@kriyabot/engines/cli-login"
 import type { ApiKeyProvider, LoginEngineId } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
+import { useQuery } from "@tanstack/react-query"
 import { cn } from "cn"
 import { Box, Check, Copy, ExternalLink, Loader2 } from "lucide-react"
 import { type FormEvent, useState } from "react"
 
-import { useHub } from "@/shared/api/hub"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
 import { useInterval } from "@/shared/hooks/use-interval"
 import { formText } from "@/shared/lib/form-data"
 import { EngineLogo, LogoTile } from "@/shared/ui/brand-logo"
@@ -61,7 +63,6 @@ export function EnginesPage() {
   return (
     <>
       <SettingsHeader
-        karta="Help me choose what my bots run on"
         title="Engines"
         description="Run bots on your own subscriptions. Each engine's CLI runs in your private sandbox and signs in with its vendor's own login; Kriya never sees your password."
       />
@@ -76,9 +77,14 @@ export function EnginesPage() {
 }
 
 function EngineLoginCard({ engine }: { engine: EngineCard }) {
-  const { state, actions } = useHub()
+  const { userId, actions } = useHubActions()
+
+  const keys = useQuery(hubQueries.apiKeys(userId))
+
   const [login, setLogin] = useState<Login>({ kind: "idle" })
-  const signedIn = state.apiKeys?.some((key) => key.provider === engine.provider) ?? false
+
+  const signedIn = keys.data?.some((key) => key.provider === engine.provider) ?? false
+
   const waiting = login.kind === "waiting"
 
   // While the user signs in, ask the hub every few seconds how it stands. For a device code this
@@ -131,7 +137,9 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
   const active = login.kind === "waiting" || login.kind === "submitting"
 
   const starting = login.kind === "starting"
+
   const actionLabel = signedIn ? "Sign in again" : `Sign in with ${engine.plan}`
+
   const showNotes = active || login.kind === "done" || login.kind === "failed"
 
   return (
@@ -164,6 +172,11 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
           </Button>
         )}
       </div>
+      {keys.error ? (
+        <p role="alert" className="px-4 pb-4 text-sm text-destructive">
+          {errorMessage(keys.error, "Could not load sign-in status.")}
+        </p>
+      ) : null}
       {showNotes ? (
         <div className="grid gap-4 border-t border-border bg-secondary/40 p-4">
           {active && login.prompt.kind === "device" ? (
@@ -324,7 +337,8 @@ function PasteCodeSteps({
 }
 
 function SandboxCard() {
-  const { actions } = useHub()
+  const { actions } = useHubActions()
+
   const [status, setStatus] = useState<SandboxStatus>({ kind: "idle" })
 
   async function onCheck() {

@@ -7,6 +7,7 @@ import { useCallback, useState } from "react"
 /** One room, live: its recent log and who is answering, from the RoomAgent's state. */
 export function useRoom(userId: string, roomId: number) {
   const [state, setState] = useState<RoomState | null>(null)
+
   const [error, setError] = useState<string | null>(null)
 
   const room = useAgent<RoomState>({

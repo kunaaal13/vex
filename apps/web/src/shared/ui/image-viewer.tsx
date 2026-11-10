@@ -14,7 +14,9 @@ import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./dialog"
 
 const MIN_SCALE = 0.05
+
 const MAX_SCALE = 8
+
 const STEP = 1.25
 
 /** Where the image sits: `scale` 1 is actual pixels; `x`/`y` offset its centre from the stage's. */
@@ -94,8 +96,11 @@ export function ImageViewer({
 
 function Stage({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
   const stage = useRef<HTMLDivElement>(null)
+
   const drag = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null)
+
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null)
+
   const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0, rotation: 0, fit: true })
 
   /** The scale that fits the (rotated) image inside the stage, never above actual size. */
@@ -105,7 +110,9 @@ function Stage({ src, alt, onClose }: { src: string; alt: string; onClose: () =>
     if (!box || !natural) return 1
 
     const sideways = rotation % 180 !== 0
+
     const width = sideways ? natural.height : natural.width
+
     const height = sideways ? natural.width : natural.height
 
     return clamp(Math.min((box.width - 32) / width, (box.height - 32) / height, 1))
@@ -126,6 +133,7 @@ function Stage({ src, alt, onClose }: { src: string; alt: string; onClose: () =>
   function zoomTo(scale: number, px = 0, py = 0) {
     setView((current) => {
       const next = clamp(scale)
+
       const ratio = next / current.scale
 
       return {
@@ -237,8 +245,11 @@ function Stage({ src, alt, onClose }: { src: string; alt: string; onClose: () =>
           }}
           onLoad={(event) => {
             const image = event.currentTarget
+
             const size = { width: image.naturalWidth, height: image.naturalHeight }
+
             const box = stage.current?.getBoundingClientRect()
+
             const scale = box
               ? clamp(
                   Math.min((box.width * 0.92) / size.width, (box.height * 0.82) / size.height, 1),

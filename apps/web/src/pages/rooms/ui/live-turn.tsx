@@ -30,7 +30,9 @@ export function LiveTurn({
     bot.id,
     threadId,
   )
+
   const firstOpenCard = cards.find((card) => card.state === "open")
+
   const turnId = Math.max(
     0,
     ...messages.map((message) => message.turnId),
@@ -101,7 +103,9 @@ export function LiveTurn({
           })),
       ].toSorted((a, b) => a.seq - b.seq)
     : []
+
   const writing = messages.at(-1)?.turnId === turnId && messages.at(-1)?.status === "streaming"
+
   const waiting = cards.some((card) => card.turnId === turnId && card.state === "open")
 
   return (

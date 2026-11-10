@@ -1,49 +1,42 @@
+import { errorMessage } from "@kriyabot/shared/errors"
+import { useSelector } from "@tanstack/react-form"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { Loader2 } from "lucide-react"
-import { type FormEvent, useState } from "react"
+import { useState } from "react"
+import { z } from "zod"
 
 import { authClient } from "@/shared/auth/auth-client"
-import { formText } from "@/shared/lib/form-data"
+import { useAppForm } from "@/shared/hooks/use-app-form"
 import { AuthLayout } from "@/shared/ui/auth-layout"
 import { Button } from "@/shared/ui/button"
-import { Input } from "@/shared/ui/input"
-import { Label } from "@/shared/ui/label"
 
 export function SignInPage({ redirectTo }: { redirectTo: string | undefined }) {
   const navigate = useNavigate()
+
   const [error, setError] = useState<string | null>(null)
-  const [pending, setPending] = useState(false)
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  const form = useAppForm({
+    defaultValues: { email: "", password: "" },
+    onSubmit: async ({ value, formApi }) => {
+      setError(null)
+      const { error: failure } = await authClient.signIn.email(value)
 
-    const form = new FormData(event.currentTarget)
+      if (failure) throw new Error(failure.message ?? "Could not sign in")
 
-    setPending(true)
-    setError(null)
+      formApi.reset()
 
-    const { error: failure } = await authClient.signIn.email({
-      email: formText(form, "email"),
-      password: formText(form, "password"),
-    })
+      // MCP authorization continues outside the app's routes.
+      if (redirectTo?.startsWith("/oauth/")) {
+        window.location.assign(redirectTo)
 
-    setPending(false)
+        return
+      }
 
-    if (failure) {
-      setError(failure.message ?? "Could not sign in")
+      await navigate({ to: redirectTo ?? "/" })
+    },
+  })
 
-      return
-    }
-
-    // An MCP app's sign-in continues on the Worker's /oauth page, outside the app's routes.
-    if (redirectTo?.startsWith("/oauth/")) {
-      window.location.assign(redirectTo)
-
-      return
-    }
-
-    await navigate({ to: redirectTo ?? "/" })
-  }
+  const pending = useSelector(form.store, (state) => state.isSubmitting)
 
   return (
     <AuthLayout
@@ -58,28 +51,40 @@ export function SignInPage({ redirectTo }: { redirectTo: string | undefined }) {
         </>
       }
     >
-      <form className="grid gap-4" onSubmit={(event) => void onSubmit(event)}>
-        <div className="grid gap-2">
-          <Label htmlFor="email">Email</Label>
-          <Input
-            id="email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            placeholder="you@example.com"
-            required
-          />
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="password">Password</Label>
-          <Input
-            id="password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-          />
-        </div>
+      <form
+        className="grid gap-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void form
+            .handleSubmit()
+            .catch((cause: unknown) =>
+              setError(errorMessage(cause, "Could not sign in. Try again.")),
+            )
+        }}
+      >
+        <form.AppField name="email" validators={{ onBlur: z.email() }}>
+          {(field) => (
+            <field.TextField
+              label="Email"
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              required
+              readOnly={pending}
+            />
+          )}
+        </form.AppField>
+        <form.AppField name="password">
+          {(field) => (
+            <field.TextField
+              label="Password"
+              type="password"
+              autoComplete="current-password"
+              required
+              readOnly={pending}
+            />
+          )}
+        </form.AppField>
         {error ? (
           <p
             className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"

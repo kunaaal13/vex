@@ -1,6 +1,8 @@
+import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 
-import { useHub } from "@/shared/api/hub"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
 import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 
 import { RoomForm } from "./room-form"
@@ -8,9 +10,13 @@ import { RoomForm } from "./room-form"
 /** Create a room: name it and pick the bots that share it. */
 export function NewRoomPage() {
   const navigate = useNavigate()
-  const { state, actions } = useHub()
+
+  const { userId, actions } = useHubActions()
+
+  const bots = useQuery(hubQueries.bots(userId))
+
   // Karta sets things up; it does not join rooms.
-  const memberBots = state.bots?.filter((bot) => bot.kind === "bot") ?? []
+  const memberBots = bots.data?.filter((bot) => bot.kind === "bot") ?? []
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">

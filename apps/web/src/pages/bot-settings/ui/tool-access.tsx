@@ -1,5 +1,7 @@
 import { RuleMode } from "@kriyabot/protocol/bot-socket"
 import { type Bot, mcpToolKey } from "@kriyabot/protocol/hub-socket"
+import { errorMessage } from "@kriyabot/shared/errors"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useAgent } from "agents/react"
 import { cn } from "cn"
@@ -15,9 +17,12 @@ import {
   PanelsTopLeft,
   Search,
 } from "lucide-react"
-import { useCallback, useEffect, useState } from "react"
+import { useState } from "react"
 
-import { useHub } from "@/shared/api/hub"
+import { botKeys } from "@/shared/api/bot-queries"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { ServiceLogo } from "@/shared/ui/brand-logo"
 import { ExpandableText } from "@/shared/ui/expandable-text"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
@@ -122,8 +127,11 @@ function ServerTools({
   onToggle: (name: string, on: boolean) => void
 }) {
   const [open, setOpen] = useState(false)
+
   const [query, setQuery] = useState("")
+
   const needle = query.trim().toLowerCase()
+
   const shown = needle
     ? tools.filter(
         (tool) =>
@@ -131,6 +139,7 @@ function ServerTools({
           (tool.description ?? "").toLowerCase().includes(needle),
       )
     : tools
+
   const onCount = tools.filter((tool) => isOn(tool.name)).length
 
   return (
@@ -206,37 +215,74 @@ function ServerTools({
 
 /** How this bot's built-in tools are gated, which connected MCP servers it may use, and their rules. */
 export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
-  const { state, actions } = useHub()
-  const [rules, setRules] = useState<Rules>({})
+  const { actions } = useHubActions()
+
+  const serverList = useQuery(hubQueries.mcpServers(userId))
+
   const agent = useAgent({ agent: "bot-agent", name: `${userId}:${bot.id}` })
-  const servers = state.mcpServers ?? []
 
-  const loadRules = useCallback(async () => {
-    setRules(await agent.call<Rules>("listRules"))
-  }, [agent])
+  const queryClient = useQueryClient()
 
-  useEffect(() => {
-    void agent.ready.then(loadRules)
-  }, [agent, loadRules])
+  const queryKey = botKeys.resource(userId, bot.id, "rules")
+
+  const ruleList = useQuery({
+    queryKey,
+    queryFn: async () => {
+      await agent.ready
+
+      return agent.call<Rules>("listRules")
+    },
+  })
+
+  const assignment = useActionMutation({
+    mutationFn: (serverIds: string[]) => actions.setBotServers(bot.id, serverIds),
+    successMessage: "Servers updated",
+    errorMessage: "Could not update servers",
+  })
+
+  const toolChange = useActionMutation({
+    mutationFn: actions.setBotTool,
+    successMessage: "Tool updated",
+    errorMessage: "Could not update tool",
+  })
+
+  const ruleChange = useActionMutation({
+    mutationFn: async ({ actionClass, mode }: { actionClass: string; mode: RuleMode | null }) => {
+      await agent.ready
+      await agent.call("setRule", [{ actionClass, mode }])
+      await queryClient.invalidateQueries({ queryKey })
+    },
+    successMessage: "Rule updated",
+    errorMessage: "Could not update rule",
+  })
+
+  const rules = ruleList.data ?? {}
+
+  const servers = serverList.data ?? []
 
   function toggle(serverId: string, on: boolean) {
     const next = on
       ? [...bot.mcpServerIds, serverId]
       : bot.mcpServerIds.filter((id) => id !== serverId)
 
-    void actions.setBotServers(bot.id, next)
+    assignment.mutate(next)
   }
 
-  async function setMode(actionClass: string, value: string) {
+  function setMode(actionClass: string, value: string) {
     const parsed = RuleMode.safeParse(value)
+
     const mode = parsed.success ? parsed.data : null
 
-    await agent.call("setRule", [{ actionClass, mode }])
-    await loadRules()
+    ruleChange.mutate({ actionClass, mode })
   }
 
   return (
     <>
+      {ruleList.error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {errorMessage(ruleList.error, "Could not load rules.")}
+        </p>
+      ) : null}
       <SettingsSection title="Built-in tools">
         <SettingsCard>
           {BUILTIN_GROUPS.map((group) => {
@@ -252,7 +298,7 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
                   <RuleSelect
                     label={`${group.name} rule`}
                     value={rules[group.actionClass]}
-                    onChange={(value) => void setMode(group.actionClass, value)}
+                    onChange={(value) => setMode(group.actionClass, value)}
                   />
                 }
               />
@@ -290,9 +336,13 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
           <SettingsCard>
             {servers.map((server) => {
               const enabled = bot.mcpServerIds.includes(server.id)
+
               const actionClass = `mcp:${server.name}`
+
               const isOn = (name: string) => !bot.toolsOff.includes(mcpToolKey(server.id, name))
+
               const toolsOn = server.tools.filter((tool) => isOn(tool.name)).length
+
               const summary = enabled
                 ? `${toolsOn} of ${server.toolCount} tools on`
                 : `${server.toolCount} tools · off for this bot`
@@ -309,12 +359,13 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
                         <RuleSelect
                           label={`${server.name} rule`}
                           value={rules[actionClass]}
-                          onChange={(value) => void setMode(actionClass, value)}
+                          onChange={(value) => setMode(actionClass, value)}
                         />
                       ) : null}
                       <Switch
                         aria-label={`Let this bot use ${server.name}`}
                         checked={enabled}
+                        disabled={assignment.isPending}
                         onCheckedChange={(checked) => toggle(server.id, checked)}
                       />
                     </>
@@ -325,7 +376,7 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
                       tools={server.tools}
                       isOn={isOn}
                       onToggle={(toolName, on) =>
-                        void actions.setBotTool({
+                        toolChange.mutate({
                           botId: bot.id,
                           serverId: server.id,
                           toolName,

@@ -87,6 +87,7 @@ export async function runBuiltin(
 
     case "memory_write": {
       const path = stringArg(input, "path")
+
       const content = stringArg(input, "content")
 
       if (!path || !isMemoryPath(path))
@@ -115,7 +116,9 @@ export async function runBuiltin(
       if (!isNonEmptyString(text?.trim())) return { ok: false, output: "text is required" }
 
       const current = readMemory(storage, MEMORY_FILE)?.body.trimEnd() ?? ""
+
       const line = noteLine(text, now, stringArg(input, "until"))
+
       const saved = saveMemory(storage, MEMORY_FILE, current ? `${current}\n${line}` : line, now)
 
       return { ok: true, output: `Noted in ${MEMORY_FILE}: ${line}${archivedNote(saved.archived)}` }
@@ -123,7 +126,9 @@ export async function runBuiltin(
 
     case "memory_forget": {
       const match = stringArg(input, "match") ?? ""
+
       const current = readMemory(storage, MEMORY_FILE)?.body ?? ""
+
       const struck = strikeEntry(current, match, now)
 
       if (!struck.hit)

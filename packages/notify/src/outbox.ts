@@ -20,6 +20,7 @@ export function enqueueNotice(
     if (existing.length > 0) return false
 
     const suppressed = watching && notice.kind !== "test"
+
     const decision = decisionFor(suppressed, endpoints.length)
 
     storage.sql.exec(
@@ -110,6 +111,7 @@ export function finishNotice(
   now: number,
 ): void {
   const retry = outcome === "failed" && delivery.attempt < DELIVERY_ATTEMPTS
+
   const status = retry ? "pending" : outcome
 
   storage.sql.exec(

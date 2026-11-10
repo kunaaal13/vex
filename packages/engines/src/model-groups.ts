@@ -30,7 +30,9 @@ export function groupModels(models: readonly ModelInfo[]): ModelGroup[] {
 
   for (const model of models) {
     const match = LEVELED.exec(model.id)
+
     const id = match?.[1] ?? model.id
+
     const group = groups.get(id) ?? {
       id,
       label: match ? model.label.replace(LEVEL_SUFFIX, "") : model.label,

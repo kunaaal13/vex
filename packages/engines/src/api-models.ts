@@ -45,6 +45,7 @@ const isWorkersModelId = (model: string): model is CloudflareLanguageModelId => 
 /** The AI SDK model for one call (a turn or a one-off like a chat title). */
 export function modelFor(profile: EngineProfile, deps: EngineDeps, request: ModelChoice) {
   const ai = createAI({ binding: deps.ai, ...(deps.gatewayId ? { id: deps.gatewayId } : {}) })
+
   const metadata = request.metadata ? { metadata: request.metadata } : {}
 
   if (profile.keyProvider === null) {

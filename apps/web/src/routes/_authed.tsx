@@ -2,9 +2,10 @@ import { createFileRoute, redirect } from "@tanstack/react-router"
 
 import { AppShell } from "@/app/layout/app-shell"
 import { HubProvider } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
 import { getSessionUser } from "@/shared/auth/session.functions"
 import { AlertProvider } from "@/shared/ui/alert"
-import { ToastProvider, ToastViewport } from "@/shared/ui/toast"
+import { ToastViewport } from "@/shared/ui/toast"
 
 /**
  * Every signed-in page lives under this layout. Client-rendered: its pages hold live WebSockets
@@ -19,16 +20,15 @@ export const Route = createFileRoute("/_authed")({
 
     return { user }
   },
+  loader: ({ context }) => context.queryClient.query(hubQueries.bots(context.user.id)),
   component: function AuthedLayout() {
     const { user } = Route.useRouteContext()
 
     return (
-      <HubProvider userId={user.id}>
+      <HubProvider key={user.id} userId={user.id}>
         <AlertProvider>
-          <ToastProvider>
-            <AppShell user={user} />
-            <ToastViewport />
-          </ToastProvider>
+          <AppShell user={user} />
+          <ToastViewport />
         </AlertProvider>
       </HubProvider>
     )

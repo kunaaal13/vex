@@ -1,13 +1,17 @@
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { CreatedWebhook, Webhook, WebhookDelivery } from "@kriyabot/protocol/triggers"
+import { CreateWebhookInput } from "@kriyabot/protocol/triggers"
 import { errorMessage } from "@kriyabot/shared/errors"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useAgent } from "agents/react"
 import { cn } from "cn"
 import { Check, Copy, Loader2, Plus, ShieldCheck, Webhook as WebhookIcon } from "lucide-react"
-import { type FormEvent, useCallback, useEffect, useState } from "react"
+import { useState } from "react"
 
-import { formText } from "@/shared/lib/form-data"
+import { botQueries } from "@/shared/api/bot-queries"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useAlert } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
@@ -20,10 +24,8 @@ import {
 } from "@/shared/ui/dialog"
 import { Empty, EmptyDescription } from "@/shared/ui/empty"
 import { ExpandableText } from "@/shared/ui/expandable-text"
-import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { Switch } from "@/shared/ui/switch"
-import { Textarea } from "@/shared/ui/textarea"
 
 /** A webhook's full URL, from the path the bot returns once. */
 const fullUrl = (path: string) => `${window.location.origin}${path}`
@@ -31,19 +33,35 @@ const fullUrl = (path: string) => `${window.location.origin}${path}`
 /** A bot's webhooks: secret URLs that start a turn in their own chat when something POSTs to them. */
 export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
   const alert = useAlert()
+
   const agent = useAgent({ agent: "bot-agent", name: `${userId}:${bot.id}` })
-  const [hooks, setHooks] = useState<Webhook[] | null>(null)
+
+  const queryClient = useQueryClient()
+
+  const query = botQueries.webhooks(userId, bot.id)
+
+  const list = useQuery(query)
+
   const [creating, setCreating] = useState(false)
+
   const [shown, setShown] = useState<CreatedWebhook | null>(null)
-  const [error, setError] = useState<string | null>(null)
 
-  const reload = useCallback(async () => {
-    setHooks(await agent.call<Webhook[]>("listWebhooks"))
-  }, [agent])
+  const reload = () => queryClient.invalidateQueries({ queryKey: query.queryKey })
 
-  useEffect(() => {
-    void agent.ready.then(() => agent.call<Webhook[]>("listWebhooks")).then(setHooks)
-  }, [agent])
+  const command = useActionMutation({
+    mutationFn: async (run: () => Promise<void>) => {
+      await agent.ready
+      await run()
+      await reload()
+    },
+    loadingMessage: "Updating webhook…",
+    successMessage: "Webhook updated",
+    errorMessage: "Could not update webhook",
+  })
+
+  const hooks = list.data ?? null
+
+  const error = list.error ? errorMessage(list.error, "Could not load webhooks. Try again.") : null
 
   async function onRotate(hook: Webhook) {
     const rotate = await alert.confirm({
@@ -54,11 +72,11 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
 
     if (!rotate) return
 
-    try {
-      setShown(await agent.call<CreatedWebhook>("rotateWebhook", [{ id: hook.id }]))
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not rotate"))
-    }
+    command.mutate(async () => {
+      const created = await agent.call<CreatedWebhook>("rotateWebhook", [{ id: hook.id }])
+
+      setShown(created)
+    })
   }
 
   async function onSigning(hook: Webhook, signed: boolean) {
@@ -82,17 +100,13 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
 
     if (!change) return
 
-    try {
+    command.mutate(async () => {
       const result = await agent.call<CreatedWebhook>("setWebhookSigning", [
         { id: hook.id, signed },
       ])
 
       if (result.signingSecret) setShown(result)
-
-      await reload()
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not change signing"))
-    }
+    })
   }
 
   async function onDelete(hook: Webhook) {
@@ -105,8 +119,9 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
 
     if (!remove) return
 
-    await agent.call("deleteWebhook", [{ id: hook.id }])
-    await reload()
+    command.mutate(async () => {
+      await agent.call("deleteWebhook", [{ id: hook.id }])
+    })
   }
 
   return (
@@ -159,14 +174,29 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
                 >
                   Open chat
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => void onRotate(hook)}>
+                <Button
+                  disabled={command.isPending}
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void onRotate(hook)}
+                >
                   New URL
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => void onSigning(hook, true)}>
+                <Button
+                  disabled={command.isPending}
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void onSigning(hook, true)}
+                >
                   {hook.signed ? "New signing secret" : "Require signature"}
                 </Button>
                 {hook.signed ? (
-                  <Button size="sm" variant="ghost" onClick={() => void onSigning(hook, false)}>
+                  <Button
+                    disabled={command.isPending}
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void onSigning(hook, false)}
+                  >
                     Stop checking signatures
                   </Button>
                 ) : null}
@@ -174,6 +204,7 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
                   size="sm"
                   variant="ghost"
                   className="text-muted-foreground hover:text-destructive"
+                  disabled={command.isPending}
                   onClick={() => void onDelete(hook)}
                 >
                   Delete
@@ -196,6 +227,8 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
         open={creating}
         onClose={() => setCreating(false)}
         onCreate={async (input) => {
+          await agent.ready
+
           const created = await agent.call<CreatedWebhook>("createWebhook", [input])
 
           setCreating(false)
@@ -217,30 +250,26 @@ function CreateWebhookDialog({
   onClose: () => void
   onCreate: (input: { name: string; instruction: string; signed: boolean }) => Promise<void>
 }) {
-  const [busy, setBusy] = useState(false)
-  const [signed, setSigned] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const create = useActionMutation({
+    mutationFn: onCreate,
+    loadingMessage: "Creating webhook…",
+    successMessage: "Webhook created",
+    errorMessage: "Could not create webhook",
+  })
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  const busy = create.isPending
 
-    const form = new FormData(event.currentTarget)
-
-    setBusy(true)
-    setError(null)
-
-    try {
-      await onCreate({
-        name: formText(form, "name"),
-        instruction: formText(form, "instruction"),
-        signed,
+  const form = useAppForm({
+    defaultValues: { name: "", instruction: "", signed: false },
+    onSubmit: async ({ value, formApi }) => {
+      await create.mutateAsync({
+        ...value,
+        name: value.name.trim(),
+        instruction: value.instruction.trim(),
       })
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not create the webhook"))
-    } finally {
-      setBusy(false)
-    }
-  }
+      formApi.reset()
+    },
+  })
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
@@ -252,20 +281,40 @@ function CreateWebhookDialog({
             anything that needs your OK is skipped.
           </DialogDescription>
         </DialogHeader>
-        <form className="grid gap-4" onSubmit={(event) => void onSubmit(event)}>
+        <form
+          className="grid gap-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void form.handleSubmit().catch(() => undefined)
+          }}
+        >
+          <form.AppField name="name" validators={{ onBlur: CreateWebhookInput.shape.name }}>
+            {(field) => (
+              <field.TextField
+                label="Name"
+                maxLength={80}
+                placeholder="GitHub pushes"
+                required
+                readOnly={busy}
+              />
+            )}
+          </form.AppField>
           <div className="grid gap-2">
-            <Label htmlFor="hook-name">Name</Label>
-            <Input id="hook-name" name="name" maxLength={80} placeholder="GitHub pushes" required />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="hook-instruction">What should the bot do with a delivery?</Label>
-            <Textarea
-              id="hook-instruction"
+            <form.AppField
               name="instruction"
-              rows={4}
-              placeholder="Summarise the commits in one line each and flag anything that touches auth."
-              required
-            />
+              validators={{ onBlur: CreateWebhookInput.shape.instruction }}
+            >
+              {(field) => (
+                <field.Textarea
+                  label="What should the bot do with a delivery?"
+                  rows={4}
+                  maxLength={4000}
+                  placeholder="Summarise the commits in one line each and flag anything that touches auth."
+                  required
+                  readOnly={busy}
+                />
+              )}
+            </form.AppField>
             <p className="text-xs text-muted-foreground">
               Pull a field from a JSON delivery with{" "}
               <code className="rounded bg-muted px-1">{"{{payload.issue.title}}"}</code>. The bot
@@ -280,13 +329,18 @@ function CreateWebhookDialog({
                 Secret). Unsigned deliveries are turned away.
               </p>
             </div>
-            <Switch id="hook-signed" checked={signed} onCheckedChange={setSigned} />
+            <form.Field name="signed">
+              {(field) => (
+                <Switch
+                  id="hook-signed"
+                  checked={field.state.value}
+                  onCheckedChange={field.handleChange}
+                  onBlur={field.handleBlur}
+                  disabled={busy}
+                />
+              )}
+            </form.Field>
           </div>
-          {error ? (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          ) : null}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
@@ -358,6 +412,7 @@ function WebhookUrlDialog({
   onClose: () => void
 }) {
   const url = created?.path ? fullUrl(created.path) : null
+
   const signingSecret = created?.signingSecret ?? null
 
   return (
@@ -405,6 +460,7 @@ const DELIVERY_OUTCOME: Record<WebhookDelivery["outcome"], { label: string; dot:
 /** The newest delivery's outcome, and the recent ones on demand, each run linking to the chat. */
 function DeliveriesLog({ botId, hook }: { botId: Bot["id"]; hook: Webhook }) {
   const { deliveries } = hook
+
   const [last] = deliveries
 
   if (!last) return null

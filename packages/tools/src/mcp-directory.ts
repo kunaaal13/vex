@@ -203,13 +203,18 @@ export function registryEntries(response: unknown): McpDirectoryEntry[] {
 
   for (const item of servers) {
     const server = isObject(item) && hasKey(item, "server") ? item.server : null
+
     const meta = isObject(item) ? item["_meta"] : null
+
     const official =
       isObject(meta) && hasKey(meta, "io.modelcontextprotocol.registry/official")
         ? meta["io.modelcontextprotocol.registry/official"]
         : null
+
     const latest = isObject(official) && hasKey(official, "isLatest") && official.isLatest === true
+
     const name = text(server, "name")
+
     const url = isObject(server) && hasKey(server, "remotes") ? usableUrl(server.remotes) : null
 
     if (!latest || !name || !url || byName.has(name)) continue

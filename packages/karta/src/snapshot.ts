@@ -54,6 +54,7 @@ export function planEngine(
   model?: string,
 ): { engineId: string; model: string } {
   const asked = engine ? engineById(engine) : undefined
+
   const usual = usualEngine(bots)
 
   if (asked) {
@@ -82,8 +83,10 @@ const list = (items: readonly string[]) => (items.length > 0 ? items.join(", ") 
  */
 export function setupNote(setup: Setup): string {
   const usual = usualEngine(setup.bots)
+
   const bots = setup.bots.map((bot) => {
     const routines = setup.routines.get(bot.id) ?? []
+
     const running = routines.filter((routine) => !routine.paused).length
 
     const last = setup.lastActive.get(bot.id)
@@ -122,6 +125,7 @@ export function botText(bot: Bot, setup: Setup): string {
     const state = routine.paused
       ? `paused${routine.pausedReason ? `: ${routine.pausedReason}` : ""}`
       : "on"
+
     const last = routine.lastRunAt ? `, last ran ${new Date(routine.lastRunAt).toISOString()}` : ""
 
     return `  - ${routine.name} (${describeSchedule(routine.schedule)}, ${routine.timezone}; ${state}${last}): ${routine.prompt}`
@@ -178,17 +182,20 @@ export function diagnosisText(
     const state = routine.paused
       ? `PAUSED${routine.pausedReason ? ` (${routine.pausedReason})` : " by the user"}`
       : `on, next ${routine.nextAt ? when(routine.nextAt) : "not scheduled"} UTC`
+
     const runs = routine.runs
       .map((run) => `${when(run.at)} ${run.outcome}${run.note ? `: ${run.note}` : ""}`)
       .join("; ")
 
     return `- ${routine.name}: ${describeSchedule(routine.schedule)} ${routine.timezone}; ${state}. Recent runs: ${runs || "none"}`
   })
+
   const services = bot.mcpServerIds.map((id) => {
     const service = setup.services.find((candidate) => candidate.id === id)
 
     return service ? `${service.name}: ${service.state}` : `${id}: disconnected`
   })
+
   const runner = bot.runnerId ? runners.find((candidate) => candidate.id === bot.runnerId) : null
 
   return [

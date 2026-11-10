@@ -1,9 +1,10 @@
 import type { Person } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { useCallback, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
 
-import { useHub } from "@/shared/api/hub"
-import { useRunOnce } from "@/shared/hooks/use-run-once"
+import { useHubActions } from "@/shared/api/hub"
+import { hubKeys } from "@/shared/api/hub-keys"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 import {
   SettingsCard,
@@ -39,10 +40,13 @@ function PersonRow({
   onChange: (patch: { turnsPerMonth?: number | null; disabled?: boolean }) => void
 }) {
   const cap = person.turnsPerMonth === null ? "none" : String(person.turnsPerMonth)
+
   const options = CAPS.some((option) => option.value === cap)
     ? CAPS
     : [...CAPS, { value: cap, label: `${cap} turns a month` }]
+
   const usage = `${person.turns} turns · ${compact.format(person.inputTokens + person.outputTokens)} tokens this month`
+
   const over = person.turnsPerMonth !== null && person.turns >= person.turnsPerMonth
 
   return (
@@ -105,32 +109,22 @@ function PersonRow({
  * switch to turn someone off. Owner and admins only (the hub refuses anyone else).
  */
 export function PeoplePage({ userId }: { userId: string }) {
-  const { actions } = useHub()
-  const [people, setPeople] = useState<Person[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const { actions } = useHubActions()
 
-  const load = useCallback(async () => {
-    try {
-      setPeople(await actions.listPeople())
-      setError(null)
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not load people"))
-    }
-  }, [actions])
+  const list = useQuery({
+    queryKey: hubKeys.resource(userId, "people"),
+    queryFn: actions.listPeople,
+  })
 
-  useRunOnce(() => void load())
+  const update = useActionMutation({
+    mutationFn: actions.setPersonLimit,
+    successMessage: "Person updated",
+    errorMessage: "Could not update person",
+  })
 
-  async function change(
-    person: Person,
-    patch: { turnsPerMonth?: number | null; disabled?: boolean },
-  ) {
-    try {
-      await actions.setPersonLimit({ userId: person.id, ...patch })
-      await load()
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not save the change"))
-    }
-  }
+  const people = list.data ?? null
+
+  const error = list.error ? errorMessage(list.error, "Could not load people") : null
 
   return (
     <>
@@ -156,7 +150,7 @@ export function PeoplePage({ userId }: { userId: string }) {
               key={person.id}
               person={person}
               self={person.id === userId}
-              onChange={(patch) => void change(person, patch)}
+              onChange={(patch) => update.mutate({ userId: person.id, ...patch })}
             />
           ))}
         </SettingsCard>

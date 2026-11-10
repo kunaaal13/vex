@@ -97,8 +97,11 @@ export class RunnerConnection {
         Authorization: `Bearer ${this.config.userId}.${this.config.runnerId}.${this.config.secret}`,
       },
     })
+
     let openedAt = 0
+
     let heardAt = Date.now()
+
     let finished = false
 
     this.socket = socket
@@ -132,6 +135,7 @@ export class RunnerConnection {
     }
 
     const opening = setTimeout(() => retry("Could not reach Kriya"), OPEN_TIMEOUT_MS)
+
     const pinger = setInterval(() => {
       if (socket.readyState !== WebSocket.OPEN) return
 
@@ -164,6 +168,7 @@ export class RunnerConnection {
       heardAt = Date.now()
 
       const raw = isString(event.data) ? event.data : new TextDecoder().decode(event.data)
+
       let json: unknown
 
       try {

@@ -38,6 +38,7 @@ function durationAfterIn(text: string): number | null {
 
   for (const [, amount, unit] of tail.matchAll(/(\d+(?:\.\d+)?)\s*([a-z]+)/gi)) {
     const name = (unit ?? "").toLowerCase()
+
     const ms = UNIT_MS[name] ?? UNIT_MS[name.replace(/s$/, "")]
 
     if (!isUndefined(ms)) total += Number(amount) * ms

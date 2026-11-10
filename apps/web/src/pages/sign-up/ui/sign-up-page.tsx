@@ -1,44 +1,37 @@
+import { errorMessage } from "@kriyabot/shared/errors"
+import { useSelector } from "@tanstack/react-form"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { Loader2 } from "lucide-react"
-import { type FormEvent, useState } from "react"
+import { useState } from "react"
+import { z } from "zod"
 
 import { signUpWithInvite } from "@/shared/auth/auth-client"
-import { formText } from "@/shared/lib/form-data"
+import { useAppForm } from "@/shared/hooks/use-app-form"
 import { AuthLayout } from "@/shared/ui/auth-layout"
 import { Button } from "@/shared/ui/button"
-import { Input } from "@/shared/ui/input"
-import { Label } from "@/shared/ui/label"
 
 export function SignUpPage({ invite }: { invite: string | undefined }) {
   const navigate = useNavigate()
+
   const [error, setError] = useState<string | null>(null)
-  const [pending, setPending] = useState(false)
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  const form = useAppForm({
+    defaultValues: { name: "", email: "", password: "", inviteCode: invite ?? "" },
+    onSubmit: async ({ value, formApi }) => {
+      setError(null)
+      const { error: failure } = await signUpWithInvite({
+        ...value,
+        inviteCode: invite ?? value.inviteCode,
+      })
 
-    const form = new FormData(event.currentTarget)
+      if (failure) throw new Error(failure.message ?? "Could not create the account")
 
-    setPending(true)
-    setError(null)
+      formApi.reset()
+      await navigate({ to: "/inbox" })
+    },
+  })
 
-    const { error: failure } = await signUpWithInvite({
-      name: formText(form, "name"),
-      email: formText(form, "email"),
-      password: formText(form, "password"),
-      inviteCode: invite ?? formText(form, "inviteCode"),
-    })
-
-    setPending(false)
-
-    if (failure) {
-      setError(failure.message ?? "Could not create the account")
-
-      return
-    }
-
-    await navigate({ to: "/inbox" })
-  }
+  const pending = useSelector(form.store, (state) => state.isSubmitting)
 
   return (
     <AuthLayout
@@ -57,42 +50,63 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
         </>
       }
     >
-      <form className="grid gap-4" onSubmit={(event) => void onSubmit(event)}>
-        <div className="grid gap-2">
-          <Label htmlFor="name">Name</Label>
-          <Input id="name" name="name" autoComplete="name" required />
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="email">Email</Label>
-          <Input
-            id="email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            placeholder="you@example.com"
-            required
-          />
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="password">Password</Label>
-          <Input
-            id="password"
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            minLength={8}
-            required
-          />
-          <p className="text-xs text-muted-foreground">At least 8 characters.</p>
-        </div>
+      <form
+        className="grid gap-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void form
+            .handleSubmit()
+            .catch((cause: unknown) =>
+              setError(errorMessage(cause, "Could not create the account. Try again.")),
+            )
+        }}
+      >
+        <form.AppField
+          name="name"
+          validators={{ onBlur: z.string().trim().min(1, "Enter your name.") }}
+        >
+          {(field) => (
+            <field.TextField label="Name" autoComplete="name" required readOnly={pending} />
+          )}
+        </form.AppField>
+        <form.AppField name="email" validators={{ onBlur: z.email() }}>
+          {(field) => (
+            <field.TextField
+              label="Email"
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              required
+              readOnly={pending}
+            />
+          )}
+        </form.AppField>
+        <form.AppField
+          name="password"
+          validators={{ onBlur: z.string().min(8, "Enter at least 8 characters.") }}
+        >
+          {(field) => (
+            <field.TextField
+              label="Password"
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              required
+              readOnly={pending}
+            />
+          )}
+        </form.AppField>
         {invite ? null : (
-          <div className="grid gap-2">
-            <Label htmlFor="inviteCode">Invite code</Label>
-            <Input id="inviteCode" name="inviteCode" autoComplete="off" />
+          <>
+            <form.AppField name="inviteCode">
+              {(field) => (
+                <field.TextField label="Invite code" autoComplete="off" readOnly={pending} />
+              )}
+            </form.AppField>
             <p className="text-xs text-muted-foreground">
               Leave empty only if you are setting up Kriya as its owner.
             </p>
-          </div>
+          </>
         )}
         {error ? (
           <p

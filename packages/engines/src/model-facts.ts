@@ -90,6 +90,7 @@ export function trimModelsDev(raw: unknown): ModelsDevTable {
 
   for (const provider of MODELS_DEV_PROVIDERS) {
     const entry = raw[provider]
+
     const models = isObject(entry) ? entry["models"] : undefined
 
     if (!isObject(models)) continue
@@ -166,6 +167,7 @@ function findModel(
   if (base) return { model: base, priced: false }
 
   const alias = aliases ? CLAUDE_ALIAS.exec(id)?.[1] : undefined
+
   const newest = alias ? newestOfFamily(models, `claude-${alias}`) : undefined
 
   return newest ? { model: newest, priced: false } : null
@@ -203,16 +205,19 @@ export function modelFacts(
   model: string,
 ): ModelFacts | null {
   const source = FACT_SOURCES[engineId]
+
   const models = source ? table[source.provider] : undefined
 
   if (!source || !models) return null
 
   const id = model.replace(EFFORT_SUFFIX, "").replace(SLASH_EFFORT, "")
+
   const match = findModel(models, id, source.aliases ?? false)
 
   if (!match) return null
 
   const input = new Set(match.model.modalities?.input ?? ["text"])
+
   const efforts = effortsOf(match.model)
 
   return {

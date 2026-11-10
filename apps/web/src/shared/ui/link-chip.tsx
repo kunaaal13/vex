@@ -40,6 +40,7 @@ export function SiteFavicon({
   fallback?: ReactNode
 }) {
   const host = hostnameOf(url)
+
   const [status, setStatus] = useState(() => (host ? cachedFavicon(host) : "fail"))
 
   useEffect(() => {

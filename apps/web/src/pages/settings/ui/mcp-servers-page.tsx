@@ -1,13 +1,18 @@
 import type { McpDirectoryEntry, McpServerSummary } from "@kriyabot/protocol/hub-socket"
+import { ConnectMcpServerInput } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { FEATURED_MCP_SERVERS } from "@kriyabot/tools/mcp-directory"
+import { useQuery } from "@tanstack/react-query"
 import { cn } from "cn"
 import { LogIn, Loader2, MoreHorizontal, Plug, Plus, Search, Unplug } from "lucide-react"
-import { type FormEvent, type ReactNode, useEffect, useState } from "react"
+import { type ReactNode, useState } from "react"
 
-import { useHub } from "@/shared/api/hub"
+import { useHubActions } from "@/shared/api/hub"
+import { hubKeys } from "@/shared/api/hub-keys"
+import { hubQueries } from "@/shared/api/hub-queries"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
-import { formText } from "@/shared/lib/form-data"
 import { useAlert } from "@/shared/ui/alert"
 import { LogoTile, ServiceLogo } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
@@ -29,7 +34,6 @@ import {
 import { Empty, EmptyDescription, EmptyIcon, EmptyTitle } from "@/shared/ui/empty"
 import { ExpandableText } from "@/shared/ui/expandable-text"
 import { Input } from "@/shared/ui/input"
-import { Label } from "@/shared/ui/label"
 import type { StatusTone } from "@/shared/ui/status-chip"
 
 import { SettingsHeader } from "./settings-layout"
@@ -41,12 +45,22 @@ type CustomDraft = { name: string; url: string; tokenHint?: string } | null
 
 /** MCP servers: the user's connections, a directory to add common ones, and a custom form. */
 export function McpServersPage() {
-  const { state, actions } = useHub()
-  const [draft, setDraft] = useState<CustomDraft>(null)
-  const [busyId, setBusyId] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const { userId, actions } = useHubActions()
 
-  async function connect(input: { name: string; url: string; bearerToken?: string }) {
+  const servers = useQuery(hubQueries.mcpServers(userId))
+
+  const [draft, setDraft] = useState<CustomDraft>(null)
+
+  const connection = useActionMutation({
+    mutationFn: connect,
+    loadingMessage: "Connecting server…",
+    successMessage: "Connection requested",
+    errorMessage: "Could not connect server",
+  })
+
+  const busyId = connection.isPending ? connection.variables.name : null
+
+  async function connect(input: ConnectMcpServerInput) {
     const server = await actions.connectMcpServer(input)
 
     // OAuth servers hand back a sign-in page; the hub finishes the connection on the way back.
@@ -64,24 +78,14 @@ export function McpServersPage() {
       return
     }
 
-    setBusyId(entry.id)
-    setError(null)
-
-    try {
-      await connect({ name: entry.id, url: entry.url })
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not connect"))
-    } finally {
-      setBusyId(null)
-    }
+    connection.mutate({ name: entry.id, url: entry.url })
   }
 
-  const connectedUrls = new Set(state.mcpServers?.map((server) => server.url))
+  const connectedUrls = new Set(servers.data?.map((server) => server.url))
 
   return (
     <>
       <SettingsHeader
-        karta="Help me connect a service to my bots"
         title="MCP servers"
         description="Connect a server once here, then turn it on for the bots that should use it. Servers that need an account open their own sign-in page."
         action={
@@ -90,16 +94,21 @@ export function McpServersPage() {
           </Button>
         }
       />
+      {servers.error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {errorMessage(servers.error, "Could not load servers.")}
+        </p>
+      ) : null}
       <div className="grid gap-10">
-        <ConnectedList servers={state.mcpServers} onRemove={actions.disconnectMcpServer} />
-        {error ? (
-          <p className="text-sm text-destructive" role="alert">
-            {error}
-          </p>
-        ) : null}
+        <ConnectedList servers={servers.data ?? null} onRemove={actions.disconnectMcpServer} />
         <Directory connectedUrls={connectedUrls} busyId={busyId} onPick={onPick} />
       </div>
-      <CustomServerDialog draft={draft} onClose={() => setDraft(null)} onConnect={connect} />
+      <CustomServerDialog
+        key={draft ? `${draft.name}:${draft.url}` : "closed"}
+        draft={draft}
+        onClose={() => setDraft(null)}
+        onConnect={connect}
+      />
     </>
   )
 }
@@ -139,6 +148,13 @@ function ConnectedList({
 }) {
   const alert = useAlert()
 
+  const disconnectRequest = useActionMutation({
+    mutationFn: onRemove,
+    loadingMessage: "Disconnecting server…",
+    successMessage: "Server disconnected",
+    errorMessage: "Could not disconnect server",
+  })
+
   async function onDisconnect(server: McpServerSummary) {
     const disconnect = await alert.confirm({
       title: `Disconnect ${server.name}?`,
@@ -149,7 +165,7 @@ function ConnectedList({
 
     if (!disconnect) return
 
-    await onRemove(server.id)
+    disconnectRequest.mutate(server.id)
   }
 
   if (servers === null) return null
@@ -173,6 +189,7 @@ function ConnectedList({
         <CatalogGrid className="items-start gap-3">
           {servers.map((server) => {
             const known = FEATURED_MCP_SERVERS.find((entry) => entry.url === server.url)
+
             const tone = STATE_TONE[server.state] ?? "neutral"
 
             return (
@@ -273,12 +290,6 @@ function hostOf(url: string): string {
   }
 }
 
-interface SearchOutcome {
-  query: string
-  results: McpDirectoryEntry[]
-  error?: string
-}
-
 /** Featured vendor servers, or registry search results while the user searches. */
 function Directory({
   connectedUrls,
@@ -289,40 +300,37 @@ function Directory({
   busyId: string | null
   onPick: (entry: McpDirectoryEntry) => Promise<void>
 }) {
-  const { actions } = useHub()
+  const { userId, actions } = useHubActions()
+
   const [query, setQuery] = useState("")
-  // The last finished search, tagged with its query: a reply for an older query is never shown.
-  const [search, setSearch] = useState<SearchOutcome | null>(null)
+
   const trimmed = query.trim()
-  const current = search?.query === trimmed ? search : null
-  const searching = trimmed.length >= 2 && !current
-  const results = current?.results ?? null
-  const searchError = current?.error ?? null
-  // Searches once typing pauses, not on every keystroke.
+
   const settled = useDebouncedValue(trimmed, SEARCH_DELAY_MS)
 
-  useEffect(() => {
-    if (settled.length < 2) return
+  const search = useQuery({
+    queryKey: [...hubKeys.resource(userId, "mcpDirectory"), settled],
+    queryFn: () => actions.searchMcpDirectory(settled),
+    enabled: settled.length >= 2,
+  })
 
-    actions
-      .searchMcpDirectory(settled)
-      .then((found) => {
-        setSearch({ query: settled, results: found })
+  const current = settled === trimmed && trimmed.length >= 2
 
-        return found
-      })
-      .catch((cause: unknown) => {
-        setSearch({ query: settled, results: [], error: errorMessage(cause, "Search failed") })
-      })
-  }, [settled, actions])
+  const searching = trimmed.length >= 2 && (!current || search.isPending)
+
+  const results = current ? (search.data ?? null) : null
+
+  const searchError = current && search.error ? errorMessage(search.error, "Search failed") : null
 
   const needle = trimmed.toLowerCase()
+
   // Connected servers sit in the list above, so the shelves only offer what is left.
   const featured = FEATURED_MCP_SERVERS.filter(
     (entry) =>
       !connectedUrls.has(entry.url) &&
       `${entry.title} ${entry.publisher} ${entry.description}`.toLowerCase().includes(needle),
   )
+
   const shelves = SHELVES.map((shelf) => ({
     ...shelf,
     entries: featured.filter((entry) => entry.category === shelf.id),
@@ -485,40 +493,39 @@ function CustomServerDialog({
 }: {
   draft: CustomDraft
   onClose: () => void
-  onConnect: (input: { name: string; url: string; bearerToken?: string }) => Promise<void>
+  onConnect: (input: ConnectMcpServerInput) => Promise<void>
 }) {
-  const [error, setError] = useState<string | null>(null)
-  const [connecting, setConnecting] = useState(false)
+  const connection = useActionMutation({
+    // Keep credentials in the form, never in retained mutation variables.
+    mutationFn: async (): Promise<void> => {
+      const { name, url, token } = form.state.values
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+      await onConnect(
+        ConnectMcpServerInput.parse({ name, url, ...(token ? { bearerToken: token } : {}) }),
+      )
+    },
+    onSuccess: onClose,
+    loadingMessage: "Connecting server…",
+    successMessage: "Connection requested",
+    errorMessage: "Could not connect server",
+    gcTime: 0,
+  })
 
-    const form = new FormData(event.currentTarget)
-    const bearerToken = formText(form, "token")
+  const connecting = connection.isPending
 
-    setConnecting(true)
-    setError(null)
-
-    try {
-      await onConnect({
-        name: formText(form, "name"),
-        url: formText(form, "url"),
-        ...(bearerToken ? { bearerToken } : {}),
-      })
-      onClose()
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not connect"))
-    } finally {
-      setConnecting(false)
-    }
-  }
+  const form = useAppForm({
+    defaultValues: { name: draft?.name ?? "", url: draft?.url ?? "", token: "" },
+    onSubmit: async ({ formApi }) => {
+      await connection.mutateAsync()
+      formApi.reset()
+    },
+  })
 
   return (
     <Dialog
       open={draft !== null}
       onOpenChange={(open) => {
         if (!open) {
-          setError(null)
           onClose()
         }
       }}
@@ -534,50 +541,50 @@ function CustomServerDialog({
         <form
           key={draft ? `${draft.name}:${draft.url}` : "closed"}
           className="grid gap-4"
-          onSubmit={(event) => void onSubmit(event)}
+          onSubmit={(event) => {
+            event.preventDefault()
+            void form.handleSubmit().catch(() => undefined)
+          }}
         >
-          <div className="grid gap-2">
-            <Label htmlFor="mcp-name">Name</Label>
-            <Input
-              id="mcp-name"
-              name="name"
-              placeholder="my-server"
-              defaultValue={draft?.name}
-              required
-            />
-            <p className="text-xs text-muted-foreground">Lowercase letters, digits and dashes.</p>
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="mcp-url">URL</Label>
-            <Input
-              id="mcp-url"
-              name="url"
-              type="url"
-              placeholder="https://example.com/mcp"
-              defaultValue={draft?.url}
-              required
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="mcp-token">
-              Bearer token{" "}
-              {draft?.tokenHint ? "" : <span className="text-muted-foreground">(optional)</span>}
-            </Label>
-            <Input
-              id="mcp-token"
-              name="token"
-              type="password"
-              autoComplete="off"
-              required={Boolean(draft?.tokenHint)}
-            />
-            {draft?.tokenHint ? (
-              <p className="text-xs text-muted-foreground">{draft.tokenHint}</p>
-            ) : null}
-          </div>
-          {error ? (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
+          <form.AppField
+            name="name"
+            validators={{
+              onBlur: ConnectMcpServerInput.shape.name,
+            }}
+          >
+            {(field) => (
+              <field.TextField
+                label="Name"
+                placeholder="my-server"
+                required
+                readOnly={connecting}
+              />
+            )}
+          </form.AppField>
+          <form.AppField name="url" validators={{ onBlur: ConnectMcpServerInput.shape.url }}>
+            {(field) => (
+              <field.TextField
+                label="URL"
+                type="url"
+                placeholder="https://example.com/mcp"
+                required
+                readOnly={connecting}
+              />
+            )}
+          </form.AppField>
+          <form.AppField name="token">
+            {(field) => (
+              <field.TextField
+                label={draft?.tokenHint ? "Bearer token" : "Bearer token (optional)"}
+                type="password"
+                autoComplete="off"
+                required={Boolean(draft?.tokenHint)}
+                readOnly={connecting}
+              />
+            )}
+          </form.AppField>
+          {draft?.tokenHint ? (
+            <p className="text-xs text-muted-foreground">{draft.tokenHint}</p>
           ) : null}
           <DialogFooter>
             <Button type="submit" disabled={connecting}>

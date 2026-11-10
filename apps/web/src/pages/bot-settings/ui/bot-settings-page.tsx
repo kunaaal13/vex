@@ -1,6 +1,6 @@
-import type { BotAvatarKind } from "@kriyabot/protocol/bot-avatars"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
+import { CreateBotInput } from "@kriyabot/protocol/hub-socket"
+import { useQuery } from "@tanstack/react-query"
 import { Link, Outlet, useNavigate } from "@tanstack/react-router"
 import {
   ArrowLeft,
@@ -13,18 +13,18 @@ import {
   Webhook as WebhookIcon,
   Wrench,
 } from "lucide-react"
-import { type FormEvent, type ReactNode, useState } from "react"
+import { type ReactNode } from "react"
 
-import { useHub } from "@/shared/api/hub"
-import { formText } from "@/shared/lib/form-data"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card"
 import { Delayed } from "@/shared/ui/delayed"
 import { FacePicker } from "@/shared/ui/face-picker"
-import { Input } from "@/shared/ui/input"
-import { Label } from "@/shared/ui/label"
 import { RoleField } from "@/shared/ui/role-field"
 import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 
@@ -38,11 +38,13 @@ import { WebhooksCard } from "./webhooks-card"
 
 /** The bot a settings section edits, or null while the roster loads or once it is gone. */
 function useBot(botId: number): Bot | null | undefined {
-  const { state } = useHub()
+  const { userId } = useHubActions()
 
-  if (state.bots === null) return undefined
+  const bots = useQuery(hubQueries.bots(userId))
 
-  return state.bots.find((candidate) => candidate.id === botId) ?? null
+  if (!bots.data) return undefined
+
+  return bots.data.find((candidate) => candidate.id === botId) ?? null
 }
 
 type SectionPath =
@@ -256,67 +258,73 @@ export function BotWebhooksPage({ userId, botId }: { userId: string; botId: numb
 }
 
 function ProfileForm({ bot }: { bot: Bot }) {
-  const { actions } = useHub()
-  const [avatar, setAvatar] = useState<BotAvatarKind>(bot.avatar)
-  const [status, setStatus] = useState<"idle" | "saving" | "saved">("idle")
-  const [error, setError] = useState<string | null>(null)
+  const { actions } = useHubActions()
 
-  async function onSave(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  const save = useActionMutation({
+    mutationFn: actions.updateBot,
+    successMessage: "Profile saved",
+    errorMessage: "Could not save profile",
+  })
 
-    const form = new FormData(event.currentTarget)
+  const form = useAppForm({
+    defaultValues: { name: bot.name, role: bot.role, avatar: bot.avatar },
+    onSubmit: async ({ value, formApi }) => {
+      await save.mutateAsync({ botId: bot.id, ...value, name: value.name.trim() })
 
-    setStatus("saving")
-    setError(null)
-
-    try {
-      await actions.updateBot({
-        botId: bot.id,
-        name: formText(form, "name"),
-        role: formText(form, "role"),
-        avatar,
-      })
-      setStatus("saved")
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not save"))
-      setStatus("idle")
-    }
-  }
+      if (formApi.state.values === value) formApi.reset({ ...value, name: value.name.trim() })
+    },
+  })
 
   return (
-    <form className="grid gap-5" onSubmit={(event) => void onSave(event)}>
-      <FacePicker
-        value={avatar}
-        onChange={(kind) => {
-          setAvatar(kind)
-          setStatus("idle")
-        }}
-      />
-      <div className="grid gap-2">
-        <Label htmlFor="bot-name">Name</Label>
-        <Input id="bot-name" name="name" maxLength={40} defaultValue={bot.name} required />
-      </div>
-      <RoleField
-        id="bot-role"
-        rows={8}
-        defaultValue={bot.role}
-        placeholder="What this bot is for and how it should answer."
-      />
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      <div className="flex items-center justify-end gap-3">
-        {status === "saved" ? <span className="text-xs text-muted-foreground">Saved</span> : null}
-        <Button type="submit" disabled={status === "saving"}>
-          {status === "saving" ? "Saving…" : "Save profile"}
-        </Button>
-      </div>
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        void form.handleSubmit().catch(() => undefined)
+      }}
+    >
+      <fieldset className="grid gap-5" disabled={save.isPending}>
+        <form.Field name="avatar">
+          {(field) => <FacePicker value={field.state.value} onChange={field.handleChange} />}
+        </form.Field>
+        <form.AppField name="name" validators={{ onBlur: CreateBotInput.shape.name }}>
+          {(field) => <field.TextField label="Name" maxLength={40} required />}
+        </form.AppField>
+        <form.Field name="role">
+          {(field) => (
+            <RoleField
+              id="bot-role"
+              rows={8}
+              value={field.state.value}
+              onChange={field.handleChange}
+              onBlur={field.handleBlur}
+              placeholder="What this bot is for and how it should answer."
+            />
+          )}
+        </form.Field>
+        <div className="flex items-center justify-end gap-3">
+          <Button type="submit" disabled={save.isPending}>
+            {save.isPending ? "Saving…" : "Save profile"}
+          </Button>
+        </div>
+      </fieldset>
     </form>
   )
 }
 
 function DangerZone({ bot }: { bot: Bot }) {
-  const { actions } = useHub()
+  const { actions } = useHubActions()
+
   const alert = useAlert()
+
   const navigate = useNavigate()
+
+  const deletion = useActionMutation({
+    mutationFn: actions.deleteBot,
+    onSuccess: () => navigate({ to: "/" }),
+    loadingMessage: "Deleting bot…",
+    successMessage: "Bot deleted",
+    errorMessage: "Could not delete bot",
+  })
 
   async function onDelete() {
     const remove = await alert.confirm({
@@ -328,8 +336,7 @@ function DangerZone({ bot }: { bot: Bot }) {
 
     if (!remove) return
 
-    await actions.deleteBot(bot.id)
-    await navigate({ to: "/" })
+    deletion.mutate(bot.id)
   }
 
   return (
@@ -339,7 +346,7 @@ function DangerZone({ bot }: { bot: Bot }) {
         <CardDescription>Removes the bot, its conversation and its memory.</CardDescription>
       </CardHeader>
       <CardContent>
-        <Button variant="destructive" onClick={() => void onDelete()}>
+        <Button variant="destructive" disabled={deletion.isPending} onClick={() => void onDelete()}>
           Delete {bot.name}
         </Button>
       </CardContent>

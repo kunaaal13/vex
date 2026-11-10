@@ -88,6 +88,7 @@ export function createCommitment(
 ): Commitment {
   return storage.transactionSync(() => {
     const key = commitmentCommandKey(actor)
+
     const previous = previousResult(storage, key)
 
     if (previous) return previous
@@ -125,6 +126,7 @@ export function updateCommitment(
       throw new Error("Only the responsible bot can update this commitment.")
 
     const key = actor ? commitmentCommandKey(actor) : `user:${input.id}:${input.revision}`
+
     const previous = previousResult(storage, key)
 
     if (actor && previous) return { before, after: previous, replay: true }

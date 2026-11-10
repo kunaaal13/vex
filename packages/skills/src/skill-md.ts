@@ -21,8 +21,11 @@ const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/
 /** `key: value` pairs from a frontmatter block, joining folded and indented continuation lines. */
 function frontmatterFields(block: string): Map<string, string> {
   const fields = new Map<string, string>()
+
   let key: string | null = null
+
   let lines: string[] = []
+
   let folded = true
 
   const flush = () => {
@@ -75,8 +78,11 @@ export function parseSkillMd(
   }
 
   const fields = frontmatterFields(match[1] ?? "")
+
   const name = skillSlug(fields.get("name") ?? "")
+
   const description = fields.get("description") ?? ""
+
   const body = (match[2] ?? "").trim()
 
   if (!SKILL_NAME.test(name)) return { ok: false, error: "The skill needs a name in its --- block" }

@@ -62,6 +62,7 @@ const LOGIN_KEY = "pending-login"
 const LOGIN_HOME = "/home/agent/.cli-login"
 
 const decoder = new TextDecoder()
+
 const encoder = new TextEncoder()
 
 /**
@@ -105,6 +106,7 @@ export class Sandbox extends DurableObject<Env> {
   /** Runs a short command (optionally fed `stdin`) and returns its stdout. */
   private async run(cmd: string[], stdin?: string): Promise<string> {
     const container = await this.container()
+
     const process = await container.exec(cmd, {
       stdout: "pipe",
       stderr: "combined",
@@ -119,6 +121,7 @@ export class Sandbox extends DurableObject<Env> {
     }
 
     const { exitCode, stdout } = await process.output()
+
     const text = decoder.decode(stdout).trim()
 
     if (exitCode !== 0) {
@@ -154,6 +157,7 @@ export class Sandbox extends DurableObject<Env> {
     if (!object) throw new Error("An attached file is no longer stored")
 
     const container = await this.container()
+
     const process = await container.exec(
       ["sh", "-c", 'mkdir -p "$(dirname "$1")" && cat > "$1"', "sh", path],
       { stdin: "pipe", stdout: "pipe", stderr: "combined" },
@@ -171,6 +175,7 @@ export class Sandbox extends DurableObject<Env> {
   /** Starts the container if needed and reports the installed engines. */
   async check(): Promise<SandboxCheck> {
     const codex = await this.run(["codex", "--version"])
+
     const claude = await this.run(["claude", "--version"]).catch(() => "not installed")
 
     return { running: this.ctx.container?.running ?? false, codex, claude }
@@ -184,6 +189,7 @@ export class Sandbox extends DurableObject<Env> {
    */
   async startLogin(engineId: string): Promise<LoginPrompt> {
     const pending = await this.pendingLogin()
+
     const live = pending?.prompt.kind === "device" || this.loginProcess !== null
 
     if (pending?.engineId === engineId && pending.prompt.expiresAt > Date.now() && live) {
@@ -194,6 +200,7 @@ export class Sandbox extends DurableObject<Env> {
     await this.endLogin()
 
     const flow = loginFlow(engineId)
+
     const container = await this.container()
 
     // Stay up while the user signs in; the normal idle timeout comes back with the next call.
@@ -211,6 +218,7 @@ export class Sandbox extends DurableObject<Env> {
     if (!process.stdout) throw new Error("The sign-in process has no stdout")
 
     const reader = process.stdout.pipeThrough(new TextDecoderStream()).getReader()
+
     let prompt: LoginPrompt | null = null
 
     this.loginOutput = ""
@@ -256,6 +264,7 @@ export class Sandbox extends DurableObject<Env> {
     code: string,
   ): Promise<{ status: EngineLoginStatus; loginFile: string | null }> {
     const pending = await this.pendingLogin()
+
     const process = this.loginProcess
 
     if (pending?.prompt.kind !== "paste" || !process?.stdin) {
@@ -276,6 +285,7 @@ export class Sandbox extends DurableObject<Env> {
     ])
 
     const flow = loginFlow(pending.engineId)
+
     const loginFile = await this.run(["cat", `${LOGIN_HOME}/${flow.loginFile}`]).catch(() => null)
 
     process.kill()
@@ -306,6 +316,7 @@ export class Sandbox extends DurableObject<Env> {
 
     if (pending.prompt.kind === "device") {
       const file = loginFlow(pending.engineId).loginFile
+
       const loginFile = await this.run(["cat", `${LOGIN_HOME}/${file}`]).catch(() => null)
 
       if (loginFile) {
@@ -365,6 +376,7 @@ export class Sandbox extends DurableObject<Env> {
       stderr: "combined",
       signal: AbortSignal.timeout(COMMAND_TIMEOUT_MS),
     })
+
     const { exitCode, stdout } = await process.output()
 
     return { exitCode, output: decoder.decode(stdout).slice(0, COMMAND_OUTPUT_MAX) }
@@ -378,7 +390,9 @@ export class Sandbox extends DurableObject<Env> {
 
     // Its own state dir: a turn may be running Codex at the same time.
     const launch = acpLaunch(engineId, credentials, `/home/agent/.models-${engineId}`)
+
     const container = await this.container()
+
     const cwd = "/workspace"
 
     for (const file of launch.files) await this.writeFile(file.path, file.content)
@@ -412,6 +426,7 @@ export class Sandbox extends DurableObject<Env> {
     files: readonly { path: string; content: string; login?: true }[],
   ): Promise<void> {
     const userId = this.ctx.id.name
+
     const provider = engineById(engineId)?.keyProvider
 
     if (isUndefined(userId) || !provider) return
@@ -434,6 +449,7 @@ export class Sandbox extends DurableObject<Env> {
 
   async runAcpTurn(turn: SandboxTurn, bridge: AcpBridge): Promise<SandboxTurnResult> {
     const launch = acpLaunch(turn.engineId, turn.credentials)
+
     const container = await this.container()
 
     await this.run(["mkdir", "-p", turn.cwd])
@@ -449,6 +465,7 @@ export class Sandbox extends DurableObject<Env> {
 
     for (const file of turn.files ?? []) {
       const path = `${turn.cwd}/${file.path}`
+
       const present = await this.exists(path)
 
       if (!present) await this.copyBlob(file.key, path)
@@ -488,6 +505,7 @@ export class Sandbox extends DurableObject<Env> {
         stop.signal,
       ).catch((error: unknown) => {
         const reason = errorMessage(error, "Unknown error")
+
         const detail = stderrTail.trim().split("\n").slice(-3).join(" ").slice(0, 600)
 
         throw new Error(detail ? `${reason} (${turn.engineId}: ${detail})` : reason)

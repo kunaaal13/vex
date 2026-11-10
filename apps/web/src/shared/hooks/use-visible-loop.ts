@@ -23,6 +23,7 @@ export function useVisibleLoop(
 
     // One mutable record for the loop, so nothing outside it is reassigned.
     const view = { onScreen: true, handle: 0, last: 0 }
+
     const minStep = fpsCap > 0 ? 1 / fpsCap : 0
 
     const tick = (now: number) => {

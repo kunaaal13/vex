@@ -1,4 +1,5 @@
 import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import {
   Bell,
@@ -20,7 +21,7 @@ import {
 import { useState } from "react"
 
 import { useBotThreads } from "@/shared/api/bot-threads"
-import { useHub } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
 import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { useTheme } from "@/shared/hooks/use-theme"
 import { THEME_NAMES, THEMES } from "@/shared/lib/theme"
@@ -84,11 +85,21 @@ export function CommandPalette({
 /** The palette's contents, mounted only while it is open (the current bot's chats load then). */
 function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }) {
   const navigate = useNavigate()
-  const { state } = useHub()
+
+  const bots = useQuery(hubQueries.bots(userId))
+
+  const rooms = useQuery(hubQueries.rooms(userId))
+
+  const state = { bots: bots.data, rooms: rooms.data }
+
   const { setTheme } = useTheme()
+
   const params = useParams({ strict: false })
+
   const currentBot = state.bots?.find((bot) => bot.id === Number(params.botId)) ?? null
+
   const karta = state.bots?.find((bot) => bot.kind === "karta") ?? null
+
   const [query, setQuery] = useState("")
 
   async function go(run: () => Promise<void>) {
@@ -221,6 +232,7 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
 /** The open bot's chats, and a new one. */
 function BotChats({ userId, bot, onDone }: { userId: string; bot: Bot; onDone: () => void }) {
   const navigate = useNavigate()
+
   const chats = useBotThreads(userId, bot.id)
 
   async function openChat(threadId: number) {

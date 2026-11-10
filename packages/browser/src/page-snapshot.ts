@@ -77,7 +77,9 @@ function describe(control: z.infer<typeof Control>): string {
 /** The page as the model reads it: where it is, one part of its text, and its numbered controls. */
 export function formatSnapshot(page: PageData, part = 1): string {
   const parts = Math.max(1, Math.ceil(page.text.length / PART_CHARS))
+
   const shown = Math.min(Math.max(1, part), parts)
+
   const text = page.text.slice((shown - 1) * PART_CHARS, shown * PART_CHARS)
 
   return [

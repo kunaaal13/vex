@@ -55,6 +55,7 @@ export async function checkSignature(
     false,
     ["verify"],
   )
+
   const valid = await crypto.subtle.verify("HMAC", key, hexBytes(match[1]), body)
 
   return valid ? "valid" : "invalid"

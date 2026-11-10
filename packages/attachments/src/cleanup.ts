@@ -12,6 +12,7 @@ async function listFolder(
   folder: (typeof SWEPT_FOLDERS)[number],
 ): Promise<StoredObject[]> {
   const objects: StoredObject[] = []
+
   let cursor: string | undefined
 
   do {

@@ -1,11 +1,13 @@
 import type { RunnerSummary } from "@kriyabot/protocol/runner"
 import { errorMessage } from "@kriyabot/shared/errors"
+import { useQuery } from "@tanstack/react-query"
 import { cn } from "cn"
 import { Check, Copy, Laptop, Loader2, Plus } from "lucide-react"
-import { useCallback, useEffect, useState } from "react"
+import { useState } from "react"
 
-import { useHub } from "@/shared/api/hub"
-import { useInterval } from "@/shared/hooks/use-interval"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAlert } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
@@ -33,38 +35,36 @@ interface Pairing {
   before: number
 }
 
-/** How often the list re-checks which runners are online. */
-const POLL_MS = 5000
-
 /** Runners: the user's own computers, running CLI engine turns with their own logins and files. */
 export function RunnersPage() {
   const alert = useAlert()
-  const { actions } = useHub()
-  const [runners, setRunners] = useState<RunnerSummary[] | null>(null)
+
+  const { userId, actions } = useHubActions()
+
+  const list = useQuery(hubQueries.runners(userId))
+
+  const runners = list.data ?? null
+
   const [pairing, setPairing] = useState<Pairing | null>(null)
-  const [error, setError] = useState<string | null>(null)
 
-  const reload = useCallback(async () => {
-    setRunners(await actions.listRunners())
-  }, [actions])
+  const pairingRequest = useActionMutation({
+    loadingMessage: "Starting pairing…",
+    successMessage: "Pairing ready",
+    errorMessage: "Could not start pairing",
+    mutationFn: actions.createRunnerPairing,
+    onSuccess: (result) => setPairing({ ...result, before: runners?.length ?? 0 }),
+  })
 
-  useEffect(() => {
-    void actions.listRunners().then(setRunners)
-  }, [actions])
+  const deletion = useActionMutation({
+    mutationFn: actions.deleteRunner,
+    loadingMessage: "Removing runner…",
+    successMessage: "Runner removed",
+    errorMessage: "Could not remove runner",
+  })
 
-  useInterval(() => void actions.listRunners().then(setRunners), POLL_MS)
+  const failure = list.error
 
-  async function onAdd() {
-    setError(null)
-
-    try {
-      const before = runners?.length ?? 0
-
-      setPairing({ ...(await actions.createRunnerPairing()), before })
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not start pairing"))
-    }
-  }
+  const error = failure ? errorMessage(failure, "Could not update runners. Try again.") : null
 
   async function onDelete(runner: RunnerSummary) {
     const remove = await alert.confirm({
@@ -76,18 +76,16 @@ export function RunnersPage() {
 
     if (!remove) return
 
-    await actions.deleteRunner(runner.id)
-    await reload()
+    deletion.mutate(runner.id)
   }
 
   return (
     <>
       <SettingsHeader
-        karta="Help me run my bots on this computer"
         title="Runners"
         description="Run Codex and Claude Code turns on your own computer, with its logins and files, instead of the cloud sandbox. Pick a runner per bot in its settings."
         action={
-          <Button onClick={() => void onAdd()}>
+          <Button disabled={pairingRequest.isPending} onClick={() => pairingRequest.mutate()}>
             <Plus aria-hidden="true" /> Add runner
           </Button>
         }
@@ -150,6 +148,7 @@ export function RunnersPage() {
                     size="sm"
                     variant="ghost"
                     className="text-muted-foreground hover:text-destructive"
+                    disabled={deletion.isPending}
                     onClick={() => void onDelete(runner)}
                   >
                     Remove
@@ -170,7 +169,6 @@ export function RunnersPage() {
         paired={runners?.length ?? 0}
         onClose={() => {
           setPairing(null)
-          void reload()
         }}
       />
     </>
@@ -188,9 +186,11 @@ function PairDialog({
   onClose: () => void
 }) {
   const [copied, setCopied] = useState<string | null>(null)
+
   const pairCommand = pairing
     ? `bun run runner pair ${pairing.pairToken} --url ${window.location.origin}`
     : ""
+
   const commands = [pairCommand, "bun run runner"]
 
   async function onCopy(command: string) {

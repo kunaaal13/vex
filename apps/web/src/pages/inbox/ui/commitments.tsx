@@ -1,14 +1,17 @@
-import type {
-  ChangeCommitmentInput,
-  Commitment,
-  CommitmentEvent,
-} from "@kriyabot/protocol/commitments"
+import { ChangeCommitmentInput, type Commitment } from "@kriyabot/protocol/commitments"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { Link } from "@tanstack/react-router"
+import { useSelector } from "@tanstack/react-form"
+import { useQuery } from "@tanstack/react-query"
+import { getRouteApi, Link } from "@tanstack/react-router"
 import { Check, ChevronRight, CircleCheck, ClipboardList, Loader2 } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 
-import { useHub } from "@/shared/api/hub"
+import { useHubActions } from "@/shared/api/hub"
+import { hubKeys } from "@/shared/api/hub-keys"
+import { hubQueries } from "@/shared/api/hub-queries"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useAppForm } from "@/shared/hooks/use-app-form"
+import { useUnsavedChanges } from "@/shared/hooks/use-unsaved-changes"
 import { useAlert } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
@@ -20,9 +23,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
-import { Label } from "@/shared/ui/label"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
-import { Textarea } from "@/shared/ui/textarea"
+
+const inboxRoute = getRouteApi("/_authed/inbox")
 
 const WAITING = {
   bot: "Bot is following up",
@@ -32,9 +35,32 @@ const WAITING = {
 
 /** Tracked outcomes use their own identity; marking the originating chat done never hides them. */
 export function Commitments({ view }: { view: "all" | "needs" | "commitments" }) {
-  const { state, actions } = useHub()
-  const [closed, setClosed] = useState(false)
-  const [selected, setSelected] = useState<Commitment | null>(null)
+  const { userId } = useHubActions()
+
+  const commitments = useQuery(hubQueries.commitments(userId))
+
+  const bots = useQuery(hubQueries.bots(userId))
+
+  const state = {
+    commitments: commitments.data ?? null,
+    bots: bots.data,
+    error: commitments.error
+      ? errorMessage(commitments.error, "Could not load commitments.")
+      : null,
+  }
+
+  const { closed, commitment } = inboxRoute.useSearch()
+
+  const navigate = inboxRoute.useNavigate()
+
+  const selected = state.commitments?.find((item) => item.id === commitment) ?? null
+
+  const setSelected = (item: Commitment | null) =>
+    void navigate({ search: (previous) => ({ ...previous, commitment: item?.id }) })
+
+  const setClosed = (value: boolean) =>
+    void navigate({ search: (previous) => ({ ...previous, closed: value }) })
+
   const items = (state.commitments ?? []).filter((item) => {
     if (view === "needs") return item.status === "open" && item.waitingOn === "user"
 
@@ -64,7 +90,7 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
         <output className="grid gap-2 px-2 text-xs text-muted-foreground">
           {state.error ?? "Loading commitments…"}
           {state.error ? (
-            <Button variant="outline" size="sm" onClick={() => void actions.refresh()}>
+            <Button variant="outline" size="sm" onClick={() => void commitments.refetch()}>
               Try again
             </Button>
           ) : null}
@@ -112,15 +138,22 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
         })}
       </ul>
       <Dialog open={selected !== null} onOpenChange={(open) => !open && setSelected(null)}>
-        {selected ? (
-          <CommitmentDetail
-            key={`${selected.id}:${selected.revision}`}
-            item={selected}
-            onSaved={setSelected}
-          />
-        ) : null}
+        {selected ? <CommitmentEditor key={selected.id} current={selected} /> : null}
       </Dialog>
     </section>
+  )
+}
+
+/** Pins an edit baseline until Save or Load latest; broadcasts never overwrite an unsaved draft. */
+function CommitmentEditor({ current }: { current: Commitment }) {
+  const [baseline, setBaseline] = useState(current)
+
+  return (
+    <CommitmentDetail
+      key={`${baseline.id}:${baseline.revision}`}
+      item={baseline}
+      onSaved={setBaseline}
+    />
   )
 }
 
@@ -131,38 +164,60 @@ function CommitmentDetail({
   item: Commitment
   onSaved: (item: Commitment) => void
 }) {
-  const { state, actions } = useHub()
+  const { userId, actions } = useHubActions()
+
   const alert = useAlert()
-  const { commitmentHistory: loadHistory } = actions
-  const [note, setNote] = useState(item.note)
-  const [evidence, setEvidence] = useState(item.evidence)
-  const [waitingOn, setWaitingOn] = useState(item.waitingOn)
-  const [history, setHistory] = useState<CommitmentEvent[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+
+  const commitments = useQuery(hubQueries.commitments(userId))
+
+  const bots = useQuery(hubQueries.bots(userId))
+
+  const state = { commitments: commitments.data, bots: bots.data }
+
+  const entries = useQuery({
+    queryKey: [...hubKeys.resource(userId, "commitmentHistory"), item.id],
+    queryFn: () => actions.commitmentHistory(item.id),
+  })
+
+  const changeRequest = useActionMutation({
+    mutationFn: actions.changeCommitment,
+    onSuccess: onSaved,
+    successMessage: "Commitment updated",
+    errorMessage: "Could not update commitment",
+  })
+
+  const history = entries.data ?? null
+
+  const error = entries.error ? errorMessage(entries.error, "Could not load history.") : null
+
+  const busy = changeRequest.isPending
+
   const current = state.commitments?.find((candidate) => candidate.id === item.id)
+
   const stale = current && current.revision !== item.revision
+
   const bot = state.bots?.find((candidate) => candidate.id === item.botId)
 
-  useEffect(() => {
-    let active = true
+  const form = useAppForm({
+    defaultValues: { note: item.note, evidence: item.evidence, waitingOn: item.waitingOn },
+    onSubmitMeta: { action: ChangeCommitmentInput.shape.action.parse("update") },
+    onSubmit: async ({ value, meta }) => {
+      if (stale) return
 
-    async function load() {
-      try {
-        const entries = await loadHistory(item.id)
+      await changeRequest.mutateAsync({
+        id: item.id,
+        revision: item.revision,
+        action: meta.action,
+        ...value,
+      })
+    },
+  })
 
-        if (active) setHistory(entries)
-      } catch (cause) {
-        if (active) setError(errorMessage(cause, "Could not load history."))
-      }
-    }
+  const dirty = useSelector(form.store, (state) => !state.isDefaultValue)
 
-    void load()
+  const note = useSelector(form.store, (state) => state.values.note)
 
-    return () => {
-      active = false
-    }
-  }, [loadHistory, item.id])
+  useUnsavedChanges(dirty)
 
   async function change(action: ChangeCommitmentInput["action"]) {
     if (action === "cancel") {
@@ -176,25 +231,7 @@ function CommitmentDetail({
       if (!confirmed) return
     }
 
-    setBusy(true)
-    setError(null)
-
-    try {
-      const updated = await actions.changeCommitment({
-        id: item.id,
-        revision: item.revision,
-        action,
-        note,
-        evidence,
-        waitingOn,
-      })
-
-      onSaved(updated)
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not update this commitment."))
-    } finally {
-      setBusy(false)
-    }
+    void form.handleSubmit({ action }).catch(() => undefined)
   }
 
   return (
@@ -231,39 +268,43 @@ function CommitmentDetail({
             </Button>
           </output>
         ) : null}
-        <div className="grid gap-2">
-          <Label htmlFor="commitment-note">Latest update</Label>
-          <Textarea
-            id="commitment-note"
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            maxLength={2000}
-            rows={3}
-          />
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="commitment-evidence">Evidence or source (optional)</Label>
-          <Textarea
-            id="commitment-evidence"
-            value={evidence}
-            onChange={(event) => setEvidence(event.target.value)}
-            maxLength={2000}
-            rows={2}
-            placeholder="What confirms the outcome? Include a source or reference."
-          />
-        </div>
+        <form.AppField name="note" validators={{ onBlur: ChangeCommitmentInput.shape.note }}>
+          {(field) => (
+            <field.Textarea label="Latest update" maxLength={2000} rows={3} readOnly={busy} />
+          )}
+        </form.AppField>
+        <form.AppField
+          name="evidence"
+          validators={{ onBlur: ChangeCommitmentInput.shape.evidence.removeDefault() }}
+        >
+          {(field) => (
+            <field.Textarea
+              label="Evidence or source (optional)"
+              maxLength={2000}
+              rows={2}
+              readOnly={busy}
+              placeholder="What confirms the outcome? Include a source or reference."
+            />
+          )}
+        </form.AppField>
         {item.status === "open" ? (
-          <SegmentedControl
-            aria-label="Waiting on"
-            value={waitingOn}
-            onValueChange={(value) => {
-              if (value === "bot" || value === "user" || value === "external") setWaitingOn(value)
-            }}
-          >
-            <SegmentedControlItem value="bot">Bot</SegmentedControlItem>
-            <SegmentedControlItem value="user">You</SegmentedControlItem>
-            <SegmentedControlItem value="external">Someone else</SegmentedControlItem>
-          </SegmentedControl>
+          <form.Field name="waitingOn">
+            {(field) => (
+              <SegmentedControl
+                aria-label="Waiting on"
+                disabled={busy}
+                value={field.state.value}
+                onValueChange={(value) => {
+                  if (value === "bot" || value === "user" || value === "external")
+                    field.handleChange(value)
+                }}
+              >
+                <SegmentedControlItem value="bot">Bot</SegmentedControlItem>
+                <SegmentedControlItem value="user">You</SegmentedControlItem>
+                <SegmentedControlItem value="external">Someone else</SegmentedControlItem>
+              </SegmentedControl>
+            )}
+          </form.Field>
         ) : null}
         {error ? (
           <p role="alert" className="text-xs text-destructive">

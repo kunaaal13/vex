@@ -1,9 +1,11 @@
-import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
-import { useEffect, useMemo, useState } from "react"
+import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { useQuery } from "@tanstack/react-query"
+import { useMemo } from "react"
 
 import type { Tag } from "@/shared/ui/tag"
 
-import { useHub } from "./hub"
+import { useHubActions } from "./hub"
+import { hubQueries } from "./hub-queries"
 
 const NO_TAGS: readonly Tag[] = []
 
@@ -12,28 +14,17 @@ const NO_TAGS: readonly Tag[] = []
  * `bot`, only that bot's skills (its own and global ones) and the servers it may use.
  */
 export function useTags({ bot, bots = NO_TAGS }: { bot?: Bot; bots?: readonly Tag[] }): Tag[] {
-  const { state, actions } = useHub()
-  const [skills, setSkills] = useState<Skill[]>([])
+  const { userId } = useHubActions()
 
-  useEffect(() => {
-    let live = true
+  const { data: skills } = useQuery(hubQueries.skills(userId))
 
-    void actions
-      .listSkills()
-      .then((list) => live && setSkills(list))
-      .catch(() => undefined)
-
-    return () => {
-      live = false
-    }
-  }, [actions])
-
-  const servers = state.mcpServers
+  const { data: servers } = useQuery(hubQueries.mcpServers(userId))
 
   return useMemo(() => {
-    const skillTags: Tag[] = skills
+    const skillTags: Tag[] = (skills ?? [])
       .filter((skill) => !bot || skill.global || bot.skillIds.includes(skill.id))
       .map((skill) => ({ kind: "skill", name: skill.name }))
+
     const serverTags: Tag[] = (servers ?? [])
       .filter((server) => !bot || bot.mcpServerIds.includes(server.id))
       .map((server) => ({ kind: "server", name: server.name, url: server.url }))

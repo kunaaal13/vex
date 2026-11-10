@@ -30,6 +30,7 @@ export async function sendPush(
     expirationTime: null,
     keys: { p256dh: subscription.p256dh, auth: subscription.auth },
   }
+
   const payload = await buildPushPayload(
     {
       data: JSON.stringify(notice),
@@ -41,6 +42,7 @@ export async function sendPush(
     target,
     vapid,
   )
+
   const response = await fetch(subscription.endpoint, {
     ...payload,
     signal: AbortSignal.timeout(20_000),

@@ -75,6 +75,7 @@ const REMARK_PLUGINS: RemarkPlugins = [
   remarkHtmlBreaks,
   remarkTags,
 ]
+
 const REHYPE_PLUGINS: RehypePlugins = [
   [rehypeKatex, { output: "htmlAndMathml", strict: false, throwOnError: false }],
   rehypeRestoreLiteralDollars,
@@ -124,7 +125,9 @@ function fencedCode(preNode: unknown): { language: string; code: string } | null
 
   const properties =
     hasKey(child, "properties") && isObject(child.properties) ? child.properties : {}
+
   const classNames = isArray(properties.className) ? properties.className.join(" ") : ""
+
   const language = LANGUAGE_CLASS.exec(classNames)?.[1] ?? "text"
 
   return { language, code: hastText(child).replace(/\n$/, "") }
@@ -132,6 +135,7 @@ function fencedCode(preNode: unknown): { language: string; code: string } | null
 
 function CopyCodeButton({ code }: { code: string }) {
   const [copied, setCopied] = useState(false)
+
   const timerRef = useRef<number | null>(null)
 
   useEffect(
@@ -187,12 +191,15 @@ function PlainCode({ code }: { code: string }) {
 
 function HighlightedCode({ code, language }: { code: string; language: string }) {
   const streaming = use(StreamingContext)
+
   const throttledCode = useThrottledValue(
     code,
     streaming,
     streamingHighlightIntervalMs(code.length),
   )
+
   const loaded = use(highlighterFor(language))
+
   // Shiki escapes the code; the HTML holds only its own <pre>/<span> markup.
   const html = useMemo(
     () => (isNull(loaded) ? null : { __html: highlightToHtml(loaded, throttledCode) }),
@@ -208,7 +215,9 @@ function HighlightedCode({ code, language }: { code: string; language: string })
 
 function CodeBlock({ code, language }: { code: string; language: string }) {
   const [wrap, setWrap] = useState(false)
+
   const label = wrap ? "Turn off line wrap" : "Wrap long lines"
+
   const plain = useMemo(() => <PlainCode code={code} />, [code])
 
   return (
@@ -393,12 +402,15 @@ export function Markdown({
 }) {
   // Without `tags`, a `TagsContext` set higher up (a whole chat) still applies.
   const known = useMemo(() => (tags ? tagMap(tags) : null), [tags])
+
   const repaired = useMemo(() => {
     const tables = repairMarkdownTableDelimiters(text)
 
     return variant === "assistant" ? protectLiteralMarkdownDollars(tables) : tables
   }, [text, variant])
+
   const deferred = useDeferredValue(repaired)
+
   const rendered = streaming ? deferred : repaired
 
   return (

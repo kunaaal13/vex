@@ -5,20 +5,21 @@ import {
   TemplateCategory,
   type TemplateListing,
 } from "@kriyabot/templates/template-schema"
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { LayoutGrid } from "lucide-react"
-import { type FormEvent, useEffect, useState } from "react"
+import { z } from "zod"
 
-import { useHub } from "@/shared/api/hub"
-import { formText } from "@/shared/lib/form-data"
+import { useHubActions } from "@/shared/api/hub"
+import { hubKeys } from "@/shared/api/hub-keys"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
-import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 import { StatusChip } from "@/shared/ui/status-chip"
-import { Textarea } from "@/shared/ui/textarea"
 
 const CATEGORY_ITEMS = TEMPLATE_CATEGORIES.map((category) => ({
   value: category,
@@ -26,11 +27,6 @@ const CATEGORY_ITEMS = TEMPLATE_CATEGORIES.map((category) => ({
 }))
 
 const PROMPT_SLOTS = [0, 1, 2] as const
-
-/** The three starter prompt fields, read back without the empty ones. */
-function starterPromptsOf(form: FormData): string[] {
-  return PROMPT_SLOTS.map((slot) => formText(form, `prompt-${slot}`).trim()).filter(Boolean)
-}
 
 /** The publish button's words: what it is doing, or what pressing it will do. */
 function submitLabel(saving: boolean, published: boolean): string {
@@ -45,55 +41,56 @@ function submitLabel(saving: boolean, published: boolean): string {
  * chats, webhooks, keys and custom servers stay private. Publishing again updates the template.
  */
 export function PublishTemplateCard({ bot }: { bot: Bot }) {
-  const { actions } = useHub()
+  const { userId, actions } = useHubActions()
+
   const alert = useAlert()
-  const [published, setPublished] = useState<TemplateListing | null | undefined>(undefined)
-  const [category, setCategory] = useState<TemplateCategory>("Personal")
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    let live = true
+  const publication = useQuery({
+    queryKey: [...hubKeys.resource(userId, "publishedTemplate"), bot.id],
+    queryFn: () => actions.templateOfBot(bot.id),
+  })
 
-    const show = (template: TemplateListing | null) => {
-      if (!live) return
+  const publish = useActionMutation({
+    mutationFn: actions.publishTemplate,
+    loadingMessage: "Publishing template…",
+    successMessage: "Template published",
+    errorMessage: "Could not publish template",
+  })
 
-      setPublished(template)
+  const unpublish = useActionMutation({
+    mutationFn: actions.unpublishTemplate,
+    loadingMessage: "Unpublishing template…",
+    successMessage: "Template unpublished",
+    errorMessage: "Could not unpublish template",
+  })
 
-      if (template) setCategory(template.category)
-    }
+  const published = publication.data
 
-    void actions.templateOfBot(bot.id).then(show, () => show(null))
+  const saving = publish.isPending
 
-    return () => {
-      live = false
-    }
-  }, [actions, bot.id])
+  const error = publication.error
+    ? errorMessage(publication.error, "Could not load template.")
+    : null
 
-  async function onPublish(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-
-    const form = new FormData(event.currentTarget)
-
-    setSaving(true)
-    setError(null)
-
-    try {
-      const template = await actions.publishTemplate({
+  const form = useAppForm({
+    defaultValues: {
+      category: TemplateCategory.parse(published?.category ?? "Personal"),
+      tagline: published?.tagline ?? "",
+      description: published?.description ?? "",
+      starterPrompts: PROMPT_SLOTS.map(
+        (slot) => (published?.starterPrompts ?? bot.starterPrompts)[slot] ?? "",
+      ),
+    },
+    onSubmit: async ({ value, formApi }) => {
+      await publish.mutateAsync({
         botId: bot.id,
-        category,
-        tagline: formText(form, "tagline"),
-        description: formText(form, "description"),
-        starterPrompts: starterPromptsOf(form),
+        ...value,
+        starterPrompts: value.starterPrompts.map((prompt) => prompt.trim()).filter(Boolean),
       })
 
-      setPublished(template)
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not publish the template"))
-    } finally {
-      setSaving(false)
-    }
-  }
+      if (formApi.state.values === value) formApi.reset(value)
+    },
+  })
 
   async function onUnpublish(template: TemplateListing) {
     const confirmed = await alert.confirm({
@@ -106,17 +103,10 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
 
     if (!confirmed) return
 
-    try {
-      await actions.unpublishTemplate(template.id)
-      setPublished(null)
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not unpublish the template"))
-    }
+    unpublish.mutate(template.id)
   }
 
-  if (published === undefined) return null
-
-  const prompts = published?.starterPrompts ?? bot.starterPrompts
+  if (publication.isPending) return null
 
   return (
     <SettingsSection
@@ -135,84 +125,98 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
           control={published ? <StatusChip tone="success">Published</StatusChip> : null}
         />
         <form
-          key={published?.updatedAt ?? "new"}
-          className="grid gap-4 px-3 py-3"
-          onSubmit={(event) => void onPublish(event)}
+          key={bot.id}
+          onSubmit={(event) => {
+            event.preventDefault()
+            void form.handleSubmit().catch(() => undefined)
+          }}
         >
-          <div className="grid gap-2">
-            <Label htmlFor="template-category">Category</Label>
-            <Select
-              value={category}
-              items={CATEGORY_ITEMS}
-              onValueChange={(next) => {
-                const picked = TemplateCategory.safeParse(next)
+          <fieldset className="grid gap-4 px-3 py-3" disabled={saving}>
+            <form.Field name="category">
+              {(field) => (
+                <div className="grid gap-2">
+                  <Label htmlFor="template-category">Category</Label>
+                  <Select
+                    value={field.state.value}
+                    items={CATEGORY_ITEMS}
+                    onValueChange={(next) => {
+                      const picked = TemplateCategory.safeParse(next)
 
-                if (picked.success) setCategory(picked.data)
-              }}
-            >
-              <SelectTrigger id="template-category" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {CATEGORY_ITEMS.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="template-tagline">Tagline</Label>
-            <Input
-              id="template-tagline"
+                      if (picked.success) field.handleChange(picked.data)
+                    }}
+                  >
+                    <SelectTrigger id="template-category" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CATEGORY_ITEMS.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </form.Field>
+            <form.AppField
               name="tagline"
-              maxLength={120}
-              required
-              defaultValue={published?.tagline ?? ""}
-              placeholder="One line on what it does"
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="template-description">Description</Label>
-            <Textarea
-              id="template-description"
+              validators={{ onBlur: z.string().trim().min(1).max(120) }}
+            >
+              {(field) => (
+                <field.TextField
+                  label="Tagline"
+                  maxLength={120}
+                  required
+                  placeholder="One line on what it does"
+                />
+              )}
+            </form.AppField>
+            <form.AppField
               name="description"
-              rows={4}
-              maxLength={2000}
-              required
-              defaultValue={published?.description ?? ""}
-              placeholder="What it does, what to give it, what comes back"
-            />
-          </div>
-          <fieldset className="grid gap-2">
-            <legend className="mb-2 text-md font-medium">Starter prompts</legend>
-            {PROMPT_SLOTS.map((slot) => (
-              <Input
-                key={slot}
-                name={`prompt-${slot}`}
-                aria-label={`Starter prompt ${slot + 1}`}
-                maxLength={300}
-                defaultValue={prompts[slot] ?? ""}
-                placeholder="An example first message"
-              />
-            ))}
-          </fieldset>
-          {error ? <p className="text-md text-destructive">{error}</p> : null}
-          <div className="flex flex-wrap justify-end gap-2">
-            {published ? (
-              <Button
-                type="button"
-                variant="destructive-outline"
-                onClick={() => void onUnpublish(published)}
-              >
-                Unpublish
+              validators={{ onBlur: z.string().trim().min(1).max(2000) }}
+            >
+              {(field) => (
+                <field.Textarea
+                  label="Description"
+                  rows={4}
+                  maxLength={2000}
+                  required
+                  placeholder="What it does, what to give it, what comes back"
+                />
+              )}
+            </form.AppField>
+            <fieldset className="grid gap-2">
+              <legend className="mb-2 text-md font-medium">Starter prompts</legend>
+              {PROMPT_SLOTS.map((slot) => (
+                <form.AppField key={slot} name={`starterPrompts[${slot}]`}>
+                  {(field) => (
+                    <field.TextField
+                      label={`Starter prompt ${slot + 1}`}
+                      maxLength={300}
+                      placeholder="An example first message"
+                    />
+                  )}
+                </form.AppField>
+              ))}
+            </fieldset>
+            {error ? <p className="text-md text-destructive">{error}</p> : null}
+            <div className="flex flex-wrap justify-end gap-2">
+              {published ? (
+                <Button
+                  type="button"
+                  variant="destructive-outline"
+                  disabled={unpublish.isPending || saving}
+                  onClick={() => void onUnpublish(published)}
+                >
+                  Unpublish
+                </Button>
+              ) : null}
+              <Button type="submit" disabled={saving}>
+                {submitLabel(saving, published !== null)}
               </Button>
-            ) : null}
-            <Button type="submit" disabled={saving}>
-              {submitLabel(saving, published !== null)}
-            </Button>
-          </div>
+            </div>
+          </fieldset>
         </form>
       </SettingsCard>
     </SettingsSection>

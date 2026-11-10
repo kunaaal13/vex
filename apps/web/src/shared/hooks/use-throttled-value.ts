@@ -11,8 +11,11 @@ import { useEffect, useRef, useState } from "react"
  */
 export function useThrottledValue<T>(value: T, active: boolean, intervalMs: number): T {
   const [throttled, setThrottled] = useState(value)
+
   const lastCommitAtRef = useRef(0)
+
   const timerRef = useRef<number | null>(null)
+
   const latestRef = useRef(value)
 
   useEffect(() => {

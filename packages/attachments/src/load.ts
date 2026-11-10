@@ -42,6 +42,7 @@ async function documentText(
   bytes: ArrayBuffer,
 ): Promise<string> {
   const key = markdownKey(deps.userId, ref.id)
+
   const cached = await cachedText(deps.bucket, key)
 
   if (cached !== null) return cached
@@ -65,6 +66,7 @@ async function audioText(
   bytes: ArrayBuffer,
 ): Promise<string> {
   const key = transcriptKey(deps.userId, ref.id)
+
   const cached = await cachedText(deps.bucket, key)
 
   if (cached !== null) return cached
@@ -102,6 +104,7 @@ async function loadOne(
 
   // From here on, R2's name and type count, not what the message claimed.
   const { ref, body } = stored
+
   const kind = attachmentKind(ref.mime)
 
   if (kind === "video") return noteOf(ref, VIDEO_NOTE)
@@ -158,6 +161,7 @@ export async function loadAttachments(
   caps: AttachmentCaps,
 ): Promise<Map<string, LoadedAttachment>> {
   const budget = { left: TURN_BYTES_BUDGET }
+
   const loaded = new Map<string, LoadedAttachment>()
 
   // One at a time: the budget is spent newest first, and memory stays bounded.

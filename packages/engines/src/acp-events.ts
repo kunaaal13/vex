@@ -39,6 +39,7 @@ function toolOutputText(
     .map((item) => (item.type === "content" ? blockText(item.content) : ""))
     .filter(Boolean)
     .join("\n")
+
   const output = text || (isUndefined(raw) ? "" : JSON.stringify(raw))
 
   return output.length > OUTPUT_LIMIT ? `${output.slice(0, OUTPUT_LIMIT)}…` : output
@@ -186,6 +187,7 @@ export function permissionResponse(
   allow: boolean,
 ): RequestPermissionResponse {
   const wanted = allow ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"]
+
   const option = wanted
     .map((kind) => options.find((candidate) => candidate.kind === kind))
     .find(Boolean)

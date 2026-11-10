@@ -22,8 +22,11 @@ const isTheme = (value: string): value is Theme => THEMES.some((theme) => theme 
 /** The signed-in person at the foot of the sidebar: settings, theme, invites and sign out. */
 export function UserMenu({ user, className }: { user: SessionUser; className: string }) {
   const navigate = useNavigate()
+
   const { isMobile } = useSidebar()
+
   const { theme, setTheme } = useTheme()
+
   const name = user.name.trim() || user.email
 
   async function signOut() {

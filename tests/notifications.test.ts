@@ -12,7 +12,9 @@ import { approvalNotice, backgroundNotice } from "../packages/notify/src/push-me
 import { sqliteStorage } from "./sqlite-storage"
 
 const cleanup: (() => void)[] = []
+
 const bot = { id: 1, name: "Finance" }
+
 const notice = backgroundNotice(bot, { label: "Check", threadId: 2, turnId: 3 }, "Refund received")
 
 function setup() {
@@ -51,7 +53,9 @@ describe("notification outbox", () => {
 
     enqueueNotice(storage, notice, ["phone", "laptop"], false, 1000)
     const deliveries = claimNotices(storage, 1000)
+
     const phone = deliveries.find((delivery) => delivery.endpoint === "phone")!
+
     const laptop = deliveries.find((delivery) => delivery.endpoint === "laptop")!
 
     finishNotice(storage, phone, "sent", 1001)
@@ -84,7 +88,9 @@ describe("notification outbox", () => {
 
   test("approval reminder is distinct but replaces the same displayed card", () => {
     const storage = setup()
+
     const initial = approvalNotice(bot, "connected apps", "card-1", false)
+
     const reminder = approvalNotice(bot, "connected apps", "card-1", true)
 
     expect(initial.eventId).not.toBe(reminder.eventId)

@@ -6,8 +6,10 @@ import type {
   RoutineSchedule,
   RoutineWatch,
 } from "@kriyabot/protocol/routines"
+import { SaveRoutineInput } from "@kriyabot/protocol/routines"
 import { describeSchedule } from "@kriyabot/routines/schedule"
 import { errorMessage } from "@kriyabot/shared/errors"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useAgent } from "agents/react"
 import { cn } from "cn"
@@ -22,9 +24,11 @@ import {
   Play,
   Plus,
 } from "lucide-react"
-import { type FormEvent, useCallback, useEffect, useState } from "react"
+import { useState } from "react"
 
-import { formText } from "@/shared/lib/form-data"
+import { botQueries } from "@/shared/api/bot-queries"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useAlert } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
@@ -103,19 +107,35 @@ function dialogKey(editing: Editing): string {
 /** A bot's routines: prompts it runs on a schedule, each into its own chat. */
 export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
   const alert = useAlert()
+
   const agent = useAgent({ agent: "bot-agent", name: `${userId}:${bot.id}` })
+
   const navigate = useNavigate()
-  const [routines, setRoutines] = useState<Routine[] | null>(null)
+
+  const queryClient = useQueryClient()
+
+  const query = botQueries.routines(userId, bot.id)
+
+  const list = useQuery(query)
+
+  const routines = list.data ?? null
+
   const [editing, setEditing] = useState<Editing>(null)
-  const [error, setError] = useState<string | null>(null)
 
-  const reload = useCallback(async () => {
-    setRoutines(await agent.call<Routine[]>("listRoutines"))
-  }, [agent])
+  const error = list.error ? errorMessage(list.error, "Could not load routines. Try again.") : null
 
-  useEffect(() => {
-    void agent.ready.then(() => agent.call<Routine[]>("listRoutines")).then(setRoutines)
-  }, [agent])
+  const reload = () => queryClient.invalidateQueries({ queryKey: query.queryKey })
+
+  const command = useActionMutation({
+    mutationFn: async (run: () => Promise<unknown>) => {
+      await agent.ready
+      await run()
+      await reload()
+    },
+    loadingMessage: "Updating routine…",
+    successMessage: "Routine updated",
+    errorMessage: "Could not update routine",
+  })
 
   async function onDelete(routine: Routine) {
     const remove = await alert.confirm({
@@ -127,22 +147,15 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
 
     if (!remove) return
 
-    await act(() => agent.call("deleteRoutine", [{ id: routine.id }]))
+    act(() => agent.call("deleteRoutine", [{ id: routine.id }]))
   }
 
-  async function act(run: () => Promise<unknown>) {
-    setError(null)
-
-    try {
-      await run()
-      await reload()
-    } catch (cause) {
-      setError(errorMessage(cause, "Something went wrong"))
-    }
+  function act(run: () => Promise<unknown>) {
+    command.mutate(run)
   }
 
-  async function onRunNow(routine: Routine) {
-    await act(async () => {
+  function onRunNow(routine: Routine) {
+    act(async () => {
       const { threadId } = await agent.call<{ threadId: number }>("runRoutineNow", [
         { id: routine.id },
       ])
@@ -195,7 +208,12 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
               ) : null}
               <RecentRuns runs={routine.runs} />
               <div className="flex flex-wrap items-center gap-1">
-                <Button size="sm" variant="outline" onClick={() => void onRunNow(routine)}>
+                <Button
+                  disabled={command.isPending}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onRunNow(routine)}
+                >
                   <Play aria-hidden="true" /> Run now
                 </Button>
                 <Button
@@ -221,8 +239,9 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
                 <Button
                   size="sm"
                   variant="ghost"
+                  disabled={command.isPending}
                   onClick={() =>
-                    void act(() =>
+                    act(() =>
                       agent.call("setRoutinePaused", [{ id: routine.id, paused: !routine.paused }]),
                     )
                   }
@@ -233,6 +252,7 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
                   size="sm"
                   variant="ghost"
                   className="text-muted-foreground hover:text-destructive"
+                  disabled={command.isPending}
                   onClick={() => void onDelete(routine)}
                 >
                   Delete
@@ -263,12 +283,25 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
         editing={editing}
         onClose={() => setEditing(null)}
         onSave={async (input) => {
+          await agent.ready
           await agent.call("saveRoutine", [input])
           await reload()
         }}
       />
     </div>
   )
+}
+
+/** Editable routine values, before converting watch settings and optional stop conditions. */
+interface RoutineDraft {
+  name: string
+  prompt: string
+  schedule: RoutineSchedule
+  quietHours: QuietHours | null
+  checkIn: boolean
+  stopWhen: string
+  timezone: string
+  watch: WatchDraft
 }
 
 function RoutineDialog({
@@ -281,54 +314,47 @@ function RoutineDialog({
   onSave: (input: unknown) => Promise<void>
 }) {
   const current = editing?.kind === "edit" ? editing.routine : null
+
   const preset = editing?.kind === "new" ? editing.preset : {}
-  const [schedule, setSchedule] = useState<RoutineSchedule>(
-    current?.schedule ?? preset.schedule ?? { kind: "daily", time: "09:00" },
-  )
-  const [quietHours, setQuietHours] = useState<QuietHours | null>(
-    current ? current.quietHours : (preset.quietHours ?? null),
-  )
-  const [checkIn, setCheckIn] = useState(current?.checkIn ?? preset.checkIn ?? false)
-  const [stopWhen, setStopWhen] = useState(current?.stopWhen ?? "")
-  const [timezone, setTimezone] = useState(current?.timezone ?? browserTimezone())
-  const [watch, setWatch] = useState<WatchDraft>(toDraft(current?.watch ?? null))
-  const [error, setError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-
-    const form = new FormData(event.currentTarget)
-
-    setSaving(true)
-    setError(null)
-
-    try {
-      await onSave({
-        ...(current ? { id: current.id } : {}),
-        name: formText(form, "name"),
-        prompt: formText(form, "prompt"),
-        schedule,
-        timezone,
-        watch: fromDraft(watch),
-        quietHours,
-        checkIn,
-        stopWhen: stopWhen.trim() || null,
-      })
-      onClose()
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not save the routine"))
-    } finally {
-      setSaving(false)
-    }
+  const initial: RoutineDraft = {
+    name: current?.name ?? preset.name ?? "",
+    prompt: current?.prompt ?? preset.prompt ?? "",
+    schedule: current?.schedule ?? preset.schedule ?? { kind: "daily", time: "09:00" },
+    quietHours: current ? current.quietHours : (preset.quietHours ?? null),
+    checkIn: current?.checkIn ?? preset.checkIn ?? false,
+    stopWhen: current?.stopWhen ?? "",
+    timezone: current?.timezone ?? browserTimezone(),
+    watch: toDraft(current?.watch ?? null),
   }
+
+  const save = useActionMutation({
+    mutationFn: (value: RoutineDraft) =>
+      onSave({
+        ...(current ? { id: current.id } : {}),
+        ...value,
+        watch: fromDraft(value.watch),
+        stopWhen: value.stopWhen.trim() || null,
+      }),
+    onSuccess: onClose,
+    successMessage: "Routine saved",
+    errorMessage: "Could not save routine",
+  })
+
+  const saving = save.isPending
+
+  const form = useAppForm({
+    defaultValues: initial,
+    onSubmit: async ({ value }) => {
+      await save.mutateAsync(value)
+    },
+  })
 
   return (
     <Dialog
       open={editing !== null}
       onOpenChange={(open) => {
         if (!open) {
-          setError(null)
           onClose()
         }
       }}
@@ -340,78 +366,110 @@ function RoutineDialog({
             The bot runs the prompt on schedule in this routine's own chat.
           </DialogDescription>
         </DialogHeader>
-        <form className="flex flex-col" onSubmit={(event) => void onSubmit(event)}>
-          <div className="grid gap-3 px-6 pt-6">
-            <RoutinePreview schedule={schedule} quietHours={quietHours} timezone={timezone} />
-            <input
-              name="name"
-              autoComplete="off"
-              aria-label="Routine title"
-              maxLength={80}
-              defaultValue={current?.name ?? preset.name}
-              placeholder="Routine title"
-              required
-              className="bg-transparent text-xl font-medium outline-none placeholder:text-muted-foreground/60"
-            />
-            <textarea
-              name="prompt"
-              aria-label="Prompt"
-              defaultValue={current?.prompt ?? preset.prompt}
-              placeholder="Add a prompt, e.g. summarise my open Linear issues due this week"
-              required
-              className="min-h-56 resize-none bg-transparent text-sm leading-relaxed outline-none placeholder:text-muted-foreground/60"
-            />
-          </div>
-          <div className="mx-6 grid gap-1 border-t pt-3">
-            <label htmlFor="routine-stop-when" className="text-xs text-muted-foreground">
-              Stop when (optional)
-            </label>
-            <input
-              id="routine-stop-when"
-              autoComplete="off"
-              value={stopWhen}
-              onChange={(event) => setStopWhen(event.target.value)}
-              maxLength={500}
-              placeholder="e.g. the PR is merged, or the price drops below ₹50,000"
-              className="bg-transparent text-sm outline-none placeholder:text-muted-foreground/60"
-            />
-          </div>
-          <p className="mx-6 mt-3 border-t pt-3 text-xs text-muted-foreground">
-            Runs in its own chat. While you are away the bot only reads; anything that needs your OK
-            is skipped.
-          </p>
-          {error ? (
-            <p className="mx-6 mt-2 text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-4">
-            <div className="flex flex-wrap items-center gap-1">
-              <SchedulePicker value={schedule} onChange={setSchedule} />
-              <TimezonePicker value={timezone} onChange={setTimezone} />
-              <QuietPicker value={quietHours} onChange={setQuietHours} />
-              <WatchPicker value={watch} onChange={setWatch} />
-              <Button
-                type="button"
-                variant="ghost"
-                aria-pressed={checkIn}
-                className={cn(PILL, checkIn && "bg-accent text-foreground")}
-                onClick={() => setCheckIn(!checkIn)}
+        <form
+          className="flex flex-col"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void form.handleSubmit().catch(() => undefined)
+          }}
+        >
+          <fieldset disabled={saving}>
+            <div className="grid gap-3 px-6 pt-6">
+              <form.Subscribe
+                selector={(state) => ({
+                  schedule: state.values.schedule,
+                  quietHours: state.values.quietHours,
+                  timezone: state.values.timezone,
+                })}
               >
-                <MessageCircleQuestion aria-hidden="true" />
-                {checkIn ? "Check-in: speaks only if useful" : "Check-in"}
-              </Button>
+                {(preview) => <RoutinePreview {...preview} />}
+              </form.Subscribe>
+              <form.AppField name="name" validators={{ onBlur: SaveRoutineInput.shape.name }}>
+                {(field) => (
+                  <field.TextField
+                    label="Routine title"
+                    autoComplete="off"
+                    maxLength={80}
+                    placeholder="Routine title"
+                    required
+                  />
+                )}
+              </form.AppField>
+              <form.AppField name="prompt" validators={{ onBlur: SaveRoutineInput.shape.prompt }}>
+                {(field) => (
+                  <field.Textarea
+                    label="Prompt"
+                    placeholder="Add a prompt, e.g. summarise my open Linear issues due this week"
+                    required
+                    className="min-h-56"
+                  />
+                )}
+              </form.AppField>
             </div>
-            <div className="ml-auto flex items-center gap-2">
-              <Button type="button" variant="ghost" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={saving}>
-                {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-                {current ? "Save" : "Create"}
-              </Button>
+            <div className="mx-6 grid gap-1 border-t pt-3">
+              <form.AppField name="stopWhen">
+                {(field) => (
+                  <field.TextField
+                    label="Stop when (optional)"
+                    autoComplete="off"
+                    maxLength={500}
+                    placeholder="e.g. the PR is merged, or the price drops below ₹50,000"
+                  />
+                )}
+              </form.AppField>
             </div>
-          </div>
+            <p className="mx-6 mt-3 border-t pt-3 text-xs text-muted-foreground">
+              Runs in its own chat. While you are away the bot only reads; anything that needs your
+              OK is skipped.
+            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-4">
+              <div className="flex flex-wrap items-center gap-1">
+                <form.Field name="schedule">
+                  {(field) => (
+                    <SchedulePicker value={field.state.value} onChange={field.handleChange} />
+                  )}
+                </form.Field>
+                <form.Field name="timezone">
+                  {(field) => (
+                    <TimezonePicker value={field.state.value} onChange={field.handleChange} />
+                  )}
+                </form.Field>
+                <form.Field name="quietHours">
+                  {(field) => (
+                    <QuietPicker value={field.state.value} onChange={field.handleChange} />
+                  )}
+                </form.Field>
+                <form.Field name="watch">
+                  {(field) => (
+                    <WatchPicker value={field.state.value} onChange={field.handleChange} />
+                  )}
+                </form.Field>
+                <form.Field name="checkIn">
+                  {(field) => (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      aria-pressed={field.state.value}
+                      className={cn(PILL, field.state.value && "bg-accent text-foreground")}
+                      onClick={() => field.handleChange(!field.state.value)}
+                    >
+                      <MessageCircleQuestion aria-hidden="true" />
+                      {field.state.value ? "Check-in: speaks only if useful" : "Check-in"}
+                    </Button>
+                  )}
+                </form.Field>
+              </div>
+              <div className="ml-auto flex items-center gap-2">
+                <Button type="button" variant="ghost" onClick={onClose}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={saving}>
+                  {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+                  {current ? "Save" : "Create"}
+                </Button>
+              </div>
+            </div>
+          </fieldset>
         </form>
       </DialogContent>
     </Dialog>

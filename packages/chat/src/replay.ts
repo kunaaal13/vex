@@ -60,8 +60,11 @@ const clearsReasoning = (record: EventRecord) =>
  */
 export function compactRecords(records: readonly EventRecord[]): EventRecord[] {
   const lastClear = records.findLastIndex(clearsReasoning)
+
   const lastGauge = records.findLastIndex(isGauge)
+
   const planIndex = new Map<number, number>()
+
   const out: EventRecord[] = []
 
   for (const [index, record] of records.entries()) {
@@ -72,6 +75,7 @@ export function compactRecords(records: readonly EventRecord[]): EventRecord[] {
     if (isGauge(record) && index !== lastGauge) continue
 
     const previous = out.at(-1)
+
     const previousEvent = previous?.event
 
     if (
@@ -88,6 +92,7 @@ export function compactRecords(records: readonly EventRecord[]): EventRecord[] {
     }
 
     const plan = event.type === "plan" ? planIndex.get(record.turnId) : undefined
+
     const first = plan === undefined ? undefined : out[plan]
 
     if (plan !== undefined && first) {

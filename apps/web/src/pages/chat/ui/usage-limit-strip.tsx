@@ -13,6 +13,7 @@ function untilText(at: number, now: number): string {
   if (minutes < 60) return `${minutes}m`
 
   const hours = Math.floor(minutes / 60)
+
   const rest = minutes % 60
 
   return rest > 0 ? `${hours}h ${rest}m` : `${hours}h`
@@ -32,10 +33,12 @@ export function UsageLimitStrip({
   onDismiss: () => void
 }) {
   const now = useNow(30_000)
+
   const time = new Date(limit.resetsAt).toLocaleTimeString(undefined, {
     hour: "numeric",
     minute: "2-digit",
   })
+
   const when = limit.estimated
     ? `trying again in about ${untilText(limit.resetsAt, now)}`
     : `resets in ${untilText(limit.resetsAt, now)} (${time})`

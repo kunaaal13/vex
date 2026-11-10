@@ -86,6 +86,7 @@ export function spawnAdapter(
       await child.stdin.end()
     },
   })
+
   let stopped = false
 
   return {

@@ -7,6 +7,7 @@ import { useEffect, useEffectEvent, useRef } from "react"
  */
 export function useRunOnce(effect: () => void): void {
   const ran = useRef(false)
+
   const run = useEffectEvent(effect)
 
   useEffect(() => {

@@ -16,6 +16,7 @@ export function readTone(): BjorkTone {
 /** Calls `onChange` when the theme class on <html> or the OS colour scheme changes. */
 export function subscribeTone(onChange: () => void): () => void {
   const media = window.matchMedia(DARK_QUERY)
+
   const observer = new MutationObserver(onChange)
 
   media.addEventListener("change", onChange)

@@ -19,6 +19,7 @@ export function useAppearance(): ViewAppearance {
   return useSyncExternalStore(
     (onChange) => {
       const list = window.matchMedia(DARK_QUERY)
+
       const observer = new MutationObserver(onChange)
 
       list.addEventListener("change", onChange)

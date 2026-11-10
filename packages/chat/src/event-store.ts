@@ -226,6 +226,7 @@ export function threadWindow(
   { messages, beforeTurn }: { messages: number; beforeTurn?: number | undefined },
 ): ThreadSlice {
   const below = beforeTurn ?? Number.MAX_SAFE_INTEGER
+
   const [edge] = storage.sql
     .exec<{ turn_id: number }>(
       `SELECT turn_id FROM messages WHERE thread_id = ? AND turn_id < ?
@@ -235,6 +236,7 @@ export function threadWindow(
       Math.max(0, messages - 1),
     )
     .toArray()
+
   const [card] = isNumber(beforeTurn)
     ? []
     : storage.sql
@@ -243,7 +245,9 @@ export function threadWindow(
           threadId,
         )
         .toArray()
+
   const fromTurn = Math.min(edge?.turn_id ?? 0, card?.turn_id ?? Number.MAX_SAFE_INTEGER)
+
   const records = storage.sql
     .exec(
       "SELECT * FROM events WHERE thread_id = ? AND turn_id >= ? AND turn_id < ? ORDER BY seq",
@@ -253,6 +257,7 @@ export function threadWindow(
     )
     .toArray()
     .map((row) => toEventRecord(EventRow.parse(row)))
+
   const earlier =
     fromTurn > 0 &&
     storage.sql
@@ -278,6 +283,7 @@ export function toolCallRecords(
     )
     .toArray()
     .map((row) => toEventRecord(EventRow.parse(row)))
+
   const ofCall = records.filter(
     (record) =>
       (record.event.type === "tool_start" || record.event.type === "tool_end") &&
@@ -470,6 +476,7 @@ export function titleFromFirstMessage(
   text: string,
 ): boolean {
   const firstLine = text.trim().split("\n")[0]?.trim() ?? ""
+
   const title =
     firstLine.length > AUTO_TITLE_LENGTH
       ? `${firstLine.slice(0, AUTO_TITLE_LENGTH - 1)}…`
@@ -518,8 +525,11 @@ export function firstExchangeToName(
   if (!thread || (thread.title_source !== null && thread.title_source !== "auto")) return null
 
   const messages = threadMessages(storage, threadId).filter((message) => message.status === "done")
+
   const users = messages.filter((message) => message.role === "user")
+
   const [user] = users
+
   // A reply split by tool calls is several bubbles of one turn: join them.
   const reply = messages
     .filter((message) => message.role === "assistant" && message.turnId === user?.turnId)

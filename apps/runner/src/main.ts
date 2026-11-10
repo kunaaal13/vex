@@ -76,7 +76,9 @@ function writeSkills(engine: RunnerEngine, cwd: string, skills: RunnerTurn["skil
 
 async function pair(args: string[]): Promise<void> {
   const pairToken = args[0]
+
   const url = (flag(args, "url") ?? "http://localhost:3000").replace(/\/+$/, "")
+
   const name = flag(args, "name") ?? hostname()
 
   if (!pairToken) {
@@ -89,6 +91,7 @@ async function pair(args: string[]): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ pairToken, name }),
   })
+
   const body = z
     .object({ userId: z.string(), runnerId: z.string(), secret: z.string() })
     .or(z.object({ error: z.string() }))
@@ -119,6 +122,7 @@ async function writeAttachments(
 ): Promise<void> {
   for (const attachment of attachments) {
     const target = resolvePath(cwd, attachment.path)
+
     const inside = relative(cwd, target)
 
     if (inside.startsWith("..") || inside === target) {
@@ -145,6 +149,7 @@ async function writeAttachments(
  */
 function serve(config: Config, root: string): void {
   const turns = new Map<string, LiveTurn>()
+
   const connection = new RunnerConnection(config, {
     hello: () => ({
       type: "hello",
@@ -250,11 +255,13 @@ function serve(config: Config, root: string): void {
 
   async function runTurn(turnId: string, turn: RunnerTurn): Promise<void> {
     const cwd = join(root, turn.folder)
+
     const live: LiveTurn = {
       log: new TurnLog(turnId),
       stop: new AbortController(),
       asks: new Map(),
     }
+
     let adapter: RunningAdapter | null = null
 
     turns.set(turnId, live)
@@ -276,6 +283,7 @@ function serve(config: Config, root: string): void {
             emit(turnId, { type: "permission.ask", turnId, askId, ask })
           }),
       }
+
       const result = await runAcpTurn(adapter.io, { ...turn, cwd }, bridge, live.stop.signal)
 
       emit(turnId, { type: "turn.done", turnId, result })
@@ -322,7 +330,9 @@ async function shutdown(code: number): Promise<void> {
 }
 
 const [command, ...rest] = Bun.argv.slice(2)
+
 const args = command ? [command, ...rest] : rest
+
 const root = resolvePath(flag(args, "root") ?? DEFAULT_ROOT)
 
 if (command === "pair") {

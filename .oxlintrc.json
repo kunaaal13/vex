@@ -54,7 +54,7 @@
         "next": "*"
       },
       {
-        "blankLine": "any",
+        "blankLine": "always",
         "prev": ["const", "let"],
         "next": ["const", "let"]
       },

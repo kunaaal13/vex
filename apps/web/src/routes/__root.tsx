@@ -1,11 +1,12 @@
 import { errorMessage } from "@kriyabot/shared/errors"
 import { TanStackDevtools } from "@tanstack/react-devtools"
+import type { QueryClient } from "@tanstack/react-query"
 import {
   type ErrorComponentProps,
   HeadContent,
   Link,
   Scripts,
-  createRootRoute,
+  createRootRouteWithContext,
 } from "@tanstack/react-router"
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
 import type { ReactNode } from "react"
@@ -17,9 +18,10 @@ import appCss from "@/app/styles/index.css?url"
 
 // Out of the way of the chat composer: middle of the right edge, shown on hover.
 const devtoolsConfig = { position: "middle-right", hideUntilHover: true } as const
+
 const devtoolsPlugins = [{ name: "TanStack Router", render: <TanStackRouterDevtoolsPanel /> }]
 
-export const Route = createRootRoute({
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
     meta: [
       { charSet: "utf-8" },

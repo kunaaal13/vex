@@ -6,6 +6,7 @@
 /** How much of the page is kept to compare against next time, and shown to the bot. */
 export const WATCH_TEXT_MAX = 20_000
 const DIFF_LINES_MAX = 60
+
 const EXCERPT_MAX = 6000
 
 /** The page's text as compared between checks: trimmed lines, blank lines dropped, capped. */
@@ -21,6 +22,7 @@ export function watchText(text: string): string {
 /** Lines that appeared in `after` and lines that left from `before` (order kept, capped). */
 export function lineDiff(before: string, after: string): { added: string[]; removed: string[] } {
   const was = new Set(before.split("\n").filter(Boolean))
+
   const now = new Set(after.split("\n").filter(Boolean))
 
   return {
@@ -38,6 +40,7 @@ export function watchPrompt(
 ): string {
   const block = (title: string, lines: string[]) =>
     lines.length > 0 ? [`${title}:`, ...lines.map((line) => `  ${line}`)] : []
+
   const excerpt = current.length > EXCERPT_MAX ? `${current.slice(0, EXCERPT_MAX)}…` : current
 
   return [

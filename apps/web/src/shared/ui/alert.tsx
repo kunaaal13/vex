@@ -60,6 +60,7 @@ export function useAlert(): Alert {
 /** Hosts the one dialog `useAlert` opens. Mount once, near the app root. */
 export function AlertProvider({ children }: { children: ReactNode }) {
   const [request, setRequest] = useState<Request | null>(null)
+
   const [alert] = useState<Alert>(() => ({
     confirm: (options) =>
       new Promise<boolean>((resolve) => setRequest({ kind: "confirm", options, resolve })),

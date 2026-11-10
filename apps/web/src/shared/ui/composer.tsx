@@ -83,6 +83,7 @@ export function Composer({
   className?: string
 }) {
   const field = useRef<PromptEditorHandle>(null)
+
   const draft = useLatest(value)
 
   const voice = useVoiceRecorder((text) => {
@@ -91,11 +92,15 @@ export function Composer({
     onChange(current ? `${current} ${text}` : text)
     field.current?.focus()
   })
+
   const recording = voice.state === "recording" || voice.state === "transcribing"
+
   const beamPhase = BEAM_PHASE[voice.state]
+
   const transcribing = voice.state === "transcribing"
 
   const { discard } = voice
+
   const listening = voice.state !== "idle"
 
   useHotkey("escape", discard, { enabled: listening, whileTyping: true })
@@ -104,10 +109,14 @@ export function Composer({
   // (text above, buttons below) and stays stacked until the draft is cleared, so it never
   // flips back and forth at the wrap point.
   const [stacked, setStacked] = useState(false)
+
   const hasAbove = above !== undefined && above !== null && above !== false
+
   const expanded = (stacked && value.length > 0) || hasAbove
+
   // With files above the text, everything moves down a row.
   const editorRow = hasAbove ? "row-start-2" : "row-start-1"
+
   const footRow = hasAbove ? "row-start-3" : "row-start-2"
 
   useLayoutEffect(() => {
@@ -134,6 +143,7 @@ export function Composer({
 
   // In the pill, text without anything on its left sits further in from the round end.
   const pillPadding = leading ? "px-1.5 py-1" : "px-2.5 py-1"
+
   const editorPadding = expanded ? "w-full px-2.5 pt-2 pb-1" : pillPadding
 
   const editor = (

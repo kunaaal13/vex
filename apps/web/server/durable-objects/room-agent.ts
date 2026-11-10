@@ -103,6 +103,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
   @callable()
   async send(input: RoomSendInput): Promise<void> {
     const { text, clientId, attachments: claimed } = RoomSendInput.parse(input)
+
     // Before any check: awaiting R2 lets other calls in, so the checks below run after it.
     const attachments = await this.storedAttachments(claimed)
 
@@ -134,6 +135,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
     const stored = await Promise.all(
       refs.map((ref) => headAttachment(this.env.BLOBS, owner.userId, ref.id)),
     )
+
     const missing = refs.find((_, index) => !stored[index])
 
     if (missing) throw new Error(`${missing.name} is no longer uploaded. Attach it again.`)
@@ -148,17 +150,22 @@ export class RoomAgent extends Agent<Env, RoomState> {
     if (!owner) return
 
     const hub = await getAgentByName(this.env.USER_HUB, owner.userId)
+
     const room = await hub.getRoom(owner.roomId)
 
     if (!room) return
 
     const bots = await hub.listBots()
+
     const members = room.botIds.flatMap((id) => bots.find((bot) => bot.id === id) ?? [])
+
     const queue = firstSpeakers(text, members)
+
     const replies: { name: string; text: string }[] = []
 
     for (let turns = 0; turns < MAX_BOT_TURNS && queue.length > 0; turns++) {
       const next = queue.shift()
+
       const bot = members.find((member) => member.id === next)
 
       if (!bot) continue
@@ -191,7 +198,9 @@ export class RoomAgent extends Agent<Env, RoomState> {
     bot: Bot,
   ): Promise<string | null> {
     const log = this.log()
+
     const unseen = unseenBy(log, bot.id)
+
     const turnText = roomTurnText({
       room: room.name,
       members: members.map((member) => member.name),
@@ -201,6 +210,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
     try {
       const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(userId, bot.id))
+
       const threadId = await agent.roomThread({ id: room.id, name: room.name })
 
       // The room page watches this chat to stream the reply and show its approval cards.
@@ -238,6 +248,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
     views: readonly HtmlView[] = [],
   ): void {
     const files = attachments.length > 0 ? JSON.stringify(attachments) : null
+
     const rendered = views.length > 0 ? JSON.stringify(views) : null
 
     this.sql`INSERT INTO messages (bot_id, name, text, at, failed, attachments, views)

@@ -155,6 +155,7 @@ export function recordDelivery(
       delivery.reason,
     )
     .toArray()
+
   const { id } = WebhookDeliveryRow.pick({ id: true }).parse(row)
 
   storage.sql.exec(

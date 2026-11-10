@@ -16,6 +16,7 @@ export function RoutinePreview({
   nextAt?: number | null
 }) {
   const now = useNow(60_000)
+
   const runs = upcomingRuns(schedule, quietHours, timezone, now, nextAt)
 
   return (

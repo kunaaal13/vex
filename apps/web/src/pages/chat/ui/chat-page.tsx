@@ -8,26 +8,21 @@ import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { RunnerEngine } from "@kriyabot/protocol/runner"
 import { isQuietReply } from "@kriyabot/routines/watch"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
+import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
 import { ArrowUpRight, MessageSquareText, Settings2 } from "lucide-react"
-import {
-  type FormEvent,
-  memo,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react"
+import { type FormEvent, memo, type ReactNode, useEffect, useMemo, useState } from "react"
 
 import { HtmlViews, MessageAttachments, PendingFiles, useAttachments } from "@/features/attachments"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
-import { useHub } from "@/shared/api/hub"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
 import { useModelFacts } from "@/shared/api/model-facts"
 import { useTags } from "@/shared/api/tags"
 import type { SessionUser } from "@/shared/auth/session.functions"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
 import { useOnChange } from "@/shared/hooks/use-on-change"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
@@ -109,13 +104,19 @@ function ModelChip({ botId, engineId, model }: { botId: number; engineId: string
 
 /** The composer's model pill: picking saves the bot's engine and model straight away. */
 function BotModelPicker({ bot }: { bot: Bot }) {
-  const { actions } = useHub()
-  const loadModels = useCallback((id: string) => actions.listModels(id), [actions])
+  const { actions } = useHubActions()
+
+  const update = useActionMutation({
+    mutationFn: actions.updateBot,
+    scope: { id: `bot-model-${bot.id}` },
+    successMessage: "Model updated",
+    errorMessage: "Could not update model",
+  })
 
   function onChange(choice: ModelChoice) {
     const onRunner = RunnerEngine.safeParse(choice.engineId).success
 
-    void actions.updateBot({
+    update.mutate({
       botId: bot.id,
       engineId: choice.engineId,
       model: choice.model,
@@ -130,7 +131,6 @@ function BotModelPicker({ bot }: { bot: Bot }) {
       engineId={bot.engineId}
       model={bot.model}
       onChange={onChange}
-      loadModels={loadModels}
     />
   )
 }
@@ -147,6 +147,7 @@ const SETTLED = "[contain-intrinsic-size:auto_6rem] [content-visibility:auto]"
 /** Memoized: a streaming reply re-renders the chat per delta, and only its own row changed. */
 const UserMessage = memo(function UserMessage({ message }: { message: ChatMessage }) {
   const long = message.text.length > FOLD_CHARS
+
   const [open, setOpen] = useState(false)
 
   return (
@@ -214,7 +215,9 @@ function groupToolRuns(
   loadDetail: ToolDetailLoader,
 ): TimelineEntry[] {
   const out: TimelineEntry[] = []
+
   let run: ToolCallView[] = []
+
   let runSeq = 0
 
   const flush = () => {
@@ -333,9 +336,12 @@ export function ChatPage({
   /** Text for the composer, from an "Ask Karta" link. */
   ask?: string | undefined
 }) {
-  const { state } = useHub()
-  const bot = state.bots?.find((candidate) => candidate.id === botId)
+  const botList = useQuery(hubQueries.bots(user.id))
+
+  const bot = botList.data?.find((candidate) => candidate.id === botId)
+
   const chats = useBotThreads(user.id, botId)
+
   // The asked-for chat if it still exists, else the most recent one.
   const current =
     chats.threads?.find((thread) => thread.id === threadId) ?? chats.threads?.[0] ?? null
@@ -343,7 +349,7 @@ export function ChatPage({
   if (!bot) {
     return (
       <main className="grid flex-1 place-items-center p-8 text-sm text-muted-foreground">
-        {state.bots === null ? (
+        {botList.isPending ? (
           <Delayed>Loading…</Delayed>
         ) : (
           <Link to="/" className="hover:text-foreground">
@@ -389,6 +395,7 @@ function Conversation({
   ask?: string | undefined
 }) {
   const botId = bot.id
+
   const {
     messages,
     cards,
@@ -414,17 +421,26 @@ function Conversation({
     loadEarlier,
     toolDetail,
   } = useBotThread(user.id, botId, thread.id)
+
   const facts = useModelFacts(bot.engineId, bot.model)
+
   const support = attachmentSupport(bot.engineId, bot.model, facts)
+
   const files = useAttachments({ accept: support.accept })
+
   const tags = useTags({ bot })
+
   const knownTags = useMemo(() => tagMap(tags), [tags])
+
   const draftKey = `bot:${botId}:${thread.id}`
+
   const [draft, setDraftText] = useState(() => ask || readDraft(draftKey))
+
   const setDraft = (text: string) => {
     setDraftText(text)
     saveDraft(draftKey, text)
   }
+
   const navigate = useNavigate()
 
   // A new `?ask=` while this chat is already open (⌘K from this page) replaces the draft too.
@@ -454,6 +470,7 @@ function Conversation({
   const { scroller, content, atEnd, jump } = useStickToBottom(messages.length > 0)
 
   const waiting = busy && cards.some((card) => card.state === "open")
+
   const activity = activityLine({ waiting, messages, toolCalls })
 
   // Keys 1–4 answer the oldest open card only, so one press never answers two.
@@ -525,7 +542,9 @@ function Conversation({
       ),
     },
   ].toSorted((a, b) => a.seq - b.seq)
+
   const shown = groupToolRuns(timeline, toolDetail)
+
   const holdScroll = useKeepScrollOnPrepend(scroller, shown[0]?.seq)
 
   function showEarlier() {
@@ -535,6 +554,7 @@ function Conversation({
 
   async function submit() {
     const text = draft.trim()
+
     const refs = files.refs
 
     // While a reply runs, the message queues and sends when the thread is free.

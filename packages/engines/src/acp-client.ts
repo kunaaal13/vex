@@ -81,10 +81,13 @@ export async function runAcpTurn(
     // Agents that take a system prompt get the persona there (and again on load, so edits apply to
     // a resumed session); others get it prepended to the first prompt of a new session.
     const promptSlot = SystemPromptSlot.safeParse(init.agentCapabilities).success
+
     const systemPrompt = promptSlot
       ? { mode: "append" as const, content: [{ type: "text" as const, text: turn.persona }] }
       : undefined
+
     let sessionId: string | null = null
+
     let opened: unknown = null
 
     if (turn.resumeCursor && init.agentCapabilities?.loadSession) {
@@ -127,9 +130,11 @@ export async function runAcpTurn(
 
     if (turn.model && turn.model !== "default") {
       const option = modelOption(opened)
+
       // Codex lists `model[level]` ids itself; for a config-option agent (Claude Code) the level
       // is Kriya's suffix, set through the agent's effort option after the model.
       const leveled = option ? LEVELED.exec(turn.model) : null
+
       const model = leveled?.[1] ?? turn.model
 
       // Agents with a model selector take it as a config option; others take ACP's (unstable)
@@ -158,8 +163,11 @@ export async function runAcpTurn(
     const earlier = turn.transcript
       ? `\n\nEarlier in this conversation (your previous session was lost):\n${turn.transcript}`
       : ""
+
     const preamble = promptSlot ? earlier.trimStart() : `${turn.persona}${earlier}`
+
     const text = resumed || !preamble ? turn.text : `${preamble}\n\n${turn.text}`
+
     const cancel = () => {
       void context.notify("session/cancel", { sessionId }).catch(() => undefined)
     }
@@ -229,6 +237,7 @@ export function turnLaunchEnv(engineId: string, model: string): Record<string, s
   if (engineId !== "codex" || model === "default") return {}
 
   const leveled = LEVELED.exec(model)
+
   const config = leveled ? { model: leveled[1], model_reasoning_effort: leveled[2] } : { model }
 
   return { CODEX_CONFIG: JSON.stringify(config) }
@@ -281,7 +290,9 @@ export async function listAcpModels(
     })
 
     const created = await context.request("session/new", { cwd, mcpServers: [] })
+
     const models = sessionModels(created)
+
     const option = modelOption(created)
 
     if (!option) return models
@@ -298,6 +309,7 @@ export async function listAcpModels(
           value: model.id,
         })
         .catch(() => null)
+
       const levels = effortLevels(selected)
 
       if (levels.length === 0) leveled.push(model)

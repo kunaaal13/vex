@@ -5,6 +5,7 @@ const INFO = encoder.encode("kriyabot/user-key/v1")
 
 function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
   const binary = atob(value.trim())
+
   const bytes = new Uint8Array(binary.length)
 
   for (let index = 0; index < binary.length; index++) bytes[index] = binary.codePointAt(index) ?? 0

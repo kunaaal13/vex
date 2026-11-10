@@ -28,6 +28,7 @@ export const Route = createFileRoute("/api/attachments")({
         }
 
         const name = safeFileName(new URL(request.url).searchParams.get("name") ?? "")
+
         const mime = allowedMime(request.headers.get("Content-Type") ?? "", name)
 
         if (!mime) {

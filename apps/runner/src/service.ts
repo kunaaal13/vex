@@ -139,6 +139,7 @@ export function installService(root: string): void {
     writeFileSync(UNIT_FILE, systemdUnit(root))
 
     const loaded = run(["systemctl", "--user", "daemon-reload"])
+
     const started = loaded && run(["systemctl", "--user", "enable", "--now", SYSTEMD_UNIT])
 
     if (!started) process.exit(1)

@@ -46,6 +46,7 @@ export function reduceToolCalls(
   record: EventRecord,
 ): readonly ToolCallView[] {
   const { event } = record
+
   const clipped = record.clipped === true
 
   if (event.type === "tool_start") {
@@ -71,6 +72,7 @@ export function reduceToolCalls(
 
   // The call is almost always among the newest, so look from the end.
   const index = calls.findLastIndex((call) => call.callId === event.callId)
+
   const call = calls[index]
 
   if (!call) return calls
@@ -88,8 +90,11 @@ export function reduceToolCalls(
 /** One line for a run of finished calls: "Used browser open, web fetch and 2 more · 1 failed". */
 export function summarizeToolRun(names: readonly string[], failed: number): string {
   const unique = [...new Set(names)]
+
   const shown = unique.slice(0, 2).join(", ")
+
   const more = unique.length > 2 ? ` and ${unique.length - 2} more` : ""
+
   const failures = failed > 0 ? ` · ${failed} failed` : ""
 
   return `Used ${shown}${more} (${names.length} calls)${failures}`

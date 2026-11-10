@@ -69,6 +69,7 @@ export class BrowserTabs {
     fullPage: boolean,
   ): Promise<{ image: Uint8Array; url: string; title: string }> {
     const tab = this.existing(key)
+
     const image = await tab.page.screenshot({ type: "jpeg", quality: 70, fullPage })
 
     return { image, url: tab.page.url(), title: await tab.page.title() }
@@ -89,6 +90,7 @@ export class BrowserTabs {
   /** Replaces field `ref`'s text with `text` (then Enter when `submit`) and returns the page after. */
   async type(key: string, ref: number, text: string, submit: boolean): Promise<string> {
     const tab = this.existing(key)
+
     const field = await tab.page.$(refSelector(ref))
 
     if (!field) {
@@ -136,8 +138,11 @@ export class BrowserTabs {
         { preconnect: () => undefined },
       ),
     }
+
     const browser = await launch(worker, { keep_alive: IDLE_MS })
+
     const page = await browser.newPage()
+
     const tab: Tab = { browser, page, timer: setTimeout(() => undefined, 0), last: null }
 
     await page.setViewport({ width: 1280, height: 900 })

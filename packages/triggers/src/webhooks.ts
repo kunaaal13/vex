@@ -98,6 +98,7 @@ export function parsePayload(body: string, contentType: string | null): unknown 
   if (type !== "application/x-www-form-urlencoded") return parseJson(body)
 
   const form = new URLSearchParams(body)
+
   const payload = form.get("payload")
 
   return isString(payload) ? parseJson(payload) : Object.fromEntries(form)
@@ -119,6 +120,7 @@ function lookup(data: unknown, path: readonly string[]): unknown {
 /** One payload value as inline text: on one line, cut short, tags broken, no `«»` to break out of its quotes. */
 function inlineValue(value: unknown): string {
   const text = isString(value) ? value : JSON.stringify(value)
+
   const flat = text.replaceAll(/[«»]/g, "").replaceAll(/\s+/g, " ").trim()
 
   return untagged(flat.length > VALUE_MAX ? `${flat.slice(0, VALUE_MAX)}…` : flat)
@@ -134,6 +136,7 @@ export function fillInstruction(
   payload: unknown,
 ): { text: string; filled: boolean } {
   const filled = instruction.search(PLACEHOLDERS) !== -1
+
   const text = instruction.replaceAll(PLACEHOLDERS, (_match, path: string) => {
     const value = lookup(payload, path.split(".").slice(1))
 
@@ -157,8 +160,10 @@ export function webhookPrompt(
     hook.instruction,
     parsePayload(delivery.body, delivery.contentType),
   )
+
   const body =
     delivery.body.length > BODY_EXCERPT ? `${delivery.body.slice(0, BODY_EXCERPT)}…` : delivery.body
+
   const kind = delivery.contentType ? inlineValue(delivery.contentType.slice(0, 100)) : null
 
   return [

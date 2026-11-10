@@ -17,8 +17,10 @@ export function reduceTurnTimes(
   record: EventRecord,
 ): readonly TurnTime[] {
   const { event, turnId, at, seq } = record
+
   // The event's turn is almost always the newest, so look from the end.
   const index = times.findLastIndex((time) => time.turnId === turnId)
+
   const current = times[index]
 
   if (!current) {

@@ -1,6 +1,8 @@
 import { type BotStatus, botStatus, needsYouCount } from "@kriyabot/chat/inbox"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { Room } from "@kriyabot/protocol/rooms"
+import { errorMessage } from "@kriyabot/shared/errors"
+import { useQuery } from "@tanstack/react-query"
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
 import {
@@ -18,8 +20,10 @@ import {
 import { type CSSProperties, useState } from "react"
 import { z } from "zod"
 
-import { useHub } from "@/shared/api/hub"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
 import type { SessionUser } from "@/shared/auth/session.functions"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useStoredState } from "@/shared/hooks/use-stored-state"
 import { useAlert } from "@/shared/ui/alert"
 import { AskKartaLink } from "@/shared/ui/ask-karta"
@@ -124,13 +128,50 @@ function SidebarBrand() {
 /** The signed-in app: the sidebar (bots, rooms, inbox) beside the selected screen. */
 export function AppShell({ user }: { user: SessionUser }) {
   const navigate = useNavigate()
-  const { state, actions } = useHub()
+
+  const { actions } = useHubActions()
+
   const alert = useAlert()
+
+  const botList = useQuery(hubQueries.bots(user.id))
+
+  const roomList = useQuery(hubQueries.rooms(user.id))
+
+  const inbox = useQuery(hubQueries.inbox(user.id))
+
+  const deleteBot = useActionMutation({
+    mutationFn: actions.deleteBot,
+    onSuccess: () => navigate({ to: "/" }),
+    loadingMessage: "Deleting bot…",
+    successMessage: "Bot deleted",
+    errorMessage: "Could not delete bot",
+  })
+
+  const deleteRoom = useActionMutation({
+    mutationFn: actions.deleteRoom,
+    onSuccess: () => navigate({ to: "/inbox" }),
+    loadingMessage: "Deleting room…",
+    successMessage: "Room deleted",
+    errorMessage: "Could not delete room",
+  })
+
+  const failure = botList.error ?? roomList.error ?? inbox.error
+
+  const state = {
+    bots: botList.data ?? null,
+    rooms: roomList.data ?? null,
+    inbox: inbox.data ?? [],
+    error: failure ? errorMessage(failure, "Could not load navigation.") : null,
+  }
+
   const inSettings = useLocation({
     select: (location) => location.pathname.startsWith("/settings"),
   })
+
   const [paletteOpen, setPaletteOpen] = useState(false)
+
   const needsYou = needsYouCount(state.inbox)
+
   const [collapsed, setCollapsed] = useStoredState(SIDEBAR_KEY, SidebarCollapsed, false)
 
   async function onDeleteBot(bot: Bot) {
@@ -143,8 +184,7 @@ export function AppShell({ user }: { user: SessionUser }) {
 
     if (!remove) return
 
-    await actions.deleteBot(bot.id)
-    await navigate({ to: "/" })
+    deleteBot.mutate(bot.id)
   }
 
   async function onDeleteRoom(room: Room) {
@@ -157,12 +197,12 @@ export function AppShell({ user }: { user: SessionUser }) {
 
     if (!remove) return
 
-    await actions.deleteRoom(room.id)
-    await navigate({ to: "/inbox" })
+    deleteRoom.mutate(room.id)
   }
 
   // Karta has its own row; the Bots list is everything else.
   const karta = state.bots?.find((bot) => bot.kind === "karta") ?? null
+
   const bots = state.bots?.filter((bot) => bot.kind === "bot") ?? null
 
   const appNav = (

@@ -41,6 +41,7 @@ export function modelMessages(
 
       return file ? partOf(file) : { type: "text", text: attachmentNote(ref, "attached earlier") }
     })
+
     const text: UserPart[] = message.content ? [{ type: "text", text: message.content }] : []
 
     return { role: "user", content: [...text, ...files] }

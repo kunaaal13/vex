@@ -21,6 +21,7 @@ export function groupInbox(items: readonly InboxEntry[]) {
     title: "Pinned",
     items: items.filter((item) => item.pinned).toSorted(newestFirst),
   }
+
   const rest = INBOX_SECTIONS.map((section) => ({
     title: section.title,
     items: items

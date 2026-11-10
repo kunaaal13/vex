@@ -133,6 +133,7 @@ function channel(value: number): number {
 /** The brand color, or null for near-black marks that would vanish on a dark tile. */
 function readableColor(hex: string): string | null {
   const value = Number.parseInt(hex.slice(1), 16)
+
   const luminance =
     0.2126 * channel((value >> 16) & 0xff) +
     0.7152 * channel((value >> 8) & 0xff) +
@@ -221,7 +222,9 @@ const ENGINE_SITES: Record<string, string> = { openrouter: "https://openrouter.a
  */
 export function EngineLogo({ engine, className }: { engine: string; className?: string }) {
   const key = engine.toLowerCase().split("/")[0] ?? ""
+
   const classes = cn("size-4 shrink-0", className)
+
   const Glyph = ENGINE_MARKS[key]
 
   if (Glyph) return <Glyph className={classes} />
@@ -233,6 +236,7 @@ export function EngineLogo({ engine, className }: { engine: string; className?: 
   if (mark) return <MarkSvg mark={mark} className={classes} />
 
   const site = ENGINE_SITES[key]
+
   const chip = <Cpu aria-hidden="true" className={cn(classes, "text-muted-foreground")} />
 
   if (site) return <SiteFavicon url={site} className={classes} fallback={chip} />
@@ -254,6 +258,7 @@ export function ServiceLogo({
   className?: string
 }) {
   const classes = cn("size-4 shrink-0", className)
+
   const mark = findMark(brandKey(name))
 
   if (mark) return <MarkSvg mark={mark} className={classes} />

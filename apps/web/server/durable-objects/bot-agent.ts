@@ -245,6 +245,7 @@ function randomFence(): string {
 /** Whether `secret` hashes to `expected`, compared in constant time. */
 async function secretMatches(secret: string, expected: string): Promise<boolean> {
   const actual = new TextEncoder().encode(await sha256(secret))
+
   const wanted = new TextEncoder().encode(expected)
 
   if (actual.length !== wanted.length) return false
@@ -274,7 +275,9 @@ function withTagHint(
   note = "",
 ): ChatMessage[] {
   const last = history.findLastIndex((message) => message.role === "user")
+
   const asked = history[last]
+
   const hint = asked ? [tagHint(asked.text, known), note].filter(Boolean).join("\n\n") : ""
 
   if (!asked || !hint) return history
@@ -451,13 +454,16 @@ export class BotAgent extends Agent<Env> {
     if (!isTimezone(routine.timezone)) throw socketError("invalid_input", "Unknown timezone")
 
     const now = Date.now()
+
     const nextAt = nextRunOutsideQuiet(
       routine.schedule,
       routine.quietHours ?? null,
       routine.timezone,
       now,
     )
+
     const title = `Routine · ${routine.name}`
+
     let id = routine.id
 
     if (isUndefined(id)) {
@@ -483,6 +489,7 @@ export class BotAgent extends Agent<Env> {
   @callable()
   async setRoutinePaused(input: SetRoutinePausedInput): Promise<Routine> {
     const { id, paused } = SetRoutinePausedInput.parse(input)
+
     const row = routineRow(this.ctx.storage, id)
 
     if (!row) throw socketError("not_found", "No such routine")
@@ -517,6 +524,7 @@ export class BotAgent extends Agent<Env> {
   @callable()
   runRoutineNow(input: RoutineIdInput): { threadId: number } {
     const { id } = RoutineIdInput.parse(input)
+
     const row = routineRow(this.ctx.storage, id)
 
     if (!row) throw socketError("not_found", "No such routine")
@@ -528,6 +536,7 @@ export class BotAgent extends Agent<Env> {
     this.ctx.waitUntil(
       (async () => {
         const at = Date.now()
+
         const prompt = row.watch
           ? ((await this.checkWatch(row, true).catch(() => null))?.prompt ?? row.prompt)
           : this.routinePrompt(row)
@@ -606,10 +615,13 @@ export class BotAgent extends Agent<Env> {
    */
   private async checkWatch(row: RoutineRow, force: boolean): Promise<{ prompt: string | null }> {
     const watch = RoutineWatch.parse(JSON.parse(row.watch ?? "null"))
+
     const text = watchText(
       "url" in watch ? await webFetch(watch.url) : await this.commandOutput(watch.command),
     )
+
     const hash = await sha256(text)
+
     const now = Date.now()
 
     setWatchState(this.ctx.storage, row.id, { hash, text, at: now })
@@ -661,13 +673,16 @@ export class BotAgent extends Agent<Env> {
       label: row.name,
       ...(row.check_in === 1 ? { quiet: isQuietReply } : {}),
     })
+
     const failed = reply !== null && this.lastTurnFailed(row.thread_id)
+
     const [blocked] = this.sql<{ count: number }>`
       SELECT COUNT(*) AS count FROM events
       WHERE thread_id = ${row.thread_id}
         AND turn_id = (SELECT id FROM turns WHERE thread_id = ${row.thread_id} ORDER BY id DESC LIMIT 1)
         AND type = 'tool_end'
         AND json_extract(payload, '$.output') = 'Blocked by this bot''s rules'`
+
     const outcome = runOutcome({ failed, reply, blocked: (blocked?.count ?? 0) > 0 })
 
     recordRoutineRun(this.ctx.storage, row.id, {
@@ -770,7 +785,9 @@ export class BotAgent extends Agent<Env> {
 
     if ([...this.getConnections()].length === 0 && !input.quiet?.(reply)) {
       const owner = parseBotAgentName(this.name)
+
       const hub = owner ? await getAgentByName(this.env.USER_HUB, owner.userId) : null
+
       const bot = owner && hub ? await hub.getBot(owner.botId) : null
 
       if (bot && hub) {
@@ -815,13 +832,17 @@ export class BotAgent extends Agent<Env> {
   @callable()
   async createWebhook(input: CreateWebhookInput): Promise<CreatedWebhook> {
     const { name, instruction, signed } = CreateWebhookInput.parse(input)
+
     const owner = parseBotAgentName(this.name)
 
     if (!owner) throw new Error(`Malformed bot name: ${this.name}`)
 
     const now = Date.now()
+
     const threadId = createThread(this.ctx.storage, now)
+
     const secret = randomSecret()
+
     const signingSecret = signed ? `${SIGNING_SECRET_PREFIX}${randomSecret()}` : null
 
     renameThread(this.ctx.storage, threadId, `Webhook · ${name}`)
@@ -845,7 +866,9 @@ export class BotAgent extends Agent<Env> {
   @callable()
   async rotateWebhook(input: WebhookIdInput): Promise<CreatedWebhook> {
     const { id } = WebhookIdInput.parse(input)
+
     const row = webhookRow(this.ctx.storage, id)
+
     const owner = parseBotAgentName(this.name)
 
     if (!row || !owner) throw socketError("not_found", "No such webhook")
@@ -915,12 +938,16 @@ export class BotAgent extends Agent<Env> {
     if (!row || !(await secretMatches(secret, row.secret_hash))) return 404
 
     const body = new TextDecoder().decode(delivery.body)
+
     const key = deliveryKey(delivery.deliveryId, await sha256(body))
+
     const check = row.signing_secret
       ? await checkSignature(row.signing_secret, delivery.body, delivery.signature)
       : "valid"
+
     // Everything after the awaits runs in one go, so two copies of a delivery cannot both pass.
     const now = Date.now()
+
     const log = (outcome: WebhookDeliveryOutcome, reason: string | null) =>
       recordDelivery(this.ctx.storage, { webhookId: row.id, at: now, key, outcome, reason })
 
@@ -977,7 +1004,9 @@ export class BotAgent extends Agent<Env> {
     hops: number,
   ): Promise<string | null> {
     const title = `Bot · ${from.name}`
+
     const existing = listThreads(this.ctx.storage).find((thread) => thread.title === title)
+
     const threadId = existing?.id ?? createThread(this.ctx.storage, Date.now())
 
     if (!existing) renameThread(this.ctx.storage, threadId, title)
@@ -997,10 +1026,13 @@ export class BotAgent extends Agent<Env> {
   /** The chat this bot answers a room in ("Room · <name>"), made on first use and renamed with the room. */
   roomThread(room: { id: number; name: string }): number {
     const title = `Room · ${room.name}`
+
     const [mapped] = this.sql<{ thread_id: number }>`
       SELECT thread_id FROM room_threads WHERE room_id = ${room.id}`
+
     const existing =
       mapped && threadExists(this.ctx.storage, mapped.thread_id) ? mapped.thread_id : null
+
     const threadId = existing ?? createThread(this.ctx.storage, Date.now())
 
     if (existing === null) {
@@ -1031,6 +1063,7 @@ export class BotAgent extends Agent<Env> {
     attachments: readonly AttachmentRef[] = [],
   ): Promise<{ text: string; files: AttachmentRef[]; views: HtmlView[] } | null> {
     const files = await this.storedAttachments(attachments)
+
     const threadId = this.roomThread(room)
 
     const reply = await this.backgroundTurn({
@@ -1081,6 +1114,7 @@ export class BotAgent extends Agent<Env> {
   @callable()
   readMemoryFile(input: MemoryPathInput): { path: string; body: string } {
     const { path } = MemoryPathInput.parse(input)
+
     const file = isMemoryPath(path) ? readMemory(this.ctx.storage, path) : null
 
     if (!file) throw socketError("not_found", `No memory file ${path}`)
@@ -1166,6 +1200,7 @@ export class BotAgent extends Agent<Env> {
         { ai: this.env.AI, gatewayId: this.env.AI_GATEWAY_ID },
         titlePrompt(exchange.user, exchange.reply),
       )
+
       const title = cleanTitle(raw)
 
       if (title && setModelTitle(this.ctx.storage, threadId, title)) this.publishThreads()
@@ -1231,6 +1266,7 @@ export class BotAgent extends Agent<Env> {
   @callable()
   toolCall(input: ToolCallInput): ToolCallDetail {
     const { threadId, turnId, callId } = ToolCallInput.parse(input)
+
     const { start, end } = toolCallRecords(this.ctx.storage, threadId, turnId, callId)
 
     if (start?.event.type !== "tool_start") throw socketError("not_found", "No such tool call")
@@ -1314,10 +1350,12 @@ export class BotAgent extends Agent<Env> {
    */
   diagnostics(): BotDiagnostics {
     const now = Date.now()
+
     const errors = this.sql<{ at: number; title: string | null; message: string | null }>`
       SELECT e.at AS at, t.title AS title, json_extract(e.payload, '$.message') AS message
       FROM events e JOIN threads t ON t.id = e.thread_id
       WHERE e.type = 'error' ORDER BY e.seq DESC LIMIT 5`
+
     const limits = this.sql<{ title: string | null; engine: string; resets_at: number }>`
       SELECT t.title AS title, u.engine AS engine, u.resets_at AS resets_at
       FROM usage_limits u JOIN threads t ON t.id = u.thread_id
@@ -1349,7 +1387,9 @@ export class BotAgent extends Agent<Env> {
     if (await this.ctx.storage.get<boolean>(CHECK_IN_KEY)) return
 
     const owner = parseBotAgentName(this.name)
+
     const hub = owner ? await getAgentByName(this.env.USER_HUB, owner.userId) : null
+
     const bot = owner && hub ? await hub.getBot(owner.botId) : null
 
     if (bot?.kind !== "karta") return
@@ -1386,7 +1426,9 @@ export class BotAgent extends Agent<Env> {
   /** Karta's view of the user's setup: bots (not Karta), their routines, rooms, skills, services. */
   private async kartaSetup(userId: string): Promise<Setup> {
     const hub = await getAgentByName(this.env.USER_HUB, userId)
+
     const bots = (await hub.listBots()).filter((bot) => bot.kind === "bot")
+
     const routines = await Promise.all(
       bots.map(async (bot) => {
         const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(userId, bot.id))
@@ -1394,9 +1436,13 @@ export class BotAgent extends Agent<Env> {
         return [bot.id, await agent.listRoutines(), await agent.listThreads()] as const
       }),
     )
+
     const keys = new Set((await hub.listApiKeys()).map((key) => key.provider))
+
     const stored = await this.ctx.storage.get<string>(TIMEZONE_KEY)
+
     const fromRoutines = routines.flatMap(([, list]) => list).at(0)?.timezone ?? null
+
     const lastActive = new Map(
       routines.map(([id, , threads]) => [id, Math.max(0, ...threads.map((t) => t.lastAt)) || null]),
     )
@@ -1522,11 +1568,13 @@ export class BotAgent extends Agent<Env> {
     const rows = this.sql<{ attachments: string }>`
       SELECT attachments FROM messages WHERE attachments IS NOT NULL
       UNION ALL SELECT attachments FROM queued WHERE attachments IS NOT NULL`
+
     // Files the bot shared live on their tool_end events.
     const shared = this.sql<{ files: string }>`
       SELECT json_extract(payload, '$.files') AS files
       FROM events
       WHERE type = 'tool_end' AND json_extract(payload, '$.files') IS NOT NULL`
+
     const files = [...rows.map((row) => row.attachments), ...shared.map((row) => row.files)]
 
     return files.flatMap((cell) => queuedAttachments(cell).map((ref) => ref.id))
@@ -1546,6 +1594,7 @@ export class BotAgent extends Agent<Env> {
     const stored = await Promise.all(
       refs.map((ref) => headAttachment(this.env.BLOBS, owner.userId, ref.id)),
     )
+
     const missing = refs.find((_, index) => !stored[index])
 
     if (missing) {
@@ -1606,11 +1655,13 @@ export class BotAgent extends Agent<Env> {
     status: "replied" | "working" | "queued"
   }> {
     const threadId = input.threadId ?? this.mcpThread(input.client)
+
     const { turnId } = await this.send({ threadId, text: input.text, clientId: input.clientId })
 
     if (turnId === null) return { threadId, reply: null, status: "queued" }
 
     const deadline = Date.now() + MCP_WAIT_MS
+
     // The turn's own row says when it ended; the running map fills only after its setup.
     const outcome = () =>
       this.sql<{ outcome: string | null }>`
@@ -1641,6 +1692,7 @@ export class BotAgent extends Agent<Env> {
   /** The chat an MCP client talks in when it names none, made on first use. */
   private mcpThread(client: string): number {
     const title = `MCP · ${client}`.slice(0, 60)
+
     const existing = listThreads(this.ctx.storage).find((thread) => thread.title === title)
 
     if (existing) return existing.id
@@ -1788,6 +1840,7 @@ export class BotAgent extends Agent<Env> {
   /** Scheduled: the limit lifted. Unless the user turned it off, the bot picks up where it stopped. */
   async resumeAfterLimit(payload: { threadId: number; resetsAt: number }): Promise<void> {
     const { threadId } = payload
+
     const limit = this.limitOf(threadId)
 
     // Dismissed, replaced by a later limit, or already lifted by a reply.
@@ -1848,8 +1901,10 @@ export class BotAgent extends Agent<Env> {
    */
   private async watchTurn(threadId: number, turnId: number, run: () => Promise<void>) {
     let stuck = false
+
     const timer = setInterval(() => {
       const turn = this.running.get(turnId)
+
       const waitingOnUser = openCards(this.ctx.storage).some((card) => card.turn_id === turnId)
 
       if (turn && isStuck({ lastActivity: turn.lastActivity, waitingOnUser }, Date.now())) {
@@ -1999,6 +2054,7 @@ export class BotAgent extends Agent<Env> {
   /** Scheduled: a card still open hours later gets one more push, replacing the first. */
   async remindCard(payload: { cardId: string }): Promise<void> {
     const card = cardById(this.ctx.storage, payload.cardId)
+
     const owner = parseBotAgentName(this.name)
 
     if (card?.state !== "open" || !owner) return
@@ -2009,7 +2065,9 @@ export class BotAgent extends Agent<Env> {
   /** Sends the approval push for one card through the user's hub. Never throws. */
   private async pushCard(userId: string, cardId: string, action: string, reminder: boolean) {
     const owner = parseBotAgentName(this.name)
+
     const hub = await getAgentByName(this.env.USER_HUB, userId)
+
     const bot = owner ? await hub.getBot(owner.botId) : null
 
     if (!bot) return
@@ -2043,6 +2101,7 @@ export class BotAgent extends Agent<Env> {
     this.flushReasoning(turnId)
 
     const record = appendEvent(this.ctx.storage, { threadId, turnId, event, at: Date.now() })
+
     const running = this.running.get(turnId)
 
     if (running) running.lastActivity = record.at
@@ -2113,6 +2172,7 @@ export class BotAgent extends Agent<Env> {
     def: ToolDef,
   ): Promise<CardDecision> {
     const cardId = call.callId
+
     const decision = new Promise<CardDecision>((resolve) => this.waiting.set(cardId, resolve))
 
     this.append(turn.threadId, turn.turnId, {
@@ -2150,8 +2210,11 @@ export class BotAgent extends Agent<Env> {
     )
 
     const tabs = this.browserTabs
+
     const key = String(threadId)
+
     const field = (field: string) => (hasKey(input, field) ? input[field] : undefined)
+
     const ref = Number(field("ref"))
 
     try {
@@ -2174,7 +2237,9 @@ export class BotAgent extends Agent<Env> {
 
         case "browser_screenshot": {
           const shot = await tabs.screenshot(key, field("fullPage") === true)
+
           const id = this.saveScreenshot(threadId, shot.image)
+
           // The instance name stays as is: the agents SDK routes `%3A` to a different instance.
           const path = `/agents/bot-agent/${this.name}/screenshots/${id}.jpg`
 
@@ -2202,6 +2267,7 @@ export class BotAgent extends Agent<Env> {
   @callable()
   screen(input: ScreenInput): BrowserScreen | null {
     const { threadId } = ScreenInput.parse(input)
+
     const last = this.browserTabs?.lastFrame(String(threadId)) ?? null
 
     return last ? { threadId, ...last, at: Date.now() } : null
@@ -2232,6 +2298,7 @@ export class BotAgent extends Agent<Env> {
 
       if (!state.pending) this.screens.delete(threadId)
     }
+
     const wait = SCREEN_FRAME_MS - (Date.now() - state.sentAt)
 
     // A closed tab goes out at once, so the panel never shows a dead page.
@@ -2242,6 +2309,7 @@ export class BotAgent extends Agent<Env> {
   /** Keeps a browser screenshot (the newest 50 per bot) and returns its id. */
   private saveScreenshot(threadId: number, image: Uint8Array): number {
     const bytes = image.slice().buffer
+
     const [row] = this.ctx.storage.sql
       .exec(
         "INSERT INTO screenshots (thread_id, image, created_at) VALUES (?, ?, ?) RETURNING id",
@@ -2261,11 +2329,13 @@ export class BotAgent extends Agent<Env> {
   /** `GET …/screenshots/<id>.jpg`: a browser screenshot. The Worker entry checked the owner. */
   override async onRequest(request: Request): Promise<Response> {
     const match = /\/screenshots\/(\d+)\.jpg$/.exec(new URL(request.url).pathname)
+
     const [row] = match
       ? this.ctx.storage.sql
           .exec("SELECT image FROM screenshots WHERE id = ?", Number(match[1]))
           .toArray()
       : []
+
     const image = row?.image
 
     if (!isArrayBuffer(image)) return new Response("Not found", { status: 404 })
@@ -2290,6 +2360,7 @@ export class BotAgent extends Agent<Env> {
   ): Promise<ToolCallOutcome> {
     if (def.origin.kind === "mcp") {
       const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
+
       const shaped = await hub.callMcpTool(turn.botId, {
         serverId: def.origin.serverId,
         toolName: def.origin.toolName,
@@ -2301,7 +2372,9 @@ export class BotAgent extends Agent<Env> {
 
     if (COMMITMENT_TOOLS.some((tool) => tool.name === def.name)) {
       const command = commitmentToolCommand(def.name, call.input)
+
       const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
+
       const output = await hub.botCommitment({
         actor: {
           botId: turn.botId,
@@ -2317,6 +2390,7 @@ export class BotAgent extends Agent<Env> {
 
     if (def.name === SKILL_READ.name) {
       const name = hasKey(call.input, "name") && isString(call.input.name) ? call.input.name : ""
+
       const skill = turn.skills.get(name)
 
       if (skill) turn.skillsRead?.add(name)
@@ -2346,6 +2420,7 @@ export class BotAgent extends Agent<Env> {
       }
 
       const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
+
       const saved = await hub.saveSkill({ markdown })
 
       await hub.giveSkillToBot(turn.botId, saved.id)
@@ -2355,13 +2430,18 @@ export class BotAgent extends Agent<Env> {
 
     if (def.name === "message_bot") {
       const target = hasKey(call.input, "bot") && isString(call.input.bot) ? call.input.bot : ""
+
       const message =
         hasKey(call.input, "message") && isString(call.input.message) ? call.input.message : ""
+
       const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
+
       const bots = await hub.listBots()
+
       const to = bots.find(
         (bot) => bot.id !== turn.botId && bot.name.toLowerCase() === target.trim().toLowerCase(),
       )
+
       const from = bots.find((bot) => bot.id === turn.botId)
 
       if (!to || !from) {
@@ -2372,6 +2452,7 @@ export class BotAgent extends Agent<Env> {
       }
 
       const other = await getAgentByName(this.env.BOT_AGENT, botAgentName(turn.userId, to.id))
+
       const reply = await other.botMessage(
         { id: from.id, name: from.name },
         message,
@@ -2442,6 +2523,7 @@ export class BotAgent extends Agent<Env> {
     if (def.name === USER_MEMORY_WRITE.name) {
       const content =
         hasKey(call.input, "content") && isString(call.input.content) ? call.input.content : ""
+
       const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
 
       await hub.setUserMemory({ body: redactSecrets(content).slice(0, MEMORY_FILE_LIMIT) })
@@ -2457,6 +2539,7 @@ export class BotAgent extends Agent<Env> {
   /** Every tool call of a turn: log it, apply the rules (maybe asking first), run it, log the result. */
   private async runTool(turn: TurnTools, call: ToolCallRequest): Promise<ToolCallOutcome> {
     const def = turn.defs.get(call.name)
+
     const { threadId, turnId } = turn
 
     this.append(threadId, turnId, {
@@ -2545,6 +2628,7 @@ export class BotAgent extends Agent<Env> {
       actionClass: `cli:${ask.kind}`,
       origin: { kind: "builtin" },
     }
+
     const mode = decide(rulesOf(this.ctx.storage), def, { background: turn.background })
 
     if (mode !== "ask") return mode === "allow"
@@ -2565,7 +2649,9 @@ export class BotAgent extends Agent<Env> {
   /** One turn on a subscription CLI (Codex) in the user's sandbox, over ACP. */
   private async runCliTurn(turn: TurnTools, bot: Bot, profile: EngineProfile): Promise<void> {
     const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
+
     const history = threadMessages(this.ctx.storage, turn.threadId)
+
     const asked = history.findLast((m) => m.role === "user")
 
     if (!asked || (!asked.text && !asked.attachments?.length)) {
@@ -2574,10 +2660,12 @@ export class BotAgent extends Agent<Env> {
 
     // The message's files go into the bot's folder before the turn; the prompt lists their paths.
     const files = workspaceFiles(asked.firstSeq, asked.attachments ?? [])
+
     const hint = tagHint(asked.text, {
       skills: (await hub.skillsForBot(turn.botId)).map((skill) => skill.name),
       servers: await hub.serverNamesForBot(turn.botId),
     })
+
     const text = [workspacePrompt(asked.text, files), hint, turn.setupNote]
       .filter(Boolean)
       .join("\n\n")
@@ -2606,13 +2694,17 @@ export class BotAgent extends Agent<Env> {
     ]
       .filter(Boolean)
       .join("\n\n")
+
     const personaHash = await sha256(persona)
+
     const resumeCursor = resumeCursorOf(this.ctx.storage, turn.threadId)
+
     // A resumed session keeps the instructions it began with: restate them when they changed.
     const stale =
       resumeCursor !== null && personaHashOf(this.ctx.storage, turn.threadId) !== personaHash
 
     const runnerEngine = RunnerEngine.safeParse(profile.id)
+
     const onRunner = Boolean(bot.runnerId && runnerEngine.success)
 
     const shared = {
@@ -2627,6 +2719,7 @@ export class BotAgent extends Agent<Env> {
       mode: onRunner ? (profile.runnerAcpMode ?? profile.acpMode) : profile.acpMode,
       resumeCursor,
     }
+
     const gateway = (url: string) => [
       {
         type: "http" as const,
@@ -2635,6 +2728,7 @@ export class BotAgent extends Agent<Env> {
         headers: [{ name: "Authorization", value: `Bearer ${token}` }],
       },
     ]
+
     const stopKey = String(turn.turnId)
 
     turn.cli = onRunner ? "runner" : "sandbox"
@@ -2690,6 +2784,7 @@ export class BotAgent extends Agent<Env> {
     hops = 0,
   ): Promise<void> {
     let outcome: "done" | "error" = "error"
+
     let engineLabel = "This engine"
 
     try {
@@ -2703,24 +2798,32 @@ export class BotAgent extends Agent<Env> {
       if (refused) throw new Error(refusalText(refused))
 
       const hub = await getAgentByName(this.env.USER_HUB, owner.userId)
+
       const stored = await hub.getBot(owner.botId)
+
       // Karta's role is code, so a change to it reaches every user's Karta.
       const bot = stored?.kind === "karta" ? { ...stored, role: KARTA_ROLE } : stored
+
       const profile = bot ? engineById(bot.engineId) : undefined
 
       if (!bot || !profile) throw new Error("This bot or its engine no longer exists")
 
       engineLabel = profile.label.split(" (")[0] ?? profile.label
       const karta = bot.kind === "karta"
+
       // Karta's people tools are for the instance's owner and admins only.
       const role = karta ? await roleOf(this.env.DB, owner.userId) : null
+
       const setupNoteText = karta ? setupNote(await this.kartaSetup(owner.userId)) : ""
 
       const apiKey = profile.keyProvider ? await hub.getApiKey(profile.keyProvider) : null
+
       const skills = await hub.skillsForBot(owner.botId)
+
       const others = (await hub.listBots()).filter(
         (other) => other.id !== owner.botId && other.kind === "bot",
       )
+
       const tools = [
         ...BUILTIN_TOOLS,
         ...COMMITMENT_TOOLS,
@@ -2736,6 +2839,7 @@ export class BotAgent extends Agent<Env> {
         ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),
         ...ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId))),
       ]
+
       const userMemory = (await hub.getUserMemory()).body
 
       const history = withTagHint(
@@ -2746,6 +2850,7 @@ export class BotAgent extends Agent<Env> {
         },
         setupNoteText,
       )
+
       const input = buildContext(bot, history, new Date(), {
         memory: this.memoryForPrompt(),
         userMemory,
@@ -2785,6 +2890,7 @@ export class BotAgent extends Agent<Env> {
           .filter((message) => message.turnId === turnId && message.role === "assistant")
           .map((message) => message.text)
           .join("\n")
+
         const limit =
           reply.length < 400 && /usage limit/i.test(reply) ? usageLimitIn(reply, Date.now()) : null
 
@@ -2797,9 +2903,12 @@ export class BotAgent extends Agent<Env> {
       }
 
       const refs = recentAttachments(input.messages, TURN_ATTACHMENTS)
+
       // models.dev says which models see images; only needed when the turn carries files.
       const factsTable = refs.length > 0 ? await loadModelsDev() : null
+
       const facts = factsTable ? modelFacts(factsTable, profile.id, bot.model) : null
+
       const attachments =
         refs.length > 0
           ? await loadAttachments(
@@ -2846,6 +2955,7 @@ export class BotAgent extends Agent<Env> {
       }
 
       const raw = errorMessage(error, "The reply failed")
+
       const limit = usageLimitIn(raw, Date.now())
 
       if (limit) {

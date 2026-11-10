@@ -4,11 +4,13 @@ import { KartaInputs } from "@kriyabot/karta/tools"
 import { pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import { describeSchedule } from "@kriyabot/routines/schedule"
 import { parseSkillMd } from "@kriyabot/skills/skill-md"
+import { useQuery } from "@tanstack/react-query"
 import { cn } from "cn"
 import { ArrowRight, CalendarClock, MessageSquareText } from "lucide-react"
 import type { ReactNode } from "react"
 
-import { useHub } from "@/shared/api/hub"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
 import { lineDiff } from "@/shared/lib/line-diff"
 import { parseModelName } from "@/shared/lib/parse-model-name"
 
@@ -66,16 +68,27 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
  * services, routines and starter prompts. Null when the input is not a bot_create plan.
  */
 export function KartaBotPlan({ input, settled }: { input: unknown; settled: boolean }) {
-  const { state } = useHub()
+  const { userId } = useHubActions()
+
+  const botList = useQuery(hubQueries.bots(userId))
+
+  const serverList = useQuery(hubQueries.mcpServers(userId))
+
+  const state = { bots: botList.data, mcpServers: serverList.data }
+
   const parsed = KartaInputs.bot_create.safeParse(input)
 
   if (!parsed.success) return null
 
   const plan = parsed.data
+
   const bots = state.bots ?? []
+
   // Once created, show the bot as it is; before, the face the hub will pick.
   const created = settled ? bots.find((bot) => bot.name === plan.name) : undefined
+
   const avatar = created?.avatar ?? pickAvatar(bots.map((bot) => bot.avatar))
+
   const engine = created
     ? { engineId: created.engineId, model: created.model }
     : planEngine(
@@ -83,7 +96,9 @@ export function KartaBotPlan({ input, settled }: { input: unknown; settled: bool
         plan.engine,
         plan.model,
       )
+
   const engineName = engineById(engine.engineId)?.label.split(" (")[0] ?? engine.engineId
+
   const servers = state.mcpServers ?? []
 
   return (
@@ -185,8 +200,11 @@ export function KartaBotPlan({ input, settled }: { input: unknown; settled: bool
 
 /** A bot's face and name as a small inline chip, for the cards that name bots. */
 function BotChip({ name, struck = false }: { name: string; struck?: boolean }) {
-  const { state } = useHub()
-  const bot = state.bots?.find((candidate) => candidate.name.toLowerCase() === name.toLowerCase())
+  const { userId } = useHubActions()
+
+  const bots = useQuery(hubQueries.bots(userId))
+
+  const bot = bots.data?.find((candidate) => candidate.name.toLowerCase() === name.toLowerCase())
 
   return (
     <span className="inline-flex items-center gap-1.5 rounded-md bg-secondary py-0.5 ps-1 pe-2 text-xs">
@@ -255,18 +273,28 @@ const Frame = ({ children }: { children: ReactNode }) => (
 
 /** bot_update: the bot with each changed field as before → after, the role as a diff. */
 function BotChangePreview({ input }: { input: unknown }) {
-  const { state } = useHub()
+  const { userId } = useHubActions()
+
+  const botList = useQuery(hubQueries.bots(userId))
+
+  const serverList = useQuery(hubQueries.mcpServers(userId))
+
+  const state = { bots: botList.data, mcpServers: serverList.data }
+
   const parsed = KartaInputs.bot_update.safeParse(input)
 
   if (!parsed.success) return null
 
   const patch = parsed.data
+
   const bot = state.bots?.find((b) => b.name.toLowerCase() === patch.bot.toLowerCase())
 
   if (!bot) return null
 
   const engineName = (id: string) => engineById(id)?.label.split(" (")[0] ?? id
+
   const servers = state.mcpServers ?? []
+
   const changed =
     (patch.name !== undefined && patch.name !== bot.name) ||
     (patch.engine !== undefined && patch.engine !== bot.engineId) ||
@@ -402,20 +430,34 @@ function RoutineControlPreview({ input }: { input: unknown }) {
 
 /** room_create / room_update: the room's face, name and members (added and removed). */
 function RoomPreview({ action, input }: { action: string; input: unknown }) {
-  const { state } = useHub()
+  const { userId } = useHubActions()
+
+  const bots = useQuery(hubQueries.bots(userId))
+
+  const rooms = useQuery(hubQueries.rooms(userId))
+
+  const state = { bots: bots.data, rooms: rooms.data }
+
   const created = action === "room_create" ? KartaInputs.room_create.safeParse(input) : null
+
   const updated = action === "room_update" ? KartaInputs.room_update.safeParse(input) : null
+
   const room = updated?.success
     ? state.rooms?.find((r) => r.name.toLowerCase() === updated.data.room.toLowerCase())
     : undefined
+
   const before = (room?.botIds ?? []).flatMap((id) => state.bots?.find((b) => b.id === id) ?? [])
+
   const name = created?.success ? created.data.name : (updated?.data?.name ?? room?.name ?? "")
+
   const after = created?.success
     ? created.data.bots
     : (updated?.data?.bots ?? before.map((bot) => bot.name))
+
   const removed = before.filter(
     (bot) => !after.some((n) => n.toLowerCase() === bot.name.toLowerCase()),
   )
+
   const faces = after.flatMap(
     (n) => state.bots?.find((b) => b.name.toLowerCase() === n.toLowerCase())?.avatar ?? [],
   )
@@ -453,6 +495,7 @@ function RoomPreview({ action, input }: { action: string; input: unknown }) {
 /** skill_create: the skill's name, description and who gets it. */
 function SkillPreview({ input }: { input: unknown }) {
   const parsed = KartaInputs.skill_create.safeParse(input)
+
   const skill = parsed.success ? parseSkillMd(parsed.data.markdown) : null
 
   if (!parsed.success || !skill?.ok) return null
@@ -482,6 +525,7 @@ function SkillPreview({ input }: { input: unknown }) {
 /** Deletes and archives: everything that goes, listed, in the destructive tone. */
 function LossPreview({ action, input }: { action: string; input: unknown }) {
   const items: ReactNode[] = []
+
   let note = ""
 
   if (action === "bot_delete") {

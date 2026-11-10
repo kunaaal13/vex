@@ -55,6 +55,7 @@ type LoadedDetail =
 /** A call's arguments and result, shown when its row is opened (previews until `detail` loads). */
 function CallDetails({ call, loaded }: { call: ToolCallView; loaded: LoadedDetail }) {
   const detail = loaded.kind === "loaded" && loaded.status === call.status ? loaded.detail : call
+
   const pre =
     "max-h-48 overflow-auto rounded-md bg-chat-code-surface px-2.5 py-1.5 text-2xs break-all whitespace-pre-wrap"
 
@@ -195,12 +196,16 @@ export function ApprovalCardView({
   shortcuts?: boolean
 }) {
   const cardRef = useRef<HTMLDivElement>(null)
+
   const open = card.state === "open"
+
   const kartaTitle = kartaCardTitle(card.action)
+
   const preview =
     card.input === undefined || !hasKartaPreview(card.action) ? null : (
       <KartaCardPreview action={card.action} input={card.input} settled={!open} />
     )
+
   const choices = [
     {
       label: "Allow once",

@@ -2,12 +2,14 @@ import { ACCEPT } from "@kriyabot/attachments/kinds"
 import { engineById } from "@kriyabot/engines/catalog"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { Room, RoomMessage } from "@kriyabot/protocol/rooms"
+import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { Settings2 } from "lucide-react"
 import { type FormEvent, useMemo, useState } from "react"
 
 import { HtmlViews, MessageAttachments, PendingFiles, useAttachments } from "@/features/attachments"
-import { useHub } from "@/shared/api/hub"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
 import { useRoom } from "@/shared/api/room"
 import { useTags } from "@/shared/api/tags"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
@@ -34,7 +36,12 @@ import { RoomForm } from "./room-form"
 
 /** A room: the shared chat between the user and its bots. */
 export function RoomPage({ userId, roomId }: { userId: string; roomId: number }) {
-  const { state } = useHub()
+  const botList = useQuery(hubQueries.bots(userId))
+
+  const roomList = useQuery(hubQueries.rooms(userId))
+
+  const state = { bots: botList.data ?? null, rooms: roomList.data ?? null }
+
   const room = state.rooms?.find((candidate) => candidate.id === roomId)
 
   if (state.rooms === null) {
@@ -73,18 +80,27 @@ function RoomChat({
   bots: Bot[]
 }) {
   const { state, error, send } = useRoom(userId, room.id)
+
   // Members run different models; each reads what its model can and gets a note for the rest.
   const files = useAttachments({ accept: ACCEPT })
+
   const draftKey = `room:${room.id}`
+
   const [draft, setDraftText] = useState(() => readDraft(draftKey))
+
   const setDraft = (text: string) => {
     setDraftText(text)
     saveDraft(draftKey, text)
   }
+
   const [editing, setEditing] = useState(false)
+
   const messages = state?.messages ?? []
+
   const working = state?.working ?? null
+
   const workingBot = members.find((bot) => bot.id === working?.botId)
+
   const memberTags = useMemo<Tag[]>(
     () =>
       members.map((bot) => ({
@@ -95,6 +111,7 @@ function RoomChat({
       })),
     [members],
   )
+
   const tags = useTags({ bots: memberTags })
 
   const { scroller, content, atEnd, jump } = useStickToBottom(
@@ -103,6 +120,7 @@ function RoomChat({
 
   async function submit() {
     const text = draft.trim()
+
     const refs = files.refs
 
     if ((!text && refs.length === 0) || working || files.uploading) return
@@ -308,8 +326,10 @@ function EditRoomDialog({
   onClose: () => void
 }) {
   const alert = useAlert()
+
   const navigate = useNavigate()
-  const { actions } = useHub()
+
+  const { actions } = useHubActions()
 
   async function onDelete() {
     const remove = await alert.confirm({

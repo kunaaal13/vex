@@ -1,26 +1,36 @@
 import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
+import { errorMessage } from "@kriyabot/shared/errors"
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { ScrollText } from "lucide-react"
-import { useEffect, useState } from "react"
 
-import { useHub } from "@/shared/api/hub"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { CatalogCard, CatalogGrid, SkillLogo, skillOrigin } from "@/shared/ui/catalog-card"
 import { Empty, EmptyDescription, EmptyIcon, EmptyTitle } from "@/shared/ui/empty"
 import { Switch } from "@/shared/ui/switch"
 
 /** Which skills this bot has: every "All bots" skill, plus the ones switched on here. */
 export function BotSkills({ bot }: { bot: Bot }) {
-  const { actions } = useHub()
-  const [skills, setSkills] = useState<Skill[] | null>(null)
+  const { userId, actions } = useHubActions()
 
-  useEffect(() => {
-    void actions.listSkills().then(setSkills)
-  }, [actions])
+  const library = useQuery(hubQueries.skills(userId))
+
+  const skills = library.data
+
+  const assignment = useActionMutation({
+    successMessage: "Bot skills updated",
+    errorMessage: "Could not update bot skills",
+    mutationFn: (ids: number[]) => actions.setBotSkills(bot.id, ids),
+  })
+
+  const failure = library.error
 
   function toggle(skill: Skill, on: boolean) {
     const next = on ? [...bot.skillIds, skill.id] : bot.skillIds.filter((id) => id !== skill.id)
 
-    void actions.setBotSkills(bot.id, next)
+    assignment.mutate(next)
   }
 
   if (skills?.length === 0) {
@@ -45,6 +55,11 @@ export function BotSkills({ bot }: { bot: Bot }) {
 
   return (
     <CatalogGrid>
+      {failure ? (
+        <p role="alert" className="text-sm text-destructive">
+          {errorMessage(failure, "Could not update skills. Try again.")}
+        </p>
+      ) : null}
       {skills?.map((skill) => {
         const on = skill.global || bot.skillIds.includes(skill.id)
 
@@ -61,7 +76,7 @@ export function BotSkills({ bot }: { bot: Bot }) {
               <Switch
                 aria-label={`Give ${skill.name} to this bot`}
                 checked={on}
-                disabled={skill.global}
+                disabled={skill.global || assignment.isPending}
                 onCheckedChange={(checked) => toggle(skill, checked)}
               />
             }

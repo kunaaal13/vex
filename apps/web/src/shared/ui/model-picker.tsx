@@ -5,18 +5,12 @@
 // on the one in use, and an effort row for models that list reasoning levels.
 // Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
 
-import {
-  groupModels,
-  locateModel,
-  modelIdFor,
-  type ModelGroup,
-} from "@kriyabot/engines/model-groups"
-import type { ModelInfo } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
+import { locateModel, modelIdFor } from "@kriyabot/engines/model-groups"
 import { cn } from "cn"
 import { ChevronDownIcon } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
 
+import { useModelLists, type ModelList } from "@/shared/hooks/use-model-lists"
 import { parseModelName } from "@/shared/lib/parse-model-name"
 import { EngineLogo } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
@@ -45,13 +39,6 @@ export interface ModelChoice {
   model: string
 }
 
-type ModelList =
-  | { status: "loading" }
-  | { status: "ready"; groups: ModelGroup[] }
-  | { status: "failed"; message: string }
-
-const LOADING: ModelList = { status: "loading" }
-
 /** Subscription CLIs run on the user's own plan; the rest bill an API key (or Cloudflare). */
 const PLAN_ENGINES = new Set(["codex", "claude-code"])
 
@@ -72,41 +59,6 @@ function modelLogoKey(engineId: string, modelId: string): string {
   return maker && maker !== modelId ? maker : engineId
 }
 
-/** Fetches each engine's models once per mount, so flipping tabs back and forth is instant. */
-function useModelLists(
-  engineIds: readonly string[],
-  loadModels: (engineId: string) => Promise<ModelInfo[]>,
-) {
-  const [lists, setLists] = useState<Record<string, ModelList>>({})
-  // Ids already asked for; a ref, so the effect re-running (or Strict Mode) never asks twice.
-  const requested = useRef(new Set<string>())
-  const key = engineIds.join(" ")
-
-  useEffect(() => {
-    for (const id of key.split(" ")) {
-      if (requested.current.has(id)) continue
-
-      requested.current.add(id)
-
-      void (async () => {
-        let next: ModelList
-
-        try {
-          const models = await loadModels(id)
-
-          next = { status: "ready", groups: groupModels(models) }
-        } catch (cause) {
-          next = { status: "failed", message: errorMessage(cause, "Could not load models.") }
-        }
-
-        setLists((previous) => ({ ...previous, [id]: next }))
-      })()
-    }
-  }, [key, loadModels])
-
-  return (engineId: string): ModelList => lists[engineId] ?? LOADING
-}
-
 /** The trigger's text: engine name, model name and, when it has one, the reasoning level. */
 function TriggerLabel({
   engine,
@@ -118,7 +70,9 @@ function TriggerLabel({
   model: string
 }) {
   const located = list.status === "ready" ? locateModel(list.groups, model) : null
+
   const loading = list.status === "loading" && !model
+
   const { name, effort } = parseModelName(model, located?.group.label)
 
   return (
@@ -135,6 +89,7 @@ function TriggerLabel({
 /** Fallback when the engine cannot list its models: say why, then take a typed model id. */
 function ManualModel({ message, onUse }: { message: string; onUse: (model: string) => void }) {
   const [draft, setDraft] = useState("")
+
   const id = draft.trim()
 
   return (
@@ -171,7 +126,6 @@ export function ModelPicker({
   engineId,
   model,
   onChange,
-  loadModels,
   id,
   compact = false,
   className,
@@ -182,22 +136,31 @@ export function ModelPicker({
   /** The model id in use, with its `[level]` suffix when it has one. */
   model: string
   onChange: (choice: ModelChoice) => void
-  loadModels: (engineId: string) => Promise<ModelInfo[]>
   id?: string
   /** A small pill (in the composer) instead of a full-width field. */
   compact?: boolean
   className?: string
 }) {
   const [open, setOpen] = useState(false)
+
   const [browsing, setBrowsing] = useState(engineId)
-  const listFor = useModelLists([engineId, browsing], loadModels)
+
+  const listFor = useModelLists([engineId, browsing])
+
   const engine = engines.find((option) => option.id === engineId)
+
   const browsed = engines.find((option) => option.id === browsing)
+
   const list = listFor(browsing)
+
   const current = listFor(engineId)
+
   const onCurrent = browsing === engineId
+
   const located = current.status === "ready" ? locateModel(current.groups, model) : null
+
   const groups = list.status === "ready" ? list.groups : []
+
   const levels = onCurrent ? (located?.group.levels ?? []) : []
 
   function onOpenChange(next: boolean) {
@@ -314,6 +277,7 @@ export function ModelPicker({
                   <CommandGroup>
                     {groups.map((group) => {
                       const selected = onCurrent && group.id === located?.group.id
+
                       const maker = modelLogoKey(browsing, group.modelId)
 
                       return (

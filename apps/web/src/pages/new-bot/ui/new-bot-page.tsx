@@ -1,49 +1,49 @@
-import { type BotAvatarKind, pickAvatar } from "@kriyabot/protocol/bot-avatars"
-import { errorMessage } from "@kriyabot/shared/errors"
+import { pickAvatar } from "@kriyabot/protocol/bot-avatars"
+import { CreateBotInput } from "@kriyabot/protocol/hub-socket"
+import { useSelector } from "@tanstack/react-form"
+import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { type FormEvent, useState } from "react"
 
-import { useHub } from "@/shared/api/hub"
-import { formText } from "@/shared/lib/form-data"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useAppForm } from "@/shared/hooks/use-app-form"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card"
 import { FacePicker } from "@/shared/ui/face-picker"
-import { Input } from "@/shared/ui/input"
-import { Label } from "@/shared/ui/label"
 import { RoleField } from "@/shared/ui/role-field"
 
 /** Create a bot: pick its face, name it, tell it what it is for. */
 export function NewBotPage() {
   const navigate = useNavigate()
-  const { state, actions } = useHub()
-  const [avatar, setAvatar] = useState<BotAvatarKind | null>(null)
-  const [creating, setCreating] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
-  const chosen = avatar ?? pickAvatar(state.bots?.map((bot) => bot.avatar) ?? [])
+  const { userId, actions } = useHubActions()
 
-  async function onCreate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  const bots = useQuery(hubQueries.bots(userId))
 
-    const form = new FormData(event.currentTarget)
+  const create = useActionMutation({
+    mutationFn: (value: CreateBotInput) => actions.createBot(CreateBotInput.parse(value)),
+    onSuccess: (bot) => navigate({ to: "/bots/$botId", params: { botId: bot.id } }),
+    loadingMessage: "Creating bot…",
+    successMessage: "Bot created",
+    errorMessage: "Could not create bot",
+  })
 
-    setCreating(true)
-    setError(null)
+  const creating = create.isPending
 
-    try {
-      const bot = await actions.createBot({
-        name: formText(form, "name"),
-        role: formText(form, "role"),
-        avatar: chosen,
-      })
+  const form = useAppForm({
+    defaultValues: {
+      name: "",
+      role: "",
+      avatar: pickAvatar(bots.data?.map((bot) => bot.avatar) ?? []),
+    },
+    onSubmit: async ({ value }) => {
+      await create.mutateAsync(value)
+    },
+  })
 
-      await navigate({ to: "/bots/$botId", params: { botId: bot.id } })
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not create the bot"))
-      setCreating(false)
-    }
-  }
+  const chosen = useSelector(form.store, (state) => state.values.avatar)
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -57,21 +57,39 @@ export function NewBotPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form className="grid gap-5" onSubmit={(event) => void onCreate(event)}>
-              <FacePicker value={chosen} onChange={setAvatar} />
-              <div className="grid gap-2">
-                <Label htmlFor="name">Name</Label>
-                <Input id="name" name="name" maxLength={40} placeholder="Scout" required />
-              </div>
-              <RoleField
-                id="role"
-                rows={6}
-                placeholder="e.g. helps me plan trips, keeps it short, checks dates with me before booking"
-              />
-              {error ? <p className="text-sm text-destructive">{error}</p> : null}
-              <Button type="submit" disabled={creating}>
-                {creating ? "Creating…" : "Create bot"}
-              </Button>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                void form.handleSubmit().catch(() => undefined)
+              }}
+            >
+              <fieldset className="grid gap-5" disabled={creating}>
+                <form.Field name="avatar">
+                  {(field) => (
+                    <FacePicker value={field.state.value} onChange={field.handleChange} />
+                  )}
+                </form.Field>
+                <form.AppField name="name" validators={{ onBlur: CreateBotInput.shape.name }}>
+                  {(field) => (
+                    <field.TextField label="Name" maxLength={40} placeholder="Scout" required />
+                  )}
+                </form.AppField>
+                <form.Field name="role">
+                  {(field) => (
+                    <RoleField
+                      id="role"
+                      value={field.state.value}
+                      onChange={field.handleChange}
+                      onBlur={field.handleBlur}
+                      rows={6}
+                      placeholder="e.g. helps me plan trips, keeps it short, checks dates with me before booking"
+                    />
+                  )}
+                </form.Field>
+                <Button type="submit" disabled={creating}>
+                  {creating ? "Creating…" : "Create bot"}
+                </Button>
+              </fieldset>
             </form>
           </CardContent>
         </Card>

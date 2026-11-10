@@ -27,6 +27,7 @@ export function cleanTitle(raw: string): string | null {
       .split("\n")
       .map((part) => part.trim())
       .find(Boolean) ?? ""
+
   const title = line
     .replace(/^(title|chat title)\s*:\s*/i, "")
     .replace(/^["'“”‘’*#\s]+|["'“”‘’*.\s]+$/g, "")

@@ -2,7 +2,7 @@ import { errorMessage } from "@kriyabot/shared/errors"
 import { BellOff, BellRing, Loader2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
-import { useHub } from "@/shared/api/hub"
+import { useHubActions } from "@/shared/api/hub"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import {
@@ -39,7 +39,9 @@ const SW_URL = "/sw.js"
 /** VAPID public keys travel as base64url; `PushManager.subscribe` wants the raw bytes. */
 function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
   const base64 = base64url.replaceAll("-", "+").replaceAll("_", "/")
+
   const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="))
+
   const bytes = new Uint8Array(binary.length)
 
   for (let index = 0; index < binary.length; index++) bytes[index] = binary.codePointAt(index) ?? 0
@@ -61,15 +63,19 @@ async function currentSubscription(): Promise<PushSubscription | null> {
 
 /** Web Push for this browser: bots tell you when they need an OK and nobody has the chat open. */
 export function NotificationsPage() {
-  const { actions } = useHub()
+  const { actions } = useHubActions()
+
   // Signed-in pages render only in the browser, so the first state can read the browser directly.
   const [status, setStatus] = useState<Status>(() => {
     if (!pushSupported()) return { kind: "unsupported" }
 
     return Notification.permission === "denied" ? { kind: "blocked" } : { kind: "checking" }
   })
+
   const [busy, setBusy] = useState(false)
+
   const [message, setMessage] = useState<string | null>(null)
+
   const checking = status.kind === "checking"
 
   useEffect(() => {
@@ -99,6 +105,7 @@ export function NotificationsPage() {
         userVisibleOnly: true,
         applicationServerKey: keyBytes(await actions.pushPublicKey()),
       })
+
       const json = subscription.toJSON()
 
       await actions.subscribePush({

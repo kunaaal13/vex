@@ -1,13 +1,14 @@
 import { engineById } from "@kriyabot/engines/catalog"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
+import { CreateRoomInput } from "@kriyabot/protocol/rooms"
 import { Loader2 } from "lucide-react"
-import { type FormEvent, type ReactNode, useState } from "react"
+import { type ReactNode } from "react"
 
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useAppForm } from "@/shared/hooks/use-app-form"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
-import { Input } from "@/shared/ui/input"
-import { Label } from "@/shared/ui/label"
+import { FieldErrors } from "@/shared/ui/form-field"
 import { SettingsCard, SettingsSection } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
@@ -33,66 +34,78 @@ export function RoomForm({
   onCancel?: (() => void) | undefined
   aside?: ReactNode
 }) {
-  const [name, setName] = useState(initial.name)
-  const [botIds, setBotIds] = useState(initial.botIds)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const save = useActionMutation({
+    mutationFn: (value: CreateRoomInput) => onSubmit(CreateRoomInput.parse(value)),
+    successMessage: "Room saved",
+    errorMessage: "Could not save room",
+  })
 
-  const changed =
-    name.trim() !== initial.name ||
-    botIds.toSorted((a, b) => a - b).join() !== initial.botIds.toSorted((a, b) => a - b).join()
-  const canSave = !busy && changed && name.trim().length > 0 && botIds.length > 0
+  const form = useAppForm({
+    defaultValues: initial,
+    validators: { onChange: CreateRoomInput },
+    onSubmit: async ({ value }) => {
+      await save.mutateAsync(value)
+    },
+  })
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-
-    if (!canSave) return
-
-    setBusy(true)
-    setError(null)
-
-    try {
-      await onSubmit({ name: name.trim(), botIds })
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not save the room"))
-    } finally {
-      setBusy(false)
-    }
-  }
+  const busy = save.isPending
 
   return (
-    <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => void submit(event)}>
+    <form
+      className="flex min-h-0 flex-1 flex-col"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void form.handleSubmit().catch(() => undefined)
+      }}
+    >
       <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto overscroll-contain px-5 py-4">
-        <div className="grid gap-2">
-          <Label htmlFor="room-name">Name</Label>
-          <Input
-            id="room-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            maxLength={60}
-            placeholder="Launch planning"
-            autoComplete="off"
-            required
-          />
-        </div>
+        <form.AppField name="name">
+          {(field) => (
+            <field.TextField
+              label="Name"
+              maxLength={60}
+              placeholder="Launch planning"
+              autoComplete="off"
+              required
+              readOnly={busy}
+            />
+          )}
+        </form.AppField>
 
         <SettingsSection title="Members" className="not-first:mt-0">
-          <SettingsCard>
-            {bots.map((bot) => (
-              <div key={bot.id} className="flex items-center gap-2.5 px-3 py-2">
-                <BotAvatar avatar={bot.avatar} size={24} />
-                <span className="min-w-0 flex-1 truncate text-md font-medium">{bot.name}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{engineName(bot)}</span>
-                <Switch
-                  aria-label={`${bot.name} is in this room`}
-                  checked={botIds.includes(bot.id)}
-                  onCheckedChange={(on) =>
-                    setBotIds(on ? [...botIds, bot.id] : botIds.filter((id) => id !== bot.id))
-                  }
-                />
-              </div>
-            ))}
-          </SettingsCard>
+          <form.Field name="botIds">
+            {(field) => (
+              <>
+                <SettingsCard>
+                  {bots.map((bot) => (
+                    <div key={bot.id} className="flex items-center gap-2.5 px-3 py-2">
+                      <BotAvatar avatar={bot.avatar} size={24} />
+                      <span className="min-w-0 flex-1 truncate text-md font-medium">
+                        {bot.name}
+                      </span>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {engineName(bot)}
+                      </span>
+                      <Switch
+                        aria-label={`${bot.name} is in this room`}
+                        checked={field.state.value.includes(bot.id)}
+                        disabled={busy}
+                        onBlur={field.handleBlur}
+                        onCheckedChange={(on) =>
+                          field.handleChange(
+                            on
+                              ? [...field.state.value, bot.id]
+                              : field.state.value.filter((id) => id !== bot.id),
+                          )
+                        }
+                      />
+                    </div>
+                  ))}
+                </SettingsCard>
+                <FieldErrors errors={field.state.meta.errors} />
+              </>
+            )}
+          </form.Field>
           <p className="px-1 text-xs text-muted-foreground">
             Every member answers each message. @mention one to ask only that bot.
           </p>
@@ -101,22 +114,22 @@ export function RoomForm({
 
       <div className="flex shrink-0 items-center gap-2 border-t border-border-light px-5 py-3">
         {aside}
-        {error ? (
-          <p className="min-w-0 flex-1 truncate text-sm text-destructive" role="alert">
-            {error}
-          </p>
-        ) : (
-          <span className="flex-1" />
-        )}
+        <span className="flex-1" />
         {onCancel ? (
           <Button type="button" variant="ghost" onClick={onCancel}>
             Cancel
           </Button>
         ) : null}
-        <Button type="submit" disabled={!canSave}>
-          {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-          {submitLabel}
-        </Button>
+        <form.Subscribe
+          selector={(state) => [state.canSubmit, state.isDefaultValue, state.isSubmitting]}
+        >
+          {([canSubmit, unchanged, submitting]) => (
+            <Button type="submit" disabled={!canSubmit || unchanged || submitting}>
+              {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+              {submitLabel}
+            </Button>
+          )}
+        </form.Subscribe>
       </div>
     </form>
   )

@@ -34,6 +34,7 @@ export function inboxItems(storage: DurableObjectStorage, botId: number): InboxI
       .toArray()
       .map((row) => [row.id, row.title ?? "New chat"]),
   )
+
   const item = (kind: InboxItem["kind"], threadId: number, text: string, at: number) =>
     titles.has(threadId)
       ? [{ kind, botId, threadId, threadTitle: titles.get(threadId) ?? "", text: clip(text), at }]
@@ -79,6 +80,7 @@ export function inboxItems(storage: DurableObjectStorage, botId: number): InboxI
     )
     .toArray()
     .flatMap((row) => item("working", row.thread_id, "Working on a reply", row.started_at))
+
   const busy = new Set(working.map((entry) => entry.threadId))
 
   const unread = storage.sql

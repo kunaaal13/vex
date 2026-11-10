@@ -1,5 +1,6 @@
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
 import {
@@ -13,7 +14,8 @@ import {
 import { useState } from "react"
 
 import type { BotThreads } from "@/shared/api/bot-threads"
-import { useHub } from "@/shared/api/hub"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
 import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { useNow } from "@/shared/hooks/use-now"
 import { useAlert } from "@/shared/ui/alert"
@@ -62,7 +64,9 @@ const KIND_PREFIX = /^(MCP|Room|Routine) · (.+)$/
 
 function describeThread(title: string): { kind: ChatKind | null; title: string } {
   const match = KIND_PREFIX.exec(title)
+
   const kind = match?.[1]
+
   const name = match?.[2]
 
   if (!name || (kind !== "MCP" && kind !== "Room" && kind !== "Routine")) {
@@ -77,6 +81,7 @@ const DAY = 24 * 60 * 60 * 1000
 /** Chats grouped by their last activity: Today, Yesterday, This week, Older (empty groups left out). */
 function groupByAge(threads: readonly ThreadSummary[], now: number) {
   const startOfToday = new Date(now).setHours(0, 0, 0, 0)
+
   const buckets: { title: string; from: number; threads: ThreadSummary[] }[] = [
     { title: "Today", from: startOfToday, threads: [] },
     { title: "Yesterday", from: startOfToday - DAY, threads: [] },
@@ -144,6 +149,7 @@ export function ChatSwitcher({
   current: ThreadSummary
 }) {
   const [open, setOpen] = useState(false)
+
   const currentTitle = describeThread(titleOf(current))
 
   useHotkey("mod+j", () => setOpen((value) => !value))
@@ -222,11 +228,17 @@ function ChatList({
   onDone: () => void
 }) {
   const navigate = useNavigate()
+
   const alert = useAlert()
+
   const now = useNow(60_000)
-  const { state } = useHub()
+
+  const { userId } = useHubActions()
+
+  const inbox = useQuery(hubQueries.inbox(userId))
+
   const attention = new Set(
-    state.inbox
+    (inbox.data ?? [])
       .filter((item) => item.botId === bot.id && item.kind !== "working")
       .map((item) => item.threadId),
   )
@@ -288,7 +300,9 @@ function ChatList({
           <CommandGroup key={group.title} heading={group.title}>
             {group.threads.map((thread) => {
               const { kind, title } = describeThread(titleOf(thread))
+
               const current = thread.id === currentId
+
               const unread = attention.has(thread.id) && !current
 
               return (

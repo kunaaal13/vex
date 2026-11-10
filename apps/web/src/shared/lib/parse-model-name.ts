@@ -4,7 +4,9 @@ export function parseModelName(
   label?: string,
 ): { name: string; effort: string | null } {
   const match = /^(.+)\[([^\]]+)\]$/.exec(model)
+
   const bare = match?.[1] ?? model
+
   const name = label ?? bare.split("/").at(-1) ?? bare
 
   return { name: name === "default" ? "Default" : name, effort: match?.[2] ?? null }

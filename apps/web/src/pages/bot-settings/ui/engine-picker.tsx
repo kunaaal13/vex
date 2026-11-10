@@ -1,10 +1,12 @@
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { RunnerEngine, type RunnerSummary } from "@kriyabot/protocol/runner"
-import { errorMessage } from "@kriyabot/shared/errors"
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useCallback, useEffect, useState } from "react"
+import { useState } from "react"
 
-import { useHub } from "@/shared/api/hub"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { PICKER_ENGINES } from "@/shared/lib/picker-engines"
 import { Button } from "@/shared/ui/button"
 import { Label } from "@/shared/ui/label"
@@ -16,39 +18,33 @@ const SANDBOX = "sandbox"
 
 /** Engine and model for one bot. Models come live from the provider (or the CLI) via the hub. */
 export function EnginePicker({ bot }: { bot: Bot }) {
-  const { actions } = useHub()
-  const [engineId, setEngineId] = useState(bot.engineId)
-  const [model, setModel] = useState(bot.model)
-  const [error, setError] = useState<string | null>(null)
-  const [saved, setSaved] = useState(false)
-  const [runnerId, setRunnerId] = useState(bot.runnerId)
-  const [runners, setRunners] = useState<RunnerSummary[]>([])
-  const onRunner = RunnerEngine.safeParse(engineId).success
-  const loadModels = useCallback((id: string) => actions.listModels(id), [actions])
+  const { userId, actions } = useHubActions()
 
-  useEffect(() => {
-    void actions.listRunners().then(setRunners)
-  }, [actions])
+  const [engineId, setEngineId] = useState(bot.engineId)
+
+  const [model, setModel] = useState(bot.model)
+
+  const save = useActionMutation({
+    mutationFn: actions.updateBot,
+    successMessage: "Engine updated",
+    errorMessage: "Could not update engine",
+  })
+
+  const saved = save.isSuccess
+
+  const [runnerId, setRunnerId] = useState(bot.runnerId)
+
+  const { data: runners = [] } = useQuery(hubQueries.runners(userId))
+
+  const onRunner = RunnerEngine.safeParse(engineId).success
 
   function onPick(choice: ModelChoice) {
     setEngineId(choice.engineId)
     setModel(choice.model)
   }
 
-  async function onSave() {
-    setError(null)
-
-    try {
-      await actions.updateBot({
-        botId: bot.id,
-        engineId,
-        model,
-        runnerId: onRunner ? runnerId : null,
-      })
-      setSaved(true)
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not save"))
-    }
+  function onSave() {
+    save.mutate({ botId: bot.id, engineId, model, runnerId: onRunner ? runnerId : null })
   }
 
   const dirty =
@@ -71,7 +67,6 @@ export function EnginePicker({ bot }: { bot: Bot }) {
           engineId={engineId}
           model={model}
           onChange={onPick}
-          loadModels={loadModels}
         />
       </div>
 
@@ -104,10 +99,9 @@ export function EnginePicker({ bot }: { bot: Bot }) {
         </div>
       ) : null}
 
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
       <div className="flex items-center justify-end gap-3">
         {saved && !dirty ? <span className="text-xs text-muted-foreground">Saved</span> : null}
-        <Button disabled={!model || !dirty} onClick={() => void onSave()}>
+        <Button disabled={!model || !dirty || save.isPending} onClick={() => onSave()}>
           Save engine
         </Button>
       </div>

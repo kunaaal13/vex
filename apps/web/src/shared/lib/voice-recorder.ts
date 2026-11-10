@@ -27,7 +27,9 @@ export const durationLabel = (seconds: number) =>
 /** 16-bit mono PCM WAV from float samples. */
 function encodeWav(samples: Float32Array, rate: number): ArrayBuffer {
   const buffer = new ArrayBuffer(44 + samples.length * 2)
+
   const view = new DataView(buffer)
+
   const write = (offset: number, text: string) => {
     for (let index = 0; index < text.length; index += 1) {
       view.setUint8(offset + index, text.charCodeAt(index))
@@ -63,8 +65,11 @@ async function toWav(blob: Blob): Promise<ArrayBuffer> {
 
   try {
     const decoded = await context.decodeAudioData(await blob.arrayBuffer())
+
     const length = Math.ceil(decoded.duration * TARGET_RATE)
+
     const offline = new OfflineAudioContext(1, Math.max(1, length), TARGET_RATE)
+
     const source = offline.createBufferSource()
 
     source.buffer = decoded
@@ -86,6 +91,7 @@ export async function transcribe(blob: Blob): Promise<string> {
     headers: { "Content-Type": "audio/wav" },
     body: await toWav(blob),
   })
+
   const body: unknown = await response.json().catch(() => null)
 
   if (!response.ok) {

@@ -30,6 +30,7 @@ export function untagged(text: string): string {
 /** Names from `pattern` in `text` that are in `known` (case-insensitive), first use first. */
 function tagged(text: string, pattern: RegExp, known: readonly string[]): string[] {
   const byLower = new Map(known.map((name) => [name.toLowerCase(), name]))
+
   const found = [...text.matchAll(pattern)].flatMap(
     (match) => byLower.get((match[1] ?? "").toLowerCase()) ?? [],
   )
@@ -57,6 +58,7 @@ export function tagHint(
   known: { skills: readonly string[]; servers: readonly string[] },
 ): string {
   const { skills, servers } = tagsIn(text, known)
+
   const parts = [
     ...skills.map((name) => `the skill "${name}" (read its instructions before you start)`),
     ...servers.map((name) => `the "${name}" MCP server (use its tools for this)`),

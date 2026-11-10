@@ -131,7 +131,9 @@ function lineNodes(line: string, tags: readonly Tag[]): LexicalNode[] {
   if (!pattern || !line) return line ? [$createTextNode(line)] : []
 
   const byToken = new Map(tags.map((tag) => [tagToken(tag).toLowerCase(), tag]))
+
   const nodes: LexicalNode[] = []
+
   let last = 0
 
   for (const match of line.matchAll(pattern)) {
@@ -153,6 +155,7 @@ function lineNodes(line: string, tags: readonly Tag[]): LexicalNode[] {
 /** Replaces the editor's content with `text`, known tags as pills, caret at the end. */
 function $setPlainText(text: string, tags: readonly Tag[]) {
   const root = $getRoot()
+
   const paragraph = $createParagraphNode()
 
   text.split("\n").forEach((line, index) => {
@@ -168,6 +171,7 @@ function $setPlainText(text: string, tags: readonly Tag[]) {
 /** Enter sends; Shift+Enter and IME composition keep their normal behaviour. */
 function EnterPlugin({ onEnter }: { onEnter: () => void }) {
   const [editor] = useLexicalComposerContext()
+
   const latest = useLatest(onEnter)
 
   useEffect(
@@ -218,13 +222,18 @@ const GROUP_TITLE: Record<Tag["kind"], string> = {
  */
 function TagMenuPlugin({ tags }: { tags: readonly Tag[] }) {
   const [query, setQuery] = useState<string | null>(null)
+
   const [trigger, setTrigger] = useState("@")
+
   const at = useBasicTypeaheadTriggerMatch("@", { minLength: 0, maxLength: 40 })
+
   const slash = useBasicTypeaheadTriggerMatch("/", { minLength: 0, maxLength: 40 })
+
   const hash = useBasicTypeaheadTriggerMatch("#", { minLength: 0, maxLength: 40 })
 
   const options = useMemo(() => {
     const needle = (query ?? "").toLowerCase()
+
     const kinds = TRIGGER_KINDS[trigger] ?? []
 
     // Grouped in kind order, so each group's rows sit together under one heading.
@@ -237,6 +246,7 @@ function TagMenuPlugin({ tags }: { tags: readonly Tag[] }) {
 
   function onSelect(option: TagOption, replace: TextNode | null, close: () => void) {
     const pill = $createTagNode(option.tag)
+
     const space = $createTextNode(" ")
 
     if (replace) {
@@ -356,9 +366,13 @@ export function PromptEditor({
   className?: string
 }) {
   const known = useMemo(() => tags ?? [], [tags])
+
   const reported = useRef(value)
+
   const field = useRef<HTMLDivElement>(null)
+
   const editorRef = useRef<LexicalEditor>(null)
+
   // Read only when the editor mounts. Built every render, not kept in state, so a hot reload
   // (which remounts the editor through EDITOR_RELOAD_KEY) registers the reloaded TagNode class.
   const initialConfig = {

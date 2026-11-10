@@ -65,6 +65,7 @@ function keyBlockChildren(
 
   return children.map((child) => {
     const match = markdownElementKey(child)
+
     const base = match ? (countsBefore.get(match[1]!) ?? 0) : 0
 
     return match && base > 0 && isValidElement(child)
@@ -117,20 +118,27 @@ function buildStreamingMarkdownChildren<Options extends object>(
   }
 
   const split = splitBlocks ? splitStreamingMarkdownBlocks(text, reusable?.split ?? null) : null
+
   const blocks = split?.blocks ?? [{ text, offset: 0, line: 1 }]
+
   const counts = new Map<string, number>()
+
   const parsedBlocks: ParsedStreamingMarkdownBlock[] = []
+
   const children: ReactNode[] = []
 
   for (const [index, block] of blocks.entries()) {
     const cached = reusable?.blocks[index]
+
     const blockChildren =
       !isUndefined(cached) &&
       cached.block.offset === block.offset &&
       cached.block.text === block.text
         ? cached.children
         : parseBlock(block, options)
+
     const keyCountsBefore = serializeKeyCounts(counts)
+
     const keyed =
       !isUndefined(cached) &&
       cached.children === blockChildren &&
@@ -164,6 +172,7 @@ export function useStreamingMarkdownChildren<Options extends object>(
   parseBlock: (block: StreamingMarkdownBlock, options: Options) => readonly ReactNode[],
 ): readonly ReactNode[] {
   const [cache, setCache] = useState<StreamingMarkdownChildren<Options> | null>(null)
+
   const next = buildStreamingMarkdownChildren(cache, text, splitBlocks, options, parseBlock)
 
   if (next !== cache) {

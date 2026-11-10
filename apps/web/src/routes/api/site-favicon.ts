@@ -64,7 +64,9 @@ export const Route = createFileRoute("/api/site-favicon")({
         if (!HOST.test(host)) return new Response("Bad domain", { status: 400 })
 
         const cache = await caches.open("site-favicon")
+
         const key = new Request(`https://site-favicon.cache/${host}`)
+
         const cached = await cache.match(key)
 
         if (cached) return cached

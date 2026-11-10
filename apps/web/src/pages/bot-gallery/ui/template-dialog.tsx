@@ -1,11 +1,11 @@
 import { describeSchedule } from "@kriyabot/routines/schedule"
-import { errorMessage } from "@kriyabot/shared/errors"
 import type { InstallTemplateResult, TemplateListing } from "@kriyabot/templates/template-schema"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { CalendarClock, MessageSquareText, ScrollText } from "lucide-react"
-import { type ReactNode, useState } from "react"
+import { type ReactNode } from "react"
 
-import { useHub } from "@/shared/api/hub"
+import { useHubActions } from "@/shared/api/hub"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { ServiceLogo } from "@/shared/ui/brand-logo"
@@ -110,8 +110,11 @@ function InstalledNotice({
   onOpenBot: () => void
 }) {
   const { bot, missingServers } = result
+
   const serverNames = missingServers.map((server) => server.title).join(" and ")
+
   const pronoun = missingServers.length === 1 ? "it" : "them"
+
   const summary =
     missingServers.length > 0
       ? `Connect ${serverNames} so ${bot.name} can use ${pronoun}.`
@@ -166,16 +169,39 @@ export function TemplateDialog({
   onUnpublished: () => void
 }) {
   const navigate = useNavigate()
+
   const alert = useAlert()
-  const { actions } = useHub()
-  const [adding, setAdding] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<InstallTemplateResult | null>(null)
+
+  const { actions } = useHubActions()
+
+  const install = useActionMutation({
+    mutationFn: (target: TemplateListing) => actions.installTemplate(target.id, browserTimezone()),
+    onSuccess: async (installed) => {
+      if (installed.missingServers.length === 0) await openBot(installed.bot.id)
+    },
+    loadingMessage: "Adding bot…",
+    successMessage: "Bot added",
+    errorMessage: "Could not add bot",
+  })
+
+  const unpublish = useActionMutation({
+    mutationFn: actions.unpublishTemplate,
+    onSuccess: () => {
+      onOpenChangeAndReset(false)
+      onUnpublished()
+    },
+    loadingMessage: "Unpublishing template…",
+    successMessage: "Template unpublished",
+    errorMessage: "Could not unpublish template",
+  })
+
+  const adding = install.isPending
+
+  const result = install.data && install.data.missingServers.length > 0 ? install.data : null
 
   function onOpenChangeAndReset(open: boolean) {
     if (!open) {
-      setResult(null)
-      setError(null)
+      install.reset()
     }
 
     onOpenChange(open)
@@ -184,29 +210,6 @@ export function TemplateDialog({
   async function openBot(botId: number) {
     onOpenChangeAndReset(false)
     await navigate({ to: "/bots/$botId", params: { botId } })
-  }
-
-  async function onAdd(target: TemplateListing) {
-    setAdding(true)
-    setError(null)
-
-    try {
-      const installed = await actions.installTemplate(target.id, browserTimezone())
-      const needsMore = installed.missingServers.length > 0
-
-      setAdding(false)
-
-      if (needsMore) {
-        setResult(installed)
-
-        return
-      }
-
-      await openBot(installed.bot.id)
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not add the bot"))
-      setAdding(false)
-    }
   }
 
   async function onUnpublish(target: TemplateListing) {
@@ -220,13 +223,7 @@ export function TemplateDialog({
 
     if (!confirmed) return
 
-    try {
-      await actions.unpublishTemplate(target.id)
-      onOpenChangeAndReset(false)
-      onUnpublished()
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not unpublish the template"))
-    }
+    unpublish.mutate(target.id)
   }
 
   return (
@@ -258,13 +255,19 @@ export function TemplateDialog({
               <TemplateDetails template={template} />
             </div>
             <DialogFooter className="shrink-0 items-center border-t border-border-light px-5 py-3">
-              {error ? <p className="mr-auto text-md text-destructive">{error}</p> : null}
               {template.mine ? (
-                <Button variant="destructive-outline" onClick={() => void onUnpublish(template)}>
+                <Button
+                  disabled={unpublish.isPending || adding}
+                  variant="destructive-outline"
+                  onClick={() => void onUnpublish(template)}
+                >
                   Unpublish
                 </Button>
               ) : null}
-              <Button disabled={adding} onClick={() => void onAdd(template)}>
+              <Button
+                disabled={adding || unpublish.isPending}
+                onClick={() => install.mutate(template)}
+              >
                 {adding ? "Adding…" : "Add"}
               </Button>
             </DialogFooter>

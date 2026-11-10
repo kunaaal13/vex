@@ -20,12 +20,15 @@ const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.
 /** The consent page: who is asking, where access goes, and which scopes to grant. */
 export function consentPage(facts: ConsentFacts, handle: string, email: string): string {
   const name = escape(facts.clientName)
+
   const origin = facts.clientDomain
     ? `Published by <strong>${escape(facts.clientDomain)}</strong>.`
     : "This app registered itself, so its name is not verified."
+
   const local = facts.redirectIsLoopback
     ? `<p class="warn">This sends access to an app on your computer. Continue only if you just started connecting from it.</p>`
     : ""
+
   const scopes = facts.scope
     .map(
       (scope) =>

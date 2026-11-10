@@ -2,7 +2,8 @@ import { groupInbox } from "@kriyabot/chat/inbox"
 import { snoozePresets } from "@kriyabot/chat/inbox-lifecycle"
 import type { InboxAction, InboxEntry, InboxKind } from "@kriyabot/protocol/inbox"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { Link } from "@tanstack/react-router"
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { getRouteApi, Link } from "@tanstack/react-router"
 import { cn } from "cn"
 import {
   AlarmClock,
@@ -19,9 +20,9 @@ import {
   ShieldQuestion,
   TriangleAlert,
 } from "lucide-react"
-import { useState } from "react"
 
-import { useHub } from "@/shared/api/hub"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
 import { useNow } from "@/shared/hooks/use-now"
 import { KartaWelcome } from "@/shared/ui/ask-karta"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
@@ -34,12 +35,14 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
-import { useToast } from "@/shared/ui/toast"
+import { toast } from "@/shared/ui/toast"
 
 import { Commitments } from "./commitments"
 
 /** How long the Undo toast after pin, snooze or done stays up. */
 const UNDO_MS = 5000
+
+const inboxRoute = getRouteApi("/_authed/inbox")
 
 /** "Sat 8:00 AM": when a snooze ends, in the user's locale. */
 const wakeTime = (at: number) =>
@@ -93,10 +96,25 @@ function ago(at: number, now: number): string {
 
 /** Everything across the user's bots that needs them, is running, or finished while they were away. */
 export function InboxPage() {
-  const { state } = useHub()
+  const { userId } = useHubActions()
+
+  const inbox = useQuery(hubQueries.inbox(userId))
+
+  const commitments = useQuery(hubQueries.commitments(userId))
+
+  const state = { inbox: inbox.data ?? [], commitments: commitments.data }
+
   const now = useNow(60_000)
-  const [filter, setFilter] = useState<Filter>("all")
+
+  const { filter } = inboxRoute.useSearch()
+
+  const navigate = inboxRoute.useNavigate()
+
+  const setFilter = (next: Filter) =>
+    void navigate({ search: (previous) => ({ ...previous, filter: next }) })
+
   const items = state.inbox
+
   const count = (which: Filter) => {
     const tracked = state.commitments ?? []
 
@@ -114,7 +132,9 @@ export function InboxPage() {
 
     return chats
   }
+
   const shown = items.filter((item) => FILTER_KINDS[filter].includes(item.kind))
+
   const sections = groupInbox(shown)
 
   return (
@@ -189,10 +209,16 @@ function actionTitle(action: InboxAction): string {
 }
 
 function InboxRow({ item, now }: { item: InboxEntry; now: number }) {
-  const { state } = useHub()
-  const bot = state.bots?.find((candidate) => candidate.id === item.botId)
+  const { userId } = useHubActions()
+
+  const bots = useQuery(hubQueries.bots(userId))
+
+  const bot = bots.data?.find((candidate) => candidate.id === item.botId)
+
   const kind = KIND[item.kind]
+
   const Icon = kind.icon
+
   const unread = item.kind === "unread"
 
   return (
@@ -256,29 +282,39 @@ function InboxRow({ item, now }: { item: InboxEntry; now: number }) {
  * action offers Undo in a toast, which puts the chat's previous state back.
  */
 function RowActions({ item, now }: { item: InboxEntry; now: number }) {
-  const { actions } = useHub()
-  const toast = useToast()
+  const { actions } = useHubActions()
+
   const chat = { botId: item.botId, threadId: item.threadId }
 
-  async function act(action: InboxAction) {
-    try {
-      const previous = await actions.updateInboxThread({ ...chat, action })
-      const id = toast.add({
-        title: actionTitle(action),
-        description: item.threadTitle,
-        timeout: UNDO_MS,
-        actionProps: {
-          children: "Undo",
-          onClick: () => {
-            toast.close(id)
-            void actions.restoreInboxThread({ ...chat, state: previous }).catch(() => undefined)
+  const update = useMutation({
+    mutationFn: (action: InboxAction) => {
+      const pending = actions.updateInboxThread({ ...chat, action })
+
+      toast.promise(pending, {
+        loading: "Updating inbox…",
+        success: (previous) => ({
+          message: actionTitle(action),
+          description: item.threadTitle,
+          duration: UNDO_MS,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              toast.promise(actions.restoreInboxThread({ ...chat, state: previous }), {
+                loading: "Restoring inbox…",
+                success: "Inbox restored",
+                error: "Could not undo. Try again.",
+              })
+            },
           },
-        },
+        }),
+        error: (cause: unknown) => errorMessage(cause, "That did not work. Try again."),
       })
-    } catch (cause) {
-      toast.add({ type: "error", title: errorMessage(cause, "That did not work. Try again.") })
-    }
-  }
+
+      return pending
+    },
+  })
+
+  const act = (action: InboxAction) => update.mutate(action)
 
   return (
     <div className="absolute inset-y-0 right-2 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100">
@@ -287,13 +323,22 @@ function RowActions({ item, now }: { item: InboxEntry; now: number }) {
         size="icon-xs"
         aria-label={item.pinned ? "Unpin" : "Pin to top"}
         title={item.pinned ? "Unpin" : "Pin to top"}
-        onClick={() => void act({ type: item.pinned ? "unpin" : "pin" })}
+        disabled={update.isPending}
+        onClick={() => act({ type: item.pinned ? "unpin" : "pin" })}
       >
         {item.pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={<Button variant="ghost" size="icon-xs" aria-label="Snooze" title="Snooze" />}
+          render={
+            <Button
+              disabled={update.isPending}
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Snooze"
+              title="Snooze"
+            />
+          }
         >
           <AlarmClock aria-hidden="true" />
         </DropdownMenuTrigger>
@@ -301,7 +346,7 @@ function RowActions({ item, now }: { item: InboxEntry; now: number }) {
           {snoozePresets(new Date(now)).map((preset) => (
             <DropdownMenuItem
               key={preset.id}
-              onSelect={() => void act({ type: "snooze", until: preset.until })}
+              onSelect={() => act({ type: "snooze", until: preset.until })}
             >
               {preset.label}
               <DropdownMenuShortcut className="tracking-normal">
@@ -316,7 +361,8 @@ function RowActions({ item, now }: { item: InboxEntry; now: number }) {
         size="icon-xs"
         aria-label="Done"
         title="Done: hide until something new happens"
-        onClick={() => void act({ type: "done" })}
+        disabled={update.isPending}
+        onClick={() => act({ type: "done" })}
       >
         <Check aria-hidden="true" />
       </Button>

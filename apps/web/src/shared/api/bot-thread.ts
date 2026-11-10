@@ -123,16 +123,24 @@ function nextReasoning(reasoning: string, record: EventRecord): string {
  */
 export function useBotThread(userId: string, botId: number, threadId: number) {
   const [view, setView] = useState<ThreadView>(EMPTY)
+
   const [error, setError] = useState<string | null>(null)
+
   const [queue, setQueue] = useState<ThreadQueue>({ items: [], paused: false })
+
   const [limit, setLimit] = useState<UsageLimit | null>(null)
+
   const [paging, setPaging] = useState<ThreadWindow>({ fromTurn: 0, hasEarlier: false })
+
   const [loadingEarlier, setLoadingEarlier] = useState(false)
 
   const lastSeq = useRef(0)
+
   /** The oldest turn shown; events of older turns (a late answer to an old card) are skipped. */
   const floorTurn = useRef(0)
+
   const replaying = useRef(true)
+
   const buffered = useRef<EventRecord[]>([])
 
   /** Folds new records; `cursor` is the newest seq a compacted replay covered. */
@@ -246,6 +254,7 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
       const page = await bot.call<HistoryPage>("history", [
         { threadId, beforeTurn: paging.fromTurn },
       ])
+
       const older = page.events.reduce(fold, EMPTY)
 
       floorTurn.current = page.fromTurn

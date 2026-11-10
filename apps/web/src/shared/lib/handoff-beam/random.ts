@@ -9,7 +9,9 @@ function hash(n: number, seed: number): number {
 export function valueNoise1D(seed: number): (x: number) => number {
   return (x) => {
     const i = Math.floor(x)
+
     const f = x - i
+
     const u = f * f * (3 - 2 * f)
 
     return hash(i, seed) * (1 - u) + hash(i + 1, seed) * u

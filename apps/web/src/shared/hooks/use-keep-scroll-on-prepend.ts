@@ -13,6 +13,7 @@ export function useKeepScrollOnPrepend(
 
   useLayoutEffect(() => {
     const element = scroller.current
+
     const distance = fromEnd.current
 
     if (!element || distance === null) return

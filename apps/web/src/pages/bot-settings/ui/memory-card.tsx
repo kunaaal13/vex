@@ -1,12 +1,17 @@
-import type { MemoryFileSummary } from "@kriyabot/protocol/bot-socket"
+import { WriteMemoryInput } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { ARCHIVE_FILE, MEMORY_CHAR_BUDGET } from "@kriyabot/tools/memory-rules"
+import { useSelector } from "@tanstack/react-form"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useAgent } from "agents/react"
 import { cn } from "cn"
 import { FileText, Loader2, Plus } from "lucide-react"
-import { useCallback, useEffect, useState } from "react"
+import { useState } from "react"
 
+import { botQueries } from "@/shared/api/bot-queries"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import {
@@ -17,8 +22,7 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog"
 import { Empty, EmptyDescription } from "@/shared/ui/empty"
-import { Input } from "@/shared/ui/input"
-import { Label } from "@/shared/ui/label"
+import { FieldErrors } from "@/shared/ui/form-field"
 import { MarkdownEditor } from "@/shared/ui/markdown-editor"
 
 /** The bot's main notes file, read into every prompt. */
@@ -31,30 +35,47 @@ const kb = (size: number) => (size < 1024 ? `${size} B` : `${(size / 1024).toFix
 /** A bot's own memory: MEMORY.md (in every prompt) and other notes it reads on demand. */
 export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
   const alert = useAlert()
+
   const agent = useAgent({ agent: "bot-agent", name: `${userId}:${bot.id}` })
-  const [files, setFiles] = useState<MemoryFileSummary[] | null>(null)
+
+  const queryClient = useQueryClient()
+
+  const query = botQueries.memoryFiles(userId, bot.id)
+
+  const list = useQuery(query)
+
   const [editing, setEditing] = useState<Editing>(null)
-  const [error, setError] = useState<string | null>(null)
 
-  const reload = useCallback(async () => {
-    setFiles(await agent.call<MemoryFileSummary[]>("listMemoryFiles"))
-  }, [agent])
+  const reload = () => queryClient.invalidateQueries({ queryKey: query.queryKey })
 
-  useEffect(() => {
-    void agent.ready.then(() => agent.call<MemoryFileSummary[]>("listMemoryFiles")).then(setFiles)
-  }, [agent])
+  const opening = useActionMutation({
+    mutationFn: async (path: string) => {
+      await agent.ready
 
-  async function onOpen(path: string) {
-    setError(null)
+      return agent.call<{ path: string; body: string }>("readMemoryFile", [{ path }])
+    },
+    onSuccess: (file) => setEditing({ ...file, isNew: false }),
+    loadingMessage: "Opening memory…",
+    successMessage: "Memory opened",
+    errorMessage: "Could not open memory",
+  })
 
-    try {
-      const file = await agent.call<{ path: string; body: string }>("readMemoryFile", [{ path }])
+  const deletion = useActionMutation({
+    mutationFn: async (path: string) => {
+      await agent.ready
+      await agent.call("deleteMemoryFile", [{ path }])
+      await reload()
+    },
+    loadingMessage: "Deleting memory…",
+    successMessage: "Memory deleted",
+    errorMessage: "Could not delete memory",
+  })
 
-      setEditing({ path, body: file.body, isNew: false })
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not open the file"))
-    }
-  }
+  const files = list.data ?? null
+
+  const error = list.error ? errorMessage(list.error, "Could not load memory. Try again.") : null
+
+  const onOpen = (path: string) => opening.mutate(path)
 
   async function onDelete(path: string) {
     const remove = await alert.confirm({
@@ -66,8 +87,7 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
 
     if (!remove) return
 
-    await agent.call("deleteMemoryFile", [{ path }])
-    await reload()
+    deletion.mutate(path)
   }
 
   const hasMain = files?.some((file) => file.path === MAIN_FILE) ?? false
@@ -89,7 +109,7 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
                 <button
                   type="button"
                   className="flex min-w-0 items-center gap-2 text-left hover:underline"
-                  onClick={() => void onOpen(file.path)}
+                  onClick={() => onOpen(file.path)}
                 >
                   <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <code className="truncate text-sm">{file.path}</code>
@@ -103,6 +123,7 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
                     variant="ghost"
                     size="sm"
                     className="text-muted-foreground hover:text-destructive"
+                    disabled={deletion.isPending}
                     onClick={() => void onDelete(file.path)}
                   >
                     Delete
@@ -131,6 +152,7 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
         editing={editing}
         onClose={() => setEditing(null)}
         onSave={async (path, body) => {
+          await agent.ready
           await agent.call("writeMemoryFile", [{ path, body }])
           await reload()
         }}
@@ -148,24 +170,23 @@ function MemoryEditor({
   onClose: () => void
   onSave: (path: string, body: string) => Promise<void>
 }) {
-  const [path, setPath] = useState(editing?.path ?? "")
-  const [body, setBody] = useState(editing?.body ?? "")
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const save = useActionMutation({
+    mutationFn: (value: WriteMemoryInput) => onSave(value.path.trim(), value.body),
+    onSuccess: onClose,
+    successMessage: "Memory saved",
+    errorMessage: "Could not save memory",
+  })
 
-  async function onSubmit() {
-    setSaving(true)
-    setError(null)
+  const saving = save.isPending
 
-    try {
-      await onSave(path.trim(), body)
-      onClose()
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not save"))
-    } finally {
-      setSaving(false)
-    }
-  }
+  const form = useAppForm({
+    defaultValues: { path: editing?.path ?? "", body: editing?.body ?? "" },
+    onSubmit: async ({ value }) => {
+      await save.mutateAsync(value)
+    },
+  })
+
+  const path = useSelector(form.store, (state) => state.values.path)
 
   return (
     <Dialog
@@ -185,32 +206,42 @@ function MemoryEditor({
         </DialogHeader>
         <div className="grid gap-4">
           {editing?.isNew ? (
-            <div className="grid gap-2">
-              <Label htmlFor="memory-path">Path</Label>
-              <Input
-                id="memory-path"
-                value={path}
-                onChange={(event) => setPath(event.target.value)}
-                placeholder="notes/people.md"
-              />
-            </div>
+            <form.AppField name="path" validators={{ onBlur: WriteMemoryInput.shape.path }}>
+              {(field) => (
+                <field.TextField
+                  label="Path"
+                  maxLength={120}
+                  placeholder="notes/people.md"
+                  readOnly={saving}
+                />
+              )}
+            </form.AppField>
           ) : null}
-          <MarkdownEditor
-            label={path.trim() || "New file"}
-            value={body}
-            onChange={setBody}
-            className="max-h-[60svh]"
-          />
-          {error ? (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          ) : null}
+          <fieldset disabled={saving}>
+            <form.Field name="body" validators={{ onChange: WriteMemoryInput.shape.body }}>
+              {(field) => (
+                <>
+                  <MarkdownEditor
+                    label={path.trim() || "New file"}
+                    value={field.state.value}
+                    onChange={field.handleChange}
+                    className="max-h-[60svh]"
+                  />
+                  <FieldErrors errors={field.state.meta.errors} />
+                </>
+              )}
+            </form.Field>
+          </fieldset>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button disabled={saving || !path.trim()} onClick={() => void onSubmit()}>
+            <Button
+              disabled={saving || !path.trim()}
+              onClick={() => {
+                void form.handleSubmit().catch(() => undefined)
+              }}
+            >
               {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
               Save
             </Button>

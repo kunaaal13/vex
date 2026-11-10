@@ -24,6 +24,7 @@ let inFlight: Promise<ModelsDevTable | null> | null = null
 async function fromCache(): Promise<ModelsDevTable | null> {
   try {
     const cache = await caches.open(CACHE_NAME)
+
     const hit = await cache.match(CACHE_KEY)
 
     if (!hit) return null
@@ -40,6 +41,7 @@ async function fromCache(): Promise<ModelsDevTable | null> {
 async function toCache(table: ModelsDevTable): Promise<void> {
   try {
     const cache = await caches.open(CACHE_NAME)
+
     const response = new Response(JSON.stringify(table), {
       headers: {
         "Content-Type": "application/json",

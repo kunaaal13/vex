@@ -1,16 +1,22 @@
 import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { ArrowUpRight } from "lucide-react"
 import type { ReactNode } from "react"
 
-import { useHub } from "@/shared/api/hub"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
 
 import { BotAvatar } from "./bot-avatar"
 import { Button } from "./button"
 
 /** The user's Karta, once the hub has loaded its bots; null until then. */
 export function useKarta(): Bot | null {
-  return useHub().state.bots?.find((bot) => bot.kind === "karta") ?? null
+  const { userId } = useHubActions()
+
+  const bots = useQuery(hubQueries.bots(userId))
+
+  return bots.data?.find((bot) => bot.kind === "karta") ?? null
 }
 
 /** A link that opens Karta's chat with `prompt` in the composer, ready to send. */
@@ -39,7 +45,7 @@ export function AskKartaLink({
   )
 }
 
-/** "Ask Karta" beside a settings page title, with a prompt for that page. */
+/** "Ask Karta" action with a contextual prompt, used in the settings footer. */
 export function AskKartaButton({ prompt }: { prompt: string }) {
   const karta = useKarta()
 
@@ -70,9 +76,13 @@ const FIRST_IDEAS = [
  * Renders nothing once the user has a bot.
  */
 export function KartaWelcome() {
-  const { state } = useHub()
+  const { userId } = useHubActions()
+
+  const bots = useQuery(hubQueries.bots(userId))
+
   const karta = useKarta()
-  const hasBots = state.bots?.some((bot) => bot.kind === "bot") ?? true
+
+  const hasBots = bots.data?.some((bot) => bot.kind === "bot") ?? true
 
   if (!karta || hasBots) return null
 

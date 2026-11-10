@@ -28,12 +28,15 @@ export function AgentScreen({
   busy: boolean
 }) {
   const screen = useAgentScreen(userId, botId, threadId)
+
   const [viewing, setViewing] = useState(false)
 
   if (!screen?.frame) return null
 
   const src = `data:image/jpeg;base64,${screen.frame}`
+
   const host = hostOf(screen.url)
+
   const alt = `The bot's browser on ${host}`
 
   return (

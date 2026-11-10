@@ -7,6 +7,7 @@
 // header's count before rendering. Header and body rows stay byte for byte.
 
 const DELIMITER_CELL_REGEX = /^:?-+:?$/
+
 const CODE_FENCE_REGEX = /^ {0,3}(`{3,}|~{3,})(.*)$/
 
 interface FenceState {
@@ -52,6 +53,7 @@ function splitRowCells(line: string): string[] | null {
   }
 
   const cells: string[] = []
+
   let current = ""
 
   for (let index = 0; index < trimmed.length; index += 1) {
@@ -108,11 +110,14 @@ export function repairMarkdownTableDelimiters(value: string): string {
   }
 
   const lines = value.split("\n")
+
   let repaired = false
+
   let fence: FenceState | null = null
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] ?? ""
+
     const fenceMatch = matchCodeFence(line)
 
     if (fence) {

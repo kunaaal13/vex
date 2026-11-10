@@ -15,6 +15,7 @@ import type { CommitmentActor } from "../packages/protocol/src/commitments"
 import { sqliteStorage } from "./sqlite-storage"
 
 const cleanup: (() => void)[] = []
+
 const actor: CommitmentActor = { botId: 1, threadId: 2, turnId: 3, callId: "create" }
 
 function setup() {
@@ -59,6 +60,7 @@ describe("commitment lifecycle", () => {
 
   test("bot resolution needs evidence and cannot mutate another bot's work", () => {
     const { storage, item } = setup()
+
     const input = {
       id: item.id,
       revision: 1,
@@ -121,7 +123,9 @@ describe("commitment lifecycle", () => {
 
   test("completed bot command can replay without another event", () => {
     const { storage, item } = setup()
+
     const command = { ...actor, callId: "update" }
+
     const input = {
       id: item.id,
       revision: 1,
@@ -129,7 +133,9 @@ describe("commitment lifecycle", () => {
       note: "Still waiting",
       evidence: "",
     }
+
     const first = updateCommitment(storage, input, command, 2000)
+
     const again = updateCommitment(storage, input, command, 3000)
 
     expect(again.replay).toBe(true)
@@ -139,6 +145,7 @@ describe("commitment lifecycle", () => {
 
   test("unchanged observations stay quiet; needs-user and completion are material", () => {
     const { item } = setup()
+
     const input = {
       id: item.id,
       revision: 1,
@@ -146,8 +153,11 @@ describe("commitment lifecycle", () => {
       note: "Still waiting",
       evidence: "",
     }
+
     const unchanged = changeCommitment(item, input, "bot", 2000)
+
     const needs = changeCommitment(item, { ...input, waitingOn: "user" }, "bot", 2000)
+
     const resolved = changeCommitment(
       item,
       { ...input, action: "resolve", evidence: "Bank transaction #91" },

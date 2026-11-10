@@ -103,7 +103,9 @@ function extensionOf(name: string): string {
  */
 export function allowedMime(type: string, name: string): string | null {
   const bare = type.split(";")[0]?.trim().toLowerCase() ?? ""
+
   const named = ALIASES[bare] ?? bare
+
   const byExtension = BY_EXTENSION[extensionOf(name)] ?? null
 
   if (byExtension === "text/csv" && named === "application/vnd.ms-excel") return byExtension
@@ -164,6 +166,7 @@ export const MAX_NAME_LENGTH = 120
  */
 export function safeFileName(name: string): string {
   const base = name.split(/[/\\]/).at(-1) ?? ""
+
   const cleaned = base
     .replace(UNSAFE_NAME, "_")
     .replace(/^[.\s]+/, "")
@@ -174,6 +177,7 @@ export function safeFileName(name: string): string {
   if (cleaned.length <= MAX_NAME_LENGTH) return cleaned
 
   const extension = extensionOf(cleaned)
+
   const tail = extension && extension.length < 10 ? `.${extension}` : ""
 
   return `${cleaned.slice(0, MAX_NAME_LENGTH - tail.length)}${tail}`

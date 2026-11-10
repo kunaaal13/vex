@@ -92,6 +92,7 @@ export function roomNotice(
   roundId: string,
 ): PushNotice {
   const names = [...new Set(replies.map((reply) => reply.name))]
+
   const first = replies[0]?.text.replaceAll(/\s+/g, " ").trim() ?? ""
 
   return {

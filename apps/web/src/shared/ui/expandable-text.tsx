@@ -23,7 +23,9 @@ export function ExpandableText({
   className?: string
 }) {
   const ref = useRef<HTMLParagraphElement>(null)
+
   const [open, setOpen] = useState(false)
+
   const [overflows, setOverflows] = useState(false)
 
   useLayoutEffect(() => {
@@ -32,6 +34,7 @@ export function ExpandableText({
     if (!element || open) return undefined
 
     const measure = () => setOverflows(element.scrollHeight > element.clientHeight + 1)
+
     const observer = new ResizeObserver(measure)
 
     measure()

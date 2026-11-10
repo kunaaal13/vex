@@ -22,6 +22,7 @@ export function parseHotkey(combo: string) {
 /** Whether `event` is `combo`: the key and exactly the modifiers it names. */
 export function matchesHotkey(event: KeyboardEvent, combo: string): boolean {
   const want = parseHotkey(combo)
+
   const mod = event.metaKey || event.ctrlKey
 
   return (

@@ -44,6 +44,7 @@ const failure = (message: string) => ({ ...text(message), isError: true })
 /** Finds a bot by id or (case-insensitive) name. */
 async function findBot(api: KriyabotApi, bot: string) {
   const bots = await api.listBots()
+
   const wanted = bot.trim().toLowerCase()
 
   return bots.find(
@@ -53,6 +54,7 @@ async function findBot(api: KriyabotApi, bot: string) {
 
 async function findRoom(api: KriyabotApi, room: string) {
   const rooms = await api.listRooms()
+
   const wanted = room.trim().toLowerCase()
 
   return rooms.find(
@@ -65,6 +67,7 @@ const BotArg = z.string().describe("The bot's name or id, e.g. Scout")
 /** The MCP server for one connection: read tools always, act tools when that scope was granted. */
 export function buildMcpServer(api: KriyabotApi, scopes: readonly string[]): McpServer {
   const server = new McpServer({ name: "kriyabot", version: "0.1.0" })
+
   const unknownBot = (bot: string) => failure(`No bot called ${bot}. Use list_bots to see them.`)
 
   server.registerTool(

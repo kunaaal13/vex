@@ -1,4 +1,5 @@
 const encoder = new TextEncoder()
+
 const decoder = new TextDecoder()
 
 /** A sealed value as stored: AES-GCM ciphertext (tag included) and its 12-byte nonce. */

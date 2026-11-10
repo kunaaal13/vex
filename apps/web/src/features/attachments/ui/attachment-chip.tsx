@@ -121,6 +121,7 @@ export function AttachmentChip({
       ) : null}
     </>
   )
+
   const frame = cn(
     "relative flex w-56 max-w-full min-w-0 items-center gap-2 overflow-hidden rounded-lg border bg-background p-1.5 pr-2",
     status === "failed" ? "border-destructive/40" : "border-border",

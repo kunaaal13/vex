@@ -29,6 +29,7 @@ function fromBase64(value: string): Uint8Array | null {
  */
 export function prepareBotFile(input: unknown): { file: BotFile } | { error: string } {
   const name = safeFileName(text(input, "name"))
+
   const mime = allowedMime("", name)
 
   if (!mime) {
@@ -38,7 +39,9 @@ export function prepareBotFile(input: unknown): { file: BotFile } | { error: str
   }
 
   const content = text(input, "content")
+
   const base64 = text(input, "encoding") === "base64"
+
   const bytes = base64 ? fromBase64(content) : new TextEncoder().encode(content)
 
   if (!bytes) return { error: "The content is not valid base64." }

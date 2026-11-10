@@ -36,21 +36,33 @@ const MORPH: SpringConfig = { stiffness: 64, damping: 16, mass: 1 }
 // Per phase (idle, listening, thinking, speaking): span as a share of the width, resting
 // brightness, and the extra brightness the voice level adds.
 const SPAN = [0.16, 0.6, 0.3, 0.5]
+
 const BRIGHT = [0.42, 0.55, 0.85, 0.62]
+
 const BRIGHT_GAIN = [0, 0.45, 0, 0.35]
 
 const POINTS = 96
+
 const RAMP = 96
+
 const SHIMMER_S = 1.5
+
 const SHIMMER_W = 0.22
+
 const IDLE_BREATH_HZ = 0.2
+
 const LISTEN_FLOOR = 0.07
+
 const DPR_CAP = 2
+
 const STATIC_CLOCK = 0.8
+
 const STATIC_RAW: [number, number, number] = [0.6, 0.45, 0.3]
 
 const subscribeNoop = () => () => {}
+
 const getMounted = () => true
+
 const getServerMounted = () => false
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value))
@@ -70,6 +82,7 @@ function hexToRgb(hex: string, out: Float32Array, at: number) {
   if (h.length === 3) h = `${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}`
 
   const n = Number.parseInt(h.slice(0, 6), 16)
+
   const ok = Number.isFinite(n)
 
   out[at] = ok ? (n >> 16) & 255 : 242
@@ -88,6 +101,7 @@ interface PaletteSpec {
 /** Our brand accent in the middle, its softer tint toward the ends; firmer on light surfaces. */
 function resolvePalette(tone: BjorkTone): PaletteSpec {
   const { accent, accentSoft } = beamColors(tone)
+
   const dark = tone === "dark"
 
   return {
@@ -139,11 +153,14 @@ interface Latest {
 
 function createEngine(phase: BeamPhase): Engine {
   const k = PHASE_INDEX[phase]
+
   const spring = (i: number): SpringState => ({ x: i === k ? 1 : 0, v: 0 })
+
   const win = new Float32Array(POINTS + 1)
 
   for (let i = 0; i <= POINTS; i++) {
     const u = (i / POINTS) * 2 - 1
+
     const q = 1 - u * u
 
     win[i] = q * q
@@ -202,9 +219,12 @@ function readAnalyser(e: Engine, node: AnalyserNode) {
     e.buf = new Uint8Array(node.frequencyBinCount)
 
     const binHz = node.context.sampleRate / node.fftSize
+
     const maxBin = node.frequencyBinCount - 1
+
     const range = (lo: number, hi: number) => {
       const a = Math.min(maxBin, Math.max(1, Math.ceil(lo / binHz)))
+
       const b = Math.min(maxBin + 1, Math.max(a + 1, Math.floor(hi / binHz)))
 
       return [a, b]
@@ -221,7 +241,9 @@ function readAnalyser(e: Engine, node: AnalyserNode) {
 
   for (let b = 0; b < 3; b++) {
     const lo = e.bins[b * 2] ?? 0
+
     const hi = e.bins[b * 2 + 1] ?? 0
+
     let sum = 0
 
     for (let k = lo; k < hi; k++) sum += buf[k] ?? 0
@@ -256,6 +278,7 @@ function thickness(e: Engine, i: number, shimmerAt: number): number {
   if (Number.isNaN(shimmerAt)) return 0.25 + 0.75 * Math.sqrt(taper)
 
   const u = (i / POINTS) * 2 - 1
+
   const d = (u - shimmerAt) / SHIMMER_W
 
   return Math.exp(-d * d) * taper
@@ -337,16 +360,26 @@ export function HandoffBeam({
   className?: string
 }) {
   const resolvedTone = useBjorkTone(tone)
+
   const reducedPref = useReducedMotion()
+
   // Server and first client render both read "not reduced", so hydration matches.
   const mounted = useSyncExternalStore(subscribeNoop, getMounted, getServerMounted)
+
   const reduce = mounted && reducedPref === true
+
   const rootRef = useRef<HTMLDivElement>(null)
+
   const canvasRef = useRef<HTMLCanvasElement>(null)
+
   const size = useElementSize(rootRef)
+
   const engineRef = useRef<Engine | null>(null)
+
   const latest = useRef<Latest | null>(null)
+
   const reachEff = size.height > 0 ? Math.min(reach, size.height) : reach
+
   const labels = { ...DEFAULT_LABELS, ...phaseLabels }
 
   // Everything the loop reads, written after render so the render stays pure.
@@ -371,6 +404,7 @@ export function HandoffBeam({
 
   const frame = (dtIn: number) => {
     const L = latest.current
+
     const canvas = canvasRef.current
 
     if (!L || !canvas || L.cssW <= 0 || L.cssH <= 0) return
@@ -378,12 +412,14 @@ export function HandoffBeam({
     engineRef.current ??= createEngine(L.phase)
 
     const e = engineRef.current
+
     const dt = L.reduce ? 0 : dtIn
 
     e.clock += dt
     e.fade = L.reduce ? L.intensity : e.fade + (L.intensity - e.fade) * (1 - Math.exp(-dtIn / 0.25))
 
     const t = L.reduce ? STATIC_CLOCK : e.clock
+
     const phaseNow = L.phase
 
     // Each thought starts at the left.
@@ -420,7 +456,9 @@ export function HandoffBeam({
 
     for (let b = 0; b < 3; b++) {
       const input = e.raw[b] ?? 0
+
       const r = input < L.threshold ? 0 : clamp01(input * L.sensitivity)
+
       const envelope = e.env[b] ?? 0
 
       if (L.reduce) {
@@ -430,6 +468,7 @@ export function HandoffBeam({
       }
 
       const tau = Math.max(1, r > envelope ? L.attack : L.release) / 1000
+
       const next = envelope + (r - envelope) * (1 - Math.exp(-dtIn / tau))
 
       e.env[b] = next
@@ -437,37 +476,51 @@ export function HandoffBeam({
     }
 
     const low = e.lvl[0] ?? 0
+
     const mid = e.lvl[1] ?? 0
+
     const high = e.lvl[2] ?? 0
+
     const energy = clamp01(low * 0.5 + mid * 0.3 + high * 0.2)
 
     if (!L.reduce) e.shimmerT += dt * (0.35 + 0.65 * wT)
 
     // The shimmer enters off-span on the left and leaves off-span on the right.
     const shimmerAt = L.reduce ? 0 : -1.4 + 2.8 * ((e.shimmerT / SHIMMER_S) % 1)
+
     const breath = L.reduce ? 0 : Math.sin(2 * Math.PI * IDLE_BREATH_HZ * t)
+
     const span = wI * SPAN[0]! + wL * SPAN[1]! + wT * SPAN[2]! + wS * SPAN[3]!
+
     const bright =
       wI * (BRIGHT[0]! + 0.1 * breath) +
       wL * (BRIGHT[1]! + BRIGHT_GAIN[1]! * energy) +
       wT * BRIGHT[2]! +
       wS * (BRIGHT[3]! + BRIGHT_GAIN[3]! * energy)
+
     const amp = L.cssH * 0.7
+
     const speakAmp = 0.28 + 0.72 * energy
+
     const held = clamp01(L.heldLevel)
 
     // Curve heights: listening crests travel in, speaking crests travel out.
     for (let i = 0; i <= POINTS; i++) {
       const u = (i / POINTS) * 2 - 1
+
       const d = Math.sqrt(u * u + 0.004)
+
       const listen =
         LISTEN_FLOOR * bump(1.1 * d + 0.55 * t) +
         low * 0.75 * bump(1.1 * d + 0.55 * t) +
         mid * 0.4 * bump(2.3 * d + 0.95 * t + 0.18 * u) +
         high * 0.24 * bump(3.8 * d + 1.5 * t - 0.3 * u)
+
       const speak =
         speakAmp * (0.22 + 0.5 * bump(1.25 * d - 0.62 * t) + 0.12 * bump(2.6 * d - 1.24 * t))
+
       const sd = (u - shimmerAt) / (SHIMMER_W * 1.6)
+
       const think = held * (0.12 + 0.4 * Math.exp(-sd * sd))
 
       e.ys[i] = amp * (e.win[i] ?? 0) * (wL * listen + wS * speak + wT * think)
@@ -477,12 +530,15 @@ export function HandoffBeam({
     ensureColors(e, L.palette)
 
     const ramp = e.ramp
+
     const data = e.rampData
+
     const rctx = ramp?.getContext("2d")
 
     if (!ramp || !data || !rctx) return
 
     const C = e.colors
+
     const mix = [0, 0, 0, 0, 0, 0]
 
     for (let k = 0; k < 4; k++) {
@@ -498,12 +554,19 @@ export function HandoffBeam({
 
     for (let j = 0; j < RAMP; j++) {
       const u = ((j + 0.5) / RAMP) * 2 - 1
+
       const d = Math.abs(u)
+
       const m = smoothstep01((d - 0.15) / 0.75)
+
       const sd = (u - shimmerAt) / SHIMMER_W
+
       const lift = wT * Math.exp(-sd * sd)
+
       const q = 1 - d * d
+
       const alpha = clamp01(bright * L.palette.gain * e.fade * q * Math.sqrt(q) * (1 + 0.55 * lift))
+
       const o = j * 4
 
       for (let c = 0; c < 3; c++) {
@@ -518,7 +581,9 @@ export function HandoffBeam({
     rctx.putImageData(data, 0, 0)
 
     const dpr = pixelRatio()
+
     const bw = Math.max(1, Math.round(L.cssW * dpr))
+
     const bh = Math.max(1, Math.round(L.cssH * dpr))
 
     if (canvas.width !== bw) canvas.width = bw
@@ -535,9 +600,13 @@ export function HandoffBeam({
     ctx.clearRect(0, 0, L.cssW, L.cssH)
 
     const spanPx = Math.max(8, span * L.cssW)
+
     const x0 = Math.min(L.cssW - spanPx, Math.max(0, L.center * L.cssW - spanPx / 2))
+
     const dx = spanPx / POINTS
+
     const base = L.cssH - 1
+
     const glow = L.palette.glow
 
     // Mask in white: a faint haze under the curve, two soft glow ribbons and a hairline core.
@@ -601,8 +670,11 @@ export function HandoffBeam({
 /** A syllable-like level source for demos: returns the same [low, mid, high] array each call. */
 export function createSimulatedVoice(seed: number): () => [number, number, number] {
   const phrase = valueNoise1D(seed)
+
   const pitch = valueNoise1D(seed + 53)
+
   const out: [number, number, number] = [0, 0, 0]
+
   let t0 = -1
 
   return () => {
@@ -611,8 +683,11 @@ export function createSimulatedVoice(seed: number): () => [number, number, numbe
     if (t0 < 0) t0 = now
 
     const x = (now - t0) / 1000
+
     const carrier = 0.5 + 0.5 * Math.sin(2 * Math.PI * 3.1 * x + 1.7 * pitch(x * 0.6))
+
     const speaking = clamp01(phrase(x * 0.7) * 2)
+
     const env = clamp01(carrier * carrier * speaking)
 
     out[0] = clamp01(env * (0.9 + 0.1 * pitch(x * 1.9)))

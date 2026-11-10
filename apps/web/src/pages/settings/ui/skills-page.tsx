@@ -1,11 +1,17 @@
 import type { Skill } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { toSkillMd } from "@kriyabot/skills/skill-md"
+import { useSelector } from "@tanstack/react-form"
+import { useQuery } from "@tanstack/react-query"
 import { Download, Loader2, MoreHorizontal, Eye, Plus, Sparkles, Trash2 } from "lucide-react"
-import { type FormEvent, useCallback, useEffect, useState } from "react"
+import { useState } from "react"
+import { z } from "zod"
 
-import { useHub } from "@/shared/api/hub"
-import { formText } from "@/shared/lib/form-data"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useAppForm } from "@/shared/hooks/use-app-form"
+import { useUnsavedChanges } from "@/shared/hooks/use-unsaved-changes"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import { SkillLogo, skillOrigin } from "@/shared/ui/catalog-card"
@@ -25,8 +31,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
-import { Input } from "@/shared/ui/input"
-import { Label } from "@/shared/ui/label"
 import { MarkdownEditor } from "@/shared/ui/markdown-editor"
 import {
   SettingsCard,
@@ -54,24 +58,37 @@ type Editing = { kind: "new" } | { kind: "edit"; skill: Skill } | null
 /** The user's skill library: write, import or edit skills, and choose which reach every bot. */
 export function SkillsPage() {
   const alert = useAlert()
-  const { state, actions } = useHub()
-  const [skills, setSkills] = useState<Skill[] | null>(null)
+
+  const { userId, actions } = useHubActions()
+
+  const library = useQuery(hubQueries.skills(userId))
+
+  const bots = useQuery(hubQueries.bots(userId))
+
   const [editing, setEditing] = useState<Editing>(null)
+
   const [importing, setImporting] = useState(false)
 
-  const reload = useCallback(async () => setSkills(await actions.listSkills()), [actions])
+  const globalChange = useActionMutation({
+    successMessage: "Skill availability updated",
+    errorMessage: "Could not update skill",
+    mutationFn: ({ id, global }: { id: number; global: boolean }) =>
+      actions.setSkillGlobal(id, global),
+  })
 
-  useEffect(() => {
-    void actions.listSkills().then(setSkills)
-  }, [actions])
+  const deletion = useActionMutation({
+    mutationFn: actions.deleteSkill,
+    loadingMessage: "Deleting skill…",
+    successMessage: "Skill deleted",
+    errorMessage: "Could not delete skill",
+  })
+
+  const skills = library.data ?? null
 
   const botsWith = (skill: Skill) =>
-    state.bots?.filter((bot) => bot.skillIds.includes(skill.id)).length ?? 0
+    bots.data?.filter((bot) => bot.skillIds.includes(skill.id)).length ?? 0
 
-  async function onGlobal(skill: Skill, global: boolean) {
-    await actions.setSkillGlobal(skill.id, global)
-    await reload()
-  }
+  const failure = library.error
 
   async function onDelete(skill: Skill) {
     const remove = await alert.confirm({
@@ -83,14 +100,12 @@ export function SkillsPage() {
 
     if (!remove) return
 
-    await actions.deleteSkill(skill.id)
-    await reload()
+    deletion.mutate(skill.id)
   }
 
   return (
     <>
       <SettingsHeader
-        karta="Help me write a skill for one of my bots"
         title="Skills"
         description="Instructions bots follow for particular tasks. A bot sees each name and description, and loads the rest when a task matches."
       />
@@ -108,7 +123,12 @@ export function SkillsPage() {
           </>
         }
       >
-        {skills === null ? (
+        {failure ? (
+          <p role="alert" className="text-sm text-destructive">
+            {errorMessage(failure, "Could not update skills. Try again.")}
+          </p>
+        ) : null}
+        {library.isPending ? (
           <Delayed>
             <SettingsEmptyState>Loading…</SettingsEmptyState>
           </Delayed>
@@ -126,7 +146,8 @@ export function SkillsPage() {
                 key={skill.id}
                 skill={skill}
                 usedBy={botsWith(skill)}
-                onGlobal={(global) => void onGlobal(skill, global)}
+                pending={globalChange.isPending || deletion.isPending}
+                onGlobal={(global) => globalChange.mutate({ id: skill.id, global })}
                 onEdit={() => setEditing({ kind: "edit", skill })}
                 onDelete={() => void onDelete(skill)}
               />
@@ -139,16 +160,8 @@ export function SkillsPage() {
         </p>
       </SettingsSection>
 
-      <SkillEditor
-        editing={editing}
-        onClose={() => setEditing(null)}
-        onSaved={() => void reload()}
-      />
-      <ImportDialog
-        open={importing}
-        onClose={() => setImporting(false)}
-        onImported={() => void reload()}
-      />
+      <SkillEditor editing={editing} onClose={() => setEditing(null)} />
+      <ImportDialog open={importing} onClose={() => setImporting(false)} />
     </>
   )
 }
@@ -157,17 +170,20 @@ export function SkillsPage() {
 function SkillRow({
   skill,
   usedBy,
+  pending,
   onGlobal,
   onEdit,
   onDelete,
 }: {
   skill: Skill
   usedBy: number
+  pending: boolean
   onGlobal: (global: boolean) => void
   onEdit: () => void
   onDelete: () => void
 }) {
   const origin = skillOrigin(skill.source)
+
   const reach = skill.global ? "On for every bot" : `On for ${usedBy} bot${usedBy === 1 ? "" : "s"}`
 
   return (
@@ -180,6 +196,7 @@ function SkillRow({
         <>
           <Switch
             checked={skill.global}
+            disabled={pending}
             onCheckedChange={onGlobal}
             aria-label={`Give ${skill.name} to every bot`}
           />
@@ -202,7 +219,7 @@ function SkillRow({
                 Open
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+              <DropdownMenuItem variant="destructive" disabled={pending} onSelect={onDelete}>
                 <Trash2 aria-hidden="true" />
                 Delete…
               </DropdownMenuItem>
@@ -214,15 +231,7 @@ function SkillRow({
   )
 }
 
-function SkillEditor({
-  editing,
-  onClose,
-  onSaved,
-}: {
-  editing: Editing
-  onClose: () => void
-  onSaved: () => void
-}) {
+function SkillEditor({ editing, onClose }: { editing: Editing; onClose: () => void }) {
   const initial = editing?.kind === "edit" ? toSkillMd(editing.skill) : NEW_SKILL
 
   return (
@@ -234,13 +243,7 @@ function SkillEditor({
     >
       <DialogContent className="flex max-h-[min(48rem,calc(100dvh-4rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
         {editing ? (
-          <SkillForm
-            key={initial}
-            initial={initial}
-            editing={editing}
-            onClose={onClose}
-            onSaved={onSaved}
-          />
+          <SkillForm key={initial} initial={initial} editing={editing} onClose={onClose} />
         ) : null}
       </DialogContent>
     </Dialog>
@@ -252,38 +255,44 @@ function SkillForm({
   initial,
   editing,
   onClose,
-  onSaved,
 }: {
   initial: string
   editing: NonNullable<Editing>
   onClose: () => void
-  onSaved: () => void
 }) {
-  const { actions } = useHub()
-  const [markdown, setMarkdown] = useState(initial)
-  const [error, setError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
+  const { actions } = useHubActions()
+
+  const save = useActionMutation({
+    successMessage: "Skill saved",
+    errorMessage: "Could not save skill",
+    mutationFn: (body: string) =>
+      actions.saveSkill(body, editing.kind === "edit" ? editing.skill.id : undefined),
+    onSuccess: onClose,
+  })
+
+  const saving = save.isPending
+
   const isNew = editing.kind === "new"
-  const dirty = markdown !== initial
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setSaving(true)
-    setError(null)
+  const form = useAppForm({
+    defaultValues: { markdown: initial },
+    onSubmit: async ({ value }) => {
+      await save.mutateAsync(value.markdown)
+    },
+  })
 
-    try {
-      await actions.saveSkill(markdown, editing.kind === "edit" ? editing.skill.id : undefined)
-      onSaved()
-      onClose()
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not save the skill"))
-    } finally {
-      setSaving(false)
-    }
-  }
+  const dirty = useSelector(form.store, (state) => !state.isDefaultValue)
+
+  useUnsavedChanges(dirty)
 
   return (
-    <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => void onSubmit(event)}>
+    <form
+      className="flex min-h-0 flex-1 flex-col"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void form.handleSubmit().catch(() => undefined)
+      }}
+    >
       <DialogHeader className="shrink-0 border-b border-border-light p-5 pb-4">
         <DialogTitle>{isNew ? "New skill" : editing.skill.name}</DialogTitle>
         <DialogDescription>
@@ -293,19 +302,20 @@ function SkillForm({
         </DialogDescription>
       </DialogHeader>
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
-        <MarkdownEditor
-          label="SKILL.md"
-          value={markdown}
-          onChange={setMarkdown}
-          defaultMode={isNew ? "edit" : "preview"}
-        />
+        <fieldset disabled={saving}>
+          <form.Field name="markdown">
+            {(field) => (
+              <MarkdownEditor
+                label="SKILL.md"
+                value={field.state.value}
+                onChange={field.handleChange}
+                defaultMode={isNew ? "edit" : "preview"}
+              />
+            )}
+          </form.Field>
+        </fieldset>
       </div>
       <DialogFooter className="shrink-0 items-center border-t border-border-light px-5 py-3">
-        {error ? (
-          <p className="mr-auto text-sm text-destructive" role="alert">
-            {error}
-          </p>
-        ) : null}
         <Button type="button" variant="ghost" onClick={onClose}>
           {dirty ? "Discard" : "Close"}
         </Button>
@@ -318,41 +328,33 @@ function SkillForm({
   )
 }
 
-function ImportDialog({
-  open,
-  onClose,
-  onImported,
-}: {
-  open: boolean
-  onClose: () => void
-  onImported: () => void
-}) {
-  const { actions } = useHub()
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { actions } = useHubActions()
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setBusy(true)
-    setError(null)
+  const importing = useActionMutation({
+    mutationFn: actions.importSkill,
+    onSuccess: onClose,
+    loadingMessage: "Importing skill…",
+    successMessage: "Skill imported",
+    errorMessage: "Could not import skill",
+  })
 
-    try {
-      await actions.importSkill(formText(new FormData(event.currentTarget), "url"))
-      onImported()
-      onClose()
-    } catch (cause) {
-      setError(errorMessage(cause, "Could not import the skill"))
-    } finally {
-      setBusy(false)
-    }
-  }
+  const busy = importing.isPending
+
+  const form = useAppForm({
+    defaultValues: { url: "" },
+    onSubmit: async ({ value, formApi }) => {
+      await importing.mutateAsync(value.url)
+      formApi.reset()
+    },
+  })
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
         if (!next) {
-          setError(null)
+          importing.reset()
           onClose()
         }
       }}
@@ -364,22 +366,24 @@ function ImportDialog({
             A GitHub link to a skill folder or its SKILL.md, or any public link to a SKILL.md.
           </DialogDescription>
         </DialogHeader>
-        <form className="grid gap-4" onSubmit={(event) => void onSubmit(event)}>
-          <div className="grid gap-2">
-            <Label htmlFor="skill-url">Link</Label>
-            <Input
-              id="skill-url"
-              name="url"
-              type="url"
-              placeholder="https://github.com/owner/repo/tree/main/skills/my-skill"
-              required
-            />
-          </div>
-          {error ? (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          ) : null}
+        <form
+          className="grid gap-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void form.handleSubmit().catch(() => undefined)
+          }}
+        >
+          <form.AppField name="url" validators={{ onBlur: z.url() }}>
+            {(field) => (
+              <field.TextField
+                label="Link"
+                type="url"
+                placeholder="https://github.com/owner/repo/tree/main/skills/my-skill"
+                required
+                readOnly={busy}
+              />
+            )}
+          </form.AppField>
           <DialogFooter>
             <Button type="submit" disabled={busy}>
               {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
