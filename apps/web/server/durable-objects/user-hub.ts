@@ -11,6 +11,14 @@ import {
   withHeldWork,
   wokenThreads,
 } from "@kriyabot/chat/inbox-lifecycle"
+import { commitmentNoticeNeeded } from "@kriyabot/commitments/lifecycle"
+import {
+  commitmentHistory,
+  createCommitment,
+  getCommitment,
+  listCommitments,
+  updateCommitment,
+} from "@kriyabot/commitments/store"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import {
   ApiKeyRow,
@@ -34,9 +42,18 @@ import { generateRole } from "@kriyabot/engines/role-gen"
 import { cleanRole, rolePrompt } from "@kriyabot/engines/role-prompts"
 import { KARTA_AVATAR, KARTA_FREE_MODEL, KARTA_NAME, KARTA_STARTERS } from "@kriyabot/karta/role"
 import { usualEngine } from "@kriyabot/karta/snapshot"
-import { type PushNotice, TEST_NOTICE } from "@kriyabot/notify/push-messages"
-import { sendPush } from "@kriyabot/notify/web-push"
+import { claimNotices, enqueueNotice, finishNotice, pruneNotices } from "@kriyabot/notify/outbox"
+import { PushNotice, TEST_NOTICE } from "@kriyabot/notify/push-messages"
+import { sendPush, type Vapid, type BrowserSubscription } from "@kriyabot/notify/web-push"
 import { pickAvatar } from "@kriyabot/protocol/bot-avatars"
+import {
+  BotCommitmentInput,
+  ChangeCommitmentInput,
+  CommitmentIdInput,
+  type Commitment,
+  type CommitmentEvent,
+  type CommitmentsMessage,
+} from "@kriyabot/protocol/commitments"
 import type { Person } from "@kriyabot/protocol/hub-socket"
 import {
   SetPersonLimitInput,
@@ -151,6 +168,7 @@ export class UserHub extends Agent<Env> {
     this.ensureKarta()
     this.ctx.waitUntil(this.resealOld())
     this.ctx.waitUntil(this.scheduleUploadSweep())
+    this.ctx.waitUntil(this.ensureNotificationDrain())
 
     // MCP OAuth lands on /agents/user-hub/<userId>/callback, then back to Settings.
     this.mcp.configureOAuthCallback({
@@ -494,7 +512,7 @@ export class UserHub extends Agent<Env> {
   /** Sends the test notice to every browser of this user; reports how many got it. */
   @callable()
   async testPush(): Promise<{ sent: number; total: number }> {
-    return this.notify(TEST_NOTICE)
+    return this.notify({ ...TEST_NOTICE, eventId: `test:${crypto.randomUUID()}` })
   }
 
   /**
@@ -502,31 +520,102 @@ export class UserHub extends Agent<Env> {
    * (then nothing is sent, except the Settings test). Subscriptions the push service calls gone are
    * deleted. DO RPC for this user's BotAgents.
    */
-  async notify(notice: PushNotice): Promise<{ sent: number; total: number }> {
-    // The app is open in some tab: the inbox and badges already show it, so stay quiet.
-    const watching = [...this.getConnections()].length > 0
+  async notify(input: PushNotice): Promise<{ sent: number; total: number }> {
+    const notice = PushNotice.parse(input)
 
-    if (watching && notice.kind !== "test") return { sent: 0, total: 0 }
+    this.queueNotice(notice)
+    await this.drainNotifications()
 
-    const subs = this.sql<{ endpoint: string; p256dh: string; auth: string }>`
-      SELECT endpoint, p256dh, auth FROM push_subs`
+    const rows = this.sql<{
+      status: string
+    }>`SELECT status FROM notification_deliveries WHERE event_id = ${notice.eventId}`
+
+    return { sent: rows.filter((row) => row.status === "sent").length, total: rows.length }
+  }
+
+  /** Persist before network I/O; safe to call inside a commitment's transaction. */
+  private queueNotice(notice: PushNotice): void {
+    const endpoints = this.sql<{ endpoint: string }>`SELECT endpoint FROM push_subs`.map(
+      (row) => row.endpoint,
+    )
+
+    enqueueNotice(
+      this.ctx.storage,
+      notice,
+      endpoints,
+      [...this.getConnections()].length > 0,
+      Date.now(),
+    )
+  }
+
+  /** A durable retry tick recovers pending deliveries even if a sender's request is lost. */
+  private async ensureNotificationDrain(): Promise<void> {
+    const exists = this.getSchedules().some((task) => task.callback === "drainNotifications")
+
+    if (!exists) await this.schedule("* * * * *", "drainNotifications")
+  }
+
+  /** Sends claimed endpoints independently. Expired updates are never retried. */
+  async drainNotifications(): Promise<void> {
+    const deliveries = claimNotices(this.ctx.storage, Date.now())
     const vapid = {
       subject: `mailto:${this.env.OWNER_EMAIL}`,
       publicKey: this.env.VAPID_PUBLIC_KEY,
       privateKey: this.env.VAPID_PRIVATE_KEY,
     }
-    const outcomes = await Promise.all(
-      subs.map((sub) => sendPush(vapid, sub, notice).catch(() => "failed" as const)),
+
+    await Promise.all(
+      deliveries.map(async (delivery) => {
+        const [sub] = this.sql<{
+          endpoint: string
+          p256dh: string
+          auth: string
+        }>`SELECT endpoint, p256dh, auth FROM push_subs WHERE endpoint = ${delivery.endpoint}`
+        const watching = [...this.getConnections()].length > 0 && delivery.notice.kind !== "test"
+
+        if (watching || !sub) {
+          finishNotice(this.ctx.storage, delivery, watching ? "suppressed" : "gone", Date.now())
+
+          return
+        }
+
+        const outcome = await this.deliverCurrentNotice(vapid, sub, delivery.notice).catch(
+          () => "failed" as const,
+        )
+
+        finishNotice(this.ctx.storage, delivery, outcome, Date.now())
+
+        if (outcome === "gone")
+          this.sql`DELETE FROM push_subs WHERE endpoint = ${delivery.endpoint}`
+      }),
     )
+    pruneNotices(this.ctx.storage, Date.now())
+  }
 
-    for (const [index, outcome] of outcomes.entries()) {
-      const endpoint = subs[index]?.endpoint
+  /** Recheck actionable state immediately before delivery, including retries. */
+  private async deliverCurrentNotice(
+    vapid: Vapid,
+    sub: BrowserSubscription,
+    notice: PushNotice,
+  ): Promise<"sent" | "gone" | "failed" | "suppressed"> {
+    const subject = notice.subject
 
-      if (outcome === "gone" && endpoint)
-        this.sql`DELETE FROM push_subs WHERE endpoint = ${endpoint}`
+    if (subject?.kind === "commitment") {
+      const current = this.listCommitments().find((item) => item.id === subject.id)
+
+      if (!current || current.revision !== subject.revision) return "suppressed"
     }
 
-    return { sent: outcomes.filter((outcome) => outcome === "sent").length, total: subs.length }
+    if (subject?.kind === "card") {
+      if (!this.listBots().some((bot) => bot.id === subject.botId)) return "suppressed"
+
+      const bot = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, subject.botId))
+      const open = await bot.hasOpenCard({ cardId: subject.cardId })
+
+      if (!open) return "suppressed"
+    }
+
+    return sendPush(vapid, sub, notice)
   }
 
   // ── MCP servers ───────────────────────────────────────────────────────
@@ -1254,6 +1343,84 @@ export class UserHub extends Agent<Env> {
     const removed = await unpublishTemplate(this.env.DB, templateId, this.name)
 
     if (!removed) throw new Error("Only the person who published a template can unpublish it")
+  }
+
+  // ── Commitments ───────────────────────────────────────────────────────
+
+  /** Tracked outcomes, independent of the chat inbox's seen and done marks. */
+  @callable()
+  listCommitments(): Commitment[] {
+    return listCommitments(this.ctx.storage)
+  }
+
+  /** Last 100 lifecycle changes for a commitment belonging to this user. */
+  @callable()
+  commitmentHistory(input: { id: string }): CommitmentEvent[] {
+    const { id } = CommitmentIdInput.parse(input)
+
+    getCommitment(this.ctx.storage, id)
+
+    return commitmentHistory(this.ctx.storage, id)
+  }
+
+  /** User controls never pretend a chat dismissal resolved an obligation. */
+  @callable()
+  changeCommitment(input: ChangeCommitmentInput): Commitment {
+    const change = ChangeCommitmentInput.parse(input)
+    const result = updateCommitment(this.ctx.storage, change, null, Date.now())
+
+    this.broadcastCommitments()
+
+    return result.after
+  }
+
+  /** DO-only tool entry. Identity is set by BotAgent after the normal rule/approval check. */
+  async botCommitment(input: BotCommitmentInput): Promise<string> {
+    const { actor, command } = BotCommitmentInput.parse(input)
+    const bot = this.listBots().find((candidate) => candidate.id === actor.botId)
+
+    if (!bot) throw new Error("The responsible bot no longer exists.")
+
+    if (command.kind === "list") {
+      return JSON.stringify(this.listCommitments().filter((item) => item.botId === actor.botId))
+    }
+
+    const snapshot = this.ctx.storage.transactionSync(() => {
+      if (command.kind === "propose")
+        return createCommitment(this.ctx.storage, command.input, actor, Date.now())
+
+      const result = updateCommitment(this.ctx.storage, command.input, actor, Date.now())
+
+      if (!result.replay && commitmentNoticeNeeded(result.before, result.after)) {
+        const item = result.after
+
+        this.queueNotice({
+          eventId: `commitment:${item.id}:${item.revision}`,
+          subject: { kind: "commitment", id: item.id, revision: item.revision },
+          kind: item.status === "resolved" ? "update" : "needs-you",
+          title:
+            item.status === "resolved"
+              ? `${bot.name} · ${item.title} resolved`
+              : `${bot.name} needs you · ${item.title}`,
+          body: item.note.slice(0, 160),
+          url: "/inbox",
+          tag: `commitment-${item.id}`,
+        })
+      }
+
+      return result.after
+    })
+
+    this.broadcastCommitments()
+    this.ctx.waitUntil(this.drainNotifications())
+
+    return JSON.stringify(snapshot)
+  }
+
+  private broadcastCommitments(): void {
+    const message: CommitmentsMessage = { type: "commitments", items: this.listCommitments() }
+
+    this.broadcast(JSON.stringify(message))
   }
 
   // ── Inbox ─────────────────────────────────────────────────────────────

@@ -10,6 +10,7 @@ import type { ReactNode } from "react"
 
 import { useHub } from "@/shared/api/hub"
 import { lineDiff } from "@/shared/lib/line-diff"
+import { parseModelName } from "@/shared/lib/parse-model-name"
 
 import { BotAvatar } from "./bot-avatar"
 import { EngineLogo } from "./brand-logo"
@@ -44,8 +45,12 @@ export function kartaCardTitle(action: string): string | null {
   return TITLES[action] ?? null
 }
 
-/** `gpt-6.1-sol[low]` → `gpt-6.1-sol · low`. */
-const modelLabel = (model: string) => model.replace(/^(.+)\[([^\]]+)\]$/, "$1 · $2")
+/** Plain-text model label for plan summaries and before/after values. */
+function modelLabel(model: string): string {
+  const { name, effort } = parseModelName(model)
+
+  return effort ? `${name} (${effort})` : name
+}
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (

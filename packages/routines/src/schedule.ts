@@ -147,6 +147,30 @@ export function afterQuiet(at: number, quiet: QuietHours | null, timezone: strin
   return nextRunAt({ kind: "daily", time: quiet.end }, timezone, at)
 }
 
+/** The next three scheduled runs, using the same timezone and quiet-hour rules as execution. */
+export function upcomingRuns(
+  schedule: RoutineSchedule,
+  quiet: QuietHours | null,
+  timezone: string,
+  after: number,
+  nextAt: number | null = null,
+): number[] {
+  if (!isTimezone(timezone)) return []
+
+  const runs: number[] = []
+  let cursor = after
+
+  for (let index = 0; index < 3; index++) {
+    cursor =
+      index === 0 && nextAt !== null && nextAt > after
+        ? nextAt
+        : nextRunOutsideQuiet(schedule, quiet, timezone, cursor)
+    runs.push(cursor)
+  }
+
+  return runs
+}
+
 /** The next run after `after`, moved past quiet hours. */
 export function nextRunOutsideQuiet(
   schedule: RoutineSchedule,

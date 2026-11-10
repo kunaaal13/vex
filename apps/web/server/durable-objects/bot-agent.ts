@@ -58,6 +58,7 @@ import type { ChatMessage } from "@kriyabot/chat/messages"
 import { compactRecords, forBrowser, WINDOW_MESSAGES } from "@kriyabot/chat/replay"
 import { tagHint } from "@kriyabot/chat/tags"
 import { toolDetailText } from "@kriyabot/chat/tool-calls"
+import { COMMITMENT_TOOLS, commitmentToolCommand } from "@kriyabot/commitments/tools"
 import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
 import type { RoutineRow } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
@@ -569,7 +570,15 @@ export class BotAgent extends Agent<Env> {
     }
 
     // The previous run is still going: skip this one rather than queue behind it.
-    if (openTurnOf(this.ctx.storage, row.thread_id)) return
+    if (openTurnOf(this.ctx.storage, row.thread_id)) {
+      recordRoutineRun(this.ctx.storage, row.id, {
+        at: Date.now(),
+        outcome: "skipped",
+        note: "Its chat was busy",
+      })
+
+      return
+    }
 
     if (!row.watch) {
       await this.fireRoutine(row, payload.at, this.routinePrompt(row))
@@ -578,7 +587,15 @@ export class BotAgent extends Agent<Env> {
     }
 
     // A watch runs the bot only when its page changed; a first check just records the page.
-    const check = await this.checkWatch(row, false).catch(() => null)
+    const check = await this.checkWatch(row, false).catch(() => {
+      recordRoutineRun(this.ctx.storage, row.id, {
+        at: Date.now(),
+        outcome: "watch_failed",
+        note: "Could not check the watch source. Check its URL or command.",
+      })
+
+      return null
+    })
 
     if (check?.prompt) await this.fireRoutine(row, payload.at, check.prompt)
   }
@@ -599,7 +616,15 @@ export class BotAgent extends Agent<Env> {
 
     const changed = row.watch_hash !== null && row.watch_hash !== hash
 
-    if (!changed && !force) return { prompt: null }
+    if (!changed && !force) {
+      recordRoutineRun(this.ctx.storage, row.id, {
+        at: now,
+        outcome: row.watch_hash === null ? "baseline" : "unchanged",
+        note: null,
+      })
+
+      return { prompt: null }
+    }
 
     return {
       prompt: watchPrompt(
@@ -637,7 +662,13 @@ export class BotAgent extends Agent<Env> {
       ...(row.check_in === 1 ? { quiet: isQuietReply } : {}),
     })
     const failed = reply !== null && this.lastTurnFailed(row.thread_id)
-    const outcome = runOutcome({ failed, reply })
+    const [blocked] = this.sql<{ count: number }>`
+      SELECT COUNT(*) AS count FROM events
+      WHERE thread_id = ${row.thread_id}
+        AND turn_id = (SELECT id FROM turns WHERE thread_id = ${row.thread_id} ORDER BY id DESC LIMIT 1)
+        AND type = 'tool_end'
+        AND json_extract(payload, '$.output') = 'Blocked by this bot''s rules'`
+    const outcome = runOutcome({ failed, reply, blocked: (blocked?.count ?? 0) > 0 })
 
     recordRoutineRun(this.ctx.storage, row.id, {
       at: Date.now(),
@@ -743,7 +774,9 @@ export class BotAgent extends Agent<Env> {
       const bot = owner && hub ? await hub.getBot(owner.botId) : null
 
       if (bot && hub) {
-        await hub.notify(backgroundNotice(bot, { label, threadId }, reply)).catch(() => undefined)
+        await hub
+          .notify(backgroundNotice(bot, { label, threadId, turnId }, reply))
+          .catch(() => undefined)
       }
     }
 
@@ -1986,6 +2019,13 @@ export class BotAgent extends Agent<Env> {
       .catch(() => undefined)
   }
 
+  /** DO-only delivery preflight: an answered/expired card must not produce a delayed push. */
+  hasOpenCard(input: { cardId: string }): boolean {
+    const { cardId } = AnswerInput.pick({ cardId: true }).parse(input)
+
+    return cardById(this.ctx.storage, cardId)?.state === "open"
+  }
+
   private settleCard(cardId: string, decision: CardDecision): void {
     const card = cardById(this.ctx.storage, cardId)
 
@@ -2257,6 +2297,22 @@ export class BotAgent extends Agent<Env> {
       })
 
       return { ok: !shaped.isError, output: shaped.text }
+    }
+
+    if (COMMITMENT_TOOLS.some((tool) => tool.name === def.name)) {
+      const command = commitmentToolCommand(def.name, call.input)
+      const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
+      const output = await hub.botCommitment({
+        actor: {
+          botId: turn.botId,
+          threadId: turn.threadId,
+          turnId: turn.turnId,
+          callId: call.callId,
+        },
+        command,
+      })
+
+      return { ok: true, output }
     }
 
     if (def.name === SKILL_READ.name) {
@@ -2667,6 +2723,7 @@ export class BotAgent extends Agent<Env> {
       )
       const tools = [
         ...BUILTIN_TOOLS,
+        ...COMMITMENT_TOOLS,
         ...BROWSER_TOOLS,
         ...(skills.length > 0 ? [SKILL_READ] : []),
         SKILL_SAVE,

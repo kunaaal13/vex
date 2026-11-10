@@ -17,6 +17,7 @@ import { cn } from "cn"
 import { ChevronDownIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
+import { parseModelName } from "@/shared/lib/parse-model-name"
 import { EngineLogo } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
 import {
@@ -118,17 +119,15 @@ function TriggerLabel({
 }) {
   const located = list.status === "ready" ? locateModel(list.groups, model) : null
   const loading = list.status === "loading" && !model
-  const modelName = located?.group.label ?? (model || "Pick a model")
+  const { name, effort } = parseModelName(model, located?.group.label)
 
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       {engine ? <span className="shrink-0 text-text-secondary">{engine.name}</span> : null}
       <span className="min-w-0 truncate text-foreground">
-        {loading ? "Loading models…" : modelName}
+        {loading ? "Loading models…" : name || "Pick a model"}
       </span>
-      {located?.level ? (
-        <span className="shrink-0 text-text-tertiary">· {located.level}</span>
-      ) : null}
+      {effort ? <span className="shrink-0 text-text-tertiary">({effort})</span> : null}
     </span>
   )
 }

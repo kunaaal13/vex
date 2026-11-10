@@ -1,0 +1,19 @@
+{
+  "name": "@kriyabot/commitments",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./lifecycle": "./src/lifecycle.ts",
+    "./store": "./src/store.ts",
+    "./tools": "./src/tools.ts"
+  },
+  "scripts": {
+    "typecheck": "tsgo --noEmit"
+  },
+  "dependencies": {
+    "@kriyabot/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261106.1"
+  }
+}

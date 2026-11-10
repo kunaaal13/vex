@@ -1,4 +1,10 @@
 import type { LoginPrompt } from "@kriyabot/engines/cli-login"
+import {
+  CommitmentsMessage,
+  type Commitment,
+  type CommitmentEvent,
+  type ChangeCommitmentInput,
+} from "@kriyabot/protocol/commitments"
 import type { Person } from "@kriyabot/protocol/hub-socket"
 import type {
   ApiKeySummary,
@@ -57,6 +63,7 @@ export interface HubContextValue {
     rooms: Room[] | null
     /** Across all bots: what needs the user, what runs, what finished unseen. */
     inbox: InboxEntry[]
+    commitments: Commitment[] | null
     error: string | null
   }
   actions: {
@@ -68,6 +75,8 @@ export interface HubContextValue {
     updateRoom: (input: UpdateRoomInput) => Promise<void>
     deleteRoom: (roomId: number) => Promise<void>
     refreshInbox: () => Promise<void>
+    changeCommitment: (input: ChangeCommitmentInput) => Promise<Commitment>
+    commitmentHistory: (id: string) => Promise<CommitmentEvent[]>
     /** Pins, unpins, snoozes or marks done a chat in the inbox; resolves to its state before. */
     updateInboxThread: (input: UpdateInboxThreadInput) => Promise<InboxThreadState | null>
     /** Puts a chat's inbox state back as it was (Undo). */
@@ -125,6 +134,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
   const [mcpServers, setMcpServers] = useState<McpServerSummary[] | null>(null)
   const [rooms, setRooms] = useState<Room[] | null>(null)
   const [inbox, setInbox] = useState<InboxEntry[]>([])
+  const [commitments, setCommitments] = useState<Commitment[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const hub = useAgent({
@@ -138,6 +148,10 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
 
         if (message.success) setInbox(message.data.items)
 
+        const tracked = CommitmentsMessage.safeParse(data)
+
+        if (tracked.success) setCommitments(tracked.data.items)
+
         if (SetupChangedMessage.safeParse(data).success) void refreshRef.current()
       } catch {
         // Not JSON: an agents SDK frame this hook does not read.
@@ -147,17 +161,19 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
 
   const refresh = useCallback(async () => {
     try {
-      const [nextBots, nextKeys, nextServers, nextRooms] = await Promise.all([
+      const [nextBots, nextKeys, nextServers, nextRooms, nextCommitments] = await Promise.all([
         hub.call<Bot[]>("listBots"),
         hub.call<ApiKeySummary[]>("listApiKeys"),
         hub.call<McpServerSummary[]>("listMcpServers"),
         hub.call<Room[]>("listRooms"),
+        hub.call<Commitment[]>("listCommitments"),
       ])
 
       setBots(nextBots)
       setApiKeys(nextKeys)
       setMcpServers(nextServers)
       setRooms(nextRooms)
+      setCommitments(nextCommitments)
 
       setError(null)
     } catch (cause) {
@@ -411,6 +427,16 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     setInbox(await hub.call<InboxEntry[]>("inbox").catch(() => []))
   }, [hub])
 
+  const changeCommitment = useCallback(
+    (input: ChangeCommitmentInput) => hub.call<Commitment>("changeCommitment", [input]),
+    [hub],
+  )
+
+  const commitmentHistory = useCallback(
+    (id: string) => hub.call<CommitmentEvent[]>("commitmentHistory", [{ id }]),
+    [hub],
+  )
+
   const updateInboxThread = useCallback(
     (input: UpdateInboxThreadInput) =>
       hub.call<InboxThreadState | null>("updateInboxThread", [input]),
@@ -478,7 +504,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
 
   const value = useMemo<HubContextValue>(
     () => ({
-      state: { bots, apiKeys, mcpServers, rooms, inbox, error },
+      state: { bots, apiKeys, mcpServers, rooms, inbox, commitments, error },
       actions: {
         createBot,
         updateBot,
@@ -488,6 +514,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         updateRoom,
         deleteRoom,
         refreshInbox,
+        changeCommitment,
+        commitmentHistory,
         updateInboxThread,
         restoreInboxThread,
         setApiKey,
@@ -534,6 +562,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       mcpServers,
       rooms,
       inbox,
+      commitments,
       error,
       createBot,
       updateBot,
@@ -543,6 +572,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       updateRoom,
       deleteRoom,
       refreshInbox,
+      changeCommitment,
+      commitmentHistory,
       updateInboxThread,
       restoreInboxThread,
       setApiKey,

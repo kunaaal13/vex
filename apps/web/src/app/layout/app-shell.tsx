@@ -187,6 +187,16 @@ export function AppShell({ user }: { user: SessionUser }) {
               </SidebarMenuBadge>
             ) : null}
           </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              tooltip="Routines"
+              className={ICON_ROW}
+              render={<Link to="/routines" activeProps={ACTIVE_ROW} />}
+            >
+              <CalendarClock aria-hidden="true" />
+              <span>Routines</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
           {karta ? (
             <SidebarMenuItem>
               <SidebarMenuButton

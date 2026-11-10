@@ -40,6 +40,7 @@ import { ExpandableText } from "@/shared/ui/expandable-text"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
+import { RoutinePreview } from "@/shared/ui/routine-preview"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 
 type Kind = RoutineSchedule["kind"]
@@ -341,6 +342,7 @@ function RoutineDialog({
         </DialogHeader>
         <form className="flex flex-col" onSubmit={(event) => void onSubmit(event)}>
           <div className="grid gap-3 px-6 pt-6">
+            <RoutinePreview schedule={schedule} quietHours={quietHours} timezone={timezone} />
             <input
               name="name"
               autoComplete="off"
@@ -768,6 +770,10 @@ const OUTCOME: Record<RoutineRun["outcome"], { label: string; dot: string }> = {
   quiet: { label: "Nothing to report", dot: "bg-muted-foreground/50" },
   failed: { label: "Couldn't finish", dot: "bg-destructive" },
   skipped: { label: "Skipped", dot: "bg-warning" },
+  unchanged: { label: "Watch unchanged", dot: "bg-muted-foreground" },
+  baseline: { label: "Watch baseline saved", dot: "bg-muted-foreground" },
+  blocked: { label: "Action blocked by rules", dot: "bg-warning" },
+  watch_failed: { label: "Watch check failed", dot: "bg-destructive" },
 }
 
 /** The last run's outcome, and the recent runs on demand. */

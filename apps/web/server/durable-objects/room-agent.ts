@@ -115,7 +115,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
     this.sql`INSERT INTO client_ids (client_id) VALUES (${clientId})`
     this.add(null, "User", text, false, attachments)
     this.ctx.waitUntil(
-      this.round(text).catch((cause: unknown) => {
+      this.round(text, clientId).catch((cause: unknown) => {
         console.error("room round failed", cause)
         this.add(null, "Room", errorMessage(cause, "The bots stopped answering"), true)
         this.publish(null)
@@ -142,7 +142,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
   }
 
   /** Every member the message names (or all of them) answers in turn; @mentions hand over. */
-  private async round(text: string): Promise<void> {
+  private async round(text: string, roundId: string): Promise<void> {
     const owner = parseRoomAgentName(this.name)
 
     if (!owner) return
@@ -179,7 +179,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
     // Nobody had the room open: one push for the whole round.
     if (replies.length > 0 && [...this.getConnections()].length === 0) {
-      await hub.notify(roomNotice(room, replies)).catch(() => undefined)
+      await hub.notify(roomNotice(room, replies, roundId)).catch(() => undefined)
     }
   }
 

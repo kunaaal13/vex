@@ -17,7 +17,8 @@
     "./triggers": "./src/triggers.ts",
     "./runner": "./src/runner.ts",
     "./rooms": "./src/rooms.ts",
-    "./inbox": "./src/inbox.ts"
+    "./inbox": "./src/inbox.ts",
+    "./commitments": "./src/commitments.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

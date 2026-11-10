@@ -24,10 +24,16 @@ export function isStopReply(reply: string): boolean {
 }
 
 /** How a run ended, from whether it failed and what it said. */
-export function runOutcome(run: { failed: boolean; reply: string | null }): RoutineOutcome {
+export function runOutcome(run: {
+  failed: boolean
+  reply: string | null
+  blocked?: boolean
+}): RoutineOutcome {
   if (run.failed) return "failed"
 
   if (run.reply === null) return "skipped"
+
+  if (run.blocked) return "blocked"
 
   return isQuietReply(run.reply) ? "quiet" : "messaged"
 }

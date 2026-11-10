@@ -99,6 +99,27 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     done_at INTEGER,
     PRIMARY KEY (bot_id, thread_id)
   )`,
+  // Hub-owned commitments survive chat dismissal and deletion of their responsible bot.
+  `CREATE TABLE commitments (
+    id TEXT PRIMARY KEY, bot_id INTEGER NOT NULL, updated_at INTEGER NOT NULL, snapshot TEXT NOT NULL
+  )`,
+  `CREATE TABLE commitment_events (
+    seq INTEGER PRIMARY KEY, commitment_id TEXT NOT NULL REFERENCES commitments(id),
+    at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
+    command_key TEXT NOT NULL UNIQUE, snapshot TEXT NOT NULL
+  )`,
+  `CREATE INDEX commitment_history ON commitment_events(commitment_id, seq)`,
+  // Logical notifications and per-browser delivery attempts are persisted before network I/O.
+  `CREATE TABLE notification_events (
+    id TEXT PRIMARY KEY, notice TEXT NOT NULL, decision TEXT NOT NULL,
+    created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE notification_deliveries (
+    event_id TEXT NOT NULL REFERENCES notification_events(id) ON DELETE CASCADE,
+    endpoint TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+    next_at INTEGER NOT NULL, PRIMARY KEY(event_id, endpoint)
+  )`,
+  `CREATE INDEX notification_due ON notification_deliveries(status, next_at)`,
 ]
 
 export const BotRow = z.object({

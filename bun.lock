@@ -38,6 +38,7 @@
         "@kriyabot/auth": "workspace:*",
         "@kriyabot/browser": "workspace:*",
         "@kriyabot/chat": "workspace:*",
+        "@kriyabot/commitments": "workspace:*",
         "@kriyabot/database": "workspace:*",
         "@kriyabot/engines": "workspace:*",
         "@kriyabot/karta": "workspace:*",
@@ -144,6 +145,15 @@
         "@cloudflare/workers-types": "^5.20261106.1",
       },
     },
+    "packages/commitments": {
+      "name": "@kriyabot/commitments",
+      "dependencies": {
+        "@kriyabot/protocol": "workspace:*",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "^5.20261106.1",
+      },
+    },
     "packages/database": {
       "name": "@kriyabot/database",
       "dependencies": {
@@ -205,6 +215,7 @@
       "dependencies": {
         "@block65/webcrypto-web-push": "2.0.0",
         "@kriyabot/protocol": "workspace:*",
+        "zod": "^4.6.7",
       },
       "devDependencies": {
         "@cloudflare/workers-types": "^5.20261106.1",
@@ -639,6 +650,8 @@
     "@kriyabot/browser": ["@kriyabot/browser@workspace:packages/browser"],
 
     "@kriyabot/chat": ["@kriyabot/chat@workspace:packages/chat"],
+
+    "@kriyabot/commitments": ["@kriyabot/commitments@workspace:packages/commitments"],
 
     "@kriyabot/database": ["@kriyabot/database@workspace:packages/database"],
 

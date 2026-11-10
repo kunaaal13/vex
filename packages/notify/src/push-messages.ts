@@ -1,3 +1,5 @@
+import { z } from "zod"
+
 /**
  * What a notice is about. `needs-you`: a bot waits on the user (kept a day by the push service).
  * `update`: work finished (dropped after two minutes, so a phone coming back online never shows
@@ -5,15 +7,27 @@
  */
 export type NoticeKind = "needs-you" | "update" | "test"
 
-/** One notification as the service worker shows it. `tag` replaces an older one with the same tag. */
-export interface PushNotice {
-  kind: NoticeKind
-  title: string
-  body: string
-  /** Opened when the notification is clicked. */
-  url: string
-  tag: string
-}
+/** One logical event. `eventId` dedupes retries; `tag` only replaces a displayed notice. */
+export const PushNotice = z.object({
+  eventId: z.string().min(1).max(500),
+  kind: z.enum(["needs-you", "update", "test"]),
+  title: z.string().max(300),
+  body: z.string().max(2000),
+  url: z.string().startsWith("/"),
+  tag: z.string().max(300),
+  subject: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("card"), botId: z.int().positive(), cardId: z.string() }),
+      z.object({
+        kind: z.literal("commitment"),
+        id: z.string().uuid(),
+        revision: z.int().positive(),
+      }),
+    ])
+    .optional(),
+})
+
+export type PushNotice = z.infer<typeof PushNotice>
 
 /** How long the push service keeps an undelivered notice, by kind (seconds). */
 export const NOTICE_TTL: Record<NoticeKind, number> = {
@@ -30,16 +44,19 @@ export function approvalNotice(
   reminder: boolean,
 ): PushNotice {
   return {
+    eventId: `card:${bot.id}:${cardId}:${reminder ? "reminder-4h" : "initial"}`,
+    subject: { kind: "card", botId: bot.id, cardId },
     kind: "needs-you",
     title: reminder ? `${bot.name} is still waiting for you` : `${bot.name} needs your OK`,
     body: `Wants to use ${action}. Open to allow or deny.`,
     url: `/bots/${bot.id}`,
-    tag: `card-${cardId}`,
+    tag: `card-${bot.id}-${cardId}`,
   }
 }
 
 /** Sent from Settings to check the whole path. */
 export const TEST_NOTICE: PushNotice = {
+  eventId: "test",
   kind: "test",
   title: "Kriya notifications are on",
   body: "You will hear from your bots when they need you.",
@@ -53,13 +70,14 @@ export const TEST_NOTICE: PushNotice = {
  */
 export function backgroundNotice(
   bot: { id: number; name: string },
-  source: { label: string; threadId: number },
+  source: { label: string; threadId: number; turnId: number },
   reply: string,
 ): PushNotice {
   const text = reply.replaceAll(/\s+/g, " ").trim()
 
   return {
     kind: "update",
+    eventId: `turn:${bot.id}:${source.threadId}:${source.turnId}`,
     title: `${bot.name} · ${source.label}`,
     body: text.length > 160 ? `${text.slice(0, 159)}…` : text || "Finished.",
     url: `/bots/${bot.id}?thread=${source.threadId}`,
@@ -71,12 +89,14 @@ export function backgroundNotice(
 export function roomNotice(
   room: { id: number; name: string },
   replies: readonly { name: string; text: string }[],
+  roundId: string,
 ): PushNotice {
   const names = [...new Set(replies.map((reply) => reply.name))]
   const first = replies[0]?.text.replaceAll(/\s+/g, " ").trim() ?? ""
 
   return {
     kind: "update",
+    eventId: `room:${room.id}:${roundId}`,
     title: `${room.name} · ${names.join(", ")} replied`,
     body: first.length > 160 ? `${first.slice(0, 159)}…` : first || "New replies.",
     url: `/rooms/${room.id}`,

@@ -37,7 +37,16 @@ export type QuietHours = z.infer<typeof QuietHours>
 
 /** A routine as the browser sees it. Its runs land in its own chat (`threadId`). */
 /** How one run ended: the bot said something, said nothing worth a push, failed, or did not run. */
-export const RoutineOutcome = z.enum(["messaged", "quiet", "failed", "skipped"])
+export const RoutineOutcome = z.enum([
+  "messaged",
+  "quiet",
+  "failed",
+  "skipped",
+  "unchanged",
+  "baseline",
+  "blocked",
+  "watch_failed",
+])
 
 export type RoutineOutcome = z.infer<typeof RoutineOutcome>
 

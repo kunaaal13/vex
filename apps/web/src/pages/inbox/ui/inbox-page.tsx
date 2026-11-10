@@ -36,6 +36,8 @@ import {
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { useToast } from "@/shared/ui/toast"
 
+import { Commitments } from "./commitments"
+
 /** How long the Undo toast after pin, snooze or done stays up. */
 const UNDO_MS = 5000
 
@@ -54,7 +56,7 @@ const KIND: Record<InboxKind, { label: string; icon: LucideIcon; badge: string }
 }
 
 /** The list filters: everything, or one group. */
-const FILTERS = ["all", "needs", "working", "replies"] as const
+const FILTERS = ["all", "needs", "working", "replies", "commitments"] as const
 
 type Filter = (typeof FILTERS)[number]
 
@@ -63,6 +65,7 @@ const FILTER_KINDS: Record<Filter, readonly InboxKind[]> = {
   needs: ["card", "limit", "routine"],
   working: ["working"],
   replies: ["unread", "failed"],
+  commitments: [],
 }
 
 const FILTER_LABEL: Record<Filter, string> = {
@@ -70,6 +73,7 @@ const FILTER_LABEL: Record<Filter, string> = {
   needs: "Needs you",
   working: "Working",
   replies: "Replies",
+  commitments: "Tracking",
 }
 
 const isFilter = (value: string): value is Filter => FILTERS.some((filter) => filter === value)
@@ -93,8 +97,23 @@ export function InboxPage() {
   const now = useNow(60_000)
   const [filter, setFilter] = useState<Filter>("all")
   const items = state.inbox
-  const count = (which: Filter) =>
-    items.filter((item) => FILTER_KINDS[which].includes(item.kind)).length
+  const count = (which: Filter) => {
+    const tracked = state.commitments ?? []
+
+    if (which === "commitments") return tracked.filter((item) => item.status === "open").length
+
+    const chats = items.filter((item) => FILTER_KINDS[which].includes(item.kind)).length
+
+    if (which === "all") return chats + tracked.filter((item) => item.status === "open").length
+
+    if (which === "needs") {
+      return (
+        chats + tracked.filter((item) => item.status === "open" && item.waitingOn === "user").length
+      )
+    }
+
+    return chats
+  }
   const shown = items.filter((item) => FILTER_KINDS[filter].includes(item.kind))
   const sections = groupInbox(shown)
 
@@ -124,7 +143,10 @@ export function InboxPage() {
           </SegmentedControl>
         </header>
         <KartaWelcome />
-        {sections.length === 0 ? (
+        {filter === "all" || filter === "commitments" || filter === "needs" ? (
+          <Commitments view={filter} />
+        ) : null}
+        {filter !== "commitments" && count(filter) === 0 ? (
           <div className="grid place-items-center gap-2 rounded-xl border border-dashed border-border px-4 py-16 text-center">
             <Inbox className="size-5 text-muted-foreground" aria-hidden="true" />
             <p className="text-md font-medium">All clear</p>

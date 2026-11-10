@@ -25,6 +25,7 @@
     "@kriyabot/auth": "workspace:*",
     "@kriyabot/browser": "workspace:*",
     "@kriyabot/chat": "workspace:*",
+    "@kriyabot/commitments": "workspace:*",
     "@kriyabot/database": "workspace:*",
     "@kriyabot/engines": "workspace:*",
     "@kriyabot/karta": "workspace:*",

@@ -41,7 +41,10 @@ export async function sendPush(
     target,
     vapid,
   )
-  const response = await fetch(subscription.endpoint, payload)
+  const response = await fetch(subscription.endpoint, {
+    ...payload,
+    signal: AbortSignal.timeout(20_000),
+  })
 
   if (response.status === 404 || response.status === 410) return "gone"
 

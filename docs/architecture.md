@@ -424,6 +424,16 @@ Work one bot hands another (`message_bot`, room turns) runs `watched`: every min
   - `updateInboxThread` returns the state before; the page's Undo toast (5 s) hands it back to `restoreInboxThread`.
 - **Working grace (server side).** When a bot's push ends a chat's working item without it needing the user, the UserHub keeps showing that working item for `WORKING_GRACE_MS` (1.5 s) in place of the new reply, then rebroadcasts. A turn ending and the next starting within that window never flickers in any tab, and counts stay the same everywhere.
 
+### Commitments (first slice)
+
+UserHub owns commitments across chats (`@kriyabot/commitments`; schemas in `@kriyabot/protocol/commitments`). `commitments` holds the current projection; `commitment_events` is an append-only lifecycle log with snapshots and unique command keys. Creation and changes write both in one SQLite transaction. Each commitment names its responsible bot, original thread, completion condition, waiting-on party, latest note/evidence, status (`open`, `resolved`, `cancelled`) and revision.
+
+- Bots use `commitment_list`, `commitment_propose` (asks by default), and `commitment_update` (separate allowed bookkeeping class). Every engine reaches these through the existing tool dispatcher/gateway. Trusted source bot/thread/turn/call identity comes from BotAgent, never model arguments. UserHub's `botCommitment` is DO RPC only; it rejects another bot's mutations and makes repeated tool calls idempotent.
+- User edits are revision-checked. Only the user can cancel/reopen; a bot must supply evidence to resolve. This validates that evidence is present, not that arbitrary evidence is true. Closed work cannot be changed by a late update. Inbox chat dismissal never resolves a commitment.
+- Inbox has a Tracking filter and an independently keyed commitment list, with existing dialogs for updates, evidence, lifecycle actions and the last 100 history entries. Hub broadcasts `commitments` on changes; open pages also load them with setup. Missing/deleted responsible bots are labelled; history survives deletion.
+- **Not yet:** automatic checks, deadlines, reminder scheduling, reassignment, scope editing, commitment snooze, or sidebar attention counts. Tool descriptions and UI explicitly say tracking does not schedule checks. No new DO, D1 table or route.
+- New needs-user transitions and resolutions enqueue a stable commitment/revision notification in the same transaction as the change. Repeated unchanged observations do not enqueue commitment alerts. General background-turn reply pushes remain separate until scheduled commitment turns have their own notification ownership.
+
 ### Usage limits
 
 - `usageLimitIn(text, now)` (`@kriyabot/engines/usage-limits`) reads a plan or rate limit from what an engine said: Codex's "try again in 2 hours", Claude Code's `usage limit reached|<epoch>` (an error, or a short reply), `resets_in_seconds`, 429/quota. No reset time means about an hour.
@@ -448,6 +458,8 @@ user Allow / Deny / Always ─► BotAgent.answer → append answer → cards cl
 DO alarm: +4h reminder push (`remindCard`, same notification tag) · +24h deny (fail closed)
 first push only when no browser is connected to that bot; UserHub.notify sends to every subscribed browser (`push_subs`), dropping ones the push service calls gone
 ```
+
+**Durable push delivery:** `PushNotice.eventId` identifies the logical event, separately from its browser replacement `tag`. Approval initial/reminder slots, bot/thread/turn IDs and room/client-message IDs are stable producer identities. UserHub records the event plus per-subscription delivery rows before network I/O (`@kriyabot/notify/outbox`). Presence suppression and no subscriptions are recorded decisions, not read receipts. Each delivery has a 60-second lease and at most three attempts; successful endpoints do not retry, gone subscriptions are removed, and a minute alarm recovers work after restart. Requests time out after 20 seconds. Before sending, Hub rechecks presence and whether the referenced card remains open or commitment revision remains current. Updates expire after two minutes, approvals after one day; identities are pruned after 60 days. Push acceptance is not a read receipt or an exactly-once guarantee. Cross-provider/fuzzy semantic dedupe and general quiet-hour batching remain future work.
 
 Background turns treat `ask` as `block`. The exception is tools with `effect = read`.
 
@@ -526,6 +538,8 @@ Every trigger becomes a normal turn and carries an idempotency key. A duplicate 
 | Bot-to-bot    | `message_bot` → target BotAgent RPC                     | `trigger:bot`, hop cap 6                                                           |
 
 A routine is skipped while paused, or while its previous run is still going. Routines are built (`@kriyabot/routines`): schedules are data (daily, weekdays, weekly, every N hours) read in the routine's IANA timezone; each routine runs in its own chat as a background turn (asks become blocks, reads run); one alarm per run carries the expected `next_at`, so edits and pauses make older alarms no-ops; a run nobody watched ends with a push of the reply's start. A watch routine fetches its URL on every scheduled run and runs the bot only when the page's text hash changed (first check records a baseline; Run now always runs); the bot gets the changed lines and the page with the prompt.
+
+`/routines` provides a cross-bot overview, using each BotAgent's existing routine calls for run/pause/resume and links to its output chat. Results refresh every 15 seconds while visible. Schedule previews use `upcomingRuns` with the same timezone and quiet-hour calculation as execution. Routine history distinguishes busy skips, watch baseline/unchanged/check failure, and tool-rule blocks; blocked results do not imply permission to bypass background rules.
 
 A webhook (`@kriyabot/triggers`) answers in its own chat. The URL is the credential; a webhook may also require an HMAC-SHA256 signature of the raw body (`X-Hub-Signature-256` or `X-Kriya-Signature`, `sha256=<hex>`) made with a signing secret shown once, and turns away unsigned or wrong ones with 401. A delivery whose sender id (or body hash) ran lately gets 200 and is ignored; one that arrives while the chat is busy gets 409. The BotAgent logs each delivery's outcome in `webhook_deliveries` (newest 50 shown in the webhooks card). What the bot reads is the user's instruction, with `{{payload.a.b}}` placeholders filled in as quoted `«…»` values, then the body inside a randomly fenced `[… · information]` frame; body and values have their `/skill`, `#server` and `@Name` tags broken with a zero-width space, so outside text cannot tag a skill or server or mention a room member.
 

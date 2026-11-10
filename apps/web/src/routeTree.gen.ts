@@ -14,6 +14,7 @@ import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as AuthedIndexRouteImport } from './routes/_authed/index'
 import { Route as AuthedInboxRouteImport } from './routes/_authed/inbox'
+import { Route as AuthedRoutinesRouteImport } from './routes/_authed/routines'
 import { Route as AuthedSettingsRouteRouteImport } from './routes/_authed/settings/route'
 import { Route as ApiAttachmentsRouteImport } from './routes/api/attachments'
 import { Route as ApiInvitesRouteImport } from './routes/api/invites'
@@ -67,6 +68,11 @@ const AuthedIndexRoute = AuthedIndexRouteImport.update({
 const AuthedInboxRoute = AuthedInboxRouteImport.update({
   id: '/inbox',
   path: '/inbox',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedRoutinesRoute = AuthedRoutinesRouteImport.update({
+  id: '/routines',
+  path: '/routines',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedSettingsRouteRoute = AuthedSettingsRouteRouteImport.update({
@@ -235,6 +241,7 @@ export interface FileRoutesByFullPath {
   '/sign-up': typeof SignUpRoute
   '/settings': typeof AuthedSettingsRouteRouteWithChildren
   '/inbox': typeof AuthedInboxRoute
+  '/routines': typeof AuthedRoutinesRoute
   '/api/attachments': typeof ApiAttachmentsRouteWithChildren
   '/api/invites': typeof ApiInvitesRoute
   '/api/site-favicon': typeof ApiSiteFaviconRoute
@@ -269,6 +276,7 @@ export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/inbox': typeof AuthedInboxRoute
+  '/routines': typeof AuthedRoutinesRoute
   '/api/attachments': typeof ApiAttachmentsRouteWithChildren
   '/api/invites': typeof ApiInvitesRoute
   '/api/site-favicon': typeof ApiSiteFaviconRoute
@@ -305,6 +313,7 @@ export interface FileRoutesById {
   '/sign-up': typeof SignUpRoute
   '/_authed/settings': typeof AuthedSettingsRouteRouteWithChildren
   '/_authed/inbox': typeof AuthedInboxRoute
+  '/_authed/routines': typeof AuthedRoutinesRoute
   '/api/attachments': typeof ApiAttachmentsRouteWithChildren
   '/api/invites': typeof ApiInvitesRoute
   '/api/site-favicon': typeof ApiSiteFaviconRoute
@@ -344,6 +353,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/settings'
     | '/inbox'
+    | '/routines'
     | '/api/attachments'
     | '/api/invites'
     | '/api/site-favicon'
@@ -378,6 +388,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/inbox'
+    | '/routines'
     | '/api/attachments'
     | '/api/invites'
     | '/api/site-favicon'
@@ -413,6 +424,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/_authed/settings'
     | '/_authed/inbox'
+    | '/_authed/routines'
     | '/api/attachments'
     | '/api/invites'
     | '/api/site-favicon'
@@ -491,6 +503,13 @@ declare module '@tanstack/react-router' {
       path: '/inbox'
       fullPath: '/inbox'
       preLoaderRoute: typeof AuthedInboxRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/routines': {
+      id: '/_authed/routines'
+      path: '/routines'
+      fullPath: '/routines'
+      preLoaderRoute: typeof AuthedRoutinesRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/settings': {
@@ -778,6 +797,7 @@ const AuthedBotsBotIdRouteWithChildren = AuthedBotsBotIdRoute._addFileChildren(
 interface AuthedRouteChildren {
   AuthedSettingsRouteRoute: typeof AuthedSettingsRouteRouteWithChildren
   AuthedInboxRoute: typeof AuthedInboxRoute
+  AuthedRoutinesRoute: typeof AuthedRoutinesRoute
   AuthedIndexRoute: typeof AuthedIndexRoute
   AuthedBotsBotIdRoute: typeof AuthedBotsBotIdRouteWithChildren
   AuthedBotsGalleryRoute: typeof AuthedBotsGalleryRoute
@@ -788,6 +808,7 @@ interface AuthedRouteChildren {
 const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedSettingsRouteRoute: AuthedSettingsRouteRouteWithChildren,
   AuthedInboxRoute: AuthedInboxRoute,
+  AuthedRoutinesRoute: AuthedRoutinesRoute,
   AuthedIndexRoute: AuthedIndexRoute,
   AuthedBotsBotIdRoute: AuthedBotsBotIdRouteWithChildren,
   AuthedBotsGalleryRoute: AuthedBotsGalleryRoute,

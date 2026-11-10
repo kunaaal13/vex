@@ -32,6 +32,7 @@ import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepen
 import { useOnChange } from "@/shared/hooks/use-on-change"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
 import { readDraft, saveDraft } from "@/shared/lib/drafts"
+import { parseModelName } from "@/shared/lib/parse-model-name"
 import { PICKER_ENGINES } from "@/shared/lib/picker-engines"
 import { Badge } from "@/shared/ui/badge"
 import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"
@@ -73,18 +74,9 @@ function activityOf(last: ChatMessage | undefined): BotActivity {
 /** "Codex (your ChatGPT plan…)" → "Codex": the header has room for the name only. */
 const engineName = (engineId: string) => engineById(engineId)?.label.split(" (")[0] ?? engineId
 
-/** `gpt-6.1-sol[low]` → name and effort; gateway ids drop their path; `default` reads as Default. */
-function splitModel(model: string): { name: string; effort: string | null } {
-  const match = /^(.*)\[([a-z-]+)\]$/.exec(model)
-  const bare = match?.[1] ?? model
-  const name = bare.split("/").at(-1) ?? bare
-
-  return { name: name === "default" ? "Default" : name, effort: match?.[2] ?? null }
-}
-
 /** The bot's engine and model in the header: its logo, the model, the effort. Opens engine settings. */
 function ModelChip({ botId, engineId, model }: { botId: number; engineId: string; model: string }) {
-  const { name, effort } = splitModel(model)
+  const { name, effort } = parseModelName(model)
 
   return (
     <Tooltip>
@@ -101,14 +93,15 @@ function ModelChip({ botId, engineId, model }: { botId: number; engineId: string
         <span className="max-w-48 truncate font-medium">{name}</span>
         {effort ? (
           <span className="rounded-full bg-secondary px-1.5 py-0.5 text-3xs text-muted-foreground">
-            {effort}
+            ({effort})
           </span>
         ) : (
           <span className="w-0.5" />
         )}
       </TooltipTrigger>
       <TooltipContent>
-        {engineName(engineId)} · {model}. Change it in engine settings.
+        {engineName(engineId)} · {name}
+        {effort ? ` (${effort})` : ""}. Change it in engine settings.
       </TooltipContent>
     </Tooltip>
   )

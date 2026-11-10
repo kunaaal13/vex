@@ -26,4 +26,6 @@ Every table Kriyabot stores: the global D1 database, and each Durable Object's o
 - `events.payload` holds a JSON `LogEvent`. `messages` is a projection rebuilt from `events`.
 - `messages.attachments` (BotAgent and RoomAgent) and `queued.attachments` hold JSON `AttachmentRef[]` (`@kriyabot/protocol/attachments`) for user messages with files; the bytes live in R2.
 - RoomAgent `messages.pages` holds JSON `PageRef[]` (`@kriyabot/protocol/pages`) for bot replies that published pages; the HTML lives in R2.
+- UserHub `commitments` holds current JSON `Commitment` snapshots with indexed identity/owner/update fields; `commitment_events` holds append-only snapshots, actor/action, and unique command identity. Projection + event writes are transactional. No foreign key to bots: removing a bot must not erase obligations.
+- UserHub `notification_events` records stable logical event IDs, payload, decision and expiry; `notification_deliveries` records status, attempts and next eligibility per endpoint. Indexed due rows and leases support retries without re-sending successful endpoints.
 - Design context: `docs/architecture.md` §2, §3.
