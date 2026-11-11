@@ -180,6 +180,8 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   )`,
   // Findings the bot already told the user about (mark_reported), so routines never repeat one.
   `CREATE TABLE reported (key TEXT PRIMARY KEY, summary TEXT NOT NULL, at INTEGER NOT NULL)`,
+  // When a background reply pushed a notification, for the daily noise cap (routines/run-rules).
+  `CREATE TABLE background_pushes (at INTEGER NOT NULL)`,
 ]
 
 export const ThreadRow = z.object({

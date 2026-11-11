@@ -183,6 +183,9 @@ import {
   isStopReply,
   MAX_FAILURES,
   MISFIRE_GRACE_MS,
+  PUSH_WINDOW_MS,
+  pushAllowed,
+  pushCapNote,
   runOutcome,
   stopWhenNote,
 } from "@kriyabot/routines/run-rules"
@@ -808,9 +811,12 @@ export class BotAgent extends Agent<Env> {
       row.check_in === 1
         ? checkInPrompt(row.prompt, recentActivity(this.ctx.storage, row.thread_id))
         : row.prompt
-    const reported = reportedSection(recentReported(this.ctx.storage))
+    const notes = [
+      reportedSection(recentReported(this.ctx.storage)),
+      pushCapNote(this.recentPushes()),
+    ].filter(Boolean)
 
-    return reported ? `${prompt}\n\n${reported}` : prompt
+    return [prompt, ...notes].join("\n\n")
   }
 
   /**
@@ -877,12 +883,14 @@ export class BotAgent extends Agent<Env> {
 
     const silent = input.notify === false || input.quiet?.(reply) === true
 
-    if ([...this.getConnections()].length === 0 && !silent) {
+    // Past the daily cap the reply still lands in the chat and Inbox, just without a push.
+    if ([...this.getConnections()].length === 0 && !silent && pushAllowed(this.recentPushes())) {
       const owner = parseBotAgentName(this.name)
       const hub = owner ? await getAgentByName(this.env.USER_HUB, owner.userId) : null
       const bot = owner && hub ? await hub.getBot(owner.botId) : null
 
       if (bot && hub) {
+        this.sql`INSERT INTO background_pushes (at) VALUES (${Date.now()})`
         await hub
           .notify(backgroundNotice(bot, { label, threadId, turnId }, reply))
           .catch(() => undefined)
@@ -890,6 +898,15 @@ export class BotAgent extends Agent<Env> {
     }
 
     return { status: "ran", turnId, reply }
+  }
+
+  /** Background replies that pushed in the last day; older entries are dropped as they are read. */
+  private recentPushes(): number {
+    const since = Date.now() - PUSH_WINDOW_MS
+
+    this.sql`DELETE FROM background_pushes WHERE at <= ${since}`
+
+    return this.sql<{ n: number }>`SELECT COUNT(*) AS n FROM background_pushes`[0]?.n ?? 0
   }
 
   private routine(id: number): Routine {

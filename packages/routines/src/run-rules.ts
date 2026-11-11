@@ -23,6 +23,26 @@ export function isStopReply(reply: string): boolean {
   return reply.split("\n").some((line) => line.trim() === STOP_MARKER)
 }
 
+/** Background replies of one bot that may push a notification in `PUSH_WINDOW_MS`. */
+export const DAILY_PUSH_CAP = 8
+
+export const PUSH_WINDOW_MS = 24 * 60 * 60_000
+
+/** Whether one more background reply may push, after `pushed` in the window. */
+export function pushAllowed(pushed: number): boolean {
+  return pushed < DAILY_PUSH_CAP
+}
+
+/**
+ * What a routine's prompt adds once the bot has used its pushes for the day: the reply still lands
+ * in the chat and Inbox, so only what matters should be said. Empty below the cap.
+ */
+export function pushCapNote(pushed: number): string {
+  if (pushAllowed(pushed)) return ""
+
+  return `[Notifications · information] You already notified the user ${pushed} times in the last day, the most a bot may. This reply will not push; it stays in the chat and Inbox. Say only what matters, or reply NOTHING if nothing does.`
+}
+
 /** What a routine's own turn left behind, read by its turn id. */
 export interface RunFacts {
   /** The turn ended in an error. */

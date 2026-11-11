@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { runOutcome } from "./run-rules"
+import { runOutcome, DAILY_PUSH_CAP, pushAllowed, pushCapNote } from "./run-rules"
 
 describe("runOutcome", () => {
   test("a failed turn is failed, whatever it said", () => {
@@ -31,4 +31,11 @@ describe("runOutcome", () => {
       "messaged",
     )
   })
+})
+
+test("background pushes stop at the daily cap, and the prompt says so", () => {
+  expect(pushAllowed(DAILY_PUSH_CAP - 1)).toBe(true)
+  expect(pushAllowed(DAILY_PUSH_CAP)).toBe(false)
+  expect(pushCapNote(DAILY_PUSH_CAP - 1)).toBe("")
+  expect(pushCapNote(DAILY_PUSH_CAP)).toContain("will not push")
 })
