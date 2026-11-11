@@ -1,11 +1,12 @@
 import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 
 import { readDraft, saveDraft } from "@/shared/lib/drafts"
 
 import { useAbortable } from "./use-abortable"
 import { useOnChange } from "./use-on-change"
+import { useRetireOnChange } from "./use-retire-on-change"
 
 /**
  * Delivers one message; resolving means the server accepted it, rejecting means it did not.
@@ -47,15 +48,12 @@ export function useMessageDraft(userId: string, key: string, send: SendMessage) 
   })
 
   // Refs follow the committed conversation; a send for the previous one can no longer apply.
-  useEffect(
-    () => () => {
-      flights.abort()
-      inFlight.current = null
-      attempt.current = null
-      revision.current += 1
-    },
-    [flights, scope],
-  )
+  useRetireOnChange(scope, () => {
+    flights.abort()
+    inFlight.current = null
+    attempt.current = null
+    revision.current += 1
+  })
 
   const setDraft = useCallback(
     (text: string) => {

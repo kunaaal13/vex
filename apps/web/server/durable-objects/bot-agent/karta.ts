@@ -32,10 +32,10 @@ export function diagnostics(host: BotHost): BotDiagnostics {
     WHERE u.resets_at > ${now}`
 
   return {
-    routines: listRoutines(host).map((routine) => ({
-      ...routine,
-      runs: routineRuns(host.storage, routine.id).slice(0, 5),
-    })),
+    // Fresh objects from the store: give each its newest five runs in place.
+    routines: listRoutines(host).map((routine) =>
+      Object.assign(routine, { runs: routineRuns(host.storage, routine.id).slice(0, 5) }),
+    ),
     errors: errors.map((row) => ({
       at: row.at,
       chat: row.title ?? "New chat",

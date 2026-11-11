@@ -106,12 +106,12 @@ export function useVoiceRecorder(onText: (text: string) => void) {
     }
 
     const audio = new AudioContext()
-    const analyser = audio.createAnalyser()
+    const meter = audio.createAnalyser()
 
-    analyser.fftSize = 1024
-    audio.createMediaStreamSource(stream).connect(analyser)
+    meter.fftSize = 1024
+    audio.createMediaStreamSource(stream).connect(meter)
 
-    const samples = new Uint8Array(analyser.fftSize)
+    const samples = new Uint8Array(meter.fftSize)
     const recorder = new MediaRecorder(stream)
     const startedAt = Date.now()
 
@@ -123,7 +123,7 @@ export function useVoiceRecorder(onText: (text: string) => void) {
       keep: false,
       sampleCount: 0,
       timer: window.setInterval(() => {
-        analyser.getByteTimeDomainData(samples)
+        meter.getByteTimeDomainData(samples)
 
         let sum = 0
 
@@ -149,7 +149,7 @@ export function useVoiceRecorder(onText: (text: string) => void) {
     })
 
     session.current = live
-    setAnalyser(analyser)
+    setAnalyser(meter)
     recorder.start()
     setSeconds(0)
     setLevels([])

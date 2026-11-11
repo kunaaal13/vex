@@ -1,4 +1,3 @@
-import "../../../tests/browser"
 import { afterEach, expect, mock, test } from "bun:test"
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"

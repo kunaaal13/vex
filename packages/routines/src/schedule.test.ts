@@ -70,9 +70,9 @@ describe("describeSchedule", () => {
   })
 })
 
-describe("monthly and one-off schedules", () => {
-  const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString())
+const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString())
 
+describe("monthly and one-off schedules", () => {
   test("monthly runs on its day, or a short month's last day", () => {
     const schedule = { kind: "monthly", day: 31, time: "09:00" } as const
 
@@ -89,13 +89,13 @@ describe("monthly and one-off schedules", () => {
     ).toBe("2026-04-05T04:00:00.000Z")
   })
 
-  test("once runs at its moment and never again", () => {
+  test("once runs runAt its moment and never again", () => {
     const schedule = { kind: "once", date: "2026-12-01", time: "09:00" } as const
-    const at = Date.UTC(2026, 11, 1, 9)
+    const runAt = Date.UTC(2026, 11, 1, 9)
 
-    expect(nextRunAt(schedule, "UTC", at - 1)).toBe(at)
-    expect(nextRunAt(schedule, "UTC", at)).toBeNull()
-    expect(upcomingRuns(schedule, null, "UTC", at - 1)).toEqual([at])
+    expect(nextRunAt(schedule, "UTC", runAt - 1)).toBe(runAt)
+    expect(nextRunAt(schedule, "UTC", runAt)).toBeNull()
+    expect(upcomingRuns(schedule, null, "UTC", runAt - 1)).toEqual([runAt])
   })
 
   test("they describe themselves", () => {

@@ -261,6 +261,9 @@ const Frame = ({ children }: { children: ReactNode }) => (
   <div className="grid gap-3">{children}</div>
 )
 
+/** An engine's short name ("Codex"), or its id when unknown. */
+const engineName = (id: string) => engineById(id)?.label.split(" (")[0] ?? id
+
 /** bot_update: the bot with each changed field as before → after, the role as a diff. */
 function BotChangePreview({ input }: { input: unknown }) {
   const { userId } = useHubActions()
@@ -276,8 +279,6 @@ function BotChangePreview({ input }: { input: unknown }) {
   const bot = state.bots?.find((b) => b.name.toLowerCase() === patch.bot.toLowerCase())
 
   if (!bot) return null
-
-  const engineName = (id: string) => engineById(id)?.label.split(" (")[0] ?? id
 
   const servers = state.mcpServers ?? []
   const changed =

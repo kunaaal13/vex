@@ -17,7 +17,7 @@ function refusingAgent(methods: string[]) {
   const stdin = new WritableStream<Uint8Array>({
     write(bytes) {
       for (const line of decoder.decode(bytes).split("\n").filter(Boolean)) {
-        const request = JSON.parse(line) as { id?: number; method: string }
+        const request: { id?: number; method: string } = JSON.parse(line)
 
         methods.push(request.method)
 

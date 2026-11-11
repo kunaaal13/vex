@@ -25,6 +25,7 @@ import { memo, type SyntheticEvent, useRef, useState } from "react"
 
 import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { useNow } from "@/shared/hooks/use-now"
+import { occurrenceKeys } from "@/shared/lib/occurrence-keys"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 
@@ -359,6 +360,7 @@ const PLAN_ICON = {
 /** A CLI's plan for the turn: its steps and how far along it is. Updates in place as it works. */
 export function PlanCard({ plan }: { plan: PlanView }) {
   const done = plan.entries.filter((entry) => entry.status === "completed").length
+  const planKeys = occurrenceKeys(plan.entries.map((entry) => entry.content))
 
   return (
     <div className={INDENT}>
@@ -369,7 +371,7 @@ export function PlanCard({ plan }: { plan: PlanView }) {
         </p>
         <ol className="grid gap-1.5">
           {plan.entries.map((entry, index) => (
-            <li key={`${index}-${entry.content}`} className="flex items-start gap-2 text-sm">
+            <li key={planKeys[index]} className="flex items-start gap-2 text-sm">
               <span className="mt-0.5">{PLAN_ICON[entry.status]}</span>
               <span
                 className={cn(

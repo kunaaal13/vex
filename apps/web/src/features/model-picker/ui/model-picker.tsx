@@ -205,7 +205,7 @@ export function ModelPicker({
             className="flex gap-0.5 overflow-x-auto border-b border-border-light p-1.5 sm:flex-col sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-b-0"
           >
             {ENGINE_GROUPS.map((group) => ({
-              ...group,
+              label: group.label,
               engines: engines.filter((option) => group.match(option.id)),
             }))
               .filter((group) => group.engines.length > 0)

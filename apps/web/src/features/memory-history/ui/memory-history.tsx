@@ -8,6 +8,7 @@ import { History, RotateCcw } from "lucide-react"
 import { useState } from "react"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { occurrenceKeys } from "@/shared/lib/occurrence-keys"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import {
@@ -33,15 +34,18 @@ function DiffView({ before, after }: { before: string; after: string }) {
     return <p className="text-xs text-muted-foreground">No text changes.</p>
   }
 
+  const removedKeys = occurrenceKeys(diff.removed, "r:")
+  const addedKeys = occurrenceKeys(diff.added, "a:")
+
   return (
     <pre className="max-h-56 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
       {diff.removed.map((line, index) => (
-        <span key={`r${index}`} className="block text-destructive">
+        <span key={removedKeys[index]} className="block text-destructive">
           − {line}
         </span>
       ))}
       {diff.added.map((line, index) => (
-        <span key={`a${index}`} className="block text-success">
+        <span key={addedKeys[index]} className="block text-success">
           + {line}
         </span>
       ))}

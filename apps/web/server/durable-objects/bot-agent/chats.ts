@@ -164,8 +164,8 @@ export async function compactIfNeeded(
   if (contextTokens === null) return current
 
   const window = await loadWindow().catch(() => null)
-  const history = threadMessages(host.storage, threadId)
-  const incoming = history.findLast((message) => message.role === "user")?.text.length ?? 0
+  const messages = threadMessages(host.storage, threadId)
+  const incoming = messages.findLast((message) => message.role === "user")?.text.length ?? 0
 
   const due = shouldCompact({
     contextTokens,
@@ -177,7 +177,7 @@ export async function compactIfNeeded(
 
   if (!due) return current
 
-  const fold = messagesToCompact(history, state.throughSeq)
+  const fold = messagesToCompact(messages, state.throughSeq)
 
   if (!fold) return current
 

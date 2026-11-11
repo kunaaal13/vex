@@ -48,14 +48,15 @@ export function groupModels(models: readonly ModelInfo[], factLevels = false): M
   }
 
   // API models list one entry; their facts say which effort levels they take.
-  return [...groups.values()].map((group) =>
-    factLevels && group.levels.length === 0 && group.facts?.efforts?.length
-      ? {
-          ...group,
-          levels: group.facts.efforts.map((level) => ({ level, modelId: `${group.id}[${level}]` })),
-        }
-      : group,
-  )
+  for (const group of groups.values()) {
+    const efforts = group.facts?.efforts ?? []
+
+    if (factLevels && group.levels.length === 0 && efforts.length > 0) {
+      group.levels = efforts.map((level) => ({ level, modelId: `${group.id}[${level}]` }))
+    }
+  }
+
+  return [...groups.values()]
 }
 
 /** The group and level a stored model id belongs to. */

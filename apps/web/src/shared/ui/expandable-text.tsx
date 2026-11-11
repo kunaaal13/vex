@@ -33,13 +33,19 @@ export function ExpandableText({
 
     const measure = () => setOverflows(element.scrollHeight > element.clientHeight + 1)
 
-    const observer = new ResizeObserver(measure)
+    // New text inside the same box changes what overflows, not always the box's size.
+    const resized = new ResizeObserver(measure)
+    const edited = new MutationObserver(measure)
 
     measure()
-    observer.observe(element)
+    resized.observe(element)
+    edited.observe(element, { childList: true, subtree: true, characterData: true })
 
-    return () => observer.disconnect()
-  }, [open, children])
+    return () => {
+      resized.disconnect()
+      edited.disconnect()
+    }
+  }, [open])
 
   return (
     <div className="grid gap-0.5">

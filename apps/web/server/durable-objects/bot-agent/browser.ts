@@ -248,19 +248,19 @@ export async function runBrowserTool(
 ): Promise<ToolCallOutcome> {
   const tabs = tabsOf(host)
   const key = String(threadId)
-  const field = (field: string) => (hasKey(input, field) ? input[field] : undefined)
-  const ref = Number(field("ref"))
+  const arg = (field: string) => (hasKey(input, field) ? input[field] : undefined)
+  const ref = Number(arg("ref"))
 
   try {
     switch (name) {
       case "browser_open": {
-        const url = field("url")
+        const url = arg("url")
 
         return { ok: true, output: await tabs.open(key, isString(url) ? url : "") }
       }
 
       case "browser_snapshot": {
-        const part = Number(field("page") ?? 1)
+        const part = Number(arg("page") ?? 1)
 
         return { ok: true, output: await tabs.snapshot(key, isInteger(part) ? part : 1) }
       }
@@ -270,7 +270,7 @@ export async function runBrowserTool(
       }
 
       case "browser_screenshot": {
-        const shot = await tabs.screenshot(key, field("fullPage") === true)
+        const shot = await tabs.screenshot(key, arg("fullPage") === true)
         const id = saveScreenshot(host, threadId, shot.image)
 
         // The instance name stays as is: the agents SDK routes `%3A` to a different instance.
@@ -283,11 +283,11 @@ export async function runBrowserTool(
       }
 
       default: {
-        const text = field("text")
+        const text = arg("text")
 
         return {
           ok: true,
-          output: await tabs.type(key, ref, isString(text) ? text : "", field("submit") === true),
+          output: await tabs.type(key, ref, isString(text) ? text : "", arg("submit") === true),
         }
       }
     }

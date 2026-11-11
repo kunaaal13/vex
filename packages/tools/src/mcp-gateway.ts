@@ -117,7 +117,8 @@ export function keepaliveFor(
   const id =
     hasKey(message, "id") && (isString(message.id) || isNumber(message.id)) ? message.id : null
   const params = isObject(message.params) ? message.params : {}
-  const meta = isObject(params._meta) ? params._meta : {}
+  // MCP names the field `_meta`.
+  const meta = isObject(params["_meta"]) ? params["_meta"] : {}
   const token = meta.progressToken
 
   return { id, progressToken: isString(token) || isNumber(token) ? token : null }

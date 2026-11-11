@@ -769,14 +769,11 @@ export class UserHub extends Agent<Env> {
       const files = this.sql<{ path: string; content: string }>`
         SELECT path, content FROM skill_files WHERE skill_id = ${row.id} ORDER BY path`
 
-      return {
-        name: row.name,
-        description: row.description,
-        body: row.body,
-        ...(files.length > 0
-          ? { files: files.map(({ path, content }) => ({ path, content })) }
-          : {}),
-      }
+      const skill: SkillDoc = { name: row.name, description: row.description, body: row.body }
+
+      if (files.length > 0) skill.files = files.map(({ path, content }) => ({ path, content }))
+
+      return skill
     })
   }
 

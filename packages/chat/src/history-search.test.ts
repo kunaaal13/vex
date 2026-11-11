@@ -48,11 +48,17 @@ function setup(texts: string[], open = false) {
   return storage
 }
 
-const parse = (json: string) =>
-  JSON.parse(json) as {
-    matches: { seq: number; chat: string; text: string }[]
-    nextBefore: number | null
-  }
+/** A search result page, as the tool returns it. */
+interface SearchPage {
+  matches: { seq: number; chat: string; text: string }[]
+  nextBefore: number | null
+}
+
+const parse = (json: string): SearchPage => {
+  const page: SearchPage = JSON.parse(json)
+
+  return page
+}
 
 describe("history_search", () => {
   test("finds words case-insensitively, newest first, with the chat", () => {
@@ -96,10 +102,10 @@ describe("history_search", () => {
 describe("history_read", () => {
   test("shows the message with its neighbours in the same chat", () => {
     const storage = setup(["a1", "b2", "a3", "b4", "a5", "b6", "a7", "b8", "a9"])
-    const result = JSON.parse(readHistory(storage, { seq: 5 })) as {
+    const result: {
       chat: string
       messages: { seq: number }[]
-    }
+    } = JSON.parse(readHistory(storage, { seq: 5 }))
 
     expect(result.chat).toBe("Invoices")
     expect(result.messages.map((message) => message.seq)).toEqual([1, 3, 5, 7, 9])

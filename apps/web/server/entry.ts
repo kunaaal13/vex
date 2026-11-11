@@ -1,7 +1,8 @@
-import OAuthProvider, {
+import {
   AuthorizationError,
   CimdFetchError,
   getOAuthApi,
+  OAuthProvider,
   type OAuthProviderOptions,
 } from "@cloudflare/workers-oauth-provider"
 import { getAttachment } from "@kriyabot/attachments/store"

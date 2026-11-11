@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo } from "react"
+import { useCallback, useMemo } from "react"
 
 import { useBotAccount } from "@/shared/api/bot-connection"
 import { SessionChangedError } from "@/shared/api/bot-socket-pool"
 
 import { useAbortable } from "./use-abortable"
+import { useRetireOnChange } from "./use-retire-on-change"
 
 /** RPCs on one bot of the signed-in account, over its shared socket. */
 export interface BotCommands {
@@ -25,7 +26,7 @@ export function useBotCommands(botId: number): BotCommands {
   const scope = useAbortable()
 
   // Results started for the previous bot must not apply to this one.
-  useEffect(() => () => scope.abort(), [scope, botId])
+  useRetireOnChange(botId, () => scope.abort())
 
   const call = useCallback(
     async <T>(method: string, args: unknown[] = []): Promise<T> => {

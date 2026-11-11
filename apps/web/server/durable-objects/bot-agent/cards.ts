@@ -124,9 +124,9 @@ export async function approve(
     host.waitUntil(pushCard(host, turn.userId, cardId, def.name, false))
   }
 
-  const answer = await decision
+  const decided = await decision
 
-  if (answer === "always") saveRule(host.storage, def.actionClass, "allow", Date.now())
+  if (decided === "always") saveRule(host.storage, def.actionClass, "allow", Date.now())
 
-  return answer
+  return decided
 }

@@ -1,4 +1,3 @@
-import "../../../tests/browser"
 import { afterEach, expect, mock, test } from "bun:test"
 
 import { errorMessage } from "@kriyabot/shared/errors"

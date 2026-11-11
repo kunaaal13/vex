@@ -69,10 +69,10 @@ import { SettingsNav } from "./settings-nav"
 import { UserMenu } from "./user-menu"
 
 /** The collapsed rail is wider than shadcn's 3rem, so bot faces and icons read at a glance. */
-const SIDEBAR_SIZES = {
+const SIDEBAR_SIZES: CSSProperties & Record<`--${string}`, string> = {
   "--sidebar-width": "16rem",
   "--sidebar-width-icon": "3.75rem",
-} as CSSProperties
+}
 
 /** In the collapsed rail a row keeps only its first child (face, tile or icon), centred. */
 const RAIL =

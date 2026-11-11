@@ -48,7 +48,8 @@ export function Directory({
       `${entry.title} ${entry.publisher} ${entry.description}`.toLowerCase().includes(needle),
   )
   const shelves = SHELVES.map((shelf) => ({
-    ...shelf,
+    id: shelf.id,
+    title: shelf.title,
     entries: featured.filter((entry) => entry.category === shelf.id),
   })).filter((shelf) => shelf.entries.length > 0)
 

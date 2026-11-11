@@ -10,7 +10,7 @@ export function useAppViewport(): void {
   useEffect(() => {
     const viewport = window.visualViewport
 
-    if (!viewport) return
+    if (!viewport) return undefined
 
     const root = document.documentElement
 

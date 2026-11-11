@@ -400,12 +400,7 @@ export function HandoffBeam({
       spring.v = 0
     })
 
-    const [wI, wL, wT, wS] = e.w.map((spring) => clamp01(spring.x)) as [
-      number,
-      number,
-      number,
-      number,
-    ]
+    const [wI = 0, wL = 0, wT = 0, wS = 0] = e.w.map((spring) => clamp01(spring.x))
 
     // Levels: raw input, an attack/release envelope, then one more smoothing pass.
     if (L.analyser) readAnalyser(e, L.analyser)

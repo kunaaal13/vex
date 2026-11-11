@@ -3,8 +3,9 @@ import type { BotSocket } from "../src/shared/api/bot-socket-pool"
 interface PendingCall {
   method: string
   args: unknown[]
-  resolve: (value: unknown) => void
-  reject: (reason: Error) => void
+  /** A method, so a call's typed `resolve` fits; tests resolve it with the reply they want. */
+  resolve(value: unknown): void
+  reject(reason: Error): void
 }
 
 /** Controllable SDK transport for lifecycle, snapshot, and replay tests. */
@@ -21,12 +22,10 @@ export class TestBotSocket implements BotSocket {
     this.listeners.set(type, listeners)
   }
 
-  async call<T>(method: string, args: unknown[] = []): Promise<T> {
-    const result = await new Promise<unknown>((resolve, reject) => {
+  call<T>(method: string, args: unknown[] = []): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
       this.calls.push({ method, args, resolve, reject })
     })
-
-    return result as T
   }
 
   emit(type: string, data?: unknown) {

@@ -13,6 +13,7 @@ import { OnChangePlugin } from "@lexical/react/LexicalOnChangePlugin"
 import { PlainTextPlugin } from "@lexical/react/LexicalPlainTextPlugin"
 import {
   LexicalTypeaheadMenuPlugin,
+  type MenuRenderFn,
   MenuOption,
   useBasicTypeaheadTriggerMatch,
 } from "@lexical/react/LexicalTypeaheadMenuPlugin"
@@ -58,14 +59,14 @@ type SerializedTagNode = Spread<{ tag: Tag }, SerializedLexicalNode>
 
 /** A tag inside the editor: a pill that reads as `@Name`, `/skill` or `#server` in the text. */
 class TagNode extends DecoratorNode<ReactNode> {
-  __tag: Tag
+  readonly tag: Tag
 
   static override getType(): string {
     return "tag"
   }
 
   static override clone(node: TagNode): TagNode {
-    return new TagNode(node.__tag, node.__key)
+    return new TagNode(node.tag, node.getKey())
   }
 
   static override importJSON(serialized: SerializedTagNode): TagNode {
@@ -74,11 +75,11 @@ class TagNode extends DecoratorNode<ReactNode> {
 
   constructor(tag: Tag, key?: NodeKey) {
     super(key)
-    this.__tag = tag
+    this.tag = tag
   }
 
   override exportJSON(): SerializedTagNode {
-    return { ...super.exportJSON(), type: "tag", version: 1, tag: this.__tag }
+    return { ...super.exportJSON(), type: "tag", version: 1, tag: this.tag }
   }
 
   override createDOM(): HTMLElement {
@@ -103,11 +104,11 @@ class TagNode extends DecoratorNode<ReactNode> {
   }
 
   override getTextContent(): string {
-    return tagToken(this.__tag)
+    return tagToken(this.tag)
   }
 
   override decorate(): ReactNode {
-    return <TagPill tag={this.__tag} className="select-none" />
+    return <TagPill tag={this.tag} className="select-none" />
   }
 }
 
@@ -266,63 +267,71 @@ function TagMenuPlugin({ tags }: { tags: readonly Tag[] }) {
       // Ahead of Enter-to-send, so Enter picks a tag while the list is open.
       commandPriority={COMMAND_PRIORITY_NORMAL}
       anchorClassName="z-50"
-      menuRenderFn={(anchor, { selectedIndex, selectOptionAndCleanUp, setHighlightedIndex }) =>
-        anchor.current && options.length > 0
-          ? createPortal(
-              // Lexical anchors below the caret line; the list opens above it instead, since the
-              // composer sits at the bottom of the screen.
-              <ul
-                aria-label="Tag a bot, skill or server"
-                className="absolute bottom-[calc(200%+0.5rem)] left-0 grid max-h-80 w-80 max-w-[calc(100vw-2rem)] gap-0.5 overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
-              >
-                {options.map((option, index) => {
-                  const heading = options[index - 1]?.tag.kind !== option.tag.kind
-
-                  return (
-                    <li key={option.key} className="grid min-w-0">
-                      {heading ? (
-                        <span className="px-2 pt-1.5 pb-0.5 text-2xs font-medium text-muted-foreground">
-                          {GROUP_TITLE[option.tag.kind]}
-                        </span>
-                      ) : null}
-                      <button
-                        type="button"
-                        // Arrow keys move the list from the editor; the rows never take focus.
-                        tabIndex={-1}
-                        ref={(element) => option.setRefElement(element)}
-                        data-highlighted={selectedIndex === index || undefined}
-                        onMouseEnter={() => setHighlightedIndex(index)}
-                        onMouseDown={(event) => {
-                          // Keep focus in the editor so the pill lands at the caret.
-                          event.preventDefault()
-                          selectOptionAndCleanUp(option)
-                        }}
-                        className={cn(
-                          "flex w-full min-w-0 cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm",
-                          "data-highlighted:bg-accent data-highlighted:text-accent-foreground",
-                        )}
-                      >
-                        <span className="grid size-5 shrink-0 place-items-center text-muted-foreground [&_img]:size-4 [&_svg]:size-4">
-                          <TagIcon tag={option.tag} size={20} />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate">{option.tag.name}</span>
-                        {option.tag.detail ? (
-                          <span className="shrink-0 text-2xs text-muted-foreground">
-                            {option.tag.detail}
-                          </span>
-                        ) : null}
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>,
-              anchor.current,
-            )
-          : null
-      }
+      menuRenderFn={renderTagMenu}
     />
   )
 }
+
+/**
+ * The tag list Lexical draws while a trigger is typed (`menuRenderFn`): grouped rows above the
+ * caret, highlighted by the arrow keys or the pointer. Outside the editor, so React keeps it stable.
+ */
+const renderTagMenu: MenuRenderFn<TagOption> = (
+  anchor,
+  { options, selectedIndex, selectOptionAndCleanUp, setHighlightedIndex },
+) =>
+  anchor.current && options.length > 0
+    ? createPortal(
+        // Lexical anchors below the caret line; the list opens above it instead, since the
+        // composer sits at the bottom of the screen.
+        <ul
+          aria-label="Tag a bot, skill or server"
+          className="absolute bottom-[calc(200%+0.5rem)] left-0 grid max-h-80 w-80 max-w-[calc(100vw-2rem)] gap-0.5 overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
+        >
+          {options.map((option, index) => {
+            const heading = options[index - 1]?.tag.kind !== option.tag.kind
+
+            return (
+              <li key={option.key} className="grid min-w-0">
+                {heading ? (
+                  <span className="px-2 pt-1.5 pb-0.5 text-2xs font-medium text-muted-foreground">
+                    {GROUP_TITLE[option.tag.kind]}
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  // Arrow keys move the list from the editor; the rows never take focus.
+                  tabIndex={-1}
+                  ref={(element) => option.setRefElement(element)}
+                  data-highlighted={selectedIndex === index || undefined}
+                  onMouseEnter={() => setHighlightedIndex(index)}
+                  onMouseDown={(event) => {
+                    // Keep focus in the editor so the pill lands at the caret.
+                    event.preventDefault()
+                    selectOptionAndCleanUp(option)
+                  }}
+                  className={cn(
+                    "flex w-full min-w-0 cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm",
+                    "data-highlighted:bg-accent data-highlighted:text-accent-foreground",
+                  )}
+                >
+                  <span className="grid size-5 shrink-0 place-items-center text-muted-foreground [&_img]:size-4 [&_svg]:size-4">
+                    <TagIcon tag={option.tag} size={20} />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{option.tag.name}</span>
+                  {option.tag.detail ? (
+                    <span className="shrink-0 text-2xs text-muted-foreground">
+                      {option.tag.detail}
+                    </span>
+                  ) : null}
+                </button>
+              </li>
+            )
+          })}
+        </ul>,
+        anchor.current,
+      )
+    : null
 
 /** What the composer reaches into: focus, and the field's element for measuring. */
 export interface PromptEditorHandle {

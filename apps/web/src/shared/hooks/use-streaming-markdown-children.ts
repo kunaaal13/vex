@@ -86,7 +86,9 @@ function shallowEqualObjects(previous: object, next: object): boolean {
 
   if (previousEntries.length !== Object.keys(next).length) return false
 
-  return previousEntries.every(([key, value]) => (next as Record<string, unknown>)[key] === value)
+  const nextValues = new Map(Object.entries(next))
+
+  return previousEntries.every(([key, value]) => nextValues.get(key) === value)
 }
 
 /**

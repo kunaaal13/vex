@@ -54,7 +54,7 @@ export interface BotHost {
   readonly state: BotState
   sql: Agent<Env>["sql"]
   /** Runs one of the class's scheduled callbacks later (`ScheduledCallback`), with its payload. */
-  schedule<T>(when: Date | number, callback: ScheduledCallback, payload: T): Promise<unknown>
+  schedule(when: Date | number, callback: ScheduledCallback, payload: unknown): Promise<unknown>
   broadcast: Agent<Env>["broadcast"]
   getConnections: Agent<Env>["getConnections"]
   waitUntil(promise: Promise<unknown>): void

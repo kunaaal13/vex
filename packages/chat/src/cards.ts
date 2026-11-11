@@ -100,13 +100,15 @@ function inputText(input: unknown, show: (value: unknown) => string): string {
   return entries.map(([key, value]) => `${key}: ${show(value)}`).join("\n")
 }
 
+/** One argument's value on a card: text as is, anything else as JSON. */
+const showValue = (value: unknown) => (isString(value) ? value : JSON.stringify(value))
+
 /**
  * A tool call's arguments as an approval card shows them: text as text (a skill's markdown reads
  * as markdown, not escaped JSON), other values as JSON, one argument per line.
  */
 export function describeToolInput(input: unknown): string {
-  const show = (value: unknown) => (isString(value) ? value : JSON.stringify(value))
-  const text = inputText(input, show)
+  const text = inputText(input, showValue)
 
   return text.length > CARD_DETAIL_MAX ? `${text.slice(0, CARD_DETAIL_MAX)}…` : text
 }

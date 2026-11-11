@@ -1,4 +1,3 @@
-import "../../../tests/browser"
 import { afterEach, expect, test } from "bun:test"
 
 import { act, cleanup, render, waitFor } from "@testing-library/react"

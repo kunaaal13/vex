@@ -322,9 +322,11 @@ export function useBotThread(botId: number, threadId: number) {
 
   // Reading a finished chat marks it seen, so its replies leave the inbox.
   useEffect(() => {
-    if (view.running || lastSeq.current === 0 || document.visibilityState !== "visible") return
+    const newest = Math.max(view.messages.at(-1)?.lastSeq ?? 0, lastSeq.current)
 
-    void bot.call("markSeen", [{ threadId, seq: lastSeq.current }]).catch(() => undefined)
+    if (view.running || newest === 0 || document.visibilityState !== "visible") return
+
+    void bot.call("markSeen", [{ threadId, seq: newest }]).catch(() => undefined)
   }, [bot, threadId, view.messages, view.running])
 
   const stop = useCallback(() => act("stop"), [act])

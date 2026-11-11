@@ -25,6 +25,18 @@ const SIDEBAR_COOKIE_NAME = "sidebar_state"
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
 const SIDEBAR_WIDTH = "16rem"
 const SIDEBAR_WIDTH_MOBILE = "18rem"
+
+/** A style with CSS custom properties, typed without an assertion. */
+type VarStyle = React.CSSProperties & Record<`--${string}`, string>
+
+/** The mobile sheet's width, as the variable the sidebar reads. */
+const MOBILE_SIDEBAR_STYLE: VarStyle = { "--sidebar-width": SIDEBAR_WIDTH_MOBILE }
+
+/** A skeleton row's width, as the variable its class reads. */
+function skeletonStyle(width: string): VarStyle {
+  return { "--skeleton-width": width }
+}
+
 const SIDEBAR_WIDTH_ICON = "3rem"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 
@@ -93,8 +105,8 @@ function SidebarProvider({
 
   // Helper to toggle the sidebar.
   const toggleSidebar = React.useCallback(() => {
-    return isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open)
-  }, [isMobile, setOpen, setOpenMobile])
+    return isMobile ? setOpenMobile((current) => !current) : setOpen(!open)
+  }, [isMobile, open, setOpen, setOpenMobile])
 
   // Adds a keyboard shortcut to toggle the sidebar.
   useHotkey(`mod+${SIDEBAR_KEYBOARD_SHORTCUT}`, toggleSidebar)
@@ -179,11 +191,7 @@ function Sidebar({
           data-slot="sidebar"
           data-mobile="true"
           className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
-          style={
-            {
-              "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
-            } as React.CSSProperties
-          }
+          style={MOBILE_SIDEBAR_STYLE}
           side={side}
         >
           <SheetHeader className="sr-only">
@@ -588,11 +596,7 @@ function SidebarMenuSkeleton({
       <Skeleton
         className="h-4 max-w-(--skeleton-width) flex-1"
         data-sidebar="menu-skeleton-text"
-        style={
-          {
-            "--skeleton-width": width,
-          } as React.CSSProperties
-        }
+        style={skeletonStyle(width)}
       />
     </div>
   )
