@@ -383,7 +383,7 @@ A template is an installable bot as data (`BotTemplate` in `@kriyabot/templates/
 10 if the login dir changed (token refresh) → snapshot to R2
 ```
 
-`level` sets the CLI permission mode:
+`level` sets the CLI permission mode (ACP `session/set_mode`). The mode is a security boundary: if the CLI refuses it, the turn fails before the prompt is sent, rather than running in whatever mode the CLI defaults to.
 
 | `level`         | CLI behavior        |
 | --------------- | ------------------- |

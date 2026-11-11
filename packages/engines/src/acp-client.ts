@@ -1,5 +1,6 @@
 import { ClientApp, type McpServer, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { z } from "zod"
 
 import {
@@ -120,10 +121,15 @@ export async function runAcpTurn(
     }
 
     if (turn.mode) {
+      const modeId = turn.mode
+
       // e.g. Claude Code's "default" (Manual): every change becomes a permission request → a card.
-      await context
-        .request("session/set_mode", { sessionId, modeId: turn.mode })
-        .catch(() => undefined)
+      // The mode is what keeps the CLI asking, so a session that refuses it never gets a prompt.
+      await context.request("session/set_mode", { sessionId, modeId }).catch((cause: unknown) => {
+        throw new Error(
+          `The CLI would not switch to its ${modeId} permission mode, so this turn did not run: ${errorMessage(cause, "no reason given")}`,
+        )
+      })
     }
 
     if (turn.model && turn.model !== "default") {
