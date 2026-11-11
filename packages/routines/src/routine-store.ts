@@ -1,5 +1,6 @@
 import { RoutineRow } from "@kriyabot/database/bot-agent"
 import {
+  type LimitPolicy,
   type MissedRunPolicy,
   type QuietHours,
   type Routine,
@@ -22,6 +23,7 @@ export interface RoutineFields {
   checkIn?: boolean | undefined
   stopWhen?: string | null | undefined
   missed?: MissedRunPolicy | undefined
+  onLimit?: LimitPolicy | undefined
 }
 
 /** A row's quiet hours, when both ends are set. */
@@ -52,6 +54,7 @@ export function toRoutine(
     stopWhen: row.stop_when,
     pausedReason: row.paused === 1 ? row.paused_reason : null,
     missed: row.missed,
+    onLimit: row.on_limit,
     runs: [...runs],
   }
 }
@@ -100,21 +103,30 @@ export function routineRuns(storage: DurableObjectStorage, routineId: number): R
 export function runTurnFacts(
   storage: DurableObjectStorage,
   turnId: number,
-): { failed: boolean; blocked: boolean } {
+): { failed: boolean; blocked: boolean; reportedFailure: string | null } {
   const row = storage.sql
-    .exec<{ failed: number; blocked: number }>(
+    .exec<{ failed: number; blocked: number; reported: string | null }>(
       `SELECT
         EXISTS (SELECT 1 FROM turns WHERE id = ? AND outcome = 'error') AS failed,
         EXISTS (SELECT 1 FROM events WHERE turn_id = ? AND type = 'tool_end'
           AND json_extract(payload, '$.ok') = 0
-          AND json_extract(payload, '$.output') = ?) AS blocked`,
+          AND json_extract(payload, '$.output') = ?) AS blocked,
+        (SELECT json_extract(payload, '$.input.reason') FROM events
+          WHERE turn_id = ? AND type = 'tool_start'
+            AND json_extract(payload, '$.name') = 'routine_report_failure'
+          ORDER BY seq DESC LIMIT 1) AS reported`,
       turnId,
       turnId,
       BLOCKED_OUTPUT,
+      turnId,
     )
     .one()
 
-  return { failed: row.failed === 1, blocked: row.blocked === 1 }
+  return {
+    failed: row.failed === 1,
+    blocked: row.blocked === 1,
+    reportedFailure: typeof row.reported === "string" ? row.reported.slice(0, 300) : null,
+  }
 }
 
 /** Counts a failed run (or resets the count on success); returns the new count. */
@@ -168,8 +180,8 @@ export function insertRoutine(
   const [row] = storage.sql
     .exec(
       `INSERT INTO routines (name, prompt, schedule, timezone, watch, quiet_start, quiet_end, check_in,
-          stop_when, thread_id, next_at, created_at, missed)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+          stop_when, thread_id, next_at, created_at, missed, on_limit)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       routine.name,
       routine.prompt,
       JSON.stringify(routine.schedule),
@@ -183,6 +195,7 @@ export function insertRoutine(
       nextAt,
       now,
       routine.missed ?? "skip",
+      routine.onLimit ?? "wait",
     )
     .toArray()
 
@@ -203,7 +216,7 @@ export function updateRoutine(
 
   storage.sql.exec(
     `UPDATE routines SET name = ?, prompt = ?, schedule = ?, timezone = ?, next_at = ?,
-      quiet_start = ?, quiet_end = ?, check_in = ?, stop_when = ?, missed = COALESCE(?, missed), failures = 0,
+      quiet_start = ?, quiet_end = ?, check_in = ?, stop_when = ?, missed = COALESCE(?, missed), on_limit = COALESCE(?, on_limit), failures = 0,
       watch_hash = CASE WHEN COALESCE(watch, '') = COALESCE(?, '') THEN watch_hash END,
       watch_text = CASE WHEN COALESCE(watch, '') = COALESCE(?, '') THEN watch_text END,
       watch = ?
@@ -219,6 +232,7 @@ export function updateRoutine(
     routine.stopWhen || null,
     // Absent keeps the routine's setting (Karta and the bot's own edits do not send it).
     routine.missed ?? null,
+    routine.onLimit ?? null,
     watch,
     watch,
     watch,

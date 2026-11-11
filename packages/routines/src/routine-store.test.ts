@@ -48,14 +48,22 @@ describe("runTurnFacts", () => {
 
     addTurn(storage, 1, "done")
     addToolEnd(storage, 1, true, "fetched")
-    expect(runTurnFacts(storage, 1)).toEqual({ failed: false, blocked: false })
+    expect(runTurnFacts(storage, 1)).toEqual({
+      failed: false,
+      blocked: false,
+      reportedFailure: null,
+    })
   })
 
   test("an errored turn counts as failed", () => {
     const storage = setup()
 
     addTurn(storage, 1, "error")
-    expect(runTurnFacts(storage, 1)).toEqual({ failed: true, blocked: false })
+    expect(runTurnFacts(storage, 1)).toEqual({
+      failed: true,
+      blocked: false,
+      reportedFailure: null,
+    })
   })
 
   test("only a rules-blocked call counts as blocked, not any failed call", () => {
@@ -68,13 +76,37 @@ describe("runTurnFacts", () => {
     expect(runTurnFacts(storage, 1).blocked).toBe(true)
   })
 
+  test("a run that reported a failure carries its reason", () => {
+    const storage = setup()
+
+    addTurn(storage, 1, "done")
+    storage.sql.exec(
+      "INSERT INTO events (thread_id, turn_id, at, type, payload) VALUES (1, 1, 11, 'tool_start', ?)",
+      JSON.stringify({
+        type: "tool_start",
+        callId: "f",
+        name: "routine_report_failure",
+        input: { reason: "The status page is down" },
+      }),
+    )
+    expect(runTurnFacts(storage, 1).reportedFailure).toBe("The status page is down")
+  })
+
   test("facts are keyed by the run's own turn, not other turns in the chat", () => {
     const storage = setup()
 
     addTurn(storage, 1, "error")
     addToolEnd(storage, 1, false, BLOCKED_OUTPUT)
     addTurn(storage, 2, "done")
-    expect(runTurnFacts(storage, 2)).toEqual({ failed: false, blocked: false })
-    expect(runTurnFacts(storage, 3)).toEqual({ failed: false, blocked: false })
+    expect(runTurnFacts(storage, 2)).toEqual({
+      failed: false,
+      blocked: false,
+      reportedFailure: null,
+    })
+    expect(runTurnFacts(storage, 3)).toEqual({
+      failed: false,
+      blocked: false,
+      reportedFailure: null,
+    })
   })
 })

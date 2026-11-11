@@ -31,3 +31,31 @@ export const ROUTINE_PROPOSE: ToolDef = {
   actionClass: "routines",
   origin: { kind: "builtin" },
 }
+
+/**
+ * In a routine's own run: the bot says the run failed (a source it needs is down, the task cannot
+ * be done) instead of replying as if it worked. The run is recorded as failed with the reason and
+ * counts toward pausing the routine. Rule key `routines-report`, allowed: it only writes the log.
+ */
+export const ROUTINE_REPORT_FAILURE: ToolDef = {
+  name: "routine_report_failure",
+  description:
+    "Only in a scheduled routine run: report that this run failed and why (a source is down, a page changed, the task cannot be done). The user sees the reason in the routine's runs, and repeated failures pause it. Use it instead of pretending the run worked; then reply in one line.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      reason: {
+        type: "string",
+        minLength: 1,
+        maxLength: 300,
+        description: "What went wrong, in one line",
+      },
+    },
+    required: ["reason"],
+    additionalProperties: false,
+  },
+  effect: "write",
+  actionClass: "routines-report",
+  defaultMode: "allow",
+  origin: { kind: "builtin" },
+}

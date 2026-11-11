@@ -30,6 +30,11 @@ export const MissedRunPolicy = z.enum(["skip", "run"])
 
 export type MissedRunPolicy = z.infer<typeof MissedRunPolicy>
 
+/** A run that hits the engine's usage limit: run it again after the reset, or skip it. */
+export const LimitPolicy = z.enum(["wait", "skip"])
+
+export type LimitPolicy = z.infer<typeof LimitPolicy>
+
 export type RoutineSchedule = z.infer<typeof RoutineSchedule>
 
 /**
@@ -95,6 +100,7 @@ export const Routine = z.object({
   /** Why the routine paused itself (finished, or failed too often); null when the user paused it. */
   pausedReason: z.string().nullable(),
   missed: MissedRunPolicy,
+  onLimit: LimitPolicy,
   /** The newest runs first. */
   runs: z.array(RoutineRun),
 })
@@ -115,6 +121,8 @@ export const SaveRoutineInput = z.object({
   stopWhen: z.string().trim().max(500).nullable().optional(),
   /** Absent: skip missed runs. */
   missed: MissedRunPolicy.optional(),
+  /** Absent: wait for the reset. */
+  onLimit: LimitPolicy.optional(),
 })
 
 export type SaveRoutineInput = z.infer<typeof SaveRoutineInput>

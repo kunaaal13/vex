@@ -1,4 +1,5 @@
 import type {
+  LimitPolicy,
   MissedRunPolicy,
   QuietHours,
   Routine,
@@ -48,6 +49,8 @@ export interface RoutineDraft {
   watch: WatchDraft
   /** A run due while the bot was asleep: skipped, or run once on waking. */
   missed: MissedRunPolicy
+  /** A run stopped by the engine's usage limit: run again after the reset, or skip. */
+  onLimit: LimitPolicy
 }
 
 /** A fresh dialog per routine (or per new-routine kind), so its form starts from the right values. */
@@ -74,6 +77,7 @@ export function initialDraft(editing: Editing, timezone: string): RoutineDraft {
     timezone: current?.timezone ?? timezone,
     watch: toWatchDraft(current?.watch ?? null),
     missed: current?.missed ?? "skip",
+    onLimit: current?.onLimit ?? "wait",
   }
 }
 

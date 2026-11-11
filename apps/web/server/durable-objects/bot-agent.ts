@@ -177,7 +177,7 @@ import {
   toRoutine,
   updateRoutine,
 } from "@kriyabot/routines/routine-store"
-import { ROUTINE_PROPOSE } from "@kriyabot/routines/routine-tools"
+import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@kriyabot/routines/routine-tools"
 import {
   isStopReply,
   MAX_FAILURES,
@@ -781,7 +781,9 @@ export class BotAgent extends Agent<Env> {
 
   /** Posts the routine's prompt (with a watch's changes) into its chat; runs it in the background. */
   private async fireRoutine(row: RoutineRow, at: number, prompt: string): Promise<void> {
-    markRoutineRun(this.ctx.storage, row.id, Date.now())
+    const startedAt = Date.now()
+
+    markRoutineRun(this.ctx.storage, row.id, startedAt)
 
     const run = await this.backgroundTurn({
       threadId: row.thread_id,
@@ -805,13 +807,23 @@ export class BotAgent extends Agent<Env> {
     }
 
     const { reply } = run
-    const { failed, blocked } = runTurnFacts(this.ctx.storage, run.turnId)
-    const outcome = runOutcome({ failed, reply, blocked })
+    const facts = runTurnFacts(this.ctx.storage, run.turnId)
+    const limit = this.limitOf(row.thread_id)
+
+    // The engine's usage limit stopped the run: not the routine's fault, so no failure counts.
+    if (facts.failed && limit && limit.resetsAt > startedAt) {
+      await this.routineHitLimit(row, limit.resetsAt)
+
+      return
+    }
+
+    const failed = facts.failed || facts.reportedFailure !== null
+    const outcome = runOutcome({ failed, reply, blocked: facts.blocked })
 
     recordRoutineRun(this.ctx.storage, row.id, {
       at: Date.now(),
       outcome,
-      note: null,
+      note: facts.reportedFailure,
     })
 
     const failures = setRoutineFailures(this.ctx.storage, row.id, failed)
@@ -827,6 +839,51 @@ export class BotAgent extends Agent<Env> {
     }
 
     this.pushInbox()
+  }
+
+  /**
+   * A routine run that hit the engine's usage limit. Its chat does not "carry on" in the
+   * foreground; the routine either runs once more after the reset (`wait`) or skips this run.
+   */
+  private async routineHitLimit(row: RoutineRow, resetsAt: number): Promise<void> {
+    this.sql`UPDATE usage_limits SET auto_resume = 0 WHERE thread_id = ${row.thread_id}`
+    this.publishLimit(row.thread_id)
+
+    const wait = row.on_limit === "wait"
+
+    recordRoutineRun(this.ctx.storage, row.id, {
+      at: Date.now(),
+      outcome: "skipped",
+      note: wait
+        ? `Usage limit reached; runs again after it resets (${new Date(resetsAt).toUTCString()})`
+        : "Usage limit reached; this run was skipped",
+    })
+
+    if (wait) {
+      // After `resumeAfterLimit` (reset + 30 s) has lifted the limit.
+      await this.schedule(new Date(resetsAt + 60_000), "runRoutineAfterLimit", {
+        id: row.id,
+        at: resetsAt,
+      })
+    }
+
+    this.pushInbox()
+  }
+
+  /** Scheduled: a routine's run, again, once the usage limit that stopped it has reset. */
+  async runRoutineAfterLimit(payload: { id: number; at: number }): Promise<void> {
+    const row = routineRow(this.ctx.storage, payload.id)
+
+    if (!row || row.paused === 1 || openTurnOf(this.ctx.storage, row.thread_id)) return
+
+    await this.fireRoutine(row, payload.at, this.routinePrompt(row))
+  }
+
+  /** The routine whose chat this is, or null for any other chat. */
+  private routineOfThread(threadId: number): number | null {
+    const [row] = this.sql<{ id: number }>`SELECT id FROM routines WHERE thread_id = ${threadId}`
+
+    return row?.id ?? null
   }
 
   /** A routine's turn text: its prompt, or for a check-in the prompt with recent activity. */
@@ -2965,6 +3022,11 @@ export class BotAgent extends Agent<Env> {
         : { ok: true, output: reply || `${to.name} gave no answer.` }
     }
 
+    if (def.name === ROUTINE_REPORT_FAILURE.name) {
+      // The routine reads the reason from this call when the run ends (`runTurnFacts`).
+      return { ok: true, output: "Recorded: this run counts as failed. Reply in one line." }
+    }
+
     if (def.name === ROUTINE_PROPOSE.name) {
       const proposal = SaveRoutineInput.omit({ id: true }).safeParse(call.input)
 
@@ -3404,6 +3466,8 @@ export class BotAgent extends Agent<Env> {
         SKILL_SAVE,
         USER_MEMORY_WRITE,
         ROUTINE_PROPOSE,
+        // A routine's own run may say it failed, with why.
+        ...(this.routineOfThread(threadId) === null ? [] : [ROUTINE_REPORT_FAILURE]),
         FILE_CREATE,
         RENDER_HTML,
         ...(karta ? KARTA_TOOLS : []),

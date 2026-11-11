@@ -1,6 +1,6 @@
 import { SaveRoutineInput } from "@kriyabot/protocol/routines"
 import { cn } from "cn"
-import { History, Loader2, MessageCircleQuestion } from "lucide-react"
+import { Gauge, History, Loader2, MessageCircleQuestion } from "lucide-react"
 
 import { RoutinePreview } from "@/entities/routine"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -143,6 +143,23 @@ export function RoutineForm({
                 >
                   <History aria-hidden="true" />
                   {field.state.value === "run" ? "Missed runs: run late" : "Missed runs: skip"}
+                </Button>
+              )}
+            </form.Field>
+            <form.Field name="onLimit">
+              {(field) => (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-pressed={field.state.value === "skip"}
+                  title="A run stopped by the engine's usage limit: run it again once the limit resets, or skip it"
+                  className={cn(PILL, field.state.value === "skip" && "bg-accent text-foreground")}
+                  onClick={() => field.handleChange(field.state.value === "skip" ? "wait" : "skip")}
+                >
+                  <Gauge aria-hidden="true" />
+                  {field.state.value === "skip"
+                    ? "Usage limit: skip the run"
+                    : "Usage limit: run after reset"}
                 </Button>
               )}
             </form.Field>

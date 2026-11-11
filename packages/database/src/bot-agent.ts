@@ -193,6 +193,8 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     at INTEGER NOT NULL,
     PRIMARY KEY (turn_id, path)
   )`,
+  // A routine run that hits the usage limit: 'wait' runs it again after the reset, 'skip' does not.
+  `ALTER TABLE routines ADD COLUMN on_limit TEXT NOT NULL DEFAULT 'wait'`,
 ]
 
 export const ThreadRow = z.object({
@@ -297,6 +299,7 @@ export const RoutineRow = z.object({
   failures: z.int().default(0),
   paused_reason: z.string().nullable().default(null),
   missed: z.enum(["skip", "run"]).default("skip"),
+  on_limit: z.enum(["wait", "skip"]).default("wait"),
 })
 
 export type RoutineRow = z.infer<typeof RoutineRow>
