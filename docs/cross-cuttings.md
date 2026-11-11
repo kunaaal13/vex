@@ -63,16 +63,11 @@ Ideas from `nightly-labs/openbot`, an Electron app that drives the same vendor C
 
 ## Installed app feel (2026-11-11)
 
-Touch feel, scrolling, the phone tab bar, safe areas and the icon badge are done (`docs/architecture.md`, Installable app). Left:
+Touch feel, scrolling, the phone tab bar, safe areas, the icon badge, screen transitions, haptics, the offline page, launch screens and the folded phone top bar are done (`docs/architecture.md`, Installable app and Installed app feel). Left:
 
-52. **Screen transitions.** View Transitions on route changes: slide in when opening a chat or room, slide back on return, crossfade between tabs; off under reduced motion. Where: router `defaultViewTransition`, `app/layout`.
 53. **Edge swipe back.** The installed iOS app has no back button: a swipe from the left edge goes back, with the page following the finger. Where: `app/layout`, a shared gesture hook.
 54. **Swipe and long-press actions.** Swipe an Inbox row for snooze or done; long-press a chat for rename and delete; long-press a message to copy or quote. Where: `pages/inbox`, `pages/chat`.
 55. **Pull to refresh.** The page bounce is off, so lists get their own pull to refresh (Inbox, chats list). Where: shared hook, `pages/inbox`.
-56. **Haptics.** A short vibration on Allow, Deny and send (`navigator.vibrate`, Android; iOS web has none). Where: `entities/timeline`, composer.
-57. **Instant start and offline.** The service worker caches the app shell and static assets; the app starts on a skeleton instead of a blank screen and shows an offline screen with retry. Where: `public/sw.js`, root route.
-58. **iOS launch splash.** `apple-touch-startup-image` per device size, drawn from the Sidekick on the app background. Where: `public`, root head.
-59. **Installed-only polish.** In standalone mode, hide browser-only bits (Install app is already hidden) and fold the phone's top bar into each page's own header. Where: `app/layout`.
 
 ## Local-dev caveats (not code)
 

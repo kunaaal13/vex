@@ -61,6 +61,7 @@ import { Composer } from "@/shared/ui/composer"
 import { Delayed } from "@/shared/ui/delayed"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
+import { SidebarTrigger } from "@/shared/ui/sidebar"
 import { TagsContext, tagMap } from "@/shared/ui/tag"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
@@ -676,7 +677,8 @@ function Conversation({
             Drop files to attach them
           </div>
         ) : null}
-        <header className="flex h-(--app-header-height) shrink-0 items-center gap-1 px-3">
+        <header className="flex h-(--app-header-height) shrink-0 items-center gap-1 px-3 max-md:pl-1.5">
+          <SidebarTrigger className="md:hidden" />
           <nav aria-label="Chat" className="flex min-w-0 flex-1 items-center gap-1">
             <Link
               to="/bots/$botId/settings"

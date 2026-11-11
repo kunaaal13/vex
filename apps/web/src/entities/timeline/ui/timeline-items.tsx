@@ -25,6 +25,7 @@ import { memo, type SyntheticEvent, useRef, useState } from "react"
 
 import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { useNow } from "@/shared/hooks/use-now"
+import { haptic } from "@/shared/lib/haptics"
 import { occurrenceKeys } from "@/shared/lib/occurrence-keys"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
@@ -230,21 +231,26 @@ function ToolApprovalCard({
       <KartaCardPreview action={card.action} input={card.input} settled={!open} />
     )
 
+  const decide = (decision: AnswerInput["decision"]) => {
+    haptic()
+    onAnswer({ cardId: card.id, decision })
+  }
+
   const choices = [
     {
       label: "Allow once",
       variant: suggestAlways ? ("outline" as const) : ("default" as const),
-      run: () => onAnswer({ cardId: card.id, decision: "allow" }),
+      run: () => decide("allow"),
     },
     {
       label: "Always allow",
       variant: suggestAlways ? ("default" as const) : ("outline" as const),
-      run: () => onAnswer({ cardId: card.id, decision: "always" }),
+      run: () => decide("always"),
     },
     {
       label: "Deny",
       variant: "ghost" as const,
-      run: () => onAnswer({ cardId: card.id, decision: "deny" }),
+      run: () => decide("deny"),
     },
     ...(onStop
       ? [
@@ -252,7 +258,7 @@ function ToolApprovalCard({
             label: "Deny and stop",
             variant: "ghost" as const,
             run: () => {
-              onAnswer({ cardId: card.id, decision: "deny" })
+              decide("deny")
               onStop()
             },
           },

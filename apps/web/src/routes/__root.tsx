@@ -11,6 +11,7 @@ import {
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
 import type { ReactNode } from "react"
 
+import { LAUNCH_SPLASH_LINKS } from "@/shared/lib/launch-splash"
 import { THEME_BOOT_SCRIPT } from "@/shared/lib/theme"
 import { TooltipProvider } from "@/shared/ui/tooltip"
 
@@ -46,7 +47,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       // The Sidekick mark (shared/ui/brand-mark.tsx) as a static file, for the browser tab.
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
       { rel: "manifest", href: "/manifest.webmanifest" },
+      // The dark set; `applyTheme` swaps in the light manifest and touch icon for a light theme.
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+      ...LAUNCH_SPLASH_LINKS,
     ],
   }),
   shellComponent: RootDocument,

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#101010" media="(prefers-color-scheme: dark)" />
+    <title>Kriya</title>
+    <!-- The service worker's answer to a page load with no connection. Self-contained: no network. -->
+    <style>
+      :root {
+        color-scheme: light dark;
+        --background: #ffffff;
+        --foreground: #171717;
+        --muted: #6b6b6b;
+        --border: #e5e5e5;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --background: #101010;
+          --foreground: #ededed;
+          --muted: #a0a0a0;
+          --border: #2a2a2a;
+        }
+      }
+
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        padding: 32px 16px;
+        box-sizing: border-box;
+        background: var(--background);
+        color: var(--foreground);
+        font:
+          15px/1.5 system-ui,
+          -apple-system,
+          sans-serif;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      main {
+        display: grid;
+        justify-items: center;
+        gap: 12px;
+        max-width: 22rem;
+        text-align: center;
+      }
+
+      h1 {
+        margin: 8px 0 0;
+        font-size: 22px;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+      }
+
+      p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 14px;
+      }
+
+      button {
+        margin-top: 8px;
+        padding: 8px 16px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-size: 14px;
+        cursor: pointer;
+      }
+
+      button:active {
+        transform: scale(0.97);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg width="64" height="64" viewBox="0 0 256 256" aria-hidden="true">
+        <defs>
+          <linearGradient
+            id="sidekick"
+            gradientUnits="userSpaceOnUse"
+            x1="38.4"
+            y1="256"
+            x2="192"
+            y2="0"
+          >
+            <stop stop-color="#c74614" />
+            <stop offset="0.5" stop-color="#f2612d" />
+            <stop offset="1" stop-color="#f58056" />
+          </linearGradient>
+        </defs>
+        <path
+          fill="url(#sidekick)"
+          fill-rule="evenodd"
+          d="M48 98C40 66 54 34 78 30C100 26 114 44 116 62C126 36 152 24 174 34C196 44 202 68 198 94L218 78C232 68 244 86 232 102L204 134C202 156 194 172 182 184L194 204.78C202 218 184 226 172 216L152 196H106L88 216C78 228 58 218 66 204L76 184C56 170 44 150 44 128C26 132 14 118 18 102C22 90 36 90 48 98ZM92 98A16 16 0 1 0 92 130A16 16 0 1 0 92 98ZM152 94A16 16 0 1 0 152 126A16 16 0 1 0 152 94Z"
+        />
+      </svg>
+      <h1>You're offline</h1>
+      <p>
+        Kriya needs a connection to reach your bots. It opens again on its own once you're back
+        online.
+      </p>
+      <button type="button" onclick="location.reload()">Try again</button>
+    </main>
+    <script>
+      addEventListener("online", () => location.reload())
+    </script>
+  </body>
+</html>

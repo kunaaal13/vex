@@ -627,3 +627,68 @@ input:-webkit-autofill:focus {
     font-size: 16px !important;
   }
 }
+
+/*
+ * Screen transitions on phones (`@/shared/lib/screen-transition`): a pushed screen slides in from
+ * the right over the dimmed list, back slides it away, tabs crossfade. The tab bar stays put.
+ */
+@keyframes screen-push-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes screen-push-out {
+  to {
+    transform: translateX(-28%);
+    filter: brightness(0.85);
+  }
+}
+
+@keyframes screen-pop-in {
+  from {
+    transform: translateX(-28%);
+    filter: brightness(0.85);
+  }
+}
+
+@keyframes screen-pop-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+::view-transition-old(tab-bar),
+::view-transition-new(tab-bar) {
+  animation-duration: 160ms;
+}
+
+html:active-view-transition-type(forward) {
+  &::view-transition-old(root) {
+    animation: screen-push-out 320ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+
+  &::view-transition-new(root) {
+    animation: screen-push-in 320ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    box-shadow: -8px 0 24px rgb(0 0 0 / 0.12);
+  }
+}
+
+html:active-view-transition-type(back) {
+  &::view-transition-old(root) {
+    z-index: 1;
+    animation: screen-pop-out 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    box-shadow: -8px 0 24px rgb(0 0 0 / 0.12);
+  }
+
+  &::view-transition-new(root) {
+    animation: screen-pop-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+}
+
+html:active-view-transition-type(tab) {
+  &::view-transition-old(root),
+  &::view-transition-new(root) {
+    animation-duration: 160ms;
+  }
+}

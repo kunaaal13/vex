@@ -2,6 +2,8 @@ import { QueryCache, QueryClient } from "@tanstack/react-query"
 import { createRouter as createTanStackRouter, isRedirect } from "@tanstack/react-router"
 import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query"
 
+import { viewTransitionTypes } from "@/shared/lib/screen-transition"
+
 import { routeTree } from "./routeTree.gen"
 
 /** Creates a request-local cache on the server and a navigation-stable cache in the browser. */
@@ -29,6 +31,8 @@ export function getRouter() {
     scrollRestoration: true,
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
+    // Phones slide screens in and out like an app (`screen-transition.ts`, `index.css`).
+    defaultViewTransition: { types: viewTransitionTypes },
   })
 
   setupRouterSsrQueryIntegration({ router, queryClient })

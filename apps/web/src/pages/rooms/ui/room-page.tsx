@@ -30,6 +30,7 @@ import {
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
 import { RoomAvatar } from "@/shared/ui/room-avatar"
+import { SidebarTrigger } from "@/shared/ui/sidebar"
 import type { Tag } from "@/shared/ui/tag"
 
 import { LiveTurn } from "./live-turn"
@@ -156,7 +157,8 @@ function RoomChat({
           Drop files to attach them
         </div>
       ) : null}
-      <header className="flex h-(--app-header-height) shrink-0 items-center gap-3 border-b border-app-surface-divider px-4">
+      <header className="flex h-(--app-header-height) shrink-0 items-center gap-3 border-b border-app-surface-divider px-4 max-md:gap-2 max-md:pl-1.5">
+        <SidebarTrigger className="md:hidden" />
         <RoomAvatar avatars={members.map((bot) => bot.avatar)} size={36} />
         <div className="grid min-w-0 flex-1">
           <h1 className="truncate text-md font-semibold">{room.name}</h1>

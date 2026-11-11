@@ -5,6 +5,7 @@ import { cn } from "cn"
 import { ExternalLink, GraduationCap, MousePointerClick } from "lucide-react"
 import { useState } from "react"
 
+import { haptic } from "@/shared/lib/haptics"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 
@@ -94,14 +95,20 @@ export function HandoffCardView({
             <Button
               size="sm"
               variant="outline"
-              onClick={() => onAnswer({ cardId: card.id, decision: "allow" })}
+              onClick={() => {
+                haptic()
+                onAnswer({ cardId: card.id, decision: "allow" })
+              }}
             >
               I'm done
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => onAnswer({ cardId: card.id, decision: "deny" })}
+              onClick={() => {
+                haptic()
+                onAnswer({ cardId: card.id, decision: "deny" })
+              }}
             >
               I couldn't do it
             </Button>

@@ -3,10 +3,8 @@ import { cn } from "cn"
 import { CalendarClock, Inbox, Settings, UsersRound } from "lucide-react"
 import type { ReactNode } from "react"
 
+import { TAB_PAGES } from "@/shared/lib/screen-transition"
 import { useSidebar } from "@/shared/ui/sidebar"
-
-/** Top-level pages show the tab bar; a chat, a room or a settings page takes the whole screen. */
-const TAB_PAGES = new Set(["/", "/inbox", "/routines", "/settings", "/bots/gallery"])
 
 const TAB =
   "relative grid min-w-0 flex-1 justify-items-center gap-0.5 pt-1.5 text-2xs font-medium text-muted-foreground transition-[color,transform] duration-100 active:scale-[0.94] [&_svg]:size-5.5"
@@ -16,6 +14,7 @@ const TAB =
  * (the bot list, in the sidebar sheet), Routines and Settings. Sits above the home bar.
  */
 export function MobileTabBar({ needsYou }: { needsYou: number }) {
+  // Top-level pages show the tab bar; a chat, a room or a settings page takes the whole screen.
   const pathname = useLocation({ select: (location) => location.pathname })
   const { setOpenMobile } = useSidebar()
 
@@ -24,7 +23,7 @@ export function MobileTabBar({ needsYou }: { needsYou: number }) {
   return (
     <nav
       aria-label="Main"
-      className="flex shrink-0 border-t border-app-surface-divider bg-app-content/95 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur md:hidden"
+      className="flex shrink-0 border-t border-app-surface-divider bg-app-content/95 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur [view-transition-name:tab-bar] md:hidden"
     >
       <TabLink to="/inbox" label="Inbox" icon={<Inbox aria-hidden="true" />} badge={needsYou} />
       <button type="button" className={TAB} onClick={() => setOpenMobile(true)}>

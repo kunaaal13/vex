@@ -9,6 +9,7 @@ import { type ClipboardEvent, type ReactNode, useLayoutEffect, useRef, useState 
 import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { useLatest } from "@/shared/hooks/use-latest"
 import { useVoiceRecorder } from "@/shared/hooks/use-voice-recorder"
+import { haptic } from "@/shared/lib/haptics"
 import type { VoiceState } from "@/shared/lib/voice-recorder"
 
 import { Button } from "./button"
@@ -250,7 +251,10 @@ export function Composer({
         aria-label={sendLabel}
         title={sendLabel}
         disabled={!canSend}
-        onClick={onSubmit}
+        onClick={() => {
+          haptic()
+          onSubmit()
+        }}
       >
         <ArrowUp aria-hidden="true" />
       </Button>

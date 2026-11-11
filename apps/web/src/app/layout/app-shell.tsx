@@ -30,6 +30,7 @@ import { useAppBadge } from "@/shared/hooks/use-app-badge"
 import { useAppViewport } from "@/shared/hooks/use-app-viewport"
 import { useNow } from "@/shared/hooks/use-now"
 import { useStoredState } from "@/shared/hooks/use-stored-state"
+import { TAB_PAGES } from "@/shared/lib/screen-transition"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { BrandMark } from "@/shared/ui/brand-mark"
@@ -176,6 +177,9 @@ export function AppShell({ user }: { user: SessionUser }) {
   const inSettings = useLocation({
     select: (location) => location.pathname.startsWith("/settings"),
   })
+  // Phones: a chat or a room has the sidebar button in its own header, and top-level pages have
+  // the tab bar, so neither needs the shell's top bar.
+  const ownBar = useLocation({ select: (location) => hasOwnPhoneBar(location.pathname) })
 
   const [paletteOpen, setPaletteOpen] = useState(false)
 
@@ -483,9 +487,11 @@ export function AppShell({ user }: { user: SessionUser }) {
       </Sidebar>
 
       <SidebarInset className="min-h-0 overflow-hidden bg-app-content">
-        <div className="flex h-11 items-center border-b border-app-surface-divider px-2 md:hidden">
-          <SidebarTrigger />
-        </div>
+        {ownBar ? null : (
+          <div className="flex h-11 items-center border-b border-app-surface-divider px-2 md:hidden">
+            <SidebarTrigger />
+          </div>
+        )}
         {state.error ? (
           <p className="border-b border-app-surface-divider bg-secondary px-4 py-2 text-xs break-all text-muted-foreground">
             {state.error}
@@ -498,6 +504,16 @@ export function AppShell({ user }: { user: SessionUser }) {
       </SidebarInset>
       <CommandPalette userId={user.id} open={paletteOpen} onOpenChange={setPaletteOpen} />
     </SidebarProvider>
+  )
+}
+
+/** Pages that need no shell top bar on phones: tab pages, a bot's chat and a room. */
+function hasOwnPhoneBar(pathname: string): boolean {
+  if (TAB_PAGES.has(pathname)) return true
+
+  return (
+    /^\/bots\/[^/]+$/.test(pathname) ||
+    (/^\/rooms\/[^/]+$/.test(pathname) && pathname !== "/rooms/new")
   )
 }
 
