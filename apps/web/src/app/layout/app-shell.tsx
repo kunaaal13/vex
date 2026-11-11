@@ -1,3 +1,4 @@
+import { cardNeedsUser } from "@kriyabot/chat/desk"
 import { type BotStatus, botStatus, needsYouCount } from "@kriyabot/chat/inbox"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { Room } from "@kriyabot/protocol/rooms"
@@ -25,6 +26,7 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import type { SessionUser } from "@/shared/auth/session.functions"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useNow } from "@/shared/hooks/use-now"
 import { useStoredState } from "@/shared/hooks/use-stored-state"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
@@ -133,6 +135,7 @@ export function AppShell({ user }: { user: SessionUser }) {
   const botList = useQuery(hubQueries.bots(user.id))
   const roomList = useQuery(hubQueries.rooms(user.id))
   const inbox = useQuery(hubQueries.inbox(user.id))
+  const desk = useQuery(hubQueries.desk(user.id))
 
   const deleteBot = useActionMutation({
     mutationFn: actions.deleteBot,
@@ -169,7 +172,9 @@ export function AppShell({ user }: { user: SessionUser }) {
 
   const [paletteOpen, setPaletteOpen] = useState(false)
 
-  const needsYou = needsYouCount(state.inbox)
+  const now = useNow(60_000)
+  const asks = (desk.data ?? []).filter((card) => cardNeedsUser(card, now)).length
+  const needsYou = needsYouCount(state.inbox) + asks
 
   const [collapsed, setCollapsed] = useStoredState(SIDEBAR_KEY, SidebarCollapsed, false)
 

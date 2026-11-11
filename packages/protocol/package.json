@@ -18,7 +18,8 @@
     "./runner": "./src/runner.ts",
     "./rooms": "./src/rooms.ts",
     "./inbox": "./src/inbox.ts",
-    "./commitments": "./src/commitments.ts"
+    "./commitments": "./src/commitments.ts",
+    "./desk": "./src/desk.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

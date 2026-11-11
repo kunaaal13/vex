@@ -84,6 +84,24 @@ export function testNotice(id: string = crypto.randomUUID()): PushNotice {
   }
 }
 
+/**
+ * A bot put a card with actions on the Desk: it offers to do something and waits for a tap.
+ * Cards without actions push nothing; the bot's reply notice already covers them.
+ */
+export function deskNotice(
+  bot: { name: string },
+  card: { id: string; title: string; why: string },
+): PushNotice {
+  return {
+    eventId: `desk:${card.id}`,
+    kind: "needs-you",
+    title: clip(`${bot.name} · ${card.title}`, 300),
+    body: clip(card.why, 160),
+    url: "/inbox?filter=needs",
+    tag: `desk-${card.id}`,
+  }
+}
+
 /** Why a commitment notice was sent; the pre-send recheck asks whether that is still true. */
 export type CommitmentNoticeReason = "needs-you" | "resolved"
 

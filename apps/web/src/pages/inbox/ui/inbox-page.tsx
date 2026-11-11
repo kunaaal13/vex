@@ -1,3 +1,4 @@
+import { cardNeedsUser, isShowing } from "@kriyabot/chat/desk"
 import { groupInbox } from "@kriyabot/chat/inbox"
 import { snoozePresets } from "@kriyabot/chat/inbox-lifecycle"
 import type { InboxAction, InboxEntry, InboxKind } from "@kriyabot/protocol/inbox"
@@ -39,6 +40,7 @@ import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-co
 import { wakeTime } from "../model/inbox-actions"
 import { useInboxActions } from "../model/use-inbox-actions"
 import { Commitments } from "./commitments/commitments"
+import { DeskCards } from "./desk/desk-cards"
 
 const inboxRoute = getRouteApi("/_authed/inbox")
 
@@ -92,6 +94,7 @@ function ago(at: number, now: number): string {
 export function InboxPage() {
   const { userId } = useHubActions()
   const inbox = useQuery(hubQueries.inbox(userId))
+  const desk = useQuery(hubQueries.desk(userId))
   const commitments = useCommitments()
   const { filter } = inboxRoute.useSearch()
   const navigate = inboxRoute.useNavigate()
@@ -104,13 +107,21 @@ export function InboxPage() {
   const count = (which: Filter) => {
     const open = (commitments.data ?? []).filter((item) => item.status === "open")
 
+    const cards = desk.data ?? []
+
     if (which === "commitments") return open.length
 
     const chats = items.filter((item) => FILTER_KINDS[which].includes(item.kind)).length
 
-    if (which === "all") return chats + open.length
+    if (which === "all") {
+      return chats + open.length + cards.filter((card) => isShowing(card, now)).length
+    }
 
-    if (which === "needs") return chats + open.filter(needsUser).length
+    if (which === "needs") {
+      const asks = cards.filter((card) => cardNeedsUser(card, now)).length
+
+      return chats + open.filter(needsUser).length + asks
+    }
 
     return chats
   }
@@ -149,6 +160,9 @@ export function InboxPage() {
           </SegmentedControl>
         </header>
         <KartaWelcome />
+        {filter === "all" || filter === "needs" ? (
+          <DeskCards now={now} needsOnly={filter === "needs"} />
+        ) : null}
         {filter === "all" || filter === "commitments" || filter === "needs" ? (
           <Commitments view={filter} />
         ) : null}

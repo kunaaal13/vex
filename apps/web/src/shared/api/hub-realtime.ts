@@ -1,4 +1,5 @@
 import { CommitmentsMessage } from "@kriyabot/protocol/commitments"
+import { DeskMessage } from "@kriyabot/protocol/desk"
 import { SetupChangedMessage } from "@kriyabot/protocol/hub-socket"
 import { InboxMessage } from "@kriyabot/protocol/inbox"
 import type { QueryClient } from "@tanstack/react-query"
@@ -26,6 +27,17 @@ export function reconcileHubMessage(queryClient: QueryClient, userId: string, da
     void queryClient.cancelQueries({ queryKey })
     queryClient.setQueryData(queryKey, commitments.data.items)
     void queryClient.invalidateQueries({ queryKey: hubKeys.resource(userId, "commitmentHistory") })
+
+    return
+  }
+
+  const desk = DeskMessage.safeParse(data)
+
+  if (desk.success) {
+    const queryKey = hubKeys.resource(userId, "desk")
+
+    void queryClient.cancelQueries({ queryKey })
+    queryClient.setQueryData(queryKey, desk.data.cards)
 
     return
   }

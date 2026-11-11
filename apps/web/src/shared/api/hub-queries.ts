@@ -4,6 +4,7 @@ import { readApiKeys } from "./api-keys.functions"
 import { readBots } from "./bots.functions"
 import { readBrowserSites } from "./browser-sites.functions"
 import { readCommitmentHistory, readCommitments } from "./commitments.functions"
+import { readDesk } from "./desk.functions"
 import { hubKeys } from "./hub-keys"
 import { readInbox } from "./inbox.functions"
 import { readMcpDirectory, readMcpServers } from "./mcp-servers.functions"
@@ -72,6 +73,11 @@ export const hubQueries = {
     queryOptions({
       queryKey: hubKeys.resource(userId, "skills"),
       queryFn: ({ signal }) => readSkills({ data: { userId }, signal }),
+    }),
+  desk: (userId: string) =>
+    queryOptions({
+      queryKey: hubKeys.resource(userId, "desk"),
+      queryFn: ({ signal }) => readDesk({ data: { userId }, signal }),
     }),
   browserSites: (userId: string) =>
     queryOptions({

@@ -152,6 +152,17 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `CREATE TABLE bot_browser_sites (
     bot_id INTEGER NOT NULL, site TEXT NOT NULL, PRIMARY KEY (bot_id, site)
   )`,
+  // Desk cards: findings bots post with desk_post (@kriyabot/desk). `sources` and `actions` are
+  // JSON arrays; `id` is derived from the posting tool call, so a resent call adds nothing.
+  `CREATE TABLE desk_cards (
+    id TEXT PRIMARY KEY, bot_id INTEGER NOT NULL, thread_id INTEGER NOT NULL,
+    turn_id INTEGER NOT NULL, title TEXT NOT NULL, why TEXT NOT NULL, found TEXT NOT NULL,
+    sources TEXT NOT NULL, actions TEXT NOT NULL, status TEXT NOT NULL,
+    snooze_until INTEGER, created_at INTEGER NOT NULL, closed_at INTEGER,
+    acted_action_id TEXT, acted_turn_id INTEGER
+  )`,
+  `CREATE INDEX desk_by_status ON desk_cards(status, created_at)`,
+  `CREATE INDEX desk_by_bot ON desk_cards(bot_id, created_at)`,
 ]
 
 export const BotRow = z.object({
@@ -249,6 +260,27 @@ export const BrowserSiteRow = z.object({
 })
 
 export type BrowserSiteRow = z.infer<typeof BrowserSiteRow>
+
+/** One row of `desk_cards`; `sources` and `actions` are JSON arrays. */
+export const DeskCardRow = z.object({
+  id: z.string(),
+  bot_id: z.int(),
+  thread_id: z.int(),
+  turn_id: z.int(),
+  title: z.string(),
+  why: z.string(),
+  found: z.string(),
+  sources: z.string(),
+  actions: z.string(),
+  status: z.string(),
+  snooze_until: z.int().nullable(),
+  created_at: z.int(),
+  closed_at: z.int().nullable(),
+  acted_action_id: z.string().nullable(),
+  acted_turn_id: z.int().nullable(),
+})
+
+export type DeskCardRow = z.infer<typeof DeskCardRow>
 
 export const SkillRow = z.object({
   id: z.int(),

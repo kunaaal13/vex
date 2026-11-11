@@ -9,6 +9,19 @@ import {
   pickSites,
   tidyProfile,
 } from "@kriyabot/browser/browser-profile"
+import { deskRunText } from "@kriyabot/chat/desk"
+import {
+  deleteBotDeskCards,
+  dismissDeskCard,
+  getDeskCard,
+  listDeskCards,
+  markActed,
+  nextSnoozeEnd,
+  postDeskCard,
+  reopenDeskCard,
+  setActedTurn,
+  snoozeDeskCard,
+} from "@kriyabot/chat/desk-store"
 import {
   applyInboxStates,
   endedWork,
@@ -69,6 +82,7 @@ import {
 import {
   commitmentNotice,
   commitmentNoticeReason,
+  deskNotice,
   PushNotice,
   testNotice,
 } from "@kriyabot/notify/push-messages"
@@ -82,6 +96,13 @@ import {
   type CommitmentEvent,
   type CommitmentsMessage,
 } from "@kriyabot/protocol/commitments"
+import {
+  ActOnDeskCardInput,
+  BotDeskPostInput,
+  type DeskCard,
+  type DeskMessage,
+  UpdateDeskCardInput,
+} from "@kriyabot/protocol/desk"
 import { BotId, type Person } from "@kriyabot/protocol/hub-socket"
 import {
   SetPersonLimitInput,
@@ -1410,6 +1431,8 @@ export class UserHub extends Agent<Env> {
     this.sql`DELETE FROM room_members WHERE bot_id = ${botId}`
     this.sql`DELETE FROM inbox_threads WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bots WHERE id = ${botId}`
+    deleteBotDeskCards(this.ctx.storage, botId)
+    this.broadcastDesk()
   }
 
   // ── Templates ─────────────────────────────────────────────────────────
@@ -1687,6 +1710,115 @@ export class UserHub extends Agent<Env> {
     this.kickNotifications()
 
     return JSON.stringify(snapshot)
+  }
+
+  // ── Desk ──────────────────────────────────────────────────────────────
+
+  /** Every open or snoozed Desk card, then the newest closed ones. */
+  @callable()
+  desk(): DeskCard[] {
+    return listDeskCards(this.ctx.storage)
+  }
+
+  /**
+   * DO RPC from a BotAgent's `desk_post` (after its rules): stores the card, pushes it when it
+   * offers actions, and tells every page. Returns the tool's output for the model.
+   */
+  async botDeskPost(input: BotDeskPostInput): Promise<{ ok: boolean; output: string }> {
+    const post = BotDeskPostInput.parse(input)
+    const bot = this.listBots().find((candidate) => candidate.id === post.botId)
+
+    if (!bot) return { ok: false, output: "This bot no longer exists." }
+
+    const result = postDeskCard(this.ctx.storage, post, Date.now())
+
+    if (result.status === "capped") {
+      return {
+        ok: false,
+        output:
+          "You have posted the most cards allowed for today. Keep only what matters most: say it in your reply instead.",
+      }
+    }
+
+    if (result.status === "posted") {
+      if (result.card.actions.length > 0) {
+        this.queueNotice(deskNotice(bot, result.card))
+        this.kickNotifications()
+      }
+
+      this.broadcastDesk()
+    }
+
+    return { ok: true, output: `Posted "${result.card.title}" to the user's Desk (their Inbox).` }
+  }
+
+  /**
+   * The user tapped a card's action: closes the card once, then starts the action as a turn in
+   * the card's chat, allowing the action's tool once there. Reopens the card if the bot fails.
+   */
+  @callable()
+  async actOnDeskCard(
+    input: ActOnDeskCardInput,
+  ): Promise<{ botId: number; threadId: number; turnId: number | null }> {
+    const { cardId, actionId } = ActOnDeskCardInput.parse(input)
+    const card = getDeskCard(this.ctx.storage, cardId)
+    const action = card?.actions.find((candidate) => candidate.id === actionId)
+
+    if (!card || !action) throw new Error("This card or action no longer exists.")
+
+    if (!markActed(this.ctx.storage, cardId, actionId, Date.now())) {
+      throw new Error("This card was already handled.")
+    }
+
+    this.broadcastDesk()
+
+    try {
+      const bot = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, card.botId))
+
+      const { turnId } = await bot.deskRun({
+        threadId: card.threadId,
+        text: deskRunText(card, action),
+        clientId: `desk-${crypto.randomUUID()}`,
+        tool: action.tool ?? null,
+      })
+
+      if (turnId !== null) setActedTurn(this.ctx.storage, cardId, turnId)
+
+      this.broadcastDesk()
+
+      return { botId: card.botId, threadId: card.threadId, turnId }
+    } catch (cause) {
+      reopenDeskCard(this.ctx.storage, cardId)
+      this.broadcastDesk()
+
+      throw cause
+    }
+  }
+
+  /** Dismisses a card, or snoozes it (the hub wakes at the snooze's end to show it again). */
+  @callable()
+  async updateDeskCard(input: UpdateDeskCardInput): Promise<void> {
+    const update = UpdateDeskCardInput.parse(input)
+
+    if (update.type === "dismiss") dismissDeskCard(this.ctx.storage, update.cardId, Date.now())
+    else snoozeDeskCard(this.ctx.storage, update.cardId, update.until)
+
+    const wakeAt = nextSnoozeEnd(this.ctx.storage, Date.now())
+
+    if (wakeAt !== null) await this.schedule(new Date(wakeAt), "wakeDesk")
+
+    this.broadcastDesk()
+  }
+
+  /** Scheduled at a snooze's end: pages show the card again. */
+  wakeDesk(): void {
+    this.broadcastDesk()
+  }
+
+  private broadcastDesk(): void {
+    const message: DeskMessage = { type: "desk", cards: listDeskCards(this.ctx.storage) }
+
+    this.broadcast(JSON.stringify(message))
   }
 
   private broadcastCommitments(): void {

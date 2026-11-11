@@ -27,6 +27,7 @@ import {
   transcriptForCli,
   withChangedInstructions,
 } from "@kriyabot/chat/context"
+import { DESK_POST, parseDeskPost } from "@kriyabot/chat/desk-tools"
 import {
   appendEvent,
   cardById,
@@ -118,6 +119,7 @@ import {
   type ToolCallDetail,
   ToolCallInput,
 } from "@kriyabot/protocol/bot-socket"
+import { DeskRunInput } from "@kriyabot/protocol/desk"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import type { CardDecision, EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
 import { MAX_MESSAGE_LENGTH } from "@kriyabot/protocol/event-log"
@@ -392,6 +394,8 @@ interface TurnTools {
   lastActivity: number
   /** Karta only: the [Setup] note added after the message being answered; empty for other bots. */
   setupNote: string
+  /** A Desk action's tool: allowed once this turn without a card (the user saw its draft). */
+  preApproved: string | null
 }
 
 /** The BotAgent end of a CLI turn, handed to the Sandbox over DO RPC. */
@@ -414,6 +418,9 @@ class CliBridge extends RpcTarget implements AcpBridge {
 
 /** One per bot (instance name = userId:botId): the event log, its projections, and turns. */
 export class BotAgent extends Agent<Env> {
+  /** Desk actions' tools waiting for their chat's next foreground turn (`deskRun`), by thread. */
+  private readonly deskAllows = new Map<number, string>()
+
   /** Approval cards a running turn is waiting on, by card id. Lost on restart; see `onStart`. */
   private readonly waiting = new Map<string, (decision: CardDecision) => void>()
 
@@ -1679,6 +1686,27 @@ export class BotAgent extends Agent<Env> {
     }
   }
 
+  /**
+   * DO RPC from the UserHub: the user tapped a Desk card's action. Posts its text in the card's
+   * chat as the user and lets the action's tool run once in the turn that answers it.
+   */
+  async deskRun(input: DeskRunInput): Promise<{ turnId: number | null }> {
+    const { threadId, text, clientId, tool } = DeskRunInput.parse(input)
+
+    if (tool) this.deskAllows.set(threadId, tool)
+
+    return this.send({ threadId, text, clientId, attachments: [] })
+  }
+
+  /** The Desk allowance waiting for this chat's next foreground turn, taken once. */
+  private takeDeskAllow(threadId: number): string | null {
+    const tool = this.deskAllows.get(threadId) ?? null
+
+    this.deskAllows.delete(threadId)
+
+    return tool
+  }
+
   /** The chat an MCP client talks in when it names none, made on first use. */
   private mcpThread(client: string): number {
     const title = `MCP · ${client}`.slice(0, 60)
@@ -2561,6 +2589,31 @@ export class BotAgent extends Agent<Env> {
       return { ok: !shaped.isError, output: shaped.text }
     }
 
+    if (def.name === DESK_POST.name) {
+      const card = parseDeskPost(call.input)
+
+      if ("error" in card) return { ok: false, output: card.error }
+
+      const unknown = card.actions.find((action) => action.tool && !turn.defs.has(action.tool))
+
+      if (unknown?.tool) {
+        return {
+          ok: false,
+          output: `No tool named ${unknown.tool} for the action "${unknown.label}". Name one of your tools, or leave tool out.`,
+        }
+      }
+
+      const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
+
+      return hub.botDeskPost({
+        botId: turn.botId,
+        threadId: turn.threadId,
+        turnId: turn.turnId,
+        callId: call.callId,
+        card,
+      })
+    }
+
     if (COMMITMENT_TOOLS.some((tool) => tool.name === def.name)) {
       const command = commitmentToolCommand(def.name, call.input)
       const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
@@ -2781,7 +2834,12 @@ export class BotAgent extends Agent<Env> {
 
     if (mode === "ask" && turn.declined.has(def.actionClass)) return finish(declined)
 
-    if (mode === "ask") {
+    // The user tapped this Desk action after seeing its draft: one call runs without a card.
+    const preApproved = mode === "ask" && turn.preApproved === def.name
+
+    if (preApproved) turn.preApproved = null
+
+    if (mode === "ask" && !preApproved) {
       const decision = await this.approve(turn, call, def)
 
       if (decision === "deny") {
@@ -3009,6 +3067,7 @@ export class BotAgent extends Agent<Env> {
       const tools = [
         ...BUILTIN_TOOLS,
         ...COMMITMENT_TOOLS,
+        DESK_POST,
         ...BROWSER_TOOLS,
         ...(skills.length > 0 ? [SKILL_READ] : []),
         SKILL_SAVE,
@@ -3059,6 +3118,7 @@ export class BotAgent extends Agent<Env> {
         cli: null,
         lastActivity: Date.now(),
         setupNote: setupNoteText,
+        preApproved: background ? null : this.takeDeskAllow(threadId),
       }
 
       this.running.set(turnId, turn)

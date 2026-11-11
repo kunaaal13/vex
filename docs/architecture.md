@@ -22,13 +22,13 @@ Worker `kriyabot`  (one deploy: TanStack Start + custom server entry)
 
 **Ownership.** Each piece of state has exactly one owner:
 
-| Owner          | Owns                                                                                                                                                                                                                       | Holds none of                                |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| D1             | identity, invites, roles, quotas, daily usage                                                                                                                                                                              | bot data                                     |
-| UserHub        | bots roster, engine profiles and accounts, encrypted API keys, MCP connections and tokens, tool catalog, shared memory, push subscriptions, commitments and their history, the notification outbox, saved browser sign-ins | chat history                                 |
-| BotAgent       | one bot's event log, projections, threads, rules, routines, memory, secrets                                                                                                                                                | MCP tokens, API keys                         |
-| Sandbox/runner | live CLI processes, files on disk, cached CLI logins                                                                                                                                                                       | durable truth: the DO is the source of truth |
-| R2             | blobs and encrypted snapshots, under `u/<userId>/…`                                                                                                                                                                        | anything queried                             |
+| Owner          | Owns                                                                                                                                                                                                                                   | Holds none of                                |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| D1             | identity, invites, roles, quotas, daily usage                                                                                                                                                                                          | bot data                                     |
+| UserHub        | bots roster, engine profiles and accounts, encrypted API keys, MCP connections and tokens, tool catalog, shared memory, push subscriptions, commitments and their history, Desk cards, the notification outbox, saved browser sign-ins | chat history                                 |
+| BotAgent       | one bot's event log, projections, threads, rules, routines, memory, secrets                                                                                                                                                            | MCP tokens, API keys                         |
+| Sandbox/runner | live CLI processes, files on disk, cached CLI logins                                                                                                                                                                                   | durable truth: the DO is the source of truth |
+| R2             | blobs and encrypted snapshots, under `u/<userId>/…`                                                                                                                                                                                    | anything queried                             |
 
 ## 2. Data-oriented core
 
@@ -103,6 +103,10 @@ CREATE TABLE push_subs (id INTEGER PRIMARY KEY, endpoint TEXT UNIQUE, keys TEXT)
 CREATE TABLE browser_sites (site TEXT PRIMARY KEY, ciphertext BLOB, iv BLOB, saved_by_bot INT,
   saved_at INT, refreshed_at INT);
 CREATE TABLE bot_browser_sites (bot_id INT, site TEXT, PRIMARY KEY(bot_id, site));
+-- Desk cards (§7 Desk): a bot's finding with why, sources (JSON) and actions (JSON).
+CREATE TABLE desk_cards (id TEXT PRIMARY KEY, bot_id INT, thread_id INT, turn_id INT, title TEXT,
+  why TEXT, found TEXT, sources TEXT, actions TEXT, status TEXT, snooze_until INT, created_at INT,
+  closed_at INT, acted_action_id TEXT, acted_turn_id INT);  -- indexes (status, created_at), (bot_id, created_at)
 -- Commitments: current snapshot + filter columns; history is snapshot-sourced (§7 Commitments).
 CREATE TABLE commitments (id TEXT PRIMARY KEY, bot_id INT, status TEXT, waiting_on TEXT,
   updated_at INT, snapshot TEXT);  -- indexes (status, updated_at), (bot_id, status, updated_at)
@@ -452,6 +456,16 @@ Work one bot hands another (`message_bot`, room turns) runs `watched`: every min
   - Snooze hides the chat until `snoozed_until`; a scheduled `wakeInbox` rebroadcasts then. A needs-you item newer than the snooze (an approval card opens, a limit, a routine pauses) wakes it early and clears the snooze. Pinning clears snooze and done; snoozing or done unpins.
   - `updateInboxThread` returns the state before; the page's Undo toast (5 s) hands it back to `restoreInboxThread`.
 - **Working grace (server side).** When a bot's push ends a chat's working item without it needing the user, the UserHub keeps showing that working item for `WORKING_GRACE_MS` (1.5 s) in place of the new reply, then rebroadcasts. A turn ending and the next starting within that window never flickers in any tab, and counts stay the same everywhere.
+
+### Desk
+
+Findings bots put in front of the user, as cards in Inbox (`@kriyabot/chat/desk*`; schemas in `@kriyabot/protocol/desk`). Source: Coworkers' Desk plan. Approvals, running work and replies stay Inbox rows; a card is what the bot found and what it offers to do.
+
+- **Posting:** the `desk_post` tool (rule key `desk`, allowed by default, also in background turns) takes a title, a "why now" line, short Markdown findings, up to 3 sources and up to 3 actions (`label`, `prompt`, optional `preview` draft and `tool`). The BotAgent checks that each action's `tool` is one of the turn's tools, then `UserHub.botDeskPost` stores the card in `desk_cards`. The id comes from the tool call (`deskCardId`), so a resent call adds nothing. At most `DESK_DAILY_CAP` (10) cards per bot in 24 hours; past it the tool says to keep only what matters. Every engine reaches it through the dispatcher or `/gw/mcp`.
+- **Showing:** the hub broadcasts `desk` (every open or snoozed card, then the newest 20 closed) on every change; `desk()` loads it. Inbox shows "From your bots" at the top of All and Needs you. A card with actions needs the user: it counts in Needs you and in the sidebar badge, and it pushes a `deskNotice` (needs-you). Cards without actions push nothing, since the bot's reply notice covers them.
+- **Acting:** a tap calls `actOnDeskCard`. `markActed` closes the card once, so two taps never run twice. Then `BotAgent.deskRun` posts `deskRunText` (the offer, the request and the draft) in the card's chat as the user, and the next foreground turn there gets `preApproved` = the action's tool. In `runTool`, one call of that tool skips its approval card (only where the rule says ask; a block still blocks). If the bot fails to start, the card opens again.
+- **Dismiss and snooze:** `updateDeskCard`; a snooze hides the card until `snooze_until` (Inbox snooze presets), and the hub schedules `wakeDesk` to rebroadcast then. Deleting a bot deletes its cards.
+- **Not yet:** feedback (useful / not useful) feeding back into prompts and memory, a fallback card from background replies that posted none, and suggesting "always allow" (cross-cuttings).
 
 ### Commitments (first slice)
 

@@ -17,6 +17,7 @@ export const HUB_RESOURCES = [
   "models",
   "modelFacts",
   "browserSites",
+  "desk",
 ] as const
 
 /** One account-level cache resource. */

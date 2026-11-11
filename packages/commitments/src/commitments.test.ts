@@ -22,8 +22,6 @@ import {
 import { commitmentToolCommand } from "./tools"
 
 /** The migrations from the real status/waiting_on columns on (incl. `commitment_commands`). */
-const COLUMN_MIGRATIONS = 10
-
 const cleanup: (() => void)[] = []
 
 const actor: CommitmentActor = { botId: 1, threadId: 2, turnId: 3, callId: "create" }
@@ -402,7 +400,12 @@ describe("commitment lifecycle", () => {
     const { storage, close } = sqliteStorage()
 
     cleanup.push(close)
-    applyMigrations(storage, USER_HUB_MIGRATIONS.slice(0, -COLUMN_MIGRATIONS))
+    // Every migration before the status column, wherever later migrations put it.
+    const before = USER_HUB_MIGRATIONS.findIndex((m) =>
+      m.includes("ALTER TABLE commitments ADD COLUMN status"),
+    )
+
+    applyMigrations(storage, USER_HUB_MIGRATIONS.slice(0, before))
     const snapshot = {
       id: "6f1c1f9e-4a8e-4bde-9c1d-0d2d3f4a5b6c",
       botId: 1,

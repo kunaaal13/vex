@@ -1,5 +1,6 @@
 import type { LoginPrompt } from "@kriyabot/engines/cli-login"
 import { type Commitment, type ChangeCommitmentInput } from "@kriyabot/protocol/commitments"
+import type { ActOnDeskCardInput, UpdateDeskCardInput } from "@kriyabot/protocol/desk"
 import type {
   ApiKeySummary,
   Bot,
@@ -83,6 +84,10 @@ export interface HubActions {
   unpublishTemplate: (templateId: string) => Promise<void>
   setBrowserSiteBots: (site: string, botIds: number[]) => Promise<void>
   forgetBrowserSite: (site: string) => Promise<void>
+  actOnDeskCard: (
+    input: ActOnDeskCardInput,
+  ) => Promise<{ botId: number; threadId: number; turnId: number | null }>
+  updateDeskCard: (input: UpdateDeskCardInput) => Promise<void>
 }
 
 /** What `HubProvider` shares: account identity, commands and cache reconciliation helpers. */
@@ -302,6 +307,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       deleteRunner: (runnerId) => call("deleteRunner", [{ runnerId }]),
       setBrowserSiteBots: (site, botIds) => call("setBrowserSiteBots", [{ site, botIds }]),
       forgetBrowserSite: (site) => call("forgetBrowserSite", [{ site }]),
+      actOnDeskCard: (input) => call("actOnDeskCard", [input]),
+      updateDeskCard: (input) => call("updateDeskCard", [input]),
       startEngineLogin: (engineId) => call("startEngineLogin", [{ engineId }]),
       engineLoginStatus: (engineId) => engineLogin("engineLoginStatus", [{ engineId }]),
       submitEngineLogin: (engineId, code) => engineLogin("submitEngineLogin", [{ engineId, code }]),
