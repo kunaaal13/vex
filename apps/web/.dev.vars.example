@@ -1,6 +1,8 @@
 # Copy to .dev.vars for local dev. Generate the secret with: openssl rand -base64 32
 BETTER_AUTH_SECRET=
 BETTER_AUTH_URL=http://localhost:3000
+# Optional: a dev tunnel's origin, so you can sign in from a phone (cloudflared tunnel --url http://localhost:3000).
+# BETTER_AUTH_EXTRA_ORIGINS=https://example.trycloudflare.com
 # 32 random bytes, base64. Seals every user secret; rotating it makes stored keys unreadable.
 MASTER_KEY=
 # Signs /gw/mcp turn tokens. Any long random string.

@@ -15,6 +15,11 @@ export interface AuthEnv {
   BETTER_AUTH_SECRET: string
   BETTER_AUTH_URL: string
   OWNER_EMAIL: string
+  /**
+   * More origins sign-in accepts, comma-separated: a dev tunnel for testing on a phone
+   * (`https://….trycloudflare.com`). Unset in production.
+   */
+  BETTER_AUTH_EXTRA_ORIGINS?: string
 }
 
 export type Auth = ReturnType<typeof createAuth>
@@ -47,6 +52,10 @@ function createAuth(env: AuthEnv) {
   return betterAuth({
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
+    trustedOrigins: (env.BETTER_AUTH_EXTRA_ORIGINS ?? "")
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean),
     database: drizzleAdapter(db, { provider: "sqlite", schema: authSchema }),
     emailAndPassword: { enabled: true },
     databaseHooks: {

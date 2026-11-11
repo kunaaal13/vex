@@ -8,6 +8,8 @@ import { defineConfig } from "vite"
 
 const config = defineConfig({
   resolve: { tsconfigPaths: true, dedupe: ["react", "react-dom"] },
+  // A Cloudflare quick tunnel serves the dev app over HTTPS, for testing the installed app on a phone.
+  server: { allowedHosts: [".trycloudflare.com"] },
   // Bundled up front: found mid-session, Vite re-bundles and the page loads two copies of React.
   optimizeDeps: {
     include: [
