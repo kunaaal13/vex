@@ -1,0 +1,499 @@
+import { prepareBotFile } from "@kriyabot/attachments/bot-files"
+import { pickHandoverFiles } from "@kriyabot/attachments/handover"
+import { prepareView } from "@kriyabot/attachments/html-view"
+import { formatBytes } from "@kriyabot/attachments/kinds"
+import { putAttachment } from "@kriyabot/attachments/store"
+import { botAgentName } from "@kriyabot/auth/access"
+import { isBrowserTool, isHandoffTool } from "@kriyabot/browser/browser-catalog"
+import { DESK_POST, parseDeskPost } from "@kriyabot/chat/desk-tools"
+import { rulesOf } from "@kriyabot/chat/event-store"
+import { readHistory, searchHistory } from "@kriyabot/chat/history-search"
+import {
+  COMMITMENT_REPORT,
+  COMMITMENT_TOOLS,
+  commitmentToolCommand,
+} from "@kriyabot/commitments/tools"
+import { EFFECT_OF_KIND, isGatewayToolCall, type PermissionAsk } from "@kriyabot/engines/acp-events"
+import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
+import { runKartaTool } from "@kriyabot/karta/run"
+import { isKartaTool } from "@kriyabot/karta/tools"
+import { CommitmentReport } from "@kriyabot/protocol/commitments"
+import { SaveRoutineInput } from "@kriyabot/protocol/routines"
+import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@kriyabot/routines/routine-tools"
+import { BLOCKED_OUTPUT, decide } from "@kriyabot/rules/decide"
+import { errorMessage } from "@kriyabot/shared/errors"
+import { hasKey, isArray, isString } from "@kriyabot/shared/guards"
+import { SKILL_WRITING_GUIDE } from "@kriyabot/skills/bundled-skills"
+import {
+  FILE_CREATE,
+  HISTORY_READ,
+  HISTORY_SEARCH,
+  RENDER_HTML,
+  SKILL_READ,
+  SKILL_SAVE,
+  USER_MEMORY_WRITE,
+} from "@kriyabot/tools/builtin-catalog"
+import { runBuiltin } from "@kriyabot/tools/builtin-tools"
+import { callFingerprint, isCycling, isRunaway } from "@kriyabot/tools/loop-guard"
+import { gatewayCallId, handleGatewayMessage } from "@kriyabot/tools/mcp-gateway"
+import { botAuthor } from "@kriyabot/tools/memory-history"
+import { redactSecrets } from "@kriyabot/tools/memory-rules"
+import { MEMORY_FILE_LIMIT } from "@kriyabot/tools/memory-store"
+import { getAgentByName } from "agents"
+
+import { chatFiles } from "./bots"
+import { runBrowserTool, runHandoff } from "./browser"
+import { approve } from "./cards"
+import { append } from "./events"
+import { loggedInput, readSkill } from "./helpers"
+import type { BotHost } from "./host"
+import { kartaDeps } from "./karta"
+import { saveRoutine } from "./routines"
+import type { TurnTools } from "./types"
+
+/** Tool calls: rules and cards, then running each built-in, MCP or gateway call. */
+
+/**
+ * One MCP JSON-RPC message from `/gw/mcp`, for a turn the caller's token names. The entry has
+ * verified the token; the turn must still be running here. Returns the JSON response, or null
+ * for a notification. DO RPC only.
+ */
+export async function gatewayRequest(
+  host: BotHost,
+  turnId: number,
+  body: string,
+): Promise<string | null> {
+  const turn = host.state.running.get(turnId)
+
+  if (!turn) {
+    return JSON.stringify({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: -32_000, message: "That turn is not running" },
+    })
+  }
+
+  let message: unknown
+
+  try {
+    message = JSON.parse(body)
+  } catch {
+    return JSON.stringify({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: -32_700, message: "Parse error" },
+    })
+  }
+
+  const response = await handleGatewayMessage(message, {
+    tools: [...turn.defs.values()],
+    callTool: async (name, args, requestId) => {
+      const callId = await gatewayCallId(turnId, requestId, name, args)
+      const earlier = turn.gatewayCalls.get(callId)
+
+      if (earlier) return earlier
+
+      const call = runTool(host, turn, { callId, name, input: args })
+
+      turn.gatewayCalls.set(callId, call)
+
+      return call
+    },
+  })
+
+  return response ? JSON.stringify(response) : null
+}
+
+/** Runs an allowed call where its tool lives. */
+export async function dispatch(
+  host: BotHost,
+  turn: TurnTools,
+  call: ToolCallRequest,
+  def: ToolDef,
+): Promise<ToolCallOutcome> {
+  if (def.origin.kind === "mcp") {
+    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+
+    const shaped = await hub.callMcpTool(turn.botId, {
+      serverId: def.origin.serverId,
+      toolName: def.origin.toolName,
+      argsJson: JSON.stringify(call.input ?? {}),
+    })
+
+    return { ok: !shaped.isError, output: shaped.text }
+  }
+
+  if (def.name === DESK_POST.name) {
+    const card = parseDeskPost(call.input)
+
+    if ("error" in card) return { ok: false, output: card.error }
+
+    const unknown = card.actions.find((action) => action.tool && !turn.defs.has(action.tool))
+
+    if (unknown?.tool) {
+      return {
+        ok: false,
+        output: `No tool named ${unknown.tool} for the action "${unknown.label}". Name one of your tools, or leave tool out.`,
+      }
+    }
+
+    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+
+    return hub.botDeskPost({
+      botId: turn.botId,
+      threadId: turn.threadId,
+      turnId: turn.turnId,
+      callId: call.callId,
+      card,
+    })
+  }
+
+  if (def.name === COMMITMENT_REPORT.name) {
+    if (!turn.checkId) return { ok: false, output: "No commitment check is running." }
+
+    const report = CommitmentReport.parse(call.input)
+
+    host.sql`UPDATE commitment_turns SET report = ${JSON.stringify(report)}
+      WHERE check_id = ${turn.checkId} AND report IS NULL`
+
+    return { ok: true, output: "Reported. The hub applies it if the commitment has not changed." }
+  }
+
+  if (COMMITMENT_TOOLS.some((tool) => tool.name === def.name)) {
+    const command = commitmentToolCommand(def.name, call.input)
+    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+
+    const output = await hub.botCommitment({
+      actor: {
+        botId: turn.botId,
+        threadId: turn.threadId,
+        turnId: turn.turnId,
+        callId: call.callId,
+      },
+      command,
+    })
+
+    return { ok: true, output }
+  }
+
+  if (def.name === SKILL_READ.name) {
+    const name = hasKey(call.input, "name") && isString(call.input.name) ? call.input.name : ""
+    const path = hasKey(call.input, "file") && isString(call.input.file) ? call.input.file : ""
+    const skill = turn.skills.get(name)
+
+    if (!skill) {
+      return {
+        ok: false,
+        output: `No skill named ${name}. Yours: ${[...turn.skills.keys()].join(", ")}`,
+      }
+    }
+
+    turn.skillsRead?.add(name)
+
+    return readSkill(skill, path)
+  }
+
+  if (def.name === SKILL_SAVE.name) {
+    const markdown =
+      hasKey(call.input, "markdown") && isString(call.input.markdown) ? call.input.markdown : ""
+
+    // Skills are drafted by the guide: an API bot reads it first (a CLI bot has it as a file).
+    if (
+      turn.skills.has(SKILL_WRITING_GUIDE) &&
+      turn.skillsRead &&
+      !turn.skillsRead.has(SKILL_WRITING_GUIDE)
+    ) {
+      return {
+        ok: false,
+        output: `Load the ${SKILL_WRITING_GUIDE} skill with skill_read first, draft the skill by it, then save.`,
+      }
+    }
+
+    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+    const saved = await hub.saveSkill({ markdown })
+
+    await hub.giveSkillToBot(turn.botId, saved.id)
+
+    return { ok: true, output: `Saved the skill ${saved.name} and gave it to this bot.` }
+  }
+
+  if (def.name === "message_bot") {
+    const target = hasKey(call.input, "bot") && isString(call.input.bot) ? call.input.bot : ""
+
+    const message =
+      hasKey(call.input, "message") && isString(call.input.message) ? call.input.message : ""
+
+    const wanted =
+      hasKey(call.input, "files") && isArray(call.input.files)
+        ? call.input.files.filter(isString)
+        : []
+
+    const handover = pickHandoverFiles(chatFiles(host, turn.threadId), wanted)
+
+    if ("error" in handover) return { ok: false, output: handover.error }
+
+    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+    const bots = await hub.listBots()
+
+    const to = bots.find(
+      (bot) => bot.id !== turn.botId && bot.name.toLowerCase() === target.trim().toLowerCase(),
+    )
+
+    const from = bots.find((bot) => bot.id === turn.botId)
+
+    if (!to || !from) {
+      return {
+        ok: false,
+        output: `No other bot named ${target}. Bots: ${bots.map((bot) => bot.name).join(", ")}`,
+      }
+    }
+
+    const other = await getAgentByName(host.env.BOT_AGENT, botAgentName(turn.userId, to.id))
+
+    const reply = await other.botMessage(
+      { id: from.id, name: from.name },
+      message,
+      `${turn.turnId}:${call.callId}`,
+      turn.hops + 1,
+      handover.files,
+    )
+
+    return reply === null
+      ? { ok: false, output: `${to.name} is busy answering ${from.name}; try again shortly.` }
+      : { ok: true, output: reply || `${to.name} gave no answer.` }
+  }
+
+  if (def.name === ROUTINE_REPORT_FAILURE.name) {
+    // The routine reads the reason from this call when the run ends (`runTurnFacts`).
+    return { ok: true, output: "Recorded: this run counts as failed. Reply in one line." }
+  }
+
+  if (def.name === ROUTINE_PROPOSE.name) {
+    const proposal = SaveRoutineInput.omit({ id: true }).safeParse(call.input)
+
+    if (!proposal.success) {
+      return {
+        ok: false,
+        output: `Not a valid routine: ${proposal.error.issues[0]?.message ?? "check the fields"}`,
+      }
+    }
+
+    const routine = await saveRoutine(host, proposal.data)
+
+    return {
+      ok: true,
+      output: `Created the routine "${routine.name}"; its first run is ${routine.nextAt ? new Date(routine.nextAt).toISOString() : "not scheduled"}. It runs in its own chat.`,
+    }
+  }
+
+  if (isKartaTool(def.name)) {
+    const result = await runKartaTool(kartaDeps(host, turn.userId), def.name, call.input)
+
+    // Open pages show the new or changed bots, rooms and skills without a reload.
+    if (def.effect !== "read") {
+      await (await getAgentByName(host.env.USER_HUB, turn.userId)).announceSetupChange()
+    }
+
+    return result
+  }
+
+  if (def.name === FILE_CREATE.name) {
+    const prepared = prepareBotFile(call.input)
+
+    if ("error" in prepared) return { ok: false, output: prepared.error }
+
+    const ref = await putAttachment(host.env.BLOBS, turn.userId, prepared.file)
+
+    return {
+      ok: true,
+      output: `Shared ${ref.name} (${formatBytes(ref.size)}); the user sees it in the chat with a download button.`,
+      files: [ref],
+    }
+  }
+
+  if (def.name === RENDER_HTML.name) {
+    const prepared = prepareView(call.input)
+
+    if ("error" in prepared) return { ok: false, output: prepared.error }
+
+    return {
+      ok: true,
+      output: `Showing "${prepared.view.title}" to the user in the chat, under this call.`,
+      view: prepared.view,
+    }
+  }
+
+  if (def.name === USER_MEMORY_WRITE.name) {
+    const content =
+      hasKey(call.input, "content") && isString(call.input.content) ? call.input.content : ""
+
+    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+
+    await hub.botWriteUserMemory({
+      body: redactSecrets(content).slice(0, MEMORY_FILE_LIMIT),
+      botId: turn.botId,
+      threadId: turn.threadId,
+      turnId: turn.turnId,
+    })
+
+    return { ok: true, output: "Saved USER.md; every bot of this user sees it from now on." }
+  }
+
+  if (isBrowserTool(def.name)) return runBrowserTool(host, turn.threadId, def.name, call.input)
+
+  if (def.name === HISTORY_SEARCH.name) {
+    return { ok: true, output: searchHistory(host.storage, call.input) }
+  }
+
+  if (def.name === HISTORY_READ.name) {
+    return { ok: true, output: readHistory(host.storage, call.input) }
+  }
+
+  return runBuiltin(
+    host.storage,
+    def.name,
+    call.input,
+    Date.now(),
+    botAuthor({ botId: turn.botId, threadId: turn.threadId, turnId: turn.turnId }),
+    // Memory writes wait for the turn to finish (`settleMemory`).
+    turn.turnId,
+  )
+}
+
+/** Every tool call of a turn: log it, apply the rules (maybe asking first), run it, log the result. */
+export async function runTool(
+  host: BotHost,
+  turn: TurnTools,
+  call: ToolCallRequest,
+): Promise<ToolCallOutcome> {
+  const def = turn.defs.get(call.name)
+  const { threadId, turnId } = turn
+
+  append(host, threadId, turnId, {
+    type: "tool_start",
+    callId: call.callId,
+    name: call.name,
+    input: loggedInput(call.name, call.input),
+  })
+
+  const finish = (outcome: ToolCallOutcome): ToolCallOutcome => {
+    append(host, threadId, turnId, {
+      type: "tool_end",
+      callId: call.callId,
+      output: outcome.output,
+      ok: outcome.ok,
+      ...(outcome.files?.length ? { files: outcome.files } : {}),
+      ...(outcome.view ? { view: outcome.view } : {}),
+    })
+
+    return outcome
+  }
+
+  if (!def) return finish({ ok: false, output: `Unknown tool ${call.name}` })
+
+  const fingerprint = callFingerprint(call.name, call.input)
+
+  if (isRunaway(turn.calls, fingerprint)) {
+    return finish({ ok: false, output: "Stopped: the same call was repeated too many times" })
+  }
+
+  if (isCycling(turn.calls, fingerprint)) {
+    return finish({
+      ok: false,
+      output:
+        "Stopped: the same steps keep repeating in a loop. Try a different approach or tell the user what is blocking you.",
+    })
+  }
+
+  turn.calls.push(fingerprint)
+
+  if (turn.checkId && def.effect !== "read") {
+    return finish({
+      ok: false,
+      output:
+        "A commitment check only reads and reports. Call commitment_report with what you found.",
+    })
+  }
+
+  const mode = decide(rulesOf(host.storage), def, { background: turn.background })
+
+  if (mode === "block") return finish({ ok: false, output: BLOCKED_OUTPUT })
+
+  // Handing the tab over is the user's own act, so its card replaces the approval card.
+  if (isHandoffTool(def.name)) return finish(await runHandoff(host, turn, call, def))
+
+  const declined = {
+    ok: false,
+    output:
+      "The user declined this tool for now. Do not call it again this turn; answer without it.",
+  }
+
+  if (mode === "ask" && turn.declined.has(def.actionClass)) return finish(declined)
+
+  // The user tapped this Desk action after seeing its draft: one call runs without a card.
+  const preApproved = mode === "ask" && turn.preApproved === def.name
+
+  if (preApproved) turn.preApproved = null
+
+  if (mode === "ask" && !preApproved) {
+    const decision = await approve(host, turn, call, def)
+
+    if (decision === "deny") {
+      turn.declined.add(def.actionClass)
+
+      return finish(declined)
+    }
+
+    if (decision === "expired")
+      return finish({ ok: false, output: "Nobody approved this call in time" })
+  }
+
+  try {
+    return finish(await dispatch(host, turn, call, def))
+  } catch (error) {
+    return finish({
+      ok: false,
+      output: errorMessage(error, "The tool failed"),
+    })
+  }
+}
+
+/** A CLI agent's own permission ask (edit, run a command, …): same rules and cards as our tools. */
+export async function cliPermission(
+  host: BotHost,
+  turn: TurnTools,
+  ask: PermissionAsk,
+): Promise<boolean> {
+  // Kriyabot's own tools get their rules and card at the gateway; the CLI's ask would be a second card.
+  if (isGatewayToolCall(ask.title)) return true
+
+  const def: ToolDef = {
+    name: ask.title,
+    description: ask.title,
+    inputSchema: {},
+    effect: EFFECT_OF_KIND[ask.kind],
+    actionClass: `cli:${ask.kind}`,
+    origin: { kind: "builtin" },
+  }
+
+  const mode = decide(rulesOf(host.storage), def, { background: turn.background })
+
+  if (mode !== "ask") return mode === "allow"
+
+  if (turn.declined.has(def.actionClass)) return false
+
+  // A commitment check may only read; the CLI's own edits and commands are refused.
+  if (turn.checkId) return false
+
+  const decision = await approve(
+    host,
+    turn,
+    { callId: ask.callId, name: ask.title, input: ask.input },
+    def,
+  )
+
+  if (decision === "deny") turn.declined.add(def.actionClass)
+
+  return decision === "allow" || decision === "always"
+}

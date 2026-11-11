@@ -1,0 +1,132 @@
+import { parseBotAgentName } from "@kriyabot/auth/access"
+import { isHandoffTool } from "@kriyabot/browser/browser-catalog"
+import { describeToolInput } from "@kriyabot/chat/cards"
+import { allowStreak, cardById, deleteRule, rulesOf, saveRule } from "@kriyabot/chat/event-store"
+import type { ToolCallRequest } from "@kriyabot/engines/engine"
+import { describeKartaCall } from "@kriyabot/karta/describe"
+import { isKartaTool } from "@kriyabot/karta/tools"
+import { approvalNotice } from "@kriyabot/notify/push-messages"
+import { AnswerInput, SetRuleInput } from "@kriyabot/protocol/bot-socket"
+import type { CardDecision } from "@kriyabot/protocol/event-log"
+import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import { toolLabel } from "@kriyabot/tools/mcp-catalog"
+import { getAgentByName } from "agents"
+
+import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "./constants"
+import { append } from "./events"
+import { socketError } from "./helpers"
+import type { BotHost } from "./host"
+import type { TurnTools } from "./types"
+
+/** Approval cards: opening one for a call, answers, reminders, expiry and saved rules. */
+
+/** Settles an open approval card. `always` also saves an allow rule for the tool's action class. */
+export function answer(host: BotHost, input: AnswerInput): void {
+  const { cardId, decision } = AnswerInput.parse(input)
+
+  settleCard(host, cardId, decision)
+}
+
+/** Saved rules, as `{ actionClass: mode }`. */
+export function listRules(host: BotHost): Record<string, "allow" | "ask" | "block"> {
+  return Object.fromEntries(rulesOf(host.storage))
+}
+
+export function setRule(host: BotHost, input: SetRuleInput): void {
+  const { actionClass, mode } = SetRuleInput.parse(input)
+
+  if (mode === null) deleteRule(host.storage, actionClass)
+  else saveRule(host.storage, actionClass, mode, Date.now())
+}
+
+/** Scheduled when a card opens; closes it as `expired` if nobody answered. */
+export function expireCard(host: BotHost, payload: { cardId: string }): void {
+  settleCard(host, payload.cardId, "expired")
+}
+
+/** Scheduled: a card still open hours later gets one more push, replacing the first. */
+export async function remindCard(host: BotHost, payload: { cardId: string }): Promise<void> {
+  const card = cardById(host.storage, payload.cardId)
+  const owner = parseBotAgentName(host.name)
+
+  if (card?.state !== "open" || !owner) return
+
+  await pushCard(host, owner.userId, card.id, card.action, true)
+}
+
+/** Sends the approval push for one card through the user's hub. Never throws. */
+export async function pushCard(
+  host: BotHost,
+  userId: string,
+  cardId: string,
+  action: string,
+  reminder: boolean,
+) {
+  const owner = parseBotAgentName(host.name)
+  const hub = await getAgentByName(host.env.USER_HUB, userId)
+  const bot = owner ? await hub.getBot(owner.botId) : null
+
+  if (!bot) return
+
+  await hub
+    .notify(
+      // A handoff needs the page (the Live View), so its push has no answer buttons.
+      approvalNotice(bot, toolLabel(action), cardId, reminder, !isHandoffTool(action)),
+    )
+    .catch(() => undefined)
+}
+
+/** DO-only delivery preflight: an answered/expired card must not produce a delayed push. */
+export function hasOpenCard(host: BotHost, input: { cardId: string }): boolean {
+  const { cardId } = AnswerInput.pick({ cardId: true }).parse(input)
+
+  return cardById(host.storage, cardId)?.state === "open"
+}
+
+export function settleCard(host: BotHost, cardId: string, decision: CardDecision): void {
+  const card = cardById(host.storage, cardId)
+
+  if (!card) throw socketError("not_found", "No such card")
+
+  if (card.state !== "open") return
+
+  append(host, card.thread_id, card.turn_id, { type: "answer", cardId, decision })
+
+  host.state.waiting.get(cardId)?.(decision)
+  host.state.waiting.delete(cardId)
+}
+
+/** Opens an approval card for a call and waits for its answer. */
+export async function approve(
+  host: BotHost,
+  turn: TurnTools,
+  call: ToolCallRequest,
+  def: ToolDef,
+): Promise<CardDecision> {
+  const cardId = call.callId
+  const decision = new Promise<CardDecision>((resolve) => host.state.waiting.set(cardId, resolve))
+
+  append(host, turn.threadId, turn.turnId, {
+    type: "approval",
+    cardId,
+    action: def.name,
+    detail: describeKartaCall(def.name, call.input) ?? describeToolInput(call.input),
+    // Karta's cards draw a preview of the plan from its arguments.
+    ...(isKartaTool(def.name) ? { input: call.input } : {}),
+    allowedBefore: allowStreak(host.storage, def.name),
+  })
+
+  await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
+  await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })
+
+  // Nobody is looking at this bot right now: tell the user's browsers.
+  if ([...host.getConnections()].length === 0) {
+    host.waitUntil(pushCard(host, turn.userId, cardId, def.name, false))
+  }
+
+  const answer = await decision
+
+  if (answer === "always") saveRule(host.storage, def.actionClass, "allow", Date.now())
+
+  return answer
+}

@@ -1,0 +1,444 @@
+import { parseBotAgentName } from "@kriyabot/auth/access"
+import { createThread, openTurnOf, recentActivity, renameThread } from "@kriyabot/chat/event-store"
+import type { RoutineRow } from "@kriyabot/database/bot-agent"
+import {
+  type Routine,
+  RoutineIdInput,
+  RoutineSchedule,
+  RoutineWatch,
+  SaveRoutineInput,
+  SetRoutinePausedInput,
+} from "@kriyabot/protocol/routines"
+import {
+  deleteRoutine,
+  insertRoutine,
+  markRoutineRun,
+  pauseRoutineWithReason,
+  quietHoursOf,
+  recordRoutineRun,
+  routineRow,
+  routineRows,
+  routineRuns,
+  runTurnFacts,
+  setRoutineFailures,
+  setRoutineNext,
+  setRoutinePaused,
+  setWatchState,
+  toRoutine,
+  updateRoutine,
+} from "@kriyabot/routines/routine-store"
+import {
+  isStopReply,
+  MAX_FAILURES,
+  MISFIRE_GRACE_MS,
+  ONCE_DONE,
+  PUSH_WINDOW_MS,
+  pushCapNote,
+  runOutcome,
+  stopWhenNote,
+} from "@kriyabot/routines/run-rules"
+import { isTimezone, nextRunOutsideQuiet } from "@kriyabot/routines/schedule"
+import {
+  checkInPrompt,
+  isQuietReply,
+  lineDiff,
+  watchPrompt,
+  watchSource,
+  watchText,
+} from "@kriyabot/routines/watch"
+import { isUndefined } from "@kriyabot/shared/guards"
+import { reportedSection } from "@kriyabot/tools/reported"
+import { recentReported } from "@kriyabot/tools/reported-store"
+import { webFetch } from "@kriyabot/tools/web-fetch"
+
+import { publishThreads } from "./events"
+import { sha256, socketError } from "./helpers"
+import type { BotHost } from "./host"
+import { botIdOf, pushInbox } from "./inbox"
+import { limitOf, publishLimit } from "./limits"
+
+/** Routines: scheduled prompts in their own chats, watches, and how each run ends. */
+
+export function listRoutines(host: BotHost): Routine[] {
+  const botId = botIdOf(host)
+
+  return routineRows(host.storage).map((row) =>
+    toRoutine(row, botId, routineRuns(host.storage, row.id)),
+  )
+}
+
+/** Creates a routine (with its own chat) or changes one, and schedules its next run. */
+export async function saveRoutine(host: BotHost, input: SaveRoutineInput): Promise<Routine> {
+  const routine = SaveRoutineInput.parse(input)
+
+  if (!isTimezone(routine.timezone)) throw socketError("invalid_input", "Unknown timezone")
+
+  const now = Date.now()
+
+  const nextAt = nextRunOutsideQuiet(
+    routine.schedule,
+    routine.quietHours ?? null,
+    routine.timezone,
+    now,
+  )
+
+  if (nextAt === null) {
+    throw socketError("invalid_input", "That date and time have passed. Pick a later one.")
+  }
+
+  const title = `Routine · ${routine.name}`
+  let id = routine.id
+
+  if (isUndefined(id)) {
+    const threadId = createThread(host.storage, now)
+
+    renameThread(host.storage, threadId, title)
+    id = insertRoutine(host.storage, routine, threadId, nextAt, now)
+  } else {
+    const row = routineRow(host.storage, id)
+
+    if (!row) throw socketError("not_found", "No such routine")
+
+    updateRoutine(host.storage, id, routine, nextAt)
+    renameThread(host.storage, row.thread_id, title)
+  }
+
+  await host.schedule(new Date(nextAt), "runRoutine", { id, at: nextAt })
+  publishThreads(host)
+
+  return routineOf(host, id)
+}
+
+export async function pauseRoutine(host: BotHost, input: SetRoutinePausedInput): Promise<Routine> {
+  const { id, paused } = SetRoutinePausedInput.parse(input)
+  const row = routineRow(host.storage, id)
+
+  if (!row) throw socketError("not_found", "No such routine")
+
+  setRoutinePaused(host.storage, id, paused)
+  pushInbox(host)
+
+  if (!paused) {
+    const nextAt = nextRunOutsideQuiet(
+      RoutineSchedule.parse(JSON.parse(row.schedule)),
+      quietHoursOf(row),
+      row.timezone,
+      Date.now(),
+    )
+
+    if (nextAt === null) {
+      setRoutinePaused(host.storage, id, true)
+
+      throw socketError("invalid_input", "Its one run has passed. Edit the routine to a new date.")
+    }
+
+    setRoutineNext(host.storage, id, nextAt)
+    await host.schedule(new Date(nextAt), "runRoutine", { id, at: nextAt })
+  }
+
+  return routineOf(host, id)
+}
+
+/** Deletes a routine; its chat stays, with its past runs. */
+export function removeRoutine(host: BotHost, input: RoutineIdInput): void {
+  const { id } = RoutineIdInput.parse(input)
+
+  deleteRoutine(host.storage, id)
+}
+
+/** Runs a routine now, outside its schedule. Returns the chat it runs in. */
+export function runRoutineNow(host: BotHost, input: RoutineIdInput): { threadId: number } {
+  const { id } = RoutineIdInput.parse(input)
+  const row = routineRow(host.storage, id)
+
+  if (!row) throw socketError("not_found", "No such routine")
+
+  if (openTurnOf(host.storage, row.thread_id)) {
+    throw socketError("busy", "This routine is already running")
+  }
+
+  host.waitUntil(
+    (async () => {
+      const at = Date.now()
+
+      const prompt = row.watch
+        ? ((await checkWatch(host, row, true).catch(() => null))?.prompt ?? row.prompt)
+        : routinePrompt(host, row)
+
+      await fireRoutine(host, row, at, prompt)
+    })(),
+  )
+
+  return { threadId: row.thread_id }
+}
+
+/**
+ * Scheduled: one run of a routine. An alarm whose `at` is no longer the routine's `next_at` (it was
+ * edited, paused or deleted since) does nothing. The next run is scheduled before this one starts.
+ */
+export async function runRoutine(
+  host: BotHost,
+  payload: { id: number; at: number },
+): Promise<void> {
+  const row = routineRow(host.storage, payload.id)
+
+  if (!row || row.paused === 1 || row.next_at !== payload.at) return
+
+  const nextAt = nextRunOutsideQuiet(
+    RoutineSchedule.parse(JSON.parse(row.schedule)),
+    quietHoursOf(row),
+    row.timezone,
+    Math.max(Date.now(), payload.at),
+  )
+
+  if (nextAt === null) {
+    // A one-off: this is its only run, so it pauses itself now and says so.
+    pauseRoutineWithReason(host.storage, row.id, ONCE_DONE)
+  } else {
+    setRoutineNext(host.storage, row.id, nextAt)
+    await host.schedule(new Date(nextAt), "runRoutine", { id: row.id, at: nextAt })
+  }
+
+  // Woken long after the run was due (asleep or down): skip it unless the routine asks for one
+  // late run. Only this run is caught up, never every one it missed.
+  if (Date.now() - payload.at > MISFIRE_GRACE_MS && row.missed === "skip") {
+    recordRoutineRun(host.storage, row.id, {
+      at: Date.now(),
+      outcome: "skipped",
+      note: "Missed while offline",
+    })
+
+    return
+  }
+
+  // The previous run is still going: skip this one rather than queue behind it.
+  if (openTurnOf(host.storage, row.thread_id)) {
+    recordRoutineRun(host.storage, row.id, {
+      at: Date.now(),
+      outcome: "skipped",
+      note: "Its chat was busy",
+    })
+
+    return
+  }
+
+  if (!row.watch) {
+    await fireRoutine(host, row, payload.at, routinePrompt(host, row))
+
+    return
+  }
+
+  // A watch runs the bot only when its page changed; a first check just records the page.
+  const check = await checkWatch(host, row, false).catch(() => {
+    recordRoutineRun(host.storage, row.id, {
+      at: Date.now(),
+      outcome: "watch_failed",
+      note: "Could not check the watch source. Check its URL or command.",
+    })
+
+    return null
+  })
+
+  if (check?.prompt) await fireRoutine(host, row, payload.at, check.prompt)
+}
+
+/**
+ * Fetches a watch routine's page and compares it with the last check. Returns the prompt for a
+ * run when the page changed (or always, when `force`), else null. Saves what it saw either way.
+ */
+export async function checkWatch(
+  host: BotHost,
+  row: RoutineRow,
+  force: boolean,
+): Promise<{ prompt: string | null }> {
+  const watch = RoutineWatch.parse(JSON.parse(row.watch ?? "null"))
+
+  const text = watchText(
+    "url" in watch ? await webFetch(watch.url) : await commandOutput(host, watch.command),
+  )
+
+  const hash = await sha256(text)
+  const now = Date.now()
+
+  setWatchState(host.storage, row.id, { hash, text, at: now })
+
+  const changed = row.watch_hash !== null && row.watch_hash !== hash
+
+  if (!changed && !force) {
+    recordRoutineRun(host.storage, row.id, {
+      at: now,
+      outcome: row.watch_hash === null ? "baseline" : "unchanged",
+      note: null,
+    })
+
+    return { prompt: null }
+  }
+
+  return {
+    prompt: watchPrompt(row.prompt, watchSource(watch), lineDiff(row.watch_text ?? "", text), text),
+  }
+}
+
+/** A watch command's output, run in this bot's folder in the user's sandbox. */
+export async function commandOutput(host: BotHost, command: string): Promise<string> {
+  const owner = parseBotAgentName(host.name)
+
+  if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
+
+  const { exitCode, output } = await host.env.SANDBOX.getByName(owner.userId).runCommand(
+    command,
+    `/workspace/${owner.botId}`,
+  )
+
+  return exitCode === 0 ? output : `${output}\n(exit code ${exitCode})`
+}
+
+/** Posts the routine's prompt (with a watch's changes) into its chat; runs it in the background. */
+export async function fireRoutine(
+  host: BotHost,
+  row: RoutineRow,
+  at: number,
+  prompt: string,
+): Promise<void> {
+  const startedAt = Date.now()
+
+  markRoutineRun(host.storage, row.id, startedAt)
+
+  const run = await host.backgroundTurn({
+    threadId: row.thread_id,
+    text: row.stop_when ? `${prompt}\n\n${stopWhenNote(row.stop_when)}` : prompt,
+    clientId: `routine:${row.id}:${at}`,
+    label: row.name,
+    ...(row.check_in === 1 ? { quiet: isQuietReply } : {}),
+  })
+
+  // A replayed alarm: this run already started a turn and is (or will be) logged once.
+  if (run.status === "duplicate") return
+
+  if (run.status === "busy") {
+    recordRoutineRun(host.storage, row.id, {
+      at: Date.now(),
+      outcome: "skipped",
+      note: "Its chat was busy",
+    })
+
+    return
+  }
+
+  const { reply } = run
+  const facts = runTurnFacts(host.storage, run.turnId)
+  const limit = limitOf(host, row.thread_id)
+
+  // The engine's usage limit stopped the run: not the routine's fault, so no failure counts.
+  if (facts.failed && limit && limit.resetsAt > startedAt) {
+    await routineHitLimit(host, row, limit.resetsAt)
+
+    return
+  }
+
+  const failed = facts.failed || facts.reportedFailure !== null
+  const outcome = runOutcome({ failed, reply, blocked: facts.blocked })
+
+  recordRoutineRun(host.storage, row.id, {
+    at: Date.now(),
+    outcome,
+    note: facts.reportedFailure,
+  })
+
+  const failures = setRoutineFailures(host.storage, row.id, failed)
+
+  if (failures >= MAX_FAILURES) {
+    pauseRoutineWithReason(
+      host.storage,
+      row.id,
+      `Paused after ${MAX_FAILURES} failed runs in a row. Check its chat, then resume it.`,
+    )
+  } else if (row.stop_when && isStopReply(reply)) {
+    pauseRoutineWithReason(host.storage, row.id, `Finished: ${row.stop_when}`)
+  }
+
+  pushInbox(host)
+}
+
+/**
+ * A routine run that hit the engine's usage limit. Its chat does not "carry on" in the
+ * foreground; the routine either runs once more after the reset (`wait`) or skips this run.
+ */
+export async function routineHitLimit(
+  host: BotHost,
+  row: RoutineRow,
+  resetsAt: number,
+): Promise<void> {
+  host.sql`UPDATE usage_limits SET auto_resume = 0 WHERE thread_id = ${row.thread_id}`
+  publishLimit(host, row.thread_id)
+
+  const wait = row.on_limit === "wait"
+
+  recordRoutineRun(host.storage, row.id, {
+    at: Date.now(),
+    outcome: "skipped",
+    note: wait
+      ? `Usage limit reached; runs again after it resets (${new Date(resetsAt).toUTCString()})`
+      : "Usage limit reached; this run was skipped",
+  })
+
+  if (wait) {
+    // After `resumeAfterLimit` (reset + 30 s) has lifted the limit.
+    await host.schedule(new Date(resetsAt + 60_000), "runRoutineAfterLimit", {
+      id: row.id,
+      at: resetsAt,
+    })
+  }
+
+  pushInbox(host)
+}
+
+/** Scheduled: a routine's run, again, once the usage limit that stopped it has reset. */
+export async function runRoutineAfterLimit(
+  host: BotHost,
+  payload: { id: number; at: number },
+): Promise<void> {
+  const row = routineRow(host.storage, payload.id)
+
+  if (!row || row.paused === 1 || openTurnOf(host.storage, row.thread_id)) return
+
+  await fireRoutine(host, row, payload.at, routinePrompt(host, row))
+}
+
+/** The routine whose chat this is, or null for any other chat. */
+export function routineOfThread(host: BotHost, threadId: number): number | null {
+  const [row] = host.sql<{ id: number }>`SELECT id FROM routines WHERE thread_id = ${threadId}`
+
+  return row?.id ?? null
+}
+
+/** A routine's turn text: its prompt, or for a check-in the prompt with recent activity. */
+export function routinePrompt(host: BotHost, row: RoutineRow): string {
+  const prompt =
+    row.check_in === 1
+      ? checkInPrompt(row.prompt, recentActivity(host.storage, row.thread_id))
+      : row.prompt
+  const notes = [
+    reportedSection(recentReported(host.storage)),
+    pushCapNote(recentPushes(host)),
+  ].filter(Boolean)
+
+  return [prompt, ...notes].join("\n\n")
+}
+
+/** Background replies that pushed in the last day; older entries are dropped as they are read. */
+export function recentPushes(host: BotHost): number {
+  const since = Date.now() - PUSH_WINDOW_MS
+
+  host.sql`DELETE FROM background_pushes WHERE at <= ${since}`
+
+  return host.sql<{ n: number }>`SELECT COUNT(*) AS n FROM background_pushes`[0]?.n ?? 0
+}
+
+export function routineOf(host: BotHost, id: number): Routine {
+  const row = routineRow(host.storage, id)
+
+  if (!row) throw socketError("not_found", "No such routine")
+
+  return toRoutine(row, botIdOf(host), routineRuns(host.storage, row.id))
+}

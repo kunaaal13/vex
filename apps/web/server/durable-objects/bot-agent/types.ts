@@ -1,8 +1,9 @@
-/** Shapes the BotAgent's parts pass around: a running turn's tools and a background turn's result. */
-
 import type { ToolCallOutcome } from "@kriyabot/engines/engine"
+import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import type { SkillDoc } from "@kriyabot/skills/skill-md"
+
+/** Shapes the BotAgent's parts pass around: a running turn's tools and a background turn's result. */
 
 /** What one running turn needs to execute tools. */
 /**
@@ -45,4 +46,24 @@ export interface TurnTools {
   preApproved: string | null
   /** The commitment check this turn runs: it may only read and `commitment_report`. */
   checkId: string | null
+}
+
+/** What a background turn starts from: the chat, its message and how its result is reported. */
+export type BackgroundTurnInput = {
+  threadId: number
+  text: string
+  clientId: string
+  label: string
+  /** Skip the push when the reply says nothing worth telling (a quiet check-in). */
+  quiet?: (reply: string) => boolean
+  /** False for turns whose result the hub reports itself (commitment checks): no reply push. */
+  notify?: boolean
+  /** Bots deep, when another bot asked. */
+  hops?: number
+  /** Someone can answer approval cards (a room): asks open cards instead of being blocked. */
+  interactive?: boolean
+  /** Work another bot or a room is waiting on: stopped if it goes quiet, then tried once more. */
+  watched?: boolean
+  /** Files that came with the message (a room's), already checked against R2. */
+  attachments?: readonly AttachmentRef[]
 }

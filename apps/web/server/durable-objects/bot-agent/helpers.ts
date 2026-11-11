@@ -1,5 +1,3 @@
-/** Small helpers the BotAgent and its parts share: secrets, hashes, errors and log cells. */
-
 import { formatBytes } from "@kriyabot/attachments/kinds"
 import type { ChatMessage } from "@kriyabot/chat/messages"
 import { tagHint } from "@kriyabot/chat/tags"
@@ -15,6 +13,8 @@ import { hasKey, isObject, isString } from "@kriyabot/shared/guards"
 import type { SkillDoc } from "@kriyabot/skills/skill-md"
 import { RENDER_HTML } from "@kriyabot/tools/builtin-catalog"
 import { RpcTarget } from "cloudflare:workers"
+
+/** Small helpers the BotAgent and its parts share: secrets, hashes, errors and log cells. */
 
 /** A URL-safe random secret (32 bytes). */
 export function randomSecret(): string {

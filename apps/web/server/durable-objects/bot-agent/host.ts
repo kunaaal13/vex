@@ -1,0 +1,87 @@
+import type { BrowserTabs } from "@kriyabot/browser/browser-tabs"
+import { type ScreenFrame } from "@kriyabot/browser/browser-tabs"
+import type { CardDecision } from "@kriyabot/protocol/event-log"
+import type { Agent } from "agents"
+
+import type { BackgroundTurn, BackgroundTurnInput, TurnTools } from "./types"
+
+/**
+ * What the BotAgent's parts work with: the Durable Object's storage, env and Agent helpers, and the
+ * in-memory state shared across a bot's turns. The class builds one per instance; area modules take
+ * it as their first argument instead of reaching into the class.
+ */
+
+export interface BotState {
+  /** Desk actions' tools waiting for their chat's next foreground turn (`deskRun`), by thread. */
+  deskAllows: Map<number, string>
+  /** Commitment checks waiting for their chat's next background turn (`runCommitmentCheck`). */
+  checkTurns: Map<number, string>
+  /** Approval cards a running turn is waiting on, by card id. Lost on restart; see `onStart`. */
+  waiting: Map<string, (decision: CardDecision) => void>
+  /** Turns running right now, by turn id: the gateway serves tools only to these. */
+  running: Map<number, TurnTools>
+  /** This bot's browser tabs, one per chat; opened by the first browser tool call. */
+  browserTabs: BrowserTabs | undefined
+  /** A memory review is running; another waits for the next threshold. */
+  reviewing: boolean
+  /** A pending inbox push to the UserHub. */
+  inboxTimer: ReturnType<typeof setTimeout> | null
+  /** Threads whose queue waits for the user (after Stop or a failed turn). In memory only. */
+  pausedQueues: Set<number>
+  /** Per chat: when its last screen frame went out, and the newest one waiting for the next slot. */
+  screens: Map<
+    number,
+    { sentAt: number; pending: ScreenFrame; timer: ReturnType<typeof setTimeout> | null }
+  >
+  /** Reasoning text held back per turn so a burst of tiny deltas becomes one log row. */
+  reasoning: Map<number, { threadId: number; delta: string }>
+}
+
+/** The BotAgent methods its modules schedule by name; each takes the payload it was given. */
+export type ScheduledCallback =
+  | "runRoutine"
+  | "runRoutineAfterLimit"
+  | "expireCard"
+  | "remindCard"
+  | "resumeAfterLimit"
+
+/** The Durable Object's capabilities an area module needs. */
+export interface BotHost {
+  /** The instance name, `<userId>:<botId>`. */
+  readonly name: string
+  readonly env: Env
+  readonly storage: DurableObjectStorage
+  readonly state: BotState
+  sql: Agent<Env>["sql"]
+  /** Runs one of the class's scheduled callbacks later (`ScheduledCallback`), with its payload. */
+  schedule<T>(when: Date | number, callback: ScheduledCallback, payload: T): Promise<unknown>
+  broadcast: Agent<Env>["broadcast"]
+  getConnections: Agent<Env>["getConnections"]
+  waitUntil(promise: Promise<unknown>): void
+  /**
+   * The turn engine (`turns.ts`, `queue.ts`), wired by the class, so modules below it start turns
+   * without importing it: imports only go one way.
+   */
+  runTurn(threadId: number, turnId: number, background?: boolean, hops?: number): Promise<void>
+  backgroundTurn(input: BackgroundTurnInput): Promise<BackgroundTurn>
+  drainQueue(threadId: number): Promise<void>
+}
+
+/** The state a new BotAgent starts with. */
+export function initialState(): BotState {
+  return {
+    deskAllows: new Map<number, string>(),
+    checkTurns: new Map<number, string>(),
+    waiting: new Map<string, (decision: CardDecision) => void>(),
+    running: new Map<number, TurnTools>(),
+    browserTabs: undefined,
+    reviewing: false,
+    inboxTimer: null,
+    pausedQueues: new Set<number>(),
+    screens: new Map<
+      number,
+      { sentAt: number; pending: ScreenFrame; timer: ReturnType<typeof setTimeout> | null }
+    >(),
+    reasoning: new Map<number, { threadId: number; delta: string }>(),
+  }
+}
