@@ -1,5 +1,11 @@
 import { parseBotAgentName } from "@kriyabot/auth/access"
-import { createThread, openTurnOf, recentActivity, renameThread } from "@kriyabot/chat/event-store"
+import {
+  createThread,
+  openTurnOf,
+  recentActivity,
+  renameThread,
+  turnOfClientId,
+} from "@kriyabot/chat/event-store"
 import type { RoutineRow } from "@kriyabot/database/bot-agent"
 import {
   type Routine,
@@ -19,10 +25,12 @@ import {
   routineRow,
   routineRows,
   routineRuns,
+  runsInFlight,
   runTurnFacts,
   setRoutineFailures,
   setRoutineNext,
   setRoutinePaused,
+  setRunClientId,
   setWatchState,
   toRoutine,
   updateRoutine,
@@ -37,7 +45,7 @@ import {
   runOutcome,
   stopWhenNote,
 } from "@kriyabot/routines/run-rules"
-import { isTimezone, nextRunOutsideQuiet } from "@kriyabot/routines/schedule"
+import { isTimezone, nextRunOutsideQuiet, scheduleError } from "@kriyabot/routines/schedule"
 import {
   checkInPrompt,
   isQuietReply,
@@ -73,6 +81,10 @@ export async function saveRoutine(host: BotHost, input: SaveRoutineInput): Promi
 
   if (!isTimezone(routine.timezone)) throw socketError("invalid_input", "Unknown timezone")
 
+  const unreadable = scheduleError(routine.schedule)
+
+  if (unreadable) throw socketError("invalid_input", `Custom schedule: ${unreadable}`)
+
   const now = Date.now()
 
   const nextAt = nextRunOutsideQuiet(
@@ -83,7 +95,7 @@ export async function saveRoutine(host: BotHost, input: SaveRoutineInput): Promi
   )
 
   if (nextAt === null) {
-    throw socketError("invalid_input", "That date and time have passed. Pick a later one.")
+    throw socketError("invalid_input", "That schedule never runs again. Pick a later date.")
   }
 
   const title = `Routine · ${routine.name}`
@@ -157,10 +169,13 @@ export function runRoutineNow(host: BotHost, input: RoutineIdInput): { threadId:
     throw socketError("busy", "This routine is already running")
   }
 
+  // The run's id is minted and stored now, so a restart before its turn starts still logs it.
+  const at = Date.now()
+
+  setRunClientId(host.storage, row.id, runClientId(row.id, at))
+
   host.waitUntil(
     (async () => {
-      const at = Date.now()
-
       const prompt = row.watch
         ? ((await checkWatch(host, row, true).catch(() => null))?.prompt ?? row.prompt)
         : routinePrompt(host, row)
@@ -300,6 +315,26 @@ export async function fireRoutine(
   at: number,
   prompt: string,
 ): Promise<void> {
+  const clientId = runClientId(row.id, at)
+
+  // Stored before the turn starts and cleared once the run is logged: a restart in between leaves
+  // it set, and `repairRoutineRuns` logs that run against this same turn.
+  setRunClientId(host.storage, row.id, clientId)
+
+  try {
+    await runAndLog(host, row, prompt, clientId)
+  } finally {
+    setRunClientId(host.storage, row.id, null)
+  }
+}
+
+/** One routine run's turn, then its log entry, failure count and self-pause. */
+async function runAndLog(
+  host: BotHost,
+  row: RoutineRow,
+  prompt: string,
+  clientId: string,
+): Promise<void> {
   const startedAt = Date.now()
 
   markRoutineRun(host.storage, row.id, startedAt)
@@ -307,7 +342,7 @@ export async function fireRoutine(
   const run = await host.backgroundTurn({
     threadId: row.thread_id,
     text: row.stop_when ? `${prompt}\n\n${stopWhenNote(row.stop_when)}` : prompt,
-    clientId: `routine:${row.id}:${at}`,
+    clientId,
     label: row.name,
     ...(row.check_in === 1 ? { quiet: isQuietReply } : {}),
   })
@@ -403,6 +438,30 @@ export async function runRoutineAfterLimit(
   if (!row || row.paused === 1 || openTurnOf(host.storage, row.thread_id)) return
 
   await fireRoutine(host, row, payload.at, routinePrompt(host, row))
+}
+
+/** A run's client id: one per routine and due time, so a replayed alarm finds the same turn. */
+export const runClientId = (routineId: number, at: number) => `routine:${routineId}:${at}`
+
+/**
+ * After a restart (`onStart`): logs each routine run the restart cut off, found by the client id
+ * stored before its turn. A run whose turn had started points at that turn's chat; one that had
+ * not started is skipped. Neither counts toward the routine's failures.
+ */
+export function repairRoutineRuns(host: BotHost): void {
+  for (const row of runsInFlight(host.storage)) {
+    const started =
+      row.run_client_id !== null && turnOfClientId(host.storage, row.run_client_id) !== null
+
+    recordRoutineRun(host.storage, row.id, {
+      at: Date.now(),
+      outcome: started ? "failed" : "skipped",
+      note: started
+        ? "Cut off by a restart. Its chat shows how far it got."
+        : "Cut off by a restart before it started.",
+    })
+    setRunClientId(host.storage, row.id, null)
+  }
 }
 
 /** The routine whose chat this is, or null for any other chat. */

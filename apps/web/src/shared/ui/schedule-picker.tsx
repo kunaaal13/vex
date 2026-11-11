@@ -1,5 +1,7 @@
 import type { RoutineSchedule } from "@kriyabot/protocol/routines"
+import { cronError } from "@kriyabot/routines/cron"
 import { describeSchedule } from "@kriyabot/routines/schedule"
+import { cn } from "cn"
 import { ChevronDown, Clock } from "lucide-react"
 import { useId } from "react"
 
@@ -20,7 +22,15 @@ const KINDS: { value: Kind; label: string }[] = [
   { value: "every", label: "Every few hours" },
   { value: "minutes", label: "Every few minutes" },
   { value: "once", label: "Once, on a date" },
+  { value: "cron", label: "Custom (cron)" },
 ]
+
+/** The cron a custom schedule starts from: the picked time, every day. */
+function startingCron(time: string): string {
+  const [hour = "9", minute = "0"] = time.split(":")
+
+  return `${Number(minute)} ${Number(hour)} * * *`
+}
 
 /** Tomorrow on this device's clock, as YYYY-MM-DD: where a one-off starts. */
 const tomorrow = () => new Date(Date.now() + 24 * 60 * 60_000).toLocaleDateString("en-CA")
@@ -76,6 +86,11 @@ export function SchedulePicker({
         break
       }
 
+      case "cron": {
+        onChange({ kind, expression: startingCron(time) })
+        break
+      }
+
       case "daily":
       case "weekdays": {
         onChange({ kind, time })
@@ -83,6 +98,8 @@ export function SchedulePicker({
       }
     }
   }
+
+  const invalid = value.kind === "cron" ? cronError(value.expression) : null
 
   return (
     <Popover>
@@ -208,7 +225,29 @@ export function SchedulePicker({
             />
           </div>
         ) : null}
-        {value.kind !== "every" && value.kind !== "minutes" ? (
+        {value.kind === "cron" ? (
+          <div className="grid gap-2">
+            <Label htmlFor={`${id}-cron`}>Cron expression</Label>
+            <Input
+              id={`${id}-cron`}
+              value={value.expression}
+              spellCheck={false}
+              autoCapitalize="off"
+              className="font-mono"
+              aria-invalid={invalid !== null}
+              aria-describedby={`${id}-cron-hint`}
+              onChange={(event) => onChange({ kind: "cron", expression: event.target.value })}
+            />
+            <p
+              id={`${id}-cron-hint`}
+              className={cn("text-xs", invalid ? "text-destructive" : "text-muted-foreground")}
+            >
+              {invalid ??
+                "minute hour day-of-month month day-of-week, e.g. 30 9 * * 1-5 for weekdays at 09:30"}
+            </p>
+          </div>
+        ) : null}
+        {value.kind !== "every" && value.kind !== "minutes" && value.kind !== "cron" ? (
           <div className="grid gap-2">
             <Label htmlFor={`${id}-time`}>At</Label>
             <Input

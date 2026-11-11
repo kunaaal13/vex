@@ -3,6 +3,7 @@ import type {
   CommitmentReport,
   SetCommitmentChecksInput,
 } from "@kriyabot/protocol/commitments"
+import { cronError, parseCron } from "@kriyabot/routines/cron"
 import { isTimezone, nextRunOutsideQuiet } from "@kriyabot/routines/schedule"
 
 /** Failed checks in a row that pause a commitment's checks until the user resumes them. */
@@ -46,6 +47,16 @@ export function validateCheckSettings(
 
   if (settings.schedule?.kind === "minutes") {
     throw new Error("Checks run at most once an hour.")
+  }
+
+  if (settings.schedule?.kind === "cron") {
+    const unreadable = cronError(settings.schedule.expression)
+
+    if (unreadable) throw new Error(`Custom schedule: ${unreadable}`)
+
+    if (parseCron(settings.schedule.expression).minutes.length > 1) {
+      throw new Error("Checks run at most once an hour: give the cron a single minute.")
+    }
   }
 }
 

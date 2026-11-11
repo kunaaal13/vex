@@ -23,6 +23,11 @@ export const RoutineSchedule = z.discriminatedUnion("kind", [
     date: z.iso.date(),
     time: TimeOfDay,
   }),
+  /**
+   * Five-field cron (`minute hour day-of-month month day-of-week`), checked on save by
+   * `@kriyabot/routines/cron` (runs at least 5 minutes apart).
+   */
+  z.object({ kind: z.literal("cron"), expression: z.string().trim().min(9).max(120) }),
 ])
 
 /** A run that was due while the bot was asleep or down: skip it, or run it once on waking. */

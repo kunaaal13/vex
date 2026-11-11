@@ -233,6 +233,11 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     last_seq INTEGER NOT NULL DEFAULT 0,
     at INTEGER
   )`,
+  // The client id of a routine run in flight, stored before its turn starts and cleared once the
+  // run is logged; a restart that cuts the run off finds its turn by this id and logs it.
+  `ALTER TABLE routines ADD COLUMN run_client_id TEXT`,
+  // Runs left behind by deleted routines: a new routine reusing the id showed them as its own.
+  `DELETE FROM routine_runs WHERE routine_id NOT IN (SELECT id FROM routines)`,
 ]
 
 export const ThreadRow = z.object({
@@ -338,6 +343,7 @@ export const RoutineRow = z.object({
   paused_reason: z.string().nullable().default(null),
   missed: z.enum(["skip", "run"]).default("skip"),
   on_limit: z.enum(["wait", "skip"]).default("wait"),
+  run_client_id: z.string().nullable().default(null),
 })
 
 export type RoutineRow = z.infer<typeof RoutineRow>

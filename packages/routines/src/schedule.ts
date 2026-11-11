@@ -1,5 +1,7 @@
 import type { QuietHours, RoutineSchedule } from "@kriyabot/protocol/routines"
 
+import { type Cron, cronDayMatches, cronError, parseCron } from "./cron"
+
 /**
  * Routine timing, pure: the next run after a moment, read in the routine's timezone (DST
  * included, via `Intl`). No clock reads; callers pass `after`.
@@ -104,6 +106,33 @@ function nextMonthly(
   throw new Error("No monthly run found")
 }
 
+/**
+ * The first cron run after `after`, on `timezone`'s clock: walks calendar days (four years covers
+ * a 29 February) and tries each matching day's times in order. Null when no day ever matches.
+ */
+function nextCron(cron: Cron, timezone: string, after: number): number | null {
+  const start = zoned(after, timezone)
+
+  for (let offset = 0; offset <= 4 * 366; offset++) {
+    const date = new Date(Date.UTC(start.year, start.month - 1, start.day + offset))
+    const year = date.getUTCFullYear()
+    const month = date.getUTCMonth() + 1
+    const day = date.getUTCDate()
+
+    if (!cronDayMatches(cron, year, month, day)) continue
+
+    for (const hour of cron.hours) {
+      for (const minute of cron.minutes) {
+        const at = fromZoned({ year, month, day, hour, minute }, timezone)
+
+        if (at > after) return at
+      }
+    }
+  }
+
+  return null
+}
+
 /** The one run of a `once` schedule, on `timezone`'s clock. */
 export function onceAt(schedule: { date: string; time: string }, timezone: string): number {
   const [year = 0, month = 1, day = 1] = schedule.date.split("-").map(Number)
@@ -112,7 +141,10 @@ export function onceAt(schedule: { date: string; time: string }, timezone: strin
   return fromZoned({ year, month, day, hour, minute }, timezone)
 }
 
-/** The first run strictly after `after` (epoch ms), or null when there is none (a `once` passed). */
+/**
+ * The first run strictly after `after` (epoch ms), or null when there is none (a `once` passed, a
+ * cron date that never comes). Throws on a cron expression `cronError` rejects.
+ */
 export function nextRunAt(
   schedule: RoutineSchedule,
   timezone: string,
@@ -123,6 +155,8 @@ export function nextRunAt(
   if (schedule.kind === "minutes") return after + schedule.minutes * 60_000
 
   if (schedule.kind === "monthly") return nextMonthly(schedule, timezone, after)
+
+  if (schedule.kind === "cron") return nextCron(parseCron(schedule.expression), timezone, after)
 
   if (schedule.kind === "once") {
     const at = onceAt(schedule, timezone)
@@ -183,6 +217,10 @@ export function describeSchedule(schedule: RoutineSchedule): string {
     case "once": {
       return `Once, on ${schedule.date} at ${schedule.time}`
     }
+
+    case "cron": {
+      return `Custom schedule (${schedule.expression})`
+    }
   }
 
   return `Every ${schedule.minutes} minutes`
@@ -211,6 +249,11 @@ export function afterQuiet(at: number, quiet: QuietHours | null, timezone: strin
   return nextRunAt({ kind: "daily", time: quiet.end }, timezone, at) ?? at
 }
 
+/** Why a schedule cannot run (a cron expression it cannot read), or null when it can. */
+export function scheduleError(schedule: RoutineSchedule): string | null {
+  return schedule.kind === "cron" ? cronError(schedule.expression) : null
+}
+
 /** The next three scheduled runs, using the same timezone and quiet-hour rules as execution. */
 export function upcomingRuns(
   schedule: RoutineSchedule,
@@ -219,7 +262,8 @@ export function upcomingRuns(
   after: number,
   nextAt: number | null = null,
 ): number[] {
-  if (!isTimezone(timezone)) return []
+  // A draft still being typed (a half-written cron) previews nothing instead of throwing.
+  if (!isTimezone(timezone) || scheduleError(schedule)) return []
 
   const runs: number[] = []
   let cursor = after

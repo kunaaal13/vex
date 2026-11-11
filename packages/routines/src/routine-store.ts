@@ -269,10 +269,25 @@ export function setRoutinePaused(storage: DurableObjectStorage, id: number, paus
   )
 }
 
+/** A routine's run in flight (its client id, before the turn starts), or null once it is logged. */
+export function setRunClientId(storage: DurableObjectStorage, id: number, clientId: string | null) {
+  storage.sql.exec("UPDATE routines SET run_client_id = ? WHERE id = ?", clientId, id)
+}
+
+/** Routines with a run still in flight: after a restart, runs the restart cut off. */
+export function runsInFlight(storage: DurableObjectStorage): RoutineRow[] {
+  return storage.sql
+    .exec("SELECT * FROM routines WHERE run_client_id IS NOT NULL")
+    .toArray()
+    .map((row) => RoutineRow.parse(row))
+}
+
 export function markRoutineRun(storage: DurableObjectStorage, id: number, at: number) {
   storage.sql.exec("UPDATE routines SET last_run_at = ? WHERE id = ?", at, id)
 }
 
+/** Deletes a routine and its run log: a later routine can reuse the id and must start clean. */
 export function deleteRoutine(storage: DurableObjectStorage, id: number) {
+  storage.sql.exec("DELETE FROM routine_runs WHERE routine_id = ?", id)
   storage.sql.exec("DELETE FROM routines WHERE id = ?", id)
 }

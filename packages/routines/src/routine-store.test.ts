@@ -5,7 +5,16 @@ import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import { BLOCKED_OUTPUT } from "@kriyabot/rules/decide"
 import { sqliteStorage } from "@kriyabot/test-support/sqlite-storage"
 
-import { runTurnFacts } from "./routine-store"
+import {
+  deleteRoutine,
+  insertRoutine,
+  recordRoutineRun,
+  routineRow,
+  routineRuns,
+  runsInFlight,
+  runTurnFacts,
+  setRunClientId,
+} from "./routine-store"
 
 const cleanup: (() => void)[] = []
 
@@ -108,5 +117,46 @@ describe("runTurnFacts", () => {
       blocked: false,
       reportedFailure: null,
     })
+  })
+})
+
+describe("runs in flight", () => {
+  test("a run's client id stays set until it is cleared, so a restart can find its turn", () => {
+    const storage = setup()
+    const id = insertRoutine(
+      storage,
+      {
+        name: "Digest",
+        prompt: "Sum up",
+        schedule: { kind: "cron", expression: "0 9 * * 1-5" },
+        timezone: "UTC",
+      },
+      1,
+      100,
+      0,
+    )
+
+    expect(runsInFlight(storage)).toEqual([])
+    setRunClientId(storage, id, "routine:1:100")
+    expect(runsInFlight(storage).map((row) => row.run_client_id)).toEqual(["routine:1:100"])
+    setRunClientId(storage, id, null)
+    expect(runsInFlight(storage)).toEqual([])
+    expect(routineRow(storage, id)?.schedule).toBe('{"kind":"cron","expression":"0 9 * * 1-5"}')
+  })
+
+  test("deleting a routine drops its run log, so a routine reusing the id starts clean", () => {
+    const storage = setup()
+    const fields = {
+      name: "Digest",
+      prompt: "Sum up",
+      schedule: { kind: "daily" as const, time: "09:00" },
+      timezone: "UTC",
+    }
+    const id = insertRoutine(storage, fields, 1, 100, 0)
+
+    recordRoutineRun(storage, id, { at: 1, outcome: "messaged", note: null })
+    deleteRoutine(storage, id)
+
+    expect(routineRuns(storage, insertRoutine(storage, fields, 1, 100, 0))).toEqual([])
   })
 })

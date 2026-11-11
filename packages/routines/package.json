@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./schedule": "./src/schedule.ts",
+    "./cron": "./src/cron.ts",
     "./routine-store": "./src/routine-store.ts",
     "./watch": "./src/watch.ts",
     "./run-rules": "./src/run-rules.ts",

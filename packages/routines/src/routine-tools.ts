@@ -15,7 +15,7 @@ export const ROUTINE_PROPOSE: ToolDef = {
       prompt: { type: "string", description: "What you will do on each run" },
       schedule: {
         description:
-          'When it runs: {"kind":"daily","time":"09:00"}, {"kind":"weekdays","time":"09:00"}, {"kind":"weekly","day":1,"time":"09:00"} (0 = Sunday), {"kind":"every","hours":4}, {"kind":"minutes","minutes":15}, {"kind":"monthly","day":1,"time":"09:00"} or {"kind":"once","date":"2026-12-01","time":"09:00"} (runs once, then pauses)',
+          'When it runs: {"kind":"daily","time":"09:00"}, {"kind":"weekdays","time":"09:00"}, {"kind":"weekly","day":1,"time":"09:00"} (0 = Sunday), {"kind":"every","hours":4}, {"kind":"minutes","minutes":15}, {"kind":"monthly","day":1,"time":"09:00"}, {"kind":"once","date":"2026-12-01","time":"09:00"} (runs once, then pauses) or {"kind":"cron","expression":"30 9 * * 1-5"} (five-field cron, runs at least 5 minutes apart)',
         type: "object",
       },
       timezone: { type: "string", description: "The user's IANA timezone, e.g. Asia/Kolkata" },

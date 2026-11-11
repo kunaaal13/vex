@@ -85,6 +85,7 @@ import {
   listRoutines,
   pauseRoutine,
   removeRoutine,
+  repairRoutineRuns,
   runRoutine,
   runRoutineAfterLimit,
   runRoutineNow,
@@ -132,7 +133,8 @@ export class BotAgent extends Agent<Env> {
   }
 
   override onStart(): void {
-    return onStart(this.host)
+    onStart(this.host)
+    repairRoutineRuns(this.host)
   }
 
   @callable()
