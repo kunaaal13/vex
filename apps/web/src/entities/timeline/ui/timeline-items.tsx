@@ -1,3 +1,4 @@
+import { isHandoffTool } from "@kriyabot/browser/browser-catalog"
 import type { ApprovalCard } from "@kriyabot/chat/cards"
 import type { PlanView } from "@kriyabot/chat/plans"
 import { summarizeToolRun, type ToolCallView } from "@kriyabot/chat/tool-calls"
@@ -25,6 +26,7 @@ import { useNow } from "@/shared/hooks/use-now"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 
+import { HandoffCardView } from "./handoff-card"
 import { hasKartaPreview, KartaCardPreview, kartaCardTitle } from "./karta-plan"
 
 /** Timeline items sit under the bot's text, past its 28px avatar and the 12px gap. */
@@ -179,10 +181,31 @@ function keysReachCard(card: HTMLElement | null): boolean {
 }
 
 /**
+ * A card the bot waits on: a browser handoff (`browser_handoff`, `browser_teach`) or a tool
+ * approval. `openBrowser` gives a handoff card its Live View link.
+ */
+export function ApprovalCardView({
+  openBrowser,
+  ...props
+}: {
+  card: ApprovalCard
+  onAnswer: (input: AnswerInput) => void
+  onStop?: () => void
+  shortcuts?: boolean
+  openBrowser?: (threadId: number) => Promise<string>
+}) {
+  if (isHandoffTool(props.card.action)) {
+    return <HandoffCardView card={props.card} onAnswer={props.onAnswer} openBrowser={openBrowser} />
+  }
+
+  return <ToolApprovalCard {...props} />
+}
+
+/**
  * An approval card: the bot waits here until Allow, Always, Deny, or Deny and stop. With
  * `shortcuts` (the oldest open card on the page), keys 1–4 answer it, except while typing.
  */
-export function ApprovalCardView({
+function ToolApprovalCard({
   card,
   onAnswer,
   onStop,

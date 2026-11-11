@@ -27,6 +27,7 @@ import { Route as AuthedRoomsNewRouteImport } from './routes/_authed/rooms.new'
 import { Route as AuthedSettingsIndexRouteImport } from './routes/_authed/settings/index'
 import { Route as AuthedSettingsApiKeysRouteImport } from './routes/_authed/settings/api-keys'
 import { Route as AuthedSettingsAppearanceRouteImport } from './routes/_authed/settings/appearance'
+import { Route as AuthedSettingsBrowserRouteImport } from './routes/_authed/settings/browser'
 import { Route as AuthedSettingsEnginesRouteImport } from './routes/_authed/settings/engines'
 import { Route as AuthedSettingsMcpRouteImport } from './routes/_authed/settings/mcp'
 import { Route as AuthedSettingsMemoryRouteImport } from './routes/_authed/settings/memory'
@@ -136,6 +137,11 @@ const AuthedSettingsAppearanceRoute =
     path: '/appearance',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedSettingsBrowserRoute = AuthedSettingsBrowserRouteImport.update({
+  id: '/browser',
+  path: '/browser',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
 const AuthedSettingsEnginesRoute = AuthedSettingsEnginesRouteImport.update({
   id: '/engines',
   path: '/engines',
@@ -252,6 +258,7 @@ export interface FileRoutesByFullPath {
   '/rooms/new': typeof AuthedRoomsNewRoute
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/settings/appearance': typeof AuthedSettingsAppearanceRoute
+  '/settings/browser': typeof AuthedSettingsBrowserRoute
   '/settings/engines': typeof AuthedSettingsEnginesRoute
   '/settings/mcp': typeof AuthedSettingsMcpRoute
   '/settings/memory': typeof AuthedSettingsMemoryRoute
@@ -287,6 +294,7 @@ export interface FileRoutesByTo {
   '/rooms/new': typeof AuthedRoomsNewRoute
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/settings/appearance': typeof AuthedSettingsAppearanceRoute
+  '/settings/browser': typeof AuthedSettingsBrowserRoute
   '/settings/engines': typeof AuthedSettingsEnginesRoute
   '/settings/mcp': typeof AuthedSettingsMcpRoute
   '/settings/memory': typeof AuthedSettingsMemoryRoute
@@ -325,6 +333,7 @@ export interface FileRoutesById {
   '/_authed/rooms/new': typeof AuthedRoomsNewRoute
   '/_authed/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/_authed/settings/appearance': typeof AuthedSettingsAppearanceRoute
+  '/_authed/settings/browser': typeof AuthedSettingsBrowserRoute
   '/_authed/settings/engines': typeof AuthedSettingsEnginesRoute
   '/_authed/settings/mcp': typeof AuthedSettingsMcpRoute
   '/_authed/settings/memory': typeof AuthedSettingsMemoryRoute
@@ -364,6 +373,7 @@ export interface FileRouteTypes {
     | '/rooms/new'
     | '/settings/api-keys'
     | '/settings/appearance'
+    | '/settings/browser'
     | '/settings/engines'
     | '/settings/mcp'
     | '/settings/memory'
@@ -399,6 +409,7 @@ export interface FileRouteTypes {
     | '/rooms/new'
     | '/settings/api-keys'
     | '/settings/appearance'
+    | '/settings/browser'
     | '/settings/engines'
     | '/settings/mcp'
     | '/settings/memory'
@@ -436,6 +447,7 @@ export interface FileRouteTypes {
     | '/_authed/rooms/new'
     | '/_authed/settings/api-keys'
     | '/_authed/settings/appearance'
+    | '/_authed/settings/browser'
     | '/_authed/settings/engines'
     | '/_authed/settings/mcp'
     | '/_authed/settings/memory'
@@ -596,6 +608,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsAppearanceRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/browser': {
+      id: '/_authed/settings/browser'
+      path: '/browser'
+      fullPath: '/settings/browser'
+      preLoaderRoute: typeof AuthedSettingsBrowserRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/engines': {
       id: '/_authed/settings/engines'
       path: '/engines'
@@ -728,6 +747,7 @@ declare module '@tanstack/react-router' {
 interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsApiKeysRoute: typeof AuthedSettingsApiKeysRoute
   AuthedSettingsAppearanceRoute: typeof AuthedSettingsAppearanceRoute
+  AuthedSettingsBrowserRoute: typeof AuthedSettingsBrowserRoute
   AuthedSettingsEnginesRoute: typeof AuthedSettingsEnginesRoute
   AuthedSettingsMcpRoute: typeof AuthedSettingsMcpRoute
   AuthedSettingsMemoryRoute: typeof AuthedSettingsMemoryRoute
@@ -741,6 +761,7 @@ interface AuthedSettingsRouteRouteChildren {
 const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsApiKeysRoute: AuthedSettingsApiKeysRoute,
   AuthedSettingsAppearanceRoute: AuthedSettingsAppearanceRoute,
+  AuthedSettingsBrowserRoute: AuthedSettingsBrowserRoute,
   AuthedSettingsEnginesRoute: AuthedSettingsEnginesRoute,
   AuthedSettingsMcpRoute: AuthedSettingsMcpRoute,
   AuthedSettingsMemoryRoute: AuthedSettingsMemoryRoute,

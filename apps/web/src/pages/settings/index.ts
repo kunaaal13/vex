@@ -1,5 +1,6 @@
 export { ApiKeysPage } from "./ui/api-keys-page"
 export { AppearancePage } from "./ui/appearance-page"
+export { BrowserSitesPage } from "./ui/browser-sites-page"
 export { EnginesPage } from "./ui/engines-page"
 export { McpServersPage } from "./ui/mcp/mcp-servers-page"
 export { MemoryPage } from "./ui/memory-page"

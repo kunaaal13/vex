@@ -38,6 +38,8 @@ export type HubMethod =
   | "installTemplate"
   | "publishTemplate"
   | "unpublishTemplate"
+  | "setBrowserSiteBots"
+  | "forgetBrowserSite"
 
 const ENGINE_ACCESS = ["apiKeys", "models", "modelFacts"] as const
 
@@ -49,7 +51,7 @@ const ENGINE_ACCESS = ["apiKeys", "models", "modelFacts"] as const
 export const hubInvalidations = {
   createBot: ["bots"],
   updateBot: ["bots"],
-  deleteBot: ["bots", "rooms", "inbox", "commitments"],
+  deleteBot: ["bots", "rooms", "inbox", "commitments", "browserSites"],
   draftRole: [],
   createRoom: ["rooms"],
   updateRoom: ["rooms"],
@@ -83,6 +85,8 @@ export const hubInvalidations = {
   installTemplate: ["bots", "skills"],
   publishTemplate: ["templates", "publishedTemplate"],
   unpublishTemplate: ["templates", "publishedTemplate"],
+  setBrowserSiteBots: ["browserSites"],
+  forgetBrowserSite: ["browserSites"],
 } as const satisfies Record<HubMethod, readonly HubResource[]>
 
 /**
@@ -106,4 +110,5 @@ export const hubResyncOnReconnect = {
   people: true,
   models: false,
   modelFacts: false,
+  browserSites: true,
 } as const satisfies Record<HubResource, boolean>

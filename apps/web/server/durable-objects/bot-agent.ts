@@ -10,8 +10,15 @@ import { botAgentName, parseBotAgentName } from "@kriyabot/auth/access"
 import { createInvite, roleOf } from "@kriyabot/auth/invites"
 import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@kriyabot/auth/turn-token"
 import { addTokens, claimTurn, listPeople, refusalText, setLimit } from "@kriyabot/auth/usage"
-import { BROWSER_TOOLS, isBrowserTool } from "@kriyabot/browser/browser-catalog"
-import { BrowserTabs, type ScreenFrame } from "@kriyabot/browser/browser-tabs"
+import { BROWSER_TOOLS, isBrowserTool, isHandoffTool } from "@kriyabot/browser/browser-catalog"
+import { BrowserProfile } from "@kriyabot/browser/browser-profile"
+import {
+  BrowserTabs,
+  type HandoffResult,
+  type ProfileStore,
+  type ScreenFrame,
+} from "@kriyabot/browser/browser-tabs"
+import { formatRecording } from "@kriyabot/browser/teach-recorder"
 import { describeToolInput } from "@kriyabot/chat/cards"
 import {
   buildContext,
@@ -336,6 +343,9 @@ const CARD_REMINDER_SECONDS = 4 * 60 * 60
 
 /** Unanswered approval cards close as `expired` (denied) after this long. */
 const CARD_TTL_SECONDS = 24 * 60 * 60
+
+/** How long the user may keep the browser on a handoff card; Browser Run's own cap is 30 minutes. */
+const HANDOFF_SECONDS = 30 * 60
 
 /** How often merged reasoning text is written and sent while a model thinks. */
 const REASONING_FLUSH_MS = 250
@@ -2181,17 +2191,221 @@ export class BotAgent extends Agent<Env> {
     return answer
   }
 
+  /** This bot's browser tabs, made on first use. */
+  private tabs(): BrowserTabs {
+    this.browserTabs ??= new BrowserTabs(
+      this.env.BROWSER,
+      (key, frame) => this.queueScreen(Number(key), frame),
+      this.profileStore(),
+    )
+
+    return this.browserTabs
+  }
+
+  /** Saved sign-ins for this bot's tabs, kept sealed in the user's hub. */
+  private profileStore(): ProfileStore | null {
+    const owner = parseBotAgentName(this.name)
+
+    if (!owner) return null
+
+    const hub = () => getAgentByName(this.env.USER_HUB, owner.userId)
+
+    return {
+      load: async () => {
+        const json = await (await hub()).browserProfile({ botId: owner.botId })
+
+        return json ? BrowserProfile.parse(JSON.parse(json)) : null
+      },
+      refresh: async (profile) => {
+        await (
+          await hub()
+        ).refreshBrowserSites({
+          botId: owner.botId,
+          profile: JSON.stringify(profile),
+        })
+      },
+    }
+  }
+
+  /**
+   * After a finished handoff: saves the tab's sign-in for the sites it went through, for this bot.
+   * Returns a line for the model, or null when nothing was saved.
+   */
+  private async saveSignIns(turn: TurnTools, key: string, from: number): Promise<string | null> {
+    const tabs = this.tabs()
+
+    try {
+      const sites = await tabs.sitesSince(key, from)
+
+      if (sites.length === 0) return null
+
+      const profile = await tabs.capture(key)
+      const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
+
+      const saved = await hub.saveBrowserSites({
+        botId: turn.botId,
+        sites,
+        profile: JSON.stringify(profile),
+      })
+
+      if (saved.length === 0) return null
+
+      tabs.trackSaved(key, saved)
+
+      return `Saved the sign-in for ${saved.join(", ")}: your new browser tabs start signed in there.`
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * `browser_handoff` and `browser_teach`: opens the page, hands the tab to the user on a card and
+   * waits until they finish there or in Live View. `browser_teach` records them meanwhile.
+   */
+  private async runHandoff(
+    turn: TurnTools,
+    call: ToolCallRequest,
+    def: ToolDef,
+  ): Promise<ToolCallOutcome> {
+    if (turn.background) {
+      return {
+        ok: false,
+        output:
+          "Nobody is in the chat to take over the browser. Tell the user what they need to do the next time they are here.",
+      }
+    }
+
+    const field = (name: string) => {
+      const value = hasKey(call.input, name) ? call.input[name] : undefined
+
+      return isString(value) ? value.trim() : ""
+    }
+
+    const teach = def.name === "browser_teach"
+    const task = field("task")
+    const url = field("url")
+    const instructions = teach
+      ? `Show me how to ${task}. Do it yourself in my browser, then press I'm done.`
+      : field("instructions")
+
+    if (!instructions || (teach && !task)) {
+      return {
+        ok: false,
+        output: teach ? "Say which task to learn." : "Say what the user should do.",
+      }
+    }
+
+    const tabs = this.tabs()
+    const key = String(turn.threadId)
+
+    try {
+      if (url) await tabs.open(key, url)
+      else await tabs.snapshot(key)
+
+      if (teach) await tabs.startRecording(key)
+    } catch (cause) {
+      return { ok: false, output: errorMessage(cause, "The browser failed") }
+    }
+
+    const from = await tabs.historyIndex(key).catch(() => 0)
+    const handoff = await this.handOver(turn, call.callId, def.name, instructions, key)
+    const recording = teach ? await tabs.stopRecording(key).catch(() => null) : null
+
+    if (handoff.decision === "expired") {
+      return { ok: false, output: "The user did not take over the browser in time." }
+    }
+
+    if (handoff.decision === "deny") {
+      return {
+        ok: false,
+        output: `The user could not finish${handoff.reason ? ` (${handoff.reason})` : ""}. Ask them what went wrong before trying again.`,
+      }
+    }
+
+    const signIns = await this.saveSignIns(turn, key, from)
+    const saved = signIns ? `\n\n${signIns}` : ""
+
+    if (recording) return { ok: true, output: `${formatRecording(task, recording)}${saved}` }
+
+    const page = await tabs.snapshot(key).catch(() => "The tab is gone; open the page again.")
+
+    return {
+      ok: true,
+      output: `The user says they are done.${saved} Check the page before you carry on:\n\n${page}`,
+    }
+  }
+
+  /**
+   * The handoff card: the user finishes on it (I'm done / I couldn't) or in Live View (Done /
+   * Failed, Browser Run's handoff event); whichever comes first settles both.
+   */
+  private async handOver(
+    turn: TurnTools,
+    cardId: string,
+    action: string,
+    instructions: string,
+    key: string,
+  ): Promise<{ decision: CardDecision; reason: string | null }> {
+    const tabs = this.tabs()
+    const decision = new Promise<CardDecision>((resolve) => this.waiting.set(cardId, resolve))
+
+    let reason: string | null = null
+
+    this.append(turn.threadId, turn.turnId, {
+      type: "approval",
+      cardId,
+      action,
+      detail: instructions,
+    })
+
+    await this.schedule(HANDOFF_SECONDS, "expireCard", { cardId })
+
+    if ([...this.getConnections()].length === 0) {
+      this.ctx.waitUntil(this.pushCard(turn.userId, cardId, action, false))
+    }
+
+    // Live View's own Done / Failed closes the card. Without handoff support (local dev) the
+    // card's buttons are the only way to finish.
+    const ended = (result: HandoffResult) => {
+      if (!result.success) reason = result.reason
+
+      if (cardById(this.ctx.storage, cardId)?.state !== "open") return
+
+      this.settleCard(cardId, result.success ? "allow" : "deny")
+    }
+
+    void tabs
+      .handoff(key, instructions, HANDOFF_SECONDS * 1000)
+      .then(ended)
+      .catch(() => undefined)
+
+    const answer = await decision
+    const done = answer === "allow" || answer === "always"
+
+    await tabs.finishHandoff(key, done)
+
+    return { decision: done ? "allow" : answer, reason }
+  }
+
+  /** A Live View link to the chat's tab, for the handoff card. Expires unopened after 5 minutes. */
+  @callable()
+  async liveView(input: ScreenInput): Promise<{ url: string }> {
+    const { threadId } = ScreenInput.parse(input)
+
+    try {
+      return { url: await this.tabs().liveView(String(threadId)) }
+    } catch (cause) {
+      throw socketError("not_found", errorMessage(cause, "The browser tab is closed"))
+    }
+  }
+
   /** One browser tool call, in this chat's tab. Failures go back to the model as text. */
   private async runBrowserTool(
     threadId: number,
     name: string,
     input: unknown,
   ): Promise<ToolCallOutcome> {
-    this.browserTabs ??= new BrowserTabs(this.env.BROWSER, (key, frame) =>
-      this.queueScreen(Number(key), frame),
-    )
-
-    const tabs = this.browserTabs
+    const tabs = this.tabs()
     const key = String(threadId)
     const field = (field: string) => (hasKey(input, field) ? input[field] : undefined)
     const ref = Number(field("ref"))
@@ -2555,6 +2769,9 @@ export class BotAgent extends Agent<Env> {
     const mode = decide(rulesOf(this.ctx.storage), def, { background: turn.background })
 
     if (mode === "block") return finish({ ok: false, output: BLOCKED_OUTPUT })
+
+    // Handing the tab over is the user's own act, so its card replaces the approval card.
+    if (isHandoffTool(def.name)) return finish(await this.runHandoff(turn, call, def))
 
     const declined = {
       ok: false,

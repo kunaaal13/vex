@@ -3,6 +3,7 @@ import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { ApprovalCardView, ThinkingBubble, ToolChip } from "@/entities/timeline"
 import { HtmlViews, MessageAttachments } from "@/features/attachments"
 import { useBotThread } from "@/shared/api/bot-thread"
+import { useLiveView } from "@/shared/api/live-view"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Markdown } from "@/shared/ui/markdown"
 import type { Tag } from "@/shared/ui/tag"
@@ -27,6 +28,7 @@ export function LiveTurn({
     bot.id,
     threadId,
   )
+  const liveView = useLiveView(bot.id)
 
   const firstOpenCard = cards.find((card) => card.state === "open")
   const turnId = Math.max(
@@ -93,6 +95,7 @@ export function LiveTurn({
                 onAnswer={(input) => void answer(input)}
                 onStop={() => void stop()}
                 shortcuts={card.id === firstOpenCard?.id}
+                openBrowser={liveView}
               />
             ),
           })),

@@ -4,6 +4,7 @@ import {
   BookOpen,
   Brain,
   Cpu,
+  Globe,
   KeyRound,
   Laptop,
   type LucideIcon,
@@ -22,6 +23,7 @@ export interface SettingsSection {
     | "/settings/runners"
     | "/settings/api-keys"
     | "/settings/mcp"
+    | "/settings/browser"
     | "/settings/skills"
     | "/settings/memory"
     | "/settings/notifications"
@@ -60,6 +62,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: "MCP servers",
     icon: Plug,
     kartaPrompt: "Help me connect a service to my bots",
+  },
+  {
+    to: "/settings/browser",
+    label: "Browser sign-ins",
+    icon: Globe,
+    kartaPrompt: "How do my bots sign in to websites?",
   },
   {
     to: "/settings/skills",

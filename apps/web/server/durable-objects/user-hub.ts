@@ -3,6 +3,13 @@ import { botAgentName, roomAgentName } from "@kriyabot/auth/access"
 import { roleOf } from "@kriyabot/auth/invites"
 import { listPeople, setLimit } from "@kriyabot/auth/usage"
 import {
+  BrowserProfile,
+  EMPTY_PROFILE,
+  mergeProfiles,
+  pickSites,
+  tidyProfile,
+} from "@kriyabot/browser/browser-profile"
+import {
   applyInboxStates,
   endedWork,
   inboxThreadKey,
@@ -23,6 +30,7 @@ import {
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import {
   ApiKeyRow,
+  BrowserSiteRow,
   BotRow,
   InboxThreadRow,
   RoomRow,
@@ -111,6 +119,11 @@ import {
   DraftRoleInput,
   RemoveApiKeyInput,
   SetApiKeyInput,
+  SetBrowserSiteBotsInput,
+  ForgetBrowserSiteInput,
+  SaveBrowserSitesInput,
+  RefreshBrowserSitesInput,
+  type BrowserSite,
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
 import {
@@ -885,6 +898,10 @@ export class UserHub extends Agent<Env> {
     const providers = this.sql<{ provider: ApiKeyProvider }>`SELECT provider FROM api_keys`
 
     for (const { provider } of providers) await this.getApiKey(provider).catch(() => null)
+
+    const sites = this.sql<{ site: string }>`SELECT site FROM browser_sites`
+
+    for (const { site } of sites) await this.openSite(site).catch(() => null)
   }
 
   @callable()
@@ -936,6 +953,181 @@ export class UserHub extends Agent<Env> {
     const { provider } = RemoveApiKeyInput.parse(input)
 
     this.sql`DELETE FROM api_keys WHERE provider = ${provider}`
+  }
+
+  // ── Browser sign-ins ─────────────────────────────────────────────────
+
+  /** Saved browser sign-ins and the bots allowed each; never their cookies. */
+  @callable()
+  listBrowserSites(): BrowserSite[] {
+    const rows = this.sql<{
+      site: string
+      saved_at: number
+      refreshed_at: number
+      saved_by_bot: number
+    }>`SELECT site, saved_at, refreshed_at, saved_by_bot FROM browser_sites ORDER BY site`
+
+    const grants = this.sql<{
+      bot_id: number
+      site: string
+    }>`SELECT bot_id, site FROM bot_browser_sites`
+
+    return rows.map((row) => ({
+      site: row.site,
+      savedAt: row.saved_at,
+      refreshedAt: row.refreshed_at,
+      savedByBotId: row.saved_by_bot,
+      botIds: grants.filter((grant) => grant.site === row.site).map((grant) => grant.bot_id),
+    }))
+  }
+
+  /** Which bots' tabs start signed in to a saved site. */
+  @callable()
+  setBrowserSiteBots(input: SetBrowserSiteBotsInput): void {
+    const { site, botIds } = SetBrowserSiteBotsInput.parse(input)
+    const known = new Set(this.sql<{ id: number }>`SELECT id FROM bots`.map((bot) => bot.id))
+
+    if (this.sql`SELECT 1 FROM browser_sites WHERE site = ${site}`.length === 0) {
+      throw new Error(`No saved sign-in for ${site}`)
+    }
+
+    this.ctx.storage.transactionSync(() => {
+      this.sql`DELETE FROM bot_browser_sites WHERE site = ${site}`
+
+      for (const botId of new Set(botIds)) {
+        if (known.has(botId))
+          this.sql`INSERT INTO bot_browser_sites (bot_id, site) VALUES (${botId}, ${site})`
+      }
+    })
+  }
+
+  /** Deletes a saved sign-in; tabs already open keep it until they close. */
+  @callable()
+  forgetBrowserSite(input: ForgetBrowserSiteInput): void {
+    const { site } = ForgetBrowserSiteInput.parse(input)
+
+    this.ctx.storage.transactionSync(() => {
+      this.sql`DELETE FROM bot_browser_sites WHERE site = ${site}`
+      this.sql`DELETE FROM browser_sites WHERE site = ${site}`
+    })
+  }
+
+  /**
+   * DO RPC from a BotAgent after the user finished a handoff: saves the tab's sign-in for each
+   * site it went through and gives those sites to the bot. Returns the sites saved.
+   */
+  async saveBrowserSites(input: SaveBrowserSitesInput): Promise<string[]> {
+    const { botId, sites, profile } = SaveBrowserSitesInput.parse(input)
+    const captured = BrowserProfile.parse(JSON.parse(profile))
+    const saved: string[] = []
+
+    for (const site of sites) {
+      const part = pickSites(captured, new Set([site]))
+
+      if (part.cookies.length === 0 && Object.keys(part.storage).length === 0) continue
+
+      const old = (await this.openSite(site)) ?? EMPTY_PROFILE
+
+      await this.storeSite(site, mergeProfiles(old, part), botId)
+      this.sql`INSERT OR IGNORE INTO bot_browser_sites (bot_id, site) VALUES (${botId}, ${site})`
+      saved.push(site)
+    }
+
+    return saved
+  }
+
+  /** DO RPC from a BotAgent whose tab is closing: keeps the sites it was given up to date. */
+  async refreshBrowserSites(input: RefreshBrowserSitesInput): Promise<void> {
+    const { botId, profile } = RefreshBrowserSitesInput.parse(input)
+    const current = BrowserProfile.parse(JSON.parse(profile))
+
+    for (const site of this.botSites(botId)) {
+      const part = pickSites(current, new Set([site]))
+
+      if (part.cookies.length === 0) continue
+
+      const old = await this.openSite(site)
+
+      if (old) await this.storeSite(site, mergeProfiles(old, part), null)
+    }
+  }
+
+  /** DO RPC from a BotAgent opening a tab: the sign-ins it may use (BrowserProfile JSON), or null. */
+  async browserProfile(input: DeleteBotInput): Promise<string | null> {
+    const { botId } = DeleteBotInput.parse(input)
+    const profiles: BrowserProfile[] = []
+
+    for (const site of this.botSites(botId)) {
+      const profile = await this.openSite(site).catch(() => null)
+
+      if (profile) profiles.push(profile)
+    }
+
+    if (profiles.length === 0) return null
+
+    return JSON.stringify(tidyProfile(mergeProfiles(...profiles), Date.now()))
+  }
+
+  private botSites(botId: number): string[] {
+    return this.sql<{
+      site: string
+    }>`SELECT site FROM bot_browser_sites WHERE bot_id = ${botId}`.map((row) => row.site)
+  }
+
+  /** A saved site's profile, or null; re-sealed with the new key during a rotation. */
+  private async openSite(site: string): Promise<BrowserProfile | null> {
+    const [row] = BrowserSiteRow.array().parse(
+      this.sql`SELECT * FROM browser_sites WHERE site = ${site}`,
+    )
+
+    if (!row) return null
+
+    const context = `browser_sites:${site}`
+
+    const { plaintext, keyIndex } = await openWithAny(
+      await this.openingKeys(),
+      { ciphertext: row.ciphertext, iv: row.iv },
+      context,
+    )
+
+    const profile = BrowserProfile.parse(JSON.parse(plaintext))
+
+    if (keyIndex > 0) await this.storeSite(site, profile, null)
+
+    return profile
+  }
+
+  /** Seals and writes a site's profile; `savedBy` marks a new sign-in, null only a refresh. */
+  private async storeSite(site: string, profile: BrowserProfile, savedBy: number | null) {
+    const now = Date.now()
+    const tidy = tidyProfile(profile, now)
+    const sealed = await seal(await this.key(), JSON.stringify(tidy), `browser_sites:${site}`)
+
+    if (savedBy === null) {
+      this.ctx.storage.sql.exec(
+        "UPDATE browser_sites SET ciphertext = ?, iv = ?, refreshed_at = ? WHERE site = ?",
+        sealed.ciphertext,
+        sealed.iv,
+        now,
+        site,
+      )
+
+      return
+    }
+
+    this.ctx.storage.sql.exec(
+      `INSERT INTO browser_sites (site, ciphertext, iv, saved_by_bot, saved_at, refreshed_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT (site) DO UPDATE SET ciphertext = excluded.ciphertext, iv = excluded.iv,
+          saved_by_bot = excluded.saved_by_bot, saved_at = excluded.saved_at,
+          refreshed_at = excluded.refreshed_at`,
+      site,
+      sealed.ciphertext,
+      sealed.iv,
+      savedBy,
+      now,
+      now,
+    )
   }
 
   @callable()
@@ -1214,6 +1406,7 @@ export class UserHub extends Agent<Env> {
     this.sql`DELETE FROM bot_mcp_servers WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bot_mcp_tools_off WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bot_skills WHERE bot_id = ${botId}`
+    this.sql`DELETE FROM bot_browser_sites WHERE bot_id = ${botId}`
     this.sql`DELETE FROM room_members WHERE bot_id = ${botId}`
     this.sql`DELETE FROM inbox_threads WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bots WHERE id = ${botId}`

@@ -13,7 +13,7 @@ export const BROWSER_TOOLS: readonly ToolDef[] = [
   {
     name: "browser_open",
     description:
-      "Open a URL in this chat's browser tab (a real browser: JavaScript runs, logins in the tab persist for a few minutes). Returns the page text and its controls numbered [n]. Prefer web_fetch for plain pages and APIs.",
+      "Open a URL in this chat's browser tab (a real browser: JavaScript runs, logins in the tab persist for a few minutes; use browser_handoff when a page needs the user to sign in). Returns the page text and its controls numbered [n]. Prefer web_fetch for plain pages and APIs.",
     inputSchema: {
       type: "object",
       properties: { url: { type: "string", description: "An http or https URL" } },
@@ -89,7 +89,56 @@ export const BROWSER_TOOLS: readonly ToolDef[] = [
     actionClass: BROWSER_ACTION_CLASS,
     origin: builtin,
   },
+  {
+    name: "browser_handoff",
+    description:
+      "Hand this chat's browser tab to the user so they can do what you cannot: sign in, pass a two-factor check or a CAPTCHA, or confirm something only they should. Opens `url` first when given. Waits until the user says they are done (up to 30 minutes), then returns the page. You never see what they type. Only works while the user is in the chat, not in routines.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        instructions: {
+          type: "string",
+          description:
+            "One or two sentences telling the user what to do and why, e.g. 'Sign in to Linear so I can read your open issues.'",
+        },
+        url: { type: "string", description: "Where to start; omit to use the page already open" },
+      },
+      required: ["instructions"],
+      additionalProperties: false,
+    },
+    effect: "write",
+    actionClass: BROWSER_ACTION_CLASS,
+    origin: builtin,
+  },
+  {
+    name: "browser_teach",
+    description:
+      "Learn a task by watching the user do it once in this chat's browser tab. Opens `url` first when given, hands the tab over, and records the pages they visit, what they click and what they type (passwords and codes hidden). Returns the recording; then write the task down as a skill with skill_save. Only works while the user is in the chat.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task: {
+          type: "string",
+          description: "The task the user will show, e.g. 'file an expense report in Expensify'",
+        },
+        url: { type: "string", description: "Where the task starts; omit to use the open page" },
+      },
+      required: ["task"],
+      additionalProperties: false,
+    },
+    effect: "write",
+    actionClass: BROWSER_ACTION_CLASS,
+    origin: builtin,
+  },
 ]
+
+/** The tools that hand the tab to the user; their card is the handoff itself, not an approval. */
+export const HANDOFF_TOOLS: ReadonlySet<string> = new Set(["browser_handoff", "browser_teach"])
+
+/** Whether a tool name (or a card's action) hands the browser to the user. */
+export function isHandoffTool(name: string): boolean {
+  return HANDOFF_TOOLS.has(name)
+}
 
 /** Whether a tool name is one of the browser tools. */
 export function isBrowserTool(name: string): boolean {

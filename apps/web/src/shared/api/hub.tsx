@@ -81,6 +81,8 @@ export interface HubActions {
   installTemplate: (templateId: string, timezone?: string) => Promise<InstallTemplateResult>
   publishTemplate: (input: PublishTemplateInput) => Promise<TemplateListing>
   unpublishTemplate: (templateId: string) => Promise<void>
+  setBrowserSiteBots: (site: string, botIds: number[]) => Promise<void>
+  forgetBrowserSite: (site: string) => Promise<void>
 }
 
 /** What `HubProvider` shares: account identity, commands and cache reconciliation helpers. */
@@ -298,6 +300,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       testPush: () => call("testPush"),
       createRunnerPairing: () => call("createRunnerPairing"),
       deleteRunner: (runnerId) => call("deleteRunner", [{ runnerId }]),
+      setBrowserSiteBots: (site, botIds) => call("setBrowserSiteBots", [{ site, botIds }]),
+      forgetBrowserSite: (site) => call("forgetBrowserSite", [{ site }]),
       startEngineLogin: (engineId) => call("startEngineLogin", [{ engineId }]),
       engineLoginStatus: (engineId) => engineLogin("engineLoginStatus", [{ engineId }]),
       submitEngineLogin: (engineId, code) => engineLogin("submitEngineLogin", [{ engineId, code }]),

@@ -22,13 +22,13 @@ Worker `kriyabot`  (one deploy: TanStack Start + custom server entry)
 
 **Ownership.** Each piece of state has exactly one owner:
 
-| Owner          | Owns                                                                                                                                                                                               | Holds none of                                |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| D1             | identity, invites, roles, quotas, daily usage                                                                                                                                                      | bot data                                     |
-| UserHub        | bots roster, engine profiles and accounts, encrypted API keys, MCP connections and tokens, tool catalog, shared memory, push subscriptions, commitments and their history, the notification outbox | chat history                                 |
-| BotAgent       | one bot's event log, projections, threads, rules, routines, memory, secrets                                                                                                                        | MCP tokens, API keys                         |
-| Sandbox/runner | live CLI processes, files on disk, cached CLI logins                                                                                                                                               | durable truth: the DO is the source of truth |
-| R2             | blobs and encrypted snapshots, under `u/<userId>/…`                                                                                                                                                | anything queried                             |
+| Owner          | Owns                                                                                                                                                                                                                       | Holds none of                                |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| D1             | identity, invites, roles, quotas, daily usage                                                                                                                                                                              | bot data                                     |
+| UserHub        | bots roster, engine profiles and accounts, encrypted API keys, MCP connections and tokens, tool catalog, shared memory, push subscriptions, commitments and their history, the notification outbox, saved browser sign-ins | chat history                                 |
+| BotAgent       | one bot's event log, projections, threads, rules, routines, memory, secrets                                                                                                                                                | MCP tokens, API keys                         |
+| Sandbox/runner | live CLI processes, files on disk, cached CLI logins                                                                                                                                                                       | durable truth: the DO is the source of truth |
+| R2             | blobs and encrypted snapshots, under `u/<userId>/…`                                                                                                                                                                        | anything queried                             |
 
 ## 2. Data-oriented core
 
@@ -99,6 +99,10 @@ CREATE TABLE tools (id INTEGER PRIMARY KEY, source TEXT CHECK(source IN ('builti
 CREATE TABLE bot_tools (bot_id INT, tool_id INT, PRIMARY KEY(bot_id, tool_id));
 CREATE TABLE shared_memory (key TEXT PRIMARY KEY, body TEXT, rev INT);
 CREATE TABLE push_subs (id INTEGER PRIMARY KEY, endpoint TEXT UNIQUE, keys TEXT);
+-- Saved browser sign-ins (§7 Browser): one sealed BrowserProfile per site, AAD `browser_sites:<site>`.
+CREATE TABLE browser_sites (site TEXT PRIMARY KEY, ciphertext BLOB, iv BLOB, saved_by_bot INT,
+  saved_at INT, refreshed_at INT);
+CREATE TABLE bot_browser_sites (bot_id INT, site TEXT, PRIMARY KEY(bot_id, site));
 -- Commitments: current snapshot + filter columns; history is snapshot-sourced (§7 Commitments).
 CREATE TABLE commitments (id TEXT PRIMARY KEY, bot_id INT, status TEXT, waiting_on TEXT,
   updated_at INT, snapshot TEXT);  -- indexes (status, updated_at), (bot_id, status, updated_at)
@@ -412,6 +416,16 @@ Every bot has browser tools (`@kriyabot/browser`), built-ins that run in the Bot
 - Screenshots are JPEGs in the BotAgent's `screenshots` table (newest 50), served by its `onRequest` at `/agents/bot-agent/<userId>:<botId>/screenshots/<id>.jpg` behind the usual owner check. The tool hands the model a Markdown image to put in its reply.
 - CLI engines reach the same tools through `/gw/mcp`.
 - **Agent's screen:** each tab runs a CDP screencast (`Page.startScreencast`, JPEG). The BotAgent broadcasts frames as `screen` messages (at most 4 a second, the newest always last; `frame: null` when the tab closes), and the `screen` callable returns the newest frame to a page that opens late. The chat shows it inline, right after the latest browser call, with Working/Idle; it is view-only.
+- **Handoff** (`browser_handoff`, Coworkers' "take over"): the bot gives the user its tab to sign in, pass a two-factor check or a CAPTCHA. It opens `url` if given, then a handoff card (an `approval` event whose `action` is the tool; `isHandoffTool`) replaces the approval card, so the rule only matters when it is `block`. Background turns are refused. The card waits up to 30 minutes (`HANDOFF_SECONDS`, Browser Run's cap) with no reminder push.
+  - **Live View:** the card's "Open the browser" calls the `liveView({ threadId })` callable, which mints a fresh `Cloudflare.getLiveView` link (`mode: "tab"`, unused after 5 minutes). The link is a credential: it is never logged or stored, only returned to the owner's socket and opened in a new window.
+  - **Finishing:** the BotAgent also starts `Cloudflare.handoff` on the tab, so Live View shows the instructions with Done / Failed; its `Cloudflare.handoffComplete` event settles the card (`allow` / `deny`). Answering on the card (I'm done / I couldn't do it), stopping the turn or expiry sends `Cloudflare.handoffComplete` the other way. Where handoff is unsupported (local dev), the card's buttons alone finish it. The tab never closes for idleness during a handoff.
+  - **Result:** done → the model gets the page snapshot after; it never sees what the user typed. Couldn't → the failure reason; expired → "did not take over in time".
+- **Teach by demo** (`browser_teach({ task, url? })`): a handoff that records. Before handing over, `startRecording` exposes `TEACH_BINDING` (`page.exposeFunction`, survives navigations) and injects `RECORDER` into the page and every page after (`evaluateOnNewDocument`). It reports clicks, field changes and submits; password, code, card and similar fields come through as `[hidden]`. Events stay in the BotAgent's memory (newest 300). After the handoff, `stopRecording` adds the pages from the navigation history, and `formatRecording` gives the model the pages and numbered steps, telling it to write a skill with `skill_save` (which asks first). Nothing of the recording is stored except that tool output in the log.
+- **Saved sign-ins** (`@kriyabot/browser/browser-profile`): after a handoff or teach ends with I'm done, the BotAgent takes the sites the tab went through since it was handed over (navigation history, redirects included; `siteOf` keeps the registrable domain from a short two-label suffix list, not the full Public Suffix List), captures the tab (`Network.getAllCookies` plus the open page's localStorage) and calls `UserHub.saveBrowserSites`. The hub seals one `BrowserProfile` per site with the user key (AAD `browser_sites:<site>`, re-sealed during a `MASTER_KEY` rotation) and gives the site to that bot (`bot_browser_sites`).
+  - **Per-site bot list:** sign-ins belong to the user, not a bot, so one sign-in serves many bots; each site lists the bots allowed to use it, and only the bot that signed in gets it by default. Settings → Browser sign-ins (`listBrowserSites`, `setBrowserSiteBots`, `forgetBrowserSite`) shows every site, who saved it, a switch per bot and Forget. Deleting a bot drops its grants.
+  - **Restore:** a new tab asks `UserHub.browserProfile({ botId })` for the merged profile of the bot's sites (expired cookies dropped), sets the cookies with `Network.setCookies` before the first page, and puts back each origin's localStorage once per tab (`restoreStorageScript`, keys the page does not already have).
+  - **Refresh:** when a tab with saved sites closes (idle or replaced), it captures the tab again and `refreshBrowserSites` re-seals those sites, so rotated session cookies stay current. A forgotten site stays in tabs open now until they close.
+  - **Limits:** localStorage is captured only for the page open when the handoff ends; sessionStorage and IndexedDB are not kept. Sites that bind a session to IP or device may still ask again, because each Browser Run session can come from a different address.
 
 ### Plans and context
 

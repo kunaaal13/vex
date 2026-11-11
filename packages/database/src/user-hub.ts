@@ -142,6 +142,16 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   )`,
   `INSERT OR IGNORE INTO commitment_commands (command_key, commitment_id, snapshot, created_at)
     SELECT command_key, commitment_id, snapshot, at FROM commitment_events WHERE command_key LIKE 'bot:%'`,
+  // Saved browser sign-ins, one per site (registrable domain): its cookies and localStorage as a
+  // BrowserProfile JSON, sealed with the user's derived key; AAD is `browser_sites:<site>`.
+  `CREATE TABLE browser_sites (
+    site TEXT PRIMARY KEY, ciphertext BLOB NOT NULL, iv BLOB NOT NULL,
+    saved_by_bot INTEGER NOT NULL, saved_at INTEGER NOT NULL, refreshed_at INTEGER NOT NULL
+  )`,
+  // Which bots' browser tabs start signed in to a saved site.
+  `CREATE TABLE bot_browser_sites (
+    bot_id INTEGER NOT NULL, site TEXT NOT NULL, PRIMARY KEY (bot_id, site)
+  )`,
 ]
 
 export const BotRow = z.object({
@@ -227,6 +237,18 @@ export const ApiKeyRow = z.object({
 })
 
 export type ApiKeyRow = z.infer<typeof ApiKeyRow>
+
+/** One row of `browser_sites`: a saved sign-in, sealed. */
+export const BrowserSiteRow = z.object({
+  site: z.string(),
+  ciphertext: z.instanceof(ArrayBuffer),
+  iv: z.instanceof(ArrayBuffer),
+  saved_by_bot: z.int(),
+  saved_at: z.int(),
+  refreshed_at: z.int(),
+})
+
+export type BrowserSiteRow = z.infer<typeof BrowserSiteRow>
 
 export const SkillRow = z.object({
   id: z.int(),

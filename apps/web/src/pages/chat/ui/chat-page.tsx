@@ -34,6 +34,7 @@ import { useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
+import { useLiveView } from "@/shared/api/live-view"
 import { useModelFacts } from "@/shared/api/model-facts"
 import { useTags } from "@/shared/api/tags"
 import type { SessionUser } from "@/shared/auth/session.functions"
@@ -287,6 +288,8 @@ const Timeline = memo(function Timeline({
   answer: (input: AnswerInput) => Promise<void>
   stop: () => Promise<void>
 }) {
+  const liveView = useLiveView(bot.id)
+
   // Keys 1–4 answer the oldest open card only, so one press never answers two.
   const firstOpenCard = cards.find((card) => card.state === "open")
   const entries: TimelineEntry[] = [
@@ -343,6 +346,7 @@ const Timeline = memo(function Timeline({
           onAnswer={(input) => void answer(input)}
           onStop={() => void stop()}
           shortcuts={card.id === firstOpenCard?.id}
+          openBrowser={liveView}
         />
       ),
     })),

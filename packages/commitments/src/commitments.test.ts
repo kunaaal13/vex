@@ -352,7 +352,12 @@ describe("commitment lifecycle", () => {
     const { storage, close } = sqliteStorage()
 
     cleanup.push(close)
-    applyMigrations(storage, USER_HUB_MIGRATIONS.slice(0, -2))
+    // Every migration before `commitment_commands`, wherever later migrations put it.
+    const before = USER_HUB_MIGRATIONS.findIndex((m) =>
+      m.includes("CREATE TABLE commitment_commands"),
+    )
+
+    applyMigrations(storage, USER_HUB_MIGRATIONS.slice(0, before))
     const item = createCommitmentBeforeCommands(storage)
 
     applyMigrations(storage, USER_HUB_MIGRATIONS)
