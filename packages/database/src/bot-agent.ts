@@ -195,6 +195,14 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   )`,
   // A routine run that hits the usage limit: 'wait' runs it again after the reset, 'skip' does not.
   `ALTER TABLE routines ADD COLUMN on_limit TEXT NOT NULL DEFAULT 'wait'`,
+  // A chat copied from another up to a turn ("Branch from here"); one row per request.
+  `CREATE TABLE branches (
+    request_id TEXT PRIMARY KEY,
+    thread_id INTEGER NOT NULL REFERENCES threads(id),
+    source_thread_id INTEGER NOT NULL,
+    through_turn_id INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
 ]
 
 export const ThreadRow = z.object({

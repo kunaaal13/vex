@@ -301,6 +301,7 @@ const Timeline = memo(function Timeline({
   stop,
   onSaveSkill,
   onRetry,
+  onBranch,
 }: {
   bot: Bot
   threadId: number
@@ -317,6 +318,8 @@ const Timeline = memo(function Timeline({
   onSaveSkill: () => void
   /** Puts the last message back in the composer, after a failed reply. */
   onRetry: () => void
+  /** Copies the chat up to a turn into a new chat and opens it. */
+  onBranch: (turnId: number) => void
 }) {
   const liveView = useLiveView(bot.id)
 
@@ -363,7 +366,9 @@ const Timeline = memo(function Timeline({
       })),
     ...turnTimes.map((time) => ({
       seq: time.lastSeq + 0.4,
-      node: <TurnTimer key={`w${time.turnId}`} time={time} />,
+      node: (
+        <TurnTimer key={`w${time.turnId}`} time={time} onBranch={busy ? undefined : onBranch} />
+      ),
     })),
     ...turnTimes
       .filter((time) => time.turnId === offerTurn)
@@ -610,6 +615,15 @@ function Conversation({
 
     if (last) setDraft(last.text)
   }, [setDraft])
+  const branchChat = useActionMutation({
+    mutationFn: (turnId: number) => chats.branch(thread.id, turnId),
+    onSuccess: (branch) =>
+      navigate({ to: "/bots/$botId", params: { botId }, search: { thread: branch.id } }),
+    successMessage: "Branched into a new chat",
+    errorMessage: "Could not branch this chat",
+  })
+  const branchTurn = branchChat.mutate
+  const branchHere = useCallback((turnId: number) => branchTurn(turnId), [branchTurn])
   const { scroller, content, atEnd, jump } = useStickToBottom(messages.length > 0)
   // Older pages arrive as whole turns, so the first message moves whenever earlier ones load.
   const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.firstSeq)
@@ -762,6 +776,7 @@ function Conversation({
                   stop={stop}
                   onSaveSkill={() => saveSkill.mutate()}
                   onRetry={retryLast}
+                  onBranch={branchHere}
                 />
                 {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
               </div>

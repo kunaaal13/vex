@@ -593,3 +593,52 @@ export function recentActivity(storage: DurableObjectStorage, exclude: number, l
     })
     .join("\n")
 }
+
+/** Card events stay with the chat they were answered in; a branch carries the conversation only. */
+const UNBRANCHED_EVENTS = new Set(["approval", "answer", "question"])
+
+/**
+ * Copies a chat's turns up to and including `throughTurnId` into a new chat titled `title`: each
+ * turn again (same times and outcome) with its events, minus cards. User messages get fresh client
+ * ids, since those are unique. Returns the new chat's id and the records it appended, oldest first.
+ * The caller refuses a chat with a running turn.
+ */
+export function branchThread(
+  storage: DurableObjectStorage,
+  input: { threadId: number; throughTurnId: number; title: string; now: number },
+): { threadId: number; records: EventRecord[] } {
+  const threadId = createThread(storage, input.now, input.title)
+  const records: EventRecord[] = []
+
+  const turns = storage.sql
+    .exec(
+      "SELECT * FROM turns WHERE thread_id = ? AND id <= ? ORDER BY id",
+      input.threadId,
+      input.throughTurnId,
+    )
+    .toArray()
+    .map((row) => TurnRow.parse(row))
+
+  for (const turn of turns) {
+    const turnId = startTurn(storage, threadId, turn.started_at)
+    const events = storage.sql
+      .exec("SELECT * FROM events WHERE turn_id = ? ORDER BY seq", turn.id)
+      .toArray()
+      .map((row) => toEventRecord(EventRow.parse(row)))
+
+    for (const record of events) {
+      if (UNBRANCHED_EVENTS.has(record.event.type)) continue
+
+      const event =
+        record.event.type === "user_msg"
+          ? { ...record.event, clientId: `branch:${threadId}:${record.seq}` }
+          : record.event
+
+      records.push(appendEvent(storage, { threadId, turnId, event, at: record.at }))
+    }
+
+    endTurn(storage, turnId, turn.outcome ?? "interrupted", turn.ended_at ?? turn.started_at)
+  }
+
+  return { threadId, records }
+}

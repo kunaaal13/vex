@@ -13,6 +13,7 @@ import {
   Circle,
   CircleCheck,
   CircleDot,
+  GitBranch,
   ListChecks,
   Loader2,
   ShieldQuestion,
@@ -386,18 +387,41 @@ export function PlanCard({ plan }: { plan: PlanView }) {
   )
 }
 
-/** "Worked for 1m 4s" under a turn; a running turn ticks in place without re-rendering the chat. */
-export function TurnTimer({ time }: { time: TurnTime }) {
+/**
+ * "Worked for 1m 4s" under a turn; a running turn ticks in place without re-rendering the chat.
+ * A finished turn offers "Branch from here" when `onBranch` is given.
+ */
+export function TurnTimer({
+  time,
+  onBranch,
+}: {
+  time: TurnTime
+  onBranch?: ((turnId: number) => void) | undefined
+}) {
   return (
-    <p className={cn(INDENT, "text-2xs text-muted-foreground/80 tabular-nums")}>
-      {time.endedAt === null ? <LiveElapsed since={time.startedAt} /> : null}
-      {time.endedAt !== null && !time.failed
-        ? `Worked for ${formatDuration(time.endedAt - time.startedAt)}`
-        : null}
-      {time.endedAt !== null && time.failed
-        ? `Stopped after ${formatDuration(time.endedAt - time.startedAt)}`
-        : null}
-    </p>
+    <div className={cn(INDENT, "group/turn flex items-center gap-2")}>
+      <p className="text-2xs text-muted-foreground/80 tabular-nums">
+        {time.endedAt === null ? <LiveElapsed since={time.startedAt} /> : null}
+        {time.endedAt !== null && !time.failed
+          ? `Worked for ${formatDuration(time.endedAt - time.startedAt)}`
+          : null}
+        {time.endedAt !== null && time.failed
+          ? `Stopped after ${formatDuration(time.endedAt - time.startedAt)}`
+          : null}
+      </p>
+      {onBranch && time.endedAt !== null ? (
+        <Button
+          variant="ghost"
+          size="xs"
+          className="h-5 px-1.5 text-2xs text-muted-foreground opacity-0 group-hover/turn:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+          title="A new chat with everything up to here, to try another direction"
+          onClick={() => onBranch(time.turnId)}
+        >
+          <GitBranch aria-hidden="true" />
+          Branch from here
+        </Button>
+      ) : null}
+    </div>
   )
 }
 

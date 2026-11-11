@@ -138,6 +138,15 @@ export const RenameThreadInput = z.object({
 
 export type RenameThreadInput = z.infer<typeof RenameThreadInput>
 
+/** Copy a chat up to and including one turn into a new chat. `requestId` makes a repeat a no-op. */
+export const BranchThreadInput = z.object({
+  threadId: ThreadId,
+  turnId: z.int().positive(),
+  requestId: z.string().min(8).max(100),
+})
+
+export type BranchThreadInput = z.infer<typeof BranchThreadInput>
+
 /** Archive hides a chat from the list; its log stays. */
 export const ThreadIdInput = z.object({ threadId: ThreadId })
 

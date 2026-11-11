@@ -54,6 +54,7 @@ import {
   createThread,
   renameThread,
   archiveThread,
+  branchThread,
   titleFromFirstMessage,
   backfillThreadTitles,
   recentActivity,
@@ -113,6 +114,7 @@ import {
   type SocketErrorCode,
   type MemoryFileSummary,
   MemoryPathInput,
+  BranchThreadInput,
   RenameThreadInput,
   WriteMemoryInput,
   DeleteMemoryInput,
@@ -1414,6 +1416,47 @@ export class BotAgent extends Agent<Env> {
     this.publishThreads()
   }
 
+  /**
+   * "Branch from here": a new chat holding this one's turns up to and including `turnId`, to try
+   * another direction. Refused while a reply is being written; a repeated request returns the same
+   * branch. A CLI bot starts the branch in a new session, from the handoff summary.
+   */
+  @callable()
+  branchThread(input: BranchThreadInput): ThreadSummary {
+    const { threadId, turnId, requestId } = BranchThreadInput.parse(input)
+
+    const [done] = this.sql<{ thread_id: number }>`
+      SELECT thread_id FROM branches WHERE request_id = ${requestId}`
+
+    const existing = done
+      ? listThreads(this.ctx.storage).find((thread) => thread.id === done.thread_id)
+      : undefined
+
+    if (existing) return existing
+
+    if (openTurnOf(this.ctx.storage, threadId)) {
+      throw socketError("busy", "A reply is still being written in this chat")
+    }
+
+    const source = listThreads(this.ctx.storage).find((thread) => thread.id === threadId)
+
+    if (!source) throw socketError("not_found", "No such chat")
+
+    const now = Date.now()
+    const title = `${source.title ?? "Chat"} (branch)`.slice(0, 80)
+    const branch = branchThread(this.ctx.storage, { threadId, throughTurnId: turnId, title, now })
+
+    this.sql`INSERT INTO branches (request_id, thread_id, source_thread_id, through_turn_id, created_at)
+      VALUES (${requestId}, ${branch.threadId}, ${threadId}, ${turnId}, ${now})`
+    this.publishThreads()
+
+    const created = listThreads(this.ctx.storage).find((thread) => thread.id === branch.threadId)
+
+    if (!created) throw socketError("not_found", "The branch was not created")
+
+    return created
+  }
+
   /** Hides a chat. A running turn in it must finish first. The last visible chat is replaced. */
   @callable()
   archiveThread(input: ThreadIdInput): void {
@@ -1428,6 +1471,16 @@ export class BotAgent extends Agent<Env> {
     if (listThreads(this.ctx.storage).length === 0) createThread(this.ctx.storage, Date.now())
 
     this.publishThreads()
+  }
+
+  /** For a branched chat's new CLI session: files in the workspace were not rolled back. */
+  private branchNote(threadId: number): string {
+    const [branch] = this.sql<{ thread_id: number }>`
+      SELECT thread_id FROM branches WHERE thread_id = ${threadId}`
+
+    return branch
+      ? "[This chat is a branch of another, taken at an earlier point. Files in your workspace were not rolled back; check them before relying on them.]\n\n"
+      : ""
   }
 
   /** After a chat's first reply, a small model names it. Best effort: a failure keeps the old title. */
@@ -3337,10 +3390,9 @@ export class BotAgent extends Agent<Env> {
       model: bot.model,
       text: stale ? withChangedInstructions(persona, text) : text,
       persona,
-      transcript: transcriptForCli(
-        history,
-        workSteps(threadToolEvents(this.ctx.storage, turn.threadId)),
-      ),
+      transcript:
+        this.branchNote(turn.threadId) +
+        transcriptForCli(history, workSteps(threadToolEvents(this.ctx.storage, turn.threadId))),
       mode: onRunner ? (profile.runnerAcpMode ?? profile.acpMode) : profile.acpMode,
       resumeCursor,
     }

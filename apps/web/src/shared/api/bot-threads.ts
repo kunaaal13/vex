@@ -26,6 +26,15 @@ export function useBotThreads(botId: number) {
     [bot],
   )
 
+  /** A new chat with this one's turns up to `turnId`; returns it. */
+  const branch = useCallback(
+    (threadId: number, turnId: number) =>
+      bot.call<ThreadSummary>("branchThread", [
+        { threadId, turnId, requestId: crypto.randomUUID() },
+      ]),
+    [bot],
+  )
+
   const archive = useCallback(
     async (threadId: number) => {
       await bot.call("archiveThread", [{ threadId }])
@@ -39,6 +48,7 @@ export function useBotThreads(botId: number) {
     retry: list.refetch,
     create,
     rename,
+    branch,
     archive,
   }
 }
