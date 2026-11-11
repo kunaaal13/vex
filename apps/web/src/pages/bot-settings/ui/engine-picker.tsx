@@ -11,7 +11,6 @@ import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Button } from "@/shared/ui/button"
 import { Label } from "@/shared/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
-import { Switch } from "@/shared/ui/switch"
 
 /** The "Runs on" value for the cloud sandbox (runner ids are random base64url, never this). */
 const SANDBOX = "sandbox"
@@ -77,25 +76,27 @@ export function EnginePicker({ bot }: { bot: Bot }) {
       </div>
 
       <div className="grid gap-2">
-        <Label className="flex items-center gap-2 font-normal">
-          <Switch
-            checked={backgroundModel !== null}
-            onCheckedChange={(on) => setBackgroundModel(on ? model : null)}
-          />
-          Use another model for background work
-        </Label>
-        {backgroundModel !== null ? (
-          <ModelPicker
-            id="engine-background-model"
-            engines={sameEngine}
-            engineId={engineId}
-            model={backgroundModel}
-            onChange={(choice) => setBackgroundModel(choice.model)}
-          />
-        ) : null}
+        <Label htmlFor="engine-background-model">Background model</Label>
+        <ModelPicker
+          id="engine-background-model"
+          engines={sameEngine}
+          engineId={engineId}
+          model={backgroundModel ?? model}
+          onChange={(choice) => setBackgroundModel(choice.model === model ? null : choice.model)}
+        />
         <p className="text-xs text-muted-foreground">
-          Routines, check-ins, webhooks and commitment checks run on it; chats keep the model above.
-          A cheaper one keeps background work cheap.
+          {backgroundModel === null
+            ? "Same as chats. Pick a cheaper model for routines, check-ins, webhooks and commitment checks."
+            : "Routines, check-ins, webhooks and commitment checks run on this; chats keep the model above. "}
+          {backgroundModel === null ? null : (
+            <button
+              type="button"
+              className="underline underline-offset-2 hover:text-foreground"
+              onClick={() => setBackgroundModel(null)}
+            >
+              Use the chat model
+            </button>
+          )}
         </p>
       </div>
 
