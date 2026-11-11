@@ -25,8 +25,17 @@ export function readTheme(): Theme {
 const CHROME_COLOR = { light: "#ffffff", dark: "#101010" }
 
 /**
+ * The app icon set for each scheme: a light or dark tile. Read when the app is installed or added
+ * to the Home Screen, so the installed icon matches the theme at that moment.
+ */
+const APP_ICONS = {
+  light: { manifest: "/manifest-light.webmanifest", touch: "/apple-touch-icon-light.png" },
+  dark: { manifest: "/manifest.webmanifest", touch: "/apple-touch-icon.png" },
+}
+
+/**
  * Puts the theme on <html>: `.light` or `.dark` override the OS; neither follows it. The
- * `theme-color` meta follows too, so the installed app's title bar matches.
+ * `theme-color` meta and the app icon follow too, so the installed app's title bar and icon match.
  */
 export function applyTheme(theme: Theme): void {
   const root = document.documentElement
@@ -38,16 +47,20 @@ export function applyTheme(theme: Theme): void {
     theme === "dark" ||
     (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
 
+  const scheme = dark ? "dark" : "light"
+
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", CHROME_COLOR[scheme])
+  document.querySelector('link[rel="manifest"]')?.setAttribute("href", APP_ICONS[scheme].manifest)
   document
-    .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", dark ? CHROME_COLOR.dark : CHROME_COLOR.light)
+    .querySelector('link[rel="apple-touch-icon"]')
+    ?.setAttribute("href", APP_ICONS[scheme].touch)
 }
 
 /**
  * Runs in <head> before the page paints, so a saved theme never flashes the other one first.
  * Kept tiny and dependency-free; mirrors `readTheme` and `applyTheme`.
  */
-export const THEME_BOOT_SCRIPT = `try{var t=localStorage.getItem("${STORAGE_KEY}");if(t==="light"||t==="dark")document.documentElement.classList.add(t);var d=t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);addEventListener("DOMContentLoaded",function(){var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",d?"${CHROME_COLOR.dark}":"${CHROME_COLOR.light}")})}catch(e){}`
+export const THEME_BOOT_SCRIPT = `try{var t=localStorage.getItem("${STORAGE_KEY}");if(t==="light"||t==="dark")document.documentElement.classList.add(t);var d=t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);addEventListener("DOMContentLoaded",function(){var s=function(q,a,v){var e=document.querySelector(q);if(e)e.setAttribute(a,v)};s('meta[name="theme-color"]',"content",d?"${CHROME_COLOR.dark}":"${CHROME_COLOR.light}");s('link[rel="manifest"]',"href",d?"${APP_ICONS.dark.manifest}":"${APP_ICONS.light.manifest}");s('link[rel="apple-touch-icon"]',"href",d?"${APP_ICONS.dark.touch}":"${APP_ICONS.light.touch}")})}catch(e){}`
 
 /** Saves the theme for the next visit; blocked storage keeps it for this visit only. */
 export function saveTheme(theme: Theme): void {

@@ -8,6 +8,16 @@ export function useTheme() {
 
   useEffect(() => {
     applyTheme(theme)
+
+    if (theme !== "system") return undefined
+
+    // Following the OS: its switch moves the chrome colour and the app icon too.
+    const list = window.matchMedia("(prefers-color-scheme: dark)")
+    const follow = () => applyTheme("system")
+
+    list.addEventListener("change", follow)
+
+    return () => list.removeEventListener("change", follow)
   }, [theme])
 
   function setTheme(next: Theme) {
