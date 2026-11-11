@@ -232,6 +232,24 @@ describe("quiet hours", () => {
     expect(deliveryTiming(card.kind, night, null)).toEqual({ at: night, drop: false })
   })
 
+  test("a snoozed commitment's alert waits for the snooze, then for quiet hours", () => {
+    const noon = Date.UTC(2026, 10, 11, 12, 0)
+    const evening = Date.UTC(2026, 10, 11, 18, 0)
+
+    expect(deliveryTiming("needs-you", noon, settings, evening)).toEqual({
+      at: evening,
+      drop: false,
+    })
+    expect(deliveryTiming("needs-you", noon, settings, night)).toEqual({
+      at: morning,
+      drop: false,
+    })
+    expect(deliveryTiming("needs-you", evening, settings, noon)).toEqual({
+      at: evening,
+      drop: false,
+    })
+  })
+
   test("a deferred alert is held until quiet hours end and lives from then", () => {
     const storage = setup()
     const card = approvalNotice(bot, "send email", "c1", false)

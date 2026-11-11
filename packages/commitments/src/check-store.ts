@@ -4,6 +4,7 @@ import type {
   CommitmentCheck,
   CommitmentReport,
   SetCommitmentChecksInput,
+  SnoozeCommitmentInput,
 } from "@kriyabot/protocol/commitments"
 
 import { applyCheckReport, CHECK_LEASE_MS, withCheckSettings } from "./checks"
@@ -186,6 +187,33 @@ export function setCommitmentChecks(
     const after = withCheckSettings(before, input, now)
 
     saveCommitment(storage, before, after, "user", "checks", `user:${input.id}:${input.revision}`)
+
+    return after
+  })
+}
+
+/** Snoozes a commitment's alerts until a time (or clears it), as a new revision. */
+export function snoozeCommitment(
+  storage: DurableObjectStorage,
+  input: SnoozeCommitmentInput,
+  now: number,
+): Commitment {
+  return storage.transactionSync(() => {
+    const before = getCommitment(storage, input.id)
+
+    if (before.revision !== input.revision) {
+      throw new Error("This commitment changed. Reopen it and try again.")
+    }
+
+    const until = input.until !== null && input.until > now ? input.until : null
+    const after: Commitment = {
+      ...before,
+      snoozedUntil: until,
+      revision: before.revision + 1,
+      updatedAt: now,
+    }
+
+    saveCommitment(storage, before, after, "user", "snooze", `user:${input.id}:${input.revision}`)
 
     return after
   })

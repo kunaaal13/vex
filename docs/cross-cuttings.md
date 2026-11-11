@@ -43,7 +43,7 @@ Features `fayazara/coworkers` and xAI's Grok Bot have that Kriyabot lacks. Some 
 
 Parts of the unmerged T3 checkpoint (`4db9d73`) left out when memory history, history search, quiet hours, commitment checks and the ACP mode fix were rebuilt on main.
 
-34. **Commitment snooze and per-commitment quiet hours.** Hold one commitment's alerts until a time, or on its own quiet hours, on top of the global quiet hours. Where: `Commitment`, `@kriyabot/notify/outbox-policy` `deliveryTiming`.
+34. **Per-commitment quiet hours.** Snooze is done. Left: a commitment's own quiet hours on top of the global ones. Where: `Commitment`, `@kriyabot/notify/outbox-policy` `deliveryTiming`.
 35. **Commitment reassignment and scope editing.** Move a commitment to another bot (superseding its running check) and edit its title and condition. Needed when the responsible bot is deleted: its checks fail until then. Where: `@kriyabot/commitments/check-store`, `setCommitmentChecks` or a new edit command.
 36. **Semantic notification dedupe.** A producer-supplied identity (provider, account, resource, event) so the same outside event from two sources pushes once. Nothing produces such identities yet. Where: `PushNotice`, `enqueueNotice`.
 

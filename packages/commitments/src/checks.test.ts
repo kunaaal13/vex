@@ -12,6 +12,7 @@ import {
   finishCheck,
   nextCheckDue,
   setCommitmentChecks,
+  snoozeCommitment,
 } from "./check-store"
 import { checkTurnPrompt, FAILURES_PAUSED, MAX_CHECK_FAILURES } from "./checks"
 import { createCommitment, getCommitment, updateCommitment } from "./store"
@@ -236,6 +237,21 @@ describe("check reports", () => {
       finishCheck(storage, check.id, { outcome: "progress", note: "x", evidence: "" }, 1, T0),
     ).toBeNull()
     expect(checkHistory(storage, item.id)[0]?.state).toBe("superseded")
+  })
+})
+
+describe("snooze", () => {
+  test("a snooze is a new revision; a past time clears it", () => {
+    const { storage, item } = setup()
+    const snoozed = snoozeCommitment(storage, { id: item.id, revision: 1, until: T0 + HOUR }, T0)
+
+    expect(snoozed).toMatchObject({ snoozedUntil: T0 + HOUR, revision: 2 })
+    expect(
+      snoozeCommitment(storage, { id: item.id, revision: 2, until: T0 - 1 }, T0).snoozedUntil,
+    ).toBeNull()
+    expect(() => snoozeCommitment(storage, { id: item.id, revision: 1, until: null }, T0)).toThrow(
+      "changed",
+    )
   })
 })
 

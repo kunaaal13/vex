@@ -11,6 +11,7 @@ export type HubMethod =
   | "deleteRoom"
   | "changeCommitment"
   | "setCommitmentChecks"
+  | "snoozeCommitment"
   | "checkCommitmentNow"
   | "updateInboxThread"
   | "restoreInboxThread"
@@ -66,6 +67,7 @@ export const hubInvalidations = {
   deleteRoom: ["rooms"],
   changeCommitment: ["commitments", "commitmentHistory"],
   setCommitmentChecks: ["commitments", "commitmentHistory"],
+  snoozeCommitment: ["commitments", "commitmentHistory"],
   checkCommitmentNow: ["commitmentChecks"],
   updateInboxThread: ["inbox"],
   restoreInboxThread: ["inbox"],

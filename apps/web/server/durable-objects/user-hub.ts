@@ -38,6 +38,7 @@ import {
   finishCheck,
   nextCheckDue,
   setCommitmentChecks,
+  snoozeCommitment,
 } from "@kriyabot/commitments/check-store"
 import { checkRefusal } from "@kriyabot/commitments/checks"
 import { commitmentNoticeCurrent, commitmentNoticeNeeded } from "@kriyabot/commitments/lifecycle"
@@ -114,6 +115,7 @@ import {
   type CommitmentReport,
   type CommitmentsMessage,
   SetCommitmentChecksInput,
+  SnoozeCommitmentInput,
 } from "@kriyabot/protocol/commitments"
 import {
   ActOnDeskCardInput,
@@ -839,8 +841,19 @@ export class UserHub extends Agent<Env> {
       endpoints,
       [...this.getConnections()].length > 0,
       now,
-      deliveryTiming(notice.kind, now, this.notificationSettings()),
+      this.noticeTiming(notice, now),
     )
+  }
+
+  /** When a notice may go: quiet hours, and a snoozed commitment's alerts held until it wakes. */
+  private noticeTiming(notice: PushNotice, now: number) {
+    const subject = notice.subject
+    const snoozed =
+      subject?.kind === "commitment"
+        ? (findCommitment(this.ctx.storage, subject.id)?.snoozedUntil ?? null)
+        : null
+
+    return deliveryTiming(notice.kind, now, this.notificationSettings(), snoozed)
   }
 
   /** The user's alert policy: timezone and quiet hours (none until set). */
@@ -942,7 +955,7 @@ export class UserHub extends Agent<Env> {
 
     // Quiet hours may have begun (or been set) since this notice was queued.
     const now = Date.now()
-    const timing = deliveryTiming(delivery.notice.kind, now, this.notificationSettings())
+    const timing = this.noticeTiming(delivery.notice, now)
 
     if (timing.drop) {
       finishNotice(this.ctx.storage, delivery, "suppressed", now)
@@ -2108,6 +2121,17 @@ export class UserHub extends Agent<Env> {
   setCommitmentChecks(input: SetCommitmentChecksInput): Commitment {
     const settings = SetCommitmentChecksInput.parse(input)
     const item = setCommitmentChecks(this.ctx.storage, settings, Date.now())
+
+    this.broadcastCommitments()
+
+    return item
+  }
+
+  /** Holds a commitment's alerts until a time, or clears the snooze. */
+  @callable()
+  snoozeCommitment(input: SnoozeCommitmentInput): Commitment {
+    const snooze = SnoozeCommitmentInput.parse(input)
+    const item = snoozeCommitment(this.ctx.storage, snooze, Date.now())
 
     this.broadcastCommitments()
 

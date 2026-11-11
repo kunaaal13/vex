@@ -33,6 +33,8 @@ export const Commitment = z.object({
   confirmResolve: z.boolean().default(false),
   /** A check or the bot found it done and waits on the user to resolve it (`confirmResolve`). */
   resolveProposed: z.boolean().default(false),
+  /** Its alerts wait until then (epoch ms); null when not snoozed. Checks still run. */
+  snoozedUntil: z.int().nullable().default(null),
 })
 
 export type Commitment = z.infer<typeof Commitment>
@@ -78,6 +80,15 @@ export const SetCommitmentChecksInput = z.object({
 })
 
 export type SetCommitmentChecksInput = z.infer<typeof SetCommitmentChecksInput>
+
+/** Hold a commitment's alerts until `until`, or clear the snooze with null. */
+export const SnoozeCommitmentInput = z.object({
+  id: z.string().uuid(),
+  revision: z.int().positive(),
+  until: z.int().nullable(),
+})
+
+export type SnoozeCommitmentInput = z.infer<typeof SnoozeCommitmentInput>
 
 /** Run a check now, on the revision the user is looking at. */
 export const CheckCommitmentNowInput = z.object({

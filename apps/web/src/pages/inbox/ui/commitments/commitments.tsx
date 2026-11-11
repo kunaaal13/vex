@@ -14,6 +14,7 @@ import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-co
 import { CommitmentChecks } from "./commitment-checks"
 import { CommitmentEditor } from "./commitment-editor"
 import { CommitmentHistory } from "./commitment-history"
+import { CommitmentSnooze } from "./commitment-snooze"
 
 const inboxRoute = getRouteApi("/_authed/inbox")
 
@@ -99,7 +100,12 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
             current={selected}
             bot={selectedBot}
             onChange={actions.changeCommitment}
-            renderChecks={(props) => <CommitmentChecks {...props} />}
+            renderChecks={(props) => (
+              <>
+                {props.item.status === "open" ? <CommitmentSnooze {...props} /> : null}
+                <CommitmentChecks {...props} />
+              </>
+            )}
           >
             <CommitmentHistory
               userId={userId}

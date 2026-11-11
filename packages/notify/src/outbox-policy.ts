@@ -54,19 +54,25 @@ export function parseQuietHours(json: string | null): QuietHours | null {
   }
 }
 
-/** The quiet-hours rule for one notice kind at `now`. */
+/**
+ * The quiet-hours rule for one notice kind at `now`. `notBefore` (a snoozed commitment) holds the
+ * notice until then, and quiet hours apply from there.
+ */
 export function deliveryTiming(
   kind: NoticeKind,
   now: number,
   settings: NotificationSettings | null,
+  notBefore: number | null = null,
 ): DeliveryTiming {
-  if (kind === "test" || !settings?.quietHours) return { at: now, drop: false }
+  const from = notBefore !== null && notBefore > now ? notBefore : now
 
-  const end = afterQuiet(now, settings.quietHours, settings.timezone)
+  if (kind === "test" || !settings?.quietHours) return { at: from, drop: false }
 
-  if (end === now) return { at: now, drop: false }
+  const end = afterQuiet(from, settings.quietHours, settings.timezone)
 
-  if (kind === "update") return { at: now, drop: true }
+  if (end === from) return { at: from, drop: false }
+
+  if (kind === "update") return { at: from, drop: true }
 
   return { at: end, drop: false }
 }
