@@ -454,16 +454,6 @@
     overscroll-behavior-y: contain;
   }
 
-  /* iOS zooms into any field under 16px; touch screens get 16px fields. */
-  @media (pointer: coarse) {
-    input:not([type="checkbox"], [type="radio"], [type="range"]),
-    textarea,
-    select,
-    [contenteditable="true"] {
-      font-size: 16px;
-    }
-  }
-
   /*
    * The installed app selects only content: messages, code, fields. Holding a button or a row
    * no longer selects its label or opens the iOS callout.
@@ -620,5 +610,20 @@ input:-webkit-autofill:focus {
 
   to {
     background-position: 0 160%;
+  }
+}
+
+/*
+ * iOS zooms into any field under 16px when it is focused. Touch screens get 16px fields:
+ * outside the layers and important, so `text-sm` and other utilities on inputs, the composer
+ * (a Lexical editable) and search boxes cannot undo it.
+ */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
+  textarea,
+  select,
+  [contenteditable="true"],
+  [contenteditable=""] {
+    font-size: 16px !important;
   }
 }
