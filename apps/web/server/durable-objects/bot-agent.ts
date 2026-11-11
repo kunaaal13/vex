@@ -98,7 +98,7 @@ import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import { modelFacts } from "@kriyabot/engines/model-facts"
 import { loadModelsDev } from "@kriyabot/engines/models-dev"
 import { runEngine } from "@kriyabot/engines/run-engine"
-import { generateSummary } from "@kriyabot/engines/summary-gen"
+import { generateSummary, workersAiText } from "@kriyabot/engines/summary-gen"
 import { generateTitle } from "@kriyabot/engines/title-gen"
 import { usageLimitIn } from "@kriyabot/engines/usage-limits"
 import { describeKartaCall } from "@kriyabot/karta/describe"
@@ -235,7 +235,7 @@ import {
   messageBotTool,
   USER_MEMORY_WRITE,
 } from "@kriyabot/tools/builtin-catalog"
-import { commitStagedMemory, runBuiltin } from "@kriyabot/tools/builtin-tools"
+import { commitStagedMemory, runBuiltin, saveMemory } from "@kriyabot/tools/builtin-tools"
 import { DELEGATION_CHECK_MS, GAVE_UP_TEXT, isStuck, retryText } from "@kriyabot/tools/delegation"
 import { callFingerprint, isCycling, isRunaway } from "@kriyabot/tools/loop-guard"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
@@ -246,6 +246,13 @@ import {
   restoreTarget,
   USER_AUTHOR,
 } from "@kriyabot/tools/memory-history"
+import {
+  applyReview,
+  parseReview,
+  reviewPrompt,
+  reviewThreshold,
+  userLines,
+} from "@kriyabot/tools/memory-review"
 import { memoryForPrompt, redactSecrets } from "@kriyabot/tools/memory-rules"
 import { discardStaged } from "@kriyabot/tools/memory-stage"
 import {
@@ -361,6 +368,9 @@ function queuedAttachments(cell: string | null): AttachmentRef[] {
 
   return AttachmentRefs.safeParse(JSON.parse(cell)).data ?? []
 }
+
+/** Who the background memory review writes as, in memory history. */
+const REVIEW_AUTHOR = { actor: "system", source: null, restoredFrom: null }
 
 const INBOX_EVENTS = new Set(["user_msg", "approval", "answer", "done", "error"])
 
@@ -511,6 +521,8 @@ export class BotAgent extends Agent<Env> {
   private readonly running = new Map<number, TurnTools>()
   /** This bot's browser tabs, one per chat; opened by the first browser tool call. */
   private browserTabs: BrowserTabs | undefined
+  /** A memory review is running; another waits for the next threshold. */
+  private reviewing = false
   /** A pending inbox push to the UserHub. */
   private inboxTimer: ReturnType<typeof setTimeout> | null = null
   /** Threads whose queue waits for the user (after Stop or a failed turn). In memory only. */
@@ -3250,6 +3262,73 @@ export class BotAgent extends Agent<Env> {
     )
   }
 
+  /** Counts a finished chat turn; past the threshold, reviews memory in the background. */
+  private countTurnForReview(): void {
+    this.sql`INSERT INTO memory_review (id, turns_since) VALUES (1, 1)
+      ON CONFLICT (id) DO UPDATE SET turns_since = turns_since + 1`
+
+    const [row] = this.sql<{ turns_since: number; reviews: number }>`
+      SELECT turns_since, reviews FROM memory_review WHERE id = 1`
+
+    if (!row || row.turns_since < reviewThreshold(row.reviews) || this.reviewing) return
+
+    this.reviewing = true
+    this.ctx.waitUntil(
+      this.reviewMemory().finally(() => {
+        this.reviewing = false
+      }),
+    )
+  }
+
+  /**
+   * Background memory review: one tool-less Workers AI call reads the chats since the last review
+   * and MEMORY.md, and proposes entries to add, update or forget (`@kriyabot/tools/memory-review`).
+   * The user's own lines never change. Saved as one revision by "system"; a failed call waits for
+   * the next threshold.
+   */
+  async reviewMemory(): Promise<void> {
+    const [state] = this.sql<{ reviews: number; last_seq: number }>`
+      SELECT reviews, last_seq FROM memory_review WHERE id = 1`
+    const since = state?.last_seq ?? 0
+
+    const rows = this.sql<{ role: string; text: string; last_seq: number }>`
+      SELECT role, text, last_seq FROM messages
+      WHERE status = 'done' AND first_seq > ${since} ORDER BY first_seq`
+    const conversation = rows
+      .map((row) => `${row.role === "user" ? "User" : "Assistant"}: ${row.text}`)
+      .join("\n\n")
+    const lastSeq = rows.at(-1)?.last_seq ?? since
+    const body = readMemory(this.ctx.storage, MEMORY_FILE)?.body ?? ""
+    const revisions = memoryRevisions(this.ctx.storage, MEMORY_FILE)
+      .toReversed()
+      .map((revision) => ({ body: revision.body, actor: revision.actor }))
+    const owned = userLines(revisions)
+    const now = Date.now()
+
+    try {
+      const text = await workersAiText(
+        { ai: this.env.AI, gatewayId: this.env.AI_GATEWAY_ID },
+        reviewPrompt(body, owned, conversation, new Date(now).toISOString().slice(0, 10)),
+        { purpose: "memory-review", maxOutputTokens: 800 },
+      )
+      const review = parseReview(text)
+
+      if (review) {
+        const applied = applyReview(body, review, owned, now)
+
+        if (applied.changes > 0) {
+          saveMemory(this.ctx.storage, MEMORY_FILE, applied.body, now, REVIEW_AUTHOR)
+        }
+      }
+    } catch (error) {
+      console.warn(`Memory review failed: ${errorMessage(error, "unknown")}`)
+    }
+
+    // Counted as done either way: the next review starts from here, after the next threshold.
+    this.sql`UPDATE memory_review SET turns_since = 0, reviews = reviews + 1,
+      last_seq = ${lastSeq}, at = ${now} WHERE id = 1`
+  }
+
   /**
    * A turn's staged memory writes, settled as it ends: kept when it finished, dropped when it was
    * stopped or failed, so memory never holds half of a run.
@@ -3756,6 +3835,10 @@ export class BotAgent extends Agent<Env> {
       const stopped = this.running.get(turnId)?.stop.signal.aborted ?? false
 
       this.settleMemory(threadId, turnId, outcome === "done" && !stopped)
+
+      // Every so many finished chat turns, a cheap call tidies memory in the background.
+      if (outcome === "done" && !stopped && !background) this.countTurnForReview()
+
       this.running.delete(turnId)
       endTurn(this.ctx.storage, turnId, outcome, Date.now())
 

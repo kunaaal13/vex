@@ -46,7 +46,11 @@ export const isoDay = (now: number) => new Date(now).toISOString().slice(0, 10)
 
 const DATED = /^- (\d{4}-\d{2}-\d{2}): /
 const UNTIL = /\(until (\d{4}-\d{2}-\d{2})\)\s*$/
-const STRUCK = /^- ~~.*~~/
+
+/** An entry struck through (`memory_forget`, the review): it leaves MEMORY.md at the next fit. */
+export const STRUCK_LINE = /^- ~~.*~~/
+
+const STRUCK = STRUCK_LINE
 
 /** A dated memory bullet: `- 2026-11-07: text (until 2026-12-01)`. Secrets redacted, one line. */
 export function noteLine(text: string, now: number, until?: string | null): string {

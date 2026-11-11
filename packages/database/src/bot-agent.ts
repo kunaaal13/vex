@@ -225,6 +225,14 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     failures INTEGER NOT NULL DEFAULT 0,
     at INTEGER NOT NULL
   )`,
+  // Background memory review: turns since the last one, how many ran, the last message seq read.
+  `CREATE TABLE memory_review (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    turns_since INTEGER NOT NULL DEFAULT 0,
+    reviews INTEGER NOT NULL DEFAULT 0,
+    last_seq INTEGER NOT NULL DEFAULT 0,
+    at INTEGER
+  )`,
 ]
 
 export const ThreadRow = z.object({
