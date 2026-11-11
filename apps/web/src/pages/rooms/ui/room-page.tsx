@@ -188,7 +188,7 @@ function RoomChat({
           <section ref={scroller} className="relative flex-1 overflow-y-auto" aria-label="Room">
             <div
               ref={content}
-              className="mx-auto grid w-full max-w-(--app-chat-max-width) gap-5 px-4 py-6"
+              className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 px-4 py-6"
             >
               <RoomHistory messages={messages} members={members} tags={tags} />
               {working && workingBot && working.threadId ? (
@@ -211,7 +211,7 @@ function RoomChat({
 
       <div className="px-4 pb-4">
         <form
-          className="mx-auto grid w-full max-w-(--app-chat-max-width) gap-1.5"
+          className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-1.5"
           onSubmit={onSubmit}
         >
           {composer.error ? (

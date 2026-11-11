@@ -698,7 +698,7 @@ function Conversation({
             >
               <div
                 ref={content}
-                className="mx-auto grid w-full max-w-(--app-chat-max-width) gap-5 px-4 py-6"
+                className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 px-4 py-6"
               >
                 {hasEarlier ? (
                   <Button
@@ -745,7 +745,7 @@ function Conversation({
 
         <div className="px-4 pb-4">
           <form
-            className="mx-auto grid w-full max-w-(--app-chat-max-width) gap-1.5"
+            className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-1.5"
             onSubmit={onSubmit}
           >
             {error ? (
