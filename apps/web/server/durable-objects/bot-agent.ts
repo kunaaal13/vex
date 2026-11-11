@@ -27,7 +27,7 @@ import {
   type ToolCallDetail,
   type UsageLimit,
 } from "@kriyabot/protocol/bot-socket"
-import type { RunCommitmentCheckInput } from "@kriyabot/protocol/commitments"
+import type { CommitmentChatInput, RunCommitmentCheckInput } from "@kriyabot/protocol/commitments"
 import { type CommitmentCheckRun } from "@kriyabot/protocol/commitments"
 import type { DeskRunInput } from "@kriyabot/protocol/desk"
 import type { HtmlView } from "@kriyabot/protocol/html-view"
@@ -70,7 +70,7 @@ import { type BotHost, initialState } from "./bot-agent/host"
 import { botInboxItems, markChatSeen } from "./bot-agent/inbox"
 import { diagnostics } from "./bot-agent/karta"
 import { dismissLimit, limitState, resumeAfterLimit, setLimitResume } from "./bot-agent/limits"
-import { deskRun, mcpMessage, runCommitmentCheck } from "./bot-agent/mcp"
+import { commitmentChat, deskRun, mcpMessage, runCommitmentCheck } from "./bot-agent/mcp"
 import {
   deleteMemoryFile,
   memoryFileList,
@@ -413,10 +413,6 @@ export class BotAgent extends Agent<Env> {
   }
 
   /**
-   * DO RPC from the UserHub: the user tapped a Desk card's action. Posts its text in the card's
-   * chat as the user and lets the action's tool run once in the turn that answers it.
-   */
-  /**
    * DO RPC from the UserHub: runs one commitment check as a background turn in the commitment's own
    * chat ("Tracking · …"), at most once per `checkId` (a retry finds the same turn), and returns
    * what the bot reported (null if nothing). The turn may only read and `commitment_report`.
@@ -425,6 +421,15 @@ export class BotAgent extends Agent<Env> {
     return runCommitmentCheck(this.host, input)
   }
 
+  /** DO RPC from the UserHub: this bot's chat for a commitment it takes over or that was renamed. */
+  commitmentChat(input: CommitmentChatInput): { threadId: number } {
+    return commitmentChat(this.host, input)
+  }
+
+  /**
+   * DO RPC from the UserHub: the user tapped a Desk card's action. Posts its text in the card's
+   * chat as the user and lets the action's tool run once in the turn that answers it.
+   */
   async deskRun(input: DeskRunInput): Promise<{ turnId: number | null }> {
     return deskRun(this.host, input)
   }

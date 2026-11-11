@@ -2,9 +2,10 @@ import type {
   ChangeCommitmentInput,
   Commitment,
   CommitmentField,
+  EditCommitmentInput,
 } from "@kriyabot/protocol/commitments"
 
-import { resolvedBy } from "./checks"
+import { nextCheckAt, resolvedBy } from "./checks"
 
 /** Closed commitments a list carries beside every open one, newest first. */
 export const RECENT_CLOSED_LIMIT = 50
@@ -78,11 +79,58 @@ export function commitmentNoticeNeeded(before: Commitment, after: Commitment): b
 
 /** Fields that differ between two snapshots; history stores them beside each snapshot. */
 export function commitmentChanges(before: Commitment | null, after: Commitment): CommitmentField[] {
-  const fields: CommitmentField[] = ["status", "waitingOn", "note", "evidence"]
+  const created: CommitmentField[] = ["status", "waitingOn", "note", "evidence"]
 
-  if (!before) return fields
+  if (!before) return created
 
-  return fields.filter((field) => before[field] !== after[field])
+  const fields: CommitmentField[] = [...created, "title", "condition", "botId", "quietHours"]
+
+  return fields.filter((field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]))
+}
+
+/**
+ * The user's edit of an open commitment (`EditCommitmentInput`), as its next revision. A new
+ * responsible bot takes it over in `threadId` (its chat for the commitment) with a clean failure
+ * count, so checks that paused because the old bot kept failing start again.
+ */
+export function editedCommitment(
+  before: Commitment,
+  input: EditCommitmentInput,
+  threadId: number | null,
+  now: number,
+): Commitment {
+  if (before.revision !== input.revision) {
+    throw new Error("This commitment changed. Reopen it and try again.")
+  }
+
+  if (before.status !== "open") throw new Error("Reopen this commitment to edit it.")
+
+  const reassigned = input.botId !== undefined && input.botId !== before.botId
+
+  if (reassigned && threadId === null) throw new Error("The new bot has no chat for it yet.")
+
+  const failurePause = before.checksPaused && before.pausedReason !== null
+
+  const after: Commitment = {
+    ...before,
+    title: input.title ?? before.title,
+    condition: input.condition ?? before.condition,
+    quietHours: input.quietHours === undefined ? before.quietHours : input.quietHours,
+    ...(reassigned && threadId !== null
+      ? {
+          botId: input.botId ?? before.botId,
+          threadId,
+          failures: 0,
+          checksPaused: failurePause ? false : before.checksPaused,
+          pausedReason: null,
+        }
+      : {}),
+    revision: before.revision + 1,
+    updatedAt: now,
+  }
+
+  // A takeover may resume checks paused by failures: plan the next one.
+  return reassigned ? { ...after, nextCheckAt: nextCheckAt(after, now) } : after
 }
 
 /**

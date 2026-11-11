@@ -37,6 +37,7 @@ import {
   dueChecks,
   finishCheck,
   nextCheckDue,
+  editCommitment,
   setCommitmentChecks,
   snoozeCommitment,
 } from "@kriyabot/commitments/check-store"
@@ -114,6 +115,7 @@ import {
   type CommitmentEvent,
   type CommitmentReport,
   type CommitmentsMessage,
+  EditCommitmentInput,
   SetCommitmentChecksInput,
   SnoozeCommitmentInput,
 } from "@kriyabot/protocol/commitments"
@@ -842,15 +844,19 @@ export class UserHub extends Agent<Env> {
     )
   }
 
-  /** When a notice may go: quiet hours, and a snoozed commitment's alerts held until it wakes. */
+  /**
+   * When a notice may go: quiet hours, and a commitment's alerts held while it is snoozed and
+   * during its own quiet hours.
+   */
   private noticeTiming(notice: PushNotice, now: number) {
     const subject = notice.subject
-    const snoozed =
-      subject?.kind === "commitment"
-        ? (findCommitment(this.ctx.storage, subject.id)?.snoozedUntil ?? null)
-        : null
+    const item =
+      subject?.kind === "commitment" ? findCommitment(this.ctx.storage, subject.id) : null
 
-    return deliveryTiming(notice.kind, now, this.notificationSettings(), snoozed)
+    return deliveryTiming(notice.kind, now, this.notificationSettings(), {
+      notBefore: item?.snoozedUntil ?? null,
+      quiet: item ? { quietHours: item.quietHours, timezone: item.timezone } : null,
+    })
   }
 
   /** The user's alert policy: timezone and quiet hours (none until set). */
@@ -2118,6 +2124,40 @@ export class UserHub extends Agent<Env> {
   setCommitmentChecks(input: SetCommitmentChecksInput): Commitment {
     const settings = SetCommitmentChecksInput.parse(input)
     const item = setCommitmentChecks(this.ctx.storage, settings, Date.now())
+
+    this.broadcastCommitments()
+
+    return item
+  }
+
+  /**
+   * The user's edit of a commitment: title and condition, its own quiet hours, or another bot
+   * taking it over. The responsible bot's chat for it is made (takeover) or renamed (new title)
+   * first, so the new revision points at a chat that exists.
+   */
+  @callable()
+  async editCommitment(input: EditCommitmentInput): Promise<Commitment> {
+    const edit = EditCommitmentInput.parse(input)
+    const before = getCommitment(this.ctx.storage, edit.id)
+    const botId = edit.botId ?? before.botId
+    const bot = this.getBot(botId)
+    const reassigned = botId !== before.botId
+
+    if (reassigned && bot?.kind !== "bot") throw new Error("Pick one of your bots to take it over.")
+
+    const refusal = reassigned && before.checkPrompt ? checkRefusal(bot) : null
+
+    if (refusal) throw new Error(refusal)
+
+    const title = edit.title ?? before.title
+    const chat =
+      bot && (reassigned || title !== before.title)
+        ? await (
+            await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, bot.id))
+          ).commitmentChat({ commitmentId: before.id, title })
+        : null
+
+    const item = editCommitment(this.ctx.storage, edit, chat?.threadId ?? null, Date.now())
 
     this.broadcastCommitments()
 

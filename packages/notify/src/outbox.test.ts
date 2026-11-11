@@ -236,18 +236,37 @@ describe("quiet hours", () => {
     const noon = Date.UTC(2026, 10, 11, 12, 0)
     const evening = Date.UTC(2026, 10, 11, 18, 0)
 
-    expect(deliveryTiming("needs-you", noon, settings, evening)).toEqual({
+    expect(deliveryTiming("needs-you", noon, settings, { notBefore: evening })).toEqual({
       at: evening,
       drop: false,
     })
-    expect(deliveryTiming("needs-you", noon, settings, night)).toEqual({
+    expect(deliveryTiming("needs-you", noon, settings, { notBefore: night })).toEqual({
       at: morning,
       drop: false,
     })
-    expect(deliveryTiming("needs-you", evening, settings, noon)).toEqual({
+    expect(deliveryTiming("needs-you", evening, settings, { notBefore: noon })).toEqual({
       at: evening,
       drop: false,
     })
+  })
+
+  test("a commitment's own quiet hours hold its alerts on top of the user's", () => {
+    const evening = Date.UTC(2026, 10, 11, 18, 0)
+    const workday = { quietHours: { start: "17:00", end: "22:30" }, timezone: "UTC" }
+    const chained = Date.UTC(2026, 10, 12, 8, 0)
+
+    // 18:00 falls in the commitment's window; it ends at 22:30, inside the user's until 08:00.
+    expect(deliveryTiming("needs-you", evening, settings, { quiet: workday })).toEqual({
+      at: chained,
+      drop: false,
+    })
+    expect(deliveryTiming("update", evening, null, { quiet: workday })).toEqual({
+      at: evening,
+      drop: true,
+    })
+    expect(
+      deliveryTiming("needs-you", evening, null, { quiet: { ...workday, quietHours: null } }),
+    ).toEqual({ at: evening, drop: false })
   })
 
   test("a deferred alert is held until quiet hours end and lives from then", () => {

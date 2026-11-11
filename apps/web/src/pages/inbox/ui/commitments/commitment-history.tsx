@@ -4,6 +4,13 @@ import { useQuery } from "@tanstack/react-query"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Badge } from "@/shared/ui/badge"
 
+/** Who made a history entry: "You", or the bot named in `bot:<id>` (the one at the time). */
+function actorName(actor: string, botName: (botId: number) => string): string {
+  if (actor === "user") return "You"
+
+  return botName(Number(actor.split(":")[1]))
+}
+
 /** A commitment's revisions, newest first: who changed it, when, and the note and evidence. */
 export function CommitmentHistory({
   userId,
@@ -12,7 +19,8 @@ export function CommitmentHistory({
 }: {
   userId: string
   id: string
-  botName: string
+  /** A bot's name by id; a reassigned commitment's history names more than one bot. */
+  botName: (botId: number) => string
 }) {
   const entries = useQuery(hubQueries.commitmentHistory(userId, id))
 
@@ -36,7 +44,7 @@ export function CommitmentHistory({
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="secondary">{entry.action}</Badge>
               <span className="text-muted-foreground">
-                {entry.actor === "user" ? "You" : botName} · {new Date(entry.at).toLocaleString()}
+                {actorName(entry.actor, botName)} · {new Date(entry.at).toLocaleString()}
               </span>
             </div>
             <p className="whitespace-pre-wrap">{entry.snapshot.note}</p>

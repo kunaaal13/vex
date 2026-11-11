@@ -9,13 +9,14 @@ import {
   checkHistory,
   claimCheck,
   dueChecks,
+  editCommitment,
   finishCheck,
   nextCheckDue,
   setCommitmentChecks,
   snoozeCommitment,
 } from "./check-store"
 import { checkTurnPrompt, FAILURES_PAUSED, MAX_CHECK_FAILURES } from "./checks"
-import { createCommitment, getCommitment, updateCommitment } from "./store"
+import { createCommitment, getCommitment, listCommitments, updateCommitment } from "./store"
 
 const cleanup: (() => void)[] = []
 
@@ -252,6 +253,64 @@ describe("snooze", () => {
     expect(() => snoozeCommitment(storage, { id: item.id, revision: 1, until: null }, T0)).toThrow(
       "changed",
     )
+  })
+})
+
+describe("edit and reassign", () => {
+  test("edits the scope and its own quiet hours as one revision", () => {
+    const { storage, item } = setup()
+    const quietHours = { start: "18:00", end: "09:00" }
+    const edited = editCommitment(
+      storage,
+      { id: item.id, revision: 1, title: "Refund #483", condition: "Money back", quietHours },
+      null,
+      T0,
+    )
+
+    expect(edited).toMatchObject({ title: "Refund #483", condition: "Money back", quietHours })
+    expect(edited.revision).toBe(2)
+    expect(() => editCommitment(storage, { id: item.id, revision: 1 }, null, T0)).toThrow("changed")
+  })
+
+  test("a new bot takes over in its own chat; the old bot's running check is superseded", () => {
+    const { storage, item } = setup()
+    const check = claimCheck(storage, item, T0)
+    const moved = editCommitment(storage, { id: item.id, revision: 1, botId: 7 }, 40, T0)
+
+    expect(moved).toMatchObject({ botId: 7, threadId: 40, revision: 2 })
+    expect(listCommitments(storage, { botId: 7 }).map((entry) => entry.id)).toEqual([item.id])
+    expect(listCommitments(storage, { botId: 1 })).toEqual([])
+    expect(checkHistory(storage, item.id).find((row) => row.id === check.id)?.state).toBe(
+      "superseded",
+    )
+    expect(() => editCommitment(storage, { id: item.id, revision: 2, botId: 8 }, null, T0)).toThrow(
+      "no chat",
+    )
+  })
+
+  test("a takeover resumes checks the old bot's failures paused", () => {
+    const { storage, item } = setup()
+
+    let current = item
+
+    for (let failure = 0; failure < MAX_CHECK_FAILURES; failure += 1) {
+      const check = claimCheck(storage, current, T0)
+
+      finishCheck(storage, check.id, null, 2, T0)
+      current = getCommitment(storage, item.id)
+    }
+
+    expect(current.pausedReason).toBe(FAILURES_PAUSED)
+
+    const moved = editCommitment(
+      storage,
+      { id: item.id, revision: current.revision, botId: 7 },
+      40,
+      T0,
+    )
+
+    expect(moved).toMatchObject({ checksPaused: false, pausedReason: null, failures: 0 })
+    expect(moved.nextCheckAt).toBeGreaterThan(T0)
   })
 })
 

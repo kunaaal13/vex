@@ -14,6 +14,7 @@ import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-co
 import { CommitmentChecks } from "./commitment-checks"
 import { CommitmentEditor } from "./commitment-editor"
 import { CommitmentHistory } from "./commitment-history"
+import { CommitmentScope } from "./commitment-scope"
 import { CommitmentSnooze } from "./commitment-snooze"
 
 const inboxRoute = getRouteApi("/_authed/inbox")
@@ -32,6 +33,7 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
     : null
   const selected = list?.find((item) => item.id === commitment) ?? null
   const selectedBot = bots.data?.find((candidate) => candidate.id === selected?.botId)
+  const takeovers = bots.data?.filter((candidate) => candidate.kind === "bot") ?? []
   const items = (list ?? []).filter((item) => {
     if (view === "needs") return needsUser(item)
 
@@ -102,7 +104,12 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
             onChange={actions.changeCommitment}
             renderChecks={(props) => (
               <>
-                {props.item.status === "open" ? <CommitmentSnooze {...props} /> : null}
+                {props.item.status === "open" ? (
+                  <>
+                    <CommitmentScope {...props} bots={takeovers} />
+                    <CommitmentSnooze {...props} />
+                  </>
+                ) : null}
                 <CommitmentChecks {...props} />
               </>
             )}
@@ -110,7 +117,9 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
             <CommitmentHistory
               userId={userId}
               id={selected.id}
-              botName={selectedBot?.name ?? "Bot"}
+              botName={(botId) =>
+                bots.data?.find((candidate) => candidate.id === botId)?.name ?? "A removed bot"
+              }
             />
           </CommitmentEditor>
         ) : null}

@@ -109,7 +109,7 @@ function CommitmentDetail({
             search={{ thread: item.threadId }}
             className="text-xs underline underline-offset-4"
           >
-            Open original chat
+            Open its chat
           </Link>
         ) : null}
         {stale ? (

@@ -4,6 +4,7 @@ import {
   type CheckCommitmentNowInput,
   type Commitment,
   type SetCommitmentChecksInput,
+  type EditCommitmentInput,
   type SnoozeCommitmentInput,
 } from "@kriyabot/protocol/commitments"
 import type { ActOnDeskCardInput, UpdateDeskCardInput } from "@kriyabot/protocol/desk"
@@ -66,6 +67,7 @@ export interface HubActions {
   changeCommitment: (input: ChangeCommitmentInput) => Promise<Commitment>
   setCommitmentChecks: (input: SetCommitmentChecksInput) => Promise<Commitment>
   snoozeCommitment: (input: SnoozeCommitmentInput) => Promise<Commitment>
+  editCommitment: (input: EditCommitmentInput) => Promise<Commitment>
   checkCommitmentNow: (input: CheckCommitmentNowInput) => Promise<void>
   updateInboxThread: (input: UpdateInboxThreadInput) => Promise<InboxThreadState | null>
   restoreInboxThread: (input: RestoreInboxThreadInput) => Promise<void>
@@ -301,6 +303,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       changeCommitment: (input) => call("changeCommitment", [input]),
       setCommitmentChecks: (input) => call("setCommitmentChecks", [input]),
       snoozeCommitment: (input) => call("snoozeCommitment", [input]),
+      editCommitment: (input) => call("editCommitment", [input]),
       checkCommitmentNow: (input) => call("checkCommitmentNow", [input]),
       updateInboxThread: (input) => call("updateInboxThread", [input]),
       restoreInboxThread: (input) => call("restoreInboxThread", [input]),

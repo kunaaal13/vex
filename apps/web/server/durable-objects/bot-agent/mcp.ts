@@ -7,7 +7,11 @@ import {
   turnOfClientId,
 } from "@kriyabot/chat/event-store"
 import { checkTurnPrompt } from "@kriyabot/commitments/checks"
-import { type CommitmentCheckRun, RunCommitmentCheckInput } from "@kriyabot/protocol/commitments"
+import {
+  CommitmentChatInput,
+  type CommitmentCheckRun,
+  RunCommitmentCheckInput,
+} from "@kriyabot/protocol/commitments"
 import { DeskRunInput } from "@kriyabot/protocol/desk"
 import { isUndefined } from "@kriyabot/shared/guards"
 
@@ -113,6 +117,9 @@ export async function runCommitmentCheck(
   return { report: parseReport(row?.report ?? null), threadId }
 }
 
+/** The name of a commitment's chat. */
+const trackingTitle = (title: string) => `Tracking · ${title}`.slice(0, 60)
+
 /** The chat a commitment's checks run in, made on its first check. */
 export function commitmentThread(host: BotHost, commitmentId: string, title: string): number {
   const [mapped] = host.sql<{ thread_id: number }>`
@@ -122,11 +129,25 @@ export function commitmentThread(host: BotHost, commitmentId: string, title: str
 
   const threadId = createThread(host.storage, Date.now())
 
-  renameThread(host.storage, threadId, `Tracking · ${title}`.slice(0, 60))
+  renameThread(host.storage, threadId, trackingTitle(title))
   host.sql`INSERT INTO commitment_threads (commitment_id, thread_id) VALUES (${commitmentId}, ${threadId})`
   publishThreads(host)
 
   return threadId
+}
+
+/**
+ * DO RPC from the UserHub when the user edits a commitment: this bot's chat for it (made when the
+ * bot takes it over), renamed when its title changed.
+ */
+export function commitmentChat(host: BotHost, input: CommitmentChatInput): { threadId: number } {
+  const { commitmentId, title } = CommitmentChatInput.parse(input)
+  const threadId = commitmentThread(host, commitmentId, title)
+
+  renameThread(host.storage, threadId, trackingTitle(title))
+  publishThreads(host)
+
+  return { threadId }
 }
 
 export async function deskRun(

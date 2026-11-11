@@ -3,11 +3,13 @@ import type {
   Commitment,
   CommitmentCheck,
   CommitmentReport,
+  EditCommitmentInput,
   SetCommitmentChecksInput,
   SnoozeCommitmentInput,
 } from "@kriyabot/protocol/commitments"
 
 import { applyCheckReport, CHECK_LEASE_MS, withCheckSettings } from "./checks"
+import { editedCommitment } from "./lifecycle"
 import { findCommitment, getCommitment, listCommitments, saveCommitment } from "./store"
 
 /** Checks shown in a commitment's check history, newest first. */
@@ -214,6 +216,27 @@ export function snoozeCommitment(
     }
 
     saveCommitment(storage, before, after, "user", "snooze", `user:${input.id}:${input.revision}`)
+
+    return after
+  })
+}
+
+/**
+ * The user's edit (scope, responsible bot, own quiet hours), revision-checked. A check still
+ * running on the old revision is superseded, so the old bot's report never lands.
+ */
+export function editCommitment(
+  storage: DurableObjectStorage,
+  input: EditCommitmentInput,
+  threadId: number | null,
+  now: number,
+): Commitment {
+  return storage.transactionSync(() => {
+    const before = getCommitment(storage, input.id)
+    const after = editedCommitment(before, input, threadId, now)
+    const action = after.botId === before.botId ? "edit" : "reassign"
+
+    saveCommitment(storage, before, after, "user", action, `user:${input.id}:${input.revision}`)
 
     return after
   })

@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { RoutineSchedule } from "./routines"
+import { QuietHours, RoutineSchedule } from "./routines"
 
 /** A tracked outcome, independent of whether its chat has been read or dismissed. */
 export const Commitment = z.object({
@@ -35,6 +35,8 @@ export const Commitment = z.object({
   resolveProposed: z.boolean().default(false),
   /** Its alerts wait until then (epoch ms); null when not snoozed. Checks still run. */
   snoozedUntil: z.int().nullable().default(null),
+  /** Its own quiet hours on `timezone`'s clock, on top of the user's; null: only theirs apply. */
+  quietHours: QuietHours.nullable().default(null),
 })
 
 export type Commitment = z.infer<typeof Commitment>
@@ -90,6 +92,21 @@ export const SnoozeCommitmentInput = z.object({
 
 export type SnoozeCommitmentInput = z.infer<typeof SnoozeCommitmentInput>
 
+/**
+ * The user's edit of an open commitment: what it tracks, which bot is responsible, and its own
+ * quiet hours. A field left out stays as it is.
+ */
+export const EditCommitmentInput = z.object({
+  id: z.string().uuid(),
+  revision: z.int().positive(),
+  title: Commitment.shape.title.optional(),
+  condition: Commitment.shape.condition.optional(),
+  botId: z.int().positive().optional(),
+  quietHours: QuietHours.nullable().optional(),
+})
+
+export type EditCommitmentInput = z.infer<typeof EditCommitmentInput>
+
 /** Run a check now, on the revision the user is looking at. */
 export const CheckCommitmentNowInput = z.object({
   id: z.string().uuid(),
@@ -117,6 +134,14 @@ export const RunCommitmentCheckInput = z.object({
 })
 
 export type RunCommitmentCheckInput = z.infer<typeof RunCommitmentCheckInput>
+
+/** DO RPC to the responsible bot: its chat for a commitment, made or renamed to match `title`. */
+export const CommitmentChatInput = z.object({
+  commitmentId: z.string().uuid(),
+  title: Commitment.shape.title,
+})
+
+export type CommitmentChatInput = z.infer<typeof CommitmentChatInput>
 
 /** A check's run: what the bot reported (null if it reported nothing) and the chat it ran in. */
 export const CommitmentCheckRun = z.object({
@@ -167,7 +192,16 @@ export const BotCommitmentInput = z.object({
 export type BotCommitmentInput = z.infer<typeof BotCommitmentInput>
 
 /** Fields a history entry can change; `create` lists all of them. */
-export const CommitmentField = z.enum(["status", "waitingOn", "note", "evidence"])
+export const CommitmentField = z.enum([
+  "status",
+  "waitingOn",
+  "note",
+  "evidence",
+  "title",
+  "condition",
+  "botId",
+  "quietHours",
+])
 
 export type CommitmentField = z.infer<typeof CommitmentField>
 

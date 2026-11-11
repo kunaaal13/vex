@@ -12,6 +12,7 @@ export type HubMethod =
   | "changeCommitment"
   | "setCommitmentChecks"
   | "snoozeCommitment"
+  | "editCommitment"
   | "checkCommitmentNow"
   | "updateInboxThread"
   | "restoreInboxThread"
@@ -68,6 +69,7 @@ export const hubInvalidations = {
   changeCommitment: ["commitments", "commitmentHistory"],
   setCommitmentChecks: ["commitments", "commitmentHistory"],
   snoozeCommitment: ["commitments", "commitmentHistory"],
+  editCommitment: ["commitments", "commitmentHistory"],
   checkCommitmentNow: ["commitmentChecks"],
   updateInboxThread: ["inbox"],
   restoreInboxThread: ["inbox"],

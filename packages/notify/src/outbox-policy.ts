@@ -1,6 +1,7 @@
 import type { NotificationSettings } from "@kriyabot/protocol/notifications"
 import { QuietHours } from "@kriyabot/protocol/routines"
 import { afterQuiet } from "@kriyabot/routines/schedule"
+import { isDefined } from "@kriyabot/shared/guards"
 
 import { PushNotice, type NoticeKind } from "./push-messages"
 
@@ -55,26 +56,47 @@ export function parseQuietHours(json: string | null): QuietHours | null {
 }
 
 /**
- * The quiet-hours rule for one notice kind at `now`. `notBefore` (a snoozed commitment) holds the
- * notice until then, and quiet hours apply from there.
+ * What holds one notice beyond the user's quiet hours: `notBefore` (a snoozed commitment) until
+ * then, and `quiet`, the commitment's own quiet hours on its own clock.
+ */
+export interface NoticeHold {
+  notBefore?: number | null
+  quiet?: { quietHours: QuietHours | null; timezone: string } | null
+}
+
+/**
+ * The quiet-hours rule for one notice kind at `now`. A hold (`NoticeHold`) delays it further: the
+ * notice goes at the first moment outside the user's and the commitment's quiet hours.
  */
 export function deliveryTiming(
   kind: NoticeKind,
   now: number,
   settings: NotificationSettings | null,
-  notBefore: number | null = null,
+  hold: NoticeHold = {},
 ): DeliveryTiming {
-  const from = notBefore !== null && notBefore > now ? notBefore : now
+  const from = isDefined(hold.notBefore) && hold.notBefore > now ? hold.notBefore : now
 
-  if (kind === "test" || !settings?.quietHours) return { at: from, drop: false }
+  if (kind === "test") return { at: from, drop: false }
 
-  const end = afterQuiet(from, settings.quietHours, settings.timezone)
+  const own = hold.quiet ?? null
+  let at = from
 
-  if (end === from) return { at: from, drop: false }
+  // Two windows can chain (one ends inside the other): step until neither holds it. Each step
+  // jumps to a window's end, so a few rounds settle any pair of daily windows.
+  for (let round = 0; round < 4; round += 1) {
+    const afterUser = settings ? afterQuiet(at, settings.quietHours, settings.timezone) : at
+    const next = own ? afterQuiet(afterUser, own.quietHours, own.timezone) : afterUser
+
+    if (next === at) break
+
+    at = next
+  }
+
+  if (at === from) return { at: from, drop: false }
 
   if (kind === "update") return { at: from, drop: true }
 
-  return { at: end, drop: false }
+  return { at, drop: false }
 }
 
 /** What enqueueing records about a notice. */

@@ -166,8 +166,8 @@ export function saveCommitment(
 
   storage.sql.exec(
     `INSERT INTO commitments (id, bot_id, status, waiting_on, updated_at, snapshot) VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET status = excluded.status, waiting_on = excluded.waiting_on,
-       updated_at = excluded.updated_at, snapshot = excluded.snapshot`,
+     ON CONFLICT(id) DO UPDATE SET bot_id = excluded.bot_id, status = excluded.status,
+       waiting_on = excluded.waiting_on, updated_at = excluded.updated_at, snapshot = excluded.snapshot`,
     snapshot.id,
     snapshot.botId,
     snapshot.status,
