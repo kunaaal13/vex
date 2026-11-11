@@ -19,7 +19,7 @@ import {
   writeMemory,
 } from "./memory-store"
 import { findReported, markReported } from "./reported-store"
-import { webFetch } from "./web-fetch"
+import { checkUrls, formatUrlChecks, webFetch } from "./web-fetch"
 
 export interface BuiltinOutcome {
   ok: boolean
@@ -161,6 +161,14 @@ export async function runBuiltin(
       } catch (error) {
         return { ok: false, output: errorMessage(error, "The fetch failed") }
       }
+    }
+
+    case "url_check": {
+      const urls = hasKey(input, "urls") && isArray(input.urls) ? input.urls.filter(isString) : []
+
+      if (urls.length === 0) return { ok: false, output: "urls is required" }
+
+      return { ok: true, output: formatUrlChecks(await checkUrls(urls)) }
     }
 
     case "was_reported": {

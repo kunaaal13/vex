@@ -32,7 +32,12 @@ export const BUILTIN_GROUPS: readonly BuiltinGroup[] = [
     detail: "Open, read and screenshot pages; click and type",
     icon: Globe,
   },
-  { actionClass: "web", name: "Web fetch", detail: "Read public pages and APIs", icon: Download },
+  {
+    actionClass: "web",
+    name: "Web fetch",
+    detail: "Read public pages and APIs, and check links",
+    icon: Download,
+  },
   {
     actionClass: "memory",
     name: "Memory",

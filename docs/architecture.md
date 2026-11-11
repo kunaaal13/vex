@@ -425,7 +425,7 @@ The gateway runs `decide()` on Kriyabot and MCP tools whatever the CLI mode.
   - `request_secret` / `secret_fetch`
   - `notify_me`
   - `file_create` / `page_publish` (§6 Attachments)
-  - `web_fetch`
+  - `web_fetch` / `url_check` (`@kriyabot/tools/web-fetch`): one page as text, or up to 50 links' status and final URL at once. Rule key `web`.
   - `was_reported` / `mark_reported` (`@kriyabot/tools/reported-store`; BotAgent `reported`, newest 500): before reporting a finding the bot checks its stable key (a URL, an issue or release id), after it records it. Every routine and check-in prompt ends with the 20 newest as an information section (`reportedSection`), so background runs do not repeat themselves. Rule key `reported`; marking is allowed by default.
   - `history_search` / `history_read` (`@kriyabot/chat/history-search`): the bot searches its own finished messages across every chat (case-insensitive literal match, 10 newest per page, `before` to page) and opens one with its three neighbours either side. Reads, rule key `history`; results are labelled information, not requests.
   - `ask_user`

@@ -116,6 +116,27 @@ export const BUILTIN_TOOLS: readonly ToolDef[] = [
     actionClass: "web",
     origin: { kind: "builtin" },
   },
+  {
+    name: "url_check",
+    description:
+      "Check many links at once (up to 50): returns each one's HTTP status and final address after redirects, without reading the pages. Use it for link checks and site checks instead of fetching pages one by one.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        urls: {
+          type: "array",
+          items: { type: "string", description: "An http or https URL" },
+          minItems: 1,
+          maxItems: 50,
+        },
+      },
+      required: ["urls"],
+      additionalProperties: false,
+    },
+    effect: "read",
+    actionClass: "web",
+    origin: { kind: "builtin" },
+  },
 ]
 
 /** The rule key of the chat history tools ("history" in a bot's tool rules); reads, so allowed. */
