@@ -4,13 +4,12 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 
+import { type ModelChoice, ModelPicker, PICKER_ENGINES } from "@/features/model-picker"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
-import { PICKER_ENGINES } from "@/shared/lib/picker-engines"
 import { Button } from "@/shared/ui/button"
 import { Label } from "@/shared/ui/label"
-import { type ModelChoice, ModelPicker } from "@/shared/ui/model-picker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 
 /** The "Runs on" value for the cloud sandbox (runner ids are random base64url, never this). */
@@ -19,24 +18,27 @@ const SANDBOX = "sandbox"
 /** Engine and model for one bot. Models come live from the provider (or the CLI) via the hub. */
 export function EnginePicker({ bot }: { bot: Bot }) {
   const { userId, actions } = useHubActions()
-
-  const [engineId, setEngineId] = useState(bot.engineId)
-
-  const [model, setModel] = useState(bot.model)
-
+  const { data: runners = [] } = useQuery(hubQueries.runners(userId))
   const save = useActionMutation({
     mutationFn: actions.updateBot,
     successMessage: "Engine updated",
     errorMessage: "Could not update engine",
   })
 
-  const saved = save.isSuccess
-
+  const [engineId, setEngineId] = useState(bot.engineId)
+  const [model, setModel] = useState(bot.model)
   const [runnerId, setRunnerId] = useState(bot.runnerId)
 
-  const { data: runners = [] } = useQuery(hubQueries.runners(userId))
-
+  const saved = save.isSuccess
   const onRunner = RunnerEngine.safeParse(engineId).success
+  const dirty =
+    engineId !== bot.engineId ||
+    model !== bot.model ||
+    (onRunner ? runnerId : null) !== bot.runnerId
+  const runnerItems = [
+    { value: SANDBOX, label: "Cloud sandbox" },
+    ...runners.map((runner) => ({ value: runner.id, label: runnerLabel(runner) })),
+  ]
 
   function onPick(choice: ModelChoice) {
     setEngineId(choice.engineId)
@@ -46,16 +48,6 @@ export function EnginePicker({ bot }: { bot: Bot }) {
   function onSave() {
     save.mutate({ botId: bot.id, engineId, model, runnerId: onRunner ? runnerId : null })
   }
-
-  const dirty =
-    engineId !== bot.engineId ||
-    model !== bot.model ||
-    (onRunner ? runnerId : null) !== bot.runnerId
-
-  const runnerItems = [
-    { value: SANDBOX, label: "Cloud sandbox" },
-    ...runners.map((runner) => ({ value: runner.id, label: runnerLabel(runner) })),
-  ]
 
   return (
     <div className="grid gap-5">

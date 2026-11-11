@@ -15,7 +15,7 @@ Telling the user something while no browser tab is open: Web Push today.
 - Stored notices carry a `version`. A row that is not the current version or no longer parses is marked `invalid` and skipped; it never blocks other deliveries.
 - TTLs: `update` two minutes, `needs-you` and `outcome` one day, `test` five minutes. Dedupe identities are kept 60 days and pruned by the hub's daily sweep (index on `created_at`). A crash after push acceptance but before acknowledgement can repeat a visible notice; tags mitigate this, not an exactly-once guarantee.
 - No fuzzy/cross-provider semantic dedupe yet: unrelated events are never collapsed by message wording or URL.
-- Regression tests: `bun test tests/notifications.test.ts`.
+- Tests: `src/outbox.test.ts` runs the outbox against real SQLite (`@kriyabot/test-support/sqlite-storage`); `bun run test` here or at the repo root.
 
 - Keys: `VAPID_PUBLIC_KEY` (base64url raw P-256 point, also given to browsers) and `VAPID_PRIVATE_KEY` (base64url `d`) are Worker secrets; the subject is `mailto:` + `OWNER_EMAIL`.
 - `gone` (404/410) means the browser unsubscribed; the caller deletes the subscription.

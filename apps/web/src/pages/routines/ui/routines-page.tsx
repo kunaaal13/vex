@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 
+import { RoutinePreview } from "@/entities/routine"
 import { botKeys } from "@/shared/api/bot-keys"
 import type { BotRoutinesOverview } from "@/shared/api/routines.server"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -18,7 +19,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
-import { RoutinePreview } from "@/shared/ui/routine-preview"
 
 import { OVERVIEW_REFRESH_MS, routinesOverviewQuery } from "../api/routines-overview"
 
@@ -80,11 +80,7 @@ function BotRoutines({
   reload: () => Promise<unknown>
 }) {
   const agent = useBotCommands(bot.botId)
-
   const queryClient = useQueryClient()
-
-  const [preview, setPreview] = useState<Routine | null>(null)
-
   const command = useActionMutation({
     mutationFn: async ({
       routine,
@@ -116,8 +112,9 @@ function BotRoutines({
     errorMessage: "Could not update routine",
   })
 
-  const { routines, error } = bot
+  const [preview, setPreview] = useState<Routine | null>(null)
 
+  const { routines, error } = bot
   const pending = command.isPending ? command.variables.routine.id : null
 
   const act = (routine: Routine, action: "pause" | "resume" | "run") =>

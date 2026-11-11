@@ -23,12 +23,15 @@ export async function accountHub(expectedUserId: string) {
 
 /**
  * Resolves a bot of the authenticated account. Ownership comes from the DO name
- * (`<userId>:<botId>`, the same rule `/agents` sockets use), not a roster read. Tradeoff: an
- * unknown or deleted bot ID reaches an empty BotAgent rather than "Bot not found"; a cheap
- * `hasBot` check on UserHub would restore that defense for both paths.
+ * (`<userId>:<botId>`, the same rule `/agents` sockets use); the hub's `hasBot` check keeps an
+ * unknown or deleted bot id from waking an empty BotAgent.
  */
 export async function accountBot(userId: string, botId: number) {
-  await accountHub(userId)
+  const hub = await accountHub(userId)
+
+  const known = await hub.hasBot(botId)
+
+  if (!known) throw new Error("Bot not found.")
 
   return getAgentByName(env.BOT_AGENT, botAgentName(userId, botId))
 }

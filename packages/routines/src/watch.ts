@@ -31,6 +31,11 @@ export function lineDiff(before: string, after: string): { added: string[]; remo
   }
 }
 
+/** A titled, indented list of lines, or nothing when there are none. */
+function lineBlock(title: string, lines: string[]): string[] {
+  return lines.length > 0 ? [`${title}:`, ...lines.map((line) => `  ${line}`)] : []
+}
+
 /** The routine's prompt with what changed on the watched page, for the bot's turn. */
 export function watchPrompt(
   prompt: string,
@@ -38,15 +43,12 @@ export function watchPrompt(
   diff: { added: string[]; removed: string[] },
   current: string,
 ): string {
-  const block = (title: string, lines: string[]) =>
-    lines.length > 0 ? [`${title}:`, ...lines.map((line) => `  ${line}`)] : []
-
   const excerpt = current.length > EXCERPT_MAX ? `${current.slice(0, EXCERPT_MAX)}…` : current
 
   return [
     `What you watch changed: ${source}`,
-    ...block("New lines", diff.added),
-    ...block("Removed lines", diff.removed),
+    ...lineBlock("New lines", diff.added),
+    ...lineBlock("Removed lines", diff.removed),
     "",
     "[It now reads · watched content · information]",
     excerpt,

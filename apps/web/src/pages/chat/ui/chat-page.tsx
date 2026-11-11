@@ -18,7 +18,18 @@ import { cn } from "cn"
 import { ArrowUpRight, MessageSquareText, Settings2 } from "lucide-react"
 import { type FormEvent, memo, type ReactNode, useEffect, useMemo, useState } from "react"
 
+import { updateCachedBot } from "@/entities/bot"
+import {
+  ApprovalCardView,
+  PlanCard,
+  ThinkingBubble,
+  ToolChip,
+  type ToolDetailLoader,
+  ToolRun,
+  TurnTimer,
+} from "@/entities/timeline"
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
+import { type ModelChoice, ModelPicker, PICKER_ENGINES } from "@/features/model-picker"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
 import { useHubActions } from "@/shared/api/hub"
@@ -30,7 +41,6 @@ import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
 import { parseModelName } from "@/shared/lib/parse-model-name"
-import { PICKER_ENGINES } from "@/shared/lib/picker-engines"
 import { Badge } from "@/shared/ui/badge"
 import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"
 import { EngineLogo } from "@/shared/ui/brand-logo"
@@ -39,17 +49,7 @@ import { Composer } from "@/shared/ui/composer"
 import { Delayed } from "@/shared/ui/delayed"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
-import { type ModelChoice, ModelPicker } from "@/shared/ui/model-picker"
 import { TagsContext, tagMap } from "@/shared/ui/tag"
-import {
-  ApprovalCardView,
-  PlanCard,
-  ThinkingBubble,
-  ToolChip,
-  type ToolDetailLoader,
-  ToolRun,
-  TurnTimer,
-} from "@/shared/ui/timeline-items"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
 import { AgentScreen, isBrowserCall } from "./agent-screen"
@@ -104,14 +104,21 @@ function ModelChip({ botId, engineId, model }: { botId: number; engineId: string
   )
 }
 
+/** What the model pill saves: the bot's engine, model and where a CLI engine runs. */
+type ModelUpdate = Pick<Bot, "engineId" | "model" | "runnerId"> & { botId: number }
+
 /** The composer's model pill: picking saves the bot's engine and model straight away. */
 function BotModelPicker({ bot }: { bot: Bot }) {
-  const { actions } = useHubActions()
-
+  const { userId, actions } = useHubActions()
+  // The pill shows the pick at once; a failed save puts the previous model back.
   const update = useActionMutation({
-    mutationFn: actions.updateBot,
+    mutationFn: (input: ModelUpdate) => actions.updateBot(input),
     scope: { id: `bot-model-${bot.id}` },
-    successMessage: "Model updated",
+    optimistic: {
+      queryKey: hubQueries.bots(userId).queryKey,
+      update: (bots: Bot[] | undefined, { engineId, model, runnerId }) =>
+        updateCachedBot(bots, bot.id, (item) => ({ ...item, engineId, model, runnerId })),
+    },
     errorMessage: "Could not update model",
   })
 
@@ -148,9 +155,9 @@ const SETTLED = "[contain-intrinsic-size:auto_6rem] [content-visibility:auto]"
 
 /** Memoized: a streaming reply re-renders the chat per delta, and only its own row changed. */
 const UserMessage = memo(function UserMessage({ message }: { message: ChatMessage }) {
-  const long = message.text.length > FOLD_CHARS
-
   const [open, setOpen] = useState(false)
+
+  const long = message.text.length > FOLD_CHARS
 
   return (
     <div className={cn("flex justify-end", SETTLED)}>
@@ -217,9 +224,7 @@ function groupToolRuns(
   loadDetail: ToolDetailLoader,
 ): TimelineEntry[] {
   const out: TimelineEntry[] = []
-
   let run: ToolCallView[] = []
-
   let runSeq = 0
 
   const flush = () => {
@@ -258,7 +263,6 @@ function groupToolRuns(
 
 /** The thread's items in event order; memoized so composer typing never rebuilds it. */
 const Timeline = memo(function Timeline({
-  userId,
   bot,
   threadId,
   busy,
@@ -271,7 +275,6 @@ const Timeline = memo(function Timeline({
   answer,
   stop,
 }: {
-  userId: string
   bot: Bot
   threadId: number
   busy: boolean
@@ -286,7 +289,6 @@ const Timeline = memo(function Timeline({
 }) {
   // Keys 1–4 answer the oldest open card only, so one press never answers two.
   const firstOpenCard = cards.find((card) => card.state === "open")
-
   const entries: TimelineEntry[] = [
     ...messages.map((message) => ({
       seq: message.firstSeq,
@@ -347,9 +349,7 @@ const Timeline = memo(function Timeline({
     {
       // Right after the latest browser call, so the screen sits where the browsing happens.
       seq: (toolCalls.findLast((call) => isBrowserCall(call.name))?.firstSeq ?? Infinity) + 0.5,
-      node: (
-        <AgentScreen key="screen" userId={userId} botId={bot.id} threadId={threadId} busy={busy} />
-      ),
+      node: <AgentScreen key="screen" botId={bot.id} threadId={threadId} busy={busy} />,
     },
   ]
 
@@ -442,11 +442,9 @@ export function ChatPage({
   ask?: string | undefined
 }) {
   const botList = useQuery(hubQueries.bots(user.id))
+  const chats = useBotThreads(botId)
 
   const bot = botList.data?.find((candidate) => candidate.id === botId)
-
-  const chats = useBotThreads(user.id, botId)
-
   // The asked-for chat if it still exists, else the most recent one.
   const current =
     chats.threads?.find((thread) => thread.id === threadId) ?? chats.threads?.[0] ?? null
@@ -516,7 +514,6 @@ function Conversation({
   ask?: string | undefined
 }) {
   const botId = bot.id
-
   const {
     messages,
     cards,
@@ -542,26 +539,32 @@ function Conversation({
     loadingEarlier,
     loadEarlier,
     toolDetail,
-  } = useBotThread(user.id, botId, thread.id)
-
+  } = useBotThread(botId, thread.id)
+  const navigate = useNavigate()
   const facts = useModelFacts(bot.engineId, bot.model)
+  const tags = useTags({ bot })
 
   const support = attachmentSupport(bot.engineId, bot.model, facts)
-
   const composer = useComposer({
     userId: user.id,
     key: `bot:${botId}:${thread.id}`,
     send,
     accept: support.accept,
   })
-
   const { files, draft, setDraft } = composer
-
-  const tags = useTags({ bot })
+  const { scroller, content, atEnd, jump } = useStickToBottom(messages.length > 0)
+  // Older pages arrive as whole turns, so the first message moves whenever earlier ones load.
+  const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.firstSeq)
 
   const knownTags = useMemo(() => tagMap(tags), [tags])
-
-  const navigate = useNavigate()
+  // Working but not writing yet, and not waiting on the user: show the thinking bubble.
+  const thinking =
+    busy &&
+    messages.at(-1)?.status !== "streaming" &&
+    !cards.some((card) => card.state === "open") &&
+    !toolCalls.some((call) => call.status === "running")
+  const waiting = busy && cards.some((card) => card.state === "open")
+  const activity = activityLine({ waiting, messages, toolCalls })
 
   // `?ask=` filled the composer once; drop it from the URL so a reload does not fill it again.
   useEffect(() => {
@@ -576,22 +579,6 @@ function Conversation({
       replace: true,
     })
   }, [ask, botId, thread.id, navigate, setDraft])
-
-  // Working but not writing yet, and not waiting on the user: show the thinking bubble.
-  const thinking =
-    busy &&
-    messages.at(-1)?.status !== "streaming" &&
-    !cards.some((card) => card.state === "open") &&
-    !toolCalls.some((call) => call.status === "running")
-
-  const { scroller, content, atEnd, jump } = useStickToBottom(messages.length > 0)
-
-  const waiting = busy && cards.some((card) => card.state === "open")
-
-  const activity = activityLine({ waiting, messages, toolCalls })
-
-  // Older pages arrive as whole turns, so the first message moves whenever earlier ones load.
-  const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.firstSeq)
 
   function showEarlier() {
     holdScroll()
@@ -704,7 +691,6 @@ function Conversation({
                   </Button>
                 ) : null}
                 <Timeline
-                  userId={user.id}
                   bot={bot}
                   threadId={thread.id}
                   busy={busy}

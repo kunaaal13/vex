@@ -1,3 +1,4 @@
+import { hasKey, isFn } from "@kriyabot/shared/guards"
 import { Window } from "happy-dom"
 
 const browser = new Window({ url: "http://localhost:3000" })
@@ -14,3 +15,30 @@ Object.assign(globalThis, {
   HTMLElement: browser.HTMLElement,
   IS_REACT_ACT_ENVIRONMENT: true,
 })
+
+/** Window methods UI libraries call as globals (router scroll restore, Base UI positioning). */
+const WINDOW_METHODS = new Set([
+  "scrollTo",
+  "getComputedStyle",
+  "matchMedia",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+])
+
+/** Window methods keep their window as `this` when called as globals. */
+const bound = (value: unknown) =>
+  isFn(value) && !/^[A-Z]/.test(value.name) ? value.bind(browser) : value
+
+// UI fixtures (inputs, Base UI dialogs) reach for DOM constructors such as Element and
+// HTMLInputElement. Add the ones Bun lacks; keep Bun's own (fetch, Event, timers).
+for (const key of Object.getOwnPropertyNames(browser)) {
+  const wanted = /^[A-Z]/.test(key) || WINDOW_METHODS.has(key)
+
+  if (wanted && !hasKey(globalThis, key)) {
+    Object.defineProperty(globalThis, key, {
+      value: bound(Reflect.get(browser, key)),
+      configurable: true,
+      writable: true,
+    })
+  }
+}

@@ -5,7 +5,14 @@ import OAuthProvider, {
   type OAuthProviderOptions,
 } from "@cloudflare/workers-oauth-provider"
 import { getAttachment } from "@kriyabot/attachments/store"
-import { botAgentName, ownsInstance, parseAgentPath, roomAgentName } from "@kriyabot/auth/access"
+import {
+  type AgentTarget,
+  botAgentName,
+  ownsInstance,
+  parseAgentPath,
+  parseBotAgentName,
+  roomAgentName,
+} from "@kriyabot/auth/access"
 import { identify } from "@kriyabot/auth/session"
 import { verifyTurnToken } from "@kriyabot/auth/turn-token"
 import { consentPage } from "@kriyabot/mcp/consent-page"
@@ -160,6 +167,22 @@ async function gateway(request: Request, env: Env): Promise<Response> {
     : new Response(response, { headers: { "Content-Type": "application/json" } })
 }
 
+/**
+ * A bot socket reaches only a bot the user's hub still has, so a deleted or made-up id never
+ * wakes an empty BotAgent. Hubs and rooms pass through; ownership is already checked.
+ */
+async function knownAgent(env: Env, userId: string, target: AgentTarget): Promise<boolean> {
+  if (target.agent !== "bot-agent") return true
+
+  const bot = parseBotAgentName(target.instance)
+
+  if (!bot) return false
+
+  const hub = await getAgentByName(env.USER_HUB, userId)
+
+  return hub.hasBot(bot.botId)
+}
+
 /** Kriyabot's own routes: the gateway, hooks, runners, MCP sign-in, agents, then the app. */
 const app = {
   async fetch(request, env) {
@@ -182,6 +205,10 @@ const app = {
     if (!user) return new Response("Unauthorized", { status: 401 })
 
     if (!ownsInstance(user.id, target)) return new Response("Forbidden", { status: 403 })
+
+    const known = await knownAgent(env, user.id, target)
+
+    if (!known) return new Response("Not found", { status: 404 })
 
     return (await routeAgentRequest(request, env)) ?? new Response("Not found", { status: 404 })
   },

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { ScrollText } from "lucide-react"
 
+import { updateCachedBot } from "@/entities/bot"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -14,17 +15,19 @@ import { Switch } from "@/shared/ui/switch"
 /** Which skills this bot has: every "All bots" skill, plus the ones switched on here. */
 export function BotSkills({ bot }: { bot: Bot }) {
   const { userId, actions } = useHubActions()
-
   const library = useQuery(hubQueries.skills(userId))
-
-  const skills = library.data
-
+  // The switch flips at once; a failed write flips it back.
   const assignment = useActionMutation({
-    successMessage: "Bot skills updated",
-    errorMessage: "Could not update bot skills",
     mutationFn: (ids: number[]) => actions.setBotSkills(bot.id, ids),
+    optimistic: {
+      queryKey: hubQueries.bots(userId).queryKey,
+      update: (bots: Bot[] | undefined, skillIds) =>
+        updateCachedBot(bots, bot.id, (item) => ({ ...item, skillIds })),
+    },
+    errorMessage: "Could not update bot skills",
   })
 
+  const skills = library.data
   const failure = library.error
 
   function toggle(skill: Skill, on: boolean) {
@@ -57,7 +60,7 @@ export function BotSkills({ bot }: { bot: Bot }) {
     <CatalogGrid>
       {failure ? (
         <p role="alert" className="text-sm text-destructive">
-          {errorMessage(failure, "Could not update skills. Try again.")}
+          {errorMessage(failure, "Could not load skills. Try again.")}
         </p>
       ) : null}
       {skills?.map((skill) => {

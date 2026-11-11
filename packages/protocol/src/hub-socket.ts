@@ -335,6 +335,13 @@ export const SetUserMemoryInput = z.object({ body: z.string().max(20_000) })
 
 export type SetUserMemoryInput = z.infer<typeof SetUserMemoryInput>
 
+/** A Settings save of USER.md that applies only over the version the editor loaded. */
+export const WriteUserMemoryInput = SetUserMemoryInput.extend({
+  expectedUpdatedAt: z.int().nullable(),
+})
+
+export type WriteUserMemoryInput = z.infer<typeof WriteUserMemoryInput>
+
 /** The hub tells open pages the setup changed elsewhere (Karta made a change): refetch it. */
 export const SetupChangedMessage = z.object({ type: z.literal("setup-changed") })
 

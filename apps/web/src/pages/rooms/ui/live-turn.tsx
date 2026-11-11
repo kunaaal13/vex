@@ -1,24 +1,22 @@
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 
+import { ApprovalCardView, ThinkingBubble, ToolChip } from "@/entities/timeline"
 import { HtmlViews, MessageAttachments } from "@/features/attachments"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Markdown } from "@/shared/ui/markdown"
 import type { Tag } from "@/shared/ui/tag"
-import { ApprovalCardView, ThinkingBubble, ToolChip } from "@/shared/ui/timeline-items"
 
 /**
  * The member answering right now, live from its own room chat: the reply as it streams, its tool
  * calls, and its approval cards, answered here. The finished reply then joins the room log.
  */
 export function LiveTurn({
-  userId,
   bot,
   name,
   threadId,
   tags,
 }: {
-  userId: string
   bot: Bot
   name: string
   threadId: number
@@ -26,20 +24,17 @@ export function LiveTurn({
   tags: readonly Tag[]
 }) {
   const { messages, cards, toolCalls, reasoning, answer, busy, stop, toolDetail } = useBotThread(
-    userId,
     bot.id,
     threadId,
   )
 
   const firstOpenCard = cards.find((card) => card.state === "open")
-
   const turnId = Math.max(
     0,
     ...messages.map((message) => message.turnId),
     ...toolCalls.map((call) => call.turnId),
     ...cards.map((card) => card.turnId),
   )
-
   // Until the member's turn has started, its chat still shows the last one: wait for it.
   const items = busy
     ? [
@@ -105,7 +100,6 @@ export function LiveTurn({
     : []
 
   const writing = messages.at(-1)?.turnId === turnId && messages.at(-1)?.status === "streaming"
-
   const waiting = cards.some((card) => card.turnId === turnId && card.state === "open")
 
   return (

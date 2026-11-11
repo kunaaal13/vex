@@ -4,12 +4,13 @@ import { useCallback } from "react"
 
 import { useBotStream } from "@/shared/hooks/use-bot-stream"
 
+import { useBotAccount } from "./bot-connection"
 import { botLiveKeys } from "./bot-realtime"
 
-/** One shared chat-list snapshot per bot, reconciled by its account-owned socket. */
-export function useBotThreads(userId: string, botId: number) {
+/** One shared chat-list snapshot per bot of the signed-in account, reconciled by its socket. */
+export function useBotThreads(botId: number) {
+  const { userId } = useBotAccount()
   const bot = useBotStream(botId)
-
   const list = useQuery({
     queryKey: botLiveKeys.threads(userId, botId),
     queryFn: () => bot.query<ThreadSummary[]>("listThreads"),

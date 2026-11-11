@@ -20,13 +20,13 @@ import {
 import { type CSSProperties, useState } from "react"
 import { z } from "zod"
 
+import { AskKartaLink } from "@/features/ask-karta"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import type { SessionUser } from "@/shared/auth/session.functions"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useStoredState } from "@/shared/hooks/use-stored-state"
 import { useAlert } from "@/shared/ui/alert"
-import { AskKartaLink } from "@/shared/ui/ask-karta"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { BrandMark } from "@/shared/ui/brand-mark"
 import {

@@ -1,0 +1,174 @@
+import { Database, type SQLQueryBindings } from "bun:sqlite"
+
+type Row = Record<string, SqlStorageValue>
+
+/** Throws for a storage member the domain stores never call. */
+function unsupported(member: string): never {
+  throw new Error(`sqliteStorage does not support ${member}`)
+}
+
+/** A finished query's rows, read the way a Durable Object cursor reads them. */
+class RowCursor<T extends Row> implements SqlStorageCursor<T> {
+  columnNames: string[]
+  private index = 0
+  private readonly rows: T[]
+  private readonly written: number
+
+  constructor(rows: T[] = [], columnNames: string[] = [], written = 0) {
+    this.rows = rows
+    this.columnNames = columnNames
+    this.written = written
+  }
+
+  get rowsRead() {
+    return this.rows.length
+  }
+
+  get rowsWritten() {
+    return this.written
+  }
+
+  next(): IteratorResult<T, undefined> {
+    const row = this.rows[this.index]
+
+    if (!row) return { done: true, value: undefined }
+
+    this.index++
+
+    return { done: false, value: row }
+  }
+
+  toArray() {
+    return this.rows.slice(this.index)
+  }
+
+  one() {
+    const [row, ...rest] = this.toArray()
+
+    if (!row || rest.length > 0) throw new Error(`Expected one row, received ${rest.length + 1}`)
+
+    return row
+  }
+
+  raw<U extends SqlStorageValue[]>(): IterableIterator<U> {
+    return unsupported("cursor.raw")
+  }
+
+  [Symbol.iterator](): IterableIterator<T> {
+    return this.toArray()[Symbol.iterator]()
+  }
+}
+
+/** Prepared statements are not supported; present only to satisfy `SqlStorage`. */
+class Statement {
+  readonly supported = false
+}
+
+/** `ctx.storage.sql` over one bun:sqlite database. */
+class Sql implements SqlStorage {
+  Cursor = RowCursor
+  Statement = Statement
+  private readonly db: Database
+
+  constructor(db: Database) {
+    this.db = db
+  }
+
+  get databaseSize() {
+    return 0
+  }
+
+  exec<T extends Row>(query: string, ...bindings: SQLQueryBindings[]): SqlStorageCursor<T> {
+    const before = this.totalChanges()
+    const statement = this.db.prepare<T, SQLQueryBindings[]>(query)
+    const rows = statement.all(...bindings)
+
+    return new RowCursor(rows, statement.columnNames, this.totalChanges() - before)
+  }
+
+  private totalChanges() {
+    return this.db.prepare<{ n: number }, []>("SELECT total_changes() AS n").get()?.n ?? 0
+  }
+}
+
+/** The synchronous slice of `DurableObjectStorage` that domain stores use; async members throw. */
+class SqliteStorage implements DurableObjectStorage {
+  sql: Sql
+  kv: SyncKvStorage = {
+    get: () => unsupported("kv.get"),
+    list: () => unsupported("kv.list"),
+    put: () => unsupported("kv.put"),
+    delete: () => unsupported("kv.delete"),
+  }
+  private readonly db: Database
+
+  constructor(db: Database) {
+    this.db = db
+    this.sql = new Sql(db)
+  }
+
+  transactionSync<T>(closure: () => T): T {
+    return this.db.transaction(closure)()
+  }
+
+  get(): Promise<never> {
+    return Promise.reject(new Error("sqliteStorage does not support get"))
+  }
+
+  list(): Promise<never> {
+    return Promise.reject(new Error("sqliteStorage does not support list"))
+  }
+
+  put(): Promise<never> {
+    return Promise.reject(new Error("sqliteStorage does not support put"))
+  }
+
+  delete(): Promise<never> {
+    return Promise.reject(new Error("sqliteStorage does not support delete"))
+  }
+
+  deleteAll(): Promise<never> {
+    return Promise.reject(new Error("sqliteStorage does not support deleteAll"))
+  }
+
+  transaction(): Promise<never> {
+    return Promise.reject(new Error("sqliteStorage does not support transaction"))
+  }
+
+  getAlarm(): Promise<never> {
+    return Promise.reject(new Error("sqliteStorage does not support getAlarm"))
+  }
+
+  setAlarm(): Promise<never> {
+    return Promise.reject(new Error("sqliteStorage does not support setAlarm"))
+  }
+
+  deleteAlarm(): Promise<never> {
+    return Promise.reject(new Error("sqliteStorage does not support deleteAlarm"))
+  }
+
+  sync(): Promise<never> {
+    return Promise.reject(new Error("sqliteStorage does not support sync"))
+  }
+
+  getCurrentBookmark(): Promise<never> {
+    return Promise.reject(new Error("sqliteStorage does not support getCurrentBookmark"))
+  }
+
+  getBookmarkForTime(): Promise<never> {
+    return Promise.reject(new Error("sqliteStorage does not support getBookmarkForTime"))
+  }
+
+  onNextSessionRestoreBookmark(): Promise<never> {
+    return Promise.reject(new Error("sqliteStorage does not support onNextSessionRestoreBookmark"))
+  }
+}
+
+/** Real in-memory SQLite behind the Durable Object storage type, for store tests. */
+export function sqliteStorage(): { storage: DurableObjectStorage; close: () => void } {
+  const db = new Database(":memory:")
+
+  db.exec("PRAGMA foreign_keys = ON")
+
+  return { storage: new SqliteStorage(db), close: () => db.close() }
+}

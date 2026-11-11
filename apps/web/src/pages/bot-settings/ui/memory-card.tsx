@@ -8,6 +8,7 @@ import { cn } from "cn"
 import { FileText, Loader2, Plus } from "lucide-react"
 import { useState } from "react"
 
+import { botKeys } from "@/shared/api/bot-keys"
 import { botQueries } from "@/shared/api/bot-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
@@ -28,51 +29,35 @@ import { MarkdownEditor } from "@/shared/ui/markdown-editor"
 /** The bot's main notes file, read into every prompt. */
 const MAIN_FILE = "MEMORY.md"
 
-type Editing = { path: string; body: string; isNew: boolean } | null
+/** The file the dialog edits: a new one, or an existing one whose body loads on open. */
+type Editing = { path: string; isNew: boolean } | null
 
 const kb = (size: number) => (size < 1024 ? `${size} B` : `${(size / 1024).toFixed(1)} KB`)
 
 /** A bot's own memory: MEMORY.md (in every prompt) and other notes it reads on demand. */
 export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
   const alert = useAlert()
-
-  const agent = useBotCommands(bot.id)
-
   const queryClient = useQueryClient()
-
+  const agent = useBotCommands(bot.id)
   const query = botQueries.memoryFiles(userId, bot.id)
-
   const list = useQuery(query)
-
-  const [editing, setEditing] = useState<Editing>(null)
-
-  const reload = () => queryClient.invalidateQueries({ queryKey: query.queryKey })
-
-  const opening = useActionMutation({
-    mutationFn: async (path: string) => {
-      return agent.call<{ path: string; body: string }>("readMemoryFile", [{ path }])
-    },
-    onSuccess: (file) => setEditing({ ...file, isNew: false }),
-    loadingMessage: "Opening memory…",
-    successMessage: "Memory opened",
-    errorMessage: "Could not open memory",
-  })
-
   const deletion = useActionMutation({
-    mutationFn: async (path: string) => {
-      await agent.call("deleteMemoryFile", [{ path }])
-      await reload()
-    },
+    mutationFn: (path: string) => agent.call("deleteMemoryFile", [{ path }]),
+    onSuccess: () => void reload(),
     loadingMessage: "Deleting memory…",
     successMessage: "Memory deleted",
     errorMessage: "Could not delete memory",
   })
 
+  const [editing, setEditing] = useState<Editing>(null)
+
   const files = list.data ?? null
-
   const error = list.error ? errorMessage(list.error, "Could not load memory. Try again.") : null
+  const hasMain = files?.some((file) => file.path === MAIN_FILE) ?? false
 
-  const onOpen = (path: string) => opening.mutate(path)
+  function reload() {
+    return queryClient.invalidateQueries({ queryKey: query.queryKey })
+  }
 
   async function onDelete(path: string) {
     const remove = await alert.confirm({
@@ -87,7 +72,11 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
     deletion.mutate(path)
   }
 
-  const hasMain = files?.some((file) => file.path === MAIN_FILE) ?? false
+  async function onSave(path: string, body: string) {
+    await agent.call("writeMemoryFile", [{ path, body }])
+    queryClient.setQueryData(memoryFileKey(userId, bot.id, path), { path, body })
+    void reload()
+  }
 
   return (
     <div className="grid gap-3">
@@ -106,7 +95,7 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
                 <button
                   type="button"
                   className="flex min-w-0 items-center gap-2 text-left hover:underline"
-                  onClick={() => onOpen(file.path)}
+                  onClick={() => setEditing({ path: file.path, isNew: false })}
                 >
                   <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <code className="truncate text-sm">{file.path}</code>
@@ -140,29 +129,106 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
       <Button
         variant="outline"
         className="justify-self-start"
-        onClick={() => setEditing({ path: hasMain ? "" : MAIN_FILE, body: "", isNew: true })}
+        onClick={() => setEditing({ path: hasMain ? "" : MAIN_FILE, isNew: true })}
       >
         <Plus aria-hidden="true" /> {hasMain ? "New file" : `Start ${MAIN_FILE}`}
       </Button>
-      <MemoryEditor
-        key={editing ? `${editing.path}:${editing.isNew}` : "closed"}
-        editing={editing}
-        onClose={() => setEditing(null)}
-        onSave={async (path, body) => {
-          await agent.call("writeMemoryFile", [{ path, body }])
-          await reload()
+      <Dialog
+        open={editing !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditing(null)
         }}
-      />
+      >
+        <DialogContent className="sm:max-w-2xl">
+          {editing ? (
+            <MemoryFile
+              key={`${editing.path}:${editing.isNew}`}
+              userId={userId}
+              botId={bot.id}
+              editing={editing}
+              onClose={() => setEditing(null)}
+              onSave={onSave}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
 
-function MemoryEditor({
+/** One memory file's cache identity; reading it is a query, not a user action. */
+const memoryFileKey = (userId: string, botId: number, path: string) =>
+  [...botKeys.resource(userId, botId, "memoryFile"), path] as const
+
+/** Loads an existing file's body while its dialog is open, then mounts its editor. */
+function MemoryFile({
+  userId,
+  botId,
   editing,
   onClose,
   onSave,
 }: {
-  editing: Editing
+  userId: string
+  botId: number
+  editing: NonNullable<Editing>
+  onClose: () => void
+  onSave: (path: string, body: string) => Promise<void>
+}) {
+  const agent = useBotCommands(botId)
+  const file = useQuery({
+    queryKey: memoryFileKey(userId, botId, editing.path),
+    queryFn: () =>
+      agent.query<{ path: string; body: string }>("readMemoryFile", [{ path: editing.path }]),
+    enabled: !editing.isNew,
+  })
+
+  if (editing.isNew) {
+    return <MemoryEditor path={editing.path} body="" isNew onClose={onClose} onSave={onSave} />
+  }
+
+  if (file.data) {
+    return (
+      <MemoryEditor
+        path={file.data.path}
+        body={file.data.body}
+        isNew={false}
+        onClose={onClose}
+        onSave={onSave}
+      />
+    )
+  }
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{editing.path}</DialogTitle>
+        <DialogDescription>
+          {file.error ? errorMessage(file.error, "Could not open memory.") : "Opening…"}
+        </DialogDescription>
+      </DialogHeader>
+      {file.error ? (
+        <Button
+          variant="outline"
+          className="justify-self-start"
+          onClick={() => void file.refetch()}
+        >
+          Try again
+        </Button>
+      ) : null}
+    </>
+  )
+}
+
+function MemoryEditor({
+  path: initialPath,
+  body,
+  isNew,
+  onClose,
+  onSave,
+}: {
+  path: string
+  body: string
+  isNew: boolean
   onClose: () => void
   onSave: (path: string, body: string) => Promise<void>
 }) {
@@ -172,79 +238,70 @@ function MemoryEditor({
     successMessage: "Memory saved",
     errorMessage: "Could not save memory",
   })
-
-  const saving = save.isPending
-
   const form = useAppForm({
-    defaultValues: { path: editing?.path ?? "", body: editing?.body ?? "" },
+    defaultValues: { path: initialPath, body },
     onSubmit: async ({ value }) => {
       await save.mutateAsync(value)
     },
   })
-
   const path = useSelector(form.store, (state) => state.values.path)
 
+  const saving = save.isPending
+
   return (
-    <Dialog
-      open={editing !== null}
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
-    >
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{editing?.isNew ? "New memory file" : editing?.path}</DialogTitle>
-          <DialogDescription>
-            {path === MAIN_FILE
-              ? "MEMORY.md goes into every prompt of this bot. Keep it short."
-              : "Other files are read on demand, when the bot looks them up."}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-4">
-          {editing?.isNew ? (
-            <form.AppField name="path" validators={{ onBlur: WriteMemoryInput.shape.path }}>
-              {(field) => (
-                <field.TextField
-                  label="Path"
-                  maxLength={120}
-                  placeholder="notes/people.md"
-                  readOnly={saving}
+    <>
+      <DialogHeader>
+        <DialogTitle>{isNew ? "New memory file" : initialPath}</DialogTitle>
+        <DialogDescription>
+          {path === MAIN_FILE
+            ? "MEMORY.md goes into every prompt of this bot. Keep it short."
+            : "Other files are read on demand, when the bot looks them up."}
+        </DialogDescription>
+      </DialogHeader>
+      <div className="grid gap-4">
+        {isNew ? (
+          <form.AppField name="path" validators={{ onBlur: WriteMemoryInput.shape.path }}>
+            {(field) => (
+              <field.TextField
+                label="Path"
+                maxLength={120}
+                placeholder="notes/people.md"
+                readOnly={saving}
+              />
+            )}
+          </form.AppField>
+        ) : null}
+        <fieldset disabled={saving}>
+          <form.Field name="body" validators={{ onChange: WriteMemoryInput.shape.body }}>
+            {(field) => (
+              <>
+                <MarkdownEditor
+                  label={path.trim() || "New file"}
+                  value={field.state.value}
+                  onChange={field.handleChange}
+                  className="max-h-[60svh]"
                 />
-              )}
-            </form.AppField>
-          ) : null}
-          <fieldset disabled={saving}>
-            <form.Field name="body" validators={{ onChange: WriteMemoryInput.shape.body }}>
-              {(field) => (
-                <>
-                  <MarkdownEditor
-                    label={path.trim() || "New file"}
-                    value={field.state.value}
-                    onChange={field.handleChange}
-                    className="max-h-[60svh]"
-                  />
-                  <FieldErrors errors={field.state.meta.errors} />
-                </>
-              )}
-            </form.Field>
-          </fieldset>
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              disabled={saving || !path.trim()}
-              onClick={() => {
-                void form.handleSubmit().catch(() => undefined)
-              }}
-            >
-              {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-              Save
-            </Button>
-          </div>
+                <FieldErrors errors={field.state.meta.errors} />
+              </>
+            )}
+          </form.Field>
+        </fieldset>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            disabled={saving || !path.trim()}
+            onClick={() => {
+              void form.handleSubmit().catch(() => undefined)
+            }}
+          >
+            {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+            Save
+          </Button>
         </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </>
   )
 }
 

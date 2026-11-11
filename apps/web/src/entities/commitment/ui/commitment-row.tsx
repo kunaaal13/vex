@@ -1,0 +1,40 @@
+import type { Commitment } from "@kriyabot/protocol/commitments"
+import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { ChevronRight, ClipboardList } from "lucide-react"
+
+import { BotAvatar } from "@/shared/ui/bot-avatar"
+
+import { commitmentState } from "../model/labels"
+
+/** One commitment in a list: its bot, title, latest note and state; opens its details. */
+export function CommitmentRow({
+  item,
+  bot,
+  onOpen,
+}: {
+  item: Commitment
+  bot: Bot | undefined
+  onOpen: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+    >
+      {bot ? (
+        <BotAvatar avatar={bot.avatar} size={32} />
+      ) : (
+        <ClipboardList className="size-8 text-muted-foreground" aria-hidden="true" />
+      )}
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="truncate text-md font-medium">{item.title}</span>
+        <span className="truncate text-xs text-muted-foreground">
+          {bot?.name ?? "Bot removed"} · {item.note}
+        </span>
+      </span>
+      <span className="shrink-0 text-2xs text-muted-foreground">{commitmentState(item)}</span>
+      <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+    </button>
+  )
+}

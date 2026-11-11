@@ -1,0 +1,80 @@
+import { afterEach, describe, expect, test } from "bun:test"
+
+import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
+import { applyMigrations } from "@kriyabot/database/durable-migrations"
+import { BLOCKED_OUTPUT } from "@kriyabot/rules/decide"
+import { sqliteStorage } from "@kriyabot/test-support/sqlite-storage"
+
+import { runTurnFacts } from "./routine-store"
+
+const cleanup: (() => void)[] = []
+
+function setup() {
+  const { storage, close } = sqliteStorage()
+
+  cleanup.push(close)
+  applyMigrations(storage, BOT_AGENT_MIGRATIONS)
+  storage.sql.exec("INSERT INTO threads (id, title, created_at) VALUES (1, 'Routine', 0)")
+
+  return storage
+}
+
+function addTurn(storage: DurableObjectStorage, id: number, outcome: string | null) {
+  storage.sql.exec(
+    "INSERT INTO turns (id, thread_id, started_at, ended_at, outcome) VALUES (?, 1, ?, ?, ?)",
+    id,
+    id * 10,
+    outcome ? id * 10 + 5 : null,
+    outcome,
+  )
+}
+
+function addToolEnd(storage: DurableObjectStorage, turnId: number, ok: boolean, output: string) {
+  storage.sql.exec(
+    "INSERT INTO events (thread_id, turn_id, at, type, payload) VALUES (1, ?, ?, 'tool_end', ?)",
+    turnId,
+    turnId * 10 + 1,
+    JSON.stringify({ type: "tool_end", callId: "call", ok, output }),
+  )
+}
+
+afterEach(() => {
+  for (const close of cleanup.splice(0)) close()
+})
+
+describe("runTurnFacts", () => {
+  test("a clean finished turn is neither failed nor blocked", () => {
+    const storage = setup()
+
+    addTurn(storage, 1, "done")
+    addToolEnd(storage, 1, true, "fetched")
+    expect(runTurnFacts(storage, 1)).toEqual({ failed: false, blocked: false })
+  })
+
+  test("an errored turn counts as failed", () => {
+    const storage = setup()
+
+    addTurn(storage, 1, "error")
+    expect(runTurnFacts(storage, 1)).toEqual({ failed: true, blocked: false })
+  })
+
+  test("only a rules-blocked call counts as blocked, not any failed call", () => {
+    const storage = setup()
+
+    addTurn(storage, 1, "done")
+    addToolEnd(storage, 1, false, "Network error")
+    expect(runTurnFacts(storage, 1).blocked).toBe(false)
+    addToolEnd(storage, 1, false, BLOCKED_OUTPUT)
+    expect(runTurnFacts(storage, 1).blocked).toBe(true)
+  })
+
+  test("facts are keyed by the run's own turn, not other turns in the chat", () => {
+    const storage = setup()
+
+    addTurn(storage, 1, "error")
+    addToolEnd(storage, 1, false, BLOCKED_OUTPUT)
+    addTurn(storage, 2, "done")
+    expect(runTurnFacts(storage, 2)).toEqual({ failed: false, blocked: false })
+    expect(runTurnFacts(storage, 3)).toEqual({ failed: false, blocked: false })
+  })
+})

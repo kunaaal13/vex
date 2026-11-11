@@ -1,4 +1,8 @@
-import { CommitmentEventRow, CommitmentRow } from "@kriyabot/database/user-hub"
+import {
+  CommitmentCommandRow,
+  CommitmentEventRow,
+  CommitmentRow,
+} from "@kriyabot/database/user-hub"
 import {
   Commitment,
   type CommitmentEvent,
@@ -127,15 +131,18 @@ function readChanges(json: string): CommitmentField[] {
   }
 }
 
-/** A completed command's result, so replaying an approved tool call is harmless. */
+/**
+ * A completed bot command's result, so replaying an approved tool call is harmless. Read from
+ * `commitment_commands`, which history trimming never touches.
+ */
 function previousResult(storage: DurableObjectStorage, key: string): Commitment | null {
   const row = storage.sql
-    .exec("SELECT * FROM commitment_events WHERE command_key = ?", key)
+    .exec("SELECT * FROM commitment_commands WHERE command_key = ?", key)
     .toArray()[0]
 
   if (!row) return null
 
-  const parsed = CommitmentEventRow.safeParse(row).data
+  const parsed = CommitmentCommandRow.safeParse(row).data
 
   const snapshot = parsed ? readSnapshot(parsed.snapshot, parsed.commitment_id) : null
 
@@ -185,6 +192,17 @@ function persist(
   )
 }
 
+/** Keeps a bot command's result for replays; never trimmed with history. */
+function rememberCommand(storage: DurableObjectStorage, key: string, snapshot: Commitment): void {
+  storage.sql.exec(
+    "INSERT INTO commitment_commands (command_key, commitment_id, snapshot, created_at) VALUES (?, ?, ?, ?)",
+    key,
+    snapshot.id,
+    JSON.stringify(snapshot),
+    snapshot.updatedAt,
+  )
+}
+
 /** Deterministic command identity is supplied by the BotAgent, not by the model. */
 export function commitmentCommandKey(actor: CommitmentActor): string {
   return `bot:${actor.botId}:${actor.threadId}:${actor.turnId}:${actor.callId}`
@@ -218,6 +236,7 @@ export function createCommitment(
     }
 
     persist(storage, null, snapshot, `bot:${actor.botId}`, "create", key)
+    rememberCommand(storage, key, snapshot)
 
     return snapshot
   })
@@ -249,6 +268,8 @@ export function updateCommitment(
     const key = actor ? commitmentCommandKey(actor) : `user:${input.id}:${input.revision}`
 
     persist(storage, before, after, actor ? `bot:${actor.botId}` : "user", input.action, key)
+
+    if (actor) rememberCommand(storage, key, after)
 
     return { before, after, replay: false }
   })

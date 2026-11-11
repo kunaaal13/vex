@@ -15,31 +15,31 @@ import {
 } from "lucide-react"
 import { type ReactNode } from "react"
 
+import { RoleField } from "@/features/role-draft"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
+import { resetIfUnchanged } from "@/shared/lib/form-reset"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card"
 import { Delayed } from "@/shared/ui/delayed"
 import { FacePicker } from "@/shared/ui/face-picker"
-import { RoleField } from "@/shared/ui/role-field"
 import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 
 import { BotSkills } from "./bot-skills"
 import { EnginePicker } from "./engine-picker"
 import { MemoryCard } from "./memory-card"
 import { PublishTemplateCard } from "./publish-template-card"
-import { RoutinesCard } from "./routines-card"
+import { RoutinesCard } from "./routines/routines-card"
 import { ToolAccess } from "./tool-access"
 import { WebhooksCard } from "./webhooks-card"
 
 /** The bot a settings section edits, or null while the roster loads or once it is gone. */
 function useBot(botId: number): Bot | null | undefined {
   const { userId } = useHubActions()
-
   const bots = useQuery(hubQueries.bots(userId))
 
   if (!bots.data) return undefined
@@ -259,19 +259,18 @@ export function BotWebhooksPage({ userId, botId }: { userId: string; botId: numb
 
 function ProfileForm({ bot }: { bot: Bot }) {
   const { actions } = useHubActions()
-
   const save = useActionMutation({
     mutationFn: actions.updateBot,
     successMessage: "Profile saved",
     errorMessage: "Could not save profile",
   })
-
   const form = useAppForm({
     defaultValues: { name: bot.name, role: bot.role, avatar: bot.avatar },
     onSubmit: async ({ value, formApi }) => {
-      await save.mutateAsync({ botId: bot.id, ...value, name: value.name.trim() })
+      const saved = { ...value, name: value.name.trim() }
 
-      if (formApi.state.values === value) formApi.reset({ ...value, name: value.name.trim() })
+      await save.mutateAsync({ botId: bot.id, ...saved })
+      resetIfUnchanged(formApi, value, saved)
     },
   })
 
@@ -289,18 +288,23 @@ function ProfileForm({ bot }: { bot: Bot }) {
         <form.AppField name="name" validators={{ onBlur: CreateBotInput.shape.name }}>
           {(field) => <field.TextField label="Name" maxLength={40} required />}
         </form.AppField>
-        <form.Field name="role">
-          {(field) => (
-            <RoleField
-              id="bot-role"
-              rows={8}
-              value={field.state.value}
-              onChange={field.handleChange}
-              onBlur={field.handleBlur}
-              placeholder="What this bot is for and how it should answer."
-            />
+        <form.Subscribe selector={(state) => state.values.name}>
+          {(name) => (
+            <form.Field name="role">
+              {(field) => (
+                <RoleField
+                  botName={name}
+                  id="bot-role"
+                  rows={8}
+                  value={field.state.value}
+                  onChange={field.handleChange}
+                  onBlur={field.handleBlur}
+                  placeholder="What this bot is for and how it should answer."
+                />
+              )}
+            </form.Field>
           )}
-        </form.Field>
+        </form.Subscribe>
         <div className="flex items-center justify-end gap-3">
           <Button type="submit" disabled={save.isPending}>
             {save.isPending ? "Saving…" : "Save profile"}
@@ -312,15 +316,16 @@ function ProfileForm({ bot }: { bot: Bot }) {
 }
 
 function DangerZone({ bot }: { bot: Bot }) {
-  const { actions } = useHubActions()
-
+  const { actions, forgetBot } = useHubActions()
   const alert = useAlert()
-
   const navigate = useNavigate()
-
   const deletion = useActionMutation({
     mutationFn: actions.deleteBot,
-    onSuccess: () => navigate({ to: "/" }),
+    // Leave the bot's pages before its caches go, so they never render "not found".
+    onSuccess: async (_, botId) => {
+      await navigate({ to: "/" })
+      void forgetBot(botId)
+    },
     loadingMessage: "Deleting bot…",
     successMessage: "Bot deleted",
     errorMessage: "Could not delete bot",

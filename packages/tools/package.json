@@ -16,7 +16,8 @@
     "./mcp-directory": "./src/mcp-directory.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit"
+    "typecheck": "tsgo --noEmit",
+    "test": "bun test"
   },
   "dependencies": {
     "@kriyabot/database": "workspace:*",

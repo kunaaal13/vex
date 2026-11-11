@@ -30,7 +30,7 @@ function harness() {
     return <BotConnectionsContext value={value}>{children}</BotConnectionsContext>
   }
 
-  const hook = renderHook(() => useBotThread("alice", 1, 1), { wrapper: Wrapper })
+  const hook = renderHook(() => useBotThread(1, 1), { wrapper: Wrapper })
 
   act(() => socket.open())
 

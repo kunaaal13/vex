@@ -1,5 +1,5 @@
 /** Every bot-level cache resource. */
-export type BotResource = "routines" | "memoryFiles" | "webhooks" | "rules"
+export type BotResource = "routines" | "memoryFiles" | "memoryFile" | "webhooks" | "rules"
 
 /** Bot-scoped identities; `bot` is the prefix that removing a deleted bot clears. */
 export const botKeys = {

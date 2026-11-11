@@ -13,7 +13,7 @@ import {
 } from "lucide-react"
 import type { ReactNode } from "react"
 
-import { AskKartaButton } from "@/shared/ui/ask-karta"
+import { AskKartaButton } from "@/features/ask-karta"
 
 /** One settings section: its route, nav label and icon. */
 export interface SettingsSection {
@@ -83,7 +83,6 @@ export function SettingsLayout() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
 
   const section = SETTINGS_SECTIONS.find((item) => item.to === pathname.replace(/\/$/, ""))
-
   const prompt = section?.kartaPrompt ?? `Help me with ${section?.label ?? "my settings"}`
 
   return (

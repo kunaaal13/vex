@@ -40,9 +40,9 @@ test("multiple chat-list observers share one read even if its original observer 
     )
   }
 
-  const first = renderHook(() => useBotThreads("alice", 1), { wrapper: Wrapper })
+  const first = renderHook(() => useBotThreads(1), { wrapper: Wrapper })
 
-  const second = renderHook(() => useBotThreads("alice", 1), { wrapper: Wrapper })
+  const second = renderHook(() => useBotThreads(1), { wrapper: Wrapper })
 
   act(() => socket.open())
   expect(connects).toBe(1)

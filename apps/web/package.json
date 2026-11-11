@@ -13,7 +13,8 @@
     "cf-typegen": "wrangler types",
     "typecheck": "tsgo --noEmit",
     "db:migrate:local": "wrangler d1 migrations apply kriyabot-core --local",
-    "db:migrate:remote": "wrangler d1 migrations apply kriyabot-core --remote"
+    "db:migrate:remote": "wrangler d1 migrations apply kriyabot-core --remote",
+    "test": "bun test"
   },
   "dependencies": {
     "@base-ui/react": "1.7.0",

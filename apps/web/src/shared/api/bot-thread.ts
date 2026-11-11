@@ -112,17 +112,12 @@ function nextReasoning(reasoning: string, record: EventRecord): string {
  * the replay lands, so nothing is missed or applied twice. Tool chips carry previews;
  * `toolDetail` fetches a call's whole input and result.
  */
-export function useBotThread(_userId: string, botId: number, threadId: number) {
+export function useBotThread(botId: number, threadId: number) {
   const [view, setView] = useState<ThreadView>(EMPTY)
-
   const [error, setError] = useState<string | null>(null)
-
   const [queue, setQueue] = useState<ThreadQueue>({ items: [], paused: false })
-
   const [limit, setLimit] = useState<UsageLimit | null>(null)
-
   const [paging, setPaging] = useState<ThreadWindow>({ fromTurn: 0, hasEarlier: false })
-
   const [loadingEarlier, setLoadingEarlier] = useState(false)
 
   const lastSeq = useRef(0)

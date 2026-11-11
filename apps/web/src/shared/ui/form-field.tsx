@@ -1,6 +1,6 @@
 import { hasKey, isString } from "@kriyabot/shared/guards"
 import { useSelector } from "@tanstack/react-form"
-import { useId, type ComponentProps } from "react"
+import { type ComponentProps, type ReactNode, useId } from "react"
 
 import { useFieldContext } from "@/shared/hooks/form-context"
 
@@ -27,20 +27,33 @@ export function FieldErrors({ errors, id }: { errors: readonly unknown[]; id?: s
   )
 }
 
-/** Textarea bound to its AppField, with field-local subscriptions and accessible errors. */
-export function FormTextarea({
+/** Props a bound control spreads onto its native element. */
+interface BoundControl {
+  id: string
+  name: string
+  value: string
+  onBlur: () => void
+  onValueChange: (value: string) => void
+  "aria-invalid": boolean
+  "aria-describedby": string | undefined
+}
+
+/**
+ * The label, field-local subscriptions and accessible errors every bound text control shares;
+ * `children` renders the control itself from the bound props.
+ */
+function FormControl({
   label,
-  ...props
-}: Omit<
-  ComponentProps<typeof Textarea>,
-  "value" | "defaultValue" | "onChange" | "onBlur" | "name" | "id"
-> & { label: string }) {
+  describedBy,
+  children,
+}: {
+  label: string
+  describedBy: string | undefined
+  children: (control: BoundControl) => ReactNode
+}) {
   const field = useFieldContext<string>()
-
   const id = useId()
-
   const value = useSelector(field.store, (state) => state.value)
-
   const meta = useSelector(field.store, (state) => state.meta)
 
   const invalid = meta.isTouched && !meta.isValid
@@ -48,53 +61,43 @@ export function FormTextarea({
   return (
     <div className="grid gap-2">
       <Label htmlFor={id}>{label}</Label>
-      <Textarea
-        {...props}
-        id={id}
-        name={field.name}
-        value={value}
-        onBlur={field.handleBlur}
-        onChange={(event) => field.handleChange(event.target.value)}
-        aria-invalid={invalid}
-        aria-describedby={invalid ? `${id}-error` : props["aria-describedby"]}
-      />
+      {children({
+        id,
+        name: field.name,
+        value,
+        onBlur: field.handleBlur,
+        onValueChange: field.handleChange,
+        "aria-invalid": invalid,
+        "aria-describedby": invalid ? `${id}-error` : describedBy,
+      })}
       {invalid ? <FieldErrors id={`${id}-error`} errors={meta.errors} /> : null}
     </div>
   )
 }
 
-/** Base UI input bound to its AppField, including blur, accessible errors and field value. */
-export function FormTextField({
-  label,
-  ...props
-}: Omit<
-  ComponentProps<typeof Input>,
+type BoundProps<T extends typeof Input | typeof Textarea> = Omit<
+  ComponentProps<T>,
   "value" | "defaultValue" | "onChange" | "onBlur" | "name" | "id"
-> & { label: string }) {
-  const field = useFieldContext<string>()
+> & { label: string }
 
-  const id = useId()
-
-  const value = useSelector(field.store, (state) => state.value)
-
-  const meta = useSelector(field.store, (state) => state.meta)
-
-  const invalid = meta.isTouched && !meta.isValid
-
+/** Textarea bound to its AppField, with field-local subscriptions and accessible errors. */
+export function FormTextarea({ label, ...props }: BoundProps<typeof Textarea>) {
   return (
-    <div className="grid gap-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        {...props}
-        id={id}
-        name={field.name}
-        value={value}
-        onBlur={field.handleBlur}
-        onChange={(event) => field.handleChange(event.target.value)}
-        aria-invalid={invalid}
-        aria-describedby={invalid ? `${id}-error` : props["aria-describedby"]}
-      />
-      {invalid ? <FieldErrors id={`${id}-error`} errors={meta.errors} /> : null}
-    </div>
+    <FormControl label={label} describedBy={props["aria-describedby"]}>
+      {({ onValueChange, ...control }) => (
+        <Textarea {...props} {...control} onChange={(event) => onValueChange(event.target.value)} />
+      )}
+    </FormControl>
+  )
+}
+
+/** Base UI input bound to its AppField, including blur, accessible errors and field value. */
+export function FormTextField({ label, ...props }: BoundProps<typeof Input>) {
+  return (
+    <FormControl label={label} describedBy={props["aria-describedby"]}>
+      {({ onValueChange, ...control }) => (
+        <Input {...props} {...control} onChange={(event) => onValueChange(event.target.value)} />
+      )}
+    </FormControl>
   )
 }

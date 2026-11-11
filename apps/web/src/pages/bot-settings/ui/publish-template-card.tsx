@@ -14,6 +14,7 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
+import { resetIfUnchanged } from "@/shared/lib/form-reset"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import { Label } from "@/shared/ui/label"
@@ -42,33 +43,21 @@ function submitLabel(saving: boolean, published: boolean): string {
  */
 export function PublishTemplateCard({ bot }: { bot: Bot }) {
   const { userId, actions } = useHubActions()
-
   const alert = useAlert()
-
   const publication = useQuery(hubQueries.publishedTemplate(userId, bot.id))
-
   const publish = useActionMutation({
     mutationFn: actions.publishTemplate,
     loadingMessage: "Publishing template…",
     successMessage: "Template published",
     errorMessage: "Could not publish template",
   })
-
   const unpublish = useActionMutation({
     mutationFn: actions.unpublishTemplate,
     loadingMessage: "Unpublishing template…",
     successMessage: "Template unpublished",
     errorMessage: "Could not unpublish template",
   })
-
   const published = publication.data
-
-  const saving = publish.isPending
-
-  const error = publication.error
-    ? errorMessage(publication.error, "Could not load template.")
-    : null
-
   const form = useAppForm({
     defaultValues: {
       category: TemplateCategory.parse(published?.category ?? "Personal"),
@@ -85,9 +74,14 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
         starterPrompts: value.starterPrompts.map((prompt) => prompt.trim()).filter(Boolean),
       })
 
-      if (formApi.state.values === value) formApi.reset(value)
+      resetIfUnchanged(formApi, value)
     },
   })
+
+  const saving = publish.isPending
+  const error = publication.error
+    ? errorMessage(publication.error, "Could not load template.")
+    : null
 
   async function onUnpublish(template: TemplateListing) {
     const confirmed = await alert.confirm({

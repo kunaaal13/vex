@@ -1,9 +1,11 @@
 import type { ServerMessage } from "@kriyabot/protocol/bot-socket"
 import type { QueryClient } from "@tanstack/react-query"
 
+import { botKeys } from "./bot-keys"
+
 /** Shared snapshot identities; token/event replay never goes through this cache. */
 export const botLiveKeys = {
-  all: (userId: string, botId: number) => ["account", userId, "bot", botId, "live"] as const,
+  all: (userId: string, botId: number) => [...botKeys.bot(userId, botId), "live"] as const,
   threads: (userId: string, botId: number) =>
     [...botLiveKeys.all(userId, botId), "threads"] as const,
   screen: (userId: string, botId: number, threadId: number) =>

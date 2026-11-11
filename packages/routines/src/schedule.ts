@@ -44,7 +44,7 @@ function zoned(ms: number, timezone: string): ZonedDate {
     day: Number(part("day")),
     hour: Number(part("hour")),
     minute: Number(part("minute")),
-    weekday: WEEKDAYS.indexOf(part("weekday") as (typeof WEEKDAYS)[number]),
+    weekday: WEEKDAYS.findIndex((day) => day === part("weekday")),
   }
 }
 
@@ -73,9 +73,9 @@ function fromZoned(date: Omit<ZonedDate, "weekday">, timezone: string): number {
 /** Whether `timezone` is one `Intl` knows. */
 export function isTimezone(timezone: string): boolean {
   try {
-    new Intl.DateTimeFormat("en-US", { timeZone: timezone })
+    const format = new Intl.DateTimeFormat("en-US", { timeZone: timezone })
 
-    return true
+    return format.resolvedOptions().timeZone !== ""
   } catch {
     return false
   }

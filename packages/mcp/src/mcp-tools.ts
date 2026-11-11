@@ -62,13 +62,16 @@ async function findRoom(api: KriyabotApi, room: string) {
   )
 }
 
+/** The tool result for a bot name that matches none of the user's bots. */
+function unknownBot(bot: string) {
+  return failure(`No bot called ${bot}. Use list_bots to see them.`)
+}
+
 const BotArg = z.string().describe("The bot's name or id, e.g. Scout")
 
 /** The MCP server for one connection: read tools always, act tools when that scope was granted. */
 export function buildMcpServer(api: KriyabotApi, scopes: readonly string[]): McpServer {
   const server = new McpServer({ name: "kriyabot", version: "0.1.0" })
-
-  const unknownBot = (bot: string) => failure(`No bot called ${bot}. Use list_bots to see them.`)
 
   server.registerTool(
     "list_bots",

@@ -82,22 +82,16 @@ export function CommandPaletteDialog({
 /** The palette's contents, mounted only while it is open (the current bot's chats load then). */
 function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }) {
   const navigate = useNavigate()
-
+  const params = useParams({ strict: false })
+  const { setTheme } = useTheme()
   const bots = useQuery(hubQueries.bots(userId))
-
   const rooms = useQuery(hubQueries.rooms(userId))
 
-  const state = { bots: bots.data, rooms: rooms.data }
-
-  const { setTheme } = useTheme()
-
-  const params = useParams({ strict: false })
-
-  const currentBot = state.bots?.find((bot) => bot.id === Number(params.botId)) ?? null
-
-  const karta = state.bots?.find((bot) => bot.kind === "karta") ?? null
-
   const [query, setQuery] = useState("")
+
+  const state = { bots: bots.data, rooms: rooms.data }
+  const currentBot = state.bots?.find((bot) => bot.id === Number(params.botId)) ?? null
+  const karta = state.bots?.find((bot) => bot.kind === "karta") ?? null
 
   async function go(run: () => Promise<void>) {
     onDone()
@@ -171,7 +165,7 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
             </CommandItem>
           ))}
         </CommandGroup>
-        {currentBot ? <BotChats userId={userId} bot={currentBot} onDone={onDone} /> : null}
+        {currentBot ? <BotChats bot={currentBot} onDone={onDone} /> : null}
         <CommandGroup heading="New">
           <CommandItem onSelect={() => void go(() => navigate({ to: "/" }))}>
             <Plus aria-hidden="true" />
@@ -227,10 +221,9 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
 }
 
 /** The open bot's chats, and a new one. */
-function BotChats({ userId, bot, onDone }: { userId: string; bot: Bot; onDone: () => void }) {
+function BotChats({ bot, onDone }: { bot: Bot; onDone: () => void }) {
   const navigate = useNavigate()
-
-  const chats = useBotThreads(userId, bot.id)
+  const chats = useBotThreads(bot.id)
 
   async function openChat(threadId: number) {
     onDone()

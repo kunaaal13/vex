@@ -74,7 +74,7 @@ import {
   type CommitmentEvent,
   type CommitmentsMessage,
 } from "@kriyabot/protocol/commitments"
-import type { Person } from "@kriyabot/protocol/hub-socket"
+import { BotId, type Person } from "@kriyabot/protocol/hub-socket"
 import {
   SetPersonLimitInput,
   type SetupChangedMessage,
@@ -94,6 +94,7 @@ import {
   SetBotToolInput,
   SetBotSkillsInput,
   SetUserMemoryInput,
+  WriteUserMemoryInput,
   SetSkillGlobalInput,
   SaveSkillInput,
   ImportSkillInput,
@@ -392,6 +393,25 @@ export class UserHub extends Agent<Env> {
     this.sql`INSERT INTO user_memory (path, body, updated_at)
       VALUES (${USER_MEMORY_FILE}, ${body}, ${Date.now()})
       ON CONFLICT (path) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at`
+  }
+
+  /**
+   * Compare-and-set save of USER.md: writes only if it is still the version the editor loaded,
+   * otherwise returns the newer copy. Read and write run in one synchronous DO turn, so no bot
+   * write can land between them.
+   */
+  writeUserMemory(input: WriteUserMemoryInput): {
+    saved: boolean
+    memory: { body: string; updatedAt: number | null }
+  } {
+    const { body, expectedUpdatedAt } = WriteUserMemoryInput.parse(input)
+    const current = this.getUserMemory()
+
+    if (current.updatedAt !== expectedUpdatedAt) return { saved: false, memory: current }
+
+    this.setUserMemory({ body })
+
+    return { saved: true, memory: this.getUserMemory() }
   }
 
   // ── Skills ────────────────────────────────────────────────────────────
@@ -1756,6 +1776,16 @@ export class UserHub extends Agent<Env> {
       botIds: members.map((member) => member.bot_id),
       createdAt: row.created_at,
     }
+  }
+
+  /**
+   * Whether this user has the bot, over DO RPC. The Worker asks before reaching a BotAgent by
+   * name, so an unknown or deleted bot id never wakes an empty object that writes storage.
+   */
+  hasBot(input: number): boolean {
+    const botId = BotId.parse(input)
+
+    return this.sql<{ id: number }>`SELECT id FROM bots WHERE id = ${botId}`.length > 0
   }
 
   /** For the bot's own BotAgent over DO RPC; browsers use `listBots`. */

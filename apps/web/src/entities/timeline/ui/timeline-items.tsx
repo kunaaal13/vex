@@ -1,0 +1,377 @@
+import type { ApprovalCard } from "@kriyabot/chat/cards"
+import type { PlanView } from "@kriyabot/chat/plans"
+import { summarizeToolRun, type ToolCallView } from "@kriyabot/chat/tool-calls"
+import { formatDuration, type TurnTime } from "@kriyabot/chat/turn-times"
+import type { AnswerInput, ToolCallDetail } from "@kriyabot/protocol/bot-socket"
+import { errorMessage } from "@kriyabot/shared/errors"
+import { toolLabel } from "@kriyabot/tools/mcp-catalog"
+import { cn } from "cn"
+import {
+  Check,
+  ChevronRight,
+  Circle,
+  CircleCheck,
+  CircleDot,
+  ListChecks,
+  Loader2,
+  ShieldQuestion,
+  Wrench,
+  X,
+} from "lucide-react"
+import { memo, type SyntheticEvent, useRef, useState } from "react"
+
+import { useEventListener } from "@/shared/hooks/use-event-listener"
+import { useNow } from "@/shared/hooks/use-now"
+import { Badge } from "@/shared/ui/badge"
+import { Button } from "@/shared/ui/button"
+
+import { hasKartaPreview, KartaCardPreview, kartaCardTitle } from "./karta-plan"
+
+/** Timeline items sit under the bot's text, past its 28px avatar and the 12px gap. */
+const INDENT = "ml-10"
+
+/** One tool call, as a small line between messages. */
+/** A call's status mark: spinner, check or cross. */
+function CallStatus({ status }: { status: ToolCallView["status"] }) {
+  if (status === "running") {
+    return <Loader2 className="size-3 shrink-0 animate-spin" aria-label="running" />
+  }
+
+  if (status === "ok") return <Check className="size-3 shrink-0 text-success" aria-label="done" />
+
+  return <X className="size-3 shrink-0 text-destructive" aria-label="failed" />
+}
+
+/** Fetches a call's whole input and result, for a chip whose events carried previews. */
+export type ToolDetailLoader = (call: ToolCallView) => Promise<ToolCallDetail>
+
+/** A call's whole input and result once fetched, and the status it was fetched at. */
+type LoadedDetail =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "loaded"; detail: ToolCallDetail; status: ToolCallView["status"] }
+  | { kind: "failed"; message: string }
+
+/** A call's arguments and result, shown when its row is opened (previews until `detail` loads). */
+function CallDetails({ call, loaded }: { call: ToolCallView; loaded: LoadedDetail }) {
+  const detail = loaded.kind === "loaded" && loaded.status === call.status ? loaded.detail : call
+  const pre =
+    "max-h-48 overflow-auto rounded-md bg-chat-code-surface px-2.5 py-1.5 text-2xs break-all whitespace-pre-wrap"
+
+  return (
+    <div className="mt-1.5 grid gap-1.5">
+      <p className="text-3xs font-medium">Input</p>
+      <pre className={pre}>{detail.input}</pre>
+      {detail.output === null ? null : (
+        <>
+          <p className="text-3xs font-medium">Result</p>
+          <pre className={pre}>{detail.output}</pre>
+        </>
+      )}
+      {loaded.kind === "loading" ? <p className="text-3xs">Loading the whole call…</p> : null}
+      {loaded.kind === "failed" ? (
+        <p className="text-3xs text-destructive">{loaded.message}</p>
+      ) : null}
+    </div>
+  )
+}
+
+const CHIP =
+  "inline-flex max-w-full cursor-pointer list-none items-center gap-1.5 rounded-md border bg-secondary px-2 py-0.5 text-2xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden"
+
+/**
+ * One tool call as a small line between messages; opens to show its input and result. A `clipped`
+ * call's events carried previews, so opening it fetches the whole with `loadDetail`.
+ */
+export const ToolChip = memo(function ToolChip({
+  call,
+  nested = false,
+  loadDetail,
+}: {
+  call: ToolCallView
+  nested?: boolean
+  loadDetail?: ToolDetailLoader | undefined
+}) {
+  const [loaded, setLoaded] = useState<LoadedDetail>({ kind: "idle" })
+
+  async function onToggle(event: SyntheticEvent<HTMLDetailsElement>) {
+    const fresh = loaded.kind === "loaded" && loaded.status === call.status
+
+    if (!event.currentTarget.open || !call.clipped || !loadDetail || fresh) return
+
+    if (loaded.kind === "loading") return
+
+    setLoaded({ kind: "loading" })
+
+    try {
+      const detail = await loadDetail(call)
+
+      setLoaded({ kind: "loaded", detail, status: call.status })
+    } catch (cause) {
+      setLoaded({ kind: "failed", message: errorMessage(cause, "Could not load the whole call") })
+    }
+  }
+
+  return (
+    <details
+      className={cn(!nested && INDENT, "group text-muted-foreground")}
+      onToggle={(event) => void onToggle(event)}
+    >
+      <summary className={CHIP}>
+        <Wrench className="size-3 shrink-0" aria-hidden="true" />
+        <span className="truncate">Used {toolLabel(call.name)}</span>
+        <CallStatus status={call.status} />
+      </summary>
+      <CallDetails call={call} loaded={loaded} />
+    </details>
+  )
+})
+
+/** Several finished calls in a row, as one line ("Used x, y and 2 more"); opens to each call. */
+export function ToolRun({
+  calls,
+  loadDetail,
+}: {
+  calls: readonly ToolCallView[]
+  loadDetail?: ToolDetailLoader | undefined
+}) {
+  const failed = calls.filter((call) => call.status === "failed").length
+
+  return (
+    <details className={cn(INDENT, "group text-muted-foreground")}>
+      <summary className={CHIP}>
+        <Wrench className="size-3 shrink-0" aria-hidden="true" />
+        <span className="truncate">
+          {summarizeToolRun(
+            calls.map((call) => toolLabel(call.name)),
+            failed,
+          )}
+        </span>
+        <ChevronRight
+          className="size-3 shrink-0 transition-transform group-open:rotate-90"
+          aria-hidden="true"
+        />
+      </summary>
+      <div className="mt-1.5 grid gap-1 border-l pl-3">
+        {calls.map((call) => (
+          <ToolChip key={call.callId} call={call} nested loadDetail={loadDetail} />
+        ))}
+      </div>
+    </details>
+  )
+}
+
+const CLOSED_TEXT: Record<Exclude<ApprovalCard["state"], "open">, string> = {
+  allowed: "Allowed",
+  denied: "Denied",
+  expired: "Expired",
+}
+
+/** An approval card: the bot waits here until Allow, Deny or Always. */
+/**
+ * Whether a number key may answer the card: only when nothing else has focus (the page itself) or
+ * focus is inside this card, so typing elsewhere, or a stray key in another control, never answers.
+ */
+function keysReachCard(card: HTMLElement | null): boolean {
+  const active = document.activeElement
+
+  return active === null || active === document.body || Boolean(card?.contains(active))
+}
+
+/**
+ * An approval card: the bot waits here until Allow, Always, Deny, or Deny and stop. With
+ * `shortcuts` (the oldest open card on the page), keys 1–4 answer it, except while typing.
+ */
+export function ApprovalCardView({
+  card,
+  onAnswer,
+  onStop,
+  shortcuts = false,
+}: {
+  card: ApprovalCard
+  onAnswer: (input: AnswerInput) => void
+  /** Ends the turn after denying ("Deny and stop"); omitted, that choice is not offered. */
+  onStop?: () => void
+  shortcuts?: boolean
+}) {
+  const cardRef = useRef<HTMLDivElement>(null)
+
+  const open = card.state === "open"
+  const kartaTitle = kartaCardTitle(card.action)
+  const preview =
+    card.input === undefined || !hasKartaPreview(card.action) ? null : (
+      <KartaCardPreview action={card.action} input={card.input} settled={!open} />
+    )
+
+  const choices = [
+    {
+      label: "Allow once",
+      variant: "default" as const,
+      run: () => onAnswer({ cardId: card.id, decision: "allow" }),
+    },
+    {
+      label: "Always allow",
+      variant: "outline" as const,
+      run: () => onAnswer({ cardId: card.id, decision: "always" }),
+    },
+    {
+      label: "Deny",
+      variant: "ghost" as const,
+      run: () => onAnswer({ cardId: card.id, decision: "deny" }),
+    },
+    ...(onStop
+      ? [
+          {
+            label: "Deny and stop",
+            variant: "ghost" as const,
+            run: () => {
+              onAnswer({ cardId: card.id, decision: "deny" })
+              onStop()
+            },
+          },
+        ]
+      : []),
+  ]
+
+  useEventListener(
+    "keydown",
+    (event) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || !keysReachCard(cardRef.current)) return
+
+      const choice = choices[Number(event.key) - 1]
+
+      if (choice) {
+        event.preventDefault()
+        choice.run()
+      }
+    },
+    { enabled: open && shortcuts },
+  )
+
+  return (
+    <div ref={cardRef} className={INDENT}>
+      <div
+        className={cn(
+          "grid max-w-xl gap-2.5 rounded-xl border p-3",
+          open ? "border-warning/40 bg-warning/5" : "opacity-70",
+        )}
+      >
+        <p className="flex items-center gap-2 text-sm">
+          <ShieldQuestion className="size-4 shrink-0 text-warning" aria-hidden="true" />
+          {kartaTitle ? (
+            <span className="min-w-0 font-medium">{kartaTitle}</span>
+          ) : (
+            <span className="min-w-0">
+              Wants to use <span className="font-medium">{toolLabel(card.action)}</span>
+            </span>
+          )}
+        </p>
+        {preview ? (
+          preview
+        ) : (
+          <pre className="max-h-64 overflow-auto rounded-md bg-chat-code-surface px-3 py-2 text-2xs break-all whitespace-pre-wrap">
+            {card.detail}
+          </pre>
+        )}
+        {open ? (
+          <div className="flex flex-wrap gap-2">
+            {choices.map((choice, index) => (
+              <Button key={choice.label} size="sm" variant={choice.variant} onClick={choice.run}>
+                {shortcuts ? (
+                  <kbd className="rounded border px-1 font-mono text-3xs opacity-70">
+                    {index + 1}
+                  </kbd>
+                ) : null}
+                {choice.label}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        {card.state === "open" ? null : (
+          <Badge variant={card.state === "allowed" ? "secondary" : "outline"}>
+            {CLOSED_TEXT[card.state]}
+          </Badge>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** Shown while the bot works but has not started writing: three dots, plus its live reasoning. */
+export function ThinkingBubble({ reasoning }: { reasoning: string }) {
+  const lastLine = reasoning.trim().split("\n").at(-1)?.slice(-160) ?? ""
+
+  return (
+    <output className={cn(INDENT, "grid gap-1")} aria-live="polite">
+      <span className="flex items-center gap-2 text-sm text-muted-foreground">
+        <span className="flex gap-1" aria-hidden="true">
+          <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.3s]" />
+          <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.15s]" />
+          <span className="size-1.5 animate-bounce rounded-full bg-current" />
+        </span>
+        Thinking…
+      </span>
+      {lastLine ? (
+        <p className="truncate text-xs text-muted-foreground/70 italic">{lastLine}</p>
+      ) : null}
+    </output>
+  )
+}
+
+const PLAN_ICON = {
+  pending: <Circle className="size-3.5 shrink-0 text-muted-foreground" aria-label="to do" />,
+  in_progress: <CircleDot className="size-3.5 shrink-0 text-warning" aria-label="doing" />,
+  completed: <CircleCheck className="size-3.5 shrink-0 text-success" aria-label="done" />,
+} as const
+
+/** A CLI's plan for the turn: its steps and how far along it is. Updates in place as it works. */
+export function PlanCard({ plan }: { plan: PlanView }) {
+  const done = plan.entries.filter((entry) => entry.status === "completed").length
+
+  return (
+    <div className={INDENT}>
+      <div className="grid max-w-xl gap-2 rounded-xl border p-3">
+        <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+          <ListChecks className="size-3.5" aria-hidden="true" />
+          Plan · {done} of {plan.entries.length} done
+        </p>
+        <ol className="grid gap-1.5">
+          {plan.entries.map((entry, index) => (
+            <li key={`${index}-${entry.content}`} className="flex items-start gap-2 text-sm">
+              <span className="mt-0.5">{PLAN_ICON[entry.status]}</span>
+              <span
+                className={cn(
+                  "min-w-0",
+                  entry.status === "completed" && "text-muted-foreground line-through",
+                )}
+              >
+                {entry.content}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  )
+}
+
+/** "Worked for 1m 4s" under a turn; a running turn ticks in place without re-rendering the chat. */
+export function TurnTimer({ time }: { time: TurnTime }) {
+  return (
+    <p className={cn(INDENT, "text-2xs text-muted-foreground/80 tabular-nums")}>
+      {time.endedAt === null ? <LiveElapsed since={time.startedAt} /> : null}
+      {time.endedAt !== null && !time.failed
+        ? `Worked for ${formatDuration(time.endedAt - time.startedAt)}`
+        : null}
+      {time.endedAt !== null && time.failed
+        ? `Stopped after ${formatDuration(time.endedAt - time.startedAt)}`
+        : null}
+    </p>
+  )
+}
+
+function LiveElapsed({ since }: { since: number }) {
+  const now = useNow(1000)
+
+  return `Working for ${formatDuration(now - since)}`
+}

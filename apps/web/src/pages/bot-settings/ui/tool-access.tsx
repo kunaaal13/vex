@@ -1,5 +1,5 @@
 import { RuleMode } from "@kriyabot/protocol/bot-socket"
-import { type Bot, mcpToolKey } from "@kriyabot/protocol/hub-socket"
+import { type Bot, mcpToolKey, type SetBotToolInput } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
@@ -7,6 +7,7 @@ import { cn } from "cn"
 import { ChevronRight, Search } from "lucide-react"
 import { useState } from "react"
 
+import { updateCachedBot } from "@/entities/bot"
 import { botQueries } from "@/shared/api/bot-queries"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
@@ -80,11 +81,9 @@ function ServerTools({
   onToggle: (name: string, on: boolean) => void
 }) {
   const [open, setOpen] = useState(false)
-
   const [query, setQuery] = useState("")
 
   const needle = query.trim().toLowerCase()
-
   const shown = needle
     ? tools.filter(
         (tool) =>
@@ -92,7 +91,6 @@ function ServerTools({
           (tool.description ?? "").toLowerCase().includes(needle),
       )
     : tools
-
   const onCount = tools.filter((tool) => isOn(tool.name)).length
 
   return (
@@ -169,40 +167,53 @@ function ServerTools({
 /** How this bot's built-in tools are gated, which connected MCP servers it may use, and their rules. */
 export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
   const { actions } = useHubActions()
-
-  const serverList = useQuery(hubQueries.mcpServers(userId))
-
-  const agent = useBotCommands(bot.id)
-
   const queryClient = useQueryClient()
-
+  const agent = useBotCommands(bot.id)
+  const serverList = useQuery(hubQueries.mcpServers(userId))
   const rulesQuery = botQueries.rules(userId, bot.id)
-
   const ruleList = useQuery(rulesQuery)
-
+  const botsKey = hubQueries.bots(userId).queryKey
+  // Switches and pickers show the new state at once; a failed write puts the old one back.
   const assignment = useActionMutation({
     mutationFn: (serverIds: string[]) => actions.setBotServers(bot.id, serverIds),
-    successMessage: "Servers updated",
+    optimistic: {
+      queryKey: botsKey,
+      update: (bots: Bot[] | undefined, mcpServerIds) =>
+        updateCachedBot(bots, bot.id, (item) => ({ ...item, mcpServerIds })),
+    },
     errorMessage: "Could not update servers",
   })
-
   const toolChange = useActionMutation({
-    mutationFn: actions.setBotTool,
-    successMessage: "Tool updated",
+    mutationFn: (input: SetBotToolInput) => actions.setBotTool(input),
+    optimistic: {
+      queryKey: botsKey,
+      update: (bots: Bot[] | undefined, { serverId, toolName, enabled }) =>
+        updateCachedBot(bots, bot.id, (item) => {
+          const key = mcpToolKey(serverId, toolName)
+          const toolsOff = item.toolsOff.filter((off) => off !== key)
+
+          return { ...item, toolsOff: enabled ? toolsOff : [...toolsOff, key] }
+        }),
+    },
     errorMessage: "Could not update tool",
   })
-
   const ruleChange = useActionMutation({
     mutationFn: async ({ actionClass, mode }: { actionClass: string; mode: RuleMode | null }) => {
       await agent.call("setRule", [{ actionClass, mode }])
-      await queryClient.invalidateQueries({ queryKey: rulesQuery.queryKey })
     },
-    successMessage: "Rule updated",
+    onSettled: () => queryClient.invalidateQueries({ queryKey: rulesQuery.queryKey }),
+    optimistic: {
+      queryKey: rulesQuery.queryKey,
+      update: (rules: Record<string, RuleMode> | undefined, { actionClass, mode }) => {
+        const { [actionClass]: _previous, ...rest } = rules ?? {}
+
+        return mode === null ? rest : { ...rest, [actionClass]: mode }
+      },
+    },
     errorMessage: "Could not update rule",
   })
 
   const rules = ruleList.data ?? {}
-
   const servers = serverList.data ?? []
 
   function toggle(serverId: string, on: boolean) {
@@ -215,7 +226,6 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
 
   function setMode(actionClass: string, value: string) {
     const parsed = RuleMode.safeParse(value)
-
     const mode = parsed.success ? parsed.data : null
 
     ruleChange.mutate({ actionClass, mode })
@@ -281,13 +291,9 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
           <SettingsCard>
             {servers.map((server) => {
               const enabled = bot.mcpServerIds.includes(server.id)
-
               const actionClass = `mcp:${server.name}`
-
               const isOn = (name: string) => !bot.toolsOff.includes(mcpToolKey(server.id, name))
-
               const toolsOn = server.tools.filter((tool) => isOn(tool.name)).length
-
               const summary = enabled
                 ? `${toolsOn} of ${server.toolCount} tools on`
                 : `${server.toolCount} tools · off for this bot`

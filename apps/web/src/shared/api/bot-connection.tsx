@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { createContext, type ReactNode, use, useEffect, useState } from "react"
+import { createContext, type ReactNode, use, useEffect, useRef, useState } from "react"
 
 import { reconcileBotMessage, refreshBotSnapshots } from "./bot-realtime"
 import { type BotSocketPool, createBotSocketPool } from "./bot-socket-pool"
@@ -30,8 +30,19 @@ export function BotConnectionProvider({
       onMessage: (botId, message) => reconcileBotMessage(client, userId, botId, message),
     }),
   }))
+  const pendingClose = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  useEffect(() => () => value.pool.close(), [value])
+  // Close a tick after unmount: StrictMode's effect replay remounts at once and cancels it, so
+  // the pool (dead for good once closed) survives the dev double-mount.
+  useEffect(() => {
+    if (pendingClose.current) clearTimeout(pendingClose.current)
+
+    pendingClose.current = null
+
+    return () => {
+      pendingClose.current = setTimeout(() => value.pool.close(), 0)
+    }
+  }, [value])
 
   return <BotConnectionsContext value={value}>{children}</BotConnectionsContext>
 }

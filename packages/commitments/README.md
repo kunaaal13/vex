@@ -1,6 +1,6 @@
 # @kriyabot/commitments
 
-User-owned outcomes tracked independently of chats. UserHub stores each commitment's current snapshot (`commitments`) and a bounded snapshot history (`commitment_events`) in one transaction. BotAgent tools cross the same approval/rules path for API and CLI engines.
+User-owned outcomes tracked independently of chats. UserHub stores each commitment's current snapshot (`commitments`) and a bounded snapshot history (`commitment_events`) in one transaction, plus each bot command's result (`commitment_commands`) for replays. BotAgent tools cross the same approval/rules path for API and CLI engines.
 
 | Import                            | Contents                                                                                                                                                                                                                                                                                                                                                                    | Kind      |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
@@ -11,8 +11,8 @@ User-owned outcomes tracked independently of chats. UserHub stores each commitme
 - `commitment_propose` asks by default; `commitment_update` uses a separate, allowed bookkeeping rule. It grants no permission to external tools.
 - Only the responsible bot can update; only the user can cancel or reopen. Bot resolution needs evidence. Failed/stale changes leave no history entry.
 - Idempotency: a bot command's key is `bot:<botId>:<threadId>:<turnId>:<callId>` (identity from BotAgent). A replayed key returns its earlier result; a replay naming a different commitment throws. User changes are guarded by revision alone.
-- History keeps the newest 100 entries per commitment, each with the action, actor and changed fields. A command key older than that can no longer be replayed.
+- History keeps the newest 100 entries per commitment, each with the action, actor and changed fields. Bot command results live in `commitment_commands`, which is never trimmed, so a tool call replayed after any number of later changes still returns its first result.
 - Unreadable rows are skipped (and logged by id) by lists and history, never fatal.
 - The browser can add an update, resolve, cancel and reopen from Inbox → Tracking. Chat pin/snooze/done does not affect commitments.
 - First slice: manual tracking, not automatic checking. No scheduler, deadline reminders, reassignment, or scope editing yet. The UI and tool descriptions say so explicitly.
-- Run regression tests with `bun test tests/commitments.test.ts` from the repo root.
+- Tests: `src/commitments.test.ts` runs the store against real SQLite (`@kriyabot/test-support/sqlite-storage`); `bun run test` in this package or at the repo root.

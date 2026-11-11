@@ -8,6 +8,7 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
+import { useSecretMutation } from "@/shared/hooks/use-secret-mutation"
 import { useAlert } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
 import { EngineLogo, LogoTile } from "@/shared/ui/brand-logo"
@@ -61,21 +62,34 @@ const EMPTY_KEY: { provider: ApiKeyProvider; key: string } = { provider: "anthro
 /** Bring-your-own API keys. Keys are sealed in the hub; only the last 4 characters come back. */
 export function ApiKeysPage() {
   const { userId, actions } = useHubActions()
-
-  const keys = useQuery(hubQueries.apiKeys(userId))
-
   const alert = useAlert()
-
+  const keys = useQuery(hubQueries.apiKeys(userId))
   const deletion = useActionMutation({
     mutationFn: actions.removeApiKey,
     loadingMessage: "Removing key…",
     successMessage: "Key removed",
     errorMessage: "Could not remove key",
   })
+  // The key travels in the submitted values, never as a retained mutation variable.
+  const save = useSecretMutation({
+    mutationFn: actions.setApiKey,
+    successMessage: "Key saved",
+    errorMessage: "Could not save key",
+  })
+  const form = useAppForm({
+    defaultValues: EMPTY_KEY,
+    onSubmit: async ({ value, formApi }) => {
+      await save.submit(value)
+      formApi.reset({ provider: value.provider, key: "" })
+    },
+  })
+  const provider = useSelector(form.store, (state) => state.values.provider)
 
-  async function onRemove(provider: ApiKeyProvider) {
+  const saving = save.isPending
+
+  async function onRemove(id: ApiKeyProvider) {
     const remove = await alert.confirm({
-      title: `Remove the ${PROVIDERS[provider].label} key?`,
+      title: `Remove the ${PROVIDERS[id].label} key?`,
       description: "Bots on this engine stop working until you add it again.",
       destructive: true,
       confirmLabel: "Remove key",
@@ -83,30 +97,8 @@ export function ApiKeysPage() {
 
     if (!remove) return
 
-    deletion.mutate(provider)
+    deletion.mutate(id)
   }
-
-  const save = useActionMutation({
-    // Read the credential inside the operation, not into cached mutation variables.
-    mutationFn: async (): Promise<void> => {
-      await actions.setApiKey({ ...form.state.values })
-    },
-    gcTime: 0,
-    successMessage: "Key saved",
-    errorMessage: "Could not save key",
-  })
-
-  const saving = save.isPending
-
-  const form = useAppForm({
-    defaultValues: EMPTY_KEY,
-    onSubmit: async ({ value, formApi }) => {
-      await save.mutateAsync()
-      formApi.reset({ provider: value.provider, key: "" })
-    },
-  })
-
-  const provider = useSelector(form.store, (state) => state.values.provider)
 
   return (
     <>

@@ -135,6 +135,13 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   // Shape version of the stored `notice` JSON; rows of an unknown version are marked invalid.
   `ALTER TABLE notification_events ADD COLUMN version INTEGER NOT NULL DEFAULT 1`,
   `CREATE INDEX notification_created ON notification_events(created_at)`,
+  // Bot command results kept apart from the trimmed history, so a replay is recognised forever.
+  `CREATE TABLE commitment_commands (
+    command_key TEXT PRIMARY KEY, commitment_id TEXT NOT NULL, snapshot TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `INSERT OR IGNORE INTO commitment_commands (command_key, commitment_id, snapshot, created_at)
+    SELECT command_key, commitment_id, snapshot, at FROM commitment_events WHERE command_key LIKE 'bot:%'`,
 ]
 
 export const BotRow = z.object({
@@ -271,3 +278,13 @@ export const CommitmentEventRow = z.object({
 })
 
 export type CommitmentEventRow = z.infer<typeof CommitmentEventRow>
+
+/** One row of `commitment_commands`: a bot tool call's result, kept for replays after history trims. */
+export const CommitmentCommandRow = z.object({
+  command_key: z.string(),
+  commitment_id: z.string(),
+  snapshot: z.string(),
+  created_at: z.int(),
+})
+
+export type CommitmentCommandRow = z.infer<typeof CommitmentCommandRow>

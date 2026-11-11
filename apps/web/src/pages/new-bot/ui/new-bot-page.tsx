@@ -4,6 +4,7 @@ import { useSelector } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 
+import { RoleField } from "@/features/role-draft"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -12,16 +13,12 @@ import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card"
 import { FacePicker } from "@/shared/ui/face-picker"
-import { RoleField } from "@/shared/ui/role-field"
 
 /** Create a bot: pick its face, name it, tell it what it is for. */
 export function NewBotPage() {
   const navigate = useNavigate()
-
   const { userId, actions } = useHubActions()
-
   const bots = useQuery(hubQueries.bots(userId))
-
   const create = useActionMutation({
     mutationFn: (value: CreateBotInput) => actions.createBot(CreateBotInput.parse(value)),
     onSuccess: (bot) => navigate({ to: "/bots/$botId", params: { botId: bot.id } }),
@@ -29,9 +26,6 @@ export function NewBotPage() {
     successMessage: "Bot created",
     errorMessage: "Could not create bot",
   })
-
-  const creating = create.isPending
-
   const form = useAppForm({
     defaultValues: {
       name: "",
@@ -42,8 +36,9 @@ export function NewBotPage() {
       await create.mutateAsync(value)
     },
   })
-
   const chosen = useSelector(form.store, (state) => state.values.avatar)
+
+  const creating = create.isPending
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -74,18 +69,23 @@ export function NewBotPage() {
                     <field.TextField label="Name" maxLength={40} placeholder="Scout" required />
                   )}
                 </form.AppField>
-                <form.Field name="role">
-                  {(field) => (
-                    <RoleField
-                      id="role"
-                      value={field.state.value}
-                      onChange={field.handleChange}
-                      onBlur={field.handleBlur}
-                      rows={6}
-                      placeholder="e.g. helps me plan trips, keeps it short, checks dates with me before booking"
-                    />
+                <form.Subscribe selector={(state) => state.values.name}>
+                  {(name) => (
+                    <form.Field name="role">
+                      {(field) => (
+                        <RoleField
+                          botName={name}
+                          id="role"
+                          value={field.state.value}
+                          onChange={field.handleChange}
+                          onBlur={field.handleBlur}
+                          rows={6}
+                          placeholder="e.g. helps me plan trips, keeps it short, checks dates with me before booking"
+                        />
+                      )}
+                    </form.Field>
                   )}
-                </form.Field>
+                </form.Subscribe>
                 <Button type="submit" disabled={creating}>
                   {creating ? "Creating…" : "Create bot"}
                 </Button>

@@ -19,21 +19,19 @@ const OVERLAY_BUTTON =
  * device frame. Double-click it (or press expand) to open the current frame full size.
  */
 export function AgentScreen({
-  userId,
   botId,
   threadId,
   busy,
 }: {
-  userId: string
   botId: number
   threadId: number
   busy: boolean
 }) {
-  const query = useAgentScreen(userId, botId, threadId)
-
-  const screen = query.data
+  const query = useAgentScreen(botId, threadId)
 
   const [viewing, setViewing] = useState(false)
+
+  const screen = query.data
 
   if (query.isError) {
     return (
@@ -49,9 +47,7 @@ export function AgentScreen({
   if (!screen?.frame) return null
 
   const src = `data:image/jpeg;base64,${screen.frame}`
-
   const host = hostOf(screen.url)
-
   const alt = `The bot's browser on ${host}`
 
   return (
