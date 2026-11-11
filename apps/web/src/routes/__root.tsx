@@ -24,13 +24,25 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      // `viewport-fit=cover`: the installed app draws edge to edge; `safe-area` padding keeps
+      // content clear of the notch and the home bar.
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: "Kriya" },
+      { name: "application-name", content: "Kriya" },
+      // Set to the active theme's background by `THEME_BOOT_SCRIPT` and `applyTheme`.
+      { name: "theme-color", content: "#101010" },
+      // iOS: open from the Home Screen without Safari's bars, below the status bar.
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-title", content: "Kriya" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "default" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
       // The Sidekick mark (shared/ui/brand-mark.tsx) as a static file, for the browser tab.
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
     ],
   }),
   shellComponent: RootDocument,

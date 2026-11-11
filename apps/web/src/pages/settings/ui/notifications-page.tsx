@@ -3,6 +3,7 @@ import { BellOff, BellRing, Loader2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
+import { SW_URL } from "@/shared/lib/install-app"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import {
@@ -35,8 +36,6 @@ const STATUS_TEXT: Partial<Record<Status["kind"], string>> = {
 
 /** The badge for states other than off. */
 const STATUS_BADGE: Partial<Record<Status["kind"], string>> = { on: "On", checking: "…" }
-
-const SW_URL = "/sw.js"
 
 /** VAPID public keys travel as base64url; `PushManager.subscribe` wants the raw bytes. */
 function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {

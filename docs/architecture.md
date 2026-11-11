@@ -535,6 +535,8 @@ DO alarm: +4h reminder push (`remindCard`, same notification tag) · +24h deny (
 first push only when no browser is connected to that bot; UserHub.notify enqueues one outbox event (a delivery row per `push_subs` browser) and returns; a background drain sends, dropping browsers the push service calls gone
 ```
 
+**Installable app:** `public/manifest.webmanifest` (standalone, starts on `/inbox`, Inbox and Routines shortcuts) with PNG icons drawn from the Sidekick mark (`icon-*.png`, maskable ones full-bleed, `apple-touch-icon.png`), the Apple web-app meta tags, and `viewport-fit=cover` with the composers padded by `safe-area-inset-bottom`. The signed-in shell registers `/sw.js` on load. `@/shared/lib/install-app` keeps Chromium's `beforeinstallprompt` for the account menu's Install app item; on iPhone and iPad the item shows the Share, Add to Home Screen steps. The `theme-color` meta follows the active theme (`applyTheme`, `THEME_BOOT_SCRIPT`).
+
 The approval push carries Allow once and Deny buttons (`subject.answerable`; not for handoffs, which need the page): the service worker posts the choice to `/api/cards/answer` with the session cookie (same origin only, the bot must be the user's) and opens the chat if that fails. Always allow stays on the card.
 
 Each approval event carries `allowedBefore` (`allowStreak`: allowed cards for that tool since its last denied one). From 3 (`SUGGEST_ALWAYS_AFTER`) the open card makes Always allow its main button and says how many times in a row the user allowed it.

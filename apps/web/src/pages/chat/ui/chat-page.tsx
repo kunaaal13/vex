@@ -781,7 +781,7 @@ function Conversation({
           </div>
         )}
 
-        <div className="px-4 pb-4">
+        <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <form
             className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-1.5"
             onSubmit={onSubmit}

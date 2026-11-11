@@ -37,7 +37,6 @@ Features `fayazara/coworkers` and xAI's Grok Bot have that Kriyabot lacks. Some 
 20. **One-click self-host.** An installer Worker: the user signs in with Cloudflare OAuth and it sets up AI Gateway and Access, uploads the Worker and publishes it. Steps resume after a failure, and re-running updates in place. Listed in §14 as "Self-host". Where: new `apps/installer`.
 21. **One operations registry.** Define each management operation once (zod input, access level `read` / `act` / `manage`, effect) and expose it as a bot tool (Karta), an MCP tool (`/mcp`) and a browser call. Add a ceiling rule (a caller cannot grant more than it has), typed failures and `clientRequestId` replays. Source: Coworkers `docs/mcp-plan.md`. Where: `@kriyabot/karta`, `/mcp`, UserHub callables.
 22. **Real use-case runs.** Keep a `docs/use-cases.md` of bots run end to end on real tasks, each result checked against the source, and re-run it after big changes. Coworkers found its bot-to-bot file bug this way. Where: `docs/`.
-23. **PWA install polish.** Allow and Deny on the approval push are done. Left: polish the PWA install (icons, install prompt, standalone layout). Grok ships an iPhone app. Where: `apps/web/public`, manifest.
 
 ## From the T3 checkpoint port (2026-11-11)
 

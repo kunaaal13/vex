@@ -21,19 +21,33 @@ export function readTheme(): Theme {
   }
 }
 
-/** Puts the theme on <html>: `.light` or `.dark` override the OS; neither follows it. */
+/** The browser and installed-app chrome colour for each scheme (the app's background). */
+const CHROME_COLOR = { light: "#ffffff", dark: "#101010" }
+
+/**
+ * Puts the theme on <html>: `.light` or `.dark` override the OS; neither follows it. The
+ * `theme-color` meta follows too, so the installed app's title bar matches.
+ */
 export function applyTheme(theme: Theme): void {
   const root = document.documentElement
 
   root.classList.toggle("light", theme === "light")
   root.classList.toggle("dark", theme === "dark")
+
+  const dark =
+    theme === "dark" ||
+    (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
+
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", dark ? CHROME_COLOR.dark : CHROME_COLOR.light)
 }
 
 /**
  * Runs in <head> before the page paints, so a saved theme never flashes the other one first.
  * Kept tiny and dependency-free; mirrors `readTheme` and `applyTheme`.
  */
-export const THEME_BOOT_SCRIPT = `try{var t=localStorage.getItem("${STORAGE_KEY}");if(t==="light"||t==="dark")document.documentElement.classList.add(t)}catch(e){}`
+export const THEME_BOOT_SCRIPT = `try{var t=localStorage.getItem("${STORAGE_KEY}");if(t==="light"||t==="dark")document.documentElement.classList.add(t);var d=t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);addEventListener("DOMContentLoaded",function(){var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",d?"${CHROME_COLOR.dark}":"${CHROME_COLOR.light}")})}catch(e){}`
 
 /** Saves the theme for the next visit; blocked storage keeps it for this visit only. */
 export function saveTheme(theme: Theme): void {

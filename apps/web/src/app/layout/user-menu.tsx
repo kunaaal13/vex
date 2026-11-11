@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router"
 import { ChevronsUpDown, LogOut, Monitor, Moon, Settings, Sun, UserPlus } from "lucide-react"
+import { useState } from "react"
 
 import { authClient } from "@/shared/auth/auth-client"
 import type { SessionUser } from "@/shared/auth/session.functions"
@@ -15,6 +16,8 @@ import {
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/shared/ui/sidebar"
 
+import { InstallAppItem, IosInstallSteps } from "./install-app"
+
 const THEME_ICON: Record<Theme, typeof Sun> = { system: Monitor, light: Sun, dark: Moon }
 
 const isTheme = (value: string): value is Theme => THEMES.some((theme) => theme === value)
@@ -24,6 +27,7 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
   const navigate = useNavigate()
   const { isMobile } = useSidebar()
   const { theme, setTheme } = useTheme()
+  const [installSteps, setInstallSteps] = useState(false)
 
   const name = user.name.trim() || user.email
 
@@ -106,6 +110,7 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
               Invite and people
             </DropdownMenuItem>
           ) : null}
+          <InstallAppItem onShowSteps={() => setInstallSteps(true)} />
           <DropdownMenuSeparator className="my-1.5" />
           <DropdownMenuItem
             className="h-8 gap-2.5 text-muted-foreground data-highlighted:text-destructive data-highlighted:[&_svg]:text-destructive"
@@ -116,6 +121,7 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <IosInstallSteps open={installSteps} onClose={() => setInstallSteps(false)} />
     </SidebarMenuItem>
   )
 }

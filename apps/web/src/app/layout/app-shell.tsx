@@ -61,6 +61,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
 import { CommandPalette } from "./command-palette"
+import { useServiceWorker } from "./install-app"
 import { SettingsNav } from "./settings-nav"
 import { UserMenu } from "./user-menu"
 
@@ -129,6 +130,8 @@ function SidebarBrand() {
 
 /** The signed-in app: the sidebar (bots, rooms, inbox) beside the selected screen. */
 export function AppShell({ user }: { user: SessionUser }) {
+  useServiceWorker()
+
   const navigate = useNavigate()
   const { actions, forgetBot } = useHubActions()
   const alert = useAlert()
