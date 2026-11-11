@@ -202,7 +202,18 @@ export function saveCommitment(
   )
 }
 
-/** Keeps a bot command's result for replays; never trimmed with history. */
+/** How long a bot command's result is kept for replays: far past any CLI resend. */
+export const COMMAND_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
+
+/** Drops bot command results older than `COMMAND_RETENTION_MS`; the hub's daily sweep calls it. */
+export function pruneCommitmentCommands(storage: DurableObjectStorage, now: number): void {
+  storage.sql.exec(
+    "DELETE FROM commitment_commands WHERE created_at < ?",
+    now - COMMAND_RETENTION_MS,
+  )
+}
+
+/** Keeps a bot command's result for replays; never trimmed with history (see `pruneCommitmentCommands`). */
 function rememberCommand(storage: DurableObjectStorage, key: string, snapshot: Commitment): void {
   storage.sql.exec(
     "INSERT INTO commitment_commands (command_key, commitment_id, snapshot, created_at) VALUES (?, ?, ?, ?)",

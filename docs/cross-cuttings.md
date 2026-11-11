@@ -10,11 +10,6 @@ Small follow-ups deferred while building, each judged easy to add later. When on
 
 2. **Email.** Parked (user's call, 2026-11-07). Plan when picked up: a D1 `email_routes` table (address → user, bot), the Worker's `email()` handler parsing with `postal-mime`, an allowlist of senders per bot (the user's own address by default), a background turn in the bot's "Email" chat; replies need a `send_email` binding. Testable locally through `/cdn-cgi/handler/email`; the real address needs Email Routing on a domain. Where: `entry.ts`, `@kriyabot/triggers`, D1.
 
-## Storage and access
-
-3. **Room sockets skip the existence check.** `/agents/bot-agent/<userId>:<botId>` and `accountBot` ask `UserHub.hasBot` first, so a deleted or made-up bot id never wakes an empty BotAgent. `/agents/room-agent/<userId>:<roomId>` still checks only the name prefix; an unknown room id wakes an empty RoomAgent. Add a `hasRoom` RPC beside `hasBot` and the same check in `knownAgent`. Where: `entry.ts`, UserHub.
-4. **`commitment_commands` is never pruned.** One small row per bot commitment tool call, kept so replays stay recognised after history trimming. Fine at personal scale; if it grows, drop rows older than any plausible CLI resend (say 30 days) in the hub's daily sweep. Where: `@kriyabot/commitments/store`, UserHub daily prune.
-
 ## Engines and sandbox
 
 5. **Smaller instance.** The sandbox runs on `standard-1` (4 GiB, ½ vCPU). Measured locally 2026-11-06 (x86 under Rosetta): one turn peaks at ~360 MiB for Codex, ~340 MiB for Claude Code, so `basic` (1 GiB, ¼ vCPU) fits one or two turns at once. Still unknown: whether ¼ vCPU makes CLI start-up and turns too slow. Measure turn time on `basic` after a deploy. Where: `Sandbox.container()`.

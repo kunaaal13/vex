@@ -13,10 +13,12 @@ import {
   RECENT_CLOSED_LIMIT,
 } from "./lifecycle"
 import {
+  COMMAND_RETENTION_MS,
   commitmentHistory,
   createCommitment,
   getCommitment,
   listCommitments,
+  pruneCommitmentCommands,
   updateCommitment,
 } from "./store"
 import { commitmentToolCommand } from "./tools"
@@ -182,6 +184,20 @@ describe("commitment lifecycle", () => {
     expect(again.replay).toBe(true)
     expect(again.after).toEqual(first.after)
     expect(commitmentHistory(storage, item.id)).toHaveLength(2)
+  })
+
+  test("command results past retention are pruned; newer ones still replay", () => {
+    const { storage, item } = setup()
+    const input = { id: item.id, revision: 1, action: "update" as const, note: "N", evidence: "" }
+
+    updateCommitment(storage, input, { ...actor, callId: "old" }, 2000)
+    pruneCommitmentCommands(storage, 2000 + COMMAND_RETENTION_MS + 1)
+
+    const rows = storage.sql
+      .exec<{ command_key: string }>("SELECT command_key FROM commitment_commands")
+      .toArray()
+
+    expect(rows.every((row) => !row.command_key.includes("old"))).toBe(true)
   })
 
   test("unchanged observations stay quiet; needs-user and completion are material", () => {

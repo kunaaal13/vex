@@ -47,6 +47,7 @@ import {
   findCommitment,
   getCommitment,
   listCommitments,
+  pruneCommitmentCommands,
   updateCommitment,
 } from "@kriyabot/commitments/store"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
@@ -182,7 +183,13 @@ import {
   RestoreMemoryInput,
 } from "@kriyabot/protocol/memory-history"
 import { NotificationSettings, type NotificationRecord } from "@kriyabot/protocol/notifications"
-import { CreateRoomInput, type Room, RoomIdInput, UpdateRoomInput } from "@kriyabot/protocol/rooms"
+import {
+  CreateRoomInput,
+  type Room,
+  RoomId,
+  RoomIdInput,
+  UpdateRoomInput,
+} from "@kriyabot/protocol/rooms"
 import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@kriyabot/protocol/runner"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { isTimezone } from "@kriyabot/routines/schedule"
@@ -359,8 +366,10 @@ export class UserHub extends Agent<Env> {
    * does not answer, the sweep throws and deletes nothing.
    */
   async sweepUploads(): Promise<void> {
-    // The daily tick also retires old notification identities (60-day retention).
+    // The daily tick also retires old notification identities (60-day retention) and commitment
+    // command results (30 days).
     pruneNotices(this.ctx.storage, Date.now())
+    pruneCommitmentCommands(this.ctx.storage, Date.now())
 
     const ids = await Promise.all([
       ...this.listBots().map(async (bot) =>
@@ -2416,6 +2425,16 @@ export class UserHub extends Agent<Env> {
 
     this.sql`DELETE FROM room_members WHERE room_id = ${roomId}`
     this.sql`DELETE FROM rooms WHERE id = ${roomId}`
+  }
+
+  /**
+   * Whether this user has the room, over DO RPC. The Worker asks before reaching a RoomAgent by
+   * name, so an unknown or deleted room id never wakes an empty object that writes storage.
+   */
+  hasRoom(input: number): boolean {
+    const roomId = RoomId.parse(input)
+
+    return this.sql<{ id: number }>`SELECT id FROM rooms WHERE id = ${roomId}`.length > 0
   }
 
   /** For the room's RoomAgent over DO RPC. */

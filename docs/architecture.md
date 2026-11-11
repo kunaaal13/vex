@@ -238,7 +238,7 @@ Each CLI engine is the unmodified vendor CLI, driven over ACP by the runner (§9
 ## 5. Request entry and auth
 
 1. Every request is checked in the TanStack Start server entry or middleware. `identify(req) → userId` comes from the Better Auth session cookie, which WebSocket upgrades carry too, because they are same-origin.
-2. `/agents/user-hub/<id>` requires `id == userId`. `/agents/bot-agent/<id>` requires the id to start with `userId:`, and the user's hub must still have that bot (`UserHub.hasBot`, DO RPC): an unknown or deleted bot id gets 404 instead of waking an empty BotAgent that writes storage. Server-function bot reads (`accountBot`) make the same check.
+2. `/agents/user-hub/<id>` requires `id == userId`. `/agents/bot-agent/<id>` requires the id to start with `userId:`, and the user's hub must still have that bot (`UserHub.hasBot`, DO RPC): an unknown or deleted bot id gets 404 instead of waking an empty BotAgent that writes storage. Server-function bot reads (`accountBot`) make the same check. `/agents/room-agent/<id>` gets the same check through `UserHub.hasRoom`.
 3. Some paths carry their own credential instead:
 
    | Path                 | Credential                                 |

@@ -11,6 +11,7 @@ import {
   ownsInstance,
   parseAgentPath,
   parseBotAgentName,
+  parseRoomAgentName,
   roomAgentName,
 } from "@kriyabot/auth/access"
 import { identify } from "@kriyabot/auth/session"
@@ -163,19 +164,28 @@ async function gateway(request: Request, env: Env): Promise<Response> {
 }
 
 /**
- * A bot socket reaches only a bot the user's hub still has, so a deleted or made-up id never
- * wakes an empty BotAgent. Hubs and rooms pass through; ownership is already checked.
+ * A bot or room socket reaches only a bot or room the user's hub still has, so a deleted or
+ * made-up id never wakes an empty BotAgent or RoomAgent. Hubs pass through; ownership is already
+ * checked.
  */
 async function knownAgent(env: Env, userId: string, target: AgentTarget): Promise<boolean> {
-  if (target.agent !== "bot-agent") return true
+  if (target.agent === "bot-agent") {
+    const bot = parseBotAgentName(target.instance)
 
-  const bot = parseBotAgentName(target.instance)
+    if (!bot) return false
 
-  if (!bot) return false
+    return (await getAgentByName(env.USER_HUB, userId)).hasBot(bot.botId)
+  }
 
-  const hub = await getAgentByName(env.USER_HUB, userId)
+  if (target.agent === "room-agent") {
+    const room = parseRoomAgentName(target.instance)
 
-  return hub.hasBot(bot.botId)
+    if (!room) return false
+
+    return (await getAgentByName(env.USER_HUB, userId)).hasRoom(room.roomId)
+  }
+
+  return true
 }
 
 /** Kriyabot's own routes: the gateway, hooks, runners, MCP sign-in, agents, then the app. */
