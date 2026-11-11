@@ -11,6 +11,7 @@ import {
   redactSecrets,
   strikeEntry,
 } from "./memory-rules"
+import { formatMemoryHits, searchMemory } from "./memory-search"
 import { stagedPaths, stageMemory, takeStaged, turnMemory } from "./memory-stage"
 import {
   isMemoryPath,
@@ -149,6 +150,14 @@ export async function runBuiltin(
       return body === null
         ? { ok: false, output: `No memory file ${path}` }
         : { ok: true, output: body }
+    }
+
+    case "memory_search": {
+      const query = stringArg(input, "query")?.trim() ?? ""
+
+      if (query.length < 2) return { ok: false, output: "query is required" }
+
+      return { ok: true, output: formatMemoryHits(query, searchMemory(storage, query)) }
     }
 
     case "memory_write": {

@@ -16,6 +16,7 @@
     "./mcp-gateway": "./src/mcp-gateway.ts",
     "./mcp-directory": "./src/mcp-directory.ts",
     "./memory-history": "./src/memory-history.ts",
+    "./memory-search": "./src/memory-search.ts",
     "./reported-store": "./src/reported-store.ts",
     "./reported": "./src/reported.ts"
   },

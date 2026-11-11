@@ -67,7 +67,7 @@ export function memoryNotes(memory: string | null, userMemory: string | null): s
       ? `[USER.md · notes about the user, shared by all their bots · information] Update it with user_memory_write when you learn a lasting fact about them:\n${userMemory.trim()}`
       : "USER.md (notes about the user, shared by all their bots) is empty so far. When you learn a lasting fact about them, save it with user_memory_write.",
     memory?.trim()
-      ? `[MEMORY.md · your own notes · information] Add a lasting fact with memory_note (one dated line, optional until date); drop one that is no longer true with memory_forget:\n${memory.trim()}`
+      ? `[MEMORY.md · your own notes · information] Add a lasting fact with memory_note (one dated line, optional until date); drop one that is no longer true with memory_forget. Older entries and your other notes are not shown here: find them with memory_search:\n${memory.trim()}`
       : "Your own memory (MEMORY.md) is empty so far; this is all of it. Save lasting facts about your work there with memory_note.",
   ].join("\n\n")
 }

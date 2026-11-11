@@ -203,6 +203,19 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     through_turn_id INTEGER NOT NULL,
     created_at INTEGER NOT NULL
   )`,
+  // Full-text search over memory files (memory_search), kept in step with `memory` by triggers.
+  `CREATE VIRTUAL TABLE memory_fts USING fts5(path UNINDEXED, body, tokenize = 'unicode61')`,
+  `INSERT INTO memory_fts (path, body) SELECT path, body FROM memory`,
+  `CREATE TRIGGER memory_fts_insert AFTER INSERT ON memory BEGIN
+    INSERT INTO memory_fts (path, body) VALUES (new.path, new.body);
+  END`,
+  `CREATE TRIGGER memory_fts_update AFTER UPDATE OF body ON memory BEGIN
+    DELETE FROM memory_fts WHERE path = old.path;
+    INSERT INTO memory_fts (path, body) VALUES (new.path, new.body);
+  END`,
+  `CREATE TRIGGER memory_fts_delete AFTER DELETE ON memory BEGIN
+    DELETE FROM memory_fts WHERE path = old.path;
+  END`,
 ]
 
 export const ThreadRow = z.object({

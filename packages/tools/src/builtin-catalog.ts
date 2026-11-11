@@ -19,6 +19,20 @@ export const BUILTIN_TOOLS: readonly ToolDef[] = [
     origin: { kind: "builtin" },
   },
   {
+    name: "memory_search",
+    description:
+      "Search all your memory files (notes, the archive of older MEMORY.md entries) by words, best matches first. Use it before saying you do not know something you may have noted earlier.",
+    inputSchema: {
+      type: "object",
+      properties: { query: { type: "string", minLength: 2, maxLength: 200 } },
+      required: ["query"],
+      additionalProperties: false,
+    },
+    effect: "read",
+    actionClass: "memory",
+    origin: { kind: "builtin" },
+  },
+  {
     name: "memory_write",
     description:
       "Save a memory file, replacing its contents. Keep durable facts about the user and ongoing work in MEMORY.md; keep it short.",

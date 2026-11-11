@@ -8,7 +8,7 @@ import { isString, isUndefined } from "@kriyabot/shared/guards"
 
 /** MEMORY.md stays within this many lines and characters; the rest moves to `ARCHIVE_FILE`. */
 export const MEMORY_LINE_BUDGET = 200
-export const MEMORY_CHAR_BUDGET = 12_000
+export const MEMORY_CHAR_BUDGET = 8_000
 
 /** Where entries go when MEMORY.md is over budget or they expired. */
 export const ARCHIVE_FILE = "archive.md"
