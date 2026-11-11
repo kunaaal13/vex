@@ -76,7 +76,14 @@ export function EnginePicker({ bot }: { bot: Bot }) {
       </div>
 
       <div className="grid gap-2">
-        <Label htmlFor="engine-background-model">Background model</Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="engine-background-model">Background model</Label>
+          {backgroundModel === null ? null : (
+            <Button variant="ghost" size="xs" onClick={() => setBackgroundModel(null)}>
+              Use main model
+            </Button>
+          )}
+        </div>
         <ModelPicker
           id="engine-background-model"
           engines={sameEngine}
@@ -86,17 +93,8 @@ export function EnginePicker({ bot }: { bot: Bot }) {
         />
         <p className="text-xs text-muted-foreground">
           {backgroundModel === null
-            ? "Same as chats. Pick a cheaper model for routines, check-ins, webhooks and commitment checks."
-            : "Routines, check-ins, webhooks and commitment checks run on this; chats keep the model above. "}
-          {backgroundModel === null ? null : (
-            <button
-              type="button"
-              className="underline underline-offset-2 hover:text-foreground"
-              onClick={() => setBackgroundModel(null)}
-            >
-              Use the chat model
-            </button>
-          )}
+            ? "Same as the main model. Pick a cheaper one for routines, check-ins, webhooks and commitment checks."
+            : "Routines, check-ins, webhooks and commitment checks run on this; chats keep the main model."}
         </p>
       </div>
 
