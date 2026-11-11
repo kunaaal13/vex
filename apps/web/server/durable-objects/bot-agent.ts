@@ -3261,7 +3261,12 @@ export class BotAgent extends Agent<Env> {
       const stored = await hub.getBot(owner.botId)
 
       // Karta's role is code, so a change to it reaches every user's Karta.
-      const bot = stored?.kind === "karta" ? { ...stored, role: KARTA_ROLE } : stored
+      const withRole = stored?.kind === "karta" ? { ...stored, role: KARTA_ROLE } : stored
+      // Routines, check-ins, webhooks and checks run on the cheaper model when the bot has one.
+      const bot =
+        background && withRole?.backgroundModel
+          ? { ...withRole, model: withRole.backgroundModel }
+          : withRole
 
       const profile = bot ? engineById(bot.engineId) : undefined
 

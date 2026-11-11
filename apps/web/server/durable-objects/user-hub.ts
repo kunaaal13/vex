@@ -1649,6 +1649,13 @@ export class UserHub extends Agent<Env> {
       patch.model ??
       (engine && engine.id !== current.engineId ? engine.defaultModel : current.model)
 
+    // A background model belongs to its engine: switching engine drops it unless one is given.
+    const switched = engine !== undefined && engine.id !== current.engineId
+    const keptBackground = switched ? null : current.backgroundModel
+    const backgroundModel = isUndefined(patch.backgroundModel)
+      ? keptBackground
+      : patch.backgroundModel
+
     // Karta keeps its name and look; its role lives in code.
     const fixed = current.kind === "karta"
 
@@ -1659,6 +1666,7 @@ export class UserHub extends Agent<Env> {
       engine_id = ${engine?.id ?? current.engineId},
       model = ${model},
       runner_id = ${isUndefined(patch.runnerId) ? current.runnerId : patch.runnerId},
+      background_model = ${backgroundModel},
       starter_prompts = ${JSON.stringify(patch.starterPrompts ?? current.starterPrompts)}
       WHERE id = ${patch.botId}`
 

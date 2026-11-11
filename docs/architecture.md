@@ -87,7 +87,8 @@ CREATE TABLE bot_templates (id TEXT PRIMARY KEY, creator_user_id TEXT, creator_n
 ```sql
 CREATE TABLE bots (id INTEGER PRIMARY KEY, name TEXT, role TEXT, avatar TEXT, engine_id TEXT, model TEXT,
   fallback_engine_id TEXT, level TEXT CHECK(level IN ('ask','edits','auto','full')), created_at INT,
-  starter_prompts TEXT);  -- JSON string[], up to 3 example first messages (set by templates)
+  starter_prompts TEXT,  -- JSON string[], up to 3 example first messages (set by templates)
+  background_model TEXT);  -- same engine, for routines, check-ins, webhooks and checks; NULL: model
 CREATE TABLE engine_profiles (id TEXT PRIMARY KEY, kind TEXT CHECK(kind IN ('api','cli')),
   protocol TEXT, cmd TEXT, args TEXT, env_strip TEXT, login_cmd TEXT, models_cmd TEXT, version TEXT);
 CREATE TABLE engine_accounts (engine_id TEXT PRIMARY KEY, status TEXT, auth_blob_ref TEXT, checked_at INT);
@@ -206,6 +207,7 @@ type EngineEvent =
   - Workers AI, the zero-setup default.
   - Bring-your-own keys: Anthropic, OpenAI, Google AI, OpenRouter. The vendor's `@ai-sdk/*` model is built with the user's key and sent with `vendorKey: "request"`, so the user's provider account pays.
 - **Keys:** sealed in the UserHub (§12). The BotAgent asks `UserHub.getApiKey` over DO RPC per turn; the key never enters the log.
+- **Background model:** a bot may name a second model of its engine (`bots.background_model`, Bot settings → Engine). Background turns (routines, check-ins, webhooks, bot-to-bot, commitment checks) run on it; chats keep `model`. Switching engine drops it.
 - **Models:** pickers list models live from each provider (`UserHub.listModels`, cached 10 minutes). `defaultModel` is only the first choice when an engine is picked.
 - **Model facts (models.dev):** `UserHub.listModels` attaches `facts` (`ModelFacts` in `@kriyabot/protocol/hub-socket`) to each model it knows, and `UserHub.modelFacts({ engineId, model })` answers for one model (the chat page's attach button and context ring).
   - Source: `https://models.dev/api.json`, fetched by `loadModelsDev` (`@kriyabot/engines/models-dev`), trimmed to the five mapped providers and the fields we read (about 160 KB of 6 MB), and kept 24 hours in isolate memory plus the Cache API (`models-dev` cache, one entry per data centre, shared by all users). Cache API over KV: no binding, no writes billed, and a miss costs one public fetch. A failed fetch is retried after 10 minutes; until then there are no facts and everything behaves as before.

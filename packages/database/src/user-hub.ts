@@ -191,6 +191,8 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     skill_id INTEGER NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL,
     PRIMARY KEY (skill_id, path)
   )`,
+  // A cheaper model (same engine) for routines, check-ins, webhooks and checks; NULL: the bot's own.
+  `ALTER TABLE bots ADD COLUMN background_model TEXT`,
 ]
 
 export const BotRow = z.object({
@@ -204,6 +206,7 @@ export const BotRow = z.object({
   runner_id: z.string().nullable().default(null),
   starter_prompts: z.string().default("[]"),
   kind: z.string().default("bot"),
+  background_model: z.string().nullable().default(null),
 })
 
 export type BotRow = z.infer<typeof BotRow>
@@ -229,6 +232,7 @@ export function toBot(
     runnerId: row.runner_id,
     starterPrompts: starterPromptsOf(row.starter_prompts),
     kind: row.kind === "karta" ? "karta" : "bot",
+    backgroundModel: row.background_model,
   }
 }
 

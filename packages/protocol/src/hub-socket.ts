@@ -29,6 +29,8 @@ export const Bot = z.object({
   starterPrompts: z.array(z.string()),
   /** `karta`: the built-in setup bot every user has (fixed name and look, cannot be deleted). */
   kind: z.enum(["bot", "karta"]),
+  /** A cheaper model of the same engine for background work; null: the bot's own model. */
+  backgroundModel: z.string().nullable().default(null),
 })
 
 /** One MCP tool on one of the user's servers, as `Bot.toolsOff` lists it. */
@@ -60,6 +62,8 @@ export const UpdateBotInput = z.object({
   model: z.string().trim().min(1).max(200).optional(),
   /** null moves a CLI bot back to the cloud sandbox. */
   runnerId: z.string().min(1).nullable().optional(),
+  /** Routines, check-ins, webhooks and checks run on this model; null: the bot's own. */
+  backgroundModel: z.string().trim().min(1).max(200).nullable().optional(),
   starterPrompts: StarterPrompts.optional(),
 })
 

@@ -11,6 +11,7 @@ import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Button } from "@/shared/ui/button"
 import { Label } from "@/shared/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
+import { Switch } from "@/shared/ui/switch"
 
 /** The "Runs on" value for the cloud sandbox (runner ids are random base64url, never this). */
 const SANDBOX = "sandbox"
@@ -28,25 +29,38 @@ export function EnginePicker({ bot }: { bot: Bot }) {
   const [engineId, setEngineId] = useState(bot.engineId)
   const [model, setModel] = useState(bot.model)
   const [runnerId, setRunnerId] = useState(bot.runnerId)
+  const [backgroundModel, setBackgroundModel] = useState(bot.backgroundModel)
 
   const saved = save.isSuccess
   const onRunner = RunnerEngine.safeParse(engineId).success
   const dirty =
     engineId !== bot.engineId ||
     model !== bot.model ||
+    backgroundModel !== bot.backgroundModel ||
     (onRunner ? runnerId : null) !== bot.runnerId
   const runnerItems = [
     { value: SANDBOX, label: "Cloud sandbox" },
     ...runners.map((runner) => ({ value: runner.id, label: runnerLabel(runner) })),
   ]
 
+  const sameEngine = PICKER_ENGINES.filter((engine) => engine.id === engineId)
+
   function onPick(choice: ModelChoice) {
+    // A background model belongs to its engine; switching engine drops it.
+    if (choice.engineId !== engineId) setBackgroundModel(null)
+
     setEngineId(choice.engineId)
     setModel(choice.model)
   }
 
   function onSave() {
-    save.mutate({ botId: bot.id, engineId, model, runnerId: onRunner ? runnerId : null })
+    save.mutate({
+      botId: bot.id,
+      engineId,
+      model,
+      runnerId: onRunner ? runnerId : null,
+      backgroundModel,
+    })
   }
 
   return (
@@ -60,6 +74,29 @@ export function EnginePicker({ bot }: { bot: Bot }) {
           model={model}
           onChange={onPick}
         />
+      </div>
+
+      <div className="grid gap-2">
+        <Label className="flex items-center gap-2 font-normal">
+          <Switch
+            checked={backgroundModel !== null}
+            onCheckedChange={(on) => setBackgroundModel(on ? model : null)}
+          />
+          Use another model for background work
+        </Label>
+        {backgroundModel !== null ? (
+          <ModelPicker
+            id="engine-background-model"
+            engines={sameEngine}
+            engineId={engineId}
+            model={backgroundModel}
+            onChange={(choice) => setBackgroundModel(choice.model)}
+          />
+        ) : null}
+        <p className="text-xs text-muted-foreground">
+          Routines, check-ins, webhooks and commitment checks run on it; chats keep the model above.
+          A cheaper one keeps background work cheap.
+        </p>
       </div>
 
       {onRunner ? (
