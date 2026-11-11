@@ -216,6 +216,15 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   `CREATE TRIGGER memory_fts_delete AFTER DELETE ON memory BEGIN
     DELETE FROM memory_fts WHERE path = old.path;
   END`,
+  // A chat's compaction: the summary of its older messages, through which seq, and failures.
+  `CREATE TABLE thread_compaction (
+    thread_id INTEGER PRIMARY KEY REFERENCES threads(id),
+    summary TEXT,
+    through_seq INTEGER NOT NULL DEFAULT 0,
+    compacted_tokens INTEGER,
+    failures INTEGER NOT NULL DEFAULT 0,
+    at INTEGER NOT NULL
+  )`,
 ]
 
 export const ThreadRow = z.object({

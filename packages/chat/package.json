@@ -4,6 +4,8 @@
   "type": "module",
   "exports": {
     "./messages": "./src/messages.ts",
+    "./compaction": "./src/compaction.ts",
+    "./compaction-store": "./src/compaction-store.ts",
     "./context": "./src/context.ts",
     "./rows": "./src/rows.ts",
     "./event-store": "./src/event-store.ts",

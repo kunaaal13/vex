@@ -21,6 +21,13 @@ import {
 } from "@kriyabot/browser/browser-tabs"
 import { formatRecording } from "@kriyabot/browser/teach-recorder"
 import { describeToolInput } from "@kriyabot/chat/cards"
+import { compactionPrompt, messagesToCompact, shouldCompact } from "@kriyabot/chat/compaction"
+import {
+  compactionOf,
+  failCompaction,
+  lastContextTokens,
+  saveCompaction,
+} from "@kriyabot/chat/compaction-store"
 import {
   buildContext,
   memoryNotes,
@@ -91,6 +98,7 @@ import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import { modelFacts } from "@kriyabot/engines/model-facts"
 import { loadModelsDev } from "@kriyabot/engines/models-dev"
 import { runEngine } from "@kriyabot/engines/run-engine"
+import { generateSummary } from "@kriyabot/engines/summary-gen"
 import { generateTitle } from "@kriyabot/engines/title-gen"
 import { usageLimitIn } from "@kriyabot/engines/usage-limits"
 import { describeKartaCall } from "@kriyabot/karta/describe"
@@ -1471,6 +1479,76 @@ export class BotAgent extends Agent<Env> {
     if (listThreads(this.ctx.storage).length === 0) createThread(this.ctx.storage, Date.now())
 
     this.publishThreads()
+  }
+
+  /** The chat's current compaction summary, or null when it never compacted. */
+  private compactedOf(threadId: number): { summary: string; throughSeq: number } | null {
+    const state = compactionOf(this.ctx.storage, threadId)
+
+    return state.summary ? { summary: state.summary, throughSeq: state.throughSeq } : null
+  }
+
+  /**
+   * Compacts a chat before a turn when its context (with the new message) nears the model's
+   * window (`shouldCompact`): older messages are summarized by Workers AI and the summary replaces
+   * them. A CLI bot then starts a new session from the summary. A failed summary keeps the chat as
+   * it was; after two in a row it stops trying. Returns the summary to use, if any.
+   */
+  private async compactIfNeeded(
+    threadId: number,
+    loadWindow: () => Promise<number | null>,
+  ): Promise<{ summary: string; throughSeq: number } | null> {
+    const state = compactionOf(this.ctx.storage, threadId)
+    const current = this.compactedOf(threadId)
+    const contextTokens = lastContextTokens(this.ctx.storage, threadId)
+
+    if (contextTokens === null) return current
+
+    const window = await loadWindow().catch(() => null)
+    const history = threadMessages(this.ctx.storage, threadId)
+    const incoming = history.findLast((message) => message.role === "user")?.text.length ?? 0
+
+    const due = shouldCompact({
+      contextTokens,
+      window,
+      incomingChars: incoming,
+      compactedAt: state.compactedAt,
+      failures: state.failures,
+    })
+
+    if (!due) return current
+
+    const fold = messagesToCompact(history, state.throughSeq)
+
+    if (!fold) return current
+
+    try {
+      const summary = await generateSummary(
+        { ai: this.env.AI, gatewayId: this.env.AI_GATEWAY_ID },
+        compactionPrompt(state.summary, fold.messages),
+      )
+
+      if (!summary) throw new Error("The summary came back empty")
+
+      saveCompaction(this.ctx.storage, threadId, {
+        summary,
+        throughSeq: fold.throughSeq,
+        contextTokens,
+        now: Date.now(),
+      })
+      // A CLI keeps its own long session: start a new one that begins from the summary.
+      setResumeCursor(this.ctx.storage, threadId, null)
+
+      return { summary, throughSeq: fold.throughSeq }
+    } catch (error) {
+      const failures = failCompaction(this.ctx.storage, threadId, Date.now())
+
+      console.warn(
+        `Compaction of chat ${threadId} failed (${failures} in a row): ${errorMessage(error, "unknown")}`,
+      )
+
+      return current
+    }
   }
 
   /** For a branched chat's new CLI session: files in the workspace were not rolled back. */
@@ -3392,7 +3470,11 @@ export class BotAgent extends Agent<Env> {
       persona,
       transcript:
         this.branchNote(turn.threadId) +
-        transcriptForCli(history, workSteps(threadToolEvents(this.ctx.storage, turn.threadId))),
+        transcriptForCli(
+          history,
+          workSteps(threadToolEvents(this.ctx.storage, turn.threadId)),
+          this.compactedOf(turn.threadId),
+        ),
       mode: onRunner ? (profile.runnerAcpMode ?? profile.acpMode) : profile.acpMode,
       resumeCursor,
     }
@@ -3530,6 +3612,13 @@ export class BotAgent extends Agent<Env> {
 
       const userMemory = (await hub.getUserMemory()).body
 
+      // Near the model's window: older messages become a summary before this turn.
+      const compacted = await this.compactIfNeeded(threadId, async () => {
+        const facts = await hub.modelFacts({ engineId: bot.engineId, model: bot.model })
+
+        return facts?.context ?? null
+      })
+
       const history = withTagHint(
         threadMessages(this.ctx.storage, threadId),
         {
@@ -3544,6 +3633,7 @@ export class BotAgent extends Agent<Env> {
         userMemory,
         tools: toolNotes(threadToolEvents(this.ctx.storage, threadId)),
         skills: skillIndex(skills),
+        compacted,
       })
 
       if (!input) throw new Error("Nothing to answer in this thread")

@@ -3,6 +3,7 @@ import type { TurnInput, TurnMessage } from "@kriyabot/protocol/turn-input"
 import { isString } from "@kriyabot/shared/guards"
 
 import { describeToolInput } from "./cards"
+import { summarySection } from "./compaction"
 import type { ChatMessage } from "./messages"
 
 /** The bot fields a prompt needs. */
@@ -84,6 +85,8 @@ export interface ContextOptions {
   tools?: readonly ToolNote[]
   /** The skills section (names and descriptions), from `skillIndex`. */
   skills?: string
+  /** A compaction's summary and the last message seq it covers; older messages are left out. */
+  compacted?: { summary: string; throughSeq: number } | null
 }
 
 /**
@@ -100,23 +103,27 @@ export function buildContext(
     userMemory = null,
     tools = [],
     skills = "",
+    compacted = null,
   }: ContextOptions = {},
 ): TurnInput | null {
+  const after = compacted?.throughSeq ?? 0
   const entries = [
     ...history
-      .filter((message) => message.status === "done")
+      .filter((message) => message.status === "done" && message.firstSeq > after)
       .map((message) => ({
         seq: message.firstSeq,
         role: message.role,
         content: message.text,
         attachments: message.attachments ?? [],
       })),
-    ...tools.map((note) => ({
-      seq: note.seq,
-      role: "assistant" as const,
-      content: note.text,
-      attachments: [],
-    })),
+    ...tools
+      .filter((note) => note.seq > after)
+      .map((note) => ({
+        seq: note.seq,
+        role: "assistant" as const,
+        content: note.text,
+        attachments: [],
+      })),
   ].toSorted((a, b) => a.seq - b.seq)
 
   // One message per run of the same role: a reply split by tool calls reads as one reply.
@@ -150,6 +157,7 @@ export function buildContext(
     `Today is ${now.toISOString().slice(0, 10)}.`,
     memoryNotes(memory, userMemory),
     skills,
+    compacted ? summarySection(compacted.summary) : "",
   ]
     .filter(Boolean)
     .join("\n")
@@ -222,12 +230,15 @@ export function workSteps(records: readonly EventRecord[]): string[] {
 export function transcriptForCli(
   history: readonly ChatMessage[],
   steps: readonly string[] = [],
+  compacted: { summary: string; throughSeq: number } | null = null,
 ): string {
-  const done = history.filter((message) => message.status === "done")
+  const after = compacted?.throughSeq ?? 0
+  const done = history.filter((message) => message.status === "done" && message.firstSeq > after)
+  const summary = compacted ? [summarySection(compacted.summary)] : []
   const earlier = done.at(-1)?.role === "user" ? done.slice(0, -1) : done
   const [first, ...rest] = earlier
 
-  if (!first) return ""
+  if (!first) return summary.join("")
 
   const opening = cutTo(transcriptLine(first), CLI_HANDOFF_BUDGET.header)
   const recent = newestThatFit(
@@ -244,6 +255,7 @@ export function transcriptForCli(
   const cut = skipped > 0 || older.length > 0 || work.length < steps.length
 
   return [
+    ...summary,
     opening,
     ...(skipped > 0 ? [`[… ${skipped} earlier messages left out …]`] : []),
     ...(older.length > 0 ? ["[Older messages, shortened:]", ...older] : []),

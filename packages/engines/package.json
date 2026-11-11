@@ -5,6 +5,7 @@
   "exports": {
     "./catalog": "./src/catalog.ts",
     "./effort": "./src/effort.ts",
+    "./summary-gen": "./src/summary-gen.ts",
     "./engine": "./src/engine.ts",
     "./api-models": "./src/api-models.ts",
     "./ai-sdk": "./src/ai-sdk.ts",
