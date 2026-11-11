@@ -20,6 +20,13 @@ import { consentPage } from "@kriyabot/mcp/consent-page"
 import { buildMcpServer, type KriyabotApi, MCP_SCOPES, READ_SCOPE } from "@kriyabot/mcp/mcp-tools"
 import { AttachmentId } from "@kriyabot/protocol/attachments"
 import { hasKey, isArray, isString } from "@kriyabot/shared/guards"
+import {
+  GATEWAY_KEEPALIVE_MS,
+  keepaliveChunk,
+  keepaliveFor,
+  sseMessage,
+  streamFailure,
+} from "@kriyabot/tools/mcp-gateway"
 import { signatureHeader } from "@kriyabot/triggers/webhook-signature"
 import { deliveryId, parseWebhookPath, WEBHOOK_BODY_MAX } from "@kriyabot/triggers/webhooks"
 import handler from "@tanstack/react-start/server-entry"
@@ -156,11 +163,66 @@ async function gateway(request: Request, env: Env): Promise<Response> {
   if (!claims) return new Response("Unauthorized", { status: 401 })
 
   const bot = await getAgentByName(env.BOT_AGENT, botAgentName(claims.userId, claims.botId))
-  const response = await bot.gatewayRequest(claims.turnId, await request.text())
+  const body = await request.text()
+  const keepalive = keepaliveFor(safeJson(body))
+  const streams = request.headers.get("Accept")?.includes("text/event-stream") ?? false
+
+  // A tool call can wait minutes on a card: stream it, with a sign of life every 20 s.
+  if (keepalive && streams) return streamedCall(bot.gatewayRequest(claims.turnId, body), keepalive)
+
+  const response = await bot.gatewayRequest(claims.turnId, body)
 
   return response === null
     ? new Response(null, { status: 202 })
     : new Response(response, { headers: { "Content-Type": "application/json" } })
+}
+
+/** The parsed JSON of a request body, or null when it is not JSON. */
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * A `tools/call` answered as Server-Sent Events: keepalives (`keepaliveChunk`) until the result,
+ * then the result as one message. A dropped connection stops the keepalives; the call itself goes
+ * on, and a resent request joins it (the BotAgent's `gatewayCalls`).
+ */
+function streamedCall(
+  pending: Promise<string | null>,
+  keepalive: NonNullable<ReturnType<typeof keepaliveFor>>,
+): Response {
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
+  const writer = writable.getWriter()
+  const encoder = new TextEncoder()
+  let beat = 0
+
+  const write = (text: string) => writer.write(encoder.encode(text)).catch(() => undefined)
+
+  const timer = setInterval(() => {
+    beat += 1
+    void write(keepaliveChunk(keepalive.progressToken, beat))
+  }, GATEWAY_KEEPALIVE_MS)
+
+  void (async () => {
+    try {
+      const response = await pending
+
+      if (response !== null) await write(sseMessage(response))
+    } catch {
+      await write(sseMessage(streamFailure(keepalive.id)))
+    } finally {
+      clearInterval(timer)
+      await writer.close().catch(() => undefined)
+    }
+  })()
+
+  return new Response(readable, {
+    headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
+  })
 }
 
 /**

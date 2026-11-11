@@ -101,3 +101,51 @@ export async function handleGatewayMessage(
     }
   }
 }
+
+/** How often a long `tools/call` streams a sign of life, well inside the CLIs' 60 s MCP timeout. */
+export const GATEWAY_KEEPALIVE_MS = 20_000
+
+/**
+ * The `tools/call` progress token the client asked for (`params._meta.progressToken`), or null.
+ * Only a `tools/call` can wait long (cards, handoffs, questions), so only it streams.
+ */
+export function keepaliveFor(
+  message: unknown,
+): { id: JsonRpcId; progressToken: string | number | null } | null {
+  if (!isObject(message) || message.method !== "tools/call") return null
+
+  const id =
+    hasKey(message, "id") && (isString(message.id) || isNumber(message.id)) ? message.id : null
+  const params = isObject(message.params) ? message.params : {}
+  const meta = isObject(params._meta) ? params._meta : {}
+  const token = meta.progressToken
+
+  return { id, progressToken: isString(token) || isNumber(token) ? token : null }
+}
+
+/** The error a streamed call ends with when the BotAgent could not answer it. */
+export function streamFailure(id: JsonRpcId): object {
+  return failure(id, -32_000, "The call failed. Try it again.")
+}
+
+/** One Server-Sent Event carrying a JSON-RPC message, as Streamable HTTP sends it. */
+export function sseMessage(message: object | string): string {
+  const data = typeof message === "string" ? message : JSON.stringify(message)
+
+  return `event: message\ndata: ${data}\n\n`
+}
+
+/**
+ * What a waiting call sends every `GATEWAY_KEEPALIVE_MS`: a progress notification when the client
+ * gave a token (clients that reset their timeout on progress keep waiting), else an SSE comment,
+ * which keeps the connection open but is not a message.
+ */
+export function keepaliveChunk(progressToken: string | number | null, beat: number): string {
+  if (progressToken === null) return `: waiting ${beat}\n\n`
+
+  return sseMessage({
+    jsonrpc: "2.0",
+    method: "notifications/progress",
+    params: { progressToken, progress: beat, message: "Waiting for the user or a long tool" },
+  })
+}
