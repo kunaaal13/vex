@@ -4,8 +4,24 @@ import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import { USER_HUB_MIGRATIONS } from "@kriyabot/database/user-hub"
 import { sqliteStorage } from "@kriyabot/test-support/sqlite-storage"
 
-import { claimNotices, enqueueNotice, finishNotice, nextNoticeDue, pruneNotices } from "./outbox"
-import { deliveryAction, drainPlan, LEASE_MS, nextDrainAt, NOTICE_VERSION } from "./outbox-policy"
+import {
+  claimNotices,
+  deferNotice,
+  enqueueNotice,
+  finishNotice,
+  nextNoticeDue,
+  notificationRecords,
+  pruneNotices,
+} from "./outbox"
+import {
+  deliveryAction,
+  deliveryTiming,
+  drainPlan,
+  LEASE_MS,
+  nextDrainAt,
+  NOTICE_VERSION,
+  parseQuietHours,
+} from "./outbox-policy"
 import { approvalNotice, backgroundNotice, commitmentNotice, testNotice } from "./push-messages"
 
 const cleanup: (() => void)[] = []
@@ -197,5 +213,74 @@ describe("notification outbox", () => {
 
     expect(needs.kind).toBe("needs-you")
     expect(needs.url).toBe(`/inbox?filter=commitments&commitment=${item.id}`)
+  })
+})
+
+describe("quiet hours", () => {
+  const settings = { timezone: "UTC", quietHours: { start: "22:00", end: "08:00" } }
+  const night = Date.UTC(2026, 10, 11, 23, 0)
+  const morning = Date.UTC(2026, 10, 12, 8, 0)
+
+  test("alerts wait for the morning, updates are not sent, the test goes now", () => {
+    const card = approvalNotice(bot, "send email", "c1", false)
+
+    expect(deliveryTiming(card.kind, night, settings)).toEqual({ at: morning, drop: false })
+    expect(deliveryTiming(notice.kind, night, settings)).toEqual({ at: night, drop: true })
+    expect(deliveryTiming("test", night, settings)).toEqual({ at: night, drop: false })
+    expect(deliveryTiming(card.kind, morning, settings)).toEqual({ at: morning, drop: false })
+    expect(deliveryTiming(card.kind, night, null)).toEqual({ at: night, drop: false })
+  })
+
+  test("a deferred alert is held until quiet hours end and lives from then", () => {
+    const storage = setup()
+    const card = approvalNotice(bot, "send email", "c1", false)
+
+    enqueueNotice(storage, card, ["a"], false, night, deliveryTiming(card.kind, night, settings))
+
+    expect(claimNotices(storage, night + 60_000)).toEqual([])
+    expect(claimNotices(storage, morning)).toHaveLength(1)
+    expect(notificationRecords(storage)[0]?.decision).toBe("deferred")
+  })
+
+  test("a plain update during quiet hours is recorded and never sent", () => {
+    const storage = setup()
+
+    enqueueNotice(
+      storage,
+      notice,
+      ["a"],
+      false,
+      night,
+      deliveryTiming(notice.kind, night, settings),
+    )
+
+    expect(nextNoticeDue(storage, night)).toBeNull()
+    expect(notificationRecords(storage)[0]).toMatchObject({ decision: "quiet", pending: 0 })
+  })
+
+  test("a claimed delivery put back keeps its attempt", () => {
+    const storage = setup()
+    const card = approvalNotice(bot, "send email", "c2", false)
+
+    enqueueNotice(storage, card, ["a"], false, night)
+
+    const [claimed] = claimNotices(storage, night)
+
+    if (!claimed) throw new Error("nothing claimed")
+
+    deferNotice(storage, claimed, morning)
+
+    const [again] = claimNotices(storage, morning)
+
+    expect(again?.attempt).toBe(1)
+  })
+
+  test("stored quiet hours parse, junk does not", () => {
+    expect(parseQuietHours('{"start":"22:00","end":"08:00"}')).toEqual({
+      start: "22:00",
+      end: "08:00",
+    })
+    expect(parseQuietHours("nope")).toBeNull()
+    expect(parseQuietHours(null)).toBeNull()
   })
 })

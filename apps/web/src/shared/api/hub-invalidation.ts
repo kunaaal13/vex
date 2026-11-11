@@ -44,6 +44,7 @@ export type HubMethod =
   | "forgetBrowserSite"
   | "actOnDeskCard"
   | "updateDeskCard"
+  | "setNotificationSettings"
 
 const ENGINE_ACCESS = ["apiKeys", "models", "modelFacts"] as const
 
@@ -82,7 +83,7 @@ export const hubInvalidations = {
   pushPublicKey: [],
   subscribePush: [],
   unsubscribePush: [],
-  testPush: [],
+  testPush: ["notificationHistory"],
   createRunnerPairing: [],
   deleteRunner: ["runners", "bots", "models"],
   startEngineLogin: [],
@@ -95,6 +96,7 @@ export const hubInvalidations = {
   forgetBrowserSite: ["browserSites"],
   actOnDeskCard: ["desk"],
   updateDeskCard: ["desk"],
+  setNotificationSettings: ["notificationSettings", "notificationHistory"],
 } as const satisfies Record<HubMethod, readonly HubResource[]>
 
 /**
@@ -120,4 +122,6 @@ export const hubResyncOnReconnect = {
   modelFacts: false,
   browserSites: true,
   desk: true,
+  notificationSettings: true,
+  notificationHistory: true,
 } as const satisfies Record<HubResource, boolean>

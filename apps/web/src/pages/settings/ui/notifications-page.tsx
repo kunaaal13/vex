@@ -15,6 +15,8 @@ import {
   CardTitle,
 } from "@/shared/ui/card"
 
+import { NotificationHistoryCard } from "./notification-history-card"
+import { QuietHoursCard } from "./quiet-hours-card"
 import { SettingsHeader } from "./settings-layout"
 
 type Status =
@@ -166,50 +168,54 @@ export function NotificationsPage() {
         title="Notifications"
         description="Get a notification when a bot is waiting for your OK and its chat is not open, and a reminder if it is still waiting 4 hours later."
       />
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-3 text-base">
-            {status.kind === "on" ? (
-              <BellRing className="size-5" aria-hidden="true" />
-            ) : (
-              <BellOff className="size-5 text-muted-foreground" aria-hidden="true" />
-            )}
-            This browser
-          </CardTitle>
-          <CardDescription>
-            {STATUS_TEXT[status.kind] ?? "Each browser you use signs up on its own."}
-          </CardDescription>
-          <CardAction>
-            <Badge variant={status.kind === "on" ? "secondary" : "outline"}>
-              {STATUS_BADGE[status.kind] ?? "Off"}
-            </Badge>
-          </CardAction>
-        </CardHeader>
-        {message ? (
-          <CardContent>
-            <output className="text-sm text-muted-foreground">{message}</output>
-          </CardContent>
-        ) : null}
-        {status.kind === "on" || status.kind === "off" ? (
-          <CardFooter className="gap-2">
-            {status.kind === "off" ? (
-              <Button disabled={busy} onClick={() => void onEnable()}>
-                {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-                Turn on notifications
-              </Button>
-            ) : (
-              <>
-                <Button variant="outline" disabled={busy} onClick={() => void onTest()}>
-                  Send a test
+      <div className="grid gap-4">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-3 text-base">
+              {status.kind === "on" ? (
+                <BellRing className="size-5" aria-hidden="true" />
+              ) : (
+                <BellOff className="size-5 text-muted-foreground" aria-hidden="true" />
+              )}
+              This browser
+            </CardTitle>
+            <CardDescription>
+              {STATUS_TEXT[status.kind] ?? "Each browser you use signs up on its own."}
+            </CardDescription>
+            <CardAction>
+              <Badge variant={status.kind === "on" ? "secondary" : "outline"}>
+                {STATUS_BADGE[status.kind] ?? "Off"}
+              </Badge>
+            </CardAction>
+          </CardHeader>
+          {message ? (
+            <CardContent>
+              <output className="text-sm text-muted-foreground">{message}</output>
+            </CardContent>
+          ) : null}
+          {status.kind === "on" || status.kind === "off" ? (
+            <CardFooter className="gap-2">
+              {status.kind === "off" ? (
+                <Button disabled={busy} onClick={() => void onEnable()}>
+                  {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+                  Turn on notifications
                 </Button>
-                <Button variant="ghost" disabled={busy} onClick={() => void onDisable()}>
-                  Turn off
-                </Button>
-              </>
-            )}
-          </CardFooter>
-        ) : null}
-      </Card>
+              ) : (
+                <>
+                  <Button variant="outline" disabled={busy} onClick={() => void onTest()}>
+                    Send a test
+                  </Button>
+                  <Button variant="ghost" disabled={busy} onClick={() => void onDisable()}>
+                    Turn off
+                  </Button>
+                </>
+              )}
+            </CardFooter>
+          ) : null}
+        </Card>
+        <QuietHoursCard />
+        <NotificationHistoryCard />
+      </div>
     </>
   )
 }

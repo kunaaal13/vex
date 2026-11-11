@@ -66,18 +66,22 @@ import { KARTA_AVATAR, KARTA_FREE_MODEL, KARTA_NAME, KARTA_STARTERS } from "@kri
 import { usualEngine } from "@kriyabot/karta/snapshot"
 import {
   claimNotices,
+  deferNotice,
   enqueueNotice,
   finishNotice,
   nextNoticeDue,
   type NoticeDelivery,
   noticeSummary,
+  notificationRecords,
   pruneNotices,
 } from "@kriyabot/notify/outbox"
 import {
   deliveryAction,
   type DeliveryOutcome,
+  deliveryTiming,
   drainPlan,
   nextDrainAt,
+  parseQuietHours,
 } from "@kriyabot/notify/outbox-policy"
 import {
   commitmentNotice,
@@ -161,6 +165,7 @@ import {
   type MemoryRevision,
   RestoreMemoryInput,
 } from "@kriyabot/protocol/memory-history"
+import { NotificationSettings, type NotificationRecord } from "@kriyabot/protocol/notifications"
 import { CreateRoomInput, type Room, RoomIdInput, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@kriyabot/protocol/runner"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
@@ -684,13 +689,51 @@ export class UserHub extends Agent<Env> {
       (row) => row.endpoint,
     )
 
+    const now = Date.now()
+
     enqueueNotice(
       this.ctx.storage,
       notice,
       endpoints,
       [...this.getConnections()].length > 0,
-      Date.now(),
+      now,
+      deliveryTiming(notice.kind, now, this.notificationSettings()),
     )
+  }
+
+  /** The user's alert policy: timezone and quiet hours (none until set). */
+  @callable()
+  notificationSettings(): NotificationSettings {
+    const [row] = this.sql<{ timezone: string; quiet_hours: string | null }>`
+      SELECT timezone, quiet_hours FROM notification_settings WHERE id = 1`
+
+    if (!row) return { timezone: "UTC", quietHours: null }
+
+    return { timezone: row.timezone, quietHours: parseQuietHours(row.quiet_hours) }
+  }
+
+  /**
+   * Saves the alert policy. Waiting deliveries are looked at again at once, so ending quiet hours
+   * early sends what was held.
+   */
+  @callable()
+  setNotificationSettings(input: NotificationSettings): void {
+    const { timezone, quietHours } = NotificationSettings.parse(input)
+
+    if (!isTimezone(timezone)) throw new Error(`${timezone} is not a timezone. Try Asia/Kolkata.`)
+
+    const quiet = quietHours ? JSON.stringify(quietHours) : null
+
+    this.sql`INSERT INTO notification_settings (id, timezone, quiet_hours) VALUES (1, ${timezone}, ${quiet})
+      ON CONFLICT (id) DO UPDATE SET timezone = excluded.timezone, quiet_hours = excluded.quiet_hours`
+    this.sql`UPDATE notification_deliveries SET next_at = ${Date.now()} WHERE status = 'pending'`
+    this.kickNotifications()
+  }
+
+  /** The newest notifications and what happened to each, for Settings → Notifications. */
+  @callable()
+  notificationHistory(): NotificationRecord[] {
+    return notificationRecords(this.ctx.storage)
   }
 
   /** Drain now in the background, with an alarm one lease later in case that drain dies. */
@@ -751,6 +794,22 @@ export class UserHub extends Agent<Env> {
 
     if (action !== "send" || !sub) {
       finishNotice(this.ctx.storage, delivery, action === "send" ? "gone" : action, Date.now())
+
+      return
+    }
+
+    // Quiet hours may have begun (or been set) since this notice was queued.
+    const now = Date.now()
+    const timing = deliveryTiming(delivery.notice.kind, now, this.notificationSettings())
+
+    if (timing.drop) {
+      finishNotice(this.ctx.storage, delivery, "suppressed", now)
+
+      return
+    }
+
+    if (timing.at > now) {
+      deferNotice(this.ctx.storage, delivery, timing.at)
 
       return
     }

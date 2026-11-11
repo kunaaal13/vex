@@ -9,6 +9,7 @@ import { hubKeys } from "./hub-keys"
 import { readInbox } from "./inbox.functions"
 import { readMcpDirectory, readMcpServers } from "./mcp-servers.functions"
 import { readModelFacts, readModels } from "./models.functions"
+import { readNotificationHistory, readNotificationSettings } from "./notifications.functions"
 import { readPeople } from "./people.functions"
 import { readRooms } from "./rooms.functions"
 import { readRunners } from "./runners.functions"
@@ -73,6 +74,16 @@ export const hubQueries = {
     queryOptions({
       queryKey: hubKeys.resource(userId, "skills"),
       queryFn: ({ signal }) => readSkills({ data: { userId }, signal }),
+    }),
+  notificationSettings: (userId: string) =>
+    queryOptions({
+      queryKey: hubKeys.resource(userId, "notificationSettings"),
+      queryFn: ({ signal }) => readNotificationSettings({ data: { userId }, signal }),
+    }),
+  notificationHistory: (userId: string) =>
+    queryOptions({
+      queryKey: hubKeys.resource(userId, "notificationHistory"),
+      queryFn: ({ signal }) => readNotificationHistory({ data: { userId }, signal }),
     }),
   desk: (userId: string) =>
     queryOptions({

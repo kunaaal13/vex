@@ -20,7 +20,8 @@
     "./inbox": "./src/inbox.ts",
     "./commitments": "./src/commitments.ts",
     "./desk": "./src/desk.ts",
-    "./memory-history": "./src/memory-history.ts"
+    "./memory-history": "./src/memory-history.ts",
+    "./notifications": "./src/notifications.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

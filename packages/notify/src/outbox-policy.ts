@@ -1,3 +1,7 @@
+import type { NotificationSettings } from "@kriyabot/protocol/notifications"
+import { QuietHours } from "@kriyabot/protocol/routines"
+import { afterQuiet } from "@kriyabot/routines/schedule"
+
 import { PushNotice, type NoticeKind } from "./push-messages"
 
 /** Bounded retries; an expired update never becomes a stale notification later. */
@@ -29,18 +33,63 @@ export type DeliveryStatus =
 /** How a send attempt ended, from the push service or the pre-send recheck. */
 export type DeliveryOutcome = "sent" | "gone" | "failed" | "suppressed"
 
+/**
+ * When a notice may go out under the user's quiet hours: `at` (now, or when they end), or `drop`
+ * for a plain update, which is stale by morning. Alerts that need the user wait; the Settings test
+ * always goes now.
+ */
+export interface DeliveryTiming {
+  at: number
+  drop: boolean
+}
+
+/** Stored quiet hours (JSON `{start, end}`), or null when unset or unreadable. */
+export function parseQuietHours(json: string | null): QuietHours | null {
+  if (json === null) return null
+
+  try {
+    return QuietHours.safeParse(JSON.parse(json)).data ?? null
+  } catch {
+    return null
+  }
+}
+
+/** The quiet-hours rule for one notice kind at `now`. */
+export function deliveryTiming(
+  kind: NoticeKind,
+  now: number,
+  settings: NotificationSettings | null,
+): DeliveryTiming {
+  if (kind === "test" || !settings?.quietHours) return { at: now, drop: false }
+
+  const end = afterQuiet(now, settings.quietHours, settings.timezone)
+
+  if (end === now) return { at: now, drop: false }
+
+  if (kind === "update") return { at: now, drop: true }
+
+  return { at: end, drop: false }
+}
+
+/** What enqueueing records about a notice. */
+export type EnqueueDecision = "app-open" | "no-subscriptions" | "quiet" | "deferred" | "queued"
+
 /** What enqueueing records: the decision, and whether delivery rows are written at all. */
 export function enqueueDecision(
   watching: boolean,
   kind: NoticeKind,
   endpoints: number,
-): { decision: "app-open" | "no-subscriptions" | "queued"; deliver: boolean } {
+  timing: DeliveryTiming,
+  now: number,
+): { decision: EnqueueDecision; deliver: boolean } {
   // The Settings test is sent even while the app is open: that is the point of it.
   if (watching && kind !== "test") return { decision: "app-open", deliver: false }
 
   if (endpoints === 0) return { decision: "no-subscriptions", deliver: false }
 
-  return { decision: "queued", deliver: true }
+  if (timing.drop) return { decision: "quiet", deliver: false }
+
+  return { decision: timing.at > now ? "deferred" : "queued", deliver: true }
 }
 
 /** Just before sending: an open app suppresses, a dropped subscription is gone, else send. */

@@ -166,6 +166,10 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `CREATE INDEX desk_by_bot ON desk_cards(bot_id, created_at)`,
   // Every change to USER.md, for its history and restore (@kriyabot/tools/memory-history).
   MEMORY_REVISIONS_DDL,
+  // The user's alert policy (one row): quiet hours as JSON {start, end}, read in `timezone`.
+  `CREATE TABLE notification_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1), timezone TEXT NOT NULL, quiet_hours TEXT
+  )`,
 ]
 
 export const BotRow = z.object({

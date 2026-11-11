@@ -22,6 +22,7 @@ import {
   type UpdateInboxThreadInput,
 } from "@kriyabot/protocol/inbox"
 import type { MemoryRevision, RestoreMemoryInput } from "@kriyabot/protocol/memory-history"
+import type { NotificationSettings } from "@kriyabot/protocol/notifications"
 import type { CreateRoomInput, Room, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import { isUndefined } from "@kriyabot/shared/guards"
 import type {
@@ -91,6 +92,7 @@ export interface HubActions {
     input: ActOnDeskCardInput,
   ) => Promise<{ botId: number; threadId: number; turnId: number | null }>
   updateDeskCard: (input: UpdateDeskCardInput) => Promise<void>
+  setNotificationSettings: (input: NotificationSettings) => Promise<void>
 }
 
 /** What `HubProvider` shares: account identity, commands and cache reconciliation helpers. */
@@ -314,6 +316,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       forgetBrowserSite: (site) => call("forgetBrowserSite", [{ site }]),
       actOnDeskCard: (input) => call("actOnDeskCard", [input]),
       updateDeskCard: (input) => call("updateDeskCard", [input]),
+      setNotificationSettings: (input) => call("setNotificationSettings", [input]),
       startEngineLogin: (engineId) => call("startEngineLogin", [{ engineId }]),
       engineLoginStatus: (engineId) => engineLogin("engineLoginStatus", [{ engineId }]),
       submitEngineLogin: (engineId, code) => engineLogin("submitEngineLogin", [{ engineId, code }]),

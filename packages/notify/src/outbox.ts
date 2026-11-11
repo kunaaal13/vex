@@ -1,6 +1,9 @@
+import { NotificationRecord } from "@kriyabot/protocol/notifications"
+
 import {
   DELIVERY_ATTEMPTS,
   type DeliveryOutcome,
+  type DeliveryTiming,
   enqueueDecision,
   LEASE_MS,
   NOTICE_RETENTION_MS,
@@ -11,13 +14,18 @@ import {
 } from "./outbox-policy"
 import { NOTICE_TTL, type PushNotice } from "./push-messages"
 
-/** Store an event once, before sending anything. Presence suppression is a recorded decision. */
+/**
+ * Store an event once, before sending anything. Presence suppression and quiet hours are recorded
+ * decisions; `timing` (from `deliveryTiming`) holds a delivery until quiet hours end, and the
+ * notice's lifetime starts then.
+ */
 export function enqueueNotice(
   storage: DurableObjectStorage,
   notice: PushNotice,
   endpoints: readonly string[],
   watching: boolean,
   now: number,
+  timing: DeliveryTiming = { at: now, drop: false },
 ): boolean {
   return storage.transactionSync(() => {
     const existing = storage.sql
@@ -26,7 +34,13 @@ export function enqueueNotice(
 
     if (existing.length > 0) return false
 
-    const { decision, deliver } = enqueueDecision(watching, notice.kind, endpoints.length)
+    const { decision, deliver } = enqueueDecision(
+      watching,
+      notice.kind,
+      endpoints.length,
+      timing,
+      now,
+    )
 
     storage.sql.exec(
       "INSERT INTO notification_events (id, notice, version, decision, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -35,7 +49,7 @@ export function enqueueNotice(
       NOTICE_VERSION,
       decision,
       now,
-      now + NOTICE_TTL[notice.kind] * 1000,
+      timing.at + NOTICE_TTL[notice.kind] * 1000,
     )
 
     if (!deliver) return true
@@ -45,7 +59,7 @@ export function enqueueNotice(
         "INSERT INTO notification_deliveries (event_id, endpoint, status, next_at) VALUES (?, ?, 'pending', ?)",
         notice.eventId,
         endpoint,
-        now,
+        timing.at,
       )
     }
 
@@ -134,6 +148,77 @@ export function finishNotice(
     delivery.endpoint,
     delivery.attempt,
   )
+}
+
+/**
+ * Puts a claimed delivery back until `until` (quiet hours began after it was queued), without
+ * spending a send attempt, and keeps the notice alive until then.
+ */
+export function deferNotice(
+  storage: DurableObjectStorage,
+  delivery: NoticeDelivery,
+  until: number,
+): void {
+  storage.transactionSync(() => {
+    storage.sql.exec(
+      `UPDATE notification_deliveries SET status = 'pending', attempts = attempts - 1, next_at = ?
+        WHERE event_id = ? AND endpoint = ? AND status = 'sending' AND attempts = ?`,
+      until,
+      delivery.eventId,
+      delivery.endpoint,
+      delivery.attempt,
+    )
+    storage.sql.exec(
+      "UPDATE notification_events SET decision = 'deferred', expires_at = MAX(expires_at, ?) WHERE id = ?",
+      until + NOTICE_TTL[delivery.notice.kind] * 1000,
+      delivery.eventId,
+    )
+  })
+}
+
+/** The newest notifications and what happened to each, for Settings; no endpoints or keys. */
+export function notificationRecords(storage: DurableObjectStorage): NotificationRecord[] {
+  const rows = storage.sql
+    .exec<{
+      id: string
+      notice: string
+      version: number
+      decision: string
+      created_at: number
+      sent: number
+      pending: number
+      failed: number
+      suppressed: number
+    }>(
+      `SELECT e.id, e.notice, e.version, e.decision, e.created_at,
+        COALESCE(SUM(d.status = 'sent'), 0) AS sent,
+        COALESCE(SUM(d.status IN ('pending', 'sending')), 0) AS pending,
+        COALESCE(SUM(d.status IN ('failed', 'gone', 'expired', 'invalid')), 0) AS failed,
+        COALESCE(SUM(d.status = 'suppressed'), 0) AS suppressed
+        FROM notification_events e LEFT JOIN notification_deliveries d ON d.event_id = e.id
+        GROUP BY e.id ORDER BY e.created_at DESC LIMIT 50`,
+    )
+    .toArray()
+
+  return rows.flatMap((row) => {
+    const notice = readStoredNotice(row.notice, row.version)
+
+    if (!notice) return []
+
+    return [
+      NotificationRecord.parse({
+        id: row.id,
+        title: notice.title,
+        kind: notice.kind,
+        at: row.created_at,
+        decision: row.decision,
+        sent: row.sent,
+        pending: row.pending,
+        failed: row.failed,
+        suppressed: row.suppressed,
+      }),
+    ]
+  })
 }
 
 /** When the earliest unfinished delivery (pending, or a lease to recover) is due; `null` if none. */
