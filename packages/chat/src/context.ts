@@ -2,6 +2,7 @@ import type { EventRecord } from "@kriyabot/protocol/event-log"
 import type { TurnInput, TurnMessage } from "@kriyabot/protocol/turn-input"
 import { isString } from "@kriyabot/shared/guards"
 
+import { describeToolInput } from "./cards"
 import type { ChatMessage } from "./messages"
 
 /** The bot fields a prompt needs. */
@@ -165,30 +166,62 @@ function withFileNames(message: ChatMessage): string {
   return [message.text, `[attached: ${names.join(", ")}]`].filter(Boolean).join(" ")
 }
 
-/** How much earlier conversation a CLI agent that lost its session gets back (characters). */
-export const CLI_TRANSCRIPT_BUDGET = 24_000
+/**
+ * How much earlier conversation a CLI agent that lost its session gets back, in characters, split
+ * like OpenBot's handoff: the chat's opening request, the latest messages, a sample of older ones
+ * (each cut short) and the old session's work steps.
+ */
+export const CLI_HANDOFF_BUDGET = { header: 2_000, recent: 24_000, older: 4_000, steps: 2_000 }
 
-/** The most of one message the hand-back keeps (characters). */
+/** The most of one recent message the hand-back keeps (characters). */
 const CLI_MESSAGE_CHARS = 4_000
 
-const transcriptLine = (message: ChatMessage) => {
-  const text = withFileNames(message)
+/** The most of one older message the hand-back keeps (characters). */
+const OLDER_MESSAGE_CHARS = 300
 
-  const clipped =
-    text.length > CLI_MESSAGE_CHARS ? `${text.slice(0, CLI_MESSAGE_CHARS)} […cut]` : text
+/** A hand-back line's text, marked where it was cut. */
+const cutTo = (text: string, max: number) =>
+  text.length > max ? `${text.slice(0, max)} […cut]` : text
 
-  return `${message.role === "user" ? "User" : "You"}: ${clipped}`
+const transcriptLine = (message: ChatMessage, max = CLI_MESSAGE_CHARS) =>
+  `${message.role === "user" ? "User" : "You"}: ${cutTo(withFileNames(message), max)}`
+
+/** As many lines as fit in `budget`, newest kept, in their original order. */
+function newestThatFit(lines: readonly string[], budget: number): string[] {
+  const kept: string[] = []
+  let used = 0
+
+  for (const line of lines.toReversed()) {
+    if (used + line.length > budget) break
+
+    kept.unshift(line)
+    used += line.length
+  }
+
+  return kept
+}
+
+/** The tools a chat's earlier turns called, one short line each, oldest first. */
+export function workSteps(records: readonly EventRecord[]): string[] {
+  return records.flatMap((record) =>
+    record.event.type === "tool_start"
+      ? [
+          `- ${record.event.name} ${clip(describeToolInput(record.event.input).replaceAll(/\s+/g, " "), 120)}`,
+        ]
+      : [],
+  )
 }
 
 /**
  * The conversation so far as plain text, for a CLI agent that lost its own session (its container
- * restarted). Within `budget` characters: the chat's first request (what it is about), then as
- * many of the latest messages as fit, with a marker where messages were left out. Only finished
- * messages, excluding the one being answered.
+ * restarted, or the engine changed). Within `CLI_HANDOFF_BUDGET`: the chat's first request (what it
+ * is about), the latest messages in full, older ones cut short, and the work steps of earlier
+ * turns, then a note to read anything left out with `history_read`. Only finished messages,
+ * excluding the one being answered.
  */
 export function transcriptForCli(
   history: readonly ChatMessage[],
-  budget: number = CLI_TRANSCRIPT_BUDGET,
+  steps: readonly string[] = [],
 ): string {
   const done = history.filter((message) => message.status === "done")
   const earlier = done.at(-1)?.role === "user" ? done.slice(0, -1) : done
@@ -196,23 +229,33 @@ export function transcriptForCli(
 
   if (!first) return ""
 
-  const opening = transcriptLine(first)
-  const recent: string[] = []
-  let used = opening.length
+  const opening = cutTo(transcriptLine(first), CLI_HANDOFF_BUDGET.header)
+  const recent = newestThatFit(
+    rest.map((message) => transcriptLine(message)),
+    CLI_HANDOFF_BUDGET.recent,
+  )
+  const before = rest.slice(0, rest.length - recent.length)
+  const older = newestThatFit(
+    before.map((message) => transcriptLine(message, OLDER_MESSAGE_CHARS)),
+    CLI_HANDOFF_BUDGET.older,
+  )
+  const work = newestThatFit(steps, CLI_HANDOFF_BUDGET.steps)
+  const skipped = before.length - older.length
+  const cut = skipped > 0 || older.length > 0 || work.length < steps.length
 
-  for (const message of rest.toReversed()) {
-    const line = transcriptLine(message)
-
-    if (used + line.length > budget) break
-
-    recent.unshift(line)
-    used += line.length
-  }
-
-  const skipped = rest.length - recent.length
-  const gap = skipped > 0 ? [`[… ${skipped} earlier messages left out …]`] : []
-
-  return [opening, ...gap, ...recent].join("\n\n")
+  return [
+    opening,
+    ...(skipped > 0 ? [`[… ${skipped} earlier messages left out …]`] : []),
+    ...(older.length > 0 ? ["[Older messages, shortened:]", ...older] : []),
+    ...(older.length > 0 && recent.length > 0 ? ["[Latest messages:]"] : []),
+    ...recent,
+    ...(work.length > 0 ? [`[Tools used earlier in this chat:]\n${work.join("\n")}`] : []),
+    ...(cut
+      ? [
+          "[Parts of this chat were shortened or left out. Use history_read to read a message in full.]",
+        ]
+      : []),
+  ].join("\n\n")
 }
 
 /**

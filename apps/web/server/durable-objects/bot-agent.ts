@@ -26,6 +26,7 @@ import {
   memoryNotes,
   toolNotes,
   transcriptForCli,
+  workSteps,
   withChangedInstructions,
 } from "@kriyabot/chat/context"
 import { DESK_POST, parseDeskPost } from "@kriyabot/chat/desk-tools"
@@ -3271,7 +3272,10 @@ export class BotAgent extends Agent<Env> {
       model: bot.model,
       text: stale ? withChangedInstructions(persona, text) : text,
       persona,
-      transcript: transcriptForCli(history),
+      transcript: transcriptForCli(
+        history,
+        workSteps(threadToolEvents(this.ctx.storage, turn.threadId)),
+      ),
       mode: onRunner ? (profile.runnerAcpMode ?? profile.acpMode) : profile.acpMode,
       resumeCursor,
     }
