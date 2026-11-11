@@ -9,6 +9,7 @@
     "./delegation": "./src/delegation.ts",
     "./builtin-catalog": "./src/builtin-catalog.ts",
     "./builtin-tools": "./src/builtin-tools.ts",
+    "./memory-stage": "./src/memory-stage.ts",
     "./memory-store": "./src/memory-store.ts",
     "./memory-rules": "./src/memory-rules.ts",
     "./web-fetch": "./src/web-fetch.ts",

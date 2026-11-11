@@ -224,7 +224,7 @@ import {
   messageBotTool,
   USER_MEMORY_WRITE,
 } from "@kriyabot/tools/builtin-catalog"
-import { runBuiltin } from "@kriyabot/tools/builtin-tools"
+import { commitStagedMemory, runBuiltin } from "@kriyabot/tools/builtin-tools"
 import { DELEGATION_CHECK_MS, GAVE_UP_TEXT, isStuck, retryText } from "@kriyabot/tools/delegation"
 import { callFingerprint, isCycling, isRunaway } from "@kriyabot/tools/loop-guard"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
@@ -236,6 +236,7 @@ import {
   USER_AUTHOR,
 } from "@kriyabot/tools/memory-history"
 import { memoryForPrompt, redactSecrets } from "@kriyabot/tools/memory-rules"
+import { discardStaged } from "@kriyabot/tools/memory-stage"
 import {
   deleteMemory,
   isMemoryPath,
@@ -530,6 +531,9 @@ export class BotAgent extends Agent<Env> {
     }
 
     for (const record of interruptOpenTurns(this.ctx.storage, Date.now())) this.publish(record)
+
+    // Turns cut off by a restart never finished: their memory writes go too.
+    discardStaged(this.ctx.storage, null)
   }
 
   // ── Routines ──────────────────────────────────────────────────────────
@@ -3044,7 +3048,32 @@ export class BotAgent extends Agent<Env> {
       call.input,
       Date.now(),
       botAuthor({ botId: turn.botId, threadId: turn.threadId, turnId: turn.turnId }),
+      // Memory writes wait for the turn to finish (`settleMemory`).
+      turn.turnId,
     )
+  }
+
+  /**
+   * A turn's staged memory writes, settled as it ends: kept when it finished, dropped when it was
+   * stopped or failed, so memory never holds half of a run.
+   */
+  private settleMemory(threadId: number, turnId: number, finished: boolean): void {
+    const owner = parseBotAgentName(this.name)
+
+    if (!finished || !owner) {
+      discardStaged(this.ctx.storage, turnId)
+
+      return
+    }
+
+    const author = botAuthor({ botId: owner.botId, threadId, turnId })
+    const { skipped } = commitStagedMemory(this.ctx.storage, turnId, Date.now(), author)
+
+    if (skipped.length > 0) {
+      console.warn(
+        `Turn ${turnId}: ${skipped.join(", ")} changed meanwhile; its writes were dropped`,
+      )
+    }
   }
 
   /** Every tool call of a turn: log it, apply the rules (maybe asking first), run it, log the result. */
@@ -3511,6 +3540,9 @@ export class BotAgent extends Agent<Env> {
 
       this.append(threadId, turnId, { type: "error", message: userErrorText(failure) })
     } finally {
+      const stopped = this.running.get(turnId)?.stop.signal.aborted ?? false
+
+      this.settleMemory(threadId, turnId, outcome === "done" && !stopped)
       this.running.delete(turnId)
       endTurn(this.ctx.storage, turnId, outcome, Date.now())
 

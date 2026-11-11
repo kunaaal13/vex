@@ -184,6 +184,15 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   `CREATE TABLE background_pushes (at INTEGER NOT NULL)`,
   // A routine's run that was due while the bot was asleep: 'skip' it or 'run' it once on waking.
   `ALTER TABLE routines ADD COLUMN missed TEXT NOT NULL DEFAULT 'skip'`,
+  // A turn's memory writes until it ends: committed when it finishes, dropped when it does not.
+  `CREATE TABLE memory_staged (
+    turn_id INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    body TEXT NOT NULL,
+    base_rev INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (turn_id, path)
+  )`,
 ]
 
 export const ThreadRow = z.object({

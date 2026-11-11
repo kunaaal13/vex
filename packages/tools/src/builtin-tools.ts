@@ -11,6 +11,7 @@ import {
   redactSecrets,
   strikeEntry,
 } from "./memory-rules"
+import { stagedPaths, stageMemory, takeStaged, turnMemory } from "./memory-stage"
 import {
   isMemoryPath,
   listMemory,
@@ -68,8 +69,59 @@ const archivedNote = (count: number) =>
   count > 0 ? `; moved ${count} old entries to ${ARCHIVE_FILE}` : ""
 
 /**
+ * Commits a finished turn's staged memory writes (`memory-stage`), each through `saveMemory`. A
+ * file someone changed since the turn first wrote it is left as they made it. Returns the paths
+ * kept and skipped.
+ */
+export function commitStagedMemory(
+  storage: DurableObjectStorage,
+  turnId: number,
+  now: number,
+  author: MemoryAuthor,
+): { saved: string[]; skipped: string[] } {
+  const saved: string[] = []
+  const skipped: string[] = []
+
+  for (const file of takeStaged(storage, turnId)) {
+    if ((readMemory(storage, file.path)?.rev ?? 0) !== file.baseRev) {
+      skipped.push(file.path)
+      continue
+    }
+
+    saveMemory(storage, file.path, file.body, now, author)
+    saved.push(file.path)
+  }
+
+  return { saved, skipped }
+}
+
+/**
+ * Writes a memory file for a tool: staged for `stageTurn` (kept when the turn finishes), or saved
+ * at once without one. Returns the note the tool reports.
+ */
+function writeForTool(
+  storage: DurableObjectStorage,
+  stageTurn: number | null,
+  path: string,
+  content: string,
+  now: number,
+  author: MemoryAuthor,
+): string {
+  if (stageTurn !== null) {
+    stageMemory(storage, stageTurn, path, content, now)
+
+    return "kept when this turn finishes"
+  }
+
+  const saved = saveMemory(storage, path, content, now, author)
+
+  return `revision ${saved.rev}${archivedNote(saved.archived)}`
+}
+
+/**
  * Runs one built-in tool inside the BotAgent. Failures come back as `ok: false` text for the model.
- * `author` (the bot and its turn) goes into the memory history of any file the tool changes.
+ * `author` (the bot and its turn) goes into the memory history of any file the tool changes. With
+ * `stageTurn`, memory writes wait for that turn to finish (`commitStagedMemory`).
  */
 export async function runBuiltin(
   storage: DurableObjectStorage,
@@ -77,22 +129,26 @@ export async function runBuiltin(
   input: unknown,
   now: number,
   author: MemoryAuthor,
+  stageTurn: number | null = null,
 ): Promise<BuiltinOutcome> {
   switch (name) {
     case "memory_read": {
       const path = stringArg(input, "path")
 
       if (!path) {
-        const files = listMemory(storage)
+        const files = [...new Set([...listMemory(storage), ...stagedPaths(storage, stageTurn)])]
 
-        return { ok: true, output: files.length ? files.join("\n") : "No memory files yet." }
+        return {
+          ok: true,
+          output: files.length ? files.toSorted().join("\n") : "No memory files yet.",
+        }
       }
 
-      const file = isMemoryPath(path) ? readMemory(storage, path) : null
+      const body = isMemoryPath(path) ? turnMemory(storage, stageTurn, path) : null
 
-      return file
-        ? { ok: true, output: file.body }
-        : { ok: false, output: `No memory file ${path}` }
+      return body === null
+        ? { ok: false, output: `No memory file ${path}` }
+        : { ok: true, output: body }
     }
 
     case "memory_write": {
@@ -111,12 +167,9 @@ export async function runBuiltin(
         }
       }
 
-      const saved = saveMemory(storage, path, content, now, author)
+      const note = writeForTool(storage, stageTurn, path, content, now, author)
 
-      return {
-        ok: true,
-        output: `Saved ${path} (revision ${saved.rev})${archivedNote(saved.archived)}`,
-      }
+      return { ok: true, output: `Saved ${path} (${note})` }
     }
 
     case "memory_note": {
@@ -124,29 +177,23 @@ export async function runBuiltin(
 
       if (!isNonEmptyString(text?.trim())) return { ok: false, output: "text is required" }
 
-      const current = readMemory(storage, MEMORY_FILE)?.body.trimEnd() ?? ""
+      const current = turnMemory(storage, stageTurn, MEMORY_FILE)?.trimEnd() ?? ""
       const line = noteLine(text, now, stringArg(input, "until"))
+      const body = current ? `${current}\n${line}` : line
+      const note = writeForTool(storage, stageTurn, MEMORY_FILE, body, now, author)
 
-      const saved = saveMemory(
-        storage,
-        MEMORY_FILE,
-        current ? `${current}\n${line}` : line,
-        now,
-        author,
-      )
-
-      return { ok: true, output: `Noted in ${MEMORY_FILE}: ${line}${archivedNote(saved.archived)}` }
+      return { ok: true, output: `Noted in ${MEMORY_FILE}: ${line} (${note})` }
     }
 
     case "memory_forget": {
       const match = stringArg(input, "match") ?? ""
-      const current = readMemory(storage, MEMORY_FILE)?.body ?? ""
+      const current = turnMemory(storage, stageTurn, MEMORY_FILE) ?? ""
       const struck = strikeEntry(current, match, now)
 
       if (!struck.hit)
         return { ok: false, output: `No entry in ${MEMORY_FILE} contains "${match}"` }
 
-      saveMemory(storage, MEMORY_FILE, struck.body, now, author)
+      writeForTool(storage, stageTurn, MEMORY_FILE, struck.body, now, author)
 
       return { ok: true, output: `Struck through: ${struck.hit}` }
     }
