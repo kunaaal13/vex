@@ -100,7 +100,8 @@ function applyToTable(storage: DurableObjectStorage, change: MessageChange): voi
 
     case "close": {
       storage.sql.exec(
-        "UPDATE messages SET status = ?, last_seq = ? WHERE first_seq = ?",
+        "UPDATE messages SET text = text || ?, status = ?, last_seq = ? WHERE first_seq = ?",
+        change.delta ?? "",
         change.status,
         change.seq,
         change.firstSeq,

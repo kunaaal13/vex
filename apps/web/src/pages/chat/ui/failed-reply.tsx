@@ -1,0 +1,83 @@
+import type { FailedReply, UserErrorKind } from "@kriyabot/chat/user-errors"
+import { Link } from "@tanstack/react-router"
+import { CircleAlert, Copy, RotateCcw } from "lucide-react"
+
+import { Button } from "@/shared/ui/button"
+import { toast } from "@/shared/ui/toast"
+
+/** Where a kind's fix lives in Settings; kinds without one offer Try again. */
+const SETTINGS_FIX: Partial<
+  Record<
+    UserErrorKind,
+    { to: "/settings/engines" | "/settings/api-keys" | "/settings/runners"; label: string }
+  >
+> = {
+  signin: { to: "/settings/engines", label: "Sign in again" },
+  key: { to: "/settings/api-keys", label: "Open API keys" },
+  runner: { to: "/settings/runners", label: "Open runners" },
+}
+
+/** Kinds where sending the same message again is the fix. */
+const RETRY_KINDS = new Set<UserErrorKind>(["network", "rate", "unknown"])
+
+/**
+ * Why a reply failed and the one thing to do: a Settings link or Try again (the last message back
+ * in the composer), plus the reference to copy. Older failures without a reference show a badge.
+ */
+export function FailedReplyNote({
+  failure,
+  onRetry,
+}: {
+  failure: FailedReply
+  onRetry: () => void
+}) {
+  if (!failure.message) {
+    return (
+      <p className="mt-2 flex items-center gap-1.5 text-xs text-destructive">
+        <CircleAlert className="size-3.5" aria-hidden="true" /> Reply failed
+      </p>
+    )
+  }
+
+  const fix = SETTINGS_FIX[failure.kind]
+
+  return (
+    <div
+      role="alert"
+      className="mt-2 grid gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2"
+    >
+      <p className="flex gap-2 text-sm">
+        <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+        {failure.message}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        {fix ? (
+          <Button size="sm" variant="outline" render={<Link to={fix.to} />}>
+            {fix.label}
+          </Button>
+        ) : null}
+        {RETRY_KINDS.has(failure.kind) ? (
+          <Button size="sm" variant="outline" onClick={onRetry}>
+            <RotateCcw aria-hidden="true" /> Try again
+          </Button>
+        ) : null}
+        {failure.ref ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-muted-foreground"
+            onClick={() => {
+              void navigator.clipboard.writeText(failure.ref).then(
+                () => toast.success("Reference copied"),
+                () => toast.error("Could not copy"),
+              )
+            }}
+          >
+            <Copy aria-hidden="true" />
+            <code className="text-2xs">{failure.ref}</code>
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  )
+}

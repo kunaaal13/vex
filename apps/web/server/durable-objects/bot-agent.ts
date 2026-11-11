@@ -69,6 +69,7 @@ import type { ChatMessage } from "@kriyabot/chat/messages"
 import { compactRecords, forBrowser, WINDOW_MESSAGES } from "@kriyabot/chat/replay"
 import { tagHint } from "@kriyabot/chat/tags"
 import { toolDetailText } from "@kriyabot/chat/tool-calls"
+import { classifyUserError, userErrorText } from "@kriyabot/chat/user-errors"
 import { checkTurnPrompt } from "@kriyabot/commitments/checks"
 import {
   COMMITMENT_REPORT,
@@ -79,12 +80,7 @@ import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
 import type { RoutineRow } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import type { AcpBridge } from "@kriyabot/engines/acp-client"
-import {
-  EFFECT_OF_KIND,
-  isAuthFailure,
-  isGatewayToolCall,
-  type PermissionAsk,
-} from "@kriyabot/engines/acp-events"
+import { EFFECT_OF_KIND, isGatewayToolCall, type PermissionAsk } from "@kriyabot/engines/acp-events"
 import { GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
 import { TURN_ATTACHMENTS } from "@kriyabot/engines/attachment-parts"
 import { ENGINES, type EngineProfile, engineById } from "@kriyabot/engines/catalog"
@@ -3296,6 +3292,7 @@ export class BotAgent extends Agent<Env> {
   ): Promise<void> {
     let outcome: "done" | "error" = "error"
     let engineLabel = "This engine"
+    let subscription = false
 
     try {
       const owner = parseBotAgentName(this.name)
@@ -3323,6 +3320,7 @@ export class BotAgent extends Agent<Env> {
       if (!bot || !profile) throw new Error("This bot or its engine no longer exists")
 
       engineLabel = profile.label.split(" (")[0] ?? profile.label
+      subscription = profile.kind === "cli"
       const karta = bot.kind === "karta"
 
       // Karta's people tools are for the instance's owner and admins only.
@@ -3489,11 +3487,9 @@ export class BotAgent extends Agent<Env> {
         return
       }
 
-      const message = isAuthFailure(raw)
-        ? "Your Codex login has expired. Sign in again in Settings → Subscription engines."
-        : raw
+      const failure = classifyUserError(raw, { label: engineLabel, subscription })
 
-      this.append(threadId, turnId, { type: "error", message })
+      this.append(threadId, turnId, { type: "error", message: userErrorText(failure) })
     } finally {
       this.running.delete(turnId)
       endTurn(this.ctx.storage, turnId, outcome, Date.now())

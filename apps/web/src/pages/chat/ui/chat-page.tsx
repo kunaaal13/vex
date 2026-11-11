@@ -5,6 +5,7 @@ import type { PlanView } from "@kriyabot/chat/plans"
 import { SAVE_AS_SKILL_PROMPT, skillOfferTurn } from "@kriyabot/chat/skill-offer"
 import type { ToolCallView } from "@kriyabot/chat/tool-calls"
 import type { TurnTime } from "@kriyabot/chat/turn-times"
+import { readUserError } from "@kriyabot/chat/user-errors"
 import { withoutCliNotices } from "@kriyabot/engines/acp-events"
 import { engineById } from "@kriyabot/engines/catalog"
 import type { AnswerInput, ThreadSummary } from "@kriyabot/protocol/bot-socket"
@@ -17,7 +18,16 @@ import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
 import { ArrowUpRight, MessageSquareText, Settings2 } from "lucide-react"
-import { type FormEvent, memo, type ReactNode, useEffect, useMemo, useState } from "react"
+import {
+  type FormEvent,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 
 import { updateCachedBot } from "@/entities/bot"
 import {
@@ -44,7 +54,6 @@ import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
 import { parseModelName } from "@/shared/lib/parse-model-name"
-import { Badge } from "@/shared/ui/badge"
 import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"
 import { EngineLogo } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
@@ -57,6 +66,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ContextRing } from "./context-ring"
+import { FailedReplyNote } from "./failed-reply"
 import { QueuePanel } from "./queue-panel"
 import { QuoteSelection } from "./quote-selection"
 import { ChatSwitcher, NewChatButton } from "./thread-list"
@@ -188,7 +198,15 @@ const UserMessage = memo(function UserMessage({ message }: { message: ChatMessag
 })
 
 /** Memoized like `UserMessage`; only the streaming reply re-renders per delta. */
-const BotMessage = memo(function BotMessage({ message, bot }: { message: ChatMessage; bot: Bot }) {
+const BotMessage = memo(function BotMessage({
+  message,
+  bot,
+  onRetry,
+}: {
+  message: ChatMessage
+  bot: Bot
+  onRetry: () => void
+}) {
   // A check-in that found nothing worth saying: a quiet line, not a reply.
   if (message.status === "done" && isQuietReply(message.text)) {
     return (
@@ -196,19 +214,23 @@ const BotMessage = memo(function BotMessage({ message, bot }: { message: ChatMes
     )
   }
 
+  const failure = message.status === "error" ? readUserError(message.text) : null
+
   return (
     <div className={cn("flex gap-3", message.status !== "streaming" && SETTLED)}>
       <BotAvatar avatar={bot.avatar} size={28} />
       <div className="min-w-0 flex-1 pt-1">
-        <Markdown
-          text={withoutCliNotices(message.text)}
-          streaming={message.status === "streaming"}
-        />
-        {message.status === "error" ? (
-          <Badge variant="destructive" className="mt-2">
-            Reply failed
-          </Badge>
-        ) : null}
+        {failure ? (
+          <>
+            {failure.reply ? <Markdown text={withoutCliNotices(failure.reply)} /> : null}
+            <FailedReplyNote failure={failure} onRetry={onRetry} />
+          </>
+        ) : (
+          <Markdown
+            text={withoutCliNotices(message.text)}
+            streaming={message.status === "streaming"}
+          />
+        )}
       </div>
     </div>
   )
@@ -278,6 +300,7 @@ const Timeline = memo(function Timeline({
   answer,
   stop,
   onSaveSkill,
+  onRetry,
 }: {
   bot: Bot
   threadId: number
@@ -292,6 +315,8 @@ const Timeline = memo(function Timeline({
   stop: () => Promise<void>
   /** Asks the bot to keep its last multi-step run as a skill. */
   onSaveSkill: () => void
+  /** Puts the last message back in the composer, after a failed reply. */
+  onRetry: () => void
 }) {
   const liveView = useLiveView(bot.id)
 
@@ -306,7 +331,7 @@ const Timeline = memo(function Timeline({
         message.role === "user" ? (
           <UserMessage key={`m${message.firstSeq}`} message={message} />
         ) : (
-          <BotMessage key={`m${message.firstSeq}`} message={message} bot={bot} />
+          <BotMessage key={`m${message.firstSeq}`} message={message} bot={bot} onRetry={onRetry} />
         ),
     })),
     ...toolCalls.map((call) => ({
@@ -573,6 +598,18 @@ function Conversation({
     mutationFn: async () => send(SAVE_AS_SKILL_PROMPT),
     errorMessage: "Could not ask the bot to save a skill",
   })
+  // Stable for the memoized rows: reads the newest messages through a ref, not a closure.
+  const latestMessages = useRef(messages)
+
+  useEffect(() => {
+    latestMessages.current = messages
+  }, [messages])
+
+  const retryLast = useCallback(() => {
+    const last = latestMessages.current.findLast((message) => message.role === "user")
+
+    if (last) setDraft(last.text)
+  }, [setDraft])
   const { scroller, content, atEnd, jump } = useStickToBottom(messages.length > 0)
   // Older pages arrive as whole turns, so the first message moves whenever earlier ones load.
   const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.firstSeq)
@@ -724,6 +761,7 @@ function Conversation({
                   answer={answer}
                   stop={stop}
                   onSaveSkill={() => saveSkill.mutate()}
+                  onRetry={retryLast}
                 />
                 {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
               </div>

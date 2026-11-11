@@ -520,6 +520,8 @@ All approvals share one **card** type, whatever produced them:
 - Codex approval requests;
 - `decide()` returning ask.
 
+**Failed replies** (`@kriyabot/chat/user-errors`): the BotAgent classifies a turn's failure (`classifyUserError`: sign-in, API key, runner, network, rate, context, unknown) and writes the words and a reference (`signin/http-401`) as the `error` event's message; stack traces, paths and long ids never reach it. A reply cut short keeps its text and the failure follows it (the `close` change carries a `delta`). The chat reads it back (`readUserError`) and shows one next step for the kind (a Settings link, or Try again, which puts the last message back in the composer) and a copy button for the reference.
+
 ```
 source ─► append approval(ref: cardId) → cards row (open, expires_at +24h)
        ─► broadcast + Web Push

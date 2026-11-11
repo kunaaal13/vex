@@ -20,7 +20,8 @@
     "./desk-store": "./src/desk-store.ts",
     "./desk-tools": "./src/desk-tools.ts",
     "./history-search": "./src/history-search.ts",
-    "./skill-offer": "./src/skill-offer.ts"
+    "./skill-offer": "./src/skill-offer.ts",
+    "./user-errors": "./src/user-errors.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit",

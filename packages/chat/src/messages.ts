@@ -20,7 +20,14 @@ export interface ChatMessage {
 export type MessageChange =
   | { kind: "open"; message: ChatMessage }
   | { kind: "append"; firstSeq: number; delta: string; seq: number }
-  | { kind: "close"; firstSeq: number; status: "done" | "error"; seq: number }
+  | {
+      kind: "close"
+      firstSeq: number
+      status: "done" | "error"
+      seq: number
+      /** Text added as it closes: a failure's message after what the reply already said. */
+      delta?: string
+    }
   | { kind: "none" }
 
 /**
@@ -72,8 +79,15 @@ export function messageChangeFor(
     }
 
     case "error": {
+      // A reply cut short keeps what it said; the failure follows as its last paragraphs.
       return open
-        ? { kind: "close", firstSeq: open.firstSeq, status: "error", seq }
+        ? {
+            kind: "close",
+            firstSeq: open.firstSeq,
+            status: "error",
+            seq,
+            delta: `\n\n${event.message}`,
+          }
         : opened("assistant", event.message, "error")
     }
 
@@ -120,7 +134,12 @@ export function applyMessageChange(
     })
   }
 
-  return messages.with(index, { ...message, status: change.status, lastSeq: change.seq })
+  return messages.with(index, {
+    ...message,
+    text: message.text + (change.delta ?? ""),
+    status: change.status,
+    lastSeq: change.seq,
+  })
 }
 
 /** Folds one event into the projection. Replaying a thread's events from seq 1 rebuilds its messages exactly. */
