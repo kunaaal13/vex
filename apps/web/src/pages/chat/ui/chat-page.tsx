@@ -2,6 +2,7 @@ import { attachmentSupport } from "@kriyabot/attachments/support"
 import type { ApprovalCard } from "@kriyabot/chat/cards"
 import type { ChatMessage } from "@kriyabot/chat/messages"
 import type { PlanView } from "@kriyabot/chat/plans"
+import { SAVE_AS_SKILL_PROMPT, skillOfferTurn } from "@kriyabot/chat/skill-offer"
 import type { ToolCallView } from "@kriyabot/chat/tool-calls"
 import type { TurnTime } from "@kriyabot/chat/turn-times"
 import { withoutCliNotices } from "@kriyabot/engines/acp-events"
@@ -22,6 +23,7 @@ import { updateCachedBot } from "@/entities/bot"
 import {
   ApprovalCardView,
   PlanCard,
+  SkillOffer,
   ThinkingBubble,
   ToolChip,
   type ToolDetailLoader,
@@ -275,6 +277,7 @@ const Timeline = memo(function Timeline({
   toolDetail,
   answer,
   stop,
+  onSaveSkill,
 }: {
   bot: Bot
   threadId: number
@@ -287,8 +290,12 @@ const Timeline = memo(function Timeline({
   toolDetail: ToolDetailLoader
   answer: (input: AnswerInput) => Promise<void>
   stop: () => Promise<void>
+  /** Asks the bot to keep its last multi-step run as a skill. */
+  onSaveSkill: () => void
 }) {
   const liveView = useLiveView(bot.id)
+
+  const offerTurn = skillOfferTurn(turnTimes, toolCalls)
 
   // Keys 1–4 answer the oldest open card only, so one press never answers two.
   const firstOpenCard = cards.find((card) => card.state === "open")
@@ -333,6 +340,12 @@ const Timeline = memo(function Timeline({
       seq: time.lastSeq + 0.4,
       node: <TurnTimer key={`w${time.turnId}`} time={time} />,
     })),
+    ...turnTimes
+      .filter((time) => time.turnId === offerTurn)
+      .map((time) => ({
+        seq: time.lastSeq + 0.45,
+        node: <SkillOffer key={`k${time.turnId}`} busy={busy} onSave={onSaveSkill} />,
+      })),
     ...plans.map((plan) => ({
       seq: plan.firstSeq,
       node: <PlanCard key={`p${plan.turnId}`} plan={plan} />,
@@ -556,6 +569,10 @@ function Conversation({
     accept: support.accept,
   })
   const { files, draft, setDraft } = composer
+  const saveSkill = useActionMutation({
+    mutationFn: async () => send(SAVE_AS_SKILL_PROMPT),
+    errorMessage: "Could not ask the bot to save a skill",
+  })
   const { scroller, content, atEnd, jump } = useStickToBottom(messages.length > 0)
   // Older pages arrive as whole turns, so the first message moves whenever earlier ones load.
   const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.firstSeq)
@@ -706,6 +723,7 @@ function Conversation({
                   toolDetail={toolDetail}
                   answer={answer}
                   stop={stop}
+                  onSaveSkill={() => saveSkill.mutate()}
                 />
                 {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
               </div>

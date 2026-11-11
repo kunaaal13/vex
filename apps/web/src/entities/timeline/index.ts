@@ -1,6 +1,7 @@
 export {
   ApprovalCardView,
   PlanCard,
+  SkillOffer,
   ThinkingBubble,
   ToolChip,
   type ToolDetailLoader,

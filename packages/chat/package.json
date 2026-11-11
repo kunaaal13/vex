@@ -19,7 +19,8 @@
     "./desk": "./src/desk.ts",
     "./desk-store": "./src/desk-store.ts",
     "./desk-tools": "./src/desk-tools.ts",
-    "./history-search": "./src/history-search.ts"
+    "./history-search": "./src/history-search.ts",
+    "./skill-offer": "./src/skill-offer.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit",

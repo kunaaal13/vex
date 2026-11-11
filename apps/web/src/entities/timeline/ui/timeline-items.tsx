@@ -16,6 +16,7 @@ import {
   ListChecks,
   Loader2,
   ShieldQuestion,
+  Sparkles,
   Wrench,
   X,
 } from "lucide-react"
@@ -390,6 +391,27 @@ export function TurnTimer({ time }: { time: TurnTime }) {
         ? `Stopped after ${formatDuration(time.endedAt - time.startedAt)}`
         : null}
     </p>
+  )
+}
+
+/**
+ * Under a finished multi-step turn: offers to keep what the bot did as a skill. The bot drafts it
+ * with `skill_save`, which still asks before saving.
+ */
+export function SkillOffer({ busy, onSave }: { busy: boolean; onSave: () => void }) {
+  return (
+    <div className={cn(INDENT, "-mt-1")}>
+      <Button
+        variant="ghost"
+        size="xs"
+        className="gap-1.5 text-muted-foreground hover:text-foreground"
+        disabled={busy}
+        onClick={onSave}
+      >
+        <Sparkles aria-hidden="true" />
+        Save this as a skill
+      </Button>
+    </div>
   )
 }
 
