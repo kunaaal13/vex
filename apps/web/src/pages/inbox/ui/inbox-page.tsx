@@ -1,9 +1,10 @@
 import { cardNeedsUser, isShowing } from "@kriyabot/chat/desk"
-import { groupInbox } from "@kriyabot/chat/inbox"
+import { groupInbox, needsYou } from "@kriyabot/chat/inbox"
 import { snoozePresets } from "@kriyabot/chat/inbox-lifecycle"
+import type { DeskCard } from "@kriyabot/protocol/desk"
 import type { InboxAction, InboxEntry, InboxKind } from "@kriyabot/protocol/inbox"
 import { useQuery } from "@tanstack/react-query"
-import { getRouteApi, Link } from "@tanstack/react-router"
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
 import {
   AlarmClock,
@@ -20,12 +21,16 @@ import {
   ShieldQuestion,
   TriangleAlert,
 } from "lucide-react"
+import { useRef } from "react"
 
 import { needsUser, useCommitments } from "@/entities/commitment"
 import { KartaWelcome } from "@/features/ask-karta"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
+import { useFocusWithin } from "@/shared/hooks/use-focus-within"
+import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { useNow } from "@/shared/hooks/use-now"
+import { ROVING_ITEM, useRovingFocus } from "@/shared/hooks/use-roving-focus"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import {
@@ -35,12 +40,16 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
+import { Kbd } from "@/shared/ui/kbd"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 
+import { ago } from "../model/ago"
 import { wakeTime } from "../model/inbox-actions"
+import { plainText } from "../model/plain-text"
+import { useDeskActions } from "../model/use-desk-actions"
 import { useInboxActions } from "../model/use-inbox-actions"
 import { Commitments } from "./commitments/commitments"
-import { DeskCards } from "./desk/desk-cards"
+import { DeskNote, DeskTask } from "./desk/desk-cards"
 
 const inboxRoute = getRouteApi("/_authed/inbox")
 
@@ -77,110 +86,147 @@ const FILTER_LABEL: Record<Filter, string> = {
 
 const isFilter = (value: string): value is Filter => FILTERS.some((filter) => filter === value)
 
-/** "now", "4m", "3h", "2d": how long ago, short enough for a row. */
-function ago(at: number, now: number): string {
-  const minutes = Math.max(0, Math.round((now - at) / 60_000))
-
-  if (minutes < 1) return "now"
-
-  if (minutes < 60) return `${minutes}m`
-
-  if (minutes < 24 * 60) return `${Math.round(minutes / 60)}h`
-
-  return `${Math.round(minutes / (24 * 60))}d`
-}
-
 /** Everything across the user's bots that needs them, is running, or finished while they were away. */
 export function InboxPage() {
   const { userId } = useHubActions()
   const inbox = useQuery(hubQueries.inbox(userId))
   const desk = useQuery(hubQueries.desk(userId))
+  const bots = useQuery(hubQueries.bots(userId))
   const commitments = useCommitments()
   const { filter } = inboxRoute.useSearch()
   const navigate = inboxRoute.useNavigate()
+  const goTo = useNavigate()
   const now = useNow(60_000)
   const update = useInboxActions()
+  const deskActions = useDeskActions()
+  const listRef = useRef<HTMLDivElement>(null)
 
   const items = inbox.data ?? []
+  const cards = (desk.data ?? []).filter((card) => isShowing(card, now))
+  const tasks = cards.filter((card) => cardNeedsUser(card, now))
+  const notes = cards.filter((card) => card.actions.length === 0)
   const shown = items.filter((item) => FILTER_KINDS[filter].includes(item.kind))
-  const sections = groupInbox(shown)
+  const asks = shown.filter((item) => needsYou(item.kind))
+  const sections = groupInbox(shown.filter((item) => !needsYou(item.kind) || item.pinned))
+  const showDesk = filter === "all" || filter === "needs"
+  const botOf = (botId: number) => bots.data?.find((bot) => bot.id === botId)
   const count = (which: Filter) => {
     const open = (commitments.data ?? []).filter((item) => item.status === "open")
-
-    const cards = desk.data ?? []
 
     if (which === "commitments") return open.length
 
     const chats = items.filter((item) => FILTER_KINDS[which].includes(item.kind)).length
 
-    if (which === "all") {
-      return chats + open.length + cards.filter((card) => isShowing(card, now)).length
-    }
+    if (which === "all") return chats + open.length + cards.length
 
-    if (which === "needs") {
-      const asks = cards.filter((card) => cardNeedsUser(card, now)).length
-
-      return chats + open.filter(needsUser).length + asks
-    }
+    if (which === "needs") return chats + open.filter(needsUser).length + tasks.length
 
     return chats
   }
+  const needCount = count("needs")
+  const working = items.filter((item) => item.kind === "working").length
+  const replies = items.filter((item) => item.kind === "unread" || item.kind === "failed").length
   const pending = (item: InboxEntry) =>
     update.isPending &&
     update.variables.entry.botId === item.botId &&
     update.variables.entry.threadId === item.threadId
+  const asksShown = showDesk ? tasks.length + asks.length : asks.length
+  const nothing = filter !== "commitments" && count(filter) === 0
+
+  useRovingFocus(listRef)
 
   function setFilter(next: Filter) {
     void navigate({ search: (previous) => ({ ...previous, filter: next }) })
   }
 
+  function openChat(card: DeskCard) {
+    void goTo({
+      to: "/bots/$botId",
+      params: { botId: card.botId },
+      search: { thread: card.threadId },
+    })
+  }
+
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto grid w-full max-w-3xl gap-5 p-4 sm:p-8">
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="flex items-center gap-2 font-display text-[22px] leading-tight font-semibold tracking-[-0.02em]">
-            Inbox
-            {count("needs") > 0 ? (
-              <span className="rounded-full bg-warning/15 px-2 py-0.5 text-2xs font-medium text-warning tabular-nums">
-                {count("needs")} need you
-              </span>
-            ) : null}
-          </h1>
-          <SegmentedControl
-            aria-label="Show"
-            value={filter}
-            onValueChange={(next) => isFilter(next) && setFilter(next)}
-          >
-            {FILTERS.map((option) => (
-              <SegmentedControlItem key={option} value={option}>
-                {FILTER_LABEL[option]}
-                <span className="text-muted-foreground tabular-nums">{count(option)}</span>
-              </SegmentedControlItem>
-            ))}
-          </SegmentedControl>
+      <div ref={listRef} className="mx-auto grid w-full max-w-3xl gap-6 p-4 sm:p-8">
+        <header className="grid gap-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="grid gap-1">
+              <h1 className="font-display text-[26px] leading-tight font-semibold tracking-[-0.02em]">
+                Inbox
+              </h1>
+              <Summary needs={needCount} working={working} replies={replies} />
+            </div>
+            <SegmentedControl
+              aria-label="Show"
+              value={filter}
+              onValueChange={(next) => isFilter(next) && setFilter(next)}
+            >
+              {FILTERS.map((option) => (
+                <SegmentedControlItem key={option} value={option}>
+                  {FILTER_LABEL[option]}
+                  {count(option) > 0 ? (
+                    <span className="text-muted-foreground tabular-nums">{count(option)}</span>
+                  ) : null}
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+          </div>
         </header>
         <KartaWelcome />
-        {filter === "all" || filter === "needs" ? (
-          <DeskCards now={now} needsOnly={filter === "needs"} />
+        {asksShown > 0 ? (
+          <section className="grid gap-2.5" aria-label="Needs you">
+            <SectionTitle tone="warning" count={asksShown}>
+              Needs you
+            </SectionTitle>
+            {showDesk
+              ? tasks.map((card) => (
+                  <DeskTask
+                    key={card.id}
+                    card={card}
+                    bot={botOf(card.botId)}
+                    now={now}
+                    desk={deskActions}
+                    onOpenChat={() => openChat(card)}
+                  />
+                ))
+              : null}
+            {asks.length > 0 ? (
+              <ul className="grid gap-px rounded-2xl border border-warning/20 bg-card/40 p-1">
+                {asks.map((item) => (
+                  <InboxRow
+                    key={`${item.kind}:${item.botId}:${item.threadId}:${item.at}`}
+                    item={item}
+                    now={now}
+                    busy={pending(item)}
+                    onAction={(action) => update.mutate({ entry: item, action })}
+                  />
+                ))}
+              </ul>
+            ) : null}
+          </section>
         ) : null}
-        {filter === "all" || filter === "commitments" || filter === "needs" ? (
-          <Commitments view={filter} />
-        ) : null}
-        {filter !== "commitments" && count(filter) === 0 ? (
-          <div className="grid place-items-center gap-2 rounded-xl border border-dashed border-border px-4 py-16 text-center">
-            <Inbox className="size-5 text-muted-foreground" aria-hidden="true" />
-            <p className="text-md font-medium">All clear</p>
-            <p className="text-md text-muted-foreground">
-              Nothing needs you, and no replies are waiting.
-            </p>
-          </div>
+        {filter === "all" && notes.length > 0 ? (
+          <section className="grid gap-1" aria-label="From your bots">
+            <SectionTitle count={notes.length}>From your bots</SectionTitle>
+            <div className="grid gap-px">
+              {notes.map((card) => (
+                <DeskNote
+                  key={card.id}
+                  card={card}
+                  bot={botOf(card.botId)}
+                  now={now}
+                  desk={deskActions}
+                  onOpenChat={() => openChat(card)}
+                />
+              ))}
+            </div>
+          </section>
         ) : null}
         {sections.map((section) => (
           <section key={section.title} className="grid gap-1" aria-label={section.title}>
-            <h2 className="flex items-center gap-1.5 px-2 text-xs text-muted-foreground">
-              {section.title}
-              <span className="tabular-nums opacity-70">{section.items.length}</span>
-            </h2>
+            <SectionTitle count={section.items.length}>{section.title}</SectionTitle>
             <ul className="grid gap-px">
               {section.items.map((item) => (
                 <InboxRow
@@ -194,8 +240,102 @@ export function InboxPage() {
             </ul>
           </section>
         ))}
+        {filter === "all" || filter === "commitments" || filter === "needs" ? (
+          <Commitments view={filter} />
+        ) : null}
+        {nothing ? <AllClear /> : null}
+        <KeyLegend />
       </div>
     </main>
+  )
+}
+
+/** One sentence under the title: what waits, what runs, what is new; or that all is quiet. */
+function Summary({ needs, working, replies }: { needs: number; working: number; replies: number }) {
+  const parts = [
+    needs > 0 ? { text: `${needs} need${needs === 1 ? "s" : ""} you`, tone: "text-warning" } : null,
+    working > 0 ? { text: `${working} working`, tone: "text-success" } : null,
+    replies > 0 ? { text: `${replies} new`, tone: "text-info" } : null,
+  ].filter((part) => part !== null)
+
+  if (parts.length === 0) {
+    return <p className="text-sm text-muted-foreground">You're all caught up.</p>
+  }
+
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+      {parts.map((part, index) => (
+        <span key={part.text} className="flex items-center gap-2">
+          {index > 0 ? <span aria-hidden="true">·</span> : null}
+          <span className={cn("font-medium", part.tone)}>{part.text}</span>
+        </span>
+      ))}
+    </p>
+  )
+}
+
+/** A section's small heading with its count; `warning` marks what waits on the user. */
+function SectionTitle({
+  children,
+  count,
+  tone,
+}: {
+  children: string
+  count: number
+  tone?: "warning"
+}) {
+  return (
+    <h2
+      className={cn(
+        "flex items-center gap-2 px-2 text-xs font-medium",
+        tone === "warning" ? "text-warning" : "text-muted-foreground",
+      )}
+    >
+      {tone === "warning" ? (
+        <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />
+      ) : null}
+      {children}
+      <span className="font-normal tabular-nums opacity-70">{count}</span>
+    </h2>
+  )
+}
+
+/** Nothing anywhere: a calm empty state. */
+function AllClear() {
+  return (
+    <div className="grid place-items-center gap-2 rounded-2xl border border-dashed border-border px-4 py-16 text-center">
+      <span className="grid size-10 place-items-center rounded-full bg-success/10">
+        <Inbox className="size-5 text-success" aria-hidden="true" />
+      </span>
+      <p className="text-md font-medium">All clear</p>
+      <p className="max-w-xs text-sm text-muted-foreground">
+        Nothing needs you and no replies are waiting. Your bots will put things here as they find
+        them.
+      </p>
+    </div>
+  )
+}
+
+/** The page's keys, for desktop. */
+function KeyLegend() {
+  const keys: readonly [string, string][] = [
+    ["J", "next"],
+    ["K", "previous"],
+    ["A", "do it"],
+    ["S", "snooze"],
+    ["X", "dismiss"],
+    ["E", "done"],
+  ]
+
+  return (
+    <p className="hidden flex-wrap items-center justify-center gap-x-4 gap-y-1 pt-2 text-2xs text-muted-foreground sm:flex">
+      {keys.map(([key, label]) => (
+        <span key={key} className="flex items-center gap-1">
+          <Kbd className="h-4 min-w-4 text-2xs">{key}</Kbd>
+          {label}
+        </span>
+      ))}
+    </p>
   )
 }
 
@@ -213,14 +353,27 @@ function InboxRow({
   const { userId } = useHubActions()
   const bots = useQuery(hubQueries.bots(userId))
 
+  const ref = useRef<HTMLLIElement>(null)
+  const active = useFocusWithin(ref)
+
   const bot = bots.data?.find((candidate) => candidate.id === item.botId)
   const kind = KIND[item.kind]
   const Icon = kind.icon
   const unread = item.kind === "unread"
+  const later = snoozePresets(new Date(now))[0]?.until
+
+  useHotkey("e", () => onAction({ type: "done" }), { enabled: active && !busy })
+  useHotkey("p", () => onAction({ type: item.pinned ? "unpin" : "pin" }), {
+    enabled: active && !busy,
+  })
+  useHotkey("s", () => later && onAction({ type: "snooze", until: later }), {
+    enabled: active && !busy,
+  })
 
   return (
-    <li className="group/row relative">
+    <li ref={ref} className="group/row relative">
       <Link
+        {...{ [ROVING_ITEM]: "" }}
         to="/bots/$botId"
         params={{ botId: item.botId }}
         search={{ thread: item.threadId }}
@@ -249,7 +402,8 @@ function InboxRow({
             <span className="sr-only">{kind.label}</span>
           </span>
           <span className="truncate text-xs text-muted-foreground">
-            <span className="text-foreground/80">{bot?.name ?? "A bot"}</span> · {item.text}
+            <span className="text-foreground/80">{bot?.name ?? "A bot"}</span> ·{" "}
+            {plainText(item.text)}
           </span>
         </span>
         <span className="flex shrink-0 items-center gap-2 transition-opacity group-focus-within/row:opacity-0 group-hover/row:opacity-0 pointer-coarse:opacity-0">

@@ -1,14 +1,14 @@
-import { cardNeedsUser, isShowing } from "@kriyabot/chat/desk"
 import { snoozePresets } from "@kriyabot/chat/inbox-lifecycle"
 import type { DeskAction, DeskCard } from "@kriyabot/protocol/desk"
-import { useQuery } from "@tanstack/react-query"
-import { Link, useNavigate } from "@tanstack/react-router"
+import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
-import { AlarmClock, MessageSquareText, X } from "lucide-react"
+import { AlarmClock, ChevronDown, CornerDownRight, MessageSquareText, X } from "lucide-react"
+import { type ReactNode, useRef, useState } from "react"
 
-import { useHubActions } from "@/shared/api/hub"
-import { hubQueries } from "@/shared/api/hub-queries"
-import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useFocusWithin } from "@/shared/hooks/use-focus-within"
+import { useHotkey } from "@/shared/hooks/use-hotkey"
+import { ROVING_ITEM } from "@/shared/hooks/use-roving-focus"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import {
@@ -18,199 +18,410 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
+import { Kbd } from "@/shared/ui/kbd"
 import { SiteFavicon } from "@/shared/ui/link-chip"
 import { Markdown } from "@/shared/ui/markdown"
 
+import { ago } from "../../model/ago"
 import { wakeTime } from "../../model/inbox-actions"
+import type { useDeskActions } from "../../model/use-desk-actions"
+
+type DeskActions = ReturnType<typeof useDeskActions>
+
+/** Drafts longer than this many lines (or characters) start folded, with "Show all". */
+const DRAFT_LINES = 4
+
+const DRAFT_CHARS = 280
+
+/** Keys a focused card answers to: `a` (main action), `s` (snooze), `x` (dismiss), `o` (chat). */
+function useCardKeys(
+  active: boolean,
+  keys: { act?: () => void; snooze: () => void; dismiss: () => void; open: () => void },
+) {
+  useHotkey("a", () => keys.act?.(), { enabled: active && Boolean(keys.act) })
+  useHotkey("s", keys.snooze, { enabled: active })
+  useHotkey("x", keys.dismiss, { enabled: active })
+  useHotkey("o", keys.open, { enabled: active })
+}
 
 /**
- * The Desk inside Inbox: findings bots posted with `desk_post`, newest first. `needsOnly` keeps
- * the cards that offer actions (the Needs you filter).
+ * A card that offers to do something: who and why, what the bot found, the draft it will send,
+ * and its actions. Long drafts start folded to a few lines; "Show all" reads the rest.
  */
-export function DeskCards({ now, needsOnly }: { now: number; needsOnly: boolean }) {
-  const { userId } = useHubActions()
-  const desk = useQuery(hubQueries.desk(userId))
+export function DeskTask({
+  card,
+  bot,
+  now,
+  desk,
+  onOpenChat,
+}: {
+  card: DeskCard
+  bot: Bot | undefined
+  now: number
+  desk: DeskActions
+  onOpenChat: () => void
+}) {
+  const ref = useRef<HTMLElement>(null)
+  const active = useFocusWithin(ref)
 
-  const cards = (desk.data ?? []).filter((card) =>
-    needsOnly ? cardNeedsUser(card, now) : isShowing(card, now),
-  )
+  const [primary, ...others] = card.actions
+  const drafts = card.actions.filter((action) => action.preview)
+  const busy = desk.act.isPending || desk.update.isPending
+  const snoozeUntil = snoozePresets(new Date(now))[0]?.until ?? now + 3 * 60 * 60_000
 
-  if (cards.length === 0) return null
+  const run = (action: DeskAction) => desk.act.mutate({ card, action })
+  const snooze = (until: number) => desk.update.mutate({ type: "snooze", cardId: card.id, until })
+  const dismiss = () => desk.update.mutate({ type: "dismiss", cardId: card.id })
+
+  useCardKeys(active, {
+    ...(primary ? { act: () => run(primary) } : {}),
+    snooze: () => snooze(snoozeUntil),
+    dismiss,
+    open: onOpenChat,
+  })
 
   return (
-    <section className="grid gap-2" aria-label="From your bots">
-      <h2 className="flex items-center gap-1.5 px-2 text-xs text-muted-foreground">
-        From your bots
-        <span className="tabular-nums opacity-70">{cards.length}</span>
-      </h2>
-      <ul className="grid gap-2">
-        {cards.map((card) => (
-          <DeskCardView key={card.id} card={card} now={now} />
+    <article
+      ref={ref}
+      aria-label={`${bot?.name ?? "A bot"}: ${card.title}`}
+      className={cn(
+        "group/card relative grid animate-in gap-3 rounded-2xl border bg-card p-4 shadow-xs duration-300 fade-in-0 slide-in-from-top-1",
+        "transition-[border-color,box-shadow]",
+        active
+          ? "border-warning/70 ring-3 ring-warning/15"
+          : "border-warning/30 hover:border-warning/50",
+      )}
+    >
+      <CardHeader card={card} bot={bot} now={now} active={active}>
+        <CardTools card={card} now={now} busy={busy} onSnooze={snooze} onDismiss={dismiss} />
+      </CardHeader>
+      <CardBody card={card} />
+      {drafts.map((action) => (
+        <Draft key={action.id} action={action} />
+      ))}
+      <footer className="flex flex-wrap items-center gap-2">
+        {primary ? (
+          <Button {...{ [ROVING_ITEM]: "" }} size="sm" disabled={busy} onClick={() => run(primary)}>
+            {primary.label}
+            <Kbd className="ml-0.5 h-4 min-w-4 bg-primary-foreground/15 text-2xs text-primary-foreground/80">
+              A
+            </Kbd>
+          </Button>
+        ) : null}
+        {others.map((action) => (
+          <Button
+            key={action.id}
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => run(action)}
+          >
+            {action.label}
+          </Button>
         ))}
-      </ul>
-    </section>
+        <KeyHints
+          active={active}
+          hints={[
+            ["S", "snooze"],
+            ["X", "dismiss"],
+            ["O", "chat"],
+          ]}
+        />
+      </footer>
+    </article>
   )
 }
 
-/** One card: who and when, the finding, its sources, its actions, and snooze / dismiss. */
-function DeskCardView({ card, now }: { card: DeskCard; now: number }) {
-  const { userId, actions } = useHubActions()
-  const bots = useQuery(hubQueries.bots(userId))
-  const navigate = useNavigate()
+/**
+ * A finding with nothing to do: one line until opened, then what the bot found and its sources.
+ * Enter or a click opens it.
+ */
+export function DeskNote({
+  card,
+  bot,
+  now,
+  desk,
+  onOpenChat,
+}: {
+  card: DeskCard
+  bot: Bot | undefined
+  now: number
+  desk: DeskActions
+  onOpenChat: () => void
+}) {
+  const ref = useRef<HTMLElement>(null)
+  const active = useFocusWithin(ref)
+  const [open, setOpen] = useState(false)
 
-  const act = useActionMutation({
-    mutationFn: (action: DeskAction) =>
-      actions.actOnDeskCard({ cardId: card.id, actionId: action.id }),
-    loadingMessage: "Starting…",
-    successMessage: (result) =>
-      result.turnId === null ? "Queued in the bot's chat" : "Started in the bot's chat",
-    successAction: (result) => ({
-      label: "Open chat",
-      onClick: () =>
-        void navigate({
-          to: "/bots/$botId",
-          params: { botId: result.botId },
-          search: { thread: result.threadId },
-        }),
-    }),
-    errorMessage: "Could not start this action",
-  })
-  const update = useActionMutation({
-    mutationFn: actions.updateDeskCard,
-    errorMessage: "Could not update this card",
-  })
+  const busy = desk.update.isPending
+  const snoozeUntil = snoozePresets(new Date(now))[0]?.until ?? now + 3 * 60 * 60_000
 
-  const bot = bots.data?.find((candidate) => candidate.id === card.botId)
-  const busy = act.isPending || update.isPending
-  const needs = card.actions.length > 0
+  const snooze = (until: number) => desk.update.mutate({ type: "snooze", cardId: card.id, until })
+  const dismiss = () => desk.update.mutate({ type: "dismiss", cardId: card.id })
+
+  useCardKeys(active, { snooze: () => snooze(snoozeUntil), dismiss, open: onOpenChat })
 
   return (
-    <li
+    <article
+      ref={ref}
+      aria-label={`${bot?.name ?? "A bot"}: ${card.title}`}
       className={cn(
-        "grid gap-2.5 rounded-xl border p-3",
-        needs ? "border-warning/40 bg-warning/5" : "bg-card",
+        "group/card relative grid animate-in rounded-xl duration-300 fade-in-0 transition-colors",
+        active ? "bg-secondary" : "hover:bg-secondary/60",
+        open ? "gap-3 bg-secondary/40 p-3" : "px-2 py-2",
       )}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex items-center gap-3">
+        <button
+          {...{ [ROVING_ITEM]: "" }}
+          type="button"
+          aria-expanded={open}
+          aria-label={open ? `Hide ${card.title}` : `Show ${card.title}`}
+          className="absolute inset-0 cursor-pointer rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          onClick={() => setOpen((value) => !value)}
+        />
         {bot ? <BotAvatar avatar={bot.avatar} size={28} /> : <span className="block size-7" />}
-        <div className="grid min-w-0 flex-1 gap-0.5">
-          <p className="text-md font-medium">{card.title}</p>
-          <p className="text-xs text-muted-foreground">
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="truncate text-md font-medium">{card.title}</span>
+          <span className="truncate text-xs text-muted-foreground">
             <span className="text-foreground/80">{bot?.name ?? "A bot"}</span> · {card.why}
-          </p>
-        </div>
-        <time
-          dateTime={new Date(card.createdAt).toISOString()}
-          className="shrink-0 text-2xs text-muted-foreground tabular-nums"
-        >
-          {new Date(card.createdAt).toLocaleString(undefined, {
-            month: "short",
-            day: "numeric",
-            hour: "numeric",
-            minute: "2-digit",
-          })}
-        </time>
+          </span>
+        </span>
+        <span className="relative flex shrink-0 items-center gap-1">
+          <span
+            className={cn(
+              "flex items-center gap-0.5 transition-opacity",
+              active || open ? "opacity-100" : "opacity-0 group-hover/card:opacity-100",
+            )}
+          >
+            <CardTools card={card} now={now} busy={busy} onSnooze={snooze} onDismiss={dismiss} />
+          </span>
+          <time
+            dateTime={new Date(card.createdAt).toISOString()}
+            className="w-7 text-right text-2xs text-muted-foreground tabular-nums"
+          >
+            {ago(card.createdAt, now)}
+          </time>
+          <ChevronDown
+            className={cn(
+              "size-3.5 text-muted-foreground transition-transform",
+              open ? "rotate-180" : "",
+            )}
+            aria-hidden="true"
+          />
+        </span>
       </div>
-      <Markdown text={card.found} className="text-sm" />
+      {open ? (
+        <div className="relative grid animate-in gap-3 pl-10 duration-200 fade-in-0">
+          <CardBody card={card} />
+          <KeyHints
+            active={active}
+            hints={[
+              ["S", "snooze"],
+              ["X", "dismiss"],
+              ["O", "chat"],
+            ]}
+          />
+        </div>
+      ) : null}
+    </article>
+  )
+}
+
+/** Avatar, bot and time, the title, and the "why now" line; `children` sits top right. */
+function CardHeader({
+  card,
+  bot,
+  now,
+  active,
+  children,
+}: {
+  card: DeskCard
+  bot: Bot | undefined
+  now: number
+  active: boolean
+  children: ReactNode
+}) {
+  return (
+    <header className="flex items-start gap-3">
+      {bot ? <BotAvatar avatar={bot.avatar} size={32} /> : <span className="block size-8" />}
+      <div className="grid min-w-0 flex-1 gap-1">
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="font-medium text-foreground/85">{bot?.name ?? "A bot"}</span>
+          <span aria-hidden="true">·</span>
+          <time dateTime={new Date(card.createdAt).toISOString()} className="tabular-nums">
+            {ago(card.createdAt, now)}
+          </time>
+        </p>
+        <h3 className="text-[15px] leading-snug font-semibold text-balance">{card.title}</h3>
+        <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+          <CornerDownRight className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+          <span>{card.why}</span>
+        </p>
+      </div>
+      <span
+        className={cn(
+          "flex shrink-0 items-center gap-0.5 transition-opacity",
+          active
+            ? "opacity-100"
+            : "opacity-0 group-hover/card:opacity-100 pointer-coarse:opacity-100",
+        )}
+      >
+        {children}
+      </span>
+    </header>
+  )
+}
+
+/** What the bot found, then its sources as site chips. */
+function CardBody({ card }: { card: DeskCard }) {
+  return (
+    <>
+      <Markdown text={card.found} className="text-sm text-foreground/90" />
       {card.sources.length > 0 ? (
-        <ul className="flex flex-wrap gap-1.5" aria-label="Sources">
+        <ul className="relative flex flex-wrap gap-1.5" aria-label="Sources">
           {card.sources.map((source) => (
             <li key={source.url}>
               <a
                 href={source.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs hover:bg-secondary"
+                className="flex items-center gap-1.5 rounded-full border bg-background/60 py-0.5 pr-2.5 pl-1.5 text-xs transition-colors hover:bg-secondary"
               >
-                <SiteFavicon url={source.url} className="size-3" />
+                <SiteFavicon url={source.url} className="size-3.5" />
                 {source.label}
               </a>
             </li>
           ))}
         </ul>
       ) : null}
-      {card.actions.map((action) =>
-        action.preview ? (
-          <details key={`p${action.id}`} className="rounded-md bg-chat-code-surface px-3 py-2">
-            <summary className="cursor-pointer text-xs text-muted-foreground">
-              Draft for “{action.label}”
-            </summary>
-            <pre className="mt-2 max-h-64 overflow-auto text-2xs whitespace-pre-wrap">
-              {action.preview}
-            </pre>
-          </details>
-        ) : null,
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        {card.actions.map((action, index) => (
-          <Button
-            key={action.id}
-            size="sm"
-            variant={index === 0 ? "default" : "outline"}
-            disabled={busy}
-            onClick={() => act.mutate(action)}
-          >
-            {action.label}
-          </Button>
-        ))}
-        <span className="ml-auto flex items-center gap-0.5">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Open chat"
-            title="Open chat"
-            render={
-              <Link
-                to="/bots/$botId"
-                params={{ botId: card.botId }}
-                search={{ thread: card.threadId }}
-              />
-            }
-          >
-            <MessageSquareText aria-hidden="true" />
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  disabled={busy}
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="Snooze"
-                  title="Snooze"
-                />
-              }
-            >
-              <AlarmClock aria-hidden="true" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-60">
-              {snoozePresets(new Date(now)).map((preset) => (
-                <DropdownMenuItem
-                  key={preset.id}
-                  onSelect={() =>
-                    update.mutate({ type: "snooze", cardId: card.id, until: preset.until })
-                  }
-                >
-                  {preset.label}
-                  <DropdownMenuShortcut className="tracking-normal">
-                    {wakeTime(preset.until)}
-                  </DropdownMenuShortcut>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Dismiss"
-            title="Dismiss"
-            disabled={busy}
-            onClick={() => update.mutate({ type: "dismiss", cardId: card.id })}
-          >
-            <X aria-hidden="true" />
-          </Button>
-        </span>
+    </>
+  )
+}
+
+/** The draft an action will send, as a quoted block; long drafts fold with "Show all". */
+function Draft({ action }: { action: DeskAction }) {
+  const [expanded, setExpanded] = useState(false)
+
+  const text = action.preview ?? ""
+  const long = text.split("\n").length > DRAFT_LINES || text.length > DRAFT_CHARS
+
+  return (
+    <figure className="grid gap-1.5 rounded-r-lg border-l-2 border-warning/60 bg-muted/50 py-2.5 pr-3 pl-3.5">
+      <figcaption className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">
+        Draft · {action.label}
+      </figcaption>
+      <div className="relative">
+        <pre
+          className={cn(
+            "font-sans text-sm leading-relaxed whitespace-pre-wrap text-foreground/90",
+            long && !expanded
+              ? "max-h-[5.5rem] overflow-hidden [mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
+              : "",
+          )}
+        >
+          {text}
+        </pre>
       </div>
-    </li>
+      {long ? (
+        <button
+          type="button"
+          className="justify-self-start text-xs text-link hover:underline"
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? "Show less" : "Show all"}
+        </button>
+      ) : null}
+    </figure>
+  )
+}
+
+/** Snooze (presets), dismiss and open the card's chat. */
+function CardTools({
+  card,
+  now,
+  busy,
+  onSnooze,
+  onDismiss,
+}: {
+  card: DeskCard
+  now: number
+  busy: boolean
+  onSnooze: (until: number) => void
+  onDismiss: () => void
+}) {
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label="Open chat"
+        title="Open chat (O)"
+        render={
+          <Link
+            to="/bots/$botId"
+            params={{ botId: card.botId }}
+            search={{ thread: card.threadId }}
+          />
+        }
+      >
+        <MessageSquareText aria-hidden="true" />
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              disabled={busy}
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Snooze"
+              title="Snooze (S)"
+            />
+          }
+        >
+          <AlarmClock aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-60">
+          {snoozePresets(new Date(now)).map((preset) => (
+            <DropdownMenuItem key={preset.id} onSelect={() => onSnooze(preset.until)}>
+              {preset.label}
+              <DropdownMenuShortcut className="tracking-normal">
+                {wakeTime(preset.until)}
+              </DropdownMenuShortcut>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label="Dismiss"
+        title="Dismiss (X)"
+        disabled={busy}
+        onClick={onDismiss}
+      >
+        <X aria-hidden="true" />
+      </Button>
+    </>
+  )
+}
+
+/** The focused card's keys, shown only while it has focus. */
+function KeyHints({ active, hints }: { active: boolean; hints: readonly [string, string][] }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "ml-auto hidden items-center gap-2.5 text-2xs text-muted-foreground transition-opacity sm:flex",
+        active ? "opacity-100" : "opacity-0",
+      )}
+    >
+      {hints.map(([key, label]) => (
+        <span key={key} className="flex items-center gap-1">
+          <Kbd className="h-4 min-w-4 text-2xs">{key}</Kbd>
+          {label}
+        </span>
+      ))}
+    </span>
   )
 }
