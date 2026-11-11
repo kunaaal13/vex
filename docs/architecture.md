@@ -420,7 +420,7 @@ The gateway runs `decide()` on Kriyabot and MCP tools whatever the CLI mode.
   - **Resend dedupe.** Each running turn keeps a `gatewayCalls` map from call id to the in-flight or settled `runTool` promise. A resend within the turn awaits that promise instead of running the tool again, so it opens no second card and logs no second call. The map dies with the turn.
 - **Built-in tools:**
   - `memory_read` / `memory_write`
-  - `message_bot`
+  - `message_bot`: `files` hands over up to 10 files (5 MiB in all) from the asking chat by name (`@kriyabot/attachments/handover`). The other bot gets the same stored files as its message's attachments (a CLI bot finds them under `attachments/<seq>/`); a path in the sender's folder means nothing to it, so a file the bot made is shared with `file_create` first.
   - `schedule_routine`
   - `request_secret` / `secret_fetch`
   - `notify_me`

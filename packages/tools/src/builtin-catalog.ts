@@ -322,6 +322,13 @@ export function messageBotTool(others: readonly { name: string; role: string }[]
       properties: {
         bot: { type: "string", description: "The other bot's name" },
         message: { type: "string", description: "What to ask or tell it, self-contained" },
+        files: {
+          type: "array",
+          items: { type: "string" },
+          maxItems: 10,
+          description:
+            "Names of files from this chat to hand over (the user's attachments, or files you shared with file_create): at most 10 and 5 MB in all. The other bot gets its own copy. Never put a path from your own folder in the message: the other bot cannot open it; share the file with file_create first, then name it here.",
+        },
       },
       required: ["bot", "message"],
       additionalProperties: false,
