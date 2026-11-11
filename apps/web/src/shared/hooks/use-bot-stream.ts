@@ -8,11 +8,9 @@ import { type BotCommands, useBotCommands } from "./use-bot-commands"
 /** Observes one bot's validated frames on the shared socket, plus its commands. */
 export function useBotStream(botId: number, listener: BotListener = {}): BotCommands {
   const { pool } = useBotAccount()
-
   const commands = useBotCommands(botId)
 
   const onOpen = useEffectEvent(() => listener.onOpen?.())
-
   const onClose = useEffectEvent(() => listener.onClose?.())
 
   const onMessage = useEffectEvent<NonNullable<BotListener["onMessage"]>>((message) =>

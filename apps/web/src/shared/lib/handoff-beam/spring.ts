@@ -25,7 +25,6 @@ export function stepSpring(
 
   while (remaining > 0) {
     const step = Math.min(remaining, SUBSTEP_S)
-
     const force = -config.stiffness * (state.x - target) - config.damping * state.v
 
     state.v += (force / config.mass) * step

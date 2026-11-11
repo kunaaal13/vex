@@ -150,22 +150,17 @@ export class RoomAgent extends Agent<Env, RoomState> {
     if (!owner) return
 
     const hub = await getAgentByName(this.env.USER_HUB, owner.userId)
-
     const room = await hub.getRoom(owner.roomId)
 
     if (!room) return
 
     const bots = await hub.listBots()
-
     const members = room.botIds.flatMap((id) => bots.find((bot) => bot.id === id) ?? [])
-
     const queue = firstSpeakers(text, members)
-
     const replies: { name: string; text: string }[] = []
 
     for (let turns = 0; turns < MAX_BOT_TURNS && queue.length > 0; turns++) {
       const next = queue.shift()
-
       const bot = members.find((member) => member.id === next)
 
       if (!bot) continue
@@ -198,7 +193,6 @@ export class RoomAgent extends Agent<Env, RoomState> {
     bot: Bot,
   ): Promise<string | null> {
     const log = this.log()
-
     const unseen = unseenBy(log, bot.id)
 
     const turnText = roomTurnText({
@@ -210,7 +204,6 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
     try {
       const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(userId, bot.id))
-
       const threadId = await agent.roomThread({ id: room.id, name: room.name })
 
       // The room page watches this chat to stream the reply and show its approval cards.
@@ -248,7 +241,6 @@ export class RoomAgent extends Agent<Env, RoomState> {
     views: readonly HtmlView[] = [],
   ): void {
     const files = attachments.length > 0 ? JSON.stringify(attachments) : null
-
     const rendered = views.length > 0 ? JSON.stringify(views) : null
 
     this.sql`INSERT INTO messages (bot_id, name, text, at, failed, attachments, views)

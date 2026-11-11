@@ -31,7 +31,6 @@ function useGrabbingCursor(active: boolean) {
     if (!active) return undefined
 
     const root = document.documentElement
-
     const previous = root.style.cursor
 
     root.style.cursor = "grabbing"
@@ -77,7 +76,6 @@ export function Slider({
   const [pressed, setPressed] = useState(false)
 
   const marks = showStepMarks ? stepMarks(min, max, step) : []
-
   const percent = max > min ? ((value - min) / (max - min)) * 100 : 0
 
   useGrabbingCursor(pressed)

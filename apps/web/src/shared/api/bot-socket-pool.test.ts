@@ -21,9 +21,7 @@ test("chat, list, and screen share one transport; it closes only after the last 
   })
 
   const first = pool.subscribe(1, {})
-
   const second = pool.subscribe(1, {})
-
   const third = pool.subscribe(1, {})
 
   expect(sockets).toHaveLength(1)
@@ -36,7 +34,6 @@ test("chat, list, and screen share one transport; it closes only after the last 
 
 test("command-only consumers connect on demand and share the socket during the idle grace", async () => {
   const socket = new TestBotSocket()
-
   let opened = 0
 
   const pool = createBotSocketPool("alice", {
@@ -67,9 +64,7 @@ test("command-only consumers connect on demand and share the socket during the i
 
 test("close cancels idle timers and refuses later use", async () => {
   const socket = new TestBotSocket()
-
   const pool = createBotSocketPool("alice", { idleMs: 20, connect: () => socket })
-
   const release = pool.subscribe(1, {})
 
   release()
@@ -84,7 +79,6 @@ test("close cancels idle timers and refuses later use", async () => {
 
 test("open reports whether it is the connection's first", () => {
   const socket = new TestBotSocket()
-
   const opens: boolean[] = []
 
   const pool = createBotSocketPool("alice", {
@@ -104,9 +98,7 @@ test("open reports whether it is the connection's first", () => {
 
 test("first open refetches only snapshots cached before the socket; reconnects refetch all", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-
   const reads = { cached: 0, loading: 0 }
-
   const pending = Promise.withResolvers<number>()
 
   await client.prefetchQuery({ queryKey: botLiveKeys.threads("alice", 1), queryFn: () => 0 })
@@ -144,13 +136,9 @@ test("first open refetches only snapshots cached before the socket; reconnects r
 
 test("late consumers receive an open notification and malformed frames never reach subscribers", () => {
   const socket = new TestBotSocket()
-
   const pool = createBotSocketPool("alice", { connect: () => socket })
-
   let opens = 0
-
   let messages = 0
-
   const release = pool.subscribe(1, {})
 
   socket.open()
@@ -175,9 +163,7 @@ test("late consumers receive an open notification and malformed frames never rea
 
 test("account teardown closes pending operations and cannot publish later frames", async () => {
   const socket = new TestBotSocket()
-
   const pool = createBotSocketPool("alice", { connect: () => socket })
-
   let messages = 0
 
   pool.subscribe(1, {
@@ -195,13 +181,9 @@ test("account teardown closes pending operations and cannot publish later frames
 
 test("late thread-list snapshots cannot replace broadcasts or another account's cache", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-
   const key = botLiveKeys.threads("alice", 1)
-
   const other = botLiveKeys.threads("bob", 1)
-
   const pending = Promise.withResolvers<string[]>()
-
   const read = client.query({ queryKey: key, queryFn: () => pending.promise }).catch(() => null)
 
   client.setQueryData(other, ["bob"])
@@ -215,11 +197,8 @@ test("late thread-list snapshots cannot replace broadcasts or another account's 
 
 test("screen closure beats an older snapshot, and unobserved frames are not cached", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-
   const key = botLiveKeys.screen("alice", 1, 2)
-
   const pending = Promise.withResolvers<unknown>()
-
   const read = client.query({ queryKey: key, queryFn: () => pending.promise }).catch(() => null)
 
   const closed = {

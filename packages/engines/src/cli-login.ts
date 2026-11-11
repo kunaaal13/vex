@@ -57,7 +57,6 @@ export function loginFlow(engineId: string): LoginFlow {
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g")
 
 const URL_PATTERN = /https:\/\/\S+/
-
 const DEVICE_CODE_PATTERN = /\b[A-Z0-9]{4}-[A-Z0-9]{4,5}\b/
 
 export const stripAnsi = (text: string) => text.replace(ANSI, "")
@@ -69,7 +68,6 @@ export function parseLoginPrompt(
   now: number,
 ): LoginPrompt | null {
   const text = stripAnsi(output)
-
   const url = URL_PATTERN.exec(text)?.[0]
 
   if (!url) return null

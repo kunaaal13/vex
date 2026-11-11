@@ -27,9 +27,7 @@ export const Route = createFileRoute("/api/attachments/$id")({
         if (!stored) return new Response("Not found", { status: 404 })
 
         const { ref, body } = stored
-
         const download = new URL(request.url).searchParams.has("download")
-
         const inline = INLINE_TYPES.has(ref.mime) && !download
 
         return new Response(body.body, {

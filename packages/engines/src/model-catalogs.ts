@@ -45,7 +45,6 @@ const OpenAiModels = z.object({
 })
 
 const OPENAI_CHAT = /^(gpt-|chatgpt-|o\d)/
-
 const OPENAI_NOT_CHAT = /(audio|realtime|tts|transcribe|search|image|embedding|moderation|instruct)/
 
 /** OpenAI lists every model it has; keep the chat ones, newest first. */

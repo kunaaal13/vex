@@ -5,7 +5,6 @@
 import { hasKey, isArray, isObject, isString } from "@kriyabot/shared/guards"
 
 const BREAK_TAG = /^<br\s*\/?>$/i
-
 const BLOCK_CONTAINERS = new Set(["root", "blockquote", "listItem"])
 
 function visit(node: Record<string, unknown>): void {

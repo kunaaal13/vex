@@ -12,7 +12,6 @@ export interface DiffLine {
  */
 export function lineDiff(before: string, after: string): DiffLine[] {
   const a = before.split("\n")
-
   const b = after.split("\n")
 
   // lengths[i][j]: the LCS length of a[i..] and b[j..].
@@ -32,9 +31,7 @@ export function lineDiff(before: string, after: string): DiffLine[] {
   }
 
   const lines: DiffLine[] = []
-
   let i = 0
-
   let j = 0
 
   while (i < a.length && j < b.length) {

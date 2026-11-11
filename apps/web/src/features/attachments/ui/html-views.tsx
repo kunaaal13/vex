@@ -12,7 +12,6 @@ import { useEventListener } from "@/shared/hooks/use-event-listener"
 
 /** Height before the view reports its own, and the most it may take before it scrolls inside. */
 const START_HEIGHT = 160
-
 const MAX_HEIGHT = 4000
 
 /**
@@ -28,7 +27,6 @@ function HtmlViewFrame({ view }: { view: HtmlView }) {
 
   // Framed once in the first appearance, so the view paints in it; later switches are messages.
   const [srcDoc] = useState(() => frameView(view.html, appearance))
-
   const [height, setHeight] = useState<number | null>(null)
 
   useEventListener(

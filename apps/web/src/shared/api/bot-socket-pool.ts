@@ -87,7 +87,6 @@ export function createBotSocketPool(
   { connect = connectAgent, idleMs = IDLE_CLOSE_MS, onOpen, onMessage }: BotSocketPoolOptions = {},
 ) {
   const connections = new Map<number, Connection>()
-
   let closed = false
 
   function open(botId: number): Connection {

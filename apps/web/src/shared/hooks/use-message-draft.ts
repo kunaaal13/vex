@@ -29,13 +29,9 @@ interface Attempt {
  */
 export function useMessageDraft(userId: string, key: string, send: SendMessage) {
   const [draft, setText] = useState(() => readDraft(userId, key))
-
   const [pending, setPending] = useState(false)
-
   const [error, setError] = useState<string | null>(null)
-
   const revision = useRef(0)
-
   const attempt = useRef<Attempt | null>(null)
 
   const flights = useAbortable()
@@ -76,7 +72,6 @@ export function useMessageDraft(userId: string, key: string, send: SendMessage) 
     if (inFlight.current || (!text && refs.length === 0)) return false
 
     const fingerprint = JSON.stringify([scope, text, refs])
-
     const submittedRevision = revision.current
 
     if (attempt.current?.fingerprint !== fingerprint) {
@@ -84,7 +79,6 @@ export function useMessageDraft(userId: string, key: string, send: SendMessage) 
     }
 
     const { clientId } = attempt.current
-
     const signal = flights.restart()
 
     inFlight.current = signal

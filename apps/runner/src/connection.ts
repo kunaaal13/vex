@@ -99,9 +99,7 @@ export class RunnerConnection {
     })
 
     let openedAt = 0
-
     let heardAt = Date.now()
-
     let finished = false
 
     this.socket = socket
@@ -168,7 +166,6 @@ export class RunnerConnection {
       heardAt = Date.now()
 
       const raw = isString(event.data) ? event.data : new TextDecoder().decode(event.data)
-
       let json: unknown
 
       try {

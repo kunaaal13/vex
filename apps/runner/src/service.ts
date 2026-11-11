@@ -14,7 +14,6 @@ const SYSTEMD_UNIT = "kriya-runner.service"
 const LOG_FILE = join(homedir(), ".kriyabot", "runner.log")
 
 const PLIST_FILE = join(homedir(), "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`)
-
 const UNIT_FILE = join(homedir(), ".config", "systemd", "user", SYSTEMD_UNIT)
 
 /** The command the service runs: this Bun, this runner, the chosen workspace root. */
@@ -139,7 +138,6 @@ export function installService(root: string): void {
     writeFileSync(UNIT_FILE, systemdUnit(root))
 
     const loaded = run(["systemctl", "--user", "daemon-reload"])
-
     const started = loaded && run(["systemctl", "--user", "enable", "--now", SYSTEMD_UNIT])
 
     if (!started) process.exit(1)

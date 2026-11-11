@@ -122,7 +122,6 @@ export function attachmentSupport(
   if (!API_ENGINES[engineId]) return NOTHING
 
   const { images } = attachmentCaps(engineId, model, facts)
-
   const kinds = new Set<AttachmentKind>(["pdf", "text", "spreadsheet", "audio"])
 
   if (images) kinds.add("image")

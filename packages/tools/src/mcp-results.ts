@@ -14,7 +14,6 @@ export interface ToolResultText {
  */
 export function mcpResultText(result: unknown, limit: number = RESULT_CHAR_LIMIT): ToolResultText {
   const isError = hasKey(result, "isError") && result.isError === true
-
   const parts = hasKey(result, "content") && isArray(result.content) ? result.content : [result]
 
   const text = parts

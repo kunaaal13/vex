@@ -17,14 +17,12 @@ const CACHE_NAME = "models-dev"
 const CACHE_KEY = "https://models-dev.cache/api-trimmed.json"
 
 let memory: { table: ModelsDevTable | null; until: number } | null = null
-
 let inFlight: Promise<ModelsDevTable | null> | null = null
 
 /** The trimmed catalog from the Cache API, or null when it is missing, stale or unreadable. */
 async function fromCache(): Promise<ModelsDevTable | null> {
   try {
     const cache = await caches.open(CACHE_NAME)
-
     const hit = await cache.match(CACHE_KEY)
 
     if (!hit) return null

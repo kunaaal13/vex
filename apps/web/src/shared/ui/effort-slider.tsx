@@ -29,11 +29,8 @@ export function EffortSlider({
   className?: string
 }) {
   const found = levels.findIndex((level) => level.value === value)
-
   const index = Math.max(found, 0)
-
   const last = Math.max(levels.length - 1, 1)
-
   const canReset = defaultValue !== undefined && defaultValue !== value
 
   return (

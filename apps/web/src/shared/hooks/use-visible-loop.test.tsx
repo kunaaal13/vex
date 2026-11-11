@@ -12,9 +12,7 @@ const originalAnimation = {
 }
 
 const frames = new Map<number, FrameRequestCallback>()
-
 const observers = new Set<(entries: { isIntersecting: boolean }[]) => void>()
-
 let sequence = 0
 
 beforeEach(() => {
@@ -61,7 +59,6 @@ function tick(now: number) {
 
 test("positive fps cap draws the first frame then advances instead of starving forever", () => {
   const times: number[] = []
-
   const ref = { current: document.createElement("div") }
 
   renderHook(() =>
@@ -81,7 +78,6 @@ test("positive fps cap draws the first frame then advances instead of starving f
 
 test("offscreen and hidden loops cancel RAF and resume without a large time jump", () => {
   const times: number[] = []
-
   const ref = { current: document.createElement("div") }
 
   renderHook(() =>
@@ -106,9 +102,7 @@ test("offscreen and hidden loops cancel RAF and resume without a large time jump
 
 test("settled idle and static reduced-motion frames sleep until woken, keeping one observer", () => {
   let draws = 0
-
   let observersMade = 0
-
   const Observer = globalThis.IntersectionObserver
 
   globalThis.IntersectionObserver = class extends Observer {

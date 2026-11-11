@@ -33,9 +33,7 @@ const fullUrl = (path: string) => `${window.location.origin}${path}`
 /** A bot's webhooks: secret URLs that start a turn in their own chat when something POSTs to them. */
 export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
   const alert = useAlert()
-
   const agent = useBotCommands(bot.id)
-
   const queryClient = useQueryClient()
 
   const query = botQueries.webhooks(userId, bot.id)
@@ -43,7 +41,6 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
   const list = useQuery(query)
 
   const [creating, setCreating] = useState(false)
-
   const [shown, setShown] = useState<CreatedWebhook | null>(null)
 
   const reload = () => queryClient.invalidateQueries({ queryKey: query.queryKey })
@@ -59,7 +56,6 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
   })
 
   const hooks = list.data ?? null
-
   const error = list.error ? errorMessage(list.error, "Could not load webhooks. Try again.") : null
 
   async function onRotate(hook: Webhook) {
@@ -409,7 +405,6 @@ function WebhookUrlDialog({
   onClose: () => void
 }) {
   const url = created?.path ? fullUrl(created.path) : null
-
   const signingSecret = created?.signingSecret ?? null
 
   return (
@@ -457,7 +452,6 @@ const DELIVERY_OUTCOME: Record<WebhookDelivery["outcome"], { label: string; dot:
 /** The newest delivery's outcome, and the recent ones on demand, each run linking to the chat. */
 function DeliveriesLog({ botId, hook }: { botId: Bot["id"]; hook: Webhook }) {
   const { deliveries } = hook
-
   const [last] = deliveries
 
   if (!last) return null

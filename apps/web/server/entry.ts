@@ -44,7 +44,6 @@ export { UserHub } from "./durable-objects/user-hub"
  */
 async function runnerAttachment(request: Request, env: Env, id: string): Promise<Response> {
   const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? ""
-
   const [userId = "", runnerId = "", secret = ""] = token.split(".")
 
   const valid = userId
@@ -86,7 +85,6 @@ async function runner(request: Request, env: Env, url: URL): Promise<Response> {
       return Response.json({ error: "Send a pairing code and a name" }, { status: 400 })
 
     const [userId = "", code = ""] = body.data.pairToken.split(".")
-
     const paired = userId ? await env.RUNNER_HUB.getByName(userId).pair(code, body.data.name) : null
 
     if (!paired)
@@ -97,7 +95,6 @@ async function runner(request: Request, env: Env, url: URL): Promise<Response> {
 
   if (url.pathname === "/runner/connect") {
     const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? ""
-
     const [userId = "", runnerId = "", secret = ""] = token.split(".")
 
     if (!userId || !runnerId || !secret) return new Response("Unauthorized", { status: 401 })
@@ -153,13 +150,11 @@ async function gateway(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 })
 
   const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? ""
-
   const claims = token ? await verifyTurnToken(env.GATEWAY_SECRET, token, Date.now()) : null
 
   if (!claims) return new Response("Unauthorized", { status: 401 })
 
   const bot = await getAgentByName(env.BOT_AGENT, botAgentName(claims.userId, claims.botId))
-
   const response = await bot.gatewayRequest(claims.turnId, await request.text())
 
   return response === null
@@ -246,9 +241,7 @@ const mcpApi = {
 /** The MCP tools' view of one user's Kriyabot: their hub, bots and rooms. */
 function kriyabotApi(env: Env, { userId, client }: z.infer<typeof McpProps>): KriyabotApi {
   const hub = () => getAgentByName(env.USER_HUB, userId)
-
   const bot = (botId: number) => getAgentByName(env.BOT_AGENT, botAgentName(userId, botId))
-
   const room = (roomId: number) => getAgentByName(env.ROOM_AGENT, roomAgentName(userId, roomId))
 
   return {
@@ -261,7 +254,6 @@ function kriyabotApi(env: Env, { userId, client }: z.infer<typeof McpProps>): Kr
       })),
     listRooms: async () => {
       const userHub = await hub()
-
       const bots = await userHub.listBots()
 
       return (await userHub.listRooms()).map((entry) => ({
@@ -339,7 +331,6 @@ async function authorize(request: Request, env: Env): Promise<Response> {
 
     if (request.method === "POST") {
       const form = await request.formData()
-
       const handle = formValue(form, "handle")
 
       if (formValue(form, "decision") !== "approve") {
@@ -368,9 +359,7 @@ async function authorize(request: Request, env: Env): Promise<Response> {
     }
 
     const authRequest = await oauth.parseAuthRequest(request)
-
     const details = await oauth.describeConsent(authRequest)
-
     const consent = await oauth.beginConsent(authRequest)
 
     consent.headers.set("Content-Type", "text/html; charset=utf-8")

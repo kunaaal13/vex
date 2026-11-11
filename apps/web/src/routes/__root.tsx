@@ -18,7 +18,6 @@ import appCss from "@/app/styles/index.css?url"
 
 // Out of the way of the chat composer: middle of the right edge, shown on hover.
 const devtoolsConfig = { position: "middle-right", hideUntilHover: true } as const
-
 const devtoolsPlugins = [{ name: "TanStack Router", render: <TanStackRouterDevtoolsPanel /> }]
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({

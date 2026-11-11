@@ -16,9 +16,7 @@ export const Route = createFileRoute("/_authed/bots/$botId/")({
   validateSearch: (search) => ChatSearch.parse(search),
   component: function ChatRoute() {
     const { user } = Route.useRouteContext()
-
     const { botId } = Route.useParams()
-
     const { thread, ask } = Route.useSearch()
 
     return <ChatPage key={botId} user={user} botId={botId} threadId={thread} ask={ask} />

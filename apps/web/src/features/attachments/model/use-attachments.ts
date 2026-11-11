@@ -156,19 +156,12 @@ export function useAttachments({
   accept?: string
 } = {}): Attachments {
   const [items, setItems] = useState<PendingAttachment[]>([])
-
   const [error, setError] = useState<string | null>(null)
-
   const [dragging, setDragging] = useState(false)
-
   const input = useRef<HTMLInputElement | null>(null)
-
   const files = useRef(new Map<string, File>())
-
   const aborts = useRef(new Map<string, () => void>())
-
   const count = useRef(0)
-
   const dragDepth = useRef(0)
 
   const patch = useCallback((key: string, change: Partial<PendingAttachment>) => {
@@ -197,7 +190,6 @@ export function useAttachments({
       if (list.length === 0) return
 
       const room = MAX_ATTACHMENTS - count.current
-
       const problems: string[] = []
 
       if (list.length > room) {
@@ -206,7 +198,6 @@ export function useAttachments({
 
       const added = list.slice(0, Math.max(room, 0)).flatMap((file): PendingAttachment[] => {
         const mime = allowedMime(file.type, file.name)
-
         const usable = mime !== null && accept.split(",").includes(mime)
 
         const reason =
@@ -219,7 +210,6 @@ export function useAttachments({
         }
 
         const key = crypto.randomUUID()
-
         const image = attachmentKind(mime) === "image"
 
         files.current.set(key, file)
@@ -270,7 +260,6 @@ export function useAttachments({
   const retry = useCallback(
     (key: string) => {
       const file = files.current.get(key)
-
       const item = items.find((candidate) => candidate.key === key)
 
       if (!file || !item) return
@@ -286,7 +275,6 @@ export function useAttachments({
   const clear = useCallback(
     (keys?: readonly string[]) => {
       const removed = latest.current.filter((item) => !keys || keys.includes(item.key))
-
       const remaining = latest.current.filter((item) => !removed.includes(item))
 
       for (const item of removed) forget(item)

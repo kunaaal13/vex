@@ -18,7 +18,6 @@ interface Member {
 /** Whether the handle at `at` is a whole word: nothing name-like glued before or after it. */
 function standsAlone(text: string, at: number, length: number): boolean {
   const before = text[at - 1] ?? ""
-
   const after = text[at + length] ?? ""
 
   return !/[\p{L}\p{N}_.+-]/u.test(before) && !/[\p{L}\p{N}_-]/u.test(after)
@@ -27,12 +26,10 @@ function standsAlone(text: string, at: number, length: number): boolean {
 /** The members `text` @mentions, in the order it first names them. */
 export function mentionedIn(text: string, members: readonly Member[]): number[] {
   const lower = text.toLowerCase()
-
   const found: { id: number; at: number }[] = []
 
   for (const member of members) {
     const handle = `@${member.name.toLowerCase()}`
-
     let at = lower.indexOf(handle)
 
     // A whole name only: "@Scouting" does not mention Scout, nor does "ops@scout.dev".
@@ -58,7 +55,6 @@ export function firstSpeakers(text: string, members: readonly Member[]): number[
 /** What a bot has not seen yet: everything after its last reply (the recent room on first contact). */
 export function unseenBy(log: readonly RoomMessage[], botId: number): RoomMessage[] {
   const spoken = log.findLastIndex((message) => message.botId === botId && !message.failed)
-
   const after = spoken === -1 ? log.slice(-FIRST_CONTEXT) : log.slice(spoken + 1)
 
   return after.filter((message) => !message.failed)

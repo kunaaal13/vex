@@ -53,7 +53,6 @@ export async function runAcpTurn(
   signal?: AbortSignal,
 ): Promise<AcpTurnResult> {
   let replaying = false
-
   const gatewayCalls = new Set<string>()
 
   const app = new ClientApp()
@@ -87,7 +86,6 @@ export async function runAcpTurn(
       : undefined
 
     let sessionId: string | null = null
-
     let opened: unknown = null
 
     if (turn.resumeCursor && init.agentCapabilities?.loadSession) {
@@ -134,7 +132,6 @@ export async function runAcpTurn(
       // Codex lists `model[level]` ids itself; for a config-option agent (Claude Code) the level
       // is Kriya's suffix, set through the agent's effort option after the model.
       const leveled = option ? LEVELED.exec(turn.model) : null
-
       const model = leveled?.[1] ?? turn.model
 
       // Agents with a model selector take it as a config option; others take ACP's (unstable)
@@ -165,7 +162,6 @@ export async function runAcpTurn(
       : ""
 
     const preamble = promptSlot ? earlier.trimStart() : `${turn.persona}${earlier}`
-
     const text = resumed || !preamble ? turn.text : `${preamble}\n\n${turn.text}`
 
     const cancel = () => {
@@ -237,7 +233,6 @@ export function turnLaunchEnv(engineId: string, model: string): Record<string, s
   if (engineId !== "codex" || model === "default") return {}
 
   const leveled = LEVELED.exec(model)
-
   const config = leveled ? { model: leveled[1], model_reasoning_effort: leveled[2] } : { model }
 
   return { CODEX_CONFIG: JSON.stringify(config) }
@@ -290,9 +285,7 @@ export async function listAcpModels(
     })
 
     const created = await context.request("session/new", { cwd, mcpServers: [] })
-
     const models = sessionModels(created)
-
     const option = modelOption(created)
 
     if (!option) return models

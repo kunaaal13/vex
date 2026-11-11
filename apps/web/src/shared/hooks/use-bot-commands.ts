@@ -22,7 +22,6 @@ export interface BotCommands {
 /** Commands only: the socket opens on the first RPC and closes after an idle grace period. */
 export function useBotCommands(botId: number): BotCommands {
   const { pool } = useBotAccount()
-
   const scope = useAbortable()
 
   // Results started for the previous bot must not apply to this one.

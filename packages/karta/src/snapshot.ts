@@ -54,7 +54,6 @@ export function planEngine(
   model?: string,
 ): { engineId: string; model: string } {
   const asked = engine ? engineById(engine) : undefined
-
   const usual = usualEngine(bots)
 
   if (asked) {
@@ -86,9 +85,7 @@ export function setupNote(setup: Setup): string {
 
   const bots = setup.bots.map((bot) => {
     const routines = setup.routines.get(bot.id) ?? []
-
     const running = routines.filter((routine) => !routine.paused).length
-
     const last = setup.lastActive.get(bot.id)
 
     return `- ${bot.name}: ${engineName(bot.engineId)} (${bot.model}); last active ${last ? new Date(last).toISOString().slice(0, 10) : "never"}; skills ${list(skillNames(bot, setup.skills))}; services ${list(serviceNames(bot, setup))}; routines ${routines.length} (${running} on)`

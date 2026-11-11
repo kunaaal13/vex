@@ -19,7 +19,6 @@ export function MessageAttachments({
   className?: string
 }) {
   const images = (attachments ?? []).filter((ref) => INLINE_TYPES.has(ref.mime))
-
   const files = (attachments ?? []).filter((ref) => !INLINE_TYPES.has(ref.mime))
 
   if (images.length === 0 && files.length === 0) return null

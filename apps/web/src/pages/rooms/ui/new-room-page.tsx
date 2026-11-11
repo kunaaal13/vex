@@ -10,9 +10,7 @@ import { RoomForm } from "./room-form"
 /** Create a room: name it and pick the bots that share it. */
 export function NewRoomPage() {
   const navigate = useNavigate()
-
   const { userId, actions } = useHubActions()
-
   const bots = useQuery(hubQueries.bots(userId))
 
   // Karta sets things up; it does not join rooms.

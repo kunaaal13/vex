@@ -22,7 +22,6 @@ export const Room = z.object({
 export type Room = z.infer<typeof Room>
 
 const RoomName = z.string().trim().min(1).max(60)
-
 const Members = z.array(BotId).min(1).max(8)
 
 export const CreateRoomInput = z.object({ name: RoomName, botIds: Members })

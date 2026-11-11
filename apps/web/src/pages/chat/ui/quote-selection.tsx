@@ -25,11 +25,8 @@ export function QuoteSelection({
 
   useEventListener("selectionchange", () => {
     const selection = document.getSelection()
-
     const text = selection?.toString().trim() ?? ""
-
     const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
-
     const inside = range ? container.current?.contains(range.commonAncestorContainer) : false
 
     if (!text || !range || !inside) {

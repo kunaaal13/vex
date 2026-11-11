@@ -6,11 +6,9 @@ import type { QuietHours, RoutineSchedule } from "@kriyabot/protocol/routines"
  */
 
 const HOUR_MS = 60 * 60_000
-
 const DAY_MS = 24 * HOUR_MS
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const
-
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
 interface ZonedDate {
@@ -61,7 +59,6 @@ function offsetAt(ms: number, timezone: string): number {
 /** The moment a clock in `timezone` shows this date and time. */
 function fromZoned(date: Omit<ZonedDate, "weekday">, timezone: string): number {
   const guess = Date.UTC(date.year, date.month - 1, date.day, date.hour, date.minute)
-
   const first = guess - offsetAt(guess, timezone)
 
   // Across a DST change the offset at the answer can differ from the guess's: correct once.
@@ -138,11 +135,8 @@ const minutesOf = (time: string) => {
 /** Whether `at` falls inside quiet hours on `timezone`'s clock (a window may cross midnight). */
 export function isQuiet(at: number, quiet: QuietHours, timezone: string): boolean {
   const local = zoned(at, timezone)
-
   const now = local.hour * 60 + local.minute
-
   const start = minutesOf(quiet.start)
-
   const end = minutesOf(quiet.end)
 
   return start <= end ? now >= start && now < end : now >= start || now < end
@@ -166,7 +160,6 @@ export function upcomingRuns(
   if (!isTimezone(timezone)) return []
 
   const runs: number[] = []
-
   let cursor = after
 
   for (let index = 0; index < 3; index++) {

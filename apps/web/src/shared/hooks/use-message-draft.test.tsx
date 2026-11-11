@@ -53,9 +53,7 @@ test("failed sends preserve text and retry with the same client ID", async () =>
 
 test("acceptance cannot erase newer typing, and duplicate submit is blocked synchronously", async () => {
   const done = Promise.withResolvers<void>()
-
   const { result } = renderHook(() => useMessageDraft("a", key, () => done.promise))
-
   let sending: Promise<boolean>
 
   act(() => result.current.setDraft("first"))
@@ -77,9 +75,7 @@ test("acceptance cannot erase newer typing, and duplicate submit is blocked sync
 
 test("a late send after account teardown cannot resurrect or erase private drafts", async () => {
   const done = Promise.withResolvers<void>()
-
   const { result, unmount } = renderHook(() => useMessageDraft("a", key, () => done.promise))
-
   let sending: Promise<boolean>
 
   act(() => result.current.setDraft("private"))
@@ -97,7 +93,6 @@ test("a late send after account teardown cannot resurrect or erase private draft
 
 test("switching conversations loads that draft, retires the old send and never reuses its client ID", async () => {
   const ids: string[] = []
-
   const first = Promise.withResolvers<void>()
 
   saveDraft("a", "bot:1:2", "same")

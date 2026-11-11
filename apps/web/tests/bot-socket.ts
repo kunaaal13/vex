@@ -51,7 +51,6 @@ export class TestBotSocket implements BotSocket {
 
   reply(method: string, value: unknown) {
     const index = this.calls.findIndex((call) => call.method === method)
-
     const call = this.calls.splice(index, 1)[0]
 
     if (index < 0 || !call) throw new Error(`No pending ${method} call`)

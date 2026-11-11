@@ -64,7 +64,6 @@ export function listCommitments(
   filter: { botId?: number } = {},
 ): Commitment[] {
   const bindings = isUndefined(filter.botId) ? [] : [filter.botId]
-
   const owner = bindings.length > 0 ? "AND bot_id = ?" : ""
 
   const open = storage.sql
@@ -112,7 +111,6 @@ export function commitmentHistory(storage: DurableObjectStorage, id: string): Co
     .toArray()
     .flatMap((raw) => {
       const row = CommitmentEventRow.safeParse(raw).data
-
       const snapshot = row ? readSnapshot(row.snapshot, `${id}#${row.seq}`) : null
 
       if (!row || !snapshot) return []
@@ -143,7 +141,6 @@ function previousResult(storage: DurableObjectStorage, key: string): Commitment 
   if (!row) return null
 
   const parsed = CommitmentCommandRow.safeParse(row).data
-
   const snapshot = parsed ? readSnapshot(parsed.snapshot, parsed.commitment_id) : null
 
   if (!snapshot) throw new Error("This tool call's earlier result is unreadable. Try a new call.")
@@ -217,7 +214,6 @@ export function createCommitment(
 ): Commitment {
   return storage.transactionSync(() => {
     const key = commitmentCommandKey(actor)
-
     const previous = previousResult(storage, key)
 
     if (previous) return previous
@@ -264,7 +260,6 @@ export function updateCommitment(
     if (previous) return { before, after: previous, replay: true }
 
     const after = changeCommitment(before, input, actor ? "bot" : "user", now)
-
     const key = actor ? commitmentCommandKey(actor) : `user:${input.id}:${input.revision}`
 
     persist(storage, before, after, actor ? `bot:${actor.botId}` : "user", input.action, key)

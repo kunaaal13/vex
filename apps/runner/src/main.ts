@@ -76,9 +76,7 @@ function writeSkills(engine: RunnerEngine, cwd: string, skills: RunnerTurn["skil
 
 async function pair(args: string[]): Promise<void> {
   const pairToken = args[0]
-
   const url = (flag(args, "url") ?? "http://localhost:3000").replace(/\/+$/, "")
-
   const name = flag(args, "name") ?? hostname()
 
   if (!pairToken) {
@@ -122,7 +120,6 @@ async function writeAttachments(
 ): Promise<void> {
   for (const attachment of attachments) {
     const target = resolvePath(cwd, attachment.path)
-
     const inside = relative(cwd, target)
 
     if (inside.startsWith("..") || inside === target) {
@@ -330,9 +327,7 @@ async function shutdown(code: number): Promise<void> {
 }
 
 const [command, ...rest] = Bun.argv.slice(2)
-
 const args = command ? [command, ...rest] : rest
-
 const root = resolvePath(flag(args, "root") ?? DEFAULT_ROOT)
 
 if (command === "pair") {

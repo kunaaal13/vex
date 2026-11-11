@@ -248,9 +248,7 @@ export class UserHub extends Agent<Env> {
     if (existing) return
 
     const usual = usualEngine(this.listBots())
-
     const engineId = usual?.engineId ?? DEFAULT_ENGINE.id
-
     const model = usual?.model ?? KARTA_FREE_MODEL
 
     this.sql`INSERT INTO bots (name, role, avatar, engine_id, model, created_at, starter_prompts, kind)
@@ -319,9 +317,7 @@ export class UserHub extends Agent<Env> {
   @callable()
   async submitEngineLogin(input: SubmitEngineLoginInput): Promise<EngineLoginStatus> {
     const { engineId, code } = SubmitEngineLoginInput.parse(input)
-
     const { status, loginFile } = await this.env.SANDBOX.getByName(this.name).submitLoginCode(code)
-
     const provider = engineById(engineId)?.keyProvider
 
     if (status.state === "done" && loginFile && provider) {
@@ -335,9 +331,7 @@ export class UserHub extends Agent<Env> {
   @callable()
   async engineLoginStatus(input: EngineLoginInput): Promise<EngineLoginStatus> {
     const { engineId } = EngineLoginInput.parse(input)
-
     const { status, loginFile } = await this.env.SANDBOX.getByName(this.name).collectLogin()
-
     const provider = engineById(engineId)?.keyProvider
 
     if (status.state === "done" && loginFile && provider) {
@@ -442,13 +436,11 @@ export class UserHub extends Agent<Env> {
   @callable()
   saveSkill(input: SaveSkillInput, source: string | null = null): Skill {
     const { markdown, id } = SaveSkillInput.parse(input)
-
     const parsed = parseSkillMd(markdown)
 
     if (!parsed.ok) throw new Error(parsed.error)
 
     const { name, description, body } = parsed.skill
-
     const now = Date.now()
 
     const [clash] = this.sql<{ id: number }>`SELECT id FROM skills WHERE name = ${name}`
@@ -478,7 +470,6 @@ export class UserHub extends Agent<Env> {
   @callable()
   async importSkill(input: ImportSkillInput): Promise<Skill> {
     const { url } = ImportSkillInput.parse(input)
-
     const target = skillMdUrl(url)
 
     if (!target) throw new Error("Paste a GitHub link to a skill folder or its SKILL.md")
@@ -510,7 +501,6 @@ export class UserHub extends Agent<Env> {
   @callable()
   setBotSkills(input: SetBotSkillsInput): void {
     const { botId, skillIds } = SetBotSkillsInput.parse(input)
-
     const known = new Set(this.listSkills().map((skill) => skill.id))
 
     this.ctx.storage.transactionSync(() => {
@@ -617,7 +607,6 @@ export class UserHub extends Agent<Env> {
    */
   private async planNotificationDrain(backstop: boolean): Promise<void> {
     const now = Date.now()
-
     const wanted = nextDrainAt(nextNoticeDue(this.ctx.storage, now), now, backstop)
 
     const planned = (await this.listSchedules())
@@ -739,7 +728,6 @@ export class UserHub extends Agent<Env> {
     const { query } = SearchMcpDirectoryInput.parse(input)
 
     const url = `${MCP_REGISTRY_URL}?${new URLSearchParams({ search: query, limit: "100" })}`
-
     const response = await fetch(url, { headers: { Accept: "application/json" } })
 
     if (!response.ok) throw new Error(`The MCP Registry answered ${response.status}`)
@@ -779,7 +767,6 @@ export class UserHub extends Agent<Env> {
   @callable()
   setBotServers(input: SetBotServersInput): void {
     const { botId, serverIds } = SetBotServersInput.parse(input)
-
     const known = new Set(Object.keys(this.getMcpServers().servers))
 
     this.ctx.storage.transactionSync(() => {
@@ -827,7 +814,6 @@ export class UserHub extends Agent<Env> {
     await this.mcp.waitForConnections({ timeout: 10_000 })
 
     const state = this.getMcpServers()
-
     const names = new Map(Object.entries(state.servers).map(([id, server]) => [id, server.name]))
 
     const defs: ToolDef[] = mcpToolDefs(
@@ -904,7 +890,6 @@ export class UserHub extends Agent<Env> {
   @callable()
   async setApiKey(input: SetApiKeyInput): Promise<ApiKeySummary> {
     const { provider, key } = SetApiKeyInput.parse(input)
-
     const summary = await this.storeKey(provider, key)
 
     // A new key or login can see other models: drop the old lists, and fetch a CLI's list now so
@@ -930,7 +915,6 @@ export class UserHub extends Agent<Env> {
 
   private async storeKey(provider: ApiKeyProvider, key: string): Promise<ApiKeySummary> {
     const sealed = await seal(await this.key(), key, `api_keys:${provider}`)
-
     const summary: ApiKeySummary = { provider, last4: key.slice(-4), addedAt: Date.now() }
 
     this.ctx.storage.sql.exec(
@@ -985,7 +969,6 @@ export class UserHub extends Agent<Env> {
         credentials !== null && Object.values(credentials).some((value) => Boolean(value))
 
       const runnerEngine = RunnerEngine.safeParse(engine.id)
-
       const runners = this.env.RUNNER_HUB.getByName(this.name)
 
       const runnerId =
@@ -1070,7 +1053,6 @@ export class UserHub extends Agent<Env> {
   @callable()
   async modelFacts(input: ModelFactsInput): Promise<ModelFacts | null> {
     const { engineId, model } = ModelFactsInput.parse(input)
-
     const table = await loadModelsDev()
 
     return table ? modelFacts(table, engineId, model) : null
@@ -1080,7 +1062,6 @@ export class UserHub extends Agent<Env> {
   @callable()
   async listModels(input: ListModelsInput): Promise<ModelInfo[]> {
     const { engineId } = ListModelsInput.parse(input)
-
     const engine = engineById(engineId)
 
     if (!engine) throw new Error(`Unknown engine: ${engineId}`)
@@ -1091,7 +1072,6 @@ export class UserHub extends Agent<Env> {
     // Stale-while-revalidate: a saved list comes back at once; an old one is refreshed behind it.
     if (row) {
       const models = ModelInfo.array().parse(JSON.parse(row.models))
-
       const age = Date.now() - row.fetched_at
 
       // A list with nothing but "Default" is usually a CLI that was not ready: retry it soon.
@@ -1143,7 +1123,6 @@ export class UserHub extends Agent<Env> {
   @callable()
   async createBot(input: CreateBotInput): Promise<Bot> {
     const { name, role, model, avatar } = CreateBotInput.parse(input)
-
     const taken = this.sql<{ avatar: string }>`SELECT avatar FROM bots`.map((row) => row.avatar)
 
     const [row] = BotRow.array().parse(
@@ -1190,7 +1169,6 @@ export class UserHub extends Agent<Env> {
   @callable()
   updateBot(input: UpdateBotInput): Bot {
     const patch = UpdateBotInput.parse(input)
-
     const current = this.getBot(patch.botId)
 
     if (!current) throw new Error("No such bot")
@@ -1267,7 +1245,6 @@ export class UserHub extends Agent<Env> {
   @callable()
   async listTemplates(): Promise<TemplateListing[]> {
     const connected = this.connectedServerNames()
-
     const published = await listPublishedTemplates(this.env.DB)
 
     return [
@@ -1353,7 +1330,6 @@ export class UserHub extends Agent<Env> {
     })
 
     const known = new Map(this.listSkills().map((skill) => [skill.name, skill.id]))
-
     const skillsAdded: string[] = []
 
     for (const doc of templateSkillDocs(template)) {
@@ -1370,7 +1346,6 @@ export class UserHub extends Agent<Env> {
     }
 
     const connected = this.connectedServerNames()
-
     const servers = templateServers(template.mcpServers, connected)
 
     const serverIds = Object.entries(this.getMcpServers().servers)
@@ -1413,7 +1388,6 @@ export class UserHub extends Agent<Env> {
   @callable()
   async publishTemplate(input: PublishTemplateInput): Promise<TemplateListing> {
     const publish = PublishTemplateInput.parse(input)
-
     const bot = this.getBot(publish.botId)
 
     if (!bot || bot.kind === "karta") throw new Error("No such bot")
@@ -1434,9 +1408,7 @@ export class UserHub extends Agent<Env> {
       .map((row) => ({ name: row.name, description: row.description, body: row.body }))
 
     const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, bot.id))
-
     const routines = await agent.listRoutines()
-
     const creator = await creatorName(this.env.DB, this.name)
 
     const saved = await savePublishedTemplate(this.env.DB, {
@@ -1452,7 +1424,6 @@ export class UserHub extends Agent<Env> {
   @callable()
   async templateOfBot(input: BotTemplateInput): Promise<TemplateListing | null> {
     const { botId } = BotTemplateInput.parse(input)
-
     const published = await templateOfBot(this.env.DB, this.name, botId)
 
     return published ? this.publishedListing(published, this.connectedServerNames()) : null
@@ -1462,7 +1433,6 @@ export class UserHub extends Agent<Env> {
   @callable()
   async unpublishTemplate(input: TemplateIdInput): Promise<void> {
     const { templateId } = TemplateIdInput.parse(input)
-
     const removed = await unpublishTemplate(this.env.DB, templateId, this.name)
 
     if (!removed) throw new Error("Only the person who published a template can unpublish it")
@@ -1490,7 +1460,6 @@ export class UserHub extends Agent<Env> {
   @callable()
   changeCommitment(input: ChangeCommitmentInput): Commitment {
     const change = ChangeCommitmentInput.parse(input)
-
     const result = updateCommitment(this.ctx.storage, change, null, Date.now())
 
     this.broadcastCommitments()
@@ -1501,7 +1470,6 @@ export class UserHub extends Agent<Env> {
   /** DO-only tool entry. Identity is set by BotAgent after the normal rule/approval check. */
   async botCommitment(input: BotCommitmentInput): Promise<string> {
     const { actor, command } = BotCommitmentInput.parse(input)
-
     const bot = this.listBots().find((candidate) => candidate.id === actor.botId)
 
     if (!bot) throw new Error("The responsible bot no longer exists.")
@@ -1574,7 +1542,6 @@ export class UserHub extends Agent<Env> {
    */
   setBotInbox(botId: number, items: InboxItem[]): void {
     const now = Date.now()
-
     const ended = endedWork(this.inboxes.get(botId) ?? [], items)
 
     for (const item of ended)
@@ -1597,7 +1564,6 @@ export class UserHub extends Agent<Env> {
   @callable()
   async updateInboxThread(input: UpdateInboxThreadInput): Promise<InboxThreadState | null> {
     const { botId, threadId, action } = UpdateInboxThreadInput.parse(input)
-
     const previous = this.inboxThreadStates().get(inboxThreadKey(botId, threadId)) ?? null
 
     await this.writeInboxThread(botId, threadId, nextInboxThreadState(previous, action, Date.now()))
@@ -1661,9 +1627,7 @@ export class UserHub extends Agent<Env> {
    */
   private inboxView(): InboxEntry[] {
     const now = Date.now()
-
     const known = new Set(this.listBots().map((bot) => bot.id))
-
     const reported = [...this.inboxes].flatMap(([id, list]) => (known.has(id) ? list : []))
 
     for (const [key, held] of this.heldWork) if (held.until <= now) this.heldWork.delete(key)
@@ -1734,7 +1698,6 @@ export class UserHub extends Agent<Env> {
   @callable()
   async deleteRoom(input: RoomIdInput): Promise<void> {
     const { roomId } = RoomIdInput.parse(input)
-
     const room = await getAgentByName(this.env.ROOM_AGENT, roomAgentName(this.name, roomId))
 
     await room.destroy()

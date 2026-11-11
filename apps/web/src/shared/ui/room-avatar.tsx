@@ -29,9 +29,7 @@ export function RoomAvatar({
   className?: string
 }) {
   const shown = avatars.slice(0, 2)
-
   const box = cn("relative shrink-0", className)
-
   const only = shown.length === 1 ? shown[0] : undefined
 
   if (shown.length === 0) {

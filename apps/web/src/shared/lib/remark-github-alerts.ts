@@ -24,7 +24,6 @@ function typeOf(node: unknown): string {
 
 function toGithubAlert(node: Record<string, unknown>): void {
   const blockChildren = childrenOf(node)
-
   const paragraph = blockChildren[0]
 
   if (typeOf(paragraph) !== "paragraph") {
@@ -32,7 +31,6 @@ function toGithubAlert(node: Record<string, unknown>): void {
   }
 
   const inline = childrenOf(paragraph)
-
   const text = inline[0]
 
   if (typeOf(text) !== "text" || !hasKey(text, "value") || !isString(text.value)) {
@@ -40,7 +38,6 @@ function toGithubAlert(node: Record<string, unknown>): void {
   }
 
   const match = ALERT_MARKER_PATTERN.exec(text.value)
-
   const kind = match?.[1]
 
   if (!match || !kind) {
@@ -67,7 +64,6 @@ function toGithubAlert(node: Record<string, unknown>): void {
   }
 
   const data = isObject(node.data) ? node.data : {}
-
   const hProperties = isObject(data.hProperties) ? data.hProperties : {}
 
   node.data = {

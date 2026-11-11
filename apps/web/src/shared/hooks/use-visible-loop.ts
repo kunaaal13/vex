@@ -46,7 +46,6 @@ export function useVisibleLoop(
       loop.handle = 0
 
       const last = loop.last
-
       const dt = isNull(last) ? 0 : (now - last) / 1000
 
       if (isNull(last) || dt >= minStep) {

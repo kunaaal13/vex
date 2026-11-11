@@ -10,7 +10,6 @@ export const Route = createFileRoute("/_authed/rooms/$roomId")({
   },
   component: function RoomRoute() {
     const { user } = Route.useRouteContext()
-
     const { roomId } = Route.useParams()
 
     return <RoomPage key={roomId} userId={user.id} roomId={roomId} />

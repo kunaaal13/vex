@@ -15,9 +15,7 @@ afterEach(cleanup)
 
 test("multiple chat-list observers share one read even if its original observer unmounts", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-
   const socket = new TestBotSocket()
-
   let connects = 0
 
   const pool = createBotSocketPool("alice", {
@@ -41,7 +39,6 @@ test("multiple chat-list observers share one read even if its original observer 
   }
 
   const first = renderHook(() => useBotThreads(1), { wrapper: Wrapper })
-
   const second = renderHook(() => useBotThreads(1), { wrapper: Wrapper })
 
   act(() => socket.open())

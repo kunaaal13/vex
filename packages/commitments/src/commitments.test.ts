@@ -167,7 +167,6 @@ describe("commitment lifecycle", () => {
 
   test("completed bot command can replay without another event", () => {
     const { storage, item } = setup()
-
     const command = { ...actor, callId: "update" }
 
     const input = {
@@ -179,7 +178,6 @@ describe("commitment lifecycle", () => {
     }
 
     const first = updateCommitment(storage, input, command, 2000)
-
     const again = updateCommitment(storage, input, command, 3000)
 
     expect(again.replay).toBe(true)
@@ -199,7 +197,6 @@ describe("commitment lifecycle", () => {
     }
 
     const unchanged = changeCommitment(item, input, "bot", 2000)
-
     const needs = changeCommitment(item, { ...input, waitingOn: "user" }, "bot", 2000)
 
     const resolved = changeCommitment(
@@ -238,7 +235,6 @@ describe("commitment lifecycle", () => {
 
   test("an update without evidence keeps the evidence already recorded", () => {
     const { item } = setup()
-
     const withEvidence = { ...item, evidence: "Bank transaction #91" }
 
     const after = changeCommitment(
@@ -285,7 +281,6 @@ describe("commitment lifecycle", () => {
 
   test("notice recheck follows state, not revision", () => {
     const { item } = setup()
-
     const waiting = { ...item, waitingOn: "user" as const, revision: 2 }
 
     expect(commitmentNoticeCurrent({ ...waiting, revision: 5 }, "needs-you")).toBe(true)
@@ -325,7 +320,6 @@ describe("commitment lifecycle", () => {
 
   test("a bot command replayed after history trimmed it still returns its first result", () => {
     const { storage, item } = setup()
-
     let revision = 1
 
     for (let index = 0; index < HISTORY_LIMIT + 5; index++) {
@@ -374,7 +368,6 @@ describe("commitment lifecycle", () => {
 
   test("unreadable rows are skipped, history is capped and records changed fields", () => {
     const { storage, item } = setup()
-
     let revision = 1
 
     for (let index = 0; index < HISTORY_LIMIT + 5; index++) {

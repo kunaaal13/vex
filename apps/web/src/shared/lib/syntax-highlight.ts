@@ -21,11 +21,9 @@ const THEMES = { light: "github-light", dark: "github-dark" } as const
 export const MAX_HIGHLIGHT_CHARS = 250_000
 
 const MAX_CACHED_BLOCKS = 300
-
 const htmlCache = new Map<string, string>()
 
 const languagePromises = new Map<string, Promise<LoadedHighlighter | null>>()
-
 let highlighterPromise: Promise<Highlighter> | null = null
 
 function loadHighlighter(): Promise<Highlighter> {
@@ -51,7 +49,6 @@ function isBundledLanguage(
 // Shiki's id for a fence language, or "text" when Shiki has no grammar for it.
 async function resolveLanguage(language: string): Promise<HighlightLanguage> {
   const { bundledLanguages } = await import("shiki")
-
   const normalised = language.toLowerCase()
 
   // Shiki has no gitignore grammar; ini reads close enough.
@@ -94,7 +91,6 @@ export function highlighterFor(language: string): Promise<LoadedHighlighter | nu
 /** Dual-theme HTML for `code`; dark colours ride on `--shiki-dark` (see chat-markdown.css). */
 export function highlightToHtml({ highlighter, lang }: LoadedHighlighter, code: string): string {
   const key = `${lang}\u0000${code}`
-
   const cached = htmlCache.get(key)
 
   if (cached) {

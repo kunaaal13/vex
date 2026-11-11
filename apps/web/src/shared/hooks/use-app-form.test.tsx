@@ -32,7 +32,6 @@ function Profile({ onSubmit }: { onSubmit: (value: { name: string; bio: string }
 
 test("bound fields are labelled and show schema errors only after blur", () => {
   const screen = render(<Profile onSubmit={() => undefined} />)
-
   const name = screen.getByLabelText("Name")
 
   expect(name.getAttribute("aria-invalid")).toBe("false")

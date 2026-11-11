@@ -110,7 +110,6 @@ function PersonRow({
  */
 export function PeoplePage({ userId }: { userId: string }) {
   const { actions } = useHubActions()
-
   const list = useQuery(hubQueries.people(userId))
 
   const update = useActionMutation({
@@ -120,7 +119,6 @@ export function PeoplePage({ userId }: { userId: string }) {
   })
 
   const people = list.data ?? null
-
   const error = list.error ? errorMessage(list.error, "Could not load people") : null
 
   return (

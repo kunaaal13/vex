@@ -110,9 +110,7 @@ function InstalledNotice({
   onOpenBot: () => void
 }) {
   const { bot, missingServers } = result
-
   const serverNames = missingServers.map((server) => server.title).join(" and ")
-
   const pronoun = missingServers.length === 1 ? "it" : "them"
 
   const summary =
@@ -169,9 +167,7 @@ export function TemplateDialog({
   onUnpublished: () => void
 }) {
   const navigate = useNavigate()
-
   const alert = useAlert()
-
   const { actions } = useHubActions()
 
   const install = useActionMutation({
@@ -196,7 +192,6 @@ export function TemplateDialog({
   })
 
   const adding = install.isPending
-
   const result = install.data && install.data.missingServers.length > 0 ? install.data : null
 
   function onOpenChangeAndReset(open: boolean) {

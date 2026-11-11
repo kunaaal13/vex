@@ -15,9 +15,7 @@ const NO_TAGS: readonly Tag[] = []
  */
 export function useTags({ bot, bots = NO_TAGS }: { bot?: Bot; bots?: readonly Tag[] }): Tag[] {
   const { userId } = useHubActions()
-
   const { data: skills } = useQuery(hubQueries.skills(userId))
-
   const { data: servers } = useQuery(hubQueries.mcpServers(userId))
 
   return useMemo(() => {

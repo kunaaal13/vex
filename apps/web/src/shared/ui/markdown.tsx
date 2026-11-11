@@ -68,7 +68,6 @@ type RehypePlugins = NonNullable<Options["rehypePlugins"]>
 // for replies with a dollar sign. protectLiteralMarkdownDollars keeps prices ("$5 to $10")
 // literal before parsing, and rehypeRestoreLiteralDollars puts them back afterwards.
 const REMARK_PLUGINS: RemarkPlugins = [remarkGfm, remarkGithubAlerts, remarkHtmlBreaks, remarkTags]
-
 const REHYPE_PLUGINS: RehypePlugins = [rehypeRestoreLiteralDollars]
 
 // What people type is casual, not authored markdown: single newlines break, and there is no math.
@@ -117,7 +116,6 @@ function fencedCode(preNode: unknown): { language: string; code: string } | null
     hasKey(child, "properties") && isObject(child.properties) ? child.properties : {}
 
   const classNames = isArray(properties.className) ? properties.className.join(" ") : ""
-
   const language = LANGUAGE_CLASS.exec(classNames)?.[1] ?? "text"
 
   return { language, code: hastText(child).replace(/\n$/, "") }
@@ -125,7 +123,6 @@ function fencedCode(preNode: unknown): { language: string; code: string } | null
 
 function CopyCodeButton({ code }: { code: string }) {
   const [copied, setCopied] = useState(false)
-
   const timerRef = useRef<number | null>(null)
 
   useEffect(
@@ -357,7 +354,6 @@ const PARSE_OPTIONS: Record<MarkdownVariant, Options> = {
 
 /** The math-enabled assistant options once loaded; `null` until then or after a failed load. */
 let mathOptions: Options | null = null
-
 let mathLoad: Promise<Options | null> | null = null
 
 /** Loads KaTeX once; a failed load is forgotten so a later reply can try again. */
@@ -385,7 +381,6 @@ function loadMathOptions(): Promise<Options | null> {
  */
 function useAssistantOptions(text: string): Options {
   const [wantsMath, setWantsMath] = useState(() => text.includes("$"))
-
   const [loaded, setLoaded] = useState(mathOptions)
 
   if (!wantsMath && text.includes("$")) setWantsMath(true)

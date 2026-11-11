@@ -24,7 +24,6 @@ function toBase64Url(bytes: Uint8Array): string {
 
 function fromBase64Url(value: string): Uint8Array<ArrayBuffer> {
   const binary = atob(value.replaceAll("-", "+").replaceAll("_", "/"))
-
   const bytes = new Uint8Array(binary.length)
 
   for (let index = 0; index < binary.length; index++) bytes[index] = binary.codePointAt(index) ?? 0
@@ -45,7 +44,6 @@ function hmacKey(secret: string): Promise<CryptoKey> {
 /** `base64url(claims JSON).base64url(HMAC-SHA256)`, signed with `GATEWAY_SECRET`. */
 export async function mintTurnToken(secret: string, claims: TurnClaims): Promise<string> {
   const payload = toBase64Url(encoder.encode(JSON.stringify(claims)))
-
   const signature = await crypto.subtle.sign("HMAC", await hmacKey(secret), encoder.encode(payload))
 
   return `${payload}.${toBase64Url(new Uint8Array(signature))}`

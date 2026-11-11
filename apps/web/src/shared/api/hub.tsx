@@ -105,7 +105,6 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
   const queryClient = useQueryClient()
 
   const active = useRef(true)
-
   const opened = useRef(false)
 
   const pendingDiscard = useRef<{ userId: string; timer: ReturnType<typeof setTimeout> } | null>(

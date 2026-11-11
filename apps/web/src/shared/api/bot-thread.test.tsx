@@ -19,9 +19,7 @@ afterEach(() => {
 
 function harness() {
   const socket = new TestBotSocket()
-
   const pool = createBotSocketPool("alice", { connect: () => socket })
-
   const value = { userId: "alice", pool }
 
   pools.push(pool)
@@ -78,7 +76,6 @@ test("auxiliary failure leaves live replay intact and reports a retryable status
 
 test("an older reconnect cannot change the new replay or consume its buffer", async () => {
   const { socket, result } = harness()
-
   const stale = socket.calls.shift()!
 
   act(() => {

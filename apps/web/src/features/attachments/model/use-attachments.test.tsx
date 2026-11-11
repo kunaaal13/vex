@@ -6,7 +6,6 @@ import { act, cleanup, renderHook } from "@testing-library/react"
 import { useAttachments } from "./use-attachments"
 
 const originalUpload = globalThis.XMLHttpRequest
-
 const uploads: TestUpload[] = []
 
 class TestUpload {
@@ -47,7 +46,6 @@ test("accepting a send removes only its attachments, keeping files added during 
     uploads[0]!.finish("first.txt")
   })
   const submitted = result.current.items.map((item) => item.key)
-
   const clearSubmitted = result.current.clear
 
   expect(result.current.refs.map((ref) => ref.name)).toEqual(["first.txt"])

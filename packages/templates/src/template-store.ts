@@ -101,11 +101,8 @@ export async function savePublishedTemplate(
   },
 ): Promise<PublishedTemplate> {
   const existing = await templateOfBot(db, input.creatorUserId, input.sourceBotId)
-
   const id = existing?.template.id ?? `${PUBLISHED_PREFIX}${crypto.randomUUID()}`
-
   const template = BotTemplate.parse(input.build(id))
-
   const now = new Date()
 
   await drizzle(db)

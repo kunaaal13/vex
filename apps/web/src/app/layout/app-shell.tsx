@@ -128,15 +128,10 @@ function SidebarBrand() {
 /** The signed-in app: the sidebar (bots, rooms, inbox) beside the selected screen. */
 export function AppShell({ user }: { user: SessionUser }) {
   const navigate = useNavigate()
-
   const { actions, forgetBot } = useHubActions()
-
   const alert = useAlert()
-
   const botList = useQuery(hubQueries.bots(user.id))
-
   const roomList = useQuery(hubQueries.rooms(user.id))
-
   const inbox = useQuery(hubQueries.inbox(user.id))
 
   const deleteBot = useActionMutation({
@@ -206,7 +201,6 @@ export function AppShell({ user }: { user: SessionUser }) {
 
   // Karta has its own row; the Bots list is everything else.
   const karta = state.bots?.find((bot) => bot.kind === "karta") ?? null
-
   const bots = state.bots?.filter((bot) => bot.kind === "bot") ?? null
 
   const appNav = (

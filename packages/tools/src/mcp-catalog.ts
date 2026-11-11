@@ -30,7 +30,6 @@ export function modelToolName(serverName: string, toolName: string): string {
 /** `server__tool_name` → "tool name (server)": readable, and still says where the tool lives. */
 export function toolLabel(name: string): string {
   const [server, tool] = name.includes("__") ? name.split("__", 2) : [null, name]
-
   const readable = (tool ?? name).replaceAll("_", " ")
 
   return server ? `${readable} · ${server}` : readable
@@ -48,7 +47,6 @@ export function mcpToolDefs(
   toolsOff: ReadonlySet<string> = new Set(),
 ): ToolDef[] {
   const seen = new Set<string>()
-
   const defs: ToolDef[] = []
 
   for (const listing of listings) {

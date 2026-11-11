@@ -15,7 +15,6 @@ export const CONTEXT_MESSAGES = 40
 
 /** Caps on how much of a past tool call's input and output goes back into the prompt. */
 const NOTE_INPUT_CHARS = 300
-
 const NOTE_OUTPUT_CHARS = 600
 
 /** An earlier tool call, as the bot is reminded of it. `seq` is its `tool_start`. */
@@ -25,7 +24,6 @@ export interface ToolNote {
 }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text)
-
 const asText = (value: unknown) => (isString(value) ? value : JSON.stringify(value ?? {}))
 
 /** A thread's finished tool calls (`tool_start` + `tool_end` records) as one-line notes. */
@@ -42,7 +40,6 @@ export function toolNotes(records: readonly EventRecord[]): ToolNote[] {
     if (event.type !== "tool_start" || !end) return []
 
     const input = clip(asText(event.input), NOTE_INPUT_CHARS)
-
     const output = clip(asText(end.output), NOTE_OUTPUT_CHARS)
 
     return [
@@ -194,17 +191,13 @@ export function transcriptForCli(
   budget: number = CLI_TRANSCRIPT_BUDGET,
 ): string {
   const done = history.filter((message) => message.status === "done")
-
   const earlier = done.at(-1)?.role === "user" ? done.slice(0, -1) : done
-
   const [first, ...rest] = earlier
 
   if (!first) return ""
 
   const opening = transcriptLine(first)
-
   const recent: string[] = []
-
   let used = opening.length
 
   for (const message of rest.toReversed()) {
@@ -217,7 +210,6 @@ export function transcriptForCli(
   }
 
   const skipped = rest.length - recent.length
-
   const gap = skipped > 0 ? [`[… ${skipped} earlier messages left out …]`] : []
 
   return [opening, ...gap, ...recent].join("\n\n")

@@ -19,7 +19,6 @@ export interface BotRoutinesOverview {
  */
 export async function routinesOverview(userId: string): Promise<BotRoutinesOverview[]> {
   const hub = await accountHub(userId)
-
   const bots = await hub.listBots()
 
   const results = await Promise.allSettled(

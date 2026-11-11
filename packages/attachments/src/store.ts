@@ -43,7 +43,6 @@ export async function putAttachment(
 /** An R2 object → the reference it was stored as, or null when its metadata is not ours. */
 function refOf(id: AttachmentId, object: R2Object): AttachmentRef | null {
   const name = object.customMetadata?.name
-
   const mime = object.httpMetadata?.contentType
 
   if (!isString(name) || !isString(mime) || !attachmentKind(mime)) return null
@@ -71,7 +70,6 @@ export async function getAttachment(
   id: AttachmentId,
 ): Promise<{ ref: AttachmentRef; body: R2ObjectBody } | null> {
   const object = await bucket.get(attachmentKey(userId, id))
-
   const ref = object ? refOf(id, object) : null
 
   return object && ref ? { ref, body: object } : null

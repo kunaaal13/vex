@@ -32,7 +32,6 @@ const catalogs = [
 describe("built-in tool groups", () => {
   test("every built-in action class has exactly one row the user can change", () => {
     const fromCatalogs = new Set(catalogs.map((tool) => tool.actionClass))
-
     const listed = BUILTIN_GROUPS.map((group) => group.actionClass)
 
     expect(new Set(listed).size).toBe(listed.length)

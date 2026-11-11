@@ -86,15 +86,12 @@ function TemplateSection({
 /** Browse bot templates by category, search them, and add one as a new bot. */
 export function BotGalleryPage() {
   const { userId } = useHubActions()
-
   const catalog = useQuery(hubQueries.templates(userId))
 
   const templates = catalog.data ?? null
-
   const error = catalog.error ? errorMessage(catalog.error, "Could not load the gallery") : null
 
   const { category: tab, q: query, template: templateId } = galleryRoute.useSearch()
-
   const navigate = galleryRoute.useNavigate()
 
   const open = templates?.find((template) => template.id === templateId) ?? null
@@ -111,9 +108,7 @@ export function BotGalleryPage() {
     void navigate({ search: (previous) => ({ ...previous, template: template?.id }) })
 
   const shown = filterTemplates(templates ?? [], tab, deferredQuery)
-
   const builtIn = shown.filter((template) => template.source === "builtin")
-
   const published = shown.filter((template) => template.source === "published")
 
   return (

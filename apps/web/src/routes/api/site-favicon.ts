@@ -16,7 +16,6 @@ const IMAGE_TYPES = new Set([
 ])
 
 const MAX_BYTES = 100_000
-
 const DAY = 86_400
 
 /** Where a site's icon comes from, best first. Google answers 404 for sites it has no icon for. */
@@ -64,9 +63,7 @@ export const Route = createFileRoute("/api/site-favicon")({
         if (!HOST.test(host)) return new Response("Bad domain", { status: 400 })
 
         const cache = await caches.open("site-favicon")
-
         const key = new Request(`https://site-favicon.cache/${host}`)
-
         const cached = await cache.match(key)
 
         if (cached) return cached

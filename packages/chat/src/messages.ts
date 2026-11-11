@@ -45,7 +45,6 @@ export function messageChangeFor(
   switch (event.type) {
     case "user_msg": {
       const change = opened("user", event.text, "done")
-
       const attachments = event.attachments ?? []
 
       if (change.kind !== "open" || attachments.length === 0) return change
@@ -109,7 +108,6 @@ export function applyMessageChange(
 
   // The changed message is the streaming one, at or near the end.
   const index = messages.findLastIndex((message) => message.firstSeq === change.firstSeq)
-
   const message = messages[index]
 
   if (!message) return messages

@@ -34,9 +34,7 @@ test("user text never interprets dollars as math", () => {
 
 test("a streaming reply that gains a dollar upgrades to math in place without remounting", async () => {
   const container = document.createElement("div")
-
   const view = render(<Markdown streaming text={"First paragraph.\n\nSecond"} />, { container })
-
   const first = container.querySelector("p")
 
   await act(async () => {

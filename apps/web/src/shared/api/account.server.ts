@@ -28,7 +28,6 @@ export async function accountHub(expectedUserId: string) {
  */
 export async function accountBot(userId: string, botId: number) {
   const hub = await accountHub(userId)
-
   const known = await hub.hasBot(botId)
 
   if (!known) throw new Error("Bot not found.")

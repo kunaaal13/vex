@@ -79,13 +79,11 @@ export function EnginesPage() {
 
 function EngineLoginCard({ engine }: { engine: EngineCard }) {
   const { userId, actions } = useHubActions()
-
   const keys = useQuery(hubQueries.apiKeys(userId))
 
   const [login, setLogin] = useState<Login>({ kind: "idle" })
 
   const signedIn = keys.data?.some((key) => key.provider === engine.provider) ?? false
-
   const waiting = login.kind === "waiting"
 
   /** Each sign-in step retires the previous one, so an older response cannot overwrite it. */
@@ -95,7 +93,6 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
   // is how success shows up; for a pasted code it only catches expiry.
   async function poll(polling: AbortSignal) {
     const attempt = attempts.signal()
-
     const stale = () => polling.aborted || attempt.aborted
 
     try {
@@ -155,7 +152,6 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
   }
 
   const active = login.kind === "waiting" || login.kind === "submitting"
-
   const starting = login.kind === "starting"
 
   const actionLabel = signedIn ? "Sign in again" : `Sign in with ${engine.plan}`

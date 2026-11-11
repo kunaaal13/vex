@@ -23,9 +23,7 @@ export function ExpandableText({
   className?: string
 }) {
   const ref = useRef<HTMLParagraphElement>(null)
-
   const [open, setOpen] = useState(false)
-
   const [overflows, setOverflows] = useState(false)
 
   useLayoutEffect(() => {

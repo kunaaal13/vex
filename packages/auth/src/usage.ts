@@ -46,9 +46,7 @@ export async function claimTurn(
   now: number,
 ): Promise<TurnRefusal | null> {
   const orm = drizzle(db)
-
   const month = monthOf(now)
-
   const [limit] = await orm.select().from(userLimits).where(eq(userLimits.userId, userId)).limit(1)
 
   if (limit?.disabled) return { reason: "disabled" }
@@ -60,7 +58,6 @@ export async function claimTurn(
     .limit(1)
 
   const used = usage?.turns ?? 0
-
   const cap = limit?.turnsPerMonth ?? null
 
   if (cap !== null && used >= cap) return { reason: "cap", cap, used, resetsAt: monthEnd(now) }

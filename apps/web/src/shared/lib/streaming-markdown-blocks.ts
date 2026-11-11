@@ -59,13 +59,9 @@ const STREAMING_DEFINITION_LINE_PATTERN =
   /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+[ \t>]*)*\[[^\n]*\]:/
 
 const THEMATIC_BREAK_PATTERN = /^(?:(?:\*[ ]*){3,}|(?:-[ ]*){3,}|(?:_[ ]*){3,})$/
-
 const ATX_HEADING_PATTERN = /^#{1,6}(?: |$)/
-
 const BACKTICK_FENCE_OPENER_PATTERN = /^(`{3,})[^`]*$/
-
 const TILDE_FENCE_OPENER_PATTERN = /^(~{3,})/
-
 const MATH_FENCE_OPENER_PATTERN = /^(\${2,})[^$]*$/
 
 const FENCE_CLOSER_PATTERN = /^ {0,3}(`{3,}|~{3,}|\${2,})[ \t]*$/
@@ -170,7 +166,6 @@ function classifyContent(content: string, relativeIndent: number): LineClass {
 
 function isFenceCloser(line: string, fence: Fence): boolean {
   const match = FENCE_CLOSER_PATTERN.exec(line)
-
   const sequence = match?.[1]
 
   return isDefined(sequence) && sequence[0] === fence.marker && sequence.length >= fence.length
@@ -188,7 +183,6 @@ function leadingSpaceCount(line: string): number {
 // and the index of the first non-whitespace character.
 function leadingColumns(line: string): { readonly columns: number; readonly index: number } {
   let columns = 0
-
   let index = 0
 
   for (; index < line.length; index += 1) {
@@ -319,11 +313,8 @@ class BlockScanner {
     }
 
     const indent = leadingSpaceCount(line)
-
     const content = line.slice(indent)
-
     let lastClosedItem: ListItem | undefined
-
     const innermost = this.stack.at(-1)
 
     if (innermost && indent < innermost.contentIndent) {
@@ -437,13 +428,9 @@ export function splitStreamingMarkdownBlocks(
   if (text.includes("\r")) return singleBlockSplit(text)
 
   const blocks: StreamingMarkdownBlock[] = []
-
   let blockStart = 0
-
   let blockLine = 1
-
   let blockFollowsBlank = false
-
   const previousTail = previous?.blocks.at(-1)
 
   if (
@@ -462,9 +449,7 @@ export function splitStreamingMarkdownBlocks(
   }
 
   const scanner = new BlockScanner(blockFollowsBlank)
-
   let lineStart = blockStart
-
   let lineNumber = blockLine
 
   for (;;) {

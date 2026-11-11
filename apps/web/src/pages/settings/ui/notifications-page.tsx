@@ -39,9 +39,7 @@ const SW_URL = "/sw.js"
 /** VAPID public keys travel as base64url; `PushManager.subscribe` wants the raw bytes. */
 function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
   const base64 = base64url.replaceAll("-", "+").replaceAll("_", "/")
-
   const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="))
-
   const bytes = new Uint8Array(binary.length)
 
   for (let index = 0; index < binary.length; index++) bytes[index] = binary.codePointAt(index) ?? 0
@@ -73,7 +71,6 @@ export function NotificationsPage() {
   })
 
   const [busy, setBusy] = useState(false)
-
   const [message, setMessage] = useState<string | null>(null)
 
   const checking = status.kind === "checking"

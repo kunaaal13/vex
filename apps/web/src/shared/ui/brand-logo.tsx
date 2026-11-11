@@ -222,9 +222,7 @@ const ENGINE_SITES: Record<string, string> = { openrouter: "https://openrouter.a
  */
 export function EngineLogo({ engine, className }: { engine: string; className?: string }) {
   const key = engine.toLowerCase().split("/")[0] ?? ""
-
   const classes = cn("size-4 shrink-0", className)
-
   const Glyph = ENGINE_MARKS[key]
 
   if (Glyph) return <Glyph className={classes} />
@@ -236,7 +234,6 @@ export function EngineLogo({ engine, className }: { engine: string; className?: 
   if (mark) return <MarkSvg mark={mark} className={classes} />
 
   const site = ENGINE_SITES[key]
-
   const chip = <Cpu aria-hidden="true" className={cn(classes, "text-muted-foreground")} />
 
   if (site) return <SiteFavicon url={site} className={classes} fallback={chip} />
@@ -258,7 +255,6 @@ export function ServiceLogo({
   className?: string
 }) {
   const classes = cn("size-4 shrink-0", className)
-
   const mark = findMark(brandKey(name))
 
   if (mark) return <MarkSvg mark={mark} className={classes} />

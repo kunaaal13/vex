@@ -22,7 +22,6 @@ export interface StoredObject {
  */
 export function attachmentIdOfKey(key: string): string {
   const file = key.slice(key.lastIndexOf("/") + 1)
-
   const dot = file.indexOf(".")
 
   return dot === -1 ? file : file.slice(0, dot)

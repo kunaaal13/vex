@@ -525,9 +525,7 @@ export function firstExchangeToName(
   if (!thread || (thread.title_source !== null && thread.title_source !== "auto")) return null
 
   const messages = threadMessages(storage, threadId).filter((message) => message.status === "done")
-
   const users = messages.filter((message) => message.role === "user")
-
   const [user] = users
 
   // A reply split by tool calls is several bubbles of one turn: join them.

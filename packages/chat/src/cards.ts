@@ -68,7 +68,6 @@ export function reduceCards(
   if (change.kind === "none") return cards
 
   const index = cards.findLastIndex((card) => card.id === change.id && card.state === "open")
-
   const card = cards[index]
 
   if (!card) return cards
@@ -83,7 +82,6 @@ function inputText(input: unknown, show: (value: unknown) => string): string {
   if (!isObject(input)) return show(input)
 
   const entries = Object.entries(input)
-
   const [only] = entries
 
   if (entries.length === 1 && only && isString(only[1])) return only[1]
@@ -97,7 +95,6 @@ function inputText(input: unknown, show: (value: unknown) => string): string {
  */
 export function describeToolInput(input: unknown): string {
   const show = (value: unknown) => (isString(value) ? value : JSON.stringify(value))
-
   const text = inputText(input, show)
 
   return text.length > CARD_DETAIL_MAX ? `${text.slice(0, CARD_DETAIL_MAX)}…` : text

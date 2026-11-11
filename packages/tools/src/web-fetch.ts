@@ -40,7 +40,6 @@ export async function webFetch(rawUrl: string): Promise<string> {
     throw new Error(`Not a text page (${type || "unknown type"})`)
 
   const body = await response.text()
-
   const text = type.includes("html") ? htmlToText(body) : body
 
   return text.length > RESULT_CHAR_LIMIT

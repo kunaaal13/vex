@@ -97,13 +97,11 @@ export function applyInboxStates(
 
   return items.flatMap((item) => {
     const key = keyOf(item)
-
     const state = states.get(key)
 
     if (!state) return [{ ...item, pinned: false }]
 
     const done = isDefined(state.doneAt) && item.at <= state.doneAt
-
     const asleep = snoozing(state, now) && !woken.has(key)
 
     if (done || asleep) return []
@@ -131,9 +129,7 @@ export function endedWork(previous: readonly InboxItem[], next: readonly InboxIt
  */
 export function withHeldWork(items: readonly InboxItem[], held: readonly InboxItem[]): InboxItem[] {
   const active = activeChats(items)
-
   const holding = held.filter((item) => !active.has(keyOf(item)))
-
   const holdKeys = new Set(holding.map(keyOf))
 
   return [...items.filter((item) => !holdKeys.has(keyOf(item))), ...holding]

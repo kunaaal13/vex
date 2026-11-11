@@ -9,11 +9,8 @@ afterEach(cleanup)
 
 test("slow polls never overlap and paused polls cannot apply their results", async () => {
   const done = Promise.withResolvers<void>()
-
   let calls = 0
-
   let applied = 0
-
   const initialProps: { delay: number | null } = { delay: 5 }
 
   const { rerender } = renderHook(
@@ -45,7 +42,6 @@ test("slow polls never overlap and paused polls cannot apply their results", asy
 
 test("unmount retires an in-flight poll", async () => {
   const done = Promise.withResolvers<void>()
-
   let applied = false
 
   const { unmount } = renderHook(() =>

@@ -53,7 +53,6 @@ function splitRowCells(line: string): string[] | null {
   }
 
   const cells: string[] = []
-
   let current = ""
 
   for (let index = 0; index < trimmed.length; index += 1) {
@@ -110,14 +109,11 @@ export function repairMarkdownTableDelimiters(value: string): string {
   }
 
   const lines = value.split("\n")
-
   let repaired = false
-
   let fence: FenceState | null = null
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] ?? ""
-
     const fenceMatch = matchCodeFence(line)
 
     if (fence) {

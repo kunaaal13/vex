@@ -30,15 +30,10 @@ interface Session {
  */
 export function useVoiceRecorder(onText: (text: string) => void) {
   const [state, setState] = useState<VoiceState>("idle")
-
   const [levels, setLevels] = useState<WaveSample[]>([])
-
   const [seconds, setSeconds] = useState(0)
-
   const [error, setError] = useState<string | null>(null)
-
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null)
-
   const session = useRef<Session | null>(null)
 
   const textHandler = useLatest(onText)
@@ -111,16 +106,13 @@ export function useVoiceRecorder(onText: (text: string) => void) {
     }
 
     const audio = new AudioContext()
-
     const analyser = audio.createAnalyser()
 
     analyser.fftSize = 1024
     audio.createMediaStreamSource(stream).connect(analyser)
 
     const samples = new Uint8Array(analyser.fftSize)
-
     const recorder = new MediaRecorder(stream)
-
     const startedAt = Date.now()
 
     const live: Session = {
@@ -138,7 +130,6 @@ export function useVoiceRecorder(onText: (text: string) => void) {
         for (const sample of samples) sum += ((sample - 128) / 128) ** 2
 
         const level = Math.min(1, Math.sqrt(sum / samples.length) * 4)
-
         const elapsed = (Date.now() - startedAt) / 1000
 
         live.sampleCount += 1

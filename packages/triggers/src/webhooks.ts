@@ -98,7 +98,6 @@ export function parsePayload(body: string, contentType: string | null): unknown 
   if (type !== "application/x-www-form-urlencoded") return parseJson(body)
 
   const form = new URLSearchParams(body)
-
   const payload = form.get("payload")
 
   return isString(payload) ? parseJson(payload) : Object.fromEntries(form)
@@ -120,7 +119,6 @@ function lookup(data: unknown, path: readonly string[]): unknown {
 /** One payload value as inline text: on one line, cut short, tags broken, no `«»` to break out of its quotes. */
 function inlineValue(value: unknown): string {
   const text = isString(value) ? value : JSON.stringify(value)
-
   const flat = text.replaceAll(/[«»]/g, "").replaceAll(/\s+/g, " ").trim()
 
   return untagged(flat.length > VALUE_MAX ? `${flat.slice(0, VALUE_MAX)}…` : flat)

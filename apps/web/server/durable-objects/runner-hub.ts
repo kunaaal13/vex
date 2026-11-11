@@ -95,9 +95,7 @@ function randomToken(bytes: number): string {
 /** "K7Q2-9XFD": easy to read aloud and type. */
 function pairCode(): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-
   const values = crypto.getRandomValues(new Uint8Array(8))
-
   const chars = [...values].map((value) => alphabet[value % alphabet.length])
 
   return `${chars.slice(0, 4).join("")}-${chars.slice(4).join("")}`
@@ -155,7 +153,6 @@ export class RunnerHub extends DurableObject<Env> {
   /** A one-time code (10 minutes) for `kriyabot-runner pair`. */
   createPairCode(): { code: string; expiresAt: number } {
     const code = pairCode()
-
     const expiresAt = Date.now() + PAIR_TTL_MS
 
     this.ctx.storage.sql.exec("DELETE FROM pair_codes WHERE expires_at < ?", Date.now())
@@ -179,7 +176,6 @@ export class RunnerHub extends DurableObject<Env> {
     if (!row || Number(row.expires_at) < Date.now()) return null
 
     const runnerId = randomToken(9)
-
     const secret = randomToken(32)
 
     this.ctx.storage.sql.exec(
@@ -238,9 +234,7 @@ export class RunnerHub extends DurableObject<Env> {
   /** `/runner/connect`: a runner's WebSocket, after its secret checks out. */
   override async fetch(request: Request): Promise<Response> {
     const runnerId = request.headers.get("x-runner-id") ?? ""
-
     const secret = request.headers.get("x-runner-secret") ?? ""
-
     const row = this.rows().find((candidate) => candidate.id === runnerId)
 
     if (!row || row.token_hash !== (await sha256(secret))) {
@@ -264,7 +258,6 @@ export class RunnerHub extends DurableObject<Env> {
 
   override webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): void {
     const [runnerId = ""] = this.ctx.getTags(socket)
-
     let message: FromRunner
 
     try {
@@ -363,7 +356,6 @@ export class RunnerHub extends DurableObject<Env> {
     stopKey: string,
   ): Promise<AcpTurnResult> {
     const row = this.rows().find((candidate) => candidate.id === runnerId)
-
     const name = row?.name ?? "This bot's runner"
 
     if (this.ctx.getWebSockets(runnerId).length === 0) {
@@ -398,7 +390,6 @@ export class RunnerHub extends DurableObject<Env> {
   /** Stops a turn started with this `stopKey`: the runner cancels its prompt. */
   stopTurn(stopKey: string): void {
     const turnId = this.stopKeys.get(stopKey)
-
     const turn = isUndefined(turnId) ? undefined : this.turns.get(turnId)
 
     if (isUndefined(turnId) || !turn) return
@@ -484,9 +475,7 @@ export class RunnerHub extends DurableObject<Env> {
     if (message.protocol < RUNNER_PROTOCOL) return
 
     const held = new Map(message.turns.map((live) => [live.turnId, live]))
-
     const resume: { turnId: string; seq: number }[] = []
-
     const drop: string[] = []
 
     for (const live of message.turns) {
@@ -572,7 +561,6 @@ export class RunnerHub extends DurableObject<Env> {
    */
   private take(runnerId: string, message: RunnerTurnMessage): PendingTurn | null {
     const turn = this.turns.get(message.turnId)
-
     const terminal = message.type === "turn.done" || message.type === "turn.failed"
 
     if (!turn) {

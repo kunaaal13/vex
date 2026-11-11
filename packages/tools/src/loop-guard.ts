@@ -48,7 +48,6 @@ export function isCycling(earlier: readonly string[], fingerprint: string): bool
     if (calls.length < span) continue
 
     const tail = calls.slice(-span)
-
     const block = tail.slice(0, period)
 
     if (new Set(block).size > 1 && tail.every((call, index) => call === block[index % period])) {

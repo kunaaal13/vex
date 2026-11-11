@@ -20,7 +20,6 @@ export function reduceTurnTimes(
 
   // The event's turn is almost always the newest, so look from the end.
   const index = times.findLastIndex((time) => time.turnId === turnId)
-
   const current = times[index]
 
   if (!current) {

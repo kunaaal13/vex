@@ -93,7 +93,6 @@ export type CommitmentNoticeReason = "needs-you" | "resolved"
  */
 export function commitmentNotice(bot: { name: string }, item: Commitment): PushNotice {
   const resolved = item.status === "resolved"
-
   const search = `filter=commitments&commitment=${item.id}${resolved ? "&closed=true" : ""}`
 
   return {

@@ -38,9 +38,7 @@ interface Pairing {
 /** Runners: the user's own computers, running CLI engine turns with their own logins and files. */
 export function RunnersPage() {
   const alert = useAlert()
-
   const { userId, actions } = useHubActions()
-
   const list = useQuery(hubQueries.runners(userId))
 
   const runners = list.data ?? null
@@ -63,7 +61,6 @@ export function RunnersPage() {
   })
 
   const failure = list.error
-
   const error = failure ? errorMessage(failure, "Could not update runners. Try again.") : null
 
   async function onDelete(runner: RunnerSummary) {

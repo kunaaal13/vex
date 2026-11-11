@@ -45,15 +45,12 @@ export function redactSecrets(text: string): string {
 export const isoDay = (now: number) => new Date(now).toISOString().slice(0, 10)
 
 const DATED = /^- (\d{4}-\d{2}-\d{2}): /
-
 const UNTIL = /\(until (\d{4}-\d{2}-\d{2})\)\s*$/
-
 const STRUCK = /^- ~~.*~~/
 
 /** A dated memory bullet: `- 2026-11-07: text (until 2026-12-01)`. Secrets redacted, one line. */
 export function noteLine(text: string, now: number, until?: string | null): string {
   const body = redactSecrets(text).replaceAll(/\s+/g, " ").trim().slice(0, NOTE_CHARS)
-
   const expiry = until && /^\d{4}-\d{2}-\d{2}$/.test(until) ? ` (until ${until})` : ""
 
   return `- ${isoDay(now)}: ${body}${expiry}`
@@ -76,7 +73,6 @@ export function strikeEntry(
   now: number,
 ): { body: string; hit: string | null } {
   const needle = match.trim().toLowerCase()
-
   const lines = body.split("\n")
 
   const index = lines.findIndex(
@@ -98,7 +94,6 @@ export function strikeEntry(
  */
 export function fitBudget(body: string, now: number): { body: string; archived: string[] } {
   const today = isoDay(now)
-
   const archived: string[] = []
 
   const lines = body.split("\n").filter((line) => {
@@ -110,7 +105,6 @@ export function fitBudget(body: string, now: number): { body: string; archived: 
   })
 
   const kept = new Set(lines.map((_, index) => index))
-
   const remaining = () => lines.filter((_, index) => kept.has(index))
 
   const over = () => {

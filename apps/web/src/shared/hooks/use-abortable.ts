@@ -20,7 +20,6 @@ interface AbortScope extends Abortable {
 
 function createAbortScope(): AbortScope {
   let controller = new AbortController()
-
   let unmounted = false
 
   function fresh() {

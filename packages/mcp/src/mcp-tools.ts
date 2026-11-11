@@ -36,15 +36,12 @@ export interface KriyabotApi {
 }
 
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }] })
-
 const json = (value: unknown) => text(JSON.stringify(value, null, 2))
-
 const failure = (message: string) => ({ ...text(message), isError: true })
 
 /** Finds a bot by id or (case-insensitive) name. */
 async function findBot(api: KriyabotApi, bot: string) {
   const bots = await api.listBots()
-
   const wanted = bot.trim().toLowerCase()
 
   return bots.find(
@@ -54,7 +51,6 @@ async function findBot(api: KriyabotApi, bot: string) {
 
 async function findRoom(api: KriyabotApi, room: string) {
   const rooms = await api.listRooms()
-
   const wanted = room.trim().toLowerCase()
 
   return rooms.find(

@@ -211,7 +211,6 @@ function insertAt(html: string): number {
  */
 export function frameView(html: string, appearance: ViewAppearance): string {
   const at = insertAt(html)
-
   const charset = /<meta\s[^>]*charset/i.test(html.slice(0, 4096)) ? "" : '<meta charset="utf-8">'
 
   const viewport = /<meta\s[^>]*name\s*=\s*["']?viewport/i.test(html)

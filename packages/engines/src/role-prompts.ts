@@ -32,7 +32,6 @@ const SHAPE = [
 /** The one-off prompt that writes a bot's instructions, or reformats the ones the user wrote. */
 export function rolePrompt(input: { name: string; notes: string }): string {
   const name = input.name || "this bot"
-
   const notes = input.notes.trim()
 
   if (roleMode(notes) === "reformat") {

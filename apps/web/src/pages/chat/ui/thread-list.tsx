@@ -64,9 +64,7 @@ const KIND_PREFIX = /^(MCP|Room|Routine) · (.+)$/
 
 function describeThread(title: string): { kind: ChatKind | null; title: string } {
   const match = KIND_PREFIX.exec(title)
-
   const kind = match?.[1]
-
   const name = match?.[2]
 
   if (!name || (kind !== "MCP" && kind !== "Room" && kind !== "Routine")) {
@@ -228,13 +226,9 @@ function ChatList({
   onDone: () => void
 }) {
   const navigate = useNavigate()
-
   const alert = useAlert()
-
   const now = useNow(60_000)
-
   const { userId } = useHubActions()
-
   const inbox = useQuery(hubQueries.inbox(userId))
 
   const attention = new Set(
@@ -300,9 +294,7 @@ function ChatList({
           <CommandGroup key={group.title} heading={group.title}>
             {group.threads.map((thread) => {
               const { kind, title } = describeThread(titleOf(thread))
-
               const current = thread.id === currentId
-
               const unread = attention.has(thread.id) && !current
 
               return (

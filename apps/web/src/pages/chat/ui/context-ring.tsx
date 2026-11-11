@@ -3,7 +3,6 @@ import { cn } from "cn"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
 const RADIUS = 6
-
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS
 
 const COMPACT = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 })
@@ -28,11 +27,8 @@ export function ContextRing({
   if (!context || !total) return null
 
   const share = Math.min(1, context.used / total)
-
   const percent = Math.round(share * 100)
-
   const used = tokens(context.used)
-
   const size = tokens(total)
 
   const label = `Context ${percent}% full (${used} of ${size} tokens)`

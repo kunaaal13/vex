@@ -25,11 +25,8 @@ afterEach(() => {
 describe("hub cache ownership", () => {
   test("a late snapshot read cannot roll back a newer broadcast", async () => {
     const cache = client()
-
     const queryKey = hubKeys.resource("alice", "inbox")
-
     const pending = Promise.withResolvers<string[]>()
-
     const read = cache.query({ queryKey, queryFn: () => pending.promise }).catch(() => null)
 
     reconcileHubMessage(cache, "alice", { type: "inbox", items: [] })
@@ -41,9 +38,7 @@ describe("hub cache ownership", () => {
 
   test("broadcasts affect only their account and resource", () => {
     const cache = client()
-
     const skills = hubKeys.resource("alice", "skills")
-
     const otherInbox = hubKeys.resource("bob", "inbox")
 
     cache.setQueryData(skills, ["skill"])
@@ -57,7 +52,6 @@ describe("hub cache ownership", () => {
 
   test("malformed and SDK frames cannot replace resource data", () => {
     const cache = client()
-
     const key = hubKeys.resource("alice", "inbox")
 
     cache.setQueryData(key, ["keep"])
@@ -69,9 +63,7 @@ describe("hub cache ownership", () => {
 
   test("setup changes mark only that account's caches stale", () => {
     const cache = client()
-
     const alice = hubKeys.resource("alice", "skills")
-
     const bob = hubKeys.resource("bob", "skills")
 
     cache.setQueryData(alice, [])
@@ -84,13 +76,9 @@ describe("hub cache ownership", () => {
 
   test("leaving an account cancels late reads without removing another account", async () => {
     const cache = client()
-
     const alice = hubKeys.resource("alice", "skills")
-
     const bob = hubKeys.resource("bob", "skills")
-
     const pending = Promise.withResolvers<string[]>()
-
     const read = cache.query({ queryKey: alice, queryFn: () => pending.promise }).catch(() => null)
 
     cache.setQueryData(bob, ["bob"])

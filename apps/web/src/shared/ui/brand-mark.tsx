@@ -6,7 +6,6 @@ export function BrandMark({ size = 24, className }: { size?: number; className?:
   const id = useId()
 
   const fill = `${id}-sidekick`
-
   const eyes = `${id}-eyes`
 
   return (

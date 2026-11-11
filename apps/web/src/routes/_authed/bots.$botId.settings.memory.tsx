@@ -11,7 +11,6 @@ export const Route = createFileRoute("/_authed/bots/$botId/settings/memory")({
       .catch(keepReadError),
   component: function BotMemoryPageRoute() {
     const { user } = Route.useRouteContext()
-
     const { botId } = Route.useParams()
 
     return <BotMemoryPage userId={user.id} botId={botId} />

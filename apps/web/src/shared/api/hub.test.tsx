@@ -114,15 +114,10 @@ const nextTick = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)
 
 test("a command resolves after its write and invalidates only its resources", async () => {
   const client = newClient()
-
   const bots = hubKeys.resource("alice", "bots")
-
   const skills = hubKeys.resource("alice", "skills")
-
   const stop = [observe(client, bots, []), observe(client, skills, [])]
-
   const { hub } = mount(client, "alice")
-
   const update = hub.current?.actions.updateBot({ botId: 1, name: "Ada" })
 
   await act(async () => {})
@@ -138,16 +133,13 @@ test("a command resolves after its write and invalidates only its resources", as
 
 test("deleteBot leaves caches alone until forgetBot drops the bot and refreshes the roster", async () => {
   const client = newClient()
-
   const bots = hubKeys.resource("alice", "bots")
-
   const routines = ["account", "alice", "bot", 7, "routines"]
 
   client.setQueryData(bots, [{ id: 7 }])
   client.setQueryData(routines, [])
 
   const { hub } = mount(client, "alice")
-
   const removal = hub.current?.actions.deleteBot(7)
 
   await act(async () => {})
@@ -164,11 +156,8 @@ test("deleteBot leaves caches alone until forgetBot drops the bot and refreshes 
 
 test("the first open trusts fresh loader data; a reconnect re-reads all but static catalogs", async () => {
   const client = newClient()
-
   const bots = hubKeys.resource("alice", "bots")
-
   const rooms = hubKeys.resource("alice", "rooms")
-
   const models = [...hubKeys.resource("alice", "models"), "openai"]
 
   const stop = [
@@ -194,13 +183,9 @@ test("the first open trusts fresh loader data; a reconnect re-reads all but stat
 
 test("after unmount, commands are refused and frames are ignored", async () => {
   const client = newClient()
-
   const inbox = hubKeys.resource("alice", "inbox")
-
   const { hub, unmount } = mount(client, "alice")
-
   const options = socket.options
-
   const actions = hub.current?.actions
 
   unmount()
@@ -220,11 +205,8 @@ test("after unmount, commands are refused and frames are ignored", async () => {
 
 test("switching accounts discards the previous account's cache only", async () => {
   const client = newClient()
-
   const alice = hubKeys.resource("alice", "skills")
-
   const bob = hubKeys.resource("bob", "skills")
-
   const { rerender } = mount(client, "alice")
 
   client.setQueryData(alice, ["private"])
@@ -238,7 +220,6 @@ test("switching accounts discards the previous account's cache only", async () =
 
 test("StrictMode's effect replay keeps the cache a loader filled", async () => {
   const client = newClient()
-
   const skills = hubKeys.resource("alice", "skills")
 
   client.setQueryData(skills, ["loaded"])

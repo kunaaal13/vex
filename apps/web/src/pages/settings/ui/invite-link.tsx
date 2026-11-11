@@ -32,11 +32,8 @@ async function mintInviteLink(): Promise<string> {
 /** Invite someone: mint a one-time sign-up link and copy it. Shown on the People page. */
 export function InviteLink() {
   const [link, setLink] = useState<string | null>(null)
-
   const [error, setError] = useState<string | null>(null)
-
   const [busy, setBusy] = useState(false)
-
   const [copied, setCopied] = useState(false)
 
   async function create() {

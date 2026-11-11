@@ -17,9 +17,7 @@ export function useAsyncPoll(
     if (isNull(delay)) return undefined
 
     const every = delay
-
     const controller = new AbortController()
-
     let timer: ReturnType<typeof setTimeout> | undefined
 
     function report(cause: unknown) {

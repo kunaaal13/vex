@@ -10,16 +10,12 @@ const NEAR_END_PX = 80
  */
 export function useStickToBottom(enabled: boolean) {
   const scroller = useRef<HTMLElement>(null)
-
   const content = useRef<HTMLDivElement>(null)
-
   const pinned = useRef(true)
-
   const [atEnd, setAtEnd] = useState(true)
 
   useEffect(() => {
     const element = scroller.current
-
     const inner = content.current
 
     if (!enabled || !element || !inner) return undefined

@@ -79,9 +79,7 @@ const fail = (output: string): KartaResult => ({ ok: false, output })
 /** A bot by name (case-insensitive), or the reason it cannot be found. */
 function findBot(setup: Setup, name: string): Bot | string {
   const wanted = name.trim().toLowerCase()
-
   const bot = setup.bots.find((candidate) => candidate.name.toLowerCase() === wanted)
-
   const known = setup.bots.map((candidate) => candidate.name).join(", ") || "none"
 
   return bot ?? `No bot named "${name}". The user's bots: ${known}.`
@@ -90,9 +88,7 @@ function findBot(setup: Setup, name: string): Bot | string {
 /** Names matched against what exists: the ids found, and the names that matched nothing. */
 function match<T>(names: readonly string[], items: readonly T[], nameOf: (item: T) => string) {
   const byName = new Map(items.map((item) => [nameOf(item).toLowerCase(), item]))
-
   const found = names.flatMap((name) => byName.get(name.trim().toLowerCase()) ?? [])
-
   const missing = names.filter((name) => !byName.has(name.trim().toLowerCase()))
 
   return { found, missing }
@@ -127,7 +123,6 @@ async function addRoutines(
 
 async function createBot(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const plan = KartaInputs.bot_create.parse(input)
-
   const setup = await deps.setup()
 
   if (setup.bots.some((bot) => bot.name.toLowerCase() === plan.name.toLowerCase())) {
@@ -135,7 +130,6 @@ async function createBot(deps: KartaDeps, input: unknown): Promise<KartaResult> 
   }
 
   const engine = planEngine(setup.bots, plan.engine, plan.model)
-
   const skills = match(plan.skills, setup.skills, (skill) => skill.name)
 
   const services = match(
@@ -195,9 +189,7 @@ async function createBot(deps: KartaDeps, input: unknown): Promise<KartaResult> 
 
 async function updateBot(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const patch = KartaInputs.bot_update.parse(input)
-
   const setup = await deps.setup()
-
   const bot = findBot(setup, patch.bot)
 
   if (isString(bot)) return fail(bot)
@@ -235,7 +227,6 @@ async function updateBot(deps: KartaDeps, input: unknown): Promise<KartaResult> 
 
   if (patch.addServices.length > 0 || patch.removeServices.length > 0) {
     const ready = setup.services.filter((service) => service.state === "ready")
-
     const added = match(patch.addServices, ready, (service) => service.name)
 
     const removed = new Set(
@@ -258,9 +249,7 @@ async function updateBot(deps: KartaDeps, input: unknown): Promise<KartaResult> 
 
 async function saveRoutine(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const routine = KartaInputs.routine_save.parse(input)
-
   const setup = await deps.setup()
-
   const bot = findBot(setup, routine.bot)
 
   if (isString(bot)) return fail(bot)
@@ -287,7 +276,6 @@ async function saveRoutine(deps: KartaDeps, input: unknown): Promise<KartaResult
 /** A bot's routine by name, or the reason it cannot be found. */
 function findRoutine(setup: Setup, bot: Bot, name: string): Routine | string {
   const routines = setup.routines.get(bot.id) ?? []
-
   const routine = routines.find((r) => r.name.toLowerCase() === name.trim().toLowerCase())
 
   return (
@@ -298,9 +286,7 @@ function findRoutine(setup: Setup, bot: Bot, name: string): Routine | string {
 
 async function controlRoutine(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const call = KartaInputs.routine_control.parse(input)
-
   const setup = await deps.setup()
-
   const bot = findBot(setup, call.bot)
 
   if (isString(bot)) return fail(bot)
@@ -334,7 +320,6 @@ async function createSkill(deps: KartaDeps, input: unknown): Promise<KartaResult
   }
 
   const setup = await deps.setup()
-
   const bots = match(call.bots, setup.bots, (bot) => bot.name)
 
   for (const bot of bots.found) {
@@ -352,15 +337,12 @@ async function createSkill(deps: KartaDeps, input: unknown): Promise<KartaResult
 
 async function readChats(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const call = KartaInputs.bot_chat_read.parse(input)
-
   const setup = await deps.setup()
-
   const bot = findBot(setup, call.bot)
 
   if (isString(bot)) return fail(bot)
 
   const handle = await deps.bot(bot.id)
-
   const chats = (await handle.listChats()).toSorted((a, b) => b.lastAt - a.lastAt)
 
   if (!call.chat) {
@@ -375,7 +357,6 @@ async function readChats(deps: KartaDeps, input: unknown): Promise<KartaResult> 
   }
 
   const wanted = call.chat.trim().toLowerCase()
-
   const chat = chats.find((candidate) => (candidate.title ?? "New chat").toLowerCase() === wanted)
 
   if (!chat) return fail(`${bot.name} has no chat titled "${call.chat}".`)
@@ -390,7 +371,6 @@ async function readChats(deps: KartaDeps, input: unknown): Promise<KartaResult> 
 
 async function deleteBot(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const call = KartaInputs.bot_delete.parse(input)
-
   const bot = findBot(await deps.setup(), call.bot)
 
   if (isString(bot)) return fail(bot)
@@ -402,9 +382,7 @@ async function deleteBot(deps: KartaDeps, input: unknown): Promise<KartaResult> 
 
 async function deleteRoutine(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const call = KartaInputs.routine_delete.parse(input)
-
   const setup = await deps.setup()
-
   const bot = findBot(setup, call.bot)
 
   if (isString(bot)) return fail(bot)
@@ -424,7 +402,6 @@ function servicesList(setup: Setup): string {
 
   return FEATURED_MCP_SERVERS.map((entry) => {
     const how = entry.auth === "token" ? "needs a token: Settings → MCP servers" : "signs in"
-
     const state = connected.has(entry.id) ? "connected" : how
 
     return `- ${entry.title} (name ${entry.id}): ${entry.description} [${state}]`
@@ -433,7 +410,6 @@ function servicesList(setup: Setup): string {
 
 async function connectService(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const { service } = KartaInputs.service_connect.parse(input)
-
   const wanted = service.trim().toLowerCase()
 
   const entry = FEATURED_MCP_SERVERS.find(
@@ -468,9 +444,7 @@ async function connectService(deps: KartaDeps, input: unknown): Promise<KartaRes
 
 async function disconnectService(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const { service } = KartaInputs.service_disconnect.parse(input)
-
   const setup = await deps.setup()
-
   const found = setup.services.find((s) => s.name.toLowerCase() === service.trim().toLowerCase())
 
   if (!found) return fail(`No connected service named ${service}.`)
@@ -506,7 +480,6 @@ async function installTemplate(deps: KartaDeps, input: unknown): Promise<KartaRe
   const setup = await deps.setup()
 
   const result = await deps.installTemplate(listing.id, setup.timezone)
-
   const missing = result.missingServers.map((server) => server.title)
 
   return {
@@ -531,9 +504,7 @@ function botIds(setup: Setup, names: readonly string[]): number[] | string {
 
 async function createRoom(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const call = KartaInputs.room_create.parse(input)
-
   const setup = await deps.setup()
-
   const ids = botIds(setup, call.bots)
 
   if (isString(ids)) return fail(ids)
@@ -554,9 +525,7 @@ function findRoom(setup: Setup, name: string) {
 
 async function updateRoom(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const call = KartaInputs.room_update.parse(input)
-
   const setup = await deps.setup()
-
   const room = findRoom(setup, call.room)
 
   if (isString(room)) return fail(room)
@@ -576,7 +545,6 @@ async function updateRoom(deps: KartaDeps, input: unknown): Promise<KartaResult>
 
 async function deleteRoom(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const call = KartaInputs.room_delete.parse(input)
-
   const room = findRoom(await deps.setup(), call.room)
 
   if (isString(room)) return fail(room)
@@ -590,17 +558,13 @@ const DAY = 24 * 60 * 60 * 1000
 
 async function findOldChats(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const call = KartaInputs.chats_find_old.parse(input)
-
   const setup = await deps.setup()
-
   const one = call.bot ? findBot(setup, call.bot) : null
 
   if (isString(one)) return fail(one)
 
   const bots = one ? [one] : setup.bots
-
   const before = Date.now() - call.olderThanDays * DAY
-
   const sections: string[] = []
 
   for (const bot of bots) {
@@ -621,13 +585,11 @@ async function findOldChats(deps: KartaDeps, input: unknown): Promise<KartaResul
 
 async function archiveChats(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const call = KartaInputs.chats_archive.parse(input)
-
   const bot = findBot(await deps.setup(), call.bot)
 
   if (isString(bot)) return fail(bot)
 
   const handle = await deps.bot(bot.id)
-
   const failed: string[] = []
 
   for (const chat of call.chats) {
@@ -647,9 +609,7 @@ async function archiveChats(deps: KartaDeps, input: unknown): Promise<KartaResul
 
 async function deleteBots(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const call = KartaInputs.bots_delete.parse(input)
-
   const setup = await deps.setup()
-
   const bots = match(call.bots, setup.bots, (bot) => bot.name)
 
   for (const bot of bots.found) await deps.deleteBot(bot.id)
@@ -690,7 +650,6 @@ async function peopleList(deps: KartaDeps): Promise<KartaResult> {
 
 async function setCap(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const call = KartaInputs.cap_set.parse(input)
-
   const person = findPerson(await deps.people(), call.person)
 
   if (isString(person)) return fail(person)
@@ -705,7 +664,6 @@ async function setCap(deps: KartaDeps, input: unknown): Promise<KartaResult> {
 
 async function turnOff(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   const call = KartaInputs.person_turn_off.parse(input)
-
   const person = findPerson(await deps.people(), call.person)
 
   if (isString(person)) return fail(person)
@@ -721,7 +679,6 @@ const RUNNERS: Record<KartaToolName, (deps: KartaDeps, input: unknown) => Promis
   setup_overview: async (deps) => ({ ok: true, output: overviewText(await deps.setup()) }),
   bot_details: async (deps, input) => {
     const setup = await deps.setup()
-
     const bot = findBot(setup, KartaInputs.bot_details.parse(input).bot)
 
     return isString(bot) ? fail(bot) : { ok: true, output: botText(bot, setup) }
@@ -729,7 +686,6 @@ const RUNNERS: Record<KartaToolName, (deps: KartaDeps, input: unknown) => Promis
   bot_chat_read: readChats,
   bot_diagnose: async (deps, input) => {
     const setup = await deps.setup()
-
     const bot = findBot(setup, KartaInputs.bot_diagnose.parse(input).bot)
 
     if (isString(bot)) return fail(bot)

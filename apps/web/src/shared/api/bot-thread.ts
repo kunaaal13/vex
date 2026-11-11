@@ -119,14 +119,12 @@ export function useBotThread(botId: number, threadId: number) {
   const [limit, setLimit] = useState<UsageLimit | null>(null)
   const [paging, setPaging] = useState<ThreadWindow>({ fromTurn: 0, hasEarlier: false })
   const [loadingEarlier, setLoadingEarlier] = useState(false)
-
   const lastSeq = useRef(0)
 
   /** The oldest turn shown; events of older turns (a late answer to an old card) are skipped. */
   const floorTurn = useRef(0)
 
   const replaying = useRef(true)
-
   const buffered = useRef<EventRecord[]>([])
 
   /** A replay failed and live events were shown past a gap; the next replay starts over. */
@@ -183,7 +181,6 @@ export function useBotThread(botId: number, threadId: number) {
 
   async function replayThread() {
     const signal = replays.restart()
-
     const before = { ...revisions.current }
 
     replaying.current = true

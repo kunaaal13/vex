@@ -64,7 +64,6 @@ export function AppearancePage() {
           <legend className="sr-only">Theme</legend>
           {THEMES.map((option) => {
             const Icon = THEME_ICON[option]
-
             const selected = option === theme
 
             return (

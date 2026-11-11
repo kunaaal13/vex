@@ -12,7 +12,6 @@ export function reducePlans(plans: readonly PlanView[], record: EventRecord): re
   if (record.event.type !== "plan") return plans
 
   const { entries } = record.event
-
   const existing = plans.find((plan) => plan.turnId === record.turnId)
 
   if (existing) {

@@ -12,7 +12,6 @@ const LITERAL = new Set(["code", "inlineCode", "link", "linkReference", "math", 
 /** A text node's value split into plain text and tag spans. */
 function splitText(value: string, position: unknown): unknown[] {
   const parts: unknown[] = []
-
   let last = 0
 
   for (const match of value.matchAll(TAG)) {

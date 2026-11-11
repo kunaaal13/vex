@@ -36,14 +36,12 @@ export function useComposer({
   accept?: string
 }): Composer {
   const files = useAttachments(isUndefined(accept) ? {} : { accept })
-
   const { draft, setDraft, pending, error, submit: sendDraft } = useMessageDraft(userId, key, send)
 
   async function submit() {
     if (files.uploading) return false
 
     const sent = files.items.flatMap((item) => (item.ref ? [item.key] : []))
-
     const accepted = await sendDraft(files.refs)
 
     if (accepted) files.clear(sent)
