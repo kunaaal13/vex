@@ -212,7 +212,7 @@ type EngineEvent =
   - Mapping (`FACT_SOURCES`): each engine reads its own provider entry, so price and window come from where the model runs (gpt-oss-120b is $0.35/$0.75 per M on Workers AI, $0.016/$0.059 on OpenRouter). Codex and Claude Code read `openai` / `anthropic` for capabilities only and always price as `{ kind: "plan" }`; a direct-API price never shows for a subscription engine, and a plan never for an API one.
   - Uses: picker rows show glyphs (images, tools, reasoning), the context window and the price ("$3 · $15 /M", "In plan"); `attachmentSupport` / `attachmentCaps` take image and raw-PDF support from the input modalities, falling back to the old rules (Workers AI vision regex); the context ring uses `facts.context` when the engine reports no window.
 - **Gateway:** metadata tags every call with `userId`, `botId` and `turnId`.
-- **Tool loop:** the harness runs it, with `maxSteps` 40.
+- **Tool loop:** the harness runs it, with `maxSteps` 40. On a turn the user watches (not background), `turnBudget` (`@kriyabot/engines/turn-budget`) is asked before each step through `prepareStep`: after a minute without text to the user the step's instructions ask for a one-line update, after three minutes to wrap up, after five tools are off (`toolChoice: "none"`) so it answers. CLI engines run their own loop and get no budget.
 - **Light computer:** an optional tool for these bots, built on Dynamic Workers. It gives JS scripts and a virtual filesystem stored in the DO, so a bot can work without waking a container.
 
 ### CLI engines

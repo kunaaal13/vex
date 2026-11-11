@@ -3389,6 +3389,8 @@ export class BotAgent extends Agent<Env> {
           tools,
           runTool: (call) => this.runTool(turn, call),
           signal: turn.stop.signal,
+          // Someone is waiting on a foreground turn: keep it to the time budget.
+          budget: !background,
         },
       )
 

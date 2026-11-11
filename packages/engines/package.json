@@ -22,7 +22,8 @@
     "./models-dev": "./src/models-dev.ts",
     "./cli-login": "./src/cli-login.ts",
     "./chat-titles": "./src/chat-titles.ts",
-    "./title-gen": "./src/title-gen.ts"
+    "./title-gen": "./src/title-gen.ts",
+    "./turn-budget": "./src/turn-budget.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit",

@@ -7,6 +7,7 @@ import { languageModelFor } from "./api-models"
 import { modelMessages } from "./attachment-parts"
 import type { EngineProfile } from "./catalog"
 import { type EngineDeps, type EngineRequest, MAX_STEPS } from "./engine"
+import { turnBudget } from "./turn-budget"
 
 function messageOf(error: unknown): string {
   if (isError(error)) return error.message
@@ -56,12 +57,28 @@ export async function* streamAiSdk(
   }
 
   const tools = toolSet(request)
+  const system = request.input.system
+  const startedAt = Date.now()
+  let lastTextAt: number | null = null
+
+  // Before each step of a watched turn: a nudge for an update, then to wrap up, then tools off.
+  const prepareStep = () => {
+    const step = turnBudget(Date.now(), startedAt, lastTextAt)
+
+    if (!step) return { instructions: system }
+
+    return {
+      instructions: `${system}\n\n${step.note}`,
+      ...(step.toolsOff ? { toolChoice: "none" as const } : {}),
+    }
+  }
 
   const result = streamText({
     model,
-    system: request.input.system,
+    system,
     messages: modelMessages(request.input, request.attachments ?? new Map()),
     ...(tools ? { tools, stopWhen: isStepCount(MAX_STEPS) } : {}),
+    ...(tools && request.budget ? { prepareStep } : {}),
     ...(request.signal ? { abortSignal: request.signal } : {}),
   })
 
@@ -71,7 +88,10 @@ export async function* streamAiSdk(
   for await (const part of result.stream) {
     switch (part.type) {
       case "text-delta": {
-        if (part.text) yield { type: "text", delta: part.text }
+        if (part.text) {
+          lastTextAt = Date.now()
+          yield { type: "text", delta: part.text }
+        }
 
         break
       }

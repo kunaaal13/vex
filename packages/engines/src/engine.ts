@@ -37,6 +37,8 @@ export interface EngineRequest {
   runTool?: (call: ToolCallRequest) => Promise<ToolCallOutcome>
   /** The turn's attachments, loaded by id (`loadAttachments`); refs missing here become notes. */
   attachments?: ReadonlyMap<string, LoadedAttachment>
+  /** The user is watching: keep the turn to the time budget (`turn-budget`). */
+  budget?: boolean
 }
 
 /** The most model ↔ tool round trips one turn may take. */
