@@ -33,48 +33,47 @@ import {
   memoryNotes,
   toolNotes,
   transcriptForCli,
-  workSteps,
   withChangedInstructions,
+  workSteps,
 } from "@kriyabot/chat/context"
 import { DESK_POST, parseDeskPost } from "@kriyabot/chat/desk-tools"
 import {
   allowStreak,
   appendEvent,
+  archiveThread,
+  backfillThreadTitles,
+  branchThread,
   cardById,
+  createThread,
   deleteRule,
   endTurn,
   eventsAfter,
+  firstExchangeToName,
   interruptOpenTurns,
   lastSeqOf,
-  threadWindow,
-  toolCallRecords,
+  listThreads,
   openCards,
   openTurnOf,
+  personaHashOf,
+  recentActivity,
+  renameThread,
   resumeCursorOf,
   rulesOf,
   saveRule,
+  setModelTitle,
+  setPersonaHash,
   setResumeCursor,
   startTurn,
   threadExists,
   threadMessages,
-  listThreads,
-  createThread,
-  renameThread,
-  archiveThread,
-  branchThread,
-  titleFromFirstMessage,
-  backfillThreadTitles,
-  recentActivity,
-  personaHashOf,
-  setPersonaHash,
-  firstExchangeToName,
-  setModelTitle,
   threadToolEvents,
+  threadWindow,
+  titleFromFirstMessage,
+  toolCallRecords,
   turnOfClientId,
 } from "@kriyabot/chat/event-store"
 import { readHistory, searchHistory } from "@kriyabot/chat/history-search"
 import { inboxItems, markSeen } from "@kriyabot/chat/inbox-store"
-import type { ChatMessage } from "@kriyabot/chat/messages"
 import { compactRecords, forBrowser, WINDOW_MESSAGES } from "@kriyabot/chat/replay"
 import { tagHint } from "@kriyabot/chat/tags"
 import { toolDetailText } from "@kriyabot/chat/tool-calls"
@@ -85,14 +84,12 @@ import {
   COMMITMENT_TOOLS,
   commitmentToolCommand,
 } from "@kriyabot/commitments/tools"
-import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
-import type { RoutineRow } from "@kriyabot/database/bot-agent"
+import { BOT_AGENT_MIGRATIONS, type RoutineRow } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
-import type { AcpBridge } from "@kriyabot/engines/acp-client"
 import { EFFECT_OF_KIND, isGatewayToolCall, type PermissionAsk } from "@kriyabot/engines/acp-events"
 import { GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
 import { TURN_ATTACHMENTS } from "@kriyabot/engines/attachment-parts"
-import { ENGINES, type EngineProfile, engineById } from "@kriyabot/engines/catalog"
+import { engineById, type EngineProfile, ENGINES } from "@kriyabot/engines/catalog"
 import { cleanTitle, titlePrompt } from "@kriyabot/engines/chat-titles"
 import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import { modelFacts } from "@kriyabot/engines/model-facts"
@@ -107,33 +104,32 @@ import { type KartaDeps, runKartaTool } from "@kriyabot/karta/run"
 import { type BotDiagnostics, type Setup, setupNote } from "@kriyabot/karta/snapshot"
 import { isKartaTool, KARTA_ADMIN_TOOLS, KARTA_TOOLS } from "@kriyabot/karta/tools"
 import { approvalNotice, backgroundNotice } from "@kriyabot/notify/push-messages"
-import { type AttachmentRef, AttachmentRefs } from "@kriyabot/protocol/attachments"
+import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import {
   AnswerInput,
-  type BrowserScreen,
-  QueuedItemInput,
-  SetLimitResumeInput,
-  type ThreadQueue,
-  type UsageLimit,
-  ScreenInput,
-  SendInput,
-  SetRuleInput,
-  type ServerMessage,
-  type SocketErrorCode,
-  type MemoryFileSummary,
-  MemoryPathInput,
   BranchThreadInput,
-  RenameThreadInput,
-  WriteMemoryInput,
+  type BrowserScreen,
   DeleteMemoryInput,
-  SubscribeInput,
-  ThreadIdInput,
-  type ThreadSummary,
   HistoryInput,
   type HistoryPage,
+  type MemoryFileSummary,
+  MemoryPathInput,
+  QueuedItemInput,
+  RenameThreadInput,
+  ScreenInput,
+  SendInput,
+  type ServerMessage,
+  SetLimitResumeInput,
+  SetRuleInput,
+  SubscribeInput,
+  ThreadIdInput,
+  type ThreadQueue,
   type ThreadReplay,
+  type ThreadSummary,
   type ToolCallDetail,
   ToolCallInput,
+  type UsageLimit,
+  WriteMemoryInput,
 } from "@kriyabot/protocol/bot-socket"
 import {
   type CommitmentCheckRun,
@@ -142,9 +138,13 @@ import {
 } from "@kriyabot/protocol/commitments"
 import { DeskRunInput } from "@kriyabot/protocol/desk"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
-import type { CardDecision, EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
-import { MAX_MESSAGE_LENGTH } from "@kriyabot/protocol/event-log"
-import { HtmlView } from "@kriyabot/protocol/html-view"
+import {
+  type CardDecision,
+  type EventRecord,
+  type LogEvent,
+  MAX_MESSAGE_LENGTH,
+} from "@kriyabot/protocol/event-log"
+import type { HtmlView } from "@kriyabot/protocol/html-view"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { type InboxItem, MarkSeenInput } from "@kriyabot/protocol/inbox"
 import {
@@ -162,10 +162,11 @@ import {
 } from "@kriyabot/protocol/routines"
 import { RunnerEngine } from "@kriyabot/protocol/runner"
 import { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import type { CreatedWebhook, WebhookDeliveryOutcome } from "@kriyabot/protocol/triggers"
 import {
+  type CreatedWebhook,
   CreateWebhookInput,
   type Webhook,
+  type WebhookDeliveryOutcome,
   WebhookIdInput,
   WebhookSigningInput,
 } from "@kriyabot/protocol/triggers"
@@ -215,24 +216,23 @@ import {
   isArray,
   isArrayBuffer,
   isInteger,
-  isObject,
   isString,
   isUndefined,
 } from "@kriyabot/shared/guards"
 import { SKILL_WRITING_GUIDE } from "@kriyabot/skills/bundled-skills"
-import { type SkillDoc, toSkillMd } from "@kriyabot/skills/skill-md"
+import { toSkillMd } from "@kriyabot/skills/skill-md"
 import { skillIndex } from "@kriyabot/skills/skill-prompt"
 import {
+  BOT_HOPS_MAX,
   BUILTIN_TOOLS,
+  FILE_CREATE,
   HISTORY_READ,
   HISTORY_SEARCH,
   MEMORY_FILE,
-  SKILL_READ,
-  FILE_CREATE,
-  RENDER_HTML,
-  SKILL_SAVE,
-  BOT_HOPS_MAX,
   messageBotTool,
+  RENDER_HTML,
+  SKILL_READ,
+  SKILL_SAVE,
   USER_MEMORY_WRITE,
 } from "@kriyabot/tools/builtin-catalog"
 import { commitStagedMemory, runBuiltin, saveMemory } from "@kriyabot/tools/builtin-tools"
@@ -281,230 +281,37 @@ import {
   webhookRows,
 } from "@kriyabot/triggers/webhook-store"
 import { dedupeSince, deliveryKey, webhookPath, webhookPrompt } from "@kriyabot/triggers/webhooks"
-import { getAgentByName, Agent, callable } from "agents"
-import { RpcTarget } from "cloudflare:workers"
+import { Agent, callable, getAgentByName } from "agents"
 
-/** A URL-safe random secret (32 bytes). */
-function randomSecret(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(32))
-
-  return btoa(String.fromCharCode(...bytes))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll("=", "")
-}
-
-/** A random word that frames a webhook body, so the body cannot fake the end of its own frame. */
-function randomFence(): string {
-  return [...crypto.getRandomValues(new Uint8Array(6))]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("")
-}
-
-/** Whether `secret` hashes to `expected`, compared in constant time. */
-async function secretMatches(secret: string, expected: string): Promise<boolean> {
-  const actual = new TextEncoder().encode(await sha256(secret))
-  const wanted = new TextEncoder().encode(expected)
-
-  if (actual.length !== wanted.length) return false
-
-  let difference = 0
-
-  for (const [index, byte] of actual.entries()) difference |= byte ^ (wanted[index] ?? 0)
-
-  return difference === 0
-}
-
-/** Hex SHA-256 of a text, for telling whether a watched page changed. */
-async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
-
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("")
-}
-
-/** Log events that change what the inbox shows: a turn starting or ending, a card opening or answered. */
-/**
- * The thread with notes after the message being answered: a `[The user tagged …]` line when it
- * tags skills or servers, and `note` (Karta's [Setup]) when given.
- */
-function withTagHint(
-  history: ChatMessage[],
-  known: { skills: readonly string[]; servers: readonly string[] },
-  note = "",
-): ChatMessage[] {
-  const last = history.findLastIndex((message) => message.role === "user")
-  const asked = history[last]
-  const hint = asked ? [tagHint(asked.text, known), note].filter(Boolean).join("\n\n") : ""
-
-  if (!asked || !hint) return history
-
-  return history.with(last, { ...asked, text: [asked.text, hint].filter(Boolean).join("\n\n") })
-}
-
-/**
- * A call's input as the event log keeps it. `render_html`'s HTML is kept once, as the view on its
- * `tool_end`, so the start records only its size.
- */
-function loggedInput(name: string, input: unknown): unknown {
-  if (name !== RENDER_HTML.name || !isObject(input) || !hasKey(input, "html")) return input
-
-  const html = isString(input.html) ? input.html : ""
-
-  return { ...input, html: `(${formatBytes(new TextEncoder().encode(html).byteLength)} of HTML)` }
-}
-
-/** A `tool_end` event's `view` cell → the view (none when empty or unreadable). */
-function storedViews(cell: string | null): HtmlView[] {
-  if (!cell) return []
-
-  const view = HtmlView.safeParse(JSON.parse(cell))
-
-  return view.success ? [view.data] : []
-}
-
-/** A `queued.attachments` cell → its references (none when empty or unreadable). */
-function queuedAttachments(cell: string | null): AttachmentRef[] {
-  if (!cell) return []
-
-  return AttachmentRefs.safeParse(JSON.parse(cell)).data ?? []
-}
-
-/** Who the background memory review writes as, in memory history. */
-const REVIEW_AUTHOR = { actor: "system", source: null, restoredFrom: null }
-
-const INBOX_EVENTS = new Set(["user_msg", "approval", "answer", "done", "error"])
-
-/** Where the user's browser timezone is kept (sent with each message), for routines Karta adds. */
-const TIMEZONE_KEY = "user-timezone"
-
-/** How many of a thread's newest files a sandbox turn makes sure are in the bot's folder. */
-const SANDBOX_FILES_KEPT = 10
-
-/** Set once Karta's weekly check-in exists, so it is created only once. */
-const CHECK_IN_KEY = "karta-check-in"
-
-/** How long an MCP message waits for the bot's reply before answering "still working". */
-const MCP_WAIT_MS = 90_000
-
-/** How long inbox changes gather before one push to the UserHub. */
-const INBOX_PUSH_MS = 500
-
-/** The fastest the Agent's screen sends frames: 4 a second. */
-const SCREEN_FRAME_MS = 250
-
-/** An unanswered approval card gets a reminder push after this long. */
-const CARD_REMINDER_SECONDS = 4 * 60 * 60
-
-/** Unanswered approval cards close as `expired` (denied) after this long. */
-const CARD_TTL_SECONDS = 24 * 60 * 60
-
-/** How long the user may keep the browser on a handoff card; Browser Run's own cap is 30 minutes. */
-const HANDOFF_SECONDS = 30 * 60
-
-/** How often merged reasoning text is written and sent while a model thinks. */
-const REASONING_FLUSH_MS = 250
-
-/** Errors a browser can branch on: the message starts with a `SocketErrorCode`. */
-function socketError(code: SocketErrorCode, message: string): Error {
-  return new Error(`${code}: ${message}`)
-}
-
-/** What one running turn needs to execute tools. */
-/**
- * How a background turn went: it ran (with its own turn id and reply), the chat already had a turn
- * going, or this client id had already started a turn (a replayed alarm or a resent request).
- */
-type BackgroundTurn =
-  | { status: "ran"; turnId: number; reply: string }
-  | { status: "busy" }
-  | { status: "duplicate" }
-
-interface TurnTools {
-  threadId: number
-  turnId: number
-  botId: number
-  userId: string
-  defs: ReadonlyMap<string, ToolDef>
-  /** The bot's skills this turn, by name, for `skill_read` and the CLI's skill files. */
-  skills: ReadonlyMap<string, SkillDoc>
-  /** How many bots deep this turn is (0 for the user's own message), for `message_bot`'s cap. */
-  hops: number
-  /** Skills loaded with `skill_read` this turn. CLI engines load skills from files, untracked. */
-  skillsRead: Set<string> | null
-  background: boolean
-  /** Fingerprints of this turn's calls, for the loop guard. */
-  calls: string[]
-  /** Action classes the user declined this turn: later calls skip the card and are declined. */
-  declined: Set<string>
-  /** Gateway calls by stable call id, so a resent `tools/call` shares the first run's result. */
-  gatewayCalls: Map<string, Promise<ToolCallOutcome>>
-  /** Aborted by Stop (or Steer): ends the engine call; a CLI turn is also cancelled where it runs. */
-  stop: AbortController
-  /** Where a CLI turn runs, so Stop reaches it; null for API engines. */
-  cli: "sandbox" | "runner" | null
-  /** When this turn last logged anything, for the delegation watch. */
-  lastActivity: number
-  /** Karta only: the [Setup] note added after the message being answered; empty for other bots. */
-  setupNote: string
-  /** A Desk action's tool: allowed once this turn without a card (the user saw its draft). */
-  preApproved: string | null
-  /** The commitment check this turn runs: it may only read and `commitment_report`. */
-  checkId: string | null
-}
-
-/** `skill_read`: a skill's instructions with its files listed, or one of its files by path. */
-function readSkill(skill: SkillDoc, path: string): ToolCallOutcome {
-  const files = skill.files ?? []
-
-  if (path) {
-    const file = files.find((entry) => entry.path === path)
-
-    if (file) return { ok: true, output: file.content }
-
-    return {
-      ok: false,
-      output: `${skill.name} has no file ${path}. Its files: ${files.map((entry) => entry.path).join(", ") || "none"}`,
-    }
-  }
-
-  if (files.length === 0) return { ok: true, output: skill.body }
-
-  const list = files.map((entry) => `- ${entry.path}`).join("\n")
-
-  return {
-    ok: true,
-    output: `${skill.body}\n\n[Files of this skill; read one with skill_read and file]\n${list}`,
-  }
-}
-
-/** A stored `commitment_report`, or null when none was made or it no longer parses. */
-function parseReport(json: string | null): CommitmentReport | null {
-  if (json === null) return null
-
-  try {
-    return CommitmentReport.safeParse(JSON.parse(json)).data ?? null
-  } catch {
-    return null
-  }
-}
-
-/** The BotAgent end of a CLI turn, handed to the Sandbox over DO RPC. */
-class CliBridge extends RpcTarget implements AcpBridge {
-  constructor(
-    private readonly onEvent: (event: EngineEvent) => void,
-    private readonly onPermission: (ask: PermissionAsk) => Promise<boolean>,
-  ) {
-    super()
-  }
-
-  event(event: EngineEvent): void {
-    this.onEvent(event)
-  }
-
-  permission(ask: PermissionAsk): Promise<boolean> {
-    return this.onPermission(ask)
-  }
-}
+import {
+  CARD_REMINDER_SECONDS,
+  CARD_TTL_SECONDS,
+  CHECK_IN_KEY,
+  HANDOFF_SECONDS,
+  INBOX_EVENTS,
+  INBOX_PUSH_MS,
+  MCP_WAIT_MS,
+  REASONING_FLUSH_MS,
+  REVIEW_AUTHOR,
+  SANDBOX_FILES_KEPT,
+  SCREEN_FRAME_MS,
+  TIMEZONE_KEY,
+} from "./bot-agent/constants"
+import {
+  CliBridge,
+  loggedInput,
+  parseReport,
+  queuedAttachments,
+  randomFence,
+  randomSecret,
+  readSkill,
+  secretMatches,
+  sha256,
+  socketError,
+  storedViews,
+  withTagHint,
+} from "./bot-agent/helpers"
+import type { BackgroundTurn, TurnTools } from "./bot-agent/types"
 
 /** One per bot (instance name = userId:botId): the event log, its projections, and turns. */
 export class BotAgent extends Agent<Env> {
