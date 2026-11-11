@@ -34,6 +34,11 @@ export const ApprovalEvent = z.object({
   detail: z.string(),
   /** The call's arguments, for cards that draw a preview of them (Karta's plans). */
   input: z.unknown().optional(),
+  /**
+   * How many times in a row the user allowed this tool before (since their last denial), so the
+   * card can suggest Always allow. Absent on older events and on handoff cards.
+   */
+  allowedBefore: z.int().nonnegative().optional(),
 })
 
 export const QuestionEvent = z.object({

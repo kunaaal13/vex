@@ -12,6 +12,8 @@ export interface ApprovalCard {
   detail: string
   /** The call's arguments when the event carries them (Karta's plan cards). */
   input?: unknown
+  /** Times in a row the user allowed this tool before; see `suggestsAlways`. */
+  allowedBefore?: number
   state: CardState
   openedSeq: number
   closedSeq: number | null
@@ -29,6 +31,14 @@ const STATE_FOR: Readonly<Record<CardDecision, Exclude<CardState, "open">>> = {
   expired: "expired",
 }
 
+/** After this many approvals in a row of one tool, its card suggests Always allow. */
+export const SUGGEST_ALWAYS_AFTER = 3
+
+/** Whether an open card should offer Always allow first: the user keeps allowing this tool. */
+export function suggestsAlways(card: ApprovalCard): boolean {
+  return card.state === "open" && (card.allowedBefore ?? 0) >= SUGGEST_ALWAYS_AFTER
+}
+
 /** The single card projection rule, shared by the BotAgent's `cards` table and the browser. */
 export function cardChangeFor(record: EventRecord): CardChange {
   const { event, seq, threadId, turnId } = record
@@ -43,6 +53,7 @@ export function cardChangeFor(record: EventRecord): CardChange {
         action: event.action,
         detail: event.detail,
         ...(event.input === undefined ? {} : { input: event.input }),
+        ...(event.allowedBefore === undefined ? {} : { allowedBefore: event.allowedBefore }),
         state: "open",
         openedSeq: seq,
         closedSeq: null,

@@ -29,6 +29,7 @@ import {
 } from "@kriyabot/chat/context"
 import { DESK_POST, parseDeskPost } from "@kriyabot/chat/desk-tools"
 import {
+  allowStreak,
   appendEvent,
   cardById,
   deleteRule,
@@ -2391,6 +2392,7 @@ export class BotAgent extends Agent<Env> {
       detail: describeKartaCall(def.name, call.input) ?? describeToolInput(call.input),
       // Karta's cards draw a preview of the plan from its arguments.
       ...(isKartaTool(def.name) ? { input: call.input } : {}),
+      allowedBefore: allowStreak(this.ctx.storage, def.name),
     })
 
     await this.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })

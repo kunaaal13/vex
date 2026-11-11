@@ -1,5 +1,5 @@
 import { isHandoffTool } from "@kriyabot/browser/browser-catalog"
-import type { ApprovalCard } from "@kriyabot/chat/cards"
+import { type ApprovalCard, suggestsAlways } from "@kriyabot/chat/cards"
 import type { PlanView } from "@kriyabot/chat/plans"
 import { summarizeToolRun, type ToolCallView } from "@kriyabot/chat/tool-calls"
 import { formatDuration, type TurnTime } from "@kriyabot/chat/turn-times"
@@ -221,6 +221,7 @@ function ToolApprovalCard({
   const cardRef = useRef<HTMLDivElement>(null)
 
   const open = card.state === "open"
+  const suggestAlways = suggestsAlways(card)
   const kartaTitle = kartaCardTitle(card.action)
   const preview =
     card.input === undefined || !hasKartaPreview(card.action) ? null : (
@@ -230,12 +231,12 @@ function ToolApprovalCard({
   const choices = [
     {
       label: "Allow once",
-      variant: "default" as const,
+      variant: suggestAlways ? ("outline" as const) : ("default" as const),
       run: () => onAnswer({ cardId: card.id, decision: "allow" }),
     },
     {
       label: "Always allow",
-      variant: "outline" as const,
+      variant: suggestAlways ? ("default" as const) : ("outline" as const),
       run: () => onAnswer({ cardId: card.id, decision: "always" }),
     },
     {
@@ -297,6 +298,12 @@ function ToolApprovalCard({
             {card.detail}
           </pre>
         )}
+        {suggestAlways ? (
+          <p className="text-xs text-muted-foreground">
+            You allowed this {card.allowedBefore} times in a row. Always allow it to skip this card
+            next time; you can change it in the bot's tool settings.
+          </p>
+        ) : null}
         {open ? (
           <div className="flex flex-wrap gap-2">
             {choices.map((choice, index) => (
