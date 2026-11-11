@@ -411,6 +411,7 @@ The gateway runs `decide()` on Kriyabot and MCP tools whatever the CLI mode.
   - `notify_me`
   - `file_create` / `page_publish` (§6 Attachments)
   - `web_fetch`
+  - `history_search` / `history_read` (`@kriyabot/chat/history-search`): the bot searches its own finished messages across every chat (case-insensitive literal match, 10 newest per page, `before` to page) and opens one with its three neighbours either side. Reads, rule key `history`; results are labelled information, not requests.
   - `ask_user`
   - `approve` (Claude's `--permission-prompt-tool`)
 - **Lazy catalog:** past 20 tools, the model sees only `tool_search` and `tool_call`.

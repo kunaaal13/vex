@@ -61,6 +61,7 @@ import {
   threadToolEvents,
   turnOfClientId,
 } from "@kriyabot/chat/event-store"
+import { readHistory, searchHistory } from "@kriyabot/chat/history-search"
 import { inboxItems, markSeen } from "@kriyabot/chat/inbox-store"
 import type { ChatMessage } from "@kriyabot/chat/messages"
 import { compactRecords, forBrowser, WINDOW_MESSAGES } from "@kriyabot/chat/replay"
@@ -199,6 +200,8 @@ import { type SkillDoc, toSkillMd } from "@kriyabot/skills/skill-md"
 import { skillIndex } from "@kriyabot/skills/skill-prompt"
 import {
   BUILTIN_TOOLS,
+  HISTORY_READ,
+  HISTORY_SEARCH,
   MEMORY_FILE,
   SKILL_READ,
   FILE_CREATE,
@@ -2835,6 +2838,14 @@ export class BotAgent extends Agent<Env> {
 
     if (isBrowserTool(def.name)) return this.runBrowserTool(turn.threadId, def.name, call.input)
 
+    if (def.name === HISTORY_SEARCH.name) {
+      return { ok: true, output: searchHistory(this.ctx.storage, call.input) }
+    }
+
+    if (def.name === HISTORY_READ.name) {
+      return { ok: true, output: readHistory(this.ctx.storage, call.input) }
+    }
+
     return runBuiltin(
       this.ctx.storage,
       def.name,
@@ -3134,6 +3145,8 @@ export class BotAgent extends Agent<Env> {
 
       const tools = [
         ...BUILTIN_TOOLS,
+        HISTORY_SEARCH,
+        HISTORY_READ,
         ...COMMITMENT_TOOLS,
         DESK_POST,
         ...BROWSER_TOOLS,
