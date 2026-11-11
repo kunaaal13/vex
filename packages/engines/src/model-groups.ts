@@ -23,9 +23,10 @@ const LEVEL_SUFFIX = /\s*\([^)]*\)\s*$/
 
 /**
  * Folds `model[level]` entries into one group per model, keeping first-seen order. Models without
- * a bracketed level stay single entries. Pure.
+ * a bracketed level stay single entries, except that with `factLevels` a model whose facts list
+ * effort levels gets them (API engines apply the level as a provider option). Pure.
  */
-export function groupModels(models: readonly ModelInfo[]): ModelGroup[] {
+export function groupModels(models: readonly ModelInfo[], factLevels = false): ModelGroup[] {
   const groups = new Map<string, ModelGroup>()
 
   for (const model of models) {
@@ -46,7 +47,15 @@ export function groupModels(models: readonly ModelInfo[]): ModelGroup[] {
     groups.set(id, group)
   }
 
-  return [...groups.values()]
+  // API models list one entry; their facts say which effort levels they take.
+  return [...groups.values()].map((group) =>
+    factLevels && group.levels.length === 0 && group.facts?.efforts?.length
+      ? {
+          ...group,
+          levels: group.facts.efforts.map((level) => ({ level, modelId: `${group.id}[${level}]` })),
+        }
+      : group,
+  )
 }
 
 /** The group and level a stored model id belongs to. */

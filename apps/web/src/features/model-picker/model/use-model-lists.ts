@@ -1,4 +1,5 @@
 import { groupModels, type ModelGroup } from "@kriyabot/engines/model-groups"
+import type { ModelInfo } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQueries } from "@tanstack/react-query"
 
@@ -13,6 +14,13 @@ export type ModelList =
 
 const LOADING: ModelList = { status: "loading" }
 
+/** API engines that apply an effort level (`effortOptions`); Workers AI and the CLIs do not use facts. */
+const API_EFFORT_ENGINES = new Set(["anthropic", "openai", "google", "openrouter"])
+
+/** Stable selects, so a list re-groups only when its data changes. */
+const groupWithEffort = (models: readonly ModelInfo[]) => groupModels(models, true)
+const groupPlain = (models: readonly ModelInfo[]) => groupModels(models)
+
 /** Shares account-scoped provider catalogs across pickers and retries failed reads on later mounts. */
 export function useModelLists(engineIds: readonly string[]) {
   const { userId } = useHubActions()
@@ -20,7 +28,10 @@ export function useModelLists(engineIds: readonly string[]) {
   const ids = [...new Set(engineIds)]
 
   const lists = useQueries({
-    queries: ids.map((id) => ({ ...hubQueries.models(userId, id), select: groupModels })),
+    queries: ids.map((id) => ({
+      ...hubQueries.models(userId, id),
+      select: API_EFFORT_ENGINES.has(id) ? groupWithEffort : groupPlain,
+    })),
   })
 
   return (engineId: string): ModelList => {

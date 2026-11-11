@@ -6,6 +6,7 @@ import { dynamicTool, isStepCount, jsonSchema, streamText, type ToolSet } from "
 import { languageModelFor } from "./api-models"
 import { modelMessages } from "./attachment-parts"
 import type { EngineProfile } from "./catalog"
+import { effortOptions, splitEffort } from "./effort"
 import { type EngineDeps, type EngineRequest, MAX_STEPS } from "./engine"
 import { turnBudget } from "./turn-budget"
 
@@ -38,6 +39,13 @@ function toolSet(request: EngineRequest): ToolSet | undefined {
       }),
     ]),
   )
+}
+
+/** The provider option for the bot's effort level (`model[level]`), when it has one. */
+function withEffort(profile: EngineProfile, model: string) {
+  const providerOptions = effortOptions(profile.keyProvider, splitEffort(model).effort)
+
+  return providerOptions ? { providerOptions } : {}
 }
 
 /** Any API engine through AI SDK `streamText`, mapped onto `EngineEvent`s. */
@@ -80,6 +88,7 @@ export async function* streamAiSdk(
     ...(tools ? { tools, stopWhen: isStepCount(MAX_STEPS) } : {}),
     ...(tools && request.budget ? { prepareStep } : {}),
     ...(request.signal ? { abortSignal: request.signal } : {}),
+    ...withEffort(profile, request.model),
   })
 
   // The last step's tokens: what the next request carries, so how full the context is.

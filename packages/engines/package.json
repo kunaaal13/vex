@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./catalog": "./src/catalog.ts",
+    "./effort": "./src/effort.ts",
     "./engine": "./src/engine.ts",
     "./api-models": "./src/api-models.ts",
     "./ai-sdk": "./src/ai-sdk.ts",

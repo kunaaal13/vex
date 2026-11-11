@@ -6,6 +6,7 @@ import type { ApiKeyProvider } from "@kriyabot/protocol/hub-socket"
 import { type CloudflareLanguageModelId, createAI } from "agents/models/ai-sdk"
 
 import type { EngineProfile } from "./catalog"
+import { splitEffort } from "./effort"
 import type { EngineDeps, EngineRequest } from "./engine"
 
 /** Each provider's own AI SDK model, built with the user's key. Data: add a provider by adding a row. */
@@ -48,9 +49,11 @@ export function modelFor(profile: EngineProfile, deps: EngineDeps, request: Mode
   const metadata = request.metadata ? { metadata: request.metadata } : {}
 
   if (profile.keyProvider === null) {
-    if (!isWorkersModelId(request.model)) throw new Error("Choose a Workers AI model for this bot")
+    const { model } = splitEffort(request.model)
 
-    return ai(request.model, metadata)
+    if (!isWorkersModelId(model)) throw new Error("Choose a Workers AI model for this bot")
+
+    return ai(model, metadata)
   }
 
   if (!request.apiKey)
@@ -60,7 +63,8 @@ export function modelFor(profile: EngineProfile, deps: EngineDeps, request: Mode
     throw new Error(`${profile.vendor} runs in the sandbox, not through AI SDK`)
   }
 
-  const model = VENDOR_MODELS[profile.keyProvider](request.apiKey, request.model)
+  // The effort level is the turn's provider option (`effort`), not part of the model id.
+  const model = VENDOR_MODELS[profile.keyProvider](request.apiKey, splitEffort(request.model).model)
 
   return ai(model, { ...metadata, vendorKey: "request" })
 }
