@@ -149,6 +149,8 @@ CREATE TABLE rules (action_class TEXT PRIMARY KEY, mode TEXT CHECK(mode IN ('all
 CREATE TABLE routines (id INTEGER PRIMARY KEY, cron TEXT, prompt TEXT, watch TEXT, paused INT, next_at INT);
 CREATE TABLE routine_runs (id INTEGER PRIMARY KEY, routine_id INT, turn_id INT, started_at INT, outcome TEXT);
 CREATE TABLE memory (path TEXT PRIMARY KEY, body TEXT, rev INT);       -- MEMORY.md, log/YYYY-MM-DD.md
+CREATE TABLE memory_revisions (id INTEGER PRIMARY KEY, path TEXT, revision INT, body TEXT, at INT,
+  actor TEXT, source TEXT, restored_from INT, UNIQUE(path, revision));  -- also in UserHub (USER.md)
 CREATE TABLE secrets (name TEXT PRIMARY KEY, origin TEXT, ciphertext BLOB, iv BLOB);
 ```
 
@@ -302,6 +304,10 @@ Two layers, both plain markdown files:
 
 - **Per bot** (BotAgent `memory`): `MEMORY.md` goes into every prompt of that bot; other files (`notes/people.md`, …) are read on demand with `memory_read`. The bot writes them with `memory_write` (allowed by default); the user edits them in the bot's settings (Memory card).
 - **Shared** (UserHub `user_memory`): `USER.md`, what every bot of the user knows about them. Edited in Settings → Memory; a bot updates it with `user_memory_write`, which asks first.
+
+- **History** (`memory_revisions`, same table in the BotAgent and the UserHub; `@kriyabot/tools/memory-history`): every write and delete of a memory file becomes an immutable version, in the same transaction as the write: the body (secrets redacted; NULL for a deletion), who made it (`user`, `bot:<id>`, `system`) and, for a bot, the chat turn it came from (`source`, set by the BotAgent, never from model arguments). A file written before history existed gets its content as version 1 (`earlier`) on its next change. Bot writes reach USER.md through `UserHub.botWriteUserMemory`, so they never read as the user's.
+  - **Conflicts:** the bot's Memory card saves and deletes with the `rev` it loaded (`expectedRev`); a file changed since gets a `conflict` socket error instead of being overwritten. USER.md keeps its `expectedUpdatedAt` check.
+  - **Restore:** "History" (Memory card; Settings → Memory) lists the newest 100 versions with a line diff and a link to the source chat. Restore (`restoreMemory`, `restoreUserMemory`) saves the old version as a new one (a deleted version deletes the file), only while the file's newest version is still the one the user saw.
 
 API engines get both through `memoryNotes` in the system prompt; CLI engines get them in their session's system prompt. A CLI keeps the system prompt its session began with, so when the instructions change (`threads.persona_hash`), the next message in that chat restates them (`withChangedInstructions`).
 

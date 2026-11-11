@@ -1,3 +1,4 @@
+import type { MemoryAuthor } from "@kriyabot/protocol/memory-history"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { hasKey, isNonEmptyString, isString } from "@kriyabot/shared/guards"
 
@@ -30,17 +31,20 @@ const stringArg = (input: unknown, key: string): string | null =>
 /**
  * Writes a memory file the disciplined way: secrets redacted, and MEMORY.md kept within budget by
  * moving struck, expired and oldest entries to the archive. Returns the new revision and how many
- * entries moved.
+ * entries moved. `author` goes into the files' history.
  */
 export function saveMemory(
   storage: DurableObjectStorage,
   path: string,
   content: string,
   now: number,
+  author: MemoryAuthor,
 ): { rev: number; archived: number } {
   const clean = redactSecrets(content)
 
-  if (path !== MEMORY_FILE) return { rev: writeMemory(storage, path, clean, now), archived: 0 }
+  if (path !== MEMORY_FILE) {
+    return { rev: writeMemory(storage, path, clean, now, author), archived: 0 }
+  }
 
   const { body, archived } = fitBudget(clean, now)
 
@@ -52,21 +56,26 @@ export function saveMemory(
       ARCHIVE_FILE,
       appendArchive(archive, archived, now).slice(-MEMORY_FILE_LIMIT),
       now,
+      author,
     )
   }
 
-  return { rev: writeMemory(storage, path, body, now), archived: archived.length }
+  return { rev: writeMemory(storage, path, body, now, author), archived: archived.length }
 }
 
 const archivedNote = (count: number) =>
   count > 0 ? `; moved ${count} old entries to ${ARCHIVE_FILE}` : ""
 
-/** Runs one built-in tool inside the BotAgent. Failures come back as `ok: false` text for the model. */
+/**
+ * Runs one built-in tool inside the BotAgent. Failures come back as `ok: false` text for the model.
+ * `author` (the bot and its turn) goes into the memory history of any file the tool changes.
+ */
 export async function runBuiltin(
   storage: DurableObjectStorage,
   name: string,
   input: unknown,
   now: number,
+  author: MemoryAuthor,
 ): Promise<BuiltinOutcome> {
   switch (name) {
     case "memory_read": {
@@ -101,7 +110,7 @@ export async function runBuiltin(
         }
       }
 
-      const saved = saveMemory(storage, path, content, now)
+      const saved = saveMemory(storage, path, content, now, author)
 
       return {
         ok: true,
@@ -117,7 +126,13 @@ export async function runBuiltin(
       const current = readMemory(storage, MEMORY_FILE)?.body.trimEnd() ?? ""
       const line = noteLine(text, now, stringArg(input, "until"))
 
-      const saved = saveMemory(storage, MEMORY_FILE, current ? `${current}\n${line}` : line, now)
+      const saved = saveMemory(
+        storage,
+        MEMORY_FILE,
+        current ? `${current}\n${line}` : line,
+        now,
+        author,
+      )
 
       return { ok: true, output: `Noted in ${MEMORY_FILE}: ${line}${archivedNote(saved.archived)}` }
     }
@@ -130,7 +145,7 @@ export async function runBuiltin(
       if (!struck.hit)
         return { ok: false, output: `No entry in ${MEMORY_FILE} contains "${match}"` }
 
-      saveMemory(storage, MEMORY_FILE, struck.body, now)
+      saveMemory(storage, MEMORY_FILE, struck.body, now, author)
 
       return { ok: true, output: `Struck through: ${struck.hit}` }
     }

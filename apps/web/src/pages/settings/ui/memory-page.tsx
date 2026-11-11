@@ -1,7 +1,9 @@
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 
+import { MemoryHistory } from "@/features/memory-history"
 import { useHubActions } from "@/shared/api/hub"
+import { hubKeys } from "@/shared/api/hub-keys"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { type UserMemory, writeUserMemory } from "@/shared/api/user-memory.functions"
 import { Delayed } from "@/shared/ui/delayed"
@@ -11,7 +13,7 @@ import { SettingsHeader } from "./settings-layout"
 
 /** USER.md: shared server snapshot loads before mounting its draft-owning editor. */
 export function MemoryPage() {
-  const { userId } = useHubActions()
+  const { userId, actions } = useHubActions()
   const queryClient = useQueryClient()
   const query = hubQueries.userMemory(userId)
   const memory = useQuery(query)
@@ -31,7 +33,17 @@ export function MemoryPage() {
         </p>
       ) : null}
       {memory.data ? (
-        <MemoryEditor latest={memory.data} write={write} publish={publish} />
+        <div className="grid gap-3">
+          <MemoryEditor latest={memory.data} write={write} publish={publish} />
+          <div>
+            <MemoryHistory
+              queryKey={[...hubKeys.resource(userId, "userMemory"), "history"]}
+              load={actions.userMemoryHistory}
+              restore={actions.restoreUserMemory}
+              onRestored={() => void queryClient.invalidateQueries({ queryKey: query.queryKey })}
+            />
+          </div>
+        </div>
       ) : (
         <Delayed>
           <p className="text-sm text-muted-foreground">Loading…</p>

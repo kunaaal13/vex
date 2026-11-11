@@ -5,6 +5,7 @@ import type { InboxThreadState } from "@kriyabot/protocol/inbox"
 import { z } from "zod"
 
 import type { Migrations } from "./durable-migrations"
+import { MEMORY_REVISIONS_DDL } from "./memory-revisions"
 
 /** UserHub SQLite (one per user). Append-only; see `applyMigrations`. */
 export const USER_HUB_MIGRATIONS: Migrations = [
@@ -163,6 +164,8 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   )`,
   `CREATE INDEX desk_by_status ON desk_cards(status, created_at)`,
   `CREATE INDEX desk_by_bot ON desk_cards(bot_id, created_at)`,
+  // Every change to USER.md, for its history and restore (@kriyabot/tools/memory-history).
+  MEMORY_REVISIONS_DDL,
 ]
 
 export const BotRow = z.object({

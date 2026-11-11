@@ -9,7 +9,8 @@
     "./durable-migrations": "./src/durable-migrations.ts",
     "./user-hub": "./src/user-hub.ts",
     "./bot-agent": "./src/bot-agent.ts",
-    "./room-agent": "./src/room-agent.ts"
+    "./room-agent": "./src/room-agent.ts",
+    "./memory-revisions": "./src/memory-revisions.ts"
   },
   "scripts": {
     "migrations:generate": "drizzle-kit generate",

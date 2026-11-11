@@ -20,6 +20,8 @@ export type HubMethod =
   | "setBotTool"
   | "checkSandbox"
   | "setUserMemory"
+  | "userMemoryHistory"
+  | "restoreUserMemory"
   | "setPersonLimit"
   | "saveSkill"
   | "importSkill"
@@ -69,6 +71,8 @@ export const hubInvalidations = {
   setBotTool: ["bots"],
   checkSandbox: [],
   setUserMemory: ["userMemory"],
+  userMemoryHistory: [],
+  restoreUserMemory: ["userMemory"],
   setPersonLimit: ["people"],
   saveSkill: ["skills"],
   importSkill: ["skills"],

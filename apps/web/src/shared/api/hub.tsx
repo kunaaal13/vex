@@ -21,6 +21,7 @@ import {
   type RestoreInboxThreadInput,
   type UpdateInboxThreadInput,
 } from "@kriyabot/protocol/inbox"
+import type { MemoryRevision, RestoreMemoryInput } from "@kriyabot/protocol/memory-history"
 import type { CreateRoomInput, Room, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import { isUndefined } from "@kriyabot/shared/guards"
 import type {
@@ -64,6 +65,8 @@ export interface HubActions {
   setBotTool: (input: SetBotToolInput) => Promise<void>
   checkSandbox: () => Promise<{ running: boolean; codex: string; claude: string }>
   setUserMemory: (body: string) => Promise<void>
+  userMemoryHistory: () => Promise<MemoryRevision[]>
+  restoreUserMemory: (input: RestoreMemoryInput) => Promise<void>
   setPersonLimit: (input: SetPersonLimitInput) => Promise<void>
   saveSkill: (markdown: string, id?: number) => Promise<Skill>
   importSkill: (url: string) => Promise<Skill>
@@ -292,6 +295,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       setBotTool: (input) => call("setBotTool", [input]),
       checkSandbox: () => call("checkSandbox"),
       setUserMemory: (body) => call("setUserMemory", [{ body }]),
+      userMemoryHistory: () => call("userMemoryHistory"),
+      restoreUserMemory: (input) => call("restoreUserMemory", [input]),
       setPersonLimit: (input) => call("setPersonLimit", [input]),
       saveSkill: (markdown, id) =>
         call("saveSkill", [{ markdown, ...(isUndefined(id) ? {} : { id }) }]),

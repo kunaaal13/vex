@@ -110,6 +110,7 @@ import {
   MemoryPathInput,
   RenameThreadInput,
   WriteMemoryInput,
+  DeleteMemoryInput,
   SubscribeInput,
   ThreadIdInput,
   type ThreadSummary,
@@ -126,6 +127,11 @@ import { MAX_MESSAGE_LENGTH } from "@kriyabot/protocol/event-log"
 import { HtmlView } from "@kriyabot/protocol/html-view"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { type InboxItem, MarkSeenInput } from "@kriyabot/protocol/inbox"
+import {
+  MemoryHistoryInput,
+  type MemoryRevision,
+  RestoreMemoryInput,
+} from "@kriyabot/protocol/memory-history"
 import {
   type Routine,
   RoutineIdInput,
@@ -207,6 +213,12 @@ import { DELEGATION_CHECK_MS, GAVE_UP_TEXT, isStuck, retryText } from "@kriyabot
 import { callFingerprint, isCycling, isRunaway } from "@kriyabot/tools/loop-guard"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { gatewayCallId, handleGatewayMessage } from "@kriyabot/tools/mcp-gateway"
+import {
+  botAuthor,
+  memoryRevisions,
+  restoreTarget,
+  USER_AUTHOR,
+} from "@kriyabot/tools/memory-history"
 import { memoryForPrompt, redactSecrets } from "@kriyabot/tools/memory-rules"
 import {
   deleteMemory,
@@ -1116,19 +1128,22 @@ export class BotAgent extends Agent<Env> {
   }
 
   @callable()
-  readMemoryFile(input: MemoryPathInput): { path: string; body: string } {
+  readMemoryFile(input: MemoryPathInput): { path: string; body: string; rev: number } {
     const { path } = MemoryPathInput.parse(input)
     const file = isMemoryPath(path) ? readMemory(this.ctx.storage, path) : null
 
     if (!file) throw socketError("not_found", `No memory file ${path}`)
 
-    return { path, body: file.body }
+    return { path, body: file.body, rev: file.rev }
   }
 
-  /** Writes a memory file from the memory page; the bot reads it from its next turn. */
+  /**
+   * Writes a memory file from the memory page, unless it changed since the editor loaded it
+   * (`expectedRev`); the bot reads it from its next turn. The change goes into the file's history.
+   */
   @callable()
   writeMemoryFile(input: WriteMemoryInput): void {
-    const { path, body } = WriteMemoryInput.parse(input)
+    const { path, body, expectedRev } = WriteMemoryInput.parse(input)
 
     if (!isMemoryPath(path)) {
       throw socketError(
@@ -1137,14 +1152,56 @@ export class BotAgent extends Agent<Env> {
       )
     }
 
-    writeMemory(this.ctx.storage, path, body, Date.now())
+    this.ctx.storage.transactionSync(() => {
+      this.assertMemoryRev(path, expectedRev)
+      writeMemory(this.ctx.storage, path, body, Date.now(), USER_AUTHOR)
+    })
   }
 
+  /** Deletes a memory file the user saw at `expectedRev`; its history keeps every version. */
   @callable()
-  deleteMemoryFile(input: MemoryPathInput): void {
-    const { path } = MemoryPathInput.parse(input)
+  deleteMemoryFile(input: DeleteMemoryInput): void {
+    const { path, expectedRev } = DeleteMemoryInput.parse(input)
 
-    deleteMemory(this.ctx.storage, path)
+    this.ctx.storage.transactionSync(() => {
+      this.assertMemoryRev(path, expectedRev)
+      deleteMemory(this.ctx.storage, path, Date.now(), USER_AUTHOR)
+    })
+  }
+
+  /** Memory history: who changed which file, when, and from which chat; newest first. */
+  @callable()
+  memoryHistory(input: MemoryHistoryInput): MemoryRevision[] {
+    const { path } = MemoryHistoryInput.parse(input)
+
+    return memoryRevisions(this.ctx.storage, path ?? null)
+  }
+
+  /** Restores a version of a memory file as a new one (a deleted version deletes the file). */
+  @callable()
+  restoreMemory(input: RestoreMemoryInput): void {
+    const { id, expectedRevision } = RestoreMemoryInput.parse(input)
+
+    this.ctx.storage.transactionSync(() => {
+      const target = restoreTarget(this.ctx.storage, id, expectedRevision)
+      const author = { ...USER_AUTHOR, restoredFrom: id }
+      const now = Date.now()
+
+      if (target.body === null) deleteMemory(this.ctx.storage, target.path, now, author)
+      else writeMemory(this.ctx.storage, target.path, target.body, now, author)
+    })
+  }
+
+  /** Throws `conflict` when a memory file is no longer at the revision the user edited. */
+  private assertMemoryRev(path: string, expectedRev: number): void {
+    const current = readMemory(this.ctx.storage, path)?.rev ?? 0
+
+    if (current !== expectedRev) {
+      throw socketError(
+        "conflict",
+        `${path} changed since you opened it. Copy your text, reopen the file and try again.`,
+      )
+    }
   }
 
   // ── Chats ─────────────────────────────────────────────────────────────
@@ -2766,14 +2823,25 @@ export class BotAgent extends Agent<Env> {
 
       const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
 
-      await hub.setUserMemory({ body: redactSecrets(content).slice(0, MEMORY_FILE_LIMIT) })
+      await hub.botWriteUserMemory({
+        body: redactSecrets(content).slice(0, MEMORY_FILE_LIMIT),
+        botId: turn.botId,
+        threadId: turn.threadId,
+        turnId: turn.turnId,
+      })
 
       return { ok: true, output: "Saved USER.md; every bot of this user sees it from now on." }
     }
 
     if (isBrowserTool(def.name)) return this.runBrowserTool(turn.threadId, def.name, call.input)
 
-    return runBuiltin(this.ctx.storage, def.name, call.input, Date.now())
+    return runBuiltin(
+      this.ctx.storage,
+      def.name,
+      call.input,
+      Date.now(),
+      botAuthor({ botId: turn.botId, threadId: turn.threadId, turnId: turn.turnId }),
+    )
   }
 
   /** Every tool call of a turn: log it, apply the rules (maybe asking first), run it, log the result. */

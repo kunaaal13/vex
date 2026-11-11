@@ -1,5 +1,6 @@
 import { WriteMemoryInput } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
+import type { MemoryRevision } from "@kriyabot/protocol/memory-history"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { ARCHIVE_FILE, MEMORY_CHAR_BUDGET } from "@kriyabot/tools/memory-rules"
 import { useSelector } from "@tanstack/react-form"
@@ -8,6 +9,7 @@ import { cn } from "cn"
 import { FileText, Loader2, Plus } from "lucide-react"
 import { useState } from "react"
 
+import { MemoryHistory } from "@/features/memory-history"
 import { botKeys } from "@/shared/api/bot-keys"
 import { botQueries } from "@/shared/api/bot-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -42,7 +44,8 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
   const query = botQueries.memoryFiles(userId, bot.id)
   const list = useQuery(query)
   const deletion = useActionMutation({
-    mutationFn: (path: string) => agent.call("deleteMemoryFile", [{ path }]),
+    mutationFn: ({ path, rev }: { path: string; rev: number }) =>
+      agent.call("deleteMemoryFile", [{ path, expectedRev: rev }]),
     onSuccess: () => void reload(),
     loadingMessage: "Deleting memory…",
     successMessage: "Memory deleted",
@@ -59,23 +62,34 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
     return queryClient.invalidateQueries({ queryKey: query.queryKey })
   }
 
-  async function onDelete(path: string) {
+  async function onDelete(path: string, rev: number) {
     const remove = await alert.confirm({
       title: `Delete ${path}?`,
-      description: "The bot forgets what it says.",
+      description: "The bot forgets what it says. You can bring it back from History.",
       destructive: true,
       confirmLabel: "Delete",
     })
 
     if (!remove) return
 
-    deletion.mutate(path)
+    deletion.mutate({ path, rev })
   }
 
-  async function onSave(path: string, body: string) {
-    await agent.call("writeMemoryFile", [{ path, body }])
-    queryClient.setQueryData(memoryFileKey(userId, bot.id, path), { path, body })
+  async function onSave(path: string, body: string, expectedRev: number) {
+    await agent.call("writeMemoryFile", [{ path, body, expectedRev }])
+    queryClient.setQueryData(memoryFileKey(userId, bot.id, path), {
+      path,
+      body,
+      rev: expectedRev + 1,
+    })
     void reload()
+  }
+
+  function onRestored() {
+    void reload()
+    void queryClient.invalidateQueries({
+      queryKey: botKeys.resource(userId, bot.id, "memoryFile"),
+    })
   }
 
   return (
@@ -110,7 +124,7 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
                     size="sm"
                     className="text-muted-foreground hover:text-destructive"
                     disabled={deletion.isPending}
-                    onClick={() => void onDelete(file.path)}
+                    onClick={() => void onDelete(file.path, file.rev)}
                   >
                     Delete
                   </Button>
@@ -126,13 +140,20 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
           {error}
         </p>
       ) : null}
-      <Button
-        variant="outline"
-        className="justify-self-start"
-        onClick={() => setEditing({ path: hasMain ? "" : MAIN_FILE, isNew: true })}
-      >
-        <Plus aria-hidden="true" /> {hasMain ? "New file" : `Start ${MAIN_FILE}`}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          onClick={() => setEditing({ path: hasMain ? "" : MAIN_FILE, isNew: true })}
+        >
+          <Plus aria-hidden="true" /> {hasMain ? "New file" : `Start ${MAIN_FILE}`}
+        </Button>
+        <MemoryHistory
+          queryKey={botKeys.resource(userId, bot.id, "memoryHistory")}
+          load={() => agent.query<MemoryRevision[]>("memoryHistory", [{}])}
+          restore={(input) => agent.call("restoreMemory", [input])}
+          onRestored={onRestored}
+        />
+      </div>
       <Dialog
         open={editing !== null}
         onOpenChange={(open) => {
@@ -172,18 +193,22 @@ function MemoryFile({
   botId: number
   editing: NonNullable<Editing>
   onClose: () => void
-  onSave: (path: string, body: string) => Promise<void>
+  onSave: (path: string, body: string, expectedRev: number) => Promise<void>
 }) {
   const agent = useBotCommands(botId)
   const file = useQuery({
     queryKey: memoryFileKey(userId, botId, editing.path),
     queryFn: () =>
-      agent.query<{ path: string; body: string }>("readMemoryFile", [{ path: editing.path }]),
+      agent.query<{ path: string; body: string; rev: number }>("readMemoryFile", [
+        { path: editing.path },
+      ]),
     enabled: !editing.isNew,
   })
 
   if (editing.isNew) {
-    return <MemoryEditor path={editing.path} body="" isNew onClose={onClose} onSave={onSave} />
+    return (
+      <MemoryEditor path={editing.path} body="" rev={0} isNew onClose={onClose} onSave={onSave} />
+    )
   }
 
   if (file.data) {
@@ -191,6 +216,7 @@ function MemoryFile({
       <MemoryEditor
         path={file.data.path}
         body={file.data.body}
+        rev={file.data.rev}
         isNew={false}
         onClose={onClose}
         onSave={onSave}
@@ -222,18 +248,22 @@ function MemoryFile({
 function MemoryEditor({
   path: initialPath,
   body,
+  rev,
   isNew,
   onClose,
   onSave,
 }: {
   path: string
   body: string
+  /** The revision this editor loaded (0 for a new file); a save checks it is still current. */
+  rev: number
   isNew: boolean
   onClose: () => void
-  onSave: (path: string, body: string) => Promise<void>
+  onSave: (path: string, body: string, expectedRev: number) => Promise<void>
 }) {
   const save = useActionMutation({
-    mutationFn: (value: WriteMemoryInput) => onSave(value.path.trim(), value.body),
+    mutationFn: (value: Pick<WriteMemoryInput, "path" | "body">) =>
+      onSave(value.path.trim(), value.body, rev),
     onSuccess: onClose,
     successMessage: "Memory saved",
     errorMessage: "Could not save memory",

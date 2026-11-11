@@ -155,6 +155,12 @@ import {
   RestoreInboxThreadInput,
   UpdateInboxThreadInput,
 } from "@kriyabot/protocol/inbox"
+import {
+  BotUserMemoryInput,
+  type MemoryAuthor,
+  type MemoryRevision,
+  RestoreMemoryInput,
+} from "@kriyabot/protocol/memory-history"
 import { CreateRoomInput, type Room, RoomIdInput, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@kriyabot/protocol/runner"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
@@ -192,6 +198,13 @@ import { USER_MEMORY_FILE } from "@kriyabot/tools/builtin-catalog"
 import { mcpToolDefs } from "@kriyabot/tools/mcp-catalog"
 import { MCP_REGISTRY_URL, registryEntries } from "@kriyabot/tools/mcp-directory"
 import { mcpResultText, type ToolResultText } from "@kriyabot/tools/mcp-results"
+import {
+  botAuthor,
+  memoryRevisions,
+  recordMemoryRevision,
+  restoreTarget,
+  USER_AUTHOR,
+} from "@kriyabot/tools/memory-history"
 import { openWithAny, seal } from "@kriyabot/vault/sealing"
 import { deriveUserKey } from "@kriyabot/vault/user-key"
 import { Agent, callable, getAgentByName } from "agents"
@@ -413,14 +426,64 @@ export class UserHub extends Agent<Env> {
     return { body: row?.body ?? "", updatedAt: row?.updated_at ?? null }
   }
 
-  /** Replaces USER.md (from Settings, or a bot's `user_memory_write` after the user allowed it). */
+  /** Replaces USER.md as the user (Settings). */
   @callable()
   setUserMemory(input: SetUserMemoryInput): void {
     const { body } = SetUserMemoryInput.parse(input)
 
-    this.sql`INSERT INTO user_memory (path, body, updated_at)
-      VALUES (${USER_MEMORY_FILE}, ${body}, ${Date.now()})
-      ON CONFLICT (path) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at`
+    this.saveUserMemory(body, USER_AUTHOR)
+  }
+
+  /**
+   * DO RPC from a BotAgent's `user_memory_write` (after the user allowed it): replaces USER.md, with
+   * the bot and its turn in the history, so a bot's change never reads as the user's.
+   */
+  botWriteUserMemory(input: BotUserMemoryInput): void {
+    const { body, ...source } = BotUserMemoryInput.parse(input)
+
+    if (!this.getBot(source.botId)) throw new Error("This bot no longer exists.")
+
+    this.saveUserMemory(body, botAuthor(source))
+  }
+
+  /** USER.md's history: every version, who wrote it and from which chat; newest first. */
+  @callable()
+  userMemoryHistory(): MemoryRevision[] {
+    return memoryRevisions(this.ctx.storage, USER_MEMORY_FILE)
+  }
+
+  /** Restores a version of USER.md as a new one, unless it changed since the history was read. */
+  @callable()
+  restoreUserMemory(input: RestoreMemoryInput): void {
+    const { id, expectedRevision } = RestoreMemoryInput.parse(input)
+
+    this.ctx.storage.transactionSync(() => {
+      const target = restoreTarget(this.ctx.storage, id, expectedRevision)
+
+      if (target.path !== USER_MEMORY_FILE) throw new Error("That version is not of USER.md.")
+
+      this.saveUserMemory(target.body ?? "", { ...USER_AUTHOR, restoredFrom: id })
+    })
+  }
+
+  /** Writes USER.md and records the change in its history, in one transaction. */
+  private saveUserMemory(body: string, author: MemoryAuthor): void {
+    this.ctx.storage.transactionSync(() => {
+      const now = Date.now()
+      const before = this.getUserMemory()
+
+      recordMemoryRevision(
+        this.ctx.storage,
+        USER_MEMORY_FILE,
+        before.updatedAt === null ? null : before.body,
+        body,
+        now,
+        author,
+      )
+      this.sql`INSERT INTO user_memory (path, body, updated_at)
+        VALUES (${USER_MEMORY_FILE}, ${body}, ${now})
+        ON CONFLICT (path) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at`
+    })
   }
 
   /**

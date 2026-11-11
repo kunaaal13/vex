@@ -1,4 +1,7 @@
 import { MemoryRow } from "@kriyabot/database/bot-agent"
+import type { MemoryAuthor } from "@kriyabot/protocol/memory-history"
+
+import { recordMemoryRevision } from "./memory-history"
 
 /** The largest memory file a bot may write. */
 export const MEMORY_FILE_LIMIT = 20_000
@@ -23,37 +26,55 @@ export function listMemory(storage: DurableObjectStorage): string[] {
     .map((row) => row.path)
 }
 
-/** Replaces a memory file, bumping its revision. */
+/** Replaces a memory file, bumping its revision and recording who changed it in its history. */
 export function writeMemory(
   storage: DurableObjectStorage,
   path: string,
   body: string,
   now: number,
+  author: MemoryAuthor,
 ): number {
-  return storage.sql
-    .exec<{ rev: number }>(
-      `INSERT INTO memory (path, body, rev, updated_at) VALUES (?, ?, 1, ?)
-        ON CONFLICT (path) DO UPDATE SET body = excluded.body, rev = memory.rev + 1, updated_at = excluded.updated_at
-        RETURNING rev`,
-      path,
-      body,
-      now,
-    )
-    .one().rev
+  return storage.transactionSync(() => {
+    recordMemoryRevision(storage, path, readMemory(storage, path)?.body ?? null, body, now, author)
+
+    return storage.sql
+      .exec<{ rev: number }>(
+        `INSERT INTO memory (path, body, rev, updated_at) VALUES (?, ?, 1, ?)
+          ON CONFLICT (path) DO UPDATE SET body = excluded.body, rev = memory.rev + 1, updated_at = excluded.updated_at
+          RETURNING rev`,
+        path,
+        body,
+        now,
+      )
+      .one().rev
+  })
 }
 
 /** The bot's memory files with their size and last change, for the memory page. */
 export function listMemoryFiles(
   storage: DurableObjectStorage,
-): { path: string; size: number; updatedAt: number }[] {
+): { path: string; size: number; updatedAt: number; rev: number }[] {
   return storage.sql
-    .exec<{ path: string; size: number; updated_at: number }>(
-      "SELECT path, length(body) AS size, updated_at FROM memory ORDER BY path",
+    .exec<{ path: string; size: number; updated_at: number; rev: number }>(
+      "SELECT path, length(body) AS size, updated_at, rev FROM memory ORDER BY path",
     )
     .toArray()
-    .map((row) => ({ path: row.path, size: row.size, updatedAt: row.updated_at }))
+    .map((row) => ({ path: row.path, size: row.size, updatedAt: row.updated_at, rev: row.rev }))
 }
 
-export function deleteMemory(storage: DurableObjectStorage, path: string): void {
-  storage.sql.exec("DELETE FROM memory WHERE path = ?", path)
+/** Deletes a memory file, recording the deletion in its history; a missing file is a no-op. */
+export function deleteMemory(
+  storage: DurableObjectStorage,
+  path: string,
+  now: number,
+  author: MemoryAuthor,
+): void {
+  storage.transactionSync(() => {
+    const before = readMemory(storage, path)
+
+    if (!before) return
+
+    recordMemoryRevision(storage, path, before.body, null, now, author)
+    storage.sql.exec("DELETE FROM memory WHERE path = ?", path)
+  })
 }

@@ -2,6 +2,7 @@ import { WebhookDeliveryOutcome } from "@kriyabot/protocol/triggers"
 import { z } from "zod"
 
 import type { Migrations } from "./durable-migrations"
+import { MEMORY_REVISIONS_DDL } from "./memory-revisions"
 
 /**
  * BotAgent SQLite (one per bot). `events` is the append-only log; `messages` is a projection
@@ -170,6 +171,8 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   // A chat opens on its latest turns and pages older ones by turn (`threadWindow`), and an opened
   // tool chip looks up its call within one turn.
   `CREATE INDEX events_thread_turn ON events(thread_id, turn_id)`,
+  // Every change to a memory file, for its history and restore (@kriyabot/tools/memory-history).
+  MEMORY_REVISIONS_DDL,
 ]
 
 export const ThreadRow = z.object({

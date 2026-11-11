@@ -19,7 +19,8 @@
     "./rooms": "./src/rooms.ts",
     "./inbox": "./src/inbox.ts",
     "./commitments": "./src/commitments.ts",
-    "./desk": "./src/desk.ts"
+    "./desk": "./src/desk.ts",
+    "./memory-history": "./src/memory-history.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"
