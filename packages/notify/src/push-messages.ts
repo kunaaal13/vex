@@ -19,7 +19,13 @@ export const PushNotice = z.object({
   tag: z.string().max(300),
   subject: z
     .discriminatedUnion("kind", [
-      z.object({ kind: z.literal("card"), botId: z.int().positive(), cardId: z.string() }),
+      z.object({
+        kind: z.literal("card"),
+        botId: z.int().positive(),
+        cardId: z.string(),
+        /** The push offers Allow once and Deny buttons (not for handoffs, which need the page). */
+        answerable: z.boolean().optional(),
+      }),
       z.object({
         kind: z.literal("commitment"),
         id: z.string().uuid(),
@@ -60,13 +66,16 @@ export function approvalNotice(
   action: string,
   cardId: string,
   reminder: boolean,
+  answerable = true,
 ): PushNotice {
   return {
     eventId: `card:${bot.id}:${cardId}:${reminder ? "reminder-4h" : "initial"}`,
-    subject: { kind: "card", botId: bot.id, cardId },
+    subject: { kind: "card", botId: bot.id, cardId, answerable },
     kind: "needs-you",
     title: reminder ? `${bot.name} is still waiting for you` : `${bot.name} needs your OK`,
-    body: `Wants to use ${action}. Open to allow or deny.`,
+    body: answerable
+      ? `Wants to use ${action}. Allow or deny here, or open it to read the details.`
+      : `Wants to use ${action}. Open to allow or deny.`,
     url: `/bots/${bot.id}`,
     tag: `card-${bot.id}-${cardId}`,
   }

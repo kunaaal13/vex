@@ -2327,7 +2327,10 @@ export class BotAgent extends Agent<Env> {
     if (!bot) return
 
     await hub
-      .notify(approvalNotice(bot, toolLabel(action), cardId, reminder))
+      .notify(
+        // A handoff needs the page (the Live View), so its push has no answer buttons.
+        approvalNotice(bot, toolLabel(action), cardId, reminder, !isHandoffTool(action)),
+      )
       .catch(() => undefined)
   }
 
