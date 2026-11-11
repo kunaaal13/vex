@@ -423,12 +423,69 @@
 
   html {
     -webkit-text-size-adjust: 100%;
+    /* App feel on touch: no grey flash on tap, no page bounce or pull-to-refresh; panes scroll. */
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
   }
 
   body {
     @apply bg-app-shell font-sans text-foreground antialiased;
     /* Synara keeps the system font's own tracking instead of tightening it. */
     letter-spacing: normal;
+    overscroll-behavior: none;
+  }
+
+  /* Taps act at once: no double-tap zoom and no wait for one. */
+  a,
+  button,
+  summary,
+  label,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  [role="option"],
+  [role="switch"] {
+    touch-action: manipulation;
+  }
+
+  /* A pane that reaches its end stops there instead of scrolling the page behind it. */
+  .overflow-auto,
+  .overflow-y-auto {
+    overscroll-behavior-y: contain;
+  }
+
+  /* iOS zooms into any field under 16px; touch screens get 16px fields. */
+  @media (pointer: coarse) {
+    input:not([type="checkbox"], [type="radio"], [type="range"]),
+    textarea,
+    select,
+    [contenteditable="true"] {
+      font-size: 16px;
+    }
+  }
+
+  /*
+   * The installed app selects only content: messages, code, fields. Holding a button or a row
+   * no longer selects its label or opens the iOS callout.
+   */
+  @media (display-mode: standalone) {
+    body {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    input,
+    textarea,
+    [contenteditable="true"],
+    pre,
+    code,
+    .chat-markdown,
+    [data-selectable] {
+      -webkit-user-select: text;
+      user-select: text;
+      -webkit-touch-callout: default;
+    }
   }
 
   pre,

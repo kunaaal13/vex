@@ -1,0 +1,67 @@
+import { Link, useLocation } from "@tanstack/react-router"
+import { cn } from "cn"
+import { CalendarClock, Inbox, Settings, UsersRound } from "lucide-react"
+import type { ReactNode } from "react"
+
+import { useSidebar } from "@/shared/ui/sidebar"
+
+/** Top-level pages show the tab bar; a chat, a room or a settings page takes the whole screen. */
+const TAB_PAGES = new Set(["/", "/inbox", "/routines", "/settings", "/bots/gallery"])
+
+const TAB =
+  "relative grid min-w-0 flex-1 justify-items-center gap-0.5 pt-1.5 text-2xs font-medium text-muted-foreground transition-[color,transform] duration-100 active:scale-[0.94] [&_svg]:size-5.5"
+
+/**
+ * Phones get a bottom tab bar on top-level pages, like an app: Inbox (with what needs you), Bots
+ * (the bot list, in the sidebar sheet), Routines and Settings. Sits above the home bar.
+ */
+export function MobileTabBar({ needsYou }: { needsYou: number }) {
+  const pathname = useLocation({ select: (location) => location.pathname })
+  const { setOpenMobile } = useSidebar()
+
+  if (!TAB_PAGES.has(pathname)) return null
+
+  return (
+    <nav
+      aria-label="Main"
+      className="flex shrink-0 border-t border-app-surface-divider bg-app-content/95 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur md:hidden"
+    >
+      <TabLink to="/inbox" label="Inbox" icon={<Inbox aria-hidden="true" />} badge={needsYou} />
+      <button type="button" className={TAB} onClick={() => setOpenMobile(true)}>
+        <UsersRound aria-hidden="true" />
+        Bots
+      </button>
+      <TabLink to="/routines" label="Routines" icon={<CalendarClock aria-hidden="true" />} />
+      <TabLink to="/settings" label="Settings" icon={<Settings aria-hidden="true" />} />
+    </nav>
+  )
+}
+
+function TabLink({
+  to,
+  label,
+  icon,
+  badge = 0,
+}: {
+  to: "/inbox" | "/routines" | "/settings"
+  label: string
+  icon: ReactNode
+  badge?: number
+}) {
+  return (
+    <Link to={to} className={TAB} activeProps={{ className: "text-foreground" }}>
+      {icon}
+      {label}
+      {badge > 0 ? (
+        <span
+          className={cn(
+            "absolute top-0.5 left-1/2 ml-1.5 min-w-4 rounded-full bg-primary px-1 text-center text-3xs leading-4 font-semibold text-primary-foreground tabular-nums",
+          )}
+        >
+          {badge > 99 ? "99+" : badge}
+          <span className="sr-only"> need you</span>
+        </span>
+      ) : null}
+    </Link>
+  )
+}

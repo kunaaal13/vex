@@ -26,6 +26,8 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import type { SessionUser } from "@/shared/auth/session.functions"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useAppBadge } from "@/shared/hooks/use-app-badge"
+import { useAppViewport } from "@/shared/hooks/use-app-viewport"
 import { useNow } from "@/shared/hooks/use-now"
 import { useStoredState } from "@/shared/hooks/use-stored-state"
 import { useAlert } from "@/shared/ui/alert"
@@ -62,6 +64,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
 import { CommandPalette } from "./command-palette"
 import { useServiceWorker } from "./install-app"
+import { MobileTabBar } from "./mobile-tab-bar"
 import { SettingsNav } from "./settings-nav"
 import { UserMenu } from "./user-menu"
 
@@ -131,6 +134,7 @@ function SidebarBrand() {
 /** The signed-in app: the sidebar (bots, rooms, inbox) beside the selected screen. */
 export function AppShell({ user }: { user: SessionUser }) {
   useServiceWorker()
+  useAppViewport()
 
   const navigate = useNavigate()
   const { actions, forgetBot } = useHubActions()
@@ -178,6 +182,8 @@ export function AppShell({ user }: { user: SessionUser }) {
   const now = useNow(60_000)
   const asks = (desk.data ?? []).filter((card) => cardNeedsUser(card, now)).length
   const needsYou = needsYouCount(state.inbox) + asks
+
+  useAppBadge(needsYou)
 
   const [collapsed, setCollapsed] = useStoredState(SIDEBAR_KEY, SidebarCollapsed, false)
 
@@ -433,7 +439,7 @@ export function AppShell({ user }: { user: SessionUser }) {
       open={!collapsed}
       onOpenChange={(open) => setCollapsed(!open)}
       style={SIDEBAR_SIZES}
-      className="h-svh min-h-0 bg-app-shell"
+      className="h-(--app-height,100svh) min-h-0 bg-app-shell pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]"
     >
       <Sidebar collapsible="icon" variant="inset">
         <SidebarHeader className="h-(--app-header-height) justify-center py-0">
@@ -485,7 +491,10 @@ export function AppShell({ user }: { user: SessionUser }) {
             {state.error}
           </p>
         ) : null}
-        <Outlet />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <Outlet />
+        </div>
+        <MobileTabBar needsYou={needsYou} />
       </SidebarInset>
       <CommandPalette userId={user.id} open={paletteOpen} onOpenChange={setPaletteOpen} />
     </SidebarProvider>

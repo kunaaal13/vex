@@ -65,6 +65,19 @@ Ideas from `nightly-labs/openbot`, an Electron app that drives the same vendor C
 50. **Browser tool robustness.** Repair Playwright/Puppeteer-style arguments (OpenBot's replay of failed calls went from 79 to 140 of 173 accepted); detect bot checks and report them; reject cookie banners; wait for skeleton placeholders to settle; add `fill_fields`, `select_option`, `wait_for`; optionally `run_script` in a QuickJS sandbox (200 steps, 120 s). [`browser-tool-input.ts`, `browser-challenge.ts`, `browser-consent.ts`, `browser-settle.ts`, `browser-script.ts`] Where: `@kriyabot/browser`.
 51. **Chat platform bridges.** Slack, Discord and Telegram through one seam: an adapter for sending (post, edit, react, upload) and a transport for receiving, one Durable Object per linked workspace. A new conversation goes to an orchestrator bot that answers or delegates, with the teammate's answer returned to the same thread. Inbound text is framed as untrusted; only the person who started a turn can press its Stop or approval buttons; a bot may answer `NO_REPLY`. [`src/backend/messaging/messaging-types.ts`, `slack/slack-orchestrator.ts`] Where: new `@kriyabot/messaging`, a `MessagingLink` DO.
 
+## Installed app feel (2026-11-11)
+
+Touch feel, scrolling, the phone tab bar, safe areas and the icon badge are done (`docs/architecture.md`, Installable app). Left:
+
+52. **Screen transitions.** View Transitions on route changes: slide in when opening a chat or room, slide back on return, crossfade between tabs; off under reduced motion. Where: router `defaultViewTransition`, `app/layout`.
+53. **Edge swipe back.** The installed iOS app has no back button: a swipe from the left edge goes back, with the page following the finger. Where: `app/layout`, a shared gesture hook.
+54. **Swipe and long-press actions.** Swipe an Inbox row for snooze or done; long-press a chat for rename and delete; long-press a message to copy or quote. Where: `pages/inbox`, `pages/chat`.
+55. **Pull to refresh.** The page bounce is off, so lists get their own pull to refresh (Inbox, chats list). Where: shared hook, `pages/inbox`.
+56. **Haptics.** A short vibration on Allow, Deny and send (`navigator.vibrate`, Android; iOS web has none). Where: `entities/timeline`, composer.
+57. **Instant start and offline.** The service worker caches the app shell and static assets; the app starts on a skeleton instead of a blank screen and shows an offline screen with retry. Where: `public/sw.js`, root route.
+58. **iOS launch splash.** `apple-touch-startup-image` per device size, drawn from the Sidekick on the app background. Where: `public`, root head.
+59. **Installed-only polish.** In standalone mode, hide browser-only bits (Install app is already hidden) and fold the phone's top bar into each page's own header. Where: `app/layout`.
+
 ## Local-dev caveats (not code)
 
 - Colima now runs x86 images through Rosetta (`colima start --vz-rosetta`, Rosetta 2 installed 2026-11-06). Before that, QEMU lacked AVX and Codex's code-mode host was killed (`SIGKILL`).

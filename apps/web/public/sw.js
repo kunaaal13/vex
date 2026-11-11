@@ -10,6 +10,11 @@ self.addEventListener("push", (event) => {
 
   const card = notice.subject?.kind === "card" && notice.subject.answerable ? notice.subject : null
 
+  // Something needs the user: a dot on the app icon until the app opens and sets the real count.
+  if (notice.kind === "needs-you" && self.navigator.setAppBadge) {
+    self.navigator.setAppBadge().catch(() => undefined)
+  }
+
   event.waitUntil(
     self.registration.showNotification(notice.title, {
       body: notice.body,

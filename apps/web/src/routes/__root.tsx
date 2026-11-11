@@ -26,7 +26,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       // `viewport-fit=cover`: the installed app draws edge to edge; `safe-area` padding keeps
       // content clear of the notch and the home bar.
-      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+      {
+        name: "viewport",
+        content:
+          "width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content",
+      },
       { title: "Kriya" },
       { name: "application-name", content: "Kriya" },
       // Set to the active theme's background by `THEME_BOOT_SCRIPT` and `applyTheme`.
