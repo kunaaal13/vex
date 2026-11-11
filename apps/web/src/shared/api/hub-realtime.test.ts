@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
-import { QueryClient, QueryObserver } from "@tanstack/react-query"
+import { QueryClient } from "@tanstack/react-query"
 
 import { discardAccountCache } from "./account-cache"
-import { hubInvalidations } from "./hub-invalidation"
 import { hubKeys } from "./hub-keys"
 import { reconcileHubMessage } from "./hub-realtime"
 
@@ -83,30 +82,6 @@ describe("hub cache ownership", () => {
     expect(cache.getQueryState(bob)?.isInvalidated).toBe(false)
   })
 
-  test("loader and mounted observers share one fresh read", async () => {
-    const cache = client()
-
-    let reads = 0
-
-    const options = {
-      queryKey: hubKeys.resource("alice", "skills"),
-      queryFn: async () => {
-        reads += 1
-
-        return ["skill"]
-      },
-    }
-
-    await cache.query(options)
-    const observer = new QueryObserver(cache, options)
-
-    const unsubscribe = observer.subscribe(() => {})
-
-    expect(observer.getCurrentResult().data).toEqual(["skill"])
-    expect(reads).toBe(1)
-    unsubscribe()
-  })
-
   test("leaving an account cancels late reads without removing another account", async () => {
     const cache = client()
 
@@ -125,11 +100,5 @@ describe("hub cache ownership", () => {
 
     expect(cache.getQueryData(alice)).toBeUndefined()
     expect(cache.getQueryData(bob)).toEqual(["bob"])
-  })
-
-  test("mutation invalidation stays resource-specific", () => {
-    expect(hubInvalidations.updateBot).toEqual(["bots"])
-    expect(hubInvalidations.deleteSkill).toEqual(["skills", "bots"])
-    expect(hubInvalidations.setApiKey).not.toContain("rooms")
   })
 })

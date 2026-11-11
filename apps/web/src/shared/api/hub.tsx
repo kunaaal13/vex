@@ -1,9 +1,5 @@
 import type { LoginPrompt } from "@kriyabot/engines/cli-login"
-import {
-  type Commitment,
-  type CommitmentEvent,
-  type ChangeCommitmentInput,
-} from "@kriyabot/protocol/commitments"
+import { type Commitment, type ChangeCommitmentInput } from "@kriyabot/protocol/commitments"
 import type {
   ApiKeySummary,
   Bot,
@@ -11,9 +7,7 @@ import type {
   CreateBotInput,
   EngineLoginStatus,
   LoginEngineId,
-  McpDirectoryEntry,
   McpServerSummary,
-  Person,
   SetApiKeyInput,
   SetBotToolInput,
   SetPersonLimitInput,
@@ -40,22 +34,25 @@ import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, us
 import { useLatest } from "@/shared/hooks/use-latest"
 
 import { discardAccountCache } from "./account-cache"
-import { hubInvalidations } from "./hub-invalidation"
-import { hubKeys } from "./hub-keys"
+import { botKeys } from "./bot-keys"
+import { type HubMethod, hubInvalidations, hubResyncOnReconnect } from "./hub-invalidation"
+import { HUB_RESOURCES, type HubResource, hubKeys } from "./hub-keys"
 import { reconcileHubMessage } from "./hub-realtime"
 
-/** Hub commands; successful writes reconcile only their affected query resources. */
+/**
+ * Hub commands. Each resolves once the write lands; the resources it affects are invalidated in
+ * the background (`hubInvalidations`), so callers never wait on refetches.
+ */
 export interface HubActions {
   createBot: (input: CreateBotInput) => Promise<Bot>
   updateBot: (input: UpdateBotInput) => Promise<void>
+  /** Does not reconcile: navigate away first, then call `forgetBot`. */
   deleteBot: (botId: number) => Promise<void>
   draftRole: (input: { name: string; notes: string }) => Promise<string>
   createRoom: (input: CreateRoomInput) => Promise<Room>
   updateRoom: (input: UpdateRoomInput) => Promise<void>
   deleteRoom: (roomId: number) => Promise<void>
-  refreshInbox: () => Promise<void>
   changeCommitment: (input: ChangeCommitmentInput) => Promise<Commitment>
-  commitmentHistory: (id: string) => Promise<CommitmentEvent[]>
   updateInboxThread: (input: UpdateInboxThreadInput) => Promise<InboxThreadState | null>
   restoreInboxThread: (input: RestoreInboxThreadInput) => Promise<void>
   setApiKey: (input: SetApiKeyInput) => Promise<void>
@@ -64,11 +61,8 @@ export interface HubActions {
   disconnectMcpServer: (serverId: string) => Promise<void>
   setBotServers: (botId: number, serverIds: string[]) => Promise<void>
   setBotTool: (input: SetBotToolInput) => Promise<void>
-  refresh: () => Promise<void>
   checkSandbox: () => Promise<{ running: boolean; codex: string; claude: string }>
-  searchMcpDirectory: (query: string) => Promise<McpDirectoryEntry[]>
   setUserMemory: (body: string) => Promise<void>
-  listPeople: () => Promise<Person[]>
   setPersonLimit: (input: SetPersonLimitInput) => Promise<void>
   saveSkill: (markdown: string, id?: number) => Promise<Skill>
   importSkill: (url: string) => Promise<Skill>
@@ -86,11 +80,25 @@ export interface HubActions {
   submitEngineLogin: (engineId: LoginEngineId, code: string) => Promise<EngineLoginStatus>
   installTemplate: (templateId: string, timezone?: string) => Promise<InstallTemplateResult>
   publishTemplate: (input: PublishTemplateInput) => Promise<TemplateListing>
-  templateOfBot: (botId: number) => Promise<TemplateListing | null>
   unpublishTemplate: (templateId: string) => Promise<void>
 }
 
-const HubContext = createContext<{ userId: string; actions: HubActions } | null>(null)
+/** What `HubProvider` shares: account identity, commands and cache reconciliation helpers. */
+export interface HubContextValue {
+  userId: string
+  actions: HubActions
+  /** Invalidates what a command affects; await it only when the next step needs fresh data. */
+  invalidateFor: (method: HubMethod) => Promise<void>
+  /** After a bot is deleted and its pages left: drops its caches, then refreshes the roster. */
+  forgetBot: (botId: number) => Promise<void>
+}
+
+/** A first open trusts snapshots read this recently (the loader's); older ones are re-read. */
+const FIRST_OPEN_FRESH_MS = 5000
+
+const RESYNC_RESOURCES = HUB_RESOURCES.filter((resource) => hubResyncOnReconnect[resource])
+
+const HubContext = createContext<HubContextValue | null>(null)
 
 /** Owns one live transport, not server data. Cache observers live at their consumers. */
 export function HubProvider({ userId, children }: { userId: string; children: ReactNode }) {
@@ -98,8 +106,16 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
 
   const active = useRef(true)
 
-  const invalidate = useCallback(
-    async (resources: readonly string[]) => {
+  const opened = useRef(false)
+
+  const pendingDiscard = useRef<{ userId: string; timer: ReturnType<typeof setTimeout> } | null>(
+    null,
+  )
+
+  const invalidateFor = useCallback(
+    async (method: HubMethod) => {
+      const resources: readonly HubResource[] = hubInvalidations[method]
+
       await Promise.all(
         resources.map((resource) =>
           queryClient.invalidateQueries({ queryKey: hubKeys.resource(userId, resource) }),
@@ -109,16 +125,35 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     [queryClient, userId],
   )
 
-  const refresh = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: hubKeys.account(userId) })
-  }, [queryClient, userId])
+  const resync = useCallback(
+    (first: boolean) => {
+      const freshSince = Date.now() - FIRST_OPEN_FRESH_MS
+
+      for (const resource of RESYNC_RESOURCES) {
+        // A reconnect may have missed broadcasts, so it restarts in-flight reads too. A first open
+        // only missed the gap since the loader's read, so it keeps fresh and in-flight reads.
+        void queryClient.invalidateQueries(
+          {
+            queryKey: hubKeys.resource(userId, resource),
+            predicate: (query) => !first || query.state.dataUpdatedAt < freshSince,
+          },
+          { cancelRefetch: !first },
+        )
+      }
+    },
+    [queryClient, userId],
+  )
 
   const hub = useAgent({
     agent: "user-hub",
     name: userId,
     onOpen: () => {
-      // Loader reads can finish before the socket opens; resync that gap as well as reconnects.
-      if (active.current) void refresh()
+      if (!active.current) return
+
+      const first = !opened.current
+
+      opened.current = true
+      resync(first)
     },
     onMessage: (event: MessageEvent) => {
       if (!active.current) return
@@ -138,14 +173,28 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
   useEffect(() => {
     active.current = true
 
+    // StrictMode re-runs this effect for the same account: keep the cache the loader filled.
+    const pending = pendingDiscard.current
+
+    if (pending?.userId === userId) {
+      clearTimeout(pending.timer)
+      pendingDiscard.current = null
+    }
+
     return () => {
       active.current = false
-      discardAccountCache(queryClient, userId)
+
+      const timer = setTimeout(() => {
+        pendingDiscard.current = null
+        discardAccountCache(queryClient, userId)
+      }, 0)
+
+      pendingDiscard.current = { userId, timer }
     }
   }, [queryClient, userId])
 
-  const call = useCallback(
-    async <T,>(method: string, args: unknown[] = []): Promise<T> => {
+  const send = useCallback(
+    async <T,>(method: HubMethod, args: unknown[] = []): Promise<T> => {
       const transport = hubRef.current
 
       await transport.ready
@@ -156,25 +205,77 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
 
       if (!active.current) throw new Error("Your session changed. Reload to continue.")
 
-      await invalidate(hubInvalidations[method] ?? [])
+      return result
+    },
+    [hubRef],
+  )
+
+  const call = useCallback(
+    async <T,>(method: HubMethod, args: unknown[] = []): Promise<T> => {
+      const result = await send<T>(method, args)
+
+      void invalidateFor(method)
 
       return result
     },
-    [hubRef, invalidate],
+    [send, invalidateFor],
+  )
+
+  const engineLogin = useCallback(
+    async (method: "engineLoginStatus" | "submitEngineLogin", args: unknown[]) => {
+      const status = await send<EngineLoginStatus>(method, args)
+
+      // Only a finished sign-in stores a key; pending polls change nothing cached.
+      if (status.state === "done") void invalidateFor(method)
+
+      return status
+    },
+    [send, invalidateFor],
+  )
+
+  // The next screen after a create reads the roster; list the new entry before its refetch lands.
+  const remember = useCallback(
+    (resource: "bots" | "rooms", item: { id: number }) => {
+      queryClient.setQueryData<{ id: number }[]>(hubKeys.resource(userId, resource), (list) =>
+        list && !list.some((entry) => entry.id === item.id) ? [...list, item] : list,
+      )
+    },
+    [queryClient, userId],
+  )
+
+  const forgetBot = useCallback(
+    async (botId: number) => {
+      const queryKey = botKeys.bot(userId, botId)
+
+      await queryClient.cancelQueries({ queryKey })
+      queryClient.removeQueries({ queryKey })
+      await invalidateFor("deleteBot")
+    },
+    [queryClient, userId, invalidateFor],
   )
 
   const actions = useMemo<HubActions>(
     () => ({
-      createBot: (input) => call("createBot", [input]),
+      createBot: async (input) => {
+        const bot = await call<Bot>("createBot", [input])
+
+        remember("bots", bot)
+
+        return bot
+      },
       updateBot: (input) => call("updateBot", [input]),
-      deleteBot: (botId) => call("deleteBot", [{ botId }]),
+      deleteBot: (botId) => send("deleteBot", [{ botId }]),
       draftRole: (input) => call("draftRole", [input]),
-      createRoom: (input) => call("createRoom", [input]),
+      createRoom: async (input) => {
+        const room = await call<Room>("createRoom", [input])
+
+        remember("rooms", room)
+
+        return room
+      },
       updateRoom: (input) => call("updateRoom", [input]),
       deleteRoom: (roomId) => call("deleteRoom", [{ roomId }]),
-      refreshInbox: () => invalidate(["inbox"]),
       changeCommitment: (input) => call("changeCommitment", [input]),
-      commitmentHistory: (id) => call("commitmentHistory", [{ id }]),
       updateInboxThread: (input) => call("updateInboxThread", [input]),
       restoreInboxThread: (input) => call("restoreInboxThread", [input]),
       setApiKey: (input) => call("setApiKey", [input]),
@@ -183,11 +284,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       disconnectMcpServer: (serverId) => call("disconnectMcpServer", [{ serverId }]),
       setBotServers: (botId, serverIds) => call("setBotServers", [{ botId, serverIds }]),
       setBotTool: (input) => call("setBotTool", [input]),
-      refresh,
       checkSandbox: () => call("checkSandbox"),
-      searchMcpDirectory: (query) => call("searchMcpDirectory", [{ query }]),
       setUserMemory: (body) => call("setUserMemory", [{ body }]),
-      listPeople: () => call("listPeople"),
       setPersonLimit: (input) => call("setPersonLimit", [input]),
       saveSkill: (markdown, id) =>
         call("saveSkill", [{ markdown, ...(isUndefined(id) ? {} : { id }) }]),
@@ -202,32 +300,27 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       createRunnerPairing: () => call("createRunnerPairing"),
       deleteRunner: (runnerId) => call("deleteRunner", [{ runnerId }]),
       startEngineLogin: (engineId) => call("startEngineLogin", [{ engineId }]),
-      engineLoginStatus: async (engineId) => {
-        const status = await call<EngineLoginStatus>("engineLoginStatus", [{ engineId }])
+      engineLoginStatus: (engineId) => engineLogin("engineLoginStatus", [{ engineId }]),
+      submitEngineLogin: (engineId, code) => engineLogin("submitEngineLogin", [{ engineId, code }]),
+      installTemplate: async (templateId, timezone) => {
+        const result = await call<InstallTemplateResult>("installTemplate", [
+          { templateId, ...(isUndefined(timezone) ? {} : { timezone }) },
+        ])
 
-        if (status.state === "done" && active.current)
-          await invalidate(["apiKeys", "models", "modelFacts"])
+        remember("bots", result.bot)
 
-        return status
+        return result
       },
-      submitEngineLogin: async (engineId, code) => {
-        const status = await call<EngineLoginStatus>("submitEngineLogin", [{ engineId, code }])
-
-        if (status.state === "done" && active.current)
-          await invalidate(["apiKeys", "models", "modelFacts"])
-
-        return status
-      },
-      installTemplate: (templateId, timezone) =>
-        call("installTemplate", [{ templateId, ...(isUndefined(timezone) ? {} : { timezone }) }]),
       publishTemplate: (input) => call("publishTemplate", [input]),
-      templateOfBot: (botId) => call("templateOfBot", [{ botId }]),
       unpublishTemplate: (templateId) => call("unpublishTemplate", [{ templateId }]),
     }),
-    [call, invalidate, refresh],
+    [call, send, engineLogin, remember],
   )
 
-  const value = useMemo(() => ({ userId, actions }), [userId, actions])
+  const value = useMemo(
+    () => ({ userId, actions, invalidateFor, forgetBot }),
+    [userId, actions, invalidateFor, forgetBot],
+  )
 
   return <HubContext value={value}>{children}</HubContext>
 }

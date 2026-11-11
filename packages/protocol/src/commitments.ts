@@ -64,12 +64,21 @@ export const BotCommitmentInput = z.object({
 
 export type BotCommitmentInput = z.infer<typeof BotCommitmentInput>
 
-/** Append-only lifecycle entry; snapshot and event are committed together. */
+/** Fields a history entry can change; `create` lists all of them. */
+export const CommitmentField = z.enum(["status", "waitingOn", "note", "evidence"])
+
+export type CommitmentField = z.infer<typeof CommitmentField>
+
+/**
+ * One history entry: the snapshot after a command, who ran it, and which fields it changed.
+ * Snapshot and projection are committed together; history keeps the newest 100 per commitment.
+ */
 export const CommitmentEvent = z.object({
   seq: z.int().positive(),
   at: z.int(),
   actor: z.string(),
   action: z.string(),
+  changes: z.array(CommitmentField).default([]),
   snapshot: Commitment,
 })
 

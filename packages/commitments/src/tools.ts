@@ -5,12 +5,16 @@ import {
 } from "@kriyabot/protocol/commitments"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 
+import { RECENT_CLOSED_LIMIT } from "./lifecycle"
+
 /** Model arguments cannot supply identity, cancel tracking, or reopen closed work. */
 export function commitmentToolCommand(name: string, input: unknown): BotCommitmentInput["command"] {
   if (name === "commitment_list") return { kind: "list" }
 
   if (name === "commitment_propose")
     return { kind: "propose", input: ProposeCommitmentInput.parse(input) }
+
+  if (name !== "commitment_update") throw new Error(`Unknown commitment tool: ${name}`)
 
   const change = ChangeCommitmentInput.parse(input)
 
@@ -24,8 +28,7 @@ export function commitmentToolCommand(name: string, input: unknown): BotCommitme
 export const COMMITMENT_TOOLS: readonly ToolDef[] = [
   {
     name: "commitment_list",
-    description:
-      "Read your tracked commitments, including their ids, revisions, completion conditions and latest evidence. Read before updating. Tracking does not schedule automatic checks yet.",
+    description: `Read your tracked commitments: every open one plus your ${RECENT_CLOSED_LIMIT} most recently closed, with ids, revisions, completion conditions and latest evidence. Read before updating. Tracking does not schedule automatic checks yet.`,
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     effect: "read",
     actionClass: "commitments",

@@ -1,5 +1,28 @@
+/** Every account-level cache resource; keys, invalidations and reconnect policy name only these. */
+export const HUB_RESOURCES = [
+  "bots",
+  "apiKeys",
+  "mcpServers",
+  "mcpDirectory",
+  "rooms",
+  "inbox",
+  "commitments",
+  "commitmentHistory",
+  "skills",
+  "runners",
+  "templates",
+  "publishedTemplate",
+  "userMemory",
+  "people",
+  "models",
+  "modelFacts",
+] as const
+
+/** One account-level cache resource. */
+export type HubResource = (typeof HUB_RESOURCES)[number]
+
 /** Account-scoped identities shared by loaders, mutations, and realtime reconciliation. */
 export const hubKeys = {
   account: (userId: string) => ["account", userId] as const,
-  resource: (userId: string, resource: string) => ["account", userId, resource] as const,
+  resource: (userId: string, resource: HubResource) => ["account", userId, resource] as const,
 }

@@ -4,7 +4,6 @@ import { errorMessage } from "@kriyabot/shared/errors"
 import { ARCHIVE_FILE, MEMORY_CHAR_BUDGET } from "@kriyabot/tools/memory-rules"
 import { useSelector } from "@tanstack/react-form"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useAgent } from "agents/react"
 import { cn } from "cn"
 import { FileText, Loader2, Plus } from "lucide-react"
 import { useState } from "react"
@@ -12,6 +11,7 @@ import { useState } from "react"
 import { botQueries } from "@/shared/api/bot-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
+import { useBotCommands } from "@/shared/hooks/use-bot-commands"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import {
@@ -36,7 +36,7 @@ const kb = (size: number) => (size < 1024 ? `${size} B` : `${(size / 1024).toFix
 export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
   const alert = useAlert()
 
-  const agent = useAgent({ agent: "bot-agent", name: `${userId}:${bot.id}` })
+  const agent = useBotCommands(bot.id)
 
   const queryClient = useQueryClient()
 
@@ -50,8 +50,6 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
 
   const opening = useActionMutation({
     mutationFn: async (path: string) => {
-      await agent.ready
-
       return agent.call<{ path: string; body: string }>("readMemoryFile", [{ path }])
     },
     onSuccess: (file) => setEditing({ ...file, isNew: false }),
@@ -62,7 +60,6 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
 
   const deletion = useActionMutation({
     mutationFn: async (path: string) => {
-      await agent.ready
       await agent.call("deleteMemoryFile", [{ path }])
       await reload()
     },
@@ -152,7 +149,6 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
         editing={editing}
         onClose={() => setEditing(null)}
         onSave={async (path, body) => {
-          await agent.ready
           await agent.call("writeMemoryFile", [{ path, body }])
           await reload()
         }}

@@ -1,8 +1,10 @@
 import { createFileRoute, redirect } from "@tanstack/react-router"
 
 import { AppShell } from "@/app/layout/app-shell"
+import { BotConnectionProvider } from "@/shared/api/bot-connection"
 import { HubProvider } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
+import { keepReadError } from "@/shared/api/route-reads"
 import { getSessionUser } from "@/shared/auth/session.functions"
 import { AlertProvider } from "@/shared/ui/alert"
 import { ToastViewport } from "@/shared/ui/toast"
@@ -20,17 +22,20 @@ export const Route = createFileRoute("/_authed")({
 
     return { user }
   },
-  loader: ({ context }) => context.queryClient.query(hubQueries.bots(context.user.id)),
+  loader: ({ context }) =>
+    context.queryClient.ensureQueryData(hubQueries.bots(context.user.id)).catch(keepReadError),
   component: function AuthedLayout() {
     const { user } = Route.useRouteContext()
 
     return (
-      <HubProvider key={user.id} userId={user.id}>
-        <AlertProvider>
-          <AppShell user={user} />
-          <ToastViewport />
-        </AlertProvider>
-      </HubProvider>
+      <BotConnectionProvider key={user.id} userId={user.id}>
+        <HubProvider userId={user.id}>
+          <AlertProvider>
+            <AppShell user={user} />
+            <ToastViewport />
+          </AlertProvider>
+        </HubProvider>
+      </BotConnectionProvider>
     )
   },
 })

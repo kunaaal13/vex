@@ -1,0 +1,118 @@
+import type { AttachmentRef } from "@kriyabot/protocol/attachments"
+import { errorMessage } from "@kriyabot/shared/errors"
+import { useCallback, useEffect, useRef, useState } from "react"
+
+import { readDraft, saveDraft } from "@/shared/lib/drafts"
+
+import { useAbortable } from "./use-abortable"
+import { useOnChange } from "./use-on-change"
+
+/**
+ * Delivers one message; resolving means the server accepted it, rejecting means it did not.
+ * Retries pass the same `clientId`, the server's deduplication key.
+ */
+export type SendMessage = (
+  text: string,
+  attachments: readonly AttachmentRef[],
+  clientId: string,
+) => Promise<void>
+
+interface Attempt {
+  fingerprint: string
+  clientId: string
+}
+
+/**
+ * Keeps text until acceptance, without clearing edits made while a send is in flight. The hook
+ * owns send failures: `submit` resolves false and `error` says why. Switching `userId` or `key`
+ * loads that conversation's draft and retires a send in flight for the previous one.
+ */
+export function useMessageDraft(userId: string, key: string, send: SendMessage) {
+  const [draft, setText] = useState(() => readDraft(userId, key))
+
+  const [pending, setPending] = useState(false)
+
+  const [error, setError] = useState<string | null>(null)
+
+  const revision = useRef(0)
+
+  const attempt = useRef<Attempt | null>(null)
+
+  const flights = useAbortable()
+
+  const inFlight = useRef<AbortSignal | null>(null)
+
+  const scope = JSON.stringify([userId, key])
+
+  useOnChange(scope, () => {
+    setText(readDraft(userId, key))
+    setPending(false)
+    setError(null)
+  })
+
+  // Refs follow the committed conversation; a send for the previous one can no longer apply.
+  useEffect(
+    () => () => {
+      flights.abort()
+      inFlight.current = null
+      attempt.current = null
+      revision.current += 1
+    },
+    [flights, scope],
+  )
+
+  const setDraft = useCallback(
+    (text: string) => {
+      revision.current += 1
+      setText(text)
+      saveDraft(userId, key, text)
+    },
+    [userId, key],
+  )
+
+  async function submit(refs: readonly AttachmentRef[]): Promise<boolean> {
+    const text = draft.trim()
+
+    if (inFlight.current || (!text && refs.length === 0)) return false
+
+    const fingerprint = JSON.stringify([scope, text, refs])
+
+    const submittedRevision = revision.current
+
+    if (attempt.current?.fingerprint !== fingerprint) {
+      attempt.current = { fingerprint, clientId: crypto.randomUUID() }
+    }
+
+    const { clientId } = attempt.current
+
+    const signal = flights.restart()
+
+    inFlight.current = signal
+    setPending(true)
+    setError(null)
+
+    try {
+      await send(text, refs, clientId)
+    } catch (cause) {
+      if (!signal.aborted) setError(errorMessage(cause, "Could not send"))
+
+      return false
+    } finally {
+      if (inFlight.current === signal) {
+        inFlight.current = null
+
+        if (!signal.aborted) setPending(false)
+      }
+    }
+
+    if (signal.aborted) return false
+
+    attempt.current = null
+
+    if (revision.current === submittedRevision) setDraft("")
+
+    return true
+  }
+
+  return { draft, setDraft, pending, error, submit }
+}

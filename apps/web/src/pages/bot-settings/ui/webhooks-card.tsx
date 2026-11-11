@@ -4,7 +4,6 @@ import { CreateWebhookInput } from "@kriyabot/protocol/triggers"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useAgent } from "agents/react"
 import { cn } from "cn"
 import { Check, Copy, Loader2, Plus, ShieldCheck, Webhook as WebhookIcon } from "lucide-react"
 import { useState } from "react"
@@ -12,6 +11,7 @@ import { useState } from "react"
 import { botQueries } from "@/shared/api/bot-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
+import { useBotCommands } from "@/shared/hooks/use-bot-commands"
 import { useAlert } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
@@ -34,7 +34,7 @@ const fullUrl = (path: string) => `${window.location.origin}${path}`
 export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
   const alert = useAlert()
 
-  const agent = useAgent({ agent: "bot-agent", name: `${userId}:${bot.id}` })
+  const agent = useBotCommands(bot.id)
 
   const queryClient = useQueryClient()
 
@@ -50,7 +50,6 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
 
   const command = useActionMutation({
     mutationFn: async (run: () => Promise<void>) => {
-      await agent.ready
       await run()
       await reload()
     },
@@ -227,8 +226,6 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
         open={creating}
         onClose={() => setCreating(false)}
         onCreate={async (input) => {
-          await agent.ready
-
           const created = await agent.call<CreatedWebhook>("createWebhook", [input])
 
           setCreating(false)

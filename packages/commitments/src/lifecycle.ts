@@ -1,4 +1,14 @@
-import type { ChangeCommitmentInput, Commitment } from "@kriyabot/protocol/commitments"
+import type {
+  ChangeCommitmentInput,
+  Commitment,
+  CommitmentField,
+} from "@kriyabot/protocol/commitments"
+
+/** Closed commitments a list carries beside every open one, newest first. */
+export const RECENT_CLOSED_LIMIT = 50
+
+/** History entries kept per commitment; older ones (and their command keys) are dropped. */
+export const HISTORY_LIMIT = 100
 
 /** Validates a change without I/O. Stale checks cannot close work the user has changed. */
 export function changeCommitment(
@@ -31,7 +41,8 @@ export function changeCommitment(
     status,
     waitingOn: input.waitingOn ?? current.waitingOn,
     note: input.note,
-    evidence: input.evidence,
+    // An update without new evidence keeps the evidence already recorded.
+    evidence: input.evidence || current.evidence,
     revision: current.revision + 1,
     updatedAt: now,
   }
@@ -55,4 +66,29 @@ export function commitmentNoticeNeeded(before: Commitment, after: Commitment): b
   if (before.status !== after.status) return after.status === "resolved"
 
   return after.status === "open" && after.waitingOn === "user" && before.waitingOn !== "user"
+}
+
+/** Fields that differ between two snapshots; history stores them beside each snapshot. */
+export function commitmentChanges(before: Commitment | null, after: Commitment): CommitmentField[] {
+  const fields: CommitmentField[] = ["status", "waitingOn", "note", "evidence"]
+
+  if (!before) return fields
+
+  return fields.filter((field) => before[field] !== after[field])
+}
+
+/**
+ * Just before a commitment notice is sent: is what it says still true? A needs-you notice holds
+ * while the commitment is open and waiting on the user; a resolution while it stays resolved.
+ * Later revisions that keep that state (a repeated observation) do not cancel the notice.
+ */
+export function commitmentNoticeCurrent(
+  current: Commitment | null,
+  reason: "needs-you" | "resolved",
+): boolean {
+  if (!current) return false
+
+  if (reason === "resolved") return current.status === "resolved"
+
+  return current.status === "open" && current.waitingOn === "user"
 }

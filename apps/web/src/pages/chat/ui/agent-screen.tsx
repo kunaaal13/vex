@@ -1,7 +1,9 @@
+import { errorMessage } from "@kriyabot/shared/errors"
 import { ExternalLink, Maximize2, X } from "lucide-react"
 import { useState } from "react"
 
 import { useAgentScreen } from "@/shared/api/agent-screen"
+import { Button } from "@/shared/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/shared/ui/dialog"
 import { SiteFavicon } from "@/shared/ui/link-chip"
 
@@ -27,9 +29,22 @@ export function AgentScreen({
   threadId: number
   busy: boolean
 }) {
-  const screen = useAgentScreen(userId, botId, threadId)
+  const query = useAgentScreen(userId, botId, threadId)
+
+  const screen = query.data
 
   const [viewing, setViewing] = useState(false)
+
+  if (query.isError) {
+    return (
+      <div role="alert" className="ml-10 text-sm text-destructive">
+        <p>{errorMessage(query.error, "Could not load the browser screen.")}</p>
+        <Button variant="ghost" onClick={() => void query.refetch()}>
+          Retry screen
+        </Button>
+      </div>
+    )
+  }
 
   if (!screen?.frame) return null
 

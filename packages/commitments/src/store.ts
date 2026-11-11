@@ -1,54 +1,152 @@
+import { CommitmentEventRow, CommitmentRow } from "@kriyabot/database/user-hub"
 import {
   Commitment,
-  CommitmentEvent,
+  type CommitmentEvent,
+  CommitmentField,
   type ChangeCommitmentInput,
   type CommitmentActor,
   type ProposeCommitmentInput,
 } from "@kriyabot/protocol/commitments"
+import { errorMessage } from "@kriyabot/shared/errors"
+import { isUndefined } from "@kriyabot/shared/guards"
+import { z } from "zod"
 
-import { changeCommitment } from "./lifecycle"
+import {
+  changeCommitment,
+  commitmentChanges,
+  HISTORY_LIMIT,
+  RECENT_CLOSED_LIMIT,
+} from "./lifecycle"
 
-/** Current projections, newest first. Closed items remain available in history. */
-export function listCommitments(storage: DurableObjectStorage): Commitment[] {
-  return storage.sql
-    .exec<{ snapshot: string }>("SELECT snapshot FROM commitments ORDER BY updated_at DESC")
+/** A stored snapshot, or `null` (logged by id) when the row no longer parses. */
+function readSnapshot(json: string, id: string): Commitment | null {
+  try {
+    const parsed = Commitment.safeParse(JSON.parse(json))
+
+    if (parsed.success) return parsed.data
+  } catch (cause) {
+    console.error(`Commitment ${id}: ${errorMessage(cause, "snapshot is not JSON")}`)
+
+    return null
+  }
+
+  console.error(`Commitment ${id}: snapshot does not match the Commitment schema`)
+
+  return null
+}
+
+function readRows(rows: readonly unknown[]): Commitment[] {
+  return rows.flatMap((row) => {
+    const parsed = CommitmentRow.safeParse(row)
+
+    if (!parsed.success) {
+      console.error("Commitment row does not match CommitmentRow; skipped")
+
+      return []
+    }
+
+    const snapshot = readSnapshot(parsed.data.snapshot, parsed.data.id)
+
+    return snapshot ? [snapshot] : []
+  })
+}
+
+/**
+ * Every open commitment plus the newest `RECENT_CLOSED_LIMIT` closed ones, newest first, for one
+ * bot or all. Unreadable rows are skipped (and logged), never fatal to the list.
+ */
+export function listCommitments(
+  storage: DurableObjectStorage,
+  filter: { botId?: number } = {},
+): Commitment[] {
+  const bindings = isUndefined(filter.botId) ? [] : [filter.botId]
+
+  const owner = bindings.length > 0 ? "AND bot_id = ?" : ""
+
+  const open = storage.sql
+    .exec(
+      `SELECT * FROM commitments WHERE status = 'open' ${owner} ORDER BY updated_at DESC`,
+      ...bindings,
+    )
     .toArray()
-    .map((row) => Commitment.parse(JSON.parse(row.snapshot)))
+
+  const closed = storage.sql
+    .exec(
+      `SELECT * FROM commitments WHERE status != 'open' ${owner} ORDER BY updated_at DESC LIMIT ?`,
+      ...bindings,
+      RECENT_CLOSED_LIMIT,
+    )
+    .toArray()
+
+  return readRows([...open, ...closed]).toSorted((a, b) => b.updatedAt - a.updatedAt)
+}
+
+/** One commitment of this user, or `null` when it is missing or its row no longer parses. */
+export function findCommitment(storage: DurableObjectStorage, id: string): Commitment | null {
+  const row = storage.sql.exec("SELECT * FROM commitments WHERE id = ?", id).toArray()[0]
+
+  return row ? (readRows([row])[0] ?? null) : null
 }
 
 /** Reads a user-owned commitment; storage belongs to exactly one UserHub. */
 export function getCommitment(storage: DurableObjectStorage, id: string): Commitment {
-  const row = storage.sql
-    .exec<{ snapshot: string }>("SELECT snapshot FROM commitments WHERE id = ?", id)
-    .toArray()[0]
+  const item = findCommitment(storage, id)
 
-  if (!row) throw new Error("Commitment not found.")
+  if (!item) throw new Error("Commitment not found.")
 
-  return Commitment.parse(JSON.parse(row.snapshot))
+  return item
 }
 
-/** Newest lifecycle entries for the detail view, bounded to 100. */
+/** Newest history entries for the detail view, bounded to `HISTORY_LIMIT`. Unreadable ones are skipped. */
 export function commitmentHistory(storage: DurableObjectStorage, id: string): CommitmentEvent[] {
   return storage.sql
-    .exec<{ seq: number; at: number; actor: string; action: string; snapshot: string }>(
-      "SELECT seq, at, actor, action, snapshot FROM commitment_events WHERE commitment_id = ? ORDER BY seq DESC LIMIT 100",
+    .exec(
+      "SELECT * FROM commitment_events WHERE commitment_id = ? ORDER BY seq DESC LIMIT ?",
       id,
+      HISTORY_LIMIT,
     )
     .toArray()
-    .map((row) => CommitmentEvent.parse({ ...row, snapshot: JSON.parse(row.snapshot) }))
+    .flatMap((raw) => {
+      const row = CommitmentEventRow.safeParse(raw).data
+
+      const snapshot = row ? readSnapshot(row.snapshot, `${id}#${row.seq}`) : null
+
+      if (!row || !snapshot) return []
+
+      const changes = readChanges(row.changes)
+
+      return [{ seq: row.seq, at: row.at, actor: row.actor, action: row.action, changes, snapshot }]
+    })
+}
+
+function readChanges(json: string): CommitmentField[] {
+  try {
+    return z.array(CommitmentField).catch([]).parse(JSON.parse(json))
+  } catch {
+    return []
+  }
 }
 
 /** A completed command's result, so replaying an approved tool call is harmless. */
 function previousResult(storage: DurableObjectStorage, key: string): Commitment | null {
   const row = storage.sql
-    .exec<{ snapshot: string }>("SELECT snapshot FROM commitment_events WHERE command_key = ?", key)
+    .exec("SELECT * FROM commitment_events WHERE command_key = ?", key)
     .toArray()[0]
 
-  return row ? Commitment.parse(JSON.parse(row.snapshot)) : null
+  if (!row) return null
+
+  const parsed = CommitmentEventRow.safeParse(row).data
+
+  const snapshot = parsed ? readSnapshot(parsed.snapshot, parsed.commitment_id) : null
+
+  if (!snapshot) throw new Error("This tool call's earlier result is unreadable. Try a new call.")
+
+  return snapshot
 }
 
 function persist(
   storage: DurableObjectStorage,
+  before: Commitment | null,
   snapshot: Commitment,
   actor: string,
   action: string,
@@ -57,20 +155,33 @@ function persist(
   const json = JSON.stringify(snapshot)
 
   storage.sql.exec(
-    "INSERT INTO commitments (id, bot_id, updated_at, snapshot) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, snapshot = excluded.snapshot",
+    `INSERT INTO commitments (id, bot_id, status, waiting_on, updated_at, snapshot) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET status = excluded.status, waiting_on = excluded.waiting_on,
+       updated_at = excluded.updated_at, snapshot = excluded.snapshot`,
     snapshot.id,
     snapshot.botId,
+    snapshot.status,
+    snapshot.waitingOn,
     snapshot.updatedAt,
     json,
   )
   storage.sql.exec(
-    "INSERT INTO commitment_events (commitment_id, at, actor, action, command_key, snapshot) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT INTO commitment_events (commitment_id, at, actor, action, command_key, changes, snapshot) VALUES (?, ?, ?, ?, ?, ?, ?)",
     snapshot.id,
     snapshot.updatedAt,
     actor,
     action,
     key,
+    JSON.stringify(commitmentChanges(before, snapshot)),
     json,
+  )
+  // History is bounded: drop entries older than the newest HISTORY_LIMIT for this commitment.
+  storage.sql.exec(
+    `DELETE FROM commitment_events WHERE commitment_id = ? AND seq <= (
+       SELECT seq FROM commitment_events WHERE commitment_id = ? ORDER BY seq DESC LIMIT 1 OFFSET ?)`,
+    snapshot.id,
+    snapshot.id,
+    HISTORY_LIMIT,
   )
 }
 
@@ -106,7 +217,7 @@ export function createCommitment(
       updatedAt: now,
     }
 
-    persist(storage, snapshot, `bot:${actor.botId}`, "create", key)
+    persist(storage, null, snapshot, `bot:${actor.botId}`, "create", key)
 
     return snapshot
   })
@@ -125,15 +236,19 @@ export function updateCommitment(
     if (actor && before.botId !== actor.botId)
       throw new Error("Only the responsible bot can update this commitment.")
 
-    const key = actor ? commitmentCommandKey(actor) : `user:${input.id}:${input.revision}`
+    // Only a bot's tool call can be replayed; a user change is guarded by its revision alone.
+    const previous = actor ? previousResult(storage, commitmentCommandKey(actor)) : null
 
-    const previous = previousResult(storage, key)
+    if (previous && previous.id !== input.id)
+      throw new Error("This tool call already changed a different commitment.")
 
-    if (actor && previous) return { before, after: previous, replay: true }
+    if (previous) return { before, after: previous, replay: true }
 
     const after = changeCommitment(before, input, actor ? "bot" : "user", now)
 
-    persist(storage, after, actor ? `bot:${actor.botId}` : "user", input.action, key)
+    const key = actor ? commitmentCommandKey(actor) : `user:${input.id}:${input.revision}`
+
+    persist(storage, before, after, actor ? `bot:${actor.botId}` : "user", input.action, key)
 
     return { before, after, replay: false }
   })

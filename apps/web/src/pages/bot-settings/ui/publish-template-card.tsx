@@ -11,7 +11,7 @@ import { LayoutGrid } from "lucide-react"
 import { z } from "zod"
 
 import { useHubActions } from "@/shared/api/hub"
-import { hubKeys } from "@/shared/api/hub-keys"
+import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useAlert } from "@/shared/ui/alert"
@@ -45,10 +45,7 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
 
   const alert = useAlert()
 
-  const publication = useQuery({
-    queryKey: [...hubKeys.resource(userId, "publishedTemplate"), bot.id],
-    queryFn: () => actions.templateOfBot(bot.id),
-  })
+  const publication = useQuery(hubQueries.publishedTemplate(userId, bot.id))
 
   const publish = useActionMutation({
     mutationFn: actions.publishTemplate,

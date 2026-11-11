@@ -1,0 +1,41 @@
+import { describe, expect, test } from "bun:test"
+
+import { BROWSER_TOOLS } from "@kriyabot/browser/browser-catalog"
+import { COMMITMENT_TOOLS } from "@kriyabot/commitments/tools"
+import { ROUTINE_PROPOSE } from "@kriyabot/routines/routine-tools"
+import {
+  BUILTIN_TOOLS,
+  FILE_CREATE,
+  messageBotTool,
+  RENDER_HTML,
+  SKILL_READ,
+  SKILL_SAVE,
+  USER_MEMORY_WRITE,
+} from "@kriyabot/tools/builtin-catalog"
+
+import { BUILTIN_GROUPS } from "./builtin-groups"
+
+// Karta's tools are left out: Karta is a built-in bot whose tools page is not this one.
+const catalogs = [
+  ...BUILTIN_TOOLS,
+  SKILL_READ,
+  SKILL_SAVE,
+  USER_MEMORY_WRITE,
+  FILE_CREATE,
+  RENDER_HTML,
+  messageBotTool([]),
+  ...BROWSER_TOOLS,
+  ...COMMITMENT_TOOLS,
+  ROUTINE_PROPOSE,
+]
+
+describe("built-in tool groups", () => {
+  test("every built-in action class has exactly one row the user can change", () => {
+    const fromCatalogs = new Set(catalogs.map((tool) => tool.actionClass))
+
+    const listed = BUILTIN_GROUPS.map((group) => group.actionClass)
+
+    expect(new Set(listed).size).toBe(listed.length)
+    expect(new Set(listed)).toEqual(fromCatalogs)
+  })
+})

@@ -8,7 +8,6 @@ import { LogIn, Loader2, MoreHorizontal, Plug, Plus, Search, Unplug } from "luci
 import { type ReactNode, useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
-import { hubKeys } from "@/shared/api/hub-keys"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
@@ -300,7 +299,7 @@ function Directory({
   busyId: string | null
   onPick: (entry: McpDirectoryEntry) => Promise<void>
 }) {
-  const { userId, actions } = useHubActions()
+  const { userId } = useHubActions()
 
   const [query, setQuery] = useState("")
 
@@ -309,8 +308,7 @@ function Directory({
   const settled = useDebouncedValue(trimmed, SEARCH_DELAY_MS)
 
   const search = useQuery({
-    queryKey: [...hubKeys.resource(userId, "mcpDirectory"), settled],
-    queryFn: () => actions.searchMcpDirectory(settled),
+    ...hubQueries.mcpDirectory(userId, settled),
     enabled: settled.length >= 2,
   })
 

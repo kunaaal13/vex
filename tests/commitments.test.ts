@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
-import { changeCommitment, commitmentNoticeNeeded } from "../packages/commitments/src/lifecycle"
+import {
+  changeCommitment,
+  commitmentNoticeCurrent,
+  commitmentNoticeNeeded,
+  HISTORY_LIMIT,
+  RECENT_CLOSED_LIMIT,
+} from "../packages/commitments/src/lifecycle"
 import {
   commitmentHistory,
   createCommitment,
@@ -13,6 +19,9 @@ import { applyMigrations } from "../packages/database/src/durable-migrations"
 import { USER_HUB_MIGRATIONS } from "../packages/database/src/user-hub"
 import type { CommitmentActor } from "../packages/protocol/src/commitments"
 import { sqliteStorage } from "./sqlite-storage"
+
+/** The migrations that added real status/waiting_on columns and history changes. */
+const COLUMN_MIGRATIONS = 8
 
 const cleanup: (() => void)[] = []
 
@@ -190,5 +199,152 @@ describe("commitment lifecycle", () => {
     ).toThrow("outbox failed")
     expect(getCommitment(storage, item.id)).toEqual(item)
     expect(commitmentHistory(storage, item.id)).toHaveLength(1)
+  })
+
+  test("an update without evidence keeps the evidence already recorded", () => {
+    const { item } = setup()
+
+    const withEvidence = { ...item, evidence: "Bank transaction #91" }
+
+    const after = changeCommitment(
+      withEvidence,
+      { id: item.id, revision: 1, action: "update", note: "Still waiting", evidence: "" },
+      "bot",
+      2000,
+    )
+
+    expect(after.evidence).toBe("Bank transaction #91")
+  })
+
+  test("a replayed call id naming another commitment is rejected", () => {
+    const { storage, item } = setup()
+
+    const other = createCommitment(
+      storage,
+      { title: "Other", condition: "Done", waitingOn: "bot" },
+      { ...actor, callId: "create-2" },
+      1500,
+    )
+
+    const command = { ...actor, callId: "update" }
+
+    updateCommitment(
+      storage,
+      { id: item.id, revision: 1, action: "update", note: "Waiting", evidence: "" },
+      command,
+      2000,
+    )
+    expect(() =>
+      updateCommitment(
+        storage,
+        { id: other.id, revision: 1, action: "update", note: "Waiting", evidence: "" },
+        command,
+        3000,
+      ),
+    ).toThrow("different commitment")
+  })
+
+  test("unknown tool names throw instead of becoming a change", () => {
+    expect(() => commitmentToolCommand("commitment_delete", {})).toThrow("Unknown commitment tool")
+  })
+
+  test("notice recheck follows state, not revision", () => {
+    const { item } = setup()
+
+    const waiting = { ...item, waitingOn: "user" as const, revision: 2 }
+
+    expect(commitmentNoticeCurrent({ ...waiting, revision: 5 }, "needs-you")).toBe(true)
+    expect(commitmentNoticeCurrent({ ...waiting, waitingOn: "bot" }, "needs-you")).toBe(false)
+    expect(commitmentNoticeCurrent({ ...item, status: "resolved" }, "resolved")).toBe(true)
+    expect(commitmentNoticeCurrent({ ...item, status: "open" }, "resolved")).toBe(false)
+    expect(commitmentNoticeCurrent(null, "resolved")).toBe(false)
+  })
+
+  test("lists carry every open item and a bounded number of closed ones", () => {
+    const { storage, item } = setup()
+
+    for (let index = 0; index < RECENT_CLOSED_LIMIT + 5; index++) {
+      const closed = createCommitment(
+        storage,
+        { title: `Closed ${index}`, condition: "Done", waitingOn: "bot" },
+        { ...actor, callId: `create-${index}` },
+        2000 + index,
+      )
+
+      updateCommitment(
+        storage,
+        { id: closed.id, revision: 1, action: "cancel", note: "Not needed", evidence: "" },
+        null,
+        3000 + index,
+      )
+    }
+
+    const items = listCommitments(storage)
+
+    expect(items.filter((entry) => entry.status === "open").map((entry) => entry.id)).toEqual([
+      item.id,
+    ])
+    expect(items).toHaveLength(RECENT_CLOSED_LIMIT + 1)
+    expect(listCommitments(storage, { botId: 9 })).toHaveLength(0)
+  })
+
+  test("unreadable rows are skipped, history is capped and records changed fields", () => {
+    const { storage, item } = setup()
+
+    let revision = 1
+
+    for (let index = 0; index < HISTORY_LIMIT + 5; index++) {
+      updateCommitment(
+        storage,
+        { id: item.id, revision, action: "update", note: `Check ${index}`, evidence: "" },
+        null,
+        2000 + index,
+      )
+      revision++
+    }
+
+    const history = commitmentHistory(storage, item.id)
+
+    expect(history).toHaveLength(HISTORY_LIMIT)
+    expect(history[0]?.changes).toEqual(["note"])
+    expect(
+      storage.sql
+        .exec("SELECT seq FROM commitment_events WHERE commitment_id = ?", item.id)
+        .toArray(),
+    ).toHaveLength(HISTORY_LIMIT)
+    storage.sql.exec("UPDATE commitments SET snapshot = '{broken' WHERE id = ?", item.id)
+    expect(listCommitments(storage)).toHaveLength(0)
+  })
+
+  test("existing snapshots backfill status and waiting-on columns", () => {
+    const { storage, close } = sqliteStorage()
+
+    cleanup.push(close)
+    applyMigrations(storage, USER_HUB_MIGRATIONS.slice(0, -COLUMN_MIGRATIONS))
+    const snapshot = {
+      id: "6f1c1f9e-4a8e-4bde-9c1d-0d2d3f4a5b6c",
+      botId: 1,
+      threadId: 2,
+      title: "Refund",
+      condition: "Money received",
+      status: "resolved",
+      waitingOn: "user",
+      note: "Done",
+      evidence: "Bank #91",
+      revision: 3,
+      createdAt: 1,
+      updatedAt: 2,
+    }
+
+    storage.sql.exec(
+      "INSERT INTO commitments (id, bot_id, updated_at, snapshot) VALUES (?, 1, 2, ?)",
+      snapshot.id,
+      JSON.stringify(snapshot),
+    )
+    applyMigrations(storage, USER_HUB_MIGRATIONS)
+    expect(storage.sql.exec("SELECT status, waiting_on FROM commitments").toArray()).toEqual([
+      { status: "resolved", waiting_on: "user" },
+    ])
+    expect(listCommitments(storage)).toHaveLength(1)
   })
 })

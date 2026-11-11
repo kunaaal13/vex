@@ -124,11 +124,9 @@ export function describeSchedule(schedule: RoutineSchedule): string {
     case "every": {
       return schedule.hours === 1 ? "Every hour" : `Every ${schedule.hours} hours`
     }
-
-    case "minutes": {
-      return `Every ${schedule.minutes} minutes`
-    }
   }
+
+  return `Every ${schedule.minutes} minutes`
 }
 
 const minutesOf = (time: string) => {

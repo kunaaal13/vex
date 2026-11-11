@@ -5,7 +5,8 @@
   "exports": {
     "./push-messages": "./src/push-messages.ts",
     "./web-push": "./src/web-push.ts",
-    "./outbox": "./src/outbox.ts"
+    "./outbox": "./src/outbox.ts",
+    "./outbox-policy": "./src/outbox-policy.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

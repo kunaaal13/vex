@@ -11,10 +11,11 @@ import {
   withHeldWork,
   wokenThreads,
 } from "@kriyabot/chat/inbox-lifecycle"
-import { commitmentNoticeNeeded } from "@kriyabot/commitments/lifecycle"
+import { commitmentNoticeCurrent, commitmentNoticeNeeded } from "@kriyabot/commitments/lifecycle"
 import {
   commitmentHistory,
   createCommitment,
+  findCommitment,
   getCommitment,
   listCommitments,
   updateCommitment,
@@ -42,8 +43,27 @@ import { generateRole } from "@kriyabot/engines/role-gen"
 import { cleanRole, rolePrompt } from "@kriyabot/engines/role-prompts"
 import { KARTA_AVATAR, KARTA_FREE_MODEL, KARTA_NAME, KARTA_STARTERS } from "@kriyabot/karta/role"
 import { usualEngine } from "@kriyabot/karta/snapshot"
-import { claimNotices, enqueueNotice, finishNotice, pruneNotices } from "@kriyabot/notify/outbox"
-import { PushNotice, TEST_NOTICE } from "@kriyabot/notify/push-messages"
+import {
+  claimNotices,
+  enqueueNotice,
+  finishNotice,
+  nextNoticeDue,
+  type NoticeDelivery,
+  noticeSummary,
+  pruneNotices,
+} from "@kriyabot/notify/outbox"
+import {
+  deliveryAction,
+  type DeliveryOutcome,
+  drainPlan,
+  nextDrainAt,
+} from "@kriyabot/notify/outbox-policy"
+import {
+  commitmentNotice,
+  commitmentNoticeReason,
+  PushNotice,
+  testNotice,
+} from "@kriyabot/notify/push-messages"
 import { sendPush, type Vapid, type BrowserSubscription } from "@kriyabot/notify/web-push"
 import { pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import {
@@ -145,6 +165,9 @@ import { Agent, callable, getAgentByName } from "agents"
 /** The daily upload sweep: 04:17 UTC, off the hour so it never lines up with other work. */
 const UPLOAD_SWEEP_CRON = "17 4 * * *"
 
+/** The pre-send card recheck gives up well inside a delivery's 60-second lease. */
+const CARD_RECHECK_TIMEOUT_MS = 10_000
+
 /** How old a saved model list may get before it is refreshed in the background. */
 const MODEL_LIST_TTL_MS = 6 * 60 * 60_000
 
@@ -168,7 +191,8 @@ export class UserHub extends Agent<Env> {
     this.ensureKarta()
     this.ctx.waitUntil(this.resealOld())
     this.ctx.waitUntil(this.scheduleUploadSweep())
-    this.ctx.waitUntil(this.ensureNotificationDrain())
+    // Also retires the every-minute drain cron older hubs scheduled (see `drainPlan`).
+    this.ctx.waitUntil(this.planNotificationDrain(false))
 
     // MCP OAuth lands on /agents/user-hub/<userId>/callback, then back to Settings.
     this.mcp.configureOAuthCallback({
@@ -248,6 +272,9 @@ export class UserHub extends Agent<Env> {
    * does not answer, the sweep throws and deletes nothing.
    */
   async sweepUploads(): Promise<void> {
+    // The daily tick also retires old notification identities (60-day retention).
+    pruneNotices(this.ctx.storage, Date.now())
+
     const ids = await Promise.all([
       ...this.listBots().map(async (bot) =>
         (await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, bot.id))).attachmentIds(),
@@ -521,28 +548,27 @@ export class UserHub extends Agent<Env> {
     this.sql`DELETE FROM push_subs WHERE endpoint = ${endpoint}`
   }
 
-  /** Sends the test notice to every browser of this user; reports how many got it. */
+  /** Sends the test notice to every browser of this user and waits; reports how many got it. */
   @callable()
   async testPush(): Promise<{ sent: number; total: number }> {
-    return this.notify({ ...TEST_NOTICE, eventId: `test:${crypto.randomUUID()}` })
-  }
-
-  /**
-   * Pushes one notice to every browser this user subscribed, unless the app is open in any tab
-   * (then nothing is sent, except the Settings test). Subscriptions the push service calls gone are
-   * deleted. DO RPC for this user's BotAgents.
-   */
-  async notify(input: PushNotice): Promise<{ sent: number; total: number }> {
-    const notice = PushNotice.parse(input)
+    const notice = testNotice()
 
     this.queueNotice(notice)
     await this.drainNotifications()
 
-    const rows = this.sql<{
-      status: string
-    }>`SELECT status FROM notification_deliveries WHERE event_id = ${notice.eventId}`
+    return noticeSummary(this.ctx.storage, notice.eventId)
+  }
 
-    return { sent: rows.filter((row) => row.status === "sent").length, total: rows.length }
+  /**
+   * Records one notice for every browser this user subscribed and returns; delivery runs in the
+   * background. While the app is open in any tab the notice is recorded as `app-open` and not
+   * sent (the Settings test excepted). DO RPC for this user's BotAgents and RoomAgents.
+   */
+  async notify(input: PushNotice): Promise<void> {
+    const notice = PushNotice.parse(input)
+
+    this.queueNotice(notice)
+    this.kickNotifications()
   }
 
   /** Persist before network I/O; safe to call inside a commitment's transaction. */
@@ -560,14 +586,36 @@ export class UserHub extends Agent<Env> {
     )
   }
 
-  /** A durable retry tick recovers pending deliveries even if a sender's request is lost. */
-  private async ensureNotificationDrain(): Promise<void> {
-    const exists = this.getSchedules().some((task) => task.callback === "drainNotifications")
-
-    if (!exists) await this.schedule("* * * * *", "drainNotifications")
+  /** Drain now in the background, with an alarm one lease later in case that drain dies. */
+  private kickNotifications(): void {
+    this.ctx.waitUntil(this.planNotificationDrain(true).then(async () => this.drainNotifications()))
   }
 
-  /** Sends claimed endpoints independently. Expired updates are never retried. */
+  /**
+   * Keeps exactly one one-shot `drainNotifications` alarm at the earliest due delivery (or none),
+   * and cancels any recurring one (the retired minute cron).
+   */
+  private async planNotificationDrain(backstop: boolean): Promise<void> {
+    const now = Date.now()
+
+    const wanted = nextDrainAt(nextNoticeDue(this.ctx.storage, now), now, backstop)
+
+    const planned = (await this.listSchedules())
+      .filter((task) => task.callback === "drainNotifications")
+      .map((task) => ({
+        id: task.id,
+        at: task.time * 1000,
+        recurring: task.type === "cron" || task.type === "interval",
+      }))
+
+    const plan = drainPlan(planned, wanted, now)
+
+    await Promise.all(plan.cancel.map(async (id) => this.cancelSchedule(id)))
+
+    if (plan.at !== null) await this.schedule(new Date(plan.at), "drainNotifications")
+  }
+
+  /** Sends claimed endpoints independently, then plans the next drain. Expired updates never retry. */
   async drainNotifications(): Promise<void> {
     const deliveries = claimNotices(this.ctx.storage, Date.now())
 
@@ -577,33 +625,37 @@ export class UserHub extends Agent<Env> {
       privateKey: this.env.VAPID_PRIVATE_KEY,
     }
 
-    await Promise.all(
-      deliveries.map(async (delivery) => {
-        const [sub] = this.sql<{
-          endpoint: string
-          p256dh: string
-          auth: string
-        }>`SELECT endpoint, p256dh, auth FROM push_subs WHERE endpoint = ${delivery.endpoint}`
+    try {
+      await Promise.all(deliveries.map(async (delivery) => this.deliver(vapid, delivery)))
+    } finally {
+      await this.planNotificationDrain(false)
+    }
+  }
 
-        const watching = [...this.getConnections()].length > 0 && delivery.notice.kind !== "test"
+  /** One claimed delivery: presence and subscription checks, the state recheck, then the push. */
+  private async deliver(vapid: Vapid, delivery: NoticeDelivery): Promise<void> {
+    const [sub] = this.sql<BrowserSubscription>`SELECT endpoint, p256dh, auth FROM push_subs
+      WHERE endpoint = ${delivery.endpoint}`
 
-        if (watching || !sub) {
-          finishNotice(this.ctx.storage, delivery, watching ? "suppressed" : "gone", Date.now())
+    const action = deliveryAction({
+      watching: [...this.getConnections()].length > 0,
+      kind: delivery.notice.kind,
+      subscribed: !isUndefined(sub),
+    })
 
-          return
-        }
+    if (action !== "send" || !sub) {
+      finishNotice(this.ctx.storage, delivery, action === "send" ? "gone" : action, Date.now())
 
-        const outcome = await this.deliverCurrentNotice(vapid, sub, delivery.notice).catch(
-          () => "failed" as const,
-        )
+      return
+    }
 
-        finishNotice(this.ctx.storage, delivery, outcome, Date.now())
-
-        if (outcome === "gone")
-          this.sql`DELETE FROM push_subs WHERE endpoint = ${delivery.endpoint}`
-      }),
+    const outcome = await this.deliverCurrentNotice(vapid, sub, delivery.notice).catch(
+      () => "failed" as const,
     )
-    pruneNotices(this.ctx.storage, Date.now())
+
+    finishNotice(this.ctx.storage, delivery, outcome, Date.now())
+
+    if (outcome === "gone") this.sql`DELETE FROM push_subs WHERE endpoint = ${delivery.endpoint}`
   }
 
   /** Recheck actionable state immediately before delivery, including retries. */
@@ -611,13 +663,13 @@ export class UserHub extends Agent<Env> {
     vapid: Vapid,
     sub: BrowserSubscription,
     notice: PushNotice,
-  ): Promise<"sent" | "gone" | "failed" | "suppressed"> {
+  ): Promise<DeliveryOutcome> {
     const subject = notice.subject
 
     if (subject?.kind === "commitment") {
-      const current = this.listCommitments().find((item) => item.id === subject.id)
+      const current = findCommitment(this.ctx.storage, subject.id)
 
-      if (!current || current.revision !== subject.revision) return "suppressed"
+      if (!commitmentNoticeCurrent(current, commitmentNoticeReason(notice))) return "suppressed"
     }
 
     if (subject?.kind === "card") {
@@ -625,7 +677,10 @@ export class UserHub extends Agent<Env> {
 
       const bot = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, subject.botId))
 
-      const open = await bot.hasOpenCard({ cardId: subject.cardId })
+      const open = await withTimeout(
+        bot.hasOpenCard({ cardId: subject.cardId }),
+        CARD_RECHECK_TIMEOUT_MS,
+      )
 
       if (!open) return "suppressed"
     }
@@ -1395,7 +1450,7 @@ export class UserHub extends Agent<Env> {
 
   // ── Commitments ───────────────────────────────────────────────────────
 
-  /** Tracked outcomes, independent of the chat inbox's seen and done marks. */
+  /** Open commitments plus the most recent closed ones, independent of the inbox's seen and done marks. */
   @callable()
   listCommitments(): Commitment[] {
     return listCommitments(this.ctx.storage)
@@ -1432,7 +1487,7 @@ export class UserHub extends Agent<Env> {
     if (!bot) throw new Error("The responsible bot no longer exists.")
 
     if (command.kind === "list") {
-      return JSON.stringify(this.listCommitments().filter((item) => item.botId === actor.botId))
+      return JSON.stringify(listCommitments(this.ctx.storage, { botId: actor.botId }))
     }
 
     const snapshot = this.ctx.storage.transactionSync(() => {
@@ -1441,28 +1496,14 @@ export class UserHub extends Agent<Env> {
 
       const result = updateCommitment(this.ctx.storage, command.input, actor, Date.now())
 
-      if (!result.replay && commitmentNoticeNeeded(result.before, result.after)) {
-        const item = result.after
-
-        this.queueNotice({
-          eventId: `commitment:${item.id}:${item.revision}`,
-          subject: { kind: "commitment", id: item.id, revision: item.revision },
-          kind: item.status === "resolved" ? "update" : "needs-you",
-          title:
-            item.status === "resolved"
-              ? `${bot.name} · ${item.title} resolved`
-              : `${bot.name} needs you · ${item.title}`,
-          body: item.note.slice(0, 160),
-          url: "/inbox",
-          tag: `commitment-${item.id}`,
-        })
-      }
+      if (!result.replay && commitmentNoticeNeeded(result.before, result.after))
+        this.queueNotice(commitmentNotice(bot, result.after))
 
       return result.after
     })
 
     this.broadcastCommitments()
-    this.ctx.waitUntil(this.drainNotifications())
+    this.kickNotifications()
 
     return JSON.stringify(snapshot)
   }
@@ -1724,5 +1765,20 @@ export class UserHub extends Agent<Env> {
     return row
       ? toBot(row, this.serverIdsOf(row.id), this.toolsOffOf(row.id), this.skillIdsOf(row.id))
       : null
+  }
+}
+
+/** Rejects when `promise` has not settled within `ms`, so a hung RPC cannot outlive a lease. */
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timed out after ${ms} ms`)), ms)
+  })
+
+  try {
+    return await Promise.race([promise, timeout])
+  } finally {
+    clearTimeout(timer)
   }
 }

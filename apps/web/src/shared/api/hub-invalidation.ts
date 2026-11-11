@@ -1,29 +1,109 @@
-/** Resource dependencies of successful hub writes; unknown commands do not refresh unrelated data. */
-export const hubInvalidations: Readonly<Record<string, readonly string[]>> = {
+import type { HubResource } from "./hub-keys"
+
+/** UserHub RPC methods the browser calls over the account socket. */
+export type HubMethod =
+  | "createBot"
+  | "updateBot"
+  | "deleteBot"
+  | "draftRole"
+  | "createRoom"
+  | "updateRoom"
+  | "deleteRoom"
+  | "changeCommitment"
+  | "updateInboxThread"
+  | "restoreInboxThread"
+  | "setApiKey"
+  | "removeApiKey"
+  | "connectMcpServer"
+  | "disconnectMcpServer"
+  | "setBotServers"
+  | "setBotTool"
+  | "checkSandbox"
+  | "setUserMemory"
+  | "setPersonLimit"
+  | "saveSkill"
+  | "importSkill"
+  | "deleteSkill"
+  | "setSkillGlobal"
+  | "setBotSkills"
+  | "pushPublicKey"
+  | "subscribePush"
+  | "unsubscribePush"
+  | "testPush"
+  | "createRunnerPairing"
+  | "deleteRunner"
+  | "startEngineLogin"
+  | "engineLoginStatus"
+  | "submitEngineLogin"
+  | "installTemplate"
+  | "publishTemplate"
+  | "unpublishTemplate"
+
+const ENGINE_ACCESS = ["apiKeys", "models", "modelFacts"] as const
+
+/**
+ * Resources each successful hub command makes stale. Exhaustive, so a new command must state
+ * its effect; `[]` means it changes nothing cached. Engine logins list their effect for the
+ * `done` state only (see `hub.tsx`).
+ */
+export const hubInvalidations = {
   createBot: ["bots"],
   updateBot: ["bots"],
   deleteBot: ["bots", "rooms", "inbox", "commitments"],
+  draftRole: [],
   createRoom: ["rooms"],
   updateRoom: ["rooms"],
   deleteRoom: ["rooms"],
-  setApiKey: ["apiKeys", "models", "modelFacts"],
-  removeApiKey: ["apiKeys", "models", "modelFacts"],
+  changeCommitment: ["commitments", "commitmentHistory"],
+  updateInboxThread: ["inbox"],
+  restoreInboxThread: ["inbox"],
+  setApiKey: ENGINE_ACCESS,
+  removeApiKey: ENGINE_ACCESS,
   connectMcpServer: ["mcpServers", "templates"],
   disconnectMcpServer: ["mcpServers", "bots", "templates"],
   setBotServers: ["bots"],
   setBotTool: ["bots"],
+  checkSandbox: [],
+  setUserMemory: ["userMemory"],
+  setPersonLimit: ["people"],
   saveSkill: ["skills"],
   importSkill: ["skills"],
   deleteSkill: ["skills", "bots"],
   setSkillGlobal: ["skills"],
   setBotSkills: ["bots"],
-  setUserMemory: ["userMemory"],
-  setPersonLimit: ["people"],
+  pushPublicKey: [],
+  subscribePush: [],
+  unsubscribePush: [],
+  testPush: [],
+  createRunnerPairing: [],
   deleteRunner: ["runners", "bots", "models"],
+  startEngineLogin: [],
+  engineLoginStatus: ENGINE_ACCESS,
+  submitEngineLogin: ENGINE_ACCESS,
   installTemplate: ["bots", "skills"],
   publishTemplate: ["templates", "publishedTemplate"],
   unpublishTemplate: ["templates", "publishedTemplate"],
-  changeCommitment: ["commitments", "commitmentHistory"],
-  updateInboxThread: ["inbox"],
-  restoreInboxThread: ["inbox"],
-}
+} as const satisfies Record<HubMethod, readonly HubResource[]>
+
+/**
+ * Whether a socket reconnect re-reads the resource. Account activity can change the `true` ones
+ * while the socket is down; the `false` ones are catalogs left to their own `staleTime`.
+ */
+export const hubResyncOnReconnect = {
+  bots: true,
+  apiKeys: true,
+  mcpServers: true,
+  mcpDirectory: false,
+  rooms: true,
+  inbox: true,
+  commitments: true,
+  commitmentHistory: true,
+  skills: true,
+  runners: true,
+  templates: true,
+  publishedTemplate: true,
+  userMemory: true,
+  people: true,
+  models: false,
+  modelFacts: false,
+} as const satisfies Record<HubResource, boolean>

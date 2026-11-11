@@ -1,13 +1,41 @@
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { hasKey, isNumber, isObject, isString } from "@kriyabot/shared/guards"
 
+import { callFingerprint } from "./loop-guard"
+
+type JsonRpcId = string | number | null
+
 /** What the gateway needs from the turn it serves; the BotAgent supplies both. */
 export interface GatewayTurn {
   tools: readonly ToolDef[]
-  callTool: (name: string, args: unknown) => Promise<{ ok: boolean; output: string }>
+  /** `requestId` is the JSON-RPC id of the `tools/call`, the same on a resent request. */
+  callTool: (
+    name: string,
+    args: unknown,
+    requestId: JsonRpcId,
+  ) => Promise<{ ok: boolean; output: string }>
 }
 
-type JsonRpcId = string | number | null
+/**
+ * A stable call id for one `tools/call` through the gateway: a hash of the turn, the JSON-RPC
+ * request id and the call's fingerprint (name plus key-sorted arguments). A resent request (same
+ * id, same arguments) gets the same call id, so idempotent stores such as commitments replay it;
+ * a deliberate second identical call is a new request with a new id, so it still runs.
+ */
+export async function gatewayCallId(
+  turnId: number,
+  requestId: JsonRpcId,
+  name: string,
+  args: unknown,
+): Promise<string> {
+  const text = JSON.stringify([turnId, requestId, callFingerprint(name, args)])
+
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
+
+  const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0"))
+
+  return `gw-${hex.join("").slice(0, 32)}`
+}
 
 const SERVER_INFO = { name: "kriyabot", version: "1.0.0" }
 
@@ -65,7 +93,7 @@ export async function handleGatewayMessage(
     case "tools/call": {
       if (!isString(params.name)) return failure(id, -32_602, "tools/call needs a name")
 
-      const outcome = await turn.callTool(params.name, params.arguments ?? {})
+      const outcome = await turn.callTool(params.name, params.arguments ?? {}, id)
 
       return result(id, { content: [{ type: "text", text: outcome.output }], isError: !outcome.ok })
     }

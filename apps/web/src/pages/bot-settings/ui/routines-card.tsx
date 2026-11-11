@@ -11,7 +11,6 @@ import { describeSchedule } from "@kriyabot/routines/schedule"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { useAgent } from "agents/react"
 import { cn } from "cn"
 import {
   ChevronDown,
@@ -29,6 +28,7 @@ import { useState } from "react"
 import { botQueries } from "@/shared/api/bot-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
+import { useBotCommands } from "@/shared/hooks/use-bot-commands"
 import { useAlert } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
@@ -108,7 +108,7 @@ function dialogKey(editing: Editing): string {
 export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
   const alert = useAlert()
 
-  const agent = useAgent({ agent: "bot-agent", name: `${userId}:${bot.id}` })
+  const agent = useBotCommands(bot.id)
 
   const navigate = useNavigate()
 
@@ -128,7 +128,6 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
 
   const command = useActionMutation({
     mutationFn: async (run: () => Promise<unknown>) => {
-      await agent.ready
       await run()
       await reload()
     },
@@ -283,7 +282,6 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
         editing={editing}
         onClose={() => setEditing(null)}
         onSave={async (input) => {
-          await agent.ready
           await agent.call("saveRoutine", [input])
           await reload()
         }}

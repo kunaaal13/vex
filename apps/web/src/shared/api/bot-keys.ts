@@ -1,0 +1,9 @@
+/** Every bot-level cache resource. */
+export type BotResource = "routines" | "memoryFiles" | "webhooks" | "rules"
+
+/** Bot-scoped identities; `bot` is the prefix that removing a deleted bot clears. */
+export const botKeys = {
+  bot: (userId: string, botId: number) => ["account", userId, "bot", botId] as const,
+  resource: (userId: string, botId: number, resource: BotResource) =>
+    [...botKeys.bot(userId, botId), resource] as const,
+}

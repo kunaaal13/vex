@@ -1,4 +1,5 @@
 import { BotAvatarKind, pickAvatar } from "@kriyabot/protocol/bot-avatars"
+import { Commitment } from "@kriyabot/protocol/commitments"
 import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
 import type { InboxThreadState } from "@kriyabot/protocol/inbox"
 import { z } from "zod"
@@ -120,6 +121,20 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     next_at INTEGER NOT NULL, PRIMARY KEY(event_id, endpoint)
   )`,
   `CREATE INDEX notification_due ON notification_deliveries(status, next_at)`,
+  // Commitment status and waiting-on as real columns, so lists stay bounded by an index.
+  `ALTER TABLE commitments ADD COLUMN status TEXT NOT NULL DEFAULT 'open'`,
+  `ALTER TABLE commitments ADD COLUMN waiting_on TEXT NOT NULL DEFAULT 'bot'`,
+  `UPDATE commitments SET status = json_extract(snapshot, '$.status'),
+    waiting_on = json_extract(snapshot, '$.waitingOn')
+    WHERE json_valid(snapshot) AND json_extract(snapshot, '$.status') IS NOT NULL
+    AND json_extract(snapshot, '$.waitingOn') IS NOT NULL`,
+  `CREATE INDEX commitment_by_status ON commitments(status, updated_at)`,
+  `CREATE INDEX commitment_by_bot ON commitments(bot_id, status, updated_at)`,
+  // What each history snapshot changed (JSON string[] of Commitment fields).
+  `ALTER TABLE commitment_events ADD COLUMN changes TEXT NOT NULL DEFAULT '[]'`,
+  // Shape version of the stored `notice` JSON; rows of an unknown version are marked invalid.
+  `ALTER TABLE notification_events ADD COLUMN version INTEGER NOT NULL DEFAULT 1`,
+  `CREATE INDEX notification_created ON notification_events(created_at)`,
 ]
 
 export const BotRow = z.object({
@@ -230,3 +245,29 @@ export function toSkill(row: SkillRow): Skill {
     updatedAt: row.updated_at,
   }
 }
+
+/** One row of `commitments`: the current snapshot plus the columns lists filter on. */
+export const CommitmentRow = z.object({
+  id: z.string(),
+  bot_id: z.int().positive(),
+  status: Commitment.shape.status,
+  waiting_on: Commitment.shape.waitingOn,
+  updated_at: z.int(),
+  snapshot: z.string(),
+})
+
+export type CommitmentRow = z.infer<typeof CommitmentRow>
+
+/** One row of `commitment_events`: a history snapshot, who made it, and which fields changed. */
+export const CommitmentEventRow = z.object({
+  seq: z.int().positive(),
+  commitment_id: z.string(),
+  at: z.int(),
+  actor: z.string(),
+  action: z.string(),
+  command_key: z.string(),
+  changes: z.string(),
+  snapshot: z.string(),
+})
+
+export type CommitmentEventRow = z.infer<typeof CommitmentEventRow>

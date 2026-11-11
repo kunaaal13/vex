@@ -6,9 +6,22 @@ import {
   claimNotices,
   enqueueNotice,
   finishNotice,
+  nextNoticeDue,
   pruneNotices,
 } from "../packages/notify/src/outbox"
-import { approvalNotice, backgroundNotice } from "../packages/notify/src/push-messages"
+import {
+  deliveryAction,
+  drainPlan,
+  LEASE_MS,
+  nextDrainAt,
+  NOTICE_VERSION,
+} from "../packages/notify/src/outbox-policy"
+import {
+  approvalNotice,
+  backgroundNotice,
+  commitmentNotice,
+  testNotice,
+} from "../packages/notify/src/push-messages"
 import { sqliteStorage } from "./sqlite-storage"
 
 const cleanup: (() => void)[] = []
@@ -108,5 +121,100 @@ describe("notification outbox", () => {
     pruneNotices(storage, 61 * 24 * 60 * 60_000)
     expect(storage.sql.exec("SELECT * FROM notification_events").toArray()).toHaveLength(0)
     expect(storage.sql.exec("SELECT * FROM notification_deliveries").toArray()).toHaveLength(0)
+  })
+
+  test("an unreadable stored notice is marked invalid and never blocks the others", () => {
+    const storage = setup()
+
+    const other = backgroundNotice(bot, { label: "Check", threadId: 2, turnId: 9 }, "Later")
+
+    enqueueNotice(storage, notice, ["phone"], false, 1000)
+    enqueueNotice(storage, other, ["phone"], false, 1000)
+    storage.sql.exec(
+      "UPDATE notification_events SET notice = '{broken' WHERE id = ?",
+      notice.eventId,
+    )
+    storage.sql.exec(
+      "UPDATE notification_events SET version = ? WHERE id = ?",
+      NOTICE_VERSION + 1,
+      other.eventId,
+    )
+    const third = backgroundNotice(bot, { label: "Check", threadId: 2, turnId: 10 }, "Third")
+
+    enqueueNotice(storage, third, ["phone"], false, 1000)
+    expect(claimNotices(storage, 1001).map((delivery) => delivery.eventId)).toEqual([third.eventId])
+    const statuses = storage.sql
+      .exec<{ status: string }>(
+        "SELECT status FROM notification_deliveries WHERE event_id IN (?, ?)",
+        notice.eventId,
+        other.eventId,
+      )
+      .toArray()
+      .map((row) => row.status)
+
+    expect(statuses).toEqual(["invalid", "invalid"])
+  })
+
+  test("next due time follows pending work and leases, and is null when idle", () => {
+    const storage = setup()
+
+    expect(nextNoticeDue(storage, 1000)).toBeNull()
+    enqueueNotice(storage, notice, ["phone"], false, 1000)
+    expect(nextNoticeDue(storage, 1000)).toBe(1000)
+    const [delivery] = claimNotices(storage, 1000)
+
+    expect(nextNoticeDue(storage, 1000)).toBe(1000 + LEASE_MS)
+    finishNotice(storage, delivery, "sent", 2000)
+    expect(nextNoticeDue(storage, 2000)).toBeNull()
+  })
+
+  test("drain planning keeps one earliest alarm and retires the minute cron", () => {
+    expect(nextDrainAt(null, 1000, true)).toBeNull()
+    expect(nextDrainAt(1000, 1000, true)).toBe(1000 + LEASE_MS)
+    expect(nextDrainAt(500, 1000, false)).toBe(1000)
+    const planned = [
+      { id: "cron", at: 60_000, recurring: true },
+      { id: "late", at: 90_000, recurring: false },
+      { id: "running", at: 900, recurring: false },
+    ]
+
+    expect(drainPlan(planned, 5000, 1000)).toEqual({ cancel: ["cron", "late"], at: 5000 })
+    expect(drainPlan(planned, 95_000, 1000)).toEqual({ cancel: ["cron"], at: null })
+    expect(drainPlan(planned, null, 1000)).toEqual({ cancel: ["cron", "late"], at: null })
+  })
+
+  test("presence suppresses all but the test; a missing subscription is gone", () => {
+    expect(deliveryAction({ watching: true, kind: "update", subscribed: true })).toBe("suppressed")
+    expect(deliveryAction({ watching: true, kind: "test", subscribed: true })).toBe("send")
+    expect(deliveryAction({ watching: false, kind: "update", subscribed: false })).toBe("gone")
+  })
+
+  test("test notices are distinct events; commitment notices deep-link and outlive two minutes", () => {
+    expect(testNotice().eventId).not.toBe(testNotice().eventId)
+    const item = {
+      id: "6f1c1f9e-4a8e-4bde-9c1d-0d2d3f4a5b6c",
+      botId: 1,
+      threadId: 2,
+      title: "Refund #482",
+      condition: "Money received",
+      status: "resolved" as const,
+      waitingOn: "external" as const,
+      note: "x".repeat(300),
+      evidence: "Bank #91",
+      revision: 4,
+      createdAt: 1,
+      updatedAt: 2,
+    }
+
+    const resolved = commitmentNotice(bot, item)
+
+    expect(resolved.kind).toBe("outcome")
+    expect(resolved.url).toBe(`/inbox?filter=commitments&commitment=${item.id}&closed=true`)
+    expect(resolved.body).toHaveLength(160)
+    expect(resolved.body.endsWith("…")).toBe(true)
+    const needs = commitmentNotice(bot, { ...item, status: "open", waitingOn: "user" })
+
+    expect(needs.kind).toBe("needs-you")
+    expect(needs.url).toBe(`/inbox?filter=commitments&commitment=${item.id}`)
   })
 })

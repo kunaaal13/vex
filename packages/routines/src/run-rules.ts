@@ -23,17 +23,25 @@ export function isStopReply(reply: string): boolean {
   return reply.split("\n").some((line) => line.trim() === STOP_MARKER)
 }
 
-/** How a run ended, from whether it failed and what it said. */
-export function runOutcome(run: {
+/** What a routine's own turn left behind, read by its turn id. */
+export interface RunFacts {
+  /** The turn ended in an error. */
   failed: boolean
-  reply: string | null
-  blocked?: boolean
-}): RoutineOutcome {
+  /** The assistant text of that turn (empty when it said nothing). */
+  reply: string
+  /** At least one tool call in that turn was blocked by the bot's rules. */
+  blocked: boolean
+}
+
+/**
+ * How a run that took place ended. A blocked call counts only when the bot then said nothing: a
+ * reply means the run still told the user something (often why it could not act), so it is
+ * `messaged` or `quiet` like any other.
+ */
+export function runOutcome(run: RunFacts): RoutineOutcome {
   if (run.failed) return "failed"
 
-  if (run.reply === null) return "skipped"
-
-  if (run.blocked) return "blocked"
+  if (run.blocked && run.reply.trim() === "") return "blocked"
 
   return isQuietReply(run.reply) ? "quiet" : "messaged"
 }

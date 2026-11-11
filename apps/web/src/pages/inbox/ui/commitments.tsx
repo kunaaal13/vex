@@ -7,7 +7,6 @@ import { Check, ChevronRight, CircleCheck, ClipboardList, Loader2 } from "lucide
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
-import { hubKeys } from "@/shared/api/hub-keys"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
@@ -174,10 +173,7 @@ function CommitmentDetail({
 
   const state = { commitments: commitments.data, bots: bots.data }
 
-  const entries = useQuery({
-    queryKey: [...hubKeys.resource(userId, "commitmentHistory"), item.id],
-    queryFn: () => actions.commitmentHistory(item.id),
-  })
+  const entries = useQuery(hubQueries.commitmentHistory(userId, item.id))
 
   const changeRequest = useActionMutation({
     mutationFn: actions.changeCommitment,

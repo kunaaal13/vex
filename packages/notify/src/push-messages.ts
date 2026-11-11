@@ -1,16 +1,18 @@
+import type { Commitment } from "@kriyabot/protocol/commitments"
 import { z } from "zod"
 
 /**
  * What a notice is about. `needs-you`: a bot waits on the user (kept a day by the push service).
  * `update`: work finished (dropped after two minutes, so a phone coming back online never shows
- * stale ones). `test`: the Settings check, sent even while the app is open.
+ * stale ones). `outcome`: a tracked outcome was reached (kept a day, normal urgency: it stays true
+ * while the phone is offline). `test`: the Settings check, sent even while the app is open.
  */
-export type NoticeKind = "needs-you" | "update" | "test"
+export type NoticeKind = "needs-you" | "update" | "outcome" | "test"
 
 /** One logical event. `eventId` dedupes retries; `tag` only replaces a displayed notice. */
 export const PushNotice = z.object({
   eventId: z.string().min(1).max(500),
-  kind: z.enum(["needs-you", "update", "test"]),
+  kind: z.enum(["needs-you", "update", "outcome", "test"]),
   title: z.string().max(300),
   body: z.string().max(2000),
   url: z.string().startsWith("/"),
@@ -33,7 +35,23 @@ export type PushNotice = z.infer<typeof PushNotice>
 export const NOTICE_TTL: Record<NoticeKind, number> = {
   "needs-you": 24 * 60 * 60,
   update: 2 * 60,
+  outcome: 24 * 60 * 60,
   test: 5 * 60,
+}
+
+/** How urgently the push service should wake the device, by kind. */
+export const NOTICE_URGENCY: Record<NoticeKind, "normal" | "high"> = {
+  "needs-you": "high",
+  update: "normal",
+  outcome: "normal",
+  test: "high",
+}
+
+/** One line of at most `max` characters, cut with an ellipsis. */
+function clip(text: string, max: number): string {
+  const line = text.replaceAll(/\s+/g, " ").trim()
+
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line
 }
 
 /** A bot is waiting on an approval card. `reminder` is the nudge sent hours later. */
@@ -54,14 +72,47 @@ export function approvalNotice(
   }
 }
 
-/** Sent from Settings to check the whole path. */
-export const TEST_NOTICE: PushNotice = {
-  eventId: "test",
-  kind: "test",
-  title: "Kriya notifications are on",
-  body: "You will hear from your bots when they need you.",
-  url: "/settings/notifications",
-  tag: "test",
+/** Sent from Settings to check the whole path. Each check is its own event, so none is deduped. */
+export function testNotice(id: string = crypto.randomUUID()): PushNotice {
+  return {
+    eventId: `test:${id}`,
+    kind: "test",
+    title: "Kriya notifications are on",
+    body: "You will hear from your bots when they need you.",
+    url: "/settings/notifications",
+    tag: "test",
+  }
+}
+
+/** Why a commitment notice was sent; the pre-send recheck asks whether that is still true. */
+export type CommitmentNoticeReason = "needs-you" | "resolved"
+
+/**
+ * A commitment newly waits on the user, or was resolved. One event per revision; the tag keeps one
+ * notice per commitment on screen. Opens the commitment in Inbox → Tracking.
+ */
+export function commitmentNotice(bot: { name: string }, item: Commitment): PushNotice {
+  const resolved = item.status === "resolved"
+
+  const search = `filter=commitments&commitment=${item.id}${resolved ? "&closed=true" : ""}`
+
+  return {
+    eventId: `commitment:${item.id}:${item.revision}`,
+    subject: { kind: "commitment", id: item.id, revision: item.revision },
+    kind: resolved ? "outcome" : "needs-you",
+    title: clip(
+      resolved ? `${bot.name} · ${item.title} resolved` : `${bot.name} needs you · ${item.title}`,
+      300,
+    ),
+    body: clip(item.note, 160),
+    url: `/inbox?${search}`,
+    tag: `commitment-${item.id}`,
+  }
+}
+
+/** The reason a stored commitment notice was sent, read from its kind. */
+export function commitmentNoticeReason(notice: PushNotice): CommitmentNoticeReason {
+  return notice.kind === "needs-you" ? "needs-you" : "resolved"
 }
 
 /**
@@ -73,13 +124,11 @@ export function backgroundNotice(
   source: { label: string; threadId: number; turnId: number },
   reply: string,
 ): PushNotice {
-  const text = reply.replaceAll(/\s+/g, " ").trim()
-
   return {
     kind: "update",
     eventId: `turn:${bot.id}:${source.threadId}:${source.turnId}`,
     title: `${bot.name} · ${source.label}`,
-    body: text.length > 160 ? `${text.slice(0, 159)}…` : text || "Finished.",
+    body: clip(reply, 160) || "Finished.",
     url: `/bots/${bot.id}?thread=${source.threadId}`,
     tag: `chat-${bot.id}-${source.threadId}`,
   }
@@ -93,13 +142,11 @@ export function roomNotice(
 ): PushNotice {
   const names = [...new Set(replies.map((reply) => reply.name))]
 
-  const first = replies[0]?.text.replaceAll(/\s+/g, " ").trim() ?? ""
-
   return {
     kind: "update",
     eventId: `room:${room.id}:${roundId}`,
     title: `${room.name} · ${names.join(", ")} replied`,
-    body: first.length > 160 ? `${first.slice(0, 159)}…` : first || "New replies.",
+    body: clip(replies[0]?.text ?? "", 160) || "New replies.",
     url: `/rooms/${room.id}`,
     tag: `room-${room.id}`,
   }

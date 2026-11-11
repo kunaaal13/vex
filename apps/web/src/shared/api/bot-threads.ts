@@ -1,26 +1,19 @@
-import { ServerMessage, type ThreadSummary } from "@kriyabot/protocol/bot-socket"
-import { useAgent } from "agents/react"
-import { useCallback, useState } from "react"
+import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
+import { useQuery } from "@tanstack/react-query"
+import { useCallback } from "react"
 
-/** One bot's chat list, live: loaded on connect, then replaced by every `threads` broadcast. */
+import { useBotStream } from "@/shared/hooks/use-bot-stream"
+
+import { botLiveKeys } from "./bot-realtime"
+
+/** One shared chat-list snapshot per bot, reconciled by its account-owned socket. */
 export function useBotThreads(userId: string, botId: number) {
-  const [threads, setThreads] = useState<ThreadSummary[] | null>(null)
+  const bot = useBotStream(botId)
 
-  const bot = useAgent({
-    agent: "bot-agent",
-    name: `${userId}:${botId}`,
-    onMessage: (event: MessageEvent) => {
-      try {
-        const message = ServerMessage.safeParse(JSON.parse(String(event.data)))
-
-        if (message.success && message.data.type === "threads") setThreads(message.data.threads)
-      } catch {
-        // Not JSON: an agents SDK frame this hook does not read.
-      }
-    },
-    onOpen: () => {
-      void bot.call<ThreadSummary[]>("listThreads").then(setThreads)
-    },
+  const list = useQuery({
+    queryKey: botLiveKeys.threads(userId, botId),
+    queryFn: () => bot.query<ThreadSummary[]>("listThreads"),
+    staleTime: Infinity,
   })
 
   const create = useCallback(() => bot.call<ThreadSummary>("createThread"), [bot])
@@ -39,7 +32,15 @@ export function useBotThreads(userId: string, botId: number) {
     [bot],
   )
 
-  return { threads, create, rename, archive }
+  return {
+    threads: list.data ?? null,
+    error: list.error,
+    retry: list.refetch,
+    create,
+    rename,
+    archive,
+  }
 }
 
+/** Chat-list state and commands shared by navigation and conversation controls. */
 export type BotThreads = ReturnType<typeof useBotThreads>

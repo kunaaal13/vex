@@ -1,15 +1,14 @@
-import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { Routine, RoutineOutcome } from "@kriyabot/protocol/routines"
 import { describeSchedule } from "@kriyabot/routines/schedule"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useAgent } from "agents/react"
 import { useState } from "react"
 
-import { botQueries } from "@/shared/api/bot-queries"
-import { hubQueries } from "@/shared/api/hub-queries"
+import { botKeys } from "@/shared/api/bot-keys"
+import type { BotRoutinesOverview } from "@/shared/api/routines.server"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useBotCommands } from "@/shared/hooks/use-bot-commands"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import {
@@ -20,6 +19,8 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog"
 import { RoutinePreview } from "@/shared/ui/routine-preview"
+
+import { OVERVIEW_REFRESH_MS, routinesOverviewQuery } from "../api/routines-overview"
 
 const OUTCOMES: Record<RoutineOutcome, string> = {
   messaged: "Reply posted",
@@ -38,11 +39,11 @@ function localTime(at: number): string {
 
 /** Cross-bot overview of schedules, results and controls; each bot remains the owner of its routines. */
 export function RoutinesPage({ userId }: { userId: string }) {
-  const bots = useQuery(hubQueries.bots(userId))
+  const overview = useQuery(routinesOverviewQuery(userId))
 
   const state = {
-    bots: bots.data ?? null,
-    error: bots.error ? errorMessage(bots.error, "Could not load bots.") : null,
+    bots: overview.data ?? null,
+    error: overview.error ? errorMessage(overview.error, "Could not load routines.") : null,
   }
 
   return (
@@ -53,7 +54,8 @@ export function RoutinesPage({ userId }: { userId: string }) {
           Scheduled work across your bots. Next runs and results use your local time.
         </p>
         <p className="text-xs text-muted-foreground">
-          Results refresh every 15 seconds. Background actions that need approval are blocked.
+          Results refresh every {OVERVIEW_REFRESH_MS / 1000} seconds while this page is open.
+          Background actions that need approval are blocked.
         </p>
       </header>
       {state.error ? <p role="alert">{state.error}</p> : null}
@@ -62,20 +64,24 @@ export function RoutinesPage({ userId }: { userId: string }) {
         <p>Create a bot first, then add a routine in its settings.</p>
       ) : null}
       {state.bots?.map((bot) => (
-        <BotRoutines key={bot.id} userId={userId} bot={bot} />
+        <BotRoutines key={bot.botId} userId={userId} bot={bot} reload={() => overview.refetch()} />
       ))}
     </main>
   )
 }
 
-function BotRoutines({ userId, bot }: { userId: string; bot: Bot }) {
-  const agent = useAgent({ agent: "bot-agent", name: `${userId}:${bot.id}` })
+function BotRoutines({
+  userId,
+  bot,
+  reload,
+}: {
+  userId: string
+  bot: BotRoutinesOverview
+  reload: () => Promise<unknown>
+}) {
+  const agent = useBotCommands(bot.botId)
 
   const queryClient = useQueryClient()
-
-  const query = botQueries.routines(userId, bot.id)
-
-  const list = useQuery(query)
 
   const [preview, setPreview] = useState<Routine | null>(null)
 
@@ -87,15 +93,18 @@ function BotRoutines({ userId, bot }: { userId: string; bot: Bot }) {
       routine: Routine
       action: "pause" | "resume" | "run"
     }) => {
-      await agent.ready
-
       if (action === "run") {
         await agent.call("runRoutineNow", [{ id: routine.id }])
       } else {
         await agent.call("setRoutinePaused", [{ id: routine.id, paused: action === "pause" }])
       }
 
-      await queryClient.invalidateQueries({ queryKey: query.queryKey })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: routinesOverviewQuery(userId).queryKey }),
+        queryClient.invalidateQueries({
+          queryKey: botKeys.resource(userId, bot.botId, "routines"),
+        }),
+      ])
 
       if (action === "run") return `${routine.name} started. Open its output to follow progress.`
 
@@ -107,15 +116,9 @@ function BotRoutines({ userId, bot }: { userId: string; bot: Bot }) {
     errorMessage: "Could not update routine",
   })
 
-  const routines = list.data ?? null
-
-  const error = list.error
-    ? errorMessage(list.error, "Could not load routines. Try refreshing.")
-    : null
+  const { routines, error } = bot
 
   const pending = command.isPending ? command.variables.routine.id : null
-
-  const reload = () => list.refetch()
 
   const act = (routine: Routine, action: "pause" | "resume" | "run") =>
     command.mutate({ routine, action })
@@ -126,7 +129,7 @@ function BotRoutines({ userId, bot }: { userId: string; bot: Bot }) {
         <h2 className="text-lg font-medium">{bot.name}</h2>
         <Link
           to="/bots/$botId/settings/routines"
-          params={{ botId: bot.id }}
+          params={{ botId: bot.botId }}
           className="text-sm underline underline-offset-4"
         >
           Manage routines
@@ -140,7 +143,6 @@ function BotRoutines({ userId, bot }: { userId: string; bot: Bot }) {
           </Button>
         </div>
       ) : null}
-      {routines === null && !error ? <output>Loading routines…</output> : null}
       {routines?.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           No routines yet. Add one in this bot’s settings.
@@ -218,7 +220,7 @@ function BotRoutines({ userId, bot }: { userId: string; bot: Bot }) {
                   render={
                     <Link
                       to="/bots/$botId"
-                      params={{ botId: bot.id }}
+                      params={{ botId: bot.botId }}
                       search={{ thread: routine.threadId }}
                     />
                   }

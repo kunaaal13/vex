@@ -2,18 +2,17 @@ import { queryOptions } from "@tanstack/react-query"
 
 import { readApiKeys } from "./api-keys.functions"
 import { readBots } from "./bots.functions"
-import { readCommitments } from "./commitments.functions"
+import { readCommitmentHistory, readCommitments } from "./commitments.functions"
 import { hubKeys } from "./hub-keys"
 import { readInbox } from "./inbox.functions"
-import { readMcpServers } from "./mcp-servers.functions"
+import { readMcpDirectory, readMcpServers } from "./mcp-servers.functions"
 import { readModelFacts, readModels } from "./models.functions"
+import { readPeople } from "./people.functions"
 import { readRooms } from "./rooms.functions"
 import { readRunners } from "./runners.functions"
 import { readSkills } from "./skills.functions"
-import { readTemplates } from "./templates.functions"
+import { readPublishedTemplate, readTemplates } from "./templates.functions"
 import { readUserMemory } from "./user-memory.functions"
-
-export { hubKeys } from "./hub-keys"
 
 /** Shared read definitions; loaders and observers always use the same cache. */
 export const hubQueries = {
@@ -46,6 +45,27 @@ export const hubQueries = {
     queryOptions({
       queryKey: hubKeys.resource(userId, "commitments"),
       queryFn: ({ signal }) => readCommitments({ data: { userId }, signal }),
+    }),
+  commitmentHistory: (userId: string, id: string) =>
+    queryOptions({
+      queryKey: [...hubKeys.resource(userId, "commitmentHistory"), id],
+      queryFn: ({ signal }) => readCommitmentHistory({ data: { userId, id }, signal }),
+    }),
+  mcpDirectory: (userId: string, query: string) =>
+    queryOptions({
+      queryKey: [...hubKeys.resource(userId, "mcpDirectory"), query],
+      queryFn: ({ signal }) => readMcpDirectory({ data: { userId, query }, signal }),
+      staleTime: 600_000,
+    }),
+  people: (userId: string) =>
+    queryOptions({
+      queryKey: hubKeys.resource(userId, "people"),
+      queryFn: ({ signal }) => readPeople({ data: { userId }, signal }),
+    }),
+  publishedTemplate: (userId: string, botId: number) =>
+    queryOptions({
+      queryKey: [...hubKeys.resource(userId, "publishedTemplate"), botId],
+      queryFn: ({ signal }) => readPublishedTemplate({ data: { userId, botId }, signal }),
     }),
   skills: (userId: string) =>
     queryOptions({

@@ -3,26 +3,15 @@ import { type Bot, mcpToolKey } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useAgent } from "agents/react"
 import { cn } from "cn"
-import {
-  BookOpen,
-  Brain,
-  CalendarClock,
-  ChevronRight,
-  Download,
-  FileDown,
-  Globe,
-  type LucideIcon,
-  PanelsTopLeft,
-  Search,
-} from "lucide-react"
+import { ChevronRight, Search } from "lucide-react"
 import { useState } from "react"
 
-import { botKeys } from "@/shared/api/bot-queries"
+import { botQueries } from "@/shared/api/bot-queries"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useBotCommands } from "@/shared/hooks/use-bot-commands"
 import { ServiceLogo } from "@/shared/ui/brand-logo"
 import { ExpandableText } from "@/shared/ui/expandable-text"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
@@ -34,7 +23,7 @@ import {
 } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
-type Rules = Record<string, RuleMode>
+import { BUILTIN_GROUPS } from "../model/builtin-groups"
 
 /** How a kind of tool call is gated, in the words the picker shows. */
 const RULE_OPTIONS: { value: RuleMode | "default"; label: string; detail: string }[] = [
@@ -46,42 +35,6 @@ const RULE_OPTIONS: { value: RuleMode | "default"; label: string; detail: string
   { value: "allow", label: "Allow everything", detail: "Never asks. Use for tools you trust." },
   { value: "ask", label: "Ask every time", detail: "Every call waits for your OK." },
   { value: "block", label: "Off", detail: "The bot cannot use these tools." },
-]
-
-/** Built-in tool groups, by the rule key their tools share. */
-const BUILTIN_GROUPS: { actionClass: string; name: string; detail: string; icon: LucideIcon }[] = [
-  {
-    actionClass: "browser",
-    name: "Browser",
-    detail: "Open, read and screenshot pages; click and type",
-    icon: Globe,
-  },
-  { actionClass: "web", name: "Web fetch", detail: "Read public pages and APIs", icon: Download },
-  {
-    actionClass: "memory",
-    name: "Memory",
-    detail: "This bot's notes (MEMORY.md and files)",
-    icon: Brain,
-  },
-  { actionClass: "skills", name: "Skills", detail: "Read and save skills", icon: BookOpen },
-  {
-    actionClass: "files",
-    name: "Files",
-    detail: "Share files you can download from the chat",
-    icon: FileDown,
-  },
-  {
-    actionClass: "views",
-    name: "Views",
-    detail: "Show charts, tables and small dashboards in the chat",
-    icon: PanelsTopLeft,
-  },
-  {
-    actionClass: "routines",
-    name: "Routine proposals",
-    detail: "Set up routines it suggests",
-    icon: CalendarClock,
-  },
 ]
 
 /** Tool lists longer than this get a filter box. */
@@ -219,20 +172,13 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
 
   const serverList = useQuery(hubQueries.mcpServers(userId))
 
-  const agent = useAgent({ agent: "bot-agent", name: `${userId}:${bot.id}` })
+  const agent = useBotCommands(bot.id)
 
   const queryClient = useQueryClient()
 
-  const queryKey = botKeys.resource(userId, bot.id, "rules")
+  const rulesQuery = botQueries.rules(userId, bot.id)
 
-  const ruleList = useQuery({
-    queryKey,
-    queryFn: async () => {
-      await agent.ready
-
-      return agent.call<Rules>("listRules")
-    },
-  })
+  const ruleList = useQuery(rulesQuery)
 
   const assignment = useActionMutation({
     mutationFn: (serverIds: string[]) => actions.setBotServers(bot.id, serverIds),
@@ -248,9 +194,8 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
 
   const ruleChange = useActionMutation({
     mutationFn: async ({ actionClass, mode }: { actionClass: string; mode: RuleMode | null }) => {
-      await agent.ready
       await agent.call("setRule", [{ actionClass, mode }])
-      await queryClient.invalidateQueries({ queryKey })
+      await queryClient.invalidateQueries({ queryKey: rulesQuery.queryKey })
     },
     successMessage: "Rule updated",
     errorMessage: "Could not update rule",

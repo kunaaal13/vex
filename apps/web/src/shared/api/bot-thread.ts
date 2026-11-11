@@ -8,7 +8,6 @@ import {
   type AnswerInput,
   type HistoryPage,
   type SendInput,
-  ServerMessage,
   type ThreadQueue,
   type ThreadReplay,
   type ThreadWindow,
@@ -18,18 +17,10 @@ import {
 import type { EventRecord } from "@kriyabot/protocol/event-log"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { isUndefined } from "@kriyabot/shared/guards"
-import { useAgent } from "agents/react"
 import { useCallback, useEffect, useRef, useState } from "react"
 
-function parseServerMessage(data: unknown): ServerMessage | null {
-  try {
-    const parsed = ServerMessage.safeParse(JSON.parse(String(data)))
-
-    return parsed.success ? parsed.data : null
-  } catch {
-    return null
-  }
-}
+import { useAbortable } from "@/shared/hooks/use-abortable"
+import { useBotStream } from "@/shared/hooks/use-bot-stream"
 
 /** Everything the chat shows, folded from the same events the server stores. */
 export interface ThreadView {
@@ -121,7 +112,7 @@ function nextReasoning(reasoning: string, record: EventRecord): string {
  * the replay lands, so nothing is missed or applied twice. Tool chips carry previews;
  * `toolDetail` fetches a call's whole input and result.
  */
-export function useBotThread(userId: string, botId: number, threadId: number) {
+export function useBotThread(_userId: string, botId: number, threadId: number) {
   const [view, setView] = useState<ThreadView>(EMPTY)
 
   const [error, setError] = useState<string | null>(null)
@@ -143,6 +134,9 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
 
   const buffered = useRef<EventRecord[]>([])
 
+  /** A replay failed and live events were shown past a gap; the next replay starts over. */
+  const gap = useRef(false)
+
   /** Folds new records; `cursor` is the newest seq a compacted replay covered. */
   const apply = useCallback((records: readonly EventRecord[], cursor = 0) => {
     const fresh = records.filter(
@@ -157,77 +151,124 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
     setView((current) => fresh.reduce(fold, current))
   }, [])
 
-  const bot = useAgent({
-    agent: "bot-agent",
-    name: `${userId}:${botId}`,
-    onMessage: (event: MessageEvent) => {
-      const message = parseServerMessage(event.data)
+  /** One replay per connection; a reconnect or unmount retires the one in flight. */
+  const replays = useAbortable()
 
-      if (message?.type === "limit" && message.threadId === threadId) {
+  const revisions = useRef({ queue: 0, limit: 0 })
+
+  const bot = useBotStream(botId, {
+    onMessage: (message) => {
+      if (message.type === "limit" && message.threadId === threadId) {
+        revisions.current.limit += 1
         setLimit(message.limit)
 
         return
       }
 
-      if (message?.type === "queue" && message.threadId === threadId) {
+      if (message.type === "queue" && message.threadId === threadId) {
+        revisions.current.queue += 1
         setQueue({ items: message.items, paused: message.paused })
 
         return
       }
 
-      if (message?.type !== "events" || message.threadId !== threadId) return
+      if (message.type !== "events" || message.threadId !== threadId) return
 
       if (replaying.current) buffered.current.push(...message.events)
       else apply(message.events)
     },
     onOpen: () => {
+      void replayThread()
+    },
+    onClose: () => {
+      replays.abort()
       replaying.current = true
-      buffered.current = []
-
-      void (async () => {
-        try {
-          const replay = await bot.call<ThreadReplay>("subscribe", [
-            { threadId, fromSeq: lastSeq.current },
-          ])
-
-          if (replay.window) {
-            floorTurn.current = replay.window.fromTurn
-            setPaging(replay.window)
-          }
-
-          apply(replay.events, replay.cursor)
-          setQueue(await bot.call<ThreadQueue>("listQueue", [{ threadId }]))
-          setLimit(await bot.call<UsageLimit | null>("limitState", [{ threadId }]))
-          apply(buffered.current.toSorted((a, b) => a.seq - b.seq))
-          setError(null)
-        } catch (cause) {
-          setError(errorMessage(cause, "Could not load the thread"))
-        } finally {
-          buffered.current = []
-          replaying.current = false
-        }
-      })()
     },
   })
 
-  /** Sends the user's text and any uploaded files (`AttachmentRef`s from `useAttachments`). */
-  const send = useCallback(
-    async (text: string, attachments: readonly AttachmentRef[] = []) => {
+  async function replayThread() {
+    const signal = replays.restart()
+
+    const before = { ...revisions.current }
+
+    replaying.current = true
+    buffered.current = []
+
+    if (gap.current) {
+      gap.current = false
+      lastSeq.current = 0
+      floorTurn.current = 0
+      setView(EMPTY)
+    }
+
+    // Independent reads start together; auxiliary failures cannot discard live events.
+    const replay = bot.call<ThreadReplay>("subscribe", [{ threadId, fromSeq: lastSeq.current }])
+
+    const auxiliary = Promise.allSettled([
+      bot.call<ThreadQueue>("listQueue", [{ threadId }]),
+      bot.call<UsageLimit | null>("limitState", [{ threadId }]),
+    ])
+
+    try {
+      const result = await replay
+
+      if (signal.aborted) return
+
+      if (result.window) {
+        floorTurn.current = result.window.fromTurn
+        setPaging(result.window)
+      }
+
+      apply(result.events, result.cursor)
+      apply(buffered.current.toSorted((a, b) => a.seq - b.seq))
+      buffered.current = []
+      replaying.current = false
       setError(null)
 
-      try {
-        const input: SendInput = {
-          threadId,
-          text,
-          clientId: crypto.randomUUID(),
-          attachments: [...attachments],
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        }
+      const [queued, limited] = await auxiliary
 
-        await bot.call("send", [input])
-      } catch (cause) {
-        setError(errorMessage(cause, "Could not send"))
+      if (signal.aborted) return
+
+      if (queued.status === "fulfilled" && revisions.current.queue === before.queue)
+        setQueue(queued.value)
+
+      if (limited.status === "fulfilled" && revisions.current.limit === before.limit)
+        setLimit(limited.value)
+
+      if (queued.status === "rejected" || limited.status === "rejected") {
+        setError("Chat loaded, but queue or usage status could not load. Retry to refresh it.")
       }
+    } catch (cause) {
+      if (signal.aborted) return
+
+      // Keep the chat live past the missing replay; the next replay reloads the window whole.
+      gap.current = true
+      apply(buffered.current.toSorted((a, b) => a.seq - b.seq))
+      buffered.current = []
+      replaying.current = false
+      setError(errorMessage(cause, "Could not load the thread"))
+    }
+  }
+
+  /**
+   * Sends the user's text and any uploaded files (`AttachmentRef`s from `useAttachments`).
+   * Rejects on failure; the composer (`useMessageDraft`) owns showing it.
+   */
+  const send = useCallback(
+    async (
+      text: string,
+      attachments: readonly AttachmentRef[] = [],
+      clientId: string = crypto.randomUUID(),
+    ) => {
+      const input: SendInput = {
+        threadId,
+        text,
+        clientId,
+        attachments: [...attachments],
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }
+
+      await bot.call("send", [input])
     },
     [bot, threadId],
   )
@@ -294,9 +335,12 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
     void bot.call("markSeen", [{ threadId, seq: lastSeq.current }]).catch(() => undefined)
   }, [bot, threadId, view.messages, view.running])
 
+  const stop = useCallback(() => act("stop"), [act])
+
   return {
     ...view,
     error,
+    retry: replayThread,
     send,
     answer,
     busy: view.running,
@@ -305,7 +349,7 @@ export function useBotThread(userId: string, botId: number, threadId: number) {
     loadEarlier,
     toolDetail,
     queue,
-    stop: () => act("stop"),
+    stop,
     steer: (id: number) => act("steer", id),
     unqueue: (id: number) => act("unqueue", id),
     resumeQueue: () => act("resumeQueue"),

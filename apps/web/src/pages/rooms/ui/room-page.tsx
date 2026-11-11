@@ -2,18 +2,19 @@ import { ACCEPT } from "@kriyabot/attachments/kinds"
 import { engineById } from "@kriyabot/engines/catalog"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { Room, RoomMessage } from "@kriyabot/protocol/rooms"
+import { errorMessage } from "@kriyabot/shared/errors"
+import { isNull } from "@kriyabot/shared/guards"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { Settings2 } from "lucide-react"
-import { type FormEvent, useMemo, useState } from "react"
+import { type FormEvent, memo, useMemo, useState } from "react"
 
-import { HtmlViews, MessageAttachments, PendingFiles, useAttachments } from "@/features/attachments"
+import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useRoom } from "@/shared/api/room"
 import { useTags } from "@/shared/api/tags"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
-import { readDraft, saveDraft } from "@/shared/lib/drafts"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
@@ -44,6 +45,32 @@ export function RoomPage({ userId, roomId }: { userId: string; roomId: number })
 
   const room = state.rooms?.find((candidate) => candidate.id === roomId)
 
+  const members = useMemo(
+    () => room?.botIds.flatMap((id) => botList.data?.find((bot) => bot.id === id) ?? []) ?? [],
+    [room, botList.data],
+  )
+
+  const bots = useMemo(
+    () => (botList.data ?? []).filter((bot) => bot.kind === "bot"),
+    [botList.data],
+  )
+
+  if ((roomList.isError && !roomList.data) || (botList.isError && !botList.data)) {
+    return (
+      <div role="alert" className="p-8">
+        <p>{errorMessage(roomList.error ?? botList.error, "Could not load this room.")}</p>
+        <Button
+          onClick={() => {
+            void roomList.refetch()
+            void botList.refetch()
+          }}
+        >
+          Retry
+        </Button>
+      </div>
+    )
+  }
+
   if (state.rooms === null) {
     return (
       <Delayed>
@@ -56,15 +83,24 @@ export function RoomPage({ userId, roomId }: { userId: string; roomId: number })
     return <p className="p-8 text-sm text-muted-foreground">This room no longer exists.</p>
   }
 
-  const members = room.botIds.flatMap((id) => state.bots?.find((bot) => bot.id === id) ?? [])
-
   return (
-    <RoomChat
-      userId={userId}
-      room={room}
-      members={members}
-      bots={(state.bots ?? []).filter((bot) => bot.kind === "bot")}
-    />
+    <>
+      {roomList.isError || botList.isError ? (
+        <div role="alert" className="px-4 text-sm text-destructive">
+          Could not refresh this room. Showing the last loaded data.
+          <Button
+            variant="ghost"
+            onClick={() => {
+              void roomList.refetch()
+              void botList.refetch()
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : null}
+      <RoomChat userId={userId} room={room} members={members} bots={bots} />
+    </>
   )
 }
 
@@ -79,19 +115,12 @@ function RoomChat({
   members: Bot[]
   bots: Bot[]
 }) {
-  const { state, error, send } = useRoom(userId, room.id)
+  const { state, send } = useRoom(userId, room.id)
 
   // Members run different models; each reads what its model can and gets a note for the rest.
-  const files = useAttachments({ accept: ACCEPT })
+  const composer = useComposer({ userId, key: `room:${room.id}`, send, accept: ACCEPT })
 
-  const draftKey = `room:${room.id}`
-
-  const [draft, setDraftText] = useState(() => readDraft(draftKey))
-
-  const setDraft = (text: string) => {
-    setDraftText(text)
-    saveDraft(draftKey, text)
-  }
+  const { files } = composer
 
   const [editing, setEditing] = useState(false)
 
@@ -118,21 +147,15 @@ function RoomChat({
     messages.length > 0 || working !== null,
   )
 
-  async function submit() {
-    const text = draft.trim()
+  function submit() {
+    if (working) return
 
-    const refs = files.refs
-
-    if ((!text && refs.length === 0) || working || files.uploading) return
-
-    setDraft("")
-    files.clear()
-    await send(text, refs)
+    void composer.submit()
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    void submit()
+    submit()
   }
 
   return (
@@ -177,14 +200,7 @@ function RoomChat({
               ref={content}
               className="mx-auto grid w-full max-w-(--app-chat-max-width) gap-5 px-4 py-6"
             >
-              {messages.map((message) => (
-                <RoomLine
-                  key={message.id}
-                  message={message}
-                  bot={members.find((bot) => bot.id === message.botId) ?? null}
-                  tags={tags}
-                />
-              ))}
+              <RoomHistory messages={messages} members={members} tags={tags} />
               {working && workingBot && working.threadId ? (
                 <LiveTurn
                   key={`${working.botId}:${working.threadId}`}
@@ -209,22 +225,18 @@ function RoomChat({
           className="mx-auto grid w-full max-w-(--app-chat-max-width) gap-1.5"
           onSubmit={onSubmit}
         >
-          {error ? (
+          {composer.error ? (
             <p className="text-sm text-destructive" role="alert">
-              {error}
+              {composer.error}
             </p>
           ) : null}
           <Composer
-            value={draft}
-            onChange={setDraft}
-            onSubmit={() => void submit()}
+            value={composer.draft}
+            onChange={composer.setDraft}
+            onSubmit={submit}
             label={`Message ${room.name}`}
             placeholder={`Message ${room.name}… (@ to ask one bot)`}
-            canSend={
-              working === null &&
-              (draft.trim().length > 0 || files.refs.length > 0) &&
-              !files.uploading
-            }
+            canSend={composer.canSend && working === null}
             attach={{
               onClick: files.openPicker,
               disabled: false,
@@ -248,7 +260,28 @@ function RoomChat({
   )
 }
 
-function RoomLine({
+const RoomHistory = memo(function RoomHistory({
+  messages,
+  members,
+  tags,
+}: {
+  messages: readonly RoomMessage[]
+  members: readonly Bot[]
+  tags: readonly Tag[]
+}) {
+  const bots = new Map(members.map((bot) => [bot.id, bot]))
+
+  return messages.map((message) => (
+    <RoomLine
+      key={message.id}
+      message={message}
+      bot={isNull(message.botId) ? null : (bots.get(message.botId) ?? null)}
+      tags={tags}
+    />
+  ))
+})
+
+const RoomLine = memo(function RoomLine({
   message,
   bot,
   tags,
@@ -263,7 +296,7 @@ function RoomLine({
 
   if (message.botId === null) {
     return (
-      <div className="flex justify-end">
+      <div className="flex justify-end [contain-intrinsic-size:auto_6rem] [content-visibility:auto]">
         <div className="grid max-w-[80%] min-w-0 gap-1 rounded-(--radius-user-message) bg-user-message px-3.5 py-2.5 squircle">
           <MessageAttachments attachments={message.attachments} />
           {message.text ? (
@@ -280,7 +313,7 @@ function RoomLine({
   }
 
   return (
-    <div className="flex gap-3">
+    <div className="flex gap-3 [contain-intrinsic-size:auto_6rem] [content-visibility:auto]">
       {bot ? (
         <BotAvatar avatar={bot.avatar} size={28} />
       ) : (
@@ -294,7 +327,7 @@ function RoomLine({
       </div>
     </div>
   )
-}
+})
 
 function Typing({ name, bot }: { name: string; bot: Bot | null }) {
   return (

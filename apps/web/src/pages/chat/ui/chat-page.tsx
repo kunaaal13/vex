@@ -1,12 +1,16 @@
 import { attachmentSupport } from "@kriyabot/attachments/support"
+import type { ApprovalCard } from "@kriyabot/chat/cards"
 import type { ChatMessage } from "@kriyabot/chat/messages"
+import type { PlanView } from "@kriyabot/chat/plans"
 import type { ToolCallView } from "@kriyabot/chat/tool-calls"
+import type { TurnTime } from "@kriyabot/chat/turn-times"
 import { withoutCliNotices } from "@kriyabot/engines/acp-events"
 import { engineById } from "@kriyabot/engines/catalog"
-import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
+import type { AnswerInput, ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { RunnerEngine } from "@kriyabot/protocol/runner"
 import { isQuietReply } from "@kriyabot/routines/watch"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
@@ -14,7 +18,7 @@ import { cn } from "cn"
 import { ArrowUpRight, MessageSquareText, Settings2 } from "lucide-react"
 import { type FormEvent, memo, type ReactNode, useEffect, useMemo, useState } from "react"
 
-import { HtmlViews, MessageAttachments, PendingFiles, useAttachments } from "@/features/attachments"
+import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
 import { useHubActions } from "@/shared/api/hub"
@@ -24,9 +28,7 @@ import { useTags } from "@/shared/api/tags"
 import type { SessionUser } from "@/shared/auth/session.functions"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
-import { useOnChange } from "@/shared/hooks/use-on-change"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
-import { readDraft, saveDraft } from "@/shared/lib/drafts"
 import { parseModelName } from "@/shared/lib/parse-model-name"
 import { PICKER_ENGINES } from "@/shared/lib/picker-engines"
 import { Badge } from "@/shared/ui/badge"
@@ -254,6 +256,109 @@ function groupToolRuns(
   return out
 }
 
+/** The thread's items in event order; memoized so composer typing never rebuilds it. */
+const Timeline = memo(function Timeline({
+  userId,
+  bot,
+  threadId,
+  busy,
+  messages,
+  toolCalls,
+  turnTimes,
+  plans,
+  cards,
+  toolDetail,
+  answer,
+  stop,
+}: {
+  userId: string
+  bot: Bot
+  threadId: number
+  busy: boolean
+  messages: readonly ChatMessage[]
+  toolCalls: readonly ToolCallView[]
+  turnTimes: readonly TurnTime[]
+  plans: readonly PlanView[]
+  cards: readonly ApprovalCard[]
+  toolDetail: ToolDetailLoader
+  answer: (input: AnswerInput) => Promise<void>
+  stop: () => Promise<void>
+}) {
+  // Keys 1–4 answer the oldest open card only, so one press never answers two.
+  const firstOpenCard = cards.find((card) => card.state === "open")
+
+  const entries: TimelineEntry[] = [
+    ...messages.map((message) => ({
+      seq: message.firstSeq,
+      node:
+        message.role === "user" ? (
+          <UserMessage key={`m${message.firstSeq}`} message={message} />
+        ) : (
+          <BotMessage key={`m${message.firstSeq}`} message={message} bot={bot} />
+        ),
+    })),
+    ...toolCalls.map((call) => ({
+      seq: call.firstSeq,
+      call,
+      node: <ToolChip key={`t${call.callId}`} call={call} loadDetail={toolDetail} />,
+    })),
+    // Files a bot shared sit right under the call that made them.
+    ...toolCalls
+      .filter((call) => call.files.length > 0)
+      .map((call) => ({
+        seq: call.firstSeq + 0.1,
+        node: (
+          <MessageAttachments key={`f${call.callId}`} attachments={call.files} className="ml-10" />
+        ),
+      })),
+    // Pages a bot published show, sandboxed, right under the call too.
+    ...toolCalls
+      .filter((call) => call.view !== null)
+      .map((call) => ({
+        seq: call.firstSeq + 0.2,
+        node: (
+          <HtmlViews
+            key={`g${call.callId}`}
+            views={call.view ? [call.view] : []}
+            className="ml-10"
+          />
+        ),
+      })),
+    ...turnTimes.map((time) => ({
+      seq: time.lastSeq + 0.4,
+      node: <TurnTimer key={`w${time.turnId}`} time={time} />,
+    })),
+    ...plans.map((plan) => ({
+      seq: plan.firstSeq,
+      node: <PlanCard key={`p${plan.turnId}`} plan={plan} />,
+    })),
+    ...cards.map((card) => ({
+      seq: card.openedSeq,
+      node: (
+        <ApprovalCardView
+          key={`c${card.id}`}
+          card={card}
+          onAnswer={(input) => void answer(input)}
+          onStop={() => void stop()}
+          shortcuts={card.id === firstOpenCard?.id}
+        />
+      ),
+    })),
+    {
+      // Right after the latest browser call, so the screen sits where the browsing happens.
+      seq: (toolCalls.findLast((call) => isBrowserCall(call.name))?.firstSeq ?? Infinity) + 0.5,
+      node: (
+        <AgentScreen key="screen" userId={userId} botId={bot.id} threadId={threadId} busy={busy} />
+      ),
+    },
+  ]
+
+  return groupToolRuns(
+    entries.toSorted((a, b) => a.seq - b.seq),
+    toolDetail,
+  ).map((entry) => entry.node)
+})
+
 /** The bot's newest action, for the header: waiting, the tool it is using, writing or thinking. */
 function activityLine({
   waiting,
@@ -346,6 +451,22 @@ export function ChatPage({
   const current =
     chats.threads?.find((thread) => thread.id === threadId) ?? chats.threads?.[0] ?? null
 
+  if ((botList.isError && !bot) || (chats.error && !chats.threads)) {
+    return (
+      <main className="grid flex-1 place-content-center gap-3 p-8" role="alert">
+        <p>{errorMessage(botList.error ?? chats.error, "Could not load this chat.")}</p>
+        <Button
+          onClick={() => {
+            void botList.refetch()
+            void chats.retry()
+          }}
+        >
+          Retry
+        </Button>
+      </main>
+    )
+  }
+
   if (!bot) {
     return (
       <main className="grid flex-1 place-items-center p-8 text-sm text-muted-foreground">
@@ -402,6 +523,7 @@ function Conversation({
     toolCalls,
     reasoning,
     error,
+    retry,
     send,
     answer,
     busy,
@@ -426,31 +548,26 @@ function Conversation({
 
   const support = attachmentSupport(bot.engineId, bot.model, facts)
 
-  const files = useAttachments({ accept: support.accept })
+  const composer = useComposer({
+    userId: user.id,
+    key: `bot:${botId}:${thread.id}`,
+    send,
+    accept: support.accept,
+  })
+
+  const { files, draft, setDraft } = composer
 
   const tags = useTags({ bot })
 
   const knownTags = useMemo(() => tagMap(tags), [tags])
 
-  const draftKey = `bot:${botId}:${thread.id}`
-
-  const [draft, setDraftText] = useState(() => ask || readDraft(draftKey))
-
-  const setDraft = (text: string) => {
-    setDraftText(text)
-    saveDraft(draftKey, text)
-  }
-
   const navigate = useNavigate()
-
-  // A new `?ask=` while this chat is already open (⌘K from this page) replaces the draft too.
-  useOnChange(ask, (next) => {
-    if (next) setDraft(next)
-  })
 
   // `?ask=` filled the composer once; drop it from the URL so a reload does not fill it again.
   useEffect(() => {
     if (ask === undefined) return
+
+    if (ask) setDraft(ask)
 
     void navigate({
       to: "/bots/$botId",
@@ -458,7 +575,7 @@ function Conversation({
       search: { thread: thread.id },
       replace: true,
     })
-  }, [ask, botId, thread.id, navigate])
+  }, [ask, botId, thread.id, navigate, setDraft])
 
   // Working but not writing yet, and not waiting on the user: show the thinking bubble.
   const thinking =
@@ -473,105 +590,21 @@ function Conversation({
 
   const activity = activityLine({ waiting, messages, toolCalls })
 
-  // Keys 1–4 answer the oldest open card only, so one press never answers two.
-  const firstOpenCard = cards.find((card) => card.state === "open")
-
-  // One timeline in log order: messages, tool chips and approval cards.
-  const timeline = [
-    ...messages.map((message) => ({
-      seq: message.firstSeq,
-      node:
-        message.role === "user" ? (
-          <UserMessage key={`m${message.firstSeq}`} message={message} />
-        ) : (
-          <BotMessage key={`m${message.firstSeq}`} message={message} bot={bot} />
-        ),
-    })),
-    ...toolCalls.map((call) => ({
-      seq: call.firstSeq,
-      call,
-      node: <ToolChip key={`t${call.callId}`} call={call} loadDetail={toolDetail} />,
-    })),
-    // Files a bot shared sit right under the call that made them.
-    ...toolCalls
-      .filter((call) => call.files.length > 0)
-      .map((call) => ({
-        seq: call.firstSeq + 0.1,
-        node: (
-          <MessageAttachments key={`f${call.callId}`} attachments={call.files} className="ml-10" />
-        ),
-      })),
-    // Pages a bot published show, sandboxed, right under the call too.
-    ...toolCalls
-      .filter((call) => call.view !== null)
-      .map((call) => ({
-        seq: call.firstSeq + 0.2,
-        node: (
-          <HtmlViews
-            key={`g${call.callId}`}
-            views={call.view ? [call.view] : []}
-            className="ml-10"
-          />
-        ),
-      })),
-    ...turnTimes.map((time) => ({
-      seq: time.lastSeq + 0.4,
-      node: <TurnTimer key={`w${time.turnId}`} time={time} />,
-    })),
-    ...plans.map((plan) => ({
-      seq: plan.firstSeq,
-      node: <PlanCard key={`p${plan.turnId}`} plan={plan} />,
-    })),
-    ...cards.map((card) => ({
-      seq: card.openedSeq,
-      node: (
-        <ApprovalCardView
-          key={`c${card.id}`}
-          card={card}
-          onAnswer={(input) => void answer(input)}
-          onStop={() => void stop()}
-          shortcuts={card.id === firstOpenCard?.id}
-        />
-      ),
-    })),
-    {
-      // Right after the latest browser call, so the screen sits where the browsing happens.
-      seq: (toolCalls.findLast((call) => isBrowserCall(call.name))?.firstSeq ?? Infinity) + 0.5,
-      node: (
-        <AgentScreen key="screen" userId={user.id} botId={botId} threadId={thread.id} busy={busy} />
-      ),
-    },
-  ].toSorted((a, b) => a.seq - b.seq)
-
-  const shown = groupToolRuns(timeline, toolDetail)
-
-  const holdScroll = useKeepScrollOnPrepend(scroller, shown[0]?.seq)
+  // Older pages arrive as whole turns, so the first message moves whenever earlier ones load.
+  const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.firstSeq)
 
   function showEarlier() {
     holdScroll()
     void loadEarlier()
   }
 
-  async function submit() {
-    const text = draft.trim()
-
-    const refs = files.refs
-
-    // While a reply runs, the message queues and sends when the thread is free.
-    if (!text && refs.length === 0) return
-
-    if (files.uploading) return
-
-    setDraft("")
-    files.clear()
-
-    await send(text, refs)
+  function submit() {
+    void composer.submit()
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-
-    void submit()
+    submit()
   }
 
   return (
@@ -637,6 +670,15 @@ function Conversation({
           </Tooltip>
         </header>
 
+        {chats.error ? (
+          <div role="alert" className="px-4 text-sm text-destructive">
+            Could not refresh chats. Showing the last loaded list.
+            <Button variant="ghost" onClick={() => void chats.retry()}>
+              Retry
+            </Button>
+          </div>
+        ) : null}
+
         {messages.length === 0 ? (
           <EmptyState bot={bot} onPrompt={setDraft} />
         ) : (
@@ -661,7 +703,20 @@ function Conversation({
                     {loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
                   </Button>
                 ) : null}
-                {shown.map((item) => item.node)}
+                <Timeline
+                  userId={user.id}
+                  bot={bot}
+                  threadId={thread.id}
+                  busy={busy}
+                  messages={messages}
+                  toolCalls={toolCalls}
+                  turnTimes={turnTimes}
+                  plans={plans}
+                  cards={cards}
+                  toolDetail={toolDetail}
+                  answer={answer}
+                  stop={stop}
+                />
                 {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
               </div>
             </section>
@@ -686,8 +741,16 @@ function Conversation({
             onSubmit={onSubmit}
           >
             {error ? (
+              <div className="text-sm text-destructive" role="alert">
+                <p>{error}</p>
+                <Button variant="ghost" onClick={() => void retry()}>
+                  Refresh chat status
+                </Button>
+              </div>
+            ) : null}
+            {composer.error ? (
               <p className="text-sm text-destructive" role="alert">
-                {error}
+                {composer.error}
               </p>
             ) : null}
             <div>
@@ -707,10 +770,10 @@ function Conversation({
               <Composer
                 value={draft}
                 onChange={setDraft}
-                onSubmit={() => void submit()}
+                onSubmit={submit}
                 label={`Message ${bot.name}`}
                 placeholder={busy ? `Queue a message for ${bot.name}…` : `Message ${bot.name}…`}
-                canSend={(draft.trim().length > 0 || files.refs.length > 0) && !files.uploading}
+                canSend={composer.canSend}
                 attach={{
                   onClick: files.openPicker,
                   disabled: support.reason !== null,

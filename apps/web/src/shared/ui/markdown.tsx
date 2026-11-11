@@ -33,10 +33,8 @@ import {
   useState,
 } from "react"
 import ReactMarkdown, { type Components, type Options } from "react-markdown"
-import rehypeKatex from "rehype-katex"
 import remarkBreaks from "remark-breaks"
 import remarkGfm from "remark-gfm"
-import remarkMath from "remark-math"
 
 import { useStreamingMarkdownChildren } from "@/shared/hooks/use-streaming-markdown-children"
 import { useThrottledValue } from "@/shared/hooks/use-throttled-value"
@@ -66,20 +64,12 @@ import { MarkdownTag, type Tag, TagsContext, tagMap } from "./tag"
 type RemarkPlugins = NonNullable<Options["remarkPlugins"]>
 type RehypePlugins = NonNullable<Options["rehypePlugins"]>
 
-// Single-dollar math is on; protectLiteralMarkdownDollars keeps prices ("$5 to $10") literal
-// before parsing, and rehypeRestoreLiteralDollars puts them back after KaTeX.
-const REMARK_PLUGINS: RemarkPlugins = [
-  remarkGfm,
-  [remarkMath, { singleDollarTextMath: true }],
-  remarkGithubAlerts,
-  remarkHtmlBreaks,
-  remarkTags,
-]
+// Math is not here: withMath (shared/lib/markdown-math) adds remark-math and KaTeX, loaded only
+// for replies with a dollar sign. protectLiteralMarkdownDollars keeps prices ("$5 to $10")
+// literal before parsing, and rehypeRestoreLiteralDollars puts them back afterwards.
+const REMARK_PLUGINS: RemarkPlugins = [remarkGfm, remarkGithubAlerts, remarkHtmlBreaks, remarkTags]
 
-const REHYPE_PLUGINS: RehypePlugins = [
-  [rehypeKatex, { output: "htmlAndMathml", strict: false, throwOnError: false }],
-  rehypeRestoreLiteralDollars,
-]
+const REHYPE_PLUGINS: RehypePlugins = [rehypeRestoreLiteralDollars]
 
 // What people type is casual, not authored markdown: single newlines break, and there is no math.
 const USER_REMARK_PLUGINS: RemarkPlugins = [remarkGfm, remarkBreaks, remarkHtmlBreaks, remarkTags]
@@ -365,16 +355,70 @@ const PARSE_OPTIONS: Record<MarkdownVariant, Options> = {
   user: { remarkPlugins: USER_REMARK_PLUGINS, components: COMPONENTS },
 }
 
+/** The math-enabled assistant options once loaded; `null` until then or after a failed load. */
+let mathOptions: Options | null = null
+
+let mathLoad: Promise<Options | null> | null = null
+
+/** Loads KaTeX once; a failed load is forgotten so a later reply can try again. */
+function loadMathOptions(): Promise<Options | null> {
+  mathLoad ??= import("@/shared/lib/markdown-math").then(
+    (module) => {
+      mathOptions = module.withMath(PARSE_OPTIONS.assistant)
+
+      return mathOptions
+    },
+    () => {
+      mathLoad = null
+
+      return null
+    },
+  )
+
+  return mathLoad
+}
+
+/**
+ * Assistant parse options for text that may hold math: plain markdown until KaTeX has loaded
+ * (or if it cannot), then the math options. Once a message asks for math it keeps them, so a
+ * streaming reply never flips back and forth as dollar signs come and go.
+ */
+function useAssistantOptions(text: string): Options {
+  const [wantsMath, setWantsMath] = useState(() => text.includes("$"))
+
+  const [loaded, setLoaded] = useState(mathOptions)
+
+  if (!wantsMath && text.includes("$")) setWantsMath(true)
+
+  useEffect(() => {
+    if (!wantsMath || loaded) return undefined
+
+    const controller = new AbortController()
+
+    async function upgrade() {
+      const options = await loadMathOptions()
+
+      if (options && !controller.signal.aborted) setLoaded(options)
+    }
+
+    void upgrade()
+
+    return () => controller.abort()
+  }, [wantsMath, loaded])
+
+  return wantsMath && loaded ? loaded : PARSE_OPTIONS.assistant
+}
+
 const ParsedMarkdown = memo(function ParsedMarkdown({
   text,
   streaming,
-  variant,
+  options,
 }: {
   text: string
   streaming: boolean
-  variant: MarkdownVariant
+  options: Options
 }) {
-  const children = useStreamingMarkdownChildren(text, streaming, PARSE_OPTIONS[variant], parseBlock)
+  const children = useStreamingMarkdownChildren(text, streaming, options, parseBlock)
 
   return <>{children}</>
 })
@@ -413,6 +457,17 @@ export function Markdown({
 
   const rendered = streaming ? deferred : repaired
 
+  const assistant = useAssistantOptions(variant === "assistant" ? rendered : "")
+
+  // One component for every option set, so upgrading to math re-parses without a remount.
+  const body = (
+    <ParsedMarkdown
+      text={rendered}
+      streaming={streaming}
+      options={variant === "assistant" ? assistant : PARSE_OPTIONS.user}
+    />
+  )
+
   return (
     <div
       className={cn(
@@ -422,14 +477,10 @@ export function Markdown({
     >
       {known ? (
         <TagsContext value={known}>
-          <StreamingContext value={streaming}>
-            <ParsedMarkdown text={rendered} streaming={streaming} variant={variant} />
-          </StreamingContext>
+          <StreamingContext value={streaming}>{body}</StreamingContext>
         </TagsContext>
       ) : (
-        <StreamingContext value={streaming}>
-          <ParsedMarkdown text={rendered} streaming={streaming} variant={variant} />
-        </StreamingContext>
+        <StreamingContext value={streaming}>{body}</StreamingContext>
       )}
     </div>
   )

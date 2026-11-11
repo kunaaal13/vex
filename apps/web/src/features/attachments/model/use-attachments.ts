@@ -52,7 +52,7 @@ export interface Attachments {
   remove: (key: string) => void
   retry: (key: string) => void
   /** Empties the composer's files after a send (uploads stay stored on the server). */
-  clear: () => void
+  clear: (keys?: readonly string[]) => void
   /** Opens the hidden file input (`inputProps`): wire it to a paperclip button. */
   openPicker: () => void
   /** Spread on a hidden `<input>` rendered once near the composer. */
@@ -281,16 +281,24 @@ export function useAttachments({
     [items, patch, start],
   )
 
-  const clear = useCallback(() => {
-    for (const item of items) forget(item)
+  const latest = useLatest(items)
 
-    count.current = 0
-    setItems([])
-    setError(null)
-  }, [items, forget])
+  const clear = useCallback(
+    (keys?: readonly string[]) => {
+      const removed = latest.current.filter((item) => !keys || keys.includes(item.key))
+
+      const remaining = latest.current.filter((item) => !removed.includes(item))
+
+      for (const item of removed) forget(item)
+
+      count.current = remaining.length
+      setItems(remaining)
+      setError(null)
+    },
+    [latest, forget],
+  )
 
   // Leaving the page stops uploads and frees the previews.
-  const latest = useLatest(items)
 
   useEffect(
     () => () => {

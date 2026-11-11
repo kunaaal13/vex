@@ -6,6 +6,7 @@ import {
   RoutineSchedule,
   RoutineWatch,
 } from "@kriyabot/protocol/routines"
+import { BLOCKED_OUTPUT } from "@kriyabot/rules/decide"
 
 /** A BotAgent's routines in its SQLite. */
 
@@ -86,6 +87,31 @@ export function routineRuns(storage: DurableObjectStorage, routineId: number): R
     )
     .toArray()
     .map((row) => RoutineRun.parse(row))
+}
+
+/**
+ * Whether one turn ended in an error and whether any of its tool calls was blocked by the bot's
+ * rules. Keyed by the run's own turn id, so a user message or a retry in the same chat never
+ * stands in for it.
+ */
+export function runTurnFacts(
+  storage: DurableObjectStorage,
+  turnId: number,
+): { failed: boolean; blocked: boolean } {
+  const row = storage.sql
+    .exec<{ failed: number; blocked: number }>(
+      `SELECT
+        EXISTS (SELECT 1 FROM turns WHERE id = ? AND outcome = 'error') AS failed,
+        EXISTS (SELECT 1 FROM events WHERE turn_id = ? AND type = 'tool_end'
+          AND json_extract(payload, '$.ok') = 0
+          AND json_extract(payload, '$.output') = ?) AS blocked`,
+      turnId,
+      turnId,
+      BLOCKED_OUTPUT,
+    )
+    .one()
+
+  return { failed: row.failed === 1, blocked: row.blocked === 1 }
 }
 
 /** Counts a failed run (or resets the count on success); returns the new count. */

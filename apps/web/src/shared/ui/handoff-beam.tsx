@@ -382,32 +382,12 @@ export function HandoffBeam({
 
   const labels = { ...DEFAULT_LABELS, ...phaseLabels }
 
-  // Everything the loop reads, written after render so the render stays pure.
-  useEffect(() => {
-    latest.current = {
-      phase,
-      level,
-      analyser,
-      reduce,
-      palette: resolvePalette(resolvedTone),
-      intensity,
-      center: gatherOffset,
-      heldLevel,
-      attack,
-      release,
-      threshold,
-      sensitivity,
-      cssW: size.width,
-      cssH: reachEff,
-    }
-  })
-
-  const frame = (dtIn: number) => {
+  const frame = (dtIn: number): boolean => {
     const L = latest.current
 
     const canvas = canvasRef.current
 
-    if (!L || !canvas || L.cssW <= 0 || L.cssH <= 0) return
+    if (!L || !canvas || L.cssW <= 0 || L.cssH <= 0) return false
 
     engineRef.current ??= createEngine(L.phase)
 
@@ -417,6 +397,13 @@ export function HandoffBeam({
 
     e.clock += dt
     e.fade = L.reduce ? L.intensity : e.fade + (L.intensity - e.fade) * (1 - Math.exp(-dtIn / 0.25))
+
+    if (L.intensity === 0 && e.fade < 0.001) {
+      e.fade = 0
+      canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height)
+
+      return false
+    }
 
     const t = L.reduce ? STATIC_CLOCK : e.clock
 
@@ -535,7 +522,7 @@ export function HandoffBeam({
 
     const rctx = ramp?.getContext("2d")
 
-    if (!ramp || !data || !rctx) return
+    if (!ramp || !data || !rctx) return false
 
     const C = e.colors
 
@@ -592,7 +579,7 @@ export function HandoffBeam({
 
     const ctx = canvas.getContext("2d")
 
-    if (!ctx) return
+    if (!ctx) return false
 
     ctx.setTransform(bw / L.cssW, 0, 0, bh / L.cssH, 0, 0)
     ctx.globalCompositeOperation = "source-over"
@@ -644,9 +631,33 @@ export function HandoffBeam({
     ctx.imageSmoothingEnabled = true
     ctx.drawImage(ramp, x0, 0, spanPx, L.cssH)
     ctx.globalCompositeOperation = "source-over"
+
+    return !L.reduce
   }
 
-  useVisibleLoop(rootRef, frame, { fpsCap: reduce ? 10 : 0 })
+  const wake = useVisibleLoop(rootRef, frame, { fpsCap: reduce ? 10 : 0 })
+
+  // Everything the loop reads, written after render so the render stays pure; a sleeping loop
+  // (faded out, or a static reduced-motion frame) then wakes to draw the new inputs.
+  useEffect(() => {
+    latest.current = {
+      phase,
+      level,
+      analyser,
+      reduce,
+      palette: resolvePalette(resolvedTone),
+      intensity,
+      center: gatherOffset,
+      heldLevel,
+      attack,
+      release,
+      threshold,
+      sensitivity,
+      cssW: size.width,
+      cssH: reachEff,
+    }
+    wake()
+  })
 
   return (
     <div

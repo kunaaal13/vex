@@ -9,6 +9,12 @@ export const DEFAULT_MODES: Readonly<Record<ToolEffect, RuleMode>> = {
   destructive: "ask",
 }
 
+/**
+ * The tool output a blocked call returns, so the model and anything reading the event log can tell
+ * a block from an ordinary failure.
+ */
+export const BLOCKED_OUTPUT = "Blocked by this bot's rules"
+
 export interface DecideContext {
   /** Routines, check-ins, email and webhooks: nobody is watching to answer a card. */
   background: boolean

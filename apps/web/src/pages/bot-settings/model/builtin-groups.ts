@@ -1,0 +1,85 @@
+import {
+  BookOpen,
+  Bot,
+  Brain,
+  CalendarClock,
+  Download,
+  FileDown,
+  Globe,
+  ListChecks,
+  ListTodo,
+  type LucideIcon,
+  PanelsTopLeft,
+  UserRound,
+} from "lucide-react"
+
+/** One rule row on the Tools page: every built-in tool with this rule key shares it. */
+export interface BuiltinGroup {
+  actionClass: string
+  name: string
+  detail: string
+  icon: LucideIcon
+}
+
+/**
+ * Built-in tool groups, by the rule key their tools share. `builtin-groups.test.ts` checks this
+ * against the tool catalogs, so a new action class cannot ship without a row the user can change.
+ */
+export const BUILTIN_GROUPS: readonly BuiltinGroup[] = [
+  {
+    actionClass: "browser",
+    name: "Browser",
+    detail: "Open, read and screenshot pages; click and type",
+    icon: Globe,
+  },
+  { actionClass: "web", name: "Web fetch", detail: "Read public pages and APIs", icon: Download },
+  {
+    actionClass: "memory",
+    name: "Memory",
+    detail: "This bot's notes (MEMORY.md and files)",
+    icon: Brain,
+  },
+  {
+    actionClass: "user-memory",
+    name: "Notes about you",
+    detail: "Rewrite USER.md, which all your bots read",
+    icon: UserRound,
+  },
+  { actionClass: "skills", name: "Skills", detail: "Read and save skills", icon: BookOpen },
+  {
+    actionClass: "files",
+    name: "Files",
+    detail: "Share files you can download from the chat",
+    icon: FileDown,
+  },
+  {
+    actionClass: "views",
+    name: "Views",
+    detail: "Show charts, tables and small dashboards in the chat",
+    icon: PanelsTopLeft,
+  },
+  {
+    actionClass: "bots",
+    name: "Other bots",
+    detail: "Ask your other bots and use their answers",
+    icon: Bot,
+  },
+  {
+    actionClass: "routines",
+    name: "Routine proposals",
+    detail: "Set up routines it suggests",
+    icon: CalendarClock,
+  },
+  {
+    actionClass: "commitments",
+    name: "Commitments",
+    detail: "List what it owes you and start tracking new commitments",
+    icon: ListChecks,
+  },
+  {
+    actionClass: "commitment-progress",
+    name: "Commitment progress",
+    detail: "Record progress and evidence on its own commitments",
+    icon: ListTodo,
+  },
+]

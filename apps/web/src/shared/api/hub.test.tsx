@@ -1,0 +1,249 @@
+import "../../../tests/browser"
+import { afterEach, expect, mock, test } from "bun:test"
+
+import { errorMessage } from "@kriyabot/shared/errors"
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query"
+import { act, cleanup, render } from "@testing-library/react"
+import { type ReactNode, StrictMode } from "react"
+
+import { hubKeys } from "./hub-keys"
+
+interface TransportOptions {
+  name: string
+  onOpen: () => void
+  onMessage: (event: MessageEvent) => void
+}
+
+interface PendingCall {
+  method: string
+  resolve: (value: unknown) => void
+}
+
+/** Fake UserHub socket: records calls, lets each test open it and answer calls. */
+const socket = {
+  options: null as TransportOptions | null,
+  calls: [] as PendingCall[],
+  open() {
+    act(() => socket.options?.onOpen())
+  },
+  async reply(method: string, value: unknown) {
+    const call = socket.calls.find((entry) => entry.method === method)
+
+    if (!call) throw new Error(`No pending ${method} call`)
+
+    await act(async () => call.resolve(value))
+  },
+}
+
+const transport = {
+  ready: Promise.resolve(),
+  call: (method: string) =>
+    new Promise((resolve) => {
+      socket.calls.push({ method, resolve })
+    }),
+}
+
+void mock.module("agents/react", () => ({
+  useAgent: (options: TransportOptions) => {
+    socket.options = options
+
+    return transport
+  },
+}))
+
+const { HubProvider, useHubActions } = await import("./hub")
+
+type Hub = ReturnType<typeof useHubActions>
+
+const clients: QueryClient[] = []
+
+afterEach(() => {
+  cleanup()
+  socket.options = null
+  socket.calls = []
+
+  for (const client of clients.splice(0)) client.clear()
+})
+
+function newClient() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
+  })
+
+  clients.push(client)
+
+  return client
+}
+
+function mount(client: QueryClient, userId: string, wrap = (node: ReactNode) => node) {
+  const hub: { current: Hub | null } = { current: null }
+
+  function Probe() {
+    hub.current = useHubActions()
+
+    return null
+  }
+
+  const tree = (id: string) =>
+    wrap(
+      <QueryClientProvider client={client}>
+        <HubProvider userId={id}>
+          <Probe />
+        </HubProvider>
+      </QueryClientProvider>,
+    )
+
+  const view = render(tree(userId))
+
+  return { hub, rerender: (id: string) => view.rerender(tree(id)), unmount: view.unmount }
+}
+
+/** Seeds a cached snapshot with an active observer whose refetch never settles. */
+function observe(client: QueryClient, queryKey: readonly unknown[], data: unknown, age = 0) {
+  client.setQueryData(queryKey, data, { updatedAt: Date.now() - age })
+
+  const observer = new QueryObserver(client, {
+    queryKey,
+    queryFn: () => new Promise<never>(() => {}),
+  })
+
+  return observer.subscribe(() => {})
+}
+
+const nextTick = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+
+test("a command resolves after its write and invalidates only its resources", async () => {
+  const client = newClient()
+
+  const bots = hubKeys.resource("alice", "bots")
+
+  const skills = hubKeys.resource("alice", "skills")
+
+  const stop = [observe(client, bots, []), observe(client, skills, [])]
+
+  const { hub } = mount(client, "alice")
+
+  const update = hub.current?.actions.updateBot({ botId: 1, name: "Ada" })
+
+  await act(async () => {})
+  await socket.reply("updateBot", null)
+
+  // The bots refetch never settles; the command still resolves.
+  expect(await update).toBeNull()
+  expect(client.getQueryState(bots)?.isInvalidated).toBe(true)
+  expect(client.getQueryState(skills)?.isInvalidated).toBe(false)
+
+  for (const unsubscribe of stop) unsubscribe()
+})
+
+test("deleteBot leaves caches alone until forgetBot drops the bot and refreshes the roster", async () => {
+  const client = newClient()
+
+  const bots = hubKeys.resource("alice", "bots")
+
+  const routines = ["account", "alice", "bot", 7, "routines"]
+
+  client.setQueryData(bots, [{ id: 7 }])
+  client.setQueryData(routines, [])
+
+  const { hub } = mount(client, "alice")
+
+  const removal = hub.current?.actions.deleteBot(7)
+
+  await act(async () => {})
+  await socket.reply("deleteBot", null)
+  await removal
+
+  expect(client.getQueryState(bots)?.isInvalidated).toBe(false)
+
+  await act(async () => hub.current?.forgetBot(7))
+
+  expect(client.getQueryData(routines)).toBeUndefined()
+  expect(client.getQueryState(bots)?.isInvalidated).toBe(true)
+})
+
+test("the first open trusts fresh loader data; a reconnect re-reads all but static catalogs", async () => {
+  const client = newClient()
+
+  const bots = hubKeys.resource("alice", "bots")
+
+  const rooms = hubKeys.resource("alice", "rooms")
+
+  const models = [...hubKeys.resource("alice", "models"), "openai"]
+
+  const stop = [
+    observe(client, bots, []),
+    observe(client, rooms, [], 60_000),
+    observe(client, models, [], 60_000),
+  ]
+
+  mount(client, "alice")
+  socket.open()
+
+  expect(client.getQueryState(bots)?.isInvalidated).toBe(false)
+  expect(client.getQueryState(rooms)?.isInvalidated).toBe(true)
+  expect(client.getQueryState(models)?.isInvalidated).toBe(false)
+
+  socket.open()
+
+  expect(client.getQueryState(bots)?.isInvalidated).toBe(true)
+  expect(client.getQueryState(models)?.isInvalidated).toBe(false)
+
+  for (const unsubscribe of stop) unsubscribe()
+})
+
+test("after unmount, commands are refused and frames are ignored", async () => {
+  const client = newClient()
+
+  const inbox = hubKeys.resource("alice", "inbox")
+
+  const { hub, unmount } = mount(client, "alice")
+
+  const options = socket.options
+
+  const actions = hub.current?.actions
+
+  unmount()
+  client.setQueryData(inbox, ["kept"])
+  options?.onMessage(
+    new MessageEvent("message", { data: JSON.stringify({ type: "inbox", items: [] }) }),
+  )
+
+  expect(client.getQueryData(inbox)).toEqual(["kept"])
+  const refusal = await actions?.updateBot({ botId: 1, name: "Ada" }).then(
+    () => "sent",
+    (error: unknown) => errorMessage(error, "refused"),
+  )
+
+  expect(refusal).toContain("Sign in again")
+})
+
+test("switching accounts discards the previous account's cache only", async () => {
+  const client = newClient()
+
+  const alice = hubKeys.resource("alice", "skills")
+
+  const bob = hubKeys.resource("bob", "skills")
+
+  const { rerender } = mount(client, "alice")
+
+  client.setQueryData(alice, ["private"])
+  client.setQueryData(bob, ["bob"])
+  rerender("bob")
+  await nextTick()
+
+  expect(client.getQueryData(alice)).toBeUndefined()
+  expect(client.getQueryData(bob)).toEqual(["bob"])
+})
+
+test("StrictMode's effect replay keeps the cache a loader filled", async () => {
+  const client = newClient()
+
+  const skills = hubKeys.resource("alice", "skills")
+
+  client.setQueryData(skills, ["loaded"])
+  mount(client, "alice", (node) => <StrictMode>{node}</StrictMode>)
+  await nextTick()
+
+  expect(client.getQueryData(skills)).toEqual(["loaded"])
+})

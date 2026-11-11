@@ -1,3 +1,4 @@
+import { CommitmentIdInput } from "@kriyabot/protocol/commitments"
 import { createServerFn } from "@tanstack/react-start"
 
 import { AccountInput } from "./account-input"
@@ -7,3 +8,8 @@ import { accountHub } from "./account.server"
 export const readCommitments = createServerFn({ method: "GET" })
   .validator(AccountInput)
   .handler(async ({ data }) => (await accountHub(data.userId)).listCommitments())
+
+/** Reads one commitment's revision history. */
+export const readCommitmentHistory = createServerFn({ method: "GET" })
+  .validator(AccountInput.extend(CommitmentIdInput.shape))
+  .handler(async ({ data }) => (await accountHub(data.userId)).commitmentHistory({ id: data.id }))

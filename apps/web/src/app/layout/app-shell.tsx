@@ -129,7 +129,7 @@ function SidebarBrand() {
 export function AppShell({ user }: { user: SessionUser }) {
   const navigate = useNavigate()
 
-  const { actions } = useHubActions()
+  const { actions, forgetBot } = useHubActions()
 
   const alert = useAlert()
 
@@ -141,7 +141,11 @@ export function AppShell({ user }: { user: SessionUser }) {
 
   const deleteBot = useActionMutation({
     mutationFn: actions.deleteBot,
-    onSuccess: () => navigate({ to: "/" }),
+    // Leave the bot's pages before its caches go, so they never render "not found".
+    onSuccess: async (_, botId) => {
+      await navigate({ to: "/" })
+      void forgetBot(botId)
+    },
     loadingMessage: "Deleting bot…",
     successMessage: "Bot deleted",
     errorMessage: "Could not delete bot",

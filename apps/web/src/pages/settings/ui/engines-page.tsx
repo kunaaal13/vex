@@ -8,7 +8,8 @@ import { type FormEvent, useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
-import { useInterval } from "@/shared/hooks/use-interval"
+import { useAbortable } from "@/shared/hooks/use-abortable"
+import { useAsyncPoll } from "@/shared/hooks/use-async-poll"
 import { formText } from "@/shared/lib/form-data"
 import { EngineLogo, LogoTile } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
@@ -87,11 +88,20 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
 
   const waiting = login.kind === "waiting"
 
+  /** Each sign-in step retires the previous one, so an older response cannot overwrite it. */
+  const attempts = useAbortable()
+
   // While the user signs in, ask the hub every few seconds how it stands. For a device code this
   // is how success shows up; for a pasted code it only catches expiry.
-  async function poll() {
+  async function poll(polling: AbortSignal) {
+    const attempt = attempts.signal()
+
+    const stale = () => polling.aborted || attempt.aborted
+
     try {
       const result = await actions.engineLoginStatus(engine.engineId)
+
+      if (stale()) return
 
       if (result.state === "done") setLogin({ kind: "done" })
       else if (result.state === "failed") setLogin({ kind: "failed", text: result.error })
@@ -99,27 +109,36 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
         setLogin({ kind: "failed", text: "The sign-in stopped; start again" })
       }
     } catch (cause) {
-      setLogin({ kind: "failed", text: errorMessage(cause, "Sign-in failed") })
+      if (!stale()) setLogin({ kind: "failed", text: errorMessage(cause, "Sign-in failed") })
     }
   }
 
-  useInterval(() => void poll(), waiting ? POLL_MS : null)
+  useAsyncPoll(poll, waiting ? POLL_MS : null)
 
   async function onSignIn() {
+    const attempt = attempts.restart()
+
     setLogin({ kind: "starting" })
 
     try {
-      setLogin({ kind: "waiting", prompt: await actions.startEngineLogin(engine.engineId) })
+      const prompt = await actions.startEngineLogin(engine.engineId)
+
+      if (!attempt.aborted) setLogin({ kind: "waiting", prompt })
     } catch (cause) {
-      setLogin({ kind: "failed", text: errorMessage(cause, "Sign-in failed") })
+      if (!attempt.aborted)
+        setLogin({ kind: "failed", text: errorMessage(cause, "Sign-in failed") })
     }
   }
 
   async function onSubmitCode(prompt: LoginPrompt, code: string) {
+    const attempt = attempts.restart()
+
     setLogin({ kind: "submitting", prompt })
 
     try {
       const result = await actions.submitEngineLogin(engine.engineId, code)
+
+      if (attempt.aborted) return
 
       setLogin(
         result.state === "done"
@@ -130,7 +149,8 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
             },
       )
     } catch (cause) {
-      setLogin({ kind: "failed", text: errorMessage(cause, "Sign-in failed") })
+      if (!attempt.aborted)
+        setLogin({ kind: "failed", text: errorMessage(cause, "Sign-in failed") })
     }
   }
 

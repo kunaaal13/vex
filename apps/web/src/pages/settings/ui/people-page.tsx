@@ -3,7 +3,7 @@ import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
 
 import { useHubActions } from "@/shared/api/hub"
-import { hubKeys } from "@/shared/api/hub-keys"
+import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 import {
@@ -111,10 +111,7 @@ function PersonRow({
 export function PeoplePage({ userId }: { userId: string }) {
   const { actions } = useHubActions()
 
-  const list = useQuery({
-    queryKey: hubKeys.resource(userId, "people"),
-    queryFn: actions.listPeople,
-  })
+  const list = useQuery(hubQueries.people(userId))
 
   const update = useActionMutation({
     mutationFn: actions.setPersonLimit,

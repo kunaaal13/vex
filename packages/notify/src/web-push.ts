@@ -1,6 +1,6 @@
 import { buildPushPayload, type PushSubscription } from "@block65/webcrypto-web-push"
 
-import { NOTICE_TTL, type PushNotice } from "./push-messages"
+import { NOTICE_TTL, NOTICE_URGENCY, type PushNotice } from "./push-messages"
 
 /** The server's VAPID identity (RFC 8292). Keys are base64url, from `.dev.vars` / Worker secrets. */
 export interface Vapid {
@@ -36,7 +36,7 @@ export async function sendPush(
       data: JSON.stringify(notice),
       options: {
         ttl: NOTICE_TTL[notice.kind],
-        urgency: notice.kind === "update" ? "normal" : "high",
+        urgency: NOTICE_URGENCY[notice.kind],
       },
     },
     target,
