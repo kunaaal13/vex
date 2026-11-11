@@ -182,6 +182,8 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   `CREATE TABLE reported (key TEXT PRIMARY KEY, summary TEXT NOT NULL, at INTEGER NOT NULL)`,
   // When a background reply pushed a notification, for the daily noise cap (routines/run-rules).
   `CREATE TABLE background_pushes (at INTEGER NOT NULL)`,
+  // A routine's run that was due while the bot was asleep: 'skip' it or 'run' it once on waking.
+  `ALTER TABLE routines ADD COLUMN missed TEXT NOT NULL DEFAULT 'skip'`,
 ]
 
 export const ThreadRow = z.object({
@@ -285,6 +287,7 @@ export const RoutineRow = z.object({
   stop_when: z.string().nullable().default(null),
   failures: z.int().default(0),
   paused_reason: z.string().nullable().default(null),
+  missed: z.enum(["skip", "run"]).default("skip"),
 })
 
 export type RoutineRow = z.infer<typeof RoutineRow>

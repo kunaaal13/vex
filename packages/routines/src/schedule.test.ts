@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { describeSchedule, upcomingRuns } from "./schedule"
+import { describeSchedule, nextRunAt, upcomingRuns } from "./schedule"
 
 const at = (iso: string) => Date.parse(iso)
 
@@ -67,5 +67,43 @@ describe("describeSchedule", () => {
     expect(describeSchedule({ kind: "minutes", minutes: 15 })).toBe("Every 15 minutes")
     expect(describeSchedule({ kind: "every", hours: 1 })).toBe("Every hour")
     expect(describeSchedule({ kind: "weekly", day: 1, time: "08:00" })).toBe("Mondays at 08:00")
+  })
+})
+
+describe("monthly and one-off schedules", () => {
+  const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString())
+
+  test("monthly runs on its day, or a short month's last day", () => {
+    const schedule = { kind: "monthly", day: 31, time: "09:00" } as const
+
+    expect(iso(nextRunAt(schedule, "UTC", Date.UTC(2026, 0, 31, 10)))).toBe(
+      "2026-02-28T09:00:00.000Z",
+    )
+    expect(iso(nextRunAt(schedule, "UTC", Date.UTC(2026, 11, 31, 10)))).toBe(
+      "2027-01-31T09:00:00.000Z",
+    )
+    expect(
+      iso(
+        nextRunAt({ kind: "monthly", day: 5, time: "09:30" }, "Asia/Kolkata", Date.UTC(2026, 3, 1)),
+      ),
+    ).toBe("2026-04-05T04:00:00.000Z")
+  })
+
+  test("once runs at its moment and never again", () => {
+    const schedule = { kind: "once", date: "2026-12-01", time: "09:00" } as const
+    const at = Date.UTC(2026, 11, 1, 9)
+
+    expect(nextRunAt(schedule, "UTC", at - 1)).toBe(at)
+    expect(nextRunAt(schedule, "UTC", at)).toBeNull()
+    expect(upcomingRuns(schedule, null, "UTC", at - 1)).toEqual([at])
+  })
+
+  test("they describe themselves", () => {
+    expect(describeSchedule({ kind: "monthly", day: 22, time: "08:00" })).toBe(
+      "Monthly on the 22nd at 08:00",
+    )
+    expect(describeSchedule({ kind: "once", date: "2026-12-01", time: "09:00" })).toBe(
+      "Once, on 2026-12-01 at 09:00",
+    )
   })
 })

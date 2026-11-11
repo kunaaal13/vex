@@ -15,7 +15,20 @@ export const RoutineSchedule = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("every"), hours: z.int().min(1).max(24) }),
   /** Mostly for watches: check often, run the bot only on a change. */
   z.object({ kind: z.literal("minutes"), minutes: z.int().min(5).max(55) }),
+  /** `day` 1–31; a month without that day runs on its last day. */
+  z.object({ kind: z.literal("monthly"), day: z.int().min(1).max(31), time: TimeOfDay }),
+  /** One run on `date` (YYYY-MM-DD); the routine pauses itself afterwards. */
+  z.object({
+    kind: z.literal("once"),
+    date: z.iso.date(),
+    time: TimeOfDay,
+  }),
 ])
+
+/** A run that was due while the bot was asleep or down: skip it, or run it once on waking. */
+export const MissedRunPolicy = z.enum(["skip", "run"])
+
+export type MissedRunPolicy = z.infer<typeof MissedRunPolicy>
 
 export type RoutineSchedule = z.infer<typeof RoutineSchedule>
 
@@ -81,6 +94,7 @@ export const Routine = z.object({
   stopWhen: z.string().nullable(),
   /** Why the routine paused itself (finished, or failed too often); null when the user paused it. */
   pausedReason: z.string().nullable(),
+  missed: MissedRunPolicy,
   /** The newest runs first. */
   runs: z.array(RoutineRun),
 })
@@ -99,6 +113,8 @@ export const SaveRoutineInput = z.object({
   quietHours: QuietHours.nullable().optional(),
   checkIn: z.boolean().optional(),
   stopWhen: z.string().trim().max(500).nullable().optional(),
+  /** Absent: skip missed runs. */
+  missed: MissedRunPolicy.optional(),
 })
 
 export type SaveRoutineInput = z.infer<typeof SaveRoutineInput>

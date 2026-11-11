@@ -1,6 +1,6 @@
 import { SaveRoutineInput } from "@kriyabot/protocol/routines"
 import { cn } from "cn"
-import { Loader2, MessageCircleQuestion } from "lucide-react"
+import { History, Loader2, MessageCircleQuestion } from "lucide-react"
 
 import { RoutinePreview } from "@/entities/routine"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -128,6 +128,21 @@ export function RoutineForm({
                 >
                   <MessageCircleQuestion aria-hidden="true" />
                   {field.state.value ? "Check-in: speaks only if useful" : "Check-in"}
+                </Button>
+              )}
+            </form.Field>
+            <form.Field name="missed">
+              {(field) => (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-pressed={field.state.value === "run"}
+                  title="A run due while the bot was asleep or down: skip it, or run it once when the bot is back"
+                  className={cn(PILL, field.state.value === "run" && "bg-accent text-foreground")}
+                  onClick={() => field.handleChange(field.state.value === "run" ? "skip" : "run")}
+                >
+                  <History aria-hidden="true" />
+                  {field.state.value === "run" ? "Missed runs: run late" : "Missed runs: skip"}
                 </Button>
               )}
             </form.Field>

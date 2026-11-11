@@ -10,6 +10,9 @@ export const MAX_FAILURES = 3
 /** A run this late (the object was asleep or down) is skipped, not fired in a burst. */
 export const MISFIRE_GRACE_MS = 30 * 60_000
 
+/** Why a one-off routine paused itself after its run. */
+export const ONCE_DONE = "Ran its one scheduled time. Edit it to a new date to run it again."
+
 /** The line a bot ends its reply with when the routine's stop condition is met. */
 export const STOP_MARKER = "ROUTINE_DONE"
 

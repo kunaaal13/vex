@@ -78,11 +78,57 @@ export function isTimezone(timezone: string): boolean {
   }
 }
 
-/** The first run strictly after `after` (epoch ms). */
-export function nextRunAt(schedule: RoutineSchedule, timezone: string, after: number): number {
+/** Days in a month (1–12) of a year. */
+function daysIn(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate()
+}
+
+/** The first monthly run after `after`: this month's day if still ahead, else next month's. */
+function nextMonthly(
+  schedule: { day: number; time: string },
+  timezone: string,
+  after: number,
+): number {
+  const [hour = 0, minute = 0] = schedule.time.split(":").map(Number)
+  const now = zoned(after, timezone)
+
+  for (let step = 0; step <= 1; step++) {
+    const month = ((now.month - 1 + step) % 12) + 1
+    const year = now.year + Math.floor((now.month - 1 + step) / 12)
+    const day = Math.min(schedule.day, daysIn(year, month))
+    const at = fromZoned({ year, month, day, hour, minute }, timezone)
+
+    if (at > after) return at
+  }
+
+  throw new Error("No monthly run found")
+}
+
+/** The one run of a `once` schedule, on `timezone`'s clock. */
+export function onceAt(schedule: { date: string; time: string }, timezone: string): number {
+  const [year = 0, month = 1, day = 1] = schedule.date.split("-").map(Number)
+  const [hour = 0, minute = 0] = schedule.time.split(":").map(Number)
+
+  return fromZoned({ year, month, day, hour, minute }, timezone)
+}
+
+/** The first run strictly after `after` (epoch ms), or null when there is none (a `once` passed). */
+export function nextRunAt(
+  schedule: RoutineSchedule,
+  timezone: string,
+  after: number,
+): number | null {
   if (schedule.kind === "every") return after + schedule.hours * HOUR_MS
 
   if (schedule.kind === "minutes") return after + schedule.minutes * 60_000
+
+  if (schedule.kind === "monthly") return nextMonthly(schedule, timezone, after)
+
+  if (schedule.kind === "once") {
+    const at = onceAt(schedule, timezone)
+
+    return at > after ? at : null
+  }
 
   const [hour = 0, minute = 0] = schedule.time.split(":").map(Number)
 
@@ -103,6 +149,14 @@ export function nextRunAt(schedule: RoutineSchedule, timezone: string, after: nu
   throw new Error("No run found in the next eight days")
 }
 
+/** 1st, 2nd, 3rd, 4th … 21st, 31st. */
+function ordinal(day: number): string {
+  const teen = day % 100 >= 11 && day % 100 <= 13
+  const suffix = teen ? "th" : (["th", "st", "nd", "rd"][day % 10] ?? "th")
+
+  return `${day}${suffix}`
+}
+
 /** "Every day at 09:00", "Weekdays at 18:30", "Mondays at 08:00", "Every 4 hours". */
 export function describeSchedule(schedule: RoutineSchedule): string {
   switch (schedule.kind) {
@@ -120,6 +174,14 @@ export function describeSchedule(schedule: RoutineSchedule): string {
 
     case "every": {
       return schedule.hours === 1 ? "Every hour" : `Every ${schedule.hours} hours`
+    }
+
+    case "monthly": {
+      return `Monthly on the ${ordinal(schedule.day)} at ${schedule.time}`
+    }
+
+    case "once": {
+      return `Once, on ${schedule.date} at ${schedule.time}`
     }
   }
 
@@ -146,7 +208,7 @@ export function isQuiet(at: number, quiet: QuietHours, timezone: string): boolea
 export function afterQuiet(at: number, quiet: QuietHours | null, timezone: string): number {
   if (!quiet || !isQuiet(at, quiet, timezone)) return at
 
-  return nextRunAt({ kind: "daily", time: quiet.end }, timezone, at)
+  return nextRunAt({ kind: "daily", time: quiet.end }, timezone, at) ?? at
 }
 
 /** The next three scheduled runs, using the same timezone and quiet-hour rules as execution. */
@@ -163,22 +225,28 @@ export function upcomingRuns(
   let cursor = after
 
   for (let index = 0; index < 3; index++) {
-    cursor =
+    const next =
       index === 0 && nextAt !== null && nextAt > after
         ? nextAt
         : nextRunOutsideQuiet(schedule, quiet, timezone, cursor)
+
+    if (next === null) break
+
+    cursor = next
     runs.push(cursor)
   }
 
   return runs
 }
 
-/** The next run after `after`, moved past quiet hours. */
+/** The next run after `after`, moved past quiet hours; null when there is none. */
 export function nextRunOutsideQuiet(
   schedule: RoutineSchedule,
   quiet: QuietHours | null,
   timezone: string,
   after: number,
-): number {
-  return afterQuiet(nextRunAt(schedule, timezone, after), quiet, timezone)
+): number | null {
+  const next = nextRunAt(schedule, timezone, after)
+
+  return next === null ? null : afterQuiet(next, quiet, timezone)
 }

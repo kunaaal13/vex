@@ -1,4 +1,5 @@
 import type {
+  MissedRunPolicy,
   QuietHours,
   Routine,
   RoutineSchedule,
@@ -45,6 +46,8 @@ export interface RoutineDraft {
   stopWhen: string
   timezone: string
   watch: WatchDraft
+  /** A run due while the bot was asleep: skipped, or run once on waking. */
+  missed: MissedRunPolicy
 }
 
 /** A fresh dialog per routine (or per new-routine kind), so its form starts from the right values. */
@@ -70,6 +73,7 @@ export function initialDraft(editing: Editing, timezone: string): RoutineDraft {
     stopWhen: current?.stopWhen ?? "",
     timezone: current?.timezone ?? timezone,
     watch: toWatchDraft(current?.watch ?? null),
+    missed: current?.missed ?? "skip",
   }
 }
 

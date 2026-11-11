@@ -1,5 +1,6 @@
 import { RoutineRow } from "@kriyabot/database/bot-agent"
 import {
+  type MissedRunPolicy,
   type QuietHours,
   type Routine,
   RoutineRun,
@@ -20,6 +21,7 @@ export interface RoutineFields {
   quietHours?: QuietHours | null | undefined
   checkIn?: boolean | undefined
   stopWhen?: string | null | undefined
+  missed?: MissedRunPolicy | undefined
 }
 
 /** A row's quiet hours, when both ends are set. */
@@ -49,6 +51,7 @@ export function toRoutine(
     lastRunAt: row.last_run_at,
     stopWhen: row.stop_when,
     pausedReason: row.paused === 1 ? row.paused_reason : null,
+    missed: row.missed,
     runs: [...runs],
   }
 }
@@ -165,8 +168,8 @@ export function insertRoutine(
   const [row] = storage.sql
     .exec(
       `INSERT INTO routines (name, prompt, schedule, timezone, watch, quiet_start, quiet_end, check_in,
-          stop_when, thread_id, next_at, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+          stop_when, thread_id, next_at, created_at, missed)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       routine.name,
       routine.prompt,
       JSON.stringify(routine.schedule),
@@ -179,6 +182,7 @@ export function insertRoutine(
       threadId,
       nextAt,
       now,
+      routine.missed ?? "skip",
     )
     .toArray()
 
@@ -199,7 +203,7 @@ export function updateRoutine(
 
   storage.sql.exec(
     `UPDATE routines SET name = ?, prompt = ?, schedule = ?, timezone = ?, next_at = ?,
-      quiet_start = ?, quiet_end = ?, check_in = ?, stop_when = ?, failures = 0,
+      quiet_start = ?, quiet_end = ?, check_in = ?, stop_when = ?, missed = COALESCE(?, missed), failures = 0,
       watch_hash = CASE WHEN COALESCE(watch, '') = COALESCE(?, '') THEN watch_hash END,
       watch_text = CASE WHEN COALESCE(watch, '') = COALESCE(?, '') THEN watch_text END,
       watch = ?
@@ -213,6 +217,8 @@ export function updateRoutine(
     routine.quietHours?.end ?? null,
     routine.checkIn ? 1 : 0,
     routine.stopWhen || null,
+    // Absent keeps the routine's setting (Karta and the bot's own edits do not send it).
+    routine.missed ?? null,
     watch,
     watch,
     watch,

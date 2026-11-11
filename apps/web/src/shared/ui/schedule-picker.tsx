@@ -16,9 +16,14 @@ const KINDS: { value: Kind; label: string }[] = [
   { value: "daily", label: "Every day" },
   { value: "weekdays", label: "Weekdays" },
   { value: "weekly", label: "Once a week" },
+  { value: "monthly", label: "Once a month" },
   { value: "every", label: "Every few hours" },
   { value: "minutes", label: "Every few minutes" },
+  { value: "once", label: "Once, on a date" },
 ]
+
+/** Tomorrow on this device's clock, as YYYY-MM-DD: where a one-off starts. */
+const tomorrow = () => new Date(Date.now() + 24 * 60 * 60_000).toLocaleDateString("en-CA")
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
@@ -27,7 +32,7 @@ const DAY_ITEMS = DAYS.map((label, index) => ({ value: String(index), label }))
 
 /**
  * "Daily at 09:00" pill; the popover picks how often, the day and the time. `hourly` leaves out
- * "Every few minutes" for schedules that run at most once an hour.
+ * "Every few minutes" and one-offs, for schedules that check repeatedly at most once an hour.
  */
 export function SchedulePicker({
   value,
@@ -39,7 +44,9 @@ export function SchedulePicker({
   hourly?: boolean
 }) {
   const id = useId()
-  const kinds = hourly ? KINDS.filter((option) => option.value !== "minutes") : KINDS
+  const kinds = hourly
+    ? KINDS.filter((option) => option.value !== "minutes" && option.value !== "once")
+    : KINDS
   const time = "time" in value ? value.time : "09:00"
 
   function setKind(kind: Kind) {
@@ -56,6 +63,16 @@ export function SchedulePicker({
 
       case "weekly": {
         onChange({ kind, day: value.kind === "weekly" ? value.day : 1, time })
+        break
+      }
+
+      case "monthly": {
+        onChange({ kind, day: value.kind === "monthly" ? value.day : 1, time })
+        break
+      }
+
+      case "once": {
+        onChange({ kind, date: value.kind === "once" ? value.date : tomorrow(), time })
         break
       }
 
@@ -117,6 +134,41 @@ export function SchedulePicker({
                 ))}
               </SelectContent>
             </Select>
+          </div>
+        ) : null}
+        {value.kind === "monthly" ? (
+          <div className="grid gap-2">
+            <Label htmlFor={`${id}-month-day`}>
+              On day (1 to 31; short months use their last day)
+            </Label>
+            <Input
+              id={`${id}-month-day`}
+              type="number"
+              min={1}
+              max={31}
+              value={value.day}
+              onChange={(event) =>
+                onChange({
+                  ...value,
+                  day: Math.min(31, Math.max(1, Number(event.target.value) || 1)),
+                })
+              }
+            />
+          </div>
+        ) : null}
+        {value.kind === "once" ? (
+          <div className="grid gap-2">
+            <Label htmlFor={`${id}-date`}>On</Label>
+            <Input
+              id={`${id}-date`}
+              type="date"
+              value={value.date}
+              onChange={(event) => {
+                const next = event.target.value
+
+                if (next) onChange({ ...value, date: next })
+              }}
+            />
           </div>
         ) : null}
         {value.kind === "every" ? (

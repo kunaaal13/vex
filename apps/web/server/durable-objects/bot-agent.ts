@@ -181,6 +181,7 @@ import {
   isStopReply,
   MAX_FAILURES,
   MISFIRE_GRACE_MS,
+  ONCE_DONE,
   PUSH_WINDOW_MS,
   pushAllowed,
   pushCapNote,
@@ -558,6 +559,10 @@ export class BotAgent extends Agent<Env> {
       now,
     )
 
+    if (nextAt === null) {
+      throw socketError("invalid_input", "That date and time have passed. Pick a later one.")
+    }
+
     const title = `Routine · ${routine.name}`
     let id = routine.id
 
@@ -598,6 +603,15 @@ export class BotAgent extends Agent<Env> {
         row.timezone,
         Date.now(),
       )
+
+      if (nextAt === null) {
+        setRoutinePaused(this.ctx.storage, id, true)
+
+        throw socketError(
+          "invalid_input",
+          "Its one run has passed. Edit the routine to a new date.",
+        )
+      }
 
       setRoutineNext(this.ctx.storage, id, nextAt)
       await this.schedule(new Date(nextAt), "runRoutine", { id, at: nextAt })
@@ -657,11 +671,17 @@ export class BotAgent extends Agent<Env> {
       Math.max(Date.now(), payload.at),
     )
 
-    setRoutineNext(this.ctx.storage, row.id, nextAt)
-    await this.schedule(new Date(nextAt), "runRoutine", { id: row.id, at: nextAt })
+    if (nextAt === null) {
+      // A one-off: this is its only run, so it pauses itself now and says so.
+      pauseRoutineWithReason(this.ctx.storage, row.id, ONCE_DONE)
+    } else {
+      setRoutineNext(this.ctx.storage, row.id, nextAt)
+      await this.schedule(new Date(nextAt), "runRoutine", { id: row.id, at: nextAt })
+    }
 
-    // Woken long after the run was due (asleep or down): skip it rather than fire stale runs.
-    if (Date.now() - payload.at > MISFIRE_GRACE_MS) {
+    // Woken long after the run was due (asleep or down): skip it unless the routine asks for one
+    // late run. Only this run is caught up, never every one it missed.
+    if (Date.now() - payload.at > MISFIRE_GRACE_MS && row.missed === "skip") {
       recordRoutineRun(this.ctx.storage, row.id, {
         at: Date.now(),
         outcome: "skipped",

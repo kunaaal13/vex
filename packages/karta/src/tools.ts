@@ -17,11 +17,20 @@ const BOT = { type: "string", description: "The bot's name" } as const
 const SCHEDULE = {
   type: "object",
   description:
-    'When it runs, in the user\'s timezone. kind "daily" or "weekdays" with time "HH:MM"; "weekly" with day (0 = Sunday … 6 = Saturday) and time; "every" with hours (1–24); "minutes" with minutes (5–55).',
+    'When it runs, in the user\'s timezone. kind "daily" or "weekdays" with time "HH:MM"; "weekly" with day (0 = Sunday … 6 = Saturday) and time; "every" with hours (1–24); "minutes" with minutes (5–55); "monthly" with day (1–31; short months use their last day) and time; "once" with date "YYYY-MM-DD" and time (the routine pauses after it).',
   properties: {
-    kind: { type: "string", enum: ["daily", "weekdays", "weekly", "every", "minutes"] },
+    kind: {
+      type: "string",
+      enum: ["daily", "weekdays", "weekly", "every", "minutes", "monthly", "once"],
+    },
     time: { type: "string", description: "HH:MM, 24-hour" },
-    day: { type: "integer", minimum: 0, maximum: 6 },
+    day: {
+      type: "integer",
+      minimum: 0,
+      maximum: 31,
+      description: "weekly: 0 = Sunday … 6 = Saturday; monthly: 1–31",
+    },
+    date: { type: "string", description: "once: YYYY-MM-DD" },
     hours: { type: "integer", minimum: 1, maximum: 24 },
     minutes: { type: "integer", minimum: 5, maximum: 55 },
   },
