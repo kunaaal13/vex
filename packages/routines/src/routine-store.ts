@@ -9,6 +9,7 @@ import {
   RoutineWatch,
 } from "@kriyabot/protocol/routines"
 import { BLOCKED_OUTPUT } from "@kriyabot/rules/decide"
+import { isString } from "@kriyabot/shared/guards"
 
 /** A BotAgent's routines in its SQLite. */
 
@@ -125,7 +126,7 @@ export function runTurnFacts(
   return {
     failed: row.failed === 1,
     blocked: row.blocked === 1,
-    reportedFailure: typeof row.reported === "string" ? row.reported.slice(0, 300) : null,
+    reportedFailure: isString(row.reported) ? row.reported.slice(0, 300) : null,
   }
 }
 

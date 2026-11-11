@@ -3,6 +3,8 @@
  * message seq it covers, the context size at that time and failures in a row.
  */
 
+import { isNumber } from "@kriyabot/shared/guards"
+
 export interface ThreadCompaction {
   summary: string | null
   throughSeq: number
@@ -82,5 +84,5 @@ export function lastContextTokens(storage: DurableObjectStorage, threadId: numbe
     )
     .toArray()
 
-  return typeof row?.tokens === "number" ? row.tokens : null
+  return isNumber(row?.tokens) ? row.tokens : null
 }
