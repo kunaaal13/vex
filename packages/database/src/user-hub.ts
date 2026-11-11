@@ -182,6 +182,15 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `CREATE UNIQUE INDEX commitment_check_running ON commitment_checks(commitment_id)
     WHERE state = 'running'`,
   `CREATE INDEX commitment_check_history ON commitment_checks(commitment_id, started_at)`,
+  // Installed skills (@kriyabot/skills/skill-fetch): the commit they were reviewed at and the digest
+  // of their files; both NULL for skills written or edited here. Their other files (references,
+  // scripts) live in skill_files; SKILL.md stays in skills.body.
+  `ALTER TABLE skills ADD COLUMN version TEXT`,
+  `ALTER TABLE skills ADD COLUMN digest TEXT`,
+  `CREATE TABLE skill_files (
+    skill_id INTEGER NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL,
+    PRIMARY KEY (skill_id, path)
+  )`,
 ]
 
 export const BotRow = z.object({
@@ -310,11 +319,14 @@ export const SkillRow = z.object({
   global: z.union([z.literal(0), z.literal(1)]),
   created_at: z.int(),
   updated_at: z.int(),
+  version: z.string().nullable().default(null),
+  digest: z.string().nullable().default(null),
 })
 
 export type SkillRow = z.infer<typeof SkillRow>
 
-export function toSkill(row: SkillRow): Skill {
+/** Row (and its files' paths) → the wire shape the browser sees. */
+export function toSkill(row: SkillRow, files: readonly string[] = []): Skill {
   return {
     id: row.id,
     name: row.name,
@@ -323,6 +335,9 @@ export function toSkill(row: SkillRow): Skill {
     source: row.source,
     global: row.global === 1,
     updatedAt: row.updated_at,
+    version: row.version,
+    digest: row.digest,
+    files: [...files],
   }
 }
 

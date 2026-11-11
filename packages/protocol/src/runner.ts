@@ -35,7 +35,14 @@ export const RunnerTurn = z.object({
   mcpServers: z.array(McpServer),
   /** The bot's skills as `SKILL.md` files; the runner writes them as project skills in `folder`. */
   skills: z
-    .array(z.object({ name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/), markdown: z.string() }))
+    .array(
+      z.object({
+        name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+        markdown: z.string(),
+        /** Its other files (references, scripts), relative to its folder; never run by Kriyabot. */
+        files: z.array(z.object({ path: z.string().max(300), content: z.string() })).default([]),
+      }),
+    )
     .default([]),
   /**
    * Files the user attached to this turn's message. The runner downloads each from

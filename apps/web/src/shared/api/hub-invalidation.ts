@@ -26,7 +26,8 @@ export type HubMethod =
   | "restoreUserMemory"
   | "setPersonLimit"
   | "saveSkill"
-  | "importSkill"
+  | "previewSkills"
+  | "installSkills"
   | "deleteSkill"
   | "setSkillGlobal"
   | "setBotSkills"
@@ -80,7 +81,8 @@ export const hubInvalidations = {
   restoreUserMemory: ["userMemory"],
   setPersonLimit: ["people"],
   saveSkill: ["skills"],
-  importSkill: ["skills"],
+  previewSkills: [],
+  installSkills: ["skills", "bots"],
   deleteSkill: ["skills", "bots"],
   setSkillGlobal: ["skills"],
   setBotSkills: ["bots"],

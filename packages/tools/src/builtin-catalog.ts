@@ -130,11 +130,12 @@ export const HISTORY_READ: ToolDef = {
 export const SKILL_READ: ToolDef = {
   name: "skill_read",
   description:
-    "Load the full instructions of one of your skills by name before doing a task it covers.",
+    "Load the full instructions of one of your skills by name before doing a task it covers. They list the skill's other files; pass `file` to read one (e.g. references/api.md). Scripts are text to read, never run.",
   inputSchema: {
     type: "object",
     properties: {
       name: { type: "string", description: "The skill's name, e.g. writing-for-agents" },
+      file: { type: "string", description: "One of the skill's other files, by path" },
     },
     required: ["name"],
     additionalProperties: false,

@@ -18,6 +18,8 @@ import type {
   SetBotToolInput,
   SetPersonLimitInput,
   Skill,
+  SkillPreview,
+  InstallSkillsInput,
   SubscribePushInput,
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
@@ -77,7 +79,8 @@ export interface HubActions {
   restoreUserMemory: (input: RestoreMemoryInput) => Promise<void>
   setPersonLimit: (input: SetPersonLimitInput) => Promise<void>
   saveSkill: (markdown: string, id?: number) => Promise<Skill>
-  importSkill: (url: string) => Promise<Skill>
+  previewSkills: (input: string) => Promise<SkillPreview>
+  installSkills: (input: InstallSkillsInput) => Promise<Skill[]>
   deleteSkill: (id: number) => Promise<void>
   setSkillGlobal: (id: number, global: boolean) => Promise<void>
   setBotSkills: (botId: number, skillIds: number[]) => Promise<void>
@@ -311,7 +314,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       setPersonLimit: (input) => call("setPersonLimit", [input]),
       saveSkill: (markdown, id) =>
         call("saveSkill", [{ markdown, ...(isUndefined(id) ? {} : { id }) }]),
-      importSkill: (url) => call("importSkill", [{ url }]),
+      previewSkills: (input) => call("previewSkills", [{ input }]),
+      installSkills: (input) => call("installSkills", [input]),
       deleteSkill: (id) => call("deleteSkill", [{ id }]),
       setSkillGlobal: (id, global) => call("setSkillGlobal", [{ id, global }]),
       setBotSkills: (botId, skillIds) => call("setBotSkills", [{ botId, skillIds }]),

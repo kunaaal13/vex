@@ -144,7 +144,9 @@ import {
   WriteUserMemoryInput,
   SetSkillGlobalInput,
   SaveSkillInput,
-  ImportSkillInput,
+  InstallSkillsInput,
+  PreviewSkillsInput,
+  type SkillPreview,
   SkillIdInput,
   type Skill,
   SubscribePushInput,
@@ -186,8 +188,10 @@ import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { isTimezone } from "@kriyabot/routines/schedule"
 import { isNonEmptyString, isObject, isUndefined } from "@kriyabot/shared/guards"
 import { BUNDLED_SKILLS } from "@kriyabot/skills/bundled-skills"
+import type { FoundSkill } from "@kriyabot/skills/skill-bundle"
+import { fetchSkillBundle } from "@kriyabot/skills/skill-fetch"
 import { parseSkillMd, type SkillDoc, toSkillMd } from "@kriyabot/skills/skill-md"
-import { skillMdUrl } from "@kriyabot/skills/skill-sources"
+import { parseSkillRef } from "@kriyabot/skills/skill-ref"
 import { BUILTIN_TEMPLATES, builtinTemplate } from "@kriyabot/templates/builtin-templates"
 import {
   type BotTemplate,
@@ -240,6 +244,23 @@ const MODEL_LIST_TTL_MS = 6 * 60 * 60_000
 
 /** Engines a gallery bot may start on when the user has no bots yet, best first. */
 const INSTALL_ENGINE_ORDER = ["claude-code", "codex", "anthropic", "openai", "google", "openrouter"]
+
+/** A SKILL.md's instructions without its frontmatter (the whole text if it does not parse). */
+function skillBody(markdown: string): string {
+  const parsed = parseSkillMd(markdown)
+
+  return parsed.ok ? parsed.skill.body : markdown
+}
+
+/** Whether the library has a found skill: not at all, with the same files, or another version. */
+function libraryStatus(
+  existing: Skill | undefined,
+  digest: string,
+): "new" | "installed" | "changed" {
+  if (!existing) return "new"
+
+  return existing.digest === digest ? "installed" : "changed"
+}
 
 export class UserHub extends Agent<Env> {
   private userKey: Promise<CryptoKey> | undefined
@@ -544,9 +565,16 @@ export class UserHub extends Agent<Env> {
 
   @callable()
   listSkills(): Skill[] {
+    const paths = new Map<number, string[]>()
+
+    for (const row of this.sql<{ skill_id: number; path: string }>`
+      SELECT skill_id, path FROM skill_files ORDER BY path`) {
+      paths.set(row.skill_id, [...(paths.get(row.skill_id) ?? []), row.path])
+    }
+
     return SkillRow.array()
       .parse(this.sql`SELECT * FROM skills ORDER BY name`)
-      .map(toSkill)
+      .map((row) => toSkill(row, paths.get(row.id)))
   }
 
   /** Adds a skill from a whole `SKILL.md`, or replaces the one with that name (or `id`). */
@@ -568,12 +596,14 @@ export class UserHub extends Agent<Env> {
 
     const targetId = id ?? clash?.id
 
+    // Saved here, a skill no longer matches what was installed: it keeps its files, not its digest.
     if (isUndefined(targetId)) {
       this.sql`INSERT INTO skills (name, description, body, source, created_at, updated_at)
         VALUES (${name}, ${description}, ${body}, ${source}, ${now}, ${now})`
     } else {
       this.sql`UPDATE skills SET name = ${name}, description = ${description}, body = ${body},
-        source = COALESCE(${source}, source), updated_at = ${now} WHERE id = ${targetId}`
+        source = COALESCE(${source}, source), version = NULL, digest = NULL, updated_at = ${now}
+        WHERE id = ${targetId}`
     }
 
     const saved = this.listSkills().find((skill) => skill.name === name)
@@ -583,21 +613,96 @@ export class UserHub extends Agent<Env> {
     return saved
   }
 
-  /** Downloads a `SKILL.md` from a GitHub file or folder link (or a raw URL) and saves it. */
+  /**
+   * What a pasted source holds (an npx skills add command, a GitHub repo or link, a site), for the
+   * user to read before installing: each skill's SKILL.md, files, what was left out, and whether the
+   * library already has it. Nothing is installed or run.
+   */
   @callable()
-  async importSkill(input: ImportSkillInput): Promise<Skill> {
-    const { url } = ImportSkillInput.parse(input)
-    const target = skillMdUrl(url)
+  async previewSkills(input: PreviewSkillsInput): Promise<SkillPreview> {
+    const { input: pasted } = PreviewSkillsInput.parse(input)
+    const bundle = await fetchSkillBundle(parseSkillRef(pasted))
+    const library = new Map(this.listSkills().map((skill) => [skill.name, skill]))
 
-    if (!target) throw new Error("Paste a GitHub link to a skill folder or its SKILL.md")
+    return {
+      source: bundle.source,
+      version: bundle.version,
+      skills: bundle.skills.map((skill) => ({
+        name: skill.name,
+        description: skill.description,
+        body: skillBody(skill.files[0]?.content ?? ""),
+        digest: skill.digest,
+        files: skill.files.slice(1).map((file) => file.path),
+        skipped: skill.skipped,
+        status: libraryStatus(library.get(skill.name), skill.digest),
+      })),
+    }
+  }
 
-    const response = await fetch(target, { headers: { Accept: "text/plain" } })
+  /**
+   * Installs the skills the user ticked, exactly as reviewed: the source is fetched again at the
+   * reviewed `version`, and nothing is installed if a skill's digest changed since. `global` gives
+   * them to every bot (it never takes a skill away from bots that have it).
+   */
+  @callable()
+  async installSkills(input: InstallSkillsInput): Promise<Skill[]> {
+    const { source, version, picks, global } = InstallSkillsInput.parse(input)
+    const bundle = await fetchSkillBundle(parseSkillRef(source), version || null)
 
-    if (!response.ok) {
-      throw new Error(`Could not download SKILL.md (${response.status}). Is the link public?`)
+    const found = picks.map((pick) => {
+      const skill = bundle.skills.find((candidate) => candidate.name === pick.name)
+
+      if (!skill) throw new Error(`${pick.name} is no longer at ${source}. Preview it again.`)
+
+      if (skill.digest !== pick.digest) {
+        throw new Error(
+          `${pick.name} changed since you reviewed it. Preview it again before installing.`,
+        )
+      }
+
+      return skill
+    })
+
+    const names = this.ctx.storage.transactionSync(() =>
+      found.map((skill) => this.storeInstalledSkill(skill, bundle.source, bundle.version, global)),
+    )
+    const installed = new Set(names)
+
+    return this.listSkills().filter((skill) => installed.has(skill.name))
+  }
+
+  /** Writes one installed skill (row and files), replacing a skill of the same name. */
+  private storeInstalledSkill(
+    skill: FoundSkill,
+    source: string,
+    version: string,
+    global: boolean,
+  ): string {
+    const parsed = parseSkillMd(skill.files[0]?.content ?? "")
+
+    if (!parsed.ok) throw new Error(`${skill.name}: ${parsed.error}`)
+
+    const { name, description, body } = parsed.skill
+    const now = Date.now()
+    const pinned = version || null
+
+    this.sql`INSERT INTO skills (name, description, body, source, global, created_at, updated_at, version, digest)
+      VALUES (${name}, ${description}, ${body}, ${source}, ${global ? 1 : 0}, ${now}, ${now}, ${pinned}, ${skill.digest})
+      ON CONFLICT (name) DO UPDATE SET description = excluded.description, body = excluded.body,
+        source = excluded.source, global = MAX(skills.global, excluded.global),
+        updated_at = excluded.updated_at, version = excluded.version, digest = excluded.digest`
+
+    const [row] = this.sql<{ id: number }>`SELECT id FROM skills WHERE name = ${name}`
+
+    if (!row) throw new Error(`${name} was not saved`)
+
+    this.sql`DELETE FROM skill_files WHERE skill_id = ${row.id}`
+
+    for (const file of skill.files.slice(1)) {
+      this.sql`INSERT INTO skill_files (skill_id, path, content) VALUES (${row.id}, ${file.path}, ${file.content})`
     }
 
-    return this.saveSkill({ markdown: await response.text() }, url)
+    return name
   }
 
   @callable()
@@ -605,6 +710,7 @@ export class UserHub extends Agent<Env> {
     const { id } = SkillIdInput.parse(input)
 
     this.sql`DELETE FROM bot_skills WHERE skill_id = ${id}`
+    this.sql`DELETE FROM skill_files WHERE skill_id = ${id}`
     this.sql`DELETE FROM skills WHERE id = ${id}`
   }
 
@@ -642,13 +748,25 @@ export class UserHub extends Agent<Env> {
 
   /** The skills a bot has this turn: every global one plus its own. DO RPC for the bot's BotAgent. */
   skillsForBot(botId: number): SkillDoc[] {
-    return SkillRow.array()
-      .parse(
-        this.sql`SELECT * FROM skills
-          WHERE global = 1 OR id IN (SELECT skill_id FROM bot_skills WHERE bot_id = ${botId})
-          ORDER BY name`,
-      )
-      .map((row) => ({ name: row.name, description: row.description, body: row.body }))
+    const rows = SkillRow.array().parse(
+      this.sql`SELECT * FROM skills
+        WHERE global = 1 OR id IN (SELECT skill_id FROM bot_skills WHERE bot_id = ${botId})
+        ORDER BY name`,
+    )
+
+    return rows.map((row) => {
+      const files = this.sql<{ path: string; content: string }>`
+        SELECT path, content FROM skill_files WHERE skill_id = ${row.id} ORDER BY path`
+
+      return {
+        name: row.name,
+        description: row.description,
+        body: row.body,
+        ...(files.length > 0
+          ? { files: files.map(({ path, content }) => ({ path, content })) }
+          : {}),
+      }
+    })
   }
 
   // ── Notifications ─────────────────────────────────────────────────────

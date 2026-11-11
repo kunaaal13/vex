@@ -18,6 +18,7 @@ import {
 import type { EngineLoginStatus } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { isUndefined } from "@kriyabot/shared/guards"
+import { isSafeSkillPath } from "@kriyabot/skills/skill-bundle"
 import { getAgentByName } from "agents"
 import { DurableObject } from "cloudflare:workers"
 
@@ -43,7 +44,7 @@ export interface SandboxTurn extends AcpTurn {
   stopKey: string
   credentials: AcpCredentials
   /** The bot's skills as `SKILL.md` files, written where the CLI loads skills from. */
-  skills: { name: string; markdown: string }[]
+  skills: { name: string; markdown: string; files: { path: string; content: string }[] }[]
   /** Attached files: each R2 key is copied to `path` (`attachments/<seq>/<name>`, under `cwd`). */
   files?: { key: string; path: string }[]
 }
@@ -449,6 +450,10 @@ export class Sandbox extends DurableObject<Env> {
 
     for (const skill of turn.skills) {
       await this.writeFile(`${launch.skillsDir}/${skill.name}/SKILL.md`, skill.markdown)
+
+      for (const file of skill.files.filter((entry) => isSafeSkillPath(entry.path))) {
+        await this.writeFile(`${launch.skillsDir}/${skill.name}/${file.path}`, file.content)
+      }
     }
 
     for (const file of turn.files ?? []) {

@@ -425,6 +425,31 @@ interface TurnTools {
   checkId: string | null
 }
 
+/** `skill_read`: a skill's instructions with its files listed, or one of its files by path. */
+function readSkill(skill: SkillDoc, path: string): ToolCallOutcome {
+  const files = skill.files ?? []
+
+  if (path) {
+    const file = files.find((entry) => entry.path === path)
+
+    if (file) return { ok: true, output: file.content }
+
+    return {
+      ok: false,
+      output: `${skill.name} has no file ${path}. Its files: ${files.map((entry) => entry.path).join(", ") || "none"}`,
+    }
+  }
+
+  if (files.length === 0) return { ok: true, output: skill.body }
+
+  const list = files.map((entry) => `- ${entry.path}`).join("\n")
+
+  return {
+    ok: true,
+    output: `${skill.body}\n\n[Files of this skill; read one with skill_read and file]\n${list}`,
+  }
+}
+
 /** A stored `commitment_report`, or null when none was made or it no longer parses. */
 function parseReport(json: string | null): CommitmentReport | null {
   if (json === null) return null
@@ -2785,16 +2810,19 @@ export class BotAgent extends Agent<Env> {
 
     if (def.name === SKILL_READ.name) {
       const name = hasKey(call.input, "name") && isString(call.input.name) ? call.input.name : ""
+      const path = hasKey(call.input, "file") && isString(call.input.file) ? call.input.file : ""
       const skill = turn.skills.get(name)
 
-      if (skill) turn.skillsRead?.add(name)
+      if (!skill) {
+        return {
+          ok: false,
+          output: `No skill named ${name}. Yours: ${[...turn.skills.keys()].join(", ")}`,
+        }
+      }
 
-      return skill
-        ? { ok: true, output: skill.body }
-        : {
-            ok: false,
-            output: `No skill named ${name}. Yours: ${[...turn.skills.keys()].join(", ")}`,
-          }
+      turn.skillsRead?.add(name)
+
+      return readSkill(skill, path)
     }
 
     if (def.name === SKILL_SAVE.name) {
@@ -3137,6 +3165,7 @@ export class BotAgent extends Agent<Env> {
       skills: [...turn.skills.values()].map((skill) => ({
         name: skill.name,
         markdown: toSkillMd(skill),
+        files: skill.files ?? [],
       })),
       model: bot.model,
       text: stale ? withChangedInstructions(persona, text) : text,

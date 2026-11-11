@@ -32,9 +32,16 @@ The steps or rules the bot follows when this skill applies.
 /** The skill the editor window shows: a new one, an existing one, or none (closed). */
 export type SkillEditing = { kind: "new" } | { kind: "edit"; skill: Skill } | null
 
+/** A library skill as the SKILL.md parts (its other files stay as they are). */
+const skillDoc = (skill: Skill) => ({
+  name: skill.name,
+  description: skill.description,
+  body: skill.body,
+})
+
 /** The skill window: its SKILL.md, previewed or edited, and Save. */
 export function SkillEditor({ editing, onClose }: { editing: SkillEditing; onClose: () => void }) {
-  const initial = editing?.kind === "edit" ? toSkillMd(editing.skill) : NEW_SKILL
+  const initial = editing?.kind === "edit" ? toSkillMd(skillDoc(editing.skill)) : NEW_SKILL
 
   return (
     <Dialog

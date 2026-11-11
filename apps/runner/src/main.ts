@@ -67,8 +67,21 @@ function writeSkills(engine: RunnerEngine, cwd: string, skills: RunnerTurn["skil
   rmSync(dir, { recursive: true, force: true })
 
   for (const skill of skills) {
-    mkdirSync(join(dir, skill.name), { recursive: true })
-    writeFileSync(join(dir, skill.name, "SKILL.md"), skill.markdown)
+    const folder = join(dir, skill.name)
+
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, "SKILL.md"), skill.markdown)
+
+    // Its references and scripts beside it; a path that would leave the folder is skipped.
+    for (const file of skill.files) {
+      const target = resolvePath(folder, file.path)
+      const inside = relative(folder, target)
+
+      if (!inside || inside.startsWith("..")) continue
+
+      mkdirSync(dirname(target), { recursive: true })
+      writeFileSync(target, file.content)
+    }
   }
 }
 

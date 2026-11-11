@@ -13,7 +13,7 @@ import { Delayed } from "@/shared/ui/delayed"
 import { SettingsCard, SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
 
 import { SettingsHeader } from "../settings-layout"
-import { ImportSkillDialog } from "./import-skill-dialog"
+import { AddSkillsDialog } from "./add-skills-dialog"
 import { SkillEditor, type SkillEditing } from "./skill-editor"
 import { SkillRow } from "./skill-row"
 
@@ -74,7 +74,7 @@ export function SkillsPage() {
         action={
           <>
             <Button variant="ghost" size="sm" onClick={() => setImporting(true)}>
-              <Download aria-hidden="true" /> Import
+              <Download aria-hidden="true" /> Add skills
             </Button>
             <Button variant="outline" size="sm" onClick={() => setEditing({ kind: "new" })}>
               <Plus aria-hidden="true" /> New skill
@@ -120,7 +120,7 @@ export function SkillsPage() {
       </SettingsSection>
 
       <SkillEditor editing={editing} onClose={() => setEditing(null)} />
-      <ImportSkillDialog open={importing} onClose={() => setImporting(false)} />
+      <AddSkillsDialog open={importing} onClose={() => setImporting(false)} />
     </>
   )
 }
