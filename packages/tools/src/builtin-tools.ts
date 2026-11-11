@@ -1,6 +1,6 @@
 import type { MemoryAuthor } from "@kriyabot/protocol/memory-history"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isNonEmptyString, isString } from "@kriyabot/shared/guards"
+import { hasKey, isArray, isNonEmptyString, isString } from "@kriyabot/shared/guards"
 
 import { MEMORY_FILE } from "./builtin-catalog"
 import {
@@ -18,6 +18,7 @@ import {
   readMemory,
   writeMemory,
 } from "./memory-store"
+import { findReported, markReported } from "./reported-store"
 import { webFetch } from "./web-fetch"
 
 export interface BuiltinOutcome {
@@ -160,6 +161,34 @@ export async function runBuiltin(
       } catch (error) {
         return { ok: false, output: errorMessage(error, "The fetch failed") }
       }
+    }
+
+    case "was_reported": {
+      const keys = hasKey(input, "keys") && isArray(input.keys) ? input.keys.filter(isString) : []
+
+      if (keys.length === 0) return { ok: false, output: "keys is required" }
+
+      const found = findReported(storage, keys.slice(0, 50))
+      const lines = found.map(
+        (row) =>
+          `${row.key}: reported ${new Date(row.at).toISOString().slice(0, 10)}: ${row.summary}`,
+      )
+
+      return {
+        ok: true,
+        output: lines.length > 0 ? lines.join("\n") : "None of these were reported.",
+      }
+    }
+
+    case "mark_reported": {
+      const key = stringArg(input, "key")?.trim().slice(0, 300)
+      const summary = stringArg(input, "summary")?.trim().slice(0, 300)
+
+      if (!key || !summary) return { ok: false, output: "key and summary are required" }
+
+      markReported(storage, key, redactSecrets(summary), now)
+
+      return { ok: true, output: `Recorded ${key} as reported.` }
     }
 
     default: {

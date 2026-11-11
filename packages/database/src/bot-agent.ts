@@ -178,6 +178,8 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   `CREATE TABLE commitment_turns (
     check_id TEXT PRIMARY KEY, commitment_id TEXT NOT NULL, thread_id INTEGER NOT NULL, report TEXT
   )`,
+  // Findings the bot already told the user about (mark_reported), so routines never repeat one.
+  `CREATE TABLE reported (key TEXT PRIMARY KEY, summary TEXT NOT NULL, at INTEGER NOT NULL)`,
 ]
 
 export const ThreadRow = z.object({

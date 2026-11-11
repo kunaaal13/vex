@@ -70,6 +70,40 @@ export const BUILTIN_TOOLS: readonly ToolDef[] = [
     origin: { kind: "builtin" },
   },
   {
+    name: "was_reported",
+    description:
+      "In routines and check-ins, before telling the user about a finding: check whether you already reported it. Pass stable keys (a URL, an issue or release id); returns which were reported, when and how.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        keys: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 50 },
+      },
+      required: ["keys"],
+      additionalProperties: false,
+    },
+    effect: "read",
+    actionClass: "reported",
+    origin: { kind: "builtin" },
+  },
+  {
+    name: "mark_reported",
+    description:
+      "After telling the user about a finding (in a reply or a Desk card), record it under a stable key (a URL, an issue or release id) with one line on what you said, so later runs do not report it again.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        key: { type: "string", minLength: 1, maxLength: 300 },
+        summary: { type: "string", minLength: 1, maxLength: 300 },
+      },
+      required: ["key", "summary"],
+      additionalProperties: false,
+    },
+    effect: "write",
+    actionClass: "reported",
+    defaultMode: "allow",
+    origin: { kind: "builtin" },
+  },
+  {
     name: "web_fetch",
     description: "Fetch a public web page or API (GET) and read it as text.",
     inputSchema: {

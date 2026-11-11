@@ -241,6 +241,8 @@ import {
   readMemory,
   writeMemory,
 } from "@kriyabot/tools/memory-store"
+import { reportedSection } from "@kriyabot/tools/reported"
+import { recentReported } from "@kriyabot/tools/reported-store"
 import { webFetch } from "@kriyabot/tools/web-fetch"
 import { checkSignature, SIGNING_SECRET_PREFIX } from "@kriyabot/triggers/webhook-signature"
 import {
@@ -802,9 +804,13 @@ export class BotAgent extends Agent<Env> {
 
   /** A routine's turn text: its prompt, or for a check-in the prompt with recent activity. */
   private routinePrompt(row: RoutineRow): string {
-    return row.check_in === 1
-      ? checkInPrompt(row.prompt, recentActivity(this.ctx.storage, row.thread_id))
-      : row.prompt
+    const prompt =
+      row.check_in === 1
+        ? checkInPrompt(row.prompt, recentActivity(this.ctx.storage, row.thread_id))
+        : row.prompt
+    const reported = reportedSection(recentReported(this.ctx.storage))
+
+    return reported ? `${prompt}\n\n${reported}` : prompt
   }
 
   /**

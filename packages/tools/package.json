@@ -14,7 +14,9 @@
     "./web-fetch": "./src/web-fetch.ts",
     "./mcp-gateway": "./src/mcp-gateway.ts",
     "./mcp-directory": "./src/mcp-directory.ts",
-    "./memory-history": "./src/memory-history.ts"
+    "./memory-history": "./src/memory-history.ts",
+    "./reported-store": "./src/reported-store.ts",
+    "./reported": "./src/reported.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit",

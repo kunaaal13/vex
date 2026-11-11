@@ -40,6 +40,12 @@ export const BUILTIN_GROUPS: readonly BuiltinGroup[] = [
     icon: Brain,
   },
   {
+    actionClass: "reported",
+    name: "Already reported",
+    detail: "Remember findings it told you about, so routines do not repeat them",
+    icon: ListChecks,
+  },
+  {
     actionClass: "user-memory",
     name: "Notes about you",
     detail: "Rewrite USER.md, which all your bots read",
