@@ -10,6 +10,8 @@ export type HubMethod =
   | "updateRoom"
   | "deleteRoom"
   | "changeCommitment"
+  | "setCommitmentChecks"
+  | "checkCommitmentNow"
   | "updateInboxThread"
   | "restoreInboxThread"
   | "setApiKey"
@@ -62,6 +64,8 @@ export const hubInvalidations = {
   updateRoom: ["rooms"],
   deleteRoom: ["rooms"],
   changeCommitment: ["commitments", "commitmentHistory"],
+  setCommitmentChecks: ["commitments", "commitmentHistory"],
+  checkCommitmentNow: ["commitmentChecks"],
   updateInboxThread: ["inbox"],
   restoreInboxThread: ["inbox"],
   setApiKey: ENGINE_ACCESS,
@@ -112,6 +116,7 @@ export const hubResyncOnReconnect = {
   inbox: true,
   commitments: true,
   commitmentHistory: true,
+  commitmentChecks: true,
   skills: true,
   runners: true,
   templates: true,

@@ -6,8 +6,7 @@ import { Button } from "@/shared/ui/button"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
-
-import { PILL } from "./pill"
+import { PILL } from "@/shared/ui/setting-pill"
 
 /** The quiet-hours pill: no runs between `start` and `end` (they wait until `end`). */
 export function QuietPicker({

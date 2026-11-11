@@ -11,6 +11,7 @@ import { Button } from "@/shared/ui/button"
 import { Dialog } from "@/shared/ui/dialog"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 
+import { CommitmentChecks } from "./commitment-checks"
 import { CommitmentEditor } from "./commitment-editor"
 import { CommitmentHistory } from "./commitment-history"
 
@@ -98,6 +99,7 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
             current={selected}
             bot={selectedBot}
             onChange={actions.changeCommitment}
+            renderChecks={(props) => <CommitmentChecks {...props} />}
           >
             <CommitmentHistory
               userId={userId}

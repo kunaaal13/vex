@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import { USER_HUB_MIGRATIONS } from "@kriyabot/database/user-hub"
+import { Commitment } from "@kriyabot/protocol/commitments"
 import { sqliteStorage } from "@kriyabot/test-support/sqlite-storage"
 
 import {
@@ -188,7 +189,7 @@ describe("notification outbox", () => {
 
   test("test notices are distinct events; commitment notices deep-link and outlive two minutes", () => {
     expect(testNotice().eventId).not.toBe(testNotice().eventId)
-    const item = {
+    const item = Commitment.parse({
       id: "6f1c1f9e-4a8e-4bde-9c1d-0d2d3f4a5b6c",
       botId: 1,
       threadId: 2,
@@ -201,7 +202,7 @@ describe("notification outbox", () => {
       revision: 4,
       createdAt: 1,
       updatedAt: 2,
-    }
+    })
 
     const resolved = commitmentNotice(bot, item)
 

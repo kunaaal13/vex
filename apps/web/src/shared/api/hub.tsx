@@ -1,5 +1,10 @@
 import type { LoginPrompt } from "@kriyabot/engines/cli-login"
-import { type Commitment, type ChangeCommitmentInput } from "@kriyabot/protocol/commitments"
+import {
+  type ChangeCommitmentInput,
+  type CheckCommitmentNowInput,
+  type Commitment,
+  type SetCommitmentChecksInput,
+} from "@kriyabot/protocol/commitments"
 import type { ActOnDeskCardInput, UpdateDeskCardInput } from "@kriyabot/protocol/desk"
 import type {
   ApiKeySummary,
@@ -56,6 +61,8 @@ export interface HubActions {
   updateRoom: (input: UpdateRoomInput) => Promise<void>
   deleteRoom: (roomId: number) => Promise<void>
   changeCommitment: (input: ChangeCommitmentInput) => Promise<Commitment>
+  setCommitmentChecks: (input: SetCommitmentChecksInput) => Promise<Commitment>
+  checkCommitmentNow: (input: CheckCommitmentNowInput) => Promise<void>
   updateInboxThread: (input: UpdateInboxThreadInput) => Promise<InboxThreadState | null>
   restoreInboxThread: (input: RestoreInboxThreadInput) => Promise<void>
   setApiKey: (input: SetApiKeyInput) => Promise<void>
@@ -287,6 +294,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       updateRoom: (input) => call("updateRoom", [input]),
       deleteRoom: (roomId) => call("deleteRoom", [{ roomId }]),
       changeCommitment: (input) => call("changeCommitment", [input]),
+      setCommitmentChecks: (input) => call("setCommitmentChecks", [input]),
+      checkCommitmentNow: (input) => call("checkCommitmentNow", [input]),
       updateInboxThread: (input) => call("updateInboxThread", [input]),
       restoreInboxThread: (input) => call("restoreInboxThread", [input]),
       setApiKey: (input) => call("setApiKey", [input]),

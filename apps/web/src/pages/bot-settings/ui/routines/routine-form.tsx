@@ -6,12 +6,12 @@ import { RoutinePreview } from "@/entities/routine"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { Button } from "@/shared/ui/button"
+import { SchedulePicker } from "@/shared/ui/schedule-picker"
+import { PILL } from "@/shared/ui/setting-pill"
+import { TimezonePicker } from "@/shared/ui/timezone-picker"
 
 import { type RoutineDraft, toSaveInput } from "../../model/routine-draft"
-import { PILL } from "./pill"
 import { QuietPicker } from "./quiet-picker"
-import { SchedulePicker } from "./schedule-picker"
-import { TimezonePicker } from "./timezone-picker"
 import { WatchPicker } from "./watch-picker"
 
 /** A routine's fields and setting pills; saving sends the whole routine, then closes. */

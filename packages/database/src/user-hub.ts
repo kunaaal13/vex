@@ -170,6 +170,18 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `CREATE TABLE notification_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1), timezone TEXT NOT NULL, quiet_hours TEXT
   )`,
+  // Commitment checks (@kriyabot/commitments/check-store): one row per check, on the commitment
+  // revision it started from. A running check is leased (`lease_until`) so a lost one is retried
+  // under the same id; at most one runs per commitment.
+  `CREATE TABLE commitment_checks (
+    id TEXT PRIMARY KEY, commitment_id TEXT NOT NULL, bot_id INTEGER NOT NULL,
+    revision INTEGER NOT NULL, state TEXT NOT NULL, started_at INTEGER NOT NULL,
+    lease_until INTEGER NOT NULL, finished_at INTEGER, outcome TEXT, note TEXT, evidence TEXT,
+    thread_id INTEGER
+  )`,
+  `CREATE UNIQUE INDEX commitment_check_running ON commitment_checks(commitment_id)
+    WHERE state = 'running'`,
+  `CREATE INDEX commitment_check_history ON commitment_checks(commitment_id, started_at)`,
 ]
 
 export const BotRow = z.object({
@@ -349,3 +361,21 @@ export const CommitmentCommandRow = z.object({
 })
 
 export type CommitmentCommandRow = z.infer<typeof CommitmentCommandRow>
+
+/** One row of `commitment_checks`: a check, its lease while running, and what it found. */
+export const CommitmentCheckRow = z.object({
+  id: z.string(),
+  commitment_id: z.string(),
+  bot_id: z.int(),
+  revision: z.int(),
+  state: z.enum(["running", "finished", "superseded"]),
+  started_at: z.int(),
+  lease_until: z.int(),
+  finished_at: z.int().nullable(),
+  outcome: z.enum(["unchanged", "progress", "needs_you", "resolved", "failed"]).nullable(),
+  note: z.string().nullable(),
+  evidence: z.string().nullable(),
+  thread_id: z.int().nullable(),
+})
+
+export type CommitmentCheckRow = z.infer<typeof CommitmentCheckRow>

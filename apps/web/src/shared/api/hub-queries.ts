@@ -3,7 +3,11 @@ import { queryOptions } from "@tanstack/react-query"
 import { readApiKeys } from "./api-keys.functions"
 import { readBots } from "./bots.functions"
 import { readBrowserSites } from "./browser-sites.functions"
-import { readCommitmentHistory, readCommitments } from "./commitments.functions"
+import {
+  readCommitmentChecks,
+  readCommitmentHistory,
+  readCommitments,
+} from "./commitments.functions"
 import { readDesk } from "./desk.functions"
 import { hubKeys } from "./hub-keys"
 import { readInbox } from "./inbox.functions"
@@ -53,6 +57,11 @@ export const hubQueries = {
     queryOptions({
       queryKey: [...hubKeys.resource(userId, "commitmentHistory"), id],
       queryFn: ({ signal }) => readCommitmentHistory({ data: { userId, id }, signal }),
+    }),
+  commitmentChecks: (userId: string, id: string) =>
+    queryOptions({
+      queryKey: [...hubKeys.resource(userId, "commitmentChecks"), id],
+      queryFn: ({ signal }) => readCommitmentChecks({ data: { userId, id }, signal }),
     }),
   mcpDirectory: (userId: string, query: string) =>
     queryOptions({

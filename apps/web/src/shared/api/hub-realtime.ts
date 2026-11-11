@@ -27,6 +27,7 @@ export function reconcileHubMessage(queryClient: QueryClient, userId: string, da
     void queryClient.cancelQueries({ queryKey })
     queryClient.setQueryData(queryKey, commitments.data.items)
     void queryClient.invalidateQueries({ queryKey: hubKeys.resource(userId, "commitmentHistory") })
+    void queryClient.invalidateQueries({ queryKey: hubKeys.resource(userId, "commitmentChecks") })
 
     return
   }

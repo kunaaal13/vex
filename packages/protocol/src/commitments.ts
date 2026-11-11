@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { RoutineSchedule } from "./routines"
+
 /** A tracked outcome, independent of whether its chat has been read or dismissed. */
 export const Commitment = z.object({
   id: z.string().uuid(),
@@ -14,20 +16,40 @@ export const Commitment = z.object({
   revision: z.int().positive(),
   createdAt: z.int(),
   updatedAt: z.int(),
+  /** What the bot checks each time (where to look, what proves progress); empty: no checks. */
+  checkPrompt: z.string().max(4000).default(""),
+  /** When checks run, read on `timezone`'s clock; null: only when the user asks. */
+  schedule: RoutineSchedule.nullable().default(null),
+  timezone: z.string().max(80).default("UTC"),
+  /** Paused by the user, or after three failed checks in a row. */
+  checksPaused: z.boolean().default(false),
+  /** Why checks paused on their own, for the user; null when running or paused by them. */
+  pausedReason: z.string().max(300).nullable().default(null),
+  nextCheckAt: z.int().nullable().default(null),
+  lastCheckAt: z.int().nullable().default(null),
+  /** Failed checks in a row; three pause checks. */
+  failures: z.int().nonnegative().default(0),
 })
 
 export type Commitment = z.infer<typeof Commitment>
 
-/** Explicit tracking request. Creation is approved through the normal tool card. */
+/**
+ * Explicit tracking request. Creation is approved through the normal tool card. With a
+ * `checkPrompt` and `schedule`, the bot checks on its own; without, the user tracks it by hand.
+ */
 export const ProposeCommitmentInput = Commitment.pick({
   title: true,
   condition: true,
   waitingOn: true,
+}).extend({
+  checkPrompt: z.string().trim().max(4000).optional(),
+  schedule: RoutineSchedule.nullable().optional(),
+  timezone: z.string().max(80).optional(),
 })
 
 export type ProposeCommitmentInput = z.infer<typeof ProposeCommitmentInput>
 
-/** A revision-checked change; scope changes and scheduling are not supported yet. */
+/** A revision-checked change of status, note or evidence; check settings change apart. */
 export const ChangeCommitmentInput = z.object({
   id: z.string().uuid(),
   revision: z.int().positive(),
@@ -38,6 +60,69 @@ export const ChangeCommitmentInput = z.object({
 })
 
 export type ChangeCommitmentInput = z.infer<typeof ChangeCommitmentInput>
+
+/** The user's check settings for one commitment, revision-checked. Saving starts a new schedule. */
+export const SetCommitmentChecksInput = z.object({
+  id: z.string().uuid(),
+  revision: z.int().positive(),
+  checkPrompt: z.string().trim().max(4000),
+  schedule: RoutineSchedule.nullable(),
+  timezone: z.string().min(1).max(80),
+  paused: z.boolean(),
+})
+
+export type SetCommitmentChecksInput = z.infer<typeof SetCommitmentChecksInput>
+
+/** Run a check now, on the revision the user is looking at. */
+export const CheckCommitmentNowInput = z.object({
+  id: z.string().uuid(),
+  revision: z.int().positive(),
+})
+
+export type CheckCommitmentNowInput = z.infer<typeof CheckCommitmentNowInput>
+
+/**
+ * What a check found, reported by the bot with `commitment_report`. The hub decides what it changes:
+ * `unchanged` changes nothing, `resolved` needs evidence, `failed` counts toward pausing checks.
+ */
+export const CommitmentReport = z.object({
+  outcome: z.enum(["unchanged", "progress", "needs_you", "resolved", "failed"]),
+  note: z.string().trim().min(1).max(2000),
+  evidence: z.string().trim().max(2000).default(""),
+})
+
+export type CommitmentReport = z.infer<typeof CommitmentReport>
+
+/** DO RPC to the responsible BotAgent: run (or finish waiting for) one check, by its durable id. */
+export const RunCommitmentCheckInput = z.object({
+  checkId: z.string().uuid(),
+  commitment: Commitment,
+})
+
+export type RunCommitmentCheckInput = z.infer<typeof RunCommitmentCheckInput>
+
+/** A check's run: what the bot reported (null if it reported nothing) and the chat it ran in. */
+export const CommitmentCheckRun = z.object({
+  report: CommitmentReport.nullable(),
+  threadId: z.int().positive(),
+})
+
+export type CommitmentCheckRun = z.infer<typeof CommitmentCheckRun>
+
+/** One check in a commitment's check history. */
+export const CommitmentCheck = z.object({
+  id: z.string(),
+  botId: z.int(),
+  startedAt: z.int(),
+  finishedAt: z.int().nullable(),
+  state: z.enum(["running", "finished", "superseded"]),
+  outcome: CommitmentReport.shape.outcome.nullable(),
+  note: z.string().nullable(),
+  evidence: z.string().nullable(),
+  threadId: z.int().nullable(),
+})
+
+export type CommitmentCheck = z.infer<typeof CommitmentCheck>
 
 /** Identifies a commitment without allowing the caller to select a user. */
 export const CommitmentIdInput = Commitment.pick({ id: true })

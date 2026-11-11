@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import { USER_HUB_MIGRATIONS } from "@kriyabot/database/user-hub"
-import type { CommitmentActor } from "@kriyabot/protocol/commitments"
+import { Commitment, type CommitmentActor } from "@kriyabot/protocol/commitments"
 import { sqliteStorage } from "@kriyabot/test-support/sqlite-storage"
 
 import {
@@ -76,7 +76,8 @@ function createCommitmentBeforeCommands(storage: DurableObjectStorage) {
     json,
   )
 
-  return item
+  // Stored before checks existed; reading it back fills in their defaults.
+  return Commitment.parse(item)
 }
 
 afterEach(() => {

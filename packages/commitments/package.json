@@ -5,7 +5,9 @@
   "exports": {
     "./lifecycle": "./src/lifecycle.ts",
     "./store": "./src/store.ts",
-    "./tools": "./src/tools.ts"
+    "./tools": "./src/tools.ts",
+    "./checks": "./src/checks.ts",
+    "./check-store": "./src/check-store.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit",
@@ -14,6 +16,7 @@
   "dependencies": {
     "@kriyabot/database": "workspace:*",
     "@kriyabot/protocol": "workspace:*",
+    "@kriyabot/routines": "workspace:*",
     "@kriyabot/shared": "workspace:*",
     "zod": "^4.6.7"
   },

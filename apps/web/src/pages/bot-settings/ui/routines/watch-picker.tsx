@@ -6,9 +6,9 @@ import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
+import { PILL } from "@/shared/ui/setting-pill"
 
 import { fromWatchDraft, type WatchDraft, watchLabel } from "../../model/routine-draft"
-import { PILL } from "./pill"
 
 const WATCH_KINDS: { value: WatchDraft["kind"]; label: string }[] = [
   { value: "none", label: "Nothing (run every time)" },

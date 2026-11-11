@@ -15,6 +15,7 @@ import { errorMessage } from "@kriyabot/shared/errors"
 import { isUndefined } from "@kriyabot/shared/guards"
 import { z } from "zod"
 
+import { nextCheckAt, validateCheckSettings } from "./checks"
 import {
   changeCommitment,
   commitmentChanges,
@@ -148,7 +149,12 @@ function previousResult(storage: DurableObjectStorage, key: string): Commitment 
   return snapshot
 }
 
-function persist(
+/**
+ * Writes a commitment's new snapshot, its history entry (with the fields it changed) and trims
+ * history, in the caller's transaction. A running check started on an older revision is superseded:
+ * its report can no longer apply.
+ */
+export function saveCommitment(
   storage: DurableObjectStorage,
   before: Commitment | null,
   snapshot: Commitment,
@@ -178,6 +184,13 @@ function persist(
     key,
     JSON.stringify(commitmentChanges(before, snapshot)),
     json,
+  )
+  storage.sql.exec(
+    `UPDATE commitment_checks SET state = 'superseded', finished_at = ?
+      WHERE commitment_id = ? AND state = 'running' AND revision != ?`,
+    snapshot.updatedAt,
+    snapshot.id,
+    snapshot.revision,
   )
   // History is bounded: drop entries older than the newest HISTORY_LIMIT for this commitment.
   storage.sql.exec(
@@ -218,20 +231,32 @@ export function createCommitment(
 
     if (previous) return previous
 
-    const snapshot: Commitment = {
+    const schedule = input.schedule ?? null
+    const checkPrompt = input.checkPrompt ?? ""
+    const timezone = input.timezone ?? "UTC"
+
+    validateCheckSettings({ checkPrompt, schedule, timezone })
+
+    const created = Commitment.parse({
       ...input,
+      checkPrompt,
+      schedule,
+      timezone,
       id: crypto.randomUUID(),
       botId: actor.botId,
       threadId: actor.threadId,
       status: "open",
-      note: "Tracking started. Automatic checks are not enabled yet.",
+      note: schedule
+        ? "Tracking started. The bot checks on the approved schedule."
+        : "Tracking started. Add a check schedule to have the bot check on its own.",
       evidence: "",
       revision: 1,
       createdAt: now,
       updatedAt: now,
-    }
+    })
+    const snapshot = { ...created, nextCheckAt: nextCheckAt(created, now) }
 
-    persist(storage, null, snapshot, `bot:${actor.botId}`, "create", key)
+    saveCommitment(storage, null, snapshot, `bot:${actor.botId}`, "create", key)
     rememberCommand(storage, key, snapshot)
 
     return snapshot
@@ -259,10 +284,11 @@ export function updateCommitment(
 
     if (previous) return { before, after: previous, replay: true }
 
-    const after = changeCommitment(before, input, actor ? "bot" : "user", now)
+    const changed = changeCommitment(before, input, actor ? "bot" : "user", now)
+    const after = { ...changed, nextCheckAt: nextCheckAt(changed, now) }
     const key = actor ? commitmentCommandKey(actor) : `user:${input.id}:${input.revision}`
 
-    persist(storage, before, after, actor ? `bot:${actor.botId}` : "user", input.action, key)
+    saveCommitment(storage, before, after, actor ? `bot:${actor.botId}` : "user", input.action, key)
 
     if (actor) rememberCommand(storage, key, after)
 

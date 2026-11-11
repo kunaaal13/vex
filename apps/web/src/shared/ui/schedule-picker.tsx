@@ -1,14 +1,14 @@
 import type { RoutineSchedule } from "@kriyabot/protocol/routines"
 import { describeSchedule } from "@kriyabot/routines/schedule"
 import { ChevronDown, Clock } from "lucide-react"
+import { useId } from "react"
 
-import { Button } from "@/shared/ui/button"
-import { Input } from "@/shared/ui/input"
-import { Label } from "@/shared/ui/label"
-import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
-
-import { PILL } from "./pill"
+import { Button } from "./button"
+import { Input } from "./input"
+import { Label } from "./label"
+import { Popover, PopoverContent, PopoverTrigger } from "./popover"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select"
+import { PILL } from "./setting-pill"
 
 type Kind = RoutineSchedule["kind"]
 
@@ -25,14 +25,21 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 /** Day names keyed by their index as a string, for the weekly select's trigger label. */
 const DAY_ITEMS = DAYS.map((label, index) => ({ value: String(index), label }))
 
-/** "Daily at 09:00" pill; the popover picks how often, the day and the time. */
+/**
+ * "Daily at 09:00" pill; the popover picks how often, the day and the time. `hourly` leaves out
+ * "Every few minutes" for schedules that run at most once an hour.
+ */
 export function SchedulePicker({
   value,
   onChange,
+  hourly = false,
 }: {
   value: RoutineSchedule
   onChange: (schedule: RoutineSchedule) => void
+  hourly?: boolean
 }) {
+  const id = useId()
+  const kinds = hourly ? KINDS.filter((option) => option.value !== "minutes") : KINDS
   const time = "time" in value ? value.time : "09:00"
 
   function setKind(kind: Kind) {
@@ -69,21 +76,21 @@ export function SchedulePicker({
       </PopoverTrigger>
       <PopoverContent align="start" className="grid w-72 gap-4">
         <div className="grid gap-2">
-          <Label htmlFor="routine-kind">Repeats</Label>
+          <Label htmlFor={`${id}-kind`}>Repeats</Label>
           <Select
             value={value.kind}
-            items={KINDS}
+            items={kinds}
             onValueChange={(next) => {
-              const picked = KINDS.find((option) => option.value === next)
+              const picked = kinds.find((option) => option.value === next)
 
               if (picked) setKind(picked.value)
             }}
           >
-            <SelectTrigger id="routine-kind" className="w-full">
+            <SelectTrigger id={`${id}-kind`} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {KINDS.map((option) => (
+              {kinds.map((option) => (
                 <SelectItem key={option.value} value={option.value}>
                   {option.label}
                 </SelectItem>
@@ -93,13 +100,13 @@ export function SchedulePicker({
         </div>
         {value.kind === "weekly" ? (
           <div className="grid gap-2">
-            <Label htmlFor="routine-day">On</Label>
+            <Label htmlFor={`${id}-day`}>On</Label>
             <Select
               value={String(value.day)}
               items={DAY_ITEMS}
               onValueChange={(day) => onChange({ ...value, day: Number(day) })}
             >
-              <SelectTrigger id="routine-day" className="w-full">
+              <SelectTrigger id={`${id}-day`} className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -114,9 +121,9 @@ export function SchedulePicker({
         ) : null}
         {value.kind === "every" ? (
           <div className="grid gap-2">
-            <Label htmlFor="routine-hours">Every (hours)</Label>
+            <Label htmlFor={`${id}-hours`}>Every (hours)</Label>
             <Input
-              id="routine-hours"
+              id={`${id}-hours`}
               type="number"
               min={1}
               max={24}
@@ -132,9 +139,9 @@ export function SchedulePicker({
         ) : null}
         {value.kind === "minutes" ? (
           <div className="grid gap-2">
-            <Label htmlFor="routine-minutes">Every (minutes, 5 to 55)</Label>
+            <Label htmlFor={`${id}-minutes`}>Every (minutes, 5 to 55)</Label>
             <Input
-              id="routine-minutes"
+              id={`${id}-minutes`}
               type="number"
               min={5}
               max={55}
@@ -151,9 +158,9 @@ export function SchedulePicker({
         ) : null}
         {value.kind !== "every" && value.kind !== "minutes" ? (
           <div className="grid gap-2">
-            <Label htmlFor="routine-time">At</Label>
+            <Label htmlFor={`${id}-time`}>At</Label>
             <Input
-              id="routine-time"
+              id={`${id}-time`}
               type="time"
               value={time}
               onChange={(event) => {

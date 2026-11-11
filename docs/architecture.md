@@ -115,6 +115,10 @@ CREATE TABLE commitment_events (seq INTEGER PRIMARY KEY, commitment_id TEXT, at 
 -- A bot tool call's result per command key; never trimmed, so replays survive history trimming.
 CREATE TABLE commitment_commands (command_key TEXT PRIMARY KEY, commitment_id TEXT, snapshot TEXT,
   created_at INT);
+-- Commitment checks: one per run, leased while running; at most one running per commitment.
+CREATE TABLE commitment_checks (id TEXT PRIMARY KEY, commitment_id TEXT, bot_id INT, revision INT,
+  state TEXT, started_at INT, lease_until INT, finished_at INT, outcome TEXT, note TEXT,
+  evidence TEXT, thread_id INT);
 -- Notification outbox (§8): one logical event, one delivery row per browser endpoint.
 CREATE TABLE notification_events (id TEXT PRIMARY KEY, notice TEXT, version INT, decision TEXT,
   created_at INT, expires_at INT);  -- index (created_at) for the daily prune
@@ -154,6 +158,9 @@ CREATE TABLE memory (path TEXT PRIMARY KEY, body TEXT, rev INT);       -- MEMORY
 CREATE TABLE memory_revisions (id INTEGER PRIMARY KEY, path TEXT, revision INT, body TEXT, at INT,
   actor TEXT, source TEXT, restored_from INT, UNIQUE(path, revision));  -- also in UserHub (USER.md)
 CREATE TABLE secrets (name TEXT PRIMARY KEY, origin TEXT, ciphertext BLOB, iv BLOB);
+CREATE TABLE commitment_threads (commitment_id TEXT PRIMARY KEY, thread_id INT);  -- a check's chat
+CREATE TABLE commitment_turns (check_id TEXT PRIMARY KEY, commitment_id TEXT, thread_id INT,
+  report TEXT);  -- each check's commitment_report
 ```
 
 `events.type` is one of `user_msg`, `text`, `reasoning`, `tool_start`, `tool_end`, `approval`, `answer`, `question`, `usage`, `done`, `error` or `trigger`.
@@ -476,7 +483,7 @@ Findings bots put in front of the user, as cards in Inbox (`@kriyabot/chat/desk*
 - **Dismiss and snooze:** `updateDeskCard`; a snooze hides the card until `snooze_until` (Inbox snooze presets), and the hub schedules `wakeDesk` to rebroadcast then. Deleting a bot deletes its cards.
 - **Not yet:** feedback (useful / not useful) feeding back into prompts and memory, a fallback card from background replies that posted none, and suggesting "always allow" (cross-cuttings).
 
-### Commitments (first slice)
+### Commitments
 
 UserHub owns commitments across chats (`@kriyabot/commitments`; schemas in `@kriyabot/protocol/commitments`). `commitments` holds the current snapshot plus `status`/`waiting_on`/`bot_id`/`updated_at` columns for indexed lists; `commitment_events` is snapshot history: each accepted command stores the resulting snapshot, its actor, action, changed fields and unique command key. Creation and changes write both in one SQLite transaction. Lists return every open commitment plus the 50 newest closed; history keeps the newest 100 entries per commitment. A bot command's result also goes to `commitment_commands` (command key → resulting snapshot) in the same transaction; replay lookups read only that table, which is never trimmed, so a tool call resent after any number of later changes still returns its first result instead of creating a duplicate. Each commitment names its responsible bot, original thread, completion condition, waiting-on party, latest note/evidence, status (`open`, `resolved`, `cancelled`) and revision.
 
@@ -484,7 +491,10 @@ UserHub owns commitments across chats (`@kriyabot/commitments`; schemas in `@kri
 - Bots use `commitment_list`, `commitment_propose` (asks by default), and `commitment_update` (separate allowed bookkeeping class). Every engine reaches these through the existing tool dispatcher/gateway. Trusted source bot/thread/turn/call identity comes from BotAgent, never model arguments. UserHub's `botCommitment` is DO RPC only; it rejects another bot's mutations and makes repeated tool calls idempotent.
 - User edits are revision-checked. Only the user can cancel/reopen; a bot must supply evidence to resolve. This validates that evidence is present, not that arbitrary evidence is true. Closed work cannot be changed by a late update. Inbox chat dismissal never resolves a commitment.
 - Inbox has a Tracking filter and an independently keyed commitment list, with existing dialogs for updates, evidence, lifecycle actions and the last 100 history entries. Hub broadcasts `commitments` on changes; open pages also load them with setup. Missing/deleted responsible bots are labelled; history survives deletion.
-- **Not yet:** automatic checks, deadlines, reminder scheduling, reassignment, scope editing, commitment snooze, or sidebar attention counts. Tool descriptions and UI explicitly say tracking does not schedule checks. No new DO, D1 table or route.
+- **Checks** (`@kriyabot/commitments/checks` pure, `check-store` effectful; UserHub `commitment_checks`): a commitment can carry what the bot checks (`checkPrompt`), a schedule (the routine vocabulary, at most hourly) and a timezone, set by the bot's `commitment_propose` (on the approval card) or by the user in its detail (`setCommitmentChecks`, revision-checked; pause and resume there too). `nextCheckAt` lives on the snapshot; the hub keeps one one-shot `runCommitmentChecks` alarm at the earliest due check or running lease (`nextCheckDue`), replanned on every commitment broadcast.
+  - **Running:** `dueChecks` claims due checks (one running per commitment; Check now reuses it) and leases each for 20 minutes. The hub calls `BotAgent.runCommitmentCheck({ checkId, commitment })`, which runs a background turn in the commitment's own chat ("Tracking · …", `commitment_threads`) with client id `check:<id>`, so a retry after a lost answer reuses the turn. The turn is bound to its check by the BotAgent (`TurnTools.checkId`): only read tools and `commitment_report` run; writes and the CLI's own edits are refused. Hosted Codex is refused (`checkRefusal`: it approves its own commands); on a local runner it runs read-only. The report is stored in `commitment_turns` and returned; the turn sends no reply push.
+  - **Applying:** `finishCheck` applies the report once, on the revision the check started from (a change meanwhile supersedes it). `unchanged` changes nothing visible; `progress` records note and evidence; `needs_you` waits on the user; `resolved` closes it only with evidence (else it counts as failed); no report counts as failed. Three failures in a row pause checks and wait on the user. Notices follow `commitmentNoticeNeeded` as for any change. The detail lists the newest 50 checks with outcome, note, evidence and their chat.
+- **Not yet:** deadlines, reassignment, scope editing, commitment snooze, per-commitment quiet hours (global quiet hours apply to its alerts), "ask before resolving", or sidebar attention counts.
 - New needs-user transitions and resolutions enqueue a stable commitment/revision notification (`commitmentNotice`, deep link `/inbox?filter=commitments&commitment=<id>`; resolution is kind `outcome`, kept a day) in the same transaction as the change. Before sending, the hub rechecks state, not revision: a needs-you notice holds while the commitment is open and waiting on the user, a resolution while it stays resolved. Repeated unchanged observations do not enqueue commitment alerts. General background-turn reply pushes remain separate until scheduled commitment turns have their own notification ownership.
 
 ### Usage limits

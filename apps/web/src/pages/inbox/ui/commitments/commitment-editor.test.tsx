@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, test } from "bun:test"
 
-import type { ChangeCommitmentInput, Commitment } from "@kriyabot/protocol/commitments"
+import { type ChangeCommitmentInput, Commitment } from "@kriyabot/protocol/commitments"
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react"
 import { createRef, useImperativeHandle, useState } from "react"
 
@@ -11,7 +11,7 @@ import { CommitmentEditor } from "./commitment-editor"
 
 afterEach(cleanup)
 
-const OPEN: Commitment = {
+const OPEN: Commitment = Commitment.parse({
   id: "8c6f5b2e-2f4e-4a8e-9d6a-1b2c3d4e5f60",
   botId: 1,
   threadId: 1,
@@ -24,7 +24,7 @@ const OPEN: Commitment = {
   revision: 3,
   createdAt: 0,
   updatedAt: 0,
-}
+})
 
 /** Stands in for the live commitments list: tests replace the entry the way a broadcast would. */
 const broadcastRef = createRef<(next: Commitment) => void>()

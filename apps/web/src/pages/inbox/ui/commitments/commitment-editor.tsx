@@ -8,6 +8,13 @@ import { DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/s
 
 import { CommitmentForm } from "./commitment-form"
 
+/** What the checks section gets: the pinned revision, whether it is stale, and how to rebase. */
+export interface ChecksSlot {
+  item: Commitment
+  stale: boolean
+  onSaved: (item: Commitment) => void
+}
+
 /**
  * Pins an edit baseline until Save or Load latest; broadcasts never overwrite an unsaved draft.
  * `current` is the commitment as the live list has it now; `children` (its history) goes last.
@@ -16,11 +23,14 @@ export function CommitmentEditor({
   current,
   bot,
   onChange,
+  renderChecks,
   children,
 }: {
   current: Commitment
   bot: Bot | undefined
   onChange: (input: ChangeCommitmentInput) => Promise<Commitment>
+  /** The checks section for the pinned revision; it rebases the editor when it saves. */
+  renderChecks?: (props: ChecksSlot) => ReactNode
   children?: ReactNode
 }) {
   const [baseline, setBaseline] = useState(current)
@@ -33,6 +43,7 @@ export function CommitmentEditor({
       bot={bot}
       onChange={onChange}
       onRebase={setBaseline}
+      renderChecks={renderChecks}
     >
       {children}
     </CommitmentDetail>
@@ -46,6 +57,7 @@ function CommitmentDetail({
   bot,
   onChange,
   onRebase,
+  renderChecks,
   children,
 }: {
   item: Commitment
@@ -53,6 +65,7 @@ function CommitmentDetail({
   bot: Bot | undefined
   onChange: (input: ChangeCommitmentInput) => Promise<Commitment>
   onRebase: (item: Commitment) => void
+  renderChecks?: ((props: ChecksSlot) => ReactNode) | undefined
   children?: ReactNode
 }) {
   const stale = latest.revision !== item.revision
@@ -76,9 +89,6 @@ function CommitmentDetail({
             <p className="whitespace-pre-wrap text-muted-foreground">{item.note}</p>
           </div>
         ) : null}
-        <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-          Tracked in your Inbox. Automatic checks and scheduled reminders are not enabled yet.
-        </p>
         {bot ? (
           <Link
             to="/bots/$botId"
@@ -98,6 +108,7 @@ function CommitmentDetail({
           </output>
         ) : null}
         <CommitmentForm item={item} stale={stale} onChange={onChange} onSaved={onRebase} />
+        {renderChecks?.({ item, stale, onSaved: onRebase })}
         {children}
       </div>
     </DialogContent>

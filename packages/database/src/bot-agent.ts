@@ -173,6 +173,11 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   `CREATE INDEX events_thread_turn ON events(thread_id, turn_id)`,
   // Every change to a memory file, for its history and restore (@kriyabot/tools/memory-history).
   MEMORY_REVISIONS_DDL,
+  // Commitment checks this bot runs: one chat per commitment, and each check's report by its id.
+  `CREATE TABLE commitment_threads (commitment_id TEXT PRIMARY KEY, thread_id INTEGER NOT NULL)`,
+  `CREATE TABLE commitment_turns (
+    check_id TEXT PRIMARY KEY, commitment_id TEXT NOT NULL, thread_id INTEGER NOT NULL, report TEXT
+  )`,
 ]
 
 export const ThreadRow = z.object({

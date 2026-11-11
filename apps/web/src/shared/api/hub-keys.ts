@@ -8,6 +8,7 @@ export const HUB_RESOURCES = [
   "inbox",
   "commitments",
   "commitmentHistory",
+  "commitmentChecks",
   "skills",
   "runners",
   "templates",

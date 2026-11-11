@@ -67,7 +67,12 @@ import type { ChatMessage } from "@kriyabot/chat/messages"
 import { compactRecords, forBrowser, WINDOW_MESSAGES } from "@kriyabot/chat/replay"
 import { tagHint } from "@kriyabot/chat/tags"
 import { toolDetailText } from "@kriyabot/chat/tool-calls"
-import { COMMITMENT_TOOLS, commitmentToolCommand } from "@kriyabot/commitments/tools"
+import { checkTurnPrompt } from "@kriyabot/commitments/checks"
+import {
+  COMMITMENT_REPORT,
+  COMMITMENT_TOOLS,
+  commitmentToolCommand,
+} from "@kriyabot/commitments/tools"
 import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
 import type { RoutineRow } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
@@ -121,6 +126,11 @@ import {
   type ToolCallDetail,
   ToolCallInput,
 } from "@kriyabot/protocol/bot-socket"
+import {
+  type CommitmentCheckRun,
+  CommitmentReport,
+  RunCommitmentCheckInput,
+} from "@kriyabot/protocol/commitments"
 import { DeskRunInput } from "@kriyabot/protocol/desk"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import type { CardDecision, EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
@@ -411,6 +421,19 @@ interface TurnTools {
   setupNote: string
   /** A Desk action's tool: allowed once this turn without a card (the user saw its draft). */
   preApproved: string | null
+  /** The commitment check this turn runs: it may only read and `commitment_report`. */
+  checkId: string | null
+}
+
+/** A stored `commitment_report`, or null when none was made or it no longer parses. */
+function parseReport(json: string | null): CommitmentReport | null {
+  if (json === null) return null
+
+  try {
+    return CommitmentReport.safeParse(JSON.parse(json)).data ?? null
+  } catch {
+    return null
+  }
 }
 
 /** The BotAgent end of a CLI turn, handed to the Sandbox over DO RPC. */
@@ -435,6 +458,9 @@ class CliBridge extends RpcTarget implements AcpBridge {
 export class BotAgent extends Agent<Env> {
   /** Desk actions' tools waiting for their chat's next foreground turn (`deskRun`), by thread. */
   private readonly deskAllows = new Map<number, string>()
+
+  /** Commitment checks waiting for their chat's next background turn (`runCommitmentCheck`). */
+  private readonly checkTurns = new Map<number, string>()
 
   /** Approval cards a running turn is waiting on, by card id. Lost on restart; see `onStart`. */
   private readonly waiting = new Map<string, (decision: CardDecision) => void>()
@@ -769,6 +795,8 @@ export class BotAgent extends Agent<Env> {
     label: string
     /** Skip the push when the reply says nothing worth telling (a quiet check-in). */
     quiet?: (reply: string) => boolean
+    /** False for turns whose result the hub reports itself (commitment checks): no reply push. */
+    notify?: boolean
     /** Bots deep, when another bot asked. */
     hops?: number
     /** Someone can answer approval cards (a room): asks open cards instead of being blocked. */
@@ -816,7 +844,9 @@ export class BotAgent extends Agent<Env> {
       .map((message) => message.text)
       .join("\n\n")
 
-    if ([...this.getConnections()].length === 0 && !input.quiet?.(reply)) {
+    const silent = input.notify === false || input.quiet?.(reply) === true
+
+    if ([...this.getConnections()].length === 0 && !silent) {
       const owner = parseBotAgentName(this.name)
       const hub = owner ? await getAgentByName(this.env.USER_HUB, owner.userId) : null
       const bot = owner && hub ? await hub.getBot(owner.botId) : null
@@ -1750,6 +1780,57 @@ export class BotAgent extends Agent<Env> {
    * DO RPC from the UserHub: the user tapped a Desk card's action. Posts its text in the card's
    * chat as the user and lets the action's tool run once in the turn that answers it.
    */
+  /**
+   * DO RPC from the UserHub: runs one commitment check as a background turn in the commitment's own
+   * chat ("Tracking · …"), at most once per `checkId` (a retry finds the same turn), and returns
+   * what the bot reported (null if nothing). The turn may only read and `commitment_report`.
+   */
+  async runCommitmentCheck(input: RunCommitmentCheckInput): Promise<CommitmentCheckRun> {
+    const { checkId, commitment } = RunCommitmentCheckInput.parse(input)
+    const owner = parseBotAgentName(this.name)
+
+    if (owner?.botId !== commitment.botId) throw new Error("This bot is not responsible for it.")
+
+    const threadId = this.commitmentThread(commitment.id, commitment.title)
+    const clientId = `check:${checkId}`
+
+    this.sql`INSERT OR IGNORE INTO commitment_turns (check_id, commitment_id, thread_id)
+      VALUES (${checkId}, ${commitment.id}, ${threadId})`
+
+    if (turnOfClientId(this.ctx.storage, clientId) === null) {
+      this.checkTurns.set(threadId, checkId)
+
+      await this.backgroundTurn({
+        threadId,
+        text: checkTurnPrompt(commitment),
+        clientId,
+        label: "Commitment check",
+        notify: false,
+      }).finally(() => this.checkTurns.delete(threadId))
+    }
+
+    const [row] = this.sql<{ report: string | null }>`
+      SELECT report FROM commitment_turns WHERE check_id = ${checkId}`
+
+    return { report: parseReport(row?.report ?? null), threadId }
+  }
+
+  /** The chat a commitment's checks run in, made on its first check. */
+  private commitmentThread(commitmentId: string, title: string): number {
+    const [mapped] = this.sql<{ thread_id: number }>`
+      SELECT thread_id FROM commitment_threads WHERE commitment_id = ${commitmentId}`
+
+    if (mapped) return mapped.thread_id
+
+    const threadId = createThread(this.ctx.storage, Date.now())
+
+    renameThread(this.ctx.storage, threadId, `Tracking · ${title}`.slice(0, 60))
+    this.sql`INSERT INTO commitment_threads (commitment_id, thread_id) VALUES (${commitmentId}, ${threadId})`
+    this.publishThreads()
+
+    return threadId
+  }
+
   async deskRun(input: DeskRunInput): Promise<{ turnId: number | null }> {
     const { threadId, text, clientId, tool } = DeskRunInput.parse(input)
 
@@ -2674,6 +2755,17 @@ export class BotAgent extends Agent<Env> {
       })
     }
 
+    if (def.name === COMMITMENT_REPORT.name) {
+      if (!turn.checkId) return { ok: false, output: "No commitment check is running." }
+
+      const report = CommitmentReport.parse(call.input)
+
+      this.sql`UPDATE commitment_turns SET report = ${JSON.stringify(report)}
+        WHERE check_id = ${turn.checkId} AND report IS NULL`
+
+      return { ok: true, output: "Reported. The hub applies it if the commitment has not changed." }
+    }
+
     if (COMMITMENT_TOOLS.some((tool) => tool.name === def.name)) {
       const command = commitmentToolCommand(def.name, call.input)
       const hub = await getAgentByName(this.env.USER_HUB, turn.userId)
@@ -2898,6 +2990,14 @@ export class BotAgent extends Agent<Env> {
 
     turn.calls.push(fingerprint)
 
+    if (turn.checkId && def.effect !== "read") {
+      return finish({
+        ok: false,
+        output:
+          "A commitment check only reads and reports. Call commitment_report with what you found.",
+      })
+    }
+
     const mode = decide(rulesOf(this.ctx.storage), def, { background: turn.background })
 
     if (mode === "block") return finish({ ok: false, output: BLOCKED_OUTPUT })
@@ -2960,6 +3060,9 @@ export class BotAgent extends Agent<Env> {
     if (mode !== "ask") return mode === "allow"
 
     if (turn.declined.has(def.actionClass)) return false
+
+    // A commitment check may only read; the CLI's own edits and commands are refused.
+    if (turn.checkId) return false
 
     const decision = await this.approve(
       turn,
@@ -3143,11 +3246,14 @@ export class BotAgent extends Agent<Env> {
         (other) => other.id !== owner.botId && other.kind === "bot",
       )
 
+      // A commitment check runs as a background turn in its chat, bound here by the BotAgent.
+      const checkId = background ? (this.checkTurns.get(threadId) ?? null) : null
+
       const tools = [
         ...BUILTIN_TOOLS,
         HISTORY_SEARCH,
         HISTORY_READ,
-        ...COMMITMENT_TOOLS,
+        ...(checkId ? [COMMITMENT_REPORT] : COMMITMENT_TOOLS),
         DESK_POST,
         ...BROWSER_TOOLS,
         ...(skills.length > 0 ? [SKILL_READ] : []),
@@ -3200,6 +3306,7 @@ export class BotAgent extends Agent<Env> {
         lastActivity: Date.now(),
         setupNote: setupNoteText,
         preApproved: background ? null : this.takeDeskAllow(threadId),
+        checkId,
       }
 
       this.running.set(turnId, turn)

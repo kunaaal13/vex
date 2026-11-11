@@ -31,6 +31,15 @@ import {
   withHeldWork,
   wokenThreads,
 } from "@kriyabot/chat/inbox-lifecycle"
+import {
+  checkHistory,
+  claimCheck,
+  dueChecks,
+  finishCheck,
+  nextCheckDue,
+  setCommitmentChecks,
+} from "@kriyabot/commitments/check-store"
+import { checkRefusal } from "@kriyabot/commitments/checks"
 import { commitmentNoticeCurrent, commitmentNoticeNeeded } from "@kriyabot/commitments/lifecycle"
 import {
   commitmentHistory,
@@ -44,6 +53,7 @@ import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import {
   ApiKeyRow,
   BrowserSiteRow,
+  type CommitmentCheckRow,
   BotRow,
   InboxThreadRow,
   RoomRow,
@@ -95,10 +105,14 @@ import { pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import {
   BotCommitmentInput,
   ChangeCommitmentInput,
+  CheckCommitmentNowInput,
   CommitmentIdInput,
   type Commitment,
+  type CommitmentCheck,
   type CommitmentEvent,
+  type CommitmentReport,
   type CommitmentsMessage,
+  SetCommitmentChecksInput,
 } from "@kriyabot/protocol/commitments"
 import {
   ActOnDeskCardInput,
@@ -246,6 +260,7 @@ export class UserHub extends Agent<Env> {
     this.ctx.waitUntil(this.scheduleUploadSweep())
     // Also retires the every-minute drain cron older hubs scheduled (see `drainPlan`).
     this.ctx.waitUntil(this.planNotificationDrain(false))
+    this.ctx.waitUntil(this.planChecks())
 
     // MCP OAuth lands on /agents/user-hub/<userId>/callback, then back to Settings.
     this.mcp.configureOAuthCallback({
@@ -1947,6 +1962,130 @@ export class UserHub extends Agent<Env> {
     const message: CommitmentsMessage = { type: "commitments", items: this.listCommitments() }
 
     this.broadcast(JSON.stringify(message))
+    // Any change can move the next check (a new schedule, a closed commitment, a pause).
+    this.ctx.waitUntil(this.planChecks())
+  }
+
+  // ── Commitment checks ─────────────────────────────────────────────────
+
+  /** The user's check settings for a commitment (instructions, schedule, paused). */
+  @callable()
+  setCommitmentChecks(input: SetCommitmentChecksInput): Commitment {
+    const settings = SetCommitmentChecksInput.parse(input)
+    const item = setCommitmentChecks(this.ctx.storage, settings, Date.now())
+
+    this.broadcastCommitments()
+
+    return item
+  }
+
+  /** Runs a check now, on the revision the user saw; a check already running is reused. */
+  @callable()
+  checkCommitmentNow(input: CheckCommitmentNowInput): void {
+    const { id, revision } = CheckCommitmentNowInput.parse(input)
+    const item = getCommitment(this.ctx.storage, id)
+
+    if (item.revision !== revision)
+      throw new Error("This commitment changed. Reopen it and try again.")
+
+    if (item.status !== "open") throw new Error("Reopen this commitment to check it.")
+
+    if (!this.getBot(item.botId)) throw new Error("The responsible bot was deleted.")
+
+    claimCheck(this.ctx.storage, item, Date.now())
+    this.ctx.waitUntil(this.runCommitmentChecks())
+  }
+
+  /** A commitment's checks, newest first, for its detail view. */
+  @callable()
+  commitmentChecks(input: { id: string }): CommitmentCheck[] {
+    const { id } = CommitmentIdInput.parse(input)
+
+    getCommitment(this.ctx.storage, id)
+
+    return checkHistory(this.ctx.storage, id)
+  }
+
+  /**
+   * Scheduled (and after Check now): runs every check that is due, each on its responsible bot,
+   * and applies what they report. A check whose bot did not answer stays leased and is retried.
+   */
+  async runCommitmentChecks(): Promise<void> {
+    const checks = dueChecks(this.ctx.storage, Date.now(), (botId) => this.getBot(botId) !== null)
+
+    try {
+      await Promise.all(checks.map(async (check) => this.dispatchCheck(check)))
+    } finally {
+      await this.planChecks()
+    }
+  }
+
+  /** One check: ask its bot to run it, then apply the report and notify when it matters. */
+  private async dispatchCheck(check: CommitmentCheckRow): Promise<void> {
+    const item = findCommitment(this.ctx.storage, check.commitment_id)
+    const bot = this.getBot(check.bot_id)
+    const refusal = checkRefusal(bot)
+
+    if (!item || !bot || refusal) {
+      const report = {
+        outcome: "failed" as const,
+        note: refusal ?? "The responsible bot was deleted.",
+        evidence: "",
+      }
+
+      this.applyCheck(check.id, report, null)
+
+      return
+    }
+
+    const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, bot.id))
+    const run = await agent
+      .runCommitmentCheck({ checkId: check.id, commitment: item })
+      .catch(() => null)
+
+    // No answer (the bot restarted, the call broke): the lease runs out and it is tried again.
+    if (!run) return
+
+    this.applyCheck(check.id, run.report, run.threadId)
+  }
+
+  /** Applies a check's report, notifies when the commitment newly needs the user or resolved. */
+  private applyCheck(checkId: string, report: CommitmentReport | null, threadId: number | null) {
+    const done = this.ctx.storage.transactionSync(() => {
+      const result = finishCheck(this.ctx.storage, checkId, report, threadId, Date.now())
+      const bot = result ? this.getBot(result.after.botId) : null
+
+      if (result && bot && commitmentNoticeNeeded(result.before, result.after)) {
+        this.queueNotice(commitmentNotice(bot, result.after))
+      }
+
+      return result
+    })
+
+    if (!done) return
+
+    this.broadcastCommitments()
+    this.kickNotifications()
+  }
+
+  /** Keeps one one-shot `runCommitmentChecks` alarm at the next due check (or none). */
+  private async planChecks(): Promise<void> {
+    const due = nextCheckDue(this.ctx.storage)
+    const now = Date.now()
+
+    const planned = (await this.listSchedules()).filter(
+      (task) => task.callback === "runCommitmentChecks",
+    )
+
+    const keep =
+      due === null ? undefined : planned.find((task) => task.time * 1000 <= Math.max(due, now))
+
+    await Promise.all(
+      planned.filter((task) => task !== keep).map(async (task) => this.cancelSchedule(task.id)),
+    )
+
+    if (due !== null && !keep)
+      await this.schedule(new Date(Math.max(due, now + 1000)), "runCommitmentChecks")
   }
 
   // ── Inbox ─────────────────────────────────────────────────────────────
