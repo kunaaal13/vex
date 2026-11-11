@@ -6,14 +6,20 @@ import { Button } from "@/shared/ui/button"
 /** A change a button submits with the note. */
 export type CommitmentAction = ChangeCommitmentInput["action"]
 
-/** Save, resolve and cancel for an open commitment; reopen for a closed one. */
+/**
+ * Save, resolve and cancel for an open commitment; reopen for a closed one. When the bot proposed a
+ * resolution, Resolve is the main button.
+ */
 export function CommitmentActions({
   status,
+  proposed = false,
   busy,
   disabled,
   onAction,
 }: {
   status: Commitment["status"]
+  /** The bot found it done and waits on the user to confirm. */
+  proposed?: boolean
   busy: boolean
   /** No note yet, a save running, or a newer version to load first. */
   disabled: boolean
@@ -31,7 +37,12 @@ export function CommitmentActions({
 
   return (
     <div className="flex flex-wrap gap-2">
-      <Button size="sm" disabled={disabled} onClick={() => onAction("update")}>
+      <Button
+        variant={proposed ? "outline" : "default"}
+        size="sm"
+        disabled={disabled}
+        onClick={() => onAction("update")}
+      >
         {busy ? (
           <Loader2 className="animate-spin" aria-hidden="true" />
         ) : (
@@ -39,7 +50,12 @@ export function CommitmentActions({
         )}
         Save update
       </Button>
-      <Button variant="outline" size="sm" disabled={disabled} onClick={() => onAction("resolve")}>
+      <Button
+        variant={proposed ? "default" : "outline"}
+        size="sm"
+        disabled={disabled}
+        onClick={() => onAction("resolve")}
+      >
         <CircleCheck aria-hidden="true" />
         Resolve
       </Button>

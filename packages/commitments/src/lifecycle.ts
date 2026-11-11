@@ -4,6 +4,8 @@ import type {
   CommitmentField,
 } from "@kriyabot/protocol/commitments"
 
+import { resolvedBy } from "./checks"
+
 /** Closed commitments a list carries beside every open one, newest first. */
 export const RECENT_CLOSED_LIMIT = 50
 
@@ -34,18 +36,24 @@ export function changeCommitment(
     throw new Error("Include evidence showing how the completion condition was met.")
   }
 
-  const status = statusAfter(current.status, input.action)
-
-  return {
+  const changed: Commitment = {
     ...current,
-    status,
+    status: statusAfter(current.status, input.action),
     waitingOn: input.waitingOn ?? current.waitingOn,
     note: input.note,
     // An update without new evidence keeps the evidence already recorded.
     evidence: input.evidence || current.evidence,
+    // Whatever the user does answers a proposed resolution.
+    resolveProposed: actor === "user" ? false : current.resolveProposed,
     revision: current.revision + 1,
     updatedAt: now,
   }
+
+  // With "ask before closing", the bot only proposes: the user resolves.
+  if (actor === "bot" && input.action === "resolve")
+    return resolvedBy({ ...changed, status: "open" })
+
+  return changed
 }
 
 function statusAfter(

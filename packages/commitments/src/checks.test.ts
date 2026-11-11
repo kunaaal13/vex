@@ -152,6 +152,75 @@ describe("check reports", () => {
     expect(done?.after).toMatchObject({ status: "resolved", nextCheckAt: null })
   })
 
+  test("with ask before closing, a resolved check only proposes it until the user resolves", () => {
+    const { storage, item } = setup()
+    const asking = setCommitmentChecks(
+      storage,
+      {
+        id: item.id,
+        revision: 1,
+        checkPrompt: item.checkPrompt,
+        schedule: item.schedule,
+        timezone: "UTC",
+        paused: false,
+        confirmResolve: true,
+      },
+      T0,
+    )
+    const check = claimCheck(storage, asking, T0)
+    const done = finishCheck(
+      storage,
+      check.id,
+      { outcome: "resolved", note: "Paid", evidence: "Ref 1" },
+      1,
+      T0,
+    )
+
+    expect(done?.after).toMatchObject({
+      status: "open",
+      waitingOn: "user",
+      resolveProposed: true,
+      evidence: "Ref 1",
+      nextCheckAt: null,
+    })
+
+    const closed = updateCommitment(
+      storage,
+      { id: item.id, revision: 3, action: "resolve", note: "Confirmed", evidence: "" },
+      null,
+      T0,
+    )
+
+    expect(closed.after).toMatchObject({ status: "resolved", resolveProposed: false })
+  })
+
+  test("with ask before closing, the bot's own resolve only proposes it", () => {
+    const { storage, item } = setup()
+
+    setCommitmentChecks(
+      storage,
+      {
+        id: item.id,
+        revision: 1,
+        checkPrompt: item.checkPrompt,
+        schedule: item.schedule,
+        timezone: "UTC",
+        paused: false,
+        confirmResolve: true,
+      },
+      T0,
+    )
+
+    const proposed = updateCommitment(
+      storage,
+      { id: item.id, revision: 2, action: "resolve", note: "Paid", evidence: "Ref 1" },
+      { ...actor, callId: "resolve" },
+      T0,
+    )
+
+    expect(proposed.after).toMatchObject({ status: "open", resolveProposed: true })
+  })
+
   test("a change while the check ran supersedes its report", () => {
     const { storage, item } = setup()
     const check = claimCheck(storage, item, T0)

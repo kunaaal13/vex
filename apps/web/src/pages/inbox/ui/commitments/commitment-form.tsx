@@ -128,6 +128,7 @@ export function CommitmentForm({
       ) : null}
       <CommitmentActions
         status={item.status}
+        proposed={item.resolveProposed}
         busy={busy}
         disabled={busy || stale || !note.trim()}
         onAction={(action) => void onAction(action)}

@@ -51,7 +51,13 @@ export function validateCheckSettings(
 
 /** When the next scheduled check is due, or null: closed, paused, unscheduled or no instructions. */
 export function nextCheckAt(item: Commitment, now: number): number | null {
-  if (item.status !== "open" || item.checksPaused || !item.schedule || !item.checkPrompt.trim()) {
+  if (
+    item.status !== "open" ||
+    item.checksPaused ||
+    item.resolveProposed ||
+    !item.schedule ||
+    !item.checkPrompt.trim()
+  ) {
     return null
   }
 
@@ -74,6 +80,7 @@ export function withCheckSettings(
     schedule: input.schedule,
     timezone: input.timezone,
     checksPaused: input.paused,
+    confirmResolve: input.confirmResolve ?? item.confirmResolve,
     pausedReason: input.paused ? item.pausedReason : null,
     failures: resumed ? 0 : item.failures,
     revision: item.revision + 1,
@@ -86,7 +93,8 @@ export function withCheckSettings(
 /**
  * What one check report does to the commitment. `unchanged` keeps note and evidence; `progress`
  * records them; `needs_you` also waits on the user; `resolved` closes it, but only with evidence
- * (else it counts as failed); `failed` counts toward pausing checks after `MAX_CHECK_FAILURES`.
+ * (else it counts as failed), or with `confirmResolve` waits on the user to close it; `failed`
+ * counts toward pausing checks after `MAX_CHECK_FAILURES`.
  */
 export function applyCheckReport(
   before: Commitment,
@@ -112,6 +120,16 @@ export function applyCheckReport(
   return { after: { ...after, nextCheckAt: nextCheckAt(after, now) }, outcome }
 }
 
+/**
+ * A commitment found done: closed, or with `confirmResolve` still open, waiting on the user with the
+ * resolution proposed. Pure; the bot's own resolve goes through it too.
+ */
+export function resolvedBy(item: Commitment): Commitment {
+  if (!item.confirmResolve) return { ...item, status: "resolved", resolveProposed: false }
+
+  return { ...item, waitingOn: "user", resolveProposed: true }
+}
+
 /** Note, evidence, status and who it waits on after a check's outcome. */
 function observed(
   item: Commitment,
@@ -125,7 +143,7 @@ function observed(
 
   const recorded = { ...item, note: report.note, evidence: report.evidence || before.evidence }
 
-  if (outcome === "resolved") return { ...recorded, status: "resolved" }
+  if (outcome === "resolved") return resolvedBy(recorded)
 
   if (outcome === "needs_you") return { ...recorded, waitingOn: "user" }
 

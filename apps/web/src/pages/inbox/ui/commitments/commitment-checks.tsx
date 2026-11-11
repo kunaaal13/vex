@@ -104,6 +104,7 @@ export function CommitmentChecks({
       schedule: item.schedule ?? DEFAULT_SCHEDULE,
       timezone: item.timezone,
       paused: item.checksPaused,
+      confirmResolve: item.confirmResolve,
     },
     onSubmit: async ({ value }) => {
       await save.mutateAsync({
@@ -113,6 +114,7 @@ export function CommitmentChecks({
         schedule: value.scheduled ? value.schedule : null,
         timezone: value.timezone.trim(),
         paused: value.paused,
+        confirmResolve: value.confirmResolve,
       })
     },
   })
@@ -205,6 +207,18 @@ export function CommitmentChecks({
                 onCheckedChange={field.handleChange}
               />
               Pause checks
+            </Label>
+          )}
+        </form.Field>
+        <form.Field name="confirmResolve">
+          {(field) => (
+            <Label className="flex items-center gap-2 text-xs font-normal">
+              <Switch
+                checked={field.state.value}
+                disabled={busy}
+                onCheckedChange={field.handleChange}
+              />
+              Ask me before closing: when the bot finds it done, it waits for you to resolve it
             </Label>
           )}
         </form.Field>

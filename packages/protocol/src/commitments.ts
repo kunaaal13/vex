@@ -29,6 +29,10 @@ export const Commitment = z.object({
   lastCheckAt: z.int().nullable().default(null),
   /** Failed checks in a row; three pause checks. */
   failures: z.int().nonnegative().default(0),
+  /** Ask the user before closing: a check or the bot that finds it done only proposes it. */
+  confirmResolve: z.boolean().default(false),
+  /** A check or the bot found it done and waits on the user to resolve it (`confirmResolve`). */
+  resolveProposed: z.boolean().default(false),
 })
 
 export type Commitment = z.infer<typeof Commitment>
@@ -69,6 +73,8 @@ export const SetCommitmentChecksInput = z.object({
   schedule: RoutineSchedule.nullable(),
   timezone: z.string().min(1).max(80),
   paused: z.boolean(),
+  /** Ask before closing; absent keeps the current setting. */
+  confirmResolve: z.boolean().optional(),
 })
 
 export type SetCommitmentChecksInput = z.infer<typeof SetCommitmentChecksInput>
