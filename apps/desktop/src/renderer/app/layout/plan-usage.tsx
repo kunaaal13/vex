@@ -239,7 +239,8 @@ export function PlanUsageRings({ userId, className }: { userId: string; classNam
   return (
     <div
       className={cn(
-        "flex items-center gap-0.5 px-1 group-data-[collapsible=icon]:flex-col",
+        // A column, one ring above the other, in the expanded and the collapsed sidebar alike.
+        "flex flex-col items-start gap-1 px-1 group-data-[collapsible=icon]:items-center",
         className,
       )}
     >
