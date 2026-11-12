@@ -16,6 +16,7 @@ import {
   withColors,
 } from "@/shared/lib/theme-tokens"
 import { Button } from "@/shared/ui/button"
+import { ColorPicker } from "@/shared/ui/color-picker"
 import {
   Dialog,
   DialogContent,
@@ -57,13 +58,7 @@ function ColorField({
 
   return (
     <div className="flex items-center gap-2">
-      <input
-        type="color"
-        value={value}
-        aria-label={`${label} colour`}
-        onChange={(event) => onChange(event.target.value)}
-        className="size-7 shrink-0 cursor-pointer rounded-md border border-border bg-transparent p-0.5 [&::-webkit-color-swatch]:rounded-sm [&::-webkit-color-swatch]:border-none [&::-webkit-color-swatch-wrapper]:p-0"
-      />
+      <ColorPicker label={label} value={value} onChange={onChange} />
       <Input
         value={draft ?? value}
         aria-label={`${label} hex value`}
