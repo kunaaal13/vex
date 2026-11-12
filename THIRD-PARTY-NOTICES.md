@@ -1,6 +1,6 @@
 # Third-party notices
 
-Parts of the desktop UI (`apps/desktop/src/renderer`: design tokens, UI primitives, chat markdown
+Parts of the desktop UI (`apps/desktop/src/renderer`: design tokens, colour theme derivation and presets, UI primitives, chat markdown
 rendering and streaming helpers) are derived from Synara, used under the MIT License:
 
 ```

@@ -1,4 +1,10 @@
 import { desktopBridge } from "./desktop"
+import {
+  parseThemeColors,
+  type ThemeColors,
+  type ThemeVariant,
+  themeVariables,
+} from "./theme-tokens"
 
 /** The user's colour scheme: follow the OS, or force light or dark. */
 export type Theme = "system" | "light" | "dark"
@@ -33,6 +39,29 @@ export function applyTheme(theme: Theme): void {
   root.classList.toggle("light", theme === "light")
   root.classList.toggle("dark", theme === "dark")
   void desktopBridge()?.setTheme(theme)
+  applyColors(currentColors(), shownVariant(theme))
+}
+
+/** The variant on screen: the chosen one, or the OS's under "system". */
+export function shownVariant(theme: Theme): ThemeVariant {
+  if (theme !== "system") return theme
+
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+}
+
+/** The custom properties the last colour theme set, so the next one clears them first. */
+let appliedVariables: string[] = []
+
+/** Puts a variant's colour tokens on <html>; Kriyabot's own look leaves the stylesheet's. */
+function applyColors(colors: ThemeColors, variant: ThemeVariant): void {
+  const style = document.documentElement.style
+  const variables = themeVariables(colors[variant], variant) ?? {}
+
+  for (const name of appliedVariables) style.removeProperty(name)
+
+  for (const [name, value] of Object.entries(variables)) style.setProperty(name, value)
+
+  appliedVariables = Object.keys(variables)
 }
 
 /** Saves the theme for the next visit; blocked storage keeps it for this visit only. */
@@ -68,6 +97,49 @@ export function chooseTheme(theme: Theme): void {
   current = theme
   saveTheme(theme)
   applyTheme(theme)
+
+  for (const listener of listeners) listener()
+}
+
+const COLORS_KEY = "kriyabot-theme-colors"
+
+/** Each variant's resolved tokens, for `public/theme-boot.js` to apply before the first paint. */
+const VARIABLES_KEY = "kriyabot-theme-variables"
+
+/** The colour themes every part of the page shares; read from storage on first use. */
+let colors: ThemeColors | null = null
+
+/** The shared colour themes (both variants). */
+export function currentColors(): ThemeColors {
+  if (colors) return colors
+
+  try {
+    colors = parseThemeColors(localStorage.getItem(COLORS_KEY))
+  } catch {
+    colors = parseThemeColors(null)
+  }
+
+  return colors
+}
+
+/** Sets, applies and saves the colour themes, and tells every subscriber. */
+export function chooseColors(next: ThemeColors): void {
+  colors = next
+
+  try {
+    localStorage.setItem(COLORS_KEY, JSON.stringify(next))
+    localStorage.setItem(
+      VARIABLES_KEY,
+      JSON.stringify({
+        light: themeVariables(next.light, "light"),
+        dark: themeVariables(next.dark, "dark"),
+      }),
+    )
+  } catch {
+    // Storage blocked: the colours last this visit only.
+  }
+
+  applyColors(next, shownVariant(currentTheme()))
 
   for (const listener of listeners) listener()
 }

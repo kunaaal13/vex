@@ -6,6 +6,7 @@ import { type Theme, THEME_NAMES, THEMES } from "@/shared/lib/theme"
 import { SettingsSection } from "@/shared/ui/settings-panel"
 
 import { SettingsHeader } from "./settings-layout"
+import { ThemeColorsEditor } from "./theme-colors-editor"
 
 const THEME_ICON: Record<Theme, typeof Sun> = { system: Monitor, light: Sun, dark: Moon }
 
@@ -108,6 +109,7 @@ export function AppearancePage() {
           System follows your computer&apos;s light or dark setting.
         </p>
       </SettingsSection>
+      <ThemeColorsEditor />
     </>
   )
 }
