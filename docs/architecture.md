@@ -214,7 +214,6 @@ type EngineEvent =
   - Uses: picker rows show glyphs (images, tools, reasoning), the context window and the price ("$3 · $15 /M", "In plan"); `attachmentSupport` / `attachmentCaps` take image and raw-PDF support from the input modalities, falling back to the old rules (Workers AI vision regex); the context ring uses `facts.context` when the engine reports no window.
 - **Gateway:** metadata tags every call with `userId`, `botId` and `turnId`.
 - **Tool loop:** the harness runs it, with `maxSteps` 40. On a turn the user watches (not background), `turnBudget` (`@kriyabot/engines/turn-budget`) is asked before each step through `prepareStep`: after a minute without text to the user the step's instructions ask for a one-line update, after three minutes to wrap up, after five tools are off (`toolChoice: "none"`) so it answers. CLI engines run their own loop and get no budget.
-- **Light computer:** an optional tool for these bots, built on Dynamic Workers. It gives JS scripts and a virtual filesystem stored in the DO, so a bot can work without waking a container.
 
 ### CLI engines
 
@@ -701,7 +700,6 @@ A webhook (`@kriyabot/triggers`) answers in its own chat. The URL is the credent
 | Karta                  | the built-in setup bot (`bots.kind = 'karta'`, one per user, created by `UserHub.ensureKarta`): fixed role and management tools in `@kriyabot/karta`, run in its BotAgent through UserHub and BotAgent RPC; changes and deletes ask on preview cards.                                                                                                                                                                                                                                                              |
 | Browser                | built-in tools via Browser Rendering                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Voice                  | a `@kriyabot/voice` package for speech-to-text and text-to-speech; events unchanged                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Self-host              | a one-click deploy into the user's own Cloudflare account                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ## 15. Layout
 
@@ -786,9 +784,9 @@ Each phase ends on its **done** check.
    _Done:_ a bot calls a remote MCP tool after the user approves its card.
 3. **Subscription engines.** Sandbox image, ACP driver, in-app sign-in, Codex and Claude Code turns (done); Cursor later.
    _Done:_ a Claude-subscription bot edits a file in `/workspace`, survives the sandbox sleeping, and resumes its session.
-4. **Proactive.** Routines (done), notifications (done; Web Push until the desktop app, now app delivery), URL watch (done; command watch later), memory tools and pages (done), webhooks (done), check-ins and quiet hours (done), bot-to-bot (done); email parked; quotas and admin parked in cross-cuttings.
+4. **Proactive.** Routines (done), notifications (done; Web Push until the desktop app, now app delivery), URL watch (done), memory tools and pages (done), webhooks (done), check-ins and quiet hours (done), bot-to-bot (done); email parked; quotas and admin parked in cross-cuttings.
    _Done:_ a 9am routine posts a summary and sends a push.
-5. **Extensions.** Local runner (done), rooms (done), browser (done), Kriyabot as an MCP server (done), light computer.
+5. **Extensions.** Local runner (done), rooms (done), browser (done), Kriyabot as an MCP server (done).
 
 ## References
 
