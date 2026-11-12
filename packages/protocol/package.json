@@ -21,7 +21,8 @@
     "./commitments": "./src/commitments.ts",
     "./desk": "./src/desk.ts",
     "./memory-history": "./src/memory-history.ts",
-    "./notifications": "./src/notifications.ts"
+    "./notifications": "./src/notifications.ts",
+    "./desktop": "./src/desktop.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

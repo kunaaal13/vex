@@ -1,0 +1,311 @@
+import { mkdirSync } from "node:fs"
+import { join } from "node:path"
+
+import {
+  type AcpBridge,
+  listAcpModels,
+  runAcpTurn,
+  turnLaunchEnv,
+} from "@kriyabot/engines/acp-client"
+import type { PermissionAsk } from "@kriyabot/engines/acp-events"
+import {
+  RUNNER_PROTOCOL,
+  RunnerCapability,
+  RunnerEngine,
+  type RunnerTurn,
+  type ToRunner,
+} from "@kriyabot/protocol/runner"
+import { errorMessage } from "@kriyabot/shared/errors"
+
+import { type AdapterLauncher, type RunningAdapter, spawnAdapter, stopAllAdapters } from "./adapter"
+import type { RunnerConfig } from "./config"
+import { RunnerConnection } from "./connection"
+import { consoleLog, type RunnerLog } from "./log"
+import { TurnLog, type UnnumberedTurnMessage } from "./turn-log"
+import { writeAttachments, writeSkills } from "./workspace"
+
+/**
+ * How long an ended turn's last messages wait for the hub's ack before they are dropped anyway
+ * (the hub may have given up on the turn while this runner was offline).
+ */
+const ENDED_TURN_TTL_MS = 15 * 60_000
+
+/** A turn this runner is running, or has ended but not yet heard the hub acknowledge. */
+interface LiveTurn {
+  log: TurnLog
+  stop: AbortController
+  /** Permission asks waiting for Kriyabot's answer (an approval card), by ask id. */
+  asks: Map<string, (allow: boolean) => void>
+  /** Whether the CLI is still working on it (false once it ended, while it waits for the ack). */
+  running: boolean
+}
+
+/** What a running runner reports to the program around it. */
+export interface RunnerStatus {
+  /** Whether the hub has welcomed the current socket. */
+  online: boolean
+  /** Turns the CLIs are working on now. */
+  activeTurns: number
+}
+
+/** What `startRunner` needs: the pairing, where bots work, and how to start adapters. */
+export interface RunnerOptions {
+  config: RunnerConfig
+  /** The folder bots work in; each gets `<root>/bot-<id>`. */
+  root: string
+  /** This runner's version, shown in Settings → Runners. */
+  version: string
+  launch: AdapterLauncher
+  log?: RunnerLog
+  /** Called whenever `status()` changes. */
+  onStatus?: (status: RunnerStatus) => void
+  /** The runner was removed in Settings; it has stopped and its pairing no longer works. */
+  onRemoved?: () => void
+}
+
+/** A started runner. */
+export interface RunnerHandle {
+  status: () => RunnerStatus
+  /** Disconnects, ends every CLI this runner started, and resolves once they are gone. */
+  stop: () => Promise<void>
+}
+
+/**
+ * Runs the runner: one kept-alive connection to Kriya, and the turns it hands over. A turn keeps
+ * running while the connection is down; its messages wait in its {@link TurnLog} and are replayed
+ * once the hub welcomes the next connection.
+ */
+export function startRunner(options: RunnerOptions): RunnerHandle {
+  const { config, root, launch } = options
+  const log = options.log ?? consoleLog
+  const turns = new Map<string, LiveTurn>()
+
+  let online = false
+
+  mkdirSync(root, { recursive: true })
+
+  const status = (): RunnerStatus => ({
+    online,
+    activeTurns: [...turns.values()].filter((turn) => turn.running).length,
+  })
+
+  const report = () => options.onStatus?.(status())
+
+  const connection = new RunnerConnection(
+    config,
+    {
+      hello: () => ({
+        type: "hello",
+        name: config.name,
+        engines: RunnerEngine.options.filter((engine) => launch(engine)),
+        version: options.version,
+        protocol: RUNNER_PROTOCOL,
+        capabilities: RunnerCapability.options,
+        turns: [...turns.values()].map((turn) => ({
+          turnId: turn.log.turnId,
+          seq: turn.log.lastSeq,
+          asks: [...turn.asks.keys()],
+        })),
+      }),
+      welcome: (message) => {
+        for (const { turnId, seq } of message.resume) {
+          const turn = turns.get(turnId)
+
+          if (!turn) continue
+
+          for (const pending of turn.log.after(seq)) connection.send(pending)
+
+          settleIfDone(turnId)
+        }
+
+        for (const turnId of message.drop) drop(turnId)
+      },
+      message: (message) => onMessage(message),
+      removed: () => {
+        log.error("This runner was removed in Kriya. Pair it again to use it.")
+        void stop().then(() => options.onRemoved?.())
+      },
+      attached: (attached) => {
+        online = attached
+        report()
+      },
+    },
+    log,
+  )
+
+  /** Numbers a turn message, keeps it for replay, and sends it now if the hub is listening. */
+  function emit(turnId: string, message: UnnumberedTurnMessage): void {
+    const turn = turns.get(turnId)
+
+    if (!turn) return
+
+    const numbered = turn.log.append(message)
+
+    if (connection.attached) connection.send(numbered)
+  }
+
+  /** Forgets a turn whose last message the hub has. */
+  function settleIfDone(turnId: string): void {
+    if (turns.get(turnId)?.log.settled) turns.delete(turnId)
+  }
+
+  /** Stops and forgets a turn the hub gave up on. */
+  function drop(turnId: string): void {
+    const turn = turns.get(turnId)
+
+    if (!turn) return
+
+    turns.delete(turnId)
+    turn.stop.abort()
+
+    // Release the CLI from any ask nobody will answer now.
+    for (const answer of turn.asks.values()) answer(false)
+
+    report()
+  }
+
+  function onMessage(message: Exclude<ToRunner, { type: "welcome" | "pong" }>): void {
+    switch (message.type) {
+      case "turn.start": {
+        // The hub resends a start it never heard back on; once is enough.
+        if (!turns.has(message.turnId)) void runTurn(message.turnId, message.turn)
+
+        break
+      }
+
+      case "turn.cancel": {
+        turns.get(message.turnId)?.stop.abort()
+        break
+      }
+
+      case "permission.result": {
+        for (const turn of turns.values()) {
+          const answer = turn.asks.get(message.askId)
+
+          if (!answer) continue
+
+          turn.asks.delete(message.askId)
+          answer(message.allow)
+        }
+
+        break
+      }
+
+      case "turn.ack": {
+        turns.get(message.turnId)?.log.ack(message.seq)
+        settleIfDone(message.turnId)
+        break
+      }
+
+      case "models.list": {
+        void listModels(message.requestId, message.engineId)
+        break
+      }
+    }
+  }
+
+  /** The adapter for `engine`, started in `cwd`; throws when it is not installed. */
+  function startAdapter(
+    engine: RunnerEngine,
+    cwd: string,
+    env: Record<string, string> = {},
+  ): RunningAdapter {
+    const command = launch(engine)
+
+    if (!command) throw new Error(`The ${engine} adapter is not installed next to the runner`)
+
+    return spawnAdapter(command, cwd, log, env)
+  }
+
+  async function runTurn(turnId: string, turn: RunnerTurn): Promise<void> {
+    const cwd = join(root, turn.folder)
+
+    const live: LiveTurn = {
+      log: new TurnLog(turnId),
+      stop: new AbortController(),
+      asks: new Map(),
+      running: true,
+    }
+
+    let adapter: RunningAdapter | null = null
+
+    turns.set(turnId, live)
+    report()
+    log.info(`Turn ${turnId.slice(0, 8)}: ${turn.engineId} in ${cwd}`)
+
+    try {
+      mkdirSync(cwd, { recursive: true })
+      writeSkills(turn.engineId, cwd, turn.skills)
+      await writeAttachments(config, cwd, turn.attachments)
+      adapter = startAdapter(turn.engineId, cwd, turnLaunchEnv(turn.engineId, turn.model))
+
+      const bridge: AcpBridge = {
+        event: (engineEvent) => emit(turnId, { type: "turn.event", turnId, event: engineEvent }),
+        permission: (ask: PermissionAsk) =>
+          new Promise<boolean>((resolve) => {
+            const askId = crypto.randomUUID()
+
+            live.asks.set(askId, resolve)
+            emit(turnId, { type: "permission.ask", turnId, askId, ask })
+          }),
+      }
+
+      const result = await runAcpTurn(adapter.io, { ...turn, cwd }, bridge, live.stop.signal)
+
+      emit(turnId, { type: "turn.done", turnId, result })
+    } catch (cause) {
+      emit(turnId, { type: "turn.failed", turnId, error: errorMessage(cause, "The turn failed") })
+    } finally {
+      // The adapter's whole process group: the CLI and anything it started.
+      adapter?.stop()
+      live.running = false
+      settleIfDone(turnId)
+      report()
+      setTimeout(() => {
+        if (turns.get(turnId) === live) turns.delete(turnId)
+      }, ENDED_TURN_TTL_MS).unref()
+    }
+  }
+
+  async function listModels(requestId: string, engine: RunnerEngine): Promise<void> {
+    let adapter: RunningAdapter | null = null
+
+    try {
+      adapter = startAdapter(engine, root)
+
+      const models = await listAcpModels(adapter.io, root)
+
+      connection.send({ type: "models.result", requestId, models })
+    } catch (cause) {
+      connection.send({
+        type: "models.result",
+        requestId,
+        models: [],
+        error: errorMessage(cause, "Could not list models"),
+      })
+    } finally {
+      adapter?.stop()
+    }
+  }
+
+  let stopping: Promise<void> | null = null
+
+  function stop(): Promise<void> {
+    stopping ??= (async () => {
+      connection.stop()
+
+      for (const turn of turns.values()) turn.stop.abort()
+
+      await stopAllAdapters(log)
+      turns.clear()
+      online = false
+      report()
+    })()
+
+    return stopping
+  }
+
+  connection.start()
+
+  return { status, stop }
+}

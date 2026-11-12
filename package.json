@@ -17,7 +17,8 @@
     "fmt:check": "oxfmt --check",
     "check": "bun run fmt:check && bun run lint && bun run typecheck && bun run test",
     "runner": "bun apps/runner/src/main.ts",
-    "test": "bun run --filter '*' test"
+    "test": "bun run --filter '*' test",
+    "desktop": "bun run --filter @kriyabot/desktop dev"
   },
   "devDependencies": {
     "@stylistic/eslint-plugin": "^5.10.0",

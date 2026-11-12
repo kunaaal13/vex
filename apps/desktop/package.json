@@ -1,0 +1,30 @@
+{
+  "name": "@kriyabot/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Kriyabot for macOS and Linux: the web app in a window, with this computer's runner built in.",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "dev": "bun scripts/dev.ts",
+    "package": "bun scripts/package.ts",
+    "typecheck": "tsgo --noEmit && tsgo --noEmit -p src/preload",
+    "test": "bun test src"
+  },
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.101.0",
+    "@agentclientprotocol/codex-acp": "2.5.0",
+    "@kriyabot/protocol": "workspace:*",
+    "@kriyabot/runner": "workspace:*",
+    "@kriyabot/shared": "workspace:*",
+    "electron-updater": "6.8.11",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.13",
+    "@types/node": "^26.6.6",
+    "electron": "45.3.1",
+    "electron-builder": "26.18.0"
+  }
+}

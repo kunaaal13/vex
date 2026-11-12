@@ -1,0 +1,171 @@
+import { hostname } from "node:os"
+
+import type { DesktopRunnerStatus } from "@kriyabot/protocol/desktop"
+import type { AdapterLauncher } from "@kriyabot/runner/adapter"
+import type { RunnerConfig } from "@kriyabot/runner/config"
+import type { RunnerLog } from "@kriyabot/runner/log"
+import { pairRunner } from "@kriyabot/runner/pair"
+import { type RunnerHandle, type RunnerStatus, startRunner } from "@kriyabot/runner/runner"
+import { powerSaveBlocker } from "electron"
+
+import { clearPairing, readPairing, savePairing } from "./pairing-store"
+
+/** Shown after Kriya removed this computer's runner, until it is paired again. */
+const REMOVED_NOTICE = "This computer was removed in Settings → Runners. Pair it again to use it."
+
+/** What the host needs from the app around it. */
+export interface RunnerHostOptions {
+  /** Kriya's origin; the runner pairs and connects only there. */
+  appUrl: string
+  /** The folder bots work in. */
+  root: string
+  version: string
+  launch: AdapterLauncher
+  log: RunnerLog
+  /** Called after a pairing from Settings succeeds. */
+  onPaired?: () => void
+}
+
+/** This computer's name in Settings → Runners: the host name without `.local`. */
+function computerName(): string {
+  return hostname().replace(/\.local$/, "") || "This computer"
+}
+
+/**
+ * Owns the desktop app's built-in runner: its saved pairing, starting and stopping it, and the
+ * status the window and tray show. Keeps the computer awake while a turn is running.
+ */
+export class RunnerHost {
+  private config: RunnerConfig | null = null
+  private runner: RunnerHandle | null = null
+  private runnerStatus: RunnerStatus = { online: false, activeTurns: 0 }
+  private notice: string | null = null
+  private blocker: number | null = null
+  private readonly listeners = new Set<(status: DesktopRunnerStatus) => void>()
+
+  constructor(private readonly options: RunnerHostOptions) {}
+
+  /** Starts the runner if this computer was paired with the same Kriya before. */
+  start(): void {
+    const saved = readPairing(this.options.log)
+
+    // A pairing made against another Kriya (the app was pointed elsewhere) stays unused.
+    if (!saved || saved.url !== this.options.appUrl) return
+
+    this.run(saved)
+  }
+
+  /** The runner's state for the page and the tray. */
+  status(): DesktopRunnerStatus {
+    const state = this.stateName()
+
+    return {
+      state,
+      runnerId: this.config?.runnerId ?? null,
+      name: this.config?.name ?? null,
+      activeTurns: this.runnerStatus.activeTurns,
+      notice: this.notice,
+    }
+  }
+
+  /** Calls `listener` on every status change; returns the unsubscribe. */
+  onStatus(listener: (status: DesktopRunnerStatus) => void): () => void {
+    this.listeners.add(listener)
+
+    return () => this.listeners.delete(listener)
+  }
+
+  /** Pairs this computer with a one-time token from Settings and starts the runner. */
+  async pair(pairToken: string): Promise<DesktopRunnerStatus> {
+    await this.stopRunner()
+
+    const config = await pairRunner({
+      url: this.options.appUrl,
+      pairToken,
+      name: computerName(),
+    })
+
+    savePairing(config)
+    this.notice = null
+    this.run(config)
+    this.options.onPaired?.()
+
+    return this.status()
+  }
+
+  /** Stops the runner and forgets the pairing on this computer. */
+  async unpair(): Promise<DesktopRunnerStatus> {
+    await this.stopRunner()
+    clearPairing()
+    this.config = null
+    this.report()
+
+    return this.status()
+  }
+
+  /** Ends the runner and every CLI it started: for quitting the app. */
+  async stop(): Promise<void> {
+    await this.stopRunner()
+  }
+
+  private stateName(): DesktopRunnerStatus["state"] {
+    if (!this.runner) return "unpaired"
+
+    return this.runnerStatus.online ? "online" : "connecting"
+  }
+
+  private run(config: RunnerConfig): void {
+    this.config = config
+    this.runner = startRunner({
+      config,
+      root: this.options.root,
+      version: this.options.version,
+      launch: this.options.launch,
+      log: this.options.log,
+      onStatus: (status) => {
+        this.runnerStatus = status
+        this.keepAwake(status.activeTurns > 0)
+        this.report()
+      },
+      onRemoved: () => {
+        clearPairing()
+        this.runner = null
+        this.config = null
+        this.notice = REMOVED_NOTICE
+        this.report()
+      },
+    })
+    this.report()
+  }
+
+  private async stopRunner(): Promise<void> {
+    const runner = this.runner
+
+    this.runner = null
+
+    if (runner) await runner.stop()
+
+    this.runnerStatus = { online: false, activeTurns: 0 }
+    this.keepAwake(false)
+  }
+
+  /** Holds off idle sleep while a turn runs, so an unattended reply is not cut short. */
+  private keepAwake(awake: boolean): void {
+    if (awake && this.blocker === null) {
+      this.blocker = powerSaveBlocker.start("prevent-app-suspension")
+
+      return
+    }
+
+    if (!awake && this.blocker !== null) {
+      powerSaveBlocker.stop(this.blocker)
+      this.blocker = null
+    }
+  }
+
+  private report(): void {
+    const status = this.status()
+
+    for (const listener of this.listeners) listener(status)
+  }
+}

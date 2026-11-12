@@ -577,7 +577,7 @@ Background turns treat `ask` as `block`. The exception is tools with `effect = r
 
 ### Local runner
 
-A bot whose CLI engine has `bots.runner_id` set runs its turns on the user's own computer instead of the sandbox (`apps/runner`, `bun run runner`):
+A bot whose CLI engine has `bots.runner_id` set runs its turns on the user's own computer instead of the sandbox. The runner itself is `@kriyabot/runner` (Bun and Node, no `Bun.*` APIs); two hosts run it: the CLI (`apps/runner`, `bun run runner`) and the desktop app (`apps/desktop`, see Desktop app below).
 
 - **Pairing:** Settings → Runners → Add runner makes a one-time code (10 minutes) in the user's `RunnerHub` DO. `bun run runner pair <userId.code> --url <origin>` spends it at `POST /runner/pair` and saves `{url, userId, runnerId, secret}` to `~/.kriyabot/runner.json` (mode 600). The hub keeps only the secret's SHA-256.
 - **Connection:** the runner dials `/runner/connect` with `Authorization: Bearer userId.runnerId.secret`; the Worker forwards it to `RunnerHub(userId)`, which accepts it as a hibernatable WebSocket tagged with the runner id. One live socket per runner; a reconnect replaces it. Messages are `ToRunner` / `FromRunner` in `@kriyabot/protocol/runner`.
@@ -591,7 +591,18 @@ A bot whose CLI engine has `bots.runner_id` set runs its turns on the user's own
 - **MCP:** the bot's tools reach the gateway at `${BETTER_AUTH_URL}/gw/mcp`, so the runner needs to reach the app's public URL.
 - **Models:** when a CLI engine has no sandbox login, the hub asks an online runner for its model list.
 - **Skills:** each turn, the runner rewrites the bot's skills as project skills in its folder (`.agents/skills` for Codex, `.claude/skills` for Claude Code). The CLIs also load the computer's own global skills; Kriyabot leaves those as they are.
-- **Not yet:** the runner has no auto-update, and pairing is by typed token only (no QR or link).
+- **Not yet:** the CLI runner has no auto-update, and pairs by typed token only.
+
+### Desktop app
+
+`apps/desktop` is an Electron app: Kriya's web app in one sandboxed window, and the local runner in the main process, so a user installs one app instead of running the CLI.
+
+- **Window:** loads Kriya's origin (`--url`, `KRIYABOT_URL`, or the URL baked in at build) with `contextIsolation`, `sandbox` and no Node in the page. Navigation off that origin opens the system browser; `<webview>` is refused; new windows are allowed only for Kriya's pages or a blank window the page fills in. Permission asks (clipboard write, notifications, microphone, fullscreen) are granted to Kriya's origin only. macOS uses a hidden-inset title bar: the preload sets `<html data-desktop="darwin">` and the web app's CSS pads the sidebar header for the traffic lights and makes header rows drag the window. When Kriya cannot be reached, a local copy of the offline page shows instead.
+- **Bridge:** the preload exposes `window.kriyabotDesktop` (`DesktopBridge` in `@kriyabot/protocol/desktop`): runner `status`, `pair`, `unpair`, `onStatus`. The main process answers only the main window's top frame on Kriya's origin, and parses every input.
+- **Pairing:** Settings → Runners shows a "This computer" card inside the app. **Use this computer** calls `createRunnerPairing`, hands the token to the bridge, and the main process spends it at `POST /runner/pair` on Kriya's origin (never one the page names). The pairing is encrypted with `safeStorage` (OS keychain) in the app's data folder; Linux without a keyring is refused. A pairing made for another origin stays unused. Pairing turns on opening at login.
+- **Runner:** started at launch when paired, with the same `startRunner` as the CLI. Adapters run with the app's own binary as Node (`ELECTRON_RUN_AS_NODE=1`), so no Node install is needed; the `runAsNode` fuse stays on for this. The login shell's PATH (and `SSH_AUTH_SOCK`, locale, `HOMEBREW_PREFIX`) is copied in at start, so CLI commands find the user's tools. While a turn runs, `powerSaveBlocker` holds off idle sleep. A runner removed in Settings stops, forgets its pairing and says so on the card.
+- **Lifecycle:** single instance; closing the window hides it and the tray (menu bar) keeps the runner going; quitting asks first while turns run, then stops the runner and kills every adapter group before exit. Updates come from GitHub Releases through `electron-updater` (packaged builds, checked 15 s after start and every 4 hours, installed on quit).
+- **Packaging:** `scripts/package.ts` bundles main (ESM) and preload (CJS) with Bun, installs the adapters flat into `Resources/runtime` (outside the asar, since the CLIs are executables), and runs electron-builder (hardened runtime, entitlements for JIT and the microphone, fuses).
 
 ### Rooms
 
@@ -675,7 +686,7 @@ A webhook (`@kriyabot/triggers`) answers in its own chat. The URL is the credent
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | New CLI engine         | an `engine_profiles` row plus its binary in the image                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | New API provider       | an `engine_profiles` row (`protocol: ai-sdk`) plus a key                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Local runner (Mac/VPS) | built (§9 Local runner). Next: a packaged binary, more engines (Cursor).                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Local runner (Mac/VPS) | built (§9 Local runner); desktop app with the runner built in (§9 Desktop app). Next: more engines (Cursor).                                                                                                                                                                                                                                                                                                                                                                                                       |
 | People and caps        | D1 `user_limits` and `usage_months` (`@kriyabot/auth/usage`). Every turn first calls `claimTurn`: a turned-off user or one at their monthly turn cap gets the refusal as the turn's error, with no model call; tokens are added from `usage` events. Turned-off users get no session (`identify`, `getSessionUser`). Owner and admins manage it on Settings → People (`UserHub.listPeople`, `setPersonLimit`), or through their Karta (`KARTA_ADMIN_TOOLS`, offered only to them and checked again on every call). |
 | Karta                  | the built-in setup bot (`bots.kind = 'karta'`, one per user, created by `UserHub.ensureKarta`): fixed role and management tools in `@kriyabot/karta`, run in its BotAgent through UserHub and BotAgent RPC; changes and deletes ask on preview cards.                                                                                                                                                                                                                                                              |
 | Browser                | built-in tools via Browser Rendering                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -693,9 +704,11 @@ apps/web/                 TanStack Start app + Worker
     entry.ts              custom Worker entry: /agents, /gw/mcp, /hooks, email(), DO exports
     durable-objects/      UserHub, BotAgent, RoomAgent, RunnerHub, Sandbox: thin; load rows → package functions → append
 apps/web/sandbox/         Dockerfile for the per-user container (no server inside)
-apps/runner/              local runner CLI (pair, then relay turns to the ACP adapters)
+apps/runner/              local runner CLI (pair, run, install as a service) over @kriyabot/runner
+apps/desktop/             Electron app: the web app in a window, with the runner in its main process
 packages/                 one package per domain, one subpath export per file
-  protocol/               EngineEvent, TurnInput, client and runner messages (zod)
+  protocol/               EngineEvent, TurnInput, client, runner and desktop messages (zod)
+  runner/                 the local runner: connection, turns, adapters (Bun and Node)
   database/               D1 Drizzle schema + migrations, DO SQLite DDL + row types
   auth/                   Better Auth setup, identify(), access rules
   chat/                   event log reduce, buildContext, projections

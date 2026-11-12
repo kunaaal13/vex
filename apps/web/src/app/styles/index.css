@@ -692,3 +692,42 @@ html:active-view-transition-type(tab) {
     animation-duration: 160ms;
   }
 }
+
+/* ── Desktop app on macOS ──────────────────────────────── */
+/* The window has no title bar: its traffic lights sit in the sidebar's header row
+   (`trafficLightPosition` in apps/desktop). Header rows drag the window; their controls stay
+   clickable. The desktop app's preload sets `data-desktop` on <html>; a browser never has it. */
+[data-desktop="darwin"] {
+  --desktop-traffic-lights-width: 76px;
+  --desktop-traffic-lights-height: 28px;
+
+  & [data-slot="sidebar-header"],
+  & [data-slot="sidebar-inset"] header {
+    -webkit-app-region: drag;
+  }
+
+  & [data-slot="sidebar-header"] :is(a, button, input, [role="button"]),
+  & [data-slot="sidebar-inset"] header :is(a, button, input, select, textarea, [role="button"]) {
+    -webkit-app-region: no-drag;
+  }
+
+  & [data-slot="sidebar"][data-state="expanded"] [data-slot="sidebar-header"] {
+    padding-left: var(--desktop-traffic-lights-width);
+  }
+
+  /* Pages outside the app shell (sign-in, errors) get a drag strip across the top. */
+  & body:not(:has([data-slot="sidebar-wrapper"]))::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 50;
+    height: var(--desktop-traffic-lights-height);
+    -webkit-app-region: drag;
+  }
+
+  /* Collapsed, the rail is narrower than the lights, so the mark moves below them. */
+  & [data-slot="sidebar"][data-state="collapsed"] [data-slot="sidebar-header"] {
+    height: calc(var(--app-header-height) + var(--desktop-traffic-lights-height));
+    padding-top: var(--desktop-traffic-lights-height);
+  }
+}

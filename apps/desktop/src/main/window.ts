@@ -1,0 +1,184 @@
+import type { RunnerLog } from "@kriyabot/runner/log"
+import {
+  BrowserWindow,
+  type HandlerDetails,
+  nativeTheme,
+  session,
+  shell,
+  systemPreferences,
+  type WebContents,
+  type WindowOpenHandlerResponse,
+} from "electron"
+
+import { unreachablePageUrl } from "./unreachable-page"
+import { isAppUrl, isSafeExternalUrl } from "./urls"
+import { restoreWindowState, saveWindowState } from "./window-state"
+
+/** Permissions the page may use, all from Kriya's own origin; everything else is refused. */
+const ALLOWED_PERMISSIONS = new Set([
+  "clipboard-sanitized-write",
+  "notifications",
+  "fullscreen",
+  "media",
+])
+
+/** Chromium's code for a navigation the app itself cancelled; not a failure to show. */
+const ERR_ABORTED = -3
+
+/**
+ * Where macOS draws the traffic lights: centred in the web app's 44px header row, so they sit in
+ * the sidebar header (the web app pads it for them under `[data-desktop="darwin"]`).
+ */
+const TRAFFIC_LIGHTS = { x: 16, y: 15 }
+
+/** What the main window needs from the app around it. */
+export interface MainWindowOptions {
+  appUrl: string
+  preload: string
+  log: RunnerLog
+  /** Open without showing (the app started at login). */
+  hidden: boolean
+  /** True once the app is quitting, so closing the window really closes it. */
+  quitting: () => boolean
+}
+
+/** Shows a web link in the system browser; anything else is dropped. */
+function openExternal(url: string, log: RunnerLog): void {
+  if (!isSafeExternalUrl(url)) {
+    log.error(`Refused to open a link that is not a web address`)
+
+    return
+  }
+
+  void shell.openExternal(url)
+}
+
+/**
+ * Locks a window's contents to Kriya: links elsewhere open in the system browser, `<webview>` is
+ * refused, and new windows are allowed only for Kriya's own pages (or the blank window the page
+ * fills in itself, as the browser hand-off card does).
+ */
+function harden(contents: WebContents, appUrl: string, log: RunnerLog): void {
+  contents.setWindowOpenHandler((details: HandlerDetails): WindowOpenHandlerResponse => {
+    const blank = details.url === "about:blank"
+
+    if (blank || isAppUrl(details.url, appUrl)) {
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: {
+          webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+        },
+      }
+    }
+
+    openExternal(details.url, log)
+
+    return { action: "deny" }
+  })
+
+  contents.on("did-create-window", (child) => harden(child.webContents, appUrl, log))
+
+  contents.on("will-navigate", (event, url) => {
+    if (isAppUrl(url, appUrl)) return
+
+    event.preventDefault()
+    openExternal(url, log)
+
+    // A blank window the page pointed elsewhere has done its job.
+    const owner = BrowserWindow.fromWebContents(contents)
+    const blankChild = owner && contents.getURL() === "about:blank"
+
+    if (blankChild) owner.close()
+  })
+
+  contents.on("will-attach-webview", (event) => event.preventDefault())
+}
+
+/** Grants the page's permission asks from Kriya's origin only, and only the ones it needs. */
+export function restrictPermissions(appUrl: string): void {
+  const allowed = (permission: string, origin: string) =>
+    ALLOWED_PERMISSIONS.has(permission) && isAppUrl(origin, appUrl)
+
+  session.defaultSession.setPermissionCheckHandler((_contents, permission, origin) =>
+    allowed(permission, origin),
+  )
+
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    if (!allowed(permission, details.requestingUrl || contents.getURL())) {
+      callback(false)
+
+      return
+    }
+
+    // Voice messages: macOS asks for the microphone once, for the whole app.
+    const microphone = permission === "media" && process.platform === "darwin"
+
+    if (!microphone) {
+      callback(true)
+
+      return
+    }
+
+    void (async () => {
+      const granted = await systemPreferences.askForMediaAccess("microphone")
+
+      callback(granted)
+    })()
+  })
+}
+
+/** Opens Kriya's main window: sandboxed, with only the preload's small bridge to the app. */
+export function createMainWindow(options: MainWindowOptions): BrowserWindow {
+  const { appUrl, log } = options
+  const restored = restoreWindowState()
+
+  const window = new BrowserWindow({
+    ...restored.bounds,
+    minWidth: 380,
+    minHeight: 520,
+    show: false,
+    title: "Kriyabot",
+    // macOS: no title bar, the traffic lights sit in the page; Linux keeps the system frame.
+    ...(process.platform === "darwin"
+      ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: TRAFFIC_LIGHTS }
+      : {}),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#101010" : "#ffffff",
+    webPreferences: {
+      preload: options.preload,
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      spellcheck: true,
+    },
+  })
+
+  harden(window.webContents, appUrl, log)
+
+  window.once("ready-to-show", () => {
+    if (restored.maximized) window.maximize()
+
+    if (!options.hidden) window.show()
+  })
+
+  window.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
+    if (!isMainFrame || code === ERR_ABORTED) return
+
+    log.error(`Could not load ${url}: ${description} (${code})`)
+    void window.loadURL(unreachablePageUrl(appUrl))
+  })
+
+  // Closing hides: the runner keeps taking turns from the tray until the app quits.
+  window.on("close", (event) => {
+    saveWindowState(window)
+
+    if (options.quitting()) return
+
+    event.preventDefault()
+    window.hide()
+  })
+
+  void window.loadURL(appUrl)
+
+  return window
+}

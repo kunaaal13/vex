@@ -1,0 +1,32 @@
+{
+  "name": "@kriyabot/runner",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./config": "./src/config.ts",
+    "./backoff": "./src/backoff.ts",
+    "./turn-log": "./src/turn-log.ts",
+    "./log": "./src/log.ts",
+    "./pair": "./src/pair.ts",
+    "./adapter": "./src/adapter.ts",
+    "./connection": "./src/connection.ts",
+    "./workspace": "./src/workspace.ts",
+    "./runner": "./src/runner.ts"
+  },
+  "scripts": {
+    "typecheck": "tsgo --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.101.0",
+    "@agentclientprotocol/codex-acp": "2.5.0",
+    "@kriyabot/engines": "workspace:*",
+    "@kriyabot/protocol": "workspace:*",
+    "@kriyabot/shared": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.13",
+    "@types/node": "^26.6.6"
+  }
+}

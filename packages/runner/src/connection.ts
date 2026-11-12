@@ -2,13 +2,9 @@ import { FromRunner, RUNNER_PING, ToRunner } from "@kriyabot/protocol/runner"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { isString } from "@kriyabot/shared/guards"
 
-import type { Config } from "./config"
-
-/** The first retry waits about this long; each failure doubles it. */
-const RETRY_BASE_MS = 1000
-
-/** Retries never wait longer than this. */
-const RETRY_CAP_MS = 60_000
+import { retryDelay } from "./backoff"
+import { runnerAuthorization, type RunnerConfig } from "./config"
+import type { RunnerLog } from "./log"
 
 /** A connection that stayed up this long counts as healthy: the next drop retries fast again. */
 const STABLE_MS = 30_000
@@ -38,16 +34,21 @@ export interface ConnectionHandlers {
   message: (message: Exclude<ToRunner, { type: "welcome" | "pong" }>) => void
   /** The runner was removed in Settings: its token no longer works, so stop for good. */
   removed: () => void
+  /** The hub welcomed a socket (true) or the socket went away (false). */
+  attached?: (attached: boolean) => void
 }
 
 /**
- * Jittered exponential backoff: between half and all of `base · 2^attempt`, capped, so many
- * runners coming back after an outage do not reconnect in lockstep.
+ * Drops a socket at once. Bun's `terminate` does not wait on a peer that may be gone; Node's
+ * WebSocket has only `close`, which is the best it can do.
  */
-export function retryDelay(attempt: number): number {
-  const ceiling = Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** attempt)
-
-  return Math.round(ceiling * (0.5 + Math.random() * 0.5))
+function dropSocket(socket: WebSocket): void {
+  try {
+    socket.terminate()
+  } catch {
+    // Node: no `terminate`.
+    socket.close()
+  }
 }
 
 /**
@@ -58,10 +59,13 @@ export class RunnerConnection {
   private socket: WebSocket | null = null
   private welcomed = false
   private attempt = 0
+  private stopped = false
+  private retryTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(
-    private readonly config: Config,
+    private readonly config: RunnerConfig,
     private readonly handlers: ConnectionHandlers,
+    private readonly log: RunnerLog,
   ) {}
 
   /** Whether the hub has answered `hello` on a live socket, so turn messages can go out. */
@@ -72,6 +76,27 @@ export class RunnerConnection {
   /** Opens the first connection; later ones follow on their own. */
   start(): void {
     this.connect()
+  }
+
+  /** Closes the socket for good: no more retries (unpairing, or the app quitting). */
+  stop(): void {
+    this.stopped = true
+
+    if (this.retryTimer) clearTimeout(this.retryTimer)
+
+    const socket = this.socket
+
+    this.socket = null
+    this.setWelcomed(false)
+
+    if (socket) dropSocket(socket)
+  }
+
+  private setWelcomed(welcomed: boolean): void {
+    if (this.welcomed === welcomed) return
+
+    this.welcomed = welcomed
+    this.handlers.attached?.(welcomed)
   }
 
   /** Sends a message if a socket is open; false when it could not (it is then the caller's to keep). */
@@ -85,17 +110,18 @@ export class RunnerConnection {
 
       return true
     } catch (cause) {
-      console.error(`Could not send ${message.type}: ${errorMessage(cause, "unknown error")}`)
+      this.log.error(`Could not send ${message.type}: ${errorMessage(cause, "unknown error")}`)
 
       return false
     }
   }
 
   private connect(): void {
+    if (this.stopped) return
+
+    // Bun and Node both take `headers` here, beyond the browser's WebSocket API.
     const socket = new WebSocket(`${this.config.url.replace(/^http/, "ws")}/runner/connect`, {
-      headers: {
-        Authorization: `Bearer ${this.config.userId}.${this.config.runnerId}.${this.config.secret}`,
-      },
+      headers: { Authorization: runnerAuthorization(this.config) },
     })
 
     let openedAt = 0
@@ -103,7 +129,7 @@ export class RunnerConnection {
     let finished = false
 
     this.socket = socket
-    this.welcomed = false
+    this.setWelcomed(false)
 
     /** Ends this socket once, then schedules the next attempt. */
     const retry = (reason: string) => {
@@ -115,11 +141,12 @@ export class RunnerConnection {
 
       if (this.socket === socket) {
         this.socket = null
-        this.welcomed = false
+        this.setWelcomed(false)
       }
 
-      // Bun's terminate drops the socket at once; close() would wait on a peer that may be gone.
-      socket.terminate()
+      dropSocket(socket)
+
+      if (this.stopped) return
 
       const stable = openedAt > 0 && Date.now() - openedAt >= STABLE_MS
 
@@ -128,8 +155,8 @@ export class RunnerConnection {
       const wait = retryDelay(this.attempt)
 
       this.attempt += 1
-      console.log(`${reason}; retrying in ${Math.ceil(wait / 1000)}s`)
-      setTimeout(() => this.connect(), wait)
+      this.log.info(`${reason}; retrying in ${Math.ceil(wait / 1000)}s`)
+      this.retryTimer = setTimeout(() => this.connect(), wait)
     }
 
     const opening = setTimeout(() => retry("Could not reach Kriya"), OPEN_TIMEOUT_MS)
@@ -157,7 +184,7 @@ export class RunnerConnection {
       const hello = this.handlers.hello()
 
       this.send(hello)
-      console.log(
+      this.log.info(
         `Connected to ${this.config.url} as "${this.config.name}" (${hello.engines.join(", ") || "no engines"})`,
       )
     })
@@ -183,7 +210,7 @@ export class RunnerConnection {
       if (message.type === "pong") return
 
       if (message.type === "welcome") {
-        this.welcomed = true
+        this.setWelcomed(true)
         this.handlers.welcome(message)
 
         return
@@ -196,6 +223,8 @@ export class RunnerConnection {
       if (event.code === CLOSE_REMOVED) {
         finished = true
         clearInterval(pinger)
+        this.stopped = true
+        this.setWelcomed(false)
         this.handlers.removed()
 
         return

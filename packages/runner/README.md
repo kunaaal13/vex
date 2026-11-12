@@ -1,0 +1,18 @@
+# @kriyabot/runner
+
+The local runner: one kept-alive WebSocket to the user's `RunnerHub`, and the Codex / Claude Code turns it hands over, run through their ACP adapters on this computer. Runs on Bun (the CLI, `apps/runner`) and on Node / Electron (the desktop app, `apps/desktop`). Design: `docs/architecture.md` §9 Local runner.
+
+| Import                        | Contents                                                                                                                                                                                                                              | Kind |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `@kriyabot/runner/config`     | `RunnerConfig` (a pairing: `url`, `userId`, `runnerId`, `secret`, `name`), `runnerAuthorization(config)`, `normalizeOrigin(url)`                                                                                                      | pure |
+| `@kriyabot/runner/backoff`    | `retryDelay(attempt)`: jittered exponential reconnect delay                                                                                                                                                                           | pure |
+| `@kriyabot/runner/turn-log`   | `TurnLog` (a turn's numbered messages, kept until acked, for replay), `UnnumberedTurnMessage`                                                                                                                                         | pure |
+| `@kriyabot/runner/log`        | `RunnerLog` (`info`, `error`), `consoleLog`                                                                                                                                                                                           | pure |
+| `@kriyabot/runner/pair`       | `pairRunner({ url, pairToken, name })`: spends a one-time token at `POST /runner/pair`, returns the `RunnerConfig`                                                                                                                    | I/O  |
+| `@kriyabot/runner/adapter`    | `AdapterLauncher` / `AdapterCommand` (how the host starts an adapter), `findAdapterScript(engine, from)`, `scriptLauncher()` (the CLI's), `spawnAdapter`, `stopAllAdapters`, `ADAPTER_PACKAGES`: adapters in their own process groups | I/O  |
+| `@kriyabot/runner/connection` | `RunnerConnection`: the socket, with backoff, pings, half-open detection, `stop()`                                                                                                                                                    | I/O  |
+| `@kriyabot/runner/workspace`  | `writeSkills`, `writeAttachments`: a turn's files in the bot's folder                                                                                                                                                                 | I/O  |
+| `@kriyabot/runner/runner`     | `startRunner(options)` → `RunnerHandle` (`status()`, `stop()`); `RunnerStatus` (`online`, `activeTurns`), `RunnerOptions` (`onStatus`, `onRemoved`)                                                                                   | I/O  |
+
+- The host decides how adapters start (`launch`): the CLI runs each adapter's script with its `node` shebang; the desktop app runs it with its own binary as Node (`ELECTRON_RUN_AS_NODE=1`).
+- No `Bun.*` APIs: child processes, streams and the socket use Node's, which Bun also provides.

@@ -1,6 +1,6 @@
 # @kriyabot/runner
 
-Runs a user's Codex and Claude Code turns on their own computer, with its CLI logins and files, for bots set to "Runs on: <this runner>". Design: `docs/architecture.md` §9 Local runner.
+Runs a user's Codex and Claude Code turns on their own computer, with its CLI logins and files, for bots set to "Runs on: <this runner>". This is the terminal front end of `@kriyabot/runner`; the desktop app (`apps/desktop`) runs the same runner without a terminal. Design: `docs/architecture.md` §9 Local runner.
 
 ```sh
 bun run runner pair <token> --url https://<kriyabot-host>   # token from Settings → Runners → Add runner

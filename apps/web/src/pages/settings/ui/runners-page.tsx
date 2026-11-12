@@ -8,6 +8,7 @@ import { useState } from "react"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useDesktopRunner } from "@/shared/hooks/use-desktop-runner"
 import { useAlert } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
@@ -22,6 +23,7 @@ import {
 import { Empty, EmptyDescription } from "@/shared/ui/empty"
 
 import { SettingsHeader } from "./settings-layout"
+import { ThisComputerCard } from "./this-computer-card"
 
 const ENGINE_LABEL: Record<RunnerSummary["engines"][number], string> = {
   codex: "Codex",
@@ -40,8 +42,10 @@ export function RunnersPage() {
   const alert = useAlert()
   const { userId, actions } = useHubActions()
   const list = useQuery(hubQueries.runners(userId))
+  const desktop = useDesktopRunner()
 
   const runners = list.data ?? null
+  const thisComputerId = desktop.status?.runnerId ?? null
 
   const [pairing, setPairing] = useState<Pairing | null>(null)
 
@@ -88,6 +92,7 @@ export function RunnersPage() {
         }
       />
       <div className="grid gap-3">
+        <ThisComputerCard runner={desktop.runner} status={desktop.status} />
         {runners === null ? (
           <Delayed>
             <p className="text-sm text-muted-foreground">Loading…</p>
@@ -135,6 +140,9 @@ export function RunnersPage() {
                   </span>
                 </span>
                 <span className="flex flex-wrap items-center gap-2">
+                  {runner.id === thisComputerId ? (
+                    <Badge variant="outline">This computer</Badge>
+                  ) : null}
                   {runner.outdated ? <Badge variant="warning">Update needed</Badge> : null}
                   {runner.engines.map((engine) => (
                     <Badge key={engine} variant="secondary">

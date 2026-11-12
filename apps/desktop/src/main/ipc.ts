@@ -1,0 +1,57 @@
+import { DESKTOP_CHANNELS, PairDesktopRunnerInput } from "@kriyabot/protocol/desktop"
+import { type BrowserWindow, ipcMain, type IpcMainInvokeEvent } from "electron"
+
+import type { RunnerHost } from "./runner-host"
+import { isAppUrl } from "./urls"
+
+/**
+ * Whether a call came from the main window's top frame while it shows Kriya. Child windows,
+ * iframes (bot-rendered views) and any page off Kriya's origin get nothing.
+ */
+function trustedSender(
+  event: IpcMainInvokeEvent,
+  window: () => BrowserWindow | null,
+  appUrl: string,
+): boolean {
+  const main = window()
+  const frame = event.senderFrame
+
+  if (!main || !frame) return false
+
+  const sameWindow = event.sender.id === main.webContents.id
+  const topFrame = frame === main.webContents.mainFrame
+
+  return sameWindow && topFrame && isAppUrl(frame.url, appUrl)
+}
+
+/** Answers the preload's calls, and pushes runner status changes to the main window. */
+export function registerIpc(options: {
+  appUrl: string
+  runner: RunnerHost
+  window: () => BrowserWindow | null
+}): void {
+  const { appUrl, runner, window } = options
+
+  /** Registers a handler that refuses untrusted senders before parsing anything. */
+  const handle = <T>(channel: string, run: (input: unknown) => Promise<T> | T) => {
+    ipcMain.handle(channel, (event, input: unknown) => {
+      if (!trustedSender(event, window, appUrl)) throw new Error("Not allowed")
+
+      return run(input)
+    })
+  }
+
+  handle(DESKTOP_CHANNELS.runnerStatus, () => runner.status())
+  handle(DESKTOP_CHANNELS.runnerPair, (input) =>
+    runner.pair(PairDesktopRunnerInput.parse(input).pairToken),
+  )
+  handle(DESKTOP_CHANNELS.runnerUnpair, () => runner.unpair())
+
+  runner.onStatus((status) => {
+    const contents = window()?.webContents
+
+    if (!contents || contents.isDestroyed()) return
+
+    contents.send(DESKTOP_CHANNELS.runnerStatusChanged, status)
+  })
+}
