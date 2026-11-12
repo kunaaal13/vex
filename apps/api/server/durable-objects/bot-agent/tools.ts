@@ -1,9 +1,7 @@
 import { prepareBotFile } from "@kriyabot/attachments/bot-files"
-import { pickHandoverFiles } from "@kriyabot/attachments/handover"
 import { prepareView } from "@kriyabot/attachments/html-view"
 import { formatBytes } from "@kriyabot/attachments/kinds"
 import { putAttachment } from "@kriyabot/attachments/store"
-import { botAgentName } from "@kriyabot/auth/access"
 import { isBrowserTool, isHandoffTool } from "@kriyabot/browser/browser-catalog"
 import { DESK_POST, parseDeskPost } from "@kriyabot/chat/desk-tools"
 import { rulesOf } from "@kriyabot/chat/event-store"
@@ -24,7 +22,7 @@ import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@kriyabot/routines/routine-tools"
 import { BLOCKED_OUTPUT, decide } from "@kriyabot/rules/decide"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isArray, isString } from "@kriyabot/shared/guards"
+import { hasKey, isString } from "@kriyabot/shared/guards"
 import { SKILL_WRITING_GUIDE } from "@kriyabot/skills/bundled-skills"
 import {
   FILE_CREATE,
@@ -43,9 +41,9 @@ import { redactSecrets } from "@kriyabot/tools/memory-rules"
 import { MEMORY_FILE_LIMIT } from "@kriyabot/tools/memory-store"
 import { getAgentByName } from "agents"
 
-import { chatFiles } from "./bots"
 import { runBrowserTool, runHandoff } from "./browser"
 import { approve } from "./cards"
+import { askBot } from "./delegation"
 import { append } from "./events"
 import { loggedInput, readSkill } from "./helpers"
 import type { BotHost } from "./host"
@@ -219,51 +217,7 @@ export async function dispatch(
     return { ok: true, output: `Saved the skill ${saved.name} and gave it to this bot.` }
   }
 
-  if (def.name === "message_bot") {
-    const target = hasKey(call.input, "bot") && isString(call.input.bot) ? call.input.bot : ""
-
-    const message =
-      hasKey(call.input, "message") && isString(call.input.message) ? call.input.message : ""
-
-    const wanted =
-      hasKey(call.input, "files") && isArray(call.input.files)
-        ? call.input.files.filter(isString)
-        : []
-
-    const handover = pickHandoverFiles(chatFiles(host, turn.threadId), wanted)
-
-    if ("error" in handover) return { ok: false, output: handover.error }
-
-    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
-    const bots = await hub.listBots()
-
-    const to = bots.find(
-      (bot) => bot.id !== turn.botId && bot.name.toLowerCase() === target.trim().toLowerCase(),
-    )
-
-    const from = bots.find((bot) => bot.id === turn.botId)
-
-    if (!to || !from) {
-      return {
-        ok: false,
-        output: `No other bot named ${target}. Bots: ${bots.map((bot) => bot.name).join(", ")}`,
-      }
-    }
-
-    const other = await getAgentByName(host.env.BOT_AGENT, botAgentName(turn.userId, to.id))
-
-    const reply = await other.botMessage(
-      { id: from.id, name: from.name },
-      message,
-      `${turn.turnId}:${call.callId}`,
-      turn.hops + 1,
-      handover.files,
-    )
-
-    return reply === null
-      ? { ok: false, output: `${to.name} is busy answering ${from.name}; try again shortly.` }
-      : { ok: true, output: reply || `${to.name} gave no answer.` }
-  }
+  if (def.name === "message_bot") return askBot(host, turn, call)
 
   if (def.name === ROUTINE_REPORT_FAILURE.name) {
     // The routine reads the reason from this call when the run ends (`runTurnFacts`).

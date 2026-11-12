@@ -238,6 +238,42 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   `ALTER TABLE routines ADD COLUMN run_client_id TEXT`,
   // Runs left behind by deleted routines: a new routine reusing the id showed them as its own.
   `DELETE FROM routine_runs WHERE routine_id NOT IN (SELECT id FROM routines)`,
+  // Tasks this bot handed others with `message_bot` (asker side). `turn_id` is the asking turn: its
+  // tasks come back together. `answering` is the request (in `bot_requests`) the asking turn was
+  // itself answering, so that answer waits for these. `relayed_at` is set once the answers went in.
+  `CREATE TABLE delegations (
+    task_id TEXT PRIMARY KEY,
+    thread_id INTEGER NOT NULL,
+    turn_id INTEGER NOT NULL,
+    to_bot_id INTEGER NOT NULL,
+    to_name TEXT NOT NULL,
+    hops INTEGER NOT NULL,
+    background INTEGER NOT NULL,
+    answering TEXT,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'answered', 'blocked')),
+    answer TEXT,
+    files TEXT,
+    created_at INTEGER NOT NULL,
+    answered_at INTEGER,
+    relayed_at INTEGER
+  )`,
+  `CREATE INDEX delegations_by_turn ON delegations (turn_id)`,
+  // Requests other bots sent this one (answerer side), run one at a time in "Bot · <name>".
+  // `client_id` is the message of the turn answering it now: the first, or a later one that brought
+  // back answers it waited on (`held` until then).
+  `CREATE TABLE bot_requests (
+    id TEXT PRIMARY KEY,
+    from_bot_id INTEGER NOT NULL,
+    from_name TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    attachments TEXT,
+    hops INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'waiting'
+      CHECK (status IN ('waiting', 'running', 'held', 'done')),
+    client_id TEXT,
+    created_at INTEGER NOT NULL
+  )`,
 ]
 
 export const ThreadRow = z.object({
@@ -372,3 +408,39 @@ export const WebhookDeliveryRow = z.object({
 })
 
 export type WebhookDeliveryRow = z.infer<typeof WebhookDeliveryRow>
+
+/** A task this bot handed another with `message_bot`; `files` is JSON `AttachmentRef[]`. */
+export const DelegationRow = z.object({
+  task_id: z.string(),
+  thread_id: z.int(),
+  turn_id: z.int(),
+  to_bot_id: z.int(),
+  to_name: z.string(),
+  hops: z.int(),
+  background: z.union([z.literal(0), z.literal(1)]),
+  answering: z.string().nullable(),
+  status: z.enum(["pending", "answered", "blocked"]),
+  answer: z.string().nullable(),
+  files: z.string().nullable(),
+  created_at: z.int(),
+  answered_at: z.int().nullable(),
+  relayed_at: z.int().nullable(),
+})
+
+export type DelegationRow = z.infer<typeof DelegationRow>
+
+/** A request another bot sent this one; `attachments` is JSON `AttachmentRef[]`. */
+export const BotRequestRow = z.object({
+  id: z.string(),
+  from_bot_id: z.int(),
+  from_name: z.string(),
+  task_id: z.string(),
+  text: z.string(),
+  attachments: z.string().nullable(),
+  hops: z.int(),
+  status: z.enum(["waiting", "running", "held", "done"]),
+  client_id: z.string().nullable(),
+  created_at: z.int(),
+})
+
+export type BotRequestRow = z.infer<typeof BotRequestRow>

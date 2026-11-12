@@ -23,7 +23,8 @@
     "./memory-history": "./src/memory-history.ts",
     "./notifications": "./src/notifications.ts",
     "./desktop": "./src/desktop.ts",
-    "./plan-usage": "./src/plan-usage.ts"
+    "./plan-usage": "./src/plan-usage.ts",
+    "./delegation": "./src/delegation.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

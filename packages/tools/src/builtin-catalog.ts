@@ -319,9 +319,10 @@ export const RENDER_HTML: ToolDef = {
 export const BOT_HOPS_MAX = 6
 
 /**
- * Asks another of the user's bots and waits for its answer. The other bot replies in a background
- * turn (it reads; anything needing the user's OK is skipped). Built per turn: the description
- * lists the bots this one may ask.
+ * Hands a task to another of the user's bots without waiting: the call returns a task id, and the
+ * answer arrives in the same chat as a new message (several bots asked in one reply answer
+ * together). The other bot works in a background turn (it reads; anything needing the user's OK
+ * is skipped). Built per turn: the description lists the bots this one may ask.
  */
 export function messageBotTool(others: readonly { name: string; role: string }[]): ToolDef {
   const roster = others
@@ -330,7 +331,7 @@ export function messageBotTool(others: readonly { name: string; role: string }[]
 
   return {
     name: "message_bot",
-    description: `Ask another of the user's bots something and get its answer. Use when the task fits another bot's role better. The other bots:\n${roster}`,
+    description: `Hand a task to another of the user's bots. Use when the task fits another bot's role better. It does not wait: you get a task id now, and the answer arrives in this chat as a new message, so end your reply after sending. To ask several bots, call this once per bot in the same reply; their answers arrive together. The other bots:\n${roster}`,
     inputSchema: {
       type: "object",
       properties: {

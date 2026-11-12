@@ -29,6 +29,7 @@ import {
 } from "@kriyabot/protocol/bot-socket"
 import type { CommitmentChatInput, RunCommitmentCheckInput } from "@kriyabot/protocol/commitments"
 import { type CommitmentCheckRun } from "@kriyabot/protocol/commitments"
+import type { BotAnswerInput, BotRequestInput } from "@kriyabot/protocol/delegation"
 import type { DeskRunInput } from "@kriyabot/protocol/desk"
 import type { HtmlView } from "@kriyabot/protocol/html-view"
 import type { MarkSeenInput } from "@kriyabot/protocol/inbox"
@@ -49,7 +50,7 @@ import type {
 import { type CreatedWebhook, type Webhook } from "@kriyabot/protocol/triggers"
 import { Agent, callable } from "agents"
 
-import { botMessage, roomMessage, roomThread } from "./bot-agent/bots"
+import { roomMessage, roomThread } from "./bot-agent/bots"
 import { liveView, onRequest, screen } from "./bot-agent/browser"
 import { answer, expireCard, hasOpenCard, listRules, remindCard, setRule } from "./bot-agent/cards"
 import {
@@ -66,6 +67,14 @@ import {
   subscribe,
   toolCall,
 } from "./bot-agent/chats"
+import {
+  botAnswer,
+  botRequest,
+  expireDelegation,
+  relayDelegations,
+  repairBotRequests,
+  runBotRequest,
+} from "./bot-agent/delegation"
 import { type BotHost, initialState } from "./bot-agent/host"
 import { botInboxItems, markChatSeen } from "./bot-agent/inbox"
 import { diagnostics } from "./bot-agent/karta"
@@ -135,6 +144,7 @@ export class BotAgent extends Agent<Env> {
   override onStart(): void {
     onStart(this.host)
     repairRoutineRuns(this.host)
+    repairBotRequests(this.host)
   }
 
   @callable()
@@ -233,19 +243,32 @@ export class BotAgent extends Agent<Env> {
   }
 
   /**
-   * Another bot of the same user asks this one something (DO RPC from its `message_bot`). The
-   * question runs as a background turn in a chat for that bot, and the answer is returned. Null
-   * when that chat is still busy. `attachments` are files the asking bot handed over; each is
-   * checked against R2 again and arrives as the message's files.
+   * Another bot of the same user hands this one a task (DO RPC from its `message_bot`). It runs
+   * later as a background turn in a chat for that bot, and the answer goes back with `botAnswer`.
+   * `attachments` are files the asking bot handed over; each is checked against R2 again.
    */
-  async botMessage(
-    from: { id: number; name: string },
-    text: string,
-    requestId: string,
-    hops: number,
-    attachments: readonly AttachmentRef[] = [],
-  ): Promise<string | null> {
-    return botMessage(this.host, from, text, requestId, hops, attachments)
+  async botRequest(input: BotRequestInput): Promise<void> {
+    return botRequest(this.host, input)
+  }
+
+  /** The answer to a task this bot handed out (DO RPC); the asking chat continues once all are in. */
+  async botAnswer(input: BotAnswerInput): Promise<void> {
+    return botAnswer(this.host, input)
+  }
+
+  /** Scheduled: answers one waiting request from another bot, or tries again when its chat is busy. */
+  async runBotRequest(payload: { id: string }): Promise<void> {
+    return runBotRequest(this.host, payload)
+  }
+
+  /** Scheduled: a handed-out task with no answer by its deadline ends as blocked. */
+  async expireDelegation(payload: { taskId: string }): Promise<void> {
+    return expireDelegation(this.host, payload)
+  }
+
+  /** Scheduled: the answers to one turn's handed-out tasks go into its chat, once all are in. */
+  async relayDelegations(payload: { turnId: number }): Promise<void> {
+    return relayDelegations(this.host, payload)
   }
 
   /** The chat this bot answers a room in ("Room · <name>"), made on first use and renamed with the room. */

@@ -470,6 +470,15 @@ ACP `plan` updates become `plan` events (the turn's task list; the chat shows it
 - **Pause:** Stop or a failed turn pauses the thread's queue (in memory) until Resume or Steer.
 - **Steer** moves a queued message to the front and stops the running turn, so it runs next.
 
+### Bot to bot
+
+`message_bot` does not wait (`bot-agent/delegation.ts`, text in `@kriyabot/tools/delegation`).
+
+- **Ask:** the call stores a task in the asker's `delegations` table (key `<turnId>:<callId>`, so a resent call is one task), hands it over with `BotAgent.botRequest`, schedules `expireDelegation` at 6 hours, and returns "Sent to <bot> as task <id>…" at once. The asking turn ends saying what it waits on.
+- **Answer:** the other bot stores the request in `bot_requests` and answers it from the `runBotRequest` alarm, one at a time, in its "Bot · <asker>" chat: a watched background turn, its text asking for a closing Status / Result / Evidence (/ Unblock). A busy chat tries again in 30 s. The reply and the files that turn shared go back with `BotAgent.botAnswer`. A failed or given-up turn, one that did not run, or one a restart cut off (`repairBotRequests` at start-up) answers `Status: blocked …`, so the asker never waits forever.
+- **Fan-in and relay:** an answer marks its task; once no task of that asking turn is pending, `relayDelegations` (an alarm, so the answering bot is not held up) posts every answer as one message in the asking chat, with the shared files attached, and runs a background turn on it. It is interactive when the asking turn was (a chat the user was in), notifies like any background turn, and carries the tasks' hop count (asker's + 1), so a ping-pong ends at `BOT_HOPS_MAX`. A busy chat tries again in 30 s.
+- **Passing work on:** when a turn answering a request hands tasks out itself, the request is `held` and its tasks record it (`answering`); the turn the answers start then answers the original request. So a reply is never a bare "I asked C".
+
 ### Delegation watch
 
 Work one bot hands another (`message_bot`, room turns) runs `watched`: every minute the BotAgent checks the turn's last activity. Quiet for 10 minutes with no card waiting on the user, the turn is stopped and run once more (`<clientId>:retry`, the text saying the first try went quiet); quiet again, the reply is `GAVE_UP_TEXT` ("ask me directly"). The client ids already make each hand-off idempotent, so a retry never repeats a finished change.
@@ -636,14 +645,14 @@ A room is one chat shared by the user and several of their bots.
 
 Every trigger becomes a normal turn and carries an idempotency key. A duplicate key is a no-op.
 
-| Trigger       | Entry                                                   | Turn                                                                               |
-| ------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Routine       | BotAgent alarm → `dueRoutines`                          | `trigger:routine`, background                                                      |
-| Watch routine | alarm → `watch` check (URL hash or command output)      | only when the output changed                                                       |
-| Check-in      | a routine in check-in mode (every N hours, quiet hours) | sees recent activity; replies `NOTHING` (no push) unless something is worth saying |
-| Email         | Email Routing → `email()` → `bot@domain`                | raw mail to R2, `trigger:email`                                                    |
-| Webhook       | `/hooks/:userId/:botId/:hookId/:secret` (POST)          | background turn in the webhook's chat; optional HMAC signature, 24 h dedupe        |
-| Bot-to-bot    | `message_bot` → target BotAgent RPC                     | `trigger:bot`, hop cap 6                                                           |
+| Trigger       | Entry                                                    | Turn                                                                               |
+| ------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Routine       | BotAgent alarm → `dueRoutines`                           | `trigger:routine`, background                                                      |
+| Watch routine | alarm → `watch` check (URL hash or command output)       | only when the output changed                                                       |
+| Check-in      | a routine in check-in mode (every N hours, quiet hours)  | sees recent activity; replies `NOTHING` (no push) unless something is worth saying |
+| Email         | Email Routing → `email()` → `bot@domain`                 | raw mail to R2, `trigger:email`                                                    |
+| Webhook       | `/hooks/:userId/:botId/:hookId/:secret` (POST)           | background turn in the webhook's chat; optional HMAC signature, 24 h dedupe        |
+| Bot-to-bot    | `message_bot` → `botRequest` RPC, answer via `botAnswer` | `trigger:bot`, hop cap 6                                                           |
 
 **Noise cap:** a bot's background replies push at most `DAILY_PUSH_CAP` (8) notifications in 24 hours (`pushAllowed`, BotAgent `background_pushes`). Past it the reply still lands in the chat and Inbox without a push, and every routine prompt says so (`pushCapNote`), asking for only what matters or `NOTHING`.
 

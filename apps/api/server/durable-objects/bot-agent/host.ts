@@ -44,6 +44,9 @@ export type ScheduledCallback =
   | "expireCard"
   | "remindCard"
   | "resumeAfterLimit"
+  | "runBotRequest"
+  | "expireDelegation"
+  | "relayDelegations"
 
 /** The Durable Object's capabilities an area module needs. */
 export interface BotHost {
