@@ -47,7 +47,7 @@ function computerName(): string {
 
 /**
  * Owns the desktop app's built-in runner: its saved pairing, starting and stopping it, and the
- * status the window and tray show. Keeps the computer awake while a turn is running.
+ * status the window shows. Keeps the computer awake while a turn is running.
  */
 export class RunnerHost {
   private config: RunnerConfig | null = null
@@ -69,7 +69,7 @@ export class RunnerHost {
     this.run(saved)
   }
 
-  /** The runner's state for the page and the tray. */
+  /** The runner's state for the page. */
   status(): DesktopRunnerStatus {
     const state = this.stateName()
 

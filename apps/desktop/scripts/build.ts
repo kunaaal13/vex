@@ -4,7 +4,7 @@
  * `renderer/` (the page, built by Vite). `KRIYABOT_URL` at build time becomes the app's default
  * Kriya address. `--no-renderer` skips the page (development serves it from Vite).
  */
-import { copyFileSync, mkdirSync, rmSync } from "node:fs"
+import { mkdirSync, rmSync } from "node:fs"
 import { join } from "node:path"
 
 import { z } from "zod"
@@ -56,8 +56,6 @@ for (const build of builds) {
 
   process.exit(1)
 }
-
-copyFileSync(join(root, "build/icon.png"), join(dist, "icon.png"))
 
 if (!Bun.argv.includes("--no-renderer")) {
   await Bun.$`bunx vite build --logLevel warn`.cwd(root)

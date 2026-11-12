@@ -20,7 +20,6 @@ import { LocalPlanUsage } from "./plan-usage-local"
 import { RunnerHost } from "./runner-host"
 import { SessionToken } from "./session-token"
 import { loadShellEnvironment } from "./shell-env"
-import { createTray } from "./tray"
 import { startUpdater } from "./updater"
 import { deepLinkPath, LINK_SCHEME, PAGE_ORIGIN, resolveAppUrl } from "./urls"
 import { createMainWindow, restrictPermissions } from "./window"
@@ -97,7 +96,7 @@ const runner = new RunnerHost({
   },
 })
 
-/** Brings the window back (from the tray, the Dock, or a second launch). */
+/** Brings the window back (from the Dock or a second launch). */
 function showWindow(): void {
   // Quitting destroys the window before the app exits; a Dock click in between must not touch it.
   if (!mainWindow || mainWindow.isDestroyed() || quitPhase !== "running") return
@@ -194,7 +193,7 @@ if (!primary) {
   process.on("SIGINT", () => app.quit())
   process.on("SIGTERM", () => app.quit())
 
-  // The runner lives on in the tray; quitting is explicit.
+  // On macOS the app (and its runner) lives on in the Dock; quitting is explicit.
   app.on("window-all-closed", () => {})
 
   app.on("before-quit", (event) => {
@@ -224,7 +223,7 @@ if (!primary) {
   app.once("ready", () => void start())
 }
 
-/** Everything that needs the app ready: environment, window, bridge, menu, tray, runner. */
+/** Everything that needs the app ready: environment, window, bridge, menu, runner. */
 async function start(): Promise<void> {
   await loadShellEnvironment(log)
   restrictPermissions()
@@ -263,13 +262,6 @@ async function start(): Promise<void> {
     planUsage: () => localPlanUsage.read(),
   })
   setAppMenu({ openSettings: () => openPage("/settings"), openRunners: openRunnerSettings })
-
-  createTray({
-    icon: join(import.meta.dirname, "icon.png"),
-    runner,
-    show: showWindow,
-    openRunners: openRunnerSettings,
-  })
 
   if (app.isPackaged) app.setAsDefaultProtocolClient(LINK_SCHEME)
 

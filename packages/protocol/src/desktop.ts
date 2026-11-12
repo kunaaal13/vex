@@ -15,7 +15,7 @@ export const DesktopRunnerState = z.enum(["unpaired", "connecting", "online"])
 
 export type DesktopRunnerState = z.infer<typeof DesktopRunnerState>
 
-/** The built-in runner's state, for Settings → Runners and the tray. */
+/** The built-in runner's state, for Settings → Runners. */
 export const DesktopRunnerStatus = z.object({
   state: DesktopRunnerState,
   /** The runner's id in Kriya once paired, so Settings can mark "This computer". */

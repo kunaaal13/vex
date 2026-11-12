@@ -1,8 +1,18 @@
 import { app, Menu, type MenuItemConstructorOptions } from "electron"
 
+/** Opening at login, as a checkbox: the runner then takes turns from the moment the computer starts. */
+function openAtLoginItem(): MenuItemConstructorOptions {
+  return {
+    label: "Open at Login",
+    type: "checkbox",
+    checked: app.getLoginItemSettings().openAtLogin,
+    click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }),
+  }
+}
+
 /**
- * The menu bar: the app menu with Settings (⌘,), the standard Edit, View and Window menus, and
- * Help. Reload and Developer Tools stay, so a stuck page can be recovered.
+ * The menu bar: the app menu with Settings (⌘,) and Open at Login, the standard Edit, View and
+ * Window menus, and Help. Reload and Developer Tools stay, so a stuck page can be recovered.
  */
 export function setAppMenu(options: { openSettings: () => void; openRunners: () => void }): void {
   const mac = process.platform === "darwin"
@@ -15,6 +25,7 @@ export function setAppMenu(options: { openSettings: () => void; openRunners: () 
       { type: "separator" },
       { label: "Settings…", accelerator: "CmdOrCtrl+,", click: options.openSettings },
       { label: "Runner settings…", click: options.openRunners },
+      openAtLoginItem(),
       { type: "separator" },
       { role: "services" },
       { type: "separator" },
@@ -36,6 +47,7 @@ export function setAppMenu(options: { openSettings: () => void; openRunners: () 
             submenu: [
               { label: "Settings…", accelerator: "CmdOrCtrl+,", click: options.openSettings },
               { label: "Runner settings…", click: options.openRunners },
+              openAtLoginItem(),
               { type: "separator" as const },
               { role: "quit" as const },
             ],

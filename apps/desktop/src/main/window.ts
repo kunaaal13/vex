@@ -1,6 +1,7 @@
 import { DESKTOP_API_ARG } from "@kriyabot/protocol/desktop"
 import type { RunnerLog } from "@kriyabot/runner/log"
 import {
+  app,
   BrowserWindow,
   type HandlerDetails,
   nativeTheme,
@@ -171,14 +172,17 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     void window.loadURL(unreachablePageUrl(`${PAGE_ORIGIN}/`))
   })
 
-  // Closing hides: the runner keeps taking turns from the tray until the app quits.
+  // On macOS closing hides: the runner keeps taking turns and the Dock icon brings the window back.
+  // Elsewhere nothing would be left to reopen it, so closing quits (asking first while turns run).
   window.on("close", (event) => {
     saveWindowState(window)
 
     if (options.quitting()) return
 
     event.preventDefault()
-    window.hide()
+
+    if (process.platform === "darwin") window.hide()
+    else app.quit()
   })
 
   void window.loadURL(`${PAGE_ORIGIN}/`)
