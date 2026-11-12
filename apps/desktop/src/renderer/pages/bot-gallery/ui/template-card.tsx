@@ -1,14 +1,12 @@
-// Template cards, after Synara's plugin library grid items (synara apps/web/src/components/
-// PluginLibrary.tsx PluginGridItem): a rounded glyph tile, a semibold name over a one-line
-// description, flat rows that take the sidebar hover fill.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Template cards: a rounded glyph tile, a semibold name over a one-line description, flat rows that
+// take the sidebar hover fill.
 
 import type { TemplateListing } from "@kriyabot/templates/template-schema"
 import { ChevronRight } from "lucide-react"
 
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 
-/** The bot's face in Synara's 44px rounded glyph tile. */
+/** The bot's face in a 44px rounded glyph tile. */
 export function TemplateGlyph({
   template,
   size = 44,

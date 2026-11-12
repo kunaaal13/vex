@@ -1,7 +1,5 @@
-// Ported from synara apps/web/src/lib/remarkGithubAlerts.ts (without its find-offset
-// bookkeeping, which Kriyabot does not use). Walks the mdast tree through shared guards
-// so it needs no direct dependency on @types/mdast.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// GitHub alerts (`> [!NOTE]` and friends) as styled callouts. Walks the mdast tree through shared
+// guards so it needs no direct dependency on @types/mdast.
 
 import { hasKey, isArray, isObject, isString } from "@kriyabot/shared/guards"
 

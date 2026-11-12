@@ -1,8 +1,5 @@
-// Brand marks for engines, MCP servers and skills. Engine glyphs (OpenAI, Claude, OpenCode,
-// Cursor) are synara packages/profile-ui/src/providerIcon.tsx; the rest are Simple Icons paths
-// (CC0), inlined as Synara does so no icon package is needed. Anything without a mark falls back
-// to its site's favicon, then to a generic plug.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Brand marks for engines, MCP servers and skills. Anything without a mark falls back to its site's
+// favicon, then to a generic plug.
 
 import { cn } from "cn"
 import { Cpu, Plug } from "lucide-react"

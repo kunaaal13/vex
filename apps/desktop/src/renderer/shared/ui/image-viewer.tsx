@@ -79,7 +79,7 @@ export function ImageViewer({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
-        // Synara's image overlay: the whole screen dims and the image floats, framed, in the middle.
+        // The image overlay: the whole screen dims and the image floats, framed, in the middle.
         className="fixed inset-0 top-0 left-0 grid h-svh max-h-none w-screen max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none border-0 bg-black/80 p-0 shadow-none sm:max-w-none"
       >
         <DialogDescription className="sr-only">

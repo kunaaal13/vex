@@ -1,7 +1,5 @@
-// Synara's input group (synara apps/web/src/components/ui/input-group.tsx) with Kriyabot's API:
-// one bordered shell around a borderless control plus inline or block addons. Focus darkens the
-// shell border. Synara's click-addon-to-focus handler is left out, as in Kriyabot's current one.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Input group with Kriyabot's API: one bordered shell around a borderless control plus inline or
+// block addons. Focus darkens the shell border; clicking an addon does not move focus.
 
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"

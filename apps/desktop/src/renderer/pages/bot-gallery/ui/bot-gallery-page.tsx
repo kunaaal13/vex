@@ -1,6 +1,5 @@
-// The bot gallery, after Synara's plugin library (synara apps/web/src/components/PluginLibrary.tsx):
-// underline tabs in a top strip, a centred hero and search, then sections of flat two-column rows.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// The bot gallery: underline tabs in a top strip, a centred hero and search, then sections of flat
+// two-column rows.
 
 import { errorMessage } from "@kriyabot/shared/errors"
 import type { TemplateListing } from "@kriyabot/templates/template-schema"

@@ -1,6 +1,5 @@
-// Synara's status dot and chip (synara apps/web/src/components/ui/status-chip.tsx), plus a
-// tone map for Kriyabot's pipeline states so every surface colours a status the same way.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Status dot and chip, plus a tone map for Kriyabot's pipeline states so every surface colours a
+// status the same way.
 
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"

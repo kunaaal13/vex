@@ -1,7 +1,5 @@
-// Synara's scroll area (synara apps/web/src/components/ui/scroll-area.tsx) on Base UI ScrollArea:
-// thin 6px thumbs that appear on hover or scroll, and an optional edge fade where content
-// meets the top or bottom.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Scroll area on Base UI ScrollArea: thin 6px thumbs that appear on hover or scroll, and an
+// optional edge fade where content meets the top or bottom.
 
 import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area"
 import { cn } from "cn"

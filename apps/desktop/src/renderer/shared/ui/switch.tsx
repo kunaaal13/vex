@@ -1,6 +1,5 @@
-// Synara's switch (synara apps/web/src/components/ui/switch.tsx) on Base UI Switch: accent track
-// when on, a 14%-ink border and 20%-ink fill when off, white thumb with a soft shadow.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Switch on Base UI Switch: accent track when on, a 14%-ink border and 20%-ink fill when off, white
+// thumb with a soft shadow.
 
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch"
 import { cn } from "cn"

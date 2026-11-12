@@ -1,5 +1,4 @@
-// After synara SiteFavicon.tsx, LinkChipIcon.tsx and InlineLinkChip.tsx.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Link chips in chat: a site's favicon and name in place of a bare URL.
 
 import { cn } from "cn"
 import { GlobeIcon } from "lucide-react"

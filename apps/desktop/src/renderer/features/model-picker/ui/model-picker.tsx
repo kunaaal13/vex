@@ -1,9 +1,6 @@
-// Engine and model picker in the style of Synara's composer model picker (synara apps/web/src/
-// components/chat/ComposerModelPicker.tsx, ComposerModelPickerTabs.tsx, ComposerModelPickerRow.tsx,
-// ComposerModelPickerTraitRows.tsx, ComposerModelMenuTrigger.tsx): a trigger with the engine mark
-// and model name, engines listed down the left, a searchable model list on the right with a check
-// on the one in use, and an effort row for models that list reasoning levels.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Engine and model picker: a trigger with the engine mark and model name, engines listed down the
+// left, a searchable model list on the right with a check on the one in use, and an effort row for
+// models that list reasoning levels.
 
 import { locateModel, modelIdFor } from "@kriyabot/engines/model-groups"
 import { cn } from "cn"

@@ -1,7 +1,5 @@
-// Synara's skeleton (synara apps/web/src/components/ui/skeleton.tsx): a muted block with a
-// slow diagonal sheen (animate-skeleton, defined in tokens.css). The sheen stops under
-// reduced motion.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Skeleton: a muted block with a slow diagonal sheen (animate-skeleton, defined in tokens.css). The
+// sheen stops under reduced motion.
 
 import { cn } from "cn"
 import type * as React from "react"

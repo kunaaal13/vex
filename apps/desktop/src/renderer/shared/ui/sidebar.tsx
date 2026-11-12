@@ -1,8 +1,6 @@
 "use client"
 
-// shadcn's sidebar with Base UI's `render` prop in place of Radix's `asChild`, after Synara's
-// sidebar (synara apps/web/src/components/ui/sidebar.tsx).
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// shadcn's sidebar with Base UI's `render` prop in place of Radix's `asChild`.
 
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"

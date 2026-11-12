@@ -1,5 +1,4 @@
-// Synara's textarea (synara apps/web/src/components/ui/textarea.tsx) as a single <textarea>.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Textarea as a single <textarea>.
 
 import { cn } from "cn"
 import type * as React from "react"

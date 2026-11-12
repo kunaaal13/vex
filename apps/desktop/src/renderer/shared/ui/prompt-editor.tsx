@@ -1,7 +1,5 @@
-// The composer's text field on Lexical, after synara's ComposerPromptEditor: plain text with
-// inline mention tokens. The text it reports is plain (`@Name` for a mention), so nothing
-// downstream changes.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// The composer's text field on Lexical: plain text with inline mention tokens. The text it reports
+// is plain (`@Name` for a mention), so nothing downstream changes.
 
 import { LexicalComposer } from "@lexical/react/LexicalComposer"
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext"

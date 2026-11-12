@@ -1,15 +1,13 @@
-// shadcn's dropdown menu on Base UI Menu, after Synara's menu
-// (synara apps/web/src/components/ui/menu.tsx): Portal > Positioner > Popup, items highlighted
-// through `data-highlighted`, submenus as SubmenuRoot + SubmenuTrigger. Kriyabot keeps the
-// DropdownMenu* names and Radix's `onSelect` on items so call sites stay the same.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Shadcn's dropdown menu on Base UI Menu: Portal > Positioner > Popup, items highlighted through
+// `data-highlighted`, submenus as SubmenuRoot + SubmenuTrigger. Kriyabot keeps the DropdownMenu*
+// names and Radix's `onSelect` on items so call sites stay the same.
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu"
 import { cn } from "cn"
 import { CheckIcon, ChevronRightIcon } from "lucide-react"
 import type * as React from "react"
 
-/** Popup shell shared by dropdown, sub and context menus: Synara's frosted menu surface. */
+/** Popup shell shared by dropdown, sub and context menus: the frosted menu surface. */
 const menuPopupClassName =
   "max-h-(--available-height) origin-(--transform-origin) overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl border border-border bg-popover/85 p-1 text-popover-foreground shadow-xl backdrop-blur-2xl backdrop-saturate-150 outline-none duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-closed:overflow-hidden data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
 

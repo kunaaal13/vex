@@ -1,12 +1,6 @@
-// Ported verbatim in logic from synara apps/web/src/components/chat/streamingMarkdownBlocks.ts
-// presence checks go through @kriyabot/shared/guards.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
-//
-// Purpose: Parses streaming assistant markdown block by block, reusing settled blocks' elements
-//          so only the growing tail is re-parsed per token. The text splitting itself is in
-//          shared/lib/streaming-markdown-blocks.ts.
-// Layer: Web chat presentation logic
-// Exports: useStreamingMarkdownChildren
+// Parses streaming assistant markdown block by block, reusing settled blocks' elements so only the
+// growing tail is re-parsed per token. The text splitting lives in shared/lib/streaming-markdown-blocks.ts.
+// Presence checks go through @kriyabot/shared/guards.
 
 import { isNull, isUndefined } from "@kriyabot/shared/guards"
 import { cloneElement, isValidElement, type ReactNode, useState } from "react"

@@ -1,7 +1,4 @@
-// Syntax highlighting for chat code blocks, after synara apps/web/src/lib/syntaxHighlighting.ts.
-// Synara reaches Shiki through @pierre/diffs; Kriyabot uses Shiki directly with the same
-// github-light / github-dark themes and the JavaScript regex engine (no WASM download).
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Syntax highlighting for chat code blocks: Shiki with the github-light / github-dark themes and the JavaScript regex engine (no WASM download).
 
 import { hasKey } from "@kriyabot/shared/guards"
 import type { BundledLanguage, createHighlighter } from "shiki"
@@ -114,7 +111,7 @@ export function highlightToHtml({ highlighter, lang }: LoadedHighlighter, code: 
 
 /**
  * How often to re-highlight a code block that is still streaming: every 160ms for short
- * blocks, stretching to once a second at 80k characters (synara streamingCodeHighlightIntervalMs).
+ * blocks, stretching to once a second at 80k characters.
  */
 export function streamingHighlightIntervalMs(codeLength: number): number {
   const progress = Math.min(1, Math.max(0, (codeLength - 8_000) / 72_000))

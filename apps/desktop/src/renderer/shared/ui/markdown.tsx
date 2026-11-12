@@ -1,9 +1,7 @@
-// Chat markdown in Synara's style: compact headings, tinted inline code, fenced code blocks
-// with a language label, wrap toggle, copy button and Shiki highlighting, GFM tables and task
-// lists, GitHub alerts, KaTeX math, and streaming-safe parsing (settled blocks are parsed once).
-// After synara apps/web/src/components/ChatMarkdown.tsx, without its workspace-file chips,
-// find-in-chat and composer chips. Styles live in ./chat-markdown.css.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Chat markdown: compact headings, tinted inline code, fenced code blocks with a language
+// label, wrap toggle, copy button and Shiki highlighting, GFM tables and task lists, GitHub alerts,
+// KaTeX math, and streaming-safe parsing (settled blocks are parsed once). Styles live in ./chat-
+// markdown.css.
 
 // KaTeX's stylesheet is imported once in app/styles/index.css (tokens.css).
 import { hasKey, isArray, isNil, isNull, isObject, isString } from "@kriyabot/shared/guards"
@@ -419,7 +417,7 @@ const ParsedMarkdown = memo(function ParsedMarkdown({
 })
 
 /**
- * A model's reply as GitHub-flavoured markdown with Synara's chat typography. Pass `streaming`
+ * A model's reply as GitHub-flavoured markdown with the chat typography. Pass `streaming`
  * while the reply is still arriving: settled blocks are then parsed once and only the growing
  * tail re-parses per token. Raw HTML in the text is not rendered. `variant="user"` renders what a
  * person typed: single newlines break and dollars are never math. `@Name`, `/skill` and `#server`

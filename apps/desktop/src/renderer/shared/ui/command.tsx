@@ -1,9 +1,7 @@
-// Synara's command palette (synara apps/web/src/components/ui/command.tsx) on Kriyabot's cmdk,
-// inside a Base UI dialog. Synara filters with Base UI Autocomplete; Kriyabot keeps cmdk's
-// built-in fuzzy filter. Rounded-2xl squircle shell on the under-surface with a light hairline
-// border, a borderless search row, compact rounded rows that highlight with the hover fill, and
-// capsule shortcuts.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Command palette on Kriyabot's cmdk, inside a Base UI dialog. Kriyabot keeps cmdk's built-in fuzzy
+// filter. Rounded-2xl squircle shell on the under-surface with a light hairline border, a
+// borderless search row, compact rounded rows that highlight with the hover fill, and capsule
+// shortcuts.
 
 import { Command as CommandPrimitive } from "cmdk"
 import { cn } from "cn"

@@ -1,7 +1,5 @@
-// Synara has no generic Card; its grouped surfaces are the settings cards
-// (synara apps/web/src/settingsPanelStyles.ts SETTINGS_CARD_CLASS_NAME): rounded-xl, 1px border,
-// a 2% ink fill, rows separated by hairlines. This keeps Kriyabot's Card API on that look.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Card in the settings-card look: rounded-xl, 1px border, a 2% ink fill, rows separated by
+// hairlines, behind Kriyabot's Card API.
 
 import { cn } from "cn"
 import type * as React from "react"
@@ -72,7 +70,7 @@ function CardAction({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-/** The card's body. Rows inside can use `divide-y divide-border` like Synara's settings lists. */
+/** The card's body. Rows inside can use `divide-y divide-border` like the settings lists. */
 function CardContent({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div data-slot="card-content" className={cn("px-(--card-spacing)", className)} {...props} />

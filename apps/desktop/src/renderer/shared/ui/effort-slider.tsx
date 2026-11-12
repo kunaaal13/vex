@@ -1,6 +1,5 @@
-// Reasoning effort as a stepped slider, after synara components/chat/ComposerEffortSliderCard.tsx:
-// the level's name centred above, a reset to the default on the right, a stop per level.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Reasoning effort as a stepped slider: the level's name centred above, a reset to the default
+// on the right, a stop per level.
 
 import { cn } from "cn"
 import { RotateCcw } from "lucide-react"

@@ -1,27 +1,18 @@
-// Ported verbatim in logic from synara apps/web/src/components/chat/streamingMarkdownBlocks.ts
-// presence checks go through @kriyabot/shared/guards.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Splits streaming assistant markdown into settled top-level blocks and a growing tail, so only
+// the tail is re-parsed per token (the React side lives in
+// shared/hooks/use-streaming-markdown-children.ts). Presence checks go through
+// @kriyabot/shared/guards.
 //
-// Purpose: Splits streaming assistant markdown into settled top-level blocks
-//          and a growing tail, so only the tail is re-parsed per token.
-// Layer: Web chat presentation logic
-// Exports: splitStreamingMarkdownBlocks, StreamingMarkdownBlock, StreamingMarkdownSplit
-//          (the React side lives in shared/hooks/use-streaming-markdown-children.ts)
-//
-// A boundary is only placed where parsing the two sides separately cannot
-// change CommonMark/GFM output:
-//   1. at a complete line in column 0 that is an ATX heading, a ``` / ~~~ fence
-//      opener, or a thematic break, directly after a blank line, while no
-//      top-level fenced code or `$$` math block is open; such a line closes every
-//      open list item, blockquote, table, indented code and type 6/7 HTML block
-//   2. at the first non-blank line after a top-level fence (or `$$` block)
-//      closes.
-// Anything the line scanner cannot classify with certainty (lazy continuation
-// lines inside lists, tabs in block structure, HTML blocks that continue past
-// one line, list markers that may or may not interrupt a paragraph, empty list
-// items) stops further splitting: the rest of the text stays in the tail. Text
-// with link reference definitions or footnotes, which resolve across blocks, is
-// never split.
+// A boundary is only placed where parsing the two sides separately
+// cannot change CommonMark/GFM output: 1. at a complete line in column 0 that is an ATX heading, a
+// ``` / ~~~ fence opener, or a thematic break, directly after a blank line, while no top-level
+// fenced code or `$$` math block is open; such a line closes every open list item, blockquote,
+// table, indented code and type 6/7 HTML block 2. at the first non-blank line after a top-level
+// fence (or `$$` block) closes. Anything the line scanner cannot classify with certainty (lazy
+// continuation lines inside lists, tabs in block structure, HTML blocks that continue past one
+// line, list markers that may or may not interrupt a paragraph, empty list items) stops further
+// splitting: the rest of the text stays in the tail. Text with link reference definitions or
+// footnotes, which resolve across blocks, is never split.
 
 import { isDefined, isNull } from "@kriyabot/shared/guards"
 

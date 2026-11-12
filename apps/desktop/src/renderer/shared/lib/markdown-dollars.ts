@@ -1,9 +1,7 @@
-// Literal dollars versus inline math, after synara apps/web/src/components/ChatMarkdown.tsx.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
-//
-// Single-dollar math is on, so "$5 to $10" must stay text while "$x^2$" renders. Before parsing,
-// every dollar that is not a math delimiter becomes a private-use placeholder; the rehype plugin
-// and URL transform below turn the placeholders back into "$" after parsing.
+// Literal dollars versus inline math. Single-dollar math is on, so "$5 to $10" must stay text
+// while "$x^2$" renders. Before parsing, every dollar that is not a math delimiter becomes a
+// private-use placeholder; the rehype plugin and URL transform below turn the placeholders back
+// into "$" after parsing.
 
 import { hasKey, isArray, isObject, isString } from "@kriyabot/shared/guards"
 import { defaultUrlTransform } from "react-markdown"

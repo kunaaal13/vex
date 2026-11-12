@@ -1,7 +1,5 @@
-// Catalog cards for MCP servers and skills, after Synara's settings connector catalog
-// (synara apps/web/src/components/settings/McpConnectorCard.tsx and McpConnectorsSettingsPanel.tsx):
-// a logo tile, a name with a one-line subtitle, and a footer with the status and the action.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Catalog cards for MCP servers and skills: a logo tile, a name with a one-line subtitle, and a
+// footer with the status and the action.
 
 import { cn } from "cn"
 import { ScrollText } from "lucide-react"
@@ -57,7 +55,7 @@ export function CatalogCard({
       data-active={active || undefined}
       className={cn(
         "flex min-w-0 flex-col rounded-xl border bg-card p-4 text-card-foreground transition-[border-color,background-color,box-shadow] duration-150 focus-within:border-border-heavy hover:border-border-heavy hover:shadow-sm/5",
-        // Neutral like Synara's connector cards: state shows in the footer, not as a tint.
+        // Neutral: state shows in the footer, not as a tint.
         "border-border",
         className,
       )}

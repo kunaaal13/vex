@@ -1,7 +1,5 @@
-// Synara's dialog (synara apps/web/src/components/ui/dialog.tsx) on Base UI Dialog:
-// opaque popover fill, rounded-3xl shell, light hairline border, soft lift shadow, 60% black
-// backdrop without blur, and a 200ms scale-98 + fade in and out.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Dialog on Base UI Dialog: opaque popover fill, rounded-3xl shell, light hairline border, soft
+// lift shadow, 60% black backdrop without blur, and a 200ms scale-98 + fade in and out.
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { cn } from "cn"
@@ -90,7 +88,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-/** Actions row. Synara keeps footers flat: no tinted band, no divider. */
+/** Actions row. Footers stay flat: no tinted band, no divider. */
 function DialogFooter({
   className,
   showCloseButton = false,

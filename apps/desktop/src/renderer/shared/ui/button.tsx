@@ -1,7 +1,6 @@
-// Synara's flat button (synara apps/web/src/components/ui/button.tsx) on Base UI's useRender.
-// No shadows or inset glints: solid fill, border, hover fill. Text and icon-only sizes share
-// heights so they sit on one baseline; touch screens get a 44px hit area.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Flat button on Base UI's useRender. No shadows or inset glints: solid fill, border, hover fill.
+// Text and icon-only sizes share heights so they sit on one baseline; touch screens get a 44px hit
+// area.
 
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
@@ -64,7 +63,7 @@ const buttonVariants = cva(
   },
 )
 
-/** Kriyabot's button with Synara's variants, sizes and focus ring. `render` swaps the element. */
+/** Kriyabot's button: flat variants, sizes and focus ring. `render` swaps the element. */
 function Button({
   className,
   variant = "default",

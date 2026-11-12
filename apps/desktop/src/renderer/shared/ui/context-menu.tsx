@@ -1,8 +1,6 @@
-// shadcn's context menu on Base UI ContextMenu, after Synara's menu
-// (synara apps/web/src/components/ui/menu.tsx). Base UI's context menu shares Menu's parts, so
-// the items, groups and submenus come from the dropdown menu and only the root, trigger and
-// popup differ: the popup opens at the pointer.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Shadcn's context menu on Base UI ContextMenu. Base UI's context menu shares Menu's parts, so the
+// items, groups and submenus come from the dropdown menu and only the root, trigger and popup
+// differ: the popup opens at the pointer.
 
 import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu"
 import type { Menu as MenuPrimitive } from "@base-ui/react/menu"

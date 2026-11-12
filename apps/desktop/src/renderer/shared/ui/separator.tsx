@@ -1,5 +1,4 @@
-// Synara's separator (synara apps/web/src/components/ui/separator.tsx) on Base UI Separator.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Separator on Base UI Separator.
 
 import { Separator as SeparatorPrimitive } from "@base-ui/react/separator"
 import { cn } from "cn"

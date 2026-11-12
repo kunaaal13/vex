@@ -1,6 +1,5 @@
-// Settings sections, cards and rows, after synara components/settings/SettingsPanelPrimitives.tsx
-// and settingsPanelStyles.ts: a small label over one card of hairline-divided rows.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Settings sections, cards and rows: a small label over one card of
+// hairline-divided rows.
 
 import { cn } from "cn"
 import type { ReactNode } from "react"

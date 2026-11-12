@@ -1,6 +1,4 @@
-// shadcn's sheet on Base UI Dialog, after Synara's sheet
-// (synara apps/web/src/components/ui/sheet.tsx): a dialog that slides in from one edge.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Shadcn's sheet on Base UI Dialog: a dialog that slides in from one edge.
 
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
 import { cn } from "cn"

@@ -1,7 +1,4 @@
-// Synara's badge (synara apps/web/src/components/ui/badge.tsx): small rounded-sm label with
-// tinted status variants. Kriyabot's variant names keep working; `ghost` and `link` map onto
-// the closest Synara look.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Badge: small rounded-sm label with tinted status variants. Kriyabot's variant names keep working;
 
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"

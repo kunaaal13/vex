@@ -1,8 +1,5 @@
-// Synara's popover (synara apps/web/src/components/ui/popover.tsx) on Base UI Popover.
-// Floating surfaces share one frosted material (composerPickerStyles.ts
-// APP_TRANSLUCENT_POPUP_SURFACE_CLASS_NAME): a thin popover fill over a 2xl backdrop blur,
-// 1px border, rounded-2xl, shadow-xl, and a scale-98 + fade entry.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Popover on Base UI Popover. Floating surfaces share one frosted material: a thin popover fill over a 2xl backdrop blur, 1px
+// border, rounded-2xl, shadow-xl, and a scale-98 + fade entry.
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 import { cn } from "cn"

@@ -1,7 +1,6 @@
-// A single-value slider on the brand accent, after synara components/ui/slider.tsx, on Base UI
-// Slider. The thumb is edge-aligned (`thumbAlignment="edge"`) so it never overhangs the track;
-// step marks sit in a rail inset by half a thumb so each dot lands under the thumb's centre.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// A single-value slider on the brand accent, on Base UI Slider. The thumb is edge-aligned
+// (`thumbAlignment="edge"`) so it never overhangs the track; step marks sit in a rail inset by half
+// a thumb so each dot lands under the thumb's centre.
 
 import { Slider as SliderPrimitive } from "@base-ui/react/slider"
 import { isNumber } from "@kriyabot/shared/guards"

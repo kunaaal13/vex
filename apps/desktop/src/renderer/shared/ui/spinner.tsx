@@ -1,7 +1,6 @@
-// Synara's spinners (synara apps/web/src/components/ui/spinner.tsx). Spinner is the plain
-// loading indicator; LiveStatusSpinner steps at 20 fps (animate-spin-stepped) so many live rows
-// in a list repaint on shared frames, and it stops under reduced motion.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Spinners. Spinner is the plain loading indicator; LiveStatusSpinner steps at 20 fps (animate-
+// spin-stepped) so many live rows in a list repaint on shared frames, and it stops under reduced
+// motion.
 
 import { cn } from "cn"
 import { Loader2Icon, LoaderIcon } from "lucide-react"

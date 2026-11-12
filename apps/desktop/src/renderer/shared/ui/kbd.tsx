@@ -1,6 +1,4 @@
-// Synara's keyboard hints (synara apps/web/src/components/ui/kbd.tsx). ShortcutKbd is the
-// capsule every shortcut hint uses in Synara (menus, palette, tooltips, dialogs).
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Keyboard hints.
 
 import { cn } from "cn"
 import type * as React from "react"

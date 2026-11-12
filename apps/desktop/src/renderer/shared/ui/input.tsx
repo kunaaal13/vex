@@ -1,6 +1,5 @@
-// Synara's text field (synara apps/web/src/components/ui/input.tsx) as a single <input>.
-// Focus darkens the border to 30% ink instead of drawing a ring; dark mode adds a faint fill.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Text field as a single <input>. Focus darkens the border to 30% ink instead of drawing a ring;
+// dark mode adds a faint fill.
 
 import { cn } from "cn"
 import type * as React from "react"

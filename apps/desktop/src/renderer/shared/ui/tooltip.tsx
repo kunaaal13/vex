@@ -1,7 +1,5 @@
-// Synara's tooltip (synara apps/web/src/components/ui/tooltip.tsx, APP_TOOLTIP_SURFACE) on Base UI:
-// the shared frosted surface at rounded-lg, text-xs, 4px off its trigger, scale-98 + fade.
-// Wrap the app once in <TooltipProvider>.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Tooltip on Base UI: the shared frosted surface at rounded-lg, text-xs, 4px off its trigger,
+// scale-98 + fade. Wrap the app once in <TooltipProvider>.
 
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
 import { cn } from "cn"

@@ -1,6 +1,5 @@
-// Ported from synara apps/web/src/lib/remarkHtmlBreaks.ts, walking the mdast tree through
+// Turns literal `<br>` tags in model output into line breaks, walking the mdast tree through
 // shared guards instead of @types/mdast.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
 
 import { hasKey, isArray, isObject, isString } from "@kriyabot/shared/guards"
 

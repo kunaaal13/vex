@@ -1,6 +1,3 @@
-// Ported from synara apps/web/src/lib/markdownTableRepair.ts.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
-
 // GFM rejects a whole table when the delimiter row's cell count differs from the header's,
 // and the block collapses into one run-on paragraph of pipes. Models emit this often (a
 // three-column header over `|---|---|`), so the delimiter row is padded or trimmed to the

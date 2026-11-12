@@ -133,7 +133,7 @@ export function Directory({
   )
 }
 
-/** The directory's shelves, in order, after Synara's connector shelves. */
+/** The directory's shelves, in order. */
 const SHELVES: { id: NonNullable<McpDirectoryEntry["category"]>; title: string }[] = [
   { id: "popular", title: "Popular" },
   { id: "developer", title: "Developer tools" },

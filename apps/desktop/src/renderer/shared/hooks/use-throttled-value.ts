@@ -1,6 +1,3 @@
-// After synara apps/web/src/hooks/useThrottledStreamingValue.ts.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
-
 import { isNull } from "@kriyabot/shared/guards"
 import { useEffect, useRef, useState } from "react"
 

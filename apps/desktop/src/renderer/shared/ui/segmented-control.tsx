@@ -1,8 +1,6 @@
-// Segmented control in Synara's button-group style (synara apps/web/src/components/ui/
-// button-group.tsx BUTTON_GROUP_SURFACE_CLASS_NAME, toggle.tsx): a capsule track with a 1px
-// border and secondary fill; the chosen segment takes the popover fill and full ink.
-// Built on Base UI ToggleGroup + Toggle (single choice).
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Segmented control in button-group style: a capsule track with a 1px border and secondary fill;
+// the chosen segment takes the popover fill and full ink. Built on Base UI ToggleGroup + Toggle
+// (single choice).
 
 import { Toggle as TogglePrimitive } from "@base-ui/react/toggle"
 import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group"

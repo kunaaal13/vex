@@ -1,5 +1,4 @@
-// The chat prompt bar, after synara's composer (ComposerVoiceButton, ComposerVoiceRecorderBar).
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// The chat prompt bar.
 
 import { cn } from "cn"
 import { ArrowUp, Loader2, Mic, Paperclip, X } from "lucide-react"

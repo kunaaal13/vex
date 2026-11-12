@@ -1,5 +1,4 @@
-// Synara's label (synara apps/web/src/components/ui/label.tsx) on Base UI's useRender.
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Label on Base UI's useRender.
 
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"

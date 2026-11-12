@@ -1,9 +1,6 @@
 /*
- * Chat markdown typography, ported from synara apps/web/src/index.css ("Chat markdown
- * rendering", table rules near "pull-request-prose"). Imported by tokens.css so Tailwind
- * processes the `@variant dark` blocks.
- *
- * Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+ * Chat markdown typography: headings, code, tables, lists and alerts in replies.
+ * Imported by tokens.css so Tailwind processes the `@variant dark` blocks.
  */
 
 .chat-markdown {

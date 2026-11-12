@@ -74,7 +74,8 @@ const runner = new RunnerHost({
 
 /** Brings the window back (from the tray, the Dock, or a second launch). */
 function showWindow(): void {
-  if (!mainWindow) return
+  // Quitting destroys the window before the app exits; a Dock click in between must not touch it.
+  if (!mainWindow || mainWindow.isDestroyed() || quitPhase !== "running") return
 
   if (mainWindow.isMinimized()) mainWindow.restore()
 
@@ -91,7 +92,7 @@ function openPage(path: string): void {
 
   const contents = mainWindow?.webContents
 
-  if (!contents) return
+  if (!contents || contents.isDestroyed()) return
 
   if (contents.isLoading()) {
     void contents.loadURL(`${PAGE_ORIGIN}${path}`)
@@ -224,6 +225,10 @@ async function start(): Promise<void> {
     log,
     hidden,
     quitting: () => quitPhase !== "running",
+  })
+
+  mainWindow.on("closed", () => {
+    mainWindow = null
   })
 
   registerIpc({

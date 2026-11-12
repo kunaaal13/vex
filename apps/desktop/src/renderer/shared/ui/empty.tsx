@@ -1,7 +1,5 @@
-// Synara's empty state (synara apps/web/src/components/ui/empty.tsx): centred icon tile, title,
-// one line of guidance and an action. `bordered` adds the dashed settings outline
-// (settingsPanelStyles.ts SETTINGS_EMPTY_STATE_CLASS_NAME).
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
+// Empty state: centred icon tile, title, one line of guidance and an action. `bordered` adds the
+// dashed settings outline.
 
 import { cn } from "cn"
 import type * as React from "react"

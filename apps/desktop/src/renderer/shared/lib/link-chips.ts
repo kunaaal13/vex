@@ -1,5 +1,3 @@
-// Portions derived from Synara, MIT License, (c) 2026 T3 Tools Inc. and Emanuele Di Pietro.
-
 import { isString } from "@kriyabot/shared/guards"
 
 /** Matches the hrefs that get a favicon: absolute http(s) links. */
