@@ -30,14 +30,14 @@ Chat logic shared by the BotAgent and the browser: how log events become chat bu
 
 `messageChangeFor` is the only place that decides what an event does to the messages:
 
-| Event         | Change                                                                                 |
-| ------------- | -------------------------------------------------------------------------------------- |
-| `user_msg`    | open a `user` message, `done`, with the event's `attachments` refs                     |
-| `text`        | append to the turn's streaming assistant message, or open one                          |
-| `tool_start`  | close the streaming message as `done`, so text after the tool starts a new bubble      |
-| `done`        | close the streaming message as `done`                                                  |
-| `error`       | close the streaming message as `error`, or open an `error` message with the error text |
-| anything else | none (tools and cards arrive in phase 2)                                               |
+| Event         | Change                                                                                                                                  |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `user_msg`    | open a `user` message, `done`, with the event's `attachments` refs; a steered one (mid-turn) first closes the reply streaming before it |
+| `text`        | append to the turn's streaming assistant message, or open one                                                                           |
+| `tool_start`  | close the streaming message as `done`, so text after the tool starts a new bubble                                                       |
+| `done`        | close the streaming message as `done`                                                                                                   |
+| `error`       | close the streaming message as `error`, or open an `error` message with the error text                                                  |
+| anything else | none (tools and cards arrive in phase 2)                                                                                                |
 
 - The BotAgent applies each `MessageChange` to its `messages` table. The browser folds the same events with `reduce`, so both sides always agree.
 - A message's identity is its `firstSeq`.

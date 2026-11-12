@@ -8,7 +8,7 @@ import {
 } from "@kriyabot/database/bot-agent"
 import { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
-import { isNumber, isString } from "@kriyabot/shared/guards"
+import { isNumber, isString, isUndefined } from "@kriyabot/shared/guards"
 
 import { type CardChange, cardChangeFor } from "./cards"
 import { type MessageChange, messageChangeFor } from "./messages"
@@ -70,6 +70,10 @@ function applyToTable(storage: DurableObjectStorage, change: MessageChange): voi
   switch (change.kind) {
     case "open": {
       const m = change.message
+
+      if (!isUndefined(change.closes)) {
+        storage.sql.exec("UPDATE messages SET status = 'done' WHERE first_seq = ?", change.closes)
+      }
 
       storage.sql.exec(
         `INSERT INTO messages (thread_id, turn_id, role, text, status, first_seq, last_seq, attachments)

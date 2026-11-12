@@ -57,6 +57,42 @@ function aborted(signal: AbortSignal | undefined): Promise<void> {
   })
 }
 
+/**
+ * How a steer went: `injected` into the running turn; `idle` when no turn was running (the CLI
+ * had just finished); `unsupported` when the CLI cannot steer; `failed` when it refused. Every
+ * outcome but `injected` leaves the message for the caller to send as the next turn.
+ */
+export type SteerOutcome = "injected" | "idle" | "unsupported" | "failed"
+
+/** ACP's steering extension (claude-agent-acp, codex-acp): a message into the running turn. */
+const STEER_METHOD = "_session/steering"
+
+/** The CLI advertises the extension in `initialize`'s top-level `_meta`. */
+const SteeringSupport = z.object({
+  _meta: z.object({ steering: z.object({ supported: z.literal(true) }) }),
+})
+
+const SteerResponse = z.object({ outcome: z.string() })
+
+/**
+ * A handle on one turn for steering it from outside: the caller makes it, passes it to
+ * `runAcpTurn`, and calls `steer` while the turn runs. Before the prompt is sent and after it
+ * ends, `steer` answers `idle`.
+ */
+export class TurnSteer {
+  #send: ((text: string) => Promise<SteerOutcome>) | null = null
+
+  /** Sends `text` into the running turn, if the CLI allows it. */
+  steer(text: string): Promise<SteerOutcome> {
+    return this.#send ? this.#send(text) : Promise.resolve("idle")
+  }
+
+  /** Set by `runAcpTurn` while its prompt runs; null otherwise. */
+  bind(send: ((text: string) => Promise<SteerOutcome>) | null): void {
+    this.#send = send
+  }
+}
+
 /** Where a CLI turn reports to. The BotAgent implements it (over DO RPC). */
 export interface AcpBridge {
   event: (event: EngineEvent) => void | Promise<void>
@@ -99,6 +135,8 @@ export async function runAcpTurn(
   bridge: AcpBridge,
   /** Aborting it cancels the prompt (`session/cancel`); the turn then ends with `cancelled`. */
   signal?: AbortSignal,
+  /** Lets the caller steer the turn while its prompt runs. */
+  steering?: TurnSteer,
 ): Promise<AcpTurnResult> {
   let replaying = false
   const gatewayCalls = new Set<string>()
@@ -258,13 +296,32 @@ export async function runAcpTurn(
       prompt: [{ type: "text", text }],
     })
 
+    const steerable = SteeringSupport.safeParse(init).success
+    const steeringSession = sessionId
+
+    // `promptRequired`: when the turn has just ended, the CLI must not start a new one itself; the
+    // message then runs as the next turn here, with its own events and result.
+    steering?.bind(async (steerText) => {
+      if (!steerable) return "unsupported"
+
+      const answer = await context
+        .request(STEER_METHOD, {
+          sessionId: steeringSession,
+          prompt: [{ type: "text", text: steerText }],
+          _meta: { steering: { idleBehavior: "promptRequired" } },
+        })
+        .catch(() => null)
+
+      return steerOutcome(answer)
+    })
+
     // After Stop the CLI gets a grace period to end its turn; then the turn fails and the caller
     // ends the process (and everything the CLI started).
     const giveUp = aborted(signal).then(async () =>
       timeout(CANCEL_GRACE_MS, "The CLI did not stop in time, so it was ended."),
     )
 
-    const response = await Promise.race([prompting, giveUp])
+    const response = await Promise.race([prompting, giveUp]).finally(() => steering?.bind(null))
 
     return {
       resumeCursor: sessionId,
@@ -273,6 +330,17 @@ export async function runAcpTurn(
       models: sessionModels(opened),
     }
   })
+}
+
+/** The steering extension's answer as a `SteerOutcome`. */
+function steerOutcome(answer: unknown): SteerOutcome {
+  const outcome = SteerResponse.safeParse(answer).data?.outcome
+
+  if (outcome === "injected") return "injected"
+
+  if (outcome === "promptRequired") return "idle"
+
+  return "failed"
 }
 
 /** `agentCapabilities.sessionCapabilities.systemPrompt` (newer than the SDK's types). */

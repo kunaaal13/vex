@@ -8,7 +8,7 @@ import {
 import { DELEGATION_CHECK_MS, isStuck } from "@kriyabot/tools/delegation"
 
 import { settleCard } from "./cards"
-import { startUserTurn } from "./events"
+import { append, startUserTurn } from "./events"
 import { queuedAttachments } from "./helpers"
 import type { BotHost } from "./host"
 
@@ -30,9 +30,16 @@ export async function stop(host: BotHost, input: ThreadIdInput): Promise<void> {
   await stopThread(host, threadId)
 }
 
-/** Sends a queued message now: it moves to the front and the running turn stops for it. */
+/**
+ * Sends a queued message now. A CLI turn that can take it gets it mid-turn (ACP's steering
+ * extension), and the message joins that turn's log. Otherwise, or with files attached, it moves
+ * to the front and the running turn stops for it.
+ */
 export async function steer(host: BotHost, input: QueuedItemInput): Promise<void> {
   const { threadId, id } = QueuedItemInput.parse(input)
+  const injected = await steerIntoTurn(host, threadId, id)
+
+  if (injected) return
 
   host.sql`UPDATE queued SET position =
     COALESCE((SELECT MIN(position) FROM queued WHERE thread_id = ${threadId}), 0) - 1
@@ -42,6 +49,41 @@ export async function steer(host: BotHost, input: QueuedItemInput): Promise<void
 
   if (openTurnOf(host.storage, threadId)) await stopThread(host, threadId)
   else await drainQueue(host, threadId)
+}
+
+/**
+ * Sends a queued message into the chat's running CLI turn. True when the CLI took it: the item
+ * leaves the queue and joins the turn's log as the user's message. Files need the next turn.
+ */
+async function steerIntoTurn(host: BotHost, threadId: number, id: number): Promise<boolean> {
+  const turn = [...host.state.running.values()].find((running) => running.threadId === threadId)
+
+  const [item] = host.sql<{ text: string; client_id: string; attachments: string | null }>`
+    SELECT text, client_id, attachments FROM queued WHERE id = ${id} AND thread_id = ${threadId}`
+
+  if (!turn?.cli || !item || queuedAttachments(item.attachments).length > 0) return false
+
+  const key = String(turn.turnId)
+
+  const outcome =
+    turn.cli === "sandbox"
+      ? await host.env.SANDBOX.getByName(turn.userId).steerTurn(key, item.text)
+      : await host.env.RUNNER_HUB.getByName(turn.userId).steerTurn(key, item.text)
+
+  if (outcome !== "injected") return false
+
+  // The CLI has the message; the turn it joined may have ended while the answer came back, and
+  // its log still records it there.
+  host.sql`DELETE FROM queued WHERE id = ${id}`
+  append(host, threadId, turn.turnId, {
+    type: "user_msg",
+    text: item.text,
+    clientId: item.client_id,
+  })
+  turn.lastActivity = Date.now()
+  publishQueue(host, threadId)
+
+  return true
 }
 
 export function unqueue(host: BotHost, input: QueuedItemInput): void {

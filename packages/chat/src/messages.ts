@@ -1,5 +1,6 @@
 import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
+import { isUndefined } from "@kriyabot/shared/guards"
 
 export type MessageStatus = "streaming" | "done" | "error"
 
@@ -18,7 +19,12 @@ export interface ChatMessage {
 
 /** What one event does to the message projection. The server applies it to SQL, the client to memory. */
 export type MessageChange =
-  | { kind: "open"; message: ChatMessage }
+  | {
+      kind: "open"
+      message: ChatMessage
+      /** A message steered into a running turn ends the reply streaming before it (its `firstSeq`). */
+      closes?: number
+    }
   | { kind: "append"; firstSeq: number; delta: string; seq: number }
   | {
       kind: "close"
@@ -54,9 +60,13 @@ export function messageChangeFor(
       const change = opened("user", event.text, "done")
       const attachments = event.attachments ?? []
 
-      if (change.kind !== "open" || attachments.length === 0) return change
+      if (change.kind !== "open") return change
 
-      return { kind: "open", message: { ...change.message, attachments } }
+      return {
+        kind: "open",
+        message: attachments.length > 0 ? { ...change.message, attachments } : change.message,
+        ...(open ? { closes: open.firstSeq } : {}),
+      }
     }
 
     case "text": {
@@ -118,7 +128,15 @@ export function applyMessageChange(
 ): readonly ChatMessage[] {
   if (change.kind === "none") return messages
 
-  if (change.kind === "open") return [...messages, change.message]
+  if (change.kind === "open") {
+    const ended = isUndefined(change.closes)
+      ? -1
+      : messages.findLastIndex((message) => message.firstSeq === change.closes)
+    const before = messages[ended]
+    const kept = before ? messages.with(ended, { ...before, status: "done" }) : messages
+
+    return [...kept, change.message]
+  }
 
   // The changed message is the streaming one, at or near the end.
   const index = messages.findLastIndex((message) => message.firstSeq === change.firstSeq)

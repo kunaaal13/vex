@@ -101,7 +101,14 @@ export const RunnerCapability = z.enum([
   "attachments",
   /** Writes `RunnerTurn.skills` as project skills. */
   "skills",
+  /** Takes `turn.steer`: a message into a running turn, answered with `turn.steered`. */
+  "steer",
 ])
+
+/** How a steer went (`SteerOutcome` in `@kriyabot/engines/acp-client`). */
+export const SteerOutcome = z.enum(["injected", "idle", "unsupported", "failed"])
+
+export type SteerOutcome = z.infer<typeof SteerOutcome>
 
 export type RunnerCapability = z.infer<typeof RunnerCapability>
 
@@ -126,6 +133,13 @@ export const ToRunner = z.discriminatedUnion("type", [
   z.object({ type: z.literal("turn.start"), turnId: z.string(), turn: RunnerTurn }),
   /** Stop a running turn: the runner cancels its prompt; the turn ends with `cancelled`. */
   z.object({ type: z.literal("turn.cancel"), turnId: z.string() }),
+  /** Send `text` into a running turn; only to runners with the `steer` capability. */
+  z.object({
+    type: z.literal("turn.steer"),
+    turnId: z.string(),
+    steerId: z.string(),
+    text: z.string().max(100_000),
+  }),
   z.object({ type: z.literal("permission.result"), askId: z.string(), allow: z.boolean() }),
   z.object({ type: z.literal("models.list"), requestId: z.string(), engineId: RunnerEngine }),
   /**
@@ -181,6 +195,12 @@ export const FromRunner = z.discriminatedUnion("type", [
     }),
   }),
   z.object({ type: z.literal("turn.failed"), turnId: z.string(), seq: Seq, error: z.string() }),
+  /** The answer to `turn.steer`. Not a turn message: a lost one only falls back to stop-and-rerun. */
+  z.object({
+    type: z.literal("turn.steered"),
+    steerId: z.string(),
+    outcome: SteerOutcome,
+  }),
   z.object({
     type: z.literal("models.result"),
     requestId: z.string(),

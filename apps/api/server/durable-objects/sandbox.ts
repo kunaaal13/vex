@@ -5,6 +5,8 @@ import {
   type AcpTurnResult,
   listAcpModels,
   runAcpTurn,
+  type SteerOutcome,
+  TurnSteer,
 } from "@kriyabot/engines/acp-client"
 import { turnLaunchEnv } from "@kriyabot/engines/acp-client"
 import { type AcpCredentials, acpLaunch, GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
@@ -72,6 +74,8 @@ const encoder = new TextEncoder()
 export class Sandbox extends DurableObject<Env> {
   /** Running turns, by their `stopKey`, so the bot can stop one. */
   private readonly stops = new Map<string, AbortController>()
+  /** Running turns' steering handles, by `stopKey`. */
+  private readonly steers = new Map<string, TurnSteer>()
   /** The sign-in CLI, while this object has stayed in memory since starting it. */
   private loginProcess: ExecProcess | null = null
   private loginFailure: string | null = null
@@ -437,6 +441,11 @@ export class Sandbox extends DurableObject<Env> {
     this.stops.get(stopKey)?.abort()
   }
 
+  /** Sends a message into a running turn, when its CLI can take it (see `SteerOutcome`). */
+  async steerTurn(stopKey: string, text: string): Promise<SteerOutcome> {
+    return (await this.steers.get(stopKey)?.steer(text)) ?? "idle"
+  }
+
   async runAcpTurn(turn: SandboxTurn, bridge: AcpBridge): Promise<SandboxTurnResult> {
     const launch = acpLaunch(turn.engineId, turn.credentials)
     const container = await this.container()
@@ -486,8 +495,10 @@ export class Sandbox extends DurableObject<Env> {
     )
 
     const stop = new AbortController()
+    const steering = new TurnSteer()
 
     this.stops.set(turn.stopKey, stop)
+    this.steers.set(turn.stopKey, steering)
 
     try {
       const result = await runAcpTurn(
@@ -495,6 +506,7 @@ export class Sandbox extends DurableObject<Env> {
         turn,
         bridge,
         stop.signal,
+        steering,
       ).catch((error: unknown) => {
         const reason = errorMessage(error, "Unknown error")
         const detail = stderrTail.trim().split("\n").slice(-3).join(" ").slice(0, 600)
@@ -505,6 +517,7 @@ export class Sandbox extends DurableObject<Env> {
       return result
     } finally {
       this.stops.delete(turn.stopKey)
+      this.steers.delete(turn.stopKey)
       process.kill()
       // Also after a failed turn: the CLI may have rotated its login before it failed.
       await this.resealLogins(turn.engineId, launch.files)

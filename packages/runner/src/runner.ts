@@ -6,6 +6,7 @@ import {
   listAcpModels,
   runAcpTurn,
   turnLaunchEnv,
+  TurnSteer,
 } from "@kriyabot/engines/acp-client"
 import type { PermissionAsk } from "@kriyabot/engines/acp-events"
 import {
@@ -38,6 +39,8 @@ interface LiveTurn {
   asks: Map<string, (allow: boolean) => void>
   /** Whether the CLI is still working on it (false once it ended, while it waits for the ack). */
   running: boolean
+  /** Sends a message into the running turn (`turn.steer`). */
+  steering: TurnSteer
 }
 
 /** What a running runner reports to the program around it. */
@@ -178,6 +181,11 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         break
       }
 
+      case "turn.steer": {
+        void steer(message.turnId, message.steerId, message.text)
+        break
+      }
+
       case "permission.result": {
         for (const turn of turns.values()) {
           const answer = turn.asks.get(message.askId)
@@ -217,6 +225,13 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     return spawnAdapter(command, cwd, log, env)
   }
 
+  /** Steers a running turn and answers with how it went; an unknown or ended turn is `idle`. */
+  async function steer(turnId: string, steerId: string, text: string): Promise<void> {
+    const outcome = (await turns.get(turnId)?.steering.steer(text)) ?? "idle"
+
+    connection.send({ type: "turn.steered", steerId, outcome })
+  }
+
   async function runTurn(turnId: string, turn: RunnerTurn): Promise<void> {
     const cwd = join(root, turn.folder)
 
@@ -225,6 +240,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       stop: new AbortController(),
       asks: new Map(),
       running: true,
+      steering: new TurnSteer(),
     }
 
     let adapter: RunningAdapter | null = null
@@ -250,7 +266,13 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
           }),
       }
 
-      const result = await runAcpTurn(adapter.io, { ...turn, cwd }, bridge, live.stop.signal)
+      const result = await runAcpTurn(
+        adapter.io,
+        { ...turn, cwd },
+        bridge,
+        live.stop.signal,
+        live.steering,
+      )
 
       emit(turnId, { type: "turn.done", turnId, result })
     } catch (cause) {

@@ -10,6 +10,7 @@ import {
   type RunnerSummary,
   type RunnerTurn,
   type RunnerTurnMessage,
+  type SteerOutcome,
   type ToRunner,
 } from "@kriyabot/protocol/runner"
 import { isNull, isString, isUndefined } from "@kriyabot/shared/guards"
@@ -73,6 +74,9 @@ function updateHint(name: string, version: string | null): string {
   return `${name} runs ${which} of the runner, which this Kriya no longer supports. Update it: in the Kriya folder on that computer run git pull && bun install, then restart the runner.`
 }
 
+/** How long a steer waits for the runner's answer before the bot falls back to stop-and-rerun. */
+const STEER_ANSWER_MS = 10_000
+
 interface PendingModels {
   resolve: (models: AcpModel[]) => void
   reject: (error: Error) => void
@@ -110,6 +114,8 @@ function pairCode(): string {
 export class RunnerHub extends DurableObject<Env> {
   private readonly turns = new Map<string, PendingTurn>()
   private readonly modelRequests = new Map<string, PendingModels>()
+  /** Steers sent to a runner, waiting for its `turn.steered`, by steer id. */
+  private readonly steerRequests = new Map<string, (outcome: SteerOutcome) => void>()
   /** The caller's stop key → this hub's turn id, while the turn runs. */
   private readonly stopKeys = new Map<string, string>()
 
@@ -329,6 +335,12 @@ export class RunnerHub extends DurableObject<Env> {
         break
       }
 
+      case "turn.steered": {
+        this.steerRequests.get(message.steerId)?.(message.outcome)
+        this.steerRequests.delete(message.steerId)
+        break
+      }
+
       case "models.result": {
         const request = this.modelRequests.get(message.requestId)
 
@@ -411,6 +423,30 @@ export class RunnerHub extends DurableObject<Env> {
     this.send(turn.runnerId, { type: "turn.cancel", turnId })
   }
 
+  /**
+   * Sends a message into a turn started with this `stopKey`, on a runner that can steer. A runner
+   * that cannot, or does not answer in time, gets `unsupported` or `failed`: the bot then stops
+   * the turn and runs the message next.
+   */
+  steerTurn(stopKey: string, text: string): Promise<SteerOutcome> {
+    const turnId = this.stopKeys.get(stopKey)
+    const turn = isUndefined(turnId) ? undefined : this.turns.get(turnId)
+
+    if (isUndefined(turnId) || !turn || turn.cancelled) return Promise.resolve("idle")
+
+    if (!this.capable(turn.runnerId, "steer")) return Promise.resolve("unsupported")
+
+    const steerId = crypto.randomUUID()
+
+    return new Promise<SteerOutcome>((resolve) => {
+      this.steerRequests.set(steerId, resolve)
+      this.send(turn.runnerId, { type: "turn.steer", turnId, steerId, text })
+      setTimeout(() => {
+        if (this.steerRequests.delete(steerId)) resolve("failed")
+      }, STEER_ANSWER_MS)
+    })
+  }
+
   /** The models an engine offers on a runner, asked of its CLI there. */
   listModels(runnerId: string, engineId: RunnerEngine): Promise<AcpModel[]> {
     const requestId = crypto.randomUUID()
@@ -459,6 +495,11 @@ export class RunnerHub extends DurableObject<Env> {
 
   /** Whether a runner's turns can outlive its socket (it replays them on reconnect). */
   private resumable(runnerId: string): boolean {
+    return this.capable(runnerId, "resume")
+  }
+
+  /** Whether a runner said in its `hello` that it can do `capability`. */
+  private capable(runnerId: string, capability: string): boolean {
     const row = this.rows().find((candidate) => candidate.id === runnerId)
 
     const capabilities = z
@@ -466,7 +507,7 @@ export class RunnerHub extends DurableObject<Env> {
       .catch([])
       .parse(JSON.parse(row?.capabilities ?? "[]"))
 
-    return capabilities.includes("resume")
+    return capabilities.includes(capability)
   }
 
   /**
