@@ -97,6 +97,14 @@ export const hubQueries = {
       queryKey: hubKeys.resource(userId, "browserSites"),
       queryFn: ({ signal }) => readJson(api.v1["browser-sites"].$get({}, { init: { signal } })),
     }),
+  /** Subscription plan usage (Claude Code, Codex); the hub reuses a read for 2 minutes. */
+  planUsage: (userId: string) =>
+    queryOptions({
+      queryKey: hubKeys.resource(userId, "planUsage"),
+      queryFn: ({ signal }) => readJson(api.v1["plan-usage"].$get({}, { init: { signal } })),
+      refetchInterval: 5 * 60_000,
+      staleTime: 2 * 60_000,
+    }),
   runners: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "runners"),

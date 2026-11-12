@@ -48,7 +48,7 @@ export type HubMethod =
   | "updateDeskCard"
   | "setNotificationSettings"
 
-const ENGINE_ACCESS = ["apiKeys", "models", "modelFacts"] as const
+const ENGINE_ACCESS = ["apiKeys", "models", "modelFacts", "planUsage"] as const
 
 /**
  * Resources each successful hub command makes stale. Exhaustive, so a new command must state
@@ -129,4 +129,6 @@ export const hubResyncOnReconnect = {
   desk: true,
   notificationSettings: true,
   notificationHistory: true,
+  // Polled on its own; a reconnect does not need the vendors asked again.
+  planUsage: false,
 } as const satisfies Record<HubResource, boolean>

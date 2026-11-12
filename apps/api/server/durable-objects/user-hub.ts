@@ -73,6 +73,7 @@ import type { LoginPrompt } from "@kriyabot/engines/cli-login"
 import { modelFacts, withFacts } from "@kriyabot/engines/model-facts"
 import { listModels } from "@kriyabot/engines/model-lists"
 import { loadModelsDev } from "@kriyabot/engines/models-dev"
+import { readClaudeUsage, readCodexUsage } from "@kriyabot/engines/plan-usage-fetch"
 import { generateRole } from "@kriyabot/engines/role-gen"
 import { cleanRole, rolePrompt } from "@kriyabot/engines/role-prompts"
 import { KARTA_AVATAR, KARTA_FREE_MODEL, KARTA_NAME, KARTA_STARTERS } from "@kriyabot/karta/role"
@@ -188,6 +189,7 @@ import {
   type NotificationRecord,
   NotificationSettings,
 } from "@kriyabot/protocol/notifications"
+import type { PlanUsage } from "@kriyabot/protocol/plan-usage"
 import {
   CreateRoomInput,
   type Room,
@@ -274,6 +276,9 @@ function libraryStatus(
   return existing.digest === digest ? "installed" : "changed"
 }
 
+/** How long a plan usage read is reused. */
+const PLAN_USAGE_TTL_MS = 2 * 60_000
+
 /** The outbox's one delivery per notice: the user's open apps, over the hub socket. */
 const APPS_ENDPOINT = "apps"
 
@@ -287,6 +292,9 @@ export class UserHub extends Agent<Env> {
   /** Provider model lists change rarely; ask at most every 10 minutes per engine. */
   /** Engines whose model list is being refreshed right now, so a refresh never runs twice. */
   private readonly refreshing = new Set<string>()
+
+  /** Plan usage read lately, so the sidebar's polling never reaches the vendors more than this. */
+  private planUsageCache: { at: number; usage: PlanUsage[] } | null = null
 
   override onStart(): void {
     applyMigrations(this.ctx.storage, USER_HUB_MIGRATIONS)
@@ -989,6 +997,40 @@ export class UserHub extends Agent<Env> {
     this.broadcast(JSON.stringify(message))
 
     return "sent"
+  }
+
+  // ── Plan usage ────────────────────────────────────────────────────────
+
+  /**
+   * How much of each subscription CLI's plan is used (Claude Code, Codex), read with the user's
+   * sealed sign-in in Kriya. Kept for {@link PLAN_USAGE_TTL_MS}; engines without a sign-in are
+   * `signed-out`. Vendor errors never throw: they come back as `error`.
+   */
+  async planUsage(): Promise<PlanUsage[]> {
+    const now = Date.now()
+    const cached = this.planUsageCache
+
+    if (cached && now - cached.at < PLAN_USAGE_TTL_MS) return cached.usage
+
+    const engines = [
+      { engineId: "claude-code" as const, provider: "claude-auth" as const, read: readClaudeUsage },
+      { engineId: "codex" as const, provider: "codex-auth" as const, read: readCodexUsage },
+    ]
+
+    const usage = await Promise.all(
+      engines.map(async ({ engineId, provider, read }): Promise<PlanUsage> => {
+        const login = await this.getApiKey(provider).catch(() => null)
+
+        if (!login)
+          return { engineId, status: "signed-out", plan: null, windows: [], checkedAt: now }
+
+        return { engineId, ...(await read(login, now)), checkedAt: now }
+      }),
+    )
+
+    this.planUsageCache = { at: now, usage }
+
+    return usage
   }
 
   // ── MCP servers ───────────────────────────────────────────────────────

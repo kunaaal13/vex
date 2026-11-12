@@ -65,6 +65,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
 import { CommandPalette } from "./command-palette"
 import { MobileTabBar } from "./mobile-tab-bar"
+import { PlanUsageRings } from "./plan-usage"
 import { SettingsNav } from "./settings-nav"
 import { UserMenu } from "./user-menu"
 
@@ -458,6 +459,7 @@ export function AppShell({ user }: { user: SessionUser }) {
         )}
 
         <SidebarFooter className="border-t border-sidebar-border/60">
+          <PlanUsageRings userId={user.id} />
           <SidebarMenu className="flex-row items-center gap-1 group-data-[collapsible=icon]:flex-col">
             <UserMenu user={user} className={ICON_ROW} />
             {inSettings ? null : (
