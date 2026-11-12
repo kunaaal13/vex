@@ -3,7 +3,7 @@ import { ChevronsUpDown, LogOut, Monitor, Moon, Settings, Sun, UserPlus } from "
 import { useState } from "react"
 
 import { authClient } from "@/shared/auth/auth-client"
-import type { SessionUser } from "@/shared/auth/session.functions"
+import type { SessionUser } from "@/shared/auth/session"
 import { useTheme } from "@/shared/hooks/use-theme"
 import { type Theme, THEME_NAMES, THEMES } from "@/shared/lib/theme"
 import {

@@ -5,7 +5,7 @@ import { MemoryHistory } from "@/features/memory-history"
 import { useHubActions } from "@/shared/api/hub"
 import { hubKeys } from "@/shared/api/hub-keys"
 import { hubQueries } from "@/shared/api/hub-queries"
-import { type UserMemory, writeUserMemory } from "@/shared/api/user-memory.functions"
+import { type UserMemory, writeUserMemory } from "@/shared/api/user-memory"
 import { Delayed } from "@/shared/ui/delayed"
 
 import { MemoryEditor, type MemorySave } from "./memory-editor"
@@ -18,7 +18,7 @@ export function MemoryPage() {
   const query = hubQueries.userMemory(userId)
   const memory = useQuery(query)
 
-  const write = (input: MemorySave) => writeUserMemory({ data: { userId, ...input } })
+  const write = (input: MemorySave) => writeUserMemory(input)
   const publish = (saved: UserMemory) => queryClient.setQueryData(query.queryKey, saved)
 
   return (

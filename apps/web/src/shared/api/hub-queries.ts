@@ -1,135 +1,130 @@
 import { queryOptions } from "@tanstack/react-query"
 
-import { readApiKeys } from "./api-keys.functions"
-import { readBots } from "./bots.functions"
-import { readBrowserSites } from "./browser-sites.functions"
-import {
-  readCommitmentChecks,
-  readCommitmentHistory,
-  readCommitments,
-} from "./commitments.functions"
-import { readDesk } from "./desk.functions"
+import { api, readJson } from "./api-client"
 import { hubKeys } from "./hub-keys"
-import { readInbox } from "./inbox.functions"
-import { readMcpDirectory, readMcpServers } from "./mcp-servers.functions"
-import { readModelFacts, readModels } from "./models.functions"
-import { readNotificationHistory, readNotificationSettings } from "./notifications.functions"
-import { readPeople } from "./people.functions"
-import { readRooms } from "./rooms.functions"
-import { readRunners } from "./runners.functions"
-import { readSkills } from "./skills.functions"
-import { readPublishedTemplate, readTemplates } from "./templates.functions"
-import { readUserMemory } from "./user-memory.functions"
 
 /** Shared read definitions; loaders and observers always use the same cache. */
 export const hubQueries = {
   bots: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "bots"),
-      queryFn: ({ signal }) => readBots({ data: { userId }, signal }),
+      queryFn: ({ signal }) => readJson(api.v1.bots.$get({}, { init: { signal } })),
     }),
   apiKeys: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "apiKeys"),
-      queryFn: ({ signal }) => readApiKeys({ data: { userId }, signal }),
+      queryFn: ({ signal }) => readJson(api.v1["api-keys"].$get({}, { init: { signal } })),
     }),
   mcpServers: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "mcpServers"),
-      queryFn: ({ signal }) => readMcpServers({ data: { userId }, signal }),
+      queryFn: ({ signal }) => readJson(api.v1["mcp-servers"].$get({}, { init: { signal } })),
     }),
   rooms: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "rooms"),
-      queryFn: ({ signal }) => readRooms({ data: { userId }, signal }),
+      queryFn: ({ signal }) => readJson(api.v1.rooms.$get({}, { init: { signal } })),
     }),
   inbox: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "inbox"),
-      queryFn: ({ signal }) => readInbox({ data: { userId }, signal }),
+      queryFn: ({ signal }) => readJson(api.v1.inbox.$get({}, { init: { signal } })),
     }),
   commitments: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "commitments"),
-      queryFn: ({ signal }) => readCommitments({ data: { userId }, signal }),
+      queryFn: ({ signal }) => readJson(api.v1.commitments.$get({}, { init: { signal } })),
     }),
   commitmentHistory: (userId: string, id: string) =>
     queryOptions({
       queryKey: [...hubKeys.resource(userId, "commitmentHistory"), id],
-      queryFn: ({ signal }) => readCommitmentHistory({ data: { userId, id }, signal }),
+      queryFn: ({ signal }) =>
+        readJson(api.v1.commitments[":id"].history.$get({ param: { id } }, { init: { signal } })),
     }),
   commitmentChecks: (userId: string, id: string) =>
     queryOptions({
       queryKey: [...hubKeys.resource(userId, "commitmentChecks"), id],
-      queryFn: ({ signal }) => readCommitmentChecks({ data: { userId, id }, signal }),
+      queryFn: ({ signal }) =>
+        readJson(api.v1.commitments[":id"].checks.$get({ param: { id } }, { init: { signal } })),
     }),
   mcpDirectory: (userId: string, query: string) =>
     queryOptions({
       queryKey: [...hubKeys.resource(userId, "mcpDirectory"), query],
-      queryFn: ({ signal }) => readMcpDirectory({ data: { userId, query }, signal }),
+      queryFn: ({ signal }) =>
+        readJson(api.v1["mcp-directory"].$get({ query: { query } }, { init: { signal } })),
       staleTime: 600_000,
     }),
   people: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "people"),
-      queryFn: ({ signal }) => readPeople({ data: { userId }, signal }),
+      queryFn: ({ signal }) => readJson(api.v1.people.$get({}, { init: { signal } })),
     }),
   publishedTemplate: (userId: string, botId: number) =>
     queryOptions({
       queryKey: [...hubKeys.resource(userId, "publishedTemplate"), botId],
-      queryFn: ({ signal }) => readPublishedTemplate({ data: { userId, botId }, signal }),
+      queryFn: ({ signal }) =>
+        readJson(
+          api.v1.bots[":botId"].template.$get(
+            { param: { botId: String(botId) } },
+            { init: { signal } },
+          ),
+        ),
     }),
   skills: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "skills"),
-      queryFn: ({ signal }) => readSkills({ data: { userId }, signal }),
+      queryFn: ({ signal }) => readJson(api.v1.skills.$get({}, { init: { signal } })),
     }),
   notificationSettings: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "notificationSettings"),
-      queryFn: ({ signal }) => readNotificationSettings({ data: { userId }, signal }),
+      queryFn: ({ signal }) =>
+        readJson(api.v1.notifications.settings.$get({}, { init: { signal } })),
     }),
   notificationHistory: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "notificationHistory"),
-      queryFn: ({ signal }) => readNotificationHistory({ data: { userId }, signal }),
+      queryFn: ({ signal }) =>
+        readJson(api.v1.notifications.history.$get({}, { init: { signal } })),
     }),
   desk: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "desk"),
-      queryFn: ({ signal }) => readDesk({ data: { userId }, signal }),
+      queryFn: ({ signal }) => readJson(api.v1.desk.$get({}, { init: { signal } })),
     }),
   browserSites: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "browserSites"),
-      queryFn: ({ signal }) => readBrowserSites({ data: { userId }, signal }),
+      queryFn: ({ signal }) => readJson(api.v1["browser-sites"].$get({}, { init: { signal } })),
     }),
   runners: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "runners"),
-      queryFn: ({ signal }) => readRunners({ data: { userId }, signal }),
+      queryFn: ({ signal }) => readJson(api.v1.runners.$get({}, { init: { signal } })),
       refetchInterval: 5000,
     }),
   templates: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "templates"),
-      queryFn: ({ signal }) => readTemplates({ data: { userId }, signal }),
+      queryFn: ({ signal }) => readJson(api.v1.templates.$get({}, { init: { signal } })),
     }),
   userMemory: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "userMemory"),
-      queryFn: ({ signal }) => readUserMemory({ data: { userId }, signal }),
+      queryFn: ({ signal }) => readJson(api.v1["user-memory"].$get({}, { init: { signal } })),
     }),
   models: (userId: string, engineId: string) =>
     queryOptions({
       queryKey: [...hubKeys.resource(userId, "models"), engineId],
-      queryFn: ({ signal }) => readModels({ data: { userId, engineId }, signal }),
+      queryFn: ({ signal }) =>
+        readJson(api.v1.models.$get({ query: { engineId } }, { init: { signal } })),
       staleTime: 600_000,
     }),
   modelFacts: (userId: string, engineId: string, model: string) =>
     queryOptions({
       queryKey: [...hubKeys.resource(userId, "modelFacts"), engineId, model],
-      queryFn: ({ signal }) => readModelFacts({ data: { userId, engineId, model }, signal }),
+      queryFn: ({ signal }) =>
+        readJson(api.v1["model-facts"].$get({ query: { engineId, model } }, { init: { signal } })),
       staleTime: 600_000,
     }),
 }

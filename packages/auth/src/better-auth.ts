@@ -4,6 +4,7 @@ import { hasKey, isNonEmptyString, isUndefined } from "@kriyabot/shared/guards"
 import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { APIError } from "better-auth/api"
+import { bearer } from "better-auth/plugins"
 import { and, eq, isNull } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
@@ -52,12 +53,19 @@ function createAuth(env: AuthEnv) {
   return betterAuth({
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
-    trustedOrigins: (env.BETTER_AUTH_EXTRA_ORIGINS ?? "")
-      .split(",")
-      .map((origin) => origin.trim())
-      .filter(Boolean),
+    // The desktop app's pages run on `app://kriyabot`.
+    trustedOrigins: [
+      "app://kriyabot",
+      ...(env.BETTER_AUTH_EXTRA_ORIGINS ?? "")
+        .split(",")
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+    ],
     database: drizzleAdapter(db, { provider: "sqlite", schema: authSchema }),
     emailAndPassword: { enabled: true },
+    // The desktop app sends the session as `Authorization: Bearer`; sign-in returns it in the
+    // `set-auth-token` header.
+    plugins: [bearer()],
     databaseHooks: {
       user: {
         create: {

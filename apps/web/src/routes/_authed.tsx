@@ -5,7 +5,7 @@ import { BotConnectionProvider } from "@/shared/api/bot-connection"
 import { HubProvider } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { keepReadError } from "@/shared/api/route-reads"
-import { getSessionUser } from "@/shared/auth/session.functions"
+import { getSessionUser } from "@/shared/auth/session"
 import { AlertProvider } from "@/shared/ui/alert"
 import { ToastViewport } from "@/shared/ui/toast"
 

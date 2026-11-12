@@ -3,7 +3,7 @@ import { afterEach, expect, mock, test } from "bun:test"
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react"
 import { createRef, useImperativeHandle, useState } from "react"
 
-import type { UserMemory, WriteUserMemoryResult } from "@/shared/api/user-memory.functions"
+import type { UserMemory, WriteUserMemoryResult } from "@/shared/api/user-memory"
 
 import { renderPage } from "../../../../tests/app-harness"
 import { MemoryEditor, type MemorySave } from "./memory-editor"

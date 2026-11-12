@@ -10,7 +10,7 @@ import { routeTree } from "./routeTree.gen"
 export function getRouter() {
   const queryClient = new QueryClient({
     queryCache: new QueryCache({
-      // A read that lost its session (see `account.server.ts`) sends the user to sign in.
+      // A read that lost its session (`readJson` in `shared/api/api-client.ts`) sends the user to sign in.
       onError: (error) => {
         if (isRedirect(error)) void router.navigate(error.options)
       },

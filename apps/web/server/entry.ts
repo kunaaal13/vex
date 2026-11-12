@@ -35,6 +35,8 @@ import { getAgentByName, routeAgentRequest } from "agents"
 import { createMcpHandler } from "agents/mcp"
 import { z } from "zod"
 
+import { api } from "./api/app"
+
 /** `POST /runner/pair`'s body. */
 const PairRunnerRequest = z.object({
   pairToken: z.string().min(8).max(200),
@@ -263,6 +265,8 @@ const app = {
     if (url.pathname.startsWith("/hooks/")) return webhook(request, env, url)
 
     if (url.pathname.startsWith("/runner/")) return runner(request, env, url)
+
+    if (url.pathname.startsWith("/api/")) return api.fetch(request, env)
 
     const target = parseAgentPath(new URL(request.url).pathname)
 

@@ -7,7 +7,6 @@ import { useState } from "react"
 
 import { RoutinePreview } from "@/entities/routine"
 import { botKeys } from "@/shared/api/bot-keys"
-import type { BotRoutinesOverview } from "@/shared/api/routines.server"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useBotCommands } from "@/shared/hooks/use-bot-commands"
 import { Badge } from "@/shared/ui/badge"
@@ -20,6 +19,7 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog"
 
+import type { BotRoutinesOverview } from "../../../../server/api/reads"
 import { OVERVIEW_REFRESH_MS, routinesOverviewQuery } from "../api/routines-overview"
 
 const OUTCOMES: Record<RoutineOutcome, string> = {

@@ -2,7 +2,7 @@ import { useSelector } from "@tanstack/react-form"
 import { Loader2 } from "lucide-react"
 import { useState } from "react"
 
-import type { UserMemory, WriteUserMemoryResult } from "@/shared/api/user-memory.functions"
+import type { UserMemory, WriteUserMemoryResult } from "@/shared/api/user-memory"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useUnsavedChanges } from "@/shared/hooks/use-unsaved-changes"

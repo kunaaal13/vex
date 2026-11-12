@@ -1,0 +1,188 @@
+import { botAgentName } from "@kriyabot/auth/access"
+import { roleOf } from "@kriyabot/auth/invites"
+import { RuleMode } from "@kriyabot/protocol/bot-socket"
+import {
+  ModelFacts,
+  SearchMcpDirectoryInput,
+  WriteUserMemoryInput,
+} from "@kriyabot/protocol/hub-socket"
+import type { NotificationSettings } from "@kriyabot/protocol/notifications"
+import type { Routine } from "@kriyabot/protocol/routines"
+import { TemplateListing } from "@kriyabot/templates/template-schema"
+import { getAgentByName } from "agents"
+import { Hono } from "hono"
+import { z } from "zod"
+
+import { type ApiEnv, userBot, userHub, validate } from "./context"
+
+const Rules = z.record(z.string(), RuleMode)
+
+/** A bot id in the path. */
+const BotParam = z.object({ botId: z.coerce.number().int().positive() })
+
+/** A commitment id in the path. */
+const CommitmentParam = z.object({ id: z.string().min(1) })
+
+/** One bot's routines on the overview, or why they could not be read. */
+export interface BotRoutinesOverview {
+  botId: number
+  name: string
+  routines: Routine[] | null
+  error: string | null
+}
+
+/** USER.md as the settings editor sees it; `updatedAt` is null until it is first written. */
+export interface UserMemory {
+  body: string
+  updatedAt: number | null
+}
+
+/** What a revision-checked save returns: the saved file, or the newer one it would overwrite. */
+export type WriteUserMemoryResult =
+  | { status: "saved"; memory: UserMemory }
+  | { status: "conflict"; memory: UserMemory }
+
+/**
+ * `/api/v1`: the signed-in user's reads (and the one revision-checked write the editor needs).
+ * Live changes still arrive over the hub, bot and room sockets; these fill the query cache.
+ */
+export const v1 = new Hono<ApiEnv>()
+  .get("/session", async (c) => {
+    const user = c.get("user")
+    const role = await roleOf(c.env.DB, user.id)
+
+    return c.json({ id: user.id, email: user.email, name: user.name, role })
+  })
+  .get("/bots", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listBots()))
+  .get("/rooms", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listRooms()))
+  .get("/inbox", async (c) => c.json(await (await userHub(c.env, c.get("user"))).inbox()))
+  .get("/desk", async (c) => c.json(await (await userHub(c.env, c.get("user"))).desk()))
+  .get("/runners", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listRunners()))
+  .get("/skills", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listSkills()))
+  .get("/people", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listPeople()))
+  .get("/api-keys", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listApiKeys()))
+  .get("/browser-sites", async (c) =>
+    c.json(await (await userHub(c.env, c.get("user"))).listBrowserSites()),
+  )
+  .get("/templates", async (c) =>
+    c.json(await (await userHub(c.env, c.get("user"))).listTemplates()),
+  )
+  .get("/mcp-servers", async (c) =>
+    c.json(await (await userHub(c.env, c.get("user"))).listMcpServers()),
+  )
+  .get("/mcp-directory", validate("query", SearchMcpDirectoryInput), async (c) => {
+    const { query } = c.req.valid("query")
+
+    return c.json(await (await userHub(c.env, c.get("user"))).searchMcpDirectory({ query }))
+  })
+  .get("/commitments", async (c) =>
+    c.json(await (await userHub(c.env, c.get("user"))).listCommitments()),
+  )
+  .get("/commitments/:id/checks", validate("param", CommitmentParam), async (c) => {
+    const { id } = c.req.valid("param")
+
+    return c.json(await (await userHub(c.env, c.get("user"))).commitmentChecks({ id }))
+  })
+  .get("/commitments/:id/history", validate("param", CommitmentParam), async (c) => {
+    const { id } = c.req.valid("param")
+
+    return c.json(await (await userHub(c.env, c.get("user"))).commitmentHistory({ id }))
+  })
+  .get("/models", validate("query", z.object({ engineId: z.string().min(1) })), async (c) => {
+    const { engineId } = c.req.valid("query")
+
+    return c.json(await (await userHub(c.env, c.get("user"))).listModels({ engineId }))
+  })
+  .get(
+    "/model-facts",
+    validate("query", z.object({ engineId: z.string().min(1), model: z.string() })),
+    async (c) => {
+      const { engineId, model } = c.req.valid("query")
+      const facts = await (await userHub(c.env, c.get("user"))).modelFacts({ engineId, model })
+
+      return c.json(ModelFacts.nullable().parse(facts))
+    },
+  )
+  .get("/notifications/settings", async (c) => {
+    const settings = await (await userHub(c.env, c.get("user"))).notificationSettings()
+    const policy: NotificationSettings = {
+      timezone: settings.timezone,
+      quietHours: settings.quietHours,
+    }
+
+    return c.json(policy)
+  })
+  .get("/notifications/history", async (c) =>
+    c.json(await (await userHub(c.env, c.get("user"))).notificationHistory()),
+  )
+  .get("/user-memory", async (c) => {
+    const memory = await (await userHub(c.env, c.get("user"))).getUserMemory()
+    const snapshot: UserMemory = { body: memory.body, updatedAt: memory.updatedAt }
+
+    return c.json(snapshot)
+  })
+  .put("/user-memory", validate("json", WriteUserMemoryInput), async (c) => {
+    const input = c.req.valid("json")
+    const result = await (await userHub(c.env, c.get("user"))).writeUserMemory(input)
+    const memory: UserMemory = { body: result.memory.body, updatedAt: result.memory.updatedAt }
+    const answer: WriteUserMemoryResult = result.saved
+      ? { status: "saved", memory }
+      : { status: "conflict", memory }
+
+    return c.json(answer)
+  })
+  .get("/routines", async (c) => {
+    const user = c.get("user")
+    const bots = await (await userHub(c.env, user)).listBots()
+
+    // Each BotAgent in parallel; one bot failing does not hide the others.
+    const results = await Promise.allSettled(
+      bots.map(async (bot) =>
+        (await getAgentByName(c.env.BOT_AGENT, botAgentName(user.id, bot.id))).listRoutines(),
+      ),
+    )
+
+    const overview: BotRoutinesOverview[] = bots.map((bot, index) => {
+      const result = results[index]
+
+      if (result?.status === "fulfilled") {
+        return { botId: bot.id, name: bot.name, routines: result.value, error: null }
+      }
+
+      return {
+        botId: bot.id,
+        name: bot.name,
+        routines: null,
+        error: "Could not load this bot's routines. Try refreshing.",
+      }
+    })
+
+    return c.json(overview)
+  })
+  .get("/bots/:botId/routines", validate("param", BotParam), async (c) => {
+    const bot = await userBot(c.env, c.get("user"), c.req.valid("param").botId)
+
+    return c.json(await bot.listRoutines())
+  })
+  .get("/bots/:botId/memory-files", validate("param", BotParam), async (c) => {
+    const bot = await userBot(c.env, c.get("user"), c.req.valid("param").botId)
+
+    return c.json(await bot.listMemoryFiles())
+  })
+  .get("/bots/:botId/webhooks", validate("param", BotParam), async (c) => {
+    const bot = await userBot(c.env, c.get("user"), c.req.valid("param").botId)
+
+    return c.json(await bot.listWebhooks())
+  })
+  .get("/bots/:botId/rules", validate("param", BotParam), async (c) => {
+    const bot = await userBot(c.env, c.get("user"), c.req.valid("param").botId)
+
+    // Parsing copies the RPC result into a plain object.
+    return c.json(Rules.parse(await bot.listRules()))
+  })
+  .get("/bots/:botId/template", validate("param", BotParam), async (c) => {
+    const { botId } = c.req.valid("param")
+    const listing = await (await userHub(c.env, c.get("user"))).templateOfBot({ botId })
+
+    return c.json(TemplateListing.nullable().parse(listing))
+  })
