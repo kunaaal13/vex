@@ -1,4 +1,6 @@
 # Copy to .dev.vars for local dev. Generate the secret with: openssl rand -base64 32
+# The instance owner: the first account on this email needs no invite and becomes owner.
+OWNER_EMAIL=
 BETTER_AUTH_SECRET=
 BETTER_AUTH_URL=http://localhost:3000
 # Optional: a dev tunnel's origin, so you can sign in from a phone (cloudflared tunnel --url http://localhost:3000).

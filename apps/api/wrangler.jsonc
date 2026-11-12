@@ -3,8 +3,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "kriyabot",
-  // you@example.com's account; pinned because the login has more than one.
-  "account_id": "<your-account-id>",
+  // No account_id here: when your Cloudflare login has more than one account, set
+  // CLOUDFLARE_ACCOUNT_ID in apps/api/.env (gitignored).
   "compatibility_date": "2026-11-04",
   "compatibility_flags": ["nodejs_compat"],
   // Custom entry: routes /agents/* to the Durable Objects, everything else to TanStack Start.
@@ -61,8 +61,7 @@
 
   "vars": {
     "AI_GATEWAY_ID": "default",
-    "OWNER_EMAIL": "you@example.com",
   },
-  // Secrets (set with `wrangler secret put`, locally in .dev.vars): BETTER_AUTH_SECRET, BETTER_AUTH_URL, MASTER_KEY, GATEWAY_SECRET
+  // Secrets (set with `wrangler secret put`, locally in .dev.vars): OWNER_EMAIL, BETTER_AUTH_SECRET, BETTER_AUTH_URL, MASTER_KEY, GATEWAY_SECRET
   // Optional during a MASTER_KEY rotation: MASTER_KEY_PREVIOUS (see packages/vault/README.md)
 }
