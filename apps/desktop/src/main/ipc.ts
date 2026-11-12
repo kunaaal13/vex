@@ -1,18 +1,20 @@
-import { DESKTOP_CHANNELS, PairDesktopRunnerInput } from "@kriyabot/protocol/desktop"
-import { type BrowserWindow, ipcMain, type IpcMainInvokeEvent } from "electron"
+import {
+  DESKTOP_CHANNELS,
+  DesktopBadgeInput,
+  DesktopNotice,
+  DesktopTheme,
+  PairDesktopRunnerInput,
+} from "@kriyabot/protocol/desktop"
+import { app, type BrowserWindow, ipcMain, type IpcMainInvokeEvent, nativeTheme } from "electron"
 
 import type { RunnerHost } from "./runner-host"
-import { isAppUrl } from "./urls"
+import { isPageUrl } from "./urls"
 
 /**
- * Whether a call came from the main window's top frame while it shows Kriya. Child windows,
- * iframes (bot-rendered views) and any page off Kriya's origin get nothing.
+ * Whether a call came from the main window's top frame while it shows the app's own page.
+ * Child windows, iframes (bot-rendered views) and any other page get nothing.
  */
-function trustedSender(
-  event: IpcMainInvokeEvent,
-  window: () => BrowserWindow | null,
-  appUrl: string,
-): boolean {
+function trustedSender(event: IpcMainInvokeEvent, window: () => BrowserWindow | null): boolean {
   const main = window()
   const frame = event.senderFrame
 
@@ -21,26 +23,34 @@ function trustedSender(
   const sameWindow = event.sender.id === main.webContents.id
   const topFrame = frame === main.webContents.mainFrame
 
-  return sameWindow && topFrame && isAppUrl(frame.url, appUrl)
+  return sameWindow && topFrame && isPageUrl(frame.url)
 }
 
 /** Answers the preload's calls, and pushes runner status changes to the main window. */
 export function registerIpc(options: {
-  appUrl: string
   runner: RunnerHost
   window: () => BrowserWindow | null
+  /** Shows a native notification that opens `path` when clicked. */
+  notify: (notice: DesktopNotice) => void
 }): void {
-  const { appUrl, runner, window } = options
+  const { runner, window } = options
 
   /** Registers a handler that refuses untrusted senders before parsing anything. */
   const handle = <T>(channel: string, run: (input: unknown) => Promise<T> | T) => {
     ipcMain.handle(channel, (event, input: unknown) => {
-      if (!trustedSender(event, window, appUrl)) throw new Error("Not allowed")
+      if (!trustedSender(event, window)) throw new Error("Not allowed")
 
       return run(input)
     })
   }
 
+  handle(DESKTOP_CHANNELS.setTheme, (input) => {
+    nativeTheme.themeSource = DesktopTheme.parse(input)
+  })
+  handle(DESKTOP_CHANNELS.setBadge, (input) => {
+    app.setBadgeCount(DesktopBadgeInput.parse(input).count)
+  })
+  handle(DESKTOP_CHANNELS.notify, (input) => options.notify(DesktopNotice.parse(input)))
   handle(DESKTOP_CHANNELS.runnerStatus, () => runner.status())
   handle(DESKTOP_CHANNELS.runnerPair, (input) =>
     runner.pair(PairDesktopRunnerInput.parse(input).pairToken),

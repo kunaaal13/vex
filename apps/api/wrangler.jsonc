@@ -1,0 +1,68 @@
+// Wrangler config: https://developers.cloudflare.com/workers/wrangler/configuration/
+// Bindings and secrets are described in docs/architecture.md §15.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kriyabot",
+  // you@example.com's account; pinned because the login has more than one.
+  "account_id": "<your-account-id>",
+  "compatibility_date": "2026-11-04",
+  "compatibility_flags": ["nodejs_compat"],
+  // Custom entry: routes /agents/* to the Durable Objects, everything else to TanStack Start.
+  "main": "./server/entry.ts",
+  "observability": { "enabled": true },
+  "upload_source_maps": true,
+
+  "ai": { "binding": "AI", "remote": true },
+
+  // Browser Rendering for the bots' browser tools (@kriyabot/browser).
+  "browser": { "binding": "BROWSER" },
+
+  // database_id is omitted on purpose: wrangler provisions the database on first deploy.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "kriyabot-core",
+      "migrations_dir": "../../packages/database/migrations",
+    },
+  ],
+
+  // OAuth grants, clients and tokens for MCP clients (@cloudflare/workers-oauth-provider; hashed).
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+
+  // Blobs: chat attachments (and later large payloads), always under `u/<userId>/…`. Create the
+  // bucket before the first deploy: `bunx wrangler r2 bucket create kriyabot-blobs`.
+  "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "kriyabot-blobs" }],
+
+  "durable_objects": {
+    "bindings": [
+      { "name": "USER_HUB", "class_name": "UserHub" },
+      { "name": "BOT_AGENT", "class_name": "BotAgent" },
+      { "name": "SANDBOX", "class_name": "Sandbox" },
+      { "name": "RUNNER_HUB", "class_name": "RunnerHub" },
+      { "name": "ROOM_AGENT", "class_name": "RoomAgent" },
+    ],
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["UserHub", "BotAgent"] },
+    { "tag": "v2", "new_sqlite_classes": ["Sandbox"] },
+    { "tag": "v3", "new_sqlite_classes": ["RunnerHub"] },
+    { "tag": "v4", "new_sqlite_classes": ["RoomAgent"] },
+  ],
+
+  // One container per user (Sandbox DO named by userId). Agent CLIs run inside it.
+  "containers": [
+    {
+      "class_name": "Sandbox",
+      // The Durable Object starts the container itself, picking an image from ctx.container.images.
+      "scheduling_policy": "durable_object",
+      "images": { "sandbox": { "dockerfile": "./sandbox/Dockerfile" } },
+    },
+  ],
+
+  "vars": {
+    "AI_GATEWAY_ID": "default",
+    "OWNER_EMAIL": "you@example.com",
+  },
+  // Secrets (set with `wrangler secret put`, locally in .dev.vars): BETTER_AUTH_SECRET, BETTER_AUTH_URL, MASTER_KEY, GATEWAY_SECRET
+  // Optional during a MASTER_KEY rotation: MASTER_KEY_PREVIOUS (see packages/vault/README.md)
+}

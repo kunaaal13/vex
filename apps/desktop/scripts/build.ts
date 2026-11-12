@@ -1,7 +1,8 @@
 /**
  * Bundles the desktop app into `dist/`: `main.js` (ESM, the main process, with every workspace
- * package inlined) and `preload.cjs` (CommonJS, since sandboxed preloads cannot load ES modules).
- * `KRIYABOT_URL` at build time becomes the app's default Kriya address.
+ * package inlined), `preload.cjs` (CommonJS, since sandboxed preloads cannot load ES modules) and
+ * `renderer/` (the page, built by Vite). `KRIYABOT_URL` at build time becomes the app's default
+ * Kriya address. `--no-renderer` skips the page (development serves it from Vite).
  */
 import { copyFileSync, mkdirSync, rmSync } from "node:fs"
 import { join } from "node:path"
@@ -57,4 +58,9 @@ for (const build of builds) {
 }
 
 copyFileSync(join(root, "build/icon.png"), join(dist, "icon.png"))
+
+if (!Bun.argv.includes("--no-renderer")) {
+  await Bun.$`bunx vite build --logLevel warn`.cwd(root)
+}
+
 console.log(`Built ${dist}`)

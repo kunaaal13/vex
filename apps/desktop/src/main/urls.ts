@@ -1,9 +1,17 @@
 /** Kriya's address when nothing else names one: the local dev server. */
 export const DEV_APP_URL = "http://localhost:3000"
 
+/** The page's own scheme and host: `app://kriyabot`, served by the main process. */
+export const PAGE_SCHEME = "app"
+export const PAGE_HOST = "kriyabot"
+export const PAGE_ORIGIN = `${PAGE_SCHEME}://${PAGE_HOST}`
+
+/** Requests under this path go to Kriya's API (with the session); the rest is the page. */
+export const API_PATH = "/api/"
+
 /**
- * The web app this window shows, from `--url <origin>`, `KRIYABOT_URL`, or the URL baked in at
- * build time, in that order. Always an origin, with no path or trailing slash.
+ * Kriya's API origin, from `--url <origin>`, `KRIYABOT_URL`, or the URL baked in at build time, in
+ * that order. Always an origin, with no path or trailing slash.
  */
 export function resolveAppUrl(input: {
   argv: readonly string[]
@@ -17,9 +25,16 @@ export function resolveAppUrl(input: {
   return new URL(raw).origin
 }
 
-/** Whether `url` is on the app's own origin (a page of Kriya, not somewhere else). */
-export function isAppUrl(url: string, appUrl: string): boolean {
-  return URL.canParse(url) && new URL(url).origin === appUrl
+/**
+ * Whether `url` is one of the app's own pages (`app://kriyabot/…`). Compared by scheme and host:
+ * Node's URL gives a non-web scheme the origin `"null"`.
+ */
+export function isPageUrl(url: string): boolean {
+  if (!URL.canParse(url)) return false
+
+  const parsed = new URL(url)
+
+  return parsed.protocol === `${PAGE_SCHEME}:` && parsed.host === PAGE_HOST
 }
 
 /** Whether `url` may go to the system browser: only web links, never `file:` or app schemes. */
@@ -29,4 +44,23 @@ export function isSafeExternalUrl(url: string): boolean {
   const { protocol } = new URL(url)
 
   return protocol === "https:" || protocol === "http:" || protocol === "mailto:"
+}
+
+/** The app's own link scheme, registered with the OS: `kriyabot://…`. */
+export const LINK_SCHEME = "kriyabot"
+
+/**
+ * The page a `kriyabot://` link opens, or null for a link the app does not know. Today only
+ * invites: `kriyabot://invite/<code>` opens sign-up with the code filled in.
+ */
+export function deepLinkPath(link: string): string | null {
+  if (!URL.canParse(link)) return null
+
+  const url = new URL(link)
+
+  if (url.protocol !== `${LINK_SCHEME}:`) return null
+
+  const invite = /^\/?([A-Za-z0-9_-]{4,64})$/.exec(url.host === "invite" ? url.pathname : "")?.[1]
+
+  return invite ? `/sign-up?invite=${encodeURIComponent(invite)}` : null
 }

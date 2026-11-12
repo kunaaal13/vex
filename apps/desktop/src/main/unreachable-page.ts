@@ -1,9 +1,9 @@
 /**
- * The page shown when Kriya cannot be reached: the web app's own offline page (same mark, type
- * and colours as `apps/web/public/offline.html`), with a drag strip under the macOS traffic lights
- * and a retry that reloads Kriya. Pure: returns a `data:` URL.
+ * The page shown when the window's own page cannot load (in development, the dev server is not
+ * running): Kriya's mark, a drag strip under the macOS traffic lights, and a retry. Pure: returns
+ * a `data:` URL.
  */
-export function unreachablePageUrl(appUrl: string): string {
+export function unreachablePageUrl(retryUrl: string): string {
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -26,11 +26,10 @@ a:active{transform:scale(.97)}
 <div class="drag"></div>
 <main>
 <svg width="64" height="64" viewBox="0 0 256 256" aria-hidden="true"><defs><linearGradient id="k" gradientUnits="userSpaceOnUse" x1="38.4" y1="256" x2="192" y2="0"><stop stop-color="#c74614"/><stop offset=".5" stop-color="#f2612d"/><stop offset="1" stop-color="#f58056"/></linearGradient></defs><path fill="url(#k)" fill-rule="evenodd" d="M48 98C40 66 54 34 78 30C100 26 114 44 116 62C126 36 152 24 174 34C196 44 202 68 198 94L218 78C232 68 244 86 232 102L204 134C202 156 194 172 182 184L194 204.78C202 218 184 226 172 216L152 196H106L88 216C78 228 58 218 66 204L76 184C56 170 44 150 44 128C26 132 14 118 18 102C22 90 36 90 48 98ZM92 98A16 16 0 1 0 92 130A16 16 0 1 0 92 98ZM152 94A16 16 0 1 0 152 126A16 16 0 1 0 152 94Z"/></svg>
-<h1>Can't reach Kriya</h1>
-<p>Kriyabot needs a connection to ${appUrl} to reach your bots. It tries again once you're back online.</p>
-<a href="${appUrl}">Try again</a>
+<h1>Can't open Kriyabot</h1>
+<p>The window could not load. Try again in a moment.</p>
+<a href="${retryUrl}">Try again</a>
 </main>
-<script>addEventListener("online",()=>location.href=${JSON.stringify(appUrl)})</script>
 </body>
 </html>`
 

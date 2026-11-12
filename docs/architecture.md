@@ -4,31 +4,31 @@ The target design. Status: **planned**. The repo holds only the scaffold. When c
 
 ## 1. Shape
 
-Kriyabot is a roster of AI bots you chat with. Each bot has its own role, memory, model, rules, routines and tools. One Cloudflare Worker serves the UI and the backend. Durable Objects hold all state. Subscription agents (Codex and Claude Code; Cursor later) run as unmodified vendor CLIs inside a per-user Cloudflare Sandbox.
+Kriyabot is a roster of AI bots you chat with. Each bot has its own role, memory, model, rules, routines and tools. The UI ships inside the desktop app (Electron, `apps/desktop`); one Cloudflare Worker (`apps/api`) is the backend. Durable Objects hold all state. Subscription agents (Codex and Claude Code; Cursor later) run as unmodified vendor CLIs inside a per-user Cloudflare Sandbox.
 
 ```
-Browser (TanStack Start UI)
-   │  HTTPS + WebSocket
+Desktop app (Electron: React UI at app://kriyabot, local runner)
+   │  HTTPS (/api, proxied with the session) + WebSocket (agents)
    ▼
-Worker `kriyabot`  (one deploy: TanStack Start + custom server entry)
+Worker `kriyabot`  (Hono API + custom server entry; a few server pages)
    ├─ Better Auth  ─► D1 `kriyabot-core`   users, sessions, invites, roles, quotas, usage
    ├─ UserHub DO   (id = userId)            config, keys, MCP client, engine accounts
    ├─ BotAgent DO  (id = userId:botId)      event log, projections, rules, routines, memory
    ├─ Sandbox      (id = userId)            container: runner + vendor CLIs + /workspace
    ├─ AI Gateway   ─► Workers AI · Anthropic · OpenAI · OpenRouter
    ├─ R2 `kriyabot-blobs`                   large payloads, attachments, encrypted snapshots
-   └─ Email Routing · Web Push
+   └─ Email Routing
 ```
 
 **Ownership.** Each piece of state has exactly one owner:
 
-| Owner          | Owns                                                                                                                                                                                                                                   | Holds none of                                |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| D1             | identity, invites, roles, quotas, daily usage                                                                                                                                                                                          | bot data                                     |
-| UserHub        | bots roster, engine profiles and accounts, encrypted API keys, MCP connections and tokens, tool catalog, shared memory, push subscriptions, commitments and their history, Desk cards, the notification outbox, saved browser sign-ins | chat history                                 |
-| BotAgent       | one bot's event log, projections, threads, rules, routines, memory, secrets                                                                                                                                                            | MCP tokens, API keys                         |
-| Sandbox/runner | live CLI processes, files on disk, cached CLI logins                                                                                                                                                                                   | durable truth: the DO is the source of truth |
-| R2             | blobs and encrypted snapshots, under `u/<userId>/…`                                                                                                                                                                                    | anything queried                             |
+| Owner          | Owns                                                                                                                                                                                                               | Holds none of                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| D1             | identity, invites, roles, quotas, daily usage                                                                                                                                                                      | bot data                                     |
+| UserHub        | bots roster, engine profiles and accounts, encrypted API keys, MCP connections and tokens, tool catalog, shared memory, commitments and their history, Desk cards, the notification outbox, saved browser sign-ins | chat history                                 |
+| BotAgent       | one bot's event log, projections, threads, rules, routines, memory, secrets                                                                                                                                        | MCP tokens, API keys                         |
+| Sandbox/runner | live CLI processes, files on disk, cached CLI logins                                                                                                                                                               | durable truth: the DO is the source of truth |
+| R2             | blobs and encrypted snapshots, under `u/<userId>/…`                                                                                                                                                                | anything queried                             |
 
 ## 2. Data-oriented core
 
@@ -99,7 +99,6 @@ CREATE TABLE tools (id INTEGER PRIMARY KEY, source TEXT CHECK(source IN ('builti
   action_class TEXT, UNIQUE(server_id, name));
 CREATE TABLE bot_tools (bot_id INT, tool_id INT, PRIMARY KEY(bot_id, tool_id));
 CREATE TABLE shared_memory (key TEXT PRIMARY KEY, body TEXT, rev INT);
-CREATE TABLE push_subs (id INTEGER PRIMARY KEY, endpoint TEXT UNIQUE, keys TEXT);
 -- Saved browser sign-ins (§7 Browser): one sealed BrowserProfile per site, AAD `browser_sites:<site>`.
 CREATE TABLE browser_sites (site TEXT PRIMARY KEY, ciphertext BLOB, iv BLOB, saved_by_bot INT,
   saved_at INT, refreshed_at INT);
@@ -533,21 +532,19 @@ All approvals share one **card** type, whatever produced them:
 
 ```
 source ─► append approval(ref: cardId) → cards row (open, expires_at +24h)
-       ─► broadcast + Web Push
+       ─► broadcast + notification to the user's apps
 user Allow / Deny / Always ─► BotAgent.answer → append answer → cards closed
        ─► resolve waiter: API stream continues | runner answers the ACP id | gateway returns
 "Always" ─► rules row updated
 DO alarm: +4h reminder push (`remindCard`, same notification tag) · +24h deny (fail closed)
-first push only when no browser is connected to that bot; UserHub.notify enqueues one outbox event (a delivery row per `push_subs` browser) and returns; a background drain sends, dropping browsers the push service calls gone
+first notice only when no page has that bot's chat open; UserHub.notify enqueues one outbox event (one delivery, to the user's apps) and returns; a background drain broadcasts a `notification` frame on the hub socket; no app connected is a failed attempt, retried
 ```
 
-**Installable app:** `public/manifest.webmanifest` (standalone, starts on `/inbox`, Inbox and Routines shortcuts) with PNG icons drawn from the Sidekick mark (`icon-*.png`, maskable ones full-bleed, `apple-touch-icon.png`), the Apple web-app meta tags, and `viewport-fit=cover` with the composers padded by `safe-area-inset-bottom`. The signed-in shell registers `/sw.js` on load. `@/shared/lib/install-app` keeps Chromium's `beforeinstallprompt` for the account menu's Install app item; on iPhone and iPad the item shows the Share, Add to Home Screen steps. The `theme-color` meta, the manifest and the touch icon follow the active theme (`applyTheme`, `THEME_BOOT_SCRIPT`): a dark tile set (`manifest.webmanifest`, `icon-*.png`, `apple-touch-icon.png`) and a light one (`manifest-light.webmanifest`, `icon-light-*.png`, `icon-maskable-light-*.png`, `apple-touch-icon-light.png`), so the icon installed matches the theme at install time. iOS launch screens (`public/splash/`, `@/shared/lib/launch-splash`) come in both schemes for 15 portrait screen sizes.
+**Notifications on the desktop:** the app keeps its hub socket while its window is hidden, so a due notice reaches it as a `NotificationMessage` frame. The page shows it natively (`showNotification` → bridge `notify` → Electron `Notification`, tagged so a reminder replaces the first) unless the window is in front; a click brings the window up on the notice's page (bridge `onNavigate`). Settings → Notifications sends a test (`testPush`), which shows even in front. The dock badge counts what needs the user (`useAppBadge` → bridge `setBadge`).
 
-**Installed app feel:** on a phone layout the router animates path changes with View Transitions (`defaultViewTransition`, `@/shared/lib/screen-transition`): a pushed screen slides in, back slides it out, tabs and sibling screens crossfade; desktop, search-only changes and reduced motion get none. A chat and a room carry the sidebar button in their own header and tab pages have the tab bar, so the shell's phone top bar shows only on other pages. Send, Allow and Deny tap the vibration motor (`@/shared/lib/haptics`, Android only). `/sw.js` caches built assets, fonts and root icons cache-first and answers a page load with no connection with `/offline.html`, which reloads once the device is back online; pages themselves always come from the network.
+**App feel:** on a narrow window the router animates path changes with View Transitions (`defaultViewTransition`, `@/shared/lib/screen-transition`). The shell takes `--app-height` from the visual viewport (`useAppViewport`), so the composer stays above the keyboard.
 
-**App feel on touch:** no tap highlight, no page bounce (`overscroll-behavior`; panes contain their scroll), `touch-action: manipulation` on controls, 16px fields on touch screens (no iOS zoom), pressed states on buttons, and in standalone mode only content selects. The shell takes `--app-height` from the visual viewport (`useAppViewport`), so the composer stays above the keyboard. Phones get a bottom tab bar on top-level pages (`MobileTabBar`: Inbox with its count, Bots opening the sidebar sheet, Routines, Settings); chats, rooms and settings pages take the whole screen. Safe-area insets pad the sides, the sidebar footer, the tab bar and the composers. The icon badge shows what needs you (`useAppBadge`, Badging API); a needs-you push sets a dot until the app opens.
-
-The approval push carries Allow once and Deny buttons (`subject.answerable`; not for handoffs, which need the page): the service worker posts the choice to `/api/cards/answer` with the session cookie (same origin only, the bot must be the user's) and opens the chat if that fails. Always allow stays on the card.
+Approval notifications open the chat; Allow and Deny happen on the card. `POST /api/cards/answer` (signed in, the bot must be the user's) stays for a client with notification buttons.
 
 Each approval event carries `allowedBefore` (`allowStreak`: allowed cards for that tool since its last denied one). From 3 (`SUGGEST_ALWAYS_AFTER`) the open card makes Always allow its main button and says how many times in a row the user allowed it.
 
@@ -571,7 +568,7 @@ Background turns treat `ask` as `block`. The exception is tools with `effect = r
 
 **Models and turns:** the hub keeps each engine's model list in `model_lists` and serves it at once, refreshing it in the background after 6 hours, after a new key or sign-in, and from every CLI turn's session response; each turn applies the bot's model with `session/set_model`, keeps the CLI's session id per thread (`threads.resume_cursor`) and replays nothing on `session/load`. When the session is gone (the container restarted), the new session's first prompt carries the chat so far (`transcriptForCli`: the opening request, the latest messages in full, older ones shortened, the tools earlier turns used, and a pointer to `history_read` for what was left out; 32k characters in all). The bot's persona goes in ACP's `systemPrompt` (append mode) on `session/new` and `session/load` when the agent advertises it, so edits reach resumed sessions; otherwise it is prepended to a new session's first prompt. Claude Code runs in its Manual mode (`acpMode: "default"`), so its edits and risky commands arrive as permission asks. CLI permission asks map tool kinds to effects (`execute`/`delete` → destructive, `edit` → write, reads → read) and go through `decide()` and the same approval cards. Codex's `auth.json` is written into the container per turn and re-sealed if the CLI refreshed it.
 
-**Image** (`apps/web/sandbox/Dockerfile`): Node 24, git, ripgrep, `@openai/codex`, `@agentclientprotocol/codex-acp` (Cursor later), pinned. It runs as user `agent` in `/workspace` with `sleep infinity` as its entrypoint, so `exec` always has a running container. An update means a new image.
+**Image** (`apps/api/sandbox/Dockerfile`): Node 24, git, ripgrep, `@openai/codex`, `@agentclientprotocol/codex-acp` (Cursor later), pinned. It runs as user `agent` in `/workspace` with `sleep infinity` as its entrypoint, so `exec` always has a running container. An update means a new image.
 
 **Local dev:** wrangler builds the image with Docker BuildKit (`docker buildx`) and runs it next to a `cloudflare/proxy-everything` container that carries its network traffic.
 
@@ -597,9 +594,11 @@ A bot whose CLI engine has `bots.runner_id` set runs its turns on the user's own
 
 `apps/desktop` is an Electron app: Kriya's web app in one sandboxed window, and the local runner in the main process, so a user installs one app instead of running the CLI.
 
-- **Window:** loads Kriya's origin (`--url`, `KRIYABOT_URL`, or the URL baked in at build) with `contextIsolation`, `sandbox` and no Node in the page. Navigation off that origin opens the system browser; `<webview>` is refused; new windows are allowed only for Kriya's pages or a blank window the page fills in. Permission asks (clipboard write, notifications, microphone, fullscreen) are granted to Kriya's origin only. macOS uses a hidden-inset title bar: the preload sets `<html data-desktop="darwin">` and the web app's CSS pads the sidebar header for the traffic lights and makes header rows drag the window. When Kriya cannot be reached, a local copy of the offline page shows instead.
-- **Bridge:** the preload exposes `window.kriyabotDesktop` (`DesktopBridge` in `@kriyabot/protocol/desktop`): runner `status`, `pair`, `unpair`, `onStatus`. The main process answers only the main window's top frame on Kriya's origin, and parses every input.
-- **Pairing:** Settings → Runners shows a "This computer" card inside the app. **Use this computer** calls `createRunnerPairing`, hands the token to the bridge, and the main process spends it at `POST /runner/pair` on Kriya's origin (never one the page names). The pairing is encrypted with `safeStorage` (OS keychain) in the app's data folder; Linux without a keyring is refused. A pairing made for another origin stays unused. Pairing turns on opening at login.
+- **Page:** the UI is built into the app (`src/renderer`, Vite) and served from `app://kriyabot` (a privileged standard scheme, `app-protocol.ts`) with a strict CSP (`csp.ts`: scripts from the app only, connections to the app and Kriya's sockets). In development the scheme passes through to Vite's dev server, so hot reload works at the same origin. The window is sandboxed with `contextIsolation` and no Node; navigation off the app's pages opens the system browser; `<webview>` is refused; new windows are allowed only for the app's pages or a blank window the page fills in. Permission asks (clipboard write, notifications, microphone, fullscreen) are granted to the app's pages only. macOS uses a hidden-inset title bar: the preload sets `<html data-desktop="darwin">` and the page's CSS pads the sidebar header for the traffic lights and makes header rows drag the window.
+- **API and session:** the page calls `/api/*` on its own origin; the protocol handler forwards it to Kriya through an in-memory session (`kriyabot-api`) whose request hook adds `Authorization: Bearer <token>`, `X-Kriyabot-Client: desktop/<version>` and `Origin: app://kriyabot`. The token comes from Better Auth's `set-auth-token` on sign-in, is kept encrypted with `safeStorage` (`session-token.ts`) and stripped from the response, so the page never holds it; cookies are neither sent nor kept; sign-out or a 401 forgets it. The agents sockets connect straight to Kriya's host (`agentSocketTarget`, from the bridge's `apiOrigin`); the page session's request hook signs their handshakes the same way. Sign-in, sign-up and sign-out are plain posts to `/api/auth/*` (`shared/auth/auth-client.ts`).
+- **Links:** `kriyabot://invite/<code>` (from `/invite/<code>` pages) opens sign-up with the code (`deepLinkPath`); macOS `open-url`, Linux second-instance argv; registered by electron-builder's `protocols`.
+- **Bridge:** the preload exposes `window.kriyabotDesktop` (`DesktopBridge` in `@kriyabot/protocol/desktop`): `apiOrigin`, `setTheme` (window chrome follows the page's theme), `setBadge`, `notify`, `onNavigate`, and runner `status`, `pair`, `unpair`, `onStatus`. The main process answers only the main window's top frame on `app://kriyabot`, and parses every input.
+- **Pairing:** Settings → Runners shows a "Run bots on this computer" card until paired; afterwards the runner's row is marked "This computer", and removing it unpairs here first. **Use this computer** calls `createRunnerPairing`, hands the token to the bridge, and the main process spends it at `POST /runner/pair` on Kriya's origin (never one the page names). The pairing is encrypted with `safeStorage` (OS keychain) in the app's data folder; Linux without a keyring is refused. A pairing made for another origin stays unused. Pairing turns on opening at login.
 - **Runner:** started at launch when paired, with the same `startRunner` as the CLI. Adapters run with the app's own binary as Node (`ELECTRON_RUN_AS_NODE=1`), so no Node install is needed; the `runAsNode` fuse stays on for this. The login shell's PATH (and `SSH_AUTH_SOCK`, locale, `HOMEBREW_PREFIX`) is copied in at start, so CLI commands find the user's tools. While a turn runs, `powerSaveBlocker` holds off idle sleep. A runner removed in Settings stops, forgets its pairing and says so on the card.
 - **Lifecycle:** single instance; closing the window hides it and the tray (menu bar) keeps the runner going; quitting asks first while turns run, then stops the runner and kills every adapter group before exit. Updates come from GitHub Releases through `electron-updater` (packaged builds, checked 15 s after start and every 4 hours, installed on quit).
 - **Packaging:** `scripts/package.ts` bundles main (ESM) and preload (CJS) with Bun, installs the adapters flat into `Resources/runtime` (outside the asar, since the CLIs are executables), and runs electron-builder (hardened runtime, entitlements for JIT and the microphone, fuses).
@@ -696,17 +695,20 @@ A webhook (`@kriyabot/triggers`) answers in its own chat. The URL is the credent
 ## 15. Layout
 
 ```
-apps/web/                 TanStack Start app + Worker
-  src/                    frontend, Feature-Sliced Design layers: app, pages, features
-                          (attachments, model-picker, role-draft, ask-karta), entities (bot,
-                          commitment, routine, timeline), shared (presentational ui, api, hooks, lib)
+apps/api/                 the Worker: API, agents, integrations; no UI
   server/
-    entry.ts              custom Worker entry: /api, /agents, /gw/mcp, /hooks, /runner, OAuth, DO exports
+    entry.ts              custom Worker entry: /api, /agents, /gw/mcp, /hooks, /runner, OAuth, then pages
+    pages.ts              server pages: /download, /invite/<code> (opens the app), /sign-in for MCP OAuth
     api/                  the Hono API: Better Auth, /api/v1 reads, files; ApiType for the typed client
     durable-objects/      UserHub, BotAgent, RoomAgent, RunnerHub, Sandbox: thin; load rows → package functions → append
-apps/web/sandbox/         Dockerfile for the per-user container (no server inside)
+apps/api/sandbox/         Dockerfile for the per-user container (no server inside)
 apps/runner/              local runner CLI (pair, run, install as a service) over @kriyabot/runner
-apps/desktop/             Electron app: the web app in a window, with the runner in its main process
+apps/desktop/             Electron app: the UI and the local runner
+  src/main/               main process: window, app:// protocol and /api proxy, session token, runner, tray
+  src/preload/            the window's bridge (window.kriyabotDesktop)
+  src/renderer/           the UI, Feature-Sliced Design layers: app, pages, features (attachments,
+                          model-picker, role-draft, ask-karta), entities (bot, commitment, routine,
+                          timeline), shared (presentational ui, api, hooks, lib); Vite + TanStack Router
 packages/                 one package per domain, one subpath export per file
   protocol/               EngineEvent, TurnInput, client, runner and desktop messages (zod)
   runner/                 the local runner: connection, turns, adapters (Bun and Node)
@@ -728,18 +730,19 @@ packages/                 one package per domain, one subpath export per file
 
 **Stack:**
 
-- Frontend: TanStack Start, Router, Query and Form; React 19; Tailwind v4; shadcn/ui; `agents/react`.
+- Frontend: Electron; Vite; TanStack Router (client-only), Query and Form; React 19; Tailwind v4; shadcn/ui; `agents/react`.
+- API: Hono on Workers, typed client (`hono/client`).
 - Backend: Better Auth, D1, `agents` SDK, `@cloudflare/sandbox`, AI SDK.
 - Tooling: bun, tsgo, oxlint, oxfmt.
-- Tests: `bun test` files sit beside the code they test (`src/*.test.ts`) and import through package exports or relative paths within their package. Each package with tests (and `apps/web`) has a `test` script; root `bun run test` runs them all (`bun run --filter '*' test`) and is part of `bun run check`. Store tests run the real store against in-memory SQLite (`@kriyabot/test-support/sqlite-storage`); browser tests import `apps/web/tests/browser.ts` (Happy DOM) themselves, so no preload is needed.
+- Tests: `bun test` files sit beside the code they test (`src/*.test.ts`) and import through package exports or relative paths within their package. Each package with tests (and `apps/api`, `apps/desktop`) has a `test` script; root `bun run test` runs them all (`bun run --filter '*' test`) and is part of `bun run check`. Store tests run the real store against in-memory SQLite (`@kriyabot/test-support/sqlite-storage`); renderer tests run with `apps/desktop/src/renderer/tests/browser.ts` (Happy DOM) preloaded (`apps/desktop/bunfig.toml`).
 - Requires the **Workers Paid** plan, because Containers need it.
 
 ### Frontend state ownership
 
-- **TanStack Query owns shared server snapshots.** `getRouter()` creates a fresh `QueryClient` per server request, retained with the router in the browser. The Router–Query integration supplies the provider and hydration; there is no module-global cache. Keys come only from the factories in `shared/api`: `hubKeys.resource(userId, HubResource)` → `['account', userId, resource, …]` (`hub-keys.ts`, `HUB_RESOURCES`) and `botKeys.resource(userId, botId, BotResource)` under the `botKeys.bot(userId, botId)` prefix (`bot-keys.ts`); `hubQueries` and `botQueries` build every read from them. Reads default to 30 seconds of freshness and one retry (none for a sign-in redirect); models, model facts and MCP directory searches use 10 minutes. Runners and routines poll through Query while their observers are mounted (runners every 5 seconds; the routines overview every 30 seconds, only while a routine exists; foreground only).
+- **TanStack Query owns shared server snapshots.** `getRouter()` creates the one `QueryClient`, kept in the router's context; the root route provides it. There is no module-global cache. Keys come only from the factories in `shared/api`: `hubKeys.resource(userId, HubResource)` → `['account', userId, resource, …]` (`hub-keys.ts`, `HUB_RESOURCES`) and `botKeys.resource(userId, botId, BotResource)` under the `botKeys.bot(userId, botId)` prefix (`bot-keys.ts`); `hubQueries` and `botQueries` build every read from them. Reads default to 30 seconds of freshness and one retry (none for a sign-in redirect); models, model facts and MCP directory searches use 10 minutes. Runners and routines poll through Query while their observers are mounted (runners every 5 seconds; the routines overview every 30 seconds, only while a routine exists; foreground only).
 - **Cacheable reads go through the Hono API; sockets carry realtime frames and commands.** Every Query read, including people, tool rules, published template, commitment history and MCP directory search, is a `GET /api/v1/*` route (`server/api/reads.ts`) that calls the DO RPC, read through the typed client (`hc<ApiType>` in `shared/api/api-client.ts`): one auth path, abort signals, usable from loaders. `requireUser` checks the session and disabled flag (`identify`, no role query); a 401 becomes a `/sign-in` redirect in `readJson`. Bot reads resolve the BotAgent by its account-scoped name (`<userId>:<botId>`, the `/agents` socket rule) after the hub's cheap `hasBot` check, so an unknown bot ID fails with 404 "Bot not found." instead of waking an empty agent. Inputs go through `validate` (zod; a bad one is a plain 400). Responses send `Cache-Control: private, no-store`; query keys are not authorization.
 - **API shape (`server/api/app.ts`).** `/api/auth/*` is Better Auth; everything after it needs a user. CORS allows Kriya's origin and the desktop's `app://kriyabot` (`Authorization`, `X-Kriyabot-Client`; `set-auth-token` exposed); `csrf()` refuses form-style posts from other origins. `versionGate` answers 426 to a desktop app older than `MIN_DESKTOP_VERSION` (`X-Kriyabot-Client: desktop/<semver>`), so an API change that breaks old apps raises that and they update. Files, voice notes, site icons, invites and notification answers sit at `/api/*` beside `/api/v1`.
-- **Router coordinates navigation, not a second server cache.** Loaders call `ensureQueryData(…).catch(keepReadError)` on the same definitions their components observe (bot roster, skills, gallery, inbox, runners, shared memory, bot memory, routines, webhooks). A failed read stays in the cache for the component to show in place; only a sign-in redirect stops navigation, and the `QueryCache` follows one thrown by any observed read. `_authed` remains client-rendered (`ssr: false`).
+- **Router coordinates navigation, not a second server cache.** Loaders call `ensureQueryData(…).catch(keepReadError)` on the same definitions their components observe (bot roster, skills, gallery, inbox, runners, shared memory, bot memory, routines, webhooks). A failed read stays in the cache for the component to show in place; only a sign-in redirect stops navigation, and the `QueryCache` follows one thrown by any observed read.
 - **`HubProvider` owns stable commands and one UserHub socket, not resource arrays.** Consumers observe only their own queries. A command resolves when its write lands; it then invalidates, without awaiting, the resources `hubInvalidations` lists for it (`Record<HubMethod, HubResource[]>`, exhaustive; `[]` for commands that change nothing cached). `invalidateFor(method)` lets a caller await that when its next step needs fresh data. Creates add the returned bot or room to the cached list so the next screen finds it. `deleteBot` does not reconcile: the caller navigates away, then `forgetBot(botId)` removes the `botKeys.bot` subtree and refreshes the roster. Inbox/commitment broadcasts cancel older in-flight reads before replacing cached snapshots; malformed SDK frames cannot change data. `setup-changed` remains a coarse account invalidation because its protocol carries no resource identity. Reconnect policy (`hubResyncOnReconnect`): a reconnect invalidates every account resource except the static catalogs (models, model facts, MCP directory). The first open re-reads only snapshots older than 5 seconds, trusting the loader's read; changes inside that gap wait for the next broadcast or refetch. Bot-scoped caches reconcile through their own bot sockets. Leaving the account (unmount or a new `userId`, not a StrictMode effect replay) cancels and removes its queries and clears the mutation cache.
 - **User actions use mutations and Sonner.** `useActionMutation` always toasts a failure; a loading → success toast is opt-in (`successMessage`, optionally `successAction` such as Undo), so inline controls (the chat model pill, tool, server, rule and skill switches) show no toast. Those controls pass `optimistic` (`queryKey` + `update`): the cached read changes before the write lands and rolls back if it fails. Cache reconciliation runs after the write in the background. Mutation variables name the change (`{ action, id }`), so each action gets its own message, and navigation happens in `onSuccess`, not inside `mutationFn`. Reading data (a memory file) is a query, never a mutation. Migrated forms derive pending state from the mutation, retain drafts on failure, and do not repeat mutation errors inline. Query failures and conflict warnings remain contextual. Inbox pin, snooze and done remove or update the row optimistically; their Undo is a second mutation (`restoreInboxThread`) owned by the page, so it still works after the row unmounts. Base UI remains the component foundation.
 - **TanStack Form owns editable form values.** `useAppForm` binds shared Base UI text fields and textareas with field-local subscriptions, accessible validation messages and Standard Schema validators. Bot creation/profile, rooms, skills, memory, API keys, custom MCP connections, routines, webhooks, template publication, commitments and authentication use Form; Query still owns server snapshots and authenticated write mutations. Submissions await mutations, with Sonner reporting write failures; authentication retains its inline failure message outside the authenticated layout. Credentials are not passed as Query mutation variables: `useSecretMutation` holds the submitted values in a ref for the one call that sends them (API keys, custom MCP bearer tokens). After a save, `resetIfUnchanged` (structural equality) makes the saved values the baseline unless the user typed while it ran. USER.md saves are revision-checked: `writeUserMemory` (`PUT /api/v1/user-memory`) refuses a save whose `expectedUpdatedAt` is no longer current, and the editor then offers the latest version. `UserHub.writeUserMemory` does the compare-and-set in one synchronous DO turn, so no bot write lands between check and write. Commitment changes start from an empty note (no duplicate history on an unedited save) and the note is the reason for resolve, cancel or reopen; reopening needs no bot, matching the server. Unsaved-change guards compare `isDefaultValue`, not persistent `isDirty`; touched drafts survive background defaults updates. Chat composers, URL filters and vendor login state machines remain specialized controls. Settings owns one padded, bottom-left Ask Karta footer with section-specific prompts rather than repeating it in page headers.
@@ -761,7 +764,6 @@ packages/                 one package per domain, one subpath export per file
 - `MASTER_KEY`
 - `GATEWAY_SECRET`
 - `BETTER_AUTH_SECRET`
-- `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`
 
 ## 16. Build phases
 
@@ -773,7 +775,7 @@ Each phase ends on its **done** check.
    _Done:_ a bot calls a remote MCP tool after the user approves its card.
 3. **Subscription engines.** Sandbox image, ACP driver, in-app sign-in, Codex and Claude Code turns (done); Cursor later.
    _Done:_ a Claude-subscription bot edits a file in `/workspace`, survives the sandbox sleeping, and resumes its session.
-4. **Proactive.** Routines (done), Web Push (done), URL watch (done; command watch later), memory tools and pages (done), webhooks (done), check-ins and quiet hours (done), bot-to-bot (done); email parked; quotas and admin parked in cross-cuttings.
+4. **Proactive.** Routines (done), notifications (done; Web Push until the desktop app, now app delivery), URL watch (done; command watch later), memory tools and pages (done), webhooks (done), check-ins and quiet hours (done), bot-to-bot (done); email parked; quotas and admin parked in cross-cuttings.
    _Done:_ a 9am routine posts a summary and sends a push.
 5. **Extensions.** Local runner (done), rooms (done), browser (done), Kriyabot as an MCP server (done), light computer.
 

@@ -1,7 +1,8 @@
 /**
- * Runs the desktop app against the local web app: builds `dist/`, makes sure Electron's binary is
- * downloaded (Bun skips its install script), then starts Electron. Start `bun run dev` first.
- * `KRIYABOT_URL` points it at another Kriya.
+ * Runs the desktop app against the local API: builds the main process and preload, starts the
+ * page's Vite dev server (hot reload), makes sure Electron's binary is downloaded (Bun skips its
+ * install script), then starts Electron. Start the API (`bun run dev`) first. `KRIYABOT_URL`
+ * points it at another Kriya.
  *
  * On macOS it runs a renamed copy of Electron.app ("Kriyabot Dev", with Kriya's icon), since the
  * menu bar and Dock take the app's name and icon from its bundle, not from the running code.
@@ -73,7 +74,28 @@ if (!existsSync(join(electronDir, "path.txt"))) {
   await Bun.$`node ${join(electronDir, "install.js")}`
 }
 
-await Bun.$`bun ${join(import.meta.dir, "build.ts")}`
+await Bun.$`bun ${join(import.meta.dir, "build.ts")} --no-renderer`
+
+/** The page's dev server (`vite.config.ts`); the app passes `app://` requests through to it. */
+const RENDERER_URL = "http://localhost:5173"
+
+const vite = Bun.spawn(["bunx", "vite", "dev"], {
+  cwd: root,
+  stdio: ["ignore", "inherit", "inherit"],
+})
+
+process.on("exit", () => vite.kill())
+
+for (let attempt = 0; attempt < 100; attempt += 1) {
+  const up = await fetch(RENDERER_URL).then(
+    () => true,
+    () => false,
+  )
+
+  if (up) break
+
+  await Bun.sleep(200)
+}
 
 const electron =
   process.platform === "darwin"
@@ -82,8 +104,15 @@ const electron =
 
 const child = Bun.spawn([electron, root, ...Bun.argv.slice(2)], {
   cwd: root,
-  env: { ...Bun.env, KRIYABOT_URL: Bun.env.KRIYABOT_URL ?? "http://localhost:3000" },
+  env: {
+    ...Bun.env,
+    KRIYABOT_URL: Bun.env.KRIYABOT_URL ?? "http://localhost:3000",
+    KRIYABOT_RENDERER_URL: RENDERER_URL,
+  },
   stdio: ["inherit", "inherit", "inherit"],
 })
 
-process.exit(await child.exited)
+const code = await child.exited
+
+vite.kill()
+process.exit(code)

@@ -1,3 +1,4 @@
+import { DESKTOP_API_ARG } from "@kriyabot/protocol/desktop"
 import type { RunnerLog } from "@kriyabot/runner/log"
 import {
   BrowserWindow,
@@ -11,7 +12,7 @@ import {
 } from "electron"
 
 import { unreachablePageUrl } from "./unreachable-page"
-import { isAppUrl, isSafeExternalUrl } from "./urls"
+import { isPageUrl, isSafeExternalUrl, PAGE_ORIGIN } from "./urls"
 import { restoreWindowState, saveWindowState } from "./window-state"
 
 /** Permissions the page may use, all from Kriya's own origin; everything else is refused. */
@@ -33,7 +34,8 @@ const TRAFFIC_LIGHTS = { x: 16, y: 15 }
 
 /** What the main window needs from the app around it. */
 export interface MainWindowOptions {
-  appUrl: string
+  /** Kriya's API origin, handed to the preload for the agents sockets. */
+  apiOrigin: string
   preload: string
   log: RunnerLog
   /** Open without showing (the app started at login). */
@@ -54,15 +56,15 @@ function openExternal(url: string, log: RunnerLog): void {
 }
 
 /**
- * Locks a window's contents to Kriya: links elsewhere open in the system browser, `<webview>` is
- * refused, and new windows are allowed only for Kriya's own pages (or the blank window the page
- * fills in itself, as the browser hand-off card does).
+ * Locks a window's contents to the app's own pages: links elsewhere open in the system browser,
+ * `<webview>` is refused, and new windows are allowed only for the app's pages (or the blank
+ * window the page fills in itself, as the browser hand-off card does).
  */
-function harden(contents: WebContents, appUrl: string, log: RunnerLog): void {
+function harden(contents: WebContents, log: RunnerLog): void {
   contents.setWindowOpenHandler((details: HandlerDetails): WindowOpenHandlerResponse => {
     const blank = details.url === "about:blank"
 
-    if (blank || isAppUrl(details.url, appUrl)) {
+    if (blank || isPageUrl(details.url)) {
       return {
         action: "allow",
         overrideBrowserWindowOptions: {
@@ -76,10 +78,10 @@ function harden(contents: WebContents, appUrl: string, log: RunnerLog): void {
     return { action: "deny" }
   })
 
-  contents.on("did-create-window", (child) => harden(child.webContents, appUrl, log))
+  contents.on("did-create-window", (child) => harden(child.webContents, log))
 
   contents.on("will-navigate", (event, url) => {
-    if (isAppUrl(url, appUrl)) return
+    if (isPageUrl(url)) return
 
     event.preventDefault()
     openExternal(url, log)
@@ -94,10 +96,10 @@ function harden(contents: WebContents, appUrl: string, log: RunnerLog): void {
   contents.on("will-attach-webview", (event) => event.preventDefault())
 }
 
-/** Grants the page's permission asks from Kriya's origin only, and only the ones it needs. */
-export function restrictPermissions(appUrl: string): void {
+/** Grants the page's permission asks from the app's own pages only, and only the ones it needs. */
+export function restrictPermissions(): void {
   const allowed = (permission: string, origin: string) =>
-    ALLOWED_PERMISSIONS.has(permission) && isAppUrl(origin, appUrl)
+    ALLOWED_PERMISSIONS.has(permission) && isPageUrl(origin)
 
   session.defaultSession.setPermissionCheckHandler((_contents, permission, origin) =>
     allowed(permission, origin),
@@ -129,7 +131,7 @@ export function restrictPermissions(appUrl: string): void {
 
 /** Opens Kriya's main window: sandboxed, with only the preload's small bridge to the app. */
 export function createMainWindow(options: MainWindowOptions): BrowserWindow {
-  const { appUrl, log } = options
+  const { log } = options
   const restored = restoreWindowState()
 
   const window = new BrowserWindow({
@@ -150,10 +152,11 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
       nodeIntegration: false,
       webviewTag: false,
       spellcheck: true,
+      additionalArguments: [`${DESKTOP_API_ARG}${options.apiOrigin}`],
     },
   })
 
-  harden(window.webContents, appUrl, log)
+  harden(window.webContents, log)
 
   window.once("ready-to-show", () => {
     if (restored.maximized) window.maximize()
@@ -165,7 +168,7 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     if (!isMainFrame || code === ERR_ABORTED) return
 
     log.error(`Could not load ${url}: ${description} (${code})`)
-    void window.loadURL(unreachablePageUrl(appUrl))
+    void window.loadURL(unreachablePageUrl(`${PAGE_ORIGIN}/`))
   })
 
   // Closing hides: the runner keeps taking turns from the tray until the app quits.
@@ -178,7 +181,7 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     window.hide()
   })
 
-  void window.loadURL(appUrl)
+  void window.loadURL(`${PAGE_ORIGIN}/`)
 
   return window
 }

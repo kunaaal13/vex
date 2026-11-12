@@ -1,22 +1,27 @@
 /**
- * Kriyabot's desktop app: the web app in a hardened window, plus this computer's runner, so bots
- * set to "Runs on: <this computer>" take turns here with its own Codex and Claude Code logins.
+ * Kriyabot's desktop app: Kriya's UI in a hardened window (served from `app://kriyabot`, talking
+ * to Kriya's API through the main process), plus this computer's runner, so bots set to "Runs on:
+ * <this computer>" take turns here with its own Codex and Claude Code logins.
  */
 import { homedir } from "node:os"
 import { join } from "node:path"
 
+import { DESKTOP_CHANNELS } from "@kriyabot/protocol/desktop"
 import type { AdapterLauncher } from "@kriyabot/runner/adapter"
 import { findAdapterScript } from "@kriyabot/runner/adapter"
-import { app, type BrowserWindow, dialog } from "electron"
+import { app, type BrowserWindow, dialog, session } from "electron"
 
 import { createAppLog } from "./app-log"
 import { setAppMenu } from "./app-menu"
+import { handlePageProtocol, registerPageScheme, signApiRequests } from "./app-protocol"
 import { registerIpc } from "./ipc"
+import { showNotice } from "./notifications"
 import { RunnerHost } from "./runner-host"
+import { SessionToken } from "./session-token"
 import { loadShellEnvironment } from "./shell-env"
 import { createTray } from "./tray"
 import { startUpdater } from "./updater"
-import { resolveAppUrl } from "./urls"
+import { deepLinkPath, LINK_SCHEME, PAGE_ORIGIN, resolveAppUrl } from "./urls"
 import { createMainWindow, restrictPermissions } from "./window"
 
 /** The folder bots work in, shared with the CLI runner's default. */
@@ -26,7 +31,11 @@ const WORKSPACE_ROOT = join(homedir(), "kriyabot-workspace")
 app.setName(app.isPackaged ? "Kriyabot" : "Kriyabot Dev")
 app.setPath("userData", join(app.getPath("appData"), app.getName()))
 
+// `app://` must be a privileged scheme before the app is ready.
+registerPageScheme()
+
 const log = createAppLog()
+const token = new SessionToken()
 
 const appUrl = resolveAppUrl({
   argv: process.argv,
@@ -73,10 +82,42 @@ function showWindow(): void {
   mainWindow.focus()
 }
 
-/** Shows the window on a page of Kriya. */
+/**
+ * Shows the window on one of its pages. A loaded page navigates itself (no reload, its sockets
+ * stay up); one still loading is pointed at the address.
+ */
 function openPage(path: string): void {
   showWindow()
-  void mainWindow?.loadURL(`${appUrl}${path}`)
+
+  const contents = mainWindow?.webContents
+
+  if (!contents) return
+
+  if (contents.isLoading()) {
+    void contents.loadURL(`${PAGE_ORIGIN}${path}`)
+
+    return
+  }
+
+  contents.send(DESKTOP_CHANNELS.navigate, path)
+}
+
+/** A `kriyabot://` link that arrived before the window existed. */
+let pendingLink: string | null = null
+
+/** Opens the page a `kriyabot://` link names (an invite), once the window exists. */
+function openLink(link: string): void {
+  const path = deepLinkPath(link)
+
+  if (!path) return
+
+  if (!mainWindow) {
+    pendingLink = link
+
+    return
+  }
+
+  openPage(path)
 }
 
 /** Opens Settings → Runners in the window. */
@@ -107,7 +148,20 @@ const primary = app.requestSingleInstanceLock()
 if (!primary) {
   app.quit()
 } else {
-  app.on("second-instance", showWindow)
+  // macOS hands links over here, even before the app is ready.
+  app.on("open-url", (event, link) => {
+    event.preventDefault()
+    openLink(link)
+  })
+
+  // Linux starts a second instance with the link in its arguments.
+  app.on("second-instance", (_event, argv) => {
+    showWindow()
+
+    const link = argv.find((arg) => arg.startsWith(`${LINK_SCHEME}://`))
+
+    if (link) openLink(link)
+  })
   app.on("activate", showWindow)
 
   // A terminal's Ctrl-C or a system shutdown quits the same way the menu does.
@@ -147,19 +201,36 @@ if (!primary) {
 /** Everything that needs the app ready: environment, window, bridge, menu, tray, runner. */
 async function start(): Promise<void> {
   await loadShellEnvironment(log)
-  restrictPermissions(appUrl)
+  restrictPermissions()
+
+  const protocolOptions = {
+    apiOrigin: appUrl,
+    pageDir: join(import.meta.dirname, "renderer"),
+    // `scripts/dev.ts` sets it; a packaged app always serves its own files.
+    devServer: app.isPackaged ? null : (process.env["KRIYABOT_RENDERER_URL"] ?? null),
+    token,
+    client: `desktop/${app.getVersion()}`,
+    log,
+  }
+
+  handlePageProtocol(protocolOptions)
+  signApiRequests(session.defaultSession, protocolOptions)
 
   const hidden = process.argv.includes("--hidden") || app.getLoginItemSettings().wasOpenedAtLogin
 
   mainWindow = createMainWindow({
-    appUrl,
+    apiOrigin: appUrl,
     preload: join(import.meta.dirname, "preload.cjs"),
     log,
     hidden,
     quitting: () => quitPhase !== "running",
   })
 
-  registerIpc({ appUrl, runner, window: () => mainWindow })
+  registerIpc({
+    runner,
+    window: () => mainWindow,
+    notify: (notice) => showNotice(notice, openPage),
+  })
   setAppMenu({ openSettings: () => openPage("/settings"), openRunners: openRunnerSettings })
 
   createTray({
@@ -168,6 +239,12 @@ async function start(): Promise<void> {
     show: showWindow,
     openRunners: openRunnerSettings,
   })
+
+  if (app.isPackaged) app.setAsDefaultProtocolClient(LINK_SCHEME)
+
+  const firstLink = pendingLink ?? process.argv.find((arg) => arg.startsWith(`${LINK_SCHEME}://`))
+
+  if (firstLink) openLink(firstLink)
 
   runner.start()
   startUpdater(log)

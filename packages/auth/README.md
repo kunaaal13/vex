@@ -15,6 +15,6 @@ Who is making a request, and what they may reach. Email + password through Bette
 - `AuthEnv` needs `DB`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `OWNER_EMAIL`. The app's generated `Env` satisfies it.
 - Sign-up requests carry `inviteCode` in the JSON body. The `user.create.before` hook decides with `decideSignUp`, then claims the invite atomically. The `after` hook writes the `user_roles` row.
 - `/gw/mcp` authenticates with a turn token (`Authorization: Bearer …`), not a session: the entry verifies it, then forwards to the BotAgent named in the claims.
-- Routes using it: `apps/web/src/routes/api/auth/$.ts` (Better Auth endpoints), `apps/web/src/routes/api/invites.ts`, and `apps/web/server/entry.ts` (guards `/agents/*`).
+- Routes using it: `apps/desktop/src/renderer/routes/api/auth/$.ts` (Better Auth endpoints), `apps/desktop/src/renderer/routes/api/invites.ts`, and `apps/api/server/entry.ts` (guards `/agents/*`).
 - Better Auth checks `Origin` against `BETTER_AUTH_URL` (plus `BETTER_AUTH_EXTRA_ORIGINS`, comma-separated, for a dev tunnel), so calls from outside the browser need an `Origin` header.
 - Design context: `docs/architecture.md` §5.

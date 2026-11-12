@@ -107,6 +107,8 @@ try {
         target: ["AppImage"],
         category: "Utility",
       },
+      // `kriyabot://invite/<code>` links from invite pages open the app.
+      protocols: [{ name: "Kriyabot", schemes: ["kriyabot"] }],
       publish: { provider: "github", owner: "kunaaal13", repo: "kriyabot" },
     },
     publish: "never",

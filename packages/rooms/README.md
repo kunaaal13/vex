@@ -1,6 +1,6 @@
 # @kriyabot/rooms
 
-Pure rules for rooms (one chat shared by the user and several bots): who answers a message, what each bot is shown, and when a round stops. The RoomAgent Durable Object in `apps/web` runs them. Design: `docs/architecture.md` §9 Rooms.
+Pure rules for rooms (one chat shared by the user and several bots): who answers a message, what each bot is shown, and when a round stops. The RoomAgent Durable Object in `apps/api` runs them. Design: `docs/architecture.md` §9 Rooms.
 
 | Import                       | Contents                                                                                                                                                                                                                                                                                     | Kind |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |

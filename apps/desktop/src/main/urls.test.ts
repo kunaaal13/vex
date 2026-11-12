@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { isAppUrl, isSafeExternalUrl, resolveAppUrl } from "./urls"
+import { deepLinkPath, isPageUrl, isSafeExternalUrl, resolveAppUrl } from "./urls"
 
 test("resolveAppUrl prefers --url, then the env, then the baked URL, and keeps only the origin", () => {
   const argv = ["electron", ".", "--url", "https://a.example/inbox"]
@@ -16,10 +16,11 @@ test("resolveAppUrl prefers --url, then the env, then the baked URL, and keeps o
   )
 })
 
-test("isAppUrl matches the origin exactly", () => {
-  expect(isAppUrl("https://k.example/settings", "https://k.example")).toBe(true)
-  expect(isAppUrl("https://k.example.evil.com/", "https://k.example")).toBe(false)
-  expect(isAppUrl("not a url", "https://k.example")).toBe(false)
+test("isPageUrl matches only the app's own pages", () => {
+  expect(isPageUrl("app://kriyabot/settings")).toBe(true)
+  expect(isPageUrl("app://kriyabot.evil/")).toBe(false)
+  expect(isPageUrl("https://kriyabot/")).toBe(false)
+  expect(isPageUrl("not a url")).toBe(false)
 })
 
 test("isSafeExternalUrl allows only web and mail links", () => {
@@ -27,4 +28,11 @@ test("isSafeExternalUrl allows only web and mail links", () => {
   expect(isSafeExternalUrl("mailto:a@b.c")).toBe(true)
   expect(isSafeExternalUrl("file:///etc/passwd")).toBe(false)
   expect(isSafeExternalUrl("javascript:alert(1)")).toBe(false)
+})
+
+test("deepLinkPath opens sign-up for invite links and ignores the rest", () => {
+  expect(deepLinkPath("kriyabot://invite/abc123")).toBe("/sign-up?invite=abc123")
+  expect(deepLinkPath("kriyabot://invite/a/b")).toBeNull()
+  expect(deepLinkPath("kriyabot://settings")).toBeNull()
+  expect(deepLinkPath("https://invite/abc123")).toBeNull()
 })

@@ -193,6 +193,8 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   )`,
   // A cheaper model (same engine) for routines, check-ins, webhooks and checks; NULL: the bot's own.
   `ALTER TABLE bots ADD COLUMN background_model TEXT`,
+  // Notifications go to the user's open apps over the hub socket now; Web Push subscriptions are gone.
+  `DROP TABLE IF EXISTS push_subs`,
 ]
 
 export const BotRow = z.object({

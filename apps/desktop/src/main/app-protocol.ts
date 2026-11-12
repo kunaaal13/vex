@@ -1,0 +1,216 @@
+import { existsSync, statSync } from "node:fs"
+import { extname, join, normalize, relative } from "node:path"
+import { pathToFileURL } from "node:url"
+
+import type { RunnerLog } from "@kriyabot/runner/log"
+import { errorMessage } from "@kriyabot/shared/errors"
+import { net, protocol, type Session, session } from "electron"
+
+import { pageCsp } from "./csp"
+import type { SessionToken } from "./session-token"
+import { API_PATH, PAGE_HOST, PAGE_ORIGIN, PAGE_SCHEME } from "./urls"
+
+/** Request headers the API proxy passes on from the page. */
+const FORWARDED_HEADERS = ["Accept", "Accept-Language", "Content-Type", "If-None-Match", "Range"]
+
+/** What the protocol handler needs from the app around it. */
+export interface PageProtocolOptions {
+  /** Kriya's API origin: `/api/*` is passed through to it. */
+  apiOrigin: string
+  /** The built page (`dist/renderer`), when packaged or built. */
+  pageDir: string
+  /** The Vite dev server, in development: everything but `/api` comes from it. */
+  devServer: string | null
+  token: SessionToken
+  /** `X-Kriyabot-Client`, so the API can turn away an app too old for it. */
+  client: string
+  log: RunnerLog
+}
+
+/**
+ * Registers `app://` as a standard, secure scheme with fetch and CORS, so the page behaves like
+ * an `https` site (storage, workers, `fetch`). Must run before the app is ready.
+ */
+export function registerPageScheme(): void {
+  protocol.registerSchemesAsPrivileged([
+    {
+      scheme: PAGE_SCHEME,
+      privileges: {
+        standard: true,
+        secure: true,
+        supportFetchAPI: true,
+        corsEnabled: true,
+        stream: true,
+        codeCache: true,
+      },
+    },
+  ])
+}
+
+/** A file of the built page, or null when the path would leave its folder or does not exist. */
+function pageFile(pageDir: string, pathname: string): string | null {
+  const file = normalize(join(pageDir, decodeURIComponent(pathname)))
+  const inside = relative(pageDir, file)
+
+  if (inside.startsWith("..")) return null
+
+  return existsSync(file) && statSync(file).isFile() ? file : null
+}
+
+/** The built page's response for a path: the file, or `index.html` for the app's routes. */
+async function servePage(options: PageProtocolOptions, url: URL): Promise<Response> {
+  const file = pageFile(options.pageDir, url.pathname)
+
+  // A path with an extension that is not there is a missing asset, not a route.
+  if (!file && extname(url.pathname)) return new Response("Not found", { status: 404 })
+
+  const target = file ?? join(options.pageDir, "index.html")
+  const response = await net.fetch(pathToFileURL(target).toString())
+
+  if (!target.endsWith(".html")) return response
+
+  const headers = new Headers(response.headers)
+
+  headers.set("Content-Type", "text/html; charset=utf-8")
+  headers.set("Content-Security-Policy", pageCsp({ apiOrigin: options.apiOrigin, dev: false }))
+
+  return new Response(response.body, { status: 200, headers })
+}
+
+/** In development: the Vite dev server's answer, with the dev page's looser policy on HTML. */
+async function serveDev(options: PageProtocolOptions, devServer: string, url: URL) {
+  const response = await net.fetch(new URL(url.pathname + url.search, devServer).toString())
+  const type = response.headers.get("Content-Type") ?? ""
+
+  if (!type.includes("text/html")) return response
+
+  const headers = new Headers(response.headers)
+
+  headers.set("Content-Security-Policy", pageCsp({ apiOrigin: options.apiOrigin, dev: true }))
+
+  return new Response(response.body, { status: response.status, headers })
+}
+
+/**
+ * `/api/*` from the page, passed to Kriya with the session token and the client version. The
+ * token a sign-in returns (`set-auth-token`) is kept here and never reaches the page; cookies are
+ * neither sent nor kept. Sign-out forgets the token.
+ */
+async function proxyApi(options: PageProtocolOptions, request: Request, url: URL) {
+  const headers = new Headers()
+
+  // Only what Kriya needs; the page's own Host, cookies and fetch metadata stay behind.
+  for (const name of FORWARDED_HEADERS) {
+    const value = request.headers.get(name)
+
+    if (value) headers.set(name, value)
+  }
+
+  const hasBody = request.method !== "GET" && request.method !== "HEAD"
+
+  // The API session adds the session token, client version and Origin (`signApiRequests`).
+  const response = await apiSession().fetch(
+    new URL(url.pathname + url.search, options.apiOrigin).toString(),
+    {
+      method: request.method,
+      headers,
+      body: hasBody ? request.body : null,
+      credentials: "omit",
+      redirect: "manual",
+      // Streams the upload instead of buffering it.
+      ...(hasBody ? { duplex: "half" } : {}),
+    },
+  )
+
+  const issued = response.headers.get("set-auth-token")
+
+  if (issued) options.token.set(issued)
+
+  const signedOut = url.pathname === `${API_PATH}auth/sign-out` && response.ok
+
+  if (signedOut || response.status === 401) options.token.clear()
+
+  const out = new Headers(response.headers)
+
+  out.delete("set-auth-token")
+  out.delete("Set-Cookie")
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: out,
+  })
+}
+
+/**
+ * Serves `app://kriyabot`: the page (built files, or the dev server in development) and `/api`,
+ * proxied to Kriya. The page and its API calls share one origin, so there is no CORS and images
+ * of attachments load with the session.
+ */
+export function handlePageProtocol(options: PageProtocolOptions): void {
+  protocol.handle(PAGE_SCHEME, async (request) => {
+    const url = new URL(request.url)
+
+    if (url.host !== PAGE_HOST) return new Response("Not found", { status: 404 })
+
+    try {
+      if (url.pathname.startsWith(API_PATH)) return await proxyApi(options, request, url)
+
+      if (options.devServer) return await serveDev(options, options.devServer, url)
+
+      return await servePage(options, url)
+    } catch (cause) {
+      options.log.error(`${url.pathname}: ${errorMessage(cause, "request failed")}`)
+
+      return new Response(JSON.stringify({ error: "Kriya could not be reached. Try again." }), {
+        status: 502,
+        headers: { "Content-Type": "application/json" },
+      })
+    }
+  })
+}
+
+/**
+ * The session the API proxy fetches through: in memory, so nothing it sees is kept on disk, and
+ * apart from the page's, so its request hook touches only proxied calls.
+ */
+function apiSession(): Session {
+  return session.fromPartition("kriyabot-api")
+}
+
+/** Adds the session token, client version and (optionally) the page's Origin to a request. */
+function signRequests(
+  target: Session,
+  urls: string[],
+  options: PageProtocolOptions,
+  origin: boolean,
+) {
+  target.webRequest.onBeforeSendHeaders({ urls }, (details, callback) => {
+    const token = options.token.get()
+    const requestHeaders: Record<string, string> = {
+      ...details.requestHeaders,
+      "X-Kriyabot-Client": options.client,
+    }
+
+    if (token) requestHeaders["Authorization"] = `Bearer ${token}`
+
+    // Chromium sends no usable Origin from a custom scheme (and `fetch` may not set one), yet
+    // Better Auth checks it; every proxied request is the app's own page.
+    if (origin) requestHeaders["Origin"] = PAGE_ORIGIN
+
+    callback({ requestHeaders })
+  })
+}
+
+/**
+ * Signs what goes to Kriya: proxied API calls (through the API session), and the agents sockets'
+ * handshakes, which go straight from the page (WebSockets cannot pass through the protocol
+ * handler).
+ */
+export function signApiRequests(pageSession: Session, options: PageProtocolOptions): void {
+  const { protocol: scheme, host } = new URL(options.apiOrigin)
+  const socketScheme = scheme === "https:" ? "wss" : "ws"
+
+  signRequests(apiSession(), [`${options.apiOrigin}/api/*`], options, true)
+  signRequests(pageSession, [`${socketScheme}://${host}/agents/*`], options, false)
+}

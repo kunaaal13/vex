@@ -34,8 +34,36 @@ export const PairDesktopRunnerInput = z.object({
 
 export type PairDesktopRunnerInput = z.infer<typeof PairDesktopRunnerInput>
 
+/** The theme the page shows, so the window chrome and traffic lights follow it. */
+export const DesktopTheme = z.enum(["system", "light", "dark"])
+
+export type DesktopTheme = z.infer<typeof DesktopTheme>
+
+/** The dock (or launcher) badge: how many things need the user; 0 clears it. */
+export const DesktopBadgeInput = z.object({ count: z.number().int().min(0).max(9999) })
+
+export type DesktopBadgeInput = z.infer<typeof DesktopBadgeInput>
+
+/** A native notification the page asks the app to show; a click opens `path` in the window. */
+export const DesktopNotice = z.object({
+  title: z.string().max(300),
+  body: z.string().max(2000),
+  path: z.string().startsWith("/").max(2000),
+  /** A later notice with the same tag replaces this one. */
+  tag: z.string().max(300),
+})
+
+export type DesktopNotice = z.infer<typeof DesktopNotice>
+
+/** The argument the main process passes the preload with Kriya's API origin. */
+export const DESKTOP_API_ARG = "--kriyabot-api="
+
 /** IPC channel names between the preload script and the main process. */
 export const DESKTOP_CHANNELS = {
+  setTheme: "kriyabot:set-theme",
+  notify: "kriyabot:notify",
+  navigate: "kriyabot:navigate",
+  setBadge: "kriyabot:set-badge",
   runnerStatus: "kriyabot:runner-status",
   runnerPair: "kriyabot:runner-pair",
   runnerUnpair: "kriyabot:runner-unpair",
@@ -48,6 +76,17 @@ export interface DesktopBridge {
   readonly platform: string
   /** The app's own version. */
   readonly version: string
+  /**
+   * Kriya's API origin (`https://…`). HTTP goes through the page's own origin (`/api/…`, proxied
+   * by the app with the session); only the agents sockets connect here directly.
+   */
+  readonly apiOrigin: string
+  setTheme: (theme: DesktopTheme) => Promise<void>
+  setBadge: (input: DesktopBadgeInput) => Promise<void>
+  /** Shows a native notification; clicking it brings the window up on `path`. */
+  notify: (notice: DesktopNotice) => Promise<void>
+  /** Calls `listener` with a path the app wants shown (a clicked notification, a link); unsubscribes. */
+  onNavigate: (listener: (path: string) => void) => () => void
   readonly runner: {
     status: () => Promise<DesktopRunnerStatus>
     pair: (input: PairDesktopRunnerInput) => Promise<DesktopRunnerStatus>

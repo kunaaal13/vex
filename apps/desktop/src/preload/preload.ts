@@ -3,19 +3,40 @@
  * sandboxed and bundled to CommonJS; every call is checked again in the main process.
  */
 import {
+  DESKTOP_API_ARG,
   DESKTOP_CHANNELS,
   type DesktopBridge,
   type DesktopRunnerStatus,
-  type PairDesktopRunnerInput,
 } from "@kriyabot/protocol/desktop"
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron"
+
+/** Kriya's API origin, handed over by the main process as a command-line argument. */
+const apiOrigin =
+  process.argv.find((arg) => arg.startsWith(DESKTOP_API_ARG))?.slice(DESKTOP_API_ARG.length) ?? ""
 
 const bridge: DesktopBridge = {
   platform: process.platform,
   version: process.env.KRIYABOT_DESKTOP_VERSION ?? "",
+  apiOrigin,
+  setTheme: (theme) => ipcRenderer.invoke(DESKTOP_CHANNELS.setTheme, theme),
+  setBadge: (input) => ipcRenderer.invoke(DESKTOP_CHANNELS.setBadge, { count: input.count }),
+  notify: (notice) =>
+    ipcRenderer.invoke(DESKTOP_CHANNELS.notify, {
+      title: notice.title,
+      body: notice.body,
+      path: notice.path,
+      tag: notice.tag,
+    }),
+  onNavigate: (listener) => {
+    const forward = (_event: IpcRendererEvent, path: string) => listener(path)
+
+    ipcRenderer.on(DESKTOP_CHANNELS.navigate, forward)
+
+    return () => ipcRenderer.removeListener(DESKTOP_CHANNELS.navigate, forward)
+  },
   runner: {
     status: () => ipcRenderer.invoke(DESKTOP_CHANNELS.runnerStatus),
-    pair: (input: PairDesktopRunnerInput) =>
+    pair: (input) =>
       ipcRenderer.invoke(DESKTOP_CHANNELS.runnerPair, { pairToken: input.pairToken }),
     unpair: () => ipcRenderer.invoke(DESKTOP_CHANNELS.runnerUnpair),
     onStatus: (listener) => {
@@ -31,7 +52,7 @@ const bridge: DesktopBridge = {
 
 contextBridge.exposeInMainWorld("kriyabotDesktop", bridge)
 
-/** Marks <html> so the web app's CSS can make room for the macOS traffic lights. */
+/** Marks <html> so the page's CSS can make room for the macOS traffic lights. */
 function markDocument(): void {
   document.documentElement.dataset["desktop"] = process.platform
 }

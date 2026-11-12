@@ -7,9 +7,9 @@
   ],
   "type": "module",
   "scripts": {
-    "dev": "bun run --filter @kriyabot/web dev",
+    "dev": "bun run --filter @kriyabot/api dev",
     "build": "bun run --filter '*' build",
-    "deploy": "bun run --filter @kriyabot/web deploy",
+    "deploy": "bun run --filter @kriyabot/api deploy",
     "typecheck": "bun run --filter '*' typecheck",
     "lint": "oxlint --type-aware",
     "lint:fix": "oxlint --type-aware --fix",

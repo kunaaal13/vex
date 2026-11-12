@@ -1,0 +1,61 @@
+{
+  "name": "@kriyabot/api",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#/*": "./src/*"
+  },
+  "exports": {
+    "./types": "./server/api/types.ts"
+  },
+  "scripts": {
+    "dev": "vite dev --port 3000",
+    "build": "vite build",
+    "preview": "bun run build && vite preview",
+    "deploy": "bun run build && wrangler deploy",
+    "cf-typegen": "wrangler types",
+    "typecheck": "tsgo --noEmit",
+    "db:migrate:local": "wrangler d1 migrations apply kriyabot-core --local",
+    "db:migrate:remote": "wrangler d1 migrations apply kriyabot-core --remote",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.2.4",
+    "@hono/zod-validator": "^0.9.1",
+    "@kriyabot/attachments": "workspace:*",
+    "@kriyabot/auth": "workspace:*",
+    "@kriyabot/browser": "workspace:*",
+    "@kriyabot/chat": "workspace:*",
+    "@kriyabot/commitments": "workspace:*",
+    "@kriyabot/database": "workspace:*",
+    "@kriyabot/engines": "workspace:*",
+    "@kriyabot/karta": "workspace:*",
+    "@kriyabot/mcp": "workspace:*",
+    "@kriyabot/notify": "workspace:*",
+    "@kriyabot/protocol": "workspace:*",
+    "@kriyabot/rooms": "workspace:*",
+    "@kriyabot/routines": "workspace:*",
+    "@kriyabot/rules": "workspace:*",
+    "@kriyabot/shared": "workspace:*",
+    "@kriyabot/skills": "workspace:*",
+    "@kriyabot/templates": "workspace:*",
+    "@kriyabot/tools": "workspace:*",
+    "@kriyabot/triggers": "workspace:*",
+    "@kriyabot/vault": "workspace:*",
+    "@modelcontextprotocol/server": "2.4.0",
+    "agents": "^0.33.0",
+    "better-auth": "^1.7.18",
+    "hono": "^4.13.18",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@babel/core": "^8.1.0",
+    "@babel/plugin-proposal-decorators": "^8.0.2",
+    "@cloudflare/vite-plugin": "^1.26.0",
+    "@rolldown/plugin-babel": "^0.3.0",
+    "@types/bun": "^1.3.13",
+    "@types/node": "^26.6.6",
+    "vite": "^8.0.0",
+    "wrangler": "^4.158.0"
+  }
+}

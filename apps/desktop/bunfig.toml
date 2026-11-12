@@ -1,0 +1,3 @@
+[test]
+# DOM globals before any module loads: React DOM checks for a browser once, when it is first imported.
+preload = ["./src/renderer/tests/browser.ts"]

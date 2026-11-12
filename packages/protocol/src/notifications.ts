@@ -19,9 +19,9 @@ export const NotificationRecord = z.object({
   title: z.string(),
   kind: z.string(),
   at: z.int(),
-  /** What enqueueing decided: `queued`, `deferred`, `quiet`, `app-open`, `no-subscriptions`. */
+  /** What enqueueing decided: `queued`, `deferred`, `quiet` (older records: `app-open`, `no-subscriptions`). */
   decision: z.string(),
-  /** Per-browser outcomes. */
+  /** Delivery outcomes. */
   sent: z.int().nonnegative(),
   pending: z.int().nonnegative(),
   failed: z.int().nonnegative(),
@@ -29,3 +29,21 @@ export const NotificationRecord = z.object({
 })
 
 export type NotificationRecord = z.infer<typeof NotificationRecord>
+
+/**
+ * A notification for the user's apps, sent over the hub socket when a notice is due. The app
+ * shows it natively when its window is not in front; `url` is the page to open on a click.
+ */
+export const NotificationMessage = z.object({
+  type: z.literal("notification"),
+  eventId: z.string(),
+  /** `test` (Settings → Notifications) shows even with the window in front. */
+  kind: z.string(),
+  title: z.string(),
+  body: z.string(),
+  url: z.string().startsWith("/"),
+  /** A later notification with the same tag replaces the earlier one (a reminder for a card). */
+  tag: z.string(),
+})
+
+export type NotificationMessage = z.infer<typeof NotificationMessage>

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import { hostname } from "node:os"
 
 import type { DesktopRunnerStatus } from "@kriyabot/protocol/desktop"
@@ -26,9 +27,22 @@ export interface RunnerHostOptions {
   onPaired?: () => void
 }
 
-/** This computer's name in Settings → Runners: the host name without `.local`. */
+/**
+ * This computer's name in Settings → Runners: macOS's Computer Name ("Sam's MacBook Pro"), else
+ * the host name without its domain.
+ */
 function computerName(): string {
-  return hostname().replace(/\.local$/, "") || "This computer"
+  if (process.platform === "darwin") {
+    try {
+      const name = execFileSync("scutil", ["--get", "ComputerName"], { encoding: "utf8" }).trim()
+
+      if (name) return name
+    } catch {
+      // No Computer Name set: fall back to the host name.
+    }
+  }
+
+  return hostname().split(".")[0] || "This computer"
 }
 
 /**

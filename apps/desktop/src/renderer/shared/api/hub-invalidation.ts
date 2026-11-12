@@ -1,0 +1,132 @@
+import type { HubResource } from "./hub-keys"
+
+/** UserHub RPC methods the browser calls over the account socket. */
+export type HubMethod =
+  | "createBot"
+  | "updateBot"
+  | "deleteBot"
+  | "draftRole"
+  | "createRoom"
+  | "updateRoom"
+  | "deleteRoom"
+  | "changeCommitment"
+  | "setCommitmentChecks"
+  | "snoozeCommitment"
+  | "editCommitment"
+  | "checkCommitmentNow"
+  | "updateInboxThread"
+  | "restoreInboxThread"
+  | "setApiKey"
+  | "removeApiKey"
+  | "connectMcpServer"
+  | "disconnectMcpServer"
+  | "setBotServers"
+  | "setBotTool"
+  | "checkSandbox"
+  | "setUserMemory"
+  | "userMemoryHistory"
+  | "restoreUserMemory"
+  | "setPersonLimit"
+  | "saveSkill"
+  | "previewSkills"
+  | "installSkills"
+  | "deleteSkill"
+  | "setSkillGlobal"
+  | "setBotSkills"
+  | "testPush"
+  | "createRunnerPairing"
+  | "deleteRunner"
+  | "startEngineLogin"
+  | "engineLoginStatus"
+  | "submitEngineLogin"
+  | "installTemplate"
+  | "publishTemplate"
+  | "unpublishTemplate"
+  | "setBrowserSiteBots"
+  | "forgetBrowserSite"
+  | "actOnDeskCard"
+  | "updateDeskCard"
+  | "setNotificationSettings"
+
+const ENGINE_ACCESS = ["apiKeys", "models", "modelFacts"] as const
+
+/**
+ * Resources each successful hub command makes stale. Exhaustive, so a new command must state
+ * its effect; `[]` means it changes nothing cached. Engine logins list their effect for the
+ * `done` state only (see `hub.tsx`).
+ */
+export const hubInvalidations = {
+  createBot: ["bots"],
+  updateBot: ["bots"],
+  deleteBot: ["bots", "rooms", "inbox", "commitments", "browserSites", "desk"],
+  draftRole: [],
+  createRoom: ["rooms"],
+  updateRoom: ["rooms"],
+  deleteRoom: ["rooms"],
+  changeCommitment: ["commitments", "commitmentHistory"],
+  setCommitmentChecks: ["commitments", "commitmentHistory"],
+  snoozeCommitment: ["commitments", "commitmentHistory"],
+  editCommitment: ["commitments", "commitmentHistory"],
+  checkCommitmentNow: ["commitmentChecks"],
+  updateInboxThread: ["inbox"],
+  restoreInboxThread: ["inbox"],
+  setApiKey: ENGINE_ACCESS,
+  removeApiKey: ENGINE_ACCESS,
+  connectMcpServer: ["mcpServers", "templates"],
+  disconnectMcpServer: ["mcpServers", "bots", "templates"],
+  setBotServers: ["bots"],
+  setBotTool: ["bots"],
+  checkSandbox: [],
+  setUserMemory: ["userMemory"],
+  userMemoryHistory: [],
+  restoreUserMemory: ["userMemory"],
+  setPersonLimit: ["people"],
+  saveSkill: ["skills"],
+  previewSkills: [],
+  installSkills: ["skills", "bots"],
+  deleteSkill: ["skills", "bots"],
+  setSkillGlobal: ["skills"],
+  setBotSkills: ["bots"],
+  testPush: ["notificationHistory"],
+  createRunnerPairing: [],
+  deleteRunner: ["runners", "bots", "models"],
+  startEngineLogin: [],
+  engineLoginStatus: ENGINE_ACCESS,
+  submitEngineLogin: ENGINE_ACCESS,
+  installTemplate: ["bots", "skills"],
+  publishTemplate: ["templates", "publishedTemplate"],
+  unpublishTemplate: ["templates", "publishedTemplate"],
+  setBrowserSiteBots: ["browserSites"],
+  forgetBrowserSite: ["browserSites"],
+  actOnDeskCard: ["desk"],
+  updateDeskCard: ["desk"],
+  setNotificationSettings: ["notificationSettings", "notificationHistory"],
+} as const satisfies Record<HubMethod, readonly HubResource[]>
+
+/**
+ * Whether a socket reconnect re-reads the resource. Account activity can change the `true` ones
+ * while the socket is down; the `false` ones are catalogs left to their own `staleTime`.
+ */
+export const hubResyncOnReconnect = {
+  bots: true,
+  apiKeys: true,
+  mcpServers: true,
+  mcpDirectory: false,
+  rooms: true,
+  inbox: true,
+  commitments: true,
+  commitmentHistory: true,
+  commitmentChecks: true,
+  skills: true,
+  runners: true,
+  templates: true,
+  publishedTemplate: true,
+  userMemory: true,
+  people: true,
+  models: false,
+  modelFacts: false,
+  browserSites: true,
+  desk: true,
+  notificationSettings: true,
+  notificationHistory: true,
+} as const satisfies Record<HubResource, boolean>
