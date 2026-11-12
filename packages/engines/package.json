@@ -25,7 +25,8 @@
     "./cli-login": "./src/cli-login.ts",
     "./chat-titles": "./src/chat-titles.ts",
     "./title-gen": "./src/title-gen.ts",
-    "./turn-budget": "./src/turn-budget.ts"
+    "./turn-budget": "./src/turn-budget.ts",
+    "./cli-scope": "./src/cli-scope.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit",

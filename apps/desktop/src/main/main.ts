@@ -8,7 +8,7 @@ import { join } from "node:path"
 
 import { DESKTOP_CHANNELS } from "@kriyabot/protocol/desktop"
 import type { AdapterLauncher } from "@kriyabot/runner/adapter"
-import { findAdapterScript } from "@kriyabot/runner/adapter"
+import { findAdapterScript, findCodexBinary } from "@kriyabot/runner/adapter"
 import { app, type BrowserWindow, dialog, session } from "electron"
 
 import { createAppLog } from "./app-log"
@@ -45,16 +45,32 @@ const appUrl = resolveAppUrl({
 })
 
 /**
+ * Runs in the adapter process before the adapter: drops `ELECTRON_RUN_AS_NODE` (needed only to
+ * start it), so the CLI and the commands it runs see a plain environment, then loads the adapter.
+ */
+const ADAPTER_BOOT = `const script = process.argv[1]; delete process.env.ELECTRON_RUN_AS_NODE; const { pathToFileURL } = await import("node:url"); await import(pathToFileURL(script).href)`
+
+/**
  * Starts each adapter's script with this app's own binary acting as Node, so no Node install is
- * needed. Packaged, the adapters live in `Resources/runtime`; in development, beside this app.
+ * needed. Codex gets its native binary as `CODEX_PATH`, so it never needs Node either. Packaged,
+ * the adapters live in `Resources/runtime`; in development, beside this app.
  */
 const launchAdapter: AdapterLauncher = (engine) => {
   const from = app.isPackaged ? join(process.resourcesPath, "runtime") : app.getAppPath()
   const script = findAdapterScript(engine, from)
 
-  return script
-    ? { command: process.execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: "1" } }
-    : null
+  if (!script) return null
+
+  const codex = engine === "codex" ? findCodexBinary(script) : null
+
+  // Without its binary, codex-acp would start this app's binary for Codex: report it missing.
+  if (engine === "codex" && !codex) return null
+
+  return {
+    command: process.execPath,
+    args: ["--input-type=module", "-e", ADAPTER_BOOT, script],
+    env: { ELECTRON_RUN_AS_NODE: "1", ...(codex ? { CODEX_PATH: codex } : {}) },
+  }
 }
 
 let mainWindow: BrowserWindow | null = null

@@ -1,5 +1,6 @@
 import type { AcpBridge, AcpModel, AcpTurnResult } from "@kriyabot/engines/acp-client"
 import type { PermissionAsk } from "@kriyabot/engines/acp-events"
+import { cliScope } from "@kriyabot/engines/cli-scope"
 import {
   FromRunner,
   RUNNER_PING,
@@ -287,7 +288,19 @@ export class RunnerHub extends DurableObject<Env> {
 
         if (!turn) break
 
-        const ask: PermissionAsk = message.ask
+        // Runners before `scope` existed: the hub narrows the ask itself (paths stay as given).
+        const ask: PermissionAsk = {
+          ...message.ask,
+          scope:
+            message.ask.scope ??
+            cliScope({
+              kind: message.ask.kind,
+              title: message.ask.title,
+              rawInput: message.ask.input,
+              location: null,
+              cwd: "",
+            }),
+        }
 
         void Promise.resolve(turn.bridge.permission(ask))
           .catch(() => false)

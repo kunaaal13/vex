@@ -9,7 +9,10 @@ import type {
 } from "@agentclientprotocol/sdk"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import type { ToolEffect } from "@kriyabot/protocol/tool-catalog"
-import { isUndefined } from "@kriyabot/shared/guards"
+import { errorMessage } from "@kriyabot/shared/errors"
+import { hasKey, isUndefined } from "@kriyabot/shared/guards"
+
+import { cliScope } from "./cli-scope"
 
 /** Pure translation between ACP and Kriyabot. No I/O. */
 
@@ -156,14 +159,26 @@ export interface PermissionAsk {
   title: string
   kind: ToolKind
   input: unknown
+  /**
+   * Exactly what is asked for (`cliScope`: the command, the file, else the title), so "Always
+   * allow" saves a rule for that and nothing wider.
+   */
+  scope: string
 }
 
-export function permissionAsk(request: RequestPermissionRequest): PermissionAsk {
+/** The ask as our approval flow sees it; `cwd` makes file scopes relative to the bot's folder. */
+export function permissionAsk(request: RequestPermissionRequest, cwd: string): PermissionAsk {
+  const title = request.toolCall.title ?? "a tool"
+  const kind = request.toolCall.kind ?? "other"
+  const input = request.toolCall.rawInput ?? {}
+  const location = request.toolCall.locations?.[0]?.path ?? null
+
   return {
     callId: request.toolCall.toolCallId,
-    title: request.toolCall.title ?? "a tool",
-    kind: request.toolCall.kind ?? "other",
-    input: request.toolCall.rawInput ?? {},
+    title,
+    kind,
+    input,
+    scope: cliScope({ kind, title, rawInput: input, location, cwd }),
   }
 }
 
@@ -195,6 +210,23 @@ export function permissionResponse(
   return option
     ? { outcome: { outcome: "selected", optionId: option.optionId } }
     : { outcome: { outcome: "cancelled" } }
+}
+
+/** JSON-RPC "resource not found": ACP's answer for an unknown session. */
+const RESOURCE_NOT_FOUND = -32002
+
+const SESSION_GONE =
+  /session[^.]*(not found|does not exist|unknown|expired)|no such (session|thread)|no rollout found|thread[^.]*not found/i
+
+/**
+ * Whether reopening a session failed because the CLI no longer has it (a new container, a
+ * cleared history): only then is a new session with a replayed transcript the right move. A
+ * timeout, a crash or a sign-in problem fails the turn instead.
+ */
+export function isSessionGone(cause: unknown): boolean {
+  if (hasKey(cause, "code") && cause.code === RESOURCE_NOT_FOUND) return true
+
+  return SESSION_GONE.test(errorMessage(cause, ""))
 }
 
 const AUTH_FAILURE =

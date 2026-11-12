@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { Readable, Writable } from "node:stream"
 import { setTimeout as sleep } from "node:timers/promises"
@@ -8,6 +8,7 @@ import type { RunnerEngine } from "@kriyabot/protocol/runner"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { isObject, isString } from "@kriyabot/shared/guards"
 
+import { childEnvironment } from "./child-env"
 import type { RunnerLog } from "./log"
 
 /** The ACP adapter package each engine runs. */
@@ -68,6 +69,45 @@ export function findAdapterScript(engine: RunnerEngine, from: string): string | 
   return null
 }
 
+/** Codex's platform package for this computer (`@openai/codex-<os>-<cpu>`) and its target triple. */
+const CODEX_TARGETS: Record<string, { pkg: string; triple: string }> = {
+  "darwin-arm64": { pkg: "@openai/codex-darwin-arm64", triple: "aarch64-apple-darwin" },
+  "darwin-x64": { pkg: "@openai/codex-darwin-x64", triple: "x86_64-apple-darwin" },
+  "linux-arm64": { pkg: "@openai/codex-linux-arm64", triple: "aarch64-unknown-linux-musl" },
+  "linux-x64": { pkg: "@openai/codex-linux-x64", triple: "x86_64-unknown-linux-musl" },
+}
+
+/**
+ * The native `codex` binary that codex-acp's own `@openai/codex` would run, found from the
+ * adapter script's real location (flat installs, and Bun's store where the platform package sits
+ * beside `@openai/codex`), or null. Given to codex-acp as `CODEX_PATH`, Codex then needs no Node.
+ */
+export function findCodexBinary(adapterScript: string): string | null {
+  const target = CODEX_TARGETS[`${process.platform}-${process.arch}`]
+
+  if (!target) return null
+
+  const name = target.pkg.split("/")[1] ?? ""
+  const inPackage = (root: string) => join(root, "vendor", target.triple, "bin", "codex")
+
+  for (let dir = dirname(realpathSync(adapterScript)); dir !== dirname(dir); dir = dirname(dir)) {
+    const modules = join(dir, "node_modules", "@openai")
+    const flat = inPackage(join(modules, name))
+
+    if (existsSync(flat)) return flat
+
+    const codex = join(modules, "codex")
+
+    if (!existsSync(codex)) continue
+
+    const beside = inPackage(join(dirname(realpathSync(codex)), name))
+
+    if (existsSync(beside)) return beside
+  }
+
+  return null
+}
+
 /** Sends `signal` to every process in group `pgid`; false once the group is gone. */
 function signalGroup(pgid: number, signal: NodeJS.Signals, log: RunnerLog): boolean {
   try {
@@ -98,7 +138,7 @@ export function spawnAdapter(
 
   const child = spawn(launch.command, launch.args, {
     cwd,
-    env: { ...process.env, ...launch.env, ...env },
+    env: childEnvironment(process.env, { ...launch.env, ...env }),
     detached: true,
     stdio: ["pipe", "pipe", "pipe"],
   })

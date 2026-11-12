@@ -83,6 +83,8 @@ const PermissionAsk = z.object({
   title: z.string(),
   kind: RunnerToolKind,
   input: z.unknown(),
+  /** Exactly what is asked for (the command or file); absent from runners before it existed. */
+  scope: z.string().max(200).optional(),
 })
 
 /**

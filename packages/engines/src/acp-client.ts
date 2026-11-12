@@ -5,10 +5,57 @@ import { z } from "zod"
 
 import {
   eventsFromUpdate,
+  isSessionGone,
   type PermissionAsk,
   permissionAsk,
   permissionResponse,
 } from "./acp-events"
+
+/** How long reopening a chat's session (`session/load` or `session/resume`) may take. */
+export const SESSION_OPEN_TIMEOUT_MS = 90_000
+
+/**
+ * After Stop, how long the CLI gets to end its turn on `session/cancel` before the turn fails
+ * and the caller ends the process.
+ */
+export const CANCEL_GRACE_MS = 15_000
+
+/** Rejects with `message` once `ms` pass. */
+function timeout(ms: number, message: string): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    setTimeout(() => reject(new Error(message)), ms)
+  })
+}
+
+/** `work`, or a rejection with `message` if it takes longer than `ms`; the timer is cleared. */
+async function within<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms)
+  })
+
+  try {
+    return await Promise.race([work, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Resolves once `signal` aborts (never, without one). */
+function aborted(signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve) => {
+    if (!signal) return
+
+    if (signal.aborted) {
+      resolve()
+
+      return
+    }
+
+    signal.addEventListener("abort", () => resolve(), { once: true })
+  })
+}
 
 /** Where a CLI turn reports to. The BotAgent implements it (over DO RPC). */
 export interface AcpBridge {
@@ -69,7 +116,15 @@ export async function runAcpTurn(
         return permissionResponse(params.options, true)
       }
 
-      return permissionResponse(params.options, await bridge.permission(permissionAsk(params)))
+      // Stop answers a waiting ask with `cancelled`, as ACP asks of a client cancelling a turn.
+      const answer = await Promise.race([
+        bridge.permission(permissionAsk(params, turn.cwd)),
+        aborted(signal).then(() => null),
+      ])
+
+      if (answer === null) return { outcome: { outcome: "cancelled" as const } }
+
+      return permissionResponse(params.options, answer)
     })
 
   return app.connectWith(ndJsonStream(io.stdin, io.stdout), async (context) => {
@@ -89,18 +144,38 @@ export async function runAcpTurn(
     let sessionId: string | null = null
     let opened: unknown = null
 
-    if (turn.resumeCursor && init.agentCapabilities?.loadSession) {
+    // Reopen the chat's session: `load` when offered (it takes the persona again), else
+    // `resume`. Only a session the CLI no longer has falls back to a new one with the transcript;
+    // a timeout or any other failure fails the turn, so a blip never costs the chat's context.
+    const canLoad = Boolean(init.agentCapabilities?.loadSession)
+    const canResume = Boolean(init.agentCapabilities?.sessionCapabilities?.resume)
+
+    if (turn.resumeCursor && (canLoad || canResume)) {
       replaying = true
 
       try {
-        opened = await context.request("session/load", {
-          sessionId: turn.resumeCursor,
-          cwd: turn.cwd,
-          mcpServers: turn.mcpServers,
-          ...(systemPrompt ? { systemPrompt } : {}),
-        })
+        const reopening = canLoad
+          ? context.request("session/load", {
+              sessionId: turn.resumeCursor,
+              cwd: turn.cwd,
+              mcpServers: turn.mcpServers,
+              ...(systemPrompt ? { systemPrompt } : {}),
+            })
+          : context.request("session/resume", {
+              sessionId: turn.resumeCursor,
+              cwd: turn.cwd,
+              mcpServers: turn.mcpServers,
+            })
+
+        opened = await within(
+          reopening,
+          SESSION_OPEN_TIMEOUT_MS,
+          "The CLI took too long to reopen this chat. Try again.",
+        )
         sessionId = turn.resumeCursor
-      } catch {
+      } catch (cause) {
+        if (!isSessionGone(cause)) throw cause
+
         sessionId = null
       } finally {
         replaying = false
@@ -178,10 +253,18 @@ export async function runAcpTurn(
 
     if (signal?.aborted) cancel()
 
-    const response = await context.request("session/prompt", {
+    const prompting = context.request("session/prompt", {
       sessionId,
       prompt: [{ type: "text", text }],
     })
+
+    // After Stop the CLI gets a grace period to end its turn; then the turn fails and the caller
+    // ends the process (and everything the CLI started).
+    const giveUp = aborted(signal).then(async () =>
+      timeout(CANCEL_GRACE_MS, "The CLI did not stop in time, so it was ended."),
+    )
+
+    const response = await Promise.race([prompting, giveUp])
 
     return {
       resumeCursor: sessionId,

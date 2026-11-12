@@ -1,0 +1,38 @@
+/**
+ * Variables the runner never passes to a CLI. Runtime switches of the app around it (Node,
+ * Bun, Electron, Kriyabot's own) would change how the CLI and every command it runs behave; vendor
+ * API keys and base URLs would quietly move a subscription CLI onto API billing or another
+ * endpoint.
+ */
+const DROPPED = [
+  /^NODE_OPTIONS$/,
+  /^NODE_PATH$/,
+  /^BUN_OPTIONS$/,
+  /^ELECTRON_/,
+  /^KRIYABOT_/,
+  /^ANTHROPIC_API_KEY$/,
+  /^ANTHROPIC_AUTH_TOKEN$/,
+  /^ANTHROPIC_BASE_URL$/,
+  /^OPENAI_API_KEY$/,
+  /^OPENAI_BASE_URL$/,
+  /^CODEX_API_KEY$/,
+]
+
+/**
+ * The environment a CLI adapter starts with: the computer's own (PATH, HOME, locale, SSH agent)
+ * without {@link DROPPED}, then `extra` on top (what the launcher and the turn need). Pure.
+ */
+export function childEnvironment(
+  parent: Readonly<Record<string, string | undefined>>,
+  extra: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const env: Record<string, string> = {}
+
+  for (const [name, value] of Object.entries(parent)) {
+    const dropped = DROPPED.some((pattern) => pattern.test(name))
+
+    if (!dropped && value !== undefined) env[name] = value
+  }
+
+  return { ...env, ...extra }
+}

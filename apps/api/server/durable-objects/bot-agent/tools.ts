@@ -14,6 +14,7 @@ import {
   commitmentToolCommand,
 } from "@kriyabot/commitments/tools"
 import { EFFECT_OF_KIND, isGatewayToolCall, type PermissionAsk } from "@kriyabot/engines/acp-events"
+import { cliActionClass } from "@kriyabot/engines/cli-scope"
 import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import { runKartaTool } from "@kriyabot/karta/run"
 import { isKartaTool } from "@kriyabot/karta/tools"
@@ -473,7 +474,8 @@ export async function cliPermission(
     description: ask.title,
     inputSchema: {},
     effect: EFFECT_OF_KIND[ask.kind],
-    actionClass: `cli:${ask.kind}`,
+    // Exactly this command or file, so "Always allow" never covers every later command.
+    actionClass: cliActionClass(ask.kind, ask.scope),
     origin: { kind: "builtin" },
   }
 

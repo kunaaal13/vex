@@ -11,7 +11,8 @@
     "./adapter": "./src/adapter.ts",
     "./connection": "./src/connection.ts",
     "./workspace": "./src/workspace.ts",
-    "./runner": "./src/runner.ts"
+    "./runner": "./src/runner.ts",
+    "./child-env": "./src/child-env.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit",

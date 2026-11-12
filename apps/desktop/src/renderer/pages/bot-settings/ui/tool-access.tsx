@@ -25,6 +25,7 @@ import {
 import { Switch } from "@/shared/ui/switch"
 
 import { BUILTIN_GROUPS } from "../model/builtin-groups"
+import { CliRules } from "./cli-rules"
 
 /** How a kind of tool call is gated, in the words the picker shows. */
 const RULE_OPTIONS: { value: RuleMode | "default"; label: string; detail: string }[] = [
@@ -342,6 +343,12 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
           </SettingsCard>
         )}
       </SettingsSection>
+
+      <CliRules
+        rules={rules}
+        removing={ruleChange.isPending}
+        onRemove={(actionClass) => ruleChange.mutate({ actionClass, mode: null })}
+      />
     </>
   )
 }

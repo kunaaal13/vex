@@ -29,7 +29,7 @@ Pair from the app: Settings → Runners → **Use this computer**. Pairing turns
 
 - The app talks to `--url`, `KRIYABOT_URL`, or the URL baked in by `build.ts`, in that order. The page always runs at `app://kriyabot`; only its sockets reach Kriya's host directly.
 - Logs: `~/Library/Logs/Kriyabot/main.log` (macOS), with the runner's and the adapters' output.
-- Packaged, the adapters and their CLI binaries live in `Resources/runtime/node_modules`, outside the asar. The `runAsNode` fuse stays on for them; the other risky fuses are off. Without a Developer ID the app is signed ad hoc.
+- Packaged, the adapters and their CLI binaries live in `Resources/runtime/node_modules`, outside the asar. The `runAsNode` fuse stays on for them (a boot line drops `ELECTRON_RUN_AS_NODE` before the adapter loads, and Codex runs its native binary via `CODEX_PATH`); the other risky fuses are off. Without a Developer ID the app is signed ad hoc.
 - Releases: push a tag `desktop-v<version>`; `.github/workflows/desktop-release.yml` builds macOS (arm64, x64) and Linux and uploads them to a draft GitHub release. Secrets: `KRIYABOT_URL`, and for a signed, notarized Mac build `MAC_CERTIFICATE_P12_BASE64`, `MAC_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`.
 - Auto-update reads GitHub Releases of `kunaaal13/kriyabot`. A private repo needs a token in the app, so releases must be public, or the feed moved.
 - Renderer tests run with Happy DOM preloaded (`bunfig.toml`).
