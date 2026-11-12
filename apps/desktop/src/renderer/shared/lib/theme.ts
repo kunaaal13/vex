@@ -43,3 +43,31 @@ export function saveTheme(theme: Theme): void {
     // Storage blocked (private window): the choice lasts this visit only.
   }
 }
+
+/** The theme every part of the page shares; read from storage on first use. */
+let current: Theme | null = null
+
+const listeners = new Set<() => void>()
+
+/** The shared theme. */
+export function currentTheme(): Theme {
+  current ??= readTheme()
+
+  return current
+}
+
+/** Calls `listener` whenever the shared theme changes; returns the unsubscribe. */
+export function subscribeTheme(listener: () => void): () => void {
+  listeners.add(listener)
+
+  return () => listeners.delete(listener)
+}
+
+/** Sets, applies and saves the shared theme, and tells every subscriber. */
+export function chooseTheme(theme: Theme): void {
+  current = theme
+  saveTheme(theme)
+  applyTheme(theme)
+
+  for (const listener of listeners) listener()
+}
