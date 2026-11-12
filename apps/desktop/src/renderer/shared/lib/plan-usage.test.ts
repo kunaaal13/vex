@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { resetsIn, usageTone } from "./plan-usage"
+import { mergePlanReadings, resetsIn, usageTone } from "./plan-usage"
 
 test("usageTone bands the percent left", () => {
   expect(usageTone(80)).toBe("healthy")
@@ -17,4 +17,24 @@ test("resetsIn says when a window resets", () => {
   expect(resetsIn(130 * 60_000, now)).toBe("in 2h 10m")
   expect(resetsIn((4 * 1440 + 180) * 60_000, now)).toBe("in 4d 3h")
   expect(resetsIn(-5, now)).toBe("now")
+})
+
+test("mergePlanReadings prefers a reading with numbers, this computer's on a tie", () => {
+  const ok = { status: "ok" as const, plan: "max", windows: [] }
+  const merged = mergePlanReadings(
+    [
+      { engineId: "claude-code", ...ok },
+      { engineId: "codex", status: "signed-out", plan: null, windows: [] },
+    ],
+    [
+      { engineId: "claude-code", ...ok, plan: "pro" },
+      { engineId: "codex", status: "stale", plan: null, windows: [] },
+    ],
+  )
+
+  expect(merged.map((entry) => [entry.engineId, entry.status, entry.source, entry.plan])).toEqual([
+    ["claude-code", "ok", "computer", "max"],
+    ["codex", "stale", "cloud", null],
+  ])
+  expect(mergePlanReadings([], [])[0]).toMatchObject({ status: "signed-out", source: null })
 })

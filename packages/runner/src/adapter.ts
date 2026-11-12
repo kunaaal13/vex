@@ -78,9 +78,36 @@ const CODEX_TARGETS: Record<string, { pkg: string; triple: string }> = {
 }
 
 /**
- * The native `codex` binary that codex-acp's own `@openai/codex` would run, found from the
- * adapter script's real location (flat installs, and Bun's store where the platform package sits
- * beside `@openai/codex`), or null. Given to codex-acp as `CODEX_PATH`, Codex then needs no Node.
+ * A file inside a platform package that sits beside `anchor` (flat installs, or Bun's store where
+ * it is linked next to the real `anchor`), searched up from the adapter script's real location.
+ */
+function findBeside(
+  adapterScript: string,
+  anchor: readonly [scope: string, name: string],
+  platformPackage: string,
+  file: string,
+): string | null {
+  for (let dir = dirname(realpathSync(adapterScript)); dir !== dirname(dir); dir = dirname(dir)) {
+    const scope = join(dir, "node_modules", anchor[0])
+    const flat = join(scope, platformPackage, file)
+
+    if (existsSync(flat)) return flat
+
+    const anchored = join(scope, anchor[1])
+
+    if (!existsSync(anchored)) continue
+
+    const beside = join(dirname(realpathSync(anchored)), platformPackage, file)
+
+    if (existsSync(beside)) return beside
+  }
+
+  return null
+}
+
+/**
+ * The native `codex` binary that codex-acp's own `@openai/codex` would run, or null. Given to
+ * codex-acp as `CODEX_PATH`, Codex then needs no Node.
  */
 export function findCodexBinary(adapterScript: string): string | null {
   const target = CODEX_TARGETS[`${process.platform}-${process.arch}`]
@@ -88,24 +115,20 @@ export function findCodexBinary(adapterScript: string): string | null {
   if (!target) return null
 
   const name = target.pkg.split("/")[1] ?? ""
-  const inPackage = (root: string) => join(root, "vendor", target.triple, "bin", "codex")
 
-  for (let dir = dirname(realpathSync(adapterScript)); dir !== dirname(dir); dir = dirname(dir)) {
-    const modules = join(dir, "node_modules", "@openai")
-    const flat = inPackage(join(modules, name))
+  return findBeside(
+    adapterScript,
+    ["@openai", "codex"],
+    name,
+    join("vendor", target.triple, "bin", "codex"),
+  )
+}
 
-    if (existsSync(flat)) return flat
+/** The Claude Code binary claude-agent-acp ships (the Agent SDK's platform package), or null. */
+export function findClaudeBinary(adapterScript: string): string | null {
+  const platform = `claude-agent-sdk-${process.platform}-${process.arch}`
 
-    const codex = join(modules, "codex")
-
-    if (!existsSync(codex)) continue
-
-    const beside = inPackage(join(dirname(realpathSync(codex)), name))
-
-    if (existsSync(beside)) return beside
-  }
-
-  return null
+  return findBeside(adapterScript, ["@anthropic-ai", "claude-agent-sdk"], platform, "claude")
 }
 
 /** Sends `signal` to every process in group `pgid`; false once the group is gone. */

@@ -19,6 +19,7 @@ const bridge: DesktopBridge = {
   version: process.env.KRIYABOT_DESKTOP_VERSION ?? "",
   apiOrigin,
   setTheme: (theme) => ipcRenderer.invoke(DESKTOP_CHANNELS.setTheme, theme),
+  planUsage: () => ipcRenderer.invoke(DESKTOP_CHANNELS.planUsage),
   setBadge: (input) => ipcRenderer.invoke(DESKTOP_CHANNELS.setBadge, { count: input.count }),
   notify: (notice) =>
     ipcRenderer.invoke(DESKTOP_CHANNELS.notify, {

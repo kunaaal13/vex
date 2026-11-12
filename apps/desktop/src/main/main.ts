@@ -8,7 +8,7 @@ import { join } from "node:path"
 
 import { DESKTOP_CHANNELS } from "@kriyabot/protocol/desktop"
 import type { AdapterLauncher } from "@kriyabot/runner/adapter"
-import { findAdapterScript, findCodexBinary } from "@kriyabot/runner/adapter"
+import { findAdapterScript, findClaudeBinary, findCodexBinary } from "@kriyabot/runner/adapter"
 import { app, type BrowserWindow, dialog, session } from "electron"
 
 import { createAppLog } from "./app-log"
@@ -16,6 +16,7 @@ import { setAppMenu } from "./app-menu"
 import { handlePageProtocol, registerPageScheme, signApiRequests } from "./app-protocol"
 import { registerIpc } from "./ipc"
 import { showNotice } from "./notifications"
+import { LocalPlanUsage } from "./plan-usage-local"
 import { RunnerHost } from "./runner-host"
 import { SessionToken } from "./session-token"
 import { loadShellEnvironment } from "./shell-env"
@@ -72,6 +73,14 @@ const launchAdapter: AdapterLauncher = (engine) => {
     env: { ELECTRON_RUN_AS_NODE: "1", ...(codex ? { CODEX_PATH: codex } : {}) },
   }
 }
+
+/** Plan usage from this computer's logins, renewing Claude's with the CLI that ships with the app. */
+const localPlanUsage = new LocalPlanUsage(() => {
+  const from = app.isPackaged ? join(process.resourcesPath, "runtime") : app.getAppPath()
+  const script = findAdapterScript("claude-code", from)
+
+  return script ? findClaudeBinary(script) : null
+})
 
 let mainWindow: BrowserWindow | null = null
 let quitPhase: "running" | "stopping" | "done" = "running"
@@ -251,6 +260,7 @@ async function start(): Promise<void> {
     runner,
     window: () => mainWindow,
     notify: (notice) => showNotice(notice, openPage),
+    planUsage: () => localPlanUsage.read(),
   })
   setAppMenu({ openSettings: () => openPage("/settings"), openRunners: openRunnerSettings })
 

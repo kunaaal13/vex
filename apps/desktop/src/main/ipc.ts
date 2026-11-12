@@ -5,6 +5,7 @@ import {
   DesktopTheme,
   PairDesktopRunnerInput,
 } from "@kriyabot/protocol/desktop"
+import type { PlanUsage } from "@kriyabot/protocol/plan-usage"
 import { app, type BrowserWindow, ipcMain, type IpcMainInvokeEvent, nativeTheme } from "electron"
 
 import type { RunnerHost } from "./runner-host"
@@ -32,6 +33,8 @@ export function registerIpc(options: {
   window: () => BrowserWindow | null
   /** Shows a native notification that opens `path` when clicked. */
   notify: (notice: DesktopNotice) => void
+  /** Plan usage from this computer's own CLI logins. */
+  planUsage: () => Promise<PlanUsage[]>
 }): void {
   const { runner, window } = options
 
@@ -50,6 +53,7 @@ export function registerIpc(options: {
   handle(DESKTOP_CHANNELS.setBadge, (input) => {
     app.setBadgeCount(DesktopBadgeInput.parse(input).count)
   })
+  handle(DESKTOP_CHANNELS.planUsage, () => options.planUsage())
   handle(DESKTOP_CHANNELS.notify, (input) => options.notify(DesktopNotice.parse(input)))
   handle(DESKTOP_CHANNELS.runnerStatus, () => runner.status())
   handle(DESKTOP_CHANNELS.runnerPair, (input) =>

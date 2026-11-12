@@ -111,6 +111,19 @@ export function parseClaudeUsage(body: unknown, now: number): PlanWindow[] {
   return windows
 }
 
+/** A window's name from its length: `5h`, `Weekly`, else whole hours or days; null if unknown. */
+function windowLabel(seconds: number | null): string | null {
+  if (seconds === null || seconds <= 0) return null
+
+  const hours = Math.round(seconds / 3600)
+
+  if (hours === 5) return "5h"
+
+  if (hours === 168) return "Weekly"
+
+  return hours % 24 === 0 ? `${hours / 24}d` : `${hours}h`
+}
+
 /**
  * `GET chatgpt.com/backend-api/wham/usage` → windows: the 5-hour (primary) and weekly
  * (secondary) limits, and the plan.
@@ -122,7 +135,7 @@ export function parseCodexUsage(
   const limits = field(body, "rate_limit")
   const windows: PlanWindow[] = []
 
-  for (const [label, key] of [
+  for (const [fallback, key] of [
     ["5h", "primary_window"],
     ["Weekly", "secondary_window"],
   ] as const) {
@@ -131,8 +144,9 @@ export function parseCodexUsage(
 
     if (usedPercent === null) continue
 
+    // Named by its length, not its slot: some plans' primary window is the week.
     windows.push({
-      label,
+      label: windowLabel(number(field(window, "limit_window_seconds"))) ?? fallback,
       usedPercent,
       resetsAt: resetTime(field(window, "reset_at"), now, field(window, "reset_after_seconds")),
     })

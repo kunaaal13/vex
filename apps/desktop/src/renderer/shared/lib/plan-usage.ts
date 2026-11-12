@@ -30,3 +30,56 @@ export function resetsIn(resetsAt: number | null, now: number): string | null {
 
   return `in ${rest}m`
 }
+
+/** The CLI engines with plan meters, in sidebar order. */
+export const PLAN_ENGINES = ["claude-code", "codex"] as const
+
+/** A plan reading's engine. */
+export type PlanEngine = (typeof PLAN_ENGINES)[number]
+
+/** A reading as the rings need it: status, plan and windows. */
+export interface PlanReading {
+  engineId: PlanEngine
+  status: "ok" | "signed-out" | "stale" | "error"
+  plan: string | null
+  windows: { label: string; usedPercent: number; resetsAt: number | null }[]
+  /** Where it came from: this computer's login, or the one signed in to Kriya. */
+  source: "computer" | "cloud" | null
+}
+
+const STATUS_RANK: Record<PlanReading["status"], number> = {
+  ok: 3,
+  stale: 2,
+  error: 1,
+  "signed-out": 0,
+}
+
+/**
+ * One reading per engine from this computer's logins and Kriya's: the one with numbers wins, this
+ * computer's on a tie; an engine signed in nowhere is `signed-out`. Pure.
+ */
+export function mergePlanReadings(
+  computer: readonly Omit<PlanReading, "source">[],
+  cloud: readonly Omit<PlanReading, "source">[],
+): PlanReading[] {
+  return PLAN_ENGINES.map((engineId) => {
+    const candidates = [
+      ...computer
+        .filter((entry) => entry.engineId === engineId)
+        .map((entry) => ({ ...entry, source: "computer" as const })),
+      ...cloud
+        .filter((entry) => entry.engineId === engineId)
+        .map((entry) => ({ ...entry, source: "cloud" as const })),
+    ]
+
+    const best = candidates.reduce<PlanReading | null>(
+      (picked, entry) =>
+        picked === null || STATUS_RANK[entry.status] > STATUS_RANK[picked.status] ? entry : picked,
+      null,
+    )
+
+    if (best && best.status !== "signed-out") return best
+
+    return { engineId, status: "signed-out", plan: null, windows: [], source: null }
+  })
+}

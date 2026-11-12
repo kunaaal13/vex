@@ -56,3 +56,12 @@ test("parseCodexUsage reads the primary and secondary windows and the plan", () 
     ],
   })
 })
+
+test("parseCodexUsage names a window by its length, not its slot", () => {
+  const { windows } = parseCodexUsage(
+    { rate_limit: { primary_window: { used_percent: 0, limit_window_seconds: 604_800 } } },
+    now,
+  )
+
+  expect(windows.map((window) => window.label)).toEqual(["Weekly"])
+})
