@@ -111,7 +111,8 @@ try {
       protocols: [{ name: "Kriyabot", schemes: ["kriyabot"] }],
       publish: { provider: "github", owner: "kunaaal13", repo: "kriyabot" },
     },
-    publish: "never",
+    // CI sets KRIYABOT_PUBLISH=1 to upload to a draft GitHub release (needs GH_TOKEN).
+    publish: Bun.env.KRIYABOT_PUBLISH === "1" ? "always" : "never",
     // `--dir`: an unpacked app only, for a quick local check.
     dir: Bun.argv.includes("--dir"),
   })

@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs"
+import { join } from "node:path"
+
 import type { RunnerLog } from "@kriyabot/runner/log"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { app } from "electron"
@@ -14,7 +17,10 @@ const CHECK_EVERY_MS = 4 * 60 * 60_000
  * app), downloads it in the background, and installs it on the next quit. Packaged builds only.
  */
 export function startUpdater(log: RunnerLog): void {
-  if (!app.isPackaged) return
+  // A build made without a publish target (a local `--dir`) has no feed to read.
+  const feed = join(process.resourcesPath, "app-update.yml")
+
+  if (!app.isPackaged || !existsSync(feed)) return
 
   const { autoUpdater } = electronUpdater
 
