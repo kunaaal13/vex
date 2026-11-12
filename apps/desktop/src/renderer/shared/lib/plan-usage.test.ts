@@ -20,15 +20,15 @@ test("resetsIn says when a window resets", () => {
 })
 
 test("mergePlanReadings prefers a reading with numbers, this computer's on a tie", () => {
-  const ok = { status: "ok" as const, plan: "max", windows: [] }
+  const ok = { status: "ok" as const, plan: "max", windows: [], lines: [] }
   const merged = mergePlanReadings(
     [
       { engineId: "claude-code", ...ok },
-      { engineId: "codex", status: "signed-out", plan: null, windows: [] },
+      { engineId: "codex", status: "signed-out", plan: null, windows: [], lines: [] },
     ],
     [
       { engineId: "claude-code", ...ok, plan: "pro" },
-      { engineId: "codex", status: "stale", plan: null, windows: [] },
+      { engineId: "codex", status: "stale", plan: null, windows: [], lines: [] },
     ],
   )
 

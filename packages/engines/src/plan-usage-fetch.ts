@@ -21,12 +21,13 @@ const CLAUDE_CODE_AGENT = "claude-code/2.1.319"
 const TIMEOUT_MS = 8000
 
 /** What a usage read found, before it is stamped with the engine and time. */
-type UsageRead = Pick<PlanUsage, "status" | "plan" | "windows">
+type UsageRead = Pick<PlanUsage, "status" | "plan" | "windows" | "lines">
 
 const failed = (status: "stale" | "error", plan: string | null): UsageRead => ({
   status,
   plan,
   windows: [],
+  lines: [],
 })
 
 /** A usage endpoint's answer: its JSON, or a refused token (the CLI renews it on its next turn). */
@@ -62,7 +63,7 @@ export async function readClaudeUsage(credentials: string, now: number): Promise
 
     if (answer.kind === "stale") return failed("stale", token.plan)
 
-    return { status: "ok", plan: token.plan, windows: parseClaudeUsage(answer.body, now) }
+    return { status: "ok", plan: token.plan, ...parseClaudeUsage(answer.body, now) }
   } catch {
     return failed("error", token.plan)
   }
@@ -84,9 +85,9 @@ export async function readCodexUsage(auth: string, now: number): Promise<UsageRe
 
     if (answer.kind === "stale") return failed("stale", null)
 
-    const { windows, plan } = parseCodexUsage(answer.body, now)
+    const { windows, lines, plan } = parseCodexUsage(answer.body, now)
 
-    return { status: "ok", plan, windows }
+    return { status: "ok", plan, windows, lines }
   } catch {
     return failed("error", null)
   }

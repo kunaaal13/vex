@@ -43,6 +43,8 @@ export interface PlanReading {
   status: "ok" | "signed-out" | "stale" | "error"
   plan: string | null
   windows: { label: string; usedPercent: number; resetsAt: number | null }[]
+  /** Other plan facts: extra usage spend, credit balance. */
+  lines: { label: string; value: string }[]
   /** Where it came from: this computer's login, or the one signed in to Kriya. */
   source: "computer" | "cloud" | null
 }
@@ -80,6 +82,6 @@ export function mergePlanReadings(
 
     if (best && best.status !== "signed-out") return best
 
-    return { engineId, status: "signed-out", plan: null, windows: [], source: null }
+    return { engineId, status: "signed-out", plan: null, windows: [], lines: [], source: null }
   })
 }

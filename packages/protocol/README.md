@@ -22,7 +22,7 @@ Zod schemas and types for everything that crosses a boundary: engine output, the
 
 `@kriyabot/protocol/desktop` exports `DesktopRunnerState`, `DesktopRunnerStatus`, `PairDesktopRunnerInput`, `DesktopTheme`, `DesktopBadgeInput`, `DesktopNotice`, `DESKTOP_API_ARG`, `DESKTOP_CHANNELS` and the `DesktopBridge` type: the page ↔ desktop app calls (`window.kriyabotDesktop`).
 
-`@kriyabot/protocol/plan-usage` exports `PlanWindow` (`label`, `usedPercent`, `resetsAt`) and `PlanUsage` (per CLI engine: `ok`, `signed-out`, `stale` or `error`, the plan and its windows).
+`@kriyabot/protocol/plan-usage` exports `PlanWindow` (`label`, `usedPercent`, `resetsAt`), `PlanLine` (`label`, `value`: extra usage, credits) and `PlanUsage` (per CLI engine: `ok`, `signed-out`, `stale` or `error`, the plan, its windows and lines).
 
 `@kriyabot/protocol/notifications` exports `NotificationSettings` (timezone, quiet hours), `NotificationRecord` (a recent notification and its outcome) and `NotificationMessage` (the hub socket frame that carries a due notification to the user's apps).
 

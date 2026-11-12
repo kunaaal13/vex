@@ -200,6 +200,12 @@ function UsageRing({ reading, now }: { reading: PlanReading; now: number }) {
           {reading.windows.map((window) => (
             <LimitRow key={window.label} window={window} now={now} />
           ))}
+          {reading.lines.map((line) => (
+            <div key={line.label} className="flex items-baseline justify-between gap-3">
+              <span className="font-medium text-foreground">{line.label}</span>
+              <span className="text-right text-muted-foreground tabular-nums">{line.value}</span>
+            </div>
+          ))}
           {reading.source ? (
             <p className="text-muted-foreground">
               {reading.source === "computer"

@@ -1022,7 +1022,14 @@ export class UserHub extends Agent<Env> {
         const login = await this.getApiKey(provider).catch(() => null)
 
         if (!login)
-          return { engineId, status: "signed-out", plan: null, windows: [], checkedAt: now }
+          return {
+            engineId,
+            status: "signed-out",
+            plan: null,
+            windows: [],
+            lines: [],
+            checkedAt: now,
+          }
 
         return { engineId, ...(await read(login, now)), checkedAt: now }
       }),

@@ -12,6 +12,11 @@ export const PlanWindow = z.object({
 
 export type PlanWindow = z.infer<typeof PlanWindow>
 
+/** A plan fact that is not a window: Claude's extra usage spend, Codex's credit balance. */
+export const PlanLine = z.object({ label: z.string(), value: z.string() })
+
+export type PlanLine = z.infer<typeof PlanLine>
+
 /**
  * A CLI engine's plan usage, read with the user's sealed sign-in: `ok` with its windows, `signed-out`
  * (no sign-in in Kriya), `stale` (the sign-in needs a turn or a fresh sign-in to renew), or `error`.
@@ -22,6 +27,7 @@ export const PlanUsage = z.object({
   /** The plan's name when the vendor says (`max`, `pro`, `plus`). */
   plan: z.string().nullable(),
   windows: z.array(PlanWindow),
+  lines: z.array(PlanLine),
   /** When this was read (epoch ms). */
   checkedAt: z.number(),
 })

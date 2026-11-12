@@ -1,4 +1,4 @@
-import type { PlanWindow } from "@kriyabot/protocol/plan-usage"
+import type { PlanLine, PlanWindow } from "@kriyabot/protocol/plan-usage"
 import { hasKey, isArray, isNumber, isObject, isString } from "@kriyabot/shared/guards"
 
 /** A plan sign-in's access token, as the usage endpoints take it. */
@@ -73,12 +73,38 @@ function resetTime(value: unknown, now: number, afterSeconds?: unknown): number 
   return after === null ? null : now + after * 1000
 }
 
+/** Dollars, as the vendors' sites show them. */
+const usd = (amount: number) =>
+  new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 2,
+  }).format(amount)
+
+/** Codex credits are sold 1,000 for $40, so a balance's dollar figure is an estimate at that. */
+const CODEX_CREDIT_USD = 0.04
+
+/** Legacy per-model weekly keys, read only for models `limits[]` does not cover. */
+const CLAUDE_LEGACY_MODEL_WEEKS = [
+  ["Fable", "seven_day_fable"],
+  ["Sonnet", "seven_day_sonnet"],
+  ["Opus", "seven_day_opus"],
+] as const
+
+/** A plan's windows and its other facts. */
+export interface PlanDetail {
+  windows: PlanWindow[]
+  lines: PlanLine[]
+}
+
 /**
- * `GET api.anthropic.com/api/oauth/usage` → windows: the 5-hour session, the week, and each
- * model's own weekly window (`limits[]` rows scoped to a model).
+ * `GET api.anthropic.com/api/oauth/usage` → the 5-hour session, the week, each model's own week
+ * (`limits[]` rows of kind `weekly_scoped`, named by the model; older `seven_day_<model>` keys as a
+ * fallback), and extra usage spend.
  */
-export function parseClaudeUsage(body: unknown, now: number): PlanWindow[] {
+export function parseClaudeUsage(body: unknown, now: number): PlanDetail {
   const windows: PlanWindow[] = []
+  const lines: PlanLine[] = []
 
   const push = (label: string, used: unknown, resets: unknown) => {
     const usedPercent = percent(used)
@@ -86,29 +112,44 @@ export function parseClaudeUsage(body: unknown, now: number): PlanWindow[] {
     if (usedPercent !== null) windows.push({ label, usedPercent, resetsAt: resetTime(resets, now) })
   }
 
-  for (const [label, key] of [
-    ["5h", "five_hour"],
-    ["Weekly", "seven_day"],
-  ] as const) {
-    const window = field(body, key)
-
+  const pushWindow = (label: string, window: unknown) =>
     push(label, field(window, "utilization"), field(window, "resets_at"))
-  }
 
+  pushWindow("5h", field(body, "five_hour"))
+  pushWindow("Weekly", field(body, "seven_day"))
+
+  const models = new Set<string>()
   const limits = field(body, "limits")
 
   for (const entry of isArray(limits) ? limits : []) {
-    if (!isObject(entry)) continue
+    if (field(entry, "kind") !== "weekly_scoped") continue
 
-    const model = text(field(entry, "model")) ?? text(field(entry, "name"))
-    const scoped = text(field(entry, "type"))?.includes("scoped") ?? false
+    const model = text(field(field(field(entry, "scope"), "model"), "display_name"))?.trim()
 
-    if (model && scoped) {
-      push(model, field(entry, "percent") ?? field(entry, "utilization"), field(entry, "resets_at"))
-    }
+    if (!model || models.has(model)) continue
+
+    models.add(model)
+    push(model, field(entry, "percent"), field(entry, "resets_at"))
   }
 
-  return windows
+  for (const [label, key] of CLAUDE_LEGACY_MODEL_WEEKS) {
+    if (!models.has(label)) pushWindow(label, field(body, key))
+  }
+
+  const extra = field(body, "extra_usage")
+  const used = number(field(extra, "used_credits"))
+
+  if (isObject(extra) && field(extra, "is_enabled") !== false && used !== null) {
+    const limit = number(field(extra, "monthly_limit"))
+    const spent = usd(used / 100)
+
+    lines.push({
+      label: "Extra usage",
+      value: limit && limit > 0 ? `${spent} of ${usd(limit / 100)}` : `${spent} spent`,
+    })
+  }
+
+  return { windows, lines }
 }
 
 /** A window's name from its length: `5h`, `Weekly`, else whole hours or days; null if unknown. */
@@ -125,15 +166,13 @@ function windowLabel(seconds: number | null): string | null {
 }
 
 /**
- * `GET chatgpt.com/backend-api/wham/usage` → windows: the 5-hour (primary) and weekly
- * (secondary) limits, and the plan.
+ * `GET chatgpt.com/backend-api/wham/usage` → the primary and secondary windows (named by their
+ * length: a plan's primary window can be the week), the credit balance, and the plan.
  */
-export function parseCodexUsage(
-  body: unknown,
-  now: number,
-): { windows: PlanWindow[]; plan: string | null } {
+export function parseCodexUsage(body: unknown, now: number): PlanDetail & { plan: string | null } {
   const limits = field(body, "rate_limit")
   const windows: PlanWindow[] = []
+  const lines: PlanLine[] = []
 
   for (const [fallback, key] of [
     ["5h", "primary_window"],
@@ -144,7 +183,6 @@ export function parseCodexUsage(
 
     if (usedPercent === null) continue
 
-    // Named by its length, not its slot: some plans' primary window is the week.
     windows.push({
       label: windowLabel(number(field(window, "limit_window_seconds"))) ?? fallback,
       usedPercent,
@@ -152,5 +190,17 @@ export function parseCodexUsage(
     })
   }
 
-  return { windows, plan: text(field(body, "plan_type")) }
+  const credits = field(body, "credits")
+  const balance = number(field(credits, "balance"))
+
+  if (balance !== null && (field(credits, "has_credits") !== false || balance > 0)) {
+    const count = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(balance)
+
+    lines.push({
+      label: "Credits",
+      value: `${count} left (about ${usd(balance * CODEX_CREDIT_USD)})`,
+    })
+  }
+
+  return { windows, lines, plan: text(field(body, "plan_type")) }
 }

@@ -95,7 +95,8 @@ export class LocalPlanUsage {
     const engineId = "claude-code"
     const login = await claudeLogin()
 
-    if (!login) return { engineId, status: "signed-out", plan: null, windows: [], checkedAt: now }
+    if (!login)
+      return { engineId, status: "signed-out", plan: null, windows: [], lines: [], checkedAt: now }
 
     const first = await readClaudeUsage(login, now)
     const binary = this.claudeBinary()
@@ -115,7 +116,8 @@ export class LocalPlanUsage {
     const engineId = "codex"
     const login = codexLogin()
 
-    if (!login) return { engineId, status: "signed-out", plan: null, windows: [], checkedAt: now }
+    if (!login)
+      return { engineId, status: "signed-out", plan: null, windows: [], lines: [], checkedAt: now }
 
     return { engineId, ...(await readCodexUsage(login, now)), checkedAt: now }
   }
