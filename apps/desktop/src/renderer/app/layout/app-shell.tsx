@@ -458,8 +458,10 @@ export function AppShell({ user }: { user: SessionUser }) {
           appNav
         )}
 
+        {/* Plan meters sit at the foot of the navigation, above the account row's divider. */}
+        <PlanUsageRings userId={user.id} className="shrink-0 px-2 pb-2" />
+
         <SidebarFooter className="border-t border-sidebar-border/60">
-          <PlanUsageRings userId={user.id} />
           <SidebarMenu className="flex-row items-center gap-1 group-data-[collapsible=icon]:flex-col">
             <UserMenu user={user} className={ICON_ROW} />
             {inSettings ? null : (
