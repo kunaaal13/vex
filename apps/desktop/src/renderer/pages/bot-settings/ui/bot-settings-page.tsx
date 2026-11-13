@@ -2,19 +2,6 @@ import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { CreateBotInput } from "@kriyabot/protocol/hub-socket"
 import { useQuery } from "@tanstack/react-query"
 import { Link, Outlet, useNavigate } from "@tanstack/react-router"
-import {
-  ArrowLeft,
-  BookOpen,
-  Brain,
-  CalendarClock,
-  Cpu,
-  LayoutTemplate,
-  type LucideIcon,
-  Trash2,
-  UserRound,
-  Webhook as WebhookIcon,
-  Wrench,
-} from "lucide-react"
 import { type ReactNode, useState } from "react"
 
 import { RoleField } from "@/features/role-draft"
@@ -28,6 +15,19 @@ import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
 import { FaceField } from "@/shared/ui/face-field"
+import {
+  ArrowLeft,
+  BookOpen,
+  Brain,
+  CalendarClock,
+  Cpu,
+  LayoutTemplate,
+  type IconComponent,
+  Trash2,
+  UserRound,
+  Webhook as WebhookIcon,
+  Wrench,
+} from "@/shared/ui/icons"
 import { SettingsCard, SettingsEmptyState, SettingsRow } from "@/shared/ui/settings-panel"
 
 import type { Editing } from "../model/routine-draft"
@@ -69,7 +69,7 @@ export type BotSettingsGroup = (typeof BOT_SETTINGS_GROUPS)[number]
 export const BOT_SETTINGS_SECTIONS: readonly {
   to: SectionPath
   label: string
-  icon: LucideIcon
+  icon: IconComponent
   group: BotSettingsGroup
 }[] = [
   { to: "/bots/$botId/settings", label: "Profile", icon: UserRound, group: "General" },

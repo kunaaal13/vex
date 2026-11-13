@@ -2,9 +2,9 @@
 // take the sidebar hover fill.
 
 import type { TemplateListing } from "@kriyabot/templates/template-schema"
-import { ChevronRight } from "lucide-react"
 
 import { BotAvatar } from "@/shared/ui/bot-avatar"
+import { ChevronRight } from "@/shared/ui/icons"
 
 /** The bot's face in a 44px rounded glyph tile. */
 export function TemplateGlyph({

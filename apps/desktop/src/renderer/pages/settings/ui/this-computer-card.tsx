@@ -1,9 +1,9 @@
 import type { DesktopBridge, DesktopRunnerStatus } from "@kriyabot/protocol/desktop"
-import { Monitor } from "lucide-react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Button } from "@/shared/ui/button"
+import { Monitor } from "@/shared/ui/icons"
 
 /**
  * Until this computer runs bots: one click pairs the app's built-in runner. Once paired, the
@@ -23,7 +23,7 @@ export function ThisComputerCard({
     successMessage: "This computer can run bots now",
     errorMessage: "Could not set up this computer",
     mutationFn: async () => {
-      if (!runner) throw new Error("Restart Kriyabot and try again")
+      if (!runner) throw new Error("Restart Kriya and try again")
 
       const { pairToken } = await actions.createRunnerPairing()
 
@@ -41,8 +41,8 @@ export function ThisComputerCard({
           <span className="grid min-w-0 gap-0.5">
             <span className="text-sm font-medium">Run bots on this computer</span>
             <span className="text-xs text-muted-foreground">
-              Codex and Claude Code bots use this computer&apos;s own logins and files. Kriyabot
-              then opens at login and keeps running in the menu bar.
+              Codex and Claude Code bots use this computer&apos;s own logins and files. Kriya then
+              opens at login and keeps running in the menu bar.
             </span>
           </span>
         </span>

@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router"
-import { ArrowLeft } from "lucide-react"
 
 import { SETTINGS_GROUPS, SETTINGS_SECTIONS } from "@/pages/settings"
+import { ArrowLeft } from "@/shared/ui/icons"
 import {
   SidebarContent,
   SidebarGroup,

@@ -2,9 +2,9 @@
 // favicon, then to a generic plug.
 
 import { cn } from "cn"
-import { Cpu, Plug } from "lucide-react"
 
 import { vendorSite } from "@/shared/lib/link-chips"
+import { Cpu, Plug } from "@/shared/ui/icons"
 
 import { SiteFavicon } from "./link-chip"
 

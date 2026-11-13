@@ -1,7 +1,6 @@
 import type { Skill } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
-import { Download, Plus, Sparkles } from "lucide-react"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -10,6 +9,7 @@ import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
+import { Download, Plus, Sparkles } from "@/shared/ui/icons"
 import { SettingsCard, SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
 
 import { SettingsHeader } from "../settings-layout"

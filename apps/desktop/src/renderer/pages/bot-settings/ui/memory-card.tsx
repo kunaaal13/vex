@@ -6,7 +6,6 @@ import { ARCHIVE_FILE, MEMORY_CHAR_BUDGET } from "@kriyabot/tools/memory-rules"
 import { useSelector } from "@tanstack/react-form"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { cn } from "cn"
-import { FileText, Loader2, Plus } from "lucide-react"
 import { useState } from "react"
 
 import { MemoryHistory } from "@/features/memory-history"
@@ -25,6 +24,7 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog"
 import { FieldErrors } from "@/shared/ui/form-field"
+import { FileText, Loader2, Plus } from "@/shared/ui/icons"
 import { MarkdownEditor } from "@/shared/ui/markdown-editor"
 import { SettingsCard, SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
 

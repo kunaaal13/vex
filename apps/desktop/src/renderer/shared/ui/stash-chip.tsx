@@ -1,4 +1,4 @@
-import { Archive } from "lucide-react"
+import { Archive } from "@/shared/ui/icons"
 
 /** Over the composer while a ⌘S stash waits: clicking it, or ⌘S in an empty composer, restores it. */
 export function StashChip({ onRestore }: { onRestore: () => void }) {

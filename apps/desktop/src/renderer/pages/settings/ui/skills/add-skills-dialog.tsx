@@ -1,6 +1,5 @@
 import type { FoundSkillPreview, SkillPreview } from "@kriyabot/protocol/hub-socket"
 import { cn } from "cn"
-import { ChevronRight, FileText, Loader2, ShieldAlert } from "lucide-react"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -16,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import { ChevronRight, FileText, Loader2, ShieldAlert } from "@/shared/ui/icons"
 import { Label } from "@/shared/ui/label"
 import { Markdown } from "@/shared/ui/markdown"
 import { Switch } from "@/shared/ui/switch"
@@ -185,8 +185,8 @@ function ReviewSkills({
       <p className="flex gap-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-foreground/85">
         <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden="true" />
         Bots follow the skills you give them, so install only ones you trust. Scripts are kept as
-        files: Kriyabot never runs them, but a Codex or Claude Code bot may, after asking under its
-        own rules.
+        files: Kriya never runs them, but a Codex or Claude Code bot may, after asking under its own
+        rules.
       </p>
       <ul className="grid gap-2">
         {preview.skills.map((skill) => (

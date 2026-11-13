@@ -1,8 +1,8 @@
 import type { FailedReply, UserErrorKind } from "@kriyabot/chat/user-errors"
 import { Link } from "@tanstack/react-router"
-import { CircleAlert, Copy, RotateCcw, StepForward } from "lucide-react"
 
 import { Button } from "@/shared/ui/button"
+import { CircleAlert, Copy, RotateCcw, StepForward } from "@/shared/ui/icons"
 import { toast } from "@/shared/ui/toast"
 
 /** Where a kind's fix lives in Settings; kinds without one offer Try again. */

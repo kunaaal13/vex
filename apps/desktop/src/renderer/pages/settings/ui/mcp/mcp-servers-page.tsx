@@ -1,13 +1,13 @@
 import type { ConnectMcpServerInput, McpDirectoryEntry } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
-import { Plus } from "lucide-react"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Button } from "@/shared/ui/button"
+import { Plus } from "@/shared/ui/icons"
 
 import { SettingsHeader } from "../settings-layout"
 import { ConnectedList } from "./connected-list"

@@ -56,7 +56,7 @@ const KRIYABOT_COLORS: Record<ThemeVariant, ChromeTheme> = {
 }
 
 /** Kriyabot's own look; unchanged, the stylesheet's defaults apply as designed. */
-export const DEFAULT_PRESET: ThemePreset = { id: "kriyabot", label: "Kriyabot", ...KRIYABOT_COLORS }
+export const DEFAULT_PRESET: ThemePreset = { id: "kriyabot", label: "Kriya", ...KRIYABOT_COLORS }
 
 /** Every preset, the default first. */
 export const ALL_PRESETS: readonly ThemePreset[] = [DEFAULT_PRESET, ...THEME_PRESETS]

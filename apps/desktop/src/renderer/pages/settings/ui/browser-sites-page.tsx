@@ -1,7 +1,6 @@
 import type { Bot, BrowserSite } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
-import { Globe } from "lucide-react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
@@ -10,6 +9,7 @@ import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
 import { Empty, EmptyDescription } from "@/shared/ui/empty"
+import { Globe } from "@/shared/ui/icons"
 import { SiteFavicon } from "@/shared/ui/link-chip"
 import { Switch } from "@/shared/ui/switch"
 
@@ -33,7 +33,7 @@ export function BrowserSitesPage() {
     <>
       <SettingsHeader
         title="Browser sign-ins"
-        description="When you sign in to a site in a bot's browser, Kriyabot keeps that sign-in, encrypted, so the bot's next tabs start signed in. Choose which bots may use each one."
+        description="When you sign in to a site in a bot's browser, Kriya keeps that sign-in, encrypted, so the bot's next tabs start signed in. Choose which bots may use each one."
       />
       <div className="grid gap-3">
         {sites === null && !error ? (

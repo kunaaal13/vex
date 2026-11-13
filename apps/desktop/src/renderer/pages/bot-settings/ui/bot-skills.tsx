@@ -2,7 +2,6 @@ import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ScrollText } from "lucide-react"
 
 import { updateCachedBot } from "@/entities/bot"
 import { useHubActions } from "@/shared/api/hub"
@@ -10,6 +9,7 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { CatalogCard, CatalogGrid, SkillLogo, skillOrigin } from "@/shared/ui/catalog-card"
 import { Empty, EmptyDescription, EmptyIcon, EmptyTitle } from "@/shared/ui/empty"
+import { ScrollText } from "@/shared/ui/icons"
 import { Switch } from "@/shared/ui/switch"
 
 /** Which skills this bot has: every "All bots" skill, plus the ones switched on here. */

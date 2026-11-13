@@ -9,17 +9,17 @@ import {
   KeyRound,
   ListChecks,
   ListTodo,
-  type LucideIcon,
+  type IconComponent,
   PanelsTopLeft,
   UserRound,
-} from "lucide-react"
+} from "@/shared/ui/icons"
 
 /** One rule row on the Tools page: every built-in tool with this rule key shares it. */
 export interface BuiltinGroup {
   actionClass: string
   name: string
   detail: string
-  icon: LucideIcon
+  icon: IconComponent
 }
 
 /**

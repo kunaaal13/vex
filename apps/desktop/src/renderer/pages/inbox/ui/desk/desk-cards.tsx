@@ -3,7 +3,6 @@ import type { DeskAction, DeskCard } from "@kriyabot/protocol/desk"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
-import { AlarmClock, ChevronDown, CornerDownRight, MessageSquareText, X } from "lucide-react"
 import { type ReactNode, useRef, useState } from "react"
 
 import { useFocusWithin } from "@/shared/hooks/use-focus-within"
@@ -18,6 +17,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
+import { AlarmClock, ChevronDown, CornerDownRight, MessageSquareText, X } from "@/shared/ui/icons"
 import { Kbd } from "@/shared/ui/kbd"
 import { SiteFavicon } from "@/shared/ui/link-chip"
 import { Markdown } from "@/shared/ui/markdown"

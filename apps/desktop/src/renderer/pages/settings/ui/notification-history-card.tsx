@@ -1,7 +1,6 @@
 import type { NotificationRecord } from "@kriyabot/protocol/notifications"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
-import { History, RefreshCw } from "lucide-react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
@@ -15,6 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/ui/card"
+import { History, RefreshCw } from "@/shared/ui/icons"
 
 /** What happened to a notification, in words, from its enqueue decision and delivery outcomes. */
 function outcome(record: NotificationRecord) {
@@ -29,7 +29,7 @@ function outcome(record: NotificationRecord) {
     return { label: "Sent", failed: false }
   }
 
-  if (record.failed > 0) return { label: "Not delivered: Kriyabot was not running", failed: true }
+  if (record.failed > 0) return { label: "Not delivered: Kriya was not running", failed: true }
 
   return { label: DECISION_LABEL.get(record.decision) ?? "Not needed any more", failed: false }
 }
@@ -54,7 +54,7 @@ export function NotificationHistoryCard() {
           <History className="size-4" aria-hidden="true" />
           Recent notifications
         </CardTitle>
-        <CardDescription>Sent means Kriyabot on your computer received it.</CardDescription>
+        <CardDescription>Sent means Kriya on your computer received it.</CardDescription>
         <CardAction>
           <Button
             variant="ghost"

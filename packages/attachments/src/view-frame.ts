@@ -252,7 +252,30 @@ export const VIEW_FRAME_HTML = `<!doctype html><meta charset="utf-8"><script>(fu
  * A view's HTML with Kriya's frame (policy, theme in `appearance`, base sheet, Chart.js defaults,
  * height and link script) put at the top of its head, ready to send to the view frame page.
  */
-export function frameView(html: string, appearance: ViewAppearance): string {
+/** A library `<script src>` on a public CDN, any version or file: jsDelivr, unpkg or cdnjs. */
+const LIBRARY_SCRIPT =
+  /(<script\b[^>]*?\bsrc\s*=\s*["'])https?:\/\/(?:cdn\.jsdelivr\.net\/npm|unpkg\.com|cdnjs\.cloudflare\.com\/ajax\/libs)\/(chart\.js|d3)(?:@[^/"'\s]*)?(?:\/[^"'\s]*)?(["'])/gi
+
+/** The pinned script for a CDN package name (`chart.js`, `d3`), by `VIEW_LIBRARIES`. */
+const PINNED_SCRIPT = new Map(
+  VIEW_LIBRARIES.map((library) => [library.pkg.split("@")[0] ?? "", viewLibraryScript(library)]),
+)
+
+/**
+ * Points a view's Chart.js or D3 `<script src>` at the pinned copy the frame's policy allows.
+ * New views must already use those URLs (`prepareView`); this keeps views made before the pin
+ * (`npm/chart.js`, `chart.js@4`, cdnjs or unpkg copies) drawing instead of loading nothing.
+ */
+export function pinLibraryScripts(html: string): string {
+  return html.replace(LIBRARY_SCRIPT, (match, open: string, name: string, close: string) => {
+    const pinned = PINNED_SCRIPT.get(name.toLowerCase())
+
+    return pinned ? `${open}${pinned}${close}` : match
+  })
+}
+
+export function frameView(source: string, appearance: ViewAppearance): string {
+  const html = pinLibraryScripts(source)
   const at = insertAt(html)
   const charset = /<meta\s[^>]*charset/i.test(html.slice(0, 4096)) ? "" : '<meta charset="utf-8">'
 

@@ -6,16 +6,6 @@ import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
-import {
-  CalendarClock,
-  House,
-  Inbox,
-  Plus,
-  Search,
-  Settings,
-  Trash2,
-  UsersRound,
-} from "lucide-react"
 import { type CSSProperties, useState } from "react"
 import { z } from "zod"
 
@@ -28,7 +18,6 @@ import { useAppBadge } from "@/shared/hooks/use-app-badge"
 import { useAppViewport } from "@/shared/hooks/use-app-viewport"
 import { useNow } from "@/shared/hooks/use-now"
 import { useStoredState } from "@/shared/hooks/use-stored-state"
-import { useWindowGlass } from "@/shared/hooks/use-window-glass"
 import { TAB_PAGES } from "@/shared/lib/screen-transition"
 import { useAlert } from "@/shared/ui/alert"
 import {
@@ -38,6 +27,16 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/shared/ui/context-menu"
+import {
+  CalendarClock,
+  House,
+  Inbox,
+  Plus,
+  Search,
+  Settings,
+  Trash2,
+  UsersRound,
+} from "@/shared/ui/icons"
 import { RoomAvatar } from "@/shared/ui/room-avatar"
 import {
   Sidebar,
@@ -53,7 +52,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
-  SidebarRail,
   SidebarTrigger,
   useSidebar,
 } from "@/shared/ui/sidebar"
@@ -173,8 +171,6 @@ function TitleBarToggle() {
 /** The signed-in app: the sidebar (bots, rooms, inbox) beside the selected screen. */
 export function AppShell({ user }: { user: SessionUser }) {
   useAppViewport()
-  // The saved window glass (macOS), applied once the app opens.
-  useWindowGlass()
 
   const navigate = useNavigate()
   const { actions, forgetBot } = useHubActions()
@@ -451,7 +447,6 @@ export function AppShell({ user }: { user: SessionUser }) {
             )}
           </SidebarMenu>
         </SidebarFooter>
-        <SidebarRail />
       </Sidebar>
 
       <SidebarInset className="min-h-0 overflow-hidden bg-app-content">

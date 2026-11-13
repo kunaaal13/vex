@@ -10,6 +10,7 @@ import {
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
 
 import { useDesktopNavigation } from "@/shared/hooks/use-desktop-navigation"
+import { useWindowGlass } from "@/shared/hooks/use-window-glass"
 import { TooltipProvider } from "@/shared/ui/tooltip"
 
 // Out of the way of the chat composer: middle of the right edge, shown on hover.
@@ -68,6 +69,8 @@ function RootLayout() {
   const { queryClient } = Route.useRouteContext()
 
   useDesktopNavigation()
+  // The window's glass (translucent by default) applies from the first page, sign-in included.
+  useWindowGlass()
 
   return (
     <QueryClientProvider client={queryClient}>

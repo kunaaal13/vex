@@ -1,7 +1,6 @@
 import type { Skill } from "@kriyabot/protocol/hub-socket"
 import { toSkillMd } from "@kriyabot/skills/skill-md"
 import { useSelector } from "@tanstack/react-form"
-import { Loader2 } from "lucide-react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -16,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import { Loader2 } from "@/shared/ui/icons"
 import { MarkdownEditor } from "@/shared/ui/markdown-editor"
 
 /** What a new skill starts as in the editor. */

@@ -1,10 +1,10 @@
 import { cn } from "cn"
-import { Check, Monitor, Moon, Sun } from "lucide-react"
 
 import { useTheme } from "@/shared/hooks/use-theme"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
 import { desktopBridge } from "@/shared/lib/desktop"
 import { type Theme, THEME_NAMES, THEMES } from "@/shared/lib/theme"
+import { Check, Monitor, Moon, Sun } from "@/shared/ui/icons"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 import { Slider } from "@/shared/ui/slider"

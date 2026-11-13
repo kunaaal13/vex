@@ -1,24 +1,6 @@
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useParams } from "@tanstack/react-router"
-import {
-  Bell,
-  BookOpen,
-  Brain,
-  Cpu,
-  House,
-  Inbox,
-  KeyRound,
-  Laptop,
-  type LucideIcon,
-  MessageSquare,
-  MessageSquarePlus,
-  Palette,
-  Plug,
-  Plus,
-  Settings2,
-  UsersRound,
-} from "lucide-react"
 import { useState } from "react"
 
 import { useBotThreads } from "@/shared/api/bot-threads"
@@ -35,6 +17,24 @@ import {
   CommandItem,
   CommandList,
 } from "@/shared/ui/command"
+import {
+  Bell,
+  BookOpen,
+  Brain,
+  Cpu,
+  House,
+  Inbox,
+  KeyRound,
+  Laptop,
+  type IconComponent,
+  MessageSquare,
+  MessageSquarePlus,
+  Palette,
+  Plug,
+  Plus,
+  Settings2,
+  UsersRound,
+} from "@/shared/ui/icons"
 
 type SettingsPath =
   | "/settings/engines"
@@ -45,7 +45,7 @@ type SettingsPath =
   | "/settings/memory"
   | "/settings/notifications"
 
-const SETTINGS: readonly { to: SettingsPath; label: string; icon: LucideIcon }[] = [
+const SETTINGS: readonly { to: SettingsPath; label: string; icon: IconComponent }[] = [
   { to: "/settings/engines", label: "Engines", icon: Cpu },
   { to: "/settings/runners", label: "Runners", icon: Laptop },
   { to: "/settings/api-keys", label: "API keys", icon: KeyRound },

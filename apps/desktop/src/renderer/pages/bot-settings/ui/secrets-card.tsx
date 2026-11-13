@@ -3,7 +3,6 @@ import { SECRET_MIN_LENGTH, type SecretSummary, SecretValue } from "@kriyabot/pr
 import { errorMessage } from "@kriyabot/shared/errors"
 import { placementText } from "@kriyabot/tools/secrets"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { KeyRound } from "lucide-react"
 import { useState } from "react"
 
 import { botQueries } from "@/shared/api/bot-queries"
@@ -21,6 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import { KeyRound } from "@/shared/ui/icons"
 
 /**
  * The API keys the user gave this bot on its secret cards: names and the one address each is

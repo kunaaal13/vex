@@ -1,7 +1,6 @@
 // The chat prompt bar.
 
 import { cn } from "cn"
-import { ArrowUp, Loader2, Mic, Paperclip, X } from "lucide-react"
 import { MotionConfig, motion } from "motion/react"
 import { type ClipboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react"
 
@@ -10,6 +9,7 @@ import { useLatest } from "@/shared/hooks/use-latest"
 import { useVoiceRecorder } from "@/shared/hooks/use-voice-recorder"
 import { haptic } from "@/shared/lib/haptics"
 import type { VoiceState } from "@/shared/lib/voice-recorder"
+import { ArrowUp, Loader2, Mic, Paperclip, X } from "@/shared/ui/icons"
 
 import { Button } from "./button"
 import { type BeamPhase, HandoffBeam } from "./handoff-beam"

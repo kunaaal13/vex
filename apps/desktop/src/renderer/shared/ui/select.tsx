@@ -5,8 +5,8 @@
 import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { isString } from "@kriyabot/shared/guards"
 import { cn } from "cn"
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "@/shared/ui/icons"
 import { floatingSurfaceClassName } from "@/shared/ui/popover"
 
 /**

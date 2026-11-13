@@ -1,7 +1,6 @@
 import { engineById } from "@kriyabot/engines/catalog"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { CreateRoomInput } from "@kriyabot/protocol/rooms"
-import { Loader2 } from "lucide-react"
 import { type ReactNode } from "react"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -9,6 +8,7 @@ import { useAppForm } from "@/shared/hooks/use-app-form"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { FieldErrors } from "@/shared/ui/form-field"
+import { Loader2 } from "@/shared/ui/icons"
 import { SettingsCard, SettingsSection } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 

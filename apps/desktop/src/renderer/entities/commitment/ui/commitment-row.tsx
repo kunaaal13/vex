@@ -1,8 +1,8 @@
 import type { Commitment } from "@kriyabot/protocol/commitments"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
-import { ChevronRight, ClipboardList } from "lucide-react"
 
 import { BotAvatar } from "@/shared/ui/bot-avatar"
+import { ChevronRight, ClipboardList } from "@/shared/ui/icons"
 
 import { commitmentState } from "../model/labels"
 

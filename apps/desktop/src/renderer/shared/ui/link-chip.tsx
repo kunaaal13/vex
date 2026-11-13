@@ -1,7 +1,6 @@
 // Link chips in chat: a site's favicon and name in place of a bare URL.
 
 import { cn } from "cn"
-import { GlobeIcon } from "lucide-react"
 import { type ReactNode, useEffect, useState } from "react"
 
 import {
@@ -11,11 +10,12 @@ import {
   hostnameOf,
   probeFavicon,
 } from "@/shared/lib/link-chips"
+import { GlobeIcon } from "@/shared/ui/icons"
 
 /** 1em icon, middle-aligned with the label text beside it. */
 const ICON = "mr-1 inline-block size-[1em] shrink-0 -translate-y-px align-middle"
 
-/** The GitHub mark (simple-icons, CC0): lucide no longer ships brand icons. */
+/** The GitHub mark (simple-icons, CC0): the icon set ships no brand marks. */
 function GitHubMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>

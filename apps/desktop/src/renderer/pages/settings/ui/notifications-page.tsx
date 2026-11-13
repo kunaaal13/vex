@@ -1,5 +1,4 @@
 import { errorMessage } from "@kriyabot/shared/errors"
-import { BellRing } from "lucide-react"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -12,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/ui/card"
+import { BellRing } from "@/shared/ui/icons"
 
 import { NotificationHistoryCard } from "./notification-history-card"
 import { QuietHoursCard } from "./quiet-hours-card"
@@ -32,8 +32,8 @@ export function NotificationsPage() {
 
       setMessage(
         sent > 0
-          ? "Sent. If nothing showed, allow notifications for Kriyabot in System Settings → Notifications."
-          : "Kriyabot could not reach this computer. Check your connection and try again.",
+          ? "Sent. If nothing showed, allow notifications for Kriya in System Settings → Notifications."
+          : "Kriya could not reach this computer. Check your connection and try again.",
       )
     } catch (cause) {
       setMessage(errorMessage(cause, "Could not send a test"))
@@ -46,7 +46,7 @@ export function NotificationsPage() {
     <>
       <SettingsHeader
         title="Notifications"
-        description="Kriyabot tells you when a bot is waiting for your OK and its chat is not open, and reminds you if it is still waiting 4 hours later. Notifications show on this computer while Kriyabot runs, even with its window closed."
+        description="Kriya tells you when a bot is waiting for your OK and its chat is not open, and reminds you if it is still waiting 4 hours later. Notifications show on this computer while Kriya runs, even with its window closed."
       />
       <div className="grid gap-4">
         <Card>

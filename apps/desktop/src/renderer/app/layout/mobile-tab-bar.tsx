@@ -1,9 +1,9 @@
 import { Link, useLocation } from "@tanstack/react-router"
 import { cn } from "cn"
-import { CalendarClock, Inbox, Settings, UsersRound } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { TAB_PAGES } from "@/shared/lib/screen-transition"
+import { CalendarClock, Inbox, Settings, UsersRound } from "@/shared/ui/icons"
 import { useSidebar } from "@/shared/ui/sidebar"
 
 const TAB =

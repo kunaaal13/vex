@@ -8,6 +8,14 @@ import { errorMessage } from "@kriyabot/shared/errors"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { REQUEST_SECRET } from "@kriyabot/tools/secrets"
 import { cn } from "cn"
+import { memo, type SyntheticEvent, useRef, useState } from "react"
+
+import { useEventListener } from "@/shared/hooks/use-event-listener"
+import { useNow } from "@/shared/hooks/use-now"
+import { haptic } from "@/shared/lib/haptics"
+import { occurrenceKeys } from "@/shared/lib/occurrence-keys"
+import { Badge } from "@/shared/ui/badge"
+import { Button } from "@/shared/ui/button"
 import {
   Check,
   ChevronRight,
@@ -18,18 +26,9 @@ import {
   ListChecks,
   Loader2,
   ShieldQuestion,
-  Sparkles,
   Wrench,
   X,
-} from "lucide-react"
-import { memo, type SyntheticEvent, useRef, useState } from "react"
-
-import { useEventListener } from "@/shared/hooks/use-event-listener"
-import { useNow } from "@/shared/hooks/use-now"
-import { haptic } from "@/shared/lib/haptics"
-import { occurrenceKeys } from "@/shared/lib/occurrence-keys"
-import { Badge } from "@/shared/ui/badge"
-import { Button } from "@/shared/ui/button"
+} from "@/shared/ui/icons"
 
 import { DeniedReason, DenyNoteForm } from "./deny-note"
 import { HandoffCardView } from "./handoff-card"
@@ -468,15 +467,8 @@ export function TurnTimer({
 export function SkillOffer({ busy, onSave }: { busy: boolean; onSave: () => void }) {
   return (
     <div className={cn(INDENT, "-mt-1")}>
-      <Button
-        variant="ghost"
-        size="xs"
-        className="gap-1.5 text-muted-foreground hover:text-foreground"
-        disabled={busy}
-        onClick={onSave}
-      >
-        <Sparkles aria-hidden="true" />
-        Save this as a skill
+      <Button variant="outline" size="xs" className="px-2.5" disabled={busy} onClick={onSave}>
+        Save as a skill
       </Button>
     </div>
   )

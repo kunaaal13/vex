@@ -2,12 +2,12 @@ import type { ApprovalCard } from "@kriyabot/chat/cards"
 import type { AnswerInput } from "@kriyabot/protocol/bot-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { cn } from "cn"
-import { ExternalLink, GraduationCap, MousePointerClick } from "lucide-react"
 import { useState } from "react"
 
 import { haptic } from "@/shared/lib/haptics"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
+import { ExternalLink, GraduationCap, MousePointerClick } from "@/shared/ui/icons"
 
 const CLOSED_TEXT: Record<Exclude<ApprovalCard["state"], "open">, string> = {
   allowed: "Done",
@@ -52,7 +52,7 @@ export function HandoffCardView({
         view.opener = null
         view.location.href = url
       } else {
-        setError("Your browser blocked the new window. Allow pop-ups for Kriyabot and try again.")
+        setError("Your browser blocked the new window. Allow pop-ups for Kriya and try again.")
       }
     } catch (cause) {
       view?.close()

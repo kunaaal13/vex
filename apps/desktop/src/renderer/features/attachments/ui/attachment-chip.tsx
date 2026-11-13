@@ -1,5 +1,7 @@
 import { type AttachmentKind, attachmentKind, formatBytes } from "@kriyabot/attachments/kinds"
 import { cn } from "cn"
+
+import { Button } from "@/shared/ui/button"
 import {
   CircleAlert,
   Download,
@@ -8,17 +10,15 @@ import {
   FileSpreadsheet,
   FileText,
   FileVideo,
-  type LucideIcon,
+  type IconComponent,
   RotateCw,
   X,
-} from "lucide-react"
-
-import { Button } from "@/shared/ui/button"
+} from "@/shared/ui/icons"
 
 import type { AttachmentStatus } from "../model/use-attachments"
 
 /** The icon for each kind of file, when there is no thumbnail. */
-const KIND_ICONS: Record<AttachmentKind, LucideIcon> = {
+const KIND_ICONS: Record<AttachmentKind, IconComponent> = {
   image: FileImage,
   pdf: FileText,
   text: FileText,

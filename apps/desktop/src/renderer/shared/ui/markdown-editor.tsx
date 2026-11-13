@@ -1,6 +1,7 @@
 import { cn } from "cn"
-import { Eye, PencilLine } from "lucide-react"
 import { type ReactNode, useState } from "react"
+
+import { Eye, PencilLine } from "@/shared/ui/icons"
 
 import { Markdown } from "./markdown"
 import { SegmentedControl, SegmentedControlItem } from "./segmented-control"

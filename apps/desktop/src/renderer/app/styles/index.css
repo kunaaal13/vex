@@ -702,12 +702,24 @@ html:active-view-transition-type(tab) {
     background: transparent;
   }
 
+  /* Pages outside the app shell (sign-in, errors) take the same single see-through fill. */
+  &[data-glass="full"] body:not(:has([data-slot="sidebar-wrapper"])),
+  &[data-glass="sidebar"] body:not(:has([data-slot="sidebar-wrapper"])) {
+    background-color: color-mix(in srgb, var(--app-content) var(--window-opacity), transparent);
+  }
+
   &[data-glass="full"] [data-slot="sidebar-wrapper"] {
     background-color: color-mix(in srgb, var(--app-content) var(--window-opacity), transparent);
   }
 
-  &[data-glass="full"] [data-slot="sidebar-inner"] {
+  /* The tint fills the whole sidebar column (not the padded inner panel), so it reaches the window
+     edges and the top under the traffic lights with no inset border. */
+  &[data-glass="full"] [data-slot="sidebar-container"] {
     background-color: color-mix(in srgb, var(--foreground) 3%, transparent);
+  }
+
+  &[data-glass="full"] [data-slot="sidebar-inner"] {
+    background-color: transparent;
   }
 
   &[data-glass="full"] [data-slot="sidebar-inset"] {

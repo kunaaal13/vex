@@ -4,7 +4,6 @@ import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
-import { CalendarClock, ChevronRight, Search } from "lucide-react"
 import { useState } from "react"
 
 import { updateCachedBot } from "@/entities/bot"
@@ -15,6 +14,7 @@ import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useBotCommands } from "@/shared/hooks/use-bot-commands"
 import { ServiceLogo } from "@/shared/ui/brand-logo"
 import { ExpandableText } from "@/shared/ui/expandable-text"
+import { CalendarClock, ChevronRight, Search } from "@/shared/ui/icons"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 import {
   SettingsCard,

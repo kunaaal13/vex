@@ -1,7 +1,6 @@
 import type { NotificationSettings } from "@kriyabot/protocol/notifications"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
-import { Moon } from "lucide-react"
 import { useId } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -17,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/ui/card"
+import { Moon } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { Switch } from "@/shared/ui/switch"

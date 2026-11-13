@@ -1,10 +1,10 @@
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
-import { ArrowLeft } from "lucide-react"
 
 import { BOT_SETTINGS_GROUPS, BOT_SETTINGS_SECTIONS } from "@/pages/bot-settings"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
+import { ArrowLeft } from "@/shared/ui/icons"
 import {
   SidebarContent,
   SidebarGroup,

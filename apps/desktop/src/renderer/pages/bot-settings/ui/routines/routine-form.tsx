@@ -1,11 +1,11 @@
 import { SaveRoutineInput } from "@kriyabot/protocol/routines"
 import { cn } from "cn"
-import { Gauge, History, Loader2, MessageCircleQuestion } from "lucide-react"
 
 import { RoutinePreview } from "@/entities/routine"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { Button } from "@/shared/ui/button"
+import { Gauge, History, Loader2, MessageCircleQuestion } from "@/shared/ui/icons"
 import { QuietPicker } from "@/shared/ui/quiet-picker"
 import { SchedulePicker } from "@/shared/ui/schedule-picker"
 import { PILL } from "@/shared/ui/setting-pill"

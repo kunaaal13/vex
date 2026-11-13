@@ -2,8 +2,9 @@ import type { RoutineSchedule } from "@kriyabot/protocol/routines"
 import { cronError } from "@kriyabot/routines/cron"
 import { describeSchedule } from "@kriyabot/routines/schedule"
 import { cn } from "cn"
-import { ChevronDown, Clock } from "lucide-react"
 import { useId } from "react"
+
+import { ChevronDown, Clock } from "@/shared/ui/icons"
 
 import { Button } from "./button"
 import { Input } from "./input"

@@ -1,5 +1,4 @@
 import { useSelector } from "@tanstack/react-form"
-import { Loader2 } from "lucide-react"
 import { useState } from "react"
 
 import type { UserMemory, WriteUserMemoryResult } from "@/shared/api/user-memory"
@@ -8,6 +7,7 @@ import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useUnsavedChanges } from "@/shared/hooks/use-unsaved-changes"
 import { resetIfUnchanged } from "@/shared/lib/form-reset"
 import { Button } from "@/shared/ui/button"
+import { Loader2 } from "@/shared/ui/icons"
 import { MarkdownEditor } from "@/shared/ui/markdown-editor"
 
 const PLACEHOLDER = `# About me

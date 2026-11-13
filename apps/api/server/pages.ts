@@ -98,8 +98,8 @@ export const pages = new Hono<{ Bindings: Env }>()
     page(
       "Download",
       `<h1>Kriya is a desktop app</h1>
-<p>Download Kriyabot for macOS or Linux, sign in, and your bots are there.</p>
-<a class="button" href="${DOWNLOAD_URL}">Download Kriyabot</a>`,
+<p>Download Kriya for macOS or Linux, sign in, and your bots are there.</p>
+<a class="button" href="${DOWNLOAD_URL}">Download Kriya</a>`,
     ),
   )
   .get("/invite/:code", (c) => {
@@ -109,9 +109,9 @@ export const pages = new Hono<{ Bindings: Env }>()
     return page(
       "You're invited",
       `<h1>You're invited to Kriya</h1>
-<p>Open the invite in Kriyabot to create your account. Don't have it yet? Download it first, then come back to this link.</p>
-<a class="button" href="${escape(open)}">Open in Kriyabot</a>
-<a class="link" href="${DOWNLOAD_URL}">Download Kriyabot</a>`,
+<p>Open the invite in Kriya to create your account. Don't have it yet? Download it first, then come back to this link.</p>
+<a class="button" href="${escape(open)}">Open in Kriya</a>
+<a class="link" href="${DOWNLOAD_URL}">Download Kriya</a>`,
     )
   })
   // The UserHub's MCP OAuth callback lands here, then hands the user back to the desktop app.
@@ -121,14 +121,14 @@ export const pages = new Hono<{ Bindings: Env }>()
     const heading = failed ? "Sign-in didn't finish" : "Server connected"
 
     const message = failed
-      ? "Go back to Kriyabot and connect the server again from Settings → Connectors."
-      : "You can close this tab. Kriyabot shows the server in Settings → Connectors."
+      ? "Go back to Kriya and connect the server again from Settings → Connectors."
+      : "You can close this tab. Kriya shows the server in Settings → Connectors."
 
     return page(
       heading,
       `<h1>${heading}</h1>
 <p>${message}</p>
-<a class="button" href="${escape(MCP_SETTINGS_LINK)}">Open Kriyabot</a>`,
+<a class="button" href="${escape(MCP_SETTINGS_LINK)}">Open Kriya</a>`,
       200,
       MCP_SETTINGS_LINK,
     )
@@ -164,7 +164,7 @@ export const pages = new Hono<{ Bindings: Env }>()
       "Not found",
       `<h1>Nothing here</h1>
 <p>Kriya lives in the desktop app now.</p>
-<a class="button" href="${DOWNLOAD_URL}">Download Kriyabot</a>`,
+<a class="button" href="${DOWNLOAD_URL}">Download Kriya</a>`,
       404,
     ),
   )

@@ -23,7 +23,7 @@ function Empty({
   )
 }
 
-/** Small raised tile holding a lucide icon. */
+/** Small raised tile holding an icon. */
 function EmptyIcon({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div

@@ -2,7 +2,6 @@ import type { RunnerSummary } from "@kriyabot/protocol/runner"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
 import { cn } from "cn"
-import { Check, Copy, Laptop, Loader2, Plus } from "lucide-react"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -21,6 +20,7 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog"
 import { Empty, EmptyDescription } from "@/shared/ui/empty"
+import { Check, Copy, Laptop, Loader2, Plus } from "@/shared/ui/icons"
 
 import { SettingsHeader } from "./settings-layout"
 import { ThisComputerCard } from "./this-computer-card"

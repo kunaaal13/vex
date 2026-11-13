@@ -43,9 +43,9 @@ writeFileSync(
   join(appDir, "package.json"),
   JSON.stringify({
     name: "kriyabot",
-    productName: "Kriyabot",
+    productName: "Kriya",
     version: manifest.version,
-    description: "Kriyabot desktop",
+    description: "Kriya desktop",
     main: "main.js",
     type: "module",
   }),
@@ -75,7 +75,7 @@ const signedMac = {
   entitlementsInherit: join(root, "build", "entitlements.mac.plist"),
   notarize: Boolean(Bun.env.APPLE_TEAM_ID),
   extendInfo: {
-    NSMicrophoneUsageDescription: "Kriyabot uses the microphone for voice messages.",
+    NSMicrophoneUsageDescription: "Kriya uses the microphone for voice messages.",
   },
 } satisfies MacConfiguration
 
@@ -88,7 +88,7 @@ try {
   await build({
     config: {
       appId: "dev.kriya.desktop",
-      productName: "Kriyabot",
+      productName: "Kriya",
       directories: {
         app: appDir,
         output: join(root, "release"),
@@ -118,7 +118,7 @@ try {
         category: "Utility",
       },
       // `kriyabot://invite/<code>` links from invite pages open the app.
-      protocols: [{ name: "Kriyabot", schemes: ["kriyabot"] }],
+      protocols: [{ name: "Kriya", schemes: ["kriyabot"] }],
       publish: { provider: "github", owner: "kunaaal13", repo: "kriyabot" },
     },
     // CI sets KRIYABOT_PUBLISH=1 to upload to a draft GitHub release (needs GH_TOKEN).

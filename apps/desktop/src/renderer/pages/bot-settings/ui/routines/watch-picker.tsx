@@ -1,7 +1,7 @@
 import { cn } from "cn"
-import { ChevronDown, Eye } from "lucide-react"
 
 import { Button } from "@/shared/ui/button"
+import { ChevronDown, Eye } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"

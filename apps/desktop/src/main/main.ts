@@ -9,14 +9,16 @@ import { join, resolve } from "node:path"
 import { DESKTOP_CHANNELS } from "@kriyabot/protocol/desktop"
 import type { AdapterCommand, AdapterLauncher } from "@kriyabot/runner/adapter"
 import { findAdapterScript, findClaudeBinary, findCodexBinary } from "@kriyabot/runner/adapter"
-import { app, type BrowserWindow, dialog, session } from "electron"
+import { app, type BrowserWindow, dialog, powerMonitor, session } from "electron"
 
 import { createAppLog } from "./app-log"
 import { setAppMenu } from "./app-menu"
+import { APP_DISPLAY_NAME } from "./app-name"
 import { handlePageProtocol, registerPageScheme, signApiRequests } from "./app-protocol"
 import { registerIpc } from "./ipc"
 import { showNotice } from "./notifications"
 import { LocalPlanUsage } from "./plan-usage-local"
+import { asksOnQuit, stopAskingOnQuit } from "./quit-prompt"
 import { RunnerHost } from "./runner-host"
 import { SessionToken } from "./session-token"
 import { loadShellEnvironment } from "./shell-env"
@@ -29,10 +31,16 @@ import { applyWindowBlur } from "./window-glass"
 /** The folder bots work in, shared with the CLI runner's default. */
 const WORKSPACE_ROOT = join(homedir(), "kriyabot-workspace")
 
-// Development keeps its own data folder, so its pairing never replaces the installed app's.
+// People see the app as Kriya (`APP_DISPLAY_NAME`: bundle, menu, window, dialogs). Its internal
+// name stays "Kriyabot": the data folder, logs and the keychain item that `safeStorage` seals the
+// session token and runner pairing with are all keyed by it, so renaming it would sign everyone
+// out and unpair their runners. Development keeps its own name, so its pairing never replaces the
+// installed app's.
 app.setName(app.isPackaged ? "Kriyabot" : "Kriyabot Dev")
 
 app.setPath("userData", join(app.getPath("appData"), app.getName()))
+
+app.setAboutPanelOptions({ applicationName: APP_DISPLAY_NAME })
 
 // `app://` must be a privileged scheme before the app is ready.
 registerPageScheme()
@@ -160,11 +168,36 @@ function openRunnerSettings(): void {
   openPage("/settings/runners")
 }
 
-/** Whether to quit even though turns are running (they would fail). */
-async function confirmQuitDuringTurns(): Promise<boolean> {
+/** A quit that never asks: a terminal's Ctrl-C, a shutdown, or restarting into an update. */
+let quitWithoutAsking = false
+
+/**
+ * Whether to really quit. With bots working on this computer it always warns (their turns would
+ * fail); otherwise it asks "Quit Kriya?" unless the user ticked "Don't ask again".
+ */
+async function confirmQuit(): Promise<boolean> {
+  if (quitWithoutAsking || updater.restarting()) return true
+
   const turns = runner.status().activeTurns
 
-  if (turns === 0) return true
+  if (turns === 0) {
+    if (!asksOnQuit()) return true
+
+    const answer = await dialog.showMessageBox({
+      type: "question",
+      buttons: ["Quit", "Cancel"],
+      defaultId: 0,
+      cancelId: 1,
+      message: "Quit Kriya?",
+      detail:
+        "Your bots stop running on this computer and you won't get notifications until you open Kriya again.",
+      checkboxLabel: "Don't ask again",
+    })
+
+    if (answer.response === 0 && answer.checkboxChecked) stopAskingOnQuit()
+
+    return answer.response === 0
+  }
 
   const answer = await dialog.showMessageBox({
     type: "warning",
@@ -172,7 +205,7 @@ async function confirmQuitDuringTurns(): Promise<boolean> {
     defaultId: 1,
     cancelId: 1,
     message: `${turns === 1 ? "A bot is" : `${turns} bots are`} working on this computer.`,
-    detail: "Quitting stops their turns. Keep Kriyabot running to let them finish.",
+    detail: "Quitting stops their turns. Keep Kriya running to let them finish.",
   })
 
   return answer.response === 0
@@ -200,8 +233,21 @@ if (!primary) {
   app.on("activate", showWindow)
 
   // A terminal's Ctrl-C or a system shutdown quits the same way the menu does.
-  process.on("SIGINT", () => app.quit())
-  process.on("SIGTERM", () => app.quit())
+  process.on("SIGINT", () => {
+    quitWithoutAsking = true
+    app.quit()
+  })
+  process.on("SIGTERM", () => {
+    quitWithoutAsking = true
+    app.quit()
+  })
+
+  // Logging out or shutting down must not wait on a question.
+  app.once("ready", () => {
+    powerMonitor.on("shutdown", () => {
+      quitWithoutAsking = true
+    })
+  })
 
   // On macOS the app (and its runner) lives on in the Dock; quitting is explicit.
   app.on("window-all-closed", () => {})
@@ -216,7 +262,7 @@ if (!primary) {
     quitPhase = "stopping"
 
     void (async () => {
-      const quit = await confirmQuitDuringTurns()
+      const quit = await confirmQuit()
 
       if (!quit) {
         quitPhase = "running"
@@ -290,5 +336,5 @@ async function start(): Promise<void> {
 
   runner.start()
   updater.start()
-  log.info(`Kriyabot ${app.getVersion()} started for ${appUrl}`)
+  log.info(`Kriya ${app.getVersion()} started for ${appUrl}`)
 }

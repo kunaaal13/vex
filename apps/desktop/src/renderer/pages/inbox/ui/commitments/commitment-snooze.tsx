@@ -1,6 +1,5 @@
 import { snoozePresets } from "@kriyabot/chat/inbox-lifecycle"
 import type { Commitment } from "@kriyabot/protocol/commitments"
-import { AlarmClock } from "lucide-react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -13,6 +12,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
+import { AlarmClock } from "@/shared/ui/icons"
 
 import { wakeTime } from "../../model/inbox-actions"
 

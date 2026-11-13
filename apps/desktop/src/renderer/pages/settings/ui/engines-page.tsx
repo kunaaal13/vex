@@ -3,7 +3,6 @@ import type { ApiKeyProvider, LoginEngineId } from "@kriyabot/protocol/hub-socke
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
 import { cn } from "cn"
-import { Box, Check, Copy, ExternalLink, Loader2 } from "lucide-react"
 import { type FormEvent, useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -13,6 +12,7 @@ import { useAsyncPoll } from "@/shared/hooks/use-async-poll"
 import { formText } from "@/shared/lib/form-data"
 import { EngineLogo, LogoTile } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
+import { Box, Check, Copy, ExternalLink, Loader2 } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 
 import { SettingsHeader } from "./settings-layout"

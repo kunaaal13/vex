@@ -1,5 +1,6 @@
-import { ChevronDown, Globe } from "lucide-react"
 import { useId } from "react"
+
+import { ChevronDown, Globe } from "@/shared/ui/icons"
 
 import { Button } from "./button"
 import { Input } from "./input"

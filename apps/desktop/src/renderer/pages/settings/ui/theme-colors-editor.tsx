@@ -1,4 +1,3 @@
-import { Copy, Download, RotateCcw } from "lucide-react"
 import { useState } from "react"
 
 import { useTheme } from "@/shared/hooks/use-theme"
@@ -25,6 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import { Copy, Download, RotateCcw } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"

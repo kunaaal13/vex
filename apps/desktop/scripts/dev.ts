@@ -41,14 +41,15 @@ async function writeIcon(app: string): Promise<void> {
 
 /** The dev bundle's executable, made once per Electron version (an APFS clone, so it is cheap). */
 async function macDevBundle(): Promise<string> {
-  const app = join(root, ".electron", "Kriyabot Dev.app")
+  const app = join(root, ".electron", "Kriya Dev.app")
   const stamp = join(root, ".electron", "version")
   // Bumped when the bundle's setup changes, so existing dev bundles are made again.
   const version = `${electronVersion}+links`
-  const fresh = existsSync(stamp) && readFileSync(stamp, "utf8") === version
+  // A renamed bundle (or one deleted by hand) is made again even when the stamp matches.
+  const fresh = existsSync(app) && existsSync(stamp) && readFileSync(stamp, "utf8") === version
 
   if (!fresh) {
-    console.log("Preparing Kriyabot Dev.app…")
+    console.log("Preparing Kriya Dev.app…")
     rmSync(join(root, ".electron"), { recursive: true, force: true })
     mkdirSync(join(root, ".electron"), { recursive: true })
     await Bun.$`cp -Rc ${join(electronDir, "dist", "Electron.app")} ${app}`
@@ -56,8 +57,8 @@ async function macDevBundle(): Promise<string> {
     const plist = join(app, "Contents", "Info.plist")
 
     for (const [key, value] of [
-      ["CFBundleName", "Kriyabot Dev"],
-      ["CFBundleDisplayName", "Kriyabot Dev"],
+      ["CFBundleName", "Kriya Dev"],
+      ["CFBundleDisplayName", "Kriya Dev"],
       ["CFBundleIdentifier", "dev.kriya.desktop.dev"],
     ]) {
       await Bun.$`/usr/libexec/PlistBuddy -c ${`Set :${key} ${value}`} ${plist}`
@@ -67,7 +68,7 @@ async function macDevBundle(): Promise<string> {
     for (const command of [
       "Add :CFBundleURLTypes array",
       "Add :CFBundleURLTypes:0 dict",
-      "Add :CFBundleURLTypes:0:CFBundleURLName string Kriyabot Dev",
+      "Add :CFBundleURLTypes:0:CFBundleURLName string Kriya Dev",
       "Add :CFBundleURLTypes:0:CFBundleURLSchemes array",
       "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string kriyabot",
     ]) {

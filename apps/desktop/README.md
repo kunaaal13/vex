@@ -1,6 +1,6 @@
 # @kriyabot/desktop
 
-Kriyabot for macOS and Linux: Kriya's UI in a sandboxed window, served by the app itself, with this computer's runner (`@kriyabot/runner`) built into the main process. Bots set to "Runs on: <this computer>" take their Codex and Claude Code turns here, with the computer's own CLI logins. Design: `docs/architecture.md` §9 Desktop app.
+The Kriya app for macOS and Linux: Kriya's UI in a sandboxed window, served by the app itself, with this computer's runner (`@kriyabot/runner`) built into the main process. Bots set to "Runs on: <this computer>" take their Codex and Claude Code turns here, with the computer's own CLI logins. Design: `docs/architecture.md` §9 Desktop app.
 
 ```sh
 bun run dev                        # the API (apps/api), at http://localhost:3000
@@ -34,7 +34,7 @@ Pair from the app: Settings → Runners → **Use this computer**. Pairing turns
 | `scripts/`                                                                  | `build.ts` (Bun bundles main as ESM and preload as CJS; Vite builds the page), `dev.ts` (Vite plus a renamed dev Electron.app on macOS), `package.ts` (electron-builder)    |
 
 - The app talks to `--url`, `KRIYABOT_URL`, or the URL baked in by `build.ts`, in that order. The page always runs at `app://kriyabot`; only its sockets reach Kriya's host directly.
-- Logs: `~/Library/Logs/Kriyabot/main.log` (macOS), with the runner's and the adapters' output.
+- Logs: `~/Library/Logs/Kriya/main.log (`Kriya Dev` in development)` (macOS), with the runner's and the adapters' output.
 - Packaged, the adapters and their CLI binaries live in `Resources/runtime/node_modules`, outside the asar. The `runAsNode` fuse stays on for them (a boot line drops `ELECTRON_RUN_AS_NODE` before the adapter loads, and Codex runs its native binary via `CODEX_PATH`); the other risky fuses are off. Without a Developer ID the app is signed ad hoc.
 - Releases: built locally for now with `bun run package` (`scripts/package.ts`); there is no release workflow. For a signed, notarized Mac build set `MAC_CERTIFICATE_P12_BASE64`, `MAC_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`.
 - Auto-update reads GitHub Releases of `kunaaal13/kriyabot`. A private repo needs a token in the app, so releases must be public, or the feed moved.

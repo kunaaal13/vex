@@ -1,7 +1,6 @@
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useSelector } from "@tanstack/react-form"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { Loader2 } from "lucide-react"
 import { useState } from "react"
 import { z } from "zod"
 
@@ -9,6 +8,7 @@ import { signIn } from "@/shared/auth/auth-client"
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { AuthLayout } from "@/shared/ui/auth-layout"
 import { Button } from "@/shared/ui/button"
+import { Loader2 } from "@/shared/ui/icons"
 
 export function SignInPage({ redirectTo }: { redirectTo: string | undefined }) {
   const navigate = useNavigate()

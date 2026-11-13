@@ -1,7 +1,6 @@
 import { describeSchedule } from "@kriyabot/routines/schedule"
 import type { InstallTemplateResult, TemplateListing } from "@kriyabot/templates/template-schema"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { CalendarClock, MessageSquareText, ScrollText } from "lucide-react"
 import { type ReactNode } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -18,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import { CalendarClock, MessageSquareText, ScrollText } from "@/shared/ui/icons"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 import { StatusChip } from "@/shared/ui/status-chip"
 

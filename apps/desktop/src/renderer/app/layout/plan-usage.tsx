@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
-import { TriangleAlert } from "lucide-react"
 
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useNow } from "@/shared/hooks/use-now"
@@ -16,6 +15,7 @@ import {
 } from "@/shared/lib/plan-usage"
 import { EngineLogo } from "@/shared/ui/brand-logo"
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/shared/ui/hover-card"
+import { TriangleAlert } from "@/shared/ui/icons"
 
 const ENGINE_LABEL: Record<PlanEngine, string> = {
   "claude-code": "Claude Code",

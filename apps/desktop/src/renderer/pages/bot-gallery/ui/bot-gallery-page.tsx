@@ -6,12 +6,12 @@ import type { TemplateListing } from "@kriyabot/templates/template-schema"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { cn } from "cn"
-import { Plus, SearchIcon } from "lucide-react"
 import { useDeferredValue } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Button } from "@/shared/ui/button"
+import { Plus, SearchIcon } from "@/shared/ui/icons"
 import {
   InputGroup,
   InputGroupAddon,

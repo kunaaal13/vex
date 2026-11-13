@@ -5,7 +5,6 @@
 
 import { Command as CommandPrimitive } from "cmdk"
 import { cn } from "cn"
-import { CheckIcon, SearchIcon } from "lucide-react"
 import type * as React from "react"
 
 import {
@@ -15,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import { CheckIcon, SearchIcon } from "@/shared/ui/icons"
 
 /** The command list and its search field. */
 function Command({ className, ...props }: React.ComponentProps<typeof CommandPrimitive>) {

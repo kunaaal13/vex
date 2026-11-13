@@ -17,17 +17,6 @@ import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
 import {
-  ArrowUpRight,
-  Brain,
-  CalendarClock,
-  Cpu,
-  MessageSquareText,
-  MoreHorizontal,
-  Pencil,
-  UserRound,
-  Wrench,
-} from "lucide-react"
-import {
   type FormEvent,
   memo,
   type ReactNode,
@@ -49,6 +38,7 @@ import {
   TurnTimer,
 } from "@/entities/timeline"
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
+import { ChatOutline, turnAnchor } from "@/features/chat-outline"
 import { FindInChat } from "@/features/find-in-chat"
 import { BotModelPicker } from "@/features/model-picker"
 import { useBotSecretActions } from "@/shared/api/bot-secrets"
@@ -77,6 +67,17 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
+import {
+  ArrowUpRight,
+  Brain,
+  CalendarClock,
+  Cpu,
+  MessageSquareText,
+  MoreHorizontal,
+  Pencil,
+  UserRound,
+  Wrench,
+} from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
 import { SidebarTrigger } from "@/shared/ui/sidebar"
@@ -165,7 +166,10 @@ const UserMessage = memo(function UserMessage({
   const long = message.text.length > FOLD_CHARS
 
   return (
-    <div className={cn("group/user flex justify-end gap-1", SETTLED)}>
+    <div
+      {...turnAnchor(message.firstSeq)}
+      className={cn("group/user flex justify-end gap-1", SETTLED)}
+    >
       <div className="grid max-w-[80%] min-w-0 gap-1 rounded-(--radius-user-message) bg-user-message px-3.5 py-2.5 text-md squircle">
         <MessageAttachments attachments={message.attachments} />
         {message.text ? (
@@ -718,7 +722,7 @@ function Conversation({
   const editHere = useCallback((message: ChatMessage) => editTurn(message), [editTurn])
   const branchTurn = branchChat.mutate
   const branchHere = useCallback((turnId: number) => branchTurn(turnId), [branchTurn])
-  const { scroller, content, atEnd, jump } = useStickToBottom(messages.length > 0)
+  const { scroller, content, atEnd, jump, release } = useStickToBottom(messages.length > 0)
   // Older pages arrive as whole turns, so the first message moves whenever earlier ones load.
   const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.firstSeq)
 
@@ -866,6 +870,13 @@ function Conversation({
                 {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
               </div>
             </section>
+            <ChatOutline
+              messages={messages}
+              turnTimes={turnTimes}
+              scroller={scroller}
+              atEnd={atEnd}
+              onJump={release}
+            />
             <JumpToLatest visible={!atEnd} onJump={jump} />
             <QuoteSelection
               container={scroller}

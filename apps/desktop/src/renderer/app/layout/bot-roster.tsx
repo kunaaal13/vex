@@ -3,25 +3,6 @@ import { type Bot, BotSection, CreateBotInput } from "@kriyabot/protocol/hub-soc
 import type { InboxItem } from "@kriyabot/protocol/inbox"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
-import {
-  Bell,
-  BellOff,
-  CalendarClock,
-  ChevronRight,
-  Cpu,
-  Eye,
-  EyeOff,
-  FolderInput,
-  FolderPlus,
-  MessageSquare,
-  Pencil,
-  Pin,
-  PinOff,
-  Plus,
-  Settings2,
-  Trash2,
-  Undo2,
-} from "lucide-react"
 import type { ReactNode } from "react"
 import { z } from "zod"
 
@@ -54,6 +35,25 @@ import {
   ContextMenuTrigger,
 } from "@/shared/ui/context-menu"
 import { Delayed } from "@/shared/ui/delayed"
+import {
+  Bell,
+  BellOff,
+  CalendarClock,
+  ChevronRight,
+  Cpu,
+  Eye,
+  EyeOff,
+  FolderInput,
+  FolderPlus,
+  MessageSquare,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Settings2,
+  Trash2,
+  Undo2,
+} from "@/shared/ui/icons"
 import {
   SidebarGroup,
   SidebarGroupAction,

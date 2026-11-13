@@ -1,5 +1,4 @@
 import { BOT_AVATAR_KINDS, type BotAvatarKind } from "@kriyabot/protocol/bot-avatars"
-import { Pencil } from "lucide-react"
 import { useState } from "react"
 
 import { BotAvatar } from "@/shared/ui/bot-avatar"
@@ -10,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import { Pencil } from "@/shared/ui/icons"
 
 /** The bot's face, large; clicking it (or its pencil) opens the face picker, and a pick closes it. */
 export function FaceField({

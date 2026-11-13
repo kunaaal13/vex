@@ -1,7 +1,6 @@
 import type { McpServerSummary } from "@kriyabot/protocol/hub-socket"
 import { FEATURED_MCP_SERVERS } from "@kriyabot/tools/mcp-directory"
 import { cn } from "cn"
-import { LogIn, MoreHorizontal, Plug, Unplug } from "lucide-react"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAlert } from "@/shared/ui/alert"
@@ -16,6 +15,7 @@ import {
 } from "@/shared/ui/dropdown-menu"
 import { Empty, EmptyDescription, EmptyIcon, EmptyTitle } from "@/shared/ui/empty"
 import { ExpandableText } from "@/shared/ui/expandable-text"
+import { LogIn, MoreHorizontal, Plug, Unplug } from "@/shared/ui/icons"
 import type { StatusTone } from "@/shared/ui/status-chip"
 
 const STATE_TEXT = new Map([

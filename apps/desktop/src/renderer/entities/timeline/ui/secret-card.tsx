@@ -8,13 +8,13 @@ import {
   SecretValue,
 } from "@kriyabot/protocol/secrets"
 import { cn } from "cn"
-import { KeyRound } from "lucide-react"
 
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useSecretMutation } from "@/shared/hooks/use-secret-mutation"
 import { haptic } from "@/shared/lib/haptics"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
+import { KeyRound } from "@/shared/ui/icons"
 
 const CLOSED_TEXT: Record<Exclude<ApprovalCard["state"], "open">, string> = {
   allowed: "Saved",

@@ -4,7 +4,6 @@
 
 import { locateModel, modelIdFor } from "@kriyabot/engines/model-groups"
 import { cn } from "cn"
-import { ChevronDownIcon } from "lucide-react"
 import { useState } from "react"
 
 import { parseModelName } from "@/shared/lib/parse-model-name"
@@ -19,6 +18,7 @@ import {
   CommandList,
 } from "@/shared/ui/command"
 import { EffortSlider } from "@/shared/ui/effort-slider"
+import { ChevronDownIcon } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
 

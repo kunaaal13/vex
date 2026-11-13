@@ -1,5 +1,7 @@
 import { app, Menu, type MenuItemConstructorOptions } from "electron"
 
+import { APP_DISPLAY_NAME } from "./app-name"
+
 /** Opening at login, as a checkbox: the runner then takes turns from the moment the computer starts. */
 function openAtLoginItem(): MenuItemConstructorOptions {
   return {
@@ -16,7 +18,7 @@ function openAtLoginItem(): MenuItemConstructorOptions {
  */
 export function setAppMenu(options: { openSettings: () => void; openRunners: () => void }): void {
   const mac = process.platform === "darwin"
-  const name = app.getName()
+  const name = APP_DISPLAY_NAME
 
   const appMenu: MenuItemConstructorOptions = {
     label: name,

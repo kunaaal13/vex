@@ -6,7 +6,6 @@ import { errorMessage } from "@kriyabot/shared/errors"
 import { isNull } from "@kriyabot/shared/guards"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { Settings2 } from "lucide-react"
 import { type FormEvent, memo, useMemo, useState } from "react"
 
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
@@ -28,6 +27,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import { Settings2 } from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
 import { RoomAvatar } from "@/shared/ui/room-avatar"

@@ -3,7 +3,6 @@ import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
-import { ChevronsUpDown, MoreHorizontal, Pencil, Plus, SquarePen, Trash2 } from "lucide-react"
 import { useState } from "react"
 
 import type { BotThreads } from "@/shared/api/bot-threads"
@@ -29,6 +28,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
+import { ChevronsUpDown, MoreHorizontal, Pencil, Plus, SquarePen, Trash2 } from "@/shared/ui/icons"
 
 /** "3m", "2h", "Tue", "12 Oct": short enough for a list row. */
 function ago(at: number, now: number): string {

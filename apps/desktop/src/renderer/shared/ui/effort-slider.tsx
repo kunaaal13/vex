@@ -2,7 +2,8 @@
 // on the right, a stop per level.
 
 import { cn } from "cn"
-import { RotateCcw } from "lucide-react"
+
+import { RotateCcw } from "@/shared/ui/icons"
 
 import { Slider } from "./slider"
 

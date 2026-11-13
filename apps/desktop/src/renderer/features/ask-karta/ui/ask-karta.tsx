@@ -1,13 +1,13 @@
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ArrowUpRight } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
+import { ArrowUpRight } from "@/shared/ui/icons"
 
 /** The user's Karta, once the hub has loaded its bots; null until then. */
 export function useKarta(): Bot | null {

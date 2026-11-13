@@ -1,8 +1,8 @@
 import { cn } from "cn"
-import { ArrowDownCircle } from "lucide-react"
 
 import { useDesktopUpdate } from "@/shared/hooks/use-desktop-update"
 import { Button } from "@/shared/ui/button"
+import { ArrowDownCircle } from "@/shared/ui/icons"
 import {
   Popover,
   PopoverClose,
@@ -32,7 +32,7 @@ export function UpdateReady({ className }: { className?: string }) {
               variant="subtle"
               size="xs"
               corners="capsule"
-              aria-label={`Update ready: Kriyabot ${update.version}`}
+              aria-label={`Update ready: Kriya ${update.version}`}
             />
           }
         >
@@ -41,7 +41,7 @@ export function UpdateReady({ className }: { className?: string }) {
         </PopoverTrigger>
         <PopoverContent side="right" align="end" sideOffset={10} className="w-80">
           <PopoverHeader>
-            <PopoverTitle>Kriyabot {update.version} is ready</PopoverTitle>
+            <PopoverTitle>Kriya {update.version} is ready</PopoverTitle>
             <PopoverDescription>
               Restart to finish updating, or it installs the next time you quit.
             </PopoverDescription>

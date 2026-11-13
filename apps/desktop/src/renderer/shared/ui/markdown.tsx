@@ -7,14 +7,6 @@
 import { hasKey, isArray, isNil, isNull, isString, isUndefined } from "@kriyabot/shared/guards"
 import { cn } from "cn"
 import {
-  InfoIcon,
-  LightbulbIcon,
-  type LucideIcon,
-  OctagonAlertIcon,
-  TriangleAlertIcon,
-  WrapTextIcon,
-} from "lucide-react"
-import {
   createContext,
   Fragment,
   isValidElement,
@@ -52,6 +44,14 @@ import {
   streamingHighlightIntervalMs,
 } from "@/shared/lib/syntax-highlight"
 import { Button } from "@/shared/ui/button"
+import {
+  InfoIcon,
+  LightbulbIcon,
+  type IconComponent,
+  OctagonAlertIcon,
+  TriangleAlertIcon,
+  WrapTextIcon,
+} from "@/shared/ui/icons"
 
 import { CopyButton } from "./copy-button"
 import { ZoomableImage } from "./image-viewer"
@@ -74,7 +74,7 @@ const USER_REMARK_PLUGINS: RemarkPlugins = [remarkGfm, remarkBreaks, remarkHtmlB
 /** How one GitHub alert kind shows: its title and icon. */
 interface AlertLook {
   title: string
-  icon: LucideIcon
+  icon: IconComponent
 }
 
 const ALERTS = {

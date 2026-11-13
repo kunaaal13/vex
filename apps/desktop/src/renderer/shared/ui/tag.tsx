@@ -1,7 +1,8 @@
 import type { BotAvatarKind } from "@kriyabot/protocol/bot-avatars"
 import { cn } from "cn"
-import { ScrollText } from "lucide-react"
 import { createContext, type ReactNode, use } from "react"
+
+import { ScrollText } from "@/shared/ui/icons"
 
 import { BotAvatar } from "./bot-avatar"
 import { ServiceLogo } from "./brand-logo"

@@ -1,6 +1,7 @@
 import { isNull } from "@kriyabot/shared/guards"
-import { CheckIcon, CopyIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+
+import { CheckIcon, CopyIcon } from "@/shared/ui/icons"
 
 import { Button } from "./button"
 

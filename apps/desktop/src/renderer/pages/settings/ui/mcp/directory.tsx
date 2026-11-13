@@ -2,7 +2,6 @@ import type { McpDirectoryEntry } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { FEATURED_MCP_SERVERS } from "@kriyabot/tools/mcp-directory"
 import { useQuery } from "@tanstack/react-query"
-import { Loader2, Plus, Search } from "lucide-react"
 import { type ReactNode, useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -10,6 +9,7 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
 import { LogoTile, ServiceLogo } from "@/shared/ui/brand-logo"
 import { Empty, EmptyDescription, EmptyIcon } from "@/shared/ui/empty"
+import { Loader2, Plus, Search } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 
 const SEARCH_DELAY_MS = 400

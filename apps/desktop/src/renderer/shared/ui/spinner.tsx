@@ -3,8 +3,9 @@
 // motion.
 
 import { cn } from "cn"
-import { Loader2Icon, LoaderIcon } from "lucide-react"
 import type * as React from "react"
+
+import { Loader2Icon, LoaderIcon } from "@/shared/ui/icons"
 
 /** Loading indicator announced to screen readers as `label`. */
 function Spinner({

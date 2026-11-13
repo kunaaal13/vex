@@ -5,7 +5,6 @@ import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
-import { Check, Copy, Loader2, Plus, ShieldCheck, Webhook as WebhookIcon } from "lucide-react"
 import { useState } from "react"
 
 import { botQueries } from "@/shared/api/bot-queries"
@@ -23,6 +22,7 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog"
 import { ExpandableText } from "@/shared/ui/expandable-text"
+import { Check, Copy, Loader2, Plus, ShieldCheck, Webhook as WebhookIcon } from "@/shared/ui/icons"
 import { Label } from "@/shared/ui/label"
 import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"

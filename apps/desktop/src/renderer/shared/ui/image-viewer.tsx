@@ -1,5 +1,4 @@
 import { cn } from "cn"
-import { Download, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react"
 import {
   type PointerEvent,
   type ReactNode,
@@ -10,6 +9,7 @@ import {
 } from "react"
 
 import { useEventListener } from "@/shared/hooks/use-event-listener"
+import { Download, RotateCw, X, ZoomIn, ZoomOut } from "@/shared/ui/icons"
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./dialog"
 

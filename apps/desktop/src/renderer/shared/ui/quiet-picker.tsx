@@ -1,9 +1,9 @@
 import type { QuietHours } from "@kriyabot/protocol/routines"
 import { cn } from "cn"
-import { ChevronDown, Moon } from "lucide-react"
 import { useId } from "react"
 
 import { Button } from "@/shared/ui/button"
+import { ChevronDown, Moon } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"

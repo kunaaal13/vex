@@ -1,4 +1,7 @@
 import { Outlet, useRouterState } from "@tanstack/react-router"
+import type { ReactNode } from "react"
+
+import { AskKartaButton } from "@/features/ask-karta"
 import {
   Bell,
   BookOpen,
@@ -7,14 +10,11 @@ import {
   Globe,
   KeyRound,
   Laptop,
-  type LucideIcon,
+  type IconComponent,
   Palette,
   Plug,
   Users,
-} from "lucide-react"
-import type { ReactNode } from "react"
-
-import { AskKartaButton } from "@/features/ask-karta"
+} from "@/shared/ui/icons"
 
 /** One settings section: its route, nav label and icon. */
 export interface SettingsSection {
@@ -30,7 +30,7 @@ export interface SettingsSection {
     | "/settings/appearance"
     | "/settings/people"
   label: string
-  icon: LucideIcon
+  icon: IconComponent
   /** The nav group it is listed under. */
   group: SettingsGroup
   /** Shown only to the owner and admins. */

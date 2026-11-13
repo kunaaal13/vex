@@ -1,9 +1,9 @@
 import { errorMessage } from "@kriyabot/shared/errors"
-import { Check, Copy, UserPlus } from "lucide-react"
 import { useState } from "react"
 import { z } from "zod"
 
 import { Button } from "@/shared/ui/button"
+import { Check, Copy, UserPlus } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 
 const InviteResponse = z.object({ code: z.string() })

@@ -4,7 +4,6 @@ import { errorMessage } from "@kriyabot/shared/errors"
 import { type QueryKey, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
-import { History, RotateCcw } from "lucide-react"
 import { type ComponentProps, useState } from "react"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -18,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import { History, RotateCcw } from "@/shared/ui/icons"
 
 /** Who made a change, in words: "You", "A bot", "Before history", "Kriya". */
 const ACTOR = new Map([

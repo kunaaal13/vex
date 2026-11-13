@@ -1,5 +1,4 @@
 import type { Skill } from "@kriyabot/protocol/hub-socket"
-import { Eye, MoreHorizontal, Trash2 } from "lucide-react"
 
 import { Button } from "@/shared/ui/button"
 import { SkillLogo, skillOrigin } from "@/shared/ui/catalog-card"
@@ -10,6 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
+import { Eye, MoreHorizontal, Trash2 } from "@/shared/ui/icons"
 import { SettingsRow } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 

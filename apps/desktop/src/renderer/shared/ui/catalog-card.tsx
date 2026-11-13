@@ -2,10 +2,10 @@
 // footer with the status and the action.
 
 import { cn } from "cn"
-import { ScrollText } from "lucide-react"
 import type * as React from "react"
 
 import { hostnameOf } from "@/shared/lib/link-chips"
+import { ScrollText } from "@/shared/ui/icons"
 
 import { LogoTile, ServiceLogo } from "./brand-logo"
 import { ExpandableText } from "./expandable-text"

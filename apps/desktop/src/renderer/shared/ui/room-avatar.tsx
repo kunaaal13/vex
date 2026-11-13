@@ -1,6 +1,7 @@
 import type { BotAvatarKind } from "@kriyabot/protocol/bot-avatars"
 import { cn } from "cn"
-import { UsersRound } from "lucide-react"
+
+import { UsersRound } from "@/shared/ui/icons"
 
 import { BotAvatar } from "./bot-avatar"
 

@@ -46,5 +46,10 @@ export function useStickToBottom(enabled: boolean) {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" })
   }
 
-  return { scroller, content, atEnd, jump }
+  /** Stops following the end, so a jump further up is not pulled back down as content grows. */
+  function release() {
+    pinned.current = false
+  }
+
+  return { scroller, content, atEnd, jump, release }
 }

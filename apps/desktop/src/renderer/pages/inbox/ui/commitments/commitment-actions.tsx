@@ -1,7 +1,7 @@
 import type { ChangeCommitmentInput, Commitment } from "@kriyabot/protocol/commitments"
-import { Check, CircleCheck, Loader2 } from "lucide-react"
 
 import { Button } from "@/shared/ui/button"
+import { Check, CircleCheck, Loader2 } from "@/shared/ui/icons"
 
 /** A change a button submits with the note. */
 export type CommitmentAction = ChangeCommitmentInput["action"]

@@ -27,7 +27,7 @@ Fix the code until `bun run check` passes. Lint rules and generated files stay a
 - **Components:** build from `@/shared/ui` (shadcn). Reach for its `Select`, `Dialog`, `Button` and friends before a native `<select>` or a hand-rolled widget; add a missing one with the shadcn CLI.
 - **Hooks:** read `apps/desktop/src/renderer/shared/hooks` before writing a `useEffect` for a listener, timer, hotkey, latest-value ref, stored state or prop change, and use the hook there. A new hook goes in that folder, one hook per file named after it (`use-hotkey.ts`); `shared/lib` stays free of React.
 - **Component body order:** group related declarations with no blank line inside a group, and one blank line between groups: external hooks (router, query, context), then local state and refs, then derived values, then effects, then handlers, then the return. A blank line marks a new concern, so a group that grows past a screen is a sign to extract a hook or a child component.
-- **Icons:** `lucide-react`, marked `aria-hidden="true"` beside visible text, or given an `aria-label` when they stand alone.
+- **Icons:** `@/shared/ui/icons` (Hugeicons stroke-rounded; add a name to its `GLYPHS` table, never import `@hugeicons/*` elsewhere), marked `aria-hidden="true"` beside visible text, or given an `aria-label` when they stand alone.
 - **Copy:** user-facing text says what to do next, in plain words ("Sign in to Claude in Settings → Engines").
 
 ## Boundaries

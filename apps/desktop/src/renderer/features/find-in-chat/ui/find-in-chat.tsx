@@ -1,11 +1,11 @@
 import type { DesktopFindResult } from "@kriyabot/protocol/desktop"
 import { cn } from "cn"
-import { ChevronDown, ChevronUp, X } from "lucide-react"
 import { type KeyboardEvent, useEffect, useRef, useState } from "react"
 
 import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { desktopBridge } from "@/shared/lib/desktop"
 import { Button } from "@/shared/ui/button"
+import { ChevronDown, ChevronUp, X } from "@/shared/ui/icons"
 
 import { findCountLabel } from "../model/find-count"
 

@@ -1,8 +1,8 @@
-import { Quote } from "lucide-react"
 import { type RefObject, useState } from "react"
 
 import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { Button } from "@/shared/ui/button"
+import { Quote } from "@/shared/ui/icons"
 
 interface Spot {
   text: string

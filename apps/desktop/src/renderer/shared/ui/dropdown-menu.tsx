@@ -4,8 +4,9 @@
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu"
 import { cn } from "cn"
-import { CheckIcon, ChevronRightIcon } from "lucide-react"
 import type * as React from "react"
+
+import { CheckIcon, ChevronRightIcon } from "@/shared/ui/icons"
 
 /** Popup shell shared by dropdown, sub and context menus: the frosted menu surface. */
 const menuPopupClassName =

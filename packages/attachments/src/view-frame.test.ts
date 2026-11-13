@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm"
 import { VIEW_CDN } from "@kriyabot/protocol/html-view"
 
 import { prepareView } from "./html-view"
-import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_LIBRARY_SCRIPTS } from "./view-frame"
+import { pinLibraryScripts, VIEW_CSP, VIEW_FRAME_HTML, VIEW_LIBRARY_SCRIPTS } from "./view-frame"
 
 /** The policy's directives, by name. */
 const directives = new Map(
@@ -326,5 +326,30 @@ describe("script URLs in a view", () => {
 
   test("a data-src attribute is not a script URL", () => {
     expect(view('<script data-src="x">var a = 1</script>')).toHaveProperty("view")
+  })
+})
+
+describe("pinLibraryScripts", () => {
+  test("points unpinned Chart.js and D3 scripts at the pinned copies", () => {
+    const html = [
+      '<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>',
+      "<script src='https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.js'></script>",
+      '<script src="https://unpkg.com/d3@7"></script>',
+      '<script defer src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>',
+      '<script src="https://cdn.jsdelivr.net/npm/lodash"></script>',
+    ].join("\n")
+
+    const pinned = pinLibraryScripts(html)
+
+    for (const url of VIEW_LIBRARY_SCRIPTS) expect(pinned).toContain(url)
+
+    expect(pinned.match(/chart\.js@4\.5\.1/g)?.length).toBe(3)
+    expect(pinned).toContain("https://cdn.jsdelivr.net/npm/lodash")
+  })
+
+  test("leaves already pinned scripts as they are", () => {
+    const html = `<script src="${VIEW_LIBRARY_SCRIPTS[0] ?? ""}"></script>`
+
+    expect(pinLibraryScripts(html)).toBe(html)
   })
 })

@@ -1,5 +1,4 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ChevronsUpDown, LogOut, Monitor, Moon, Settings, Sun, UserPlus } from "lucide-react"
 
 import { signOut } from "@/shared/auth/auth-client"
 import type { SessionUser } from "@/shared/auth/session"
@@ -12,6 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
+import { ChevronsUpDown, LogOut, Monitor, Moon, Settings, Sun, UserPlus } from "@/shared/ui/icons"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/shared/ui/sidebar"
 

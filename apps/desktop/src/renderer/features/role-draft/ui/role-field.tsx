@@ -1,10 +1,10 @@
 import { roleMode } from "@kriyabot/engines/role-prompts"
-import { Loader2, Undo2 } from "lucide-react"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Button } from "@/shared/ui/button"
+import { Loader2, Undo2 } from "@/shared/ui/icons"
 import { Label } from "@/shared/ui/label"
 import { Textarea } from "@/shared/ui/textarea"
 

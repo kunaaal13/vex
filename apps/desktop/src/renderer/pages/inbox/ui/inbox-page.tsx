@@ -6,21 +6,6 @@ import type { InboxAction, InboxEntry, InboxKind } from "@kriyabot/protocol/inbo
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
-import {
-  AlarmClock,
-  Check,
-  ChevronRight,
-  CircleAlert,
-  Clock,
-  Inbox,
-  Loader2,
-  type LucideIcon,
-  MessageSquareText,
-  Pin,
-  PinOff,
-  ShieldQuestion,
-  TriangleAlert,
-} from "lucide-react"
 import { useRef } from "react"
 
 import { needsUser, useCommitments } from "@/entities/commitment"
@@ -40,6 +25,21 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
+import {
+  AlarmClock,
+  Check,
+  ChevronRight,
+  CircleAlert,
+  Clock,
+  Inbox,
+  Loader2,
+  type IconComponent,
+  MessageSquareText,
+  Pin,
+  PinOff,
+  ShieldQuestion,
+  TriangleAlert,
+} from "@/shared/ui/icons"
 import { Kbd } from "@/shared/ui/kbd"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 
@@ -56,7 +56,7 @@ const inboxRoute = getRouteApi("/_authed/inbox")
 /** How one inbox kind shows: its label, icon and badge. */
 interface KindLook {
   label: string
-  icon: LucideIcon
+  icon: IconComponent
   badge: string
 }
 

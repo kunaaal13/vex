@@ -144,7 +144,7 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     minWidth: 380,
     minHeight: 520,
     show: false,
-    title: "Kriyabot",
+    title: "Kriya",
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#101010" : "#ffffff",
     webPreferences: {
       preload: options.preload,

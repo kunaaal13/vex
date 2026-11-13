@@ -17,7 +17,7 @@
     "lib": "@/shared/lib",
     "hooks": "@/shared/lib"
   },
-  "iconLibrary": "lucide",
+  "iconLibrary": "hugeicons",
   "rtl": false,
   "menuColor": "default",
   "menuAccent": "subtle",

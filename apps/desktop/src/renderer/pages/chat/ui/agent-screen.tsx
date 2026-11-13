@@ -1,10 +1,10 @@
 import { errorMessage } from "@kriyabot/shared/errors"
-import { ExternalLink, Maximize2, X } from "lucide-react"
 import { useState } from "react"
 
 import { useAgentScreen } from "@/shared/api/agent-screen"
 import { Button } from "@/shared/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/shared/ui/dialog"
+import { ExternalLink, Maximize2, X } from "@/shared/ui/icons"
 import { SiteFavicon } from "@/shared/ui/link-chip"
 
 /** Whether a tool call is one of the browser tools (also under a CLI's `server__tool` names). */

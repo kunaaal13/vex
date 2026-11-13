@@ -1,9 +1,9 @@
 import type { QueuedMessage, ThreadQueue } from "@kriyabot/protocol/bot-socket"
-import { CornerDownRight, Pencil, Play, X } from "lucide-react"
 import { type KeyboardEvent, useRef, useState } from "react"
 
 import { useRunOnce } from "@/shared/hooks/use-run-once"
 import { Button } from "@/shared/ui/button"
+import { CornerDownRight, Pencil, Play, X } from "@/shared/ui/icons"
 import { Textarea } from "@/shared/ui/textarea"
 
 /** A queued message's text being rewritten in place. */
