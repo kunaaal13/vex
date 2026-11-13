@@ -165,8 +165,10 @@
     color-mix(in srgb, var(--border-heavy) 95%, var(--foreground) 5%) var(--surface-border-strength),
     transparent
   );
-  /* Floating menus, popovers and tooltips: thin fill over a backdrop blur. */
-  --overlay-surface: color-mix(in srgb, var(--popover) 55%, transparent);
+  /* Floating menus, popovers and tooltips: a nearly solid fill. The blur under it cannot be relied
+     on (an ancestor with its own backdrop filter, like the composer, cuts it off), so the fill alone
+     must keep what is behind unreadable. */
+  --overlay-surface: color-mix(in srgb, var(--popover) 85%, transparent);
 
   /* ── Shadows ─────────────────────────────────────────── */
   --app-shadow-composer: 0 4px 18px -6px color-mix(in srgb, var(--foreground) 7%, transparent);
@@ -710,6 +712,16 @@ html:active-view-transition-type(tab) {
 
   &[data-glass="full"] [data-slot="sidebar-inset"] {
     background-color: transparent;
+  }
+
+  /* On glass the page is see-through, and a card's faint tint (`bg-foreground/2`…`/6`) would be
+     too: cards, panels and chips get the same tint mixed into the page colour, so they read solid. */
+  &[data-glass="full"] :is(.bg-foreground\/2, .bg-foreground\/3, .bg-foreground\/4) {
+    background-color: color-mix(in srgb, var(--foreground) 4%, var(--app-content));
+  }
+
+  &[data-glass="full"] :is(.bg-foreground\/5, .bg-foreground\/6) {
+    background-color: color-mix(in srgb, var(--foreground) 6%, var(--app-content));
   }
 
   &[data-glass="sidebar"] [data-slot="sidebar-wrapper"] {

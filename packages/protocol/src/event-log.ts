@@ -20,11 +20,25 @@ export const CardDecision = z.enum(["allow", "deny", "always", "expired"])
 
 export type CardDecision = z.infer<typeof CardDecision>
 
-/** The answer to an `approval` card. */
+/** The most a denial's reason may hold, after trimming. */
+export const MAX_DENY_REASON_LENGTH = 500
+
+/**
+ * Why the user denied a card, in their own words: trimmed, at most `MAX_DENY_REASON_LENGTH`
+ * characters; blank means no reason.
+ */
+export const DenyReason = z
+  .string()
+  .trim()
+  .max(MAX_DENY_REASON_LENGTH)
+  .transform((reason) => reason || undefined)
+
+/** The answer to an `approval` card. `reason`: the user's words on a denial, when they typed any. */
 export const AnswerEvent = z.object({
   type: z.literal("answer"),
   cardId: z.string(),
   decision: CardDecision,
+  reason: z.string().max(MAX_DENY_REASON_LENGTH).optional(),
 })
 
 /** Everything a bot's append-only log can hold. Projections are derived from these. */

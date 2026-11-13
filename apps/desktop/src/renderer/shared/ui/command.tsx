@@ -49,8 +49,9 @@ function CommandDialog({
     <Dialog {...props}>
       <DialogContent
         className={cn(
-          // A column, so a list inside can take the leftover height and scroll there.
-          "squircle top-[20vh] flex max-h-105 translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl bg-background p-0 sm:max-w-xl",
+          // A column, so a list inside can take the leftover height and scroll there. The command
+          // inside fills the dialog with no shape or fill of its own, so only one edge shows.
+          "top-[20vh] flex max-h-105 translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl bg-popover p-0 sm:max-w-xl [&_[data-slot=command]]:rounded-none [&_[data-slot=command]]:bg-transparent",
           className,
         )}
         showCloseButton={showCloseButton}

@@ -16,13 +16,21 @@ export interface ApprovalCard {
   /** Times in a row the user allowed this tool before; see `suggestsAlways`. */
   allowedBefore?: number
   state: CardState
+  /** The user's words on a denial, when they typed any. */
+  reason?: string
   openedSeq: number
   closedSeq: number | null
 }
 
 export type CardChange =
   | { kind: "open"; card: ApprovalCard }
-  | { kind: "close"; id: string; state: Exclude<CardState, "open">; seq: number }
+  | {
+      kind: "close"
+      id: string
+      state: Exclude<CardState, "open">
+      seq: number
+      reason: string | undefined
+    }
   | { kind: "none" }
 
 const STATE_FOR: Readonly<Record<CardDecision, Exclude<CardState, "open">>> = {
@@ -63,8 +71,15 @@ export function cardChangeFor(record: EventRecord): CardChange {
     return { kind: "open", card }
   }
 
-  if (event.type === "answer")
-    return { kind: "close", id: event.cardId, state: STATE_FOR[event.decision], seq }
+  if (event.type === "answer") {
+    return {
+      kind: "close",
+      id: event.cardId,
+      state: STATE_FOR[event.decision],
+      seq,
+      reason: event.reason,
+    }
+  }
 
   return { kind: "none" }
 }
@@ -85,7 +100,28 @@ export function reduceCards(
 
   if (!card) return cards
 
-  return cards.with(index, { ...card, state: change.state, closedSeq: change.seq })
+  const closed: ApprovalCard = { ...card, state: change.state, closedSeq: change.seq }
+
+  if (!isUndefined(change.reason)) closed.reason = change.reason
+
+  return cards.with(index, closed)
+}
+
+/** What the model reads as the result of a call the user denied, with their words when given. */
+export function deniedToolOutput(reason: string | undefined): string {
+  if (isUndefined(reason)) {
+    return "The user declined this tool for now. Do not call it again this turn; answer without it."
+  }
+
+  return `The user declined this tool and said: "${reason}". Do not call it again this turn; take what they said into account and answer without it.`
+}
+
+/**
+ * The message a CLI agent gets right after its own permission ask was denied with a reason: ACP's
+ * permission answer has no room for words, so they follow as the user's own steering message.
+ */
+export function denialSteerText(title: string, reason: string): string {
+  return `I denied "${title}". My reason: ${reason}`
 }
 
 /** One argument's value on a card: text as is, anything else as JSON. */

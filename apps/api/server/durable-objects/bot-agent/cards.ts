@@ -9,6 +9,7 @@ import { approvalNotice } from "@kriyabot/notify/push-messages"
 import { AnswerInput, SetRuleInput } from "@kriyabot/protocol/bot-socket"
 import type { CardDecision, LogEvent } from "@kriyabot/protocol/event-log"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import { isUndefined } from "@kriyabot/shared/guards"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { REQUEST_SECRET } from "@kriyabot/tools/secrets"
 import { getAgentByName } from "agents"
@@ -21,16 +22,19 @@ import type { TurnTools } from "./types"
 
 /** Approval cards: opening one for a call, answers, reminders, expiry and saved rules. */
 
-/** Settles an open approval card. `always` also saves an allow rule for the tool's action class. */
+/**
+ * Settles an open approval card. `always` also saves an allow rule for the tool's action class;
+ * a denial's `reason` is logged with the answer and handed to the waiting call.
+ */
 export function answer(host: BotHost, input: AnswerInput): void {
-  const { cardId, decision } = AnswerInput.parse(input)
+  const { cardId, decision, reason } = AnswerInput.parse(input)
 
   // Only saving the value (`provideSecret`) answers a secret card yes.
   if (decision !== "deny" && cardById(host.storage, cardId)?.action === REQUEST_SECRET.name) {
     throw socketError("invalid_input", "Enter the secret on its card")
   }
 
-  settleCard(host, cardId, decision)
+  settleCard(host, cardId, decision, decision === "deny" ? reason : undefined)
 }
 
 /** Saved rules, as `{ actionClass: mode }`. */
@@ -95,17 +99,32 @@ export function hasOpenCard(host: BotHost, input: { cardId: string }): boolean {
   return cardById(host.storage, cardId)?.state === "open"
 }
 
-export function settleCard(host: BotHost, cardId: string, decision: CardDecision): void {
+export function settleCard(
+  host: BotHost,
+  cardId: string,
+  decision: CardDecision,
+  reason?: string,
+): void {
   const card = cardById(host.storage, cardId)
 
   if (!card) throw socketError("not_found", "No such card")
 
   if (card.state !== "open") return
 
-  append(host, card.thread_id, card.turn_id, { type: "answer", cardId, decision })
+  const event: Extract<LogEvent, { type: "answer" }> = { type: "answer", cardId, decision }
 
-  host.state.waiting.get(cardId)?.(decision)
+  if (!isUndefined(reason)) event.reason = reason
+
+  append(host, card.thread_id, card.turn_id, event)
+
+  host.state.waiting.get(cardId)?.(decision, reason)
   host.state.waiting.delete(cardId)
+}
+
+/** How the user settled a card a call waited on; `reason` only on a denial with words. */
+export interface CardAnswer {
+  decision: CardDecision
+  reason: string | undefined
 }
 
 /** Opens an approval card for a call and waits for its answer. */
@@ -114,9 +133,11 @@ export async function approve(
   turn: TurnTools,
   call: ToolCallRequest,
   def: ToolDef,
-): Promise<CardDecision> {
+): Promise<CardAnswer> {
   const cardId = call.callId
-  const decision = new Promise<CardDecision>((resolve) => host.state.waiting.set(cardId, resolve))
+  const answered = new Promise<CardAnswer>((resolve) =>
+    host.state.waiting.set(cardId, (decision, reason) => resolve({ decision, reason })),
+  )
 
   const approval: Extract<LogEvent, { type: "approval" }> = {
     type: "approval",
@@ -139,9 +160,9 @@ export async function approve(
     host.waitUntil(pushCard(host, turn.userId, cardId, def.name, false))
   }
 
-  const decided = await decision
+  const decided = await answered
 
-  if (decided === "always") saveRule(host.storage, def.actionClass, "allow", Date.now())
+  if (decided.decision === "always") saveRule(host.storage, def.actionClass, "allow", Date.now())
 
   return decided
 }

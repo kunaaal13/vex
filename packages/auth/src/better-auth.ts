@@ -56,10 +56,11 @@ function createAuth(env: AuthEnv) {
     // The desktop app's pages run on `app://kriyabot`.
     trustedOrigins: [
       "app://kriyabot",
-      ...(env.BETTER_AUTH_EXTRA_ORIGINS ?? "")
-        .split(",")
-        .map((origin) => origin.trim())
-        .filter(Boolean),
+      ...(env.BETTER_AUTH_EXTRA_ORIGINS ?? "").split(",").flatMap((origin) => {
+        const trimmed = origin.trim()
+
+        return trimmed ? [trimmed] : []
+      }),
     ],
     database: drizzleAdapter(db, { provider: "sqlite", schema: authSchema }),
     emailAndPassword: { enabled: true },

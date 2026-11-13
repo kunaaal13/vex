@@ -10,6 +10,7 @@ import { Settings2 } from "lucide-react"
 import { type FormEvent, memo, useMemo, useState } from "react"
 
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
+import { FindInChat } from "@/features/find-in-chat"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useRoom } from "@/shared/api/room"
@@ -179,6 +180,7 @@ function RoomChat({
           <span className="max-sm:sr-only">Edit room</span>
         </Button>
       </header>
+      <FindInChat className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20" />
 
       {messages.length === 0 && !working ? (
         <div className="grid flex-1 place-items-center p-8">
@@ -241,6 +243,7 @@ function RoomChat({
               tooltip: "Attach files. Each bot reads what its model can.",
             }}
             onPaste={files.onPaste}
+            onLongPaste={files.addPastedText}
             above={files.items.length > 0 || files.error ? <PendingFiles files={files} /> : null}
             tags={tags}
           />

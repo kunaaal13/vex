@@ -128,9 +128,12 @@ export function fitBudget(body: string, now: number): FittedMemory {
 
   // Oldest dated entries first (dates sort as text); undated lines are the bot's own structure.
   const byAge = lines
-    .map((line, index) => ({ line, index, day: DATED.exec(line)?.[1] ?? null }))
-    .filter((entry) => entry.day !== null)
-    .toSorted((a, b) => (a.day ?? "").localeCompare(b.day ?? "") || a.index - b.index)
+    .flatMap((line, index) => {
+      const day = DATED.exec(line)?.[1]
+
+      return day === undefined ? [] : [{ line, index, day }]
+    })
+    .toSorted((a, b) => a.day.localeCompare(b.day) || a.index - b.index)
 
   for (const entry of byAge) {
     if (!over()) break

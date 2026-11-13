@@ -101,6 +101,7 @@ import {
   commitmentNotice,
   commitmentNoticeReason,
   deskNotice,
+  noticeBotId,
   PushNotice,
   testNotice,
 } from "@kriyabot/notify/push-messages"
@@ -832,6 +833,11 @@ export class UserHub extends Agent<Env> {
    */
   async notify(input: PushNotice): Promise<void> {
     const notice = PushNotice.parse(input)
+    const botId = noticeBotId(notice)
+
+    // A muted bot sends no updates; its cards and replies still show in Inbox. What needs the user
+    // (an approval) still notifies, or the bot would wait silently until the card expires.
+    if (notice.kind !== "needs-you" && botId !== null && this.getBot(botId)?.muted === true) return
 
     this.queueNotice(notice)
     this.kickNotifications()
@@ -916,13 +922,17 @@ export class UserHub extends Agent<Env> {
     const now = Date.now()
     const wanted = nextDrainAt(nextNoticeDue(this.ctx.storage, now), now, backstop)
 
-    const planned = (await this.listSchedules())
-      .filter((task) => task.callback === "drainNotifications")
-      .map((task) => ({
-        id: task.id,
-        at: task.time * 1000,
-        recurring: task.type === "cron" || task.type === "interval",
-      }))
+    const planned = (await this.listSchedules()).flatMap((task) =>
+      task.callback === "drainNotifications"
+        ? [
+            {
+              id: task.id,
+              at: task.time * 1000,
+              recurring: task.type === "cron" || task.type === "interval",
+            },
+          ]
+        : [],
+    )
 
     const plan = drainPlan(planned, wanted, now)
 
@@ -1176,9 +1186,9 @@ export class UserHub extends Agent<Env> {
       authUrl: server.auth_url,
       error: server.error,
       toolCount: state.tools.filter((tool) => tool.serverId === id).length,
-      tools: state.tools
-        .filter((tool) => tool.serverId === id)
-        .map((tool) => ({ name: tool.name, description: tool.description ?? "" })),
+      tools: state.tools.flatMap((tool) =>
+        tool.serverId === id ? [{ name: tool.name, description: tool.description ?? "" }] : [],
+      ),
     }))
   }
 
@@ -1390,7 +1400,7 @@ export class UserHub extends Agent<Env> {
       savedAt: row.saved_at,
       refreshedAt: row.refreshed_at,
       savedByBotId: row.saved_by_bot,
-      botIds: grants.filter((grant) => grant.site === row.site).map((grant) => grant.bot_id),
+      botIds: grants.flatMap((grant) => (grant.site === row.site ? [grant.bot_id] : [])),
     }))
   }
 
@@ -1798,7 +1808,8 @@ export class UserHub extends Agent<Env> {
 
     const backgroundMcp = patch.backgroundMcp ?? current.backgroundMcp
 
-    // Karta keeps its name and look; its role lives in code.
+    // Karta keeps its name and look; its role lives in code. It has its own sidebar row, so the
+    // roster controls (pin, hide, mute, section) stay off for it.
     const fixed = current.kind === "karta"
 
     this.sql`UPDATE bots SET
@@ -1810,7 +1821,11 @@ export class UserHub extends Agent<Env> {
       runner_id = ${isUndefined(patch.runnerId) ? current.runnerId : patch.runnerId},
       background_model = ${backgroundModel},
       background_mcp = ${backgroundMcp ? 1 : 0},
-      starter_prompts = ${JSON.stringify(patch.starterPrompts ?? current.starterPrompts)}
+      starter_prompts = ${JSON.stringify(patch.starterPrompts ?? current.starterPrompts)},
+      pinned = ${!fixed && (patch.pinned ?? current.pinned) ? 1 : 0},
+      hidden = ${!fixed && (patch.hidden ?? current.hidden) ? 1 : 0},
+      muted = ${!fixed && (patch.muted ?? current.muted) ? 1 : 0},
+      section = ${fixed || patch.section === null ? null : (patch.section ?? current.section)}
       WHERE id = ${patch.botId}`
 
     const updated = this.getBot(patch.botId)
@@ -1967,9 +1982,9 @@ export class UserHub extends Agent<Env> {
     const connected = this.connectedServerNames()
     const servers = templateServers(template.mcpServers, connected)
 
-    const serverIds = Object.entries(this.getMcpServers().servers)
-      .filter(([, server]) => template.mcpServers.includes(server.name))
-      .map(([id]) => id)
+    const serverIds = Object.entries(this.getMcpServers().servers).flatMap(([id, server]) =>
+      template.mcpServers.includes(server.name) ? [id] : [],
+    )
 
     if (serverIds.length > 0) this.setBotServers({ botId: created.id, serverIds })
 
@@ -2103,7 +2118,7 @@ export class UserHub extends Agent<Env> {
 
       const result = updateCommitment(this.ctx.storage, command.input, actor, Date.now())
 
-      if (!result.replay && commitmentNoticeNeeded(result.before, result.after))
+      if (!result.replay && !bot.muted && commitmentNoticeNeeded(result.before, result.after))
         this.queueNotice(commitmentNotice(bot, result.after))
 
       return result.after
@@ -2144,7 +2159,7 @@ export class UserHub extends Agent<Env> {
     }
 
     if (result.status === "posted") {
-      if (result.card.actions.length > 0) {
+      if (result.card.actions.length > 0 && !bot.muted) {
         this.queueNotice(deskNotice(bot, result.card))
         this.kickNotifications()
       }
@@ -2368,7 +2383,7 @@ export class UserHub extends Agent<Env> {
       const result = finishCheck(this.ctx.storage, checkId, report, threadId, Date.now())
       const bot = result ? this.getBot(result.after.botId) : null
 
-      if (result && bot && commitmentNoticeNeeded(result.before, result.after)) {
+      if (result && bot && !bot.muted && commitmentNoticeNeeded(result.before, result.after)) {
         this.queueNotice(commitmentNotice(bot, result.after))
       }
 
@@ -2394,7 +2409,7 @@ export class UserHub extends Agent<Env> {
       due === null ? undefined : planned.find((task) => task.time * 1000 <= Math.max(due, now))
 
     await Promise.all(
-      planned.filter((task) => task !== keep).map(async (task) => this.cancelSchedule(task.id)),
+      planned.flatMap((task) => (task === keep ? [] : [this.cancelSchedule(task.id)])),
     )
 
     if (due !== null && !keep)
@@ -2418,14 +2433,15 @@ export class UserHub extends Agent<Env> {
   /** Asks every bot not heard from since this hub started for its inbox items. */
   private async loadInboxes(): Promise<void> {
     await Promise.all(
-      this.listBots()
-        .filter((bot) => !this.inboxes.has(bot.id))
-        .map(async (bot) => {
-          const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, bot.id))
-
-          this.inboxes.set(bot.id, await agent.inboxItems().catch(() => []))
-        }),
+      this.listBots().flatMap((bot) => (this.inboxes.has(bot.id) ? [] : [this.loadInbox(bot.id)])),
     )
+  }
+
+  /** Asks one bot for its inbox items. */
+  private async loadInbox(botId: number): Promise<void> {
+    const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, botId))
+
+    this.inboxes.set(botId, await agent.inboxItems().catch(() => []))
   }
 
   /** The setup changed outside the browser (Karta): every open page refetches it. DO RPC only. */

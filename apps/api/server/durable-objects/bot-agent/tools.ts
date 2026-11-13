@@ -3,6 +3,7 @@ import { prepareView } from "@kriyabot/attachments/html-view"
 import { formatBytes } from "@kriyabot/attachments/kinds"
 import { putAttachment } from "@kriyabot/attachments/store"
 import { isBrowserTool, isHandoffTool } from "@kriyabot/browser/browser-catalog"
+import { denialSteerText, deniedToolOutput } from "@kriyabot/chat/cards"
 import { DESK_POST, parseDeskPost } from "@kriyabot/chat/desk-tools"
 import { rulesOf } from "@kriyabot/chat/event-store"
 import {
@@ -29,7 +30,7 @@ import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@kriyabot/routines/routine-tools"
 import { BLOCKED_OUTPUT, decide } from "@kriyabot/rules/decide"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isString } from "@kriyabot/shared/guards"
+import { hasKey, isString, isUndefined } from "@kriyabot/shared/guards"
 import { SKILL_WRITING_GUIDE } from "@kriyabot/skills/bundled-skills"
 import {
   FILE_CREATE,
@@ -406,13 +407,9 @@ export async function runTool(
     return finish(asked)
   }
 
-  const declined = {
-    ok: false,
-    output:
-      "The user declined this tool for now. Do not call it again this turn; answer without it.",
+  if (mode === "ask" && turn.declined.has(def.actionClass)) {
+    return finish({ ok: false, output: deniedToolOutput(undefined) })
   }
-
-  if (mode === "ask" && turn.declined.has(def.actionClass)) return finish(declined)
 
   // The user tapped this Desk action after seeing its draft: one call runs without a card.
   const preApproved = mode === "ask" && turn.preApproved === def.name
@@ -420,12 +417,12 @@ export async function runTool(
   if (preApproved) turn.preApproved = null
 
   if (mode === "ask" && !preApproved) {
-    const decision = await approve(host, turn, call, def)
+    const { decision, reason } = await approve(host, turn, call, def)
 
     if (decision === "deny") {
       turn.declined.add(def.actionClass)
 
-      return finish(declined)
+      return finish({ ok: false, output: deniedToolOutput(reason) })
     }
 
     if (decision === "expired")
@@ -470,7 +467,7 @@ export async function cliPermission(
   // A commitment check may only read; the CLI's own edits and commands are refused.
   if (turn.checkId) return false
 
-  const decision = await approve(
+  const { decision, reason } = await approve(
     host,
     turn,
     { callId: ask.callId, name: ask.title, input: toJsonValue(ask.input) },
@@ -479,5 +476,35 @@ export async function cliPermission(
 
   if (decision === "deny") turn.declined.add(def.actionClass)
 
+  // ACP's permission answer carries only the chosen option, so the user's words follow the
+  // rejection as their own steering message, after this answer has gone back to the CLI.
+  if (decision === "deny" && !isUndefined(reason)) {
+    host.waitUntil(steerDenialReason(host, turn, denialSteerText(ask.title, reason)))
+  }
+
   return decision === "allow" || decision === "always"
+}
+
+/** How long a denial's reason waits behind the rejection before it is steered into the CLI. */
+const DENIAL_STEER_DELAY_MS = 500
+
+/**
+ * Sends a denial's reason into the running CLI turn through ACP's steering extension. A CLI or
+ * runner that cannot take it mid-turn just goes without; the card and the log keep the words.
+ */
+async function steerDenialReason(host: BotHost, turn: TurnTools, text: string): Promise<void> {
+  const key = String(turn.turnId)
+
+  if (!turn.cli) return
+
+  // The rejection travels back as this RPC's return; a moment's wait lets it reach the CLI first,
+  // so the words arrive as a reply to the denial rather than while it still waits on the ask.
+  await new Promise((resolve) => setTimeout(resolve, DENIAL_STEER_DELAY_MS))
+
+  const steered =
+    turn.cli === "runner"
+      ? host.env.RUNNER_HUB.getByName(turn.userId).steerTurn(key, text)
+      : host.env.SANDBOX.getByName(turn.userId).steerTurn(key, text)
+
+  await steered.catch(() => undefined)
 }

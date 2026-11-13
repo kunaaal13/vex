@@ -6,6 +6,7 @@ import {
   DESKTOP_API_ARG,
   DESKTOP_CHANNELS,
   type DesktopBridge,
+  type DesktopFindResult,
   type DesktopRunnerStatus,
   type DesktopUpdate,
 } from "@kriyabot/protocol/desktop"
@@ -62,6 +63,22 @@ const bridge: DesktopBridge = {
       return () => ipcRenderer.removeListener(DESKTOP_CHANNELS.updateReady, forward)
     },
     restart: () => ipcRenderer.invoke(DESKTOP_CHANNELS.updateRestart),
+  },
+  find: {
+    start: (input) =>
+      ipcRenderer.invoke(DESKTOP_CHANNELS.find, {
+        text: input.text,
+        findNext: input.findNext,
+        forward: input.forward,
+      }),
+    stop: () => ipcRenderer.invoke(DESKTOP_CHANNELS.stopFind),
+    onResult: (listener) => {
+      const forward = (_event: IpcRendererEvent, result: DesktopFindResult) => listener(result)
+
+      ipcRenderer.on(DESKTOP_CHANNELS.foundInPage, forward)
+
+      return () => ipcRenderer.removeListener(DESKTOP_CHANNELS.foundInPage, forward)
+    },
   },
 }
 

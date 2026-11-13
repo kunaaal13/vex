@@ -75,7 +75,11 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
       await publish.mutateAsync({
         botId: bot.id,
         ...value,
-        starterPrompts: value.starterPrompts.map((prompt) => prompt.trim()).filter(Boolean),
+        starterPrompts: value.starterPrompts.flatMap((prompt) => {
+          const trimmed = prompt.trim()
+
+          return trimmed ? [trimmed] : []
+        }),
       })
 
       resetIfUnchanged(formApi, value)

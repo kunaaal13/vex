@@ -142,7 +142,7 @@ export function BotGalleryPage() {
               placeholder="Search bots"
             />
           </InputGroup>
-          <Button variant="outline" render={<Link to="/" />}>
+          <Button variant="outline" render={<Link to="/bots/new" />}>
             <Plus aria-hidden="true" />
             From scratch
           </Button>

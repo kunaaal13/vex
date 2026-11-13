@@ -197,6 +197,14 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `DROP TABLE IF EXISTS push_subs`,
   // 0: background turns (routines, check-ins, webhooks, checks) get none of the bot's MCP tools.
   `ALTER TABLE bots ADD COLUMN background_mcp INTEGER NOT NULL DEFAULT 1`,
+  // Sidebar roster: 1 pins a bot to the top of the Bots list.
+  `ALTER TABLE bots ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`,
+  // 1: the bot sits in the sidebar's "Hidden" row; it still runs, notifies and shows in Inbox.
+  `ALTER TABLE bots ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0`,
+  // 1: the bot sends no notifications; its Inbox items still show.
+  `ALTER TABLE bots ADD COLUMN muted INTEGER NOT NULL DEFAULT 0`,
+  // The sidebar section the user filed the bot under; NULL: the main Bots list.
+  `ALTER TABLE bots ADD COLUMN section TEXT`,
 ]
 
 export const BotRow = z.object({
@@ -212,6 +220,10 @@ export const BotRow = z.object({
   kind: z.string().default("bot"),
   background_model: z.string().nullable().default(null),
   background_mcp: z.int().default(1),
+  pinned: z.int().default(0),
+  hidden: z.int().default(0),
+  muted: z.int().default(0),
+  section: z.string().nullable().default(null),
 })
 
 export type BotRow = z.infer<typeof BotRow>
@@ -239,6 +251,10 @@ export function toBot(
     kind: row.kind === "karta" ? "karta" : "bot",
     backgroundModel: row.background_model,
     backgroundMcp: row.background_mcp !== 0,
+    pinned: row.pinned !== 0,
+    hidden: row.hidden !== 0,
+    muted: row.muted !== 0,
+    section: row.section,
   }
 }
 

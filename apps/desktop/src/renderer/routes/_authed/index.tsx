@@ -1,5 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router"
 
-import { NewBotPage } from "@/pages/new-bot"
+import { HomePage } from "@/pages/home"
 
-export const Route = createFileRoute("/_authed/")({ component: NewBotPage })
+/** Home, the default screen: ask Karta for a bot, or open one of yours. */
+export const Route = createFileRoute("/_authed/")({
+  component: function Home() {
+    const { user } = Route.useRouteContext()
+
+    return <HomePage user={user} />
+  },
+})

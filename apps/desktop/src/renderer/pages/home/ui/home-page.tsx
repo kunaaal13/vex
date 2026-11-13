@@ -1,0 +1,131 @@
+// Home: a calm start screen. A greeting and Karta's composer sit just above the middle, with the
+// user's bots and the ways to build one by hand as a quiet row of pills under it.
+
+import { cardNeedsUser } from "@kriyabot/chat/desk"
+import { botStatus, needsYouCount } from "@kriyabot/chat/inbox"
+import type { Bot } from "@kriyabot/protocol/hub-socket"
+import type { InboxItem } from "@kriyabot/protocol/inbox"
+import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
+import { cn } from "cn"
+import { ArrowRight, LayoutGrid, Plus } from "lucide-react"
+
+import { botRoster, StatusDot } from "@/entities/bot"
+import { useKarta } from "@/features/ask-karta"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
+import type { SessionUser } from "@/shared/auth/session"
+import { useNow } from "@/shared/hooks/use-now"
+import { BotAvatar } from "@/shared/ui/bot-avatar"
+
+import { greeting, roleLine } from "../model/greeting"
+import { ComposerSkeleton, KartaComposer } from "./karta-composer"
+
+/** "3 things need you": a quiet pill to the Inbox, shown only while something waits. */
+function NeedsYou({ count }: { count: number }) {
+  if (count === 0) return null
+
+  const label = count === 1 ? "1 thing needs you" : `${count} things need you`
+
+  return (
+    <Link
+      to="/inbox"
+      className="group inline-flex h-7 items-center gap-2 justify-self-center rounded-full bg-warning/10 px-3 text-md text-foreground transition-colors hover:bg-warning/16"
+    >
+      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
+      {label}
+      <ArrowRight
+        aria-hidden="true"
+        className="size-3.5 text-muted-foreground transition-colors group-hover:text-foreground"
+      />
+    </Link>
+  )
+}
+
+const PILL =
+  "inline-flex h-8 max-w-56 items-center gap-2 rounded-full border border-border/70 px-3 text-md text-muted-foreground transition-colors outline-none hover:border-foreground/20 hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+
+/** One of the user's bots as a pill: its face with its status, and its name; the role on hover. */
+function BotPill({ bot, inbox }: { bot: Bot; inbox: readonly InboxItem[] }) {
+  return (
+    <li>
+      <Link
+        to="/bots/$botId"
+        params={{ botId: bot.id }}
+        title={roleLine(bot.role)}
+        className={cn(PILL, "ps-1.5 text-foreground")}
+      >
+        <span className="relative shrink-0">
+          <BotAvatar avatar={bot.avatar} size={20} />
+          <StatusDot status={botStatus(inbox, bot.id)} className="size-2 ring-app-content" />
+        </span>
+        <span className="truncate">{bot.name}</span>
+      </Link>
+    </li>
+  )
+}
+
+/** The user's bots and the two ways to build one by hand, as one quiet row of pills. */
+function BotPills({ bots, inbox }: { bots: readonly Bot[]; inbox: readonly InboxItem[] }) {
+  return (
+    <nav aria-label="Your bots" className="grid justify-items-center gap-2.5">
+      {bots.length > 0 ? <h2 className="text-xs text-muted-foreground">Jump back in</h2> : null}
+      <ul className="flex flex-wrap justify-center gap-2">
+        {bots.map((bot) => (
+          <BotPill key={bot.id} bot={bot} inbox={inbox} />
+        ))}
+        <li>
+          <Link to="/bots/new" className={cn(PILL, "border-dashed")}>
+            <Plus aria-hidden="true" className="size-3.5" />
+            New bot
+          </Link>
+        </li>
+        <li>
+          <Link to="/bots/gallery" className={cn(PILL, "border-dashed")}>
+            <LayoutGrid aria-hidden="true" className="size-3.5" />
+            Templates
+          </Link>
+        </li>
+      </ul>
+    </nav>
+  )
+}
+
+/** The default screen: greet, take a request for Karta, and list the user's bots. */
+export function HomePage({ user }: { user: SessionUser }) {
+  const { userId } = useHubActions()
+  const bots = useQuery(hubQueries.bots(userId))
+  const inbox = useQuery(hubQueries.inbox(userId))
+  const desk = useQuery(hubQueries.desk(userId))
+  const karta = useKarta()
+
+  const now = useNow(60_000)
+
+  const inboxItems = inbox.data ?? []
+  const asks = (desk.data ?? []).filter((card) => cardNeedsUser(card, now)).length
+  const needsYou = needsYouCount(inboxItems) + asks
+  const roster = botRoster(bots.data ?? [])
+  const yours = [...roster.pinned, ...roster.main, ...roster.sections.flatMap((s) => s.bots)]
+  const hour = new Date(now).getHours()
+
+  return (
+    <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col px-4 sm:px-6">
+        {/* Bottom padding lifts the greeting and box a little above the middle. */}
+        <section
+          aria-label="Ask Karta"
+          className="grid flex-1 content-center gap-6 pt-12 pb-[max(3rem,10vh)]"
+        >
+          <NeedsYou count={needsYou} />
+          <h1 className="text-center font-display text-[28px] leading-tight font-semibold tracking-[-0.02em] text-balance text-foreground">
+            {greeting(user.name, hour)}
+          </h1>
+          {karta ? <KartaComposer userId={userId} karta={karta} /> : <ComposerSkeleton />}
+          <div className="pt-6">
+            <BotPills bots={yours} inbox={inboxItems} />
+          </div>
+        </section>
+      </div>
+    </main>
+  )
+}

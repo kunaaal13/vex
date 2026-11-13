@@ -224,9 +224,9 @@ function ChatList({
   const inbox = useQuery(hubQueries.inbox(userId))
 
   const attention = new Set(
-    (inbox.data ?? [])
-      .filter((item) => item.botId === bot.id && item.kind !== "working")
-      .map((item) => item.threadId),
+    (inbox.data ?? []).flatMap((item) =>
+      item.botId === bot.id && item.kind !== "working" ? [item.threadId] : [],
+    ),
   )
 
   async function open(threadId: number) {

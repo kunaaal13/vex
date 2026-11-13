@@ -1,5 +1,5 @@
 import { cardNeedsUser } from "@kriyabot/chat/desk"
-import { type BotStatus, botStatus, needsYouCount } from "@kriyabot/chat/inbox"
+import { needsYouCount } from "@kriyabot/chat/inbox"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { Room } from "@kriyabot/protocol/rooms"
 import { errorMessage } from "@kriyabot/shared/errors"
@@ -8,20 +8,18 @@ import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
 import {
   CalendarClock,
-  Cpu,
+  House,
   Inbox,
-  MessageSquare,
   Plus,
   Search,
   Settings,
-  Settings2,
   Trash2,
   UsersRound,
 } from "lucide-react"
 import { type CSSProperties, useState } from "react"
 import { z } from "zod"
 
-import { AskKartaLink } from "@/features/ask-karta"
+import { ShortcutsSheet } from "@/features/shortcuts-sheet"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import type { SessionUser } from "@/shared/auth/session"
@@ -33,7 +31,6 @@ import { useStoredState } from "@/shared/hooks/use-stored-state"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
 import { TAB_PAGES } from "@/shared/lib/screen-transition"
 import { useAlert } from "@/shared/ui/alert"
-import { BotAvatar } from "@/shared/ui/bot-avatar"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -41,7 +38,6 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/shared/ui/context-menu"
-import { Delayed } from "@/shared/ui/delayed"
 import { RoomAvatar } from "@/shared/ui/room-avatar"
 import {
   Sidebar,
@@ -63,11 +59,13 @@ import {
 } from "@/shared/ui/sidebar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
+import { BotRoster } from "./bot-roster"
 import { BotSettingsNav } from "./bot-settings-nav"
 import { CommandPalette } from "./command-palette"
 import { MobileTabBar } from "./mobile-tab-bar"
 import { PlanUsageRings } from "./plan-usage"
 import { SettingsNav } from "./settings-nav"
+import { ACTIVE_ROW, RAIL, RailFace } from "./sidebar-rows"
 import { UpdateReady } from "./update-ready"
 import { UserMenu } from "./user-menu"
 
@@ -77,15 +75,8 @@ const SIDEBAR_SIZES: CSSProperties & Record<`--${string}`, string> = {
   "--sidebar-width-icon": "3.75rem",
 }
 
-/** In the collapsed rail a row keeps only its first child (face, tile or icon), centred. */
-const RAIL =
-  "group-data-[collapsible=icon]:size-11! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! group-data-[collapsible=icon]:[&>:not(:first-child)]:hidden"
-
 /** Bot, room and account rows: a 32px face beside two lines of text. */
 const ROW = cn("h-11", RAIL)
-
-/** A bot row: one line (name only), as tall as the rows above it. */
-const BOT_ROW = cn("h-8", RAIL)
 
 /** Icon rows (Inbox, Settings): larger glyphs in the collapsed rail. */
 const ICON_ROW = cn(RAIL, "[&>svg]:size-4 group-data-[collapsible=icon]:[&>svg]:size-5")
@@ -168,13 +159,6 @@ function SidebarTopBar({ onSearch }: { onSearch: () => void }) {
       <SidebarToggle className="in-data-[desktop=darwin]:hidden" />
     </div>
   )
-}
-
-/** A bot face in a sidebar row: row-sized when open, larger in the collapsed rail. */
-function RailFace({ avatar, size }: { avatar: Bot["avatar"]; size: number }) {
-  const { state } = useSidebar()
-
-  return <BotAvatar avatar={avatar} size={state === "collapsed" ? 28 : size} className="shrink-0" />
 }
 
 /** macOS: the sidebar button in the title bar, right of the traffic lights, open or collapsed. */
@@ -282,14 +266,23 @@ export function AppShell({ user }: { user: SessionUser }) {
     deleteRoom.mutate(room.id)
   }
 
-  // Karta has its own row; the Bots list is everything else.
+  // Karta has its own row; the Bots list (`BotRoster`) is everything else.
   const karta = state.bots?.find((bot) => bot.kind === "karta") ?? null
-  const bots = state.bots?.filter((bot) => bot.kind === "bot") ?? null
 
   const appNav = (
     <SidebarContent>
       <SidebarGroup>
         <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              tooltip="Home"
+              className={ICON_ROW}
+              render={<Link to="/" activeProps={ACTIVE_ROW} activeOptions={{ exact: true }} />}
+            >
+              <House aria-hidden="true" />
+              <span>Home</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
           <SidebarMenuItem>
             <SidebarMenuButton
               tooltip="Inbox"
@@ -335,103 +328,7 @@ export function AppShell({ user }: { user: SessionUser }) {
         </SidebarMenu>
       </SidebarGroup>
 
-      <SidebarGroup>
-        <SidebarGroupLabel>Bots</SidebarGroupLabel>
-        <SidebarGroupAction
-          title="New bot"
-          render={<Link to="/bots/gallery" aria-label="New bot" />}
-        >
-          <Plus aria-hidden="true" />
-        </SidebarGroupAction>
-        <SidebarMenu>
-          {state.bots === null ? (
-            <Delayed>
-              <p className="px-2 py-1 text-md text-muted-foreground">Loading…</p>
-            </Delayed>
-          ) : null}
-          {bots?.length === 0 ? (
-            <p className="px-2 py-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-              No bots yet.{" "}
-              <AskKartaLink prompt="" className="text-foreground underline underline-offset-4">
-                Ask Karta
-              </AskKartaLink>
-              , or pick one with +.
-            </p>
-          ) : null}
-          {bots?.map((bot) => (
-            <SidebarMenuItem key={bot.id}>
-              <ContextMenu>
-                <ContextMenuTrigger
-                  render={
-                    <SidebarMenuButton
-                      tooltip={bot.name}
-                      className={BOT_ROW}
-                      render={
-                        <Link
-                          to="/bots/$botId"
-                          params={{ botId: bot.id }}
-                          activeProps={ACTIVE_ROW}
-                        />
-                      }
-                    />
-                  }
-                >
-                  <span className="relative shrink-0">
-                    <RailFace avatar={bot.avatar} size={18} />
-                    <StatusDot status={botStatus(state.inbox, bot.id)} />
-                  </span>
-                  <span className="truncate">{bot.name}</span>
-                </ContextMenuTrigger>
-                <ContextMenuContent className="w-44">
-                  <ContextMenuItem
-                    onSelect={() =>
-                      void navigate({ to: "/bots/$botId", params: { botId: bot.id } })
-                    }
-                  >
-                    <MessageSquare aria-hidden="true" />
-                    Open chat
-                  </ContextMenuItem>
-                  <ContextMenuItem
-                    onSelect={() =>
-                      void navigate({ to: "/bots/$botId/settings", params: { botId: bot.id } })
-                    }
-                  >
-                    <Settings2 aria-hidden="true" />
-                    Bot settings
-                  </ContextMenuItem>
-                  <ContextMenuItem
-                    onSelect={() =>
-                      void navigate({
-                        to: "/bots/$botId/settings/engine",
-                        params: { botId: bot.id },
-                      })
-                    }
-                  >
-                    <Cpu aria-hidden="true" />
-                    Engine and model
-                  </ContextMenuItem>
-                  <ContextMenuItem
-                    onSelect={() =>
-                      void navigate({
-                        to: "/bots/$botId/settings/routines",
-                        params: { botId: bot.id },
-                      })
-                    }
-                  >
-                    <CalendarClock aria-hidden="true" />
-                    Routines
-                  </ContextMenuItem>
-                  <ContextMenuSeparator />
-                  <ContextMenuItem variant="destructive" onSelect={() => void onDeleteBot(bot)}>
-                    <Trash2 aria-hidden="true" />
-                    Delete bot…
-                  </ContextMenuItem>
-                </ContextMenuContent>
-              </ContextMenu>
-            </SidebarMenuItem>
-          ))}
-        </SidebarMenu>
-      </SidebarGroup>
+      <BotRoster bots={state.bots} inbox={state.inbox} onDelete={(bot) => void onDeleteBot(bot)} />
 
       <SidebarGroup>
         <SidebarGroupLabel>Rooms</SidebarGroupLabel>
@@ -575,6 +472,7 @@ export function AppShell({ user }: { user: SessionUser }) {
       </SidebarInset>
       <TitleBarToggle />
       <CommandPalette userId={user.id} open={paletteOpen} onOpenChange={setPaletteOpen} />
+      <ShortcutsSheet />
     </SidebarProvider>
   )
 }
@@ -589,11 +487,6 @@ function hasOwnPhoneBar(pathname: string): boolean {
   )
 }
 
-const ACTIVE_ROW = {
-  "data-active": true,
-  className: "bg-sidebar-selected font-medium text-foreground hover:bg-sidebar-selected",
-}
-
 const SIDEBAR_KEY = "kriyabot-sidebar-collapsed"
 
 /**
@@ -601,26 +494,3 @@ const SIDEBAR_KEY = "kriyabot-sidebar-collapsed"
  * which parse as numbers and still read back the same way.
  */
 const SidebarCollapsed = z.union([z.boolean(), z.literal([0, 1]).transform((flag) => flag === 1)])
-
-const STATUS: Record<Exclude<BotStatus, null>, { label: string; dot: string }> = {
-  waiting: { label: "Waiting on you", dot: "bg-warning" },
-  working: { label: "Working", dot: "bg-success animate-pulse" },
-  unread: { label: "New reply", dot: "bg-info" },
-}
-
-/** A bot's state on its sidebar avatar: waiting on you, working, or a new reply. */
-function StatusDot({ status }: { status: BotStatus }) {
-  if (status === null) return null
-
-  return (
-    <span
-      title={STATUS[status].label}
-      className={cn(
-        "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
-        STATUS[status].dot,
-      )}
-    >
-      <span className="sr-only">{STATUS[status].label}</span>
-    </span>
-  )
-}

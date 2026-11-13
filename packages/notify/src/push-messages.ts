@@ -41,6 +41,15 @@ export const PushNotice = z.object({
 
 export type PushNotice = z.infer<typeof PushNotice>
 
+/** The bot a notice comes from (an approval card or a chat's reply), or null for any other. */
+export function noticeBotId(notice: PushNotice): number | null {
+  const subject = notice.subject
+
+  if (subject?.kind === "card" || subject?.kind === "chat") return subject.botId
+
+  return null
+}
+
 /** How long the push service keeps an undelivered notice, by kind (seconds). */
 export const NOTICE_TTL: Record<NoticeKind, number> = {
   "needs-you": 24 * 60 * 60,

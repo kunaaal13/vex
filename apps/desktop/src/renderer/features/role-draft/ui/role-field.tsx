@@ -1,5 +1,5 @@
 import { roleMode } from "@kriyabot/engines/role-prompts"
-import { Loader2, Undo2, WandSparkles } from "lucide-react"
+import { Loader2, Undo2 } from "lucide-react"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -62,7 +62,7 @@ export function RoleField({
   return (
     <div className="grid gap-2">
       <Label htmlFor={id}>Role</Label>
-      <div className="relative">
+      <div className="overflow-hidden rounded-xl border border-border bg-background transition-colors focus-within:border-foreground/30 dark:bg-control/32">
         <Textarea
           id={id}
           name="role"
@@ -73,41 +73,40 @@ export function RoleField({
           onChange={(event) => onChange(event.target.value)}
           onBlur={onBlur}
           placeholder={placeholder}
-          className="pb-11"
+          className="min-h-40 rounded-none border-0 bg-transparent px-3.5 py-3 leading-relaxed focus-visible:border-0 dark:bg-transparent"
         />
-        <span className="absolute right-2 bottom-2 flex items-center gap-1">
-          {before === null ? null : (
-            <Button type="button" variant="ghost" size="xs" disabled={busy} onClick={onUndo}>
-              <Undo2 aria-hidden="true" />
-              Undo
-            </Button>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            disabled={busy}
-            onClick={onWrite}
-            className="rounded-full bg-background px-2.5 text-foreground shadow-xs"
-            title={
-              mode === "write"
-                ? "Write clear instructions for the bot from your notes"
-                : "Reformat what you wrote into clear instructions, keeping all of it"
-            }
-          >
-            {busy ? (
-              <Loader2 className="animate-spin" aria-hidden="true" />
-            ) : (
-              <WandSparkles className="text-brand" aria-hidden="true" />
+        <div className="flex items-center justify-between gap-3 border-t border-border/60 py-1.5 ps-3.5 pe-1.5">
+          <p className="min-w-0 truncate text-xs text-muted-foreground">
+            {mode === "write"
+              ? "Jot a few words; AI can draft the full instructions."
+              : "AI can tighten this up without dropping anything."}
+          </p>
+          <span className="flex shrink-0 items-center gap-0.5">
+            {before === null ? null : (
+              <Button type="button" variant="ghost" size="xs" disabled={busy} onClick={onUndo}>
+                <Undo2 aria-hidden="true" />
+                Undo
+              </Button>
             )}
-            {mode === "write" ? "Write it for me" : "Polish"}
-          </Button>
-        </span>
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              disabled={busy}
+              onClick={onWrite}
+              className="font-medium text-foreground"
+              title={
+                mode === "write"
+                  ? "Write clear instructions for the bot from your notes"
+                  : "Reformat what you wrote into clear instructions, keeping all of it"
+              }
+            >
+              {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+              {busy ? "Drafting…" : mode === "write" ? "Draft with AI" : "Improve with AI"}
+            </Button>
+          </span>
+        </div>
       </div>
-      <p className="text-xs text-muted-foreground">
-        Empty or a few words: AI writes the instructions. Longer text: AI reformats it, keeping
-        everything.
-      </p>
     </div>
   )
 }

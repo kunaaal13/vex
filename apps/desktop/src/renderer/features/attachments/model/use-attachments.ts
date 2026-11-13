@@ -18,6 +18,8 @@ import {
 import { z } from "zod"
 
 import { useLatest } from "@/shared/hooks/use-latest"
+import { pastedFileName } from "@/shared/lib/long-paste"
+import { toast } from "@/shared/ui/toast"
 
 /** Where one file is on its way to being attached. */
 export type AttachmentStatus = "uploading" | "done" | "failed"
@@ -68,6 +70,11 @@ export interface Attachments {
   }
   /** Spread on the composer's text field (or its wrapper): pasted files are attached. */
   onPaste: (event: ClipboardEvent<HTMLElement>) => void
+  /**
+   * The composer's `onLongPaste`: attaches a long paste as a `.txt` file. False when this
+   * conversation cannot take one (type, count or size), so the text is pasted as text.
+   */
+  addPastedText: (text: string) => boolean
   /** Spread on the drop area (the composer or the whole chat). */
   dropProps: {
     onDragEnter: (event: DragEvent<HTMLElement>) => void
@@ -144,6 +151,22 @@ function rejectReason(file: File, mime: string | null): string | null {
   }
 
   return null
+}
+
+/** Set once the long-paste hint has been shown, so it shows only the first time. */
+const LONG_PASTE_HINT_KEY = "kriyabot-hint:long-paste"
+
+/** Shows the long-paste hint the first time a paste becomes a file in this browser. */
+function hintLongPaste() {
+  try {
+    if (window.localStorage.getItem(LONG_PASTE_HINT_KEY)) return
+
+    window.localStorage.setItem(LONG_PASTE_HINT_KEY, "1")
+  } catch {
+    // Storage blocked: the hint shows each time rather than never.
+  }
+
+  toast("Long paste added as a file", { description: "⌘⇧V pastes it as text instead." })
 }
 
 const hasFiles = (event: DragEvent<HTMLElement>) => event.dataTransfer.types.includes("Files")
@@ -315,6 +338,21 @@ export function useAttachments({
     [add],
   )
 
+  const addPastedText = useCallback(
+    (text: string) => {
+      const file = new File([text], pastedFileName(new Date()), { type: "text/plain" })
+      const fits = count.current < MAX_ATTACHMENTS && file.size <= MAX_ATTACHMENT_BYTES
+
+      if (!fits || !accept.split(",").includes("text/plain")) return false
+
+      add([file])
+      hintLongPaste()
+
+      return true
+    },
+    [accept, add],
+  )
+
   const dropProps = {
     onDragEnter: (event: DragEvent<HTMLElement>) => {
       if (!hasFiles(event)) return
@@ -373,6 +411,7 @@ export function useAttachments({
       },
     },
     onPaste,
+    addPastedText,
     dropProps,
     dragging,
   }

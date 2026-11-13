@@ -1,0 +1,419 @@
+import { type BotStatus, botStatus } from "@kriyabot/chat/inbox"
+import { type Bot, BotSection, CreateBotInput } from "@kriyabot/protocol/hub-socket"
+import type { InboxItem } from "@kriyabot/protocol/inbox"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { cn } from "cn"
+import {
+  Bell,
+  BellOff,
+  CalendarClock,
+  ChevronRight,
+  Cpu,
+  Eye,
+  EyeOff,
+  FolderInput,
+  FolderPlus,
+  MessageSquare,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Settings2,
+  Trash2,
+  Undo2,
+} from "lucide-react"
+import type { ReactNode } from "react"
+import { z } from "zod"
+
+import {
+  applyRosterPatch,
+  botRoster,
+  JUMP_KEYS,
+  jumpIndex,
+  jumpOrder,
+  type RosterPatch,
+  sectionNames,
+  StatusDot,
+  updateCachedBot,
+} from "@/entities/bot"
+import { AskKartaLink } from "@/features/ask-karta"
+import { useHubActions } from "@/shared/api/hub"
+import { hubQueries } from "@/shared/api/hub-queries"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useHotkey } from "@/shared/hooks/use-hotkey"
+import { useStoredState } from "@/shared/hooks/use-stored-state"
+import { useAlert } from "@/shared/ui/alert"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "@/shared/ui/context-menu"
+import { Delayed } from "@/shared/ui/delayed"
+import {
+  SidebarGroup,
+  SidebarGroupAction,
+  SidebarGroupLabel,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+} from "@/shared/ui/sidebar"
+import { toast } from "@/shared/ui/toast"
+
+import { ACTIVE_ROW, RAIL, RailFace } from "./sidebar-rows"
+
+/** A bot row: one line (name only). */
+const BOT_ROW = cn("h-8", RAIL)
+
+/** A section or Hidden header: small muted text with a fold chevron; gone in the collapsed rail. */
+const FOLD_ROW =
+  "h-7 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden [&>svg]:size-3"
+
+const FOLDED_KEY = "kriyabot-roster-folded"
+const HIDDEN_OPEN_KEY = "kriyabot-roster-hidden-open"
+
+/** What a bot row's menu can do; the roster owns the writes. */
+interface RosterActions {
+  sections: readonly string[]
+  update: (patch: RosterPatch) => void
+  rename: (bot: Bot) => void
+  newSection: (bot: Bot) => void
+  remove: (bot: Bot) => void
+}
+
+/**
+ * The sidebar's Bots list: pinned on top, the main list, folding sections, then a folded Hidden
+ * row. Right-click a bot to pin, rename, file, mute or hide it; ⌘1…⌘9 open the first nine.
+ */
+export function BotRoster({
+  bots,
+  inbox,
+  onDelete,
+}: {
+  bots: Bot[] | null
+  inbox: readonly InboxItem[]
+  onDelete: (bot: Bot) => void
+}) {
+  const navigate = useNavigate()
+  const { userId, actions } = useHubActions()
+  const alert = useAlert()
+
+  const [folded, setFolded] = useStoredState(FOLDED_KEY, z.array(z.string()), [])
+  const [hiddenOpen, setHiddenOpen] = useStoredState(HIDDEN_OPEN_KEY, z.boolean(), false)
+
+  const roster = botRoster(bots ?? [])
+  const foldedSet = new Set(folded)
+  const jumps = jumpOrder(roster, foldedSet)
+
+  const update = useActionMutation({
+    mutationFn: (patch: RosterPatch) => actions.updateBot(patch),
+    optimistic: {
+      queryKey: hubQueries.bots(userId).queryKey,
+      update: (cached: Bot[] | undefined, patch) =>
+        updateCachedBot(cached, patch.botId, (item) => applyRosterPatch(item, patch)),
+    },
+    errorMessage: "Could not update bot",
+  })
+
+  function toggleSection(name: string) {
+    setFolded(foldedSet.has(name) ? folded.filter((item) => item !== name) : [...folded, name])
+  }
+
+  function jump(index: number) {
+    const bot = jumps[index]
+
+    if (!bot) return
+
+    void navigate({ to: "/bots/$botId", params: { botId: bot.id } })
+  }
+
+  async function rename(bot: Bot) {
+    const answer = await alert.prompt({
+      title: `Rename ${bot.name}`,
+      label: "Name",
+      defaultValue: bot.name,
+      confirmLabel: "Rename",
+    })
+
+    if (answer === null || answer === bot.name) return
+
+    const name = CreateBotInput.shape.name.safeParse(answer)
+
+    if (!name.success) {
+      toast.error("Keep the name to 40 characters or fewer.")
+
+      return
+    }
+
+    update.mutate({ botId: bot.id, name: name.data })
+  }
+
+  async function newSection(bot: Bot) {
+    const answer = await alert.prompt({
+      title: "New section",
+      description: `${bot.name} moves into it. Sections sort by name.`,
+      label: "Section name",
+      placeholder: "Work",
+      confirmLabel: "Create and move",
+    })
+
+    if (answer === null) return
+
+    const section = BotSection.safeParse(answer)
+
+    if (!section.success) {
+      toast.error("Keep the section name to 40 characters or fewer.")
+
+      return
+    }
+
+    update.mutate({ botId: bot.id, section: section.data })
+  }
+
+  const rowActions: RosterActions = {
+    sections: sectionNames(bots ?? []),
+    update: (patch) => update.mutate(patch),
+    rename: (bot) => void rename(bot),
+    newSection: (bot) => void newSection(bot),
+    remove: onDelete,
+  }
+
+  const empty = bots !== null && bots.every((bot) => bot.kind === "karta")
+
+  return (
+    <SidebarGroup>
+      {JUMP_KEYS.map((digit) => (
+        <JumpHotkey key={digit} digit={digit} onJump={jump} />
+      ))}
+      <SidebarGroupLabel>Bots</SidebarGroupLabel>
+      <SidebarGroupAction title="New bot" render={<Link to="/bots/new" aria-label="New bot" />}>
+        <Plus aria-hidden="true" />
+      </SidebarGroupAction>
+      <SidebarMenu>
+        {bots === null ? (
+          <Delayed>
+            <p className="px-2 py-1 text-md text-muted-foreground">Loading…</p>
+          </Delayed>
+        ) : null}
+        {empty ? (
+          <p className="px-2 py-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
+            No bots yet.{" "}
+            <AskKartaLink prompt="" className="text-foreground underline underline-offset-4">
+              Ask Karta
+            </AskKartaLink>
+            , or pick one with +.
+          </p>
+        ) : null}
+        {[...roster.pinned, ...roster.main].map((bot) => (
+          <BotRow key={bot.id} bot={bot} status={botStatus(inbox, bot.id)} actions={rowActions} />
+        ))}
+        {roster.sections.map((section) => (
+          <FoldGroup
+            key={section.name}
+            label={section.name}
+            count={section.bots.length}
+            open={!foldedSet.has(section.name)}
+            onToggle={() => toggleSection(section.name)}
+          >
+            {section.bots.map((bot) => (
+              <BotRow
+                key={bot.id}
+                bot={bot}
+                status={botStatus(inbox, bot.id)}
+                actions={rowActions}
+              />
+            ))}
+          </FoldGroup>
+        ))}
+        {roster.hidden.length > 0 ? (
+          <FoldGroup
+            label="Hidden"
+            count={roster.hidden.length}
+            open={hiddenOpen}
+            onToggle={() => setHiddenOpen(!hiddenOpen)}
+          >
+            {roster.hidden.map((bot) => (
+              <BotRow
+                key={bot.id}
+                bot={bot}
+                status={botStatus(inbox, bot.id)}
+                actions={rowActions}
+              />
+            ))}
+          </FoldGroup>
+        ) : null}
+      </SidebarMenu>
+    </SidebarGroup>
+  )
+}
+
+/** ⌘<digit> opens that place in the jump order; a modifier combo, so it fires while typing too. */
+function JumpHotkey({ digit, onJump }: { digit: string; onJump: (index: number) => void }) {
+  useHotkey(`mod+${digit}`, () => {
+    const index = jumpIndex(digit)
+
+    if (index !== null) onJump(index)
+  })
+
+  return null
+}
+
+/** A folding header (a section, or Hidden) and, while open, its bots. */
+function FoldGroup({
+  label,
+  count,
+  open,
+  onToggle,
+  children,
+}: {
+  label: string
+  count: number
+  open: boolean
+  onToggle: () => void
+  children: ReactNode
+}) {
+  return (
+    <>
+      <SidebarMenuItem>
+        <SidebarMenuButton className={FOLD_ROW} aria-expanded={open} onClick={onToggle}>
+          <ChevronRight
+            aria-hidden="true"
+            className={cn("transition-transform", open ? "rotate-90" : null)}
+          />
+          <span className="truncate">{label}</span>
+          <span className="ml-auto tabular-nums">{count}</span>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+      {open ? children : null}
+    </>
+  )
+}
+
+/** One bot in the roster, with its status dot, pin and mute glyphs, and its context menu. */
+function BotRow({ bot, status, actions }: { bot: Bot; status: BotStatus; actions: RosterActions }) {
+  const navigate = useNavigate()
+
+  return (
+    <SidebarMenuItem>
+      <ContextMenu>
+        <ContextMenuTrigger
+          render={
+            <SidebarMenuButton
+              tooltip={bot.name}
+              className={cn(BOT_ROW, bot.hidden ? "text-muted-foreground" : null)}
+              render={
+                <Link to="/bots/$botId" params={{ botId: bot.id }} activeProps={ACTIVE_ROW} />
+              }
+            />
+          }
+        >
+          <span className="relative shrink-0">
+            <RailFace avatar={bot.avatar} size={18} />
+            <StatusDot status={status} />
+          </span>
+          <span className="truncate">{bot.name}</span>
+          {bot.muted || bot.pinned ? (
+            <span className="ml-auto flex shrink-0 items-center gap-1 text-muted-foreground">
+              {bot.muted ? <BellOff className="size-3" aria-label="Notifications muted" /> : null}
+              {bot.pinned ? <Pin className="size-3" aria-label="Pinned" /> : null}
+            </span>
+          ) : null}
+        </ContextMenuTrigger>
+        <ContextMenuContent className="w-52">
+          <ContextMenuItem
+            onSelect={() => void navigate({ to: "/bots/$botId", params: { botId: bot.id } })}
+          >
+            <MessageSquare aria-hidden="true" />
+            Open chat
+          </ContextMenuItem>
+          <ContextMenuItem
+            onSelect={() =>
+              void navigate({ to: "/bots/$botId/settings", params: { botId: bot.id } })
+            }
+          >
+            <Settings2 aria-hidden="true" />
+            Bot settings
+          </ContextMenuItem>
+          <ContextMenuItem
+            onSelect={() =>
+              void navigate({ to: "/bots/$botId/settings/engine", params: { botId: bot.id } })
+            }
+          >
+            <Cpu aria-hidden="true" />
+            Engine and model
+          </ContextMenuItem>
+          <ContextMenuItem
+            onSelect={() =>
+              void navigate({ to: "/bots/$botId/settings/routines", params: { botId: bot.id } })
+            }
+          >
+            <CalendarClock aria-hidden="true" />
+            Routines
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem onSelect={() => actions.update({ botId: bot.id, pinned: !bot.pinned })}>
+            {bot.pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
+            {bot.pinned ? "Unpin" : "Pin to top"}
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => actions.rename(bot)}>
+            <Pencil aria-hidden="true" />
+            Rename…
+          </ContextMenuItem>
+          <SectionMenu bot={bot} actions={actions} />
+          <ContextMenuItem onSelect={() => actions.update({ botId: bot.id, muted: !bot.muted })}>
+            {bot.muted ? <Bell aria-hidden="true" /> : <BellOff aria-hidden="true" />}
+            {bot.muted ? "Unmute notifications" : "Mute notifications"}
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => actions.update({ botId: bot.id, hidden: !bot.hidden })}>
+            {bot.hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+            {bot.hidden ? "Show in list" : "Hide"}
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem variant="destructive" onSelect={() => actions.remove(bot)}>
+            <Trash2 aria-hidden="true" />
+            Delete bot…
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+    </SidebarMenuItem>
+  )
+}
+
+/** "Move to section": the sections in use, back to the main list, or a new one. */
+function SectionMenu({ bot, actions }: { bot: Bot; actions: RosterActions }) {
+  const others = actions.sections.filter((name) => name !== bot.section)
+
+  return (
+    <ContextMenuSub>
+      <ContextMenuSubTrigger>
+        <FolderInput aria-hidden="true" />
+        Move to section
+      </ContextMenuSubTrigger>
+      <ContextMenuSubContent className="w-48">
+        {others.map((name) => (
+          <ContextMenuItem
+            key={name}
+            onSelect={() => actions.update({ botId: bot.id, section: name })}
+          >
+            <span className="truncate">{name}</span>
+          </ContextMenuItem>
+        ))}
+        {bot.section === null ? null : (
+          <ContextMenuItem onSelect={() => actions.update({ botId: bot.id, section: null })}>
+            <Undo2 aria-hidden="true" />
+            Back to the main list
+          </ContextMenuItem>
+        )}
+        {others.length > 0 || bot.section !== null ? <ContextMenuSeparator /> : null}
+        <ContextMenuItem onSelect={() => actions.newSection(bot)}>
+          <FolderPlus aria-hidden="true" />
+          New section…
+        </ContextMenuItem>
+      </ContextMenuSubContent>
+    </ContextMenuSub>
+  )
+}

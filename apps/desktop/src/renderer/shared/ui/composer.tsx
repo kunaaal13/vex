@@ -43,7 +43,8 @@ const BEAM_LABELS = { idle: "", listening: "Recording", thinking: "Transcribing"
 /**
  * The prompt bar under a chat: a growing text field over a row of actions (the caller's
  * `leading` bits on the left; voice, stop and send on the right). Enter sends, Shift+Enter breaks
- * the line. The mic records a voice note and drops its transcript into the text.
+ * the line; ArrowUp in an empty field recalls `history`. The mic records a voice note and drops
+ * its transcript into the text.
  */
 export function Composer({
   value,
@@ -57,7 +58,10 @@ export function Composer({
   attach,
   above,
   onPaste,
+  onLongPaste,
+  history,
   tags,
+  card = false,
   children,
   className,
 }: {
@@ -76,8 +80,14 @@ export function Composer({
   above?: ReactNode
   /** Pasting into the text field (files from the clipboard). */
   onPaste?: ((event: ClipboardEvent<HTMLElement>) => void) | undefined
+  /** Takes pasted text of 32 KB or more as a file; false (or unset) pastes it as text. */
+  onLongPaste?: ((text: string) => boolean) | undefined
+  /** Sent prompts, newest first: ArrowUp in an empty field recalls them. */
+  history?: readonly string[] | undefined
   /** What `@`, `/` and `#` can tag (bots, skills, MCP servers): a list opens, tags show as pills. */
   tags?: readonly Tag[] | undefined
+  /** Always the card layout (text above, actions below), even while empty: Home's start box. */
+  card?: boolean
   /** Left of the action row: small status bits such as the context ring. */
   children?: ReactNode
   className?: string
@@ -107,7 +117,7 @@ export function Composer({
   const [stacked, setStacked] = useState(false)
 
   const hasAbove = above !== undefined && above !== null && above !== false
-  const expanded = (stacked && value.length > 0) || hasAbove
+  const expanded = card || (stacked && value.length > 0) || hasAbove
 
   // With files above the text, everything moves down a row.
   const editorRow = hasAbove ? "row-start-2" : "row-start-1"
@@ -146,6 +156,8 @@ export function Composer({
       onChange={onChange}
       onEnter={() => canSend && onSubmit()}
       onPaste={onPaste}
+      onLongPaste={onLongPaste}
+      history={history}
       placeholder={placeholder}
       label={label}
       tags={tags}

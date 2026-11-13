@@ -1,7 +1,13 @@
 import type { RoutineRun } from "@kriyabot/protocol/routines"
 import { cn } from "cn"
 
-const OUTCOME: Record<RoutineRun["outcome"], { label: string; dot: string }> = {
+/** How one run outcome shows: its words and dot colour. */
+interface RunLook {
+  label: string
+  dot: string
+}
+
+const OUTCOME = {
   messaged: { label: "Messaged you", dot: "bg-success" },
   quiet: { label: "Nothing to report", dot: "bg-muted-foreground/50" },
   failed: { label: "Couldn't finish", dot: "bg-destructive" },
@@ -10,7 +16,7 @@ const OUTCOME: Record<RoutineRun["outcome"], { label: string; dot: string }> = {
   baseline: { label: "Watch baseline saved", dot: "bg-muted-foreground" },
   blocked: { label: "Action blocked by rules", dot: "bg-warning" },
   watch_failed: { label: "Watch check failed", dot: "bg-destructive" },
-}
+} satisfies Record<RoutineRun["outcome"], RunLook>
 
 /** The last run's outcome, and the recent runs on demand. */
 export function RecentRuns({ runs }: { runs: RoutineRun[] }) {

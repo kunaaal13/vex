@@ -115,9 +115,11 @@ export async function kartaSetup(host: BotHost, userId: string): Promise<Setup> 
       state: server.state,
     })),
     // CLI engines need a sign-in Karta cannot see; key engines are ready once a key is added.
-    enginesReady: ENGINES.filter((engine) =>
-      engine.keyProvider ? keys.has(engine.keyProvider) : engine.protocol !== "acp",
-    ).map((engine) => engine.id),
+    enginesReady: ENGINES.flatMap((engine) =>
+      (engine.keyProvider ? keys.has(engine.keyProvider) : engine.protocol !== "acp")
+        ? [engine.id]
+        : [],
+    ),
     timezone: stored ?? fromRoutines,
   }
 }

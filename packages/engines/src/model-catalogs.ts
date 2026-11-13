@@ -16,15 +16,20 @@ const WorkersAiModels = z.array(
 /** Workers AI text-generation models, without LoRA bases (they need an adapter to answer). */
 export function workersAiModels(raw: unknown): ModelInfo[] {
   return WorkersAiModels.parse(raw)
-    .filter((model) => model.task.name === "Text Generation" && !model.name.endsWith("-lora"))
-    .map((model) => ({
-      id: model.name,
-      label: model.name.replace(/^@cf\//, ""),
-      toolCalling: model.properties.some(
-        (property) =>
-          property.property_id === "function_calling" && String(property.value) === "true",
-      ),
-    }))
+    .flatMap((model) =>
+      model.task.name === "Text Generation" && !model.name.endsWith("-lora")
+        ? [
+            {
+              id: model.name,
+              label: model.name.replace(/^@cf\//, ""),
+              toolCalling: model.properties.some(
+                (property) =>
+                  property.property_id === "function_calling" && String(property.value) === "true",
+              ),
+            },
+          ]
+        : [],
+    )
     .toSorted(byLabel)
 }
 
@@ -67,17 +72,17 @@ const GoogleModels = z.object({
 
 /** Gemini models that can `generateContent`; ids lose their `models/` prefix. */
 export function googleModels(raw: unknown): ModelInfo[] {
-  return GoogleModels.parse(raw)
-    .models.filter(
-      (model) =>
-        model.supportedGenerationMethods.includes("generateContent") &&
-        model.name.includes("gemini"),
+  return GoogleModels.parse(raw).models.flatMap((model) => {
+    if (
+      !model.supportedGenerationMethods.includes("generateContent") ||
+      !model.name.includes("gemini")
     )
-    .map((model) => {
-      const id = model.name.replace(/^models\//, "")
+      return []
 
-      return { id, label: model.displayName ?? id, toolCalling: true }
-    })
+    const id = model.name.replace(/^models\//, "")
+
+    return [{ id, label: model.displayName ?? id, toolCalling: true }]
+  })
 }
 
 const OpenRouterModels = z.object({

@@ -1,4 +1,4 @@
-import type { BotAvatarKind } from "@kriyabot/protocol/bot-avatars"
+import { BOT_AVATAR_KINDS, type BotAvatarKind } from "@kriyabot/protocol/bot-avatars"
 import { Pencil } from "lucide-react"
 import { useState } from "react"
 
@@ -10,9 +10,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
-import { FacePicker } from "@/shared/ui/face-picker"
 
-/** The bot's face, large; clicking it (or its pencil) opens the picker, and a pick closes it. */
+/** The bot's face, large; clicking it (or its pencil) opens the face picker, and a pick closes it. */
 export function FaceField({
   value,
   onChange,
@@ -23,7 +22,7 @@ export function FaceField({
   const [open, setOpen] = useState(false)
 
   return (
-    <div className="flex flex-col items-center gap-2">
+    <>
       <button
         type="button"
         onClick={() => setOpen(true)}
@@ -36,20 +35,31 @@ export function FaceField({
         </span>
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="gap-6 sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Pick a face</DialogTitle>
             <DialogDescription>It shows in the sidebar, chats and rooms.</DialogDescription>
           </DialogHeader>
-          <FacePicker
-            value={value}
-            onChange={(kind) => {
-              onChange(kind)
-              setOpen(false)
-            }}
-          />
+          <fieldset className="grid grid-cols-4 gap-3">
+            <legend className="sr-only">Face</legend>
+            {BOT_AVATAR_KINDS.map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                aria-pressed={kind === value}
+                aria-label={kind.replace("-", " ")}
+                onClick={() => {
+                  onChange(kind)
+                  setOpen(false)
+                }}
+                className="grid aspect-square cursor-pointer place-items-center rounded-2xl transition-[background-color,box-shadow] outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-secondary aria-pressed:ring-1 aria-pressed:ring-foreground/20"
+              >
+                <BotAvatar avatar={kind} size={64} />
+              </button>
+            ))}
+          </fieldset>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   )
 }

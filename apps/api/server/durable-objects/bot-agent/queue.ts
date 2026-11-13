@@ -4,12 +4,13 @@ import {
   type ServerMessage,
   ThreadIdInput,
   type ThreadQueue,
+  UpdateQueuedInput,
 } from "@kriyabot/protocol/bot-socket"
 import { DELEGATION_CHECK_MS, isStuck } from "@kriyabot/tools/delegation"
 
 import { settleCard } from "./cards"
 import { append, startUserTurn } from "./events"
-import { queuedAttachments } from "./helpers"
+import { queuedAttachments, socketError } from "./helpers"
 import type { BotHost } from "./host"
 
 /** Each chat's queue of waiting messages, Stop and Steer, and the watch on delegated turns. */
@@ -90,6 +91,26 @@ export function unqueue(host: BotHost, input: QueuedItemInput): void {
   const { threadId, id } = QueuedItemInput.parse(input)
 
   host.sql`DELETE FROM queued WHERE id = ${id} AND thread_id = ${threadId}`
+  publishQueue(host, threadId)
+}
+
+/**
+ * Rewrites a queued message before it starts. Refused once it left the queue (started, steered or
+ * removed). Its client id stays, so a retried send of the original still finds it.
+ */
+export function updateQueued(host: BotHost, input: UpdateQueuedInput): void {
+  const { threadId, id, text } = UpdateQueuedInput.parse(input)
+
+  const [item] = host.sql<{ attachments: string | null }>`
+    SELECT attachments FROM queued WHERE id = ${id} AND thread_id = ${threadId}`
+
+  if (!item) throw socketError("not_found", "That message already started or left the queue")
+
+  if (!text && queuedAttachments(item.attachments).length === 0) {
+    throw socketError("invalid_input", "Write a message or remove it from the queue")
+  }
+
+  host.sql`UPDATE queued SET text = ${text} WHERE id = ${id} AND thread_id = ${threadId}`
   publishQueue(host, threadId)
 }
 

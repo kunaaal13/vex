@@ -33,7 +33,18 @@ export const Bot = z.object({
   backgroundModel: z.string().nullable().default(null),
   /** Whether background turns (routines, check-ins, webhooks, checks) may use its MCP tools. */
   backgroundMcp: z.boolean().default(true),
+  /** Sidebar: sorted to the top of the Bots list. */
+  pinned: z.boolean().default(false),
+  /** Sidebar: folded into the "Hidden" row; the bot still runs, notifies and shows in Inbox. */
+  hidden: z.boolean().default(false),
+  /** Sends no notifications; its Inbox items still show. */
+  muted: z.boolean().default(false),
+  /** The sidebar section the user filed it under; null: the main Bots list. */
+  section: z.string().nullable().default(null),
 })
+
+/** A sidebar section name, as `Bot.section` holds it. */
+export const BotSection = z.string().trim().min(1).max(40)
 
 /** One MCP tool on one of the user's servers, as `Bot.toolsOff` lists it. */
 export const mcpToolKey = (serverId: string, toolName: string) => `${serverId}/${toolName}`
@@ -69,6 +80,11 @@ export const UpdateBotInput = z.object({
   /** false: background turns get none of the bot's MCP tools. */
   backgroundMcp: z.boolean().optional(),
   starterPrompts: StarterPrompts.optional(),
+  pinned: z.boolean().optional(),
+  hidden: z.boolean().optional(),
+  muted: z.boolean().optional(),
+  /** null moves the bot back to the main Bots list. */
+  section: BotSection.nullable().optional(),
 })
 
 export type UpdateBotInput = z.infer<typeof UpdateBotInput>

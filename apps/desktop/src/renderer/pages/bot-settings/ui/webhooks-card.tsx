@@ -446,13 +446,19 @@ function WebhookUrlDialog({
   )
 }
 
-const DELIVERY_OUTCOME: Record<WebhookDelivery["outcome"], { label: string; dot: string }> = {
+/** How one delivery outcome shows: its words and dot colour. */
+interface DeliveryLook {
+  label: string
+  dot: string
+}
+
+const DELIVERY_OUTCOME = {
   accepted: { label: "Ran", dot: "bg-success" },
   duplicate: { label: "Repeat, ignored", dot: "bg-muted-foreground/50" },
   busy: { label: "Busy, sender told to retry", dot: "bg-warning" },
   unsigned: { label: "Rejected: not signed", dot: "bg-destructive" },
   bad_signature: { label: "Rejected: wrong signature", dot: "bg-destructive" },
-}
+} satisfies Record<WebhookDelivery["outcome"], DeliveryLook>
 
 /** The newest delivery's outcome, and the recent ones on demand, each run linking to the chat. */
 function DeliveriesLog({ botId, hook }: { botId: Bot["id"]; hook: Webhook }) {

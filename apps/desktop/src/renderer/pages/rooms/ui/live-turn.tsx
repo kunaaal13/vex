@@ -45,66 +45,80 @@ export function LiveTurn({
   // Until the member's turn has started, its chat still shows the last one: wait for it.
   const items = busy
     ? [
-        ...messages
-          .filter((message) => message.turnId === turnId && message.role === "assistant")
-          .map((message) => ({
-            seq: message.firstSeq,
-            node: (
-              <div key={`m${message.firstSeq}`} className="ml-10 min-w-0">
-                <Markdown
-                  text={message.text}
-                  streaming={message.status === "streaming"}
-                  tags={tags}
+        ...messages.flatMap((message) =>
+          message.turnId === turnId && message.role === "assistant"
+            ? [
+                {
+                  seq: message.firstSeq,
+                  node: (
+                    <div key={`m${message.firstSeq}`} className="ml-10 min-w-0">
+                      <Markdown
+                        text={message.text}
+                        streaming={message.status === "streaming"}
+                        tags={tags}
+                      />
+                    </div>
+                  ),
+                },
+              ]
+            : [],
+        ),
+        ...toolCalls.flatMap((call) => {
+          if (call.turnId !== turnId) return []
+
+          const shown = [
+            {
+              seq: call.firstSeq,
+              node: <ToolChip key={`t${call.callId}`} call={call} loadDetail={toolDetail} />,
+            },
+          ]
+
+          if (call.files.length > 0)
+            shown.push({
+              seq: call.firstSeq + 0.1,
+              node: (
+                <MessageAttachments
+                  key={`f${call.callId}`}
+                  attachments={call.files}
+                  className="ml-10"
                 />
-              </div>
-            ),
-          })),
-        ...toolCalls
-          .filter((call) => call.turnId === turnId)
-          .map((call) => ({
-            seq: call.firstSeq,
-            node: <ToolChip key={`t${call.callId}`} call={call} loadDetail={toolDetail} />,
-          })),
-        ...toolCalls
-          .filter((call) => call.turnId === turnId && call.files.length > 0)
-          .map((call) => ({
-            seq: call.firstSeq + 0.1,
-            node: (
-              <MessageAttachments
-                key={`f${call.callId}`}
-                attachments={call.files}
-                className="ml-10"
-              />
-            ),
-          })),
-        ...toolCalls
-          .filter((call) => call.turnId === turnId && call.view !== null)
-          .map((call) => ({
-            seq: call.firstSeq + 0.2,
-            node: (
-              <HtmlViews
-                key={`g${call.callId}`}
-                views={call.view ? [call.view] : []}
-                className="ml-10"
-              />
-            ),
-          })),
-        ...cards
-          .filter((card) => card.turnId === turnId)
-          .map((card) => ({
-            seq: card.openedSeq,
-            node: (
-              <ApprovalCardView
-                key={`c${card.id}`}
-                card={card}
-                onAnswer={(input) => void answer(input)}
-                onStop={() => void stop()}
-                shortcuts={card.id === firstOpenCard?.id}
-                openBrowser={liveView}
-                provideSecret={secrets.provide}
-              />
-            ),
-          })),
+              ),
+            })
+
+          if (call.view !== null)
+            shown.push({
+              seq: call.firstSeq + 0.2,
+              node: (
+                <HtmlViews
+                  key={`g${call.callId}`}
+                  views={call.view ? [call.view] : []}
+                  className="ml-10"
+                />
+              ),
+            })
+
+          return shown
+        }),
+        ...cards.flatMap((card) =>
+          card.turnId === turnId
+            ? [
+                {
+                  seq: card.openedSeq,
+                  node: (
+                    <ApprovalCardView
+                      key={`c${card.id}`}
+                      card={card}
+                      onAnswer={(input) => void answer(input)}
+                      onStop={() => void stop()}
+                      shortcuts={card.id === firstOpenCard?.id}
+                      openBrowser={liveView}
+                      provideSecret={secrets.provide}
+                    />
+                  ),
+                },
+              ]
+            : [],
+        ),
       ].toSorted((a, b) => a.seq - b.seq)
     : []
 

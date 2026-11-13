@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 
-import { discardDrafts, readDraft, saveDraft } from "./drafts"
+import { discardDrafts, readDraft, readStash, saveDraft, saveStash } from "./drafts"
 
 afterEach(() => {
   discardDrafts("writer")
@@ -27,4 +27,31 @@ test("a relaunch reads the account's stored drafts", () => {
 
   expect(readDraft("relaunched", "room:3")).toBe("still here")
   expect(readDraft("writer", "room:3")).toBe("")
+})
+
+test("a stash is kept per account and conversation, apart from the draft", () => {
+  saveStash("writer", "bot:1:2", "for later")
+  saveDraft("writer", "bot:1:2", "now")
+
+  expect(readStash("writer", "bot:1:2")).toBe("for later")
+  expect(readStash("writer", "bot:1:3")).toBe("")
+  expect(readStash("relaunched", "bot:1:2")).toBe("")
+  expect(readDraft("writer", "bot:1:2")).toBe("now")
+
+  window.dispatchEvent(new window.Event("pagehide"))
+
+  expect(window.localStorage.getItem("kriyabot-stash:writer")).toContain("for later")
+
+  saveStash("writer", "bot:1:2", "")
+
+  expect(readStash("writer", "bot:1:2")).toBe("")
+})
+
+test("signing out erases stashes too", () => {
+  saveStash("writer", "room:3", "set aside")
+  window.dispatchEvent(new window.Event("pagehide"))
+  discardDrafts("writer")
+
+  expect(window.localStorage.getItem("kriyabot-stash:writer")).toBeNull()
+  expect(readStash("writer", "room:3")).toBe("")
 })

@@ -41,8 +41,11 @@ function toolOutputText({
   rawOutput,
 }: Pick<ToolCallUpdate, "content" | "rawOutput">): string {
   const text = (content ?? [])
-    .map((item) => (item.type === "content" ? blockText(item.content) : ""))
-    .filter(Boolean)
+    .flatMap((item) => {
+      const block = item.type === "content" ? blockText(item.content) : ""
+
+      return block ? [block] : []
+    })
     .join("\n")
 
   const output = text || (isUndefined(rawOutput) ? "" : JSON.stringify(rawOutput))

@@ -280,8 +280,11 @@ export class BrowserTabs {
   async sitesSince(key: string, from: number): Promise<string[]> {
     const tab = this.existing(key)
     const history = await tab.cdp.send("Page.getNavigationHistory")
-    const urls = history.entries.slice(from, history.currentIndex + 1).map((entry) => entry.url)
-    const sites = urls.map(siteOfUrl).filter((site) => site !== null)
+    const sites = history.entries.slice(from, history.currentIndex + 1).flatMap((entry) => {
+      const site = siteOfUrl(entry.url)
+
+      return site === null ? [] : [site]
+    })
 
     return [...new Set(sites)]
   }
@@ -438,7 +441,11 @@ async function restore(
 /** What a tab holds now: all its cookies, and the open page's localStorage. */
 async function capture(tab: Tab): Promise<BrowserProfile> {
   const { cookies } = await tab.cdp.send("Network.getAllCookies")
-  const saved = cookies.map((cookie) => SavedCookie.safeParse(cookie)).filter((c) => c.success)
+  const saved = cookies.flatMap((cookie) => {
+    const result = SavedCookie.safeParse(cookie)
+
+    return result.success ? [result.data] : []
+  })
 
   const local = LocalStorageReport.safeParse(
     await tab.page
@@ -448,7 +455,7 @@ async function capture(tab: Tab): Promise<BrowserProfile> {
       .catch(() => null),
   )
 
-  return { cookies: saved.map((result) => result.data), storage: storageOf(local.data) }
+  return { cookies: saved, storage: storageOf(local.data) }
 }
 
 /** The page's `[origin, localStorage]` report as profile storage; opaque origins hold none. */

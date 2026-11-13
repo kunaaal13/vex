@@ -53,15 +53,22 @@ import { DeskNote, DeskTask } from "./desk/desk-cards"
 
 const inboxRoute = getRouteApi("/_authed/inbox")
 
+/** How one inbox kind shows: its label, icon and badge. */
+interface KindLook {
+  label: string
+  icon: LucideIcon
+  badge: string
+}
+
 /** Each kind's word, glyph and colour; the badge on the bot's face carries it in the list. */
-const KIND: Record<InboxKind, { label: string; icon: LucideIcon; badge: string }> = {
+const KIND = {
   card: { label: "Waiting for your OK", icon: ShieldQuestion, badge: "bg-warning text-black" },
   limit: { label: "Usage limit", icon: Clock, badge: "bg-warning text-black" },
   routine: { label: "Routine paused", icon: TriangleAlert, badge: "bg-warning text-black" },
   working: { label: "Working", icon: Loader2, badge: "bg-success text-black" },
   unread: { label: "New reply", icon: MessageSquareText, badge: "bg-info text-white" },
   failed: { label: "Failed", icon: CircleAlert, badge: "bg-destructive text-white" },
-}
+} satisfies Record<InboxKind, KindLook>
 
 /** The list filters: everything, or one group. */
 const FILTERS = ["all", "needs", "working", "replies", "commitments"] as const

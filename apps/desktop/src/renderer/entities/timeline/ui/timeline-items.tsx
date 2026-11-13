@@ -31,6 +31,7 @@ import { occurrenceKeys } from "@/shared/lib/occurrence-keys"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 
+import { DeniedReason, DenyNoteForm } from "./deny-note"
 import { HandoffCardView } from "./handoff-card"
 import { hasKartaPreview, KartaCardPreview, kartaCardTitle } from "./karta-plan"
 import { type ProvideSecret, SecretCardView } from "./secret-card"
@@ -218,8 +219,9 @@ export function ApprovalCardView({
 }
 
 /**
- * An approval card: the bot waits here until Allow, Always, Deny, or Deny and stop. With
- * `shortcuts` (the oldest open card on the page), keys 1–4 answer it, except while typing.
+ * An approval card: the bot waits here until Allow, Always, Deny, or Deny and stop. "Deny with
+ * note…" opens a field whose words go to the bot with the denial. With `shortcuts` (the oldest
+ * open card on the page), number keys pick a choice, except while typing.
  */
 function ToolApprovalCard({
   card,
@@ -234,6 +236,7 @@ function ToolApprovalCard({
   shortcuts?: boolean
 }) {
   const cardRef = useRef<HTMLDivElement>(null)
+  const [noting, setNoting] = useState(false)
 
   const open = card.state === "open"
   const suggestAlways = suggestsAlways(card)
@@ -244,9 +247,9 @@ function ToolApprovalCard({
       <KartaCardPreview action={card.action} input={card.input} settled={!open} />
     )
 
-  const decide = (decision: AnswerInput["decision"]) => {
+  const decide = (decision: AnswerInput["decision"], reason?: string) => {
     haptic()
-    onAnswer({ cardId: card.id, decision })
+    onAnswer({ cardId: card.id, decision, reason })
   }
 
   const choices = [
@@ -277,6 +280,11 @@ function ToolApprovalCard({
           },
         ]
       : []),
+    {
+      label: "Deny with note…",
+      variant: "ghost" as const,
+      run: () => setNoting(true),
+    },
   ]
 
   useEventListener(
@@ -291,7 +299,7 @@ function ToolApprovalCard({
         choice.run()
       }
     },
-    { enabled: open && shortcuts },
+    { enabled: open && shortcuts && !noting },
   )
 
   return (
@@ -325,7 +333,13 @@ function ToolApprovalCard({
             next time; you can change it in the bot's tool settings.
           </p>
         ) : null}
-        {open ? (
+        {open && noting ? (
+          <DenyNoteForm
+            onDeny={(reason) => decide("deny", reason)}
+            onCancel={() => setNoting(false)}
+          />
+        ) : null}
+        {open && !noting ? (
           <div className="flex flex-wrap gap-2">
             {choices.map((choice, index) => (
               <Button key={choice.label} size="sm" variant={choice.variant} onClick={choice.run}>
@@ -339,7 +353,8 @@ function ToolApprovalCard({
             ))}
           </div>
         ) : null}
-        {card.state === "open" ? null : (
+        {card.reason ? <DeniedReason reason={card.reason} /> : null}
+        {card.state === "open" || card.reason ? null : (
           <Badge variant={card.state === "allowed" ? "secondary" : "outline"}>
             {CLOSED_TEXT[card.state]}
           </Badge>

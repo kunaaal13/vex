@@ -12,8 +12,11 @@ const EXCERPT_MAX = 6000
 export function watchText(text: string): string {
   return text
     .split("\n")
-    .map((line) => line.replaceAll(/\s+/g, " ").trim())
-    .filter(Boolean)
+    .flatMap((line) => {
+      const squeezed = line.replaceAll(/\s+/g, " ").trim()
+
+      return squeezed ? [squeezed] : []
+    })
     .join("\n")
     .slice(0, WATCH_TEXT_MAX)
 }

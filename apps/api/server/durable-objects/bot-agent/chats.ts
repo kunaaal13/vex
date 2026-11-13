@@ -356,13 +356,11 @@ export function staleChats(
     ...routineRows(host.storage).map((routine) => routine.thread_id),
   ])
 
-  return listThreads(host.storage)
-    .filter((thread) => thread.lastAt < before && !kept.has(thread.id))
-    .map((thread) => ({
-      id: thread.id,
-      title: thread.title ?? "New chat",
-      lastAt: thread.lastAt,
-    }))
+  return listThreads(host.storage).flatMap((thread) =>
+    thread.lastAt < before && !kept.has(thread.id)
+      ? [{ id: thread.id, title: thread.title ?? "New chat", lastAt: thread.lastAt }]
+      : [],
+  )
 }
 
 /**

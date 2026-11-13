@@ -19,13 +19,17 @@ export function useTags({ bot, bots = NO_TAGS }: { bot?: Bot; bots?: readonly Ta
   const { data: servers } = useQuery(hubQueries.mcpServers(userId))
 
   return useMemo(() => {
-    const skillTags: Tag[] = (skills ?? [])
-      .filter((skill) => !bot || skill.global || bot.skillIds.includes(skill.id))
-      .map((skill) => ({ kind: "skill", name: skill.name }))
+    const skillTags: Tag[] = (skills ?? []).flatMap((skill) =>
+      !bot || skill.global || bot.skillIds.includes(skill.id)
+        ? [{ kind: "skill", name: skill.name }]
+        : [],
+    )
 
-    const serverTags: Tag[] = (servers ?? [])
-      .filter((server) => !bot || bot.mcpServerIds.includes(server.id))
-      .map((server) => ({ kind: "server", name: server.name, url: server.url }))
+    const serverTags: Tag[] = (servers ?? []).flatMap((server) =>
+      !bot || bot.mcpServerIds.includes(server.id)
+        ? [{ kind: "server", name: server.name, url: server.url }]
+        : [],
+    )
 
     return [...bots, ...skillTags, ...serverTags]
   }, [bot, bots, skills, servers])

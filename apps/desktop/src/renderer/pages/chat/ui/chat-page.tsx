@@ -10,7 +10,6 @@ import { readUserError } from "@kriyabot/chat/user-errors"
 import { withoutCliNotices } from "@kriyabot/engines/acp-events"
 import type { AnswerInput, ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
-import { RunnerEngine } from "@kriyabot/protocol/runner"
 import { isQuietReply } from "@kriyabot/routines/watch"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
@@ -24,6 +23,7 @@ import {
   Cpu,
   MessageSquareText,
   MoreHorizontal,
+  Pencil,
   UserRound,
   Wrench,
 } from "lucide-react"
@@ -38,7 +38,6 @@ import {
   useState,
 } from "react"
 
-import { updateCachedBot } from "@/entities/bot"
 import {
   ApprovalCardView,
   PlanCard,
@@ -50,23 +49,27 @@ import {
   TurnTimer,
 } from "@/entities/timeline"
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
-import { type ModelChoice, ModelPicker, PICKER_ENGINES } from "@/features/model-picker"
+import { FindInChat } from "@/features/find-in-chat"
+import { BotModelPicker } from "@/features/model-picker"
 import { useBotSecretActions } from "@/shared/api/bot-secrets"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
-import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useLiveView } from "@/shared/api/live-view"
 import { useModelFacts } from "@/shared/api/model-facts"
 import { useTags } from "@/shared/api/tags"
 import type { SessionUser } from "@/shared/auth/session"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useDraftStash } from "@/shared/hooks/use-draft-stash"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
 import { useShowingChat } from "@/shared/hooks/use-showing-chat"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
+import { saveDraft } from "@/shared/lib/drafts"
+import { recallHistory } from "@/shared/lib/prompt-recall"
 import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
+import { CopyButton } from "@/shared/ui/copy-button"
 import { Delayed } from "@/shared/ui/delayed"
 import {
   DropdownMenu,
@@ -77,6 +80,7 @@ import {
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
 import { SidebarTrigger } from "@/shared/ui/sidebar"
+import { StashChip } from "@/shared/ui/stash-chip"
 import { TagsContext, tagMap } from "@/shared/ui/tag"
 
 import { AgentScreen, isBrowserCall } from "./agent-screen"
@@ -138,47 +142,6 @@ function BotMenu({ botId }: { botId: number }) {
   )
 }
 
-/** What the model pill saves: the bot's engine, model and where a CLI engine runs. */
-type ModelUpdate = Pick<Bot, "engineId" | "model" | "runnerId"> & { botId: number }
-
-/** The composer's model pill: picking saves the bot's engine and model straight away. */
-function BotModelPicker({ bot }: { bot: Bot }) {
-  const { userId, actions } = useHubActions()
-
-  // The pill shows the pick at once; a failed save puts the previous model back.
-  const update = useActionMutation({
-    mutationFn: (input: ModelUpdate) => actions.updateBot(input),
-    scope: { id: `bot-model-${bot.id}` },
-    optimistic: {
-      queryKey: hubQueries.bots(userId).queryKey,
-      update: (bots: Bot[] | undefined, { engineId, model, runnerId }) =>
-        updateCachedBot(bots, bot.id, (item) => ({ ...item, engineId, model, runnerId })),
-    },
-    errorMessage: "Could not update model",
-  })
-
-  function onChange(choice: ModelChoice) {
-    const onRunner = RunnerEngine.safeParse(choice.engineId).success
-
-    update.mutate({
-      botId: bot.id,
-      engineId: choice.engineId,
-      model: choice.model,
-      runnerId: onRunner ? bot.runnerId : null,
-    })
-  }
-
-  return (
-    <ModelPicker
-      compact
-      engines={PICKER_ENGINES}
-      engineId={bot.engineId}
-      model={bot.model}
-      onChange={onChange}
-    />
-  )
-}
-
 /** Longer user messages (a routine's page excerpt, a pasted log) start folded. */
 const FOLD_CHARS = 600
 
@@ -189,13 +152,20 @@ const FOLD_CHARS = 600
 const SETTLED = "[contain-intrinsic-size:auto_6rem] [content-visibility:auto]"
 
 /** Memoized: a streaming reply re-renders the chat per delta, and only its own row changed. */
-const UserMessage = memo(function UserMessage({ message }: { message: ChatMessage }) {
+const UserMessage = memo(function UserMessage({
+  message,
+  onEdit,
+}: {
+  message: ChatMessage
+  /** Set on the user's latest message: edit it in a branch cut just before it. */
+  onEdit?: ((message: ChatMessage) => void) | undefined
+}) {
   const [open, setOpen] = useState(false)
 
   const long = message.text.length > FOLD_CHARS
 
   return (
-    <div className={cn("flex justify-end", SETTLED)}>
+    <div className={cn("group/user flex justify-end gap-1", SETTLED)}>
       <div className="grid max-w-[80%] min-w-0 gap-1 rounded-(--radius-user-message) bg-user-message px-3.5 py-2.5 text-md squircle">
         <MessageAttachments attachments={message.attachments} />
         {message.text ? (
@@ -215,6 +185,18 @@ const UserMessage = memo(function UserMessage({ message }: { message: ChatMessag
           </button>
         ) : null}
       </div>
+      {onEdit ? (
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="self-end text-muted-foreground opacity-0 group-hover/user:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+          aria-label="Edit and resend in a new branch"
+          title="Edit and resend in a new branch"
+          onClick={() => onEdit(message)}
+        >
+          <Pencil aria-hidden="true" />
+        </Button>
+      ) : null}
     </div>
   )
 })
@@ -240,9 +222,10 @@ const BotMessage = memo(function BotMessage({
   }
 
   const failure = message.status === "error" ? readUserError(message.text) : null
+  const text = withoutCliNotices(message.text)
 
   return (
-    <div className={cn("flex gap-3", message.status !== "streaming" && SETTLED)}>
+    <div className={cn("group/message flex gap-3", message.status !== "streaming" && SETTLED)}>
       <BotAvatar avatar={bot.avatar} size={28} />
       <div className="min-w-0 flex-1 pt-1">
         {failure ? (
@@ -255,11 +238,15 @@ const BotMessage = memo(function BotMessage({
             />
           </>
         ) : (
-          <Markdown
-            text={withoutCliNotices(message.text)}
-            streaming={message.status === "streaming"}
-          />
+          <Markdown text={text} streaming={message.status === "streaming"} />
         )}
+        {message.status === "done" && text ? (
+          <CopyButton
+            text={text}
+            label="Copy reply"
+            className="mt-1 -ml-1.5 text-muted-foreground opacity-0 group-hover/message:opacity-100 hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100"
+          />
+        ) : null}
       </div>
     </div>
   )
@@ -315,6 +302,21 @@ function groupToolRuns(
   return out
 }
 
+/**
+ * The user's latest message when it can be edited and resent: it has text and opened its turn, so
+ * a branch through the turn before keeps everything earlier. A message steered into a running turn
+ * shares that turn with the one before it, and a cut there would lose both.
+ */
+function editableMessage(messages: readonly ChatMessage[]): ChatMessage | undefined {
+  const last = messages.findLast((message) => message.role === "user")
+
+  if (!last?.text.trim()) return undefined
+
+  const opener = messages.find((message) => message.turnId === last.turnId)
+
+  return opener === last ? last : undefined
+}
+
 /** The thread's items in event order; memoized so composer typing never rebuilds it. */
 const Timeline = memo(function Timeline({
   bot,
@@ -331,6 +333,7 @@ const Timeline = memo(function Timeline({
   onSaveSkill,
   onRetry,
   onBranch,
+  onEdit,
 }: {
   bot: Bot
   threadId: number
@@ -349,6 +352,8 @@ const Timeline = memo(function Timeline({
   onRetry: (failed: ChatMessage) => void
   /** Copies the chat up to a turn into a new chat and opens it. */
   onBranch: (turnId: number) => void
+  /** Edits the user's latest message in a branch cut just before it. */
+  onEdit: (message: ChatMessage) => void
 }) {
   const liveView = useLiveView(bot.id)
   const secrets = useBotSecretActions(bot.id)
@@ -358,12 +363,18 @@ const Timeline = memo(function Timeline({
   // Keys 1–4 answer the oldest open card only, so one press never answers two.
   const firstOpenCard = cards.find((card) => card.state === "open")
 
+  const editable = busy ? undefined : editableMessage(messages)
+
   const entries: TimelineEntry[] = [
     ...messages.map((message) => ({
       seq: message.firstSeq,
       node:
         message.role === "user" ? (
-          <UserMessage key={`m${message.firstSeq}`} message={message} />
+          <UserMessage
+            key={`m${message.firstSeq}`}
+            message={message}
+            onEdit={message === editable ? onEdit : undefined}
+          />
         ) : (
           <BotMessage
             key={`m${message.firstSeq}`}
@@ -380,39 +391,49 @@ const Timeline = memo(function Timeline({
       node: <ToolChip key={`t${call.callId}`} call={call} loadDetail={toolDetail} />,
     })),
     // Files a bot shared sit right under the call that made them.
-    ...toolCalls
-      .filter((call) => call.files.length > 0)
-      .map((call) => ({
-        seq: call.firstSeq + 0.1,
-        node: (
-          <MessageAttachments key={`f${call.callId}`} attachments={call.files} className="ml-10" />
-        ),
-      })),
+    ...toolCalls.flatMap((call) =>
+      call.files.length > 0
+        ? [
+            {
+              seq: call.firstSeq + 0.1,
+              node: (
+                <MessageAttachments
+                  key={`f${call.callId}`}
+                  attachments={call.files}
+                  className="ml-10"
+                />
+              ),
+            },
+          ]
+        : [],
+    ),
     // Pages a bot published show, sandboxed, right under the call too.
-    ...toolCalls
-      .filter((call) => call.view !== null)
-      .map((call) => ({
-        seq: call.firstSeq + 0.2,
-        node: (
-          <HtmlViews
-            key={`g${call.callId}`}
-            views={call.view ? [call.view] : []}
-            className="ml-10"
-          />
-        ),
-      })),
+    ...toolCalls.flatMap((call) =>
+      call.view
+        ? [
+            {
+              seq: call.firstSeq + 0.2,
+              node: <HtmlViews key={`g${call.callId}`} views={[call.view]} className="ml-10" />,
+            },
+          ]
+        : [],
+    ),
     ...turnTimes.map((time) => ({
       seq: time.lastSeq + 0.4,
       node: (
         <TurnTimer key={`w${time.turnId}`} time={time} onBranch={busy ? undefined : onBranch} />
       ),
     })),
-    ...turnTimes
-      .filter((time) => time.turnId === offerTurn)
-      .map((time) => ({
-        seq: time.lastSeq + 0.45,
-        node: <SkillOffer key={`k${time.turnId}`} busy={busy} onSave={onSaveSkill} />,
-      })),
+    ...turnTimes.flatMap((time) =>
+      time.turnId === offerTurn
+        ? [
+            {
+              seq: time.lastSeq + 0.45,
+              node: <SkillOffer key={`k${time.turnId}`} busy={busy} onSave={onSaveSkill} />,
+            },
+          ]
+        : [],
+    ),
     ...plans.map((plan) => ({
       seq: plan.firstSeq,
       node: <PlanCard key={`p${plan.turnId}`} plan={plan} />,
@@ -557,7 +578,7 @@ export function ChatPage({
         {botList.isPending ? (
           <Delayed>Loading…</Delayed>
         ) : (
-          <Link to="/" className="hover:text-foreground">
+          <Link to="/bots/new" className="hover:text-foreground">
             This bot no longer exists. Create one
           </Link>
         )}
@@ -615,6 +636,7 @@ function Conversation({
     stop,
     steer,
     unqueue,
+    updateQueued,
     resumeQueue,
     limit,
     dismissLimit,
@@ -644,6 +666,8 @@ function Conversation({
   })
 
   const { files, draft, setDraft } = composer
+  const stash = useDraftStash(user.id, `bot:${botId}:${thread.id}`, draft, setDraft)
+  const history = useMemo(() => recallHistory(messages), [messages])
 
   const saveSkill = useActionMutation({
     mutationFn: async () => send(SAVE_AS_SKILL_PROMPT),
@@ -676,6 +700,22 @@ function Conversation({
     errorMessage: "Could not branch this chat",
   })
 
+  // The first turn has nothing before it to branch from: a new chat is the same cut.
+  const editInBranch = useActionMutation({
+    mutationFn: (message: ChatMessage) =>
+      message.turnId === latestMessages.current[0]?.turnId && !hasEarlier
+        ? chats.create()
+        : chats.branch(thread.id, message.turnId - 1),
+    onSuccess: (branch, message) => {
+      saveDraft(user.id, `bot:${botId}:${branch.id}`, message.text)
+      void navigate({ to: "/bots/$botId", params: { botId }, search: { thread: branch.id } })
+    },
+    successMessage: "Edit your message in this branch, then send it",
+    errorMessage: "Could not branch to edit this message",
+  })
+
+  const editTurn = editInBranch.mutate
+  const editHere = useCallback((message: ChatMessage) => editTurn(message), [editTurn])
   const branchTurn = branchChat.mutate
   const branchHere = useCallback((turnId: number) => branchTurn(turnId), [branchTurn])
   const { scroller, content, atEnd, jump } = useStickToBottom(messages.length > 0)
@@ -771,6 +811,7 @@ function Conversation({
           <NewChatButton bot={bot} chats={chats} />
           <BotMenu botId={botId} />
         </header>
+        <FindInChat className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20" />
 
         {chats.error ? (
           <div role="alert" className="px-4 text-sm text-destructive">
@@ -820,6 +861,7 @@ function Conversation({
                   onSaveSkill={() => saveSkill.mutate()}
                   onRetry={retryReply}
                   onBranch={branchHere}
+                  onEdit={editHere}
                 />
                 {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
               </div>
@@ -857,6 +899,7 @@ function Conversation({
                 {composer.error}
               </p>
             ) : null}
+            {stash.stashed ? <StashChip onRestore={stash.restore} /> : null}
             <div>
               {limit ? (
                 <UsageLimitStrip
@@ -869,6 +912,7 @@ function Conversation({
                 queue={queue}
                 onSteer={(id) => void steer(id)}
                 onRemove={(id) => void unqueue(id)}
+                onEdit={updateQueued}
                 onResume={() => void resumeQueue()}
               />
               <Composer
@@ -884,6 +928,8 @@ function Conversation({
                   tooltip: support.reason ?? support.hint ?? "Attach files",
                 }}
                 onPaste={files.onPaste}
+                onLongPaste={files.addPastedText}
+                history={history}
                 tags={tags}
                 above={
                   files.items.length > 0 || files.error ? <PendingFiles files={files} /> : null

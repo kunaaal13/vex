@@ -68,6 +68,7 @@ Types state what the code knows. Don't widen a value the code knows, and don't a
 
 - **One pass, not filter-then-map.** Don't chain `.filter(…).map(…)` or `.map(…).filter(…)` on an array. Use iterator helpers (`list.values().filter(…).map(…).toArray()`), a single `flatMap(x => cond ? [y] : [])`, or a loop that pushes into a fresh array. Check that ordering, indexes and truthiness stay the same when you rewrite.
 - **Reducers own their accumulator.** In `reduce`, mutate the fresh accumulator and return it (`acc.push(x); return acc`, `Object.assign(acc, …)`). Never copy it each step (`[...acc, x]`, `{ ...acc }`, `acc.concat(…)`, `acc.slice()`, `Object.assign({}, acc, …)`).
+- **Lookup tables: a named value type and `satisfies`.** A table keyed by a finite set (`STATUS`, `KIND`, `PROVIDERS`) gets its row type named (`interface StatusLook { label: string; dot: string }`) and checks its keys with `satisfies Record<Key, StatusLook>`; never an inline object type inside an annotation (`const STATUS: Record<Kind, { label: string }> = …`). `NonNullable<T>` over `Exclude<T, null>`.
 - **No `{}` branch to omit a field.** Not `...(cond ? { field } : {})`: leaving a field out isn't the same as setting it to `undefined`, and the ternary hides that choice. Build the object, then set the field under an `if`, or give the field a type that takes `undefined` and pass the value.
 
 ## Tests

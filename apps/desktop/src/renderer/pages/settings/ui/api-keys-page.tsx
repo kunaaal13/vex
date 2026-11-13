@@ -19,8 +19,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 import { SettingsHeader } from "./settings-layout"
 
+/** What the page shows for one key provider. */
+interface ProviderInfo {
+  label: string
+  hint: string
+  logo: string
+}
+
 /** Each provider's name, where to get its key, and the engine whose logo it wears. */
-const PROVIDERS: Record<ApiKeyProvider, { label: string; hint: string; logo: string }> = {
+const PROVIDERS = {
   anthropic: { label: "Anthropic", hint: "console.anthropic.com → API keys", logo: "anthropic" },
   openai: { label: "OpenAI", hint: "platform.openai.com → API keys", logo: "openai" },
   openrouter: { label: "OpenRouter", hint: "openrouter.ai → Keys", logo: "openrouter" },
@@ -35,7 +42,7 @@ const PROVIDERS: Record<ApiKeyProvider, { label: string; hint: string; logo: str
     logo: "codex",
     hint: "Prefer Engines → Sign in to Codex. Or paste ~/.codex/auth.json from your own machine.",
   },
-}
+} satisfies Record<ApiKeyProvider, ProviderInfo>
 
 /** Provider names with their logos, for the provider select's trigger. */
 const PROVIDER_ITEMS = ApiKeyProvider.options.map((id) => ({

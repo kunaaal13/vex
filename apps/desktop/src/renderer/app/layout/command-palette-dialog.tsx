@@ -6,6 +6,7 @@ import {
   BookOpen,
   Brain,
   Cpu,
+  House,
   Inbox,
   KeyRound,
   Laptop,
@@ -136,6 +137,10 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
           </CommandGroup>
         ) : null}
         <CommandGroup heading="Go to">
+          <CommandItem onSelect={() => void go(() => navigate({ to: "/" }))}>
+            <House aria-hidden="true" />
+            Home
+          </CommandItem>
           <CommandItem onSelect={() => void go(() => navigate({ to: "/inbox" }))}>
             <Inbox aria-hidden="true" />
             Inbox
@@ -167,7 +172,7 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
         </CommandGroup>
         {currentBot ? <BotChats bot={currentBot} onDone={onDone} /> : null}
         <CommandGroup heading="New">
-          <CommandItem onSelect={() => void go(() => navigate({ to: "/" }))}>
+          <CommandItem onSelect={() => void go(() => navigate({ to: "/bots/new" }))}>
             <Plus aria-hidden="true" />
             New bot
           </CommandItem>

@@ -2,9 +2,18 @@ import { afterEach, describe, expect, test } from "bun:test"
 
 import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
+import { AnswerInput } from "@kriyabot/protocol/bot-socket"
+import { type EventRecord, MAX_DENY_REASON_LENGTH } from "@kriyabot/protocol/event-log"
 import { sqliteStorage } from "@kriyabot/test-support/sqlite-storage"
 
-import { type ApprovalCard, SUGGEST_ALWAYS_AFTER, suggestsAlways } from "./cards"
+import {
+  type ApprovalCard,
+  denialSteerText,
+  deniedToolOutput,
+  reduceCards,
+  SUGGEST_ALWAYS_AFTER,
+  suggestsAlways,
+} from "./cards"
 import { allowStreak } from "./event-store"
 
 const cleanup: (() => void)[] = []
@@ -57,5 +66,61 @@ describe("always-allow suggestion", () => {
     expect(suggestsAlways(card)).toBe(true)
     expect(suggestsAlways({ ...card, allowedBefore: SUGGEST_ALWAYS_AFTER - 1 })).toBe(false)
     expect(suggestsAlways({ ...card, state: "allowed" })).toBe(false)
+  })
+})
+
+/** A denial's reason as `answer` receives it. */
+const parse = (reason: string) =>
+  AnswerInput.parse({ cardId: "c", decision: "deny", reason }).reason
+
+/** One log record in chat 1, turn 1. */
+const record = (seq: number, event: EventRecord["event"]): EventRecord => ({
+  seq,
+  threadId: 1,
+  turnId: 1,
+  at: 0,
+  event,
+})
+
+describe("denial reasons", () => {
+  test("a reason is trimmed, blank means none, and longer than the cap is refused", () => {
+    expect(parse("  use the staging bucket \n")).toBe("use the staging bucket")
+    expect(parse("   ")).toBeUndefined()
+    expect(AnswerInput.parse({ cardId: "c", decision: "deny" }).reason).toBeUndefined()
+    expect(parse(` ${"a".repeat(MAX_DENY_REASON_LENGTH)} `)).toHaveLength(MAX_DENY_REASON_LENGTH)
+    expect(() => parse("a".repeat(MAX_DENY_REASON_LENGTH + 1))).toThrow()
+  })
+
+  test("the model reads the user's words as the denied call's result", () => {
+    expect(deniedToolOutput(undefined)).toBe(
+      "The user declined this tool for now. Do not call it again this turn; answer without it.",
+    )
+    expect(deniedToolOutput("not on prod")).toBe(
+      'The user declined this tool and said: "not on prod". Do not call it again this turn; take what they said into account and answer without it.',
+    )
+  })
+
+  test("a CLI gets them as the user's own message", () => {
+    expect(denialSteerText("rm -rf build", "keep the build folder")).toBe(
+      'I denied "rm -rf build". My reason: keep the build folder',
+    )
+  })
+
+  test("the card keeps the reason once its answer folds in", () => {
+    const opened = reduceCards(
+      [],
+      record(1, { type: "approval", cardId: "c", action: "web_fetch", detail: "" }),
+    )
+    const [denied] = reduceCards(
+      opened,
+      record(2, { type: "answer", cardId: "c", decision: "deny", reason: "not now" }),
+    )
+    const [plain] = reduceCards(
+      opened,
+      record(2, { type: "answer", cardId: "c", decision: "deny" }),
+    )
+
+    expect(denied).toMatchObject({ state: "denied", reason: "not now", closedSeq: 2 })
+    expect(plain?.reason).toBeUndefined()
   })
 })

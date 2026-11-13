@@ -15,6 +15,7 @@ import type {
   SubscribeInput,
   ThreadIdInput,
   ToolCallInput,
+  UpdateQueuedInput,
   WriteMemoryInput,
 } from "@kriyabot/protocol/bot-socket"
 import {
@@ -95,7 +96,15 @@ import {
   reviewMemory,
   writeMemoryFile,
 } from "./bot-agent/memory"
-import { drainQueue, listQueue, resumeQueue, steer, stop, unqueue } from "./bot-agent/queue"
+import {
+  drainQueue,
+  listQueue,
+  resumeQueue,
+  steer,
+  stop,
+  unqueue,
+  updateQueued,
+} from "./bot-agent/queue"
 import {
   listRoutines,
   pauseRoutine,
@@ -502,6 +511,12 @@ export class BotAgent extends Agent<Env> {
   @callable()
   unqueue(input: QueuedItemInput): void {
     return unqueue(this.host, input)
+  }
+
+  /** Rewrites a queued message that has not started; refused once it has. */
+  @callable()
+  updateQueued(input: UpdateQueuedInput): void {
+    return updateQueued(this.host, input)
   }
 
   /** Lets a paused queue run again. */

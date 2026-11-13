@@ -346,6 +346,18 @@ export function useBotThread(botId: number, threadId: number) {
     stop,
     steer: (id: number) => act("steer", id),
     unqueue: (id: number) => act("unqueue", id),
+    /** Rewrites a queued message that has not started; false (with `error` set) when it had. */
+    updateQueued: async (id: number, text: string) => {
+      try {
+        await bot.call("updateQueued", [{ threadId, id, text }])
+
+        return true
+      } catch (cause) {
+        setError(errorMessage(cause, "Could not edit the queued message"))
+
+        return false
+      }
+    },
     resumeQueue: () => act("resumeQueue"),
     limit,
     dismissLimit: () => act("dismissLimit"),

@@ -119,16 +119,18 @@ export function Directory({
           ) : null}
           {results && results.length > 0 ? (
             <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-2">
-              {results
-                .filter((entry) => !connectedUrls.has(entry.url))
-                .map((entry) => (
-                  <DirectoryRow
-                    key={`${entry.publisher}:${entry.url}`}
-                    entry={entry}
-                    busy={busyId === entry.id}
-                    onPick={onPick}
-                  />
-                ))}
+              {results.flatMap((entry) =>
+                connectedUrls.has(entry.url)
+                  ? []
+                  : [
+                      <DirectoryRow
+                        key={`${entry.publisher}:${entry.url}`}
+                        entry={entry}
+                        busy={busyId === entry.id}
+                        onPick={onPick}
+                      />,
+                    ],
+              )}
             </div>
           ) : null}
         </div>

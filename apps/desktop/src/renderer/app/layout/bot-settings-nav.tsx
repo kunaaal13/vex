@@ -49,26 +49,28 @@ export function BotSettingsNav({ bot, rowClassName }: { bot: Bot; rowClassName: 
         <SidebarGroup key={group}>
           <SidebarGroupLabel>{group}</SidebarGroupLabel>
           <SidebarMenu>
-            {BOT_SETTINGS_SECTIONS.filter((section) => section.group === group).map(
-              ({ to, label, icon: Icon }) => (
-                <SidebarMenuItem key={to}>
-                  <SidebarMenuButton
-                    tooltip={label}
-                    className={rowClassName}
-                    render={
-                      <Link
-                        to={to}
-                        params={{ botId }}
-                        activeOptions={{ exact: true }}
-                        activeProps={ACTIVE_ROW}
-                      />
-                    }
-                  >
-                    <Icon aria-hidden="true" />
-                    <span>{label}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ),
+            {BOT_SETTINGS_SECTIONS.flatMap(({ group: sectionGroup, to, label, icon: Icon }) =>
+              sectionGroup === group
+                ? [
+                    <SidebarMenuItem key={to}>
+                      <SidebarMenuButton
+                        tooltip={label}
+                        className={rowClassName}
+                        render={
+                          <Link
+                            to={to}
+                            params={{ botId }}
+                            activeOptions={{ exact: true }}
+                            activeProps={ACTIVE_ROW}
+                          />
+                        }
+                      >
+                        <Icon aria-hidden="true" />
+                        <span>{label}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>,
+                  ]
+                : [],
             )}
           </SidebarMenu>
         </SidebarGroup>

@@ -18,6 +18,7 @@ import { Route as AuthedRoutinesRouteImport } from './routes/_authed/routines'
 import { Route as AuthedSettingsRouteRouteImport } from './routes/_authed/settings/route'
 import { Route as AuthedBotsBotIdRouteImport } from './routes/_authed/bots.$botId'
 import { Route as AuthedBotsGalleryRouteImport } from './routes/_authed/bots.gallery'
+import { Route as AuthedBotsNewRouteImport } from './routes/_authed/bots.new'
 import { Route as AuthedRoomsRoomIdRouteImport } from './routes/_authed/rooms.$roomId'
 import { Route as AuthedRoomsNewRouteImport } from './routes/_authed/rooms.new'
 import { Route as AuthedSettingsIndexRouteImport } from './routes/_authed/settings/index'
@@ -84,6 +85,11 @@ const AuthedBotsBotIdRoute = AuthedBotsBotIdRouteImport.update({
 const AuthedBotsGalleryRoute = AuthedBotsGalleryRouteImport.update({
   id: '/bots/gallery',
   path: '/bots/gallery',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedBotsNewRoute = AuthedBotsNewRouteImport.update({
+  id: '/bots/new',
+  path: '/bots/new',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedRoomsRoomIdRoute = AuthedRoomsRoomIdRouteImport.update({
@@ -221,6 +227,7 @@ export interface FileRoutesByFullPath {
   '/routines': typeof AuthedRoutinesRoute
   '/bots/$botId': typeof AuthedBotsBotIdRouteWithChildren
   '/bots/gallery': typeof AuthedBotsGalleryRoute
+  '/bots/new': typeof AuthedBotsNewRoute
   '/rooms/$roomId': typeof AuthedRoomsRoomIdRoute
   '/rooms/new': typeof AuthedRoomsNewRoute
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
@@ -252,6 +259,7 @@ export interface FileRoutesByTo {
   '/routines': typeof AuthedRoutinesRoute
   '/': typeof AuthedIndexRoute
   '/bots/gallery': typeof AuthedBotsGalleryRoute
+  '/bots/new': typeof AuthedBotsNewRoute
   '/rooms/$roomId': typeof AuthedRoomsRoomIdRoute
   '/rooms/new': typeof AuthedRoomsNewRoute
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
@@ -286,6 +294,7 @@ export interface FileRoutesById {
   '/_authed/': typeof AuthedIndexRoute
   '/_authed/bots/$botId': typeof AuthedBotsBotIdRouteWithChildren
   '/_authed/bots/gallery': typeof AuthedBotsGalleryRoute
+  '/_authed/bots/new': typeof AuthedBotsNewRoute
   '/_authed/rooms/$roomId': typeof AuthedRoomsRoomIdRoute
   '/_authed/rooms/new': typeof AuthedRoomsNewRoute
   '/_authed/settings/api-keys': typeof AuthedSettingsApiKeysRoute
@@ -321,6 +330,7 @@ export interface FileRouteTypes {
     | '/routines'
     | '/bots/$botId'
     | '/bots/gallery'
+    | '/bots/new'
     | '/rooms/$roomId'
     | '/rooms/new'
     | '/settings/api-keys'
@@ -352,6 +362,7 @@ export interface FileRouteTypes {
     | '/routines'
     | '/'
     | '/bots/gallery'
+    | '/bots/new'
     | '/rooms/$roomId'
     | '/rooms/new'
     | '/settings/api-keys'
@@ -385,6 +396,7 @@ export interface FileRouteTypes {
     | '/_authed/'
     | '/_authed/bots/$botId'
     | '/_authed/bots/gallery'
+    | '/_authed/bots/new'
     | '/_authed/rooms/$roomId'
     | '/_authed/rooms/new'
     | '/_authed/settings/api-keys'
@@ -479,6 +491,13 @@ declare module '@tanstack/react-router' {
       path: '/bots/gallery'
       fullPath: '/bots/gallery'
       preLoaderRoute: typeof AuthedBotsGalleryRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/bots/new': {
+      id: '/_authed/bots/new'
+      path: '/bots/new'
+      fullPath: '/bots/new'
+      preLoaderRoute: typeof AuthedBotsNewRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/rooms/$roomId': {
@@ -725,6 +744,7 @@ interface AuthedRouteChildren {
   AuthedIndexRoute: typeof AuthedIndexRoute
   AuthedBotsBotIdRoute: typeof AuthedBotsBotIdRouteWithChildren
   AuthedBotsGalleryRoute: typeof AuthedBotsGalleryRoute
+  AuthedBotsNewRoute: typeof AuthedBotsNewRoute
   AuthedRoomsRoomIdRoute: typeof AuthedRoomsRoomIdRoute
   AuthedRoomsNewRoute: typeof AuthedRoomsNewRoute
 }
@@ -736,6 +756,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedIndexRoute: AuthedIndexRoute,
   AuthedBotsBotIdRoute: AuthedBotsBotIdRouteWithChildren,
   AuthedBotsGalleryRoute: AuthedBotsGalleryRoute,
+  AuthedBotsNewRoute: AuthedBotsNewRoute,
   AuthedRoomsRoomIdRoute: AuthedRoomsRoomIdRoute,
   AuthedRoomsNewRoute: AuthedRoomsNewRoute,
 }

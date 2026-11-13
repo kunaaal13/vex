@@ -20,15 +20,18 @@ import { Label } from "@/shared/ui/label"
 import { Markdown } from "@/shared/ui/markdown"
 import { Switch } from "@/shared/ui/switch"
 
+/** One install status as a badge. */
+interface StatusBadge {
+  label: string
+  tone: "secondary" | "outline"
+}
+
 /** Each status's badge: what installing does to the library. */
-const STATUS: Record<
-  FoundSkillPreview["status"],
-  { label: string; tone: "secondary" | "outline" }
-> = {
+const STATUS = {
   new: { label: "New", tone: "secondary" },
   changed: { label: "Replaces yours", tone: "outline" },
   installed: { label: "Installed", tone: "outline" },
-}
+} satisfies Record<FoundSkillPreview["status"], StatusBadge>
 
 /**
  * Adds skills in two steps: paste where they are (an npx skills add command, a GitHub repo or link,
@@ -140,7 +143,7 @@ function ReviewSkills({
   const [picked, setPicked] = useState(
     () =>
       new Set(
-        preview.skills.filter((skill) => skill.status !== "installed").map((skill) => skill.name),
+        preview.skills.flatMap((skill) => (skill.status === "installed" ? [] : [skill.name])),
       ),
   )
 

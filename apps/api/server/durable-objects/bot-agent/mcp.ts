@@ -61,8 +61,9 @@ export async function mcpMessage(
   if (isUndefined(ended)) return { threadId, reply: null, status: "working" }
 
   const reply = threadMessages(host.storage, threadId)
-    .filter((message) => message.turnId === turnId && message.role === "assistant")
-    .map((message) => message.text)
+    .flatMap((message) =>
+      message.turnId === turnId && message.role === "assistant" ? [message.text] : [],
+    )
     .join("\n\n")
 
   return {

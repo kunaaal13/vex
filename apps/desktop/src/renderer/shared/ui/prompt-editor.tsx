@@ -21,15 +21,24 @@ import {
   $createParagraphNode,
   $createTextNode,
   $getRoot,
+  $getSelection,
   $insertNodes,
+  $isElementNode,
+  $isLineBreakNode,
+  $isRangeSelection,
+  COMMAND_PRIORITY_HIGH,
   COMMAND_PRIORITY_LOW,
   COMMAND_PRIORITY_NORMAL,
   DecoratorNode,
   type EditorState,
+  KEY_ARROW_DOWN_COMMAND,
+  KEY_ARROW_UP_COMMAND,
+  KEY_DOWN_COMMAND,
   KEY_ENTER_COMMAND,
   type LexicalEditor,
   type LexicalNode,
   type NodeKey,
+  PASTE_COMMAND,
   type SerializedLexicalNode,
   type Spread,
   type TextNode,
@@ -47,6 +56,8 @@ import {
 import { createPortal } from "react-dom"
 
 import { useLatest } from "@/shared/hooks/use-latest"
+import { isLongPaste } from "@/shared/lib/long-paste"
+import { type RecallDirection, type RecallState, recallStep } from "@/shared/lib/prompt-recall"
 
 import { type Tag, TagIcon, TagPill, tagToken } from "./tag"
 
@@ -189,6 +200,146 @@ function EnterPlugin({ onEnter }: { onEnter: () => void }) {
   return null
 }
 
+/** The nodes before and after a collapsed caret within its line's paragraph, or null for a range. */
+function $caretNeighbours(): { before: LexicalNode[]; after: LexicalNode[] } | null {
+  const selection = $getSelection()
+
+  if (!$isRangeSelection(selection) || !selection.isCollapsed()) return null
+
+  const { offset } = selection.anchor
+  const node = selection.anchor.getNode()
+
+  if ($isElementNode(node)) {
+    const children = node.getChildren()
+
+    return { before: children.slice(0, offset), after: children.slice(offset) }
+  }
+
+  return { before: node.getPreviousSiblings(), after: node.getNextSiblings() }
+}
+
+/** Whether the caret can leave the text in `direction`: on its first line going up, last going down. */
+function $caretAtEdge(direction: RecallDirection): boolean {
+  const around = $caretNeighbours()
+
+  if (!around) return false
+
+  const side = direction === "older" ? around.before : around.after
+
+  return !side.some((node) => $isLineBreakNode(node))
+}
+
+/**
+ * ArrowUp in an empty composer fills the newest prompt in `history`; more presses walk back and
+ * ArrowDown forward, past the newest to the empty draft. Only while the recalled text is unchanged
+ * and the caret is on its first (up) or last (down) line, so editing and the tag list keep the
+ * arrows.
+ */
+function RecallPlugin({ history, tags }: { history: readonly string[]; tags: readonly Tag[] }) {
+  const [editor] = useLexicalComposerContext()
+  const latest = useLatest({ history, tags })
+  const recall = useRef<RecallState | null>(null)
+
+  useEffect(() => {
+    function walk(direction: RecallDirection, event: KeyboardEvent | null): boolean {
+      if (!event || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return false
+
+      const current = editor.getEditorState().read(() => $getRoot().getTextContent())
+      const atEdge = editor.getEditorState().read(() => $caretAtEdge(direction))
+
+      if (current !== "" && !atEdge) return false
+
+      const step = recallStep(latest.current.history, recall.current, current, direction)
+
+      if (!step) return false
+
+      event.preventDefault()
+      recall.current = step.state
+      editor.update(() => $setPlainText(step.text, latest.current.tags))
+
+      return true
+    }
+
+    const up = editor.registerCommand(
+      KEY_ARROW_UP_COMMAND,
+      (event) => walk("older", event),
+      COMMAND_PRIORITY_LOW,
+    )
+    const down = editor.registerCommand(
+      KEY_ARROW_DOWN_COMMAND,
+      (event) => walk("newer", event),
+      COMMAND_PRIORITY_LOW,
+    )
+
+    return () => {
+      up()
+      down()
+    }
+  }, [editor, latest])
+
+  return null
+}
+
+/** A paste this soon after ⌘⇧V goes in as text, however long. */
+const INLINE_PASTE_MS = 1000
+
+/**
+ * Pasted text of `LONG_PASTE_BYTES` or more goes to `onLongPaste` (a text file) instead of the
+ * field, unless it answers false. ⌘⇧V (Ctrl+Shift+V) pastes it inline anyway.
+ */
+function LongPastePlugin({ onLongPaste }: { onLongPaste: (text: string) => boolean }) {
+  const [editor] = useLexicalComposerContext()
+  const latest = useLatest(onLongPaste)
+  const inlineUntil = useRef(0)
+
+  useEffect(() => {
+    // ⌘⇧V still pastes natively (the Edit menu's Paste and Match Style); this only marks it.
+    const keys = editor.registerCommand(
+      KEY_DOWN_COMMAND,
+      (event) => {
+        const mod = event.metaKey || event.ctrlKey
+
+        if (mod && event.shiftKey && event.code === "KeyV") {
+          inlineUntil.current = Date.now() + INLINE_PASTE_MS
+        }
+
+        return false
+      },
+      COMMAND_PRIORITY_HIGH,
+    )
+
+    const paste = editor.registerCommand(
+      PASTE_COMMAND,
+      (event) => {
+        const inline = Date.now() < inlineUntil.current
+
+        inlineUntil.current = 0
+
+        if (inline || !("clipboardData" in event) || !event.clipboardData) return false
+
+        // Files take the attachment path; only plain text is measured.
+        if (event.clipboardData.files.length > 0) return false
+
+        const text = event.clipboardData.getData("text/plain")
+
+        if (!isLongPaste(text) || !latest.current(text)) return false
+
+        event.preventDefault()
+
+        return true
+      },
+      COMMAND_PRIORITY_HIGH,
+    )
+
+    return () => {
+      keys()
+      paste()
+    }
+  }, [editor, latest])
+
+  return null
+}
+
 class TagOption extends MenuOption {
   tag: Tag
 
@@ -229,9 +380,9 @@ function TagMenuPlugin({ tags }: { tags: readonly Tag[] }) {
 
     // Grouped in kind order, so each group's rows sit together under one heading.
     return kinds.flatMap((kind) =>
-      tags
-        .filter((tag) => tag.kind === kind && tag.name.toLowerCase().includes(needle))
-        .map((tag) => new TagOption(tag)),
+      tags.flatMap((tag) =>
+        tag.kind === kind && tag.name.toLowerCase().includes(needle) ? [new TagOption(tag)] : [],
+      ),
     )
   }, [tags, query, trigger])
 
@@ -340,7 +491,8 @@ export interface PromptEditorHandle {
 /**
  * A plain-text prompt field. Enter calls `onEnter`; Shift+Enter breaks the line. With `tags`, `@`
  * (all), `/` (skills) and `#` (servers) open a list and tags show as pills; `onChange` still gets
- * plain text (`@Muse`, `/skill`, `#server`).
+ * plain text (`@Muse`, `/skill`, `#server`). With `history`, ArrowUp recalls sent prompts; with
+ * `onLongPaste`, long pastes become files.
  */
 export function PromptEditor({
   ref,
@@ -348,6 +500,8 @@ export function PromptEditor({
   onChange,
   onEnter,
   onPaste,
+  onLongPaste,
+  history,
   placeholder,
   label,
   tags,
@@ -358,6 +512,10 @@ export function PromptEditor({
   onChange: (value: string) => void
   onEnter: () => void
   onPaste?: ((event: ClipboardEvent<HTMLElement>) => void) | undefined
+  /** Takes a paste of `LONG_PASTE_BYTES` or more (as a file); false puts it in the text after all. */
+  onLongPaste?: ((text: string) => boolean) | undefined
+  /** Prompts ArrowUp recalls, newest first (`recallHistory`). */
+  history?: readonly string[] | undefined
   placeholder: string
   label: string
   tags?: readonly Tag[] | undefined
@@ -440,6 +598,8 @@ export function PromptEditor({
       <EditorRefPlugin editorRef={editorRef} />
       <EnterPlugin onEnter={onEnter} />
       {known.length > 0 ? <TagMenuPlugin tags={known} /> : null}
+      {history ? <RecallPlugin history={history} tags={known} /> : null}
+      {onLongPaste ? <LongPastePlugin onLongPaste={onLongPaste} /> : null}
     </LexicalComposer>
   )
 }

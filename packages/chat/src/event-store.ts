@@ -552,8 +552,9 @@ export function firstExchangeToName(
 
   // A reply split by tool calls is several bubbles of one turn: join them.
   const reply = messages
-    .filter((message) => message.role === "assistant" && message.turnId === user?.turnId)
-    .map((message) => message.text)
+    .flatMap((message) =>
+      message.role === "assistant" && message.turnId === user?.turnId ? [message.text] : [],
+    )
     .join("\n\n")
 
   if (users.length !== 1 || !user || !reply) return null

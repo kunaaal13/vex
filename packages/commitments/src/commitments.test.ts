@@ -329,9 +329,7 @@ describe("commitment lifecycle", () => {
 
     const items = listCommitments(storage)
 
-    expect(items.filter((entry) => entry.status === "open").map((entry) => entry.id)).toEqual([
-      item.id,
-    ])
+    expect(items.flatMap((entry) => (entry.status === "open" ? [entry.id] : []))).toEqual([item.id])
     expect(items).toHaveLength(RECENT_CLOSED_LIMIT + 1)
     expect(listCommitments(storage, { botId: 9 })).toHaveLength(0)
   })

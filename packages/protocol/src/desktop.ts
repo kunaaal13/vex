@@ -71,6 +71,24 @@ export const DesktopWindowBlur = z.object({ radius: z.number().int().min(0).max(
 
 export type DesktopWindowBlur = z.infer<typeof DesktopWindowBlur>
 
+/** A find-in-page search over the window: the text, and which way to step from the active match. */
+export const DesktopFindInput = z.object({
+  text: z.string().min(1).max(1000),
+  /** False starts a new search; true steps to the next or previous match of the same text. */
+  findNext: z.boolean(),
+  forward: z.boolean(),
+})
+
+export type DesktopFindInput = z.infer<typeof DesktopFindInput>
+
+/** Where a find-in-page search stands: the active match (1-based, 0 for none) and the total. */
+export const DesktopFindResult = z.object({
+  activeMatchOrdinal: z.number().int().nonnegative(),
+  matches: z.number().int().nonnegative(),
+})
+
+export type DesktopFindResult = z.infer<typeof DesktopFindResult>
+
 /** The argument the main process passes the preload with Kriya's API origin. */
 export const DESKTOP_API_ARG = "--kriyabot-api="
 
@@ -89,6 +107,9 @@ export const DESKTOP_CHANNELS = {
   updateStatus: "kriyabot:update-status",
   updateReady: "kriyabot:update-ready",
   updateRestart: "kriyabot:update-restart",
+  find: "kriyabot:find",
+  stopFind: "kriyabot:stop-find",
+  foundInPage: "kriyabot:found-in-page",
 } as const
 
 /** The API the preload script puts on `window.kriyabotDesktop`; absent in a plain browser. */
@@ -127,5 +148,14 @@ export interface DesktopBridge {
     onReady: (listener: (update: DesktopUpdate) => void) => () => void
     /** Quits through the app's usual quit (it asks first while bots work), then installs and relaunches. */
     restart: () => Promise<void>
+  }
+  /** Chromium's find in page over the window, for the page's own find bar. */
+  readonly find: {
+    /** Starts or steps a search; results arrive through `onResult`. */
+    start: (input: DesktopFindInput) => Promise<void>
+    /** Ends the search and clears its highlights. */
+    stop: () => Promise<void>
+    /** Calls `listener` with each search result; returns the unsubscribe. */
+    onResult: (listener: (result: DesktopFindResult) => void) => () => void
   }
 }

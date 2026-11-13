@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import { AttachmentRefs } from "./attachments"
-import { EventRecord, MAX_MESSAGE_LENGTH } from "./event-log"
+import { DenyReason, EventRecord, MAX_MESSAGE_LENGTH } from "./event-log"
 import { ClientId, ThreadId, TurnId } from "./ids"
 
 /** Messages on a browser ↔ BotAgent WebSocket. Inputs are callable arguments; server messages are broadcasts. */
@@ -41,6 +41,13 @@ export type ThreadQueue = z.infer<typeof ThreadQueue>
 export const QueuedItemInput = z.object({ threadId: ThreadId, id: z.int().positive() })
 
 export type QueuedItemInput = z.infer<typeof QueuedItemInput>
+
+/** New text for a queued message that has not started; empty only when it carries files. */
+export const UpdateQueuedInput = QueuedItemInput.extend({
+  text: z.string().trim().max(MAX_MESSAGE_LENGTH),
+})
+
+export type UpdateQueuedInput = z.infer<typeof UpdateQueuedInput>
 
 /**
  * Replay the thread's events after `fromSeq`, then stream live ones. `fromSeq` 0 opens the chat:
@@ -99,13 +106,14 @@ export const ToolCallDetail = z.object({ input: z.string(), output: z.string().n
 
 export type ToolCallDetail = z.infer<typeof ToolCallDetail>
 
-/** Settle an open approval card. */
+/** Settle an open approval card. `reason` goes with a denial only, as the user's words. */
 export const AnswerInput = z.object({
   cardId: z.string().min(1),
   decision: z.enum(["allow", "deny", "always"]),
+  reason: DenyReason.optional(),
 })
 
-export type AnswerInput = z.infer<typeof AnswerInput>
+export type AnswerInput = z.input<typeof AnswerInput>
 
 export const RuleMode = z.enum(["allow", "ask", "block"])
 

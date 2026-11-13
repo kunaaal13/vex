@@ -557,8 +557,9 @@ export async function runTurn(
 
       // Claude Code reports its plan limit as a short reply rather than an error.
       const reply = threadMessages(host.storage, threadId)
-        .filter((message) => message.turnId === turnId && message.role === "assistant")
-        .map((message) => message.text)
+        .flatMap((message) =>
+          message.turnId === turnId && message.role === "assistant" ? [message.text] : [],
+        )
         .join("\n")
 
       const limit =

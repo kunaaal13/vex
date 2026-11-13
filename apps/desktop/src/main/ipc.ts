@@ -1,13 +1,21 @@
 import {
   DESKTOP_CHANNELS,
   DesktopBadgeInput,
+  DesktopFindInput,
   DesktopNotice,
   DesktopTheme,
   DesktopWindowBlur,
   PairDesktopRunnerInput,
 } from "@kriyabot/protocol/desktop"
 import type { PlanUsage } from "@kriyabot/protocol/plan-usage"
-import { app, type BrowserWindow, ipcMain, type IpcMainInvokeEvent, nativeTheme } from "electron"
+import {
+  app,
+  type BrowserWindow,
+  ipcMain,
+  type IpcMainInvokeEvent,
+  nativeTheme,
+  type WebContents,
+} from "electron"
 import type { z } from "zod"
 
 import type { RunnerHost } from "./runner-host"
@@ -85,6 +93,36 @@ export function registerIpc(options: {
   handle(DESKTOP_CHANNELS.runnerUnpair, () => runner.unpair())
   handle(DESKTOP_CHANNELS.updateStatus, () => updater.ready())
   handle(DESKTOP_CHANNELS.updateRestart, () => updater.restart())
+
+  // The window can be recreated, so each new webContents gets its result listener on first find.
+  const findWatched = new WeakSet<WebContents>()
+
+  /** Pushes `contents`' find results back to its page, once per webContents. */
+  const watchFind = (contents: WebContents) => {
+    if (findWatched.has(contents)) return
+
+    findWatched.add(contents)
+    contents.on("found-in-page", (_event, result) => {
+      if (contents.isDestroyed()) return
+
+      contents.send(DESKTOP_CHANNELS.foundInPage, {
+        activeMatchOrdinal: result.activeMatchOrdinal,
+        matches: result.matches,
+      })
+    })
+  }
+
+  handleInput(DESKTOP_CHANNELS.find, DesktopFindInput, ({ text, findNext, forward }) => {
+    const contents = window()?.webContents
+
+    if (!contents) return
+
+    watchFind(contents)
+    contents.findInPage(text, { findNext, forward })
+  })
+  handle(DESKTOP_CHANNELS.stopFind, () => {
+    window()?.webContents.stopFindInPage("clearSelection")
+  })
 
   runner.onStatus((status) => {
     const contents = window()?.webContents

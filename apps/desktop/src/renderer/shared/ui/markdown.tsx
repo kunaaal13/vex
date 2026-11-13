@@ -7,8 +7,6 @@
 import { hasKey, isArray, isNil, isNull, isString, isUndefined } from "@kriyabot/shared/guards"
 import { cn } from "cn"
 import {
-  CheckIcon,
-  CopyIcon,
   InfoIcon,
   LightbulbIcon,
   type LucideIcon,
@@ -27,7 +25,6 @@ import {
   useDeferredValue,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react"
 import ReactMarkdown, { type Components, type Options } from "react-markdown"
@@ -56,6 +53,7 @@ import {
 } from "@/shared/lib/syntax-highlight"
 import { Button } from "@/shared/ui/button"
 
+import { CopyButton } from "./copy-button"
 import { ZoomableImage } from "./image-viewer"
 import { EXTERNAL_LINK_CLASS, InlineLinkChip, LinkIcon } from "./link-chip"
 import { MarkdownTag, type Tag, TagsContext, tagMap } from "./tag"
@@ -73,13 +71,19 @@ const REHYPE_PLUGINS: RehypePlugins = [rehypeRestoreLiteralDollars]
 // What people type is casual, not authored markdown: single newlines break, and there is no math.
 const USER_REMARK_PLUGINS: RemarkPlugins = [remarkGfm, remarkBreaks, remarkHtmlBreaks, remarkTags]
 
-const ALERTS: Record<GithubAlertKind, { title: string; icon: LucideIcon }> = {
+/** How one GitHub alert kind shows: its title and icon. */
+interface AlertLook {
+  title: string
+  icon: LucideIcon
+}
+
+const ALERTS = {
   note: { title: "Note", icon: InfoIcon },
   tip: { title: "Tip", icon: LightbulbIcon },
   important: { title: "Important", icon: InfoIcon },
   warning: { title: "Warning", icon: TriangleAlertIcon },
   caution: { title: "Caution", icon: OctagonAlertIcon },
-}
+} satisfies Record<GithubAlertKind, AlertLook>
 
 const LANGUAGE_CLASS = /(?:^|\s)language-(\S+)/
 
@@ -114,53 +118,6 @@ function fencedCode(preNode: HastElement | undefined): { language: string; code:
   const language = LANGUAGE_CLASS.exec(classNames)?.[1] ?? "text"
 
   return { language, code: hastText(child).replace(/\n$/, "") }
-}
-
-function CopyCodeButton({ code }: { code: string }) {
-  const [copied, setCopied] = useState(false)
-  const timerRef = useRef<number | null>(null)
-
-  useEffect(
-    () => () => {
-      if (!isNull(timerRef.current)) {
-        window.clearTimeout(timerRef.current)
-      }
-    },
-    [],
-  )
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(code)
-    } catch {
-      // Clipboard access denied: the button simply stays in its resting state.
-      return
-    }
-
-    setCopied(true)
-
-    if (!isNull(timerRef.current)) {
-      window.clearTimeout(timerRef.current)
-    }
-
-    timerRef.current = window.setTimeout(() => setCopied(false), 1200)
-  }
-
-  return (
-    <Button
-      variant="ghost"
-      size="icon-xs"
-      onClick={() => void copy()}
-      aria-label={copied ? "Copied" : "Copy code"}
-      title={copied ? "Copied" : "Copy code"}
-    >
-      {copied ? (
-        <CheckIcon aria-hidden="true" className="size-3" />
-      ) : (
-        <CopyIcon aria-hidden="true" className="size-3" />
-      )}
-    </Button>
-  )
 }
 
 function PlainCode({ code }: { code: string }) {
@@ -217,7 +174,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
           >
             <WrapTextIcon aria-hidden="true" className="size-3" />
           </Button>
-          <CopyCodeButton code={code} />
+          <CopyButton text={code} label="Copy code" />
         </div>
       </div>
       <div className="chat-markdown-codeblock__body">
