@@ -4,10 +4,11 @@ import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
   SessionUpdate,
-  ToolCallContent,
+  ToolCallUpdate,
   ToolKind,
 } from "@agentclientprotocol/sdk"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
+import { toJsonValue } from "@kriyabot/protocol/json"
 import type { ToolEffect } from "@kriyabot/protocol/tool-catalog"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { hasKey, isUndefined } from "@kriyabot/shared/guards"
@@ -34,16 +35,17 @@ function blockText(block: ContentBlock): string {
   return block.type === "text" ? block.text : ""
 }
 
-function toolOutputText(
-  content: readonly ToolCallContent[] | null | undefined,
-  raw: unknown,
-): string {
+/** A finished call's output: its text content, else its raw output as JSON, capped. */
+function toolOutputText({
+  content,
+  rawOutput,
+}: Pick<ToolCallUpdate, "content" | "rawOutput">): string {
   const text = (content ?? [])
     .map((item) => (item.type === "content" ? blockText(item.content) : ""))
     .filter(Boolean)
     .join("\n")
 
-  const output = text || (isUndefined(raw) ? "" : JSON.stringify(raw))
+  const output = text || (isUndefined(rawOutput) ? "" : JSON.stringify(rawOutput))
 
   return output.length > OUTPUT_LIMIT ? `${output.slice(0, OUTPUT_LIMIT)}…` : output
 }
@@ -92,7 +94,7 @@ export function eventsFromUpdate(
         type: "tool_start",
         callId: update.toolCallId,
         name: update.title,
-        input: update.rawInput ?? {},
+        input: toJsonValue(update.rawInput ?? {}),
       }
 
       if (update.status !== "completed" && update.status !== "failed") return [start]
@@ -103,7 +105,7 @@ export function eventsFromUpdate(
           type: "tool_end",
           callId: update.toolCallId,
           ok: update.status === "completed",
-          output: toolOutputText(update.content, update.rawOutput),
+          output: toolOutputText(update),
         },
       ]
     }
@@ -142,7 +144,7 @@ export function eventsFromUpdate(
           type: "tool_end",
           callId: update.toolCallId,
           ok: update.status === "completed",
-          output: toolOutputText(update.content, update.rawOutput),
+          output: toolOutputText(update),
         },
       ]
     }

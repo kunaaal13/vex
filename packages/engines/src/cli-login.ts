@@ -28,25 +28,27 @@ export interface LoginFlow {
   loginFile: string
 }
 
-const LOGIN_FLOWS: Record<string, LoginFlow> = {
-  codex: {
-    kind: "device",
-    cmd: ["codex", "login", "--device-auth"],
-    env: (stateDir) => ({ CODEX_HOME: stateDir }),
-    loginFile: "auth.json",
-  },
-  // Reads the pasted-back code on stdin (setup-token needs a terminal, this does not) and writes
-  // `.credentials.json` into the state dir.
-  "claude-code": {
-    kind: "paste",
-    cmd: ["claude", "auth", "login", "--claudeai"],
-    env: (stateDir) => ({ CLAUDE_CONFIG_DIR: stateDir }),
-    loginFile: ".credentials.json",
-  },
-}
+const LOGIN_FLOWS: ReadonlyMap<string, LoginFlow> = new Map(
+  Object.entries({
+    codex: {
+      kind: "device",
+      cmd: ["codex", "login", "--device-auth"],
+      env: (stateDir) => ({ CODEX_HOME: stateDir }),
+      loginFile: "auth.json",
+    },
+    // Reads the pasted-back code on stdin (setup-token needs a terminal, this does not) and writes
+    // `.credentials.json` into the state dir.
+    "claude-code": {
+      kind: "paste",
+      cmd: ["claude", "auth", "login", "--claudeai"],
+      env: (stateDir) => ({ CLAUDE_CONFIG_DIR: stateDir }),
+      loginFile: ".credentials.json",
+    },
+  } satisfies Record<string, LoginFlow>),
+)
 
 export function loginFlow(engineId: string): LoginFlow {
-  const flow = LOGIN_FLOWS[engineId]
+  const flow = LOGIN_FLOWS.get(engineId)
 
   if (!flow) throw new Error(`${engineId} has no sign-in flow`)
 

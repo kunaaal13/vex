@@ -152,6 +152,13 @@ export async function setLimit(
   userId: string,
   patch: { turnsPerMonth?: number | null; disabled?: boolean },
 ): Promise<void> {
+  // Only the fields the patch names change on an existing row.
+  const set: Partial<typeof userLimits.$inferInsert> = {}
+
+  if (patch.turnsPerMonth !== undefined) set.turnsPerMonth = patch.turnsPerMonth
+
+  if (patch.disabled !== undefined) set.disabled = patch.disabled
+
   await drizzle(db)
     .insert(userLimits)
     .values({
@@ -161,9 +168,6 @@ export async function setLimit(
     })
     .onConflictDoUpdate({
       target: userLimits.userId,
-      set: {
-        ...(patch.turnsPerMonth === undefined ? {} : { turnsPerMonth: patch.turnsPerMonth }),
-        ...(patch.disabled === undefined ? {} : { disabled: patch.disabled }),
-      },
+      set,
     })
 }

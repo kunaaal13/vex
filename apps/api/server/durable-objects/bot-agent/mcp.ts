@@ -140,7 +140,7 @@ export function commitmentThread(host: BotHost, commitmentId: string, title: str
  * DO RPC from the UserHub when the user edits a commitment: this bot's chat for it (made when the
  * bot takes it over), renamed when its title changed.
  */
-export function commitmentChat(host: BotHost, input: CommitmentChatInput): { threadId: number } {
+export function commitmentChat(host: BotHost, input: CommitmentChatInput) {
   const { commitmentId, title } = CommitmentChatInput.parse(input)
   const threadId = commitmentThread(host, commitmentId, title)
 

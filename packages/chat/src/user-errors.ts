@@ -39,10 +39,13 @@ const KINDS: readonly UserErrorKind[] = [
 
 const AUTH =
   /\b(401|403)\b|unauthori[sz]ed|invalid[_ ]?grant|invalid api key|incorrect api key|token (has )?expired|refresh token|not logged in|log ?in again|authentication/i
+
 const RUNNER = /runner (is )?(offline|not connected|disconnected)|runner restarted/i
 const RATE = /\b429\b|rate.?limit|too many requests|overloaded/i
+
 const CONTEXT =
   /context (length|window)|too many tokens|maximum context|prompt is too long|input is too long/i
+
 const NETWORK =
   /\b(502|503|504)\b|fetch failed|network|econnreset|econnrefused|etimedout|enotfound|socket hang up|timed? ?out|connection (closed|reset|refused)|unavailable/i
 

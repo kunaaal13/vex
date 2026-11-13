@@ -1,6 +1,7 @@
 import { engineById } from "@kriyabot/engines/catalog"
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Person, Bot, Skill, UpdateBotInput } from "@kriyabot/protocol/hub-socket"
+import type { JsonValue } from "@kriyabot/protocol/json"
 import type { Routine, SaveRoutineInput } from "@kriyabot/protocol/routines"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { isString } from "@kriyabot/shared/guards"
@@ -17,7 +18,7 @@ import {
   type RunnerState,
   type Setup,
 } from "./snapshot"
-import { type KartaRoutine, KartaInputs, type KartaToolName } from "./tools"
+import { type KartaInput, type KartaRoutine, type KartaToolName, parseKartaInput } from "./tools"
 
 /**
  * Running Karta's tools. Effectful through `KartaDeps`, which the BotAgent builds from its
@@ -34,6 +35,13 @@ export interface BotHandle {
   staleChats(before: number): Promise<{ id: number; title: string; lastAt: number }[]>
   archiveChat(id: number): Promise<void>
   readChat(chatId: number, limit: number): Promise<{ role: string; text: string }[]>
+}
+
+/** A room change: a new name, a new set of bots, or both. */
+export interface RoomUpdate {
+  roomId: number
+  name?: string
+  botIds?: number[]
 }
 
 /** What Karta's tools need from the rest of the app. */
@@ -53,7 +61,7 @@ export interface KartaDeps {
   templates(): Promise<TemplateListing[]>
   installTemplate(templateId: string, timezone: string | null): Promise<InstallTemplateResult>
   createRoom(input: { name: string; botIds: number[] }): Promise<void>
-  updateRoom(input: { roomId: number; name?: string; botIds?: number[] }): Promise<void>
+  updateRoom(input: RoomUpdate): Promise<void>
   deleteRoom(roomId: number): Promise<void>
   diagnostics(botId: number): Promise<BotDiagnostics>
   runners(): Promise<RunnerState[]>
@@ -121,8 +129,7 @@ async function addRoutines(
   return lines
 }
 
-async function createBot(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const plan = KartaInputs.bot_create.parse(input)
+async function createBot(deps: KartaDeps, plan: KartaInput<"bot_create">): Promise<KartaResult> {
   const setup = await deps.setup()
 
   if (setup.bots.some((bot) => bot.name.toLowerCase() === plan.name.toLowerCase())) {
@@ -187,8 +194,7 @@ async function createBot(deps: KartaDeps, input: unknown): Promise<KartaResult> 
   }
 }
 
-async function updateBot(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const patch = KartaInputs.bot_update.parse(input)
+async function updateBot(deps: KartaDeps, patch: KartaInput<"bot_update">): Promise<KartaResult> {
   const setup = await deps.setup()
   const bot = findBot(setup, patch.bot)
 
@@ -198,14 +204,19 @@ async function updateBot(deps: KartaDeps, input: unknown): Promise<KartaResult> 
     return fail(`Unknown engine ${patch.engine}. Engine ids are in the [Setup] note.`)
   }
 
-  await deps.updateBot({
-    botId: bot.id,
-    ...(patch.name ? { name: patch.name } : {}),
-    ...(patch.role ? { role: patch.role } : {}),
-    ...(patch.engine ? { engineId: patch.engine } : {}),
-    ...(patch.model ? { model: patch.model } : {}),
-    ...(patch.starterPrompts ? { starterPrompts: patch.starterPrompts } : {}),
-  })
+  const update: UpdateBotInput = { botId: bot.id }
+
+  if (patch.name) update.name = patch.name
+
+  if (patch.role) update.role = patch.role
+
+  if (patch.engine) update.engineId = patch.engine
+
+  if (patch.model) update.model = patch.model
+
+  if (patch.starterPrompts) update.starterPrompts = patch.starterPrompts
+
+  await deps.updateBot(update)
 
   const notes: string[] = []
 
@@ -247,8 +258,10 @@ async function updateBot(deps: KartaDeps, input: unknown): Promise<KartaResult> 
   return { ok: true, output: [`Updated ${patch.name ?? bot.name}.`, ...notes].join(" ") }
 }
 
-async function saveRoutine(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const routine = KartaInputs.routine_save.parse(input)
+async function saveRoutine(
+  deps: KartaDeps,
+  routine: KartaInput<"routine_save">,
+): Promise<KartaResult> {
   const setup = await deps.setup()
   const bot = findBot(setup, routine.bot)
 
@@ -260,10 +273,11 @@ async function saveRoutine(deps: KartaDeps, input: unknown): Promise<KartaResult
     (candidate) => candidate.name.toLowerCase() === routine.name.toLowerCase(),
   )
 
-  const saved = await handle.saveRoutine({
-    ...toSaveInput(routine, existing?.timezone ?? setup.timezone),
-    ...(existing ? { id: existing.id } : {}),
-  })
+  const save = toSaveInput(routine, existing?.timezone ?? setup.timezone)
+
+  if (existing) save.id = existing.id
+
+  const saved = await handle.saveRoutine(save)
 
   await handle.setRoutinePaused(saved.id, routine.paused)
 
@@ -284,8 +298,10 @@ function findRoutine(setup: Setup, bot: Bot, name: string): Routine | string {
   )
 }
 
-async function controlRoutine(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const call = KartaInputs.routine_control.parse(input)
+async function controlRoutine(
+  deps: KartaDeps,
+  call: KartaInput<"routine_control">,
+): Promise<KartaResult> {
   const setup = await deps.setup()
   const bot = findBot(setup, call.bot)
 
@@ -308,9 +324,10 @@ async function controlRoutine(deps: KartaDeps, input: unknown): Promise<KartaRes
   return { ok: true, output: `${call.action === "pause" ? "Paused" : "Resumed"} ${routine.name}.` }
 }
 
-async function createSkill(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const call = KartaInputs.skill_create.parse(input)
-
+async function createSkill(
+  deps: KartaDeps,
+  call: KartaInput<"skill_create">,
+): Promise<KartaResult> {
   const skill = await deps.saveSkill(call.markdown)
 
   if (call.everyBot) {
@@ -335,8 +352,7 @@ async function createSkill(deps: KartaDeps, input: unknown): Promise<KartaResult
   }
 }
 
-async function readChats(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const call = KartaInputs.bot_chat_read.parse(input)
+async function readChats(deps: KartaDeps, call: KartaInput<"bot_chat_read">): Promise<KartaResult> {
   const setup = await deps.setup()
   const bot = findBot(setup, call.bot)
 
@@ -369,8 +385,7 @@ async function readChats(deps: KartaDeps, input: unknown): Promise<KartaResult> 
   }
 }
 
-async function deleteBot(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const call = KartaInputs.bot_delete.parse(input)
+async function deleteBot(deps: KartaDeps, call: KartaInput<"bot_delete">): Promise<KartaResult> {
   const bot = findBot(await deps.setup(), call.bot)
 
   if (isString(bot)) return fail(bot)
@@ -380,8 +395,10 @@ async function deleteBot(deps: KartaDeps, input: unknown): Promise<KartaResult> 
   return { ok: true, output: `Deleted ${bot.name}.` }
 }
 
-async function deleteRoutine(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const call = KartaInputs.routine_delete.parse(input)
+async function deleteRoutine(
+  deps: KartaDeps,
+  call: KartaInput<"routine_delete">,
+): Promise<KartaResult> {
   const setup = await deps.setup()
   const bot = findBot(setup, call.bot)
 
@@ -408,8 +425,10 @@ function servicesList(setup: Setup): string {
   }).join("\n")
 }
 
-async function connectService(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const { service } = KartaInputs.service_connect.parse(input)
+async function connectService(
+  deps: KartaDeps,
+  { service }: KartaInput<"service_connect">,
+): Promise<KartaResult> {
   const wanted = service.trim().toLowerCase()
 
   const entry = FEATURED_MCP_SERVERS.find(
@@ -442,8 +461,10 @@ async function connectService(deps: KartaDeps, input: unknown): Promise<KartaRes
   }
 }
 
-async function disconnectService(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const { service } = KartaInputs.service_disconnect.parse(input)
+async function disconnectService(
+  deps: KartaDeps,
+  { service }: KartaInput<"service_disconnect">,
+): Promise<KartaResult> {
   const setup = await deps.setup()
   const found = setup.services.find((s) => s.name.toLowerCase() === service.trim().toLowerCase())
 
@@ -468,9 +489,10 @@ async function templatesList(deps: KartaDeps): Promise<KartaResult> {
   }
 }
 
-async function installTemplate(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const { template } = KartaInputs.template_install.parse(input)
-
+async function installTemplate(
+  deps: KartaDeps,
+  { template }: KartaInput<"template_install">,
+): Promise<KartaResult> {
   const listing = (await deps.templates()).find(
     (candidate) => candidate.name.toLowerCase() === template.trim().toLowerCase(),
   )
@@ -502,8 +524,7 @@ function botIds(setup: Setup, names: readonly string[]): number[] | string {
   return found.found.map((bot) => bot.id)
 }
 
-async function createRoom(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const call = KartaInputs.room_create.parse(input)
+async function createRoom(deps: KartaDeps, call: KartaInput<"room_create">): Promise<KartaResult> {
   const setup = await deps.setup()
   const ids = botIds(setup, call.bots)
 
@@ -523,8 +544,7 @@ function findRoom(setup: Setup, name: string) {
   )
 }
 
-async function updateRoom(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const call = KartaInputs.room_update.parse(input)
+async function updateRoom(deps: KartaDeps, call: KartaInput<"room_update">): Promise<KartaResult> {
   const setup = await deps.setup()
   const room = findRoom(setup, call.room)
 
@@ -534,17 +554,18 @@ async function updateRoom(deps: KartaDeps, input: unknown): Promise<KartaResult>
 
   if (isString(ids)) return fail(ids)
 
-  await deps.updateRoom({
-    roomId: room.id,
-    ...(call.name ? { name: call.name } : {}),
-    ...(ids ? { botIds: ids } : {}),
-  })
+  const update: RoomUpdate = { roomId: room.id }
+
+  if (call.name) update.name = call.name
+
+  if (ids) update.botIds = ids
+
+  await deps.updateRoom(update)
 
   return { ok: true, output: `Updated the room ${call.name ?? room.name}.` }
 }
 
-async function deleteRoom(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const call = KartaInputs.room_delete.parse(input)
+async function deleteRoom(deps: KartaDeps, call: KartaInput<"room_delete">): Promise<KartaResult> {
   const room = findRoom(await deps.setup(), call.room)
 
   if (isString(room)) return fail(room)
@@ -556,8 +577,10 @@ async function deleteRoom(deps: KartaDeps, input: unknown): Promise<KartaResult>
 
 const DAY = 24 * 60 * 60 * 1000
 
-async function findOldChats(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const call = KartaInputs.chats_find_old.parse(input)
+async function findOldChats(
+  deps: KartaDeps,
+  call: KartaInput<"chats_find_old">,
+): Promise<KartaResult> {
   const setup = await deps.setup()
   const one = call.bot ? findBot(setup, call.bot) : null
 
@@ -583,8 +606,10 @@ async function findOldChats(deps: KartaDeps, input: unknown): Promise<KartaResul
   }
 }
 
-async function archiveChats(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const call = KartaInputs.chats_archive.parse(input)
+async function archiveChats(
+  deps: KartaDeps,
+  call: KartaInput<"chats_archive">,
+): Promise<KartaResult> {
   const bot = findBot(await deps.setup(), call.bot)
 
   if (isString(bot)) return fail(bot)
@@ -607,8 +632,7 @@ async function archiveChats(deps: KartaDeps, input: unknown): Promise<KartaResul
   }
 }
 
-async function deleteBots(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const call = KartaInputs.bots_delete.parse(input)
+async function deleteBots(deps: KartaDeps, call: KartaInput<"bots_delete">): Promise<KartaResult> {
   const setup = await deps.setup()
   const bots = match(call.bots, setup.bots, (bot) => bot.name)
 
@@ -648,8 +672,7 @@ async function peopleList(deps: KartaDeps): Promise<KartaResult> {
   }
 }
 
-async function setCap(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const call = KartaInputs.cap_set.parse(input)
+async function setCap(deps: KartaDeps, call: KartaInput<"cap_set">): Promise<KartaResult> {
   const person = findPerson(await deps.people(), call.person)
 
   if (isString(person)) return fail(person)
@@ -662,8 +685,7 @@ async function setCap(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   }
 }
 
-async function turnOff(deps: KartaDeps, input: unknown): Promise<KartaResult> {
-  const call = KartaInputs.person_turn_off.parse(input)
+async function turnOff(deps: KartaDeps, call: KartaInput<"person_turn_off">): Promise<KartaResult> {
   const person = findPerson(await deps.people(), call.person)
 
   if (isString(person)) return fail(person)
@@ -675,18 +697,23 @@ async function turnOff(deps: KartaDeps, input: unknown): Promise<KartaResult> {
   return { ok: true, output: `${person.email} is ${call.off ? "turned off" : "back on"}.` }
 }
 
-const RUNNERS: Record<KartaToolName, (deps: KartaDeps, input: unknown) => Promise<KartaResult>> = {
+/** One runner per tool, each taking that tool's parsed arguments. */
+type KartaRunners = {
+  [Name in KartaToolName]: (deps: KartaDeps, input: KartaInput<Name>) => Promise<KartaResult>
+}
+
+const RUNNERS: KartaRunners = {
   setup_overview: async (deps) => ({ ok: true, output: overviewText(await deps.setup()) }),
   bot_details: async (deps, input) => {
     const setup = await deps.setup()
-    const bot = findBot(setup, KartaInputs.bot_details.parse(input).bot)
+    const bot = findBot(setup, input.bot)
 
     return isString(bot) ? fail(bot) : { ok: true, output: botText(bot, setup) }
   },
   bot_chat_read: readChats,
   bot_diagnose: async (deps, input) => {
     const setup = await deps.setup()
-    const bot = findBot(setup, KartaInputs.bot_diagnose.parse(input).bot)
+    const bot = findBot(setup, input.bot)
 
     if (isString(bot)) return fail(bot)
 
@@ -709,9 +736,7 @@ const RUNNERS: Record<KartaToolName, (deps: KartaDeps, input: unknown) => Promis
   room_delete: deleteRoom,
   bot_delete: deleteBot,
   people_list: peopleList,
-  invite_create: async (deps, input) => {
-    const { email } = KartaInputs.invite_create.parse(input)
-
+  invite_create: async (deps, { email }) => {
     const link = await deps.createInvite(email)
 
     return {
@@ -727,14 +752,23 @@ const RUNNERS: Record<KartaToolName, (deps: KartaDeps, input: unknown) => Promis
   routine_delete: deleteRoutine,
 }
 
+/** Runs one tool with arguments its schema already parsed. */
+function runParsed<Name extends KartaToolName>(
+  deps: KartaDeps,
+  name: Name,
+  input: KartaInput<Name>,
+): Promise<KartaResult> {
+  return RUNNERS[name](deps, input)
+}
+
 /** Runs one Karta tool; bad input and failures come back as a message the model can act on. */
 export async function runKartaTool(
   deps: KartaDeps,
   name: KartaToolName,
-  input: unknown,
+  input: JsonValue,
 ): Promise<KartaResult> {
   try {
-    return await RUNNERS[name](deps, input)
+    return await runParsed(deps, name, parseKartaInput(name, input))
   } catch (cause) {
     return fail(errorMessage(cause, `${name} failed`))
   }

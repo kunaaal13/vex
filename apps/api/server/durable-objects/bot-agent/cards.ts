@@ -7,7 +7,7 @@ import { describeKartaCall } from "@kriyabot/karta/describe"
 import { isKartaTool } from "@kriyabot/karta/tools"
 import { approvalNotice } from "@kriyabot/notify/push-messages"
 import { AnswerInput, SetRuleInput } from "@kriyabot/protocol/bot-socket"
-import type { CardDecision } from "@kriyabot/protocol/event-log"
+import type { CardDecision, LogEvent } from "@kriyabot/protocol/event-log"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { getAgentByName } from "agents"
@@ -106,15 +106,18 @@ export async function approve(
   const cardId = call.callId
   const decision = new Promise<CardDecision>((resolve) => host.state.waiting.set(cardId, resolve))
 
-  append(host, turn.threadId, turn.turnId, {
+  const approval: Extract<LogEvent, { type: "approval" }> = {
     type: "approval",
     cardId,
     action: def.name,
     detail: describeKartaCall(def.name, call.input) ?? describeToolInput(call.input),
-    // Karta's cards draw a preview of the plan from its arguments.
-    ...(isKartaTool(def.name) ? { input: call.input } : {}),
     allowedBefore: allowStreak(host.storage, def.name),
-  })
+  }
+
+  // Karta's cards draw a preview of the plan from its arguments.
+  if (isKartaTool(def.name)) approval.input = call.input
+
+  append(host, turn.threadId, turn.turnId, approval)
 
   await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
   await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })

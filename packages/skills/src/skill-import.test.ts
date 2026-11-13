@@ -108,6 +108,7 @@ describe("parseSkillRef", () => {
 describe("archives", () => {
   test("parseTar reads files and long names", () => {
     const long = `${"deep/".repeat(25)}SKILL.md`
+
     const { files } = parseTar(
       tar([
         { path: "repo-main/skills/a/SKILL.md", text: skillMd("a") },

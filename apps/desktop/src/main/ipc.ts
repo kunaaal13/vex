@@ -7,6 +7,7 @@ import {
 } from "@kriyabot/protocol/desktop"
 import type { PlanUsage } from "@kriyabot/protocol/plan-usage"
 import { app, type BrowserWindow, ipcMain, type IpcMainInvokeEvent, nativeTheme } from "electron"
+import type { z } from "zod"
 
 import type { RunnerHost } from "./runner-host"
 import { isPageUrl } from "./urls"
@@ -38,26 +39,39 @@ export function registerIpc(options: {
 }): void {
   const { runner, window } = options
 
-  /** Registers a handler that refuses untrusted senders before parsing anything. */
-  const handle = <T>(channel: string, run: (input: unknown) => Promise<T> | T) => {
-    ipcMain.handle(channel, (event, input: unknown) => {
+  /** Registers a handler that takes no input and refuses untrusted senders. */
+  const handle = <Output>(channel: string, run: () => Promise<Output> | Output) => {
+    ipcMain.handle(channel, (event) => {
       if (!trustedSender(event, window)) throw new Error("Not allowed")
 
-      return run(input)
+      return run()
     })
   }
 
-  handle(DESKTOP_CHANNELS.setTheme, (input) => {
-    nativeTheme.themeSource = DesktopTheme.parse(input)
+  /** Registers a handler that refuses untrusted senders before parsing its input with `schema`. */
+  const handleInput = <Input, Output>(
+    channel: string,
+    schema: z.ZodType<Input>,
+    run: (input: Input) => Promise<Output> | Output,
+  ) => {
+    ipcMain.handle(channel, (event, input: unknown) => {
+      if (!trustedSender(event, window)) throw new Error("Not allowed")
+
+      return run(schema.parse(input))
+    })
+  }
+
+  handleInput(DESKTOP_CHANNELS.setTheme, DesktopTheme, (theme) => {
+    nativeTheme.themeSource = theme
   })
-  handle(DESKTOP_CHANNELS.setBadge, (input) => {
-    app.setBadgeCount(DesktopBadgeInput.parse(input).count)
+  handleInput(DESKTOP_CHANNELS.setBadge, DesktopBadgeInput, ({ count }) => {
+    app.setBadgeCount(count)
   })
   handle(DESKTOP_CHANNELS.planUsage, () => options.planUsage())
-  handle(DESKTOP_CHANNELS.notify, (input) => options.notify(DesktopNotice.parse(input)))
+  handleInput(DESKTOP_CHANNELS.notify, DesktopNotice, (notice) => options.notify(notice))
   handle(DESKTOP_CHANNELS.runnerStatus, () => runner.status())
-  handle(DESKTOP_CHANNELS.runnerPair, (input) =>
-    runner.pair(PairDesktopRunnerInput.parse(input).pairToken),
+  handleInput(DESKTOP_CHANNELS.runnerPair, PairDesktopRunnerInput, ({ pairToken }) =>
+    runner.pair(pairToken),
   )
   handle(DESKTOP_CHANNELS.runnerUnpair, () => runner.unpair())
 

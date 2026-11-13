@@ -1,23 +1,23 @@
 import { isString } from "@kriyabot/shared/guards"
 import { z } from "zod"
 
-/** Every look a bot can wear: a head shape and a colour. Data, so the hub and the UI agree. */
+/** Every look a bot can wear: a head (rectangle, square, circle or hexagon) and a colour. Data, so the hub and the UI agree. */
 export const BOT_AVATAR_LOOKS = {
-  "blue-rectangle": { shape: "rectangle", color: "#2b49a3" },
-  "coral-circle": { shape: "circle", color: "#e0563f" },
-  "green-hexagon": { shape: "hexagon", color: "#2f8f5b" },
-  "violet-square": { shape: "square", color: "#6b46c1" },
-  "amber-rectangle": { shape: "rectangle", color: "#d98a1c" },
-  "teal-circle": { shape: "circle", color: "#1f8a99" },
-  "pink-hexagon": { shape: "hexagon", color: "#d6457f" },
-  "graphite-square": { shape: "square", color: "#3d4452" },
-  "red-rectangle": { shape: "rectangle", color: "#b8323a" },
-  "indigo-circle": { shape: "circle", color: "#3f3fb0" },
-  "lime-hexagon": { shape: "hexagon", color: "#6e9a1f" },
-  "sky-square": { shape: "square", color: "#2f86d6" },
+  "blue-rectangle": { head: "rectangle", color: "#2b49a3" },
+  "coral-circle": { head: "circle", color: "#e0563f" },
+  "green-hexagon": { head: "hexagon", color: "#2f8f5b" },
+  "violet-square": { head: "square", color: "#6b46c1" },
+  "amber-rectangle": { head: "rectangle", color: "#d98a1c" },
+  "teal-circle": { head: "circle", color: "#1f8a99" },
+  "pink-hexagon": { head: "hexagon", color: "#d6457f" },
+  "graphite-square": { head: "square", color: "#3d4452" },
+  "red-rectangle": { head: "rectangle", color: "#b8323a" },
+  "indigo-circle": { head: "circle", color: "#3f3fb0" },
+  "lime-hexagon": { head: "hexagon", color: "#6e9a1f" },
+  "sky-square": { head: "square", color: "#2f86d6" },
 } as const satisfies Record<
   string,
-  { shape: "rectangle" | "square" | "circle" | "hexagon"; color: string }
+  { head: "rectangle" | "square" | "circle" | "hexagon"; color: string }
 >
 
 export type BotAvatarKind = keyof typeof BOT_AVATAR_LOOKS

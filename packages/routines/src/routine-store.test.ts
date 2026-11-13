@@ -123,6 +123,7 @@ describe("runTurnFacts", () => {
 describe("runs in flight", () => {
   test("a run's client id stays set until it is cleared, so a restart can find its turn", () => {
     const storage = setup()
+
     const id = insertRoutine(
       storage,
       {
@@ -146,12 +147,14 @@ describe("runs in flight", () => {
 
   test("deleting a routine drops its run log, so a routine reusing the id starts clean", () => {
     const storage = setup()
+
     const fields = {
       name: "Digest",
       prompt: "Sum up",
       schedule: { kind: "daily" as const, time: "09:00" },
       timezone: "UTC",
     }
+
     const id = insertRoutine(storage, fields, 1, 100, 0)
 
     recordRoutineRun(storage, id, { at: 1, outcome: "messaged", note: null })

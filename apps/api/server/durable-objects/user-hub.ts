@@ -200,7 +200,7 @@ import {
 import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@kriyabot/protocol/runner"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { isTimezone } from "@kriyabot/routines/schedule"
-import { isNonEmptyString, isObject, isUndefined } from "@kriyabot/shared/guards"
+import { hasKey, isNonEmptyString, isObject, isUndefined } from "@kriyabot/shared/guards"
 import { BUNDLED_SKILLS } from "@kriyabot/skills/bundled-skills"
 import type { FoundSkill } from "@kriyabot/skills/skill-bundle"
 import { fetchSkillBundle } from "@kriyabot/skills/skill-fetch"
@@ -244,7 +244,9 @@ import {
 } from "@kriyabot/tools/memory-history"
 import { openWithAny, seal } from "@kriyabot/vault/sealing"
 import { deriveUserKey } from "@kriyabot/vault/user-key"
-import { Agent, callable, getAgentByName } from "agents"
+import { type AddMcpServerOptions, Agent, callable, getAgentByName } from "agents"
+
+import { cancelOrphanSchedules } from "./schedules"
 
 /** One per user (instance name = userId). Owns the bots roster. */
 /** The daily upload sweep: 04:17 UTC, off the hour so it never lines up with other work. */
@@ -258,6 +260,12 @@ const MODEL_LIST_TTL_MS = 6 * 60 * 60_000
 
 /** Engines a gallery bot may start on when the user has no bots yet, best first. */
 const INSTALL_ENGINE_ORDER = ["claude-code", "codex", "anthropic", "openai", "google", "openrouter"]
+
+/** The engine a gallery bot starts on, and its model when another bot already uses that engine. */
+interface InstalledEngine {
+  engineId: string
+  model?: string
+}
 
 /** A SKILL.md's instructions without its frontmatter (the whole text if it does not parse). */
 function skillBody(markdown: string): string {
@@ -305,11 +313,13 @@ export class UserHub extends Agent<Env> {
     // Also retires the every-minute drain cron older hubs scheduled (see `drainPlan`).
     this.ctx.waitUntil(this.planNotificationDrain(false))
     this.ctx.waitUntil(this.planChecks())
+    this.ctx.waitUntil(cancelOrphanSchedules(this))
 
-    // MCP OAuth lands on /agents/user-hub/<userId>/callback, then back to Settings.
+    // MCP OAuth lands on /agents/user-hub/<userId>/callback, then on a page that reopens the
+    // desktop app (the SDK adds `?error=` on failure).
     this.mcp.configureOAuthCallback({
-      successRedirect: `${this.env.BETTER_AUTH_URL}/settings/mcp`,
-      errorRedirect: `${this.env.BETTER_AUTH_URL}/settings/mcp?error=sign-in`,
+      successRedirect: `${this.env.BETTER_AUTH_URL}/server-connected`,
+      errorRedirect: `${this.env.BETTER_AUTH_URL}/server-connected`,
     })
   }
 
@@ -341,10 +351,13 @@ export class UserHub extends Agent<Env> {
     if (patch.userId === this.name && patch.disabled)
       throw new Error("You cannot turn yourself off")
 
-    await setLimit(this.env.DB, patch.userId, {
-      ...(patch.turnsPerMonth === undefined ? {} : { turnsPerMonth: patch.turnsPerMonth }),
-      ...(patch.disabled === undefined ? {} : { disabled: patch.disabled }),
-    })
+    const limit: Parameters<typeof setLimit>[2] = {}
+
+    if (!isUndefined(patch.turnsPerMonth)) limit.turnsPerMonth = patch.turnsPerMonth
+
+    if (!isUndefined(patch.disabled)) limit.disabled = patch.disabled
+
+    await setLimit(this.env.DB, patch.userId, limit)
   }
 
   // ── Karta ─────────────────────────────────────────────────────────────
@@ -485,7 +498,7 @@ export class UserHub extends Agent<Env> {
 
   /** USER.md: what every bot of this user knows about them. Empty until written. */
   @callable()
-  getUserMemory(): { body: string; updatedAt: number | null } {
+  getUserMemory() {
     const [row] = this.sql<{ body: string; updated_at: number }>`
       SELECT body, updated_at FROM user_memory WHERE path = ${USER_MEMORY_FILE}`
 
@@ -557,10 +570,7 @@ export class UserHub extends Agent<Env> {
    * otherwise returns the newer copy. Read and write run in one synchronous DO turn, so no bot
    * write can land between them.
    */
-  writeUserMemory(input: WriteUserMemoryInput): {
-    saved: boolean
-    memory: { body: string; updatedAt: number | null }
-  } {
+  writeUserMemory(input: WriteUserMemoryInput) {
     const { body, expectedUpdatedAt } = WriteUserMemoryInput.parse(input)
     const current = this.getUserMemory()
 
@@ -691,6 +701,7 @@ export class UserHub extends Agent<Env> {
     const names = this.ctx.storage.transactionSync(() =>
       found.map((skill) => this.storeInstalledSkill(skill, bundle.source, bundle.version, global)),
     )
+
     const installed = new Set(names)
 
     return this.listSkills().filter((skill) => installed.has(skill.name))
@@ -837,6 +848,7 @@ export class UserHub extends Agent<Env> {
    */
   private noticeTiming(notice: PushNotice, now: number) {
     const subject = notice.subject
+
     const item =
       subject?.kind === "commitment" ? findCommitment(this.ctx.storage, subject.id) : null
 
@@ -1051,12 +1063,11 @@ export class UserHub extends Agent<Env> {
       throw new Error(`A server named ${name} is already connected`)
     }
 
-    const { id } = await this.addMcpServer(name, url, {
-      callbackHost: this.env.BETTER_AUTH_URL,
-      ...(bearerToken
-        ? { transport: { headers: { Authorization: `Bearer ${bearerToken}` } } }
-        : {}),
-    })
+    const options: AddMcpServerOptions = { callbackHost: this.env.BETTER_AUTH_URL }
+
+    if (bearerToken) options.transport = { headers: { Authorization: `Bearer ${bearerToken}` } }
+
+    const { id } = await this.addMcpServer(name, url, options)
 
     const summary = this.listMcpServers().find((server) => server.id === id)
 
@@ -1209,21 +1220,28 @@ export class UserHub extends Agent<Env> {
     return this.userKey
   }
 
+  /** The optional secret `MASTER_KEY_PREVIOUS`, set only during a rotation (so not in `Env`). */
+  private previousMasterKey(): string | null {
+    const previous = hasKey(this.env, "MASTER_KEY_PREVIOUS") ? this.env.MASTER_KEY_PREVIOUS : null
+
+    return isNonEmptyString(previous) ? previous : null
+  }
+
   /**
    * Keys that may open a stored secret, current first. During a `MASTER_KEY` rotation the old one
    * is set as the optional secret `MASTER_KEY_PREVIOUS`.
    */
   private async openingKeys(): Promise<CryptoKey[]> {
-    const previous: unknown = Reflect.get(this.env, "MASTER_KEY_PREVIOUS")
+    const previous = this.previousMasterKey()
 
-    return isNonEmptyString(previous)
+    return previous
       ? [await this.key(), await deriveUserKey(previous, this.name)]
       : [await this.key()]
   }
 
   /** Re-seals every secret still sealed with the previous master key. Safe to run any time. */
   private async resealOld(): Promise<void> {
-    if (!isNonEmptyString(Reflect.get(this.env, "MASTER_KEY_PREVIOUS"))) return
+    if (!this.previousMasterKey()) return
 
     const providers = this.sql<{ provider: ApiKeyProvider }>`SELECT provider FROM api_keys`
 
@@ -1475,9 +1493,11 @@ export class UserHub extends Agent<Env> {
     return [
       { id: "default", label: "Default" },
       // The CLI's own "default" entry (and its effort variants) would repeat the first row.
-      ...listed
-        .filter((model) => model.id !== "default" && !model.id.startsWith("default["))
-        .map((model) => ({ id: model.id, label: model.name })),
+      ...listed.flatMap((model) =>
+        model.id !== "default" && !model.id.startsWith("default[")
+          ? [{ id: model.id, label: model.name }]
+          : [],
+      ),
     ]
   }
 
@@ -1706,6 +1726,7 @@ export class UserHub extends Agent<Env> {
     // A background model belongs to its engine: switching engine drops it unless one is given.
     const switched = engine !== undefined && engine.id !== current.engineId
     const keptBackground = switched ? null : current.backgroundModel
+
     const backgroundModel = isUndefined(patch.backgroundModel)
       ? keptBackground
       : patch.backgroundModel
@@ -1811,10 +1832,7 @@ export class UserHub extends Agent<Env> {
    * can run it, else the engine most of the user's bots use (with that bot's model), else the first
    * engine they have a sign-in or key for, else Workers AI.
    */
-  private installEngine(
-    preferred: string | undefined,
-    newBotId: number,
-  ): { engineId: string; model?: string } {
+  private installEngine(preferred: string | undefined, newBotId: number): InstalledEngine {
     if (preferred && this.engineUsable(preferred)) return { engineId: preferred }
 
     const counts = new Map<string, { count: number; model: string }>()
@@ -2179,6 +2197,7 @@ export class UserHub extends Agent<Env> {
     if (refusal) throw new Error(refusal)
 
     const title = edit.title ?? before.title
+
     const chat =
       bot && (reassigned || title !== before.title)
         ? await (
@@ -2264,6 +2283,7 @@ export class UserHub extends Agent<Env> {
     }
 
     const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, bot.id))
+
     const run = await agent
       .runCommitmentCheck({ checkId: check.id, commitment: item })
       .catch(() => null)

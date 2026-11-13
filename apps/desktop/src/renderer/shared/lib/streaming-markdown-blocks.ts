@@ -172,7 +172,7 @@ function leadingSpaceCount(line: string): number {
 
 // Leading whitespace width in columns (tabs advance to the next multiple of 4)
 // and the index of the first non-whitespace character.
-function leadingColumns(line: string): { readonly columns: number; readonly index: number } {
+function leadingColumns(line: string) {
   let columns = 0
   let index = 0
 

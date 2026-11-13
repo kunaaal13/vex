@@ -1,5 +1,5 @@
 import type { McpDirectoryEntry } from "@kriyabot/protocol/hub-socket"
-import { hasKey, isArray, isObject, isString } from "@kriyabot/shared/guards"
+import { z } from "zod"
 
 /** The public MCP Registry (modelcontextprotocol.io): anyone can publish, so results are unvetted. */
 export const MCP_REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0/servers"
@@ -168,26 +168,55 @@ export function serverSlug(text: string): string {
   return slug || "server"
 }
 
-const text = (value: unknown, key: string): string =>
-  isObject(value) && hasKey(value, key) && isString(value[key]) ? value[key] : ""
+/** A field that reads as null when missing or of another type, so one odd entry never sinks the rest. */
+const loose = <T extends z.ZodType>(schema: T) => schema.nullish().catch(null)
+
+/** One way to reach a registry server. */
+const RegistryRemote = loose(
+  z.object({
+    type: loose(z.string()),
+    url: loose(z.string()),
+    headers: loose(z.array(z.unknown())),
+  }),
+)
+
+/** The parts of a registry `/v0/servers` response the directory reads. */
+const RegistryResponse = z.object({
+  servers: loose(
+    z.array(
+      loose(
+        z.object({
+          server: loose(
+            z.object({
+              name: loose(z.string()),
+              title: loose(z.string()),
+              description: loose(z.string()),
+              remotes: loose(z.array(RegistryRemote)),
+            }),
+          ),
+          _meta: loose(
+            z.object({
+              "io.modelcontextprotocol.registry/official": loose(
+                z.object({ isLatest: loose(z.boolean()) }),
+              ),
+            }),
+          ),
+        }),
+      ),
+    ),
+  ),
+})
 
 /** A registry remote we can connect as is: streamable HTTP, a fixed URL, no required headers. */
-function usableUrl(remotes: unknown): string | null {
-  if (!isArray(remotes)) return null
-
+function usableUrl(remotes: readonly z.output<typeof RegistryRemote>[]): string | null {
   const usable = remotes.find(
-    (remote: unknown) =>
-      text(remote, "type") === "streamable-http" &&
-      !text(remote, "url").includes("{") &&
-      !(
-        isObject(remote) &&
-        hasKey(remote, "headers") &&
-        isArray(remote.headers) &&
-        remote.headers.length > 0
-      ),
+    (remote) =>
+      remote?.type === "streamable-http" &&
+      !(remote.url ?? "").includes("{") &&
+      !(remote.headers && remote.headers.length > 0),
   )
 
-  return text(usable, "url") || null
+  return usable?.url || null
 }
 
 /**
@@ -195,33 +224,23 @@ function usableUrl(remotes: unknown): string | null {
  * one per server name. Sign-in, if any, is found out on connect, so these are marked `oauth`.
  */
 export function registryEntries(response: unknown): McpDirectoryEntry[] {
-  const servers = isObject(response) && hasKey(response, "servers") ? response.servers : []
-
-  if (!isArray(servers)) return []
-
+  const servers = RegistryResponse.safeParse(response).data?.servers ?? []
   const byName = new Map<string, McpDirectoryEntry>()
 
   for (const item of servers) {
-    const server = isObject(item) && hasKey(item, "server") ? item.server : null
-    const meta = isObject(item) ? item["_meta"] : null
-
-    const official =
-      isObject(meta) && hasKey(meta, "io.modelcontextprotocol.registry/official")
-        ? meta["io.modelcontextprotocol.registry/official"]
-        : null
-
-    const latest = isObject(official) && hasKey(official, "isLatest") && official.isLatest === true
-    const name = text(server, "name")
-    const url = isObject(server) && hasKey(server, "remotes") ? usableUrl(server.remotes) : null
+    const server = item?.server
+    const latest = item?.["_meta"]?.["io.modelcontextprotocol.registry/official"]?.isLatest === true
+    const name = server?.name ?? ""
+    const url = server?.remotes ? usableUrl(server.remotes) : null
 
     if (!latest || !name || !url || byName.has(name)) continue
 
-    const title = text(server, "title") || name.split("/").at(-1) || name
+    const title = server?.title || name.split("/").at(-1) || name
 
     byName.set(name, {
       id: serverSlug(title),
       title,
-      description: text(server, "description"),
+      description: server?.description ?? "",
       url,
       publisher: name,
       auth: "oauth",

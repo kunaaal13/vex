@@ -101,6 +101,12 @@ export function withCheckSettings(
   return { ...after, nextCheckAt: nextCheckAt(after, now) }
 }
 
+/** A check report applied: the commitment after it, and the outcome that counted. */
+export interface CheckReportResult {
+  after: Commitment
+  outcome: CommitmentReport["outcome"]
+}
+
 /**
  * What one check report does to the commitment. `unchanged` keeps note and evidence; `progress`
  * records them; `needs_you` also waits on the user; `resolved` closes it, but only with evidence
@@ -111,9 +117,10 @@ export function applyCheckReport(
   before: Commitment,
   report: CommitmentReport,
   now: number,
-): { after: Commitment; outcome: CommitmentReport["outcome"] } {
+): CheckReportResult {
   const outcome =
     report.outcome === "resolved" && !report.evidence.trim() ? "failed" : report.outcome
+
   const failures = outcome === "failed" ? before.failures + 1 : 0
   const paused = failures >= MAX_CHECK_FAILURES
 
@@ -123,7 +130,12 @@ export function applyCheckReport(
     lastCheckAt: now,
     revision: before.revision + 1,
     updatedAt: now,
-    ...(paused ? { checksPaused: true, pausedReason: FAILURES_PAUSED, waitingOn: "user" } : {}),
+  }
+
+  if (paused) {
+    base.checksPaused = true
+    base.pausedReason = FAILURES_PAUSED
+    base.waitingOn = "user"
   }
 
   const after = observed(base, before, report, outcome)

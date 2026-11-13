@@ -206,8 +206,20 @@ function insertAt(html: string): number {
 }
 
 /**
+ * Where the desktop app serves the view frame page, on its own origin. A `srcdoc` frame would
+ * inherit the app page's CSP, which blocks the view's CDN scripts and fonts.
+ */
+export const VIEW_FRAME_PATH = "/view-frame"
+
+/**
+ * The view frame page, served under `VIEW_CSP`: it tells the chat it is ready, then writes the one
+ * framed view the chat sends back into itself. Only the parent's first `view` message counts.
+ */
+export const VIEW_FRAME_HTML = `<!doctype html><meta charset="utf-8"><script>(function(){var P=window.parent,done=false;window.addEventListener("message",function(e){var d=e.data;if(done||e.source!==P||!d||d.kriya!=="view"||typeof d.html!=="string")return;done=true;document.open();document.write(d.html);document.close()});P.postMessage({kriya:"ready"},"*")})();</script>`
+
+/**
  * A view's HTML with Kriya's frame (policy, theme in `appearance`, base sheet, Chart.js defaults,
- * height and link script) put at the top of its head, ready for an iframe's `srcdoc`.
+ * height and link script) put at the top of its head, ready to send to the view frame page.
  */
 export function frameView(html: string, appearance: ViewAppearance): string {
   const at = insertAt(html)

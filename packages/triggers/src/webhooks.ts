@@ -4,6 +4,7 @@
  */
 
 import { untagged } from "@kriyabot/chat/tags"
+import type { JsonValue } from "@kriyabot/protocol/json"
 import { hasOwnKey, isArray, isInteger, isString, isUndefined } from "@kriyabot/shared/guards"
 
 /** The largest body a webhook accepts. */
@@ -80,9 +81,12 @@ export function dedupeSince(key: string, now: number): number {
   return now - (key.startsWith("id:") ? DEDUPE_WINDOW_MS : BODY_DEDUPE_WINDOW_MS)
 }
 
-function parseJson(text: string): unknown {
+function parseJson(text: string): JsonValue {
   try {
-    return JSON.parse(text) as unknown
+    // JSON.parse builds only strings, numbers, booleans, null, arrays and plain objects.
+    const parsed: JsonValue = JSON.parse(text)
+
+    return parsed
   } catch {
     return null
   }
@@ -92,7 +96,7 @@ function parseJson(text: string): unknown {
  * The delivery body as data for placeholders: JSON, or a form (GitHub's form deliveries carry the
  * JSON in a `payload` field). Null when it is neither.
  */
-export function parsePayload(body: string, contentType: string | null): unknown {
+export function parsePayload(body: string, contentType: string | null): JsonValue {
   const type = contentType?.split(";")[0]?.trim().toLowerCase()
 
   if (type !== "application/x-www-form-urlencoded") return parseJson(body)
@@ -104,8 +108,8 @@ export function parsePayload(body: string, contentType: string | null): unknown 
 }
 
 /** The value at `path` in `data`, following own keys and array indexes only; undefined when absent. */
-function lookup(data: unknown, path: readonly string[]): unknown {
-  return path.reduce<unknown>((at, key) => {
+function lookup(data: JsonValue, path: readonly string[]): JsonValue | undefined {
+  return path.reduce<JsonValue | undefined>((at, key) => {
     if (isArray(at)) {
       const index = Number(key)
 
@@ -117,11 +121,17 @@ function lookup(data: unknown, path: readonly string[]): unknown {
 }
 
 /** One payload value as inline text: on one line, cut short, tags broken, no `«»` to break out of its quotes. */
-function inlineValue(value: unknown): string {
+function inlineValue(value: JsonValue): string {
   const text = isString(value) ? value : JSON.stringify(value)
   const flat = text.replaceAll(/[«»]/g, "").replaceAll(/\s+/g, " ").trim()
 
   return untagged(flat.length > VALUE_MAX ? `${flat.slice(0, VALUE_MAX)}…` : flat)
+}
+
+/** An instruction with its placeholders filled, and whether it had any. */
+export interface FilledInstruction {
+  text: string
+  filled: boolean
 }
 
 /**
@@ -129,10 +139,7 @@ function inlineValue(value: unknown): string {
  * as `«value»` so the bot can tell it apart (a missing field reads "(not in the delivery)").
  * `filled` says whether there were any placeholders.
  */
-export function fillInstruction(
-  instruction: string,
-  payload: unknown,
-): { text: string; filled: boolean } {
+export function fillInstruction(instruction: string, payload: JsonValue): FilledInstruction {
   const filled = instruction.search(PLACEHOLDERS) !== -1
 
   const text = instruction.replaceAll(PLACEHOLDERS, (_match, path: string) => {

@@ -9,6 +9,7 @@ import type { SocketErrorCode } from "@kriyabot/protocol/bot-socket"
 import { CommitmentReport } from "@kriyabot/protocol/commitments"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import { HtmlView } from "@kriyabot/protocol/html-view"
+import type { JsonValue } from "@kriyabot/protocol/json"
 import { hasKey, isObject, isString } from "@kriyabot/shared/guards"
 import type { SkillDoc } from "@kriyabot/skills/skill-md"
 import { RENDER_HTML } from "@kriyabot/tools/builtin-catalog"
@@ -77,7 +78,7 @@ export function withTagHint(
  * A call's input as the event log keeps it. `render_html`'s HTML is kept once, as the view on its
  * `tool_end`, so the start records only its size.
  */
-export function loggedInput(name: string, input: unknown): unknown {
+export function loggedInput(name: string, input: JsonValue): JsonValue {
   if (name !== RENDER_HTML.name || !isObject(input) || !hasKey(input, "html")) return input
 
   const html = isString(input.html) ? input.html : ""

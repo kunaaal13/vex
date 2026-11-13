@@ -4,7 +4,7 @@
 
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
-import { isString } from "@kriyabot/shared/guards"
+import { isFn, isString } from "@kriyabot/shared/guards"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 import { PanelLeftIcon } from "lucide-react"
@@ -87,7 +87,7 @@ function SidebarProvider({
 
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
-      const openState = typeof value === "function" ? value(open) : value
+      const openState = isFn(value) ? value(open) : value
 
       if (setOpenProp) {
         setOpenProp(openState)
@@ -130,6 +130,8 @@ function SidebarProvider({
     <SidebarContext.Provider value={contextValue}>
       <div
         data-slot="sidebar-wrapper"
+        // SAFETY: CSSProperties has no keys for custom properties; React passes the `--sidebar-*`
+        // entries through to the style attribute unchanged.
         style={
           {
             "--sidebar-width": SIDEBAR_WIDTH,

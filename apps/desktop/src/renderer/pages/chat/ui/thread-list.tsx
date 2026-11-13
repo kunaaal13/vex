@@ -62,7 +62,13 @@ type ChatKind = "MCP" | "Room" | "Routine"
 
 const KIND_PREFIX = /^(MCP|Room|Routine) · (.+)$/
 
-function describeThread(title: string): { kind: ChatKind | null; title: string } {
+/** A chat title split into its kind tag (null for an ordinary chat) and the name shown. */
+interface ThreadTitle {
+  kind: ChatKind | null
+  title: string
+}
+
+function describeThread(title: string): ThreadTitle {
   const match = KIND_PREFIX.exec(title)
   const kind = match?.[1]
   const name = match?.[2]

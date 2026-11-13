@@ -5,7 +5,12 @@ import { putAttachment } from "@kriyabot/attachments/store"
 import { isBrowserTool, isHandoffTool } from "@kriyabot/browser/browser-catalog"
 import { DESK_POST, parseDeskPost } from "@kriyabot/chat/desk-tools"
 import { rulesOf } from "@kriyabot/chat/event-store"
-import { readHistory, searchHistory } from "@kriyabot/chat/history-search"
+import {
+  HistoryReadInput,
+  HistorySearchInput,
+  readHistory,
+  searchHistory,
+} from "@kriyabot/chat/history-search"
 import {
   COMMITMENT_REPORT,
   COMMITMENT_TOOLS,
@@ -17,6 +22,8 @@ import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import { runKartaTool } from "@kriyabot/karta/run"
 import { isKartaTool } from "@kriyabot/karta/tools"
 import { CommitmentReport } from "@kriyabot/protocol/commitments"
+import type { LogEvent } from "@kriyabot/protocol/event-log"
+import { toJsonValue } from "@kriyabot/protocol/json"
 import { SaveRoutineInput } from "@kriyabot/protocol/routines"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@kriyabot/routines/routine-tools"
@@ -41,7 +48,7 @@ import { redactSecrets } from "@kriyabot/tools/memory-rules"
 import { MEMORY_FILE_LIMIT } from "@kriyabot/tools/memory-store"
 import { getAgentByName } from "agents"
 
-import { runBrowserTool, runHandoff } from "./browser"
+import { browserArgs, runBrowserTool, runHandoff } from "./browser"
 import { approve } from "./cards"
 import { askBot } from "./delegation"
 import { append } from "./events"
@@ -93,7 +100,7 @@ export async function gatewayRequest(
 
       if (earlier) return earlier
 
-      const call = runTool(host, turn, { callId, name, input: args })
+      const call = runTool(host, turn, { callId, name, input: toJsonValue(args) })
 
       turn.gatewayCalls.set(callId, call)
 
@@ -114,13 +121,13 @@ export async function dispatch(
   if (def.origin.kind === "mcp") {
     const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
 
-    const shaped = await hub.callMcpTool(turn.botId, {
+    const result = await hub.callMcpTool(turn.botId, {
       serverId: def.origin.serverId,
       toolName: def.origin.toolName,
       argsJson: JSON.stringify(call.input ?? {}),
     })
 
-    return { ok: !shaped.isError, output: shaped.text }
+    return { ok: !result.isError, output: result.text }
   }
 
   if (def.name === DESK_POST.name) {
@@ -295,14 +302,15 @@ export async function dispatch(
     return { ok: true, output: "Saved USER.md; every bot of this user sees it from now on." }
   }
 
-  if (isBrowserTool(def.name)) return runBrowserTool(host, turn.threadId, def.name, call.input)
+  if (isBrowserTool(def.name))
+    return runBrowserTool(host, turn.threadId, def.name, browserArgs(call.input))
 
   if (def.name === HISTORY_SEARCH.name) {
-    return { ok: true, output: searchHistory(host.storage, call.input) }
+    return { ok: true, output: searchHistory(host.storage, HistorySearchInput.parse(call.input)) }
   }
 
   if (def.name === HISTORY_READ.name) {
-    return { ok: true, output: readHistory(host.storage, call.input) }
+    return { ok: true, output: readHistory(host.storage, HistoryReadInput.parse(call.input)) }
   }
 
   return runBuiltin(
@@ -333,14 +341,18 @@ export async function runTool(
   })
 
   const finish = (outcome: ToolCallOutcome): ToolCallOutcome => {
-    append(host, threadId, turnId, {
+    const end: Extract<LogEvent, { type: "tool_end" }> = {
       type: "tool_end",
       callId: call.callId,
       output: outcome.output,
       ok: outcome.ok,
-      ...(outcome.files?.length ? { files: outcome.files } : {}),
-      ...(outcome.view ? { view: outcome.view } : {}),
-    })
+    }
+
+    if (outcome.files?.length) end.files = outcome.files
+
+    if (outcome.view) end.view = outcome.view
+
+    append(host, threadId, turnId, end)
 
     return outcome
   }
@@ -445,7 +457,7 @@ export async function cliPermission(
   const decision = await approve(
     host,
     turn,
-    { callId: ask.callId, name: ask.title, input: ask.input },
+    { callId: ask.callId, name: ask.title, input: toJsonValue(ask.input) },
     def,
   )
 

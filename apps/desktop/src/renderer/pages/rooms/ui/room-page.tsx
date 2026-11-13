@@ -43,10 +43,12 @@ export function RoomPage({ userId, roomId }: { userId: string; roomId: number })
 
   const state = { bots: botList.data ?? null, rooms: roomList.data ?? null }
   const room = state.rooms?.find((candidate) => candidate.id === roomId)
+
   const members = useMemo(
     () => room?.botIds.flatMap((id) => botList.data?.find((bot) => bot.id === id) ?? []) ?? [],
     [room, botList.data],
   )
+
   const bots = useMemo(
     () => (botList.data ?? []).filter((bot) => bot.kind === "bot"),
     [botList.data],
@@ -122,6 +124,7 @@ function RoomChat({
   const messages = state?.messages ?? []
   const working = state?.working ?? null
   const workingBot = members.find((bot) => bot.id === working?.botId)
+
   const memberTags = useMemo<Tag[]>(
     () =>
       members.map((bot) => ({
@@ -134,6 +137,7 @@ function RoomChat({
   )
 
   const tags = useTags({ bots: memberTags })
+
   const { scroller, content, atEnd, jump } = useStickToBottom(
     messages.length > 0 || working !== null,
   )

@@ -30,6 +30,7 @@ export function CommitmentSnooze({
   onSaved: (item: Commitment) => void
 }) {
   const { actions } = useHubActions()
+
   const snooze = useActionMutation({
     mutationFn: actions.snoozeCommitment,
     onSuccess: onSaved,

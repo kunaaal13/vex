@@ -1,5 +1,10 @@
-import { type Browser, type CDPSession, launch, type Page } from "@cloudflare/puppeteer"
-import { hasKey, isBoolean, isObject, isString } from "@kriyabot/shared/guards"
+import {
+  type Browser,
+  type CDPSession,
+  type HandoffCompleteRequest,
+  launch,
+  type Page,
+} from "@cloudflare/puppeteer"
 import { z } from "zod"
 
 import {
@@ -158,6 +163,7 @@ export class BrowserTabs {
   /** A Live View link to the chat's tab, where the user can drive it. A credential: never log it. */
   async liveView(key: string): Promise<string> {
     const tab = this.existing(key)
+
     const view = await tab.cdp.send("Cloudflare.getLiveView", {
       mode: "tab",
       expiresInMs: LIVE_VIEW_MS,
@@ -179,10 +185,15 @@ export class BrowserTabs {
 
     try {
       const ended = new Promise<HandoffResult>((resolve) => {
-        tab.cdp.once("Cloudflare.handoffComplete", (event: unknown) => {
-          const success = hasSuccess(event) && event.success
+        tab.cdp.once("Cloudflare.handoffComplete", (event) => {
+          const report = HandoffEnded.safeParse(event).data
+          const success = report?.success === true
 
-          resolve(success ? { success } : { success, reason: reasonOf(event) })
+          resolve(
+            success
+              ? { success }
+              : { success, reason: report?.reason || "The user could not finish" },
+          )
         })
         tab.browser.once("disconnected", () =>
           resolve({ success: false, reason: "The browser closed" }),
@@ -205,12 +216,11 @@ export class BrowserTabs {
 
     if (!tab?.handedOff) return
 
-    await tab.cdp
-      .send("Cloudflare.handoffComplete", {
-        success,
-        ...(success ? {} : { reason: "The user stopped in Kriyabot" }),
-      })
-      .catch(() => undefined)
+    const ended: HandoffCompleteRequest = { success }
+
+    if (!success) ended.reason = "The user stopped in Kriyabot"
+
+    await tab.cdp.send("Cloudflare.handoffComplete", ended).catch(() => undefined)
   }
 
   /** Starts recording what the user does in the chat's tab, in this page and every page after. */
@@ -405,11 +415,15 @@ async function restore(
   if (!saved) return new Set()
 
   if (saved.cookies.length > 0) {
-    const cookies = saved.cookies.map(({ expires, sameSite, ...cookie }) => ({
-      ...cookie,
-      ...(expires < 0 ? {} : { expires }),
-      ...(sameSite ? { sameSite } : {}),
-    }))
+    const cookies = saved.cookies.map(({ expires, sameSite, ...rest }) => {
+      const cookie: RestoredCookie = rest
+
+      if (expires >= 0) cookie.expires = expires
+
+      if (sameSite) cookie.sameSite = sameSite
+
+      return cookie
+    })
 
     await cdp.send("Network.setCookies", { cookies })
   }
@@ -426,20 +440,22 @@ async function capture(tab: Tab): Promise<BrowserProfile> {
   const { cookies } = await tab.cdp.send("Network.getAllCookies")
   const saved = cookies.map((cookie) => SavedCookie.safeParse(cookie)).filter((c) => c.success)
 
-  const local: unknown = await tab.page
-    .evaluate("JSON.stringify([location.origin, Object.fromEntries(Object.entries(localStorage))])")
-    .catch(() => null)
+  const local = LocalStorageReport.safeParse(
+    await tab.page
+      .evaluate(
+        "JSON.stringify([location.origin, Object.fromEntries(Object.entries(localStorage))])",
+      )
+      .catch(() => null),
+  )
 
-  return { cookies: saved.map((result) => result.data), storage: storageOf(local) }
+  return { cookies: saved.map((result) => result.data), storage: storageOf(local.data) }
 }
 
 /** The page's `[origin, localStorage]` report as profile storage; opaque origins hold none. */
-function storageOf(raw: unknown): BrowserProfile["storage"] {
-  const parsed = LocalStorage.safeParse(isString(raw) ? safeJson(raw) : null)
+function storageOf(report: LocalStorage | undefined): BrowserProfile["storage"] {
+  if (!report) return {}
 
-  if (!parsed.success) return {}
-
-  const [origin, items] = parsed.data
+  const [origin, items] = report
 
   if (origin === "null") return {}
 
@@ -448,22 +464,35 @@ function storageOf(raw: unknown): BrowserProfile["storage"] {
 
 const LocalStorage = z.tuple([z.string(), z.record(z.string(), z.string())])
 
-function safeJson(text: string): unknown {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return null
-  }
-}
+type LocalStorage = z.infer<typeof LocalStorage>
 
-function hasSuccess(event: unknown): event is { success: boolean } {
-  return isObject(event) && hasKey(event, "success") && isBoolean(event.success)
-}
+/** The page's report as it arrives: JSON text of `[origin, localStorage]`. */
+const LocalStorageReport = z
+  .string()
+  .transform((text, ctx) => {
+    try {
+      return JSON.parse(text)
+    } catch {
+      ctx.addIssue({ code: "custom", message: "Not JSON" })
 
-function reasonOf(event: unknown): string {
-  const reason = isObject(event) && hasKey(event, "reason") ? event.reason : undefined
+      return z.NEVER
+    }
+  })
+  .pipe(LocalStorage)
 
-  return isString(reason) && reason ? reason : "The user could not finish"
+/**
+ * Browser Run's `Cloudflare.handoffComplete` event: how the user ended the handoff, and why when
+ * it failed. A field of the wrong type reads as missing.
+ */
+const HandoffEnded = z.object({
+  success: z.boolean().optional().catch(undefined),
+  reason: z.string().optional().catch(undefined),
+})
+
+/** A saved cookie as `Network.setCookies` takes it: a session cookie has no `expires`. */
+type RestoredCookie = Omit<SavedCookie, "expires" | "sameSite"> & {
+  expires?: number
+  sameSite?: NonNullable<SavedCookie["sameSite"]>
 }
 
 const refSelector = (ref: number) => `[data-kb-ref="${ref}"]`

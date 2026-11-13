@@ -62,11 +62,14 @@ export function messageChangeFor(
 
       if (change.kind !== "open") return change
 
-      return {
+      const opening: Extract<MessageChange, { kind: "open" }> = {
         kind: "open",
         message: attachments.length > 0 ? { ...change.message, attachments } : change.message,
-        ...(open ? { closes: open.firstSeq } : {}),
       }
+
+      if (open) opening.closes = open.firstSeq
+
+      return opening
     }
 
     case "text": {
@@ -132,6 +135,7 @@ export function applyMessageChange(
     const ended = isUndefined(change.closes)
       ? -1
       : messages.findLastIndex((message) => message.firstSeq === change.closes)
+
     const before = messages[ended]
     const kept = before ? messages.with(ended, { ...before, status: "done" }) : messages
 

@@ -2,6 +2,7 @@ import type { LoadedAttachment } from "@kriyabot/attachments/content"
 import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import type { HtmlView } from "@kriyabot/protocol/html-view"
+import type { JsonValue } from "@kriyabot/protocol/json"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import type { TurnInput } from "@kriyabot/protocol/turn-input"
 
@@ -9,7 +10,7 @@ import type { TurnInput } from "@kriyabot/protocol/turn-input"
 export interface ToolCallRequest {
   callId: string
   name: string
-  input: unknown
+  input: JsonValue
 }
 
 /**

@@ -19,6 +19,8 @@ export const hubQueries = {
     queryOptions({
       queryKey: hubKeys.resource(userId, "mcpServers"),
       queryFn: ({ signal }) => readJson(api.v1["mcp-servers"].$get({}, { init: { signal } })),
+      // Sign-in finishes in the browser, so coming back to the window must refetch.
+      staleTime: 0,
     }),
   rooms: (userId: string) =>
     queryOptions({

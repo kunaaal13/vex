@@ -6,6 +6,7 @@ test("parseShellEnv reads values between markers and skips noise and unset names
   const values = SHELL_ENV_NAMES.map((name) =>
     name === "PATH" ? "/opt/homebrew/bin:/usr/bin" : "",
   )
+
   const output = `rc noise\n${values.map((value) => `${SHELL_ENV_MARKER}${value}\n${SHELL_ENV_MARKER}\n`).join("")}`
 
   expect(parseShellEnv(output)).toEqual({ PATH: "/opt/homebrew/bin:/usr/bin" })

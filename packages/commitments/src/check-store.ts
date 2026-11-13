@@ -93,6 +93,7 @@ export function dueChecks(
         now,
       )
       .toArray()
+
     const checks = CommitmentCheckRow.array().parse(rows)
 
     for (const check of checks) {
@@ -123,11 +124,13 @@ export function finishCheck(
     const [row] = storage.sql
       .exec("SELECT * FROM commitment_checks WHERE id = ?", checkId)
       .toArray()
+
     const check = row ? CommitmentCheckRow.parse(row) : null
 
     if (check?.state !== "running") return null
 
     const before = findCommitment(storage, check.commitment_id)
+
     const current =
       before !== null &&
       before.status === "open" &&
@@ -208,6 +211,7 @@ export function snoozeCommitment(
     }
 
     const until = input.until !== null && input.until > now ? input.until : null
+
     const after: Commitment = {
       ...before,
       snoozedUntil: until,

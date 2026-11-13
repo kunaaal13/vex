@@ -176,6 +176,7 @@ export function AppShell({ user }: { user: SessionUser }) {
   const inSettings = useLocation({
     select: (location) => location.pathname.startsWith("/settings"),
   })
+
   // Phones: a chat or a room has the sidebar button in its own header, and top-level pages have
   // the tab bar, so neither needs the shell's top bar.
   const ownBar = useLocation({ select: (location) => hasOwnPhoneBar(location.pathname) })

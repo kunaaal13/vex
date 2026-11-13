@@ -52,6 +52,7 @@ describe("share strings", () => {
       preset: "gruvbox",
       colors: { ...presetColors("gruvbox", "light"), contrast: 30 },
     }
+
     const parsed = parseThemeShareString(themeShareString(theme, "light"))
 
     expect(parsed).toEqual({ variant: "light", theme })

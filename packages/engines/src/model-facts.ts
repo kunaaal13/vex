@@ -35,19 +35,21 @@ interface FactSource {
  * Engine id → models.dev source. Subscription CLIs take capabilities from the vendor's API entry
  * but bill as the user's plan, so a direct-API price never shows for them.
  */
-export const FACT_SOURCES: Readonly<Record<string, FactSource>> = {
-  "workers-ai": { provider: "cloudflare-workers-ai", billing: { kind: "metered" } },
-  anthropic: { provider: "anthropic", billing: { kind: "metered" } },
-  openai: { provider: "openai", billing: { kind: "metered" } },
-  google: { provider: "google", billing: { kind: "metered" } },
-  openrouter: { provider: "openrouter", billing: { kind: "metered" } },
-  codex: { provider: "openai", billing: { kind: "plan", plan: "ChatGPT" } },
-  "claude-code": {
-    provider: "anthropic",
-    billing: { kind: "plan", plan: "Claude" },
-    aliases: true,
-  },
-}
+export const FACT_SOURCES: ReadonlyMap<string, FactSource> = new Map(
+  Object.entries({
+    "workers-ai": { provider: "cloudflare-workers-ai", billing: { kind: "metered" } },
+    anthropic: { provider: "anthropic", billing: { kind: "metered" } },
+    openai: { provider: "openai", billing: { kind: "metered" } },
+    google: { provider: "google", billing: { kind: "metered" } },
+    openrouter: { provider: "openrouter", billing: { kind: "metered" } },
+    codex: { provider: "openai", billing: { kind: "plan", plan: "ChatGPT" } },
+    "claude-code": {
+      provider: "anthropic",
+      billing: { kind: "plan", plan: "Claude" },
+      aliases: true,
+    },
+  } satisfies Record<string, FactSource>),
+)
 
 /** The subset of one models.dev model entry Kriyabot reads; unknown keys are dropped. */
 export const ModelsDevModel = z.object({
@@ -179,12 +181,11 @@ function priceOf(source: FactSource, match: Match): ModelPrice {
 
   if (!cost) return { kind: "unknown" }
 
-  return {
-    kind: "metered",
-    inputPerM: cost.input,
-    outputPerM: cost.output,
-    ...(isUndefined(cost.cache_read) ? {} : { cacheReadPerM: cost.cache_read }),
-  }
+  const price: ModelPrice = { kind: "metered", inputPerM: cost.input, outputPerM: cost.output }
+
+  if (!isUndefined(cost.cache_read)) price.cacheReadPerM = cost.cache_read
+
+  return price
 }
 
 /** Effort levels from `reasoning_options`, when the model lists them. */
@@ -202,7 +203,7 @@ export function modelFacts(
   engineId: string,
   model: string,
 ): ModelFacts | null {
-  const source = FACT_SOURCES[engineId]
+  const source = FACT_SOURCES.get(engineId)
   const models = source ? table[source.provider] : undefined
 
   if (!source || !models) return null
@@ -215,7 +216,7 @@ export function modelFacts(
   const input = new Set(match.model.modalities?.input ?? ["text"])
   const efforts = effortsOf(match.model)
 
-  return {
+  const facts: ModelFacts = {
     context: match.model.limit.context,
     maxOutput: match.model.limit.output,
     input: {
@@ -226,9 +227,12 @@ export function modelFacts(
     },
     toolCall: match.model.tool_call,
     reasoning: match.model.reasoning,
-    ...(efforts ? { efforts } : {}),
     price: priceOf(source, match),
   }
+
+  if (efforts) facts.efforts = efforts
+
+  return facts
 }
 
 /** A model list with each entry's facts attached where models.dev knows the model. */

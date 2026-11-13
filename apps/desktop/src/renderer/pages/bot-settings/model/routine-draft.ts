@@ -83,12 +83,15 @@ export function initialDraft(editing: Editing, timezone: string): RoutineDraft {
 
 /** The save command for a draft; `id` set updates that routine. */
 export function toSaveInput(draft: RoutineDraft, id: number | null): SaveRoutineInput {
-  return {
-    ...(id === null ? {} : { id }),
+  const input: SaveRoutineInput = {
     ...draft,
     watch: fromWatchDraft(draft.watch),
     stopWhen: draft.stopWhen.trim() || null,
   }
+
+  if (id !== null) input.id = id
+
+  return input
 }
 
 /** A saved watch as the pill edits it. */

@@ -85,6 +85,7 @@ function ServerTools({
   const [query, setQuery] = useState("")
 
   const needle = query.trim().toLowerCase()
+
   const shown = needle
     ? tools.filter(
         (tool) =>
@@ -92,6 +93,7 @@ function ServerTools({
           (tool.description ?? "").toLowerCase().includes(needle),
       )
     : tools
+
   const onCount = tools.filter((tool) => isOn(tool.name)).length
 
   return (
@@ -174,6 +176,7 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
   const rulesQuery = botQueries.rules(userId, bot.id)
   const ruleList = useQuery(rulesQuery)
   const botsKey = hubQueries.bots(userId).queryKey
+
   // Switches and pickers show the new state at once; a failed write puts the old one back.
   const assignment = useActionMutation({
     mutationFn: (serverIds: string[]) => actions.setBotServers(bot.id, serverIds),
@@ -184,6 +187,7 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
     },
     errorMessage: "Could not update servers",
   })
+
   const toolChange = useActionMutation({
     mutationFn: (input: SetBotToolInput) => actions.setBotTool(input),
     optimistic: {
@@ -198,6 +202,7 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
     },
     errorMessage: "Could not update tool",
   })
+
   const ruleChange = useActionMutation({
     mutationFn: async ({ actionClass, mode }: { actionClass: string; mode: RuleMode | null }) => {
       await agent.call("setRule", [{ actionClass, mode }])
@@ -295,6 +300,7 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
               const actionClass = `mcp:${server.name}`
               const isOn = (name: string) => !bot.toolsOff.includes(mcpToolKey(server.id, name))
               const toolsOn = server.tools.filter((tool) => isOn(tool.name)).length
+
               const summary = enabled
                 ? `${toolsOn} of ${server.toolCount} tools on`
                 : `${server.toolCount} tools · off for this bot`

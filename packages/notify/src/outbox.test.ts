@@ -49,6 +49,7 @@ describe("notification outbox", () => {
 
     expect(enqueueNotice(storage, notice, ["phone"], false, 1000)).toBe(true)
     expect(enqueueNotice(storage, notice, ["phone"], false, 1001)).toBe(false)
+
     const next = backgroundNotice(
       bot,
       { label: "Check", threadId: 2, turnId: 4 },
@@ -138,6 +139,7 @@ describe("notification outbox", () => {
 
     enqueueNotice(storage, third, ["phone"], false, 1000)
     expect(claimNotices(storage, 1001).map((delivery) => delivery.eventId)).toEqual([third.eventId])
+
     const statuses = storage.sql
       .exec<{ status: string }>(
         "SELECT status FROM notification_deliveries WHERE event_id IN (?, ?)",
@@ -170,6 +172,7 @@ describe("notification outbox", () => {
     expect(nextDrainAt(null, 1000, true)).toBeNull()
     expect(nextDrainAt(1000, 1000, true)).toBe(1000 + LEASE_MS)
     expect(nextDrainAt(500, 1000, false)).toBe(1000)
+
     const planned = [
       { id: "cron", at: 60_000, recurring: true },
       { id: "late", at: 90_000, recurring: false },
@@ -189,6 +192,7 @@ describe("notification outbox", () => {
 
   test("test notices are distinct events; commitment notices deep-link and outlive two minutes", () => {
     expect(testNotice().eventId).not.toBe(testNotice().eventId)
+
     const item = Commitment.parse({
       id: "6f1c1f9e-4a8e-4bde-9c1d-0d2d3f4a5b6c",
       botId: 1,

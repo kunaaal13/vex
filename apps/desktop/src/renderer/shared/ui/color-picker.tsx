@@ -11,7 +11,7 @@ const HUE_GRADIENT =
   "linear-gradient(to right, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)"
 
 /** The pointer's position inside an element, as fractions 0–1 from its left and top. */
-function pointerFraction(event: PointerEvent<HTMLElement>): { x: number; y: number } {
+function pointerFraction(event: PointerEvent<HTMLElement>) {
   const rect = event.currentTarget.getBoundingClientRect()
 
   return {

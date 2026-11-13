@@ -1,9 +1,10 @@
 // Syntax highlighting for chat code blocks: Shiki with the github-light / github-dark themes and the JavaScript regex engine (no WASM download).
 
 import { hasKey } from "@kriyabot/shared/guards"
-import type { BundledLanguage, createHighlighter } from "shiki"
+import type { BundledLanguage, bundledLanguages, createHighlighter } from "shiki"
 
 type Highlighter = Awaited<ReturnType<typeof createHighlighter>>
+
 type HighlightLanguage = BundledLanguage | "text"
 
 /** A highlighter plus the Shiki language id it has loaded for one fence language. */
@@ -38,7 +39,7 @@ function loadHighlighter(): Promise<Highlighter> {
 
 function isBundledLanguage(
   language: string,
-  bundled: Record<string, unknown>,
+  bundled: typeof bundledLanguages,
 ): language is BundledLanguage {
   return hasKey(bundled, language)
 }

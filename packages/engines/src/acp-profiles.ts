@@ -28,10 +28,12 @@ export interface AcpCredentials {
 const HOME = "/home/agent"
 
 /** Where each CLI keeps its sessions between turns. */
-const STATE_DIRS: Record<string, string> = {
-  codex: `${HOME}/.codex`,
-  "claude-code": `${HOME}/.claude`,
-}
+const STATE_DIRS: ReadonlyMap<string, string> = new Map(
+  Object.entries({
+    codex: `${HOME}/.codex`,
+    "claude-code": `${HOME}/.claude`,
+  } satisfies Record<string, string>),
+)
 
 /** The made-up host the sandbox reaches Kriyabot's `/gw/mcp` on; the Sandbox DO routes it to the Worker. */
 export const GATEWAY_HOST = "kriyabot.internal"
@@ -53,7 +55,7 @@ const CODEX_CONFIG = `sandbox_mode = "danger-full-access"\napproval_policy = "on
 export function acpLaunch(
   engineId: string,
   creds: AcpCredentials,
-  stateDir = STATE_DIRS[engineId] ?? `${HOME}/.${engineId}`,
+  stateDir = STATE_DIRS.get(engineId) ?? `${HOME}/.${engineId}`,
 ): AcpLaunch {
   switch (engineId) {
     case "codex": {

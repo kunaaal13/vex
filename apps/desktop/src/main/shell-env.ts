@@ -30,6 +30,7 @@ export async function loadShellEnvironment(log: RunnerLog): Promise<void> {
   if (process.platform === "win32") return
 
   const fallback = process.platform === "darwin" ? "/bin/zsh" : "/bin/bash"
+
   const candidates = [process.env["SHELL"], userInfo().shell, fallback].filter(
     (shell): shell is string => Boolean(shell),
   )

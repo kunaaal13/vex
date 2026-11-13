@@ -47,6 +47,7 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
   const agent = useBotCommands(bot.id)
   const query = botQueries.routines(userId, bot.id)
   const list = useQuery(query)
+
   const command = useActionMutation({
     mutationFn: async ({ action, id }: RoutineCommand): Promise<number | null> => {
       if (action === "run") {

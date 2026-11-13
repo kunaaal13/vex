@@ -1,7 +1,9 @@
-// GitHub alerts (`> [!NOTE]` and friends) as styled callouts. Walks the mdast tree through shared
-// guards so it needs no direct dependency on @types/mdast.
+// GitHub alerts (`> [!NOTE]` and friends) as styled callouts. Walks the mdast tree with the types
+// in ./markdown-tree, so it needs no direct dependency on @types/mdast.
 
-import { hasKey, isArray, isObject, isString } from "@kriyabot/shared/guards"
+import type { MdastNode, MdastRoot } from "./markdown-tree"
+
+type Blockquote = Extract<MdastNode, { type: "blockquote" }>
 
 /** The five GitHub alert kinds, as written in `> [!NOTE]`. */
 export const GITHUB_ALERT_KINDS = ["note", "tip", "important", "warning", "caution"] as const
@@ -12,26 +14,19 @@ export type GithubAlertKind = (typeof GITHUB_ALERT_KINDS)[number]
 // GitHub only recognises the marker alone on the first line of a blockquote.
 const ALERT_MARKER_PATTERN = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\r?\n|$)/i
 
-function childrenOf(node: unknown): unknown[] {
-  return hasKey(node, "children") && isArray(node.children) ? node.children : []
-}
-
-function typeOf(node: unknown): string {
-  return hasKey(node, "type") && isString(node.type) ? node.type : ""
-}
-
-function toGithubAlert(node: Record<string, unknown>): void {
-  const blockChildren = childrenOf(node)
+/** Tags a blockquote that opens with `[!NOTE]` and friends, and drops the marker. */
+function toGithubAlert(node: Blockquote): void {
+  const blockChildren = node.children
   const paragraph = blockChildren[0]
 
-  if (typeOf(paragraph) !== "paragraph") {
+  if (paragraph?.type !== "paragraph") {
     return
   }
 
-  const inline = childrenOf(paragraph)
+  const inline = paragraph.children
   const text = inline[0]
 
-  if (typeOf(text) !== "text" || !hasKey(text, "value") || !isString(text.value)) {
+  if (text?.type !== "text") {
     return
   }
 
@@ -44,7 +39,7 @@ function toGithubAlert(node: Record<string, unknown>): void {
 
   // A marker followed by more inline content on the same line is not an alert.
   if (!match[0].endsWith("\n") && match[0].length === text.value.length && inline.length > 1) {
-    if (typeOf(inline[1]) !== "break") {
+    if (inline[1]?.type !== "break") {
       return
     }
 
@@ -61,18 +56,17 @@ function toGithubAlert(node: Record<string, unknown>): void {
     blockChildren.shift()
   }
 
-  const data = isObject(node.data) ? node.data : {}
-  const hProperties = isObject(data.hProperties) ? data.hProperties : {}
-
   node.data = {
-    ...data,
-    hProperties: { ...hProperties, "data-github-alert": kind.toLowerCase() },
+    ...node.data,
+    hProperties: { ...node.data?.hProperties, "data-github-alert": kind.toLowerCase() },
   }
 }
 
-function visit(node: unknown): void {
-  for (const child of childrenOf(node)) {
-    if (isObject(child) && typeOf(child) === "blockquote") {
+function visit(node: MdastNode): void {
+  if (!("children" in node)) return
+
+  for (const child of node.children) {
+    if (child.type === "blockquote") {
       toGithubAlert(child)
     }
 
@@ -82,5 +76,5 @@ function visit(node: unknown): void {
 
 /** Remark plugin: tags `> [!NOTE]` style blockquotes with `data-github-alert` and drops the marker. */
 export function remarkGithubAlerts() {
-  return (tree: unknown) => visit(tree)
+  return (tree: MdastRoot) => visit(tree)
 }

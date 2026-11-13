@@ -57,6 +57,7 @@ export const isNonEmptyArray = <T>(v: readonly T[]): v is [T, ...T[]] => v.lengt
 export const isPromise = (v: unknown): v is PromiseLike<unknown> =>
   (typeof v === "object" || typeof v === "function") &&
   v !== null &&
+  // SAFETY: `v` is a non-null object or function here, so reading `then` is safe; its type is checked next.
   typeof (v as { then?: unknown }).then === "function"
 
 /** `Date` holding a real time; `new Date("x")` fails. */
@@ -80,3 +81,12 @@ export const hasKey = <K extends PropertyKey>(obj: unknown, key: K): obj is Reco
 /** Own-key check (never the prototype's) that narrows `obj` to include `key`: safe on untrusted JSON. */
 export const hasOwnKey = <K extends PropertyKey>(obj: unknown, key: K): obj is Record<K, unknown> =>
   isObject(obj) && Object.hasOwn(obj, key)
+
+/**
+ * Whether `key` is one of `table`'s own keys (never the prototype's, so `toString` is not), narrowing
+ * it to the table's key type: a lookup in a `satisfies Record<string, …>` table by an outside string.
+ */
+export const isOwnKeyOf = <T extends Readonly<Record<string, unknown>>>(
+  table: T,
+  key: string,
+): key is Extract<keyof T, string> => Object.hasOwn(table, key)

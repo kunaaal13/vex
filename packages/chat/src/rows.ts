@@ -19,7 +19,7 @@ export function toEventRecord(row: EventRow): EventRecord {
 
 /** A `messages` row → the chat bubble both sides render. */
 export function toChatMessage(row: MessageRow): ChatMessage {
-  return {
+  const message: ChatMessage = {
     threadId: row.thread_id,
     turnId: row.turn_id,
     role: row.role,
@@ -27,6 +27,9 @@ export function toChatMessage(row: MessageRow): ChatMessage {
     status: row.status,
     firstSeq: row.first_seq,
     lastSeq: row.last_seq,
-    ...(row.attachments ? { attachments: AttachmentRefs.parse(JSON.parse(row.attachments)) } : {}),
   }
+
+  if (row.attachments) message.attachments = AttachmentRefs.parse(JSON.parse(row.attachments))
+
+  return message
 }

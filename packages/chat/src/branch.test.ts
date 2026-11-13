@@ -63,6 +63,7 @@ function setup() {
 describe("branching a chat", () => {
   test("copies turns up to the chosen one, without cards, under fresh client ids", () => {
     const { storage, threadId, turns } = setup()
+
     const branch = branchThread(storage, {
       threadId,
       throughTurnId: turns[0] ?? 0,

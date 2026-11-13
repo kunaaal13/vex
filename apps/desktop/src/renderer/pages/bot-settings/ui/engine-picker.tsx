@@ -19,6 +19,7 @@ const SANDBOX = "sandbox"
 export function EnginePicker({ bot }: { bot: Bot }) {
   const { userId, actions } = useHubActions()
   const { data: runners = [] } = useQuery(hubQueries.runners(userId))
+
   const save = useActionMutation({
     mutationFn: actions.updateBot,
     successMessage: "Engine updated",
@@ -32,11 +33,13 @@ export function EnginePicker({ bot }: { bot: Bot }) {
 
   const saved = save.isSuccess
   const onRunner = RunnerEngine.safeParse(engineId).success
+
   const dirty =
     engineId !== bot.engineId ||
     model !== bot.model ||
     backgroundModel !== bot.backgroundModel ||
     (onRunner ? runnerId : null) !== bot.runnerId
+
   const runnerItems = [
     { value: SANDBOX, label: "Cloud sandbox" },
     ...runners.map((runner) => ({ value: runner.id, label: runnerLabel(runner) })),

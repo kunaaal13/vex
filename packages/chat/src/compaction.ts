@@ -73,6 +73,7 @@ export function compactionPrompt(
   const lines = messages.map(
     (message) => `${message.role === "user" ? "User" : "Assistant"}: ${message.text}`,
   )
+
   let text = lines.join("\n\n")
 
   if (text.length > SUMMARY_INPUT_CHARS) text = `[…]\n${text.slice(-SUMMARY_INPUT_CHARS)}`

@@ -20,11 +20,13 @@ export async function renderPage(ui: () => ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const root = createRootRoute({ component: Outlet })
   const page = createRoute({ getParentRoute: () => root, path: "/", component: ui })
+
   const elsewhere = createRoute({
     getParentRoute: () => root,
     path: "/elsewhere",
     component: () => <p>Elsewhere</p>,
   })
+
   const router = createRouter({
     routeTree: root.addChildren([page, elsewhere]),
     history: createMemoryHistory({ initialEntries: ["/"] }),

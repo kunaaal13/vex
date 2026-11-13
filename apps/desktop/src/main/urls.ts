@@ -50,8 +50,9 @@ export function isSafeExternalUrl(url: string): boolean {
 export const LINK_SCHEME = "kriyabot"
 
 /**
- * The page a `kriyabot://` link opens, or null for a link the app does not know. Today only
- * invites: `kriyabot://invite/<code>` opens sign-up with the code filled in.
+ * The page a `kriyabot://` link opens, or null for a link the app does not know:
+ * `kriyabot://invite/<code>` opens sign-up with the code filled in, and
+ * `kriyabot://settings/mcp` (after an MCP server sign-in) opens Settings → MCP servers.
  */
 export function deepLinkPath(link: string): string | null {
   if (!URL.canParse(link)) return null
@@ -59,6 +60,8 @@ export function deepLinkPath(link: string): string | null {
   const url = new URL(link)
 
   if (url.protocol !== `${LINK_SCHEME}:`) return null
+
+  if (url.host === "settings" && url.pathname === "/mcp") return "/settings/mcp"
 
   const invite = /^\/?([A-Za-z0-9_-]{4,64})$/.exec(url.host === "invite" ? url.pathname : "")?.[1]
 

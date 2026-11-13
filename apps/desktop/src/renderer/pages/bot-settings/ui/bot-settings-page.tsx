@@ -259,11 +259,13 @@ export function BotWebhooksPage({ userId, botId }: { userId: string; botId: numb
 
 function ProfileForm({ bot }: { bot: Bot }) {
   const { actions } = useHubActions()
+
   const save = useActionMutation({
     mutationFn: actions.updateBot,
     successMessage: "Profile saved",
     errorMessage: "Could not save profile",
   })
+
   const form = useAppForm({
     defaultValues: { name: bot.name, role: bot.role, avatar: bot.avatar },
     onSubmit: async ({ value, formApi }) => {
@@ -319,6 +321,7 @@ function DangerZone({ bot }: { bot: Bot }) {
   const { actions, forgetBot } = useHubActions()
   const alert = useAlert()
   const navigate = useNavigate()
+
   const deletion = useActionMutation({
     mutationFn: actions.deleteBot,
     // Leave the bot's pages before its caches go, so they never render "not found".

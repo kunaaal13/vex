@@ -2,6 +2,7 @@ import { z } from "zod"
 
 import { AttachmentRef } from "./attachments"
 import { HtmlView } from "./html-view"
+import { JsonValue } from "./json"
 
 /** What every engine (API or CLI) emits during a turn. The `type` values are also event-log types. */
 
@@ -13,13 +14,13 @@ export const ToolStartEvent = z.object({
   type: z.literal("tool_start"),
   callId: z.string(),
   name: z.string(),
-  input: z.unknown(),
+  input: JsonValue,
 })
 
 export const ToolEndEvent = z.object({
   type: z.literal("tool_end"),
   callId: z.string(),
-  output: z.unknown(),
+  output: JsonValue,
   ok: z.boolean(),
   /** Files the call shared with the user (`file_create`), stored in R2 like uploads. */
   files: z.array(AttachmentRef).optional(),
@@ -33,7 +34,7 @@ export const ApprovalEvent = z.object({
   action: z.string(),
   detail: z.string(),
   /** The call's arguments, for cards that draw a preview of them (Karta's plans). */
-  input: z.unknown().optional(),
+  input: JsonValue.optional(),
   /**
    * How many times in a row the user allowed this tool before (since their last denial), so the
    * card can suggest Always allow. Absent on older events and on handoff cards.

@@ -37,6 +37,7 @@ test("a save names the version it replaces and becomes the new baseline", async 
     status: "saved",
     memory: { body, updatedAt: 10 },
   }))
+
   const view = await setup(write)
 
   fireEvent.change(view.editor(), { target: { value: "I like short answers." } })
@@ -75,6 +76,7 @@ test("a save the server refuses as stale keeps the draft and offers the newer ve
     status: "conflict",
     memory: { body: "Written by a bot", updatedAt: 7 },
   }))
+
   const view = await setup(write)
 
   fireEvent.change(view.editor(), { target: { value: "My draft" } })

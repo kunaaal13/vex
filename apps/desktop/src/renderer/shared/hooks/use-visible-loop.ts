@@ -8,6 +8,13 @@ const MAX_STEP_S = 0.1
 
 const sleep = () => undefined
 
+/** A running loop: whether its element is on screen, its pending frame, and the last frame's time. */
+interface LoopState {
+  visible: boolean
+  handle: number
+  last: number | null
+}
+
 /**
  * Calls `frame(dtSeconds)` on every animation frame while the element is on screen and the page
  * is visible. `fpsCap` (0 for none) throttles it, e.g. for reduced motion. A frame that returns
@@ -28,7 +35,7 @@ export function useVisibleLoop(
 
     if (!element) return undefined
 
-    const loop: { visible: boolean; handle: number; last: number | null } = {
+    const loop: LoopState = {
       visible: false,
       handle: 0,
       last: null,

@@ -1,4 +1,5 @@
 import type { EventRecord } from "@kriyabot/protocol/event-log"
+import type { JsonValue } from "@kriyabot/protocol/json"
 import type { TurnInput, TurnMessage } from "@kriyabot/protocol/turn-input"
 import { isString } from "@kriyabot/shared/guards"
 
@@ -26,11 +27,11 @@ export interface ToolNote {
 }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text)
-const asText = (value: unknown) => (isString(value) ? value : JSON.stringify(value ?? {}))
+const asText = (value: JsonValue) => (isString(value) ? value : JSON.stringify(value ?? {}))
 
 /** A thread's finished tool calls (`tool_start` + `tool_end` records) as one-line notes. */
 export function toolNotes(records: readonly EventRecord[]): ToolNote[] {
-  const ends = new Map<string, { ok: boolean; output: unknown }>()
+  const ends = new Map<string, { ok: boolean; output: JsonValue }>()
 
   for (const { event } of records) {
     if (event.type === "tool_end") ends.set(event.callId, { ok: event.ok, output: event.output })
@@ -107,23 +108,25 @@ export function buildContext(
   }: ContextOptions = {},
 ): TurnInput | null {
   const after = compacted?.throughSeq ?? 0
+
   const entries = [
-    ...history
-      .filter((message) => message.status === "done" && message.firstSeq > after)
-      .map((message) => ({
-        seq: message.firstSeq,
-        role: message.role,
-        content: message.text,
-        attachments: message.attachments ?? [],
-      })),
-    ...tools
-      .filter((note) => note.seq > after)
-      .map((note) => ({
-        seq: note.seq,
-        role: "assistant" as const,
-        content: note.text,
-        attachments: [],
-      })),
+    ...history.flatMap((message) =>
+      message.status === "done" && message.firstSeq > after
+        ? [
+            {
+              seq: message.firstSeq,
+              role: message.role,
+              content: message.text,
+              attachments: message.attachments ?? [],
+            },
+          ]
+        : [],
+    ),
+    ...tools.flatMap((note) =>
+      note.seq > after
+        ? [{ seq: note.seq, role: "assistant" as const, content: note.text, attachments: [] }]
+        : [],
+    ),
   ].toSorted((a, b) => a.seq - b.seq)
 
   // One message per run of the same role: a reply split by tool calls reads as one reply.
@@ -137,11 +140,11 @@ export function buildContext(
         last.attachments = [...(last.attachments ?? []), ...entry.attachments]
       }
     } else {
-      out.push({
-        role: entry.role,
-        content: entry.content,
-        ...(entry.attachments.length > 0 ? { attachments: entry.attachments } : {}),
-      })
+      const message: TurnMessage = { role: entry.role, content: entry.content }
+
+      if (entry.attachments.length > 0) message.attachments = entry.attachments
+
+      out.push(message)
     }
 
     return out
@@ -241,15 +244,19 @@ export function transcriptForCli(
   if (!first) return summary.join("")
 
   const opening = cutTo(transcriptLine(first), CLI_HANDOFF_BUDGET.header)
+
   const recent = newestThatFit(
     rest.map((message) => transcriptLine(message)),
     CLI_HANDOFF_BUDGET.recent,
   )
+
   const before = rest.slice(0, rest.length - recent.length)
+
   const older = newestThatFit(
     before.map((message) => transcriptLine(message, OLDER_MESSAGE_CHARS)),
     CLI_HANDOFF_BUDGET.older,
   )
+
   const work = newestThatFit(steps, CLI_HANDOFF_BUDGET.steps)
   const skipped = before.length - older.length
   const cut = skipped > 0 || older.length > 0 || work.length < steps.length

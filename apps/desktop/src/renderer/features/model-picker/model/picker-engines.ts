@@ -3,11 +3,11 @@ import { ENGINES, type EngineProfile } from "@kriyabot/engines/catalog"
 import type { ModelPickerEngine } from "../ui/model-picker"
 
 /** Names the catalog's label would not shorten to on its own. */
-const SHORT_NAMES: Partial<Record<string, string>> = { google: "Gemini" }
+const SHORT_NAMES = new Map([["google", "Gemini"]])
 
 /** `"Codex (your ChatGPT plan or OpenAI key)"` → `"Codex"`, the name a tab has room for. */
 function engineName(engine: EngineProfile): string {
-  return SHORT_NAMES[engine.id] ?? engine.label.replace(/\s*\(.*\)$/, "")
+  return SHORT_NAMES.get(engine.id) ?? engine.label.replace(/\s*\(.*\)$/, "")
 }
 
 /** The billing note the catalog keeps in brackets, as one line under the engine list. */

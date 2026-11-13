@@ -35,7 +35,7 @@ export function BotAvatar({
 
   return (
     <RobotHead
-      shape={look.shape}
+      shape={look.head}
       color={look.color}
       state={STATE_FOR_ACTIVITY[activity]}
       size={size}

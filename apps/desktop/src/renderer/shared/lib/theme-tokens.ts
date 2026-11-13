@@ -1,4 +1,4 @@
-import { hasKey, isInteger, isObject, isString } from "@kriyabot/shared/guards"
+import { z } from "zod"
 
 import { THEME_PRESETS } from "./theme-presets"
 
@@ -109,10 +109,7 @@ export function variantColors(theme: VariantTheme, variant: ThemeVariant): Chrom
  * The CSS custom properties a variant sets on <html>, or null when it is Kriyabot's own look
  * unchanged (the stylesheet's defaults then apply, exactly as designed).
  */
-export function themeVariables(
-  theme: VariantTheme,
-  variant: ThemeVariant,
-): Record<string, string> | null {
+export function themeVariables(theme: VariantTheme, variant: ThemeVariant): ThemeVariables | null {
   if (theme.preset === DEFAULT_PRESET.id && theme.colors === null) return null
 
   return deriveVariables(variantColors(theme, variant), variant)
@@ -153,70 +150,46 @@ export function parseThemeShareString(
   if (!value.startsWith(SHARE_PREFIX)) return { error: `A theme starts with ${SHARE_PREFIX}` }
 
   const body = value.slice(SHARE_PREFIX.length)
-  const payload = parseJson(body.startsWith("{") ? body : safeDecode(body))
+  const payload = SharePayload.safeParse(body.startsWith("{") ? body : safeDecode(body))
 
-  if (!isObject(payload) || !hasKey(payload, "variant") || !hasKey(payload, "theme")) {
-    return { error: "This theme is not complete." }
-  }
+  if (!payload.success) return { error: "This theme is not complete." }
 
-  const variant = payload.variant
+  const variant = ShareVariant.safeParse(payload.data.variant)
 
-  if (variant !== "light" && variant !== "dark") return { error: "A theme is light or dark." }
+  if (!variant.success) return { error: "A theme is light or dark." }
 
-  const colors = parseColors(payload.theme)
+  const colors = StoredChromeTheme.safeParse(payload.data.theme)
 
-  if (!colors) return { error: "This theme's colours are not valid." }
+  if (!colors.success) return { error: "This theme's colours are not valid." }
 
-  const id =
-    hasKey(payload, "codeThemeId") && isString(payload.codeThemeId) ? payload.codeThemeId : ""
+  const id = payload.data.codeThemeId
   const preset = ALL_PRESETS.find((candidate) => candidate.id === id.toLowerCase())
 
-  return { variant, theme: { preset: preset?.id ?? DEFAULT_PRESET.id, colors } }
+  return {
+    variant: variant.data,
+    theme: { preset: preset?.id ?? DEFAULT_PRESET.id, colors: colors.data },
+  }
 }
 
 /** Stored colour themes, falling back to the defaults for anything missing or invalid. */
 export function parseThemeColors(raw: string | null): ThemeColors {
-  const stored = raw ? parseJson(raw) : null
+  const stored = StoredThemeColors.safeParse(raw)
 
-  if (!isObject(stored)) return DEFAULT_THEME_COLORS
+  if (!stored.success) return DEFAULT_THEME_COLORS
 
   return {
-    light: parseVariantTheme(hasKey(stored, "light") ? stored.light : null, "light"),
-    dark: parseVariantTheme(hasKey(stored, "dark") ? stored.dark : null, "dark"),
+    light: variantTheme(stored.data.light, "light"),
+    dark: variantTheme(stored.data.dark, "dark"),
   }
 }
 
-function parseVariantTheme(value: unknown, variant: ThemeVariant): VariantTheme {
-  if (!isObject(value) || !hasKey(value, "preset") || !isString(value.preset)) {
-    return DEFAULT_THEME_COLORS[variant]
-  }
+function variantTheme(stored: StoredVariantTheme | null, variant: ThemeVariant): VariantTheme {
+  if (!stored) return DEFAULT_THEME_COLORS[variant]
 
-  const known = presetsFor(variant).some((preset) => preset.id === value.preset)
-  const preset = known ? value.preset : DEFAULT_PRESET.id
-  const colors = hasKey(value, "colors") ? parseColors(value.colors) : null
+  const known = presetsFor(variant).some((preset) => preset.id === stored.preset)
+  const preset = known ? stored.preset : DEFAULT_PRESET.id
 
-  return colors ? withColors(preset, colors, variant) : { preset, colors: null }
-}
-
-function parseColors(value: unknown): ChromeTheme | null {
-  if (!isObject(value) || !hasKey(value, "semanticColors") || !isObject(value.semanticColors)) {
-    return null
-  }
-
-  const semantic = value.semanticColors
-  const accent = hexField(value, "accent")
-  const surface = hexField(value, "surface")
-  const ink = hexField(value, "ink")
-  const diffAdded = hexField(semantic, "diffAdded")
-  const diffRemoved = hexField(semantic, "diffRemoved")
-  const skill = hexField(semantic, "skill")
-  const contrast = hasKey(value, "contrast") ? value.contrast : null
-
-  if (!accent || !surface || !ink || !diffAdded || !diffRemoved || !skill) return null
-
-  if (!isInteger(contrast) || contrast < 0 || contrast > 100) return null
-
-  return { accent, surface, ink, contrast, semanticColors: { diffAdded, diffRemoved, skill } }
+  return stored.colors ? withColors(preset, stored.colors, variant) : { preset, colors: null }
 }
 
 const HEX = /^#[0-9a-f]{6}$/i
@@ -226,19 +199,51 @@ export function isHexColor(value: string): boolean {
   return HEX.test(value)
 }
 
-function hexField(record: object, key: string): string | null {
-  const value = hasKey(record, key) ? record[key] : null
+/** A `#rrggbb` colour, trimmed and lowercased. */
+const HexColor = z.string().trim().regex(HEX).toLowerCase()
 
-  return isString(value) && isHexColor(value.trim()) ? value.trim().toLowerCase() : null
-}
+/** A theme's colours as stored or shared; other fields (fonts, window material) are dropped. */
+const StoredChromeTheme = z.object({
+  accent: HexColor,
+  surface: HexColor,
+  ink: HexColor,
+  contrast: z.int().min(0).max(100),
+  semanticColors: z.object({ diffAdded: HexColor, diffRemoved: HexColor, skill: HexColor }),
+})
 
-function parseJson(text: string): unknown {
+/** JSON text, parsed; text that is not JSON fails. */
+const JsonText = z.string().transform((text, context) => {
   try {
-    return JSON.parse(text)
+    return z.json().parse(JSON.parse(text))
   } catch {
-    return null
+    context.addIssue({ code: "custom", message: "Not JSON" })
+
+    return z.NEVER
   }
-}
+})
+
+/** One stored variant: invalid colours read as none (the preset's own). */
+const StoredVariantTheme = z.object({
+  preset: z.string(),
+  colors: StoredChromeTheme.nullable().catch(null),
+})
+
+type StoredVariantTheme = z.infer<typeof StoredVariantTheme>
+
+/** The stored colour themes: a missing or invalid variant reads as null (its default). */
+const StoredThemeColors = JsonText.pipe(
+  z.object({
+    light: StoredVariantTheme.nullable().catch(null),
+    dark: StoredVariantTheme.nullable().catch(null),
+  }),
+)
+
+/** A share string's JSON: the variant and colours are checked one at a time for their own error. */
+const SharePayload = JsonText.pipe(
+  z.object({ variant: z.json(), theme: z.json(), codeThemeId: z.string().catch("") }),
+)
+
+const ShareVariant = z.enum(["light", "dark"])
 
 function safeDecode(text: string): string {
   try {
@@ -265,11 +270,11 @@ const SURFACE_UNDER_STEP: Record<ThemeVariant, number> = { light: 0.0012, dark: 
 const PANEL_ALPHA: Record<ThemeVariant, number> = { light: 0.18, dark: 0.03 }
 const PANEL_STEP: Record<ThemeVariant, number> = { light: 0.008, dark: 0.03 }
 
+/** The colour tokens a theme sets, by custom property name. */
+export type ThemeVariables = ReturnType<typeof deriveVariables>
+
 /** Every colour token in index.css that a theme sets, from its five colours. */
-export function deriveVariables(
-  colors: ChromeTheme,
-  variant: ThemeVariant,
-): Record<string, string> {
+export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
   const contrast = contrastStrength(colors.contrast, variant)
   const surface = parseHex(colors.surface)
   const ink = parseHex(colors.ink)
@@ -282,6 +287,7 @@ export function deriveVariables(
     (colors.contrast - CONTRAST_BASELINE[variant]) * SURFACE_UNDER_STEP[variant]
 
   const surfaceUnder = formatHex(mix(surface, light ? ink : BLACK, surfaceUnderMix))
+
   const panel = formatHex(
     mix(surface, light ? WHITE : ink, PANEL_ALPHA[variant] + contrast * PANEL_STEP[variant]),
   )

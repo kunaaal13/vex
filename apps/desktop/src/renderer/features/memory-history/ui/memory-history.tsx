@@ -20,10 +20,14 @@ import {
 } from "@/shared/ui/dialog"
 
 /** Who made a change, in words: "You", "A bot", "Before history", "Kriya". */
-const ACTOR: Record<string, string> = { user: "You", earlier: "Before history", system: "Kriya" }
+const ACTOR = new Map([
+  ["user", "You"],
+  ["earlier", "Before history"],
+  ["system", "Kriya"],
+])
 
 function actorName(actor: string): string {
-  return ACTOR[actor] ?? (actor.startsWith("bot:") ? "A bot" : actor)
+  return ACTOR.get(actor) ?? (actor.startsWith("bot:") ? "A bot" : actor)
 }
 
 /** The lines a version removed and added against the one before it. */
@@ -75,6 +79,7 @@ export function MemoryHistory({
   const [selectedId, setSelectedId] = useState<number | null>(null)
 
   const history = useQuery({ queryKey, queryFn: load, enabled: open, staleTime: 0 })
+
   const restoring = useActionMutation({
     mutationFn: restore,
     onSuccess: () => {
@@ -89,9 +94,11 @@ export function MemoryHistory({
 
   const rows = history.data ?? []
   const entry = rows.find((row) => row.id === selectedId) ?? rows[0] ?? null
+
   const previous = entry
     ? rows.find((row) => row.path === entry.path && row.revision === entry.revision - 1)
     : null
+
   const head = entry ? rows.find((row) => row.path === entry.path) : null
 
   async function onRestore(target: MemoryRevision, latest: MemoryRevision) {

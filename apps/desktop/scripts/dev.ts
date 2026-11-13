@@ -16,6 +16,7 @@ import { z } from "zod"
 const root = join(import.meta.dir, "..")
 const require = createRequire(join(root, "package.json"))
 const electronDir = dirname(require.resolve("electron/package.json"))
+
 const electronVersion = z
   .object({ version: z.string() })
   .parse(require("electron/package.json")).version
@@ -42,7 +43,9 @@ async function writeIcon(app: string): Promise<void> {
 async function macDevBundle(): Promise<string> {
   const app = join(root, ".electron", "Kriyabot Dev.app")
   const stamp = join(root, ".electron", "version")
-  const fresh = existsSync(stamp) && readFileSync(stamp, "utf8") === electronVersion
+  // Bumped when the bundle's setup changes, so existing dev bundles are made again.
+  const version = `${electronVersion}+links`
+  const fresh = existsSync(stamp) && readFileSync(stamp, "utf8") === version
 
   if (!fresh) {
     console.log("Preparing Kriyabot Dev.app…")
@@ -60,10 +63,21 @@ async function macDevBundle(): Promise<string> {
       await Bun.$`/usr/libexec/PlistBuddy -c ${`Set :${key} ${value}`} ${plist}`
     }
 
+    // macOS hands an app only the URL schemes its Info.plist declares (`kriyabot://` links).
+    for (const command of [
+      "Add :CFBundleURLTypes array",
+      "Add :CFBundleURLTypes:0 dict",
+      "Add :CFBundleURLTypes:0:CFBundleURLName string Kriyabot Dev",
+      "Add :CFBundleURLTypes:0:CFBundleURLSchemes array",
+      "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string kriyabot",
+    ]) {
+      await Bun.$`/usr/libexec/PlistBuddy -c ${command} ${plist}`
+    }
+
     await writeIcon(app)
     // Editing the bundle breaks Electron's ad-hoc signature; macOS will not start it unsigned.
     await Bun.$`codesign --force --deep --sign - ${app}`.quiet()
-    writeFileSync(stamp, electronVersion)
+    writeFileSync(stamp, version)
   }
 
   return join(app, "Contents", "MacOS", "Electron")
@@ -115,4 +129,5 @@ const child = Bun.spawn([electron, root, ...Bun.argv.slice(2)], {
 const code = await child.exited
 
 vite.kill()
+
 process.exit(code)

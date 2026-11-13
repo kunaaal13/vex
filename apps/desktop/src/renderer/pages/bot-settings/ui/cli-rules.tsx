@@ -2,16 +2,16 @@ import { Button } from "@/shared/ui/button"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 
 /** What a CLI ask's kind means, in words. */
-const KIND_LABEL: Record<string, string> = {
-  execute: "Command",
-  edit: "File edit",
-  delete: "File delete",
-  move: "File move",
-  fetch: "Web fetch",
-  read: "File read",
-  search: "Search",
-  other: "Action",
-}
+const KIND_LABEL = new Map([
+  ["execute", "Command"],
+  ["edit", "File edit"],
+  ["delete", "File delete"],
+  ["move", "File move"],
+  ["fetch", "Web fetch"],
+  ["read", "File read"],
+  ["search", "Search"],
+  ["other", "Action"],
+])
 
 /** A saved `cli:<kind>[:<scope>]` rule, split for display; null for any other rule. */
 function parseCliRule(actionClass: string): { kind: string; scope: string | null } | null {
@@ -48,7 +48,7 @@ export function CliRules({
     <SettingsSection title="Always allowed for Codex and Claude Code">
       <SettingsCard>
         {saved.map((rule) => {
-          const label = KIND_LABEL[rule.kind] ?? "Action"
+          const label = KIND_LABEL.get(rule.kind) ?? "Action"
 
           return (
             <SettingsRow

@@ -54,9 +54,11 @@ export function SchedulePicker({
   hourly?: boolean
 }) {
   const id = useId()
+
   const kinds = hourly
     ? KINDS.filter((option) => option.value !== "minutes" && option.value !== "once")
     : KINDS
+
   const time = "time" in value ? value.time : "09:00"
 
   function setKind(kind: Kind) {

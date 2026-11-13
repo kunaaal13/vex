@@ -14,10 +14,11 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { build } from "electron-builder"
+import { build, type MacConfiguration } from "electron-builder"
 import { z } from "zod"
 
 const root = join(import.meta.dir, "..")
+
 const manifest = z
   .object({ version: z.string(), dependencies: z.record(z.string(), z.string()) })
   .parse(await Bun.file(join(root, "package.json")).json())
@@ -37,6 +38,7 @@ const appDir = join(stage, "app")
 const runtimeDir = join(stage, "runtime")
 
 cpSync(join(root, "dist"), appDir, { recursive: true, filter: (path) => !path.endsWith(".map") })
+
 writeFileSync(
   join(appDir, "package.json"),
   JSON.stringify({
@@ -54,11 +56,33 @@ const runtimeDependencies = Object.fromEntries(
 )
 
 mkdirSync(runtimeDir, { recursive: true })
+
 writeFileSync(
   join(runtimeDir, "package.json"),
   JSON.stringify({ name: "kriyabot-runtime", private: true, dependencies: runtimeDependencies }),
 )
+
 await Bun.$`bun install --production --linker hoisted --ignore-scripts`.cwd(runtimeDir)
+
+const signedMac = {
+  category: "public.app-category.productivity",
+  // Made once from icon.png with sips and iconutil; electron-builder's own converter hangs
+  // under Bun.
+  icon: join(root, "build", "icon.icns"),
+  target: ["dmg", "zip"],
+  hardenedRuntime: true,
+  entitlements: join(root, "build", "entitlements.mac.plist"),
+  entitlementsInherit: join(root, "build", "entitlements.mac.plist"),
+  notarize: Boolean(Bun.env.APPLE_TEAM_ID),
+  extendInfo: {
+    NSMicrophoneUsageDescription: "Kriyabot uses the microphone for voice messages.",
+  },
+} satisfies MacConfiguration
+
+// Without a Developer ID, sign ad hoc: the fuses edit the binary, and macOS kills an
+// arm64 app whose signature no longer matches.
+const mac: MacConfiguration =
+  Bun.env.CSC_LINK || Bun.env.CSC_NAME ? signedMac : { ...signedMac, identity: "-" }
 
 try {
   await build({
@@ -85,23 +109,7 @@ try {
         enableEmbeddedAsarIntegrityValidation: true,
         onlyLoadAppFromAsar: true,
       },
-      mac: {
-        category: "public.app-category.productivity",
-        // Made once from icon.png with sips and iconutil; electron-builder's own converter hangs
-        // under Bun.
-        icon: join(root, "build", "icon.icns"),
-        target: ["dmg", "zip"],
-        hardenedRuntime: true,
-        // Without a Developer ID, sign ad hoc: the fuses edit the binary, and macOS kills an
-        // arm64 app whose signature no longer matches.
-        ...(Bun.env.CSC_LINK || Bun.env.CSC_NAME ? {} : { identity: "-" }),
-        entitlements: join(root, "build", "entitlements.mac.plist"),
-        entitlementsInherit: join(root, "build", "entitlements.mac.plist"),
-        notarize: Boolean(Bun.env.APPLE_TEAM_ID),
-        extendInfo: {
-          NSMicrophoneUsageDescription: "Kriyabot uses the microphone for voice messages.",
-        },
-      },
+      mac,
       linux: {
         icon: join(root, "build", "icon.png"),
         target: ["AppImage"],

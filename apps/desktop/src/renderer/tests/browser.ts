@@ -4,6 +4,7 @@ import { Window } from "happy-dom"
 const browser = new Window({ url: "http://localhost:3000" })
 
 browser.document.write("<!DOCTYPE html><html><head></head><body></body></html>")
+
 // Happy DOM does not implement compatMode; this fixture has a standards-mode doctype.
 Object.defineProperty(browser.document, "compatMode", { value: "CSS1Compat" })
 
@@ -25,8 +26,13 @@ const WINDOW_METHODS = new Set([
   "cancelAnimationFrame",
 ])
 
+type WindowKey = Extract<keyof Window, string>
+
+/** Narrows an own property name of the fixture window to a key its type knows. */
+const isWindowKey = (key: string): key is WindowKey => key in browser
+
 /** Window methods keep their window as `this` when called as globals. */
-const bound = (value: unknown) =>
+const bound = (value: Window[WindowKey]) =>
   isFn(value) && !/^[A-Z]/.test(value.name) ? value.bind(browser) : value
 
 // UI fixtures (inputs, Base UI dialogs) reach for DOM constructors such as Element and
@@ -34,9 +40,9 @@ const bound = (value: unknown) =>
 for (const key of Object.getOwnPropertyNames(browser)) {
   const wanted = /^[A-Z]/.test(key) || WINDOW_METHODS.has(key)
 
-  if (wanted && !hasKey(globalThis, key)) {
+  if (wanted && !hasKey(globalThis, key) && isWindowKey(key)) {
     Object.defineProperty(globalThis, key, {
-      value: bound(Reflect.get(browser, key)),
+      value: bound(browser[key]),
       configurable: true,
       writable: true,
     })

@@ -1,6 +1,7 @@
+import type { JsonValue } from "@kriyabot/protocol/json"
 import type { MemoryAuthor } from "@kriyabot/protocol/memory-history"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isArray, isNonEmptyString, isString } from "@kriyabot/shared/guards"
+import { hasKey, isArray, isNonEmptyString, isObject, isString } from "@kriyabot/shared/guards"
 
 import { MEMORY_FILE } from "./builtin-catalog"
 import {
@@ -28,8 +29,14 @@ export interface BuiltinOutcome {
   output: string
 }
 
-const stringArg = (input: unknown, key: string): string | null =>
+const stringArg = (input: JsonValue, key: string): string | null =>
   hasKey(input, key) && isString(input[key]) ? input[key] : null
+
+/** A saved memory file's new revision, and how many entries moved to the archive. */
+export interface SavedMemory {
+  rev: number
+  archived: number
+}
 
 /**
  * Writes a memory file the disciplined way: secrets redacted, and MEMORY.md kept within budget by
@@ -42,7 +49,7 @@ export function saveMemory(
   content: string,
   now: number,
   author: MemoryAuthor,
-): { rev: number; archived: number } {
+): SavedMemory {
   const clean = redactSecrets(content)
 
   if (path !== MEMORY_FILE) {
@@ -69,6 +76,12 @@ export function saveMemory(
 const archivedNote = (count: number) =>
   count > 0 ? `; moved ${count} old entries to ${ARCHIVE_FILE}` : ""
 
+/** The staged memory paths a finished turn kept, and those skipped because someone changed them. */
+export interface CommittedMemory {
+  saved: string[]
+  skipped: string[]
+}
+
 /**
  * Commits a finished turn's staged memory writes (`memory-stage`), each through `saveMemory`. A
  * file someone changed since the turn first wrote it is left as they made it. Returns the paths
@@ -79,7 +92,7 @@ export function commitStagedMemory(
   turnId: number,
   now: number,
   author: MemoryAuthor,
-): { saved: string[]; skipped: string[] } {
+): CommittedMemory {
   const saved: string[] = []
   const skipped: string[] = []
 
@@ -127,7 +140,7 @@ function writeForTool(
 export async function runBuiltin(
   storage: DurableObjectStorage,
   name: string,
-  input: unknown,
+  input: JsonValue,
   now: number,
   author: MemoryAuthor,
   stageTurn: number | null = null,
@@ -228,11 +241,12 @@ export async function runBuiltin(
     }
 
     case "was_reported": {
-      const keys = hasKey(input, "keys") && isArray(input.keys) ? input.keys.filter(isString) : []
+      const keys = isObject(input) && isArray(input.keys) ? input.keys.filter(isString) : []
 
       if (keys.length === 0) return { ok: false, output: "keys is required" }
 
       const found = findReported(storage, keys.slice(0, 50))
+
       const lines = found.map(
         (row) =>
           `${row.key}: reported ${new Date(row.at).toISOString().slice(0, 10)}: ${row.summary}`,

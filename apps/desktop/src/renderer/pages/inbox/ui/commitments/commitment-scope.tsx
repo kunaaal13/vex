@@ -72,6 +72,7 @@ function ScopeForm({
   onDone: (saved: Commitment | null) => void
 }) {
   const { actions } = useHubActions()
+
   const edit = useActionMutation({
     mutationFn: actions.editCommitment,
     onSuccess: onDone,
@@ -80,6 +81,7 @@ function ScopeForm({
       saved.botId === item.botId ? "Commitment saved" : "Commitment reassigned",
     errorMessage: "Could not save the commitment",
   })
+
   const form = useAppForm({
     defaultValues: {
       title: item.title,
@@ -100,6 +102,7 @@ function ScopeForm({
       })
     },
   })
+
   const dirty = useSelector(form.store, (state) => !state.isDefaultValue)
 
   // A removed bot still shows, so the picker never looks empty for an orphaned commitment.
@@ -109,6 +112,7 @@ function ScopeForm({
       ? []
       : [{ value: String(item.botId), label: "Removed bot" }]),
   ]
+
   const busy = edit.isPending || stale
 
   useUnsavedChanges(dirty)

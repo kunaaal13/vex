@@ -4,10 +4,10 @@
  * <this computer>" take turns here with its own Codex and Claude Code logins.
  */
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 
 import { DESKTOP_CHANNELS } from "@kriyabot/protocol/desktop"
-import type { AdapterLauncher } from "@kriyabot/runner/adapter"
+import type { AdapterCommand, AdapterLauncher } from "@kriyabot/runner/adapter"
 import { findAdapterScript, findClaudeBinary, findCodexBinary } from "@kriyabot/runner/adapter"
 import { app, type BrowserWindow, dialog, session } from "electron"
 
@@ -29,6 +29,7 @@ const WORKSPACE_ROOT = join(homedir(), "kriyabot-workspace")
 
 // Development keeps its own data folder, so its pairing never replaces the installed app's.
 app.setName(app.isPackaged ? "Kriyabot" : "Kriyabot Dev")
+
 app.setPath("userData", join(app.getPath("appData"), app.getName()))
 
 // `app://` must be a privileged scheme before the app is ready.
@@ -66,11 +67,15 @@ const launchAdapter: AdapterLauncher = (engine) => {
   // Without its binary, codex-acp would start this app's binary for Codex: report it missing.
   if (engine === "codex" && !codex) return null
 
-  return {
+  const adapter: AdapterCommand = {
     command: process.execPath,
     args: ["--input-type=module", "-e", ADAPTER_BOOT, script],
-    env: { ELECTRON_RUN_AS_NODE: "1", ...(codex ? { CODEX_PATH: codex } : {}) },
+    env: { ELECTRON_RUN_AS_NODE: "1" },
   }
+
+  if (codex) adapter.env["CODEX_PATH"] = codex
+
+  return adapter
 }
 
 /** Plan usage from this computer's logins, renewing Claude's with the CLI that ships with the app. */
@@ -263,7 +268,10 @@ async function start(): Promise<void> {
   })
   setAppMenu({ openSettings: () => openPage("/settings"), openRunners: openRunnerSettings })
 
+  // In development the dev bundle takes `kriyabot://` links (it declares the scheme on macOS; Linux
+  // needs the app folder to start it), until the packaged app runs and takes them back.
   if (app.isPackaged) app.setAsDefaultProtocolClient(LINK_SCHEME)
+  else app.setAsDefaultProtocolClient(LINK_SCHEME, process.execPath, [resolve(app.getAppPath())])
 
   const firstLink = pendingLink ?? process.argv.find((arg) => arg.startsWith(`${LINK_SCHEME}://`))
 

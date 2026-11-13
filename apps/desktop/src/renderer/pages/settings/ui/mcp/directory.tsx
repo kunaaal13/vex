@@ -31,6 +31,7 @@ export function Directory({
   // Search waits until typing pauses, then reads the trimmed text.
   const trimmed = query.trim()
   const settled = useDebouncedValue(trimmed, SEARCH_DELAY_MS)
+
   const search = useQuery({
     ...hubQueries.mcpDirectory(userId, settled),
     enabled: settled.length >= 2,
@@ -41,17 +42,19 @@ export function Directory({
   const results = current ? (search.data ?? null) : null
   const searchError = current && search.error ? errorMessage(search.error, "Search failed") : null
   const needle = trimmed.toLowerCase()
+
   // Connected servers sit in the list above, so the shelves only offer what is left.
   const featured = FEATURED_MCP_SERVERS.filter(
     (entry) =>
       !connectedUrls.has(entry.url) &&
       `${entry.title} ${entry.publisher} ${entry.description}`.toLowerCase().includes(needle),
   )
-  const shelves = SHELVES.map((shelf) => ({
-    id: shelf.id,
-    title: shelf.title,
-    entries: featured.filter((entry) => entry.category === shelf.id),
-  })).filter((shelf) => shelf.entries.length > 0)
+
+  const shelves = SHELVES.flatMap((shelf) => {
+    const entries = featured.filter((entry) => entry.category === shelf.id)
+
+    return entries.length > 0 ? [{ id: shelf.id, title: shelf.title, entries }] : []
+  })
 
   return (
     <section className="grid gap-4" aria-labelledby="mcp-directory">
@@ -161,7 +164,7 @@ function DirectoryRow({
   busy: boolean
   onPick: (entry: McpDirectoryEntry) => Promise<void>
 }) {
-  const auth = AUTH_LABEL[entry.auth] ?? "Sign-in"
+  const auth = AUTH_LABEL[entry.auth]
 
   return (
     <button
@@ -197,7 +200,7 @@ function DirectoryRow({
 }
 
 /** How a directory server signs in, as its row says on hover. */
-const AUTH_LABEL: Record<string, string> = {
+const AUTH_LABEL: Record<McpDirectoryEntry["auth"], string> = {
   none: "No sign-in",
   token: "Needs a token",
   oauth: "Sign in on connect",

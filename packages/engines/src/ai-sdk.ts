@@ -1,7 +1,16 @@
 import type { JSONSchema7 } from "@ai-sdk/provider"
-import type { EngineEvent } from "@kriyabot/protocol/engine-event"
+import type { EngineEvent, UsageEvent } from "@kriyabot/protocol/engine-event"
+import { toJsonValue } from "@kriyabot/protocol/json"
 import { isError, isString } from "@kriyabot/shared/guards"
-import { dynamicTool, isStepCount, jsonSchema, streamText, type ToolSet } from "ai"
+import {
+  dynamicTool,
+  isStepCount,
+  jsonSchema,
+  type PrepareStepResult,
+  streamText,
+  type ToolSet,
+} from "ai"
+import type { z } from "zod"
 
 import { languageModelFor } from "./api-models"
 import { modelMessages } from "./attachment-parts"
@@ -10,10 +19,10 @@ import { effortOptions, splitEffort } from "./effort"
 import { type EngineDeps, type EngineRequest, MAX_STEPS } from "./engine"
 import { turnBudget } from "./turn-budget"
 
-function messageOf(error: unknown): string {
-  if (isError(error)) return error.message
+function messageOf(cause: unknown): string {
+  if (isError(cause)) return cause.message
 
-  return isString(error) ? error : "The model failed without a message"
+  return isString(cause) ? cause : "The model failed without a message"
 }
 
 /**
@@ -30,22 +39,21 @@ function toolSet(request: EngineRequest): ToolSet | undefined {
       def.name,
       dynamicTool({
         description: def.description,
+        // SAFETY: a tool row's inputSchema is a JSON Schema object (built-ins are written as one,
+        // MCP servers send one per the MCP spec); jsonSchema only hands it to the provider.
         inputSchema: jsonSchema(def.inputSchema as JSONSchema7),
         execute: async (input, { toolCallId }) => {
-          const outcome = await runTool({ callId: toolCallId, name: def.name, input })
+          const outcome = await runTool({
+            callId: toolCallId,
+            name: def.name,
+            input: toJsonValue(input),
+          })
 
           return outcome.ok ? outcome.output : `Tool failed: ${outcome.output}`
         },
       }),
     ]),
   )
-}
-
-/** The provider option for the bot's effort level (`model[level]`), when it has one. */
-function withEffort(profile: EngineProfile, model: string) {
-  const providerOptions = effortOptions(profile.keyProvider, splitEffort(model).effort)
-
-  return providerOptions ? { providerOptions } : {}
 }
 
 /** Any API engine through AI SDK `streamText`, mapped onto `EngineEvent`s. */
@@ -58,8 +66,8 @@ export async function* streamAiSdk(
 
   try {
     model = languageModelFor(profile, deps, request)
-  } catch (error) {
-    yield { type: "error", message: messageOf(error) }
+  } catch (cause) {
+    yield { type: "error", message: messageOf(cause) }
 
     return
   }
@@ -75,21 +83,34 @@ export async function* streamAiSdk(
 
     if (!step) return { instructions: system }
 
-    return {
-      instructions: `${system}\n\n${step.note}`,
-      ...(step.toolsOff ? { toolChoice: "none" as const } : {}),
-    }
+    const prepared: PrepareStepResult<ToolSet> = { instructions: `${system}\n\n${step.note}` }
+
+    if (step.toolsOff) prepared.toolChoice = "none"
+
+    return prepared
   }
 
-  const result = streamText({
+  const options: Parameters<typeof streamText<ToolSet>>[0] = {
     model,
     system,
     messages: modelMessages(request.input, request.attachments ?? new Map()),
-    ...(tools ? { tools, stopWhen: isStepCount(MAX_STEPS) } : {}),
-    ...(tools && request.budget ? { prepareStep } : {}),
-    ...(request.signal ? { abortSignal: request.signal } : {}),
-    ...withEffort(profile, request.model),
-  })
+  }
+
+  if (tools) {
+    options.tools = tools
+    options.stopWhen = isStepCount(MAX_STEPS)
+
+    if (request.budget) options.prepareStep = prepareStep
+  }
+
+  if (request.signal) options.abortSignal = request.signal
+
+  // The provider option for the bot's effort level (`model[level]`), when it has one.
+  const providerOptions = effortOptions(profile.keyProvider, splitEffort(request.model).effort)
+
+  if (providerOptions) options.providerOptions = providerOptions
+
+  const result = streamText(options)
 
   // The last step's tokens: what the next request carries, so how full the context is.
   let contextTokens: number | undefined
@@ -118,12 +139,15 @@ export async function* streamAiSdk(
       }
 
       case "finish": {
-        yield {
+        const usage: z.infer<typeof UsageEvent> = {
           type: "usage",
           inputTokens: part.totalUsage.inputTokens ?? 0,
           outputTokens: part.totalUsage.outputTokens ?? 0,
-          ...(contextTokens ? { contextTokens } : {}),
         }
+
+        if (contextTokens) usage.contextTokens = contextTokens
+
+        yield usage
 
         yield { type: "done" }
 

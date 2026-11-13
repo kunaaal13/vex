@@ -1,4 +1,5 @@
 import { DESK_MAX_ACTIONS, DESK_MAX_SOURCES, PostDeskCardInput } from "@kriyabot/protocol/desk"
+import type { JsonValue } from "@kriyabot/protocol/json"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 
 import { DESK_DAILY_CAP } from "./desk"
@@ -71,7 +72,7 @@ export const DESK_POST: ToolDef = {
 }
 
 /** A `desk_post` call's arguments, checked; an error names what to fix. */
-export function parseDeskPost(input: unknown): PostDeskCardInput | { error: string } {
+export function parseDeskPost(input: JsonValue): PostDeskCardInput | { error: string } {
   const parsed = PostDeskCardInput.safeParse(input)
 
   if (parsed.success) return parsed.data

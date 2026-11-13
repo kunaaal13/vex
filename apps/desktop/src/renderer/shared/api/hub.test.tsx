@@ -3,7 +3,7 @@ import { afterEach, expect, mock, test } from "bun:test"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query"
 import { act, cleanup, render } from "@testing-library/react"
-import { type ReactNode, StrictMode } from "react"
+import { type ReactNode, type RefObject, StrictMode } from "react"
 
 import { hubKeys } from "./hub-keys"
 
@@ -13,19 +13,27 @@ interface TransportOptions {
   onMessage: (event: MessageEvent) => void
 }
 
+/** Every hub call these tests answer resolves with `null`. */
 interface PendingCall {
   method: string
-  resolve: (value: unknown) => void
+  resolve: (value: null) => void
+}
+
+interface FakeHubSocket {
+  options: TransportOptions | null
+  calls: PendingCall[]
+  open: () => void
+  reply: (method: string, value: null) => Promise<void>
 }
 
 /** Fake UserHub socket: records calls, lets each test open it and answer calls. */
-const socket = {
-  options: null as TransportOptions | null,
-  calls: [] as PendingCall[],
+const socket: FakeHubSocket = {
+  options: null,
+  calls: [],
   open() {
     act(() => socket.options?.onOpen())
   },
-  async reply(method: string, value: unknown) {
+  async reply(method, value) {
     const call = socket.calls.find((entry) => entry.method === method)
 
     if (!call) throw new Error(`No pending ${method} call`)
@@ -75,7 +83,7 @@ function newClient() {
 }
 
 function mount(client: QueryClient, userId: string, wrap = (node: ReactNode) => node) {
-  const hub: { current: Hub | null } = { current: null }
+  const hub: RefObject<Hub | null> = { current: null }
 
   function Probe() {
     hub.current = useHubActions()
@@ -97,9 +105,9 @@ function mount(client: QueryClient, userId: string, wrap = (node: ReactNode) => 
   return { hub, rerender: (id: string) => view.rerender(tree(id)), unmount: view.unmount }
 }
 
-/** Seeds a cached snapshot with an active observer whose refetch never settles. */
-function observe(client: QueryClient, queryKey: readonly unknown[], data: unknown, age = 0) {
-  client.setQueryData(queryKey, data, { updatedAt: Date.now() - age })
+/** Seeds an empty cached list with an active observer whose refetch never settles. */
+function observe(client: QueryClient, queryKey: readonly unknown[], age = 0) {
+  client.setQueryData(queryKey, [], { updatedAt: Date.now() - age })
 
   const observer = new QueryObserver(client, {
     queryKey,
@@ -115,7 +123,7 @@ test("a command resolves after its write and invalidates only its resources", as
   const client = newClient()
   const bots = hubKeys.resource("alice", "bots")
   const skills = hubKeys.resource("alice", "skills")
-  const stop = [observe(client, bots, []), observe(client, skills, [])]
+  const stop = [observe(client, bots), observe(client, skills)]
   const { hub } = mount(client, "alice")
   const update = hub.current?.actions.updateBot({ botId: 1, name: "Ada" })
 
@@ -160,9 +168,9 @@ test("the first open trusts fresh loader data; a reconnect re-reads all but stat
   const models = [...hubKeys.resource("alice", "models"), "openai"]
 
   const stop = [
-    observe(client, bots, []),
-    observe(client, rooms, [], 60_000),
-    observe(client, models, [], 60_000),
+    observe(client, bots),
+    observe(client, rooms, 60_000),
+    observe(client, models, 60_000),
   ]
 
   mount(client, "alice")
@@ -194,9 +202,10 @@ test("after unmount, commands are refused and frames are ignored", async () => {
   )
 
   expect(client.getQueryData(inbox)).toEqual(["kept"])
+
   const refusal = await actions?.updateBot({ botId: 1, name: "Ada" }).then(
     () => "sent",
-    (error: unknown) => errorMessage(error, "refused"),
+    (cause: unknown) => errorMessage(cause, "refused"),
   )
 
   expect(refusal).toContain("Sign in again")

@@ -21,6 +21,22 @@ const LEVELED = /^(.+)\[([^\]]+)\]$/
 /** `6.1 Sol (medium)` → `6.1 Sol`. */
 const LEVEL_SUFFIX = /\s*\([^)]*\)\s*$/
 
+/** A model's group before any level joins it; a leveled label loses its `(level)` suffix. */
+function newGroup(id: string, model: ModelInfo, leveled: boolean): ModelGroup {
+  const group: ModelGroup = {
+    id,
+    label: leveled ? model.label.replace(LEVEL_SUFFIX, "") : model.label,
+    levels: [],
+    modelId: model.id,
+  }
+
+  if (!isUndefined(model.toolCalling)) group.toolCalling = model.toolCalling
+
+  if (model.facts) group.facts = model.facts
+
+  return group
+}
+
 /**
  * Folds `model[level]` entries into one group per model, keeping first-seen order. Models without
  * a bracketed level stay single entries, except that with `factLevels` a model whose facts list
@@ -33,14 +49,7 @@ export function groupModels(models: readonly ModelInfo[], factLevels = false): M
     const match = LEVELED.exec(model.id)
     const id = match?.[1] ?? model.id
 
-    const group = groups.get(id) ?? {
-      id,
-      label: match ? model.label.replace(LEVEL_SUFFIX, "") : model.label,
-      levels: [],
-      modelId: model.id,
-      ...(isUndefined(model.toolCalling) ? {} : { toolCalling: model.toolCalling }),
-      ...(model.facts ? { facts: model.facts } : {}),
-    }
+    const group = groups.get(id) ?? newGroup(id, model, match !== null)
 
     if (match?.[2]) group.levels.push({ level: match[2], modelId: model.id })
 

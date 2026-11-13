@@ -4,16 +4,20 @@ import { act, cleanup, renderHook } from "@testing-library/react"
 
 import { useAsyncPoll } from "./use-async-poll"
 
+interface PollProps {
+  delay: number | null
+}
+
 afterEach(cleanup)
 
 test("slow polls never overlap and paused polls cannot apply their results", async () => {
   const done = Promise.withResolvers<void>()
   let calls = 0
   let applied = 0
-  const initialProps: { delay: number | null } = { delay: 5 }
+  const initialProps: PollProps = { delay: 5 }
 
   const { rerender } = renderHook(
-    ({ delay }: { delay: number | null }) =>
+    ({ delay }: PollProps) =>
       useAsyncPoll(async (signal) => {
         calls += 1
         await done.promise

@@ -15,11 +15,13 @@ export function splitEffort(model: string): { model: string; effort: string | nu
 }
 
 /** The levels each provider's option accepts. */
-const LEVELS: Record<string, readonly string[]> = {
-  openai: ["none", "minimal", "low", "medium", "high", "xhigh"],
-  anthropic: ["low", "medium", "high", "xhigh", "max"],
-  google: ["minimal", "low", "medium", "high"],
-}
+const LEVELS: ReadonlyMap<string, readonly string[]> = new Map(
+  Object.entries({
+    openai: ["none", "minimal", "low", "medium", "high", "xhigh"],
+    anthropic: ["low", "medium", "high", "xhigh", "max"],
+    google: ["minimal", "low", "medium", "high"],
+  } satisfies Record<string, readonly string[]>),
+)
 
 /** The AI SDK `providerOptions` that ask `provider` for `effort`, or undefined for none. */
 export function effortOptions(
@@ -31,7 +33,7 @@ export function effortOptions(
   // OpenRouter is called through the OpenAI provider, so it takes OpenAI's option.
   const vendor = provider === "openrouter" ? "openai" : provider
 
-  if (!LEVELS[vendor]?.includes(effort)) return undefined
+  if (!LEVELS.get(vendor)?.includes(effort)) return undefined
 
   if (vendor === "openai") return { openai: { reasoningEffort: effort } }
 

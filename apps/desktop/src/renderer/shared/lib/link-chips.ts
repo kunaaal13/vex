@@ -45,8 +45,14 @@ function shortGitHub(url: string): string | null {
   return numbered ? `${owner}/${repo}#${ref}` : `${owner}/${repo}`
 }
 
+/** A link chip's text and whether it points at GitHub. */
+export interface LinkChipLabel {
+  label: string
+  isGitHub: boolean
+}
+
 /** How a bare URL reads as a chip: GitHub shortened, anything else without scheme and `www.`. */
-export function describeLink(url: string): { label: string; isGitHub: boolean } {
+export function describeLink(url: string): LinkChipLabel {
   const github = shortGitHub(url)
 
   if (github) return { label: github, isGitHub: true }

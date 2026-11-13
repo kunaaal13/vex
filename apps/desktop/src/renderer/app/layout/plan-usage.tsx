@@ -151,6 +151,7 @@ function UsageRing({ reading, now }: { reading: PlanReading; now: number }) {
   const label = ENGINE_LABEL[reading.engineId]
   const windows = ringWindows(reading)
   const summary = windows.map((w) => `${w.label} ${remainingOf(w)}% left`).join(", ")
+
   const notice =
     reading.status === "signed-out" ? SIGN_IN_HINT[reading.engineId] : STATUS_NOTICE[reading.status]
 
@@ -226,12 +227,14 @@ function UsageRing({ reading, now }: { reading: PlanReading; now: number }) {
  */
 export function PlanUsageRings({ userId, className }: { userId: string; className?: string }) {
   const cloud = useQuery(hubQueries.planUsage(userId))
+
   const computer = useQuery({
     queryKey: ["desktop", "planUsage"],
     queryFn: async () => (await desktopBridge()?.planUsage()) ?? [],
     refetchInterval: 5 * 60_000,
     staleTime: 2 * 60_000,
   })
+
   const now = useNow(60_000)
 
   const readings = mergePlanReadings(computer.data ?? [], cloud.data ?? [])

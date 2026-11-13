@@ -15,10 +15,11 @@ async function listFolder(
   let cursor: string | undefined
 
   do {
-    const page = await bucket.list({
-      prefix: `u/${userId}/${folder}/`,
-      ...(cursor ? { cursor } : {}),
-    })
+    const options: R2ListOptions = { prefix: `u/${userId}/${folder}/` }
+
+    if (cursor) options.cursor = cursor
+
+    const page = await bucket.list(options)
 
     objects.push(
       ...page.objects.map((object) => ({ key: object.key, uploaded: object.uploaded.getTime() })),

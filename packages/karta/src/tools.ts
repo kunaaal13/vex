@@ -1,3 +1,4 @@
+import type { JsonValue } from "@kriyabot/protocol/json"
 import { RoutineSchedule } from "@kriyabot/protocol/routines"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { z } from "zod"
@@ -11,6 +12,18 @@ import { z } from "zod"
 export const KARTA_READ = "karta-read"
 export const KARTA_CHANGE = "karta"
 export const KARTA_DELETE = "karta-delete"
+
+/** One argument in a tool's JSON schema, as far as Karta's tools describe them. */
+interface ArgumentSchema {
+  readonly type: string | readonly string[]
+  readonly description?: string
+  readonly enum?: readonly string[]
+  readonly minimum?: number
+  readonly maximum?: number
+  readonly items?: ArgumentSchema
+  readonly properties?: Readonly<Record<string, ArgumentSchema>>
+  readonly required?: readonly string[]
+}
 
 const BOT = { type: "string", description: "The bot's name" } as const
 
@@ -54,7 +67,7 @@ const NAMES = (description: string) =>
 const tool = (
   name: string,
   description: string,
-  properties: Record<string, unknown>,
+  properties: Readonly<Record<string, ArgumentSchema>>,
   required: readonly string[],
   effect: ToolDef["effect"],
 ): ToolDef => ({
@@ -425,6 +438,22 @@ export const KartaInputs = {
 
 /** A Karta tool's name. */
 export type KartaToolName = keyof typeof KartaInputs
+
+/** A Karta tool's arguments after its schema parsed them. */
+export type KartaInput<Name extends KartaToolName> = z.output<(typeof KartaInputs)[Name]>
+
+/** One schema per tool, typed so a tool's name picks its own parsed arguments. */
+type KartaParsers = { [Name in KartaToolName]: z.ZodType<KartaInput<Name>> }
+
+/** Parses a Karta tool's raw arguments with that tool's own schema; throws when they do not fit. */
+export function parseKartaInput<Name extends KartaToolName>(
+  name: Name,
+  input: JsonValue,
+): KartaInput<Name> {
+  const parsers: KartaParsers = KartaInputs
+
+  return parsers[name].parse(input)
+}
 
 /** Whether `name` is one of Karta's tools. */
 export const isKartaTool = (name: string): name is KartaToolName => name in KartaInputs

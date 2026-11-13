@@ -1,4 +1,5 @@
 import { ConnectMcpServerInput } from "@kriyabot/protocol/hub-socket"
+import type { z } from "zod"
 
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useSecretMutation } from "@/shared/hooks/use-secret-mutation"
@@ -33,12 +34,15 @@ export function CustomServerDialog({
     successMessage: "Connection requested",
     errorMessage: "Could not connect server",
   })
+
   const form = useAppForm({
     defaultValues: { name: draft?.name ?? "", url: draft?.url ?? "", token: "" },
     onSubmit: async ({ value: { name, url, token }, formApi }) => {
-      await connection.submit(
-        ConnectMcpServerInput.parse({ name, url, ...(token ? { bearerToken: token } : {}) }),
-      )
+      const input: z.input<typeof ConnectMcpServerInput> = { name, url }
+
+      if (token) input.bearerToken = token
+
+      await connection.submit(ConnectMcpServerInput.parse(input))
       formApi.reset()
     },
   })

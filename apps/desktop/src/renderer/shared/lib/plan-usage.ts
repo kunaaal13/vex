@@ -66,12 +66,12 @@ export function mergePlanReadings(
 ): PlanReading[] {
   return PLAN_ENGINES.map((engineId) => {
     const candidates = [
-      ...computer
-        .filter((entry) => entry.engineId === engineId)
-        .map((entry) => ({ ...entry, source: "computer" as const })),
-      ...cloud
-        .filter((entry) => entry.engineId === engineId)
-        .map((entry) => ({ ...entry, source: "cloud" as const })),
+      ...computer.flatMap((entry) =>
+        entry.engineId === engineId ? [{ ...entry, source: "computer" as const }] : [],
+      ),
+      ...cloud.flatMap((entry) =>
+        entry.engineId === engineId ? [{ ...entry, source: "cloud" as const }] : [],
+      ),
     ]
 
     const best = candidates.reduce<PlanReading | null>(

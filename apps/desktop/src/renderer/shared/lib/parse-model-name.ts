@@ -1,8 +1,11 @@
+/** A selected model's display name and effort (null when it has none). */
+export interface ModelName {
+  name: string
+  effort: string | null
+}
+
 /** Splits a selected model into its display name and effort, preferring a provider's name. */
-export function parseModelName(
-  model: string,
-  label?: string,
-): { name: string; effort: string | null } {
+export function parseModelName(model: string, label?: string): ModelName {
   const match = /^(.+)\[([^\]]+)\]$/.exec(model)
 
   const bare = match?.[1] ?? model

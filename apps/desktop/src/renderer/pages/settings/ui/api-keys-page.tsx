@@ -57,25 +57,34 @@ const KEY_LABEL: Partial<Record<ApiKeyProvider, string>> = {
   "claude-auth": "Token",
 }
 
-const EMPTY_KEY: { provider: ApiKeyProvider; key: string } = { provider: "anthropic", key: "" }
+/** The add-a-key form's fields. */
+interface KeyDraft {
+  provider: ApiKeyProvider
+  key: string
+}
+
+const EMPTY_KEY: KeyDraft = { provider: "anthropic", key: "" }
 
 /** Bring-your-own API keys. Keys are sealed in the hub; only the last 4 characters come back. */
 export function ApiKeysPage() {
   const { userId, actions } = useHubActions()
   const alert = useAlert()
   const keys = useQuery(hubQueries.apiKeys(userId))
+
   const deletion = useActionMutation({
     mutationFn: actions.removeApiKey,
     loadingMessage: "Removing key…",
     successMessage: "Key removed",
     errorMessage: "Could not remove key",
   })
+
   // The key travels in the submitted values, never as a retained mutation variable.
   const save = useSecretMutation({
     mutationFn: actions.setApiKey,
     successMessage: "Key saved",
     errorMessage: "Could not save key",
   })
+
   const form = useAppForm({
     defaultValues: EMPTY_KEY,
     onSubmit: async ({ value, formApi }) => {
@@ -83,6 +92,7 @@ export function ApiKeysPage() {
       formApi.reset({ provider: value.provider, key: "" })
     },
   })
+
   const provider = useSelector(form.store, (state) => state.values.provider)
 
   const saving = save.isPending

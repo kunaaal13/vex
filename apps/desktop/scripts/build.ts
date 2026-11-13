@@ -11,20 +11,22 @@ import { z } from "zod"
 
 const root = join(import.meta.dir, "..")
 const dist = join(root, "dist")
+
 const manifest = z
   .object({ version: z.string() })
   .parse(await Bun.file(join(root, "package.json")).json())
 
 /** Values baked into both bundles; an unset URL leaves the development default. */
-const define: Record<string, string> = {
-  "process.env.KRIYABOT_DESKTOP_VERSION": JSON.stringify(manifest.version),
-}
+const baked = new Map([["process.env.KRIYABOT_DESKTOP_VERSION", JSON.stringify(manifest.version)]])
 
 if (Bun.env.KRIYABOT_URL) {
-  define["process.env.KRIYABOT_BAKED_URL"] = JSON.stringify(new URL(Bun.env.KRIYABOT_URL).origin)
+  baked.set("process.env.KRIYABOT_BAKED_URL", JSON.stringify(new URL(Bun.env.KRIYABOT_URL).origin))
 }
 
+const define = Object.fromEntries(baked)
+
 rmSync(dist, { recursive: true, force: true })
+
 mkdirSync(dist, { recursive: true })
 
 const builds = await Promise.all([

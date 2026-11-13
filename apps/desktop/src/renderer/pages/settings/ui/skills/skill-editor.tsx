@@ -70,6 +70,7 @@ function SkillForm({
   onClose: () => void
 }) {
   const { actions } = useHubActions()
+
   const save = useActionMutation({
     mutationFn: (body: string) =>
       actions.saveSkill(body, editing.kind === "edit" ? editing.skill.id : undefined),
@@ -77,12 +78,14 @@ function SkillForm({
     successMessage: "Skill saved",
     errorMessage: "Could not save skill",
   })
+
   const form = useAppForm({
     defaultValues: { markdown: initial },
     onSubmit: async ({ value }) => {
       await save.mutateAsync(value.markdown)
     },
   })
+
   const dirty = useSelector(form.store, (state) => !state.isDefaultValue)
 
   const saving = save.isPending

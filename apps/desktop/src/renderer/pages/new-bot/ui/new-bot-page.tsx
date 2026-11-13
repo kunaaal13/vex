@@ -19,6 +19,7 @@ export function NewBotPage() {
   const navigate = useNavigate()
   const { userId, actions } = useHubActions()
   const bots = useQuery(hubQueries.bots(userId))
+
   const create = useActionMutation({
     mutationFn: (value: CreateBotInput) => actions.createBot(CreateBotInput.parse(value)),
     onSuccess: (bot) => navigate({ to: "/bots/$botId", params: { botId: bot.id } }),
@@ -26,6 +27,7 @@ export function NewBotPage() {
     successMessage: "Bot created",
     errorMessage: "Could not create bot",
   })
+
   const form = useAppForm({
     defaultValues: {
       name: "",
@@ -36,6 +38,7 @@ export function NewBotPage() {
       await create.mutateAsync(value)
     },
   })
+
   const chosen = useSelector(form.store, (state) => state.values.avatar)
 
   const creating = create.isPending

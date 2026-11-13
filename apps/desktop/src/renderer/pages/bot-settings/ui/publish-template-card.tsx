@@ -45,19 +45,23 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
   const { userId, actions } = useHubActions()
   const alert = useAlert()
   const publication = useQuery(hubQueries.publishedTemplate(userId, bot.id))
+
   const publish = useActionMutation({
     mutationFn: actions.publishTemplate,
     loadingMessage: "Publishing template…",
     successMessage: "Template published",
     errorMessage: "Could not publish template",
   })
+
   const unpublish = useActionMutation({
     mutationFn: actions.unpublishTemplate,
     loadingMessage: "Unpublishing template…",
     successMessage: "Template unpublished",
     errorMessage: "Could not unpublish template",
   })
+
   const published = publication.data
+
   const form = useAppForm({
     defaultValues: {
       category: TemplateCategory.parse(published?.category ?? "Personal"),
@@ -79,6 +83,7 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
   })
 
   const saving = publish.isPending
+
   const error = publication.error
     ? errorMessage(publication.error, "Could not load template.")
     : null

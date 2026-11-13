@@ -108,6 +108,7 @@ export function formatRecording(task: string, recording: TeachRecording): string
   const pages = recording.pages.map(
     (page) => `- ${page.url}${page.title ? ` (${page.title})` : ""}`,
   )
+
   const steps = events.map((event, index) => `${index + 1}. ${eventLine(event)}`)
 
   const note =

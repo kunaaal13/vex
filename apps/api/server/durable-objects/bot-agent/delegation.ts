@@ -22,8 +22,8 @@ import { getAgentByName } from "agents"
 import { botThread, chatFiles, turnShares } from "./bots"
 import { storedAttachments } from "./chats"
 import { queuedAttachments } from "./helpers"
-import type { BotHost } from "./host"
-import type { BackgroundTurn, TurnTools } from "./types"
+import type { BotHost, ScheduledPayloads } from "./host"
+import type { BackgroundTurn, BackgroundTurnInput, TurnTools } from "./types"
 
 /**
  * Async delegation between one user's bots. `message_bot` stores a task and hands it over
@@ -237,7 +237,7 @@ export async function relayDelegations(host: BotHost, payload: { turnId: number 
 
   const names = [...new Set(tasks.map((task) => task.to_name))].join(", ")
 
-  const run = await host.backgroundTurn({
+  const turn: BackgroundTurnInput = {
     threadId: first.thread_id,
     text: answersMessage(answers),
     clientId,
@@ -247,8 +247,11 @@ export async function relayDelegations(host: BotHost, payload: { turnId: number 
     // A chat the user was in can open approval cards; a routine's or another bot's cannot.
     interactive: first.background === 0,
     watched: answering !== null,
-    ...(answering ? { quiet: () => true } : {}),
-  })
+  }
+
+  if (answering) turn.quiet = () => true
+
+  const run = await host.backgroundTurn(turn)
 
   if (run.status === "busy") {
     host.sql`UPDATE delegations SET relayed_at = NULL WHERE turn_id = ${payload.turnId}`
@@ -378,10 +381,10 @@ function requestOf(host: BotHost, id: string): BotRequestRow | null {
   return row ? BotRequestRow.parse(row) : null
 }
 
-function retryLater(
+function retryLater<Callback extends "runBotRequest" | "relayDelegations">(
   host: BotHost,
-  callback: "runBotRequest" | "relayDelegations",
-  payload: unknown,
-): Promise<unknown> {
+  callback: Callback,
+  payload: ScheduledPayloads[Callback],
+): Promise<void> {
   return host.schedule(DELEGATION_BUSY_RETRY_SECONDS, callback, payload)
 }

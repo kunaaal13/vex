@@ -51,6 +51,7 @@ const post = (
 describe("desk store", () => {
   test("posts a card once per tool call, with action ids", () => {
     const storage = setup()
+
     const reply = {
       label: "Send reminder",
       prompt: "Email Acme a reminder",

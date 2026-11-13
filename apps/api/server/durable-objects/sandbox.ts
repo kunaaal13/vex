@@ -111,11 +111,11 @@ export class Sandbox extends DurableObject<Env> {
   private async run(cmd: string[], stdin?: string): Promise<string> {
     const container = await this.container()
 
-    const process = await container.exec(cmd, {
-      stdout: "pipe",
-      stderr: "combined",
-      ...(isUndefined(stdin) ? {} : { stdin: "pipe" as const }),
-    })
+    const options: ContainerExecOptions = { stdout: "pipe", stderr: "combined" }
+
+    if (!isUndefined(stdin)) options.stdin = "pipe"
+
+    const process = await container.exec(cmd, options)
 
     if (!isUndefined(stdin) && process.stdin) {
       const writer = process.stdin.getWriter()
@@ -507,8 +507,8 @@ export class Sandbox extends DurableObject<Env> {
         bridge,
         stop.signal,
         steering,
-      ).catch((error: unknown) => {
-        const reason = errorMessage(error, "Unknown error")
+      ).catch((cause: unknown) => {
+        const reason = errorMessage(cause, "Unknown error")
         const detail = stderrTail.trim().split("\n").slice(-3).join(" ").slice(0, 600)
 
         throw new Error(detail ? `${reason} (${turn.engineId}: ${detail})` : reason)

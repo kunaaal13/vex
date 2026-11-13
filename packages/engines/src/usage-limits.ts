@@ -14,19 +14,21 @@ export const DEFAULT_WAIT_MS = 60 * 60_000
 const LIMIT_TEXT =
   /usage limit|rate limit|rate_limit|quota|too many requests|\b429\b|limit reached|usage_limit_reached/i
 
-const UNIT_MS: Record<string, number> = {
-  s: 1000,
-  sec: 1000,
-  second: 1000,
-  m: 60_000,
-  min: 60_000,
-  minute: 60_000,
-  h: 3_600_000,
-  hr: 3_600_000,
-  hour: 3_600_000,
-  d: 86_400_000,
-  day: 86_400_000,
-}
+const UNIT_MS: ReadonlyMap<string, number> = new Map(
+  Object.entries({
+    s: 1000,
+    sec: 1000,
+    second: 1000,
+    m: 60_000,
+    min: 60_000,
+    minute: 60_000,
+    h: 3_600_000,
+    hr: 3_600_000,
+    hour: 3_600_000,
+    d: 86_400_000,
+    day: 86_400_000,
+  } satisfies Record<string, number>),
+)
 
 /** "in 2 hours 15 minutes", "in 3h 20m", "in 45 seconds": the total, or null. */
 function durationAfterIn(text: string): number | null {
@@ -38,7 +40,7 @@ function durationAfterIn(text: string): number | null {
 
   for (const [, amount, unit] of tail.matchAll(/(\d+(?:\.\d+)?)\s*([a-z]+)/gi)) {
     const name = (unit ?? "").toLowerCase()
-    const ms = UNIT_MS[name] ?? UNIT_MS[name.replace(/s$/, "")]
+    const ms = UNIT_MS.get(name) ?? UNIT_MS.get(name.replace(/s$/, ""))
 
     if (!isUndefined(ms)) total += Number(amount) * ms
   }

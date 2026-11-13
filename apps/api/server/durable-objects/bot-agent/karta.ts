@@ -6,6 +6,7 @@ import { KARTA_CHECK_IN } from "@kriyabot/karta/role"
 import type { KartaDeps } from "@kriyabot/karta/run"
 import type { BotDiagnostics, Setup } from "@kriyabot/karta/snapshot"
 import { routineRuns } from "@kriyabot/routines/routine-store"
+import type { InstallTemplateInput } from "@kriyabot/templates/template-schema"
 import { getAgentByName } from "agents"
 
 import { CHECK_IN_KEY, TIMEZONE_KEY } from "./constants"
@@ -173,8 +174,13 @@ export function kartaDeps(host: BotHost, userId: string): KartaDeps {
       await (await hub()).disconnectMcpServer({ serverId })
     },
     templates: async () => (await hub()).listTemplates(),
-    installTemplate: async (templateId, timezone) =>
-      (await hub()).installTemplate({ templateId, ...(timezone ? { timezone } : {}) }),
+    installTemplate: async (templateId, timezone) => {
+      const install: InstallTemplateInput = { templateId }
+
+      if (timezone) install.timezone = timezone
+
+      return (await hub()).installTemplate(install)
+    },
     createRoom: async (input) => {
       await (await hub()).createRoom(input)
     },
@@ -193,10 +199,11 @@ export function kartaDeps(host: BotHost, userId: string): KartaDeps {
       return listPeople(host.env.DB, Date.now())
     },
     createInvite: async (email) => {
-      const code = await createInvite(host.env.DB, {
-        createdBy: userId,
-        ...(email ? { email } : {}),
-      })
+      const invite: Parameters<typeof createInvite>[1] = { createdBy: userId }
+
+      if (email) invite.email = email
+
+      const code = await createInvite(host.env.DB, invite)
 
       if (!code) throw new Error("Only the owner or an admin can invite")
 

@@ -16,6 +16,7 @@ import { Switch } from "@/shared/ui/switch"
 export function BotSkills({ bot }: { bot: Bot }) {
   const { userId, actions } = useHubActions()
   const library = useQuery(hubQueries.skills(userId))
+
   // The switch flips at once; a failed write flips it back.
   const assignment = useActionMutation({
     mutationFn: (ids: number[]) => actions.setBotSkills(bot.id, ids),

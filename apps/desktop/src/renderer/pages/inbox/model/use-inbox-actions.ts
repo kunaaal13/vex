@@ -14,12 +14,14 @@ const UNDO_MS = 5000
  */
 export function useInboxActions() {
   const { userId, actions } = useHubActions()
+
   const restore = useActionMutation({
     mutationFn: actions.restoreInboxThread,
     loadingMessage: "Restoring inbox…",
     successMessage: "Inbox restored",
     errorMessage: "Could not undo",
   })
+
   const update = useActionMutation({
     mutationFn: ({ entry, action }: InboxChange) =>
       actions.updateInboxThread({ botId: entry.botId, threadId: entry.threadId, action }),

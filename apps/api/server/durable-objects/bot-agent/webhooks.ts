@@ -121,6 +121,9 @@ export function webhook(host: BotHost, id: number): Webhook {
   return toWebhook(row, webhookDeliveries(host.storage, id))
 }
 
+/** How a webhook delivery went, as the HTTP status its sender gets. */
+export type WebhookStatus = 200 | 202 | 401 | 404 | 409
+
 /**
  * One delivery from `/hooks/...` (DO RPC from the Worker entry, which checked size and method).
  * Answers with an HTTP status: 202 accepted, 200 a repeat of a delivery accepted lately (ignored),
@@ -137,7 +140,7 @@ export async function webhookDelivery(
     deliveryId: string | null
     signature: string | null
   },
-): Promise<number> {
+): Promise<WebhookStatus> {
   const row = webhookRow(host.storage, hookId)
 
   if (!row || !(await secretMatches(secret, row.secret_hash))) return 404

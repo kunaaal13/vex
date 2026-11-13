@@ -143,6 +143,7 @@ test("late consumers receive an open notification and malformed frames never rea
   const release = pool.subscribe(1, {})
 
   socket.open()
+
   const late = pool.subscribe(1, {
     onOpen: () => {
       opens += 1

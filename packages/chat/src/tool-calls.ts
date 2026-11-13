@@ -1,13 +1,14 @@
 import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
 import type { HtmlView } from "@kriyabot/protocol/html-view"
+import type { JsonValue } from "@kriyabot/protocol/json"
 import { isString } from "@kriyabot/shared/guards"
 
 /** How much of a call's input and output its opened chip shows (`toolCall` returns this much). */
 export const DETAIL_CHARS = 20_000
 
 /** A call's input or output as text: strings as they are, anything else as indented JSON. */
-export function toolText(value: unknown): string {
+export function toolText(value: JsonValue): string {
   return isString(value) ? value : (JSON.stringify(value ?? {}, null, 2) ?? "")
 }
 
@@ -17,7 +18,7 @@ export function capText(text: string, max: number): string {
 }
 
 /** A call's input or output as its details view shows it: text, capped at `DETAIL_CHARS`. */
-export function toolDetailText(value: unknown): string {
+export function toolDetailText(value: JsonValue): string {
   return capText(toolText(value), DETAIL_CHARS)
 }
 

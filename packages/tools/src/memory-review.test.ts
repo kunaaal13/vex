@@ -28,6 +28,7 @@ describe("memory review", () => {
 
   test("applies adds, updates and forgets to bot entries only", () => {
     const body = "User fact\n- 2026-01-01: likes tea\n- 2026-01-02: lives in Goa"
+
     const review = parseReview(
       'Sure: {"add":[{"text":"Works at Acme"},{"text":"likes tea"}],"update":[{"line":3,"text":"lives in Pune"},{"line":1,"text":"hacked"}],"forget":[{"line":2}]}',
     )

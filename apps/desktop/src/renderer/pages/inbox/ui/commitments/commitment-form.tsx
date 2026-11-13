@@ -10,7 +10,11 @@ import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-co
 import { type CommitmentAction, CommitmentActions } from "./commitment-actions"
 
 /** What a submit sends besides the fields; buttons other than Save pass their own action. */
-const UPDATE: { action: CommitmentAction } = { action: "update" }
+interface SubmitMeta {
+  action: CommitmentAction
+}
+
+const UPDATE: SubmitMeta = { action: "update" }
 
 /** What each change records: what the toast says once it lands. */
 const DONE: Record<CommitmentAction, string> = {
@@ -38,12 +42,14 @@ export function CommitmentForm({
   onSaved: (item: Commitment) => void
 }) {
   const alert = useAlert()
+
   const change = useActionMutation({
     mutationFn: onChange,
     onSuccess: onSaved,
     successMessage: (_saved, { action }) => DONE[action],
     errorMessage: "Could not update commitment",
   })
+
   const form = useAppForm({
     defaultValues: { note: "", evidence: "", waitingOn: item.waitingOn },
     onSubmitMeta: UPDATE,
@@ -58,6 +64,7 @@ export function CommitmentForm({
       })
     },
   })
+
   const dirty = useSelector(form.store, (state) => !state.isDefaultValue)
   const note = useSelector(form.store, (state) => state.values.note)
 

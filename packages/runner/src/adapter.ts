@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises"
 
 import type { RunnerEngine } from "@kriyabot/protocol/runner"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { isObject, isString } from "@kriyabot/shared/guards"
+import { isObject, isOwnKeyOf, isString } from "@kriyabot/shared/guards"
 
 import { childEnvironment } from "./child-env"
 import type { RunnerLog } from "./log"
@@ -70,12 +70,12 @@ export function findAdapterScript(engine: RunnerEngine, from: string): string | 
 }
 
 /** Codex's platform package for this computer (`@openai/codex-<os>-<cpu>`) and its target triple. */
-const CODEX_TARGETS: Record<string, { pkg: string; triple: string }> = {
+const CODEX_TARGETS = {
   "darwin-arm64": { pkg: "@openai/codex-darwin-arm64", triple: "aarch64-apple-darwin" },
   "darwin-x64": { pkg: "@openai/codex-darwin-x64", triple: "x86_64-apple-darwin" },
   "linux-arm64": { pkg: "@openai/codex-linux-arm64", triple: "aarch64-unknown-linux-musl" },
   "linux-x64": { pkg: "@openai/codex-linux-x64", triple: "x86_64-unknown-linux-musl" },
-}
+} satisfies Record<string, { pkg: string; triple: string }>
 
 /**
  * A file inside a platform package that sits beside `anchor` (flat installs, or Bun's store where
@@ -110,9 +110,11 @@ function findBeside(
  * codex-acp as `CODEX_PATH`, Codex then needs no Node.
  */
 export function findCodexBinary(adapterScript: string): string | null {
-  const target = CODEX_TARGETS[`${process.platform}-${process.arch}`]
+  const platform = `${process.platform}-${process.arch}`
 
-  if (!target) return null
+  if (!isOwnKeyOf(CODEX_TARGETS, platform)) return null
+
+  const target = CODEX_TARGETS[platform]
 
   const name = target.pkg.split("/")[1] ?? ""
 
@@ -182,6 +184,8 @@ export function spawnAdapter(
   return {
     io: {
       stdin: Writable.toWeb(child.stdin),
+      // SAFETY: stdout keeps no encoding (only stderr gets `setEncoding`), so it yields Buffers,
+      // which are Uint8Arrays.
       stdout: Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
     },
     stop: () => {

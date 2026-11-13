@@ -33,6 +33,7 @@ function setup() {
 
   cleanup.push(close)
   applyMigrations(storage, USER_HUB_MIGRATIONS)
+
   const item = createCommitment(
     storage,
     {
@@ -91,6 +92,7 @@ describe("commitment lifecycle", () => {
     const { storage, item } = setup()
 
     applyMigrations(storage, USER_HUB_MIGRATIONS)
+
     const replay = createCommitment(
       storage,
       { title: "Changed retry", condition: "ignored", waitingOn: "bot" },
@@ -154,6 +156,7 @@ describe("commitment lifecycle", () => {
         3000,
       ),
     ).toThrow("Only you")
+
     const result = updateCommitment(
       storage,
       { id: item.id, revision: 2, action: "reopen", note: "Please continue", evidence: "" },
@@ -352,6 +355,7 @@ describe("commitment lifecycle", () => {
         .exec("SELECT seq FROM commitment_events WHERE command_key = ?", "bot:1:2:3:create")
         .toArray(),
     ).toHaveLength(0)
+
     const replay = createCommitment(
       storage,
       { title: "Refund #482", condition: "Money received", waitingOn: "external" },
@@ -367,6 +371,7 @@ describe("commitment lifecycle", () => {
     const { storage, close } = sqliteStorage()
 
     cleanup.push(close)
+
     // Every migration before `commitment_commands`, wherever later migrations put it.
     const before = USER_HUB_MIGRATIONS.findIndex((m) =>
       m.includes("CREATE TABLE commitment_commands"),
@@ -417,12 +422,14 @@ describe("commitment lifecycle", () => {
     const { storage, close } = sqliteStorage()
 
     cleanup.push(close)
+
     // Every migration before the status column, wherever later migrations put it.
     const before = USER_HUB_MIGRATIONS.findIndex((m) =>
       m.includes("ALTER TABLE commitments ADD COLUMN status"),
     )
 
     applyMigrations(storage, USER_HUB_MIGRATIONS.slice(0, before))
+
     const snapshot = {
       id: "6f1c1f9e-4a8e-4bde-9c1d-0d2d3f4a5b6c",
       botId: 1,

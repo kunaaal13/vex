@@ -1,23 +1,23 @@
-import { isArray, isObject } from "@kriyabot/shared/guards"
+import type { JsonValue } from "@kriyabot/protocol/json"
+import { isObject } from "@kriyabot/shared/guards"
 
 /** How many identical calls one turn may make before the guard blocks the next. */
 export const REPEAT_LIMIT = 5
 
-function stable(value: unknown): unknown {
-  if (isArray(value)) return value.map(stable)
-
+/** A `JSON.stringify` replacer that writes each object's keys in sorted order, at every depth. */
+function sortedKeys(_key: string, value: unknown) {
   if (!isObject(value)) return value
 
   return Object.fromEntries(
     Object.keys(value)
       .toSorted()
-      .map((key) => [key, stable(value[key])]),
+      .map((key) => [key, value[key]]),
   )
 }
 
 /** The identity of a call: tool name plus arguments with keys sorted, so key order never matters. */
-export function callFingerprint(name: string, input: unknown): string {
-  return `${name}:${JSON.stringify(stable(input))}`
+export function callFingerprint(name: string, input: JsonValue): string {
+  return `${name}:${JSON.stringify(input, sortedKeys)}`
 }
 
 /** True once `fingerprint` already appears `limit` times among this turn's calls. Pure. */

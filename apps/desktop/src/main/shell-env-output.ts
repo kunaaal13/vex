@@ -11,6 +11,12 @@ export const SHELL_ENV_NAMES = [
   "HOMEBREW_PREFIX",
 ] as const
 
+/** One variable copied from the login shell. */
+export type ShellEnvName = (typeof SHELL_ENV_NAMES)[number]
+
+/** The copied variables the login shell sets, by name. */
+export type ShellEnv = Partial<Record<ShellEnvName, string>>
+
 /** The shell command that prints each variable between markers. */
 export function shellEnvCommand(): string {
   return SHELL_ENV_NAMES.map(
@@ -19,10 +25,10 @@ export function shellEnvCommand(): string {
 }
 
 /** The values the probe printed, by name; a variable the shell does not set is left out. */
-export function parseShellEnv(output: string): Record<string, string> {
+export function parseShellEnv(output: string): ShellEnv {
   const pattern = new RegExp(`${SHELL_ENV_MARKER}([\\s\\S]*?)${SHELL_ENV_MARKER}`, "g")
   const values = [...output.matchAll(pattern)].map((match) => (match[1] ?? "").trim())
-  const env: Record<string, string> = {}
+  const env: ShellEnv = {}
 
   SHELL_ENV_NAMES.forEach((name, index) => {
     const value = values[index]

@@ -78,6 +78,7 @@ export function reviewPrompt(
     .split("\n")
     .map((line, index) => `${index + 1}${protectedLines.has(line) ? " [user]" : ""}: ${line}`)
     .join("\n")
+
   const recent =
     conversation.length > REVIEW_INPUT_CHARS
       ? `[…]\n${conversation.slice(-REVIEW_INPUT_CHARS)}`
@@ -106,6 +107,12 @@ export function parseReview(text: string): MemoryReview | null {
   }
 }
 
+/** MEMORY.md with a review applied, and how many changes landed. */
+export interface AppliedReview {
+  body: string
+  changes: number
+}
+
 /**
  * MEMORY.md with a review applied: new dated entries appended (at most `REVIEW_MAX_ADDS`), the
  * bot's own entries replaced or struck through. Lines the user wrote, headings and lines already
@@ -116,7 +123,7 @@ export function applyReview(
   review: MemoryReview,
   protectedLines: ReadonlySet<string>,
   now: number,
-): { body: string; changes: number } {
+): AppliedReview {
   const lines = body ? body.split("\n") : []
   const existing = new Set(lines.map((line) => line.toLowerCase()))
   let changes = 0

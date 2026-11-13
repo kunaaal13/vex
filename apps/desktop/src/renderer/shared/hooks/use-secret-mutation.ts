@@ -14,6 +14,7 @@ export function useSecretMutation<TInput, TData = unknown>(
 ) {
   const { mutationFn, ...rest } = options
   const pending = useRef<{ input: TInput } | null>(null)
+
   const mutation = useActionMutation<TData>({
     ...rest,
     gcTime: 0,
@@ -27,6 +28,7 @@ export function useSecretMutation<TInput, TData = unknown>(
       return mutationFn(held.input)
     },
   })
+
   const { mutateAsync } = mutation
 
   const submit = useCallback(

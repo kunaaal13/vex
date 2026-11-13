@@ -43,6 +43,7 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
   const agent = useBotCommands(bot.id)
   const query = botQueries.memoryFiles(userId, bot.id)
   const list = useQuery(query)
+
   const deletion = useActionMutation({
     mutationFn: ({ path, rev }: { path: string; rev: number }) =>
       agent.call("deleteMemoryFile", [{ path, expectedRev: rev }]),
@@ -196,6 +197,7 @@ function MemoryFile({
   onSave: (path: string, body: string, expectedRev: number) => Promise<void>
 }) {
   const agent = useBotCommands(botId)
+
   const file = useQuery({
     queryKey: memoryFileKey(userId, botId, editing.path),
     queryFn: () =>
@@ -268,12 +270,14 @@ function MemoryEditor({
     successMessage: "Memory saved",
     errorMessage: "Could not save memory",
   })
+
   const form = useAppForm({
     defaultValues: { path: initialPath, body },
     onSubmit: async ({ value }) => {
       await save.mutateAsync(value)
     },
   })
+
   const path = useSelector(form.store, (state) => state.values.path)
 
   const saving = save.isPending

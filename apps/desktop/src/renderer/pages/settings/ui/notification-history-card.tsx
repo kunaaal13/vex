@@ -17,7 +17,7 @@ import {
 } from "@/shared/ui/card"
 
 /** What happened to a notification, in words, from its enqueue decision and delivery outcomes. */
-function outcome(record: NotificationRecord): { label: string; failed: boolean } {
+function outcome(record: NotificationRecord) {
   if (record.pending > 0) {
     return {
       label: record.decision === "deferred" ? "Held for quiet hours" : "Sending",
@@ -31,14 +31,14 @@ function outcome(record: NotificationRecord): { label: string; failed: boolean }
 
   if (record.failed > 0) return { label: "Not delivered: Kriyabot was not running", failed: true }
 
-  return { label: DECISION_LABEL[record.decision] ?? "Not needed any more", failed: false }
+  return { label: DECISION_LABEL.get(record.decision) ?? "Not needed any more", failed: false }
 }
 
-const DECISION_LABEL: Record<string, string> = {
-  quiet: "Skipped: quiet hours",
-  "app-open": "Skipped: app was open",
-  "no-subscriptions": "Nowhere to send it",
-}
+const DECISION_LABEL = new Map([
+  ["quiet", "Skipped: quiet hours"],
+  ["app-open", "Skipped: app was open"],
+  ["no-subscriptions", "Nowhere to send it"],
+])
 
 /** The newest notifications and what happened to each: sent, held, skipped or failed. */
 export function NotificationHistoryCard() {

@@ -56,15 +56,22 @@ export function desktopRunnerSnapshot(): DesktopRunnerStatus | null {
   return runnerStatus
 }
 
+/** The host and scheme an agents socket connects to. */
+export interface AgentSocketTarget {
+  host: string
+  protocol: "ws" | "wss"
+}
+
 /**
  * Where the agents sockets connect: Kriya's API host, over `wss` unless it is plain `http` (local
  * development). The page itself is served from the app's own origin, so it cannot be used here.
  */
-export function agentSocketTarget(): { host: string; protocol: "ws" | "wss" } {
+export function agentSocketTarget(): AgentSocketTarget {
   // Outside the app (tests) there is neither a bridge nor a page location.
   const fallback = isUndefined(globalThis.location)
     ? "http://localhost"
     : globalThis.location.origin
+
   const origin = desktopBridge()?.apiOrigin || fallback
   const url = new URL(origin)
 

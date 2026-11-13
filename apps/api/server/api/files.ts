@@ -204,10 +204,12 @@ export const files = new Hono<ApiEnv>()
   /** Owners and admins mint invite codes. */
   .post("/invites", validate("json", CreateInviteInput), async (c) => {
     const { email } = c.req.valid("json")
-    const code = await createInvite(c.env.DB, {
-      createdBy: c.get("user").id,
-      ...(email ? { email } : {}),
-    })
+
+    const invite: Parameters<typeof createInvite>[1] = { createdBy: c.get("user").id }
+
+    if (email) invite.email = email
+
+    const code = await createInvite(c.env.DB, invite)
 
     if (!code) return c.text("Forbidden", 403)
 

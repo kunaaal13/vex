@@ -110,12 +110,11 @@ export function startUserTurn(
 ): number {
   const turnId = startTurn(host.storage, threadId, Date.now())
 
-  append(host, threadId, turnId, {
-    type: "user_msg",
-    text,
-    clientId,
-    ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
-  })
+  const message: Extract<LogEvent, { type: "user_msg" }> = { type: "user_msg", text, clientId }
+
+  if (attachments.length > 0) message.attachments = [...attachments]
+
+  append(host, threadId, turnId, message)
 
   const title = text || attachments.map((ref) => ref.name).join(", ")
 

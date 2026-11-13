@@ -12,7 +12,7 @@ const isMode = (value: string): value is Mode => value === "preview" || value ==
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/
 
 /** A leading `---` block (SKILL.md style) as key/value pairs, and the markdown after it. */
-function splitFrontmatter(value: string): { fields: [string, string][]; body: string } {
+function splitFrontmatter(value: string) {
   const match = FRONTMATTER.exec(value)
 
   if (!match) return { fields: [], body: value }

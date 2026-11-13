@@ -18,6 +18,7 @@ import { Directory } from "./directory"
 export function McpServersPage() {
   const { userId, actions } = useHubActions()
   const servers = useQuery(hubQueries.mcpServers(userId))
+
   const connection = useActionMutation({
     mutationFn: connect,
     loadingMessage: "Connecting server…",
@@ -39,11 +40,11 @@ export function McpServersPage() {
 
   async function onPick(entry: McpDirectoryEntry) {
     if (entry.auth === "token") {
-      setDraft({
-        name: entry.id,
-        url: entry.url,
-        ...(entry.tokenHint ? { tokenHint: entry.tokenHint } : {}),
-      })
+      const tokenDraft: NonNullable<CustomDraft> = { name: entry.id, url: entry.url }
+
+      if (entry.tokenHint) tokenDraft.tokenHint = entry.tokenHint
+
+      setDraft(tokenDraft)
 
       return
     }

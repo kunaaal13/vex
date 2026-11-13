@@ -34,7 +34,7 @@ const failed = (status: "stale" | "error", plan: string | null): UsageRead => ({
 type Answer = { kind: "body"; body: unknown } | { kind: "stale" }
 
 /** GETs a usage endpoint; throws on any other failure. */
-async function read(url: string, headers: Record<string, string>): Promise<Answer> {
+async function read(url: string, headers: Headers): Promise<Answer> {
   const response = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) })
 
   if (response.status === 401 || response.status === 403) return { kind: "stale" }
@@ -54,12 +54,15 @@ export async function readClaudeUsage(credentials: string, now: number): Promise
   if (token.expiresAt !== null && token.expiresAt <= now) return failed("stale", token.plan)
 
   try {
-    const answer = await read(CLAUDE_USAGE_URL, {
-      Authorization: `Bearer ${token.accessToken}`,
-      Accept: "application/json",
-      "anthropic-beta": "oauth-2025-04-20",
-      "User-Agent": CLAUDE_CODE_AGENT,
-    })
+    const answer = await read(
+      CLAUDE_USAGE_URL,
+      new Headers({
+        Authorization: `Bearer ${token.accessToken}`,
+        Accept: "application/json",
+        "anthropic-beta": "oauth-2025-04-20",
+        "User-Agent": CLAUDE_CODE_AGENT,
+      }),
+    )
 
     if (answer.kind === "stale") return failed("stale", token.plan)
 
@@ -76,12 +79,15 @@ export async function readCodexUsage(auth: string, now: number): Promise<UsageRe
   if (!token) return failed("error", null)
 
   try {
-    const answer = await read(CODEX_USAGE_URL, {
+    const headers = new Headers({
       Authorization: `Bearer ${token.accessToken}`,
       Accept: "application/json",
       "User-Agent": "Kriyabot",
-      ...(token.accountId ? { "ChatGPT-Account-Id": token.accountId } : {}),
     })
+
+    if (token.accountId) headers.set("ChatGPT-Account-Id", token.accountId)
+
+    const answer = await read(CODEX_USAGE_URL, headers)
 
     if (answer.kind === "stale") return failed("stale", null)
 

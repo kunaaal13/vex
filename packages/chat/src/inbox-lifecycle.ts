@@ -111,7 +111,9 @@ export function applyInboxStates(
 }
 
 const activeChats = (items: readonly InboxItem[]) =>
-  new Set(items.filter((item) => item.kind === "working" || needsYou(item.kind)).map(keyOf))
+  new Set(
+    items.flatMap((item) => (item.kind === "working" || needsYou(item.kind) ? [keyOf(item)] : [])),
+  )
 
 /**
  * Working items in `previous` whose chat, in `next`, neither works nor needs the user: hold them

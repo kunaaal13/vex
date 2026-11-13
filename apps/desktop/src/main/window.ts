@@ -3,6 +3,7 @@ import type { RunnerLog } from "@kriyabot/runner/log"
 import {
   app,
   BrowserWindow,
+  type BrowserWindowConstructorOptions,
   type HandlerDetails,
   nativeTheme,
   session,
@@ -135,16 +136,12 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
   const { log } = options
   const restored = restoreWindowState()
 
-  const window = new BrowserWindow({
+  const windowOptions: BrowserWindowConstructorOptions = {
     ...restored.bounds,
     minWidth: 380,
     minHeight: 520,
     show: false,
     title: "Kriyabot",
-    // macOS: no title bar, the traffic lights sit in the page; Linux keeps the system frame.
-    ...(process.platform === "darwin"
-      ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: TRAFFIC_LIGHTS }
-      : {}),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#101010" : "#ffffff",
     webPreferences: {
       preload: options.preload,
@@ -155,7 +152,15 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
       spellcheck: true,
       additionalArguments: [`${DESKTOP_API_ARG}${options.apiOrigin}`],
     },
-  })
+  }
+
+  // macOS: no title bar, the traffic lights sit in the page; Linux keeps the system frame.
+  if (process.platform === "darwin") {
+    windowOptions.titleBarStyle = "hiddenInset"
+    windowOptions.trafficLightPosition = TRAFFIC_LIGHTS
+  }
+
+  const window = new BrowserWindow(windowOptions)
 
   harden(window.webContents, log)
 

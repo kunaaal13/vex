@@ -25,6 +25,8 @@ import { errorMessage } from "@kriyabot/shared/errors"
 import { Agent, callable, getAgentByName } from "agents"
 import { z } from "zod"
 
+import { cancelOrphanSchedules } from "./schedules"
+
 const MessageRow = z.object({
   id: z.int().positive(),
   bot_id: z.int().positive().nullable(),
@@ -73,6 +75,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
   override onStart(): void {
     applyMigrations(this.ctx.storage, ROOM_AGENT_MIGRATIONS)
+    this.ctx.waitUntil(cancelOrphanSchedules(this))
 
     // A restart ends the round that was running: its bot's reply is lost.
     if (this.state.working) {

@@ -19,7 +19,7 @@ const VOICE =
 
 // The writing-for-agents skill (packages/skills BUNDLED_SKILLS), boiled down for a bot's role:
 // the same rules the built-in templates are written to.
-const SHAPE = [
+const FORMAT_RULES = [
   "Shape (follow the writing-for-agents rules):",
   '- First line: one sentence on its purpose, starting "You help the user …" or "You are …", that names one anchor term for the bot\'s job (e.g. "sourced answers", "ranked fixes"). Reuse that term below.',
   "- Then bullet points, each an instruction starting with a verb: what to do, how to answer (tone, length, format), and what to check with the user before acting.",
@@ -40,7 +40,7 @@ export function rolePrompt(input: { name: string; notes: string }): string {
       "",
       VOICE,
       "",
-      ...SHAPE,
+      ...FORMAT_RULES,
       "- Use as many bullet points as the content needs; group related rules.",
       "",
       "Add nothing new. Reply with the instructions only: no heading, no preamble, no quotes.",
@@ -55,7 +55,7 @@ export function rolePrompt(input: { name: string; notes: string }): string {
     "",
     VOICE,
     "",
-    ...SHAPE,
+    ...FORMAT_RULES,
     "- 3 to 6 bullet points.",
     "",
     "Rules:",

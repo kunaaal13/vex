@@ -1,4 +1,5 @@
 import type { ModelFacts } from "@kriyabot/protocol/hub-socket"
+import { isOwnKeyOf } from "@kriyabot/shared/guards"
 
 import { ATTACHMENT_TYPES, type AttachmentKind } from "./kinds"
 
@@ -8,13 +9,13 @@ import { ATTACHMENT_TYPES, type AttachmentKind } from "./kinds"
  */
 
 /** API engines (AI SDK) by id, with whether their provider reads PDFs as raw files. */
-const API_ENGINES: Readonly<Record<string, { rawPdfs: boolean }>> = {
+const API_ENGINES = {
   "workers-ai": { rawPdfs: false },
   anthropic: { rawPdfs: true },
   openai: { rawPdfs: true },
   google: { rawPdfs: true },
   openrouter: { rawPdfs: false },
-}
+} as const satisfies Readonly<Record<string, { rawPdfs: boolean }>>
 
 /** CLI engines: files are written into the bot's folder (sandbox or local runner). */
 const CLI_ENGINES = new Set(["codex", "claude-code"])
@@ -48,7 +49,7 @@ export function attachmentCaps(
   model: string,
   facts: ModelFacts | null = null,
 ): AttachmentCaps {
-  const rawPdfs = API_ENGINES[engineId]?.rawPdfs ?? false
+  const rawPdfs = isOwnKeyOf(API_ENGINES, engineId) && API_ENGINES[engineId].rawPdfs
 
   return {
     images: seesImages(engineId, model, facts),
@@ -79,8 +80,7 @@ export interface AttachmentSupport {
 /** Allowed MIME types of the given kinds, joined for `accept`. */
 function acceptFor(kinds: ReadonlySet<AttachmentKind>): string {
   return Object.entries(ATTACHMENT_TYPES)
-    .filter(([, kind]) => kinds.has(kind))
-    .map(([mime]) => mime)
+    .flatMap(([mime, kind]) => (kinds.has(kind) ? [mime] : []))
     .join(",")
 }
 
@@ -119,7 +119,7 @@ export function attachmentSupport(
     }
   }
 
-  if (!API_ENGINES[engineId]) return NOTHING
+  if (!isOwnKeyOf(API_ENGINES, engineId)) return NOTHING
 
   const { images } = attachmentCaps(engineId, model, facts)
   const kinds = new Set<AttachmentKind>(["pdf", "text", "spreadsheet", "audio"])

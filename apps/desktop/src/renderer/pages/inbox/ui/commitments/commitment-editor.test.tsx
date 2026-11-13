@@ -69,6 +69,7 @@ test("an update sends the pinned revision with only the new note", async () => {
     note: input.note,
     revision: OPEN.revision + 1,
   }))
+
   const view = await setup(onChange)
 
   fireEvent.change(view.dialog().getByLabelText("Note"), { target: { value: "Bank confirmed" } })

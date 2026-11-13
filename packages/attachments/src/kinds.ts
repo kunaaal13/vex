@@ -1,3 +1,5 @@
+import { isOwnKeyOf } from "@kriyabot/shared/guards"
+
 /**
  * Which files Kriyabot accepts and how each is handled. Pure and browser-safe: the upload route,
  * the engines and the composer all read the same allow-list.
@@ -7,7 +9,7 @@
 export type AttachmentKind = "image" | "pdf" | "text" | "spreadsheet" | "audio" | "video"
 
 /** The allow-list: every MIME type an upload may have, and its kind. Nothing else is stored. */
-export const ATTACHMENT_TYPES: Readonly<Record<string, AttachmentKind>> = {
+export const ATTACHMENT_TYPES = {
   "image/png": "image",
   "image/jpeg": "image",
   "image/gif": "image",
@@ -30,10 +32,10 @@ export const ATTACHMENT_TYPES: Readonly<Record<string, AttachmentKind>> = {
   "video/mp4": "video",
   "video/webm": "video",
   "video/quicktime": "video",
-}
+} as const satisfies Readonly<Record<string, AttachmentKind>>
 
 /** File extensions → allowed type, for browsers that send no type or a vague one. */
-const BY_EXTENSION: Readonly<Record<string, string>> = {
+const BY_EXTENSION = {
   png: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -59,10 +61,10 @@ const BY_EXTENSION: Readonly<Record<string, string>> = {
   mp4: "video/mp4",
   webm: "video/webm",
   mov: "video/quicktime",
-}
+} as const satisfies Readonly<Record<string, string>>
 
 /** Spellings browsers use for types the allow-list names differently. */
-const ALIASES: Readonly<Record<string, string>> = {
+const ALIASES = {
   "image/jpg": "image/jpeg",
   "text/x-markdown": "text/markdown",
   "audio/x-wav": "audio/wav",
@@ -70,7 +72,7 @@ const ALIASES: Readonly<Record<string, string>> = {
   "audio/mp3": "audio/mpeg",
   "audio/x-m4a": "audio/mp4",
   "audio/x-flac": "audio/flac",
-}
+} as const satisfies Readonly<Record<string, string>>
 
 /** Types the browser may be given loosely: the extension decides instead. */
 const VAGUE = new Set(["", "application/octet-stream", "binary/octet-stream"])
@@ -103,28 +105,29 @@ function extensionOf(name: string): string {
  */
 export function allowedMime(type: string, name: string): string | null {
   const bare = type.split(";")[0]?.trim().toLowerCase() ?? ""
-  const named = ALIASES[bare] ?? bare
-  const byExtension = BY_EXTENSION[extensionOf(name)] ?? null
+  const named = isOwnKeyOf(ALIASES, bare) ? ALIASES[bare] : bare
+  const extension = extensionOf(name)
+  const byExtension = isOwnKeyOf(BY_EXTENSION, extension) ? BY_EXTENSION[extension] : null
 
   if (byExtension === "text/csv" && named === "application/vnd.ms-excel") return byExtension
 
   if (VAGUE.has(named)) return byExtension
 
-  return ATTACHMENT_TYPES[named] ? named : null
+  return isOwnKeyOf(ATTACHMENT_TYPES, named) ? named : null
 }
 
 /** The kind of an allowed MIME type; null for anything outside the allow-list. */
 export function attachmentKind(mime: string): AttachmentKind | null {
-  return ATTACHMENT_TYPES[mime] ?? null
+  return isOwnKeyOf(ATTACHMENT_TYPES, mime) ? ATTACHMENT_TYPES[mime] : null
 }
 
 /** Leading bytes that each binary type must start with. Text and other types are not sniffed. */
-const MAGIC: Readonly<Record<string, readonly (readonly number[])[]>> = {
+const MAGIC = {
   "image/png": [[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]],
   "image/jpeg": [[0xff, 0xd8, 0xff]],
   "image/gif": [[0x47, 0x49, 0x46, 0x38]],
   "application/pdf": [[0x25, 0x50, 0x44, 0x46, 0x2d]],
-}
+} as const satisfies Readonly<Record<string, readonly (readonly number[])[]>>
 
 const startsWith = (bytes: Uint8Array, prefix: readonly number[]) =>
   prefix.every((byte, index) => bytes[index] === byte)
@@ -142,9 +145,7 @@ const isWebp = (bytes: Uint8Array) =>
 export function contentMatches(mime: string, head: Uint8Array): boolean {
   if (mime === "image/webp") return isWebp(head)
 
-  const signatures = MAGIC[mime]
-
-  if (signatures) return signatures.some((signature) => startsWith(head, signature))
+  if (isOwnKeyOf(MAGIC, mime)) return MAGIC[mime].some((signature) => startsWith(head, signature))
 
   if (attachmentKind(mime) === "text") return !head.subarray(0, 8192).includes(0)
 

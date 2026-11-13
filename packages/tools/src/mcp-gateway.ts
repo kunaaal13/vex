@@ -1,3 +1,4 @@
+import { type JsonValue, toJsonValue } from "@kriyabot/protocol/json"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { hasKey, isNumber, isObject, isString } from "@kriyabot/shared/guards"
 
@@ -11,7 +12,7 @@ export interface GatewayTurn {
   /** `requestId` is the JSON-RPC id of the `tools/call`, the same on a resent request. */
   callTool: (
     name: string,
-    args: unknown,
+    args: JsonValue,
     requestId: JsonRpcId,
   ) => Promise<{ ok: boolean; output: string }>
 }
@@ -26,7 +27,7 @@ export async function gatewayCallId(
   turnId: number,
   requestId: JsonRpcId,
   name: string,
-  args: unknown,
+  args: JsonValue,
 ): Promise<string> {
   const text = JSON.stringify([turnId, requestId, callFingerprint(name, args)])
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
@@ -37,9 +38,36 @@ export async function gatewayCallId(
 
 const SERVER_INFO = { name: "kriyabot", version: "1.0.0" }
 
-const result = (id: JsonRpcId, value: unknown) => ({ jsonrpc: "2.0", id, result: value })
+/** What the gateway answers each method it handles with. */
+type GatewayResult =
+  | {
+      protocolVersion: string
+      capabilities: { tools: { listChanged: boolean } }
+      serverInfo: typeof SERVER_INFO
+    }
+  | Record<string, never>
+  | { tools: Pick<ToolDef, "name" | "description" | "inputSchema">[] }
+  | { content: { type: "text"; text: string }[]; isError: boolean }
 
-const failure = (id: JsonRpcId, code: number, message: string) => ({
+/** A JSON-RPC 2.0 answer from the gateway: a method's result or an error. */
+export type GatewayResponse =
+  | { jsonrpc: "2.0"; id: JsonRpcId; result: GatewayResult }
+  | { jsonrpc: "2.0"; id: JsonRpcId; error: { code: number; message: string } }
+
+/** A JSON-RPC 2.0 notification the gateway streams while a call waits. */
+export interface GatewayProgress {
+  jsonrpc: "2.0"
+  method: "notifications/progress"
+  params: { progressToken: string | number; progress: number; message: string }
+}
+
+const result = (id: JsonRpcId, value: GatewayResult): GatewayResponse => ({
+  jsonrpc: "2.0",
+  id,
+  result: value,
+})
+
+const failure = (id: JsonRpcId, code: number, message: string): GatewayResponse => ({
   jsonrpc: "2.0",
   id,
   error: { code, message },
@@ -53,7 +81,7 @@ const failure = (id: JsonRpcId, code: number, message: string) => ({
 export async function handleGatewayMessage(
   message: unknown,
   turn: GatewayTurn,
-): Promise<object | null> {
+): Promise<GatewayResponse | null> {
   if (!isObject(message) || message.jsonrpc !== "2.0" || !isString(message.method)) {
     return failure(null, -32_600, "Invalid request")
   }
@@ -91,7 +119,7 @@ export async function handleGatewayMessage(
     case "tools/call": {
       if (!isString(params.name)) return failure(id, -32_602, "tools/call needs a name")
 
-      const outcome = await turn.callTool(params.name, params.arguments ?? {}, id)
+      const outcome = await turn.callTool(params.name, toJsonValue(params.arguments ?? {}), id)
 
       return result(id, { content: [{ type: "text", text: outcome.output }], isError: !outcome.ok })
     }
@@ -116,6 +144,7 @@ export function keepaliveFor(
 
   const id =
     hasKey(message, "id") && (isString(message.id) || isNumber(message.id)) ? message.id : null
+
   const params = isObject(message.params) ? message.params : {}
   // MCP names the field `_meta`.
   const meta = isObject(params["_meta"]) ? params["_meta"] : {}
@@ -125,13 +154,13 @@ export function keepaliveFor(
 }
 
 /** The error a streamed call ends with when the BotAgent could not answer it. */
-export function streamFailure(id: JsonRpcId): object {
+export function streamFailure(id: JsonRpcId): GatewayResponse {
   return failure(id, -32_000, "The call failed. Try it again.")
 }
 
 /** One Server-Sent Event carrying a JSON-RPC message, as Streamable HTTP sends it. */
-export function sseMessage(message: object | string): string {
-  const data = typeof message === "string" ? message : JSON.stringify(message)
+export function sseMessage(message: GatewayResponse | GatewayProgress | string): string {
+  const data = isString(message) ? message : JSON.stringify(message)
 
   return `event: message\ndata: ${data}\n\n`
 }

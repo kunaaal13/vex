@@ -55,9 +55,13 @@ let appliedVariables: string[] = []
 /** Puts a variant's colour tokens on <html>; Kriyabot's own look leaves the stylesheet's. */
 function applyColors(colors: ThemeColors, variant: ThemeVariant): void {
   const style = document.documentElement.style
-  const variables = themeVariables(colors[variant], variant) ?? {}
+  const variables = themeVariables(colors[variant], variant)
 
   for (const name of appliedVariables) style.removeProperty(name)
+
+  appliedVariables = []
+
+  if (!variables) return
 
   for (const [name, value] of Object.entries(variables)) style.setProperty(name, value)
 

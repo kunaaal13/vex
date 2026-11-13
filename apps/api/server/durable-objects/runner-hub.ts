@@ -158,7 +158,7 @@ export class RunnerHub extends DurableObject<Env> {
   // ── Pairing ───────────────────────────────────────────────────────────
 
   /** A one-time code (10 minutes) for `kriyabot-runner pair`. */
-  createPairCode(): { code: string; expiresAt: number } {
+  createPairCode() {
     const code = pairCode()
     const expiresAt = Date.now() + PAIR_TTL_MS
 

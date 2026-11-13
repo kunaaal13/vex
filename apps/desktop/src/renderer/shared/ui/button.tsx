@@ -49,7 +49,7 @@ const buttonVariants = cva(
         "icon-lg": "size-10 sm:size-9",
         "icon-xl": "size-11 sm:size-10 [&_svg:not([class*='size-'])]:size-4.5",
       },
-      shape: {
+      corners: {
         default: "",
         /** Fully rounded pill; works with every variant and size. */
         capsule: "rounded-full font-normal",
@@ -58,7 +58,7 @@ const buttonVariants = cva(
     defaultVariants: {
       variant: "default",
       size: "default",
-      shape: "default",
+      corners: "default",
     },
   },
 )
@@ -68,7 +68,7 @@ function Button({
   className,
   variant = "default",
   size = "default",
-  shape = "default",
+  corners = "default",
   render,
   ...props
 }: useRender.ComponentProps<"button"> & VariantProps<typeof buttonVariants>) {
@@ -80,7 +80,7 @@ function Button({
     "data-variant": variant,
     "data-size": size,
     type,
-    className: cn(buttonVariants({ variant, size, shape }), className),
+    className: cn(buttonVariants({ variant, size, corners }), className),
   }
 
   return useRender({

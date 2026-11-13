@@ -20,30 +20,30 @@ import { RoomAvatar } from "@/shared/ui/room-avatar"
 import { TagPill } from "@/shared/ui/tag"
 
 /** What a Karta card asks, in place of "Wants to use bot create". */
-const TITLES: Record<string, string> = {
-  bot_create: "Create a bot",
-  bot_update: "Change a bot",
-  routine_save: "Save a routine",
-  routine_control: "Change a routine",
-  skill_create: "Save a skill",
-  template_install: "Add a bot from the gallery",
-  service_connect: "Connect a service",
-  room_create: "Create a room",
-  room_update: "Change a room",
-  bot_delete: "Delete a bot",
-  bots_delete: "Delete bots",
-  chats_archive: "Archive chats",
-  routine_delete: "Delete a routine",
-  room_delete: "Delete a room",
-  service_disconnect: "Disconnect a service",
-  invite_create: "Create an invite link",
-  cap_set: "Set a monthly limit",
-  person_turn_off: "Turn someone off or on",
-}
+const TITLES = new Map([
+  ["bot_create", "Create a bot"],
+  ["bot_update", "Change a bot"],
+  ["routine_save", "Save a routine"],
+  ["routine_control", "Change a routine"],
+  ["skill_create", "Save a skill"],
+  ["template_install", "Add a bot from the gallery"],
+  ["service_connect", "Connect a service"],
+  ["room_create", "Create a room"],
+  ["room_update", "Change a room"],
+  ["bot_delete", "Delete a bot"],
+  ["bots_delete", "Delete bots"],
+  ["chats_archive", "Archive chats"],
+  ["routine_delete", "Delete a routine"],
+  ["room_delete", "Delete a room"],
+  ["service_disconnect", "Disconnect a service"],
+  ["invite_create", "Create an invite link"],
+  ["cap_set", "Set a monthly limit"],
+  ["person_turn_off", "Turn someone off or on"],
+])
 
 /** The card's title for a Karta tool; null for any other tool. */
 export function kartaCardTitle(action: string): string | null {
-  return TITLES[action] ?? null
+  return TITLES.get(action) ?? null
 }
 
 /** Plain-text model label for plan summaries and before/after values. */
@@ -81,6 +81,7 @@ export function KartaBotPlan({ input, settled }: { input: unknown; settled: bool
   // Once created, show the bot as it is; before, the face the hub will pick.
   const created = settled ? bots.find((bot) => bot.name === plan.name) : undefined
   const avatar = created?.avatar ?? pickAvatar(bots.map((bot) => bot.avatar))
+
   const engine = created
     ? { engineId: created.engineId, model: created.model }
     : planEngine(
@@ -281,6 +282,7 @@ function BotChangePreview({ input }: { input: unknown }) {
   if (!bot) return null
 
   const servers = state.mcpServers ?? []
+
   const changed =
     (patch.name !== undefined && patch.name !== bot.name) ||
     (patch.engine !== undefined && patch.engine !== bot.engineId) ||
@@ -423,12 +425,14 @@ function RoomPreview({ action, input }: { action: string; input: unknown }) {
   const state = { bots: bots.data, rooms: rooms.data }
   const created = action === "room_create" ? KartaInputs.room_create.safeParse(input) : null
   const updated = action === "room_update" ? KartaInputs.room_update.safeParse(input) : null
+
   const room = updated?.success
     ? state.rooms?.find((r) => r.name.toLowerCase() === updated.data.room.toLowerCase())
     : undefined
 
   const before = (room?.botIds ?? []).flatMap((id) => state.bots?.find((b) => b.id === id) ?? [])
   const name = created?.success ? created.data.name : (updated?.data?.name ?? room?.name ?? "")
+
   const after = created?.success
     ? created.data.bots
     : (updated?.data?.bots ?? before.map((bot) => bot.name))
@@ -436,6 +440,7 @@ function RoomPreview({ action, input }: { action: string; input: unknown }) {
   const removed = before.filter(
     (bot) => !after.some((n) => n.toLowerCase() === bot.name.toLowerCase()),
   )
+
   const faces = after.flatMap(
     (n) => state.bots?.find((b) => b.name.toLowerCase() === n.toLowerCase())?.avatar ?? [],
   )

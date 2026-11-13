@@ -102,6 +102,12 @@ export function deliveryTiming(
 /** What enqueueing records about a notice. */
 export type EnqueueDecision = "app-open" | "no-subscriptions" | "quiet" | "deferred" | "queued"
 
+/** The outcome of enqueueing: the decision, and whether delivery rows are written at all. */
+export interface EnqueueOutcome {
+  decision: EnqueueDecision
+  deliver: boolean
+}
+
 /** What enqueueing records: the decision, and whether delivery rows are written at all. */
 export function enqueueDecision(
   watching: boolean,
@@ -109,7 +115,7 @@ export function enqueueDecision(
   endpoints: number,
   timing: DeliveryTiming,
   now: number,
-): { decision: EnqueueDecision; deliver: boolean } {
+): EnqueueOutcome {
   // The Settings test is sent even while the app is open: that is the point of it.
   if (watching && kind !== "test") return { decision: "app-open", deliver: false }
 
@@ -168,6 +174,12 @@ export interface PlannedDrain {
   recurring: boolean
 }
 
+/** The drain reconciliation: scheduler ids to cancel, and when to schedule a new drain (`null`: none). */
+export interface DrainPlan {
+  cancel: string[]
+  at: number | null
+}
+
 /**
  * Reconciles planned drains with the one wanted: keep one future drain no later than `wanted`,
  * cancel every other future or recurring one. A past one-shot is the drain running now; it is left
@@ -177,8 +189,8 @@ export function drainPlan(
   planned: readonly PlannedDrain[],
   wanted: number | null,
   now: number,
-): { cancel: string[]; at: number | null } {
-  const recurring = planned.filter((drain) => drain.recurring).map((drain) => drain.id)
+): DrainPlan {
+  const recurring = planned.flatMap((drain) => (drain.recurring ? [drain.id] : []))
 
   const future = planned
     .filter((drain) => !drain.recurring && drain.at > now)
@@ -186,10 +198,7 @@ export function drainPlan(
 
   const keep = wanted === null ? undefined : future.find((drain) => drain.at <= wanted)
 
-  const cancel = [
-    ...recurring,
-    ...future.filter((drain) => drain !== keep).map((drain) => drain.id),
-  ]
+  const cancel = [...recurring, ...future.flatMap((drain) => (drain === keep ? [] : [drain.id]))]
 
   if (wanted === null || keep) return { cancel, at: null }
 

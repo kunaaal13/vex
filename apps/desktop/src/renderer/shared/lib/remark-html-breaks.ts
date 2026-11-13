@@ -1,24 +1,21 @@
-// Turns literal `<br>` tags in model output into line breaks, walking the mdast tree through
-// shared guards instead of @types/mdast.
+// Turns literal `<br>` tags in model output into line breaks, walking the mdast tree with the types
+// in ./markdown-tree instead of @types/mdast.
 
-import { hasKey, isArray, isObject, isString } from "@kriyabot/shared/guards"
+import { flatMapChildren, type MdastNode, type MdastRoot } from "./markdown-tree"
 
 const BREAK_TAG = /^<br\s*\/?>$/i
 const BLOCK_CONTAINERS = new Set(["root", "blockquote", "listItem"])
 
-function visit(node: Record<string, unknown>): void {
-  if (!isArray(node.children)) return
+function visit(node: MdastNode): void {
+  if (!("children" in node)) return
 
-  const inBlock = isString(node.type) && BLOCK_CONTAINERS.has(node.type)
+  const inBlock = BLOCK_CONTAINERS.has(node.type)
 
-  node.children = node.children.flatMap((child) => {
-    if (!isObject(child)) return [child]
-
-    const isBreak =
-      child.type === "html" && isString(child.value) && BREAK_TAG.test(child.value.trim())
+  flatMapChildren<MdastNode>(node, (child) => {
+    const isBreak = child.type === "html" && BREAK_TAG.test(child.value.trim())
 
     if (!isBreak) {
-      if (hasKey(child, "children")) visit(child)
+      visit(child)
 
       return [child]
     }
@@ -31,7 +28,5 @@ function visit(node: Record<string, unknown>): void {
 
 /** Remark plugin: models write `<br>`, and raw HTML is not rendered, so make it a line break. */
 export function remarkHtmlBreaks() {
-  return (tree: unknown) => {
-    if (isObject(tree)) visit(tree)
-  }
+  return (tree: MdastRoot) => visit(tree)
 }

@@ -21,6 +21,7 @@ describe("user errors", () => {
   test("unknown failures keep one clean line: no stack, paths or long ids", () => {
     const raw =
       "Error: boom at /Users/someone/project/src/file.ts deadbeefdeadbeefdeadbeef\n    at run (/x/y.ts:1:2)"
+
     const failure = classifyUserError(raw, openai)
 
     expect(failure.kind).toBe("unknown")

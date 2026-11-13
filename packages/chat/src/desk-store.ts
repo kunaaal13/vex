@@ -6,6 +6,7 @@ import {
   DeskSource,
   DeskStatus,
 } from "@kriyabot/protocol/desk"
+import { isNumber } from "@kriyabot/shared/guards"
 import { z } from "zod"
 
 import {
@@ -19,16 +20,17 @@ import {
 const Sources = z.array(DeskSource)
 const Actions = z.array(DeskAction)
 
-function parseJson(text: string): unknown {
+/** A JSON text column read with `schema`; text that is not JSON reads as null. */
+function parseJsonColumn<T>(schema: z.ZodType<T>, text: string) {
   try {
-    return JSON.parse(text)
+    return schema.safeParse(JSON.parse(text))
   } catch {
-    return null
+    return schema.safeParse(null)
   }
 }
 
 /** A row as a card, or null (logged by id) when it no longer parses. */
-function toCard(raw: unknown): DeskCard | null {
+function toCard(raw: Record<string, SqlStorageValue>): DeskCard | null {
   const row = DeskCardRow.safeParse(raw)
 
   if (!row.success) {
@@ -37,8 +39,8 @@ function toCard(raw: unknown): DeskCard | null {
     return null
   }
 
-  const sources = Sources.safeParse(parseJson(row.data.sources))
-  const actions = Actions.safeParse(parseJson(row.data.actions))
+  const sources = parseJsonColumn(Sources, row.data.sources)
+  const actions = parseJsonColumn(Actions, row.data.actions)
   const status = DeskStatus.safeParse(row.data.status)
 
   if (!sources.success || !actions.success || !status.success) {
@@ -65,7 +67,7 @@ function toCard(raw: unknown): DeskCard | null {
   }
 }
 
-function readCards(rows: readonly unknown[]): DeskCard[] {
+function readCards(rows: readonly Record<string, SqlStorageValue>[]): DeskCard[] {
   return rows.flatMap((row) => {
     const card = toCard(row)
 
@@ -221,5 +223,5 @@ export function nextSnoozeEnd(storage: DurableObjectStorage, now: number): numbe
 
   const at = row?.at
 
-  return typeof at === "number" ? at : null
+  return isNumber(at) ? at : null
 }

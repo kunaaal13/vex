@@ -1,4 +1,14 @@
-import { ClientApp, type McpServer, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk"
+import {
+  ClientApp,
+  type LoadSessionRequest,
+  type LoadSessionResponse,
+  type McpServer,
+  type NewSessionRequest,
+  type NewSessionResponse,
+  ndJsonStream,
+  PROTOCOL_VERSION,
+  type ResumeSessionResponse,
+} from "@agentclientprotocol/sdk"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { z } from "zod"
@@ -175,12 +185,12 @@ export async function runAcpTurn(
     // a resumed session); others get it prepended to the first prompt of a new session.
     const promptSlot = SystemPromptSlot.safeParse(init.agentCapabilities).success
 
-    const systemPrompt = promptSlot
-      ? { mode: "append" as const, content: [{ type: "text" as const, text: turn.persona }] }
+    const systemPrompt: SessionSystemPrompt | undefined = promptSlot
+      ? { mode: "append", content: [{ type: "text", text: turn.persona }] }
       : undefined
 
     let sessionId: string | null = null
-    let opened: unknown = null
+    let opened: LoadSessionResponse | ResumeSessionResponse | NewSessionResponse | null = null
 
     // Reopen the chat's session: `load` when offered (it takes the persona again), else
     // `resume`. Only a session the CLI no longer has falls back to a new one with the transcript;
@@ -192,13 +202,16 @@ export async function runAcpTurn(
       replaying = true
 
       try {
+        const load: WithSystemPrompt<LoadSessionRequest> = {
+          sessionId: turn.resumeCursor,
+          cwd: turn.cwd,
+          mcpServers: turn.mcpServers,
+        }
+
+        if (systemPrompt) load.systemPrompt = systemPrompt
+
         const reopening = canLoad
-          ? context.request("session/load", {
-              sessionId: turn.resumeCursor,
-              cwd: turn.cwd,
-              mcpServers: turn.mcpServers,
-              ...(systemPrompt ? { systemPrompt } : {}),
-            })
+          ? context.request("session/load", load)
           : context.request("session/resume", {
               sessionId: turn.resumeCursor,
               cwd: turn.cwd,
@@ -223,11 +236,14 @@ export async function runAcpTurn(
     const resumed = sessionId !== null
 
     if (sessionId === null) {
-      const created = await context.request("session/new", {
+      const create: WithSystemPrompt<NewSessionRequest> = {
         cwd: turn.cwd,
         mcpServers: turn.mcpServers,
-        ...(systemPrompt ? { systemPrompt } : {}),
-      })
+      }
+
+      if (systemPrompt) create.systemPrompt = systemPrompt
+
+      const created = await context.request("session/new", create)
 
       opened = created
       sessionId = created.sessionId
@@ -343,6 +359,15 @@ function steerOutcome(answer: unknown): SteerOutcome {
   return "failed"
 }
 
+/** The persona an agent with a system-prompt slot appends to its own prompt. */
+interface SessionSystemPrompt {
+  mode: "append"
+  content: { type: "text"; text: string }[]
+}
+
+/** A session-opening request with the system-prompt slot newer agents take (not in the SDK's types). */
+type WithSystemPrompt<Request> = Request & { systemPrompt?: SessionSystemPrompt }
+
 /** `agentCapabilities.sessionCapabilities.systemPrompt` (newer than the SDK's types). */
 const SystemPromptSlot = z.object({
   sessionCapabilities: z.object({ systemPrompt: z.object({}).loose() }),
@@ -365,6 +390,7 @@ const SessionModels = z.object({
 const ConfigValue = z.object({ value: z.string(), name: z.string() })
 
 type ConfigValueType = z.infer<typeof ConfigValue>
+
 const ConfigOptions = z.object({
   configOptions: z.array(
     z.object({
@@ -380,13 +406,16 @@ const ConfigOptions = z.object({
 /** `opus[high]` → model `opus`, level `high` (the picker's id for a model at an effort level). */
 const LEVELED = /^(.+)\[([^\]]+)\]$/
 
+/** The variables {@link turnLaunchEnv} sets: Codex's starting config, as JSON, when it needs one. */
+export type TurnLaunchEnv = { CODEX_CONFIG?: string }
+
 /**
  * Extra environment for the adapter process of one turn. Codex reopens a resumed thread with its
  * configured model before Kriya can switch it, and warns in the reply when that differs from the
  * model the thread was recorded with; `CODEX_CONFIG` (JSON, read by codex-acp) starts it on the
  * bot's model and effort instead. Empty for other engines and for the CLI's own default.
  */
-export function turnLaunchEnv(engineId: string, model: string): Record<string, string> {
+export function turnLaunchEnv(engineId: string, model: string): TurnLaunchEnv {
   if (engineId !== "codex" || model === "default") return {}
 
   const leveled = LEVELED.exec(model)

@@ -199,11 +199,11 @@ class TagOption extends MenuOption {
 }
 
 /** What each trigger lists: `@` everything, `/` skills, `#` MCP servers. */
-const TRIGGER_KINDS: Record<string, readonly Tag["kind"][]> = {
-  "@": ["bot", "skill", "server"],
-  "/": ["skill"],
-  "#": ["server"],
-}
+const TRIGGER_KINDS = new Map<string, readonly Tag["kind"][]>([
+  ["@", ["bot", "skill", "server"]],
+  ["/", ["skill"]],
+  ["#", ["server"]],
+])
 
 const GROUP_TITLE: Record<Tag["kind"], string> = {
   bot: "Bots",
@@ -225,7 +225,7 @@ function TagMenuPlugin({ tags }: { tags: readonly Tag[] }) {
 
   const options = useMemo(() => {
     const needle = (query ?? "").toLowerCase()
-    const kinds = TRIGGER_KINDS[trigger] ?? []
+    const kinds = TRIGGER_KINDS.get(trigger) ?? []
 
     // Grouped in kind order, so each group's rows sit together under one heading.
     return kinds.flatMap((kind) =>

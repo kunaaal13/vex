@@ -76,8 +76,14 @@ function paxRecords(bytes: Uint8Array): Map<string, string> {
   return records
 }
 
+/** What `parseTar` reads from a tar: its regular files and the commit `git archive` wrote into it. */
+export interface TarContents {
+  files: ArchiveFile[]
+  commit: string
+}
+
 /** The regular files in an (uncompressed) tar, and the commit `git archive` wrote into it. */
-export function parseTar(tar: Uint8Array): { files: ArchiveFile[]; commit: string } {
+export function parseTar(tar: Uint8Array): TarContents {
   const files: ArchiveFile[] = []
   let commit = ""
   let longName: string | null = null
@@ -206,12 +212,14 @@ export async function findSkills(files: readonly ArchiveFile[]): Promise<FoundSk
     if (raw === null) continue
 
     const dir = entry.path.slice(0, -SKILL_FILE.length)
+
     const others = usable.filter(
       (file) =>
         file !== entry &&
         file.path.startsWith(dir) &&
         (dir !== "" || ROOT_RESOURCE.test(file.path)),
     )
+
     const skill = await toFoundSkill(raw, dir, others)
 
     if (skill && !found.has(skill.name)) found.set(skill.name, skill)

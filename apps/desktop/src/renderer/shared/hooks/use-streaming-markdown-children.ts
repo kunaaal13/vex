@@ -75,7 +75,7 @@ function addKeyCounts(children: readonly ReactNode[], counts: Map<string, number
   }
 }
 
-function shallowEqualObjects(previous: object, next: object): boolean {
+function shallowEqualObjects<Options extends object>(previous: Options, next: Options): boolean {
   const previousEntries = Object.entries(previous)
 
   if (previousEntries.length !== Object.keys(next).length) return false

@@ -164,8 +164,14 @@ class SqliteStorage implements DurableObjectStorage {
   }
 }
 
+/** A test's storage, and how to close the database behind it. */
+export interface SqliteTestStorage {
+  storage: DurableObjectStorage
+  close: () => void
+}
+
 /** Real in-memory SQLite behind the Durable Object storage type, for store tests. */
-export function sqliteStorage(): { storage: DurableObjectStorage; close: () => void } {
+export function sqliteStorage(): SqliteTestStorage {
   const db = new Database(":memory:")
 
   db.exec("PRAGMA foreign_keys = ON")

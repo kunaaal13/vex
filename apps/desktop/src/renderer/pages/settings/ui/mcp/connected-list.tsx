@@ -18,26 +18,26 @@ import { Empty, EmptyDescription, EmptyIcon, EmptyTitle } from "@/shared/ui/empt
 import { ExpandableText } from "@/shared/ui/expandable-text"
 import type { StatusTone } from "@/shared/ui/status-chip"
 
-const STATE_TEXT: Record<string, string> = {
-  ready: "Connected",
-  authenticating: "Needs sign-in",
-  connecting: "Connecting",
-  discovering: "Connecting",
-  failed: "Failed",
-}
+const STATE_TEXT = new Map([
+  ["ready", "Connected"],
+  ["authenticating", "Needs sign-in"],
+  ["connecting", "Connecting"],
+  ["discovering", "Connecting"],
+  ["failed", "Failed"],
+])
 
 /** How a server's state colours its status dot. */
-const STATE_TONE: Record<string, StatusTone> = {
-  ready: "success",
-  authenticating: "warning",
-  connecting: "running",
-  discovering: "running",
-  failed: "failure",
-}
+const STATE_TONE = new Map<string, StatusTone>([
+  ["ready", "success"],
+  ["authenticating", "warning"],
+  ["connecting", "running"],
+  ["discovering", "running"],
+  ["failed", "failure"],
+])
 
 /** A ready server's status, with its tool count. */
 function stateLabel(server: McpServerSummary): string {
-  const label = STATE_TEXT[server.state] ?? server.state
+  const label = STATE_TEXT.get(server.state) ?? server.state
 
   if (server.state !== "ready") return label
 
@@ -53,6 +53,7 @@ export function ConnectedList({
   onRemove: (serverId: string) => Promise<void>
 }) {
   const alert = useAlert()
+
   const disconnectRequest = useActionMutation({
     mutationFn: onRemove,
     loadingMessage: "Disconnecting server…",
@@ -94,7 +95,7 @@ export function ConnectedList({
         <CatalogGrid className="items-start gap-3">
           {servers.map((server) => {
             const known = FEATURED_MCP_SERVERS.find((entry) => entry.url === server.url)
-            const tone = STATE_TONE[server.state] ?? "neutral"
+            const tone = STATE_TONE.get(server.state) ?? "neutral"
 
             return (
               <CatalogCard
@@ -178,12 +179,13 @@ export function ConnectedList({
 }
 
 /** A status tone as its dot colour. */
-const STATE_DOT: Record<string, string> = {
+const STATE_DOT: Record<StatusTone, string> = {
   success: "bg-success",
   warning: "bg-warning",
   running: "bg-info",
   failure: "bg-destructive",
   neutral: "bg-muted-foreground",
+  info: "bg-info",
 }
 
 function hostOf(url: string): string {

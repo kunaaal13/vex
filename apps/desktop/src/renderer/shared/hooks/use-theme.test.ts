@@ -4,18 +4,33 @@ import { act, cleanup, renderHook } from "@testing-library/react"
 
 import { useTheme } from "./use-theme"
 
+/** A media query list that always reports dark. */
+class DarkMediaQuery extends EventTarget implements MediaQueryList {
+  readonly matches = true
+  onchange: MediaQueryList["onchange"] = null
+
+  constructor(readonly media: string) {
+    super()
+  }
+
+  addListener() {}
+
+  removeListener() {}
+}
+
 /** A media query that reports dark and lets the test fire its change event. */
 function darkOs() {
-  const listeners = new Set<() => void>()
+  const lists: DarkMediaQuery[] = []
 
-  window.matchMedia = ((query: string) => ({
-    matches: true,
-    media: query,
-    addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
-    removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
-  })) as unknown as typeof window.matchMedia
+  window.matchMedia = (query: string) => {
+    const list = new DarkMediaQuery(query)
 
-  return { change: () => listeners.forEach((listener) => listener()) }
+    lists.push(list)
+
+    return list
+  }
+
+  return { change: () => lists.forEach((list) => list.dispatchEvent(new Event("change"))) }
 }
 
 afterEach(() => {

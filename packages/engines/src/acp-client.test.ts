@@ -73,6 +73,20 @@ test("a CLI that refuses its permission mode never gets the prompt", async () =>
   expect(methods).not.toContain("session/prompt")
 })
 
+/** What the fake agent answers `initialize` with. */
+interface FakeInitialize {
+  protocolVersion: number
+  agentCapabilities: Record<string, never>
+  _meta?: { steering: { supported: boolean } }
+}
+
+/** A JSON-RPC response the fake agent writes back. */
+interface FakeResponse {
+  jsonrpc: "2.0"
+  id: number | null
+  result: { stopReason: string } | { outcome: string } | { sessionId: string } | FakeInitialize
+}
+
 /**
  * A fake ACP agent that keeps the prompt running until it is steered, then ends it. `steerable`
  * sets whether `initialize` advertises the steering extension.
@@ -83,7 +97,8 @@ function steerableAgent(steerable: boolean, steered: unknown[]) {
   let output: ReadableStreamDefaultController<Uint8Array> | null = null
   let promptId: number | null = null
 
-  const send = (message: object) => output?.enqueue(encoder.encode(`${JSON.stringify(message)}\n`))
+  const send = (message: FakeResponse) =>
+    output?.enqueue(encoder.encode(`${JSON.stringify(message)}\n`))
 
   const stdout = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -115,16 +130,16 @@ function steerableAgent(steerable: boolean, steered: unknown[]) {
           continue
         }
 
-        const result =
-          request.method === "session/new"
-            ? { sessionId: "s1" }
-            : {
-                protocolVersion: 1,
-                agentCapabilities: {},
-                ...(steerable ? { _meta: { steering: { supported: true } } } : {}),
-              }
+        if (request.method === "session/new") {
+          send({ jsonrpc: "2.0", id: request.id, result: { sessionId: "s1" } })
+          continue
+        }
 
-        send({ jsonrpc: "2.0", id: request.id, result })
+        const initialized: FakeInitialize = { protocolVersion: 1, agentCapabilities: {} }
+
+        if (steerable) initialized["_meta"] = { steering: { supported: true } }
+
+        send({ jsonrpc: "2.0", id: request.id, result: initialized })
       }
     },
   })

@@ -96,6 +96,7 @@ async function gunzip(body: ReadableStream<Uint8Array>): Promise<Uint8Array> {
  */
 async function fetchGithub(ref: GithubSkillRef, version: string | null): Promise<SkillBundle> {
   const at = version ?? ref.ref ?? "HEAD"
+
   const response = await fetch(
     `https://codeload.github.com/${ref.owner}/${ref.repo}/tar.gz/${encodeURIComponent(at)}`,
   )
@@ -226,6 +227,7 @@ async function fetchSite(ref: SiteSkillRef): Promise<SkillBundle> {
   const found = await Promise.all(
     entries.slice(0, MAX_SITE_SKILLS).map(async (entry) => fetchSiteSkill(entry, index.indexUrl)),
   )
+
   const skills = found.filter((skill) => skill !== null)
 
   if (skills.length === 0) throw new SkillSourceError("None of the skills there could be read.")

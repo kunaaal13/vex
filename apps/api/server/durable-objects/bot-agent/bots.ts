@@ -100,10 +100,7 @@ export function chatFiles(host: BotHost, threadId: number): AttachmentRef[] {
 }
 
 /** Files (`file_create`) and views (`render_html`) one turn shared, for the room log. */
-export function turnShares(
-  host: BotHost,
-  turnId: number,
-): { files: AttachmentRef[]; views: HtmlView[] } {
+export function turnShares(host: BotHost, turnId: number) {
   const rows = host.sql<{ files: string | null; view: string | null }>`
     SELECT json_extract(payload, '$.files') AS files, json_extract(payload, '$.view') AS view
     FROM events

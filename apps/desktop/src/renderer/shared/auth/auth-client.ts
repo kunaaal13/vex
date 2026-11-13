@@ -9,6 +9,9 @@ export interface AuthResult {
  * Posts to Better Auth at `/api/auth/*`. The page's own origin: the desktop app passes it to Kriya
  * and keeps the session token itself, so the page never handles it.
  */
+/** The sign-up request body; `inviteCode` only when one was given. */
+type SignUpBody = { name: string; email: string; password: string; inviteCode?: string }
+
 async function postAuth(path: string, body: Record<string, string>): Promise<AuthResult> {
   const response = await fetch(`/api/auth${path}`, {
     method: "POST",
@@ -44,10 +47,9 @@ export function signUpWithInvite(input: {
   password: string
   inviteCode: string
 }): Promise<AuthResult> {
-  return postAuth("/sign-up/email", {
-    name: input.name,
-    email: input.email,
-    password: input.password,
-    ...(input.inviteCode ? { inviteCode: input.inviteCode } : {}),
-  })
+  const body: SignUpBody = { name: input.name, email: input.email, password: input.password }
+
+  if (input.inviteCode) body.inviteCode = input.inviteCode
+
+  return postAuth("/sign-up/email", body)
 }

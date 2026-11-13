@@ -45,6 +45,7 @@ describe("CLI handoff transcript", () => {
         },
       } satisfies EventRecord,
     ])
+
     const text = transcriptForCli(chat(200, 1_000), steps)
 
     expect(text.startsWith("User: 0:")).toBe(true)

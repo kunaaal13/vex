@@ -11,6 +11,7 @@ import { cardById } from "@kriyabot/chat/event-store"
 import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import { type BrowserScreen, ScreenInput, type ServerMessage } from "@kriyabot/protocol/bot-socket"
 import type { CardDecision } from "@kriyabot/protocol/event-log"
+import type { JsonValue } from "@kriyabot/protocol/json"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { hasKey, isArrayBuffer, isInteger, isString } from "@kriyabot/shared/guards"
@@ -124,6 +125,7 @@ export async function runHandoff(
   const teach = def.name === "browser_teach"
   const task = field("task")
   const url = field("url")
+
   const instructions = teach
     ? `Show me how to ${task}. Do it yourself in my browser, then press I'm done.`
     : field("instructions")
@@ -239,38 +241,59 @@ export async function liveView(host: BotHost, input: ScreenInput): Promise<{ url
   }
 }
 
+/** A browser tool call's arguments; a missing or mistyped field gets its default. */
+export interface BrowserArgs {
+  url: string
+  page: number
+  ref: number
+  fullPage: boolean
+  text: string
+  submit: boolean
+}
+
+/** Reads a browser tool call's raw arguments into `BrowserArgs`. */
+export function browserArgs(input: JsonValue): BrowserArgs {
+  const arg = (field: string) => (hasKey(input, field) ? input[field] : undefined)
+  const url = arg("url")
+  const page = Number(arg("page") ?? 1)
+  const text = arg("text")
+
+  return {
+    url: isString(url) ? url : "",
+    page: isInteger(page) ? page : 1,
+    ref: Number(arg("ref")),
+    fullPage: arg("fullPage") === true,
+    text: isString(text) ? text : "",
+    submit: arg("submit") === true,
+  }
+}
+
 /** One browser tool call, in this chat's tab. Failures go back to the model as text. */
 export async function runBrowserTool(
   host: BotHost,
   threadId: number,
   name: string,
-  input: unknown,
+  args: BrowserArgs,
 ): Promise<ToolCallOutcome> {
   const tabs = tabsOf(host)
   const key = String(threadId)
-  const arg = (field: string) => (hasKey(input, field) ? input[field] : undefined)
-  const ref = Number(arg("ref"))
 
   try {
     switch (name) {
       case "browser_open": {
-        const url = arg("url")
-
-        return { ok: true, output: await tabs.open(key, isString(url) ? url : "") }
+        return { ok: true, output: await tabs.open(key, args.url) }
       }
 
       case "browser_snapshot": {
-        const part = Number(arg("page") ?? 1)
-
-        return { ok: true, output: await tabs.snapshot(key, isInteger(part) ? part : 1) }
+        return { ok: true, output: await tabs.snapshot(key, args.page) }
       }
 
       case "browser_click": {
-        return { ok: true, output: await tabs.click(key, ref) }
+        return { ok: true, output: await tabs.click(key, args.ref) }
       }
 
       case "browser_screenshot": {
-        const shot = await tabs.screenshot(key, arg("fullPage") === true)
+        const shot = await tabs.screenshot(key, args.fullPage)
         const id = saveScreenshot(host, threadId, shot.image)
 
         // The instance name stays as is: the agents SDK routes `%3A` to a different instance.
@@ -283,12 +306,7 @@ export async function runBrowserTool(
       }
 
       default: {
-        const text = arg("text")
-
-        return {
-          ok: true,
-          output: await tabs.type(key, ref, isString(text) ? text : "", arg("submit") === true),
-        }
+        return { ok: true, output: await tabs.type(key, args.ref, args.text, args.submit) }
       }
     }
   } catch (cause) {

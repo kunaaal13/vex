@@ -1,4 +1,5 @@
 import type { EventRecord } from "@kriyabot/protocol/event-log"
+import type { JsonValue } from "@kriyabot/protocol/json"
 
 import { capText, toolText } from "./tool-calls"
 
@@ -14,7 +15,7 @@ export const WINDOW_MESSAGES = 200
 export const TOOL_PREVIEW_CHARS = 600
 
 /** A tool body as a capped text preview, or null when it is short enough to send whole. */
-function previewOf(value: unknown): string | null {
+function previewOf(value: JsonValue): string | null {
   const text = toolText(value)
 
   return text.length > TOOL_PREVIEW_CHARS ? capText(text, TOOL_PREVIEW_CHARS) : null

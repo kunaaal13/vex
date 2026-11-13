@@ -48,10 +48,7 @@ export function memoryFileList(host: BotHost): MemoryFileSummary[] {
   return listMemoryFiles(host.storage)
 }
 
-export function readMemoryFile(
-  host: BotHost,
-  input: MemoryPathInput,
-): { path: string; body: string; rev: number } {
+export function readMemoryFile(host: BotHost, input: MemoryPathInput) {
   const { path } = MemoryPathInput.parse(input)
   const file = isMemoryPath(path) ? readMemory(host.storage, path) : null
 
@@ -157,19 +154,24 @@ export function countTurnForReview(host: BotHost): void {
 export async function reviewMemory(host: BotHost): Promise<void> {
   const [state] = host.sql<{ reviews: number; last_seq: number }>`
     SELECT reviews, last_seq FROM memory_review WHERE id = 1`
+
   const since = state?.last_seq ?? 0
 
   const rows = host.sql<{ role: string; text: string; last_seq: number }>`
     SELECT role, text, last_seq FROM messages
     WHERE status = 'done' AND first_seq > ${since} ORDER BY first_seq`
+
   const conversation = rows
     .map((row) => `${row.role === "user" ? "User" : "Assistant"}: ${row.text}`)
     .join("\n\n")
+
   const lastSeq = rows.at(-1)?.last_seq ?? since
   const body = readMemory(host.storage, MEMORY_FILE)?.body ?? ""
+
   const revisions = memoryRevisions(host.storage, MEMORY_FILE)
     .toReversed()
     .map((revision) => ({ body: revision.body, actor: revision.actor }))
+
   const owned = userLines(revisions)
   const now = Date.now()
 
@@ -179,6 +181,7 @@ export async function reviewMemory(host: BotHost): Promise<void> {
       reviewPrompt(body, owned, conversation, new Date(now).toISOString().slice(0, 10)),
       { purpose: "memory-review", maxOutputTokens: 800 },
     )
+
     const review = parseReview(text)
 
     if (review) {

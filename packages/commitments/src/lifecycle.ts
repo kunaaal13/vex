@@ -116,17 +116,16 @@ export function editedCommitment(
     title: input.title ?? before.title,
     condition: input.condition ?? before.condition,
     quietHours: input.quietHours === undefined ? before.quietHours : input.quietHours,
-    ...(reassigned && threadId !== null
-      ? {
-          botId: input.botId ?? before.botId,
-          threadId,
-          failures: 0,
-          checksPaused: failurePause ? false : before.checksPaused,
-          pausedReason: null,
-        }
-      : {}),
     revision: before.revision + 1,
     updatedAt: now,
+  }
+
+  if (reassigned && threadId !== null) {
+    after.botId = input.botId ?? before.botId
+    after.threadId = threadId
+    after.failures = 0
+    after.checksPaused = failurePause ? false : before.checksPaused
+    after.pausedReason = null
   }
 
   // A takeover may resume checks paused by failures: plan the next one.

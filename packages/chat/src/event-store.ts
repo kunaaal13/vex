@@ -278,7 +278,7 @@ export function toolCallRecords(
   threadId: number,
   turnId: number,
   callId: string,
-): { start: EventRecord | undefined; end: EventRecord | undefined } {
+) {
   const records = storage.sql
     .exec(
       `SELECT * FROM events WHERE thread_id = ? AND turn_id = ?
@@ -610,7 +610,7 @@ const UNBRANCHED_EVENTS = new Set(["approval", "answer", "question"])
 export function branchThread(
   storage: DurableObjectStorage,
   input: { threadId: number; throughTurnId: number; title: string; now: number },
-): { threadId: number; records: EventRecord[] } {
+) {
   const threadId = createThread(storage, input.now, input.title)
   const records: EventRecord[] = []
 
@@ -625,6 +625,7 @@ export function branchThread(
 
   for (const turn of turns) {
     const turnId = startTurn(storage, threadId, turn.started_at)
+
     const events = storage.sql
       .exec("SELECT * FROM events WHERE turn_id = ? ORDER BY seq", turn.id)
       .toArray()

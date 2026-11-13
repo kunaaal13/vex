@@ -22,6 +22,7 @@ import type {
   Skill,
   SkillPreview,
   InstallSkillsInput,
+  SaveSkillInput,
   UpdateBotInput,
 } from "@kriyabot/protocol/hub-socket"
 import {
@@ -34,6 +35,7 @@ import type { NotificationSettings } from "@kriyabot/protocol/notifications"
 import type { CreateRoomInput, Room, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import { isUndefined } from "@kriyabot/shared/guards"
 import type {
+  InstallTemplateInput,
   InstallTemplateResult,
   PublishTemplateInput,
   TemplateListing,
@@ -318,8 +320,13 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       userMemoryHistory: () => call("userMemoryHistory"),
       restoreUserMemory: (input) => call("restoreUserMemory", [input]),
       setPersonLimit: (input) => call("setPersonLimit", [input]),
-      saveSkill: (markdown, id) =>
-        call("saveSkill", [{ markdown, ...(isUndefined(id) ? {} : { id }) }]),
+      saveSkill: (markdown, id) => {
+        const input: SaveSkillInput = { markdown }
+
+        if (!isUndefined(id)) input.id = id
+
+        return call("saveSkill", [input])
+      },
       previewSkills: (input) => call("previewSkills", [{ input }]),
       installSkills: (input) => call("installSkills", [input]),
       deleteSkill: (id) => call("deleteSkill", [{ id }]),
@@ -337,9 +344,11 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       engineLoginStatus: (engineId) => engineLogin("engineLoginStatus", [{ engineId }]),
       submitEngineLogin: (engineId, code) => engineLogin("submitEngineLogin", [{ engineId, code }]),
       installTemplate: async (templateId, timezone) => {
-        const result = await call<InstallTemplateResult>("installTemplate", [
-          { templateId, ...(isUndefined(timezone) ? {} : { timezone }) },
-        ])
+        const input: InstallTemplateInput = { templateId }
+
+        if (!isUndefined(timezone)) input.timezone = timezone
+
+        const result = await call<InstallTemplateResult>("installTemplate", [input])
 
         remember("bots", result.bot)
 

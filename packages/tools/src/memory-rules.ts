@@ -34,7 +34,8 @@ const SECRET_PATTERNS: readonly RegExp[] = [
 export function redactSecrets(text: string): string {
   return SECRET_PATTERNS.reduce(
     (out, pattern) =>
-      out.replace(pattern, (match, prefix?: unknown) =>
+      // Without a capture group the second argument is the match's offset, not a prefix.
+      out.replace(pattern, (match: string, prefix?: string | number) =>
         isString(prefix) && match.startsWith(prefix) ? `${prefix}[redacted]` : "[redacted]",
       ),
     text,
@@ -67,15 +68,17 @@ const expired = (line: string, today: string) => {
   return !isUndefined(until) && until < today
 }
 
+/** MEMORY.md after `strikeEntry`, and the entry it struck (null when nothing matched). */
+export interface StruckEntry {
+  body: string
+  hit: string | null
+}
+
 /**
  * Strikes through the first entry containing `match` (case-insensitive), keeping it visible in the
  * file with the day it was dropped. `hit` is false when nothing matched.
  */
-export function strikeEntry(
-  body: string,
-  match: string,
-  now: number,
-): { body: string; hit: string | null } {
+export function strikeEntry(body: string, match: string, now: number): StruckEntry {
   const needle = match.trim().toLowerCase()
   const lines = body.split("\n")
 
@@ -92,11 +95,17 @@ export function strikeEntry(
   return { body: lines.join("\n"), hit }
 }
 
+/** MEMORY.md within budget, and the lines that left it for the archive. */
+export interface FittedMemory {
+  body: string
+  archived: string[]
+}
+
 /**
  * Keeps MEMORY.md within budget: struck and expired entries leave first, then the oldest dated
  * entries. Headings and undated lines stay. Returns what moved, for the archive.
  */
-export function fitBudget(body: string, now: number): { body: string; archived: string[] } {
+export function fitBudget(body: string, now: number): FittedMemory {
   const today = isoDay(now)
   const archived: string[] = []
 

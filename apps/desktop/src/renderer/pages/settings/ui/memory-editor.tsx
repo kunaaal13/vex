@@ -76,6 +76,7 @@ export function MemoryEditor({
         body: value.body,
         expectedUpdatedAt: basedOn.updatedAt,
       })
+
       // Text typed while saving stays a draft on top of the saved version.
       const reset = resetIfUnchanged(formApi, value)
 
@@ -83,6 +84,7 @@ export function MemoryEditor({
       publish(saved)
     },
   })
+
   const dirty = useSelector(form.store, (state) => !state.isDefaultValue)
 
   useUnsavedChanges(dirty)

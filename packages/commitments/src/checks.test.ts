@@ -91,6 +91,7 @@ describe("check reports", () => {
   test("progress records note and evidence and plans the next check", () => {
     const { storage, item } = setup()
     const check = claimCheck(storage, item, T0)
+
     const done = finishCheck(
       storage,
       check.id,
@@ -143,6 +144,7 @@ describe("check reports", () => {
   test("resolved with evidence closes it and stops checks", () => {
     const { storage, item } = setup()
     const check = claimCheck(storage, item, T0)
+
     const done = finishCheck(
       storage,
       check.id,
@@ -156,6 +158,7 @@ describe("check reports", () => {
 
   test("with ask before closing, a resolved check only proposes it until the user resolves", () => {
     const { storage, item } = setup()
+
     const asking = setCommitmentChecks(
       storage,
       {
@@ -169,7 +172,9 @@ describe("check reports", () => {
       },
       T0,
     )
+
     const check = claimCheck(storage, asking, T0)
+
     const done = finishCheck(
       storage,
       check.id,
@@ -260,6 +265,7 @@ describe("edit and reassign", () => {
   test("edits the scope and its own quiet hours as one revision", () => {
     const { storage, item } = setup()
     const quietHours = { start: "18:00", end: "09:00" }
+
     const edited = editCommitment(
       storage,
       { id: item.id, revision: 1, title: "Refund #483", condition: "Money back", quietHours },
@@ -317,6 +323,7 @@ describe("edit and reassign", () => {
 describe("check settings", () => {
   test("pausing stops checks and resuming clears failures", () => {
     const { storage, item } = setup()
+
     const paused = setCommitmentChecks(
       storage,
       {

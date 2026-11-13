@@ -9,7 +9,12 @@ import {
   workersAiModels,
 } from "./model-catalogs"
 
-async function getJson(url: string, headers: Record<string, string> = {}): Promise<unknown> {
+/** GETs a provider's JSON and hands it to `parse`; throws a readable error on a refused key. */
+async function getJson<T>(
+  url: string,
+  parse: (raw: unknown) => T,
+  headers: Record<string, string> = {},
+): Promise<T> {
   const response = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) })
 
   if (!response.ok) {
@@ -20,30 +25,26 @@ async function getJson(url: string, headers: Record<string, string> = {}): Promi
     )
   }
 
-  return response.json()
+  return parse(await response.json())
 }
 
 type VendorLister = (apiKey: string) => Promise<ModelInfo[]>
 
 /** How each key-holding vendor lists its models. Data: add a vendor by adding a row. */
 const VENDOR_LISTERS: Record<"anthropic" | "openai" | "google", VendorLister> = {
-  anthropic: async (apiKey) =>
-    anthropicModels(
-      await getJson("https://api.anthropic.com/v1/models?limit=100", {
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-      }),
-    ),
-  openai: async (apiKey) =>
-    openAiModels(
-      await getJson("https://api.openai.com/v1/models", { Authorization: `Bearer ${apiKey}` }),
-    ),
-  google: async (apiKey) =>
-    googleModels(
-      await getJson("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", {
-        "x-goog-api-key": apiKey,
-      }),
-    ),
+  anthropic: (apiKey) =>
+    getJson("https://api.anthropic.com/v1/models?limit=100", anthropicModels, {
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+    }),
+  openai: (apiKey) =>
+    getJson("https://api.openai.com/v1/models", openAiModels, {
+      Authorization: `Bearer ${apiKey}`,
+    }),
+  google: (apiKey) =>
+    getJson("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", googleModels, {
+      "x-goog-api-key": apiKey,
+    }),
 }
 
 /**
@@ -64,7 +65,7 @@ export async function listModels(
     return [{ id: "default", label: `Default (${profile.vendor} picks)`, toolCalling: true }]
 
   if (profile.keyProvider === "openrouter") {
-    return openRouterModels(await getJson("https://openrouter.ai/api/v1/models"))
+    return getJson("https://openrouter.ai/api/v1/models", openRouterModels)
   }
 
   if (!apiKey) throw new Error(`Add your ${profile.vendor} key in Settings to see its models`)

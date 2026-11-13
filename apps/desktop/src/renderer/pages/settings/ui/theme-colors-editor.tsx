@@ -172,6 +172,7 @@ export function ThemeColorsEditor() {
   const choice = colors[variant]
   const shown = variantColors(choice, variant)
   const presets = presetsFor(variant)
+
   const items = presets.map((preset) => ({
     value: preset.id,
     label: (
@@ -181,6 +182,7 @@ export function ThemeColorsEditor() {
       />
     ),
   }))
+
   const offScreen = shownVariant(theme) !== variant
 
   function update(variantToSet: ThemeVariant, next: VariantTheme) {

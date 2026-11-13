@@ -7,7 +7,7 @@ export interface ResettableForm<TValues> {
 }
 
 /** Structural equality for form values: primitives, arrays and plain objects. */
-export function sameValues(a: unknown, b: unknown): boolean {
+export function sameValues<TValue>(a: TValue, b: TValue): boolean {
   if (Object.is(a, b)) return true
 
   if (isArray(a) || isArray(b)) {

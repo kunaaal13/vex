@@ -22,6 +22,7 @@ function stateFile(): string {
 function onScreen(bounds: Rectangle): boolean {
   return screen.getAllDisplays().some(({ workArea }) => {
     const overlapX = bounds.x < workArea.x + workArea.width && bounds.x + bounds.width > workArea.x
+
     const overlapY =
       bounds.y < workArea.y + workArea.height && bounds.y + bounds.height > workArea.y
 
@@ -29,8 +30,14 @@ function onScreen(bounds: Rectangle): boolean {
   })
 }
 
+/** The size, place and maximized flag a new window opens with. */
+export interface RestoredWindowState {
+  bounds: Partial<Rectangle>
+  maximized: boolean
+}
+
 /** Where the window was last time, if that is still on a screen; else a default size. */
-export function restoreWindowState(): { bounds: Partial<Rectangle>; maximized: boolean } {
+export function restoreWindowState(): RestoredWindowState {
   try {
     const saved = WindowState.parse(JSON.parse(readFileSync(stateFile(), "utf8")))
 

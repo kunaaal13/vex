@@ -5,7 +5,7 @@ import {
   MAX_ATTACHMENTS,
 } from "@kriyabot/protocol/attachments"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isString } from "@kriyabot/shared/guards"
+import { isDefined } from "@kriyabot/shared/guards"
 import {
   type ChangeEvent,
   type ClipboardEvent,
@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { z } from "zod"
 
 import { useLatest } from "@/shared/hooks/use-latest"
 
@@ -81,9 +82,12 @@ export interface Attachments {
 const WRONG_TYPE =
   "Attach an image, PDF, text, CSV, Markdown, JSON, spreadsheet, audio or video file."
 
+/** The body the server sends with a refused upload. */
+const UploadFailure = z.object({ error: z.string() })
+
 /** The server's `{ error }` text from a failed upload, or a plain fallback. */
-function uploadError(status: number, body: unknown, name: string): string {
-  if (hasKey(body, "error") && isString(body.error)) return body.error
+function uploadError(status: number, serverError: string | undefined, name: string): string {
+  if (isDefined(serverError)) return serverError
 
   if (status === 401) return "Your session ended. Sign in again, then attach the file."
 
@@ -96,11 +100,7 @@ function uploadError(status: number, body: unknown, name: string): string {
  * Uploads one file to `POST /api/attachments` with progress. XHR, not fetch: fetch cannot
  * report upload progress in most browsers.
  */
-function upload(
-  file: File,
-  mime: string,
-  onProgress: (fraction: number) => void,
-): { done: Promise<AttachmentRef>; abort: () => void } {
+function upload(file: File, mime: string, onProgress: (fraction: number) => void) {
   const request = new XMLHttpRequest()
 
   const done = new Promise<AttachmentRef>((resolve, reject) => {
@@ -113,8 +113,15 @@ function upload(
     request.addEventListener("load", () => {
       const parsed = AttachmentRef.safeParse(request.response)
 
-      if (request.status === 201 && parsed.success) resolve(parsed.data)
-      else reject(new Error(uploadError(request.status, request.response, file.name)))
+      if (request.status === 201 && parsed.success) {
+        resolve(parsed.data)
+
+        return
+      }
+
+      const failure = UploadFailure.safeParse(request.response)
+
+      reject(new Error(uploadError(request.status, failure.data?.error, file.name)))
     })
     request.addEventListener("error", () =>
       reject(new Error(`Could not upload ${file.name}. Check your connection and try again.`)),

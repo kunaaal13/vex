@@ -1,3 +1,5 @@
+import { isOwnKeyOf } from "@kriyabot/shared/guards"
+
 /** The OAuth consent page an MCP client sends the user to. Pure: HTML from escaped values. */
 
 /** What the page shows, from the OAuth library's `describeConsent`. */
@@ -10,10 +12,10 @@ export interface ConsentFacts {
 }
 
 /** What each scope lets the app do, in the user's words. */
-export const SCOPE_TEXT: Record<string, string> = {
+export const SCOPE_TEXT = {
   "kriyabot:read": "See your bots, rooms, chats and inbox",
   "kriyabot:act": "Message your bots and rooms, answer approval cards and run routines, as you",
-}
+} satisfies Record<string, string>
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
 
@@ -32,7 +34,7 @@ export function consentPage(facts: ConsentFacts, handle: string, email: string):
   const scopes = facts.scope
     .map(
       (scope) =>
-        `<label><input type="checkbox" name="scope" value="${escape(scope)}" checked> ${escape(SCOPE_TEXT[scope] ?? scope)}</label>`,
+        `<label><input type="checkbox" name="scope" value="${escape(scope)}" checked> ${escape(isOwnKeyOf(SCOPE_TEXT, scope) ? SCOPE_TEXT[scope] : scope)}</label>`,
     )
     .join("")
 

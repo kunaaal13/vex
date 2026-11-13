@@ -33,11 +33,16 @@ const DRAFT_LINES = 4
 
 const DRAFT_CHARS = 280
 
+/** What a focused card's keys do; `act` only when the card has a main action. */
+interface CardKeys {
+  act?: () => void
+  snooze: () => void
+  dismiss: () => void
+  open: () => void
+}
+
 /** Keys a focused card answers to: `a` (main action), `s` (snooze), `x` (dismiss), `o` (chat). */
-function useCardKeys(
-  active: boolean,
-  keys: { act?: () => void; snooze: () => void; dismiss: () => void; open: () => void },
-) {
+function useCardKeys(active: boolean, keys: CardKeys) {
   useHotkey("a", () => keys.act?.(), { enabled: active && Boolean(keys.act) })
   useHotkey("s", keys.snooze, { enabled: active })
   useHotkey("x", keys.dismiss, { enabled: active })
@@ -73,12 +78,11 @@ export function DeskTask({
   const snooze = (until: number) => desk.update.mutate({ type: "snooze", cardId: card.id, until })
   const dismiss = () => desk.update.mutate({ type: "dismiss", cardId: card.id })
 
-  useCardKeys(active, {
-    ...(primary ? { act: () => run(primary) } : {}),
-    snooze: () => snooze(snoozeUntil),
-    dismiss,
-    open: onOpenChat,
-  })
+  const keys: CardKeys = { snooze: () => snooze(snoozeUntil), dismiss, open: onOpenChat }
+
+  if (primary) keys.act = () => run(primary)
+
+  useCardKeys(active, keys)
 
   return (
     <article

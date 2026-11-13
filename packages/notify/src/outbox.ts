@@ -90,6 +90,7 @@ export function claimNotices(storage: DurableObjectStorage, now: number): Notice
       DELIVERY_ATTEMPTS,
       now,
     )
+
     const rows = storage.sql
       .exec<{
         event_id: string
@@ -235,11 +236,14 @@ export function nextNoticeDue(storage: DurableObjectStorage, now: number): numbe
   return row.due
 }
 
+/** A notice's delivery count: how many rows were sent, out of all of them. */
+export interface NoticeSummary {
+  sent: number
+  total: number
+}
+
 /** How many of an event's deliveries the push service accepted, out of how many endpoints. */
-export function noticeSummary(
-  storage: DurableObjectStorage,
-  eventId: string,
-): { sent: number; total: number } {
+export function noticeSummary(storage: DurableObjectStorage, eventId: string): NoticeSummary {
   const rows = storage.sql
     .exec<{
       status: string

@@ -110,6 +110,7 @@ export function InboxPage() {
   const sections = groupInbox(shown.filter((item) => !needsYou(item.kind) || item.pinned))
   const showDesk = filter === "all" || filter === "needs"
   const botOf = (botId: number) => bots.data?.find((bot) => bot.id === botId)
+
   const count = (which: Filter) => {
     const open = (commitments.data ?? []).filter((item) => item.status === "open")
 
@@ -123,13 +124,16 @@ export function InboxPage() {
 
     return chats
   }
+
   const needCount = count("needs")
   const working = items.filter((item) => item.kind === "working").length
   const replies = items.filter((item) => item.kind === "unread" || item.kind === "failed").length
+
   const pending = (item: InboxEntry) =>
     update.isPending &&
     update.variables.entry.botId === item.botId &&
     update.variables.entry.threadId === item.threadId
+
   const asksShown = showDesk ? tasks.length + asks.length : asks.length
   const nothing = filter !== "commitments" && count(filter) === 0
 

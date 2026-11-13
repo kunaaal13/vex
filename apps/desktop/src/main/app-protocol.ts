@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs"
 import { extname, join, normalize, relative } from "node:path"
 import { pathToFileURL } from "node:url"
 
+import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_FRAME_PATH } from "@kriyabot/attachments/view-frame"
 import type { RunnerLog } from "@kriyabot/runner/log"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { net, protocol, type Session, session } from "electron"
@@ -109,17 +110,20 @@ async function proxyApi(options: PageProtocolOptions, request: Request, url: URL
   const hasBody = request.method !== "GET" && request.method !== "HEAD"
 
   // The API session adds the session token, client version and Origin (`signApiRequests`).
+  const init: RequestInit = {
+    method: request.method,
+    headers,
+    body: hasBody ? request.body : null,
+    credentials: "omit",
+    redirect: "manual",
+  }
+
+  // Streams the upload instead of buffering it.
+  if (hasBody) init.duplex = "half"
+
   const response = await apiSession().fetch(
     new URL(url.pathname + url.search, options.apiOrigin).toString(),
-    {
-      method: request.method,
-      headers,
-      body: hasBody ? request.body : null,
-      credentials: "omit",
-      redirect: "manual",
-      // Streams the upload instead of buffering it.
-      ...(hasBody ? { duplex: "half" } : {}),
-    },
+    init,
   )
 
   const issued = response.headers.get("set-auth-token")
@@ -152,6 +156,17 @@ export function handlePageProtocol(options: PageProtocolOptions): void {
     const url = new URL(request.url)
 
     if (url.host !== PAGE_HOST) return new Response("Not found", { status: 404 })
+
+    // Bot views get their own document and policy, not the app page's (see `VIEW_FRAME_PATH`).
+    if (url.pathname === VIEW_FRAME_PATH) {
+      return new Response(VIEW_FRAME_HTML, {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Security-Policy": VIEW_CSP,
+          "Cache-Control": "no-store",
+        },
+      })
+    }
 
     try {
       if (url.pathname.startsWith(API_PATH)) return await proxyApi(options, request, url)
@@ -187,10 +202,10 @@ function signRequests(
 ) {
   target.webRequest.onBeforeSendHeaders({ urls }, (details, callback) => {
     const token = options.token.get()
-    const requestHeaders: Record<string, string> = {
-      ...details.requestHeaders,
-      "X-Kriyabot-Client": options.client,
-    }
+
+    const requestHeaders = { ...details.requestHeaders }
+
+    requestHeaders["X-Kriyabot-Client"] = options.client
 
     if (token) requestHeaders["Authorization"] = `Bearer ${token}`
 

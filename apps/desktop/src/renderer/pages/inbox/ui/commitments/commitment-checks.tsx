@@ -92,11 +92,13 @@ export function CommitmentChecks({
     successMessage: "Checks saved",
     errorMessage: "Could not save checks",
   })
+
   const run = useActionMutation({
     mutationFn: actions.checkCommitmentNow,
     successMessage: "Checking now",
     errorMessage: "Could not start a check",
   })
+
   const form = useAppForm({
     defaultValues: {
       checkPrompt: item.checkPrompt,

@@ -1,15 +1,13 @@
 import { type HtmlView, MAX_VIEW_BYTES, MAX_VIEW_TITLE } from "@kriyabot/protocol/html-view"
+import type { JsonValue } from "@kriyabot/protocol/json"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isObject, isString } from "@kriyabot/shared/guards"
+import { isObject, isString } from "@kriyabot/shared/guards"
 import { parse } from "acorn"
 
 import { formatBytes } from "./kinds"
 import { VIEW_CDN } from "./view-frame"
 
 /** Views bots render with `render_html`: checking one before it goes on the chat. Pure. */
-
-const field = (input: unknown, key: string): string =>
-  isObject(input) && hasKey(input, key) && isString(input[key]) ? input[key] : ""
 
 /** A C0 control character or DEL, which a title shown in the chat must not carry. */
 const isControl = (char: string): boolean => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127
@@ -61,12 +59,13 @@ function scriptError(html: string): string | null {
  * cleaned; the HTML must be non-empty, at most `MAX_VIEW_BYTES` as UTF-8, and its inline scripts
  * must parse.
  */
-export function prepareView(input: unknown): { view: HtmlView } | { error: string } {
-  const title = cleanTitle(field(input, "title"))
+export function prepareView(input: JsonValue): { view: HtmlView } | { error: string } {
+  // A missing or non-string field reads as empty.
+  const title = cleanTitle(isObject(input) && isString(input.title) ? input.title : "")
 
   if (!title) return { error: "Give the view a title." }
 
-  const html = field(input, "html")
+  const html = isObject(input) && isString(input.html) ? input.html : ""
 
   if (!html.trim()) return { error: "The view is empty: pass the whole HTML document in html." }
 

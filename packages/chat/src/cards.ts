@@ -1,5 +1,6 @@
 import type { CardDecision, EventRecord } from "@kriyabot/protocol/event-log"
-import { isObject, isString } from "@kriyabot/shared/guards"
+import type { JsonValue } from "@kriyabot/protocol/json"
+import { isObject, isString, isUndefined } from "@kriyabot/shared/guards"
 
 export type CardState = "open" | "allowed" | "denied" | "expired"
 
@@ -11,7 +12,7 @@ export interface ApprovalCard {
   action: string
   detail: string
   /** The call's arguments when the event carries them (Karta's plan cards). */
-  input?: unknown
+  input?: JsonValue
   /** Times in a row the user allowed this tool before; see `suggestsAlways`. */
   allowedBefore?: number
   state: CardState
@@ -44,21 +45,22 @@ export function cardChangeFor(record: EventRecord): CardChange {
   const { event, seq, threadId, turnId } = record
 
   if (event.type === "approval") {
-    return {
-      kind: "open",
-      card: {
-        id: event.cardId,
-        threadId,
-        turnId,
-        action: event.action,
-        detail: event.detail,
-        ...(event.input === undefined ? {} : { input: event.input }),
-        ...(event.allowedBefore === undefined ? {} : { allowedBefore: event.allowedBefore }),
-        state: "open",
-        openedSeq: seq,
-        closedSeq: null,
-      },
+    const card: ApprovalCard = {
+      id: event.cardId,
+      threadId,
+      turnId,
+      action: event.action,
+      detail: event.detail,
+      state: "open",
+      openedSeq: seq,
+      closedSeq: null,
     }
+
+    if (!isUndefined(event.input)) card.input = event.input
+
+    if (!isUndefined(event.allowedBefore)) card.allowedBefore = event.allowedBefore
+
+    return { kind: "open", card }
   }
 
   if (event.type === "answer")
@@ -86,29 +88,29 @@ export function reduceCards(
   return cards.with(index, { ...card, state: change.state, closedSeq: change.seq })
 }
 
+/** One argument's value on a card: text as is, anything else as JSON. */
+const showValue = (value: JsonValue) => (isString(value) ? value : JSON.stringify(value))
+
 /** How much of a tool call's arguments an approval card shows. */
 const CARD_DETAIL_MAX = 4000
 
-function inputText(input: unknown, show: (value: unknown) => string): string {
-  if (!isObject(input)) return show(input)
+function inputText(input: JsonValue): string {
+  if (!isObject(input)) return showValue(input)
 
   const entries = Object.entries(input)
   const [only] = entries
 
   if (entries.length === 1 && only && isString(only[1])) return only[1]
 
-  return entries.map(([key, value]) => `${key}: ${show(value)}`).join("\n")
+  return entries.map(([key, value]) => `${key}: ${showValue(value)}`).join("\n")
 }
-
-/** One argument's value on a card: text as is, anything else as JSON. */
-const showValue = (value: unknown) => (isString(value) ? value : JSON.stringify(value))
 
 /**
  * A tool call's arguments as an approval card shows them: text as text (a skill's markdown reads
  * as markdown, not escaped JSON), other values as JSON, one argument per line.
  */
-export function describeToolInput(input: unknown): string {
-  const text = inputText(input, showValue)
+export function describeToolInput(input: JsonValue): string {
+  const text = inputText(input)
 
   return text.length > CARD_DETAIL_MAX ? `${text.slice(0, CARD_DETAIL_MAX)}…` : text
 }

@@ -19,6 +19,7 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
     defaultValues: { name: "", email: "", password: "", inviteCode: invite ?? "" },
     onSubmit: async ({ value, formApi }) => {
       setError(null)
+
       const { error: failure } = await signUpWithInvite({
         ...value,
         inviteCode: invite ?? value.inviteCode,

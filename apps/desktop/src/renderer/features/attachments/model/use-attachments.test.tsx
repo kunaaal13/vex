@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 
+import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import { act, cleanup, renderHook } from "@testing-library/react"
 
 import { useAttachments } from "./use-attachments"
@@ -9,7 +10,7 @@ const uploads: TestUpload[] = []
 
 class TestUpload {
   status = 201
-  response: unknown = null
+  response: AttachmentRef | null = null
   responseType = "json"
   upload = { addEventListener: () => {} }
   private load: (() => void) | undefined

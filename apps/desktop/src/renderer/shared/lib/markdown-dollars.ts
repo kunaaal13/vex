@@ -3,8 +3,9 @@
 // private-use placeholder; the rehype plugin and URL transform below turn the placeholders back
 // into "$" after parsing.
 
-import { hasKey, isArray, isObject, isString } from "@kriyabot/shared/guards"
 import { defaultUrlTransform } from "react-markdown"
+
+import type { HastNode, HastRoot } from "./markdown-tree"
 
 const LITERAL_DOLLAR_PLACEHOLDER = ""
 
@@ -25,21 +26,19 @@ export function restoreLiteralDollars(value: string): string {
 export const markdownUrlTransform = (href: string) =>
   defaultUrlTransform(restoreLiteralDollars(href))
 
-function restoreInNode(node: unknown): void {
-  if (!isObject(node)) return
-
-  if (node.type === "text" && isString(node.value)) {
+function restoreInNode(node: HastNode): void {
+  if (node.type === "text") {
     node.value = restoreLiteralDollars(node.value)
   }
 
-  if (hasKey(node, "children") && isArray(node.children)) {
+  if ("children" in node) {
     for (const child of node.children) restoreInNode(child)
   }
 }
 
 /** Rehype plugin: restores literal dollars in rendered text. Runs after KaTeX. */
 export function rehypeRestoreLiteralDollars() {
-  return (tree: unknown) => restoreInNode(tree)
+  return (tree: HastRoot) => restoreInNode(tree)
 }
 
 const INLINE_MATH_HINT_REGEX = /[\\^_=+\-*/<>()[\]{}]/

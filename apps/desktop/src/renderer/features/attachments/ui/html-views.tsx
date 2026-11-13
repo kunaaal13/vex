@@ -1,6 +1,7 @@
-import { frameView } from "@kriyabot/attachments/view-frame"
+import { frameView, VIEW_FRAME_PATH } from "@kriyabot/attachments/view-frame"
 import {
   type HtmlView,
+  type ViewContentMessage,
   ViewFrameMessage,
   type ViewThemeMessage,
 } from "@kriyabot/protocol/html-view"
@@ -16,27 +17,40 @@ const MAX_HEIGHT = 4000
 
 /**
  * One view a bot rendered, drawn straight on the chat background: no card or title bar, as tall
- * as its content (the view reports its height), in the chat's light or dark look. `srcdoc` with
- * `sandbox="allow-scripts"` and no `allow-same-origin` runs its script in an opaque origin, away
- * from the app's cookies, storage and DOM; the frame's own policy blocks fetches and beacons.
+ * as its content (the view reports its height), in the chat's light or dark look. The view frame
+ * page (`VIEW_FRAME_PATH`) with `sandbox="allow-scripts"` and no `allow-same-origin` runs its
+ * script in an opaque origin, away from the app's cookies, storage and DOM; the page's own policy
+ * lets it load chart libraries from the CDN and blocks fetches and beacons.
  */
 function HtmlViewFrame({ view }: { view: HtmlView }) {
   const frame = useRef<HTMLIFrameElement>(null)
 
   const appearance = useAppearance()
 
-  // Framed once in the first appearance, so the view paints in it; later switches are messages.
-  const [srcDoc] = useState(() => frameView(view.html, appearance))
   const [height, setHeight] = useState<number | null>(null)
 
   useEventListener(
     "message",
     (event) => {
-      if (event.source !== frame.current?.contentWindow) return
+      const target = frame.current?.contentWindow
+
+      if (!target || event.source !== target) return
 
       const message = ViewFrameMessage.safeParse(event.data)
 
       if (!message.success) return
+
+      // Framed in the appearance of the moment, so the view paints in it; later switches are messages.
+      if (message.data.kriya === "ready") {
+        const content: ViewContentMessage = {
+          kriya: "view",
+          html: frameView(view.html, appearance),
+        }
+
+        target.postMessage(content, "*")
+
+        return
+      }
 
       if (message.data.kriya === "size") {
         setHeight(Math.min(MAX_HEIGHT, Math.ceil(message.data.height)))
@@ -58,7 +72,7 @@ function HtmlViewFrame({ view }: { view: HtmlView }) {
   return (
     <iframe
       ref={frame}
-      srcDoc={srcDoc}
+      src={VIEW_FRAME_PATH}
       title={view.title}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"

@@ -37,16 +37,20 @@ export interface BotState {
   reasoning: Map<number, { threadId: number; delta: string }>
 }
 
+/** The BotAgent methods its modules schedule by name, each with the payload it takes. */
+export interface ScheduledPayloads {
+  runRoutine: { id: number; at: number }
+  runRoutineAfterLimit: { id: number; at: number }
+  expireCard: { cardId: string }
+  remindCard: { cardId: string }
+  resumeAfterLimit: { threadId: number; resetsAt: number }
+  runBotRequest: { id: string }
+  expireDelegation: { taskId: string }
+  relayDelegations: { turnId: number }
+}
+
 /** The BotAgent methods its modules schedule by name; each takes the payload it was given. */
-export type ScheduledCallback =
-  | "runRoutine"
-  | "runRoutineAfterLimit"
-  | "expireCard"
-  | "remindCard"
-  | "resumeAfterLimit"
-  | "runBotRequest"
-  | "expireDelegation"
-  | "relayDelegations"
+export type ScheduledCallback = keyof ScheduledPayloads
 
 /** The Durable Object's capabilities an area module needs. */
 export interface BotHost {
@@ -57,7 +61,11 @@ export interface BotHost {
   readonly state: BotState
   sql: Agent<Env>["sql"]
   /** Runs one of the class's scheduled callbacks later (`ScheduledCallback`), with its payload. */
-  schedule(when: Date | number, callback: ScheduledCallback, payload: unknown): Promise<unknown>
+  schedule<Callback extends ScheduledCallback>(
+    when: Date | number,
+    callback: Callback,
+    payload: ScheduledPayloads[Callback],
+  ): Promise<void>
   broadcast: Agent<Env>["broadcast"]
   getConnections: Agent<Env>["getConnections"]
   waitUntil(promise: Promise<unknown>): void

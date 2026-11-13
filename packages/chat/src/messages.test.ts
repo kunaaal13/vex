@@ -30,7 +30,7 @@ const EXPECTED: Pick<ChatMessage, "role" | "text" | "status">[] = [
   { role: "assistant", text: "Two errors", status: "done" },
 ]
 
-const shape = (messages: readonly ChatMessage[]) =>
+const bubbles = (messages: readonly ChatMessage[]) =>
   messages.map(({ role, text, status }) => ({ role, text, status }))
 
 test("a message steered into a running turn ends the reply before it, in memory", () => {
@@ -42,7 +42,7 @@ test("a message steered into a running turn ends the reply before it, in memory"
     event,
   }))
 
-  expect(shape(records.reduce<readonly ChatMessage[]>(reduce, []))).toEqual(EXPECTED)
+  expect(bubbles(records.reduce<readonly ChatMessage[]>(reduce, []))).toEqual(EXPECTED)
 })
 
 test("…and in the stored projection", () => {
@@ -56,5 +56,5 @@ test("…and in the stored projection", () => {
 
   for (const [at, event] of STEERED.entries()) appendEvent(storage, { threadId, turnId, event, at })
 
-  expect(shape(threadMessages(storage, threadId))).toEqual(EXPECTED)
+  expect(bubbles(threadMessages(storage, threadId))).toEqual(EXPECTED)
 })

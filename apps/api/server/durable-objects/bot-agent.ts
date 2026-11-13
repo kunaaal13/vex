@@ -109,7 +109,9 @@ import {
   rotateWebhook,
   setWebhookSigning,
   webhookDelivery,
+  type WebhookStatus,
 } from "./bot-agent/webhooks"
+import { cancelOrphanSchedules } from "./schedules"
 
 /** One per bot (instance name = userId:botId): the event log, its projections, and turns. */
 export class BotAgent extends Agent<Env> {
@@ -130,7 +132,9 @@ export class BotAgent extends Agent<Env> {
       storage: ctx.storage,
       state: initialState(),
       sql: (strings, ...values) => this.sql(strings, ...values),
-      schedule: (when, callback, payload) => this.schedule(when, callback, payload),
+      schedule: async (when, callback, payload) => {
+        await this.schedule(when, callback, payload)
+      },
       broadcast: (message, without) => this.broadcast(message, without),
       getConnections: (tag) => this.getConnections(tag),
       waitUntil: (promise) => ctx.waitUntil(promise),
@@ -145,6 +149,7 @@ export class BotAgent extends Agent<Env> {
     onStart(this.host)
     repairRoutineRuns(this.host)
     repairBotRequests(this.host)
+    this.ctx.waitUntil(cancelOrphanSchedules(this))
   }
 
   @callable()
@@ -171,7 +176,7 @@ export class BotAgent extends Agent<Env> {
 
   /** Runs a routine now, outside its schedule. Returns the chat it runs in. */
   @callable()
-  runRoutineNow(input: RoutineIdInput): { threadId: number } {
+  runRoutineNow(input: RoutineIdInput) {
     return runRoutineNow(this.host, input)
   }
 
@@ -238,7 +243,7 @@ export class BotAgent extends Agent<Env> {
       deliveryId: string | null
       signature: string | null
     },
-  ): Promise<number> {
+  ): Promise<WebhookStatus> {
     return webhookDelivery(this.host, hookId, secret, delivery)
   }
 
@@ -298,7 +303,7 @@ export class BotAgent extends Agent<Env> {
   }
 
   @callable()
-  readMemoryFile(input: MemoryPathInput): { path: string; body: string; rev: number } {
+  readMemoryFile(input: MemoryPathInput) {
     return readMemoryFile(this.host, input)
   }
 
@@ -447,7 +452,7 @@ export class BotAgent extends Agent<Env> {
   }
 
   /** DO RPC from the UserHub: this bot's chat for a commitment it takes over or that was renamed. */
-  commitmentChat(input: CommitmentChatInput): { threadId: number } {
+  commitmentChat(input: CommitmentChatInput) {
     return commitmentChat(this.host, input)
   }
 

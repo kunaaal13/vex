@@ -30,6 +30,7 @@ export function BotConnectionProvider({
       onMessage: (botId, message) => reconcileBotMessage(client, userId, botId, message),
     }),
   }))
+
   const pendingClose = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Close a tick after unmount: StrictMode's effect replay remounts at once and cancels it, so

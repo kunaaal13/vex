@@ -96,15 +96,19 @@ export function routineRuns(storage: DurableObjectStorage, routineId: number): R
     .map((row) => RoutineRun.parse(row))
 }
 
+/** What a routine run's own turn shows: an error, a blocked call, and any reason the bot reported. */
+export interface RunTurnFacts {
+  failed: boolean
+  blocked: boolean
+  reportedFailure: string | null
+}
+
 /**
  * Whether one turn ended in an error and whether any of its tool calls was blocked by the bot's
  * rules. Keyed by the run's own turn id, so a user message or a retry in the same chat never
  * stands in for it.
  */
-export function runTurnFacts(
-  storage: DurableObjectStorage,
-  turnId: number,
-): { failed: boolean; blocked: boolean; reportedFailure: string | null } {
+export function runTurnFacts(storage: DurableObjectStorage, turnId: number): RunTurnFacts {
   const row = storage.sql
     .exec<{ failed: number; blocked: number; reported: string | null }>(
       `SELECT

@@ -58,27 +58,37 @@ function connectAgent(name: string): BotSocket {
   return new AgentClient({ ...agentSocketTarget(), agent: "bot-agent", name })
 }
 
-/** The frame's `type`, for a dev log that must not echo the payload. */
-function frameType(data: unknown): string {
-  try {
-    const parsed: unknown = JSON.parse(String(data))
+/** The frame's `type`, or what kept it from having one; never the payload. */
+function frameType(parsed: unknown): string {
+  return hasKey(parsed, "type") && isString(parsed.type) ? parsed.type : "unknown"
+}
 
-    return hasKey(parsed, "type") && isString(parsed.type) ? parsed.type : "unknown"
-  } catch {
-    return "unparseable"
-  }
+/**
+ * Frames the agents SDK sends on every bot socket for its own use (RPC replies, identity, MCP
+ * and state sync). `AgentClient` handles them; they are not ours to parse.
+ */
+function isSdkFrame(type: string): boolean {
+  return type === "rpc" || type.startsWith("cf_agent_")
 }
 
 function parseFrame(data: unknown): ServerMessage | null {
-  try {
-    const parsed = ServerMessage.safeParse(JSON.parse(String(data)))
+  let parsed: unknown
 
-    if (parsed.success) return parsed.data
+  try {
+    parsed = JSON.parse(String(data))
   } catch {
-    // Reported below with the other rejected frames.
+    if (import.meta.env.DEV) console.warn("Dropped an invalid bot frame", "unparseable")
+
+    return null
   }
 
-  if (import.meta.env.DEV) console.warn("Dropped an invalid bot frame", frameType(data))
+  const message = ServerMessage.safeParse(parsed)
+
+  if (message.success) return message.data
+
+  const type = frameType(parsed)
+
+  if (import.meta.env.DEV && !isSdkFrame(type)) console.warn("Dropped an invalid bot frame", type)
 
   return null
 }

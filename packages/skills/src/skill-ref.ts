@@ -72,11 +72,23 @@ function githubFromUrl(url: URL): Omit<GithubSkillRef, "kind" | "skills"> {
 
   const folder = (kind === "blob" ? path.slice(0, -1) : path).join("/")
 
-  return { owner, repo, ...(ref ? { ref } : {}), ...(folder ? { path: folder } : {}) }
+  const github: Omit<GithubSkillRef, "kind" | "skills"> = { owner, repo }
+
+  if (ref) github.ref = ref
+
+  if (folder) github.path = folder
+
+  return github
+}
+
+/** Where a pasted target points, plus a skill it names (`owner/repo@skill`, a skills.sh page). */
+interface ParsedTarget {
+  ref: SkillRef
+  skill: string | null
 }
 
 /** Where one target (the first non-flag word) points, plus a skill it names. */
-function parseTarget(target: string): { ref: SkillRef; skill: string | null } {
+function parseTarget(target: string): ParsedTarget {
   const ssh = SSH_REPO.exec(target)
 
   if (ssh?.[1] && ssh[2]) {
@@ -92,17 +104,11 @@ function parseTarget(target: string): { ref: SkillRef; skill: string | null } {
 
   if (short?.[1] && short[2]) {
     const path = short[4]
+    const ref: GithubSkillRef = { kind: "github", owner: short[1], repo: short[2], skills: [] }
 
-    return {
-      ref: {
-        kind: "github",
-        owner: short[1],
-        repo: short[2],
-        ...(path ? { path } : {}),
-        skills: [],
-      },
-      skill: short[3] ?? null,
-    }
+    if (path) ref.path = path
+
+    return { ref, skill: short[3] ?? null }
   }
 
   throw new SkillSourceError(
@@ -111,7 +117,7 @@ function parseTarget(target: string): { ref: SkillRef; skill: string | null } {
 }
 
 /** A pasted http(s) link: GitHub, a skills.sh listing (its skill lives in the repo), or a site. */
-function fromLink(target: string): { ref: SkillRef; skill: string | null } {
+function fromLink(target: string): ParsedTarget {
   let url: URL
 
   try {

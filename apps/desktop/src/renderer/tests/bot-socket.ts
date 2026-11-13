@@ -1,4 +1,9 @@
+import type { z } from "zod"
+
 import type { BotSocket } from "../shared/api/bot-socket-pool"
+
+/** A JSON value as it crosses the socket: a frame the server sends or a call's reply. */
+type WireJson = z.infer<ReturnType<typeof z.json>>
 
 interface PendingCall {
   method: string
@@ -28,7 +33,7 @@ export class TestBotSocket implements BotSocket {
     })
   }
 
-  emit(type: string, data?: unknown) {
+  emit(type: string, data?: WireJson) {
     const event = new MessageEvent(type, { data: JSON.stringify(data) })
 
     for (const listener of this.listeners.get(type) ?? []) listener(event)
@@ -48,7 +53,7 @@ export class TestBotSocket implements BotSocket {
     this.emit("close")
   }
 
-  reply(method: string, value: unknown) {
+  reply(method: string, value: WireJson) {
     const index = this.calls.findIndex((call) => call.method === method)
     const call = this.calls.splice(index, 1)[0]
 

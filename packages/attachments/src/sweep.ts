@@ -33,8 +33,9 @@ export function orphanKeys(
   referenced: ReadonlySet<string>,
   now: number,
 ): string[] {
-  return objects
-    .filter((object) => now - object.uploaded >= ORPHAN_AGE_MS)
-    .filter((object) => !referenced.has(attachmentIdOfKey(object.key)))
-    .map((object) => object.key)
+  return objects.flatMap((object) =>
+    now - object.uploaded >= ORPHAN_AGE_MS && !referenced.has(attachmentIdOfKey(object.key))
+      ? [object.key]
+      : [],
+  )
 }

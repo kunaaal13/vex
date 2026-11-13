@@ -66,6 +66,7 @@ function QuietHoursForm({ settings }: { settings: NotificationSettings }) {
     successMessage: "Quiet hours saved",
     errorMessage: "Could not save quiet hours",
   })
+
   const form = useAppForm({
     defaultValues: {
       on: settings.quietHours !== null,

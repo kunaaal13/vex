@@ -30,8 +30,10 @@ test("isSafeExternalUrl allows only web and mail links", () => {
   expect(isSafeExternalUrl("javascript:alert(1)")).toBe(false)
 })
 
-test("deepLinkPath opens sign-up for invite links and ignores the rest", () => {
+test("deepLinkPath opens sign-up for invites, MCP settings after a sign-in, and ignores the rest", () => {
   expect(deepLinkPath("kriyabot://invite/abc123")).toBe("/sign-up?invite=abc123")
+  expect(deepLinkPath("kriyabot://settings/mcp")).toBe("/settings/mcp")
+  expect(deepLinkPath("kriyabot://settings/runners")).toBeNull()
   expect(deepLinkPath("kriyabot://invite/a/b")).toBeNull()
   expect(deepLinkPath("kriyabot://settings")).toBeNull()
   expect(deepLinkPath("https://invite/abc123")).toBeNull()

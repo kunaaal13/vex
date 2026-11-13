@@ -35,8 +35,25 @@ export interface KriyabotApi {
   readRoom(roomId: number, limit: number): Promise<{ name: string; text: string }[]>
 }
 
+/** What a tool reports as JSON: a list from the API, or a short note on a message sent. */
+type ToolReport =
+  | Awaited<
+      ReturnType<
+        KriyabotApi[
+          | "listBots"
+          | "listRooms"
+          | "inbox"
+          | "listChats"
+          | "readChat"
+          | "listRoutines"
+          | "readRoom"]
+      >
+    >
+  | { chat: number; reply: string | null }
+  | { chat: number; status: "working" | "queued"; note: string }
+
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }] })
-const json = (value: unknown) => text(JSON.stringify(value, null, 2))
+const json = (value: ToolReport) => text(JSON.stringify(value, null, 2))
 const failure = (message: string) => ({ ...text(message), isError: true })
 
 /** Finds a bot by id or (case-insensitive) name. */

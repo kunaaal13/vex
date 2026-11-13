@@ -4,7 +4,12 @@ import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import { sqliteStorage } from "@kriyabot/test-support/sqlite-storage"
 
-import { HISTORY_SEARCH_LIMIT, readHistory, searchHistory } from "./history-search"
+import {
+  HISTORY_SEARCH_LIMIT,
+  HistorySearchInput,
+  readHistory,
+  searchHistory,
+} from "./history-search"
 
 const cleanup: (() => void)[] = []
 
@@ -76,8 +81,10 @@ describe("history_search", () => {
     const storage = setup(
       Array.from({ length: HISTORY_SEARCH_LIMIT + 2 }, (_, index) => `note ${index}`),
     )
+
     const first = parse(searchHistory(storage, { query: "note" }))
-    const older = parse(searchHistory(storage, { query: "note", before: first.nextBefore }))
+    const before = first.nextBefore ?? undefined
+    const older = parse(searchHistory(storage, { query: "note", before }))
 
     expect(first.matches).toHaveLength(HISTORY_SEARCH_LIMIT)
     expect(older.matches.map((match) => match.seq)).toEqual([2, 1])
@@ -95,13 +102,14 @@ describe("history_search", () => {
   test("rejects a too-short query", () => {
     const storage = setup(["hello"])
 
-    expect(() => searchHistory(storage, { query: "h" })).toThrow()
+    expect(() => searchHistory(storage, HistorySearchInput.parse({ query: "h" }))).toThrow()
   })
 })
 
 describe("history_read", () => {
   test("shows the message with its neighbours in the same chat", () => {
     const storage = setup(["a1", "b2", "a3", "b4", "a5", "b6", "a7", "b8", "a9"])
+
     const result: {
       chat: string
       messages: { seq: number }[]

@@ -42,7 +42,7 @@ function tagged(text: string, pattern: RegExp, known: readonly string[]): string
 export function tagsIn(
   text: string,
   known: { skills: readonly string[]; servers: readonly string[] },
-): { skills: string[]; servers: string[] } {
+) {
   return {
     skills: tagged(text, SKILL_TAG, known.skills),
     servers: tagged(text, SERVER_TAG, known.servers),

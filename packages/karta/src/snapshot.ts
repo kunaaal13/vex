@@ -43,16 +43,18 @@ export function usualEngine(bots: readonly Bot[]): { engineId: string; model: st
 /** Workers AI model Karta's plans use when the user has no other engine. */
 const FREE_MODEL = "@cf/openai/gpt-oss-120b"
 
+/** The engine and model a new bot starts on. */
+export interface PlannedEngine {
+  engineId: string
+  model: string
+}
+
 /**
  * The engine and model a new bot starts on: the asked engine if it exists (with the usual bot's
  * model when it is the same engine), else the user's usual one, else free Workers AI. Shared by
  * `bot_create` and its plan card, so the card shows what will happen.
  */
-export function planEngine(
-  bots: readonly Bot[],
-  engine?: string,
-  model?: string,
-): { engineId: string; model: string } {
+export function planEngine(bots: readonly Bot[], engine?: string, model?: string): PlannedEngine {
   const asked = engine ? engineById(engine) : undefined
   const usual = usualEngine(bots)
 
@@ -69,10 +71,10 @@ export function planEngine(
 }
 
 const skillNames = (bot: Bot, skills: readonly Skill[]) =>
-  skills.filter((skill) => skill.global || bot.skillIds.includes(skill.id)).map((s) => s.name)
+  skills.flatMap((skill) => (skill.global || bot.skillIds.includes(skill.id) ? [skill.name] : []))
 
 const serviceNames = (bot: Bot, setup: Setup) =>
-  setup.services.filter((service) => bot.mcpServerIds.includes(service.id)).map((s) => s.name)
+  setup.services.flatMap((service) => (bot.mcpServerIds.includes(service.id) ? [service.name] : []))
 
 const list = (items: readonly string[]) => (items.length > 0 ? items.join(", ") : "none")
 

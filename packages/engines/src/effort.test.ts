@@ -33,6 +33,7 @@ describe("API effort", () => {
       efforts: ["low", "high"],
       price: { kind: "unknown" },
     }
+
     const models = [{ id: "o9", label: "o9", facts }]
 
     expect(groupModels(models, true)[0]?.levels).toEqual([

@@ -12,9 +12,9 @@ const clip = (text: string, max = 160) => {
 /** A finished reply that only says a check-in had nothing to report is not news. */
 const QUIET_REPLY = "NOTHING"
 
-function errorText(payload: unknown): string {
+function errorText(payload: string | null): string {
   try {
-    const parsed: unknown = JSON.parse(isString(payload) ? payload : "{}")
+    const parsed: unknown = JSON.parse(payload ?? "{}")
 
     return hasKey(parsed, "message") && isString(parsed.message)
       ? parsed.message

@@ -1,5 +1,6 @@
 import type { ToolKind } from "@agentclientprotocol/sdk"
-import { hasKey, isArray, isString } from "@kriyabot/shared/guards"
+import { isString } from "@kriyabot/shared/guards"
+import { z } from "zod"
 
 /** Scopes longer than this are kept as a hash, so the rule key fits `SetRuleInput` (100). */
 const MAX_SCOPE = 80
@@ -23,25 +24,36 @@ function capped(text: string): string {
   return normalized.length > MAX_SCOPE ? `#${hash(normalized)}` : normalized
 }
 
+/** A field that reads as null when missing or of another type. */
+const loose = <T extends z.ZodType>(schema: T) => schema.nullish().catch(null)
+
+/** The parts of a CLI tool call's raw input that name what it touches. */
+const CliToolInput = z.object({
+  command: loose(z.union([z.string(), z.array(z.string())])),
+  file_path: loose(z.string()),
+  path: loose(z.string()),
+  notebook_path: loose(z.string()),
+})
+
+type CliToolInput = z.output<typeof CliToolInput>
+
 /** The command a CLI wants to run, from its raw input (`command` as a string or an argv). */
-function commandOf(input: unknown): string | null {
-  const command = hasKey(input, "command") ? input.command : null
+function commandOf(input: CliToolInput | undefined): string | null {
+  const command = input?.command
 
   if (isString(command)) return command
 
-  if (isArray(command) && command.every(isString)) return command.join(" ")
-
-  return null
+  return command ? command.join(" ") : null
 }
 
 /** The file a CLI wants to change: the call's first location, else a path in its raw input. */
-function pathOf(input: unknown, location: string | null): string | null {
+function pathOf(input: CliToolInput | undefined, location: string | null): string | null {
   if (location) return location
 
   for (const key of ["file_path", "path", "notebook_path"] as const) {
-    const value = hasKey(input, key) ? input[key] : null
+    const value = input?.[key]
 
-    if (isString(value) && value) return value
+    if (value) return value
   }
 
   return null
@@ -66,8 +78,10 @@ export function cliScope(input: {
   location: string | null
   cwd: string
 }): string {
+  const rawInput = CliToolInput.safeParse(input.rawInput).data
+
   if (input.kind === "execute") {
-    const command = commandOf(input.rawInput)
+    const command = commandOf(rawInput)
 
     if (command) return capped(command)
   }
@@ -75,7 +89,7 @@ export function cliScope(input: {
   const changesFiles = input.kind === "edit" || input.kind === "delete" || input.kind === "move"
 
   if (changesFiles) {
-    const path = pathOf(input.rawInput, input.location)
+    const path = pathOf(rawInput, input.location)
 
     if (path) return capped(relativeTo(path, input.cwd))
   }

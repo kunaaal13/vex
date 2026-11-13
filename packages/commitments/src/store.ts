@@ -265,6 +265,7 @@ export function createCommitment(
       createdAt: now,
       updatedAt: now,
     })
+
     const snapshot = { ...created, nextCheckAt: nextCheckAt(created, now) }
 
     saveCommitment(storage, null, snapshot, `bot:${actor.botId}`, "create", key)

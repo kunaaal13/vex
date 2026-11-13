@@ -106,6 +106,7 @@ export const v1 = new Hono<ApiEnv>()
   )
   .get("/notifications/settings", async (c) => {
     const settings = await (await userHub(c.env, c.get("user"))).notificationSettings()
+
     const policy: NotificationSettings = {
       timezone: settings.timezone,
       quietHours: settings.quietHours,
@@ -126,6 +127,7 @@ export const v1 = new Hono<ApiEnv>()
     const input = c.req.valid("json")
     const result = await (await userHub(c.env, c.get("user"))).writeUserMemory(input)
     const memory: UserMemory = { body: result.memory.body, updatedAt: result.memory.updatedAt }
+
     const answer: WriteUserMemoryResult = result.saved
       ? { status: "saved", memory }
       : { status: "conflict", memory }

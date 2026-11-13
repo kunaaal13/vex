@@ -75,6 +75,7 @@ function SiteRow({ site, bots }: { site: BrowserSite; bots: readonly Bot[] }) {
     mutationFn: (botIds: number[]) => actions.setBrowserSiteBots(site.site, botIds),
     errorMessage: "Could not change which bots use this sign-in",
   })
+
   const forget = useActionMutation({
     mutationFn: () => actions.forgetBrowserSite(site.site),
     loadingMessage: "Forgetting sign-in…",

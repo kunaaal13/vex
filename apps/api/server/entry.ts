@@ -35,6 +35,7 @@ import { createMcpHandler } from "agents/mcp"
 import { z } from "zod"
 
 import { api } from "./api/app"
+import type { WebhookStatus } from "./durable-objects/bot-agent/webhooks"
 import { pages } from "./pages"
 
 /** `POST /runner/pair`'s body. */
@@ -44,9 +45,13 @@ const PairRunnerRequest = z.object({
 })
 
 export { BotAgent } from "./durable-objects/bot-agent"
+
 export { RoomAgent } from "./durable-objects/room-agent"
+
 export { RunnerHub } from "./durable-objects/runner-hub"
+
 export { Sandbox } from "./durable-objects/sandbox"
+
 export { UserHub } from "./durable-objects/user-hub"
 
 /**
@@ -145,15 +150,15 @@ async function webhook(request: Request, env: Env, url: URL): Promise<Response> 
     signature: signatureHeader(request.headers),
   })
 
-  const text: Record<number, string> = {
+  const text = {
     200: "Already received",
     202: "Accepted",
     401: "Missing or invalid signature",
     404: "Not found",
     409: "Busy with the last delivery; retry shortly",
-  }
+  } satisfies Record<WebhookStatus, string>
 
-  return new Response(text[status] ?? "Error", { status })
+  return new Response(text[status], { status })
 }
 
 /** `/gw/mcp`: the tool gateway for engines outside the Worker. Auth is the turn token, not a session. */
@@ -167,7 +172,7 @@ async function gateway(request: Request, env: Env): Promise<Response> {
 
   const bot = await getAgentByName(env.BOT_AGENT, botAgentName(claims.userId, claims.botId))
   const body = await request.text()
-  const keepalive = keepaliveFor(safeJson(body))
+  const keepalive = keepaliveOf(body)
   const streams = request.headers.get("Accept")?.includes("text/event-stream") ?? false
 
   // A tool call can wait minutes on a card: stream it, with a sign of life every 20 s.
@@ -180,10 +185,10 @@ async function gateway(request: Request, env: Env): Promise<Response> {
     : new Response(response, { headers: { "Content-Type": "application/json" } })
 }
 
-/** The parsed JSON of a request body, or null when it is not JSON. */
-function safeJson(text: string): unknown {
+/** The keepalive a request body's `tools/call` asks for, or null when it is none (or not JSON). */
+function keepaliveOf(body: string) {
   try {
-    return JSON.parse(text)
+    return keepaliveFor(JSON.parse(body))
   } catch {
     return null
   }

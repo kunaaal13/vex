@@ -18,8 +18,14 @@ export function watchText(text: string): string {
     .slice(0, WATCH_TEXT_MAX)
 }
 
+/** What changed between two versions of a watched page, line by line. */
+export interface LineDiff {
+  added: string[]
+  removed: string[]
+}
+
 /** Lines that appeared in `after` and lines that left from `before` (order kept, capped). */
-export function lineDiff(before: string, after: string): { added: string[]; removed: string[] } {
+export function lineDiff(before: string, after: string): LineDiff {
   const was = new Set(before.split("\n").filter(Boolean))
   const now = new Set(after.split("\n").filter(Boolean))
 
@@ -38,7 +44,7 @@ function lineBlock(title: string, lines: string[]): string[] {
 export function watchPrompt(
   prompt: string,
   source: string,
-  diff: { added: string[]; removed: string[] },
+  diff: LineDiff,
   current: string,
 ): string {
   const excerpt = current.length > EXCERPT_MAX ? `${current.slice(0, EXCERPT_MAX)}…` : current

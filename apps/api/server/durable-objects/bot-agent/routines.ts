@@ -64,6 +64,7 @@ import { sha256, socketError } from "./helpers"
 import type { BotHost } from "./host"
 import { botIdOf, pushInbox } from "./inbox"
 import { limitOf, publishLimit } from "./limits"
+import type { BackgroundTurnInput } from "./types"
 
 /** Routines: scheduled prompts in their own chats, watches, and how each run ends. */
 
@@ -159,7 +160,7 @@ export function removeRoutine(host: BotHost, input: RoutineIdInput): void {
 }
 
 /** Runs a routine now, outside its schedule. Returns the chat it runs in. */
-export function runRoutineNow(host: BotHost, input: RoutineIdInput): { threadId: number } {
+export function runRoutineNow(host: BotHost, input: RoutineIdInput) {
   const { id } = RoutineIdInput.parse(input)
   const row = routineRow(host.storage, id)
 
@@ -339,13 +340,16 @@ async function runAndLog(
 
   markRoutineRun(host.storage, row.id, startedAt)
 
-  const run = await host.backgroundTurn({
+  const turn: BackgroundTurnInput = {
     threadId: row.thread_id,
     text: row.stop_when ? `${prompt}\n\n${stopWhenNote(row.stop_when)}` : prompt,
     clientId,
     label: row.name,
-    ...(row.check_in === 1 ? { quiet: isQuietReply } : {}),
-  })
+  }
+
+  if (row.check_in === 1) turn.quiet = isQuietReply
+
+  const run = await host.backgroundTurn(turn)
 
   // A replayed alarm: this run already started a turn and is (or will be) logged once.
   if (run.status === "duplicate") return
@@ -477,6 +481,7 @@ export function routinePrompt(host: BotHost, row: RoutineRow): string {
     row.check_in === 1
       ? checkInPrompt(row.prompt, recentActivity(host.storage, row.thread_id))
       : row.prompt
+
   const notes = [
     reportedSection(recentReported(host.storage)),
     pushCapNote(recentPushes(host)),

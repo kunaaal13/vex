@@ -28,12 +28,15 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
   const navigate = inboxRoute.useNavigate()
 
   const list = commitments.data ?? null
+
   const error = commitments.error
     ? errorMessage(commitments.error, "Could not load commitments.")
     : null
+
   const selected = list?.find((item) => item.id === commitment) ?? null
   const selectedBot = bots.data?.find((candidate) => candidate.id === selected?.botId)
   const takeovers = bots.data?.filter((candidate) => candidate.kind === "bot") ?? []
+
   const items = (list ?? []).filter((item) => {
     if (view === "needs") return needsUser(item)
 

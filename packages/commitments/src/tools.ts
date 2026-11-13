@@ -3,12 +3,16 @@ import {
   ProposeCommitmentInput,
   type BotCommitmentInput,
 } from "@kriyabot/protocol/commitments"
+import type { JsonValue } from "@kriyabot/protocol/json"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 
 import { RECENT_CLOSED_LIMIT } from "./lifecycle"
 
 /** Model arguments cannot supply identity, cancel tracking, or reopen closed work. */
-export function commitmentToolCommand(name: string, input: unknown): BotCommitmentInput["command"] {
+export function commitmentToolCommand(
+  name: string,
+  input: JsonValue,
+): BotCommitmentInput["command"] {
   if (name === "commitment_list") return { kind: "list" }
 
   if (name === "commitment_propose")

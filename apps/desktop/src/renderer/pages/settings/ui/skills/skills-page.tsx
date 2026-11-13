@@ -23,6 +23,7 @@ export function SkillsPage() {
   const { userId, actions } = useHubActions()
   const library = useQuery(hubQueries.skills(userId))
   const bots = useQuery(hubQueries.bots(userId))
+
   // The switch flips at once; a failed write flips it back.
   const globalChange = useActionMutation({
     mutationFn: ({ id, global }: { id: number; global: boolean }) =>
@@ -34,6 +35,7 @@ export function SkillsPage() {
     },
     errorMessage: "Could not update skill",
   })
+
   const deletion = useActionMutation({
     mutationFn: actions.deleteSkill,
     loadingMessage: "Deleting skill…",
@@ -46,6 +48,7 @@ export function SkillsPage() {
 
   const skills = library.data ?? null
   const failure = library.error
+
   const botsWith = (skill: Skill) =>
     bots.data?.filter((bot) => bot.skillIds.includes(skill.id)).length ?? 0
 

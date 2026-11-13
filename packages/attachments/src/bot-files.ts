@@ -1,5 +1,6 @@
 import { MAX_ATTACHMENT_BYTES } from "@kriyabot/protocol/attachments"
-import { hasKey, isObject, isString } from "@kriyabot/shared/guards"
+import type { JsonValue } from "@kriyabot/protocol/json"
+import { isObject, isString } from "@kriyabot/shared/guards"
 
 import { allowedMime, contentMatches, formatBytes, safeFileName } from "./kinds"
 
@@ -9,9 +10,6 @@ export interface BotFile {
   mime: string
   bytes: ArrayBuffer
 }
-
-const text = (input: unknown, key: string): string =>
-  isObject(input) && hasKey(input, key) && isString(input[key]) ? input[key] : ""
 
 /** Base64 → bytes; null when it is not valid base64. */
 function fromBase64(value: string): Uint8Array | null {
@@ -27,8 +25,9 @@ function fromBase64(value: string): Uint8Array | null {
  * name's extension and must be on the upload allow-list; binary files (`encoding: "base64"`) must
  * start with their type's bytes; at most 25 MiB, like an upload.
  */
-export function prepareBotFile(input: unknown): { file: BotFile } | { error: string } {
-  const name = safeFileName(text(input, "name"))
+export function prepareBotFile(input: JsonValue): { file: BotFile } | { error: string } {
+  // A missing or non-string field reads as empty.
+  const name = safeFileName(isObject(input) && isString(input.name) ? input.name : "")
   const mime = allowedMime("", name)
 
   if (!mime) {
@@ -37,8 +36,8 @@ export function prepareBotFile(input: unknown): { file: BotFile } | { error: str
     }
   }
 
-  const content = text(input, "content")
-  const base64 = text(input, "encoding") === "base64"
+  const content = isObject(input) && isString(input.content) ? input.content : ""
+  const base64 = isObject(input) && input.encoding === "base64"
   const bytes = base64 ? fromBase64(content) : new TextEncoder().encode(content)
 
   if (!bytes) return { error: "The content is not valid base64." }

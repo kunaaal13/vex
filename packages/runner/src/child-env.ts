@@ -18,15 +18,18 @@ const DROPPED = [
   /^CODEX_API_KEY$/,
 ]
 
+/** A child process's environment: variable name to value, every value set. */
+export type ChildEnvironment = Record<string, string>
+
 /**
  * The environment a CLI adapter starts with: the computer's own (PATH, HOME, locale, SSH agent)
  * without {@link DROPPED}, then `extra` on top (what the launcher and the turn need). Pure.
  */
 export function childEnvironment(
   parent: Readonly<Record<string, string | undefined>>,
-  extra: Readonly<Record<string, string>>,
-): Record<string, string> {
-  const env: Record<string, string> = {}
+  extra: Readonly<ChildEnvironment>,
+): ChildEnvironment {
+  const env: ChildEnvironment = {}
 
   for (const [name, value] of Object.entries(parent)) {
     const dropped = DROPPED.some((pattern) => pattern.test(name))
@@ -34,5 +37,5 @@ export function childEnvironment(
     if (!dropped && value !== undefined) env[name] = value
   }
 
-  return { ...env, ...extra }
+  return Object.assign(env, extra)
 }

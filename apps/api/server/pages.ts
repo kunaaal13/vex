@@ -1,5 +1,5 @@
 import { getAuth } from "@kriyabot/auth/better-auth"
-import { isString } from "@kriyabot/shared/guards"
+import { isString, isUndefined } from "@kriyabot/shared/guards"
 import { Hono } from "hono"
 import { z } from "zod"
 
@@ -11,12 +11,26 @@ const APP_SCHEME = "kriyabot"
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
 
-/** One small page in Kriya's look: the mark, a title, and the given body. */
-function page(title: string, body: string, status: 200 | 400 | 401 | 404 = 200): Response {
+/** Where a finished MCP server sign-in lands in the app: Settings → MCP servers. */
+const MCP_SETTINGS_LINK = `${APP_SCHEME}://settings/mcp`
+
+/**
+ * One small page in Kriya's look: the mark, a title, and the given body. `openLink` sends the
+ * browser on to that link once the page shows (the desktop app's scheme).
+ */
+function page(
+  title: string,
+  body: string,
+  status: 200 | 400 | 401 | 404 = 200,
+  openLink?: string,
+): Response {
+  const refresh = openLink ? `<meta http-equiv="refresh" content="0;url=${escape(openLink)}">` : ""
+
   const html = `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+${refresh}
 <title>${escape(title)} · Kriya</title>
 <style>
   :root { color-scheme: light dark; --bg: #fff; --fg: #171717; --muted: #6b6b6b; --border: #e5e5e5; --primary: #171717; --on-primary: #fff; --danger: #b91c1c; }
@@ -98,6 +112,25 @@ export const pages = new Hono<{ Bindings: Env }>()
 <p>Open the invite in Kriyabot to create your account. Don't have it yet? Download it first, then come back to this link.</p>
 <a class="button" href="${escape(open)}">Open in Kriyabot</a>
 <a class="link" href="${DOWNLOAD_URL}">Download Kriyabot</a>`,
+    )
+  })
+  // The UserHub's MCP OAuth callback lands here, then hands the user back to the desktop app.
+  // The SDK's `error` text can come from the remote server, so it is never shown.
+  .get("/server-connected", (c) => {
+    const failed = !isUndefined(c.req.query("error"))
+    const heading = failed ? "Sign-in didn't finish" : "Server connected"
+
+    const message = failed
+      ? "Go back to Kriyabot and connect the server again from Settings → MCP servers."
+      : "You can close this tab. Kriyabot shows the server in Settings → MCP servers."
+
+    return page(
+      heading,
+      `<h1>${heading}</h1>
+<p>${message}</p>
+<a class="button" href="${escape(MCP_SETTINGS_LINK)}">Open Kriyabot</a>`,
+      200,
+      MCP_SETTINGS_LINK,
     )
   })
   .get("/sign-in", (c) => signInForm(SafeRedirect.parse(c.req.query("redirect")), null))

@@ -11,6 +11,7 @@ import { botLiveKeys } from "./bot-realtime"
 export function useBotThreads(botId: number) {
   const { userId } = useBotAccount()
   const bot = useBotStream(botId)
+
   const list = useQuery({
     queryKey: botLiveKeys.threads(userId, botId),
     queryFn: () => bot.query<ThreadSummary[]>("listThreads"),

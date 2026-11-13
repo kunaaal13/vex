@@ -64,7 +64,12 @@ export function RoutinesPage({ userId }: { userId: string }) {
         <p>Create a bot first, then add a routine in its settings.</p>
       ) : null}
       {state.bots?.map((bot) => (
-        <BotRoutines key={bot.botId} userId={userId} bot={bot} reload={() => overview.refetch()} />
+        <BotRoutines
+          key={bot.botId}
+          userId={userId}
+          bot={bot}
+          reload={() => void overview.refetch()}
+        />
       ))}
     </main>
   )
@@ -77,10 +82,11 @@ function BotRoutines({
 }: {
   userId: string
   bot: BotRoutinesOverview
-  reload: () => Promise<unknown>
+  reload: () => void
 }) {
   const agent = useBotCommands(bot.botId)
   const queryClient = useQueryClient()
+
   const command = useActionMutation({
     mutationFn: async ({
       routine,
@@ -135,7 +141,7 @@ function BotRoutines({
       {error ? (
         <div role="alert" className="text-sm text-destructive">
           {error}{" "}
-          <Button variant="ghost" size="sm" onClick={() => void reload()}>
+          <Button variant="ghost" size="sm" onClick={() => reload()}>
             Refresh
           </Button>
         </div>

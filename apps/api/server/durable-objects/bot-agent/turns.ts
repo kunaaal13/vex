@@ -40,6 +40,7 @@ import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import { GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
 import { TURN_ATTACHMENTS } from "@kriyabot/engines/attachment-parts"
 import { engineById, type EngineProfile } from "@kriyabot/engines/catalog"
+import type { EngineRequest } from "@kriyabot/engines/engine"
 import { modelFacts } from "@kriyabot/engines/model-facts"
 import { loadModelsDev } from "@kriyabot/engines/models-dev"
 import { runEngine } from "@kriyabot/engines/run-engine"
@@ -48,7 +49,7 @@ import { KARTA_ROLE } from "@kriyabot/karta/role"
 import { setupNote } from "@kriyabot/karta/snapshot"
 import { KARTA_ADMIN_TOOLS, KARTA_TOOLS } from "@kriyabot/karta/tools"
 import { backgroundNotice } from "@kriyabot/notify/push-messages"
-import { MAX_MESSAGE_LENGTH } from "@kriyabot/protocol/event-log"
+import { type LogEvent, MAX_MESSAGE_LENGTH } from "@kriyabot/protocol/event-log"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { RunnerEngine } from "@kriyabot/protocol/runner"
 import { ToolDef } from "@kriyabot/protocol/tool-catalog"
@@ -130,12 +131,15 @@ export async function backgroundTurn(
 
   const turnId = startTurn(host.storage, threadId, Date.now())
 
-  append(host, threadId, turnId, {
+  const userMessage: Extract<LogEvent, { type: "user_msg" }> = {
     type: "user_msg",
     text: input.text.slice(0, MAX_MESSAGE_LENGTH),
     clientId,
-    ...(input.attachments?.length ? { attachments: [...input.attachments] } : {}),
-  })
+  }
+
+  if (input.attachments?.length) userMessage.attachments = [...input.attachments]
+
+  append(host, threadId, turnId, userMessage)
   publishThreads(host)
 
   const stuck = input.watched
@@ -156,8 +160,9 @@ export async function backgroundTurn(
   }
 
   const reply = threadMessages(host.storage, threadId)
-    .filter((message) => message.turnId === turnId && message.role === "assistant")
-    .map((message) => message.text)
+    .flatMap((message) =>
+      message.turnId === turnId && message.role === "assistant" ? [message.text] : [],
+    )
     .join("\n\n")
 
   const silent = input.notify === false || input.quiet?.(reply) === true
@@ -344,6 +349,7 @@ export async function runTurn(
 
     // Karta's role is code, so a change to it reaches every user's Karta.
     const withRole = stored?.kind === "karta" ? { ...stored, role: KARTA_ROLE } : stored
+
     // Routines, check-ins, webhooks and checks run on the cheaper model when the bot has one.
     const bot =
       background && withRole?.backgroundModel
@@ -481,21 +487,25 @@ export async function runTurn(
           )
         : undefined
 
+    const request: EngineRequest = {
+      model: bot.model,
+      input,
+      metadata: { userId: owner.userId, botId: String(owner.botId), turnId: String(turnId) },
+      tools,
+      runTool: (call) => runTool(host, turn, call),
+      signal: turn.stop.signal,
+      // Someone is waiting on a foreground turn: keep it to the time budget.
+      budget: !background,
+    }
+
+    if (attachments) request.attachments = attachments
+
+    if (apiKey) request.apiKey = apiKey
+
     const stream = runEngine(
       profile,
       { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID },
-      {
-        model: bot.model,
-        input,
-        ...(attachments ? { attachments } : {}),
-        ...(apiKey ? { apiKey } : {}),
-        metadata: { userId: owner.userId, botId: String(owner.botId), turnId: String(turnId) },
-        tools,
-        runTool: (call) => runTool(host, turn, call),
-        signal: turn.stop.signal,
-        // Someone is waiting on a foreground turn: keep it to the time budget.
-        budget: !background,
-      },
+      request,
     )
 
     for await (const event of stream) {

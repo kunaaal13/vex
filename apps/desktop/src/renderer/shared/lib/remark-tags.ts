@@ -1,4 +1,4 @@
-import { isArray, isObject, isString } from "@kriyabot/shared/guards"
+import { flatMapChildren, type MdastNode, type MdastRoot } from "./markdown-tree"
 
 /**
  * A tag token: `@Name` (bot), `/name` (skill) or `#name` (MCP server), not glued to a word, path
@@ -9,9 +9,14 @@ const TAG = /(?<![\p{L}\p{N}_@/#.:-])([@/#])([\p{L}\p{N}][\p{L}\p{N}_.-]*?)(?=$|
 /** Inside these the text stays literal: code, and links that already carry their own label. */
 const LITERAL = new Set(["code", "inlineCode", "link", "linkReference", "math", "inlineMath"])
 
-/** A text node's value split into plain text and tag spans. */
-function splitText(value: string, position: unknown): unknown[] {
-  const parts: unknown[] = []
+type Text = Extract<MdastNode, { type: "text" }>
+
+/**
+ * A text node's value split into plain text and tag spans. A tag is a text node carrying
+ * `hName`, which remark-rehype turns into a `<span>` around its text.
+ */
+function splitText(value: string, position: Text["position"]): Text[] {
+  const parts: Text[] = []
   let last = 0
 
   for (const match of value.matchAll(TAG)) {
@@ -20,9 +25,9 @@ function splitText(value: string, position: unknown): unknown[] {
     if (match.index > last) parts.push({ type: "text", value: value.slice(last, match.index) })
 
     parts.push({
-      type: "tag",
+      type: "text",
+      value: token,
       data: { hName: "span", hProperties: { dataTag: token } },
-      children: [{ type: "text", value: token }],
       position,
     })
     last = match.index + token.length
@@ -35,15 +40,13 @@ function splitText(value: string, position: unknown): unknown[] {
   return parts
 }
 
-function visit(node: Record<string, unknown>): void {
-  if (!isArray(node.children)) return
+function visit(node: MdastNode): void {
+  if (!("children" in node)) return
 
-  node.children = node.children.flatMap((child) => {
-    if (!isObject(child) || (isString(child.type) && LITERAL.has(child.type))) return [child]
+  flatMapChildren<MdastNode>(node, (child) => {
+    if (LITERAL.has(child.type)) return [child]
 
-    if (child.type === "text" && isString(child.value)) {
-      return splitText(child.value, child.position)
-    }
+    if (child.type === "text") return splitText(child.value, child.position)
 
     visit(child)
 
@@ -56,7 +59,5 @@ function visit(node: Record<string, unknown>): void {
  * real bots, skills or servers is decided when rendering, so the parse does not depend on them.
  */
 export function remarkTags() {
-  return (tree: unknown) => {
-    if (isObject(tree)) visit(tree)
-  }
+  return (tree: MdastRoot) => visit(tree)
 }

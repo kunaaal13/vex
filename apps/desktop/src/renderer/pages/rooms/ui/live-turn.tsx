@@ -28,15 +28,18 @@ export function LiveTurn({
     bot.id,
     threadId,
   )
+
   const liveView = useLiveView(bot.id)
 
   const firstOpenCard = cards.find((card) => card.state === "open")
+
   const turnId = Math.max(
     0,
     ...messages.map((message) => message.turnId),
     ...toolCalls.map((call) => call.turnId),
     ...cards.map((card) => card.turnId),
   )
+
   // Until the member's turn has started, its chat still shows the last one: wait for it.
   const items = busy
     ? [

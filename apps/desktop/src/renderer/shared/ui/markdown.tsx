@@ -4,7 +4,7 @@
 // markdown.css.
 
 // KaTeX's stylesheet is imported once in app/styles/index.css (tokens.css).
-import { hasKey, isArray, isNil, isNull, isObject, isString } from "@kriyabot/shared/guards"
+import { hasKey, isArray, isNil, isNull, isString, isUndefined } from "@kriyabot/shared/guards"
 import { cn } from "cn"
 import {
   CheckIcon,
@@ -43,6 +43,7 @@ import {
   rehypeRestoreLiteralDollars,
 } from "@/shared/lib/markdown-dollars"
 import { repairMarkdownTableDelimiters } from "@/shared/lib/markdown-table-repair"
+import type { HastContent, HastElement } from "@/shared/lib/markdown-tree"
 import { type GithubAlertKind, remarkGithubAlerts } from "@/shared/lib/remark-github-alerts"
 import { remarkHtmlBreaks } from "@/shared/lib/remark-html-breaks"
 import { remarkTags } from "@/shared/lib/remark-tags"
@@ -60,6 +61,7 @@ import { EXTERNAL_LINK_CLASS, InlineLinkChip, LinkIcon } from "./link-chip"
 import { MarkdownTag, type Tag, TagsContext, tagMap } from "./tag"
 
 type RemarkPlugins = NonNullable<Options["remarkPlugins"]>
+
 type RehypePlugins = NonNullable<Options["rehypePlugins"]>
 
 // Math is not here: withMath (shared/lib/markdown-math) adds remark-math and KaTeX, loaded only
@@ -89,31 +91,26 @@ function isAlertKind(value: unknown): value is GithubAlertKind {
 }
 
 // Plain text of a hast node.
-function hastText(node: unknown): string {
-  if (hasKey(node, "value") && isString(node.value)) {
-    return node.value
+function hastText(node: HastElement | HastContent | undefined): string {
+  if (isUndefined(node)) return ""
+
+  if (node.type === "element") {
+    return node.children.map((child) => hastText(child)).join("")
   }
 
-  if (hasKey(node, "children") && isArray(node.children)) {
-    return node.children.map(hastText).join("")
-  }
-
-  return ""
+  return node.value
 }
 
 // The fenced code element inside a `pre`: its language and source text.
-function fencedCode(preNode: unknown): { language: string; code: string } | null {
-  const child =
-    hasKey(preNode, "children") && isArray(preNode.children) ? preNode.children[0] : undefined
+function fencedCode(preNode: HastElement | undefined): { language: string; code: string } | null {
+  const child = preNode?.children[0]
 
-  if (!hasKey(child, "tagName") || child.tagName !== "code") {
+  if (child?.type !== "element" || child.tagName !== "code") {
     return null
   }
 
-  const properties =
-    hasKey(child, "properties") && isObject(child.properties) ? child.properties : {}
-
-  const classNames = isArray(properties.className) ? properties.className.join(" ") : ""
+  const { className } = child.properties
+  const classNames = isArray(className) ? className.join(" ") : ""
   const language = LANGUAGE_CLASS.exec(classNames)?.[1] ?? "text"
 
   return { language, code: hastText(child).replace(/\n$/, "") }

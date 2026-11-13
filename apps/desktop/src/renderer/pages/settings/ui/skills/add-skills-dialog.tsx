@@ -65,6 +65,7 @@ function FindSkills({ onFound }: { onFound: (preview: SkillPreview) => void }) {
     onSuccess: onFound,
     errorMessage: "Could not read skills from there",
   })
+
   const form = useAppForm({
     defaultValues: { input: "" },
     onSubmit: async ({ value }) => {
@@ -142,6 +143,7 @@ function ReviewSkills({
         preview.skills.filter((skill) => skill.status !== "installed").map((skill) => skill.name),
       ),
   )
+
   const [global, setGlobal] = useState(false)
 
   const install = useActionMutation({
