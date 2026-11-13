@@ -34,7 +34,7 @@ export function SignInPage({ redirectTo }: { redirectTo: string | undefined }) {
   return (
     <AuthLayout
       title="Welcome back"
-      description="Sign in to your bots."
+      description="Sign in to pick up where your bots left off."
       footer={
         <>
           Have an invite?{" "}
@@ -86,7 +86,7 @@ export function SignInPage({ redirectTo }: { redirectTo: string | undefined }) {
             {error}
           </p>
         ) : null}
-        <Button type="submit" size="lg" disabled={pending}>
+        <Button type="submit" size="xl" className="mt-1" disabled={pending}>
           {pending ? (
             <>
               <Loader2 className="animate-spin" aria-hidden="true" /> Signing in…

@@ -36,10 +36,10 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
 
   return (
     <AuthLayout
-      title="Create your account"
+      title="Join your team"
       description={
         invite
-          ? "You've been invited to Kriya. Pick a password to join."
+          ? "You’re invited to Kriya. Set up your account to meet your bots."
           : "Kriya is invite-only. Paste the code from your invite link."
       }
       footer={
@@ -98,7 +98,7 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
           )}
         </form.AppField>
         {invite ? null : (
-          <>
+          <div className="grid gap-2">
             <form.AppField name="inviteCode">
               {(field) => (
                 <field.TextField label="Invite code" autoComplete="off" readOnly={pending} />
@@ -107,7 +107,7 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
             <p className="text-xs text-muted-foreground">
               Leave empty only if you are setting up Kriya as its owner.
             </p>
-          </>
+          </div>
         )}
         {error ? (
           <p
@@ -117,7 +117,7 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
             {error}
           </p>
         ) : null}
-        <Button type="submit" size="lg" disabled={pending}>
+        <Button type="submit" size="xl" className="mt-1" disabled={pending}>
           {pending ? (
             <>
               <Loader2 className="animate-spin" aria-hidden="true" /> Creating account…
