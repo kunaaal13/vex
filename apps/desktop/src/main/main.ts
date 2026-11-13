@@ -20,9 +20,11 @@ import { LocalPlanUsage } from "./plan-usage-local"
 import { RunnerHost } from "./runner-host"
 import { SessionToken } from "./session-token"
 import { loadShellEnvironment } from "./shell-env"
-import { startUpdater } from "./updater"
+import { createUpdater } from "./updater"
 import { deepLinkPath, LINK_SCHEME, PAGE_ORIGIN, resolveAppUrl } from "./urls"
+import { limitWebRtc } from "./webrtc"
 import { createMainWindow, restrictPermissions } from "./window"
+import { applyWindowBlur } from "./window-glass"
 
 /** The folder bots work in, shared with the CLI runner's default. */
 const WORKSPACE_ROOT = join(homedir(), "kriyabot-workspace")
@@ -85,6 +87,9 @@ const localPlanUsage = new LocalPlanUsage(() => {
 
   return script ? findClaudeBinary(script) : null
 })
+
+/** App updates; the quit flow finishes by installing one when the user chose Restart. */
+const updater = createUpdater(log)
 
 let mainWindow: BrowserWindow | null = null
 let quitPhase: "running" | "stopping" | "done" = "running"
@@ -215,13 +220,14 @@ if (!primary) {
 
       if (!quit) {
         quitPhase = "running"
+        updater.cancelRestart()
 
         return
       }
 
       await runner.stop()
       quitPhase = "done"
-      app.quit()
+      updater.finishQuit()
     })()
   })
 
@@ -232,6 +238,7 @@ if (!primary) {
 async function start(): Promise<void> {
   await loadShellEnvironment(log)
   restrictPermissions()
+  limitWebRtc()
 
   const protocolOptions = {
     apiOrigin: appUrl,
@@ -265,6 +272,10 @@ async function start(): Promise<void> {
     window: () => mainWindow,
     notify: (notice) => showNotice(notice, openPage),
     planUsage: () => localPlanUsage.read(),
+    setWindowBlur: (radius) => {
+      if (mainWindow) applyWindowBlur(mainWindow, radius, log)
+    },
+    updater,
   })
   setAppMenu({ openSettings: () => openPage("/settings"), openRunners: openRunnerSettings })
 
@@ -278,6 +289,6 @@ async function start(): Promise<void> {
   if (firstLink) openLink(firstLink)
 
   runner.start()
-  startUpdater(log)
+  updater.start()
   log.info(`Kriyabot ${app.getVersion()} started for ${appUrl}`)
 }

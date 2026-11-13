@@ -24,9 +24,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
-import { Empty, EmptyDescription } from "@/shared/ui/empty"
 import { FieldErrors } from "@/shared/ui/form-field"
 import { MarkdownEditor } from "@/shared/ui/markdown-editor"
+import { SettingsCard, SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
 
 /** The bot's main notes file, read into every prompt. */
 const MAIN_FILE = "MEMORY.md"
@@ -86,6 +86,10 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
     void reload()
   }
 
+  function onCreate() {
+    setEditing({ path: hasMain ? "" : MAIN_FILE, isNew: true })
+  }
+
   function onRestored() {
     void reload()
     void queryClient.invalidateQueries({
@@ -94,67 +98,83 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
   }
 
   return (
-    <div className="grid gap-3">
+    <SettingsSection
+      title="Files"
+      action={
+        <>
+          {files && files.length > 0 ? (
+            <Button variant="ghost" size="sm" onClick={onCreate}>
+              <Plus aria-hidden="true" /> {hasMain ? "New file" : `Start ${MAIN_FILE}`}
+            </Button>
+          ) : null}
+          <MemoryHistory
+            variant="ghost"
+            size="sm"
+            queryKey={botKeys.resource(userId, bot.id, "memoryHistory")}
+            load={() => agent.query<MemoryRevision[]>("memoryHistory", [{}])}
+            restore={(input) => agent.call("restoreMemory", [input])}
+            onRestored={onRestored}
+          />
+        </>
+      }
+    >
       {files?.length === 0 ? (
-        <Empty>
-          <EmptyDescription>
-            Nothing remembered yet. The bot writes notes here as it learns, or start {MAIN_FILE}{" "}
-            yourself.
-          </EmptyDescription>
-        </Empty>
-      ) : (
-        <ul className="divide-y rounded-xl border">
-          {files?.map((file) => (
-            <li key={file.path} className="grid gap-1.5 px-3 py-2">
-              <div className="flex items-center justify-between gap-3">
-                <button
-                  type="button"
-                  className="flex min-w-0 items-center gap-2 text-left hover:underline"
-                  onClick={() => setEditing({ path: file.path, isNew: false })}
-                >
-                  <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <code className="truncate text-sm">{file.path}</code>
-                  {file.path === MAIN_FILE ? (
-                    <span className="text-xs text-muted-foreground">in every prompt</span>
-                  ) : null}
-                </button>
-                <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                  {kb(file.size)} · {new Date(file.updatedAt).toLocaleDateString()}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-muted-foreground hover:text-destructive"
-                    disabled={deletion.isPending}
-                    onClick={() => void onDelete(file.path, file.rev)}
+        <SettingsEmptyState className="grid justify-items-center gap-4">
+          <p className="max-w-sm">
+            Nothing remembered yet. The bot writes notes here as it learns about you and its work,
+            or you can start its memory yourself.
+          </p>
+          <Button onClick={onCreate}>
+            <Plus aria-hidden="true" /> Start {MAIN_FILE}
+          </Button>
+        </SettingsEmptyState>
+      ) : null}
+      {files && files.length > 0 ? (
+        <SettingsCard>
+          <ul className="divide-y divide-border">
+            {files.map((file) => (
+              <li key={file.path} className="grid gap-2 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    className="flex min-w-0 items-center gap-2 text-left hover:underline"
+                    onClick={() => setEditing({ path: file.path, isNew: false })}
                   >
-                    Delete
-                  </Button>
-                </span>
-              </div>
-              {file.path === MAIN_FILE ? <MemoryGauge size={file.size} /> : null}
-            </li>
-          ))}
-        </ul>
-      )}
+                    <FileText
+                      className="size-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <code className="truncate text-sm">{file.path}</code>
+                    {file.path === MAIN_FILE ? (
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        in every prompt
+                      </span>
+                    ) : null}
+                  </button>
+                  <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
+                    {kb(file.size)} · {new Date(file.updatedAt).toLocaleDateString()}
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      className="text-muted-foreground hover:text-destructive"
+                      disabled={deletion.isPending}
+                      onClick={() => void onDelete(file.path, file.rev)}
+                    >
+                      Delete
+                    </Button>
+                  </span>
+                </div>
+                {file.path === MAIN_FILE ? <MemoryGauge size={file.size} /> : null}
+              </li>
+            ))}
+          </ul>
+        </SettingsCard>
+      ) : null}
       {error ? (
-        <p className="text-sm text-destructive" role="alert">
+        <p className="px-1 text-sm text-destructive" role="alert">
           {error}
         </p>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="outline"
-          onClick={() => setEditing({ path: hasMain ? "" : MAIN_FILE, isNew: true })}
-        >
-          <Plus aria-hidden="true" /> {hasMain ? "New file" : `Start ${MAIN_FILE}`}
-        </Button>
-        <MemoryHistory
-          queryKey={botKeys.resource(userId, bot.id, "memoryHistory")}
-          load={() => agent.query<MemoryRevision[]>("memoryHistory", [{}])}
-          restore={(input) => agent.call("restoreMemory", [input])}
-          onRestored={onRestored}
-        />
-      </div>
       <Dialog
         open={editing !== null}
         onOpenChange={(open) => {
@@ -174,7 +194,7 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
           ) : null}
         </DialogContent>
       </Dialog>
-    </div>
+    </SettingsSection>
   )
 }
 

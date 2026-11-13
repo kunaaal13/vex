@@ -13,11 +13,151 @@ export interface McpToolListing {
     | undefined
 }
 
-/** MCP hints → our effect. No hint means the tool may change things. */
-export function effectOf(annotations: McpToolListing["annotations"]): ToolEffect {
+/** Leading verbs that name a tool which only reads: `get_issue`, `listFiles`, `search-docs`. */
+const READ_VERBS = new Set([
+  "get",
+  "list",
+  "search",
+  "read",
+  "fetch",
+  "find",
+  "query",
+  "describe",
+  "show",
+  "view",
+  "lookup",
+  "count",
+  "retrieve",
+  "browse",
+  "inspect",
+])
+
+/**
+ * Words that make a tool a change wherever they appear in its name (`get_or_create_user`). Verbs
+ * that are mostly nouns in read tools (`get_order`, `retrieve_block`) are left out.
+ */
+const WRITE_WORDS = new Set([
+  "create",
+  "update",
+  "delete",
+  "send",
+  "post",
+  "put",
+  "set",
+  "write",
+  "remove",
+  "run",
+  "execute",
+  "exec",
+  "add",
+  "edit",
+  "modify",
+  "patch",
+  "insert",
+  "upsert",
+  "save",
+  "submit",
+  "publish",
+  "upload",
+  "import",
+  "move",
+  "rename",
+  "archive",
+  "trash",
+  "merge",
+  "close",
+  "cancel",
+  "approve",
+  "reject",
+  "assign",
+  "invite",
+  "share",
+  "pay",
+  "buy",
+  "sell",
+  "stop",
+  "trigger",
+  "invoke",
+  "deploy",
+  "install",
+  "enable",
+  "disable",
+  "toggle",
+  "mark",
+  "reply",
+  "react",
+  "like",
+  "star",
+  "follow",
+  "subscribe",
+  "unsubscribe",
+  "sync",
+  "reset",
+  "revoke",
+  "grant",
+  "clear",
+  "purge",
+  "drop",
+  "kill",
+  "apply",
+  "commit",
+  "push",
+  "replace",
+  "restore",
+  "make",
+  "generate",
+  "notify",
+  "forward",
+  "ban",
+  "mute",
+  "lock",
+  "unlock",
+])
+
+/** A tool name's words, lowercased: split on `_`, `-`, `.`, spaces and camelCase humps. */
+export function toolNameWords(name: string): string[] {
+  return name
+    .replaceAll(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replaceAll(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+}
+
+/**
+ * A conservative guess at whether an unannotated MCP tool only reads, from its name: the first
+ * word (after the server's own name, when the tool repeats it) is a read verb, and no word is a
+ * change (`look_up` counts as `lookup`). Anything unsure is a change.
+ */
+export function guessesReadOnly(toolName: string, serverName = ""): boolean {
+  // "GitHub" prefixes tools as `github_…` as often as `git_hub_…`.
+  const server = new Set([...toolNameWords(serverName), toolNameWords(serverName).join("")])
+  const words = toolNameWords(toolName)
+  const start = words[0] !== undefined && server.has(words[0]) ? 1 : 0
+  const first = words[start] === "look" && words[start + 1] === "up" ? "lookup" : words[start]
+
+  if (first === undefined || !READ_VERBS.has(first)) return false
+
+  return !words.some((word) => WRITE_WORDS.has(word))
+}
+
+/**
+ * MCP hints → our effect. An explicit hint always wins; a tool with neither hint is read-only
+ * only when its name says so (`guessesReadOnly`), else it may change things.
+ */
+export function effectOf(
+  annotations: McpToolListing["annotations"],
+  toolName = "",
+  serverName = "",
+): ToolEffect {
   if (annotations?.readOnlyHint) return "read"
 
   if (annotations?.destructiveHint) return "destructive"
+
+  const unhinted =
+    annotations?.readOnlyHint === undefined && annotations?.destructiveHint === undefined
+
+  if (unhinted && guessesReadOnly(toolName, serverName)) return "read"
 
   return "write"
 }
@@ -65,7 +205,7 @@ export function mcpToolDefs(
       name,
       description: listing.description ?? `${listing.name} on ${serverName}`,
       inputSchema: isObject(listing.inputSchema) ? listing.inputSchema : { type: "object" },
-      effect: effectOf(listing.annotations),
+      effect: effectOf(listing.annotations, listing.name, serverName),
       actionClass: `mcp:${serverName}`,
       origin: { kind: "mcp", serverId: listing.serverId, toolName: listing.name },
     })

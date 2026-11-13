@@ -19,7 +19,9 @@
     "./memory-review": "./src/memory-review.ts",
     "./memory-search": "./src/memory-search.ts",
     "./reported-store": "./src/reported-store.ts",
-    "./reported": "./src/reported.ts"
+    "./reported": "./src/reported.ts",
+    "./secrets": "./src/secrets.ts",
+    "./secret-fetch": "./src/secret-fetch.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit",

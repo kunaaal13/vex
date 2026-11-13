@@ -1,4 +1,9 @@
-import type { ViewAppearance } from "@kriyabot/protocol/html-view"
+import {
+  type ViewAppearance,
+  VIEW_LIBRARIES,
+  viewLibraryScript,
+  viewPackageUrl,
+} from "@kriyabot/protocol/html-view"
 
 /**
  * The frame every `render_html` view is shown in: its content security policy, Kriya's colours
@@ -8,9 +13,6 @@ import type { ViewAppearance } from "@kriyabot/protocol/html-view"
  * link clicks up (a sandboxed frame cannot open them). Pure and browser-safe; the view's own
  * styles come later in the document, so they win over all of it.
  */
-
-/** The one outside host a view may load scripts, styles and fonts from (chart libraries). */
-export const VIEW_CDN = "https://cdn.jsdelivr.net"
 
 /** Colours a view reads, per appearance. `--chart-1` is Kriya's accent. */
 const COLORS = {
@@ -92,11 +94,20 @@ const COLORS = {
   },
 } as const
 
-/** The same faces the chat uses, from the one CDN views may load from. */
-const FONT_SHEETS = [
-  `${VIEW_CDN}/npm/@fontsource-variable/geist@5.3.0/index.css`,
-  `${VIEW_CDN}/npm/@fontsource-variable/jetbrains-mono@5.3.0/index.css`,
+/** The font packages with the faces the chat uses; their sheets load their own font files. */
+const FONT_PACKAGES = [
+  "@fontsource-variable/geist@5.3.0",
+  "@fontsource-variable/jetbrains-mono@5.3.0",
 ]
+
+const FONT_SHEETS = FONT_PACKAGES.map((pkg) => `${viewPackageUrl(pkg)}index.css`)
+
+/** CSP sources for the library packages (scripts) and the font packages (sheets and fonts). */
+const LIBRARY_SOURCES = VIEW_LIBRARIES.map((library) => viewPackageUrl(library.pkg)).join(" ")
+const FONT_SOURCES = FONT_PACKAGES.map(viewPackageUrl).join(" ")
+
+/** The exact script URLs a view may load, one per library in `VIEW_LIBRARIES`. */
+export const VIEW_LIBRARY_SCRIPTS = VIEW_LIBRARIES.map(viewLibraryScript)
 
 const SHARED =
   '--radius:0.625rem;--font-sans:"Geist Variable",ui-sans-serif,system-ui,sans-serif;--font-mono:"JetBrains Mono Variable",ui-monospace,Menlo,monospace;'
@@ -109,14 +120,16 @@ const declarations = (appearance: keyof typeof COLORS) =>
 /**
  * The policy every view runs under, as a `<meta>` (the frame's `sandbox="allow-scripts"` without
  * `allow-same-origin` already gives it an opaque origin, away from the app's cookies, storage and
- * DOM). It may run its own inline script and style and load from `VIEW_CDN`; it may not fetch,
- * submit forms or load outside images (no beacons).
+ * DOM). It may run its own inline script and style, load scripts only from the pinned
+ * `VIEW_LIBRARIES` package folders and sheets and fonts only from the chat's font packages; it may
+ * not fetch, frame, submit forms or load outside images (no beacons). Chromium does not hold
+ * WebRTC to `connect-src`: the view frame page takes it away (`VIEW_FRAME_HTML`).
  */
 export const VIEW_CSP = [
   "default-src 'none'",
-  `script-src 'unsafe-inline' ${VIEW_CDN}`,
-  `style-src 'unsafe-inline' ${VIEW_CDN}`,
-  `font-src data: ${VIEW_CDN}`,
+  `script-src 'unsafe-inline' ${LIBRARY_SOURCES}`,
+  `style-src 'unsafe-inline' ${FONT_SOURCES}`,
+  `font-src data: ${FONT_SOURCES}`,
   "img-src data: blob:",
   "media-src data: blob:",
   "connect-src 'none'",
@@ -212,10 +225,28 @@ function insertAt(html: string): number {
 export const VIEW_FRAME_PATH = "/view-frame"
 
 /**
- * The view frame page, served under `VIEW_CSP`: it tells the chat it is ready, then writes the one
- * framed view the chat sends back into itself. Only the parent's first `view` message counts.
+ * Takes WebRTC away from a view, which could otherwise send data out through STUN/TURN (Chromium
+ * does not hold it to `connect-src`). Runs before the view's HTML is written; `document.write`
+ * keeps the same Window, and every removal is non-configurable, so the view cannot put them back.
+ *
+ * - Every `RTC*` / `webkitRTC*` global (and `WebTransport`) becomes a fixed `undefined`.
+ * - A nested frame would bring a fresh realm with WebRTC in it (`frame-src` does not cover
+ *   `srcdoc`, `javascript:` or `about:blank`), so a mutation observer removes every iframe, frame,
+ *   object, embed and fenced frame the moment it is added: before its document loads.
+ * - Shadow roots would hide frames from that observer, so `attachShadow`, `setHTMLUnsafe`,
+ *   `parseHTMLUnsafe` and `XSLTProcessor` go, `document.write`/`open` go once the view is written,
+ *   and declarative `shadowrootmode` attributes in the view are renamed.
+ * - The observer calls only functions saved before the view runs, so patched prototypes cannot
+ *   blind it.
  */
-export const VIEW_FRAME_HTML = `<!doctype html><meta charset="utf-8"><script>(function(){var P=window.parent,done=false;window.addEventListener("message",function(e){var d=e.data;if(done||e.source!==P||!d||d.kriya!=="view"||typeof d.html!=="string")return;done=true;document.open();document.write(d.html);document.close()});P.postMessage({kriya:"ready"},"*")})();</script>`
+const NO_WEBRTC = `var w=window,D=Document.prototype,E=Element.prototype,N=NodeList.prototype,C=Function.prototype.call,u=C.bind(Function.prototype.bind),m=function(f){return u(C,f)},g=function(o,k){return m(Object.getOwnPropertyDescriptor(o,k).get)},open=m(D.open),write=m(D.write),close=m(D.close),remove=m(E.remove),all=m(E.querySelectorAll),test=m(RegExp.prototype.test),type=g(Node.prototype,"nodeType"),tag=g(E,"tagName"),added=g(MutationRecord.prototype,"addedNodes"),len=g(N,"length"),item=m(N.item),F=/^(IFRAME|FRAME|OBJECT|EMBED|FENCEDFRAME|PORTAL)$/i,S="iframe,frame,object,embed,fencedframe,portal",i,n;function off(o,k){try{Object.defineProperty(o,k,{value:undefined,writable:false,enumerable:false,configurable:false})}catch(x){}}n=Object.getOwnPropertyNames(w);for(i=0;i<n.length;i++)if(/^(webkit)?RTC|^WebTransport/.test(n[i]))off(w,n[i]);["write","writeln","open","close"].forEach(function(k){off(D,k)});off(Document,"parseHTMLUnsafe");off(E,"attachShadow");off(E,"setHTMLUnsafe");if(w.ShadowRoot)off(ShadowRoot.prototype,"setHTMLUnsafe");off(w,"XSLTProcessor");function cut(r){for(var a=0;a<r.length;a++){var l=added(r[a]);for(var b=0;b<len(l);b++){var x=item(l,b),q,c;if(type(x)!==1)continue;if(test(F,tag(x))){remove(x);continue}q=all(x,S);for(c=0;c<len(q);c++)remove(item(q,c))}}}`
+
+/**
+ * The view frame page, served under `VIEW_CSP`: it takes WebRTC and nested frames away
+ * (`NO_WEBRTC`), tells the chat it is ready, then writes the one framed view the chat sends back
+ * into itself. Only the parent's first `view` message counts.
+ */
+export const VIEW_FRAME_HTML = `<!doctype html><meta charset="utf-8"><script>(function(){${NO_WEBRTC};var P=w.parent,done=false;w.addEventListener("message",function(e){var d=e.data;if(done||e.source!==P||!d||d.kriya!=="view"||typeof d.html!=="string")return;done=true;open(document);new MutationObserver(cut).observe(document,{childList:true,subtree:true});write(document,d.html.replace(/shadowrootmode/gi,"data-shadowrootmode"));close(document)});P.postMessage({kriya:"ready"},"*")})();</script>`
 
 /**
  * A view's HTML with Kriya's frame (policy, theme in `appearance`, base sheet, Chart.js defaults,

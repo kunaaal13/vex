@@ -1,4 +1,6 @@
 import type { Commitment } from "@kriyabot/protocol/commitments"
+import { ThreadId } from "@kriyabot/protocol/ids"
+import { clip as clipText, oneLine, plainText } from "@kriyabot/shared/text"
 import { z } from "zod"
 
 /**
@@ -31,6 +33,8 @@ export const PushNotice = z.object({
         id: z.string().uuid(),
         revision: z.int().positive(),
       }),
+      /** A turn finished in this chat: the app skips the notice while the chat is in front. */
+      z.object({ kind: z.literal("chat"), botId: z.int().positive(), threadId: ThreadId }),
     ])
     .optional(),
 })
@@ -55,9 +59,15 @@ export const NOTICE_URGENCY: Record<NoticeKind, "normal" | "high"> = {
 
 /** One line of at most `max` characters, cut with an ellipsis. */
 function clip(text: string, max: number): string {
-  const line = text.replaceAll(/\s+/g, " ").trim()
+  return clipText(oneLine(text), max)
+}
 
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line
+/** Characters of a reply a turn notice shows. */
+export const REPLY_NOTICE_CHARS = 160
+
+/** A reply as a notice body: its Markdown read as plain text, on one line, clipped. */
+export function replyBody(reply: string): string {
+  return clip(plainText(reply), REPLY_NOTICE_CHARS)
 }
 
 /** A bot is waiting on an approval card. `reminder` is the nudge sent hours later. */
@@ -142,8 +152,8 @@ export function commitmentNoticeReason(notice: PushNotice): CommitmentNoticeReas
 }
 
 /**
- * A bot answered something on its own (a routine, a webhook, a check-in, another bot) while nobody
- * had that chat open: the start of its reply, linking to the chat.
+ * A bot answered something on its own (a routine, a webhook, a check-in, another bot): its final
+ * message as plain text, linking to the chat. The app skips it while that chat is in front.
  */
 export function backgroundNotice(
   bot: { id: number; name: string },
@@ -153,8 +163,29 @@ export function backgroundNotice(
   return {
     kind: "update",
     eventId: `turn:${bot.id}:${source.threadId}:${source.turnId}`,
-    title: `${bot.name} · ${source.label}`,
-    body: clip(reply, 160) || "Finished.",
+    subject: { kind: "chat", botId: bot.id, threadId: source.threadId },
+    title: clip(`${bot.name} · ${source.label}`, 300),
+    body: replyBody(reply) || "Finished.",
+    url: `/bots/${bot.id}?thread=${source.threadId}`,
+    tag: `chat-${bot.id}-${source.threadId}`,
+  }
+}
+
+/**
+ * The user's own chat turn finished (or failed): its final message as plain text, linking to the
+ * chat. Same event id as any turn's notice, so one turn is told once.
+ */
+export function chatNotice(
+  bot: { id: number; name: string },
+  source: { threadId: number; turnId: number; failed: boolean },
+  reply: string,
+): PushNotice {
+  return {
+    kind: "update",
+    eventId: `turn:${bot.id}:${source.threadId}:${source.turnId}`,
+    subject: { kind: "chat", botId: bot.id, threadId: source.threadId },
+    title: clip(source.failed ? `${bot.name} · reply failed` : `${bot.name} replied`, 300),
+    body: replyBody(reply) || (source.failed ? "Open the chat to try again." : "Finished."),
     url: `/bots/${bot.id}?thread=${source.threadId}`,
     tag: `chat-${bot.id}-${source.threadId}`,
   }

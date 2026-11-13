@@ -31,6 +31,8 @@ export const Bot = z.object({
   kind: z.enum(["bot", "karta"]),
   /** A cheaper model of the same engine for background work; null: the bot's own model. */
   backgroundModel: z.string().nullable().default(null),
+  /** Whether background turns (routines, check-ins, webhooks, checks) may use its MCP tools. */
+  backgroundMcp: z.boolean().default(true),
 })
 
 /** One MCP tool on one of the user's servers, as `Bot.toolsOff` lists it. */
@@ -64,6 +66,8 @@ export const UpdateBotInput = z.object({
   runnerId: z.string().min(1).nullable().optional(),
   /** Routines, check-ins, webhooks and checks run on this model; null: the bot's own. */
   backgroundModel: z.string().trim().min(1).max(200).nullable().optional(),
+  /** false: background turns get none of the bot's MCP tools. */
+  backgroundMcp: z.boolean().optional(),
   starterPrompts: StarterPrompts.optional(),
 })
 
@@ -281,6 +285,23 @@ export const EngineLoginInput = z.object({ engineId: LoginEngineId })
 
 export type EngineLoginInput = z.infer<typeof EngineLoginInput>
 
+/**
+ * Skills a featured server's vendor publishes on GitHub, pinned to the commit they were read at.
+ * They are added to the user's library the first time that server connects.
+ */
+export const McpDirectorySkills = z.object({
+  owner: z.string(),
+  repo: z.string(),
+  /** The full commit SHA the skills were reviewed at. */
+  commit: z.string().regex(/^[0-9a-f]{40}$/),
+  /** The folder the skills sit under, so copies elsewhere in the repo are not picked up. */
+  path: z.string(),
+  /** Skill names (their SKILL.md `name`) to install from that folder. */
+  names: z.array(z.string()).min(1),
+})
+
+export type McpDirectorySkills = z.infer<typeof McpDirectorySkills>
+
 /** A remote MCP server the user can connect from the directory instead of typing its URL. */
 export const McpDirectoryEntry = z.object({
   /** Also the connection name: lowercase letters, digits and dashes, like `ConnectMcpServerInput.name`. */
@@ -295,7 +316,11 @@ export const McpDirectoryEntry = z.object({
   /** For `token` servers: where the user gets one. */
   tokenHint: z.string().optional(),
   /** The directory shelf a featured server sits on; registry results have none. */
-  category: z.enum(["popular", "developer", "productivity", "cloudflare"]).optional(),
+  category: z
+    .enum(["popular", "developer", "productivity", "notes", "meetings", "research", "cloudflare"])
+    .optional(),
+  /** Vendor skills installed with this server; registry results have none. */
+  skills: McpDirectorySkills.optional(),
 })
 
 export type McpDirectoryEntry = z.infer<typeof McpDirectoryEntry>

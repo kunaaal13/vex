@@ -11,7 +11,7 @@ const APP_SCHEME = "kriyabot"
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
 
-/** Where a finished MCP server sign-in lands in the app: Settings → MCP servers. */
+/** Where a finished MCP server sign-in lands in the app: Settings → Connectors. */
 const MCP_SETTINGS_LINK = `${APP_SCHEME}://settings/mcp`
 
 /**
@@ -121,8 +121,8 @@ export const pages = new Hono<{ Bindings: Env }>()
     const heading = failed ? "Sign-in didn't finish" : "Server connected"
 
     const message = failed
-      ? "Go back to Kriyabot and connect the server again from Settings → MCP servers."
-      : "You can close this tab. Kriyabot shows the server in Settings → MCP servers."
+      ? "Go back to Kriyabot and connect the server again from Settings → Connectors."
+      : "You can close this tab. Kriyabot shows the server in Settings → Connectors."
 
     return page(
       heading,

@@ -5,7 +5,7 @@ import { type QueryKey, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
 import { History, RotateCcw } from "lucide-react"
-import { useState } from "react"
+import { type ComponentProps, useState } from "react"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { occurrenceKeys } from "@/shared/lib/occurrence-keys"
@@ -67,11 +67,16 @@ export function MemoryHistory({
   load,
   restore,
   onRestored,
+  variant = "outline",
+  size = "default",
 }: {
   queryKey: QueryKey
   load: () => Promise<MemoryRevision[]>
   restore: (input: RestoreMemoryInput) => Promise<void>
   onRestored: () => void
+  /** How the History button looks; a section header passes a small ghost one. */
+  variant?: ComponentProps<typeof Button>["variant"]
+  size?: ComponentProps<typeof Button>["size"]
 }) {
   const alert = useAlert()
 
@@ -115,7 +120,7 @@ export function MemoryHistory({
 
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)}>
+      <Button variant={variant} size={size} onClick={() => setOpen(true)}>
         <History aria-hidden="true" /> History
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>

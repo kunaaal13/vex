@@ -23,7 +23,8 @@
     "./desk-tools": "./src/desk-tools.ts",
     "./history-search": "./src/history-search.ts",
     "./skill-offer": "./src/skill-offer.ts",
-    "./user-errors": "./src/user-errors.ts"
+    "./user-errors": "./src/user-errors.ts",
+    "./retry": "./src/retry.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit",

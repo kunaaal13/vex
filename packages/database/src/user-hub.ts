@@ -195,6 +195,8 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `ALTER TABLE bots ADD COLUMN background_model TEXT`,
   // Notifications go to the user's open apps over the hub socket now; Web Push subscriptions are gone.
   `DROP TABLE IF EXISTS push_subs`,
+  // 0: background turns (routines, check-ins, webhooks, checks) get none of the bot's MCP tools.
+  `ALTER TABLE bots ADD COLUMN background_mcp INTEGER NOT NULL DEFAULT 1`,
 ]
 
 export const BotRow = z.object({
@@ -209,6 +211,7 @@ export const BotRow = z.object({
   starter_prompts: z.string().default("[]"),
   kind: z.string().default("bot"),
   background_model: z.string().nullable().default(null),
+  background_mcp: z.int().default(1),
 })
 
 export type BotRow = z.infer<typeof BotRow>
@@ -235,6 +238,7 @@ export function toBot(
     starterPrompts: starterPromptsOf(row.starter_prompts),
     kind: row.kind === "karta" ? "karta" : "bot",
     backgroundModel: row.background_model,
+    backgroundMcp: row.background_mcp !== 0,
   }
 }
 

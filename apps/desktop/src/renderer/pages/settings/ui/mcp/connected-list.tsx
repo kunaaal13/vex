@@ -56,9 +56,9 @@ export function ConnectedList({
 
   const disconnectRequest = useActionMutation({
     mutationFn: onRemove,
-    loadingMessage: "Disconnecting server…",
-    successMessage: "Server disconnected",
-    errorMessage: "Could not disconnect server",
+    loadingMessage: "Disconnecting…",
+    successMessage: "Disconnected",
+    errorMessage: "Could not disconnect",
   })
 
   async function onDisconnect(server: McpServerSummary) {
@@ -66,7 +66,7 @@ export function ConnectedList({
       title: `Disconnect ${server.name}?`,
       description: "Bots that use it lose its tools until you connect it again.",
       destructive: true,
-      confirmLabel: "Disconnect server",
+      confirmLabel: "Disconnect",
     })
 
     if (!disconnect) return
@@ -86,7 +86,7 @@ export function ConnectedList({
           <EmptyIcon>
             <Plug />
           </EmptyIcon>
-          <EmptyTitle className="text-sm">No servers connected</EmptyTitle>
+          <EmptyTitle className="text-sm">No connectors yet</EmptyTitle>
           <EmptyDescription className="text-xs">
             Pick one from the shelves below, or add a custom server by its URL.
           </EmptyDescription>

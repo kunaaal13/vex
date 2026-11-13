@@ -318,7 +318,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
 
       for (const turn of turns.values()) turn.stop.abort()
 
-      await stopAllAdapters(log)
+      await stopAllAdapters()
       turns.clear()
       online = false
       report()

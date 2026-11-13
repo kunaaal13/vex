@@ -8,12 +8,14 @@ import {
   Brain,
   CalendarClock,
   Cpu,
+  LayoutTemplate,
   type LucideIcon,
+  Trash2,
   UserRound,
   Webhook as WebhookIcon,
   Wrench,
 } from "lucide-react"
-import { type ReactNode } from "react"
+import { type ReactNode, useState } from "react"
 
 import { RoleField } from "@/features/role-draft"
 import { useHubActions } from "@/shared/api/hub"
@@ -24,16 +26,17 @@ import { resetIfUnchanged } from "@/shared/lib/form-reset"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card"
 import { Delayed } from "@/shared/ui/delayed"
-import { FacePicker } from "@/shared/ui/face-picker"
-import { SettingsEmptyState } from "@/shared/ui/settings-panel"
+import { SettingsCard, SettingsEmptyState, SettingsRow } from "@/shared/ui/settings-panel"
 
+import type { Editing } from "../model/routine-draft"
 import { BotSkills } from "./bot-skills"
 import { EnginePicker } from "./engine-picker"
+import { FaceField } from "./face-field"
 import { MemoryCard } from "./memory-card"
 import { PublishTemplateCard } from "./publish-template-card"
-import { RoutinesCard } from "./routines/routines-card"
+import { NewRoutineActions, RoutinesCard } from "./routines/routines-card"
+import { SecretsCard } from "./secrets-card"
 import { ToolAccess } from "./tool-access"
 import { WebhooksCard } from "./webhooks-card"
 
@@ -55,20 +58,51 @@ type SectionPath =
   | "/bots/$botId/settings/memory"
   | "/bots/$botId/settings/routines"
   | "/bots/$botId/settings/webhooks"
+  | "/bots/$botId/settings/template"
 
-const SECTIONS: readonly { to: SectionPath; label: string; icon: LucideIcon }[] = [
-  { to: "/bots/$botId/settings", label: "Profile", icon: UserRound },
-  { to: "/bots/$botId/settings/engine", label: "Engine", icon: Cpu },
-  { to: "/bots/$botId/settings/tools", label: "Tools", icon: Wrench },
-  { to: "/bots/$botId/settings/skills", label: "Skills", icon: BookOpen },
-  { to: "/bots/$botId/settings/memory", label: "Memory", icon: Brain },
-  { to: "/bots/$botId/settings/routines", label: "Routines", icon: CalendarClock },
-  { to: "/bots/$botId/settings/webhooks", label: "Webhooks", icon: WebhookIcon },
+/** The groups a bot's settings sections are listed under, in order. */
+export const BOT_SETTINGS_GROUPS = ["General", "What it can use", "Automation", "Sharing"] as const
+
+export type BotSettingsGroup = (typeof BOT_SETTINGS_GROUPS)[number]
+
+/** A bot's settings sections, in nav order; the app sidebar lists them while one is open. */
+export const BOT_SETTINGS_SECTIONS: readonly {
+  to: SectionPath
+  label: string
+  icon: LucideIcon
+  group: BotSettingsGroup
+}[] = [
+  { to: "/bots/$botId/settings", label: "Profile", icon: UserRound, group: "General" },
+  { to: "/bots/$botId/settings/engine", label: "Engine", icon: Cpu, group: "General" },
+  { to: "/bots/$botId/settings/tools", label: "Tools", icon: Wrench, group: "What it can use" },
+  { to: "/bots/$botId/settings/skills", label: "Skills", icon: BookOpen, group: "What it can use" },
+  { to: "/bots/$botId/settings/memory", label: "Memory", icon: Brain, group: "What it can use" },
+  {
+    to: "/bots/$botId/settings/routines",
+    label: "Routines",
+    icon: CalendarClock,
+    group: "Automation",
+  },
+  {
+    to: "/bots/$botId/settings/webhooks",
+    label: "Webhooks",
+    icon: WebhookIcon,
+    group: "Automation",
+  },
+  {
+    to: "/bots/$botId/settings/template",
+    label: "Template",
+    icon: LayoutTemplate,
+    group: "Sharing",
+  },
 ]
 
-const ACTIVE_SECTION = { className: "bg-sidebar-selected text-foreground" }
+const ACTIVE_TAB = { className: "bg-secondary text-foreground" }
 
-/** One bot's settings: its sections in a side list (tabs on phones), the open one beside it. */
+/**
+ * One bot's settings: the open section in a centred column. The app sidebar lists the sections
+ * (`BotSettingsNav`); phones, without that sidebar, get them as tabs here.
+ */
 export function BotSettingsLayout({ botId }: { botId: number }) {
   const bot = useBot(botId)
 
@@ -82,9 +116,9 @@ export function BotSettingsLayout({ botId }: { botId: number }) {
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 sm:p-8 md:flex-row md:gap-10">
-        <nav aria-label={`${bot.name} settings`} className="shrink-0 md:w-52">
-          <div className="mb-4 flex items-center gap-3">
+      <div className="mx-auto w-full max-w-3xl p-4 sm:p-8">
+        <nav aria-label={`${bot.name} settings`} className="mb-6 md:hidden">
+          <div className="mb-3 flex items-center gap-3">
             <Button
               variant="ghost"
               size="icon-sm"
@@ -93,21 +127,18 @@ export function BotSettingsLayout({ botId }: { botId: number }) {
             >
               <ArrowLeft aria-hidden="true" />
             </Button>
-            <BotAvatar avatar={bot.avatar} size={32} />
-            <div className="grid min-w-0">
-              <p className="truncate text-md font-semibold">{bot.name}</p>
-              <p className="text-2xs text-muted-foreground">Bot settings</p>
-            </div>
+            <BotAvatar avatar={bot.avatar} size={28} />
+            <p className="truncate text-md font-semibold">{bot.name}</p>
           </div>
-          <ul className="flex gap-0.5 overflow-x-auto md:flex-col">
-            {SECTIONS.map(({ to, label, icon: Icon }) => (
+          <ul className="flex gap-0.5 overflow-x-auto">
+            {BOT_SETTINGS_SECTIONS.map(({ to, label, icon: Icon }) => (
               <li key={to}>
                 <Link
                   to={to}
                   params={{ botId }}
                   activeOptions={{ exact: true }}
-                  className="flex h-(--app-density-row-height) items-center gap-2 rounded-md px-2 text-md whitespace-nowrap text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
-                  activeProps={ACTIVE_SECTION}
+                  className="flex h-8 items-center gap-2 rounded-md px-2.5 text-md whitespace-nowrap text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                  activeProps={ACTIVE_TAB}
                 >
                   <Icon className="size-4" aria-hidden="true" />
                   {label}
@@ -116,22 +147,31 @@ export function BotSettingsLayout({ botId }: { botId: number }) {
             ))}
           </ul>
         </nav>
-        <div className="min-w-0 flex-1">
-          <Outlet />
-        </div>
+        <Outlet />
       </div>
     </main>
   )
 }
 
 /** The title block every bot settings section opens with. */
-function SectionHeader({ title, description }: { title: string; description: string }) {
+function SectionHeader({
+  title,
+  description,
+  action,
+}: {
+  title: string
+  description: string
+  action?: ReactNode
+}) {
   return (
-    <header className="mb-5 grid gap-1 border-b border-app-surface-divider pb-4">
-      <h1 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.02em]">
-        {title}
-      </h1>
-      <p className="max-w-prose text-md text-muted-foreground">{description}</p>
+    <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="grid gap-1.5">
+        <h1 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.02em]">
+          {title}
+        </h1>
+        <p className="max-w-prose text-md text-muted-foreground">{description}</p>
+      </div>
+      {action ? <div className="flex shrink-0 gap-2">{action}</div> : null}
     </header>
   )
 }
@@ -141,11 +181,13 @@ function Section({
   botId,
   title,
   description,
+  action,
   children,
 }: {
   botId: number
   title: string
   description: string
+  action?: ReactNode
   children: (bot: Bot) => ReactNode
 }) {
   const bot = useBot(botId)
@@ -154,7 +196,7 @@ function Section({
 
   return (
     <section aria-label={title}>
-      <SectionHeader title={title} description={description} />
+      <SectionHeader title={title} description={description} action={action} />
       {children(bot)}
     </section>
   )
@@ -176,7 +218,6 @@ export function BotProfilePage({ botId }: { botId: number }) {
         ) : (
           <div className="grid gap-8">
             <ProfileForm key={bot.id} bot={bot} />
-            <PublishTemplateCard bot={bot} />
             <DangerZone bot={bot} />
           </div>
         )
@@ -204,7 +245,12 @@ export function BotToolsPage({ userId, botId }: { userId: string; botId: number 
       title="Tools"
       description="Which tools the bot may use, and when it must ask you first."
     >
-      {(bot) => <ToolAccess userId={userId} bot={bot} />}
+      {(bot) => (
+        <div className="grid gap-8">
+          <ToolAccess userId={userId} bot={bot} />
+          <SecretsCard userId={userId} bot={bot} />
+        </div>
+      )}
     </Section>
   )
 }
@@ -234,13 +280,36 @@ export function BotMemoryPage({ userId, botId }: { userId: string; botId: number
 }
 
 export function BotRoutinesPage({ userId, botId }: { userId: string; botId: number }) {
+  const [editing, setEditing] = useState<Editing>(null)
+
   return (
     <Section
       botId={botId}
       title="Routines"
       description="Prompts this bot runs on a schedule, each in its own chat. You get a notification when one finishes while you are away."
+      action={<NewRoutineActions onNew={(preset) => setEditing({ kind: "new", preset })} />}
     >
-      {(bot) => <RoutinesCard userId={userId} bot={bot} />}
+      {(bot) => (
+        <RoutinesCard userId={userId} bot={bot} editing={editing} onEditingChange={setEditing} />
+      )}
+    </Section>
+  )
+}
+
+export function BotTemplatePage({ botId }: { botId: number }) {
+  return (
+    <Section
+      botId={botId}
+      title="Template"
+      description="Share this bot as a template that everyone on this Kriya can add a copy of."
+    >
+      {(bot) =>
+        bot.kind === "karta" ? (
+          <SettingsEmptyState>Karta is built in, so it can't be published.</SettingsEmptyState>
+        ) : (
+          <PublishTemplateCard bot={bot} />
+        )
+      }
     </Section>
   )
 }
@@ -284,9 +353,11 @@ function ProfileForm({ bot }: { bot: Bot }) {
       }}
     >
       <fieldset className="grid gap-5" disabled={save.isPending}>
-        <form.Field name="avatar">
-          {(field) => <FacePicker value={field.state.value} onChange={field.handleChange} />}
-        </form.Field>
+        <div className="flex justify-center">
+          <form.Field name="avatar">
+            {(field) => <FaceField value={field.state.value} onChange={field.handleChange} />}
+          </form.Field>
+        </div>
         <form.AppField name="name" validators={{ onBlur: CreateBotInput.shape.name }}>
           {(field) => <field.TextField label="Name" maxLength={40} required />}
         </form.AppField>
@@ -348,16 +419,22 @@ function DangerZone({ bot }: { bot: Bot }) {
   }
 
   return (
-    <Card className="border-destructive/40">
-      <CardHeader>
-        <CardTitle>Delete bot</CardTitle>
-        <CardDescription>Removes the bot, its conversation and its memory.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <Button variant="destructive" disabled={deletion.isPending} onClick={() => void onDelete()}>
-          Delete {bot.name}
-        </Button>
-      </CardContent>
-    </Card>
+    <SettingsCard>
+      <SettingsRow
+        title="Delete bot"
+        description="Removes the bot, its conversation and its memory."
+        control={
+          <Button
+            variant="destructive-outline"
+            size="sm"
+            disabled={deletion.isPending}
+            onClick={() => void onDelete()}
+          >
+            <Trash2 aria-hidden="true" />
+            Delete
+          </Button>
+        }
+      />
+    </SettingsCard>
   )
 }

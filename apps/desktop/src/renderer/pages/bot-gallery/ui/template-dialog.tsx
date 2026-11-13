@@ -55,7 +55,7 @@ function TemplateDetails({ template }: { template: TemplateListing }) {
       </DetailSection>
 
       {template.servers.length > 0 ? (
-        <DetailSection title="MCP servers it uses">
+        <DetailSection title="Connectors it uses">
           {template.servers.map((server) => (
             <SettingsRow
               key={server.id}
@@ -134,7 +134,7 @@ function InstalledNotice({
               title={server.title}
               description={
                 server.auth === "token"
-                  ? "Needs a token: add it in the custom server form."
+                  ? "Needs a token: add it in the custom connector form."
                   : "Sign in once; then allow it in the bot's Tools settings."
               }
             />
@@ -144,7 +144,7 @@ function InstalledNotice({
       <DialogFooter>
         {missingServers.length > 0 ? (
           <Button variant="outline" render={<Link to="/settings/mcp" />}>
-            Connect MCP servers
+            Connect apps
           </Button>
         ) : null}
         <Button onClick={onOpenBot}>Open {bot.name}</Button>

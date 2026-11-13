@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router"
 import { ArrowLeft } from "lucide-react"
 
-import { SETTINGS_SECTIONS } from "@/pages/settings"
+import { SETTINGS_GROUPS, SETTINGS_SECTIONS } from "@/pages/settings"
 import {
   SidebarContent,
   SidebarGroup,
@@ -16,7 +16,7 @@ const ACTIVE_ROW = {
   className: "bg-sidebar-selected font-medium text-foreground hover:bg-sidebar-selected",
 }
 
-/** The sidebar while settings is open: a way back to the app and the settings sections. */
+/** The sidebar while settings is open: a way back to the app, then the sections in their groups. */
 export function SettingsNav({
   rowClassName,
   admin,
@@ -41,25 +41,33 @@ export function SettingsNav({
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarGroup>
-      <SidebarGroup>
-        <SidebarGroupLabel>Settings</SidebarGroupLabel>
-        <SidebarMenu>
-          {SETTINGS_SECTIONS.filter((section) => admin || !section.adminOnly).map(
-            ({ to, label, icon: Icon }) => (
-              <SidebarMenuItem key={to}>
-                <SidebarMenuButton
-                  tooltip={label}
-                  className={rowClassName}
-                  render={<Link to={to} activeProps={ACTIVE_ROW} />}
-                >
-                  <Icon aria-hidden="true" />
-                  <span>{label}</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            ),
-          )}
-        </SidebarMenu>
-      </SidebarGroup>
+      {SETTINGS_GROUPS.map((group) => {
+        const sections = SETTINGS_SECTIONS.filter(
+          (section) => section.group === group && (admin || !section.adminOnly),
+        )
+
+        if (sections.length === 0) return null
+
+        return (
+          <SidebarGroup key={group}>
+            <SidebarGroupLabel>{group}</SidebarGroupLabel>
+            <SidebarMenu>
+              {sections.map(({ to, label, icon: Icon }) => (
+                <SidebarMenuItem key={to}>
+                  <SidebarMenuButton
+                    tooltip={label}
+                    className={rowClassName}
+                    render={<Link to={to} activeProps={ACTIVE_ROW} />}
+                  >
+                    <Icon aria-hidden="true" />
+                    <span>{label}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroup>
+        )
+      })}
     </SidebarContent>
   )
 }

@@ -571,22 +571,12 @@ input:-webkit-autofill:focus {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  [data-brand-trigger]:focus-visible .sidekick-body {
-    animation: sidekick-nod 700ms ease-in-out;
-  }
-
-  [data-brand-trigger]:focus-visible .sidekick-eye {
-    animation: sidekick-blink 700ms ease-in-out;
-  }
-
   @media (hover: hover) {
-    .sidekick:hover .sidekick-body,
-    [data-brand-trigger]:hover .sidekick-body {
+    .sidekick:hover .sidekick-body {
       animation: sidekick-nod 700ms ease-in-out;
     }
 
-    .sidekick:hover .sidekick-eye,
-    [data-brand-trigger]:hover .sidekick-eye {
+    .sidekick:hover .sidekick-eye {
       animation: sidekick-blink 700ms ease-in-out;
     }
   }
@@ -696,13 +686,55 @@ html:active-view-transition-type(tab) {
     -webkit-app-region: drag;
   }
 
+  /* Frosted glass (Settings → Appearance → Window, `html[data-glass]`): the desktop shows through,
+     blurred (`applyWindowBlur` in the main process). One see-through layer only, since layers
+     stack and turn solid. `full`: the window's frame at `--window-opacity` in the page colour,
+     no fill on the page, a faint light tint on the sidebar. `sidebar`: the frame in the shell
+     colour at that opacity, the page solid. `off` (and before the page has applied it): solid. */
+  --window-opacity: 90%;
+
+  &[data-glass="full"],
+  &[data-glass="full"] body,
+  &[data-glass="sidebar"],
+  &[data-glass="sidebar"] body {
+    background: transparent;
+  }
+
+  &[data-glass="full"] [data-slot="sidebar-wrapper"] {
+    background-color: color-mix(in srgb, var(--app-content) var(--window-opacity), transparent);
+  }
+
+  &[data-glass="full"] [data-slot="sidebar-inner"] {
+    background-color: color-mix(in srgb, var(--foreground) 3%, transparent);
+  }
+
+  &[data-glass="full"] [data-slot="sidebar-inset"] {
+    background-color: transparent;
+  }
+
+  &[data-glass="sidebar"] [data-slot="sidebar-wrapper"] {
+    background-color: color-mix(in srgb, var(--app-shell) var(--window-opacity), transparent);
+  }
+
+  &[data-glass="sidebar"] [data-slot="sidebar-inner"] {
+    background-color: transparent;
+  }
+
   & [data-slot="sidebar-header"] :is(a, button, input, [role="button"]),
   & [data-slot="sidebar-inset"] header :is(a, button, input, select, textarea, [role="button"]) {
     -webkit-app-region: no-drag;
   }
 
+  /* The lights, then the sidebar button (`TitleBarToggle`), then the header's own controls. */
   & [data-slot="sidebar"][data-state="expanded"] [data-slot="sidebar-header"] {
-    padding-left: var(--desktop-traffic-lights-width);
+    padding-left: calc(var(--desktop-traffic-lights-width) + 44px);
+  }
+
+  /* Collapsed, the title-bar button sits over the page's top bar, so the bar's content moves right. */
+  &
+    [data-slot="sidebar-wrapper"]:has([data-slot="sidebar"][data-state="collapsed"])
+    [data-app-bar] {
+    padding-left: 52px;
   }
 
   /* Pages outside the app shell (sign-in, errors) get a drag strip across the top. */
@@ -713,11 +745,5 @@ html:active-view-transition-type(tab) {
     z-index: 50;
     height: var(--desktop-traffic-lights-height);
     -webkit-app-region: drag;
-  }
-
-  /* Collapsed, the rail is narrower than the lights, so the mark moves below them. */
-  & [data-slot="sidebar"][data-state="collapsed"] [data-slot="sidebar-header"] {
-    height: calc(var(--app-header-height) + var(--desktop-traffic-lights-height));
-    padding-top: var(--desktop-traffic-lights-height);
   }
 }

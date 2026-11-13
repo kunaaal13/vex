@@ -57,6 +57,20 @@ export const DesktopNotice = z.object({
 
 export type DesktopNotice = z.infer<typeof DesktopNotice>
 
+/** An app update that has downloaded and installs on restart (or on the next quit). */
+export const DesktopUpdate = z.object({
+  version: z.string(),
+  /** The release notes as plain text, possibly empty. */
+  notes: z.string(),
+})
+
+export type DesktopUpdate = z.infer<typeof DesktopUpdate>
+
+/** How strongly the window blurs the desktop behind its see-through surfaces (macOS), in points. */
+export const DesktopWindowBlur = z.object({ radius: z.number().int().min(0).max(64) })
+
+export type DesktopWindowBlur = z.infer<typeof DesktopWindowBlur>
+
 /** The argument the main process passes the preload with Kriya's API origin. */
 export const DESKTOP_API_ARG = "--kriyabot-api="
 
@@ -67,10 +81,14 @@ export const DESKTOP_CHANNELS = {
   notify: "kriyabot:notify",
   navigate: "kriyabot:navigate",
   setBadge: "kriyabot:set-badge",
+  setWindowBlur: "kriyabot:set-window-blur",
   runnerStatus: "kriyabot:runner-status",
   runnerPair: "kriyabot:runner-pair",
   runnerUnpair: "kriyabot:runner-unpair",
   runnerStatusChanged: "kriyabot:runner-status-changed",
+  updateStatus: "kriyabot:update-status",
+  updateReady: "kriyabot:update-ready",
+  updateRestart: "kriyabot:update-restart",
 } as const
 
 /** The API the preload script puts on `window.kriyabotDesktop`; absent in a plain browser. */
@@ -86,6 +104,8 @@ export interface DesktopBridge {
   readonly apiOrigin: string
   setTheme: (theme: DesktopTheme) => Promise<void>
   setBadge: (input: DesktopBadgeInput) => Promise<void>
+  /** Sets the glass blur behind the window (macOS; elsewhere a no-op). */
+  setWindowBlur: (input: DesktopWindowBlur) => Promise<void>
   /** Plan usage from this computer's own Claude Code and Codex logins (the runner's). */
   planUsage: () => Promise<PlanUsage[]>
   /** Shows a native notification; clicking it brings the window up on `path`. */
@@ -99,5 +119,13 @@ export interface DesktopBridge {
     unpair: () => Promise<DesktopRunnerStatus>
     /** Calls `listener` on every status change; returns the unsubscribe. */
     onStatus: (listener: (status: DesktopRunnerStatus) => void) => () => void
+  }
+  readonly update: {
+    /** The update waiting to install, or null. */
+    ready: () => Promise<DesktopUpdate | null>
+    /** Calls `listener` when an update has downloaded; returns the unsubscribe. */
+    onReady: (listener: (update: DesktopUpdate) => void) => () => void
+    /** Quits through the app's usual quit (it asks first while bots work), then installs and relaunches. */
+    restart: () => Promise<void>
   }
 }

@@ -58,6 +58,8 @@ export type BackgroundTurnInput = {
   quiet?: (reply: string) => boolean
   /** False for turns whose result the hub reports itself (commitment checks): no reply push. */
   notify?: boolean
+  /** A failed run is told by the caller's own needs-you card (a routine's): no reply push then. */
+  reportsFailure?: boolean
   /** Bots deep, when another bot asked. */
   hops?: number
   /** Someone can answer approval cards (a room): asks open cards instead of being blocked. */

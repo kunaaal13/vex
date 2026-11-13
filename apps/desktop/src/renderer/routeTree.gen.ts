@@ -38,6 +38,7 @@ import { Route as AuthedBotsBotIdSettingsEngineRouteImport } from './routes/_aut
 import { Route as AuthedBotsBotIdSettingsMemoryRouteImport } from './routes/_authed/bots.$botId.settings.memory'
 import { Route as AuthedBotsBotIdSettingsRoutinesRouteImport } from './routes/_authed/bots.$botId.settings.routines'
 import { Route as AuthedBotsBotIdSettingsSkillsRouteImport } from './routes/_authed/bots.$botId.settings.skills'
+import { Route as AuthedBotsBotIdSettingsTemplateRouteImport } from './routes/_authed/bots.$botId.settings.template'
 import { Route as AuthedBotsBotIdSettingsToolsRouteImport } from './routes/_authed/bots.$botId.settings.tools'
 import { Route as AuthedBotsBotIdSettingsWebhooksRouteImport } from './routes/_authed/bots.$botId.settings.webhooks'
 
@@ -192,6 +193,12 @@ const AuthedBotsBotIdSettingsSkillsRoute =
     path: '/skills',
     getParentRoute: () => AuthedBotsBotIdSettingsRoute,
   } as any)
+const AuthedBotsBotIdSettingsTemplateRoute =
+  AuthedBotsBotIdSettingsTemplateRouteImport.update({
+    id: '/template',
+    path: '/template',
+    getParentRoute: () => AuthedBotsBotIdSettingsRoute,
+  } as any)
 const AuthedBotsBotIdSettingsToolsRoute =
   AuthedBotsBotIdSettingsToolsRouteImport.update({
     id: '/tools',
@@ -233,6 +240,7 @@ export interface FileRoutesByFullPath {
   '/bots/$botId/settings/memory': typeof AuthedBotsBotIdSettingsMemoryRoute
   '/bots/$botId/settings/routines': typeof AuthedBotsBotIdSettingsRoutinesRoute
   '/bots/$botId/settings/skills': typeof AuthedBotsBotIdSettingsSkillsRoute
+  '/bots/$botId/settings/template': typeof AuthedBotsBotIdSettingsTemplateRoute
   '/bots/$botId/settings/tools': typeof AuthedBotsBotIdSettingsToolsRoute
   '/bots/$botId/settings/webhooks': typeof AuthedBotsBotIdSettingsWebhooksRoute
   '/bots/$botId/settings/': typeof AuthedBotsBotIdSettingsIndexRoute
@@ -262,6 +270,7 @@ export interface FileRoutesByTo {
   '/bots/$botId/settings/memory': typeof AuthedBotsBotIdSettingsMemoryRoute
   '/bots/$botId/settings/routines': typeof AuthedBotsBotIdSettingsRoutinesRoute
   '/bots/$botId/settings/skills': typeof AuthedBotsBotIdSettingsSkillsRoute
+  '/bots/$botId/settings/template': typeof AuthedBotsBotIdSettingsTemplateRoute
   '/bots/$botId/settings/tools': typeof AuthedBotsBotIdSettingsToolsRoute
   '/bots/$botId/settings/webhooks': typeof AuthedBotsBotIdSettingsWebhooksRoute
   '/bots/$botId/settings': typeof AuthedBotsBotIdSettingsIndexRoute
@@ -296,6 +305,7 @@ export interface FileRoutesById {
   '/_authed/bots/$botId/settings/memory': typeof AuthedBotsBotIdSettingsMemoryRoute
   '/_authed/bots/$botId/settings/routines': typeof AuthedBotsBotIdSettingsRoutinesRoute
   '/_authed/bots/$botId/settings/skills': typeof AuthedBotsBotIdSettingsSkillsRoute
+  '/_authed/bots/$botId/settings/template': typeof AuthedBotsBotIdSettingsTemplateRoute
   '/_authed/bots/$botId/settings/tools': typeof AuthedBotsBotIdSettingsToolsRoute
   '/_authed/bots/$botId/settings/webhooks': typeof AuthedBotsBotIdSettingsWebhooksRoute
   '/_authed/bots/$botId/settings/': typeof AuthedBotsBotIdSettingsIndexRoute
@@ -330,6 +340,7 @@ export interface FileRouteTypes {
     | '/bots/$botId/settings/memory'
     | '/bots/$botId/settings/routines'
     | '/bots/$botId/settings/skills'
+    | '/bots/$botId/settings/template'
     | '/bots/$botId/settings/tools'
     | '/bots/$botId/settings/webhooks'
     | '/bots/$botId/settings/'
@@ -359,6 +370,7 @@ export interface FileRouteTypes {
     | '/bots/$botId/settings/memory'
     | '/bots/$botId/settings/routines'
     | '/bots/$botId/settings/skills'
+    | '/bots/$botId/settings/template'
     | '/bots/$botId/settings/tools'
     | '/bots/$botId/settings/webhooks'
     | '/bots/$botId/settings'
@@ -392,6 +404,7 @@ export interface FileRouteTypes {
     | '/_authed/bots/$botId/settings/memory'
     | '/_authed/bots/$botId/settings/routines'
     | '/_authed/bots/$botId/settings/skills'
+    | '/_authed/bots/$botId/settings/template'
     | '/_authed/bots/$botId/settings/tools'
     | '/_authed/bots/$botId/settings/webhooks'
     | '/_authed/bots/$botId/settings/'
@@ -608,6 +621,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedBotsBotIdSettingsSkillsRouteImport
       parentRoute: typeof AuthedBotsBotIdSettingsRoute
     }
+    '/_authed/bots/$botId/settings/template': {
+      id: '/_authed/bots/$botId/settings/template'
+      path: '/template'
+      fullPath: '/bots/$botId/settings/template'
+      preLoaderRoute: typeof AuthedBotsBotIdSettingsTemplateRouteImport
+      parentRoute: typeof AuthedBotsBotIdSettingsRoute
+    }
     '/_authed/bots/$botId/settings/tools': {
       id: '/_authed/bots/$botId/settings/tools'
       path: '/tools'
@@ -661,6 +681,7 @@ interface AuthedBotsBotIdSettingsRouteChildren {
   AuthedBotsBotIdSettingsMemoryRoute: typeof AuthedBotsBotIdSettingsMemoryRoute
   AuthedBotsBotIdSettingsRoutinesRoute: typeof AuthedBotsBotIdSettingsRoutinesRoute
   AuthedBotsBotIdSettingsSkillsRoute: typeof AuthedBotsBotIdSettingsSkillsRoute
+  AuthedBotsBotIdSettingsTemplateRoute: typeof AuthedBotsBotIdSettingsTemplateRoute
   AuthedBotsBotIdSettingsToolsRoute: typeof AuthedBotsBotIdSettingsToolsRoute
   AuthedBotsBotIdSettingsWebhooksRoute: typeof AuthedBotsBotIdSettingsWebhooksRoute
   AuthedBotsBotIdSettingsIndexRoute: typeof AuthedBotsBotIdSettingsIndexRoute
@@ -672,6 +693,7 @@ const AuthedBotsBotIdSettingsRouteChildren: AuthedBotsBotIdSettingsRouteChildren
     AuthedBotsBotIdSettingsMemoryRoute: AuthedBotsBotIdSettingsMemoryRoute,
     AuthedBotsBotIdSettingsRoutinesRoute: AuthedBotsBotIdSettingsRoutinesRoute,
     AuthedBotsBotIdSettingsSkillsRoute: AuthedBotsBotIdSettingsSkillsRoute,
+    AuthedBotsBotIdSettingsTemplateRoute: AuthedBotsBotIdSettingsTemplateRoute,
     AuthedBotsBotIdSettingsToolsRoute: AuthedBotsBotIdSettingsToolsRoute,
     AuthedBotsBotIdSettingsWebhooksRoute: AuthedBotsBotIdSettingsWebhooksRoute,
     AuthedBotsBotIdSettingsIndexRoute: AuthedBotsBotIdSettingsIndexRoute,

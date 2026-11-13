@@ -13,8 +13,11 @@ import {
   type WindowOpenHandlerResponse,
 } from "electron"
 
+import { attachContextMenu } from "./context-menu"
+import { watchRenderer } from "./renderer-watch"
 import { unreachablePageUrl } from "./unreachable-page"
 import { isPageUrl, isSafeExternalUrl, PAGE_ORIGIN } from "./urls"
+import { applyWindowBlur, DEFAULT_WINDOW_BLUR } from "./window-glass"
 import { restoreWindowState, saveWindowState } from "./window-state"
 
 /** Permissions the page may use, all from Kriya's own origin; everything else is refused. */
@@ -154,17 +157,27 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     },
   }
 
-  // macOS: no title bar, the traffic lights sit in the page; Linux keeps the system frame.
+  // macOS: no title bar, the traffic lights sit in the page; Linux keeps the system frame. The
+  // window is frosted glass: clear, with the desktop behind it blurred (`applyWindowBlur`, Apple's
+  // vibrancy until then), and the page draws its surfaces at `--window-opacity`.
   if (process.platform === "darwin") {
     windowOptions.titleBarStyle = "hiddenInset"
     windowOptions.trafficLightPosition = TRAFFIC_LIGHTS
+    windowOptions.vibrancy = "under-window"
+    windowOptions.visualEffectState = "followWindow"
+    windowOptions.backgroundColor = "#00000000"
   }
 
   const window = new BrowserWindow(windowOptions)
 
   harden(window.webContents, log)
+  attachContextMenu(window)
+  watchRenderer(window, log)
 
   window.once("ready-to-show", () => {
+    // The page sends the saved strength once it loads (Settings → Appearance).
+    applyWindowBlur(window, DEFAULT_WINDOW_BLUR, log)
+
     if (restored.maximized) window.maximize()
 
     if (!options.hidden) window.show()

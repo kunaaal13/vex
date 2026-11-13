@@ -52,7 +52,7 @@ export const LINK_SCHEME = "kriyabot"
 /**
  * The page a `kriyabot://` link opens, or null for a link the app does not know:
  * `kriyabot://invite/<code>` opens sign-up with the code filled in, and
- * `kriyabot://settings/mcp` (after an MCP server sign-in) opens Settings → MCP servers.
+ * `kriyabot://settings/mcp` (after an MCP server sign-in) opens Settings → Connectors.
  */
 export function deepLinkPath(link: string): string | null {
   if (!URL.canParse(link)) return null

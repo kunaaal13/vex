@@ -22,9 +22,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
-import { Empty, EmptyDescription } from "@/shared/ui/empty"
 import { ExpandableText } from "@/shared/ui/expandable-text"
 import { Label } from "@/shared/ui/label"
+import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
 /** A webhook's full URL, from the path the bot returns once. */
@@ -122,12 +122,15 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
   return (
     <div className="grid gap-3">
       {hooks?.length === 0 ? (
-        <Empty>
-          <EmptyDescription>
+        <SettingsEmptyState className="grid justify-items-center gap-4">
+          <p className="max-w-md">
             No webhooks yet. A webhook gives this bot a secret URL: when GitHub, Stripe, a cron job
             or a script POSTs to it, the bot reads what arrived and acts on your instruction.
-          </EmptyDescription>
-        </Empty>
+          </p>
+          <Button onClick={() => setCreating(true)}>
+            <Plus aria-hidden="true" /> New webhook
+          </Button>
+        </SettingsEmptyState>
       ) : (
         <ul className="divide-y rounded-xl border">
           {hooks?.map((hook) => (
@@ -214,9 +217,11 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
           {error}
         </p>
       ) : null}
-      <Button variant="outline" className="justify-self-start" onClick={() => setCreating(true)}>
-        <Plus aria-hidden="true" /> New webhook
-      </Button>
+      {hooks && hooks.length > 0 ? (
+        <Button variant="outline" className="justify-self-start" onClick={() => setCreating(true)}>
+          <Plus aria-hidden="true" /> New webhook
+        </Button>
+      ) : null}
 
       <CreateWebhookDialog
         open={creating}

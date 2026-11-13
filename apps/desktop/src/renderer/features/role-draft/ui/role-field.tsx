@@ -1,5 +1,5 @@
 import { roleMode } from "@kriyabot/engines/role-prompts"
-import { Loader2, Sparkles, Undo2 } from "lucide-react"
+import { Loader2, Undo2, WandSparkles } from "lucide-react"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -61,9 +61,21 @@ export function RoleField({
 
   return (
     <div className="grid gap-2">
-      <div className="flex items-center justify-between gap-2">
-        <Label htmlFor={id}>Role</Label>
-        <span className="flex items-center gap-1">
+      <Label htmlFor={id}>Role</Label>
+      <div className="relative">
+        <Textarea
+          id={id}
+          name="role"
+          maxLength={2000}
+          rows={rows}
+          readOnly={busy}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onBlur={onBlur}
+          placeholder={placeholder}
+          className="pb-11"
+        />
+        <span className="absolute right-2 bottom-2 flex items-center gap-1">
           {before === null ? null : (
             <Button type="button" variant="ghost" size="xs" disabled={busy} onClick={onUndo}>
               <Undo2 aria-hidden="true" />
@@ -76,6 +88,7 @@ export function RoleField({
             size="xs"
             disabled={busy}
             onClick={onWrite}
+            className="rounded-full bg-background px-2.5 text-foreground shadow-xs"
             title={
               mode === "write"
                 ? "Write clear instructions for the bot from your notes"
@@ -85,23 +98,12 @@ export function RoleField({
             {busy ? (
               <Loader2 className="animate-spin" aria-hidden="true" />
             ) : (
-              <Sparkles aria-hidden="true" />
+              <WandSparkles className="text-brand" aria-hidden="true" />
             )}
-            {mode === "write" ? "Write with AI" : "Reformat with AI"}
+            {mode === "write" ? "Write it for me" : "Polish"}
           </Button>
         </span>
       </div>
-      <Textarea
-        id={id}
-        name="role"
-        maxLength={2000}
-        rows={rows}
-        readOnly={busy}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onBlur={onBlur}
-        placeholder={placeholder}
-      />
       <p className="text-xs text-muted-foreground">
         Empty or a few words: AI writes the instructions. Longer text: AI reformats it, keeping
         everything.

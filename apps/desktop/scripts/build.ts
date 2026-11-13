@@ -2,7 +2,9 @@
  * Bundles the desktop app into `dist/`: `main.js` (ESM, the main process, with every workspace
  * package inlined), `preload.cjs` (CommonJS, since sandboxed preloads cannot load ES modules) and
  * `renderer/` (the page, built by Vite). `KRIYABOT_URL` at build time becomes the app's default
- * Kriya address. `--no-renderer` skips the page (development serves it from Vite).
+ * Kriya address. `--no-renderer` skips the page (development serves it from Vite). On macOS it also
+ * compiles `window-blur.node` (`native/window-blur.m`), the window's adjustable glass blur; without
+ * Xcode's tools the app falls back to Apple's vibrancy.
  */
 import { mkdirSync, rmSync } from "node:fs"
 import { join } from "node:path"
@@ -58,6 +60,32 @@ for (const build of builds) {
 
   process.exit(1)
 }
+
+/** Builds the blur addon for both Mac architectures; a failed build only logs, never fails. */
+async function buildWindowBlur() {
+  if (process.platform !== "darwin") return
+
+  const source = join(root, "native", "window-blur.m")
+  const output = join(dist, "window-blur.node")
+  // Node-API symbols resolve against Electron when the addon loads (`-undefined dynamic_lookup`).
+  const built =
+    await Bun.$`xcrun clang -x objective-c -fobjc-arc -O2 -Wall -Wextra -Werror -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -bundle -undefined dynamic_lookup -framework AppKit ${source} -o ${output}`
+      .quiet()
+      .nothrow()
+
+  if (built.exitCode !== 0) {
+    console.warn(
+      `Window blur addon not built (vibrancy is used instead):\n${built.stderr.toString()}`,
+    )
+
+    return
+  }
+
+  // An unsigned bundle will not load on Apple silicon: sign it ad hoc (packaging re-signs it).
+  await Bun.$`codesign --force --sign - ${output}`.quiet().nothrow()
+}
+
+await buildWindowBlur()
 
 if (!Bun.argv.includes("--no-renderer")) {
   await Bun.$`bunx vite build --logLevel warn`.cwd(root)

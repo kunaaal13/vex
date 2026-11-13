@@ -1,12 +1,15 @@
 import { parseBotAgentName } from "@kriyabot/auth/access"
+import { ROUTINE_FAILED_CALL, routineFailureCard } from "@kriyabot/chat/desk"
 import {
   createThread,
   openTurnOf,
   recentActivity,
   renameThread,
+  threadMessages,
   turnOfClientId,
 } from "@kriyabot/chat/event-store"
 import type { RoutineRow } from "@kriyabot/database/bot-agent"
+import { finalReply } from "@kriyabot/notify/turn-notice"
 import {
   type Routine,
   RoutineIdInput,
@@ -59,6 +62,7 @@ import { reportedSection } from "@kriyabot/tools/reported"
 import { recentReported } from "@kriyabot/tools/reported-store"
 import { webFetch } from "@kriyabot/tools/web-fetch"
 
+import { postBotCard } from "./desk"
 import { publishThreads } from "./events"
 import { sha256, socketError } from "./helpers"
 import type { BotHost } from "./host"
@@ -345,6 +349,7 @@ async function runAndLog(
     text: row.stop_when ? `${prompt}\n\n${stopWhenNote(row.stop_when)}` : prompt,
     clientId,
     label: row.name,
+    reportsFailure: true,
   }
 
   if (row.check_in === 1) turn.quiet = isQuietReply
@@ -385,6 +390,19 @@ async function runAndLog(
   })
 
   const failures = setRoutineFailures(host.storage, row.id, failed)
+
+  // A failed run waits on the user as a Desk card (its push is the run's only notice).
+  if (failed) {
+    const error =
+      facts.reportedFailure ?? finalReply(threadMessages(host.storage, row.thread_id), run.turnId)
+
+    await postBotCard(host, {
+      threadId: row.thread_id,
+      turnId: run.turnId,
+      callId: ROUTINE_FAILED_CALL,
+      card: routineFailureCard({ name: row.name, prompt: row.prompt }, error),
+    })
+  }
 
   if (failures >= MAX_FAILURES) {
     pauseRoutineWithReason(

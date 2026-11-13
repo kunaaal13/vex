@@ -116,7 +116,7 @@ export type InstallTemplateInput = z.infer<typeof InstallTemplateInput>
 /** What an install made, and what the user still has to do. */
 export const InstallTemplateResult = z.object({
   bot: Bot,
-  /** Required servers the user has not connected yet (Settings → MCP servers). */
+  /** Required servers the user has not connected yet (Settings → Connectors). */
   missingServers: z.array(TemplateServer),
   /** Skill names added to the library; skills the user already had are reused, not copied. */
   skillsAdded: z.array(z.string()),

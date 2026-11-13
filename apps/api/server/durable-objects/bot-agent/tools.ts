@@ -46,6 +46,7 @@ import { gatewayCallId, handleGatewayMessage } from "@kriyabot/tools/mcp-gateway
 import { botAuthor } from "@kriyabot/tools/memory-history"
 import { redactSecrets } from "@kriyabot/tools/memory-rules"
 import { MEMORY_FILE_LIMIT } from "@kriyabot/tools/memory-store"
+import { LIST_SECRETS, REQUEST_SECRET, SECRET_FETCH } from "@kriyabot/tools/secrets"
 import { getAgentByName } from "agents"
 
 import { browserArgs, runBrowserTool, runHandoff } from "./browser"
@@ -56,6 +57,7 @@ import { loggedInput, readSkill } from "./helpers"
 import type { BotHost } from "./host"
 import { kartaDeps } from "./karta"
 import { saveRoutine } from "./routines"
+import { listSecretsOutput, requestSecret, runSecretFetch } from "./secrets"
 import type { TurnTools } from "./types"
 
 /** Tool calls: rules and cards, then running each built-in, MCP or gateway call. */
@@ -305,6 +307,10 @@ export async function dispatch(
   if (isBrowserTool(def.name))
     return runBrowserTool(host, turn.threadId, def.name, browserArgs(call.input))
 
+  if (def.name === SECRET_FETCH.name) return runSecretFetch(host, call)
+
+  if (def.name === LIST_SECRETS.name) return listSecretsOutput(host)
+
   if (def.name === HISTORY_SEARCH.name) {
     return { ok: true, output: searchHistory(host.storage, HistorySearchInput.parse(call.input)) }
   }
@@ -389,6 +395,16 @@ export async function runTool(
 
   // Handing the tab over is the user's own act, so its card replaces the approval card.
   if (isHandoffTool(def.name)) return finish(await runHandoff(host, turn, call, def))
+
+  // The masked card is the user's own act too: it replaces the approval card.
+  if (def.name === REQUEST_SECRET.name) {
+    const asked = await requestSecret(host, turn, call).catch((cause: unknown) => ({
+      ok: false,
+      output: errorMessage(cause, "Could not ask for the secret"),
+    }))
+
+    return finish(asked)
+  }
 
   const declined = {
     ok: false,

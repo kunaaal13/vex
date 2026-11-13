@@ -274,6 +274,18 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     client_id TEXT,
     created_at INTEGER NOT NULL
   )`,
+  // Secrets the user gave this bot (request_secret), sealed with the user's key; context
+  // `bot_secrets:<botId>:<name>`. `placement` is a JSON `SecretPlacement`. Never stored open.
+  `CREATE TABLE secrets (
+    name TEXT PRIMARY KEY,
+    origin TEXT NOT NULL,
+    placement TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    ciphertext BLOB NOT NULL,
+    iv BLOB NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
 ]
 
 export const ThreadRow = z.object({
@@ -444,3 +456,18 @@ export const BotRequestRow = z.object({
 })
 
 export type BotRequestRow = z.infer<typeof BotRequestRow>
+
+/** One stored secret, sealed (`@kriyabot/vault/sealing`); writes go through `ctx.storage.sql.exec`. */
+export const SecretRow = z.object({
+  name: z.string(),
+  origin: z.string(),
+  /** JSON `SecretPlacement` (`@kriyabot/protocol/secrets`). */
+  placement: z.string(),
+  purpose: z.string(),
+  ciphertext: z.instanceof(ArrayBuffer),
+  iv: z.instanceof(ArrayBuffer),
+  created_at: z.int(),
+  updated_at: z.int(),
+})
+
+export type SecretRow = z.infer<typeof SecretRow>

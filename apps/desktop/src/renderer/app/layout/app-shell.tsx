@@ -11,8 +11,8 @@ import {
   Cpu,
   Inbox,
   MessageSquare,
-  PanelLeft,
   Plus,
+  Search,
   Settings,
   Settings2,
   Trash2,
@@ -30,10 +30,10 @@ import { useAppBadge } from "@/shared/hooks/use-app-badge"
 import { useAppViewport } from "@/shared/hooks/use-app-viewport"
 import { useNow } from "@/shared/hooks/use-now"
 import { useStoredState } from "@/shared/hooks/use-stored-state"
+import { useWindowGlass } from "@/shared/hooks/use-window-glass"
 import { TAB_PAGES } from "@/shared/lib/screen-transition"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
-import { BrandMark } from "@/shared/ui/brand-mark"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -63,10 +63,12 @@ import {
 } from "@/shared/ui/sidebar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
+import { BotSettingsNav } from "./bot-settings-nav"
 import { CommandPalette } from "./command-palette"
 import { MobileTabBar } from "./mobile-tab-bar"
 import { PlanUsageRings } from "./plan-usage"
 import { SettingsNav } from "./settings-nav"
+import { UpdateReady } from "./update-ready"
 import { UserMenu } from "./user-menu"
 
 /** The collapsed rail is wider than shadcn's 3rem, so bot faces and icons read at a glance. */
@@ -82,52 +84,104 @@ const RAIL =
 /** Bot, room and account rows: a 32px face beside two lines of text. */
 const ROW = cn("h-11", RAIL)
 
-/** A bot row: one line (name only), so shorter than a room row. */
-const BOT_ROW = cn("h-9", RAIL)
+/** A bot row: one line (name only), as tall as the rows above it. */
+const BOT_ROW = cn("h-8", RAIL)
 
 /** Icon rows (Inbox, Settings): larger glyphs in the collapsed rail. */
 const ICON_ROW = cn(RAIL, "[&>svg]:size-4 group-data-[collapsible=icon]:[&>svg]:size-5")
 
-/**
- * The sidebar's top: the Kriyabot mark and name, and the collapse button. Collapsed, the mark
- * alone shows and turns into the expand button on hover.
- */
-function SidebarBrand() {
-  const { state, toggleSidebar } = useSidebar()
+/** The sidebar glyph: a rounded frame with its left panel filled. */
+function SidebarGlyph({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+      <rect
+        x="1.75"
+        y="2.75"
+        width="12.5"
+        height="10.5"
+        rx="2.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M4.5 2.75h2v10.5h-2a2.75 2.75 0 0 1-2.75-2.75v-5A2.75 2.75 0 0 1 4.5 2.75Z"
+        fill="currentColor"
+      />
+    </svg>
+  )
+}
 
-  if (state === "collapsed") {
-    return (
-      <button
-        type="button"
-        onClick={toggleSidebar}
-        aria-label="Expand sidebar"
-        title="Expand sidebar"
-        data-brand-trigger
-        className="group/brand mx-auto grid size-9 cursor-pointer place-items-center rounded-lg transition-colors hover:bg-sidebar-accent"
-      >
-        <BrandMark size={28} className="group-hover/brand:hidden" />
-        <PanelLeft
-          className="hidden size-4 text-muted-foreground group-hover/brand:block"
-          aria-hidden="true"
-        />
-      </button>
-    )
-  }
+/** The small sidebar button: the same size and glyph wherever it sits. */
+function SidebarToggle({ className }: { className?: string }) {
+  const { state, toggleSidebar } = useSidebar()
+  const label = state === "collapsed" ? "Expand sidebar" : "Collapse sidebar"
 
   return (
-    <div className="flex items-center gap-1 px-1">
-      <Link
-        to="/inbox"
-        aria-label="Kriya home"
-        data-brand-trigger
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-0.5 py-1"
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label={label}
+            className={cn(
+              "grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground",
+              className,
+            )}
+          />
+        }
       >
-        <BrandMark size={28} />
-        <span className="truncate font-display text-[1.05rem] font-bold tracking-[-0.03em] text-foreground">
-          Kriya
-        </span>
-      </Link>
-      <SidebarTrigger className="text-muted-foreground" />
+        <SidebarGlyph className="size-3.5" />
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label} ⌘B</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/**
+ * The sidebar's top row: search and, off macOS, the sidebar button. On macOS the button sits in
+ * the title bar beside the traffic lights instead (`TitleBarToggle`), so it never moves.
+ */
+function SidebarTopBar({ onSearch }: { onSearch: () => void }) {
+  const { state } = useSidebar()
+
+  if (state === "collapsed")
+    return <SidebarToggle className="mx-auto in-data-[desktop=darwin]:hidden" />
+
+  return (
+    <div className="flex items-center justify-end gap-0.5 px-1">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              onClick={onSearch}
+              aria-label="Search"
+              className="grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+            />
+          }
+        >
+          <Search className="size-4" aria-hidden="true" />
+        </TooltipTrigger>
+        <TooltipContent side="bottom">Search ⌘K</TooltipContent>
+      </Tooltip>
+      <SidebarToggle className="in-data-[desktop=darwin]:hidden" />
+    </div>
+  )
+}
+
+/** A bot face in a sidebar row: row-sized when open, larger in the collapsed rail. */
+function RailFace({ avatar, size }: { avatar: Bot["avatar"]; size: number }) {
+  const { state } = useSidebar()
+
+  return <BotAvatar avatar={avatar} size={state === "collapsed" ? 28 : size} className="shrink-0" />
+}
+
+/** macOS: the sidebar button in the title bar, right of the traffic lights, open or collapsed. */
+function TitleBarToggle() {
+  return (
+    <div className="fixed top-2.5 left-[calc(var(--desktop-traffic-lights-width)+12px)] z-30 hidden [-webkit-app-region:no-drag] in-data-[desktop=darwin]:md:block">
+      <SidebarToggle />
     </div>
   )
 }
@@ -135,6 +189,8 @@ function SidebarBrand() {
 /** The signed-in app: the sidebar (bots, rooms, inbox) beside the selected screen. */
 export function AppShell({ user }: { user: SessionUser }) {
   useAppViewport()
+  // The saved window glass (macOS), applied once the app opens.
+  useWindowGlass()
 
   const navigate = useNavigate()
   const { actions, forgetBot } = useHubActions()
@@ -176,6 +232,15 @@ export function AppShell({ user }: { user: SessionUser }) {
   const inSettings = useLocation({
     select: (location) => location.pathname.startsWith("/settings"),
   })
+
+  // A bot's settings swap the sidebar for that bot's sections.
+  const settingsBotId = useLocation({
+    select: (location) => /^\/bots\/([^/]+)\/settings/.exec(location.pathname)?.[1] ?? null,
+  })
+  const settingsBot =
+    settingsBotId === null
+      ? null
+      : (state.bots?.find((bot) => String(bot.id) === settingsBotId) ?? null)
 
   // Phones: a chat or a room has the sidebar button in its own header, and top-level pages have
   // the tab bar, so neither needs the shell's top bar.
@@ -262,11 +327,7 @@ export function AppShell({ user }: { user: SessionUser }) {
                   <Link to="/bots/$botId" params={{ botId: karta.id }} activeProps={ACTIVE_ROW} />
                 }
               >
-                <BotAvatar
-                  avatar={karta.avatar}
-                  size={18}
-                  className="shrink-0 group-data-[collapsible=icon]:size-5"
-                />
+                <RailFace avatar={karta.avatar} size={16} />
                 <span>Karta</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -289,7 +350,7 @@ export function AppShell({ user }: { user: SessionUser }) {
             </Delayed>
           ) : null}
           {bots?.length === 0 ? (
-            <p className="px-2 py-1 text-md text-muted-foreground group-data-[collapsible=icon]:hidden">
+            <p className="px-2 py-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
               No bots yet.{" "}
               <AskKartaLink prompt="" className="text-foreground underline underline-offset-4">
                 Ask Karta
@@ -303,7 +364,6 @@ export function AppShell({ user }: { user: SessionUser }) {
                 <ContextMenuTrigger
                   render={
                     <SidebarMenuButton
-                      size="lg"
                       tooltip={bot.name}
                       className={BOT_ROW}
                       render={
@@ -317,10 +377,10 @@ export function AppShell({ user }: { user: SessionUser }) {
                   }
                 >
                   <span className="relative shrink-0">
-                    <BotAvatar avatar={bot.avatar} size={26} />
+                    <RailFace avatar={bot.avatar} size={18} />
                     <StatusDot status={botStatus(state.inbox, bot.id)} />
                   </span>
-                  <span className="truncate text-md text-foreground/95">{bot.name}</span>
+                  <span className="truncate">{bot.name}</span>
                 </ContextMenuTrigger>
                 <ContextMenuContent className="w-44">
                   <ContextMenuItem
@@ -382,6 +442,11 @@ export function AppShell({ user }: { user: SessionUser }) {
           <Plus aria-hidden="true" />
         </SidebarGroupAction>
         <SidebarMenu>
+          {state.rooms?.length === 0 ? (
+            <p className="px-2 py-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
+              No rooms yet. Start one with + to put bots in one chat.
+            </p>
+          ) : null}
           {state.rooms?.map((room) => (
             <SidebarMenuItem key={room.id}>
               <ContextMenu>
@@ -446,8 +511,8 @@ export function AppShell({ user }: { user: SessionUser }) {
       className="h-(--app-height,100svh) min-h-0 bg-app-shell pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]"
     >
       <Sidebar collapsible="icon" variant="inset">
-        <SidebarHeader className="h-(--app-header-height) justify-center py-0">
-          <SidebarBrand />
+        <SidebarHeader className="h-(--app-header-height) justify-center py-0 in-data-[desktop=darwin]:-mt-2">
+          <SidebarTopBar onSearch={() => setPaletteOpen(true)} />
         </SidebarHeader>
 
         {inSettings ? (
@@ -455,12 +520,15 @@ export function AppShell({ user }: { user: SessionUser }) {
             rowClassName={ICON_ROW}
             admin={user.role === "owner" || user.role === "admin"}
           />
+        ) : settingsBot ? (
+          <BotSettingsNav bot={settingsBot} rowClassName={ICON_ROW} />
         ) : (
           appNav
         )}
 
         {/* Plan meters sit at the foot of the navigation, above the account row's divider. */}
         <PlanUsageRings userId={user.id} className="shrink-0 px-2 pb-2" />
+        <UpdateReady className="shrink-0 px-2 pb-2" />
 
         <SidebarFooter className="border-t border-sidebar-border/60">
           <SidebarMenu className="flex-row items-center gap-1 group-data-[collapsible=icon]:flex-col">
@@ -505,6 +573,7 @@ export function AppShell({ user }: { user: SessionUser }) {
         </div>
         <MobileTabBar needsYou={needsYou} />
       </SidebarInset>
+      <TitleBarToggle />
       <CommandPalette userId={user.id} open={paletteOpen} onOpenChange={setPaletteOpen} />
     </SidebarProvider>
   )

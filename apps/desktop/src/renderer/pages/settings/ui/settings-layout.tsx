@@ -31,11 +31,18 @@ export interface SettingsSection {
     | "/settings/people"
   label: string
   icon: LucideIcon
+  /** The nav group it is listed under. */
+  group: SettingsGroup
   /** Shown only to the owner and admins. */
   adminOnly?: boolean
   /** Context passed to Karta when asking for help from this section. */
   kartaPrompt?: string
 }
+
+/** The nav's groups, in order: what bots run on, what they can use, the app, the workspace. */
+export const SETTINGS_GROUPS = ["Bots run on", "What bots can use", "App", "Workspace"] as const
+
+export type SettingsGroup = (typeof SETTINGS_GROUPS)[number]
 
 /** The settings sections, in nav order. The app sidebar lists them while settings is open. */
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
@@ -43,47 +50,54 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     to: "/settings/engines",
     label: "Engines",
     icon: Cpu,
+    group: "Bots run on",
     kartaPrompt: "Help me choose what my bots run on",
-  },
-  {
-    to: "/settings/runners",
-    label: "Runners",
-    icon: Laptop,
-    kartaPrompt: "Help me run my bots on this computer",
   },
   {
     to: "/settings/api-keys",
     label: "API keys",
     icon: KeyRound,
+    group: "Bots run on",
     kartaPrompt: "Do I need an API key? Help me decide",
   },
   {
-    to: "/settings/mcp",
-    label: "MCP servers",
-    icon: Plug,
-    kartaPrompt: "Help me connect a service to my bots",
+    to: "/settings/runners",
+    label: "Runners",
+    icon: Laptop,
+    group: "Bots run on",
+    kartaPrompt: "Help me run my bots on this computer",
   },
   {
-    to: "/settings/browser",
-    label: "Browser sign-ins",
-    icon: Globe,
-    kartaPrompt: "How do my bots sign in to websites?",
+    to: "/settings/mcp",
+    label: "Connectors",
+    icon: Plug,
+    group: "What bots can use",
+    kartaPrompt: "Help me connect a service to my bots",
   },
   {
     to: "/settings/skills",
     label: "Skills",
     icon: BookOpen,
+    group: "What bots can use",
     kartaPrompt: "Help me write a skill for one of my bots",
+  },
+  {
+    to: "/settings/browser",
+    label: "Browser sign-ins",
+    icon: Globe,
+    group: "What bots can use",
+    kartaPrompt: "How do my bots sign in to websites?",
   },
   {
     to: "/settings/memory",
     label: "Memory",
     icon: Brain,
+    group: "What bots can use",
     kartaPrompt: "What do you know about me?",
   },
-  { to: "/settings/notifications", label: "Notifications", icon: Bell },
-  { to: "/settings/appearance", label: "Appearance", icon: Palette },
-  { to: "/settings/people", label: "People", icon: Users, adminOnly: true },
+  { to: "/settings/appearance", label: "Appearance", icon: Palette, group: "App" },
+  { to: "/settings/notifications", label: "Notifications", icon: Bell, group: "App" },
+  { to: "/settings/people", label: "People", icon: Users, group: "Workspace", adminOnly: true },
 ]
 
 /** Settings frame: the open section, centred. The app sidebar shows the section list. */

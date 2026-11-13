@@ -184,7 +184,7 @@ async function createBot(deps: KartaDeps, plan: KartaInput<"bot_create">): Promi
       ...(skills.missing.length > 0 ? [`No skill named: ${skills.missing.join(", ")}.`] : []),
       ...(services.missing.length > 0
         ? [
-            `Not connected (tell the user to connect in Settings → MCP servers): ${services.missing.join(", ")}.`,
+            `Not connected (tell the user to connect in Settings → Connectors): ${services.missing.join(", ")}.`,
           ]
         : []),
       ...(plan.routines.length > 0 && !setup.timezone
@@ -251,7 +251,7 @@ async function updateBot(deps: KartaDeps, patch: KartaInput<"bot_update">): Prom
     await deps.setBotServers(bot.id, ids)
 
     if (added.missing.length > 0) {
-      notes.push(`Not connected (Settings → MCP servers): ${added.missing.join(", ")}.`)
+      notes.push(`Not connected (Settings → Connectors): ${added.missing.join(", ")}.`)
     }
   }
 
@@ -418,7 +418,7 @@ function servicesList(setup: Setup): string {
   const connected = new Set(setup.services.map((service) => service.name))
 
   return FEATURED_MCP_SERVERS.map((entry) => {
-    const how = entry.auth === "token" ? "needs a token: Settings → MCP servers" : "signs in"
+    const how = entry.auth === "token" ? "needs a token: Settings → Connectors" : "signs in"
     const state = connected.has(entry.id) ? "connected" : how
 
     return `- ${entry.title} (name ${entry.id}): ${entry.description} [${state}]`
@@ -437,12 +437,12 @@ async function connectService(
 
   if (!entry) {
     return fail(
-      `${service} is not in the vetted directory. The user can add it in Settings → MCP servers.`,
+      `${service} is not in the vetted directory. The user can add it in Settings → Connectors.`,
     )
   }
 
   if (entry.auth === "token") {
-    return fail(`${entry.title} needs a token, which only the user enters: Settings → MCP servers.`)
+    return fail(`${entry.title} needs a token, which only the user enters: Settings → Connectors.`)
   }
 
   const setup = await deps.setup()

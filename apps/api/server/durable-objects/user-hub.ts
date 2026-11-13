@@ -139,6 +139,7 @@ import {
   EngineLoginInput,
   SubmitEngineLoginInput,
   type McpDirectoryEntry,
+  type McpDirectorySkills,
   SearchMcpDirectoryInput,
   type EngineLoginStatus,
   type McpServerSummary,
@@ -200,6 +201,7 @@ import {
 import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@kriyabot/protocol/runner"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { isTimezone } from "@kriyabot/routines/schedule"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { hasKey, isNonEmptyString, isObject, isUndefined } from "@kriyabot/shared/guards"
 import { BUNDLED_SKILLS } from "@kriyabot/skills/bundled-skills"
 import type { FoundSkill } from "@kriyabot/skills/skill-bundle"
@@ -233,7 +235,11 @@ import {
 } from "@kriyabot/templates/template-store"
 import { USER_MEMORY_FILE } from "@kriyabot/tools/builtin-catalog"
 import { mcpToolDefs } from "@kriyabot/tools/mcp-catalog"
-import { MCP_REGISTRY_URL, registryEntries } from "@kriyabot/tools/mcp-directory"
+import {
+  FEATURED_MCP_SERVERS,
+  MCP_REGISTRY_URL,
+  registryEntries,
+} from "@kriyabot/tools/mcp-directory"
 import { mcpResultText, type ToolResultText } from "@kriyabot/tools/mcp-results"
 import {
   botAuthor,
@@ -304,6 +310,9 @@ export class UserHub extends Agent<Env> {
   /** Plan usage read lately, so the sidebar's polling never reaches the vendors more than this. */
   private planUsageCache: { at: number; usage: PlanUsage[] } | null = null
 
+  /** Servers whose vendor skills were already looked at since this hub started. In memory only. */
+  private readonly skillsChecked = new Set<string>()
+
   override onStart(): void {
     applyMigrations(this.ctx.storage, USER_HUB_MIGRATIONS)
     this.seedSkills()
@@ -321,6 +330,7 @@ export class UserHub extends Agent<Env> {
       successRedirect: `${this.env.BETTER_AUTH_URL}/server-connected`,
       errorRedirect: `${this.env.BETTER_AUTH_URL}/server-connected`,
     })
+    this.mcp.onServerStateChanged(() => this.ctx.waitUntil(this.installServerSkills()))
   }
 
   // ── People (owner and admins) ─────────────────────────────────────────
@@ -817,8 +827,8 @@ export class UserHub extends Agent<Env> {
 
   /**
    * Records one notice and returns; delivery to the user's apps runs in the background (the app
-   * decides whether to show it: not while its window is in front). DO RPC for this user's
-   * BotAgents and RoomAgents.
+   * decides whether to show it: not while its window is in front, or for a turn's notice, not
+   * while that chat is). DO RPC for this user's BotAgents and RoomAgents.
    */
   async notify(input: PushNotice): Promise<void> {
     const notice = PushNotice.parse(input)
@@ -1006,6 +1016,11 @@ export class UserHub extends Agent<Env> {
       tag: notice.tag,
     }
 
+    // A turn's notice names its chat, so the app can skip it while that chat is in front.
+    if (notice.subject?.kind === "chat") {
+      message.chat = { botId: notice.subject.botId, threadId: notice.subject.threadId }
+    }
+
     this.broadcast(JSON.stringify(message))
 
     return "sent"
@@ -1074,6 +1089,56 @@ export class UserHub extends Agent<Env> {
     if (!summary) throw new Error("The server did not register")
 
     return summary
+  }
+
+  /**
+   * Adds the vendor skills of each directory server that is ready (connected and signed in) to
+   * the library, once per directory entry. A failed install is logged and never touches the server.
+   */
+  private async installServerSkills(): Promise<void> {
+    const { servers } = this.getMcpServers()
+
+    for (const [id, server] of Object.entries(servers)) {
+      if (server.state !== "ready" || this.skillsChecked.has(id)) continue
+
+      this.skillsChecked.add(id)
+
+      const entry = FEATURED_MCP_SERVERS.find((featured) => featured.url === server.server_url)
+
+      if (!entry?.skills) continue
+
+      await this.installDirectorySkills(entry.id, entry.skills).catch((cause) => {
+        console.warn("vendor skills not installed", {
+          server: entry.id,
+          error: errorMessage(cause, "unknown error"),
+        })
+      })
+    }
+  }
+
+  /**
+   * Installs a directory entry's skills at their pinned commit, as non-global skills the user then
+   * gives to bots. Skips names the library already has, and never runs twice for one entry, so a
+   * skill the user deleted stays deleted.
+   */
+  private async installDirectorySkills(entryId: string, skills: McpDirectorySkills): Promise<void> {
+    const doneKey = `directory-skills:${entryId}`
+
+    if (await this.ctx.storage.get<string>(doneKey)) return
+
+    const { owner, repo, commit, path, names } = skills
+    const ref = { kind: "github", owner, repo, ref: commit, path, skills: names } as const
+    const bundle = await fetchSkillBundle(ref, commit)
+    const library = new Set(this.listSkills().map((skill) => skill.name))
+
+    this.ctx.storage.transactionSync(() => {
+      for (const skill of bundle.skills) {
+        if (!library.has(skill.name))
+          this.storeInstalledSkill(skill, bundle.source, bundle.version, false)
+      }
+    })
+
+    await this.ctx.storage.put(doneKey, bundle.version)
   }
 
   /** Searches the public MCP Registry for remote servers (unvetted; the UI says so). */
@@ -1731,6 +1796,8 @@ export class UserHub extends Agent<Env> {
       ? keptBackground
       : patch.backgroundModel
 
+    const backgroundMcp = patch.backgroundMcp ?? current.backgroundMcp
+
     // Karta keeps its name and look; its role lives in code.
     const fixed = current.kind === "karta"
 
@@ -1742,6 +1809,7 @@ export class UserHub extends Agent<Env> {
       model = ${model},
       runner_id = ${isUndefined(patch.runnerId) ? current.runnerId : patch.runnerId},
       background_model = ${backgroundModel},
+      background_mcp = ${backgroundMcp ? 1 : 0},
       starter_prompts = ${JSON.stringify(patch.starterPrompts ?? current.starterPrompts)}
       WHERE id = ${patch.botId}`
 

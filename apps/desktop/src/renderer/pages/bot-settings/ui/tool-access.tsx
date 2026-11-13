@@ -4,7 +4,7 @@ import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
-import { ChevronRight, Search } from "lucide-react"
+import { CalendarClock, ChevronRight, Search } from "lucide-react"
 import { useState } from "react"
 
 import { updateCachedBot } from "@/entities/bot"
@@ -185,7 +185,7 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
       update: (bots: Bot[] | undefined, mcpServerIds) =>
         updateCachedBot(bots, bot.id, (item) => ({ ...item, mcpServerIds })),
     },
-    errorMessage: "Could not update servers",
+    errorMessage: "Could not update connectors",
   })
 
   const toolChange = useActionMutation({
@@ -201,6 +201,16 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
         }),
     },
     errorMessage: "Could not update tool",
+  })
+
+  const backgroundApps = useActionMutation({
+    mutationFn: (backgroundMcp: boolean) => actions.updateBot({ botId: bot.id, backgroundMcp }),
+    optimistic: {
+      queryKey: botsKey,
+      update: (bots: Bot[] | undefined, backgroundMcp) =>
+        updateCachedBot(bots, bot.id, (item) => ({ ...item, backgroundMcp })),
+    },
+    errorMessage: "Could not update background use",
   })
 
   const ruleChange = useActionMutation({
@@ -272,19 +282,19 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
       </SettingsSection>
 
       <SettingsSection
-        title="MCP servers"
+        title="Connectors"
         action={
           <Link
             to="/settings/mcp"
             className="text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
-            Manage servers
+            Manage connectors
           </Link>
         }
       >
         {servers.length === 0 ? (
           <SettingsEmptyState>
-            No MCP servers connected.{" "}
+            No connectors yet.{" "}
             <Link
               to="/settings/mcp"
               className="font-medium text-foreground underline underline-offset-4"
@@ -346,6 +356,19 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
                 </SettingsRow>
               )
             })}
+            <SettingsRow
+              leading={<CalendarClock aria-hidden="true" />}
+              title="Use connected apps in background"
+              description="Routines, check-ins and webhooks can read from these apps; changes still follow each app's rule. Turn off to keep them out entirely."
+              control={
+                <Switch
+                  aria-label="Use connected apps in background"
+                  checked={bot.backgroundMcp}
+                  disabled={backgroundApps.isPending}
+                  onCheckedChange={(checked) => backgroundApps.mutate(checked)}
+                />
+              }
+            />
           </SettingsCard>
         )}
       </SettingsSection>

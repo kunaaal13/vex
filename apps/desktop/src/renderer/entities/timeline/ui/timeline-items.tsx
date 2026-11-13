@@ -6,6 +6,7 @@ import { formatDuration, type TurnTime } from "@kriyabot/chat/turn-times"
 import type { AnswerInput, ToolCallDetail } from "@kriyabot/protocol/bot-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
+import { REQUEST_SECRET } from "@kriyabot/tools/secrets"
 import { cn } from "cn"
 import {
   Check,
@@ -32,6 +33,7 @@ import { Button } from "@/shared/ui/button"
 
 import { HandoffCardView } from "./handoff-card"
 import { hasKartaPreview, KartaCardPreview, kartaCardTitle } from "./karta-plan"
+import { type ProvideSecret, SecretCardView } from "./secret-card"
 
 /** Timeline items sit under the bot's text, past its 28px avatar and the 12px gap. */
 const INDENT = "ml-10"
@@ -186,11 +188,13 @@ function keysReachCard(card: HTMLElement | null): boolean {
 }
 
 /**
- * A card the bot waits on: a browser handoff (`browser_handoff`, `browser_teach`) or a tool
- * approval. `openBrowser` gives a handoff card its Live View link.
+ * A card the bot waits on: a browser handoff (`browser_handoff`, `browser_teach`), a secret
+ * request or a tool approval. `openBrowser` gives a handoff card its Live View link;
+ * `provideSecret` lets a secret card save the value.
  */
 export function ApprovalCardView({
   openBrowser,
+  provideSecret,
   ...props
 }: {
   card: ApprovalCard
@@ -198,7 +202,14 @@ export function ApprovalCardView({
   onStop?: () => void
   shortcuts?: boolean
   openBrowser?: (threadId: number) => Promise<string>
+  provideSecret?: ProvideSecret
 }) {
+  if (props.card.action === REQUEST_SECRET.name) {
+    return (
+      <SecretCardView card={props.card} onAnswer={props.onAnswer} provideSecret={provideSecret} />
+    )
+  }
+
   if (isHandoffTool(props.card.action)) {
     return <HandoffCardView card={props.card} onAnswer={props.onAnswer} openBrowser={openBrowser} />
   }

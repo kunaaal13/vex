@@ -39,6 +39,17 @@ export const botQueries = {
           ),
         ),
     }),
+  secrets: (userId: string, botId: number) =>
+    queryOptions({
+      queryKey: botKeys.resource(userId, botId, "secrets"),
+      queryFn: ({ signal }) =>
+        readJson(
+          api.v1.bots[":botId"].secrets.$get(
+            { param: { botId: String(botId) } },
+            { init: { signal } },
+          ),
+        ),
+    }),
   rules: (userId: string, botId: number) =>
     queryOptions({
       queryKey: botKeys.resource(userId, botId, "rules"),

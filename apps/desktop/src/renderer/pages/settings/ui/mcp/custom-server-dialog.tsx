@@ -30,9 +30,9 @@ export function CustomServerDialog({
   const connection = useSecretMutation({
     mutationFn: onConnect,
     onSuccess: onClose,
-    loadingMessage: "Connecting server…",
+    loadingMessage: "Connecting…",
     successMessage: "Connection requested",
-    errorMessage: "Could not connect server",
+    errorMessage: "Could not connect",
   })
 
   const form = useAppForm({
@@ -60,7 +60,7 @@ export function CustomServerDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{draft?.name ? `Connect ${draft.name}` : "Custom MCP server"}</DialogTitle>
+          <DialogTitle>{draft?.name ? `Connect ${draft.name}` : "Custom connector"}</DialogTitle>
           <DialogDescription>
             Any remote MCP server over streamable HTTP. Leave the token empty for servers that sign
             you in themselves.

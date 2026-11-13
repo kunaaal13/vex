@@ -161,7 +161,10 @@ function RoomChat({
           Drop files to attach them
         </div>
       ) : null}
-      <header className="flex h-(--app-header-height) shrink-0 items-center gap-3 border-b border-app-surface-divider px-4 max-md:gap-2 max-md:pl-1.5">
+      <header
+        data-app-bar
+        className="flex h-(--app-header-height) shrink-0 items-center gap-3 border-b border-app-surface-divider px-4 transition-[padding] duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] max-md:gap-2 max-md:pl-1.5"
+      >
         <SidebarTrigger className="md:hidden" />
         <RoomAvatar avatars={members.map((bot) => bot.avatar)} size={36} />
         <div className="grid min-w-0 flex-1">

@@ -208,7 +208,7 @@ const TRIGGER_KINDS = new Map<string, readonly Tag["kind"][]>([
 const GROUP_TITLE: Record<Tag["kind"], string> = {
   bot: "Bots",
   skill: "Skills",
-  server: "MCP servers",
+  server: "Connectors",
 }
 
 /**

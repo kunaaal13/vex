@@ -64,7 +64,7 @@ export function Directory({
             Directory
           </h3>
           <p className="text-xs text-muted-foreground">
-            Official servers from their vendors. Search also looks in the public MCP Registry.
+            Official connectors from their vendors. Search also looks in the public MCP Registry.
           </p>
         </div>
         <div className="relative w-full sm:w-64">
@@ -74,8 +74,8 @@ export function Directory({
           />
           <Input
             type="search"
-            aria-label="Search MCP servers"
-            placeholder="Search servers"
+            aria-label="Search connectors"
+            placeholder="Search connectors"
             className="pl-8"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -91,7 +91,7 @@ export function Directory({
         </Shelf>
       ))}
       {trimmed && shelves.length === 0 && trimmed.length < 2 ? (
-        <p className="px-1 text-xs text-muted-foreground">No featured server matches.</p>
+        <p className="px-1 text-xs text-muted-foreground">No featured connector matches.</p>
       ) : null}
 
       {trimmed.length >= 2 ? (
@@ -103,7 +103,7 @@ export function Directory({
             ) : null}
           </div>
           <p className="text-xs text-muted-foreground">
-            Anyone can publish to the registry. Connect only servers whose publisher you trust.
+            Anyone can publish to the registry. Connect only what you trust the publisher of.
           </p>
           {searchError ? <p className="text-sm text-destructive">{searchError}</p> : null}
           {results?.length === 0 && !searching ? (
@@ -112,7 +112,8 @@ export function Directory({
                 <Search />
               </EmptyIcon>
               <EmptyDescription className="text-xs">
-                No remote servers match “{trimmed}”. Try another name, or add it as a custom server.
+                No remote servers match “{trimmed}”. Try another name, or add it as a custom
+                connector.
               </EmptyDescription>
             </Empty>
           ) : null}
@@ -141,6 +142,9 @@ const SHELVES: { id: NonNullable<McpDirectoryEntry["category"]>; title: string }
   { id: "popular", title: "Popular" },
   { id: "developer", title: "Developer tools" },
   { id: "productivity", title: "Productivity" },
+  { id: "notes", title: "Notes and knowledge" },
+  { id: "meetings", title: "Meeting notes" },
+  { id: "research", title: "Web research" },
   { id: "cloudflare", title: "Cloudflare" },
 ]
 
@@ -165,6 +169,9 @@ function DirectoryRow({
   onPick: (entry: McpDirectoryEntry) => Promise<void>
 }) {
   const auth = AUTH_LABEL[entry.auth]
+  const skillCount = entry.skills?.names.length ?? 0
+  const skillWord = skillCount === 1 ? "skill" : "skills"
+  const skillNote = skillCount > 0 ? ` · adds ${skillCount} ${skillWord} to your library` : ""
 
   return (
     <button
@@ -172,7 +179,7 @@ function DirectoryRow({
       disabled={busy}
       onClick={() => void onPick(entry)}
       aria-label={`Connect ${entry.title}`}
-      title={`${entry.description || entry.title} · ${auth}`}
+      title={`${entry.description || entry.title} · ${auth}${skillNote}`}
       className="group flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait"
     >
       <LogoTile className="size-9 rounded-[10px]">

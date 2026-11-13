@@ -2,8 +2,13 @@ import { cn } from "cn"
 import { Check, Monitor, Moon, Sun } from "lucide-react"
 
 import { useTheme } from "@/shared/hooks/use-theme"
+import { useWindowGlass } from "@/shared/hooks/use-window-glass"
+import { desktopBridge } from "@/shared/lib/desktop"
 import { type Theme, THEME_NAMES, THEMES } from "@/shared/lib/theme"
-import { SettingsSection } from "@/shared/ui/settings-panel"
+import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
+import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
+import { Slider } from "@/shared/ui/slider"
+import { Switch } from "@/shared/ui/switch"
 
 import { SettingsHeader } from "./settings-layout"
 import { ThemeColorsEditor } from "./theme-colors-editor"
@@ -50,6 +55,112 @@ function ThemePreview({ theme }: { theme: Theme }) {
         <WindowSketch dark />
       </div>
     </div>
+  )
+}
+
+/** A slider with its value printed beside it. */
+function ValueSlider({
+  label,
+  value,
+  min,
+  max,
+  unit,
+  disabled = false,
+  onChange,
+}: {
+  label: string
+  value: number
+  min: number
+  max: number
+  unit: string
+  disabled?: boolean
+  onChange: (value: number) => void
+}) {
+  return (
+    <div className="flex w-52 items-center gap-3">
+      <Slider
+        value={value}
+        min={min}
+        max={max}
+        aria-label={label}
+        disabled={disabled}
+        valueText={`${value}${unit}`}
+        onValueChange={onChange}
+        className="flex-1"
+      />
+      <span className="w-9 text-right text-xs text-muted-foreground tabular-nums">
+        {value}
+        {unit}
+      </span>
+    </div>
+  )
+}
+
+/** The Mac window's glass: how solid its surfaces are and how much the desktop behind blurs. */
+function WindowGlassSection() {
+  const { glass, setGlass } = useWindowGlass()
+
+  return (
+    <SettingsSection title="Window">
+      <SettingsCard>
+        <SettingsRow
+          title="Window"
+          description="Solid, or translucent with the desktop showing through, blurred"
+          control={
+            <SegmentedControl
+              aria-label="Window"
+              value={glass.enabled ? "translucent" : "solid"}
+              onValueChange={(value) => setGlass({ ...glass, enabled: value === "translucent" })}
+            >
+              <SegmentedControlItem value="solid">Solid</SegmentedControlItem>
+              <SegmentedControlItem value="translucent">Translucent</SegmentedControlItem>
+            </SegmentedControl>
+          }
+        />
+        <SettingsRow
+          title="Sidebar only"
+          description="Keep the page solid; only the sidebar is see-through"
+          control={
+            <Switch
+              aria-label="Sidebar only"
+              checked={glass.sidebarOnly}
+              disabled={!glass.enabled}
+              onCheckedChange={(sidebarOnly) => setGlass({ ...glass, sidebarOnly })}
+            />
+          }
+        />
+        <SettingsRow
+          title="Opacity"
+          description="How solid the window is; lower lets the desktop show through"
+          control={
+            <ValueSlider
+              label="Opacity"
+              value={glass.opacity}
+              min={50}
+              max={100}
+              unit="%"
+              disabled={!glass.enabled}
+              onChange={(opacity) => setGlass({ ...glass, opacity })}
+            />
+          }
+        />
+        <SettingsRow
+          title="Blur"
+          description="How much the desktop behind the window is blurred"
+          control={
+            <ValueSlider
+              label="Blur"
+              value={glass.blur}
+              min={0}
+              max={64}
+              unit=""
+              disabled={!glass.enabled}
+              onChange={(blur) => setGlass({ ...glass, blur })}
+            />
+          }
+        />
+      </SettingsCard>
+    </SettingsSection>
   )
 }
 
@@ -109,6 +220,7 @@ export function AppearancePage() {
           System follows your computer&apos;s light or dark setting.
         </p>
       </SettingsSection>
+      {desktopBridge()?.platform === "darwin" ? <WindowGlassSection /> : null}
       <ThemeColorsEditor />
     </>
   )

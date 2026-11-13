@@ -6,6 +6,7 @@ import {
   Download,
   FileDown,
   Globe,
+  KeyRound,
   ListChecks,
   ListTodo,
   type LucideIcon,
@@ -37,6 +38,12 @@ export const BUILTIN_GROUPS: readonly BuiltinGroup[] = [
     name: "Web fetch",
     detail: "Read public pages and APIs, and check links",
     icon: Download,
+  },
+  {
+    actionClass: "secrets",
+    name: "Secrets",
+    detail: "Ask you for API keys and call those APIs with them; it never sees the keys",
+    icon: KeyRound,
   },
   {
     actionClass: "memory",

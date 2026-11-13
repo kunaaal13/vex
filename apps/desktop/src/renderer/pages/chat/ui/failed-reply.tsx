@@ -1,6 +1,6 @@
 import type { FailedReply, UserErrorKind } from "@kriyabot/chat/user-errors"
 import { Link } from "@tanstack/react-router"
-import { CircleAlert, Copy, RotateCcw } from "lucide-react"
+import { CircleAlert, Copy, RotateCcw, StepForward } from "lucide-react"
 
 import { Button } from "@/shared/ui/button"
 import { toast } from "@/shared/ui/toast"
@@ -23,12 +23,16 @@ const RETRY_KINDS = new Set<UserErrorKind>(["network", "rate", "unknown"])
 /**
  * Why a reply failed and the one thing to do: a Settings link or Try again (the last message back
  * in the composer), plus the reference to copy. Older failures without a reference show a badge.
+ * A reply that already used tools offers Continue instead: resending could repeat what they did,
+ * so the composer gets a message asking the bot to check first and finish the rest.
  */
 export function FailedReplyNote({
   failure,
+  ranTools,
   onRetry,
 }: {
   failure: FailedReply
+  ranTools: boolean
   onRetry: () => void
 }) {
   if (!failure.message) {
@@ -40,6 +44,7 @@ export function FailedReplyNote({
   }
 
   const fix = SETTINGS_FIX[failure.kind]
+  const retryable = RETRY_KINDS.has(failure.kind)
 
   return (
     <div
@@ -50,15 +55,26 @@ export function FailedReplyNote({
         <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
         {failure.message}
       </p>
+      {retryable && ranTools ? (
+        <p className="text-xs text-muted-foreground">
+          The bot already used tools here, so sending the same message could repeat them. Continue
+          puts a message in the composer that asks it to check what already happened, then finish.
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         {fix ? (
           <Button size="sm" variant="outline" render={<Link to={fix.to} />}>
             {fix.label}
           </Button>
         ) : null}
-        {RETRY_KINDS.has(failure.kind) ? (
+        {retryable && !ranTools ? (
           <Button size="sm" variant="outline" onClick={onRetry}>
             <RotateCcw aria-hidden="true" /> Try again
+          </Button>
+        ) : null}
+        {retryable && ranTools ? (
+          <Button size="sm" variant="outline" onClick={onRetry}>
+            <StepForward aria-hidden="true" /> Continue
           </Button>
         ) : null}
         {failure.ref ? (

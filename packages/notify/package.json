@@ -5,7 +5,8 @@
   "exports": {
     "./push-messages": "./src/push-messages.ts",
     "./outbox": "./src/outbox.ts",
-    "./outbox-policy": "./src/outbox-policy.ts"
+    "./outbox-policy": "./src/outbox-policy.ts",
+    "./turn-notice": "./src/turn-notice.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit",

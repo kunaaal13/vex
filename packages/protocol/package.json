@@ -23,6 +23,7 @@
     "./rooms": "./src/rooms.ts",
     "./routines": "./src/routines.ts",
     "./runner": "./src/runner.ts",
+    "./secrets": "./src/secrets.ts",
     "./tool-catalog": "./src/tool-catalog.ts",
     "./triggers": "./src/triggers.ts",
     "./turn-input": "./src/turn-input.ts"

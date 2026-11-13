@@ -43,6 +43,12 @@ import type {
 } from "@kriyabot/protocol/routines"
 import { type Routine } from "@kriyabot/protocol/routines"
 import type {
+  ProvideSecretInput,
+  ReplaceSecretInput,
+  SecretNameInput,
+} from "@kriyabot/protocol/secrets"
+import { type SecretSummary } from "@kriyabot/protocol/secrets"
+import type {
   CreateWebhookInput,
   WebhookIdInput,
   WebhookSigningInput,
@@ -100,8 +106,9 @@ import {
   runRoutineNow,
   saveRoutine,
 } from "./bot-agent/routines"
+import { deleteSecret, listSecrets, provideSecret, replaceSecret } from "./bot-agent/secrets"
 import { gatewayRequest } from "./bot-agent/tools"
-import { backgroundTurn, onStart, runTurn } from "./bot-agent/turns"
+import { backgroundTurn, chatTurn, onStart } from "./bot-agent/turns"
 import {
   createWebhook,
   listWebhooks,
@@ -138,8 +145,7 @@ export class BotAgent extends Agent<Env> {
       broadcast: (message, without) => this.broadcast(message, without),
       getConnections: (tag) => this.getConnections(tag),
       waitUntil: (promise) => ctx.waitUntil(promise),
-      runTurn: (threadId, turnId, background, hops) =>
-        runTurn(this.host, threadId, turnId, background, hops),
+      runTurn: (threadId, turnId) => chatTurn(this.host, threadId, turnId),
       backgroundTurn: (input) => backgroundTurn(this.host, input),
       drainQueue: (threadId) => drainQueue(this.host, threadId),
     }
@@ -540,6 +546,32 @@ export class BotAgent extends Agent<Env> {
   @callable()
   answer(input: AnswerInput): void {
     return answer(this.host, input)
+  }
+
+  /**
+   * The user's answer to a `request_secret` card: the value is sealed into `secrets` and the bot
+   * carries on. It never enters the event log; the card shows only that it was saved.
+   */
+  @callable()
+  async provideSecret(input: ProvideSecretInput): Promise<SecretSummary> {
+    return provideSecret(this.host, input)
+  }
+
+  /** The bot's stored secrets: names, origins and placements, never values. */
+  @callable()
+  listSecrets(): SecretSummary[] {
+    return listSecrets(this.host)
+  }
+
+  /** A new value for a stored secret (bot settings); its origin and placement stay. */
+  @callable()
+  async replaceSecret(input: ReplaceSecretInput): Promise<SecretSummary> {
+    return replaceSecret(this.host, input)
+  }
+
+  @callable()
+  deleteSecret(input: SecretNameInput): void {
+    return deleteSecret(this.host, input)
   }
 
   /** Saved rules, as `{ actionClass: mode }`. */

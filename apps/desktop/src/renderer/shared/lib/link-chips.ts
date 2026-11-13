@@ -16,6 +16,25 @@ export function hostnameOf(url: string): string | null {
   }
 }
 
+/** Service hosts in front of a vendor's own site: `mcp.zapier.com`, `api.fireflies.ai`. */
+const SERVICE_LABELS = new Set(["mcp", "mcp2", "api", "app", "ai"])
+
+/**
+ * A service URL's vendor site, for its icon: `https://mcp.api.getguru.com/mcp` →
+ * `https://getguru.com`. Service hosts rarely serve a favicon; the vendor's site does.
+ */
+export function vendorSite(url: string): string {
+  const host = hostnameOf(url)
+
+  if (!host) return url
+
+  const labels = host.split(".")
+
+  while (labels.length > 2 && SERVICE_LABELS.has(labels[0] ?? "")) labels.shift()
+
+  return `https://${labels.join(".")}`
+}
+
 /** `github.com/owner/repo/pull/12` → `owner/repo#12`; null for anything that is not GitHub. */
 function shortGitHub(url: string): string | null {
   let parsed: URL

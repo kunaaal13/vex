@@ -1,0 +1,124 @@
+import type { SecretPlacement } from "@kriyabot/protocol/secrets"
+import { isError } from "@kriyabot/shared/guards"
+
+import { RESULT_CHAR_LIMIT } from "./mcp-results"
+import { injectSecret, onOrigin, redactSecret, type SecretFetchCall } from "./secrets"
+import { htmlToText } from "./web-fetch"
+
+/** A stored secret opened for one call: where it may go, how, and its value. */
+export interface OpenedSecret {
+  name: string
+  origin: string
+  placement: SecretPlacement
+  value: string
+}
+
+/** How `secretFetch` sends a request: `fetch`, or a fake in tests. */
+export type Fetcher = (url: string, init: RequestInit) => Promise<Response>
+
+/** How long one `secret_fetch` waits for an answer. */
+const SECRET_FETCH_TIMEOUT_MS = 20_000
+
+/** Whether a body is JSON, so a POST without a Content-Type says so. */
+function looksLikeJson(body: string): boolean {
+  try {
+    JSON.parse(body)
+
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** A response's text as the model reads it: HTML as text, the secret hidden, then capped. */
+async function responseText(response: Response, secret: OpenedSecret): Promise<string> {
+  const type = response.headers.get("content-type") ?? ""
+
+  if (type && !/text|json|xml|javascript|x-www-form-urlencoded/.test(type)) {
+    await response.body?.cancel()
+
+    return `(not text: ${type})`
+  }
+
+  const body = await response.text()
+
+  // Redact after HTML decoding, so an entity-encoded copy is hidden too, and before the cut, so a
+  // cut never leaves part of the value.
+  const text = redactSecret(
+    type.includes("html") ? htmlToText(body) : body,
+    secret.value,
+    secret.placement,
+  )
+
+  return text.length > RESULT_CHAR_LIMIT
+    ? `${text.slice(0, RESULT_CHAR_LIMIT)}\n… [${text.length - RESULT_CHAR_LIMIT} more characters cut]`
+    : text
+}
+
+/**
+ * `secret_fetch`: sends one request with the secret added, only when the URL is on the secret's
+ * origin. Redirects are reported, never followed. Everything returned has the secret redacted;
+ * errors never carry the URL, which may hold the secret as a query parameter.
+ */
+export async function secretFetch(
+  call: SecretFetchCall,
+  secret: OpenedSecret,
+  fetcher: Fetcher = fetch,
+): Promise<{ ok: boolean; output: string }> {
+  if (!onOrigin(call.url, secret.origin)) {
+    return {
+      ok: false,
+      output: `The secret ${secret.name} is only sent to ${secret.origin}. Use a URL on that origin; nothing was sent.`,
+    }
+  }
+
+  const headers: Record<string, string> = { Accept: "application/json, text/*;q=0.9, */*;q=0.5" }
+
+  for (const [name, value] of Object.entries(call.headers)) headers[name] = value
+
+  const hasType = Object.keys(headers).some((name) => name.toLowerCase() === "content-type")
+
+  if (call.body !== null && !hasType && looksLikeJson(call.body)) {
+    headers["Content-Type"] = "application/json"
+  }
+
+  headers["User-Agent"] = "Kriya"
+
+  const request = injectSecret({ url: call.url, headers }, secret.placement, secret.value)
+
+  let response: Response
+
+  try {
+    response = await fetcher(request.url, {
+      method: call.method,
+      headers: request.headers,
+      body: call.body,
+      redirect: "manual",
+      signal: AbortSignal.timeout(SECRET_FETCH_TIMEOUT_MS),
+    })
+  } catch (cause) {
+    const timedOut = isError(cause) && cause.name === "TimeoutError"
+
+    return { ok: false, output: timedOut ? "No answer in 20 s" : "Could not connect" }
+  }
+
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel()
+
+    const location = redactSecret(
+      response.headers.get("location") ?? "(no location)",
+      secret.value,
+      secret.placement,
+    )
+
+    return {
+      ok: false,
+      output: `HTTP ${response.status}: redirected to ${location}. Not followed; call that URL yourself if it is on ${secret.origin}.`,
+    }
+  }
+
+  return {
+    ok: response.ok,
+    output: `HTTP ${response.status}\n\n${await responseText(response, secret)}`,
+  }
+}

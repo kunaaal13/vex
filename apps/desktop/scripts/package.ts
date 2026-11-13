@@ -98,6 +98,8 @@ try {
       // (electron-builder would otherwise collect apps/desktop's).
       files: ["**/*", "!node_modules{,/**}"],
       asar: true,
+      // Native addons cannot load from inside the asar (`window-blur.node`, the glass blur).
+      asarUnpack: ["**/*.node"],
       npmRebuild: false,
       extraResources: [{ from: join(runtimeDir, "node_modules"), to: "runtime/node_modules" }],
       // `runAsNode` stays on: the runner starts each adapter with this app's binary as Node.

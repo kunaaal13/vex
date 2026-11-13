@@ -2,6 +2,7 @@ import type { Bot } from "@kriyabot/protocol/hub-socket"
 
 import { ApprovalCardView, ThinkingBubble, ToolChip } from "@/entities/timeline"
 import { HtmlViews, MessageAttachments } from "@/features/attachments"
+import { useBotSecretActions } from "@/shared/api/bot-secrets"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { useLiveView } from "@/shared/api/live-view"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
@@ -30,6 +31,7 @@ export function LiveTurn({
   )
 
   const liveView = useLiveView(bot.id)
+  const secrets = useBotSecretActions(bot.id)
 
   const firstOpenCard = cards.find((card) => card.state === "open")
 
@@ -99,6 +101,7 @@ export function LiveTurn({
                 onStop={() => void stop()}
                 shortcuts={card.id === firstOpenCard?.id}
                 openBrowser={liveView}
+                provideSecret={secrets.provide}
               />
             ),
           })),

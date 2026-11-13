@@ -21,9 +21,9 @@ export function McpServersPage() {
 
   const connection = useActionMutation({
     mutationFn: connect,
-    loadingMessage: "Connecting server…",
+    loadingMessage: "Connecting…",
     successMessage: "Connection requested",
-    errorMessage: "Could not connect server",
+    errorMessage: "Could not connect",
   })
 
   const [draft, setDraft] = useState<CustomDraft>(null)
@@ -55,11 +55,11 @@ export function McpServersPage() {
   return (
     <>
       <SettingsHeader
-        title="MCP servers"
-        description="Connect a server once here, then turn it on for the bots that should use it. Servers that need an account open their own sign-in page."
+        title="Connectors"
+        description="Connect your apps once here, then turn each on for the bots that should use it. Apps that need an account open their own sign-in page."
         action={
           <Button variant="outline" onClick={() => setDraft({ name: "", url: "" })}>
-            <Plus aria-hidden="true" /> Custom server
+            <Plus aria-hidden="true" /> Custom connector
           </Button>
         }
       />

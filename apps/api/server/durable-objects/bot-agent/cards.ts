@@ -10,6 +10,7 @@ import { AnswerInput, SetRuleInput } from "@kriyabot/protocol/bot-socket"
 import type { CardDecision, LogEvent } from "@kriyabot/protocol/event-log"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
+import { REQUEST_SECRET } from "@kriyabot/tools/secrets"
 import { getAgentByName } from "agents"
 
 import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "./constants"
@@ -23,6 +24,11 @@ import type { TurnTools } from "./types"
 /** Settles an open approval card. `always` also saves an allow rule for the tool's action class. */
 export function answer(host: BotHost, input: AnswerInput): void {
   const { cardId, decision } = AnswerInput.parse(input)
+
+  // Only saving the value (`provideSecret`) answers a secret card yes.
+  if (decision !== "deny" && cardById(host.storage, cardId)?.action === REQUEST_SECRET.name) {
+    throw socketError("invalid_input", "Enter the secret on its card")
+  }
 
   settleCard(host, cardId, decision)
 }
@@ -70,8 +76,14 @@ export async function pushCard(
 
   await hub
     .notify(
-      // A handoff needs the page (the Live View), so its push has no answer buttons.
-      approvalNotice(bot, toolLabel(action), cardId, reminder, !isHandoffTool(action)),
+      // A handoff needs the page (the Live View) and a secret its card, so no answer buttons.
+      approvalNotice(
+        bot,
+        toolLabel(action),
+        cardId,
+        reminder,
+        !isHandoffTool(action) && action !== REQUEST_SECRET.name,
+      ),
     )
     .catch(() => undefined)
 }

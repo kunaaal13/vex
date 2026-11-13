@@ -3,14 +3,7 @@ import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
-import {
-  ChevronsUpDown,
-  MessageSquarePlus,
-  MoreHorizontal,
-  Pencil,
-  SquarePen,
-  Trash2,
-} from "lucide-react"
+import { ChevronsUpDown, MoreHorizontal, Pencil, Plus, SquarePen, Trash2 } from "lucide-react"
 import { useState } from "react"
 
 import type { BotThreads } from "@/shared/api/bot-threads"
@@ -36,7 +29,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
 /** "3m", "2h", "Tue", "12 Oct": short enough for a list row. */
 function ago(at: number, now: number): string {
@@ -201,22 +193,16 @@ export function NewChatButton({ bot, chats }: { bot: Bot; chats: BotThreads }) {
   }
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground"
-            aria-label="New chat"
-            onClick={() => void newChat()}
-          />
-        }
-      >
-        <MessageSquarePlus aria-hidden="true" />
-      </TooltipTrigger>
-      <TooltipContent>New chat</TooltipContent>
-    </Tooltip>
+    <Button
+      variant="outline"
+      size="sm"
+      className="h-7 gap-1 rounded-full px-2.5 max-sm:w-7 max-sm:px-0"
+      aria-label="New chat"
+      onClick={() => void newChat()}
+    >
+      <Plus aria-hidden="true" />
+      <span className="max-sm:hidden">New chat</span>
+    </Button>
   )
 }
 

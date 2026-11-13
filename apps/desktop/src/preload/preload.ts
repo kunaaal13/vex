@@ -7,6 +7,7 @@ import {
   DESKTOP_CHANNELS,
   type DesktopBridge,
   type DesktopRunnerStatus,
+  type DesktopUpdate,
 } from "@kriyabot/protocol/desktop"
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron"
 
@@ -21,6 +22,8 @@ const bridge: DesktopBridge = {
   setTheme: (theme) => ipcRenderer.invoke(DESKTOP_CHANNELS.setTheme, theme),
   planUsage: () => ipcRenderer.invoke(DESKTOP_CHANNELS.planUsage),
   setBadge: (input) => ipcRenderer.invoke(DESKTOP_CHANNELS.setBadge, { count: input.count }),
+  setWindowBlur: (input) =>
+    ipcRenderer.invoke(DESKTOP_CHANNELS.setWindowBlur, { radius: input.radius }),
   notify: (notice) =>
     ipcRenderer.invoke(DESKTOP_CHANNELS.notify, {
       title: notice.title,
@@ -48,6 +51,17 @@ const bridge: DesktopBridge = {
 
       return () => ipcRenderer.removeListener(DESKTOP_CHANNELS.runnerStatusChanged, forward)
     },
+  },
+  update: {
+    ready: () => ipcRenderer.invoke(DESKTOP_CHANNELS.updateStatus),
+    onReady: (listener) => {
+      const forward = (_event: IpcRendererEvent, update: DesktopUpdate) => listener(update)
+
+      ipcRenderer.on(DESKTOP_CHANNELS.updateReady, forward)
+
+      return () => ipcRenderer.removeListener(DESKTOP_CHANNELS.updateReady, forward)
+    },
+    restart: () => ipcRenderer.invoke(DESKTOP_CHANNELS.updateRestart),
   },
 }
 

@@ -1,4 +1,7 @@
+import { VIEW_LIBRARIES, viewLibraryScript } from "@kriyabot/protocol/html-view"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+
+import { SECRET_TOOLS } from "./secrets"
 
 /** The bot's main notes file; read into every prompt. */
 export const MEMORY_FILE = "MEMORY.md"
@@ -151,6 +154,7 @@ export const BUILTIN_TOOLS: readonly ToolDef[] = [
     actionClass: "web",
     origin: { kind: "builtin" },
   },
+  ...SECRET_TOOLS,
 ]
 
 /** The rule key of the chat history tools ("history" in a bot's tool rules); reads, so allowed. */
@@ -292,7 +296,7 @@ export const RENDER_HTML: ToolDef = {
   name: "render_html",
   description: [
     "Show the user a finished chart, table or small dashboard inline in this chat, under this call. Keep your reply to what the view does not already show.",
-    "Pass one self-contained HTML document: inline its CSS, script and data. Scripts, styles and fonts may also load from https://cdn.jsdelivr.net (Chart.js, D3). The view cannot fetch URLs, load outside images or submit forms; http(s) links open in a new tab. At most 500 KB; inline scripts must parse.",
+    `Pass one self-contained HTML document: inline its CSS, script and data. The only outside scripts it may load are these exact URLs: ${VIEW_LIBRARIES.map((library) => `${library.name} ${viewLibraryScript(library)}`).join(", ")}. The view cannot load other scripts, styles or fonts, fetch URLs, load outside images, embed frames, use shadow DOM or submit forms; http(s) links open in a new tab. At most 500 KB; inline scripts must parse.`,
     "Layout: the view sits straight on the chat background at reply width (about 720 px on desktop, 360 px on phones). Leave html, body and the outer element without a background, card, border, side padding or title banner. Kriya adds an 8 px gutter. Use fluid widths. A box that needs its own background gets 16 px padding and var(--radius) corners. Give charts a fixed pixel height (180 to 280 px). Let content set the height: no vh units, no height:100% on html or body.",
     'Design: match the chat\'s quiet, compact look. Body text is 13 px; labels, legends, axes and notes 12 px in --muted-foreground; a key figure at most 20 px, weight 600. Give it room to breathe: 16 px between blocks (summary, controls, chart, notes), 6 px between a heading and its text, 8 px between grouped controls, and 12 px between a chart and its notes; never stack blocks edge to edge. Plain h1-h3, p, table, button, details and small elements already have that look and spacing as direct children of body, so style them sparingly. Buttons are 28 px tall; mark the active one with aria-pressed="true". Use one accent series colour and the muted text colour for the rest of the chrome; no gradients, heavy shadows or emoji.',
     'Theme: Kriya puts its light and dark colours on :root and switches them with the chat, so use these variables, never fixed colours: --background, --foreground, --muted, --muted-foreground, --card, --border, --primary, --accent, --destructive, --warning, --success, --info, --code-background (each -foreground is the text on a fill of that colour; accent, destructive and warning have a pale -surface), --chart-1 to --chart-6 for series, --radius, --font-sans, --font-mono. Chart.js already defaults to the chat\'s font, colours, small legend and tooltips; read series colours with getComputedStyle(document.documentElement).getPropertyValue("--chart-1").',

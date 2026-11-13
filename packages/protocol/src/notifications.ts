@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { ThreadId } from "./ids"
 import { QuietHours } from "./routines"
 
 /**
@@ -44,6 +45,8 @@ export const NotificationMessage = z.object({
   url: z.string().startsWith("/"),
   /** A later notification with the same tag replaces the earlier one (a reminder for a card). */
   tag: z.string(),
+  /** The chat a finished turn's notice is about: not shown while that chat is in front. */
+  chat: z.object({ botId: z.int().positive(), threadId: ThreadId }).optional(),
 })
 
 export type NotificationMessage = z.infer<typeof NotificationMessage>

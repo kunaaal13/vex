@@ -71,9 +71,10 @@ export interface BotHost {
   waitUntil(promise: Promise<unknown>): void
   /**
    * The turn engine (`turns.ts`, `queue.ts`), wired by the class, so modules below it start turns
-   * without importing it: imports only go one way.
+   * without importing it: imports only go one way. `runTurn` answers the user's own chat turn,
+   * then sends its notice (`chatTurn`).
    */
-  runTurn(threadId: number, turnId: number, background?: boolean, hops?: number): Promise<void>
+  runTurn(threadId: number, turnId: number): Promise<void>
   backgroundTurn(input: BackgroundTurnInput): Promise<BackgroundTurn>
   drainQueue(threadId: number): Promise<void>
 }

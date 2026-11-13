@@ -3,6 +3,7 @@ import {
   DesktopBadgeInput,
   DesktopNotice,
   DesktopTheme,
+  DesktopWindowBlur,
   PairDesktopRunnerInput,
 } from "@kriyabot/protocol/desktop"
 import type { PlanUsage } from "@kriyabot/protocol/plan-usage"
@@ -10,6 +11,7 @@ import { app, type BrowserWindow, ipcMain, type IpcMainInvokeEvent, nativeTheme 
 import type { z } from "zod"
 
 import type { RunnerHost } from "./runner-host"
+import type { AppUpdater } from "./updater"
 import { isPageUrl } from "./urls"
 
 /**
@@ -28,7 +30,7 @@ function trustedSender(event: IpcMainInvokeEvent, window: () => BrowserWindow | 
   return sameWindow && topFrame && isPageUrl(frame.url)
 }
 
-/** Answers the preload's calls, and pushes runner status changes to the main window. */
+/** Answers the preload's calls; pushes runner status changes and ready updates to the main window. */
 export function registerIpc(options: {
   runner: RunnerHost
   window: () => BrowserWindow | null
@@ -36,8 +38,12 @@ export function registerIpc(options: {
   notify: (notice: DesktopNotice) => void
   /** Plan usage from this computer's own CLI logins. */
   planUsage: () => Promise<PlanUsage[]>
+  /** The downloaded update, and restarting into it. */
+  updater: AppUpdater
+  /** Sets the glass blur behind the main window (macOS). */
+  setWindowBlur: (radius: number) => void
 }): void {
-  const { runner, window } = options
+  const { runner, updater, window } = options
 
   /** Registers a handler that takes no input and refuses untrusted senders. */
   const handle = <Output>(channel: string, run: () => Promise<Output> | Output) => {
@@ -67,6 +73,9 @@ export function registerIpc(options: {
   handleInput(DESKTOP_CHANNELS.setBadge, DesktopBadgeInput, ({ count }) => {
     app.setBadgeCount(count)
   })
+  handleInput(DESKTOP_CHANNELS.setWindowBlur, DesktopWindowBlur, ({ radius }) => {
+    options.setWindowBlur(radius)
+  })
   handle(DESKTOP_CHANNELS.planUsage, () => options.planUsage())
   handleInput(DESKTOP_CHANNELS.notify, DesktopNotice, (notice) => options.notify(notice))
   handle(DESKTOP_CHANNELS.runnerStatus, () => runner.status())
@@ -74,6 +83,8 @@ export function registerIpc(options: {
     runner.pair(pairToken),
   )
   handle(DESKTOP_CHANNELS.runnerUnpair, () => runner.unpair())
+  handle(DESKTOP_CHANNELS.updateStatus, () => updater.ready())
+  handle(DESKTOP_CHANNELS.updateRestart, () => updater.restart())
 
   runner.onStatus((status) => {
     const contents = window()?.webContents
@@ -81,5 +92,13 @@ export function registerIpc(options: {
     if (!contents || contents.isDestroyed()) return
 
     contents.send(DESKTOP_CHANNELS.runnerStatusChanged, status)
+  })
+
+  updater.onReady((update) => {
+    const contents = window()?.webContents
+
+    if (!contents || contents.isDestroyed()) return
+
+    contents.send(DESKTOP_CHANNELS.updateReady, update)
   })
 }

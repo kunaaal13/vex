@@ -4,8 +4,17 @@ import { describeSchedule } from "@kriyabot/routines/schedule"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { MessageCircleQuestion, Play, Plus } from "lucide-react"
-import { useState } from "react"
+import { cn } from "cn"
+import {
+  MessageCircleQuestion,
+  MessageSquare,
+  MoreHorizontal,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Trash2,
+} from "lucide-react"
 
 import { botQueries } from "@/shared/api/bot-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -13,13 +22,20 @@ import { useBotCommands } from "@/shared/hooks/use-bot-commands"
 import { useAlert } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
-import { Empty, EmptyDescription } from "@/shared/ui/empty"
-import { ExpandableText } from "@/shared/ui/expandable-text"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu"
+import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 
 import {
   CHECK_IN_PRESET,
   dialogKey,
   type Editing,
+  type Preset,
   watchLabel,
   whenNext,
 } from "../../model/routine-draft"
@@ -39,8 +55,35 @@ const COMMAND_DONE: Record<RoutineCommand["action"], string> = {
   run: "Routine started",
 }
 
-/** A bot's routines: prompts it runs on a schedule, each into its own chat. */
-export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
+/** The create actions: a new routine, or a new check-in from its preset. */
+export function NewRoutineActions({ onNew }: { onNew: (preset: Preset) => void }) {
+  return (
+    <>
+      <Button variant="outline" onClick={() => onNew(CHECK_IN_PRESET)}>
+        <MessageCircleQuestion aria-hidden="true" /> New check-in
+      </Button>
+      <Button onClick={() => onNew({})}>
+        <Plus aria-hidden="true" /> New routine
+      </Button>
+    </>
+  )
+}
+
+/**
+ * A bot's routines: prompts it runs on a schedule, each into its own chat. The section owns the
+ * editor state so its header actions can open the same dialog.
+ */
+export function RoutinesCard({
+  userId,
+  bot,
+  editing,
+  onEditingChange,
+}: {
+  userId: string
+  bot: Bot
+  editing: Editing
+  onEditingChange: (editing: Editing) => void
+}) {
   const alert = useAlert()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -78,8 +121,6 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
     errorMessage: "Could not update routine",
   })
 
-  const [editing, setEditing] = useState<Editing>(null)
-
   const routines = list.data ?? null
   const error = list.error ? errorMessage(list.error, "Could not load routines. Try again.") : null
 
@@ -108,14 +149,17 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
   return (
     <div className="grid gap-3">
       {routines?.length === 0 ? (
-        <Empty>
-          <EmptyDescription>
-            No routines yet. A routine runs a prompt on a schedule, like a 9am summary of your
-            issues, and posts the answer in its own chat.
-          </EmptyDescription>
-        </Empty>
+        <SettingsEmptyState className="grid justify-items-center gap-4">
+          <p className="max-w-sm">
+            No routines yet. Try a 9am summary of your issues, or a check-in that only speaks up
+            when something needs you.
+          </p>
+          <span className="flex flex-wrap justify-center gap-2">
+            <NewRoutineActions onNew={(preset) => onEditingChange({ kind: "new", preset })} />
+          </span>
+        </SettingsEmptyState>
       ) : (
-        <ul className="divide-y rounded-xl border">
+        <ul className="grid gap-3">
           {routines?.map((routine) => (
             <RoutineRow
               key={routine.id}
@@ -123,7 +167,7 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
               routine={routine}
               busy={command.isPending}
               onCommand={(action) => command.mutate({ action, id: routine.id })}
-              onEdit={() => setEditing({ kind: "edit", routine })}
+              onEdit={() => onEditingChange({ kind: "edit", routine })}
               onDelete={() => void onDelete(routine)}
             />
           ))}
@@ -134,28 +178,30 @@ export function RoutinesCard({ userId, bot }: { userId: string; bot: Bot }) {
           {error}
         </p>
       ) : null}
-      <span className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => setEditing({ kind: "new", preset: {} })}>
-          <Plus aria-hidden="true" /> New routine
-        </Button>
-        <Button
-          variant="ghost"
-          onClick={() => setEditing({ kind: "new", preset: CHECK_IN_PRESET })}
-        >
-          <MessageCircleQuestion aria-hidden="true" /> New check-in
-        </Button>
-      </span>
       <RoutineDialog
         key={dialogKey(editing)}
         editing={editing}
-        onClose={() => setEditing(null)}
+        onClose={() => onEditingChange(null)}
         onSave={onSave}
       />
     </div>
   )
 }
 
-/** One routine: its schedule, prompt, recent runs and controls. */
+/** The schedule line under a routine's name: when it runs and what shapes it. */
+function scheduleLine(routine: Routine): string {
+  const parts = [describeSchedule(routine.schedule), routine.timezone]
+
+  if (routine.watch) parts.push(`runs when ${watchLabel(routine.watch)} changes`)
+
+  if (routine.quietHours) parts.push(`quiet ${routine.quietHours.start}–${routine.quietHours.end}`)
+
+  if (routine.checkIn) parts.push("check-in")
+
+  return parts.join(" · ")
+}
+
+/** One routine: name, schedule and status on top, the prompt, then its last run. */
 function RoutineRow({
   botId,
   routine,
@@ -172,63 +218,90 @@ function RoutineRow({
   onDelete: () => void
 }) {
   return (
-    <li className="grid gap-2 p-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="grid min-w-0 gap-0.5">
-          <span className="truncate text-sm font-medium">{routine.name}</span>
-          <span className="text-xs text-muted-foreground">
-            {describeSchedule(routine.schedule)} · {routine.timezone}
-            {routine.watch ? ` · runs when ${watchLabel(routine.watch)} changes` : ""}
-            {routine.quietHours
-              ? ` · quiet ${routine.quietHours.start}–${routine.quietHours.end}`
-              : ""}
-            {routine.checkIn ? " · check-in" : ""}
+    <li
+      className={cn(
+        "grid gap-3 rounded-xl border border-border bg-foreground/2 p-4",
+        routine.paused ? "opacity-80" : null,
+      )}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="grid min-w-0 gap-1">
+          <span className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              className="min-w-0 cursor-pointer truncate text-left text-md font-medium underline-offset-4 outline-none hover:underline focus-visible:underline"
+              onClick={onEdit}
+            >
+              {routine.name}
+            </button>
+            <Badge variant={routine.paused ? "warning" : "secondary"} className="shrink-0">
+              {routine.paused ? "Paused" : `Next ${whenNext(routine.nextAt)}`}
+            </Badge>
           </span>
+          <span className="text-xs text-muted-foreground">{scheduleLine(routine)}</span>
         </div>
-        <Badge variant={routine.paused ? "outline" : "secondary"}>
-          {routine.paused ? "Paused" : `Next ${whenNext(routine.nextAt)}`}
-        </Badge>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button disabled={busy} size="sm" variant="outline" onClick={() => onCommand("run")}>
+            <Play aria-hidden="true" /> Run now
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-muted-foreground"
+                  aria-label={`More for ${routine.name}`}
+                />
+              }
+            >
+              <MoreHorizontal aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem
+                render={
+                  <Link
+                    to="/bots/$botId"
+                    params={{ botId }}
+                    search={{ thread: routine.threadId }}
+                  />
+                }
+              >
+                <MessageSquare aria-hidden="true" />
+                Open chat
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={onEdit}>
+                <Pencil aria-hidden="true" />
+                Edit
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={busy}
+                onSelect={() => onCommand(routine.paused ? "resume" : "pause")}
+              >
+                {routine.paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+                {routine.paused ? "Resume" : "Pause"}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" disabled={busy} onSelect={onDelete}>
+                <Trash2 aria-hidden="true" />
+                Delete…
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
-      <ExpandableText className="text-xs text-muted-foreground">{routine.prompt}</ExpandableText>
+      <p className="line-clamp-2 text-md whitespace-pre-line text-muted-foreground">
+        {routine.prompt}
+      </p>
       {routine.stopWhen ? (
         <p className="text-xs text-muted-foreground">Stops when: {routine.stopWhen}</p>
       ) : null}
       {routine.pausedReason ? <p className="text-xs text-warning">{routine.pausedReason}</p> : null}
-      <RecentRuns runs={routine.runs} />
-      <div className="flex flex-wrap items-center gap-1">
-        <Button disabled={busy} size="sm" variant="outline" onClick={() => onCommand("run")}>
-          <Play aria-hidden="true" /> Run now
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          render={
-            <Link to="/bots/$botId" params={{ botId }} search={{ thread: routine.threadId }} />
-          }
-        >
-          Open chat
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onEdit}>
-          Edit
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={() => onCommand(routine.paused ? "resume" : "pause")}
-        >
-          {routine.paused ? "Resume" : "Pause"}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="text-muted-foreground hover:text-destructive"
-          disabled={busy}
-          onClick={onDelete}
-        >
-          Delete
-        </Button>
-      </div>
+      {routine.runs.length > 0 ? (
+        <div className="border-t border-border pt-2.5">
+          <RecentRuns runs={routine.runs} />
+        </div>
+      ) : null}
     </li>
   )
 }

@@ -217,8 +217,8 @@ function Sidebar({
       <div
         data-slot="sidebar-gap"
         className={cn(
-          // No transition here: animating the gap re-lays out the whole page every frame.
-          "relative w-(--sidebar-width) bg-transparent",
+          // Moves with the sidebar, on the same curve, so the page slides instead of jumping.
+          "relative w-(--sidebar-width) bg-transparent transition-[width] duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
           "group-data-[collapsible=offcanvas]:w-0",
           "group-data-[side=right]:rotate-180",
           variant === "floating" || variant === "inset"

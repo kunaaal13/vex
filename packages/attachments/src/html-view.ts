@@ -5,7 +5,7 @@ import { isObject, isString } from "@kriyabot/shared/guards"
 import { parse } from "acorn"
 
 import { formatBytes } from "./kinds"
-import { VIEW_CDN } from "./view-frame"
+import { VIEW_LIBRARY_SCRIPTS } from "./view-frame"
 
 /** Views bots render with `render_html`: checking one before it goes on the chat. Pure. */
 
@@ -54,10 +54,29 @@ function scriptError(html: string): string | null {
   return null
 }
 
+/** A `<script>` tag's `src`. */
+const SCRIPT_SRC = /<script\b[^>]*?[\s"'/]src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
+
+/**
+ * Why a `<script src>` in the view would be blocked, or null. The view's policy allows only the
+ * pinned library URLs, and a blocked library leaves a blank chart with nothing telling the bot.
+ */
+function scriptSourceError(html: string): string | null {
+  for (const [, double, single, bare] of html.matchAll(SCRIPT_SRC)) {
+    const src = (double ?? single ?? bare ?? "").trim()
+
+    if (VIEW_LIBRARY_SCRIPTS.includes(src)) continue
+
+    return `The script ${src} would be blocked: a view may load only ${VIEW_LIBRARY_SCRIPTS.join(" and ")}. Use one of those exact URLs, or inline the script.`
+  }
+
+  return null
+}
+
 /**
  * A `render_html` call's input → the view to show, or why it cannot be. The title is required and
- * cleaned; the HTML must be non-empty, at most `MAX_VIEW_BYTES` as UTF-8, and its inline scripts
- * must parse.
+ * cleaned; the HTML must be non-empty, at most `MAX_VIEW_BYTES` as UTF-8, its inline scripts
+ * must parse, and its script URLs must be the pinned libraries'.
  */
 export function prepareView(input: JsonValue): { view: HtmlView } | { error: string } {
   // A missing or non-string field reads as empty.
@@ -73,13 +92,17 @@ export function prepareView(input: JsonValue): { view: HtmlView } | { error: str
 
   if (bytes > MAX_VIEW_BYTES) {
     return {
-      error: `The view is ${formatBytes(bytes)}; the limit is ${formatBytes(MAX_VIEW_BYTES)}. Load chart libraries from ${VIEW_CDN} instead of inlining them, and trim the data.`,
+      error: `The view is ${formatBytes(bytes)}; the limit is ${formatBytes(MAX_VIEW_BYTES)}. Load chart libraries from ${VIEW_LIBRARY_SCRIPTS.join(" or ")} instead of inlining them, and trim the data.`,
     }
   }
 
   const broken = scriptError(html)
 
   if (broken) return { error: broken }
+
+  const blocked = scriptSourceError(html)
+
+  if (blocked) return { error: blocked }
 
   return { view: { title, html } }
 }

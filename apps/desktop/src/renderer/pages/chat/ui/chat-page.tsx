@@ -2,12 +2,12 @@ import { attachmentSupport } from "@kriyabot/attachments/support"
 import type { ApprovalCard } from "@kriyabot/chat/cards"
 import type { ChatMessage } from "@kriyabot/chat/messages"
 import type { PlanView } from "@kriyabot/chat/plans"
+import { retryPlan, turnRanTools } from "@kriyabot/chat/retry"
 import { SAVE_AS_SKILL_PROMPT, skillOfferTurn } from "@kriyabot/chat/skill-offer"
 import type { ToolCallView } from "@kriyabot/chat/tool-calls"
 import type { TurnTime } from "@kriyabot/chat/turn-times"
 import { readUserError } from "@kriyabot/chat/user-errors"
 import { withoutCliNotices } from "@kriyabot/engines/acp-events"
-import { engineById } from "@kriyabot/engines/catalog"
 import type { AnswerInput, ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { RunnerEngine } from "@kriyabot/protocol/runner"
@@ -17,7 +17,16 @@ import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
-import { ArrowUpRight, MessageSquareText, Settings2 } from "lucide-react"
+import {
+  ArrowUpRight,
+  Brain,
+  CalendarClock,
+  Cpu,
+  MessageSquareText,
+  MoreHorizontal,
+  UserRound,
+  Wrench,
+} from "lucide-react"
 import {
   type FormEvent,
   memo,
@@ -42,6 +51,7 @@ import {
 } from "@/entities/timeline"
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
 import { type ModelChoice, ModelPicker, PICKER_ENGINES } from "@/features/model-picker"
+import { useBotSecretActions } from "@/shared/api/bot-secrets"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
 import { useHubActions } from "@/shared/api/hub"
@@ -52,18 +62,22 @@ import { useTags } from "@/shared/api/tags"
 import type { SessionUser } from "@/shared/auth/session"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
+import { useShowingChat } from "@/shared/hooks/use-showing-chat"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
-import { parseModelName } from "@/shared/lib/parse-model-name"
 import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"
-import { EngineLogo } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
 import { Delayed } from "@/shared/ui/delayed"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
 import { SidebarTrigger } from "@/shared/ui/sidebar"
 import { TagsContext, tagMap } from "@/shared/ui/tag"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ContextRing } from "./context-ring"
@@ -82,39 +96,45 @@ function activityOf(last: ChatMessage | undefined): BotActivity {
   return "idle"
 }
 
-/** "Codex (your ChatGPT plan…)" → "Codex": the header has room for the name only. */
-const engineName = (engineId: string) => engineById(engineId)?.label.split(" (")[0] ?? engineId
-
-/** The bot's engine and model in the header: its logo, the model, the effort. Opens engine settings. */
-function ModelChip({ botId, engineId, model }: { botId: number; engineId: string; model: string }) {
-  const { name, effort } = parseModelName(model)
-
+/** The chat's "…" menu: the bot's settings pages, one click away. */
+function BotMenu({ botId }: { botId: number }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
+    <DropdownMenu>
+      <DropdownMenuTrigger
         render={
-          <Link
-            to="/bots/$botId/settings/engine"
-            params={{ botId }}
-            className="mr-1 hidden h-7 shrink-0 items-center gap-1.5 rounded-full border border-border bg-foreground/2 pr-1 pl-2 text-xs transition-colors hover:border-foreground/20 hover:bg-secondary md:inline-flex"
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground"
+            aria-label="Bot menu"
           />
         }
       >
-        <EngineLogo engine={engineId} className="size-3.5" />
-        <span className="max-w-48 truncate font-medium">{name}</span>
-        {effort ? (
-          <span className="rounded-full bg-secondary px-1.5 py-0.5 text-3xs text-muted-foreground">
-            ({effort})
-          </span>
-        ) : (
-          <span className="w-0.5" />
-        )}
-      </TooltipTrigger>
-      <TooltipContent>
-        {engineName(engineId)} · {name}
-        {effort ? ` (${effort})` : ""}. Change it in engine settings.
-      </TooltipContent>
-    </Tooltip>
+        <MoreHorizontal aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuItem render={<Link to="/bots/$botId/settings" params={{ botId }} />}>
+          <UserRound aria-hidden="true" />
+          Bot settings
+        </DropdownMenuItem>
+        <DropdownMenuItem render={<Link to="/bots/$botId/settings/engine" params={{ botId }} />}>
+          <Cpu aria-hidden="true" />
+          Engine and model
+        </DropdownMenuItem>
+        <DropdownMenuItem render={<Link to="/bots/$botId/settings/tools" params={{ botId }} />}>
+          <Wrench aria-hidden="true" />
+          Tools
+        </DropdownMenuItem>
+        <DropdownMenuItem render={<Link to="/bots/$botId/settings/memory" params={{ botId }} />}>
+          <Brain aria-hidden="true" />
+          Memory
+        </DropdownMenuItem>
+        <DropdownMenuItem render={<Link to="/bots/$botId/settings/routines" params={{ botId }} />}>
+          <CalendarClock aria-hidden="true" />
+          Routines
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -203,11 +223,14 @@ const UserMessage = memo(function UserMessage({ message }: { message: ChatMessag
 const BotMessage = memo(function BotMessage({
   message,
   bot,
+  ranTools,
   onRetry,
 }: {
   message: ChatMessage
   bot: Bot
-  onRetry: () => void
+  /** The message's turn called tools, so a failure continues rather than resends. */
+  ranTools: boolean
+  onRetry: (failed: ChatMessage) => void
 }) {
   // A check-in that found nothing worth saying: a quiet line, not a reply.
   if (message.status === "done" && isQuietReply(message.text)) {
@@ -225,7 +248,11 @@ const BotMessage = memo(function BotMessage({
         {failure ? (
           <>
             {failure.reply ? <Markdown text={withoutCliNotices(failure.reply)} /> : null}
-            <FailedReplyNote failure={failure} onRetry={onRetry} />
+            <FailedReplyNote
+              failure={failure}
+              ranTools={ranTools}
+              onRetry={() => onRetry(message)}
+            />
           </>
         ) : (
           <Markdown
@@ -318,12 +345,13 @@ const Timeline = memo(function Timeline({
   stop: () => Promise<void>
   /** Asks the bot to keep its last multi-step run as a skill. */
   onSaveSkill: () => void
-  /** Puts the last message back in the composer, after a failed reply. */
-  onRetry: () => void
+  /** Fills the composer to retry a failed reply: its request again, or a continuation. */
+  onRetry: (failed: ChatMessage) => void
   /** Copies the chat up to a turn into a new chat and opens it. */
   onBranch: (turnId: number) => void
 }) {
   const liveView = useLiveView(bot.id)
+  const secrets = useBotSecretActions(bot.id)
 
   const offerTurn = skillOfferTurn(turnTimes, toolCalls)
 
@@ -337,7 +365,13 @@ const Timeline = memo(function Timeline({
         message.role === "user" ? (
           <UserMessage key={`m${message.firstSeq}`} message={message} />
         ) : (
-          <BotMessage key={`m${message.firstSeq}`} message={message} bot={bot} onRetry={onRetry} />
+          <BotMessage
+            key={`m${message.firstSeq}`}
+            message={message}
+            bot={bot}
+            ranTools={message.status === "error" && turnRanTools(message.turnId, toolCalls)}
+            onRetry={onRetry}
+          />
         ),
     })),
     ...toolCalls.map((call) => ({
@@ -393,6 +427,7 @@ const Timeline = memo(function Timeline({
           onStop={() => void stop()}
           shortcuts={card.id === firstOpenCard?.id}
           openBrowser={liveView}
+          provideSecret={secrets.provide}
         />
       ),
     })),
@@ -428,11 +463,11 @@ function activityLine({
   return messages.at(-1)?.status === "streaming" ? "writing…" : "thinking…"
 }
 
-/** A new chat: the bot, what it is for, and its starter prompts to fill the composer with. */
 /** What Karta's empty chat says about it (its role is instructions, not an introduction). */
 const KARTA_INTRO =
   "I set up Kriya for you: new bots, routines, skills, rooms and connections. Tell me what you need."
 
+/** A new chat: the bot, what it is for, and its starter prompts to fill the composer with. */
 function EmptyState({ bot, onPrompt }: { bot: Bot; onPrompt: (text: string) => void }) {
   const intro =
     bot.kind === "karta"
@@ -597,6 +632,8 @@ function Conversation({
   const facts = useModelFacts(bot.engineId, bot.model)
   const tags = useTags({ bot })
 
+  useShowingChat(botId, thread.id)
+
   const support = attachmentSupport(bot.engineId, bot.model, facts)
 
   const composer = useComposer({
@@ -615,16 +652,21 @@ function Conversation({
 
   // Stable for the memoized rows: reads the newest messages through a ref, not a closure.
   const latestMessages = useRef(messages)
+  const latestCalls = useRef(toolCalls)
 
   useEffect(() => {
     latestMessages.current = messages
-  }, [messages])
+    latestCalls.current = toolCalls
+  }, [messages, toolCalls])
 
-  const retryLast = useCallback(() => {
-    const last = latestMessages.current.findLast((message) => message.role === "user")
+  const retryReply = useCallback(
+    (failed: ChatMessage) => {
+      const plan = retryPlan(failed, latestMessages.current, latestCalls.current)
 
-    if (last) setDraft(last.text)
-  }, [setDraft])
+      if (plan) setDraft(plan.text)
+    },
+    [setDraft],
+  )
 
   const branchChat = useActionMutation({
     mutationFn: (turnId: number) => chats.branch(thread.id, turnId),
@@ -690,7 +732,10 @@ function Conversation({
             Drop files to attach them
           </div>
         ) : null}
-        <header className="flex h-(--app-header-height) shrink-0 items-center gap-1 px-3 max-md:pl-1.5">
+        <header
+          data-app-bar
+          className="flex h-(--app-header-height) shrink-0 items-center gap-1 px-3 transition-[padding] duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] max-md:pl-1.5"
+        >
           <SidebarTrigger className="md:hidden" />
           <nav aria-label="Chat" className="flex min-w-0 flex-1 items-center gap-1">
             <Link
@@ -723,25 +768,8 @@ function Conversation({
               </output>
             ) : null}
           </nav>
-          <ModelChip botId={botId} engineId={bot.engineId} model={bot.model} />
           <NewChatButton bot={bot} chats={chats} />
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="text-muted-foreground"
-                  render={
-                    <Link to="/bots/$botId/settings" params={{ botId }} aria-label="Bot settings" />
-                  }
-                />
-              }
-            >
-              <Settings2 aria-hidden="true" />
-            </TooltipTrigger>
-            <TooltipContent>Bot settings</TooltipContent>
-          </Tooltip>
+          <BotMenu botId={botId} />
         </header>
 
         {chats.error ? (
@@ -790,7 +818,7 @@ function Conversation({
                   answer={answer}
                   stop={stop}
                   onSaveSkill={() => saveSkill.mutate()}
-                  onRetry={retryLast}
+                  onRetry={retryReply}
                   onBranch={branchHere}
                 />
                 {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}

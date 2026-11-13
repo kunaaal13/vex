@@ -8,6 +8,7 @@ import {
 } from "@kriyabot/protocol/hub-socket"
 import type { NotificationSettings } from "@kriyabot/protocol/notifications"
 import type { Routine } from "@kriyabot/protocol/routines"
+import { SecretSummary } from "@kriyabot/protocol/secrets"
 import { TemplateListing } from "@kriyabot/templates/template-schema"
 import { getAgentByName } from "agents"
 import { Hono } from "hono"
@@ -176,6 +177,13 @@ export const v1 = new Hono<ApiEnv>()
     const bot = await userBot(c.env, c.get("user"), c.req.valid("param").botId)
 
     return c.json(await bot.listWebhooks())
+  })
+  /** The bot's stored secrets: names, origins and placements, never values. */
+  .get("/bots/:botId/secrets", validate("param", BotParam), async (c) => {
+    const bot = await userBot(c.env, c.get("user"), c.req.valid("param").botId)
+
+    // Parsing copies the RPC result into plain objects.
+    return c.json(SecretSummary.array().parse(await bot.listSecrets()))
   })
   .get("/bots/:botId/rules", validate("param", BotParam), async (c) => {
     const bot = await userBot(c.env, c.get("user"), c.req.valid("param").botId)

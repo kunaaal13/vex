@@ -48,7 +48,7 @@ const SETTINGS: readonly { to: SettingsPath; label: string; icon: LucideIcon }[]
   { to: "/settings/engines", label: "Engines", icon: Cpu },
   { to: "/settings/runners", label: "Runners", icon: Laptop },
   { to: "/settings/api-keys", label: "API keys", icon: KeyRound },
-  { to: "/settings/mcp", label: "MCP servers", icon: Plug },
+  { to: "/settings/mcp", label: "Connectors", icon: Plug },
   { to: "/settings/skills", label: "Skills", icon: BookOpen },
   { to: "/settings/memory", label: "Memory", icon: Brain },
   { to: "/settings/notifications", label: "Notifications", icon: Bell },

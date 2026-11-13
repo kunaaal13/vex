@@ -16,6 +16,7 @@ import {
   withChangedInstructions,
   workSteps,
 } from "@kriyabot/chat/context"
+import { FALLBACK_CARD_CALL, fallbackCard, fallbackCardNeeded } from "@kriyabot/chat/desk"
 import { DESK_POST } from "@kriyabot/chat/desk-tools"
 import {
   backfillThreadTitles,
@@ -48,13 +49,16 @@ import { usageLimitIn } from "@kriyabot/engines/usage-limits"
 import { KARTA_ROLE } from "@kriyabot/karta/role"
 import { setupNote } from "@kriyabot/karta/snapshot"
 import { KARTA_ADMIN_TOOLS, KARTA_TOOLS } from "@kriyabot/karta/tools"
-import { backgroundNotice } from "@kriyabot/notify/push-messages"
+import { backgroundNotice, chatNotice, type PushNotice } from "@kriyabot/notify/push-messages"
+import { finalReply, turnNoticeNeeded } from "@kriyabot/notify/turn-notice"
 import { type LogEvent, MAX_MESSAGE_LENGTH } from "@kriyabot/protocol/event-log"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { RunnerEngine } from "@kriyabot/protocol/runner"
 import { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import { runTurnFacts } from "@kriyabot/routines/routine-store"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@kriyabot/routines/routine-tools"
 import { pushAllowed } from "@kriyabot/routines/run-rules"
+import { isQuietReply } from "@kriyabot/routines/watch"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { toSkillMd } from "@kriyabot/skills/skill-md"
 import { skillIndex } from "@kriyabot/skills/skill-prompt"
@@ -76,6 +80,7 @@ import { getAgentByName } from "agents"
 
 import { branchNote, compactedOf, compactIfNeeded, nameThread } from "./chats"
 import { SANDBOX_FILES_KEPT } from "./constants"
+import { deskAllowed, deskPostedIn, postBotCard } from "./desk"
 import { append, appendEngineEvent, publish, publishThreads } from "./events"
 import { CliBridge, sha256, withTagHint } from "./helpers"
 import type { BotHost } from "./host"
@@ -115,15 +120,16 @@ export function onStart(host: BotHost): void {
 
 /**
  * Posts `text` into a chat and answers it as a background turn (asks become blocks, reads run),
- * then pushes the start of the reply if nobody watched. Every trigger (routines, webhooks,
- * check-ins, other bots, email) comes through here. `clientId` makes a repeat a no-op. Returns
- * the turn that ran (the retry's, after a stuck first try) with its reply, or why none ran.
+ * then tells the user its final message and, when the bot posted no Desk card, posts an fyi card
+ * from it. Every trigger (routines, webhooks, check-ins, other bots, email) comes through here.
+ * `clientId` makes a repeat a no-op. Returns the turn that ran (the retry's, after a stuck first
+ * try) with its reply, or why none ran.
  */
 export async function backgroundTurn(
   host: BotHost,
   input: BackgroundTurnInput,
 ): Promise<BackgroundTurn> {
-  const { threadId, clientId, label } = input
+  const { threadId, clientId } = input
 
   if (turnOfClientId(host.storage, clientId) !== null) return { status: "duplicate" }
 
@@ -159,29 +165,117 @@ export async function backgroundTurn(
     })
   }
 
-  const reply = threadMessages(host.storage, threadId)
+  const messages = threadMessages(host.storage, threadId)
+
+  const reply = messages
     .flatMap((message) =>
       message.turnId === turnId && message.role === "assistant" ? [message.text] : [],
     )
     .join("\n\n")
 
-  const silent = input.notify === false || input.quiet?.(reply) === true
-
-  // Past the daily cap the reply still lands in the chat and Inbox, just without a push.
-  if ([...host.getConnections()].length === 0 && !silent && pushAllowed(recentPushes(host))) {
-    const owner = parseBotAgentName(host.name)
-    const hub = owner ? await getAgentByName(host.env.USER_HUB, owner.userId) : null
-    const bot = owner && hub ? await hub.getBot(owner.botId) : null
-
-    if (bot && hub) {
-      host.sql`INSERT INTO background_pushes (at) VALUES (${Date.now()})`
-      await hub
-        .notify(backgroundNotice(bot, { label, threadId, turnId }, reply))
-        .catch(() => undefined)
-    }
-  }
+  await settleBackgroundTurn(host, input, turnId, reply, finalReply(messages, turnId))
 
   return { status: "ran", turnId, reply }
+}
+
+/**
+ * After a background turn: one notice with its final message unless it was silent by design, is
+ * waiting on other bots or is past the daily cap; and an fyi Desk card when the bot posted none.
+ * Whether the user is looking at that chat is the app's call when the notice arrives.
+ */
+async function settleBackgroundTurn(
+  host: BotHost,
+  input: BackgroundTurnInput,
+  turnId: number,
+  reply: string,
+  final: string,
+): Promise<void> {
+  const { threadId, label } = input
+  const facts = runTurnFacts(host.storage, turnId)
+  const failed = facts.failed || facts.reportedFailure !== null
+  const silent = input.notify === false || input.quiet?.(reply) === true || isQuietReply(reply)
+  const waiting = delegationsOut(host, turnId)
+  const interactive = input.interactive === true
+
+  // A relay into the user's own chat answers them, so it is not held to the background cap.
+  const capped = !interactive && !pushAllowed(recentPushes(host))
+
+  // A failed routine run is told by the needs-you card its routine posts instead.
+  const reported = failed && input.reportsFailure === true
+
+  if (turnNoticeNeeded({ waiting, silent: silent || reported, capped })) {
+    if (!interactive) host.sql`INSERT INTO background_pushes (at) VALUES (${Date.now()})`
+
+    await tellUser(host, (bot) => backgroundNotice(bot, { label, threadId, turnId }, final))
+  }
+
+  const cardNeeded = fallbackCardNeeded({
+    ok: !failed,
+    silent,
+    reply: final,
+    posted: deskPostedIn(host, turnId),
+    waiting,
+    interactive,
+    deskAllowed: deskAllowed(host),
+  })
+
+  if (cardNeeded) {
+    await postBotCard(host, {
+      threadId,
+      turnId,
+      callId: FALLBACK_CARD_CALL,
+      card: fallbackCard(routineNameOf(host, threadId) ?? label, final),
+    })
+  }
+}
+
+/**
+ * The user's own chat turn (their message, a queued one, carrying on after a limit), then one
+ * notice with its final message. The app shows it only when that chat is not in front.
+ */
+export async function chatTurn(host: BotHost, threadId: number, turnId: number): Promise<void> {
+  await runTurn(host, threadId, turnId)
+
+  if (!turnNoticeNeeded({ waiting: delegationsOut(host, turnId), silent: false, capped: false })) {
+    return
+  }
+
+  const failed = runTurnFacts(host.storage, turnId).failed
+  const final = finalReply(threadMessages(host.storage, threadId), turnId)
+
+  await tellUser(host, (bot) => chatNotice(bot, { threadId, turnId, failed }, final))
+}
+
+/** Whether tasks this turn handed other bots are still out (their answers start the next turn). */
+function delegationsOut(host: BotHost, turnId: number): boolean {
+  const [row] = host.sql<{ out: number }>`SELECT EXISTS (
+      SELECT 1 FROM delegations WHERE turn_id = ${turnId} AND relayed_at IS NULL) AS out`
+
+  return row?.out === 1
+}
+
+/** The name of the routine whose chat this is, for a card's title. */
+function routineNameOf(host: BotHost, threadId: number): string | null {
+  const [row] = host.sql<{ name: string }>`SELECT name FROM routines WHERE thread_id = ${threadId}`
+
+  return row?.name ?? null
+}
+
+/** Sends this bot's notice through the user's hub (quiet hours and delivery there). Never throws. */
+async function tellUser(
+  host: BotHost,
+  notice: (bot: { id: number; name: string }) => PushNotice,
+): Promise<void> {
+  const owner = parseBotAgentName(host.name)
+
+  if (!owner) return
+
+  const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+  const bot = await hub.getBot(owner.botId)
+
+  if (!bot) return
+
+  await hub.notify(notice(bot)).catch(() => undefined)
 }
 
 /** One turn on a subscription CLI (Codex) in the user's sandbox, over ACP. */
@@ -378,6 +472,12 @@ export async function runTurn(
     // A commitment check runs as a background turn in its chat, bound here by the BotAgent.
     const checkId = background ? (host.state.checkTurns.get(threadId) ?? null) : null
 
+    // The user can keep a bot's connected apps out of its routines, check-ins and webhooks.
+    const apps = !background || bot.backgroundMcp
+    const mcpTools = apps
+      ? ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId)))
+      : []
+
     const tools = [
       ...BUILTIN_TOOLS,
       HISTORY_SEARCH,
@@ -396,7 +496,7 @@ export async function runTurn(
       ...(karta ? KARTA_TOOLS : []),
       ...(karta && (role === "owner" || role === "admin") ? KARTA_ADMIN_TOOLS : []),
       ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),
-      ...ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId))),
+      ...mcpTools,
     ]
 
     const userMemory = (await hub.getUserMemory()).body
@@ -412,7 +512,7 @@ export async function runTurn(
       threadMessages(host.storage, threadId),
       {
         skills: skills.map((skill) => skill.name),
-        servers: await hub.serverNamesForBot(owner.botId),
+        servers: apps ? await hub.serverNamesForBot(owner.botId) : [],
       },
       setupNoteText,
     )
