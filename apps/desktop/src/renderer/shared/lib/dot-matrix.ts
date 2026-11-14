@@ -88,7 +88,14 @@ export function dotMatrixGeometry(text: string, kind: DotKind = "figure"): DotDr
   for (const char of kind === "label" ? text.toUpperCase() : text) {
     const glyph = GLYPHS[char]
 
-    if (!glyph) continue
+    // A character with no glyph keeps its column, so the drawing stays aligned with the text it
+    // names. Closing the gap would make "1%2" draw as "12" while the accessible name still reads
+    // "1%2".
+    if (!glyph) {
+      left += 2
+
+      continue
+    }
 
     let width = 0
 

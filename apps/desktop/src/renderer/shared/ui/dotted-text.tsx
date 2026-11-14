@@ -47,7 +47,7 @@ export function DottedText({ spacing = "prop", variation, className, children }:
 
 /** Props for {@link DotMatrix}. */
 export interface DotMatrixProps {
-  /** Text to draw; unknown characters throw, so keep it to figures, capitals and `·`. */
+  /** Text to draw; unknown characters are skipped, so keep it to figures, capitals and `·`. */
   text: string
   /** `figure` takes the silver gradient, `label` the text colour around it. */
   kind?: DotKind
