@@ -5,9 +5,12 @@ import { cleanCommitMessage, commitMessagePrompt } from "@kriyabot/engines/commi
 import { workersAiText } from "@kriyabot/engines/summary-gen"
 import {
   bindChatProject,
+  bindChatRunner,
   chatProjectOf,
+  chatRunnerOf,
   setChatBranch,
 } from "@kriyabot/projects/chat-project-store"
+import { withChatRunner } from "@kriyabot/projects/chat-runner"
 import {
   type ProjectBot,
   projectRefusal,
@@ -25,6 +28,7 @@ import {
   ProjectId,
   RemoveChatWorktreeInput,
   SetChatProjectInput,
+  SetChatRunnerInput,
   StartProjectChatInput,
   type WorktreeRemoval,
 } from "@kriyabot/protocol/projects"
@@ -100,6 +104,11 @@ export function runnerOf(bot: Bot): string | null {
   return onRunner ? bot.runnerId : null
 }
 
+/** The bot as one chat runs it: on the runner (or the cloud) the chat picked, else its own. */
+export function chatBot(host: BotHost, threadId: number, bot: Bot): Bot {
+  return withChatRunner(bot, chatRunnerOf(host.storage, threadId))
+}
+
 /** The bot as the project rules see it: its id, engine, and the runner its CLI turns run on. */
 function projectBot(bot: Bot): ProjectBot {
   return { id: bot.id, engineId: bot.engineId, runnerId: runnerOf(bot) }
@@ -137,10 +146,13 @@ export async function setChatProject(host: BotHost, input: SetChatProjectInput):
     if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
 
     const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
-    const bot = await hub.getBot(owner.botId)
+    const stored = await hub.getBot(owner.botId)
     const project = await hub.projectFor(projectId)
 
-    if (!bot || !project) throw socketError("not_found", "That project or bot no longer exists")
+    if (!stored || !project) throw socketError("not_found", "That project or bot no longer exists")
+
+    // The project must be on the runner this chat runs on, which may not be the bot's own.
+    const bot = chatBot(host, threadId, stored)
 
     if (project.archived) {
       throw socketError("invalid_input", `${project.name} is archived. Unarchive it first.`)
@@ -182,6 +194,52 @@ export async function setChatProject(host: BotHost, input: SetChatProjectInput):
   publishThreads(host)
 }
 
+/**
+ * Sets where a CLI chat runs before its first message: the cloud, one of the user's runners, or
+ * (null) wherever the bot runs. A project that is not on the new runner is let go, since a project
+ * is a folder on one computer.
+ */
+export async function setChatRunner(host: BotHost, input: SetChatRunnerInput): Promise<void> {
+  const { threadId, runner } = SetChatRunnerInput.parse(input)
+  const owner = parseBotAgentName(host.name)
+
+  if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
+
+  const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+  const stored = await hub.getBot(owner.botId)
+  const profile = stored ? engineById(stored.engineId) : undefined
+
+  if (!stored) throw socketError("not_found", "This bot no longer exists")
+
+  if (profile?.kind !== "cli" || !RunnerEngine.safeParse(profile.id).success) {
+    throw socketError("invalid_input", "Only Codex and Claude Code bots can run on a computer")
+  }
+
+  if (runner?.kind === "runner") {
+    const runners = await host.env.RUNNER_HUB.getByName(owner.userId).listRunners()
+
+    if (!runners.some((item) => item.id === runner.runnerId)) {
+      throw socketError("not_found", "That computer is no longer connected. Pick another.")
+    }
+  }
+
+  const binding = chatProjectOf(host.storage, threadId)
+  const runnerId = runnerOf(withChatRunner(stored, runner))
+  const project = binding ? await hub.projectFor(binding.projectId) : null
+  const refused = bindChatRunner(host.storage, threadId, runner, project?.runnerId !== runnerId)
+
+  if (refused === "missing") throw socketError("not_found", "No such chat")
+
+  if (refused === "started") {
+    throw socketError(
+      "busy",
+      "Where a chat runs is set before its first message. Start a new chat to pick another.",
+    )
+  }
+
+  publishThreads(host)
+}
+
 /** Where a project chat's git actions run: its runner and its folder. Refuses any other chat. */
 async function gitPlace(
   host: BotHost,
@@ -192,10 +250,11 @@ async function gitPlace(
   if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
 
   const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
-  const bot = await hub.getBot(owner.botId)
+  const stored = await hub.getBot(owner.botId)
 
-  if (!bot) throw socketError("not_found", "This bot no longer exists")
+  if (!stored) throw socketError("not_found", "This bot no longer exists")
 
+  const bot = chatBot(host, threadId, stored)
   const place = await chatWorkFolder(host, owner.userId, threadId, bot)
   const runnerId = runnerOf(bot)
 
@@ -278,10 +337,11 @@ export async function removeChatWorktree(
   }
 
   const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
-  const bot = await hub.getBot(owner.botId)
+  const stored = await hub.getBot(owner.botId)
 
-  if (!bot) throw socketError("not_found", "This bot no longer exists")
+  if (!stored) throw socketError("not_found", "This bot no longer exists")
 
+  const bot = chatBot(host, threadId, stored)
   const place = await chatWorkFolder(host, owner.userId, threadId, bot)
   const runnerId = runnerOf(bot)
 

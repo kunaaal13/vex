@@ -1,6 +1,8 @@
-import { ChatEnvironment, type ChatProject } from "@kriyabot/protocol/projects"
-import { isNumber } from "@kriyabot/shared/guards"
+import { ChatEnvironment, type ChatProject, type ChatRunner } from "@kriyabot/protocol/projects"
+import { isNumber, isString } from "@kriyabot/shared/guards"
 import { z } from "zod"
+
+import { parseRunsOn, runsOnColumn } from "./chat-runner"
 
 /** A chat's project, on its BotAgent's `threads` row (`project_id`, `environment`, …). */
 
@@ -42,18 +44,23 @@ export function chatProjectOf(storage: DurableObjectStorage, threadId: number): 
   return row ? toChatProject(row) : null
 }
 
+/** A `threads` row's `runs_on` as the chat's own place to run; null when it runs where its bot does. */
+export function toChatRunner(row: Record<string, SqlStorageValue>): ChatRunner | null {
+  return parseRunsOn(isString(row.runs_on) ? row.runs_on : null)
+}
+
+/** Where the chat says it runs, or null when it runs where its bot does (or does not exist). */
+export function chatRunnerOf(storage: DurableObjectStorage, threadId: number): ChatRunner | null {
+  const [row] = storage.sql.exec("SELECT runs_on FROM threads WHERE id = ?", threadId).toArray()
+
+  return row ? toChatRunner(row) : null
+}
+
 /** Why a chat's project cannot change now: it does not exist, or a message was already sent. */
 export type BindRefusal = "missing" | "started"
 
-/**
- * Sets a chat's project (null: back to the bot's folder). Only before its first message: after
- * that the chat's session, checkpoints and worktree belong to where it started.
- */
-export function bindChatProject(
-  storage: DurableObjectStorage,
-  threadId: number,
-  binding: ChatProject | null,
-): BindRefusal | null {
+/** Why a chat's project or runner cannot change now, or null when it can. */
+function bindRefusal(storage: DurableObjectStorage, threadId: number): BindRefusal | null {
   const exists = storage.sql.exec("SELECT id FROM threads WHERE id = ?", threadId).toArray()
 
   if (exists.length === 0) return "missing"
@@ -67,7 +74,21 @@ export function bindChatProject(
     )
     .toArray()
 
-  if (started.length > 0) return "started"
+  return started.length > 0 ? "started" : null
+}
+
+/**
+ * Sets a chat's project (null: back to the bot's folder). Only before its first message: after
+ * that the chat's session, checkpoints and worktree belong to where it started.
+ */
+export function bindChatProject(
+  storage: DurableObjectStorage,
+  threadId: number,
+  binding: ChatProject | null,
+): BindRefusal | null {
+  const refused = bindRefusal(storage, threadId)
+
+  if (refused) return refused
 
   storage.sql.exec(
     "UPDATE threads SET project_id = ?, environment = ?, worktree_path = ?, branch = ? WHERE id = ?",
@@ -81,6 +102,27 @@ export function bindChatProject(
   return null
 }
 
+/**
+ * Sets where a chat runs (null: where its bot runs), only before its first message, like its
+ * project. `dropProject` lets go of a project that is not on the new runner.
+ */
+export function bindChatRunner(
+  storage: DurableObjectStorage,
+  threadId: number,
+  runner: ChatRunner | null,
+  dropProject: boolean,
+): BindRefusal | null {
+  const refused = bindRefusal(storage, threadId)
+
+  if (refused) return refused
+
+  storage.sql.exec("UPDATE threads SET runs_on = ? WHERE id = ?", runsOnColumn(runner), threadId)
+
+  if (dropProject) bindChatProject(storage, threadId, null)
+
+  return null
+}
+
 /** Records the branch a project chat's folder has checked out now (after a switch in the app). */
 export function setChatBranch(
   storage: DurableObjectStorage,
@@ -90,11 +132,11 @@ export function setChatBranch(
   storage.sql.exec("UPDATE threads SET branch = ? WHERE id = ?", branch, threadId)
 }
 
-/** Gives a branch of a chat the same project and folder as the chat it came from. */
+/** Gives a branch of a chat the same project, folder and runner as the chat it came from. */
 export function copyChatProject(storage: DurableObjectStorage, from: number, to: number): void {
   storage.sql.exec(
-    `UPDATE threads SET (project_id, environment, worktree_path, branch) =
-      (SELECT project_id, environment, worktree_path, branch FROM threads WHERE id = ?)
+    `UPDATE threads SET (project_id, environment, worktree_path, branch, runs_on) =
+      (SELECT project_id, environment, worktree_path, branch, runs_on FROM threads WHERE id = ?)
       WHERE id = ?`,
     from,
     to,

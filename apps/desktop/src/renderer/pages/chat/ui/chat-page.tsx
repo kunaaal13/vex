@@ -74,12 +74,11 @@ import {
 } from "@/features/approval-mode"
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
 import { ChatOutline, turnAnchor } from "@/features/chat-outline"
-import { ChatProjectPicker } from "@/features/chat-project"
 import { ChangesPanel, type ChangesTarget, TurnChanges } from "@/features/code-changes"
 import { FindInChat } from "@/features/find-in-chat"
 import { BotModelPicker } from "@/features/model-picker"
 import { PinsButton, PinToggle } from "@/features/pinned-messages"
-import { BranchPicker, GitActions } from "@/features/project-git"
+import { GitActions } from "@/features/project-git"
 import { RoleChangeLine } from "@/features/role-change"
 import { useCliCommands } from "@/shared/api/bot-commands"
 import { useBotPins } from "@/shared/api/bot-pins"
@@ -143,6 +142,7 @@ import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { useSecondOpinion } from "../model/second-opinion"
 import { AgentScreen, isBrowserCall } from "./agent-screen"
+import { ChatPlaceRow } from "./chat-place-row"
 import { ColdResumeStrip } from "./cold-resume-strip"
 import { ContextRing } from "./context-ring"
 import { FailedReplyNote } from "./failed-reply"
@@ -1699,20 +1699,14 @@ function Conversation({
               <div>
                 {/* Where the chat works, over the trays that hang off the composer's top edge,
                     so the composer's own row keeps to mode, model and send. */}
-                {cliBot && (messages.length === 0 || thread.project) ? (
-                  <div className="flex min-w-0 items-center gap-1 px-1.5 pb-1.5">
-                    {messages.length === 0 ? (
-                      <ChatProjectPicker bot={bot} thread={thread} chats={chats} />
-                    ) : null}
-                    {messages.length > 0 && thread.project ? (
-                      <BranchPicker
-                        botId={botId}
-                        threadId={thread.id}
-                        chat={thread.project}
-                        busy={busy}
-                      />
-                    ) : null}
-                  </div>
+                {cliBot ? (
+                  <ChatPlaceRow
+                    bot={bot}
+                    thread={thread}
+                    chats={chats}
+                    started={messages.length > 0}
+                    busy={busy}
+                  />
                 ) : null}
                 {coldAsk ? (
                   <ColdResumeStrip

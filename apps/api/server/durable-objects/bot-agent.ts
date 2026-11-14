@@ -56,6 +56,7 @@ import type {
   ProjectChat,
   RemoveChatWorktreeInput,
   SetChatProjectInput,
+  SetChatRunnerInput,
   WorktreeRemoval,
 } from "@kriyabot/protocol/projects"
 import type {
@@ -135,6 +136,7 @@ import {
   projectChats,
   removeChatWorktree,
   setChatProject,
+  setChatRunner,
   startProjectChat,
 } from "./bot-agent/projects"
 import {
@@ -541,6 +543,16 @@ export class BotAgent extends Agent<Env> {
   @callable()
   setChatProject(input: SetChatProjectInput): Promise<void> {
     return setChatProject(this.host, input)
+  }
+
+  /**
+   * Sets where a CLI chat without messages runs: the cloud, one of the user's computers, or where
+   * the bot runs (null). Lets go of a project not on that computer. Fixed once the first message is
+   * sent.
+   */
+  @callable()
+  setChatRunner(input: SetChatRunnerInput): Promise<void> {
+    return setChatRunner(this.host, input)
   }
 
   /**

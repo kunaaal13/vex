@@ -134,6 +134,7 @@ import {
   GitCommitIcon,
   GitPullRequestIcon,
   CloudUploadIcon,
+  CloudIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type HugeiconsIconProps, type IconSvgElement } from "@hugeicons/react"
 import { isUndefined } from "@kriyabot/shared/guards"
@@ -156,6 +157,7 @@ const GLYPHS = {
   GitCommit: GitCommitIcon,
   GitPullRequest: GitPullRequestIcon,
   CloudUpload: CloudUploadIcon,
+  Cloud: CloudIcon,
   ChevronLeft: ArrowLeft01Icon,
   ChevronsDownUp: CollapseIcon,
   Columns2: LayoutTwoColumnIcon,
@@ -310,6 +312,7 @@ export const Folder = icon("Folder")
 export const GitCommit = icon("GitCommit")
 export const GitPullRequest = icon("GitPullRequest")
 export const CloudUpload = icon("CloudUpload")
+export const Cloud = icon("Cloud")
 export const ChevronLeft = icon("ChevronLeft")
 export const ChevronsDownUp = icon("ChevronsDownUp")
 export const Columns2 = icon("Columns2")

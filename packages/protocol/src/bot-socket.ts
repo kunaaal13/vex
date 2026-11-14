@@ -4,7 +4,7 @@ import { AttachmentRefs } from "./attachments"
 import { CliCommand } from "./engine-event"
 import { DenyReason, EventRecord, MAX_MESSAGE_LENGTH, MAX_REPLY_LENGTH } from "./event-log"
 import { ClientId, Seq, ThreadId, TurnId } from "./ids"
-import { ChatProject } from "./projects"
+import { ChatProject, ChatRunner } from "./projects"
 import { SecondOpinionMessage } from "./second-opinion"
 
 /** Messages on a browser ↔ BotAgent WebSocket. Inputs are callable arguments; server messages are broadcasts. */
@@ -174,6 +174,8 @@ export const ThreadSummary = z.object({
   side: z.object({ parentId: ThreadId, forkedSeq: z.int().nonnegative() }).nullable().default(null),
   /** The project the chat works in; null: the bot's own folder. */
   project: ChatProject.nullable().default(null),
+  /** Where the chat runs when it says so itself; null: where its bot runs. */
+  runner: ChatRunner.nullable().default(null),
 })
 
 export type ThreadSummary = z.infer<typeof ThreadSummary>

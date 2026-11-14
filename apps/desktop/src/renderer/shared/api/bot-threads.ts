@@ -1,5 +1,9 @@
 import type { ApprovalMode, ThreadSummary } from "@kriyabot/protocol/bot-socket"
-import type { SetChatProjectInput, WorktreeRemoval } from "@kriyabot/protocol/projects"
+import type {
+  SetChatProjectInput,
+  SetChatRunnerInput,
+  WorktreeRemoval,
+} from "@kriyabot/protocol/projects"
 import { useQuery } from "@tanstack/react-query"
 import { useCallback } from "react"
 
@@ -78,6 +82,14 @@ export function useBotThreads(botId: number) {
     [bot],
   )
 
+  /** Sets where a chat without messages runs (null: where its bot runs); the list carries it back. */
+  const setRunner = useCallback(
+    async (input: SetChatRunnerInput) => {
+      await bot.call("setChatRunner", [input])
+    },
+    [bot],
+  )
+
   /** Removes a worktree chat's worktree, and its branch when merged. */
   const removeWorktree = useCallback(
     (threadId: number) =>
@@ -104,6 +116,7 @@ export function useBotThreads(botId: number) {
     archive,
     setApprovalMode,
     setProject,
+    setRunner,
     removeWorktree,
   }
 }

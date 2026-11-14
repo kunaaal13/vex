@@ -4,7 +4,13 @@ import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import { sqliteStorage } from "@kriyabot/test-support/sqlite-storage"
 
-import { bindChatProject, chatProjectOf, copyChatProject } from "./chat-project-store"
+import {
+  bindChatProject,
+  bindChatRunner,
+  chatProjectOf,
+  chatRunnerOf,
+  copyChatProject,
+} from "./chat-project-store"
 
 const cleanup: (() => void)[] = []
 
@@ -55,4 +61,36 @@ test("a branch gets its chat's project", () => {
   copyChatProject(storage, 1, 2)
 
   expect(chatProjectOf(storage, 2)).toEqual(CHECKOUT)
+})
+
+test("a chat without messages picks where it runs, and can let go of its project", () => {
+  const storage = setup()
+
+  expect(chatRunnerOf(storage, 1)).toBeNull()
+  bindChatProject(storage, 1, CHECKOUT)
+
+  expect(bindChatRunner(storage, 1, { kind: "runner", runnerId: "r2" }, false)).toBeNull()
+  expect(chatRunnerOf(storage, 1)).toEqual({ kind: "runner", runnerId: "r2" })
+  expect(chatProjectOf(storage, 1)).toEqual(CHECKOUT)
+
+  expect(bindChatRunner(storage, 1, { kind: "cloud" }, true)).toBeNull()
+  expect(chatRunnerOf(storage, 1)).toEqual({ kind: "cloud" })
+  expect(chatProjectOf(storage, 1)).toBeNull()
+
+  expect(bindChatRunner(storage, 1, null, false)).toBeNull()
+  expect(chatRunnerOf(storage, 1)).toBeNull()
+})
+
+test("a started chat keeps where it runs, and a branch runs where its chat does", () => {
+  const storage = setup()
+
+  bindChatRunner(storage, 1, { kind: "cloud" }, false)
+  copyChatProject(storage, 1, 2)
+
+  expect(chatRunnerOf(storage, 2)).toEqual({ kind: "cloud" })
+
+  storage.sql.exec("INSERT INTO turns (thread_id, started_at) VALUES (1, 0)")
+
+  expect(bindChatRunner(storage, 1, null, false)).toBe("started")
+  expect(bindChatRunner(storage, 9, null, false)).toBe("missing")
 })
