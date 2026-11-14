@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
 
-import { botRoster, StatusDot } from "@/entities/bot"
+import { botRoster, rosterFace, StatusDot } from "@/entities/bot"
 import { useKarta } from "@/features/ask-karta"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
@@ -56,8 +56,12 @@ function BotPill({ bot, inbox }: { bot: Bot; inbox: readonly InboxItem[] }) {
         className={cn(PILL, "ps-1.5 text-foreground")}
       >
         <span className="relative shrink-0">
-          <BotAvatar avatar={bot.avatar} size={20} />
-          <StatusDot status={botStatus(inbox, bot.id)} className="size-2 ring-app-content" />
+          <BotAvatar
+            avatar={bot.avatar}
+            size={20}
+            activity={rosterFace(inbox, bot.id, bot.paused)}
+          />
+          <StatusDot status={botStatus(inbox, bot.id)} className="ring-app-content" />
         </span>
         <span className="truncate">{bot.name}</span>
       </Link>

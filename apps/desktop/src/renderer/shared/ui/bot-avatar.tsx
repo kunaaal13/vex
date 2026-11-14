@@ -1,20 +1,15 @@
-import { BOT_AVATAR_LOOKS, type BotAvatarKind } from "@kriyabot/protocol/bot-avatars"
+import type { BotLook } from "@kriyabot/protocol/bot-avatars"
 import { RobotHead, type RobotHeadState } from "robot-heads"
 
-/** What a bot is doing, as its face shows it. */
-export type BotActivity = "idle" | "thinking" | "speaking" | "error"
+/** What a bot is doing, as its face shows it: one of robot-heads' states. */
+export type BotActivity = RobotHeadState
 
-const STATE_FOR_ACTIVITY: Record<BotActivity, RobotHeadState> = {
-  idle: "idle",
-  thinking: "thinking",
-  speaking: "speaking",
-  error: "error",
-}
-
-function seedOf(value: string): number {
+function seedOf(look: BotLook): number {
   let hash = 0
 
-  for (const char of value) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) | 0
+  for (const char of `${look.shape}${look.color}${look.trim}${look.screen}`) {
+    hash = (hash * 31 + (char.codePointAt(0) ?? 0)) | 0
+  }
 
   return (Math.abs(hash) % 1000) / 1000
 }
@@ -26,21 +21,21 @@ export function BotAvatar({
   size = 40,
   className,
 }: {
-  avatar: BotAvatarKind
+  avatar: BotLook
   activity?: BotActivity
   size?: number
   className?: string
 }) {
-  const look = BOT_AVATAR_LOOKS[avatar]
-
   return (
     <RobotHead
-      shape={look.head}
-      color={look.color}
-      state={STATE_FOR_ACTIVITY[activity]}
+      shape={avatar.shape}
+      color={avatar.color}
+      trimColor={avatar.trim}
+      screenColor={avatar.screen}
+      state={activity}
       size={size}
       seed={seedOf(avatar)}
-      antenna={false}
+      antenna={avatar.antenna}
       floorShadow={size >= 56}
       aria-hidden="true"
       {...(className ? { className } : {})}

@@ -1,4 +1,4 @@
-import { BotAvatarKind } from "@kriyabot/protocol/bot-avatars"
+import { BotFace } from "@kriyabot/protocol/bot-avatars"
 import { Bot, BotId, McpDirectoryEntry, StarterPrompts } from "@kriyabot/protocol/hub-socket"
 import { RoutineSchedule } from "@kriyabot/protocol/routines"
 import { parseSkillMd } from "@kriyabot/skills/skill-md"
@@ -59,7 +59,7 @@ export const BotTemplate = z.object({
   description: z.string().trim().min(1).max(2000),
   /** Display name of whoever made it ("Kriyabot" for built-ins). */
   creator: z.string().trim().min(1).max(80),
-  avatar: BotAvatarKind,
+  avatar: BotFace,
   /** The bot's role brief (also seeds its MEMORY.md, like a hand-made bot). */
   role: z.string().trim().max(2000),
   /**

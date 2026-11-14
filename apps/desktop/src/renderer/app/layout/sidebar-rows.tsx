@@ -2,7 +2,7 @@ import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
 
-import { BotAvatar } from "@/shared/ui/bot-avatar"
+import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"
 import { Plus } from "@/shared/ui/icons"
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/shared/ui/sidebar"
 
@@ -17,10 +17,25 @@ export const ACTIVE_ROW = {
 }
 
 /** A bot face in a sidebar row: row-sized when open, larger in the collapsed rail. */
-export function RailFace({ avatar, size }: { avatar: Bot["avatar"]; size: number }) {
+export function RailFace({
+  avatar,
+  size,
+  activity = "idle",
+}: {
+  avatar: Bot["avatar"]
+  size: number
+  activity?: BotActivity
+}) {
   const { state } = useSidebar()
 
-  return <BotAvatar avatar={avatar} size={state === "collapsed" ? 28 : size} className="shrink-0" />
+  return (
+    <BotAvatar
+      avatar={avatar}
+      size={state === "collapsed" ? 28 : size}
+      activity={activity}
+      className="shrink-0"
+    />
+  )
 }
 
 /** The dashed "create" row closing a sidebar list (New bot, New room). */

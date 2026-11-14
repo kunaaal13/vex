@@ -106,7 +106,7 @@ import {
   PushNotice,
   testNotice,
 } from "@kriyabot/notify/push-messages"
-import { pickAvatar } from "@kriyabot/protocol/bot-avatars"
+import { parseBotLook, pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import {
   BotCommitmentInput,
   ChangeCommitmentInput,
@@ -2094,11 +2094,14 @@ export class UserHub extends Agent<Env> {
   @callable()
   async createBot(input: CreateBotInput): Promise<Bot> {
     const { name, role, model, avatar } = CreateBotInput.parse(input)
-    const taken = this.sql<{ avatar: string }>`SELECT avatar FROM bots`.map((row) => row.avatar)
+    const taken = this.sql<{ avatar: string }>`SELECT avatar FROM bots`.map((row) =>
+      parseBotLook(row.avatar),
+    )
+    const look = JSON.stringify(avatar ?? pickAvatar(taken))
 
     const [row] = BotRow.array().parse(
       this.sql`INSERT INTO bots (name, role, avatar, engine_id, model, created_at)
-        VALUES (${name}, ${role}, ${avatar ?? pickAvatar(taken)}, ${DEFAULT_ENGINE.id}, ${model ?? DEFAULT_ENGINE.defaultModel}, ${Date.now()})
+        VALUES (${name}, ${role}, ${look}, ${DEFAULT_ENGINE.id}, ${model ?? DEFAULT_ENGINE.defaultModel}, ${Date.now()})
         RETURNING *`,
     )
 
@@ -2169,7 +2172,7 @@ export class UserHub extends Agent<Env> {
     this.sql`UPDATE bots SET
       name = ${fixed ? current.name : (patch.name ?? current.name)},
       role = ${fixed ? current.role : (patch.role ?? current.role)},
-      avatar = ${fixed ? current.avatar : (patch.avatar ?? current.avatar)},
+      avatar = ${JSON.stringify(fixed ? current.avatar : (patch.avatar ?? current.avatar))},
       engine_id = ${engine?.id ?? current.engineId},
       model = ${model},
       runner_id = ${isUndefined(patch.runnerId) ? current.runnerId : patch.runnerId},

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 
+import { lookOf } from "@kriyabot/protocol/bot-avatars"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 
 import { applyRosterPatch, botRoster, jumpIndex, jumpOrder, sectionNames } from "./roster"
@@ -10,7 +11,7 @@ function bot(id: number, fields: Partial<Bot> = {}): Bot {
     id,
     name: `Bot ${id}`,
     role: "",
-    avatar: "blue-rectangle",
+    avatar: lookOf("blue-rectangle"),
     engineId: "workers-ai",
     model: "m",
     createdAt: id * 1000,

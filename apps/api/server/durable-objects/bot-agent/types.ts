@@ -42,6 +42,8 @@ export interface TurnTools {
   cli: "sandbox" | "runner" | null
   /** When this turn last logged anything, for the delegation watch. */
   lastActivity: number
+  /** The type of the last event this turn logged, so the Inbox hears when it starts writing. */
+  lastEventType: string | null
   /** Karta only: the [Setup] note added after the message being answered; empty for other bots. */
   setupNote: string
   /** A Desk action's tool: allowed once this turn without a card (the user saw its draft). */

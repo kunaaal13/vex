@@ -1,4 +1,4 @@
-import type { BotAvatarKind } from "@kriyabot/protocol/bot-avatars"
+import { type BotAvatarKind, lookOf } from "@kriyabot/protocol/bot-avatars"
 import { cn } from "cn"
 import { type ReactNode, useRef, useState } from "react"
 
@@ -73,7 +73,7 @@ export function AuthLayout({
               <span key={seat.kind} className={seat.arc}>
                 <span className={cn("auth-float block", seat.step)}>
                   <BotAvatar
-                    avatar={seat.kind}
+                    avatar={lookOf(seat.kind)}
                     size={60}
                     activity={index === activeSpeaker ? "speaking" : "idle"}
                   />

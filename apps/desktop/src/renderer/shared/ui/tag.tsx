@@ -1,4 +1,4 @@
-import type { BotAvatarKind } from "@kriyabot/protocol/bot-avatars"
+import type { BotLook } from "@kriyabot/protocol/bot-avatars"
 import { cn } from "cn"
 import { createContext, type ReactNode, use } from "react"
 
@@ -14,7 +14,7 @@ import { ServiceLogo } from "./brand-logo"
  * but goes in as plain text for the CLI to run, never as a pill.
  */
 export type Tag =
-  | { kind: "bot"; name: string; avatar: BotAvatarKind; detail?: string | undefined }
+  | { kind: "bot"; name: string; avatar: BotLook; detail?: string | undefined }
   | { kind: "skill"; name: string; detail?: string | undefined }
   | { kind: "server"; name: string; url?: string | undefined; detail?: string | undefined }
   | { kind: "command"; name: string; engine: string; detail?: string | undefined }

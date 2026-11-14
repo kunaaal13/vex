@@ -1,4 +1,5 @@
 export { updateCachedBot } from "./model/bot-cache"
+export { faceState, rosterFace, type TurnSnapshot } from "./model/face-state"
 export {
   applyRosterPatch,
   type BotRoster,

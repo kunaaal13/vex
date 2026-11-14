@@ -1,4 +1,4 @@
-import { type BotStatus, botStatus } from "@kriyabot/chat/inbox"
+import { botStatus } from "@kriyabot/chat/inbox"
 import { type Bot, BotSection, CreateBotInput } from "@kriyabot/protocol/hub-socket"
 import type { InboxItem } from "@kriyabot/protocol/inbox"
 import { Link, useNavigate } from "@tanstack/react-router"
@@ -13,6 +13,7 @@ import {
   jumpIndex,
   jumpOrder,
   type RosterPatch,
+  rosterFace,
   sectionNames,
   StatusDot,
   updateCachedBot,
@@ -214,7 +215,7 @@ export function BotRoster({
           </p>
         ) : null}
         {[...roster.pinned, ...roster.main].map((bot) => (
-          <BotRow key={bot.id} bot={bot} status={botStatus(inbox, bot.id)} actions={rowActions} />
+          <BotRow key={bot.id} bot={bot} inbox={inbox} actions={rowActions} />
         ))}
         {roster.sections.map((section) => (
           <FoldGroup
@@ -225,12 +226,7 @@ export function BotRoster({
             onToggle={() => toggleSection(section.name)}
           >
             {section.bots.map((bot) => (
-              <BotRow
-                key={bot.id}
-                bot={bot}
-                status={botStatus(inbox, bot.id)}
-                actions={rowActions}
-              />
+              <BotRow key={bot.id} bot={bot} inbox={inbox} actions={rowActions} />
             ))}
           </FoldGroup>
         ))}
@@ -242,12 +238,7 @@ export function BotRoster({
             onToggle={() => setHiddenOpen(!hiddenOpen)}
           >
             {roster.hidden.map((bot) => (
-              <BotRow
-                key={bot.id}
-                bot={bot}
-                status={botStatus(inbox, bot.id)}
-                actions={rowActions}
-              />
+              <BotRow key={bot.id} bot={bot} inbox={inbox} actions={rowActions} />
             ))}
           </FoldGroup>
         ) : null}
@@ -299,8 +290,18 @@ function FoldGroup({
 }
 
 /** One bot in the roster, with its status dot, pause, mute and pin glyphs, and its context menu. */
-function BotRow({ bot, status, actions }: { bot: Bot; status: BotStatus; actions: RosterActions }) {
+function BotRow({
+  bot,
+  inbox,
+  actions,
+}: {
+  bot: Bot
+  inbox: readonly InboxItem[]
+  actions: RosterActions
+}) {
   const navigate = useNavigate()
+
+  const status = botStatus(inbox, bot.id)
 
   return (
     <SidebarMenuItem>
@@ -317,7 +318,11 @@ function BotRow({ bot, status, actions }: { bot: Bot; status: BotStatus; actions
           }
         >
           <span className="relative shrink-0">
-            <RailFace avatar={bot.avatar} size={18} />
+            <RailFace
+              avatar={bot.avatar}
+              size={18}
+              activity={rosterFace(inbox, bot.id, bot.paused)}
+            />
             <StatusDot status={status} />
           </span>
           <span className="truncate">{bot.name}</span>

@@ -1,4 +1,4 @@
-import type { BotAvatarKind } from "@kriyabot/protocol/bot-avatars"
+import type { BotLook } from "@kriyabot/protocol/bot-avatars"
 import { cn } from "cn"
 
 import { UsersRound } from "@/shared/ui/icons"
@@ -25,7 +25,7 @@ export function RoomAvatar({
   size = 32,
   className,
 }: {
-  avatars: readonly BotAvatarKind[]
+  avatars: readonly BotLook[]
   size?: number
   className?: string
 }) {
@@ -61,7 +61,7 @@ export function RoomAvatar({
 
         return (
           <span
-            key={`${avatar}-${spot.left}-${spot.top}`}
+            key={`${spot.left}-${spot.top}`}
             className="absolute grid place-items-center rounded-full"
             style={{
               left: spot.left * size,

@@ -46,6 +46,7 @@ import {
   useState,
 } from "react"
 
+import { faceState } from "@/entities/bot"
 import {
   ApprovalCardView,
   PlanCard,
@@ -84,6 +85,7 @@ import { useTags } from "@/shared/api/tags"
 import type { SessionUser } from "@/shared/auth/session"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useDraftStash } from "@/shared/hooks/use-draft-stash"
+import { useJustFinished } from "@/shared/hooks/use-just-finished"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
 import { useLatest } from "@/shared/hooks/use-latest"
 import type { SendMessage } from "@/shared/hooks/use-message-draft"
@@ -91,7 +93,7 @@ import { useShowingChat } from "@/shared/hooks/use-showing-chat"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
 import { saveDraft } from "@/shared/lib/drafts"
 import { recallHistory } from "@/shared/lib/prompt-recall"
-import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"
+import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
 import { Delayed } from "@/shared/ui/delayed"
@@ -135,15 +137,6 @@ import { QuoteSelection } from "./quote-selection"
 import { droppedFrom, RevertFilesDialog, type Rewind } from "./revert-files-dialog"
 import { ChatSwitcher, NewChatButton } from "./thread-list"
 import { UsageLimitStrip } from "./usage-limit-strip"
-
-/** What the bot's face shows, read off the newest message. */
-function activityOf(last: ChatMessage | undefined): BotActivity {
-  if (last?.role === "user") return "thinking"
-
-  if (last?.status === "streaming") return "speaking"
-
-  return "idle"
-}
 
 /** The chat's "…" menu: the bot's settings pages, one click away. */
 function BotMenu({ botId }: { botId: number }) {
@@ -739,15 +732,14 @@ const Timeline = memo(function Timeline({
 function activityLine({
   waiting,
   messages,
-  toolCalls,
+  running,
 }: {
   waiting: boolean
   messages: readonly ChatMessage[]
-  toolCalls: readonly ToolCallView[]
+  /** The current turn's running tool call, if any. */
+  running: ToolCallView | undefined
 }): string {
   if (waiting) return "waiting for you"
-
-  const running = toolCalls.findLast((call) => call.status === "running")
 
   if (running) return `using ${toolLabel(running.name)}…`
 
@@ -1135,16 +1127,34 @@ function Conversation({
 
   const knownTags = useMemo(() => tagMap(tags), [tags])
 
+  // Only the running turn's calls count: a call an interrupted turn left "running" would
+  // otherwise pin the header line and the face to it.
+  const currentTurn = messages.at(-1)?.turnId
+  const runningCall = busy
+    ? toolCalls.findLast((call) => call.turnId === currentTurn && call.status === "running")
+    : undefined
+
   // Working but not writing yet, and not waiting on the user: show the thinking bubble.
   const thinking =
     busy &&
     messages.at(-1)?.status !== "streaming" &&
     !cards.some((card) => card.state === "open") &&
-    !toolCalls.some((call) => call.status === "running")
+    !runningCall
 
   const waiting = busy && cards.some((card) => card.state === "open")
   const asking = cards.some((card) => card.state === "open" && card.action === ASK_USER.name)
-  const activity = activityLine({ waiting, messages, toolCalls })
+  const activity = activityLine({ waiting, messages, running: runningCall })
+  const lastReply = messages.findLast((message) => message.role === "assistant")
+  const justFinished = useJustFinished(busy, lastReply?.status === "done")
+  const face = faceState({
+    busy,
+    waiting,
+    runningTool: runningCall?.name ?? null,
+    streaming: messages.at(-1)?.status === "streaming",
+    failed: !busy && lastReply?.status === "error",
+    justFinished,
+    paused: bot.paused,
+  })
 
   // `?at=` (a pin) scrolls to its message once the chat has loaded, then leaves the URL. A message
   // older than the loaded window just opens its chat.
@@ -1314,11 +1324,7 @@ function Conversation({
                 className="flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-secondary"
                 title={`${bot.name}'s settings`}
               >
-                <BotAvatar
-                  avatar={bot.avatar}
-                  size={24}
-                  activity={waiting ? "idle" : activityOf(messages.at(-1))}
-                />
+                <BotAvatar avatar={bot.avatar} size={24} activity={face} />
                 <h1 className="text-md font-semibold">{bot.name}</h1>
               </Link>
               <span aria-hidden="true" className="text-muted-foreground/40">

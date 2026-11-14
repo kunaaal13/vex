@@ -5,6 +5,9 @@ export const REVIEW_AUTHOR = { actor: "system", source: null, restoredFrom: null
 
 export const INBOX_EVENTS = new Set(["user_msg", "approval", "answer", "done", "error"])
 
+/** Events that change what a running turn shows it is doing (its working item's `activity`). */
+export const ACTIVITY_EVENTS = new Set(["tool_start", "tool_end"])
+
 /** Where the user's browser timezone is kept (sent with each message), for routines Karta adds. */
 export const TIMEZONE_KEY = "user-timezone"
 

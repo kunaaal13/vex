@@ -1,4 +1,4 @@
-import { BotAvatarKind, pickAvatar } from "@kriyabot/protocol/bot-avatars"
+import { parseBotLook } from "@kriyabot/protocol/bot-avatars"
 import { Commitment } from "@kriyabot/protocol/commitments"
 import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
 import type { InboxThreadState } from "@kriyabot/protocol/inbox"
@@ -265,7 +265,7 @@ export function toBot(
     id: row.id,
     name: row.name,
     role: row.role,
-    avatar: BotAvatarKind.safeParse(row.avatar).data ?? pickAvatar([]),
+    avatar: parseBotLook(row.avatar),
     engineId: row.engine_id,
     model: row.model,
     createdAt: row.created_at,

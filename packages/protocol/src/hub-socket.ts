@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { BotAvatarKind } from "./bot-avatars"
+import { BotLook } from "./bot-avatars"
 
 /** Calls a browser makes on its UserHub (`/agents/user-hub/<userId>`). */
 
@@ -13,7 +13,8 @@ export const Bot = z.object({
   id: BotId,
   name: z.string(),
   role: z.string(),
-  avatar: BotAvatarKind,
+  /** The bot's face (`parseBotLook` reads what the hub stores). */
+  avatar: BotLook,
   engineId: z.string(),
   model: z.string(),
   createdAt: z.int(),
@@ -64,7 +65,7 @@ export type StarterPrompts = z.infer<typeof StarterPrompts>
 export const CreateBotInput = z.object({
   name: z.string().trim().min(1).max(40),
   role: z.string().trim().max(2000),
-  avatar: BotAvatarKind.optional(),
+  avatar: BotLook.optional(),
   model: z.string().min(1).optional(),
 })
 
@@ -75,7 +76,7 @@ export const UpdateBotInput = z.object({
   botId: BotId,
   name: z.string().trim().min(1).max(40).optional(),
   role: z.string().trim().max(2000).optional(),
-  avatar: BotAvatarKind.optional(),
+  avatar: BotLook.optional(),
   engineId: z.string().min(1).optional(),
   model: z.string().trim().min(1).max(200).optional(),
   /** null moves a CLI bot back to the cloud sandbox. */

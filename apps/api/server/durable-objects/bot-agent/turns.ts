@@ -594,6 +594,7 @@ export async function runTurn(
       stop: new AbortController(),
       cli: null,
       lastActivity: Date.now(),
+      lastEventType: null,
       setupNote: setupNoteText,
       preApproved: background ? null : takeDeskAllow(host, threadId),
       checkId,

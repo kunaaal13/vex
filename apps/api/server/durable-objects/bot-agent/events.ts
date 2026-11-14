@@ -12,7 +12,7 @@ import type { ServerMessage } from "@kriyabot/protocol/bot-socket"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import type { EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
 
-import { INBOX_EVENTS, REASONING_FLUSH_MS } from "./constants"
+import { ACTIVITY_EVENTS, INBOX_EVENTS, REASONING_FLUSH_MS } from "./constants"
 import type { BotHost } from "./host"
 import { pushInbox } from "./inbox"
 
@@ -29,9 +29,17 @@ export function append(
   const record = appendEvent(host.storage, { threadId, turnId, event, at: Date.now() })
   const running = host.state.running.get(turnId)
 
-  if (running) running.lastActivity = record.at
+  // The Inbox shows what a turn is doing (`turnActivity`): push when it starts or ends a tool,
+  // or starts writing, not on every streamed word.
+  const newPhase =
+    ACTIVITY_EVENTS.has(event.type) || (event.type === "text" && running?.lastEventType !== "text")
 
-  if (INBOX_EVENTS.has(event.type)) pushInbox(host)
+  if (running) {
+    running.lastActivity = record.at
+    running.lastEventType = event.type
+  }
+
+  if (INBOX_EVENTS.has(event.type) || newPhase) pushInbox(host)
 
   publish(host, record)
 

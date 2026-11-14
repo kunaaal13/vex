@@ -2,6 +2,7 @@ import type { ApprovalCard } from "@kriyabot/chat/cards"
 import { nestSubagentCards, nestSubagentSteps } from "@kriyabot/chat/tool-calls"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 
+import { faceState } from "@/entities/bot"
 import { ApprovalCardView, SubagentRun, ThinkingBubble, ToolChip } from "@/entities/timeline"
 import { HtmlViews, MessageAttachments } from "@/features/attachments"
 import { useBotSecretActions } from "@/shared/api/bot-secrets"
@@ -133,11 +134,22 @@ export function LiveTurn({
 
   const writing = messages.at(-1)?.turnId === turnId && messages.at(-1)?.status === "streaming"
   const waiting = cards.some((card) => card.turnId === turnId && card.state === "open")
+  const face = faceState({
+    busy,
+    waiting,
+    runningTool:
+      toolCalls.findLast((call) => call.turnId === turnId && call.status === "running")?.name ??
+      null,
+    streaming: writing,
+    failed: false,
+    justFinished: false,
+    paused: false,
+  })
 
   return (
     <div className="grid gap-2">
       <div className="flex items-center gap-3">
-        <BotAvatar avatar={bot.avatar} size={28} activity="thinking" />
+        <BotAvatar avatar={bot.avatar} size={28} activity={face} />
         <p className="text-xs font-medium text-muted-foreground">
           {name}
           {waiting ? " · waiting for you" : ""}

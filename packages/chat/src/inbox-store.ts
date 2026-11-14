@@ -1,5 +1,5 @@
 import { LogEvent } from "@kriyabot/protocol/event-log"
-import type { InboxItem } from "@kriyabot/protocol/inbox"
+import type { InboxItem, TurnActivity } from "@kriyabot/protocol/inbox"
 import { hasKey, isString } from "@kriyabot/shared/guards"
 
 import { inboxCard } from "./inbox"
@@ -25,6 +25,36 @@ function errorText(payload: string | null): string {
   } catch {
     return "The reply failed"
   }
+}
+
+/**
+ * What turn `turnId` of `threadId` is doing, from its newest text or tool event: writing, using
+ * the tool it started last, or thinking (before any, or between tools).
+ */
+function turnActivity(
+  storage: DurableObjectStorage,
+  threadId: number,
+  turnId: number,
+): TurnActivity {
+  // Walks the (thread_id, seq) index backwards from the newest event, so it stops at the first hit.
+  const [last] = storage.sql
+    .exec<{ type: string; payload: string }>(
+      `SELECT type, payload FROM events
+        WHERE thread_id = ? AND turn_id = ? AND type IN ('text', 'tool_start', 'tool_end')
+        ORDER BY seq DESC LIMIT 1`,
+      threadId,
+      turnId,
+    )
+    .toArray()
+
+  if (last?.type === "text") return { phase: "writing", tool: null }
+
+  if (last?.type !== "tool_start") return { phase: "thinking", tool: null }
+
+  const start = LogEvent.safeParse(JSON.parse(last.payload))
+  const tool = start.success && start.data.type === "tool_start" ? start.data.name : null
+
+  return { phase: "tool", tool }
 }
 
 /** How a card item reads in one line, from its action and detail (a question reads as itself). */
@@ -94,11 +124,16 @@ export function inboxItems(
     )
 
   const working = storage.sql
-    .exec<{ thread_id: number; started_at: number }>(
-      "SELECT thread_id, started_at FROM turns WHERE ended_at IS NULL",
+    .exec<{ id: number; thread_id: number; started_at: number }>(
+      "SELECT id, thread_id, started_at FROM turns WHERE ended_at IS NULL",
     )
     .toArray()
-    .flatMap((row) => item("working", row.thread_id, "Working on a reply", row.started_at))
+    .flatMap((row) =>
+      item("working", row.thread_id, "Working on a reply", row.started_at).map((entry) => ({
+        ...entry,
+        activity: turnActivity(storage, row.thread_id, row.id),
+      })),
+    )
 
   const busy = new Set(working.map((entry) => entry.threadId))
 

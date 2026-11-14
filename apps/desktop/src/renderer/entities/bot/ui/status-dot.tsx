@@ -9,22 +9,25 @@ interface StatusLook {
 
 const STATUS = {
   waiting: { label: "Waiting on you", dot: "bg-warning" },
-  working: { label: "Working", dot: "bg-success animate-pulse" },
+  working: { label: "Working", dot: "bg-success" },
   unread: { label: "New reply", dot: "bg-info" },
 } satisfies Record<NonNullable<BotStatus>, StatusLook>
 
 /**
- * A bot's state on its avatar: waiting on you, working, or a new reply. `className` sets the ring
- * colour to match the surface it sits on.
+ * A bot's state on its avatar. Only a new reply shows as a small dot: the face itself shows
+ * waiting and working (`rosterFace`), so those are named for screen readers only. `className`
+ * sets the ring colour to match the surface it sits on.
  */
 export function StatusDot({ status, className }: { status: BotStatus; className?: string }) {
   if (status === null) return null
+
+  if (status !== "unread") return <span className="sr-only">{STATUS[status].label}</span>
 
   return (
     <span
       title={STATUS[status].label}
       className={cn(
-        "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
+        "absolute -right-px -bottom-px size-1.5 rounded-full ring-[1.5px] ring-sidebar",
         STATUS[status].dot,
         className,
       )}

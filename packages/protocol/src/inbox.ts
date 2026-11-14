@@ -35,6 +35,15 @@ export const InboxCard = z.object({
 export type InboxCard = z.infer<typeof InboxCard>
 
 /** One item one bot reports for one of its chats; a `card` item carries its card. */
+/** What a running turn is doing, on its working item: thinking, writing its reply, or using a tool. */
+export const TurnActivity = z.object({
+  phase: z.enum(["thinking", "writing", "tool"]),
+  /** The tool in use, by name; null outside the `tool` phase. */
+  tool: z.string().nullable(),
+})
+
+export type TurnActivity = z.infer<typeof TurnActivity>
+
 export const InboxItem = z.object({
   kind: InboxKind,
   botId: BotId,
@@ -43,6 +52,8 @@ export const InboxItem = z.object({
   text: z.string(),
   at: z.int(),
   card: InboxCard.optional(),
+  /** A working item only: what its turn is doing now, so the bot's face can show it. */
+  activity: TurnActivity.optional(),
 })
 
 export type InboxItem = z.infer<typeof InboxItem>
