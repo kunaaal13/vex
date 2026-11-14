@@ -50,7 +50,7 @@ function TooltipContent({
           className={cn(
             floatingSurfaceClassName,
             floatingMotionClassName,
-            "w-fit max-w-xs rounded-lg px-2 py-1 text-xs text-balance data-instant:duration-0",
+            "w-fit max-w-xs rounded-lg px-2 py-1 text-xs text-pretty data-instant:duration-0",
             className,
           )}
           {...props}
