@@ -8,12 +8,12 @@ const HEADERS: DeliveryHeaders = {
   contentType: "application/json",
   deliveryId: null,
   hubSignature: null,
-  kriyaSignature: null,
-  kriyaTimestamp: null,
+  vexSignature: null,
+  vexTimestamp: null,
   linearSignature: null,
   stripeSignature: null,
   githubEvent: null,
-  kriyaEvent: null,
+  vexEvent: null,
 }
 
 describe("pointerValue", () => {
@@ -48,7 +48,7 @@ describe("deliveryEvent", () => {
       type: "invoice.paid",
       action: null,
     })
-    expect(deliveryEvent("custom", { ...HEADERS, kriyaEvent: "deploy" }, { type: "x" })).toEqual({
+    expect(deliveryEvent("custom", { ...HEADERS, vexEvent: "deploy" }, { type: "x" })).toEqual({
       type: "deploy",
       action: null,
     })

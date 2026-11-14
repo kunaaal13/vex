@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { type ItemEvent, itemEvent, KRIYA_MARKER } from "./item-events"
+import { type ItemEvent, itemEvent, LEGACY_MARKER, VEX_MARKER } from "./item-events"
 
 const repository = { full_name: "Acme/Widgets" }
 const pr = {
@@ -99,7 +99,8 @@ describe("GitHub comments and reviews", () => {
 
     expect(run("MEMBER", "Please rename this")?.wake?.detail).toBe("Please rename this")
     expect(run("CONTRIBUTOR", "drive-by")?.wake).toBeNull()
-    expect(run("OWNER", `Done ${KRIYA_MARKER}`)?.quiet).toBe("Written from a Kriyabot chat")
+    expect(run("OWNER", `Done ${VEX_MARKER}`)?.quiet).toBe("Written from a Vex chat")
+    expect(run("OWNER", `Done ${LEGACY_MARKER}`)?.quiet).toBe("Written from a Vex chat")
     expect(run("MEMBER", "beep", "Bot")?.wake).toBeNull()
   })
 
@@ -157,6 +158,7 @@ describe("Linear", () => {
     expect(moved?.update.state).toBe("done")
     expect(moved?.wake?.headline).toBe("Moved to Done")
     expect(linearComment("Can you look?")?.wake?.headline).toBe("Ada commented")
-    expect(linearComment(`ok ${KRIYA_MARKER}`)?.wake).toBeNull()
+    expect(linearComment(`ok ${VEX_MARKER}`)?.wake).toBeNull()
+    expect(linearComment(`ok ${LEGACY_MARKER}`)?.wake).toBeNull()
   })
 })

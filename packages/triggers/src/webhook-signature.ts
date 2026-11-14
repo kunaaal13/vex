@@ -82,7 +82,7 @@ async function checkHmac(
   headers: DeliveryHeaders,
   now: number,
 ): Promise<SignatureCheck> {
-  const header = headers.hubSignature ?? headers.kriyaSignature
+  const header = headers.hubSignature ?? headers.vexSignature
 
   if (!header) return "missing"
 
@@ -90,13 +90,13 @@ async function checkHmac(
 
   if (!hex) return "invalid"
 
-  if (!headers.kriyaTimestamp) return (await anyMatches(secret, body, [hex])) ? "valid" : "invalid"
+  if (!headers.vexTimestamp) return (await anyMatches(secret, body, [hex])) ? "valid" : "invalid"
 
-  const at = seconds(headers.kriyaTimestamp)
+  const at = seconds(headers.vexTimestamp)
 
   if (at === null) return "invalid"
 
-  const signed = prefixed(`${headers.kriyaTimestamp}.${headers.deliveryId ?? ""}.`, body)
+  const signed = prefixed(`${headers.vexTimestamp}.${headers.deliveryId ?? ""}.`, body)
 
   if (!(await anyMatches(secret, signed, [hex]))) return "invalid"
 

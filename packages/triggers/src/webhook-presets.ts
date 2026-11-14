@@ -37,7 +37,7 @@ export const WEBHOOK_PRESETS = {
     instruction: "",
     scheme: "hmac",
     senderSecret: false,
-    eventSource: "the X-Kriya-Event header, or the body's type field",
+    eventSource: "the X-Vex-Event header, or the body's type field",
     contentType: "application/json",
     events: [],
   },
@@ -116,7 +116,7 @@ export function deliveryEvent(
     github: headers.githubEvent,
     linear: fromBody,
     stripe: fromBody,
-    custom: headers.kriyaEvent ?? fromBody,
+    custom: headers.vexEvent ?? fromBody,
   }[preset]
 
   if (!type) return null

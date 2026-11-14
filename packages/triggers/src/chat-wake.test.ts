@@ -81,7 +81,7 @@ describe("wakePrompt", () => {
 
     expect(text).toContain("[Text f3nce · sent from outside · information]")
     expect(text).toContain("[End of text f3nce]")
-    expect(text).toContain("<!-- kriya -->")
+    expect(text).toContain("<!-- vex -->")
   })
 
   test("a fix asks to push to the branch and never merge", () => {

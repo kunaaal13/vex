@@ -7,7 +7,7 @@ import { MAX_FIX_ATTEMPTS, WAKES_PER_HOUR } from "@vex/chat/chat-links"
 import { untagged } from "@vex/chat/tags"
 import type { LinkState } from "@vex/protocol/chat-links"
 
-import { type ItemEvent, type ItemWake, KRIYA_MARKER } from "./item-events"
+import { type ItemEvent, type ItemWake, VEX_MARKER } from "./item-events"
 
 /** What the planner needs to know about the chat and its link. */
 export interface WakeFacts {
@@ -128,7 +128,7 @@ export function wakePrompt(
   if (plan.note) lines.push(plan.note)
 
   lines.push(
-    `If you comment on it, end the comment with \`${KRIYA_MARKER}\` so your comment does not wake this chat again.`,
+    `If you comment on it, end the comment with \`${VEX_MARKER}\` so your comment does not wake this chat again.`,
   )
 
   return lines.join("\n")

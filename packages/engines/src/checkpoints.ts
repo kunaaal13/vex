@@ -66,15 +66,52 @@ const git = (place: CheckpointPlace, args: readonly string[]) => [
 
 const refName = (chat: string) => chat.replaceAll(/[^\w-]/g, "_")
 
+/**
+ * The name a ref had before the rename (`refs/kriya/…`), or null when it already has the new one.
+ * A shadow repository made by an older build holds its chat bases and turn captures under this
+ * prefix; without the mapping every chat would lose the base of its diff and its revert history.
+ */
+export function legacyRefOf(ref: CheckpointRef): CheckpointRef | null {
+  return ref.startsWith("refs/vex/") ? `refs/kriya/${ref.slice("refs/vex/".length)}` : null
+}
+
+/**
+ * Points `ref` at the commit its pre-rename name holds, when the new name is still missing and the
+ * old one exists. A no-op once the new ref is there, so it costs one `rev-parse` per turn.
+ */
+async function adoptLegacyRef(
+  exec: Exec,
+  place: CheckpointPlace,
+  ref: CheckpointRef,
+): Promise<void> {
+  const legacy = legacyRefOf(ref)
+
+  if (legacy === null) return
+
+  const missing = await exec(git(place, ["rev-parse", "--verify", "--quiet", ref])).then(
+    () => false,
+    () => true,
+  )
+
+  if (!missing) return
+
+  const previous = await exec(git(place, ["rev-parse", "--verify", "--quiet", legacy])).then(
+    (id) => id.trim(),
+    () => null,
+  )
+
+  if (previous !== null) await exec(git(place, ["update-ref", ref, previous]))
+}
+
 /** A ref per chat for its first capture, the base of the chat's whole diff. */
-const chatRef = (chat: string) => `refs/kriya/chats/${refName(chat)}`
+const chatRef = (chat: string) => `refs/vex/chats/${refName(chat)}`
 
 /** A ref per turn for its before-capture, kept while the turn's changes can be reverted. */
 export const turnRef = (chat: string, turn: number): CheckpointRef =>
-  `refs/kriya/turns/${refName(chat)}/${turn}`
+  `refs/vex/turns/${refName(chat)}/${turn}`
 
 /** The folder as it was just before the last restore, so the restore can be undone. */
-export const UNDO_REF: CheckpointRef = "refs/kriya/undo"
+export const UNDO_REF: CheckpointRef = "refs/vex/undo"
 
 /** Captures the folder as a commit and returns its id. */
 async function capture(exec: Exec, place: CheckpointPlace): Promise<string> {
@@ -126,6 +163,9 @@ export async function beginCheckpoint(
     const before = await capture(exec, place)
     const ref = chatRef(chat)
 
+    // A chat first captured by an older build keeps the base it already had.
+    await adoptLegacyRef(exec, place, ref)
+
     const base = await exec(git(place, ["rev-parse", "--verify", "--quiet", ref])).then(
       (id) => id.trim(),
       async () => {
@@ -139,6 +179,7 @@ export async function beginCheckpoint(
 
     if (!isUndefined(turn)) {
       checkpoint.ref = turnRef(chat, turn)
+      await adoptLegacyRef(exec, place, checkpoint.ref)
       await exec(git(place, ["update-ref", checkpoint.ref, before]))
     }
 
@@ -298,17 +339,28 @@ export async function restoreCheckpoint(
   place: CheckpointPlace,
   ref: CheckpointRef,
 ): Promise<RestoreResult> {
+  // A turn captured before the rename names its capture under the old prefix.
+  const legacy = legacyRefOf(ref)
+
   const target = await exec(
     git(place, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]),
   ).then(
     (id) => id.trim(),
-    () => {
-      throw new Error("That checkpoint is no longer kept")
+    async () => {
+      if (legacy === null) throw new Error("That checkpoint is no longer kept")
+
+      return exec(git(place, ["rev-parse", "--verify", "--quiet", `${legacy}^{commit}`])).then(
+        (id) => id.trim(),
+        () => {
+          throw new Error("That checkpoint is no longer kept")
+        },
+      )
     },
   )
 
   const current = await capture(exec, place)
 
+  await adoptLegacyRef(exec, place, UNDO_REF)
   await exec(git(place, ["update-ref", UNDO_REF, current]))
 
   const statuses = await exec(

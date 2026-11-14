@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { REPLAY_WINDOW_MS, stripeParts, verifyDelivery } from "./webhook-signature"
+import { deliveryHeaders } from "./webhooks"
 import type { DeliveryHeaders } from "./webhooks"
 
 const SECRET = "whsec_test-secret"
@@ -10,12 +11,12 @@ const NO_HEADERS: DeliveryHeaders = {
   contentType: "application/json",
   deliveryId: null,
   hubSignature: null,
-  kriyaSignature: null,
-  kriyaTimestamp: null,
+  vexSignature: null,
+  vexTimestamp: null,
   linearSignature: null,
   stripeSignature: null,
   githubEvent: null,
-  kriyaEvent: null,
+  vexEvent: null,
 }
 
 async function hmacHex(secret: string, text: string): Promise<string> {
@@ -63,18 +64,18 @@ describe("hmac scheme", () => {
     expect(await check("hmac", { hubSignature })).toBe("valid")
     expect(await check("hmac", {})).toBe("missing")
     expect(await check("hmac", { hubSignature: "sha256=00" })).toBe("invalid")
-    expect(await check("hmac", { kriyaSignature: `sha256=${"0".repeat(64)}` })).toBe("invalid")
+    expect(await check("hmac", { vexSignature: `sha256=${"0".repeat(64)}` })).toBe("invalid")
   })
 
   test("with a timestamp, the signature covers timestamp.deliveryId.body and must be fresh", async () => {
     const at = String(NOW / 1000)
-    const kriyaSignature = `sha256=${await hmacHex(SECRET, `${at}.d-1.${body}`)}`
-    const headers = { kriyaSignature, kriyaTimestamp: at, deliveryId: "d-1" }
+    const vexSignature = `sha256=${await hmacHex(SECRET, `${at}.d-1.${body}`)}`
+    const headers = { vexSignature, vexTimestamp: at, deliveryId: "d-1" }
 
     expect(await check("hmac", headers)).toBe("valid")
     expect(await check("hmac", headers, NOW + REPLAY_WINDOW_MS + 1000)).toBe("stale")
     expect(await check("hmac", { ...headers, deliveryId: "d-2" })).toBe("invalid")
-    expect(await check("hmac", { ...headers, kriyaTimestamp: "soon" })).toBe("invalid")
+    expect(await check("hmac", { ...headers, vexTimestamp: "soon" })).toBe("invalid")
   })
 })
 
@@ -121,4 +122,27 @@ describe("stripe scheme", () => {
       v1: ["b".repeat(64)],
     })
   })
+})
+
+test("a sender still configured with the pre-rename headers keeps working", () => {
+  const headers = deliveryHeaders(
+    new Headers({
+      "X-Kriya-Signature": "sha256=abc",
+      "X-Kriya-Timestamp": "1700000000",
+      "X-Kriya-Event": "deploy",
+      "X-Delivery-Id": "d-1",
+    }),
+  )
+
+  expect(headers.vexSignature).toBe("sha256=abc")
+  expect(headers.vexTimestamp).toBe("1700000000")
+  expect(headers.vexEvent).toBe("deploy")
+})
+
+test("the new header wins when a sender sends both", () => {
+  const headers = deliveryHeaders(
+    new Headers({ "X-Vex-Signature": "sha256=new", "X-Kriya-Signature": "sha256=old" }),
+  )
+
+  expect(headers.vexSignature).toBe("sha256=new")
 })
