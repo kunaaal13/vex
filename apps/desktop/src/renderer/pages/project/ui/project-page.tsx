@@ -3,18 +3,20 @@ import type { ProjectChat } from "@kriyabot/protocol/projects"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
+import { useState } from "react"
 
-import { BranchChip, botFitsProject, botTakesProjects } from "@/entities/project"
+import { BranchChip, botTakesProjects, useProjectChats } from "@/entities/project"
 import { ProjectMenu } from "@/features/manage-project"
+import { NewProjectChatDialog } from "@/features/start-project-chat"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Badge } from "@/shared/ui/badge"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
+import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
-import { Folder } from "@/shared/ui/icons"
+import { Folder, MessageSquarePlus } from "@/shared/ui/icons"
 import { PageHeader } from "@/shared/ui/page-header"
 import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 
-import { NewProjectChat } from "./new-project-chat"
 import { ProjectSettings } from "./project-settings"
 
 /** "Writing" or "Needs you" beside a chat that is not idle. */
@@ -67,15 +69,14 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
   const projects = useQuery(hubQueries.projects(userId))
   const runners = useQuery(hubQueries.runners(userId))
   const bots = useQuery(hubQueries.bots(userId))
-  const chats = useQuery(hubQueries.projectChats(userId, projectId))
+  const { query: chatsQuery, chats } = useProjectChats(userId, projectId)
+
+  const [starting, setStarting] = useState(false)
 
   const project = projects.data?.find((item) => item.id === projectId)
   const runner = runners.data?.find((item) => item.id === project?.runnerId)
   const botsById = new Map((bots.data ?? []).map((bot) => [bot.id, bot]))
 
-  const eligible = (bots.data ?? []).filter(
-    (bot) => bot.kind === "bot" && project !== undefined && botFitsProject(bot, project),
-  )
   const runnerBots = (bots.data ?? []).filter(
     (bot) => bot.kind === "bot" && botTakesProjects(bot) && bot.runnerId === project?.runnerId,
   )
@@ -118,7 +119,10 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
           }
           action={
             <>
-              <NewProjectChat project={project} bots={eligible} />
+              <Button disabled={project.archived} onClick={() => setStarting(true)}>
+                <MessageSquarePlus aria-hidden="true" /> New chat
+              </Button>
+              <NewProjectChatDialog project={project} open={starting} onOpenChange={setStarting} />
               <ProjectMenu project={project} onDeleted={() => void navigate({ to: "/" })} />
             </>
           }
@@ -127,20 +131,20 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
           <h2 id="project-chats" className="text-sm font-medium">
             Chats
           </h2>
-          {chats.isPending ? (
+          {chatsQuery.isPending ? (
             <Delayed>
               <p className="text-sm text-muted-foreground">Loading…</p>
             </Delayed>
           ) : null}
-          {chats.data?.length === 0 ? (
+          {chats?.length === 0 ? (
             <SettingsEmptyState>
               No chats in this project yet. Start one with a Codex or Claude Code bot on{" "}
               {runner?.name ?? "its computer"}.
             </SettingsEmptyState>
           ) : null}
-          {chats.data && chats.data.length > 0 ? (
+          {chats && chats.length > 0 ? (
             <ul className="divide-y overflow-hidden rounded-xl border">
-              {chats.data.map((chat) => (
+              {chats.map((chat) => (
                 <ChatRow
                   key={`${chat.botId}:${chat.threadId}`}
                   chat={chat}
@@ -149,9 +153,9 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
               ))}
             </ul>
           ) : null}
-          {chats.error ? (
+          {chatsQuery.error ? (
             <p className="text-sm text-destructive" role="alert">
-              {errorMessage(chats.error, "Could not load this project's chats. Try again.")}
+              {errorMessage(chatsQuery.error, "Could not load this project's chats. Try again.")}
             </p>
           ) : null}
         </section>
