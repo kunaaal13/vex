@@ -13,8 +13,8 @@
     "test": "bun test src"
   },
   "dependencies": {
-    "@agentclientprotocol/claude-agent-acp": "0.101.0",
-    "@agentclientprotocol/codex-acp": "2.5.0",
+    "@agentclientprotocol/claude-agent-acp": "0.107.0",
+    "@agentclientprotocol/codex-acp": "2.6.0",
     "@base-ui/react": "1.7.0",
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",
     "@fontsource-variable/geist": "^5.3.0",

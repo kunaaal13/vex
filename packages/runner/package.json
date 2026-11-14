@@ -19,8 +19,8 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@agentclientprotocol/claude-agent-acp": "0.101.0",
-    "@agentclientprotocol/codex-acp": "2.5.0",
+    "@agentclientprotocol/claude-agent-acp": "0.107.0",
+    "@agentclientprotocol/codex-acp": "2.6.0",
     "@kriyabot/engines": "workspace:*",
     "@kriyabot/protocol": "workspace:*",
     "@kriyabot/shared": "workspace:*",

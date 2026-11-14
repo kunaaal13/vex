@@ -7,8 +7,8 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 # Pinned so an image rebuild never changes an engine silently.
-RUN npm install -g @openai/codex@0.167.0 @agentclientprotocol/codex-acp@2.5.0 \
-    @anthropic-ai/claude-code@2.1.319 @agentclientprotocol/claude-agent-acp@0.101.0 \
+RUN npm install -g @openai/codex@0.169.0 @agentclientprotocol/codex-acp@2.6.0 \
+    @anthropic-ai/claude-code@2.1.325 @agentclientprotocol/claude-agent-acp@0.107.0 \
   && npm cache clean --force
 
 
