@@ -10,7 +10,7 @@ import {
   chatRunnerOf,
   setChatBranch,
 } from "@kriyabot/projects/chat-project-store"
-import { withChatRunner } from "@kriyabot/projects/chat-runner"
+import { chatRunnerFor, withChatRunner } from "@kriyabot/projects/chat-runner"
 import {
   type ProjectBot,
   projectPlaceRefusal,
@@ -82,7 +82,20 @@ export async function startProjectChat(
   input: z.input<typeof BotProjectChatInput>,
 ): Promise<number> {
   const { projectId, environment } = BotProjectChatInput.parse(input)
+  const owner = parseBotAgentName(host.name)
+
+  if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
+
+  const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+  const [stored, project] = await Promise.all([hub.getBot(owner.botId), hub.projectFor(projectId)])
+
+  if (!stored || !project) throw socketError("not_found", "That project or bot no longer exists")
+
   const thread = newChat(host)
+
+  // A bot that runs in the cloud or on another computer works in the project from its computer:
+  // the new chat runs there, so any Codex or Claude Code bot on the team can start one.
+  bindChatRunner(host.storage, thread.id, chatRunnerFor(project.runnerId, runnerOf(stored)), false)
 
   try {
     await setChatProject(host, { threadId: thread.id, projectId, environment })

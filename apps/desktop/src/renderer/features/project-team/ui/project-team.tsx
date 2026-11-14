@@ -3,12 +3,13 @@ import type { Project, ProjectTeamInput } from "@kriyabot/protocol/projects"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
-import { botsToAdd, teamBots } from "@/entities/project"
+import { type TeamChoice, teamBots, teamChoice } from "@/entities/project"
 import { useHubActions } from "@/shared/api/hub"
 import { hubKeys } from "@/shared/api/hub-keys"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAlert } from "@/shared/ui/alert"
+import { Badge } from "@/shared/ui/badge"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import {
@@ -81,10 +82,86 @@ function Member({
   )
 }
 
+/** Why a bot in the Add bot list cannot be picked, in a word or two. */
+const NOT_ADDABLE = {
+  add: null,
+  member: null,
+  api: "API model",
+} satisfies Record<TeamChoice, string | null>
+
+/** The Add bot list's groups, in order: who can join, the team, then who cannot. */
+interface TeamGroup {
+  heading: string
+  choices: readonly TeamChoice[]
+}
+
+const GROUPS: readonly TeamGroup[] = [
+  { heading: "Can join", choices: ["add"] },
+  { heading: "On the team", choices: ["member"] },
+  { heading: "Can't work in folders", choices: ["api"] },
+]
+
+/** A bot's role as one short line. */
+const roleLine = (bot: Bot) =>
+  bot.role
+    .split("\n")
+    .find((line) => line.trim())
+    ?.trim() ?? ""
+
+/**
+ * One bot in the Add bot list: its face and name in full colour over its role. One that can join
+ * shows a plus that fills in when highlighted; the rest a short reason, without fading.
+ */
+function AddBotRow({
+  bot,
+  choice,
+  busy,
+  onAdd,
+}: {
+  bot: Bot
+  choice: TeamChoice
+  busy: boolean
+  onAdd: () => void
+}) {
+  const reason = NOT_ADDABLE[choice]
+
+  return (
+    <CommandItem
+      value={`${bot.name} ${bot.id}`}
+      check={false}
+      disabled={choice !== "add" || busy}
+      onSelect={onAdd}
+      className="items-center gap-3 py-2 data-[disabled=true]:opacity-100"
+    >
+      <BotAvatar avatar={bot.avatar} size={32} className="shrink-0" />
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="truncate text-sm font-medium text-foreground">{bot.name}</span>
+        <span className="truncate text-xs text-muted-foreground">
+          {roleLine(bot) || "No role yet"}
+        </span>
+      </span>
+      {choice === "add" ? (
+        <span
+          aria-hidden="true"
+          className="grid size-7 shrink-0 place-items-center rounded-full border border-border text-muted-foreground transition-colors group-data-[selected=true]/command-item:border-transparent group-data-[selected=true]/command-item:bg-primary group-data-[selected=true]/command-item:text-primary-foreground"
+        >
+          <Plus className="size-3.5 opacity-100!" />
+        </span>
+      ) : null}
+      {reason ? (
+        <Badge variant="secondary" className="shrink-0 text-muted-foreground">
+          {reason}
+        </Badge>
+      ) : null}
+    </CommandItem>
+  )
+}
+
 /**
  * A project's team row: the faces of the bots that work there, each with a menu to start a chat or
- * take it off the team (after a confirm), then Add bot, which lists the Codex and Claude Code bots
- * on the project's computer that are not on it yet.
+ * take it off the team (after a confirm), then Add bot, which lists every bot with its role: the
+ * Codex and Claude Code bots can join (their chats here run on the project's computer); bots on
+ * an API model say why not.
  */
 export function ProjectTeam({
   project,
@@ -101,7 +178,9 @@ export function ProjectTeam({
   const [adding, setAdding] = useState(false)
 
   const team = teamBots(project, bots.data ?? [])
-  const addable = botsToAdd(project, bots.data ?? [])
+  const choices = (bots.data ?? []).flatMap((bot) =>
+    bot.kind === "bot" ? [{ bot, choice: teamChoice(project, bot) }] : [],
+  )
 
   const change = useActionMutation({
     mutationFn: (input: ProjectTeamInput) => actions.setProjectTeam(input),
@@ -164,32 +243,37 @@ export function ProjectTeam({
           <Plus aria-hidden="true" className="size-3.5" />
           Add bot
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-72 p-0">
+        <PopoverContent align="start" className="w-[28rem] max-w-[calc(100vw-2rem)] p-0">
           <Command>
             <CommandInput placeholder="Search bots" />
-            <CommandList>
+            <CommandList className="max-h-96">
               <CommandEmpty>
-                {addable.length === 0
-                  ? "Every Codex and Claude Code bot on this computer is on the team. Set a bot's Runs on to this computer to add more."
-                  : "No bots match"}
+                {choices.length === 0 ? "No bots yet. Make one first." : "No bots match"}
               </CommandEmpty>
-              {addable.length > 0 ? (
-                <CommandGroup heading="On this computer">
-                  {addable.map((bot) => (
-                    <CommandItem
-                      key={bot.id}
-                      value={`${bot.name} ${bot.id}`}
-                      check={false}
-                      disabled={change.isPending}
-                      onSelect={() => add(bot)}
-                    >
-                      <BotAvatar avatar={bot.avatar} size={20} />
-                      <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              ) : null}
+              {GROUPS.map((group) => {
+                const rows = choices.filter((row) => group.choices.includes(row.choice))
+
+                if (rows.length === 0) return null
+
+                return (
+                  <CommandGroup key={group.heading} heading={group.heading}>
+                    {rows.map(({ bot, choice }) => (
+                      <AddBotRow
+                        key={bot.id}
+                        bot={bot}
+                        choice={choice}
+                        busy={change.isPending}
+                        onAdd={() => add(bot)}
+                      />
+                    ))}
+                  </CommandGroup>
+                )
+              })}
             </CommandList>
+            <p className="border-t px-3 py-2 text-2xs text-muted-foreground">
+              Any Codex or Claude Code bot can join. Its chats here run on this project&apos;s
+              computer.
+            </p>
           </Command>
         </PopoverContent>
       </Popover>

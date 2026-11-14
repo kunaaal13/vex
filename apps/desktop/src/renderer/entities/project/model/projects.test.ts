@@ -6,12 +6,12 @@ import type { Project } from "@kriyabot/protocol/projects"
 
 import {
   botFitsProject,
-  botsToAdd,
   botTakesProjects,
   chatBranch,
   projectsForBot,
   runnerTakesProjects,
   teamBots,
+  teamChoice,
 } from "./projects"
 
 const project = (id: number, runnerId: string, archived = false): Project => ({
@@ -47,16 +47,17 @@ test("a bot's chat can pick any live project on its runner, team or not", () => 
 })
 
 test("a new chat from the project's page picks from its team", () => {
-  const bot = { id: 9, engineId: "codex", runnerId: "r1" }
+  const bot = { id: 9, engineId: "codex" }
 
   expect(botFitsProject(bot, project(1, "r1"))).toBe(false)
   expect(botFitsProject(bot, { ...project(1, "r1"), botIds: [9] })).toBe(true)
-  expect(botFitsProject({ ...bot, runnerId: "r2" }, { ...project(1, "r1"), botIds: [9] })).toBe(
-    false,
-  )
+  expect(
+    botFitsProject({ ...bot, engineId: "anthropic" }, { ...project(1, "r1"), botIds: [9] }),
+  ).toBe(false)
+  expect(botFitsProject(bot, { ...project(1, "r1", true), botIds: [9] })).toBe(false)
 })
 
-test("the team lists its bots in order; Add bot offers the rest on the runner", () => {
+test("the team lists its bots in order; any Codex or Claude Code bot can join", () => {
   const make = (id: number, engineId: string, runnerId: string | null): Bot => ({
     id,
     name: `b${id}`,
@@ -89,7 +90,8 @@ test("the team lists its bots in order; Add bot offers the rest on the runner", 
   const p = { ...project(1, "r1"), botIds: [2, 7] }
 
   expect(teamBots(p, bots).map((bot) => bot.id)).toEqual([2])
-  expect(botsToAdd(p, bots).map((bot) => bot.id)).toEqual([1])
+  expect(bots.map((bot) => teamChoice(p, bot))).toEqual(["add", "member", "api", "add"])
+  expect(teamChoice(p, { ...make(5, "codex", "r1"), runnerId: null })).toBe("add")
 })
 
 test("runners say whether they take projects", () => {

@@ -21,12 +21,12 @@ function botReachesProject(bot: Pick<Bot, "engineId" | "runnerId">, project: Pro
   return project.runnerId === bot.runnerId
 }
 
-/** Whether a bot may start a chat from a project's page: on its runner and on its team. */
-export function botFitsProject(
-  bot: Pick<Bot, "id" | "engineId" | "runnerId">,
-  project: Project,
-): boolean {
-  return botReachesProject(bot, project) && onTeam(project, bot.id)
+/**
+ * Whether a bot may start a chat from a project's page: a Codex or Claude Code bot on its team,
+ * project live. The chat runs on the project's computer wherever the bot itself runs.
+ */
+export function botFitsProject(bot: Pick<Bot, "id" | "engineId">, project: Project): boolean {
+  return engineById(bot.engineId)?.kind === "cli" && !project.archived && onTeam(project, bot.id)
 }
 
 /**
@@ -45,15 +45,19 @@ export function teamBots(project: Pick<Project, "botIds">, bots: readonly Bot[])
   return project.botIds.flatMap((id) => bots.find((bot) => bot.id === id) ?? [])
 }
 
-/** The bots "Add bot" offers: Codex and Claude Code bots on the project's runner, not on its team. */
-export function botsToAdd(project: Project, bots: readonly Bot[]): Bot[] {
-  return bots.filter(
-    (bot) =>
-      bot.kind === "bot" &&
-      botTakesProjects(bot) &&
-      bot.runnerId === project.runnerId &&
-      !onTeam(project, bot.id),
-  )
+/** Where a bot stands for a project's Add bot list. */
+export type TeamChoice = "add" | "member" | "api"
+
+/**
+ * Whether a bot can join a project's team, is on it, or cannot: any Codex or Claude Code bot can
+ * (its chats there run on the project's computer); a bot on an API model never works in folders.
+ */
+export function teamChoice(project: Project, bot: Bot): TeamChoice {
+  if (onTeam(project, bot.id)) return "member"
+
+  if (engineById(bot.engineId)?.kind !== "cli") return "api"
+
+  return "add"
 }
 
 /** The branch a project chat works on: its worktree's, else the project's checked-out branch. */
