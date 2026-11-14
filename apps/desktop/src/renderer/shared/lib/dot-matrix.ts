@@ -76,7 +76,11 @@ export interface DotDrawing {
 /** Two decimals: the arc endpoints land on hundredths, and the markup stays short. */
 const round = (n: number) => Math.round(n * 100) / 100
 
-/** The lit dots of `text`, one empty column between glyphs. Throws on a character with no glyph. */
+/**
+ * The lit dots of `text`, one empty column between glyphs. A character with no glyph is skipped
+ * rather than thrown on: this runs during render, where a throw takes down the route, and a
+ * missing glyph in a label is not worth that.
+ */
 export function dotMatrixGeometry(text: string, kind: DotKind = "figure"): DotDrawing {
   const dots: Dot[] = []
   let left = 0
@@ -84,7 +88,7 @@ export function dotMatrixGeometry(text: string, kind: DotKind = "figure"): DotDr
   for (const char of kind === "label" ? text.toUpperCase() : text) {
     const glyph = GLYPHS[char]
 
-    if (!glyph) throw new Error(`dotMatrix: no glyph for ${JSON.stringify(char)}`)
+    if (!glyph) continue
 
     let width = 0
 
