@@ -11,6 +11,7 @@ import {
 } from "@kriyabot/chat/tool-calls"
 import { formatDuration, type TurnTime } from "@kriyabot/chat/turn-times"
 import type { AnswerInput, ToolCallDetail } from "@kriyabot/protocol/bot-socket"
+import type { SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { ASK_USER } from "@kriyabot/tools/ask-user"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
@@ -27,6 +28,7 @@ import { Button } from "@/shared/ui/button"
 import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
 import { CopyButton } from "@/shared/ui/copy-button"
 import {
+  BookOpen,
   ChevronRight,
   Circle,
   CircleCheck,
@@ -507,18 +509,49 @@ export function PlanCard({ plan }: { plan: PlanView }) {
 const FOOTER_ACTION = "text-muted-foreground/80 hover:text-foreground"
 
 /**
+ * "Save as skill" in a turn's footer, after the bot suggested keeping the run (`skill_suggest`);
+ * its reason is the tooltip. Pressing it asks the bot to write the skill up with `skill_save`.
+ */
+function SaveSkillButton({
+  skill,
+  onSave,
+}: {
+  skill: SkillSuggestion
+  onSave: (skill: SkillSuggestion) => void
+}) {
+  return (
+    <IconTooltip label={skill.reason}>
+      <Button
+        variant="ghost"
+        size="xs"
+        className={cn(FOOTER_ACTION, "h-6 px-1.5 text-2xs")}
+        onClick={() => onSave(skill)}
+      >
+        <BookOpen aria-hidden="true" className="size-3" />
+        Save as skill
+      </Button>
+    </IconTooltip>
+  )
+}
+
+/**
  * One quiet line under a turn: "Worked for 1m 4s", then (once it finished) copy the reply and
- * branch from here. A running turn ticks in place without re-rendering the chat.
+ * branch from here, and "Save as skill" when the bot suggested one (`skill`). A running turn
+ * ticks in place without re-rendering the chat.
  */
 export function TurnFooter({
   time,
   copyText,
   onBranch,
+  skill,
+  onSaveSkill,
 }: {
   time: TurnTime
   /** The turn's reply, for the copy button. */
   copyText?: string | undefined
   onBranch?: ((turnId: number) => void) | undefined
+  skill?: SkillSuggestion | null | undefined
+  onSaveSkill?: ((skill: SkillSuggestion) => void) | undefined
 }) {
   const finished = time.endedAt !== null
 
@@ -549,6 +582,41 @@ export function TurnFooter({
           </Button>
         </IconTooltip>
       ) : null}
+      {finished && skill && onSaveSkill ? (
+        <SaveSkillButton skill={skill} onSave={onSaveSkill} />
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * Replies the bot suggested (`suggest_replies`), under its newest cleanly finished reply. Tapping
+ * one sends it as the user's message, which starts a new turn and so clears them.
+ */
+export function QuickReplies({
+  replies,
+  onSend,
+}: {
+  replies: readonly string[]
+  onSend: (text: string) => void
+}) {
+  return (
+    <div className={cn(INDENT, "-mt-2 flex flex-wrap gap-1.5")} aria-label="Suggested replies">
+      {replies.map((reply) => (
+        <Button
+          key={reply}
+          variant="outline"
+          size="xs"
+          corners="capsule"
+          className="px-2.5"
+          onClick={() => {
+            haptic()
+            onSend(reply)
+          }}
+        >
+          {reply}
+        </Button>
+      ))}
     </div>
   )
 }

@@ -5,14 +5,17 @@ import type { ChatMessage } from "@kriyabot/chat/messages"
 import type { PlanView } from "@kriyabot/chat/plans"
 import { retryPlan, turnRanTools } from "@kriyabot/chat/retry"
 import type { ToolCallView } from "@kriyabot/chat/tool-calls"
+import { latestTurnOffers } from "@kriyabot/chat/turn-offers"
 import type { TurnTime } from "@kriyabot/chat/turn-times"
 import { readUserError } from "@kriyabot/chat/user-errors"
 import { withoutCliNotices } from "@kriyabot/engines/acp-events"
 import type { AnswerInput, ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
+import type { SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
 import { isQuietReply } from "@kriyabot/routines/watch"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
+import { saveAsSkillPrompt } from "@kriyabot/tools/reply-tools"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
@@ -30,6 +33,8 @@ import {
 import {
   ApprovalCardView,
   PlanCard,
+  QuickReplies,
+  ShowBlocks,
   ThinkingBubble,
   ToolChip,
   type ToolDetailLoader,
@@ -349,6 +354,8 @@ const Timeline = memo(function Timeline({
   toolDetail,
   answer,
   stop,
+  onSend,
+  onSaveSkill,
   onRetry,
   onBranch,
   onEdit,
@@ -366,6 +373,10 @@ const Timeline = memo(function Timeline({
   toolDetail: ToolDetailLoader
   answer: (input: AnswerInput) => Promise<void>
   stop: () => Promise<void>
+  /** Sends text as the user's message: a quick reply or a `show` button. */
+  onSend: (text: string) => void
+  /** Asks the bot to write up the run it suggested keeping as a skill. */
+  onSaveSkill: (skill: SkillSuggestion) => void
   /** Fills the composer to retry a failed reply: its request again, or a continuation. */
   onRetry: (failed: ChatMessage) => void
   /** Copies the chat up to a turn into a new chat and opens it. */
@@ -381,6 +392,9 @@ const Timeline = memo(function Timeline({
   const secrets = useBotSecretActions(bot.id)
 
   const replyTexts = turnReplyTexts(messages)
+
+  // Quick replies and "Save as skill" belong to the newest finished turn only.
+  const offers = busy ? null : latestTurnOffers(turnTimes, toolCalls)
 
   // Keys 1–4 answer the oldest open card only, so one press never answers two.
   const firstOpenCard = cards.find((card) => card.state === "open")
@@ -440,6 +454,24 @@ const Timeline = memo(function Timeline({
           ]
         : [],
     ),
+    // Blocks a bot drew with `show` sit under the call as well.
+    ...toolCalls.flatMap((call) =>
+      call.blocks
+        ? [
+            {
+              seq: call.firstSeq + 0.3,
+              node: (
+                <ShowBlocks
+                  key={`b${call.callId}`}
+                  blocks={call.blocks}
+                  onSend={onSend}
+                  className="ml-10"
+                />
+              ),
+            },
+          ]
+        : [],
+    ),
     // What a CLI turn changed in the bot's folder, right above its footer.
     ...changes.map((set) => ({
       seq: (turnTimes.find((time) => time.turnId === set.turnId)?.lastSeq ?? set.seq) + 0.35,
@@ -460,9 +492,20 @@ const Timeline = memo(function Timeline({
           time={time}
           copyText={replyTexts.get(time.turnId)}
           onBranch={busy ? undefined : onBranch}
+          skill={offers?.turnId === time.turnId ? offers.skill : null}
+          onSaveSkill={onSaveSkill}
         />
       ),
     })),
+    ...(offers?.replies
+      ? [
+          {
+            // The newest turn's, right under its footer.
+            seq: (turnTimes.at(-1)?.lastSeq ?? 0) + 0.45,
+            node: <QuickReplies key="replies" replies={offers.replies} onSend={onSend} />,
+          },
+        ]
+      : []),
     ...plans.map((plan) => ({
       seq: plan.firstSeq,
       node: <PlanCard key={`p${plan.turnId}`} plan={plan} />,
@@ -710,6 +753,16 @@ function Conversation({
   const stash = useDraftStash(user.id, `bot:${botId}:${thread.id}`, draft, setDraft)
   const history = useMemo(() => recallHistory(messages), [messages])
 
+  const sendText = useActionMutation({
+    mutationFn: async (text: string) => send(text),
+    errorMessage: "Could not send that message",
+  })
+
+  const saveSkill = useActionMutation({
+    mutationFn: async (skill: SkillSuggestion) => send(saveAsSkillPrompt(skill.name)),
+    errorMessage: "Could not ask the bot to save a skill",
+  })
+
   // Stable for the memoized rows: reads the newest messages through a ref, not a closure.
   const latestMessages = useRef(messages)
   const latestCalls = useRef(toolCalls)
@@ -753,6 +806,10 @@ function Conversation({
   const editTurn = editInBranch.mutate
   const editHere = useCallback((message: ChatMessage) => editTurn(message), [editTurn])
   const branchTurn = branchChat.mutate
+  const sendMutate = sendText.mutate
+  const sendHere = useCallback((text: string) => sendMutate(text), [sendMutate])
+  const saveMutate = saveSkill.mutate
+  const saveSkillHere = useCallback((skill: SkillSuggestion) => saveMutate(skill), [saveMutate])
   const branchHere = useCallback((turnId: number) => branchTurn(turnId), [branchTurn])
   const { scroller, content, atEnd, jump, release } = useStickToBottom(messages.length > 0)
   // Older pages arrive as whole turns, so the first message moves whenever earlier ones load.
@@ -908,6 +965,8 @@ function Conversation({
                     toolDetail={toolDetail}
                     answer={answer}
                     stop={stop}
+                    onSend={sendHere}
+                    onSaveSkill={saveSkillHere}
                     onRetry={retryReply}
                     onBranch={branchHere}
                     onEdit={editHere}

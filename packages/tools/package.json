@@ -28,7 +28,8 @@
     "./mcp-fixed-grants": "./src/mcp-fixed-grants.ts",
     "./native-connectors": "./src/native-connectors.ts",
     "./native-tools": "./src/native-tools.ts",
-    "./gmail-format": "./src/gmail-format.ts"
+    "./gmail-format": "./src/gmail-format.ts",
+    "./reply-tools": "./src/reply-tools.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit",

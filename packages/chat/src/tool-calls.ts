@@ -3,6 +3,7 @@ import type { FileDiff, ToolKind } from "@kriyabot/protocol/engine-event"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
 import type { HtmlView } from "@kriyabot/protocol/html-view"
 import type { JsonValue } from "@kriyabot/protocol/json"
+import type { QuickReplies, ShowBlocks, SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
 import { isString } from "@kriyabot/shared/guards"
 
 /** How much of a call's input and output its opened chip shows (`toolCall` returns this much). */
@@ -38,6 +39,12 @@ export interface ToolCallView {
   files: AttachmentRef[]
   /** The view the call rendered (`render_html`), shown sandboxed under it. */
   view: HtmlView | null
+  /** The blocks the call drew (`show`), shown under it. */
+  blocks: ShowBlocks | null
+  /** Replies the user can tap (`suggest_replies`), shown under a cleanly finished latest turn. */
+  replies: QuickReplies | null
+  /** A workflow the bot suggested keeping as a skill (`skill_suggest`). */
+  skill: SkillSuggestion | null
   /** `input` or `output` is only a preview; the BotAgent's `toolCall` returns the whole. */
   clipped: boolean
   /** What the call does, when a CLI said (read, edit, execute…). */
@@ -68,6 +75,9 @@ export function reduceToolCalls(
         output: null,
         files: [],
         view: null,
+        blocks: null,
+        replies: null,
+        skill: null,
         clipped,
         kind: event.kind ?? null,
         diffs: event.diffs ?? [],
@@ -89,6 +99,9 @@ export function reduceToolCalls(
     output: toolDetailText(event.output),
     files: event.files ?? [],
     view: event.view ?? null,
+    blocks: event.blocks ?? null,
+    replies: event.replies ?? null,
+    skill: event.skill ?? null,
     clipped: call.clipped || clipped,
     diffs: event.diffs ?? call.diffs,
   })

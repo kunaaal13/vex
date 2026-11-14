@@ -49,6 +49,14 @@ import { gatewayCallId, handleGatewayMessage } from "@kriyabot/tools/mcp-gateway
 import { botAuthor } from "@kriyabot/tools/memory-history"
 import { redactSecrets } from "@kriyabot/tools/memory-rules"
 import { MEMORY_FILE_LIMIT } from "@kriyabot/tools/memory-store"
+import {
+  prepareReplies,
+  prepareShow,
+  prepareSkillSuggestion,
+  SHOW,
+  SKILL_SUGGEST,
+  SUGGEST_REPLIES,
+} from "@kriyabot/tools/reply-tools"
 import { LIST_SECRETS, REQUEST_SECRET, SECRET_FETCH } from "@kriyabot/tools/secrets"
 import { getAgentByName } from "agents"
 
@@ -292,6 +300,42 @@ export async function dispatch(
     }
   }
 
+  if (def.name === SHOW.name) {
+    const prepared = prepareShow(call.input)
+
+    if ("error" in prepared) return { ok: false, output: prepared.error }
+
+    return {
+      ok: true,
+      output: `Showing ${prepared.blocks.length} block(s) to the user in the chat, under this call.`,
+      blocks: prepared.blocks,
+    }
+  }
+
+  if (def.name === SUGGEST_REPLIES.name) {
+    const prepared = prepareReplies(call.input)
+
+    if ("error" in prepared) return { ok: false, output: prepared.error }
+
+    return {
+      ok: true,
+      output: "The replies show under your reply once it finishes; the user may tap one.",
+      replies: prepared.replies,
+    }
+  }
+
+  if (def.name === SKILL_SUGGEST.name) {
+    const prepared = prepareSkillSuggestion(call.input)
+
+    if ("error" in prepared) return { ok: false, output: prepared.error }
+
+    return {
+      ok: true,
+      output: `The user sees a Save as skill button for ${prepared.skill.name}; nothing is saved unless they press it. Do not mention it in your reply.`,
+      skill: prepared.skill,
+    }
+  }
+
   if (def.name === USER_MEMORY_WRITE.name) {
     const content =
       hasKey(call.input, "content") && isString(call.input.content) ? call.input.content : ""
@@ -361,6 +405,12 @@ export async function runTool(
     if (outcome.files?.length) end.files = outcome.files
 
     if (outcome.view) end.view = outcome.view
+
+    if (outcome.blocks) end.blocks = outcome.blocks
+
+    if (outcome.replies) end.replies = outcome.replies
+
+    if (outcome.skill) end.skill = outcome.skill
 
     append(host, threadId, turnId, end)
 

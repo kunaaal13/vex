@@ -78,6 +78,7 @@ import {
 } from "@kriyabot/tools/builtin-catalog"
 import { GAVE_UP_TEXT, retryText } from "@kriyabot/tools/delegation"
 import { discardStaged } from "@kriyabot/tools/memory-stage"
+import { SHOW, SKILL_SUGGEST, SUGGEST_REPLIES } from "@kriyabot/tools/reply-tools"
 import { getAgentByName } from "agents"
 
 import { branchNote, compactedOf, compactIfNeeded, nameThread } from "./chats"
@@ -501,6 +502,9 @@ export async function runTurn(
       ...(routineOfThread(host, threadId) === null ? [] : [ROUTINE_REPORT_FAILURE]),
       FILE_CREATE,
       RENDER_HTML,
+      SHOW,
+      SUGGEST_REPLIES,
+      SKILL_SUGGEST,
       ...(karta ? KARTA_TOOLS : []),
       ...(karta && (role === "owner" || role === "admin") ? KARTA_ADMIN_TOOLS : []),
       ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),

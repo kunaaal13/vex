@@ -11,6 +11,8 @@ import {
   ListTodo,
   type IconComponent,
   MessageCircleQuestion,
+  LayoutGrid,
+  MessageSquareText,
   PanelsTopLeft,
   UserRound,
 } from "@/shared/ui/icons"
@@ -70,7 +72,12 @@ export const BUILTIN_GROUPS: readonly BuiltinGroup[] = [
     detail: "Rewrite USER.md, which all your bots read",
     icon: UserRound,
   },
-  { actionClass: "skills", name: "Skills", detail: "Read and save skills", icon: BookOpen },
+  {
+    actionClass: "skills",
+    name: "Skills",
+    detail: "Read, suggest and save skills",
+    icon: BookOpen,
+  },
   {
     actionClass: "files",
     name: "Files",
@@ -82,6 +89,18 @@ export const BUILTIN_GROUPS: readonly BuiltinGroup[] = [
     name: "Views",
     detail: "Show charts, tables and small dashboards in the chat",
     icon: PanelsTopLeft,
+  },
+  {
+    actionClass: "blocks",
+    name: "Reply blocks",
+    detail: "Show key numbers, lists, notes and buttons under a reply",
+    icon: LayoutGrid,
+  },
+  {
+    actionClass: "quick-replies",
+    name: "Quick replies",
+    detail: "Suggest short replies you can tap to send",
+    icon: MessageSquareText,
   },
   {
     actionClass: "bots",

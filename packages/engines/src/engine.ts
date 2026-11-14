@@ -3,6 +3,7 @@ import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import type { EngineEvent } from "@kriyabot/protocol/engine-event"
 import type { HtmlView } from "@kriyabot/protocol/html-view"
 import type { JsonValue } from "@kriyabot/protocol/json"
+import type { QuickReplies, ShowBlocks, SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import type { TurnInput } from "@kriyabot/protocol/turn-input"
 
@@ -14,14 +15,18 @@ export interface ToolCallRequest {
 }
 
 /**
- * What the model sees back from a tool call; `files` are ones it shared with the user and `view`
- * the HTML view it rendered.
+ * What the model sees back from a tool call; `files` are ones it shared with the user, `view` the
+ * HTML view it rendered, and `blocks`, `replies` and `skill` what `show`, `suggest_replies` and
+ * `skill_suggest` put under the call or the turn.
  */
 export interface ToolCallOutcome {
   ok: boolean
   output: string
   files?: AttachmentRef[]
   view?: HtmlView
+  blocks?: ShowBlocks
+  replies?: QuickReplies
+  skill?: SkillSuggestion
 }
 
 /** One turn asked of an engine. */

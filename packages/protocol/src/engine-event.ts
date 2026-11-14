@@ -3,6 +3,7 @@ import { z } from "zod"
 import { AttachmentRef } from "./attachments"
 import { HtmlView } from "./html-view"
 import { JsonValue } from "./json"
+import { QuickReplies, ShowBlocks, SkillSuggestion } from "./reply-blocks"
 
 /** What every engine (API or CLI) emits during a turn. The `type` values are also event-log types. */
 
@@ -59,6 +60,12 @@ export const ToolEndEvent = z.object({
   view: HtmlView.optional(),
   /** Files the call changed (a CLI's edits). */
   diffs: z.array(FileDiff).optional(),
+  /** The blocks the call drew (`show`): numbers, lists, callouts and buttons under it. */
+  blocks: ShowBlocks.optional(),
+  /** Replies the user can tap (`suggest_replies`), shown under a cleanly finished latest turn. */
+  replies: QuickReplies.optional(),
+  /** A workflow the bot thinks worth keeping (`skill_suggest`); the turn footer offers to save it. */
+  skill: SkillSuggestion.optional(),
 })
 
 /** A call shown the way a person reads it, on its approval card. */
