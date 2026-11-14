@@ -36,11 +36,13 @@ const ZOOMS: readonly number[] = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 
 function ViewFrame({
   view,
   onHeight,
+  onEscape,
   className,
   style,
 }: {
   view: HtmlView
   onHeight: (height: number) => void
+  onEscape?: () => void
   className?: string
   style?: CSSProperties
 }) {
@@ -74,6 +76,12 @@ function ViewFrame({
 
       if (message.data.method === VIEW_METHODS.size) {
         onHeight(Math.ceil(message.data.params.height))
+
+        return
+      }
+
+      if (message.data.method === VIEW_METHODS.escape) {
+        onEscape?.()
 
         return
       }
@@ -239,6 +247,7 @@ function ViewFullScreen({
                   key={generation}
                   view={view}
                   onHeight={setHeight}
+                  onEscape={() => onOpenChange(false)}
                   style={{
                     width: `${100 / zoom}%`,
                     height,

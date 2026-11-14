@@ -66,16 +66,19 @@ export const VIEW_METHODS = {
   openLink: "ui/open-link",
   /** Chat → frame: the user switched between light and dark. */
   context: "ui/notifications/host-context-changed",
+  /** Frame → chat: the user pressed Escape inside the view. Ours, not MCP Apps'. */
+  escape: "kriya/notifications/escape",
 } as const
 
 const JsonRpc = z.literal("2.0")
 
 /**
  * What a view frame posts to the chat: that it is ready for the view's HTML, the content height,
- * or a link the user clicked.
+ * a link the user clicked, or an Escape press.
  */
 export const ViewFrameMessage = z.discriminatedUnion("method", [
   z.object({ jsonrpc: JsonRpc, method: z.literal(VIEW_METHODS.ready) }),
+  z.object({ jsonrpc: JsonRpc, method: z.literal(VIEW_METHODS.escape) }),
   z.object({
     jsonrpc: JsonRpc,
     method: z.literal(VIEW_METHODS.size),
