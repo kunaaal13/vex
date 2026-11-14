@@ -1,41 +1,54 @@
 import { cn } from "cn"
 import { useId } from "react"
 
-/** Kriya's Sidekick: theme-orange helper with a brief, reduced-motion-safe hover greeting. */
-export function BrandMark({ size = 24, className }: { size?: number; className?: string }) {
-  const id = useId()
+/** The LED pixels of the happy face: `^ ^` eyes and a smile, on the bot's screen. */
+const FACE = [
+  [38.6, 39.5, 3.8],
+  [34, 44.1, 3.8],
+  [43.2, 44.1, 3.8],
+  [57.6, 39.5, 3.8],
+  [53, 44.1, 3.8],
+  [62.2, 44.1, 3.8],
+  [39.6, 53, 3.6],
+  [56.8, 53, 3.6],
+  [43.9, 57.3, 3.6],
+  [48.2, 57.3, 3.6],
+  [52.5, 57.3, 3.6],
+] as const
 
-  const fill = `${id}-sidekick`
-  const eyes = `${id}-eyes`
+/** Kriya's mark: the happy orange bot from the app icon, without its tile. */
+export function BrandMark({ size = 24, className }: { size?: number; className?: string }) {
+  const body = `${useId()}-body`
 
   return (
     <svg
-      viewBox="0 0 256 256"
+      viewBox="12 11 76 76"
       width={size}
       height={size}
       aria-hidden="true"
-      className={cn("sidekick shrink-0", className)}
+      className={cn("shrink-0", className)}
     >
       <defs>
-        <linearGradient id={fill} gradientUnits="userSpaceOnUse" x1="38.4" y1="256" x2="192" y2="0">
-          <stop stopColor="#c74614" />
-          <stop offset="0.5" stopColor="#f2612d" />
-          <stop offset="1" stopColor="#f58056" />
+        <linearGradient id={body} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#f6804f" />
+          <stop offset="1" stopColor="#e2551f" />
         </linearGradient>
-        {/* A runtime-only mask lets the eyes blink without painting over the background. */}
-        <mask id={eyes} maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
-          <rect width="256" height="256" fill="white" />
-          <ellipse className="sidekick-eye" cx="92" cy="114" rx="16" ry="16" fill="black" />
-          <ellipse className="sidekick-eye" cx="152" cy="110" rx="16" ry="16" fill="black" />
-        </mask>
       </defs>
-      <g className="sidekick-body">
-        <path
-          fill={`url(#${fill})`}
-          mask={`url(#${eyes})`}
-          d="M48 98C40 66 54 34 78 30C100 26 114 44 116 62C126 36 152 24 174 34C196 44 202 68 198 94L218 78C232 68 244 86 232 102L204 134C202 156 194 172 182 184L194 204.78C202 218 184 226 172 216L152 196H106L88 216C78 228 58 218 66 204L76 184C56 170 44 150 44 128C26 132 14 118 18 102C22 90 36 90 48 98Z"
+      <rect x="14.5" y="41" width="9" height="16" rx="3.5" fill="#b8461a" />
+      <rect x="76.5" y="41" width="9" height="16" rx="3.5" fill="#b8461a" />
+      <rect x="21" y="21" width="58" height="56" rx="15" fill={`url(#${body})`} />
+      <rect x="28.5" y="28.5" width="43" height="41" rx="9" fill="#0e1013" />
+      {FACE.map(([x, y, cell]) => (
+        <rect
+          key={`${x}-${y}`}
+          x={x}
+          y={y}
+          width={cell}
+          height={cell}
+          rx={cell * 0.2}
+          fill="#fff1e8"
         />
-      </g>
+      ))}
     </svg>
   )
 }

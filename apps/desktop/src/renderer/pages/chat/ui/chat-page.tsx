@@ -24,6 +24,7 @@ import { isUndefined } from "@kriyabot/shared/guards"
 import { ASK_USER } from "@kriyabot/tools/ask-user"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { NOTIFY_ME, notifyMeMessage } from "@kriyabot/tools/notify-me"
+import { PIN_MESSAGE } from "@kriyabot/tools/pin-message"
 import {
   REACT,
   saveAsSkillPrompt,
@@ -363,8 +364,15 @@ interface TimelineEntry {
   call?: ToolCallView
 }
 
-/** Tools whose result shows elsewhere (blocks, reply buttons, the footer's skill offer, a badge). */
-const REPLY_TOOLS = new Set([SHOW.name, SUGGEST_REPLIES.name, SKILL_SUGGEST.name, REACT.name])
+/** Tools whose result shows elsewhere (blocks, reply buttons, the skill offer, a badge, a question card, a pin). */
+const REPLY_TOOLS = new Set([
+  SHOW.name,
+  SUGGEST_REPLIES.name,
+  SKILL_SUGGEST.name,
+  REACT.name,
+  ASK_USER.name,
+  PIN_MESSAGE.name,
+])
 
 /** Cards a CLI subagent's steps asked, by its call id, and how the page draws one in its row. */
 interface SubagentCards {

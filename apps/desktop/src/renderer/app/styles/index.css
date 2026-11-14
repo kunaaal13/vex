@@ -565,52 +565,6 @@ input:-webkit-autofill:focus {
   transition: background-color 9999s ease-out 0s;
 }
 
-/* Sidekick greets once per hover or keyboard focus; never loops or moves at rest. */
-.sidekick-body {
-  transform-origin: 128px 190px;
-}
-
-.sidekick-eye {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-@keyframes sidekick-nod {
-  0%,
-  100% {
-    transform: rotate(0deg) scaleY(1);
-  }
-
-  45% {
-    transform: rotate(-8deg) scaleY(0.96);
-  }
-}
-
-@keyframes sidekick-blink {
-  0%,
-  20%,
-  48%,
-  100% {
-    transform: scaleY(1);
-  }
-
-  32% {
-    transform: scaleY(0.08);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  @media (hover: hover) {
-    .sidekick:hover .sidekick-body {
-      animation: sidekick-nod 700ms ease-in-out;
-    }
-
-    .sidekick:hover .sidekick-eye {
-      animation: sidekick-blink 700ms ease-in-out;
-    }
-  }
-}
-
 /*
  * Sign-in and sign-up (`AuthLayout`): the page's parts rise in once, 100ms apart, and the crew
  * floats on a slow, staggered breath. Under reduced motion the parts only fade in and the crew

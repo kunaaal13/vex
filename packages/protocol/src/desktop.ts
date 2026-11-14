@@ -71,6 +71,11 @@ export const DesktopWindowBlur = z.object({ radius: z.number().int().min(0).max(
 
 export type DesktopWindowBlur = z.infer<typeof DesktopWindowBlur>
 
+/** The Dock icon the user picked in Settings → Appearance (macOS); `default` is the bundle's own. */
+export const DesktopAppIcon = z.enum(["default", "daylight", "mono", "noir"])
+
+export type DesktopAppIcon = z.infer<typeof DesktopAppIcon>
+
 /** A find-in-page search over the window: the text, and which way to step from the active match. */
 export const DesktopFindInput = z.object({
   text: z.string().min(1).max(1000),
@@ -100,6 +105,8 @@ export const DESKTOP_CHANNELS = {
   navigate: "kriyabot:navigate",
   setBadge: "kriyabot:set-badge",
   setWindowBlur: "kriyabot:set-window-blur",
+  appIcon: "kriyabot:app-icon",
+  setAppIcon: "kriyabot:set-app-icon",
   runnerStatus: "kriyabot:runner-status",
   runnerPair: "kriyabot:runner-pair",
   runnerUnpair: "kriyabot:runner-unpair",
@@ -127,6 +134,12 @@ export interface DesktopBridge {
   setBadge: (input: DesktopBadgeInput) => Promise<void>
   /** Sets the glass blur behind the window (macOS; elsewhere a no-op). */
   setWindowBlur: (input: DesktopWindowBlur) => Promise<void>
+  /** The Dock icon (macOS; elsewhere `current` answers `default` and `set` does nothing). */
+  readonly appIcon: {
+    current: () => Promise<DesktopAppIcon>
+    /** Shows `icon` in the Dock now and at every launch. */
+    set: (icon: DesktopAppIcon) => Promise<void>
+  }
   /** Plan usage from this computer's own Claude Code and Codex logins (the runner's). */
   planUsage: () => Promise<PlanUsage[]>
   /** Shows a native notification; clicking it brings the window up on `path`. */

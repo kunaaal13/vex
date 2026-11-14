@@ -4,9 +4,10 @@
  * `renderer/` (the page, built by Vite). `KRIYABOT_URL` at build time becomes the app's default
  * Kriya address. `--no-renderer` skips the page (development serves it from Vite). On macOS it also
  * compiles `window-blur.node` (`native/window-blur.m`), the window's adjustable glass blur; without
- * Xcode's tools the app falls back to Apple's vibrancy.
+ * Xcode's tools the app falls back to Apple's vibrancy. The alternate Dock icons
+ * (`build/app-icons`) are copied to `dist/app-icons`.
  */
-import { mkdirSync, rmSync } from "node:fs"
+import { cpSync, mkdirSync, rmSync } from "node:fs"
 import { join } from "node:path"
 
 import { z } from "zod"
@@ -86,6 +87,9 @@ async function buildWindowBlur() {
 }
 
 await buildWindowBlur()
+
+// The Dock icons Settings → Appearance can switch to, loaded by `main/app-icon.ts`.
+cpSync(join(root, "build", "app-icons"), join(dist, "app-icons"), { recursive: true })
 
 if (!Bun.argv.includes("--no-renderer")) {
   await Bun.$`bunx vite build --logLevel warn`.cwd(root)

@@ -44,7 +44,7 @@ async function macDevBundle(): Promise<string> {
   const app = join(root, ".electron", "Kriya Dev.app")
   const stamp = join(root, ".electron", "version")
   // Bumped when the bundle's setup changes, so existing dev bundles are made again.
-  const version = `${electronVersion}+links`
+  const version = `${electronVersion}+happy-icon`
   // A renamed bundle (or one deleted by hand) is made again even when the stamp matches.
   const fresh = existsSync(app) && existsSync(stamp) && readFileSync(stamp, "utf8") === version
 
