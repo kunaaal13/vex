@@ -196,6 +196,18 @@ function probeMinCover(): boolean {
   return minCover
 }
 
+/**
+ * A renderer, and the canvas it actually paints on.
+ *
+ * The canvas is returned because a failed WebGL2 attempt still binds the element to a WebGL
+ * context: `getContext("2d")` then returns null for the rest of that element's life, so the 2D
+ * fallback can never run on it. A caller that gets null back has to swap in a fresh canvas.
+ */
+export interface FieldAttempt {
+  renderer: FieldRenderer
+  canvas: HTMLCanvasElement
+}
+
 /** GPU renderer: one full-canvas triangle per frame, nothing per dot on the CPU. */
 export function createFieldGl(canvas: HTMLCanvasElement): FieldRenderer | null {
   const gl = canvas.getContext("webgl2", {
@@ -308,4 +320,26 @@ export function createFieldGl(canvas: HTMLCanvasElement): FieldRenderer | null {
       if (program) gl.deleteProgram(program)
     },
   }
+}
+
+/**
+ * The best renderer this browser can give us, on a canvas that can actually run it.
+ *
+ * Tries WebGL2 first, then the 2D reference. When WebGL2 takes the context but cannot build the
+ * program, the element is spent, so this makes a new one before falling back. Returns null only
+ * when neither renderer can be built at all.
+ */
+export function createField(preferred: HTMLCanvasElement): FieldAttempt | null {
+  const gl = createFieldGl(preferred)
+
+  if (gl) return { renderer: gl, canvas: preferred }
+
+  // The attempt may have consumed the element's only context. A fresh canvas is cheap and is the
+  // only way the fallback can work.
+  const fallbackCanvas = preferred.cloneNode(false) as HTMLCanvasElement
+  const flat = createField2d(fallbackCanvas)
+
+  if (!flat) return null
+
+  return { renderer: flat, canvas: fallbackCanvas }
 }

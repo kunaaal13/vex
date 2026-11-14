@@ -1,7 +1,7 @@
 import { cn } from "cn"
 import { useEffect, useRef } from "react"
 
-import { createField2d, createFieldGl, CURSOR_R } from "./ambient-field"
+import { createField, CURSOR_R } from "./ambient-field"
 
 /** 30fps: this is ambient, not an animation anyone is watching. */
 const FRAME_MS = 33
@@ -32,13 +32,20 @@ export function AmbientDots({ className }: { className?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
-    const canvas = canvasRef.current
+    const host = canvasRef.current
 
-    if (!canvas) return
+    if (!host) return
 
-    const renderer = createFieldGl(canvas) ?? createField2d(canvas)
+    const attempt = createField(host)
 
-    if (!renderer) return
+    if (!attempt) return
+
+    // WebGL2 may have spent the original element's context, in which case the fallback painted on a
+    // fresh canvas that is not in the document yet.
+    if (attempt.canvas !== host) host.replaceWith(attempt.canvas)
+
+    const canvas = attempt.canvas
+    const renderer = attempt.renderer
 
     let rgb: readonly [number, number, number] = [235, 238, 241]
     let alphaScale = 1
