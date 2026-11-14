@@ -25,3 +25,6 @@ dist-ssr/
 .DS_Store
 __unconfig*
 todos.json
+
+# Local review scratch (codex briefs and plans)
+.review/
