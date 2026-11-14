@@ -1,0 +1,15 @@
+# Supply-chain hardening.
+#
+# A package published minutes ago is the classic vector for a compromised
+# release: a hijacked maintainer account publishes a malicious version, and
+# every install in the world picks it up before anyone notices. Holding new
+# versions back for three days means the ecosystem has time to catch it first.
+#
+# 259200 seconds = 3 days. Raise it if you can live with slower updates.
+[install]
+minimumReleaseAge = 259200
+
+# Packages exempt from the age gate, by name. Keep this list short and give a
+# reason beside each entry: an exception is a hole in the gate.
+#
+# minimumReleaseAgeExcludes = ["some-package"]
