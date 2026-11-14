@@ -168,71 +168,78 @@ function ProjectRow({
     void navigate({ to: "/projects/$projectId", params: { projectId: project.id } })
   }
 
+  // The row and its action hover as one group of their own, so hovering a chat below leaves it be.
   return (
     <SidebarMenuItem>
-      <ContextMenu>
-        <ContextMenuTrigger
-          render={
-            <SidebarMenuButton
-              tooltip={project.name}
-              aria-expanded={open}
-              className={cn(ROW, current ? ACTIVE_ROW.className : null)}
-              onClick={state === "collapsed" ? openPage : onToggle}
-            />
-          }
-        >
-          <span className="relative grid size-4.5 shrink-0 place-items-center">
-            <Folder
-              aria-hidden="true"
-              className="size-4.5! text-muted-foreground transition-opacity group-hover/menu-item:opacity-0 group-data-[collapsible=icon]:opacity-100!"
-            />
-            <ChevronRight
-              aria-hidden="true"
-              className={cn(
-                "absolute size-3.5! text-muted-foreground opacity-0 transition group-hover/menu-item:opacity-100 group-data-[collapsible=icon]:hidden",
-                open ? "rotate-90" : null,
-              )}
-            />
-          </span>
-          <span className="min-w-0 flex-1 truncate">{project.name}</span>
-          {project.pinned ? (
-            <Pin aria-label="Pinned" className="size-3 shrink-0 text-muted-foreground" />
-          ) : null}
-          {project.defaultBranch ? (
-            <BranchChip
-              branch={project.defaultBranch}
-              className="max-w-[45%] shrink-0 text-muted-foreground/70"
-            />
-          ) : null}
-        </ContextMenuTrigger>
-        <ContextMenuContent className="w-48">
-          <ContextMenuItem onSelect={openPage}>
-            <Folder aria-hidden="true" />
-            Open project
-          </ContextMenuItem>
-          <ContextMenuItem onSelect={onNewChat}>
-            <MessageSquarePlus aria-hidden="true" />
-            New chat in project
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem
-            onSelect={() => onUpdate({ projectId: project.id, pinned: !project.pinned })}
+      <div className="group/project relative">
+        <ContextMenu>
+          <ContextMenuTrigger
+            render={
+              <SidebarMenuButton
+                tooltip={project.name}
+                aria-expanded={open}
+                className={cn(ROW, current ? ACTIVE_ROW.className : null)}
+                onClick={state === "collapsed" ? openPage : onToggle}
+              />
+            }
           >
-            {project.pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
-            {project.pinned ? "Unpin" : "Pin"}
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem onSelect={() => onUpdate({ projectId: project.id, archived: true })}>
-            <Archive aria-hidden="true" />
-            Archive
-          </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
-      <IconTooltip label="New chat in project">
-        <SidebarMenuAction showOnHover aria-label="New chat in project" onClick={onNewChat}>
-          <MessageSquarePlus aria-hidden="true" />
-        </SidebarMenuAction>
-      </IconTooltip>
+            <span className="relative grid size-4.5 shrink-0 place-items-center">
+              <Folder
+                aria-hidden="true"
+                className="size-4.5! text-muted-foreground transition-opacity group-hover/project:opacity-0 group-data-[collapsible=icon]:opacity-100!"
+              />
+              <ChevronRight
+                aria-hidden="true"
+                className={cn(
+                  "absolute size-3.5! text-muted-foreground opacity-0 transition group-hover/project:opacity-100 group-data-[collapsible=icon]:hidden",
+                  open ? "rotate-90" : null,
+                )}
+              />
+            </span>
+            <span className="min-w-0 flex-1 truncate">{project.name}</span>
+            {project.pinned ? (
+              <Pin aria-label="Pinned" className="size-3 shrink-0 text-muted-foreground" />
+            ) : null}
+            {project.defaultBranch ? (
+              <BranchChip
+                branch={project.defaultBranch}
+                className="max-w-[45%] shrink-0 text-muted-foreground/70"
+              />
+            ) : null}
+          </ContextMenuTrigger>
+          <ContextMenuContent className="w-48">
+            <ContextMenuItem onSelect={openPage}>
+              <Folder aria-hidden="true" />
+              Open project
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={onNewChat}>
+              <MessageSquarePlus aria-hidden="true" />
+              New chat in project
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              onSelect={() => onUpdate({ projectId: project.id, pinned: !project.pinned })}
+            >
+              {project.pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
+              {project.pinned ? "Unpin" : "Pin"}
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem onSelect={() => onUpdate({ projectId: project.id, archived: true })}>
+              <Archive aria-hidden="true" />
+              Archive
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+        <IconTooltip label="New chat in project">
+          <SidebarMenuAction
+            aria-label="New chat in project"
+            onClick={onNewChat}
+            className="group-focus-within/project:opacity-100 group-hover/project:opacity-100 aria-expanded:opacity-100 md:opacity-0"
+          >
+            <MessageSquarePlus aria-hidden="true" />
+          </SidebarMenuAction>
+        </IconTooltip>
+      </div>
       {open ? <ProjectChats userId={userId} project={project} /> : null}
     </SidebarMenuItem>
   )
