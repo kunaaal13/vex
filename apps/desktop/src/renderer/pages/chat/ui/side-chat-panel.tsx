@@ -1,4 +1,5 @@
 import type { ApprovalCard } from "@kriyabot/chat/cards"
+import type { EngineSwitchView } from "@kriyabot/chat/engine-fallback"
 import type { ChatMessage } from "@kriyabot/chat/messages"
 import type { PlanView } from "@kriyabot/chat/plans"
 import type { ChatNote } from "@kriyabot/chat/side-chats"
@@ -27,6 +28,7 @@ export interface SideTimelineView {
   plans: readonly PlanView[]
   cards: readonly ApprovalCard[]
   notes: readonly ChatNote[]
+  switches: readonly EngineSwitchView[]
   toolDetail: ToolDetailLoader
   answer: (input: AnswerInput) => Promise<void>
   stop: () => Promise<void>
@@ -210,6 +212,7 @@ function OpenSideChat({
       turnTimes: thread.turnTimes.filter((time) => time.lastSeq > forkedSeq),
       cards: thread.cards.filter((card) => card.openedSeq > forkedSeq),
       notes: thread.notes.filter((note) => note.seq > forkedSeq),
+      switches: thread.switches.filter((change) => change.seq > forkedSeq),
     }),
     [
       thread.messages,
@@ -218,6 +221,7 @@ function OpenSideChat({
       thread.turnTimes,
       thread.cards,
       thread.notes,
+      thread.switches,
       forkedSeq,
     ],
   )

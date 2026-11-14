@@ -6,6 +6,7 @@ import {
   CalendarClock,
   Download,
   FileDown,
+  Gauge,
   Globe,
   KeyRound,
   ListChecks,
@@ -62,6 +63,12 @@ export const BUILTIN_GROUPS: readonly BuiltinGroup[] = [
     name: "Progress updates",
     detail: "Post a short update during long work; you get a notification when you're away",
     icon: BellRing,
+  },
+  {
+    actionClass: "engines",
+    name: "Engine status",
+    detail: "See which of your engines are signed in and how much plan room each has left",
+    icon: Gauge,
   },
   {
     actionClass: "memory",

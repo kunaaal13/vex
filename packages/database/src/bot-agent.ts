@@ -333,6 +333,9 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     brought_back_seq INTEGER,
     created_at INTEGER NOT NULL
   )`,
+  // The engine whose CLI session `resume_cursor` is; another engine starts a fresh session with
+  // the chat's handoff. NULL (older chats): whichever engine the bot runs on.
+  `ALTER TABLE threads ADD COLUMN resume_engine TEXT`,
 ]
 
 /** A side chat's row (`side_chats`). */

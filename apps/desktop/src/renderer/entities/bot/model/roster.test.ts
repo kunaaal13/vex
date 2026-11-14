@@ -28,6 +28,7 @@ function bot(id: number, fields: Partial<Bot> = {}): Bot {
     muted: false,
     paused: false,
     section: null,
+    fallbacks: [],
     ...fields,
   }
 }

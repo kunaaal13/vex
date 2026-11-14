@@ -1,5 +1,6 @@
 import { parseBotLook } from "@kriyabot/protocol/bot-avatars"
 import { Commitment } from "@kriyabot/protocol/commitments"
+import { EngineChoice, EngineFailureReason } from "@kriyabot/protocol/engine-status"
 import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
 import type { InboxThreadState } from "@kriyabot/protocol/inbox"
 import { z } from "zod"
@@ -230,6 +231,15 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   // 1: the user paused the bot; routines, check-ins, webhooks, checks and other bots' tasks are
   // skipped (each logged "The bot was paused."), while chats the user starts still run.
   `ALTER TABLE bots ADD COLUMN paused INTEGER NOT NULL DEFAULT 0`,
+  // The bot's fallbacks: a JSON array of {engineId, model}, tried in order when a turn fails on
+  // the main engine with a limit, missing credits, a refused sign-in or a provider error.
+  `ALTER TABLE bots ADD COLUMN fallbacks TEXT NOT NULL DEFAULT '[]'`,
+  // Engines a turn recently failed on, skipped by every bot's fallback until `until`
+  // (@kriyabot/chat/engine-fallback-store). `provider` failures hold for `model` only.
+  `CREATE TABLE engine_failures (
+    engine_id TEXT NOT NULL, model TEXT NOT NULL, reason TEXT NOT NULL,
+    at INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (engine_id, model)
+  )`,
 ]
 
 export const BotRow = z.object({
@@ -250,9 +260,21 @@ export const BotRow = z.object({
   muted: z.int().default(0),
   paused: z.int().default(0),
   section: z.string().nullable().default(null),
+  fallbacks: z.string().default("[]"),
 })
 
 export type BotRow = z.infer<typeof BotRow>
+
+/** One row of `engine_failures`. */
+export const EngineFailureRow = z.object({
+  engine_id: z.string(),
+  model: z.string(),
+  reason: EngineFailureReason,
+  at: z.int(),
+  until: z.int(),
+})
+
+export type EngineFailureRow = z.infer<typeof EngineFailureRow>
 
 /** Row → the wire shape the browser sees. */
 export function toBot(
@@ -282,6 +304,24 @@ export function toBot(
     muted: row.muted !== 0,
     paused: row.paused !== 0,
     section: row.section,
+    fallbacks: fallbacksOf(row.fallbacks),
+  }
+}
+
+/** The `fallbacks` column read back; entries that do not parse are left out. */
+function fallbacksOf(json: string): EngineChoice[] {
+  try {
+    return z
+      .array(z.unknown())
+      .catch([])
+      .parse(JSON.parse(json))
+      .flatMap((entry) => {
+        const choice = EngineChoice.safeParse(entry)
+
+        return choice.success ? [choice.data] : []
+      })
+  } catch {
+    return []
   }
 }
 

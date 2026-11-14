@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { BotLook } from "./bot-avatars"
+import { EngineChoice, EngineFallbacks } from "./engine-status"
 
 /** Calls a browser makes on its UserHub (`/agents/user-hub/<userId>`). */
 
@@ -32,6 +33,11 @@ export const Bot = z.object({
   kind: z.enum(["bot", "karta"]),
   /** A cheaper model of the same engine for background work; null: the bot's own model. */
   backgroundModel: z.string().nullable().default(null),
+  /**
+   * Engines and models a turn moves to, in order, when the main one hits a limit, runs out of
+   * credits, loses its sign-in or fails at the provider. Each turn starts on the main one again.
+   */
+  fallbacks: z.array(EngineChoice).default([]),
   /** Whether background turns (routines, check-ins, webhooks, checks) may use its MCP tools. */
   backgroundMcp: z.boolean().default(true),
   /** Sidebar: sorted to the top of the Bots list. */
@@ -83,6 +89,8 @@ export const UpdateBotInput = z.object({
   runnerId: z.string().min(1).nullable().optional(),
   /** Routines, check-ins, webhooks and checks run on this model; null: the bot's own. */
   backgroundModel: z.string().trim().min(1).max(200).nullable().optional(),
+  /** Replaces the bot's fallbacks; entries matching the main engine and model are dropped. */
+  fallbacks: EngineFallbacks.optional(),
   /** false: background turns get none of the bot's MCP tools. */
   backgroundMcp: z.boolean().optional(),
   starterPrompts: StarterPrompts.optional(),

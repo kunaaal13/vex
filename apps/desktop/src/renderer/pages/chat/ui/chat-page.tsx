@@ -2,6 +2,7 @@ import { attachmentSupport } from "@kriyabot/attachments/support"
 import type { ApprovalCard } from "@kriyabot/chat/cards"
 import { canRevertFrom, type ChangesView } from "@kriyabot/chat/changes"
 import { asksBeforeResuming } from "@kriyabot/chat/cold-cache"
+import type { EngineSwitchView } from "@kriyabot/chat/engine-fallback"
 import type { ChatMessage } from "@kriyabot/chat/messages"
 import { nextPromptPlan, nextPromptText } from "@kriyabot/chat/next-prompt"
 import type { PlanView } from "@kriyabot/chat/plans"
@@ -55,6 +56,7 @@ import {
   PlanCard,
   QuickReplies,
   ShowBlocks,
+  EngineSwitchLine,
   ProgressLine,
   SubagentRun,
   ThinkingBubble,
@@ -549,6 +551,7 @@ const Timeline = memo(function Timeline({
   onEdit,
   changes,
   onOpenChanges,
+  switches,
   pinned,
   onTogglePin,
   notes,
@@ -578,6 +581,8 @@ const Timeline = memo(function Timeline({
   changes: readonly ChangesView[]
   /** Opens the Changes panel on a turn's change set, at one file or the first. */
   onOpenChanges: (seq: number, path: string | null) => void
+  /** Turns that moved to a fallback engine. */
+  switches: readonly EngineSwitchView[]
   /** Seqs of the bot's pinned messages. */
   pinned: ReadonlySet<number>
   /** Pins or unpins the message whose first event is `seq`. */
@@ -758,6 +763,10 @@ const Timeline = memo(function Timeline({
           },
         ]
       : []),
+    ...switches.map((change) => ({
+      seq: change.seq,
+      node: <EngineSwitchLine key={`s${change.seq}`} note={change.note} />,
+    })),
     ...plans.map((plan) => ({
       seq: plan.firstSeq,
       node: <PlanCard key={`p${plan.turnId}`} plan={plan} />,
@@ -987,6 +996,7 @@ function Conversation({
     loadEarlier,
     toolDetail,
     changes,
+    switches,
     changesPatch,
     revertFiles,
     undoRevertFiles,
@@ -1628,6 +1638,7 @@ function Conversation({
                     onBranch={branchHere}
                     onEdit={editHere}
                     changes={changes}
+                    switches={switches}
                     onOpenChanges={openTurnChanges}
                     pinned={pins.pinned}
                     onTogglePin={togglePinHere}

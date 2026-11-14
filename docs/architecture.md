@@ -100,7 +100,8 @@ CREATE TABLE bots (id INTEGER PRIMARY KEY, name TEXT, role TEXT, avatar TEXT, en
   pinned INT DEFAULT 0, hidden INT DEFAULT 0,  -- sidebar roster (§Inbox, Sidebar roster); not for Karta
   muted INT DEFAULT 0,  -- 1: no update notices from the bot (approvals still notify); Inbox still shows them
   paused INT DEFAULT 0,  -- 1: background work skipped, each run logged "The bot was paused." (§11 Pause a bot)
-  section TEXT);  -- sidebar section name; NULL: the main Bots list
+  section TEXT,  -- sidebar section name; NULL: the main Bots list
+  fallbacks TEXT DEFAULT '[]');  -- JSON [{engineId, model}], ≤3, tried in order (§4 Fallback)
 -- engines are code (`ENGINES` in @kriyabot/engines/catalog); a CLI login is sealed in api_keys
 -- as `codex-auth` / `claude-auth`; MCP servers live in the agents SDK's own tables
 CREATE TABLE api_keys (provider TEXT PRIMARY KEY, ciphertext BLOB, iv BLOB, last4 TEXT, added_at INT);
@@ -150,6 +151,9 @@ CREATE TABLE notification_deliveries (event_id TEXT, endpoint TEXT, status TEXT,
   next_at INT, PRIMARY KEY(event_id, endpoint));  -- index (status, next_at)
 CREATE TABLE notification_settings (id INTEGER PRIMARY KEY CHECK(id = 1), timezone TEXT,
   quiet_hours TEXT);  -- the user's alert policy (§8 Quiet hours)
+-- Engines a turn failed on lately (§4 Fallback); every bot skips one until `until`.
+CREATE TABLE engine_failures (engine_id TEXT, model TEXT, reason TEXT, at INT, until INT,
+  PRIMARY KEY(engine_id, model));  -- reason: limit | credits | signin | provider
 ```
 
 ### BotAgent
@@ -157,6 +161,7 @@ CREATE TABLE notification_settings (id INTEGER PRIMARY KEY CHECK(id = 1), timezo
 ```sql
 CREATE TABLE threads (id INTEGER PRIMARY KEY, title TEXT, title_source TEXT, created_at INT,
   archived INT DEFAULT 0, resume_cursor TEXT, persona_hash TEXT,
+  resume_engine TEXT,  -- the engine whose CLI session resume_cursor is; NULL: older chats
   approval_mode TEXT DEFAULT 'ask' CHECK(approval_mode IN ('ask','edits','full')));  -- §8
 -- one row per turn; a row with ended_at NULL means the thread is busy
 CREATE TABLE turns (id INTEGER PRIMARY KEY, thread_id INT, started_at INT, ended_at INT,
@@ -205,7 +210,7 @@ CREATE TABLE second_opinions (id INTEGER PRIMARY KEY, thread_id INT, guest TEXT,
 
 RunnerHub keeps `runners` (id, name, secret hash, version, protocol, capabilities, last seen) and one-time `pair_codes` (§9 Local runner). The RoomAgent keeps `messages` (§9 Rooms).
 
-`events.type` is one of `user_msg`, `answer`, `note` (`@kriyabot/protocol/event-log`; a side chat's brought-back note) or a logged engine event: `text`, `reasoning`, `tool_start`, `subagent`, `tool_end`, `approval`, `question`, `usage`, `plan`, `context`, `changes`, `done` or `error` (`LoggedEngineEvent`; `commands` is never logged).
+`events.type` is one of `user_msg`, `answer`, `note` (`@kriyabot/protocol/event-log`; a side chat's brought-back note), `engine_switch` (§4 Fallback) or a logged engine event: `text`, `reasoning`, `tool_start`, `subagent`, `tool_end`, `approval`, `question`, `usage`, `plan`, `context`, `changes`, `done` or `error` (`LoggedEngineEvent`; `commands` is never logged).
 
 ## 4. Engines
 
@@ -291,6 +296,21 @@ type EngineEvent =
   - Uses: picker rows show glyphs (images, tools, reasoning), the context window and the price ("$3 · $15 /M", "In plan"); `attachmentSupport` / `attachmentCaps` take image and raw-PDF support from the input modalities, falling back to the old rules (Workers AI vision regex); the context ring uses `facts.context` when the engine reports no window.
 - **Gateway:** metadata tags every call with `userId`, `botId` and `turnId`.
 - **Tool loop:** the harness runs it, up to `MAX_STEPS` (40) steps (`stopWhen`). On a turn the user watches (not background), `turnBudget` (`@kriyabot/engines/turn-budget`) is asked before each step through `prepareStep`: after a minute without text to the user the step's instructions ask for a one-line update, after three minutes to wrap up, after five tools are off (`toolChoice: "none"`) so it answers. CLI engines run their own loop and get no budget.
+
+### Fallback
+
+A bot may keep up to three fallbacks (`bots.fallbacks`, ordered `EngineChoice`s; Bot settings → Engine, under the background model, one `ModelPicker` row each in `FallbackPicker`). Engines and models are not tied: a fallback can be another model of the same engine. Each turn (`runTurn` in BotAgent `turns.ts`) works through them with the pure rules in `@kriyabot/chat/engine-fallback`:
+
+1. **Candidates:** the main engine and model (the background model on background turns), then each fallback once (`engineCandidates`; the hub also drops duplicates when it saves).
+2. **First pick:** only a bot with fallbacks reads `UserHub.engineStatus()` (one RPC; plan readings up to 10 minutes old). `nextEngine` takes the first candidate that is ready (signed in or keyed in Kriya; a CLI on the bot's runner always counts as ready), not cooling down from a failure, and with room in its plan (`windowExhausted`: a plan-wide window, or the model's own week, at 100% and not reset). When the main one is passed over, the chat logs an `engine_switch` saying why. When nothing is ready, the main one runs anyway and its own failure tells the user what to do.
+3. **Failure:** an engine's failure (a thrown error, an API engine's `error` event, or Claude Code's short limit reply) is held back while `fallbackReason` reads it: a usage limit (`usageLimitIn`), missing credits, a refused sign-in or key, or a provider error (`rate` / `network` from `classifyUserError`). Any other failure (too long a chat, the runner offline, the vendor's edge, the user's Stop) stands as before. A fallback failure is recorded with `UserHub.noteEngineFailure` (`engine_failures`): every bot then skips that engine (a `provider` failure only that model) until `cooldownUntil` (30 minutes, or the limit's named reset when later). If another candidate is left, the BotAgent logs `engine_switch` (from, to, reason) and runs the turn again there; else the held failure is logged as it would have been (a limit still holds the chat's queue, §7 Usage limits).
+4. **Success:** a turn that gets through on an engine with a recorded failure clears it (`clearEngineFailures`).
+
+It is per turn: the next message starts from the main engine again, unless it is still cooling down. The `engine_switch` event ends the reply streaming before it (the projection closes it, as a tool call does) and the chat draws it as a quiet divider, `EngineSwitchLine` in `entities/timeline`: "Switched to Codex · Claude Code hit its limit" (`switchNote`; a move within one engine names the model).
+
+**Moving between CLIs:** a CLI session belongs to the engine that opened it (`threads.resume_engine`), so `resumeCursorOf(storage, threadId, engineId)` gives another engine none. The new engine opens a fresh session with the chat's budgeted handoff (`transcriptForCli`: the opening request, the latest messages, older ones shortened, the work steps, a pointer to `history_read`) and the persona; the next turn on the first engine starts fresh the same way.
+
+**Engine status for bots:** the built-in `engine_status` (`@kriyabot/tools/engine-status`, rule key `engines`, a read allowed by default) lists every engine from `UserHub.engineStatus()`: signed in or keyed, the plan, each window's room left and reset, failures being skipped, then the bot's own engine and fallbacks. Karta's role tells it to check before putting a bot on a subscription engine.
 
 ### CLI engines
 
@@ -522,6 +542,7 @@ The gateway runs `decide()` on Kriyabot and MCP tools whatever the CLI mode.
   - `history_search` / `history_read` (`@kriyabot/chat/history-search`): the bot searches its own finished messages across every chat (case-insensitive literal match, 10 newest per page, `before` to page) and opens one with its three neighbours either side. Reads, rule key `history`; results are labelled information, not requests.
   - `ask_user` (`@kriyabot/tools/ask-user`, rule key `questions`, allowed by default; BotAgent `questions.ts`): one question with 1–6 choices (`{ label ≤80, detail ≤140 }`) and, unless `allowOther` is false, a field for the user's own words. It opens a card (an `approval` event whose `action` is `ask_user`, `detail` the question, `input` the choices) and waits; the answer is the `answer` event's `reply`, which the model reads as `The user answered: "…"`. Skip is a `deny`. Expiry (`ASK_USER_UNANSWERED`) tells the bot that nobody answered and to end its turn with one line, without guessing an answer; such a turn never carries on by itself (Continue a stalled turn, §7). Number keys pick a choice on the oldest open card. **Answering from the composer:** while a question card waits, a chat message answers it instead of queuing (`composerAnswer`, BotAgent `answerFromComposer`, from `send`): the oldest open `ask_user` card in that chat takes the trimmed text as its `reply`. The message is logged first as a `user_msg` in the waiting turn (with its client id, so a retried send finds it, as a steered message does), so it shows as the user's bubble, and then the card closes as answered. Approval cards are left alone (a message beside only them still queues), and so is a message with files, an empty one or one longer than `MAX_REPLY_LENGTH`. The composer's hint reads "Answer <bot>'s question…" while one waits. The Inbox answers questions too (§Inbox). Background turns are refused (the result points to `desk_post`). The push is `questionNotice` (the question as its body, no answer buttons). CLI bots reach it through `/gw/mcp`, whose keepalive outlasts the wait. The unused `question` engine event stays in the schema.
   - `notify_me` (`@kriyabot/tools/notify-me`, rule key `progress`, allowed by default; BotAgent `progress.ts`): one short progress line (≤300 characters) mid-turn, without ending the turn. The call itself is the record: the chat draws a `notify_me` call as a quiet progress line (`ProgressLine` in `entities/timeline`) instead of a tool chip. In the user's own chat, while no socket is open on the bot, it also sends `progressNotice` (kind `update`, subject the chat, the chat's tag, so the turn's own notice replaces it), at most once per `NOTIFY_ME_PUSH_GAP_MS` (5 minutes) per chat (`BotState.progressPushes`, in memory); the hub's mute and quiet hours apply as to any update. Background turns only log the line (their end notice tells the user). CLI bots reach it through `/gw/mcp`.
+  - `engine_status` (`@kriyabot/tools/engine-status`, rule key `engines`, allowed by default): the user's engines with sign-in, plan room and recent failures (§4 Fallback).
   - **Instructions changed by a bot:** no tool lets a bot rewrite its own role; Karta's `bot_update` rewrites another bot's. When it changes the role, the result carries `roleChange` (`RoleChange { botId, bot, before, after }` from `roleChangeOf` in `@kriyabot/karta/role-change`), kept on the call's `tool_end`. The chat draws a quiet line under the call (`RoleChangeLine` in `features/role-change`): "Updated its instructions" (or "Updated Newsy's instructions" for another bot) with View (`CodeDiff` of before and after) and Undo (the hub's `updateBot` with the previous text), offered only while the bot's role is still what the call wrote; otherwise it says Undone or Changed again since.
 - **Not yet:** a lazy catalog (past 20 tools, only `tool_search` and `tool_call`).
 - API engines call the same functions in-process. CLI engines receive `/gw/mcp` as their only MCP server, in `session/new`.
@@ -650,6 +671,7 @@ UserHub owns commitments across chats (`@kriyabot/commitments`; schemas in `@kri
 - `usageLimitIn(text, now)` (`@kriyabot/engines/usage-limits`) reads a plan or rate limit from what an engine said: Codex's "try again in 2 hours", Claude Code's `usage limit reached|<epoch>` (an error, or a short reply), `resets_in_seconds`, 429/quota. No reset time means about an hour.
 - On a limit the BotAgent stores it in `usage_limits` (one per chat), pauses the chat's queue, broadcasts `limit`, and schedules `resumeAfterLimit` 30 s after the reset. Then, unless the user turned "Carry on at reset" off, it starts a turn ("Your usage limit has reset. Carry on where you stopped.") and the queue drains. A reply that gets through clears the limit.
 - The composer shows the limit as a strip with the reset time, the toggle and Dismiss.
+- A bot with fallbacks moves the turn to the next one instead (§4 Fallback); the limit is held only when none can take it.
 
 ## 8. Approvals
 
@@ -683,7 +705,7 @@ DO alarm: +4h reminder push (`remindCard`, same notification tag) · +24h deny (
 first notice only when no page has that bot's chat open; UserHub.notify enqueues one outbox event (one delivery, to the user's apps) and returns; a background drain broadcasts a `notification` frame on the hub socket; no app connected is a failed attempt, retried
 ```
 
-**Plan usage meters:** the sidebar footer shows a ring per subscription CLI signed in to Kriya (`PlanUsageRings`): the engine's mark inside what is left of the 5-hour window (outside) and the week (inside), green over half, yellow to 25%, orange to 10%, red below; hover lists every window (per-model weeks too) with its reset, click opens Settings → Engines. `GET /api/v1/plan-usage` → `UserHub.planUsage` opens the sealed `claude-auth` / `codex-auth`, calls the vendors' usage endpoints (`@kriyabot/engines/plan-usage-fetch`) and reuses the result for 2 minutes; the page polls every 5. A token past its expiry is never refreshed here (Anthropic's refresh token is single-use and the CLI owns it): the engine shows `stale` until its next cloud turn re-seals a fresh login. The desktop app also reads this computer's own logins (`LocalPlanUsage`: `~/.codex/auth.json`, Claude's `.credentials.json` or its macOS Keychain item, read only) through the bridge's `planUsage`, from the user's own network; an expired Claude login is renewed by running the bundled `claude auth status`, at most every 5 minutes. The rings show whichever reading has numbers (`mergePlanReadings`, this computer's on a tie), and both engines always show: signed out, a dim ring says how to sign in. Codex windows are named by their length (`limit_window_seconds`), since a plan's primary window can be the week.
+**Plan usage meters:** the sidebar footer shows a ring per subscription CLI signed in to Kriya (`PlanUsageRings`): the engine's mark inside what is left of the 5-hour window (outside) and the week (inside), green over half, yellow to 25%, orange to 10%, red below; hover lists every window (per-model weeks too) with its reset, click opens Settings → Engines. `GET /api/v1/plan-usage` → `UserHub.planUsage` opens the sealed `claude-auth` / `codex-auth`, calls the vendors' usage endpoints (`@kriyabot/engines/plan-usage-fetch`) and reuses the result for 2 minutes; the page polls every 5. A token past its expiry is never refreshed here (Anthropic's refresh token is single-use and the CLI owns it): the engine shows `stale` until its next cloud turn re-seals a fresh login. The desktop app also reads this computer's own logins (`LocalPlanUsage`: `~/.codex/auth.json`, Claude's `.credentials.json` or its macOS Keychain item, read only) through the bridge's `planUsage`, from the user's own network; an expired Claude login is renewed by running the bundled `claude auth status`, at most every 5 minutes. The rings show whichever reading has numbers (`mergePlanReadings`, this computer's on a tie), and both engines always show: signed out, a dim ring says how to sign in. Codex windows are named by their length (`limit_window_seconds`), since a plan's primary window can be the week. Bots read the same cloud readings through `UserHub.engineStatus` (`engine_status`, the fallback's window check), reusing one up to 10 minutes old.
 
 **Notifications on the desktop:** the app keeps its hub socket while its window is hidden, so a due notice reaches it as a `NotificationMessage` frame. The page shows it natively (`showNotification` → bridge `notify` → Electron `Notification`, tagged so a reminder replaces the first) unless the window is in front. A notice about one chat (`NotificationMessage.chat`, copied from `PushNotice.subject` by `showOnApps`) is hidden in front only while that chat is on screen (`showingChat`, `noticeHidden`); other notices in front stay hidden. A click brings the window up on the notice's page (bridge `onNavigate`). Settings → Notifications sends a test (`testPush`), which shows even in front. The dock badge counts what needs the user (`useAppBadge` → bridge `setBadge`).
 

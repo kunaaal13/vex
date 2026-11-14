@@ -1,3 +1,4 @@
+import type { EngineChoice } from "@kriyabot/protocol/engine-status"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { RunnerEngine, type RunnerSummary } from "@kriyabot/protocol/runner"
 import { useQuery } from "@tanstack/react-query"
@@ -12,6 +13,8 @@ import { Button } from "@/shared/ui/button"
 import { Label } from "@/shared/ui/label"
 import { QUIET_LINK } from "@/shared/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
+
+import { FallbackPicker, fallbackRows } from "./fallback-picker"
 
 /** The "Runs on" value for the cloud sandbox (runner ids are random base64url, never this). */
 const SANDBOX = "sandbox"
@@ -38,6 +41,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
   const [model, setModel] = useState(bot.model)
   const [runnerId, setRunnerId] = useState(bot.runnerId)
   const [backgroundModel, setBackgroundModel] = useState(bot.backgroundModel)
+  const [fallbacks, setFallbacks] = useState(() => fallbackRows(bot.fallbacks))
 
   const saved = save.isSuccess
   const onRunner = RunnerEngine.safeParse(engineId).success
@@ -46,6 +50,10 @@ export function EnginePicker({ bot }: { bot: Bot }) {
     engineId !== bot.engineId ||
     model !== bot.model ||
     backgroundModel !== bot.backgroundModel ||
+    !sameChoices(
+      fallbacks.map((row) => row.choice),
+      bot.fallbacks,
+    ) ||
     (onRunner ? runnerId : null) !== bot.runnerId
 
   const runnerItems = [
@@ -70,6 +78,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
       model,
       runnerId: onRunner ? runnerId : null,
       backgroundModel,
+      fallbacks: fallbacks.map((row) => row.choice),
     })
   }
 
@@ -109,6 +118,8 @@ export function EnginePicker({ bot }: { bot: Bot }) {
         </p>
       </div>
 
+      <FallbackPicker main={{ engineId, model }} rows={fallbacks} onChange={setFallbacks} />
+
       {onRunner ? (
         <div className="grid gap-2">
           <Label htmlFor="runs-on">Runs on</Label>
@@ -147,6 +158,16 @@ export function EnginePicker({ bot }: { bot: Bot }) {
         {saveLabel(save.isPending, saved && !dirty)}
       </Button>
     </div>
+  )
+}
+
+/** Whether two fallback lists name the same engines and models in the same order. */
+function sameChoices(a: readonly EngineChoice[], b: readonly EngineChoice[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (choice, index) => choice.engineId === b[index]?.engineId && choice.model === b[index]?.model,
+    )
   )
 }
 

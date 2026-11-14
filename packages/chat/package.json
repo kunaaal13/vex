@@ -31,6 +31,8 @@
     "./side-chats": "./src/side-chats.ts",
     "./side-chat-store": "./src/side-chat-store.ts",
     "./user-errors": "./src/user-errors.ts",
+    "./engine-fallback": "./src/engine-fallback.ts",
+    "./engine-fallback-store": "./src/engine-fallback-store.ts",
     "./call-preview": "./src/call-preview.ts",
     "./changes": "./src/changes.ts",
     "./edge-retry": "./src/edge-retry.ts",

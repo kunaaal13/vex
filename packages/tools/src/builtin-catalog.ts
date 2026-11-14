@@ -2,6 +2,7 @@ import { VIEW_LIBRARIES, viewLibraryScript } from "@kriyabot/protocol/html-view"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 
 import { ASK_USER } from "./ask-user"
+import { ENGINE_STATUS } from "./engine-status"
 import { NOTIFY_ME } from "./notify-me"
 import { SECRET_TOOLS } from "./secrets"
 
@@ -159,6 +160,7 @@ export const BUILTIN_TOOLS: readonly ToolDef[] = [
   ...SECRET_TOOLS,
   ASK_USER,
   NOTIFY_ME,
+  ENGINE_STATUS,
 ]
 
 /** The rule key of the chat history tools ("history" in a bot's tool rules); reads, so allowed. */

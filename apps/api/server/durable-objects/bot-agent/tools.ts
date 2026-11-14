@@ -44,6 +44,7 @@ import {
   USER_MEMORY_WRITE,
 } from "@kriyabot/tools/builtin-catalog"
 import { runBuiltin } from "@kriyabot/tools/builtin-tools"
+import { ENGINE_STATUS, engineStatusText } from "@kriyabot/tools/engine-status"
 import { callFingerprint, isCycling, isRunaway } from "@kriyabot/tools/loop-guard"
 import { gatewayCallId, handleGatewayMessage } from "@kriyabot/tools/mcp-gateway"
 import { botAuthor } from "@kriyabot/tools/memory-history"
@@ -246,6 +247,22 @@ export async function dispatch(
   if (def.name === "message_bot") return askBot(host, turn, call)
 
   if (def.name === NOTIFY_ME.name) return notifyMe(host, turn, call)
+
+  if (def.name === ENGINE_STATUS.name) {
+    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+    const bot = await hub.getBot(turn.botId)
+
+    if (!bot) return { ok: false, output: "This bot no longer exists." }
+
+    const main = { engineId: bot.engineId, model: bot.model }
+    const output = engineStatusText(
+      await hub.engineStatus(),
+      { main, fallbacks: bot.fallbacks },
+      Date.now(),
+    )
+
+    return { ok: true, output }
+  }
 
   if (def.name === ROUTINE_REPORT_FAILURE.name) {
     // The routine reads the reason from this call when the run ends (`runTurnFacts`).

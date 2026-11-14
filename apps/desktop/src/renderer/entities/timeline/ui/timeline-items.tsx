@@ -46,6 +46,7 @@ import {
   ListChecks,
   Loader2,
   Monitor,
+  RefreshCw,
   Search,
   ShieldQuestion,
   Terminal,
@@ -267,6 +268,21 @@ export function NoteLine({ title, text }: { title: string; text: string }) {
       </p>
       <p className="min-w-0 break-words whitespace-pre-line">{text}</p>
     </div>
+  )
+}
+
+/**
+ * A turn moved to a fallback engine ("Switched to Codex · Claude Code hit its limit"): a quiet
+ * divider between what the engines wrote.
+ */
+export function EngineSwitchLine({ note }: { note: string }) {
+  return (
+    <p className={cn(INDENT, "flex min-w-0 items-center gap-2 py-1 text-xs text-muted-foreground")}>
+      <span aria-hidden="true" className="h-px flex-1 bg-border" />
+      <RefreshCw className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 text-center text-balance">{note}</span>
+      <span aria-hidden="true" className="h-px flex-1 bg-border" />
+    </p>
   )
 }
 

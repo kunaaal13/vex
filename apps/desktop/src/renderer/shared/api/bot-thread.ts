@@ -1,5 +1,6 @@
 import { type ApprovalCard, reduceCards } from "@kriyabot/chat/cards"
 import { type ChangesView, reduceChanges } from "@kriyabot/chat/changes"
+import { type EngineSwitchView, reduceEngineSwitches } from "@kriyabot/chat/engine-fallback"
 import { type ChatMessage, reduce } from "@kriyabot/chat/messages"
 import { type PlanView, reducePlans } from "@kriyabot/chat/plans"
 import { type ChatNote, reduceNotes } from "@kriyabot/chat/side-chats"
@@ -48,6 +49,8 @@ export interface ThreadView {
   changes: readonly ChangesView[]
   /** Notes side chats brought back into this chat. */
   notes: readonly ChatNote[]
+  /** Turns that moved to a fallback engine, shown as dividers. */
+  switches: readonly EngineSwitchView[]
 }
 
 const EMPTY: ThreadView = {
@@ -61,13 +64,14 @@ const EMPTY: ThreadView = {
   turnTimes: [],
   changes: [],
   notes: [],
+  switches: [],
 }
 
 /**
  * Events that arrive during or after a turn without saying whether it still runs: status reports,
  * and a side chat's note, which may join a turn that already ended.
  */
-const SIDE_EVENTS = new Set(["plan", "context", "usage", "changes", "note"])
+const SIDE_EVENTS = new Set(["plan", "context", "usage", "changes", "note", "engine_switch"])
 
 function fold(view: ThreadView, record: EventRecord): ThreadView {
   return {
@@ -83,6 +87,7 @@ function fold(view: ThreadView, record: EventRecord): ThreadView {
     context: nextContext(view.context, record),
     changes: reduceChanges(view.changes, record),
     notes: reduceNotes(view.notes, record),
+    switches: reduceEngineSwitches(view.switches, record),
   }
 }
 
@@ -110,6 +115,7 @@ function prepend(older: ThreadView, view: ThreadView): ThreadView {
     turnTimes: [...older.turnTimes, ...view.turnTimes],
     changes: [...older.changes, ...view.changes],
     notes: [...older.notes, ...view.notes],
+    switches: [...older.switches, ...view.switches],
     context: view.context ?? older.context,
   }
 }

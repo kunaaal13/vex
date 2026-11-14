@@ -24,10 +24,8 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 
    Later: Windows (Task Scheduler), signing in to the CLIs on that machine from the app, choosing its working folder. [hardbeat920/monocode: `docs/remote-access.md`, `crates/monocode-core/src/remote/ssh.rs`, `host/service.ts`; t3code: `docs/user/remote-access.md` "Desktop-managed SSH"] Where: `apps/runner`, `@kriyabot/runner`, desktop main, Settings → Runners, release workflow.
 
-9. **Engine and model fallback.** On a usage limit, missing credits, an expired sign-in or a provider error, move to the next ready model or engine from an ordered list, skipping one that failed recently or whose window resets soon. A chat that moves between CLIs (Claude Code → Codex) gets a budgeted handoff (~16k tokens: the original request, recent turns, command outcomes; `transcriptForCli` builds most of it) and a divider. [openbot: `agent/model-tools.ts`; nuphos: `runtime-fallback.ts`, `conversation-runtime-move.ts`; coworkers: `agents/models.ts`] Where: BotAgent turns, a `bots` column.
-10. **Plan quota for bots.** Probe each engine's 5-hour and weekly windows (cached 10 minutes, with history) and give bots a tool to pick an engine with room left; today only the user sees the rings. [nuphos: `runtime-quota*.ts`] Where: UserHub `planUsage`, Karta.
-11. **Several accounts per engine.** Use one account until it nears a limit, then the one that resets first. `engine_accounts` is keyed by `engine_id` today. [openbot: `agent/provider-account-pool.ts`] Where: UserHub, Sandbox credentials.
-12. **Fast path.** Answer short, action-free messages without starting a CLI, with one `escalate` tool whose status replaces the loader; first token under 1.2 s. [busy: `docs/fast-path.md`]
+9. **Several accounts per engine.** Use one account until it nears a limit, then the one that resets first. `engine_accounts` is keyed by `engine_id` today. [openbot: `agent/provider-account-pool.ts`] Where: UserHub, Sandbox credentials.
+10. **Fast path.** Answer short, action-free messages without starting a CLI, with one `escalate` tool whose status replaces the loader; first token under 1.2 s. [busy: `docs/fast-path.md`]
 
 ## Approvals and safety
 

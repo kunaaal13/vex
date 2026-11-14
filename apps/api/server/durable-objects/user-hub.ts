@@ -22,6 +22,12 @@ import {
   setActedTurn,
   snoozeDeskCard,
 } from "@kriyabot/chat/desk-store"
+import { engineCandidates } from "@kriyabot/chat/engine-fallback"
+import {
+  clearEngineFailures,
+  engineFailures,
+  noteEngineFailure,
+} from "@kriyabot/chat/engine-fallback-store"
 import {
   applyInboxStates,
   endedWork,
@@ -128,6 +134,11 @@ import {
   type DeskMessage,
   UpdateDeskCardInput,
 } from "@kriyabot/protocol/desk"
+import {
+  ClearEngineFailuresInput,
+  type EngineStatus,
+  NoteEngineFailureInput,
+} from "@kriyabot/protocol/engine-status"
 import { BOT_PAUSED_NOTE, BotId, type Person } from "@kriyabot/protocol/hub-socket"
 import {
   SetPersonLimitInput,
@@ -336,6 +347,9 @@ function libraryStatus(
 
 /** How long a plan usage read is reused. */
 const PLAN_USAGE_TTL_MS = 2 * 60_000
+
+/** How old a plan reading bots may act on (`engine_status`, the fallback's window check). */
+const BOT_PLAN_USAGE_TTL_MS = 10 * 60_000
 
 /** The outbox's one delivery per notice: the user's open apps, over the hub socket. */
 const APPS_ENDPOINT = "apps"
@@ -1087,10 +1101,15 @@ export class UserHub extends Agent<Env> {
    * `signed-out`. Vendor errors never throw: they come back as `error`.
    */
   async planUsage(): Promise<PlanUsage[]> {
+    return this.readPlanUsage(PLAN_USAGE_TTL_MS)
+  }
+
+  /** Plan usage, reusing a reading younger than `maxAgeMs`. */
+  private async readPlanUsage(maxAgeMs: number): Promise<PlanUsage[]> {
     const now = Date.now()
     const cached = this.planUsageCache
 
-    if (cached && now - cached.at < PLAN_USAGE_TTL_MS) return cached.usage
+    if (cached && now - cached.at < maxAgeMs) return cached.usage
 
     const engines = [
       { engineId: "claude-code" as const, provider: "claude-auth" as const, read: readClaudeUsage },
@@ -1118,6 +1137,48 @@ export class UserHub extends Agent<Env> {
     this.planUsageCache = { at: now, usage }
 
     return usage
+  }
+
+  // ── Engine status and fallback ────────────────────────────────────────
+
+  /**
+   * Every engine as bots see it, over DO RPC: signed in or keyed, the subscription CLIs' plan
+   * windows (a reading up to {@link BOT_PLAN_USAGE_TTL_MS} old), and the failures each is cooling
+   * down from. Read by `engine_status` and each turn of a bot with fallbacks.
+   */
+  async engineStatus(): Promise<EngineStatus[]> {
+    const now = Date.now()
+    const usage = await this.readPlanUsage(BOT_PLAN_USAGE_TTL_MS)
+    const failures = engineFailures(this.ctx.storage, now)
+
+    const keys = new Set(
+      this.sql<{ provider: ApiKeyProvider }>`SELECT provider FROM api_keys`.map(
+        (row) => row.provider,
+      ),
+    )
+
+    return ENGINES.map((engine) => ({
+      engineId: engine.id,
+      label: engine.label.split(" (")[0] ?? engine.label,
+      kind: engine.kind,
+      signedIn: engine.keyProvider === null || keys.has(engine.keyProvider),
+      plan: usage.find((reading) => reading.engineId === engine.id) ?? null,
+      failures: failures.filter((failure) => failure.engineId === engine.id),
+    }))
+  }
+
+  /** A BotAgent's turn failed on an engine: every bot skips it until the failure's `until`. */
+  noteEngineFailure(input: NoteEngineFailureInput): void {
+    const failure = NoteEngineFailureInput.parse(input)
+
+    noteEngineFailure(this.ctx.storage, failure)
+  }
+
+  /** A BotAgent's turn got through on an engine: its failures no longer count. */
+  clearEngineFailures(input: ClearEngineFailuresInput): void {
+    const { engineId } = ClearEngineFailuresInput.parse(input)
+
+    clearEngineFailures(this.ctx.storage, engineId)
   }
 
   // ── MCP servers ───────────────────────────────────────────────────────
@@ -2165,6 +2226,14 @@ export class UserHub extends Agent<Env> {
 
     const backgroundMcp = patch.backgroundMcp ?? current.backgroundMcp
 
+    const unknownFallback = patch.fallbacks?.find((choice) => !engineById(choice.engineId))
+
+    if (unknownFallback) throw new Error(`Unknown engine: ${unknownFallback.engineId}`)
+
+    // The main engine and model are always tried first, so a fallback naming them is dropped.
+    const main = { engineId: engine?.id ?? current.engineId, model }
+    const fallbacks = engineCandidates(main, patch.fallbacks ?? current.fallbacks).slice(1)
+
     // Karta keeps its name and look; its role lives in code. It has its own sidebar row, so the
     // roster controls (pin, hide, mute, pause, section) stay off for it.
     const fixed = current.kind === "karta"
@@ -2178,6 +2247,7 @@ export class UserHub extends Agent<Env> {
       runner_id = ${isUndefined(patch.runnerId) ? current.runnerId : patch.runnerId},
       background_model = ${backgroundModel},
       background_mcp = ${backgroundMcp ? 1 : 0},
+      fallbacks = ${JSON.stringify(fallbacks)},
       starter_prompts = ${JSON.stringify(patch.starterPrompts ?? current.starterPrompts)},
       pinned = ${!fixed && (patch.pinned ?? current.pinned) ? 1 : 0},
       hidden = ${!fixed && (patch.hidden ?? current.hidden) ? 1 : 0},

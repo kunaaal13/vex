@@ -22,10 +22,18 @@ import {
 import { FALLBACK_CARD_CALL, fallbackCard, fallbackCardNeeded } from "@kriyabot/chat/desk"
 import { DESK_POST } from "@kriyabot/chat/desk-tools"
 import {
+  cooldownUntil,
+  engineCandidates,
+  type EngineReadiness,
+  fallbackReason,
+  nextEngine,
+} from "@kriyabot/chat/engine-fallback"
+import {
   backfillThreadTitles,
   clientIdOfTurn,
   endTurn,
   interruptOpenTurns,
+  lastSeqOf,
   openCards,
   openTurnOf,
   personaHashOf,
@@ -57,8 +65,17 @@ import { setupNote } from "@kriyabot/karta/snapshot"
 import { KARTA_ADMIN_TOOLS, KARTA_TOOLS } from "@kriyabot/karta/tools"
 import { backgroundNotice, chatNotice, type PushNotice } from "@kriyabot/notify/push-messages"
 import { finalReply, turnNoticeNeeded } from "@kriyabot/notify/turn-notice"
-import { type LogEvent, MAX_MESSAGE_LENGTH } from "@kriyabot/protocol/event-log"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
+import type {
+  EngineChoice,
+  EngineFailure,
+  EngineSwitchReason,
+} from "@kriyabot/protocol/engine-status"
+import {
+  type LogEvent,
+  MAX_MESSAGE_LENGTH,
+  type SwitchedEngine,
+} from "@kriyabot/protocol/event-log"
+import type { ApiKeyProvider, Bot } from "@kriyabot/protocol/hub-socket"
 import { RunnerEngine } from "@kriyabot/protocol/runner"
 import { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { runTurnFacts } from "@kriyabot/routines/routine-store"
@@ -67,7 +84,7 @@ import { pushAllowed } from "@kriyabot/routines/run-rules"
 import { isQuietReply } from "@kriyabot/routines/watch"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { isNonEmptyString, isUndefined } from "@kriyabot/shared/guards"
-import { toSkillMd } from "@kriyabot/skills/skill-md"
+import { type SkillDoc, toSkillMd } from "@kriyabot/skills/skill-md"
 import { skillIndex } from "@kriyabot/skills/skill-prompt"
 import { ASK_USER } from "@kriyabot/tools/ask-user"
 import {
@@ -443,7 +460,9 @@ export async function runCliTurn(
     .join("\n\n")
 
   const personaHash = await sha256(persona)
-  const resumeCursor = resumeCursorOf(host.storage, turn.threadId)
+  // Another engine's session cannot be continued: a chat moving between CLIs (a fallback) starts
+  // fresh, with the handoff below as its context.
+  const resumeCursor = resumeCursorOf(host.storage, turn.threadId, profile.id)
 
   // A resumed session keeps the instructions it began with: restate them when they changed.
   const stale = resumeCursor !== null && personaHashOf(host.storage, turn.threadId) !== personaHash
@@ -467,7 +486,9 @@ export async function runCliTurn(
       branchNote(host, turn.threadId) +
       [side.brief, side.earlier].flatMap((part) => (part ? [`${part}\n\n`] : [])).join("") +
       transcriptForCli(
-        history,
+        // Up to the message being answered: what a failed engine wrote after it (a fallback) is
+        // not part of the chat the next engine picks up.
+        history.slice(0, history.lastIndexOf(asked) + 1),
         workSteps(threadToolEvents(host.storage, turn.threadId)),
         compactedOf(host, turn.threadId),
       ),
@@ -551,7 +572,7 @@ export async function runCliTurn(
     return send()
   })
 
-  setResumeCursor(host.storage, turn.threadId, result.resumeCursor)
+  setResumeCursor(host.storage, turn.threadId, result.resumeCursor, profile.id)
   // A command turn delivered no instructions: an empty hash makes the next turn restate them, both
   // on a new session and when they changed.
   const delivered = command && (stale || !result.resumed) ? "" : personaHash
@@ -560,9 +581,38 @@ export async function runCliTurn(
   await hub.noteCliModels(profile.id, result.models)
 }
 
+/** How one engine's go at a turn ended. */
+type Attempt =
+  /** It finished, well or not, and its outcome is the turn's. */
+  | { kind: "ended"; outcome: "done" | "error" }
+  /**
+   * It failed in a way a fallback may take over (`raw` is what the engine said). `settle` logs
+   * the failure as before when no other engine takes the turn.
+   */
+  | { kind: "failed"; raw: string; settle: () => Promise<"done" | "error"> }
+
+/** What every engine's go at one turn shares. */
+interface TurnSetup {
+  host: BotHost
+  turn: TurnTools
+  /** The bot as stored, with Karta's role and the background model applied. */
+  bot: Bot
+  tools: readonly ToolDef[]
+  skills: readonly SkillDoc[]
+  apps: boolean
+  setupNoteText: string
+  userMemory: string
+  apiKeyOf: (provider: ApiKeyProvider) => Promise<string | null>
+}
+
+/** An engine's name for messages: "Claude Code", not "Claude Code (your Claude plan …)". */
+const shortLabel = (profile: EngineProfile) => profile.label.split(" (")[0] ?? profile.label
+
 /**
  * `background`: nobody is waiting (a routine), so asks become blocks except reads. `hops`: how
- * many bots deep this turn is.
+ * many bots deep this turn is. The turn runs on the bot's main engine, or on the next of its
+ * fallbacks when that one hits a limit, runs out of credits, loses its sign-in or fails at the
+ * provider (`@kriyabot/chat/engine-fallback`); each turn starts from the main engine again.
  */
 export async function runTurn(
   host: BotHost,
@@ -596,19 +646,16 @@ export async function runTurn(
     const guesting = !isUndefined(guest)
     const bot = withRole ? turnBot(withRole, background, guest) : withRole
 
-    const profile = bot ? engineById(bot.engineId) : undefined
+    if (!bot || !engineById(bot.engineId)) {
+      throw new Error("This bot or its engine no longer exists")
+    }
 
-    if (!bot || !profile) throw new Error("This bot or its engine no longer exists")
-
-    engineLabel = profile.label.split(" (")[0] ?? profile.label
-    subscription = profile.kind === "cli"
     const karta = bot.kind === "karta"
 
     // Karta's people tools are for the instance's owner and admins only.
     const role = karta ? await roleOf(host.env.DB, owner.userId) : null
 
     const setupNoteText = karta ? setupNote(await kartaSetup(host, owner.userId)) : ""
-    const apiKey = profile.keyProvider ? await hub.getApiKey(profile.keyProvider) : null
     const skills = await hub.skillsForBot(owner.botId)
 
     const others = (await hub.listBots()).filter(
@@ -653,38 +700,6 @@ export async function runTurn(
 
     const tools = guesting ? guestTools(offered) : offered
 
-    const userMemory = (await hub.getUserMemory()).body
-
-    // Near the model's window: older messages become a summary before this turn.
-    const compacted = await compactIfNeeded(host, threadId, async () => {
-      const facts = await hub.modelFacts({ engineId: bot.engineId, model: bot.model })
-
-      return facts?.context ?? null
-    })
-
-    const history = withTagHint(
-      threadMessages(host.storage, threadId),
-      {
-        skills: skills.map((skill) => skill.name),
-        servers: apps ? await hub.serverNamesForBot(owner.botId) : [],
-      },
-      setupNoteText,
-    )
-
-    const side = sideChatContext(host, threadId, turnId)
-
-    const input = buildContext(bot, history, new Date(), {
-      memory: promptMemoryOf(host),
-      userMemory,
-      tools: toolNotes(threadToolEvents(host.storage, threadId)),
-      skills: skillIndex(skills),
-      compacted,
-      timezone: (await host.storage.get<string>(TIMEZONE_KEY)) ?? null,
-      notes: [side.brief, side.notes].filter(Boolean).join("\n"),
-    })
-
-    if (!input) throw new Error("Nothing to answer in this thread")
-
     const turn: TurnTools = {
       threadId,
       turnId,
@@ -692,7 +707,7 @@ export async function runTurn(
       userId: owner.userId,
       defs: new Map(tools.map((def) => [def.name, def])),
       skills: new Map(skills.map((skill) => [skill.name, skill])),
-      skillsRead: profile.protocol === "acp" ? null : new Set(),
+      skillsRead: null,
       hops,
       background,
       calls: [],
@@ -711,94 +726,101 @@ export async function runTurn(
 
     host.state.running.set(turnId, turn)
 
-    // What this turn knows that must never reach the log or a browser; a CLI turn adds its own.
-    const redactor = new SecretRedactor(apiKey ? [apiKey] : [])
+    // What this turn knows that must never reach the log or a browser; each engine's key or
+    // login is added as the turn reaches it.
+    const redactor = new SecretRedactor([])
 
     redactor.add(await secretValues(host))
     host.state.redactions.set(turnId, { threadId, redactor })
 
-    if (profile.protocol === "acp") {
-      await runCliTurn(host, turn, bot, profile)
-      append(host, threadId, turnId, { type: "done" })
-      outcome = "done"
-
-      // Claude Code reports its plan limit as a short reply rather than an error.
-      const reply = threadMessages(host.storage, threadId)
-        .flatMap((message) =>
-          message.turnId === turnId && message.role === "assistant" ? [message.text] : [],
-        )
-        .join("\n")
-
-      const limit =
-        reply.length < 400 && /usage limit/i.test(reply) ? usageLimitIn(reply, Date.now()) : null
-
-      if (limit) {
-        await hitLimit(host, threadId, engineLabel, limit)
-        outcome = "error"
-      }
-
-      // The CLI may end the turn with the edge's 403 page as its whole reply.
-      if (!limit && reply.length < 600 && isEdgeBlocked(reply)) {
-        await edgeBlocked(
-          host,
-          { threadId, turnId, background },
-          { label: engineLabel, subscription },
-          false,
-        )
-        outcome = "error"
-      }
-
-      return
-    }
-
-    const refs = recentAttachments(input.messages, TURN_ATTACHMENTS)
-
-    // models.dev says which models see images; only needed when the turn carries files.
-    const factsTable = refs.length > 0 ? await loadModelsDev() : null
-    const facts = factsTable ? modelFacts(factsTable, profile.id, bot.model) : null
-
-    const attachments =
-      refs.length > 0
-        ? await loadAttachments(
-            { bucket: host.env.BLOBS, ai: host.env.AI, userId: owner.userId },
-            refs,
-            attachmentCaps(profile.id, bot.model, facts),
-          )
-        : undefined
-
-    const request: EngineRequest = {
-      model: bot.model,
-      input,
-      metadata: { userId: owner.userId, botId: String(owner.botId), turnId: String(turnId) },
+    const setup: TurnSetup = {
+      host,
+      turn,
+      bot,
       tools,
-      runTool: (call) => runTool(host, turn, call),
-      signal: turn.stop.signal,
-      // Someone is waiting on a foreground turn: keep it to the time budget.
-      budget: !background,
+      skills,
+      apps,
+      setupNoteText,
+      userMemory: (await hub.getUserMemory()).body,
+      apiKeyOf: (provider) => hub.getApiKey(provider),
     }
 
-    if (attachments) request.attachments = attachments
+    // A guest answers on the engine it was asked for, so it never falls back.
+    const main = { engineId: bot.engineId, model: bot.model }
+    const candidates = engineCandidates(main, guesting ? [] : bot.fallbacks)
 
-    if (apiKey) request.apiKey = apiKey
+    // Only a bot with fallbacks needs the engines' state, so the others skip reading it.
+    const statuses = candidates.length > 1 ? await hub.engineStatus().catch(() => []) : []
 
-    const stream = runEngine(
-      profile,
-      { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID },
-      request,
-    )
+    const readiness = statuses.map((status) => ({
+      engineId: status.engineId,
+      // A CLI on the user's own runner signs in there, which the hub cannot see.
+      ready:
+        status.signedIn ||
+        (status.kind === "cli" &&
+          bot.runnerId !== null &&
+          RunnerEngine.safeParse(status.engineId).success),
+      windows: status.plan?.windows ?? [],
+    }))
 
-    for await (const event of stream) {
-      appendEngineEvent(host, threadId, turnId, event)
+    const failures = statuses.flatMap((status) => status.failures)
+    const tried: EngineChoice[] = []
+    const picked = nextEngine({ candidates, tried, failures, readiness, now: Date.now() })
+    let choice = picked?.choice ?? main
+    const [passed] = picked?.passed ?? []
 
-      if (event.type === "done") outcome = "done"
+    // The main engine was passed over before it ran: the chat says why, as for a failure.
+    if (passed) logSwitch(host, threadId, turnId, passed.choice, choice, passed.reason)
 
-      if (event.type === "done" || event.type === "error") return
+    for (;;) {
+      const profile = engineById(choice.engineId)
+
+      if (!profile) throw new Error("This bot or its engine no longer exists")
+
+      engineLabel = shortLabel(profile)
+      subscription = profile.kind === "cli"
+      tried.push(choice)
+
+      // A thrown failure waits for the fallback too; if it stands, it is thrown again below.
+      const attempt = await runOn(setup, { ...bot, ...choice }, profile).catch(
+        (cause: unknown): Attempt => ({
+          kind: "failed",
+          raw: errorMessage(cause, "The reply failed"),
+          settle: () => Promise.reject(cause),
+        }),
+      )
+
+      if (attempt.kind === "ended") {
+        outcome = attempt.outcome
+
+        // It got through: an engine that failed lately is good again for every bot.
+        const recovered = failures.some((failure) => failure.engineId === profile.id)
+
+        if (outcome === "done" && recovered) {
+          host.waitUntil(hub.clearEngineFailures({ engineId: profile.id }).catch(() => undefined))
+        }
+
+        return
+      }
+
+      const next = await fallBack(host, turn, {
+        choice,
+        profile,
+        raw: attempt.raw,
+        candidates,
+        tried,
+        failures,
+        readiness,
+      })
+
+      if (!next) {
+        outcome = await attempt.settle()
+
+        return
+      }
+
+      choice = next
     }
-
-    append(host, threadId, turnId, {
-      type: "error",
-      message: "The engine stopped without finishing",
-    })
   } catch (error) {
     // Stopped by the user: what was written so far stands as the reply.
     if (host.state.running.get(turnId)?.stop.signal.aborted) {
@@ -859,4 +881,248 @@ export async function runTurn(
 
     if (outcome === "done") host.waitUntil(nameThread(host, threadId))
   }
+}
+
+/** What `fallBack` decides from: the engine that just failed, how, and the turn's candidates. */
+interface FailedAttempt {
+  choice: EngineChoice
+  profile: EngineProfile
+  raw: string
+  candidates: readonly EngineChoice[]
+  tried: readonly EngineChoice[]
+  failures: EngineFailure[]
+  readiness: readonly EngineReadiness[]
+}
+
+/**
+ * After an engine failed: when the failure is one a fallback takes (a limit, missing credits, a
+ * refused sign-in, a provider error), records it for every bot and, if another candidate is ready,
+ * logs the switch and returns it. Null: the failure stands.
+ */
+async function fallBack(
+  host: BotHost,
+  turn: TurnTools,
+  failed: FailedAttempt,
+): Promise<EngineChoice | null> {
+  const { choice, profile, raw } = failed
+
+  // Stopped by the user, or the vendor's edge (retried on its own): no other engine takes over.
+  if (turn.stop.signal.aborted || isEdgeBlocked(raw)) return null
+
+  const now = Date.now()
+  const limit = usageLimitIn(raw, now)
+  const label = shortLabel(profile)
+  const kind = classifyUserError(raw, { label, subscription: profile.kind === "cli" }).kind
+  const reason = fallbackReason(raw, kind, limit !== null)
+
+  if (!reason) return null
+
+  const failure: EngineFailure = {
+    engineId: choice.engineId,
+    model: choice.model,
+    reason,
+    at: now,
+    until: cooldownUntil(now, limit && !limit.estimated ? limit.resetsAt : null),
+  }
+
+  failed.failures.push(failure)
+
+  const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+
+  await hub.noteEngineFailure(failure).catch(() => undefined)
+
+  const next = nextEngine({
+    candidates: failed.candidates,
+    tried: failed.tried,
+    failures: failed.failures,
+    readiness: failed.readiness,
+    now,
+  })
+
+  if (!next) return null
+
+  logSwitch(host, turn.threadId, turn.turnId, choice, next.choice, reason)
+
+  return next.choice
+}
+
+/** An engine and model with its label, as a switch names it. */
+function named(choice: EngineChoice): SwitchedEngine {
+  const profile = engineById(choice.engineId)
+
+  return { ...choice, label: profile ? shortLabel(profile) : choice.engineId }
+}
+
+/** Logs the chat's divider for a move from one engine to another. */
+function logSwitch(
+  host: BotHost,
+  threadId: number,
+  turnId: number,
+  from: EngineChoice,
+  to: EngineChoice,
+  reason: EngineSwitchReason,
+): void {
+  append(host, threadId, turnId, {
+    type: "engine_switch",
+    from: named(from),
+    to: named(to),
+    reason,
+  })
+}
+
+/** One engine's go at the turn: `bot` carries that engine and model. */
+async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promise<Attempt> {
+  const { host, turn } = setup
+  const { threadId, turnId, background } = turn
+
+  const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+
+  turn.skillsRead = profile.protocol === "acp" ? null : new Set()
+
+  // Near the model's window: older messages become a summary before this turn.
+  const compacted = await compactIfNeeded(host, threadId, async () => {
+    const facts = await hub.modelFacts({ engineId: bot.engineId, model: bot.model })
+
+    return facts?.context ?? null
+  })
+
+  if (profile.protocol === "acp") {
+    // Only this engine's reply counts: an engine before it may have said its own limit.
+    const startSeq = lastSeqOf(host.storage, threadId)
+
+    await runCliTurn(host, turn, bot, profile)
+
+    // Claude Code reports its plan limit as a short reply rather than an error.
+    const reply = threadMessages(host.storage, threadId)
+      .flatMap((message) =>
+        message.turnId === turnId && message.role === "assistant" && message.firstSeq > startSeq
+          ? [message.text]
+          : [],
+      )
+      .join("\n")
+
+    const limit =
+      reply.length < 400 && /usage limit/i.test(reply) ? usageLimitIn(reply, Date.now()) : null
+
+    if (limit) {
+      return {
+        kind: "failed",
+        raw: reply,
+        settle: async () => {
+          append(host, threadId, turnId, { type: "done" })
+          await hitLimit(host, threadId, shortLabel(profile), limit)
+
+          return "error"
+        },
+      }
+    }
+
+    append(host, threadId, turnId, { type: "done" })
+
+    // The CLI may end the turn with the edge's 403 page as its whole reply.
+    if (reply.length < 600 && isEdgeBlocked(reply)) {
+      await edgeBlocked(
+        host,
+        { threadId, turnId, background },
+        { label: shortLabel(profile), subscription: true },
+        false,
+      )
+
+      return { kind: "ended", outcome: "error" }
+    }
+
+    return { kind: "ended", outcome: "done" }
+  }
+
+  const messages = threadMessages(host.storage, threadId)
+
+  // Up to the message being answered: what a failed engine wrote after it (a fallback) is not
+  // part of the chat this engine answers.
+  const asked = messages.findLastIndex((message) => message.role === "user")
+
+  const history = withTagHint(
+    messages.slice(0, asked + 1),
+    {
+      skills: setup.skills.map((skill) => skill.name),
+      servers: setup.apps ? await hub.serverNamesForBot(turn.botId) : [],
+    },
+    setup.setupNoteText,
+  )
+
+  const side = sideChatContext(host, threadId, turnId)
+
+  const input = buildContext(bot, history, new Date(), {
+    memory: promptMemoryOf(host),
+    userMemory: setup.userMemory,
+    tools: toolNotes(threadToolEvents(host.storage, threadId)),
+    skills: skillIndex(setup.skills),
+    compacted,
+    timezone: (await host.storage.get<string>(TIMEZONE_KEY)) ?? null,
+    notes: [side.brief, side.notes].filter(Boolean).join("\n"),
+  })
+
+  if (!input) throw new Error("Nothing to answer in this thread")
+
+  const refs = recentAttachments(input.messages, TURN_ATTACHMENTS)
+
+  // models.dev says which models see images; only needed when the turn carries files.
+  const factsTable = refs.length > 0 ? await loadModelsDev() : null
+  const facts = factsTable ? modelFacts(factsTable, profile.id, bot.model) : null
+
+  const attachments =
+    refs.length > 0
+      ? await loadAttachments(
+          { bucket: host.env.BLOBS, ai: host.env.AI, userId: turn.userId },
+          refs,
+          attachmentCaps(profile.id, bot.model, facts),
+        )
+      : undefined
+
+  const request: EngineRequest = {
+    model: bot.model,
+    input,
+    metadata: { userId: turn.userId, botId: String(turn.botId), turnId: String(turnId) },
+    tools: [...setup.tools],
+    runTool: (call) => runTool(host, turn, call),
+    signal: turn.stop.signal,
+    // Someone is waiting on a foreground turn: keep it to the time budget.
+    budget: !background,
+  }
+
+  if (attachments) request.attachments = attachments
+
+  const apiKey = profile.keyProvider ? await setup.apiKeyOf(profile.keyProvider) : null
+
+  if (apiKey) {
+    request.apiKey = apiKey
+    host.state.redactions.get(turnId)?.redactor.add([apiKey])
+  }
+
+  const stream = runEngine(profile, { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID }, request)
+
+  for await (const event of stream) {
+    // A failure is held back until the fallback has had its say; the user sees it only if it stands.
+    if (event.type === "error") {
+      return {
+        kind: "failed",
+        raw: event.message,
+        settle: async () => {
+          appendEngineEvent(host, threadId, turnId, event)
+
+          return "error"
+        },
+      }
+    }
+
+    appendEngineEvent(host, threadId, turnId, event)
+
+    if (event.type === "done") return { kind: "ended", outcome: "done" }
+  }
+
+  append(host, threadId, turnId, {
+    type: "error",
+    message: "The engine stopped without finishing",
+  })
+
+  return { kind: "ended", outcome: "error" }
 }

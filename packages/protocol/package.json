@@ -11,6 +11,7 @@
     "./desk": "./src/desk.ts",
     "./desktop": "./src/desktop.ts",
     "./engine-event": "./src/engine-event.ts",
+    "./engine-status": "./src/engine-status.ts",
     "./event-log": "./src/event-log.ts",
     "./second-opinion": "./src/second-opinion.ts",
     "./html-view": "./src/html-view.ts",

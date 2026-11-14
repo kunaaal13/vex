@@ -5,7 +5,14 @@ import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import type { EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
 import { sqliteStorage } from "@kriyabot/test-support/sqlite-storage"
 
-import { appendEvent, createThread, startTurn, threadMessages } from "./event-store"
+import {
+  appendEvent,
+  createThread,
+  resumeCursorOf,
+  setResumeCursor,
+  startTurn,
+  threadMessages,
+} from "./event-store"
 import { type ChatMessage, reduce } from "./messages"
 
 const cleanup: (() => void)[] = []
@@ -57,4 +64,53 @@ test("…and in the stored projection", () => {
   for (const [at, event] of STEERED.entries()) appendEvent(storage, { threadId, turnId, event, at })
 
   expect(bubbles(threadMessages(storage, threadId))).toEqual(EXPECTED)
+})
+
+test("a switch to a fallback engine ends the failed engine's reply, so the next one starts fresh", () => {
+  const events: LogEvent[] = [
+    { type: "user_msg", text: "Plan my week", clientId: "c1" },
+    { type: "text", delta: "Claude AI usage limit reached|1800000000" },
+    {
+      type: "engine_switch",
+      from: { engineId: "claude-code", model: "default", label: "Claude Code" },
+      to: { engineId: "codex", model: "default", label: "Codex" },
+      reason: "limit",
+    },
+    { type: "text", delta: "Here is your week" },
+    { type: "done" },
+  ]
+
+  const records: EventRecord[] = events.map((event, index) => ({
+    seq: index + 1,
+    threadId: 1,
+    turnId: 1,
+    at: index,
+    event,
+  }))
+
+  expect(bubbles(records.reduce<readonly ChatMessage[]>(reduce, []))).toEqual([
+    { role: "user", text: "Plan my week", status: "done" },
+    { role: "assistant", text: "Claude AI usage limit reached|1800000000", status: "done" },
+    { role: "assistant", text: "Here is your week", status: "done" },
+  ])
+})
+
+test("a CLI session is continued only by the engine that opened it", () => {
+  const { storage, close } = sqliteStorage()
+
+  cleanup.push(close)
+  applyMigrations(storage, BOT_AGENT_MIGRATIONS)
+
+  const threadId = createThread(storage, 0)
+
+  // Chats from before the engine was kept continue on whichever engine runs.
+  storage.sql.exec("UPDATE threads SET resume_cursor = 'old' WHERE id = ?", threadId)
+  expect(resumeCursorOf(storage, threadId, "codex")).toBe("old")
+
+  setResumeCursor(storage, threadId, "s1", "claude-code")
+  expect(resumeCursorOf(storage, threadId, "claude-code")).toBe("s1")
+  expect(resumeCursorOf(storage, threadId, "codex")).toBeNull()
+
+  setResumeCursor(storage, threadId, null)
+  expect(resumeCursorOf(storage, threadId, "claude-code")).toBeNull()
 })

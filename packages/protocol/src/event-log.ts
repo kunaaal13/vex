@@ -2,6 +2,7 @@ import { z } from "zod"
 
 import { AttachmentRefs } from "./attachments"
 import { LoggedEngineEvent } from "./engine-event"
+import { EngineSwitchReason } from "./engine-status"
 import { ClientId, Seq, ThreadId, TurnId } from "./ids"
 import { MessageSpeaker } from "./second-opinion"
 
@@ -70,11 +71,34 @@ export const NoteEvent = z.object({
 
 export type NoteEvent = z.infer<typeof NoteEvent>
 
+/** An engine as a switch names it: its id, the model and its label at the time. */
+export const SwitchedEngine = z.object({
+  engineId: z.string(),
+  model: z.string(),
+  label: z.string(),
+})
+
+export type SwitchedEngine = z.infer<typeof SwitchedEngine>
+
+/**
+ * The turn moved from one engine (or model) to the next of the bot's fallbacks, and why. Logged
+ * before the new engine's first event; the chat shows it as a quiet divider.
+ */
+export const EngineSwitchEvent = z.object({
+  type: z.literal("engine_switch"),
+  from: SwitchedEngine,
+  to: SwitchedEngine,
+  reason: EngineSwitchReason,
+})
+
+export type EngineSwitchEvent = z.infer<typeof EngineSwitchEvent>
+
 /** Everything a bot's append-only log can hold. Projections are derived from these. */
 export const LogEvent = z.discriminatedUnion("type", [
   UserMessageEvent,
   AnswerEvent,
   NoteEvent,
+  EngineSwitchEvent,
   ...LoggedEngineEvent.options,
 ])
 
