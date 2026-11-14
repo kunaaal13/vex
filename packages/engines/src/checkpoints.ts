@@ -27,7 +27,7 @@ export interface CheckpointPlace {
   workTree: string
 }
 
-/** Paths never captured: dependencies, build output, caches, and what Kriyabot writes itself. */
+/** Paths never captured: dependencies, build output, caches, and what Vex writes itself. */
 const EXCLUDES = [
   "node_modules",
   ".venv",
@@ -330,7 +330,7 @@ export function countStatus(statuses: string, codes: string): number {
 
 /**
  * Puts the bot's folder back to a checkpoint (`ref`): files changed since are written back, files
- * created since are removed, and excluded paths (dependencies, builds, Kriyabot's own) stay as
+ * created since are removed, and excluded paths (dependencies, builds, Vex's own) stay as
  * they are. The folder as it was just before is kept as {@link UNDO_REF}, so restoring that undoes
  * this one. Throws when the checkpoint is gone or git fails.
  */

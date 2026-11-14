@@ -16,7 +16,7 @@ const FACE = [
   [52.5, 57.3, 3.6],
 ] as const
 
-/** Kriya's mark: the happy orange bot from the app icon, without its tile. */
+/** Vex's mark: the happy orange bot from the app icon, without its tile. */
 export function BrandMark({ size = 24, className }: { size?: number; className?: string }) {
   const body = `${useId()}-body`
 

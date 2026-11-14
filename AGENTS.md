@@ -1,4 +1,4 @@
-# Kriyabot
+# Vex
 
 A personal, multi-user, Grok-Bot-style team of AI bots, deployed on Cloudflare. Bots run on API models (Workers AI, BYO keys) or on each user's own Codex (ChatGPT plan) or Claude Code (Claude plan) subscription via the unmodified vendor CLI. MCP is first-class.
 

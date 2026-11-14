@@ -12,13 +12,13 @@ import { v1 } from "./reads"
 /** The desktop app's page origin (its `app://` scheme), allowed across origins. */
 export const DESKTOP_ORIGIN = "app://kriyabot"
 
-/** Origins that may call the API: Kriya itself and the desktop app. */
+/** Origins that may call the API: Vex itself and the desktop app. */
 function allowedOrigins(env: Env): string[] {
   return [new URL(env.BETTER_AUTH_URL).origin, DESKTOP_ORIGIN]
 }
 
 /**
- * `/api`: Kriya's HTTP API for the apps. Better Auth at `/api/auth/*`; the signed-in reads at
+ * `/api`: Vex's HTTP API for the apps. Better Auth at `/api/auth/*`; the signed-in reads at
  * `/api/v1/*`; files, voice notes, icons and invites beside them. Clients send the session as a
  * cookie (same origin) or `Authorization: Bearer` (the desktop app); live state stays on the
  * agents sockets.

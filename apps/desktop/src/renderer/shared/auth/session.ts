@@ -17,7 +17,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 
   if (response.status === 401) return null
 
-  if (!response.ok) throw new Error(`Kriya answered ${response.status}. Try again.`)
+  if (!response.ok) throw new Error(`Vex answered ${response.status}. Try again.`)
 
   return response.json()
 }

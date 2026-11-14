@@ -24,8 +24,8 @@ export function NotificationsPage() {
 
       setMessage(
         sent > 0
-          ? "Sent. If nothing showed, allow notifications for Kriya in System Settings → Notifications."
-          : "Kriya could not reach this computer. Check your connection and try again.",
+          ? "Sent. If nothing showed, allow notifications for Vex in System Settings → Notifications."
+          : "Vex could not reach this computer. Check your connection and try again.",
       )
     } catch (cause) {
       setMessage(errorMessage(cause, "Could not send a test"))
@@ -38,7 +38,7 @@ export function NotificationsPage() {
     <>
       <SettingsHeader
         title="Notifications"
-        description="Kriya tells you on this computer when a bot is waiting for your OK."
+        description="Vex tells you on this computer when a bot is waiting for your OK."
       />
       <SettingsSection title="This computer">
         <SettingsCard>

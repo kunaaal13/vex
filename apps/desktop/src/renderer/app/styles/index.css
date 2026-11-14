@@ -1,5 +1,5 @@
 /*
- * Kriyabot's design tokens (Tailwind v4): accent #c74614 light / #f2612d dark, ink #0d0d0d /
+ * Vex's design tokens (Tailwind v4): accent #c74614 light / #f2612d dark, ink #0d0d0d /
  * #fcfcfc, surface #ffffff / #111111, plus the radius scale, type scale and motion.
  *
  * Compatibility decisions:
@@ -24,7 +24,7 @@
 /*
  * Dark mode follows the OS unless <html> carries `.light`, or is forced with `.dark`.
  * One variant covers both, so `dark:` utilities and the tokens below always agree
- * (today Kriyabot's tokens follow the OS while `dark:` utilities only follow `.dark`).
+ * (today Vex's tokens follow the OS while `dark:` utilities only follow `.dark`).
  */
 @custom-variant dark {
   &:where(.dark, .dark *) {
@@ -81,7 +81,7 @@
   --app-font-size-chat-meta: 9px;
   --app-font-size-chat-tiny: 9px;
 
-  /* ── Colour: shadcn names Kriyabot components read ───── */
+  /* ── Colour: shadcn names Vex components read ───── */
   --background: #ffffff;
   --foreground: #0d0d0d;
   --card: #ffffff;
@@ -282,7 +282,7 @@
   --text-3xs: var(--app-font-size-ui-2xs);
   --text-4xs: var(--app-font-size-ui-timestamp);
 
-  /* Radius: multiplicative scale (sm-xl equal Kriyabot's current px; 2xl-4xl differ). */
+  /* Radius: multiplicative scale (sm-xl equal Vex's current px; 2xl-4xl differ). */
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -567,7 +567,7 @@
   }
 }
 
-/* Browser autofill paints inputs light blue; keep them on the theme's colours (Kriyabot). */
+/* Browser autofill paints inputs light blue; keep them on the theme's colours (Vex). */
 input:-webkit-autofill,
 input:-webkit-autofill:hover,
 input:-webkit-autofill:focus {

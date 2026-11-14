@@ -118,7 +118,7 @@ export class Sandbox extends DurableObject<Env> {
       // standard-1: enough for one CLI agent at a time. The DO decides size, not wrangler config.
       container.start({ image, enableInternet: true, instance: "standard-1" })
 
-      // The CLIs reach Kriyabot's tool gateway at http://kriyabot.internal; send it to this Worker.
+      // The CLIs reach Vex's tool gateway at http://kriyabot.internal; send it to this Worker.
       await container.interceptOutboundHttp(`${GATEWAY_HOST}:80`, this.ctx.exports.default)
     }
 

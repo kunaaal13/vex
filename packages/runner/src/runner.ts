@@ -62,7 +62,7 @@ interface LiveTurn {
   cwd: string | null
   log: TurnLog
   stop: AbortController
-  /** Permission asks waiting for Kriyabot's answer (an approval card), by ask id. */
+  /** Permission asks waiting for Vex's answer (an approval card), by ask id. */
   asks: Map<string, (allow: boolean) => void>
   /** Whether the CLI is still working on it (false once it ended, while it waits for the ack). */
   running: boolean
@@ -106,7 +106,7 @@ export interface RunnerHandle {
 }
 
 /**
- * Runs the runner: one kept-alive connection to Kriya, and the turns it hands over. A turn keeps
+ * Runs the runner: one kept-alive connection to Vex, and the turns it hands over. A turn keeps
  * running while the connection is down; its messages wait in its {@link TurnLog} and are replayed
  * once the hub welcomes the next connection.
  */
@@ -162,7 +162,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       },
       message: (message) => onMessage(message),
       removed: () => {
-        log.error("This runner was removed in Kriya. Pair it again to use it.")
+        log.error("This runner was removed in Vex. Pair it again to use it.")
         void stop().then(() => options.onRemoved?.())
       },
       attached: (attached) => {
@@ -482,7 +482,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       log.info(`Turn ${turnId.slice(0, 8)}: ${turn.engineId} in ${cwd}`)
       place = placeOf(turn.folder, cwd, turn.project)
 
-      // A project is the user's own folder: Kriya's files stay in an ignored `.kriya/`, and the
+      // A project is the user's own folder: Vex's files stay in an ignored `.kriya/`, and the
       // bot's skills are not written into it (the CLI still loads the computer's own skills).
       if (turn.project?.worktree) {
         await ensureWorktree(

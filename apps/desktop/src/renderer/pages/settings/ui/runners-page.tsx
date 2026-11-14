@@ -141,8 +141,8 @@ export function RunnersPage() {
                     </span>
                     {runner.outdated ? (
                       <span className="text-xs text-warning">
-                        Update this runner to run turns: in the Kriya folder on that computer, run
-                        git pull && bun install, then restart it.
+                        Update this runner to run turns: in the Vex folder on that computer, run git
+                        pull && bun install, then restart it.
                       </span>
                     ) : null}
                   </span>
@@ -220,7 +220,7 @@ function PairDialog({
         <DialogHeader>
           <DialogTitle>Add a runner</DialogTitle>
           <DialogDescription>
-            In a terminal at the Kriya repo on the computer to add, run these. The token works once,
+            In a terminal at the Vex repo on the computer to add, run these. The token works once,
             for 10 minutes. The runner uses that computer&apos;s Codex and Claude logins.
           </DialogDescription>
         </DialogHeader>

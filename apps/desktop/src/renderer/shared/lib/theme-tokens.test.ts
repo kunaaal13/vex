@@ -13,7 +13,7 @@ import {
 } from "./theme-tokens"
 
 describe("theme tokens", () => {
-  test("Kriyabot's own look sets nothing, so the stylesheet's defaults apply", () => {
+  test("Vex's own look sets nothing, so the stylesheet's defaults apply", () => {
     expect(themeVariables(DEFAULT_THEME_COLORS.light, "light")).toBeNull()
     expect(themeVariables(DEFAULT_THEME_COLORS.dark, "dark")).toBeNull()
   })

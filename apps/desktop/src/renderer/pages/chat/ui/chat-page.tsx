@@ -828,7 +828,7 @@ function composerHint(name: string, asking: boolean, busy: boolean): string {
 
 /** What Karta's empty chat says about it (its role is instructions, not an introduction). */
 const KARTA_INTRO =
-  "I set up Kriya for you: new bots, routines, skills, rooms and connections. Tell me what you need."
+  "I set up Vex for you: new bots, routines, skills, rooms and connections. Tell me what you need."
 
 /**
  * A new chat: the bot, what it is for, the projects it works in, and its starter prompts to fill

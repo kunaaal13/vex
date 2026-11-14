@@ -150,7 +150,7 @@ export function BotGalleryPage() {
           {templates !== null && shown.length === 0 ? (
             <SettingsEmptyState>No bots match. Try another word or category.</SettingsEmptyState>
           ) : null}
-          <TemplateSection title="From Kriya" templates={builtIn} onOpen={setOpen} />
+          <TemplateSection title="From Vex" templates={builtIn} onOpen={setOpen} />
           <TemplateSection title="Shared by people here" templates={published} onOpen={setOpen} />
         </div>
 

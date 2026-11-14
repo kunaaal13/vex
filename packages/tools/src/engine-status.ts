@@ -65,7 +65,7 @@ function engineLine(status: EngineStatus, now: number): string {
   const parts: string[] = []
 
   if (!status.signedIn) {
-    parts.push(status.kind === "cli" ? "not signed in in Kriya" : "no API key")
+    parts.push(status.kind === "cli" ? "not signed in in Vex" : "no API key")
   } else if (status.engineId === "workers-ai") {
     parts.push("ready, no key needed")
   } else {

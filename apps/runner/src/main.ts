@@ -1,5 +1,5 @@
 /**
- * Kriyabot's local runner CLI: runs CLI engine turns (Codex, Claude Code) on this machine, with its
+ * Vex's local runner CLI: runs CLI engine turns (Codex, Claude Code) on this machine, with its
  * own logins and files, for bots set to "Runs on: <this runner>". The desktop app runs the same
  * runner (`@vex/runner`) without a terminal.
  *

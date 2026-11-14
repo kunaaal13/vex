@@ -561,7 +561,7 @@ export async function cliPermission(
   turn: TurnTools,
   ask: PermissionAsk,
 ): Promise<boolean> {
-  // Kriyabot's own tools get their rules and card at the gateway; the CLI's ask would be a second card.
+  // Vex's own tools get their rules and card at the gateway; the CLI's ask would be a second card.
   if (isGatewayToolCall(ask.title)) return true
 
   const def: ToolDef = {

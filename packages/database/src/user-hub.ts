@@ -221,7 +221,7 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     iv BLOB,
     expires_at INTEGER
   )`,
-  // Connectors Kriya implements itself (Gmail, Google Calendar), shown beside the SDK's MCP
+  // Connectors Vex implements itself (Gmail, Google Calendar), shown beside the SDK's MCP
   // servers under the same kind of id.
   `CREATE TABLE native_connectors (
     id TEXT PRIMARY KEY,

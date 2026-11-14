@@ -324,7 +324,7 @@ export function BotTemplatePage({ botId }: { botId: number }) {
     <Section
       botId={botId}
       title="Template"
-      description="Share a copy of this bot with everyone on this Kriya; its memory, chats, keys and webhooks stay private."
+      description="Share a copy of this bot with everyone on this Vex; its memory, chats, keys and webhooks stay private."
       width="form"
     >
       {(bot) =>

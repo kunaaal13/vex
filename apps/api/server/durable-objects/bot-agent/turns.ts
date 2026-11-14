@@ -430,7 +430,7 @@ export async function runCliTurn(
         clock,
       )
 
-  // Kriyabot's own tools (memory, web_fetch, the user's MCP servers) reach the CLI through
+  // Vex's own tools (memory, web_fetch, the user's MCP servers) reach the CLI through
   // /gw/mcp, authorised for this turn only.
   const token = await mintTurnToken(host.env.GATEWAY_SECRET, {
     userId: turn.userId,
@@ -548,7 +548,7 @@ export async function runCliTurn(
   }
 
   const send = async () =>
-    // On the user's own machine: its logins and files, Kriyabot's tools over the public URL.
+    // On the user's own machine: its logins and files, Vex's tools over the public URL.
     bot.runnerId && runnerEngine.success
       ? {
           ...(await host.env.RUNNER_HUB.getByName(turn.userId).runTurn(

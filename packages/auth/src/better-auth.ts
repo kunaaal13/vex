@@ -79,7 +79,7 @@ function createAuth(env: AuthEnv) {
     emailAndPassword: { enabled: true },
     socialProviders: socialProviders(env),
     // Google proves the address, so signing in with it reaches the account already on that email.
-    // Kriya never verifies emails itself (sign-up is invite-only), so the local check is off.
+    // Vex never verifies emails itself (sign-up is invite-only), so the local check is off.
     account: {
       accountLinking: {
         enabled: true,

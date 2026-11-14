@@ -8,7 +8,7 @@ import type { PlanUsage } from "./plan-usage"
  */
 
 /**
- * What the desktop app's built-in runner is doing: not paired yet, reaching Kriya, or connected
+ * What the desktop app's built-in runner is doing: not paired yet, reaching Vex, or connected
  * and taking turns.
  */
 export const DesktopRunnerState = z.enum(["unpaired", "connecting", "online"])
@@ -18,7 +18,7 @@ export type DesktopRunnerState = z.infer<typeof DesktopRunnerState>
 /** The built-in runner's state, for Settings → Runners. */
 export const DesktopRunnerStatus = z.object({
   state: DesktopRunnerState,
-  /** The runner's id in Kriya once paired, so Settings can mark "This computer". */
+  /** The runner's id in Vex once paired, so Settings can mark "This computer". */
   runnerId: z.string().nullable(),
   name: z.string().nullable(),
   /** Turns running on this computer now. */
@@ -94,7 +94,7 @@ export const DesktopFindResult = z.object({
 
 export type DesktopFindResult = z.infer<typeof DesktopFindResult>
 
-/** The argument the main process passes the preload with Kriya's API origin. */
+/** The argument the main process passes the preload with Vex's API origin. */
 export const DESKTOP_API_ARG = "--kriyabot-api="
 
 /** IPC channel names between the preload script and the main process. */
@@ -127,7 +127,7 @@ export interface DesktopBridge {
   /** The app's own version. */
   readonly version: string
   /**
-   * Kriya's API origin (`https://…`). HTTP goes through the page's own origin (`/api/…`, proxied
+   * Vex's API origin (`https://…`). HTTP goes through the page's own origin (`/api/…`, proxied
    * by the app with the session); only the agents sockets connect here directly.
    */
   readonly apiOrigin: string

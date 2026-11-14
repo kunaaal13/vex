@@ -211,7 +211,7 @@ function UsageRing({ reading, now }: { reading: PlanReading; now: number }) {
             <p className="text-muted-foreground">
               {reading.source === "computer"
                 ? "From this computer's sign-in"
-                : "From your sign-in in Kriya"}
+                : "From your sign-in in Vex"}
             </p>
           ) : null}
         </div>
@@ -223,7 +223,7 @@ function UsageRing({ reading, now }: { reading: PlanReading; now: number }) {
 /**
  * The sidebar's plan meters: Claude Code and Codex, each its mark inside rings of what is left of
  * the 5-hour (outside) and weekly (inside) windows. Readings come from this computer's own logins
- * (the desktop app reads them) and from the sign-ins in Kriya; whichever has numbers shows.
+ * (the desktop app reads them) and from the sign-ins in Vex; whichever has numbers shows.
  */
 export function PlanUsageRings({ userId, className }: { userId: string; className?: string }) {
   const cloud = useQuery(hubQueries.planUsage(userId))

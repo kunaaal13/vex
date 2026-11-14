@@ -53,7 +53,7 @@ export function CopyField({ label, value }: { label: string; value: string }) {
 
 /** A curl that sends a test delivery, signed with openssl over `timestamp.deliveryId.body`. */
 function curlExample(url: string, signingSecret: string | null): string {
-  const body = `'{"type": "hello", "from": "kriya"}'`
+  const body = `'{"type": "hello", "from": "vex"}'`
 
   if (!signingSecret) {
     return `curl -X POST '${url}' \\\n  -H 'Content-Type: application/json' \\\n  -d ${body}`

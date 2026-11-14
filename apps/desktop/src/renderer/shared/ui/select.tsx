@@ -1,6 +1,6 @@
 // Select on Base UI Select: opaque control-fill trigger with an accent focus ring, frosted popup
 // (rounded-lg in settings, rounded-2xl elsewhere), and compact rounded option rows that highlight
-// with the hover fill. Kriyabot keeps string values and Radix's `onValueChange(value: string)`.
+// with the hover fill. Vex keeps string values and Radix's `onValueChange(value: string)`.
 
 import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { isString } from "@vex/shared/guards"

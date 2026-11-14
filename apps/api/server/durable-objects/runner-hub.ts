@@ -83,7 +83,7 @@ interface PendingTurn {
 function updateHint(name: string, version: string | null): string {
   const which = version ? `version ${version}` : "an old version"
 
-  return `${name} runs ${which} of the runner, which this Kriya no longer supports. Update it: in the Kriya folder on that computer run git pull && bun install, then restart the runner.`
+  return `${name} runs ${which} of the runner, which this Vex no longer supports. Update it: in the Vex folder on that computer run git pull && bun install, then restart the runner.`
 }
 
 /** How long a steer waits for the runner's answer before the bot falls back to stop-and-rerun. */
@@ -126,7 +126,7 @@ interface PendingRequest {
 
 /** What an outdated runner is told when it lacks a feature, by what it would have done. */
 function tooOld(name: string, doing: string): string {
-  return `${name} is too old to ${doing}. Update it: in the Kriya folder on that computer run git pull && bun install, then restart the runner (the desktop app updates itself).`
+  return `${name} is too old to ${doing}. Update it: in the Vex folder on that computer run git pull && bun install, then restart the runner (the desktop app updates itself).`
 }
 
 async function sha256(text: string): Promise<string> {

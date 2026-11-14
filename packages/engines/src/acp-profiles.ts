@@ -35,7 +35,7 @@ const STATE_DIRS: ReadonlyMap<string, string> = new Map(
   } satisfies Record<string, string>),
 )
 
-/** The made-up host the sandbox reaches Kriyabot's `/gw/mcp` on; the Sandbox DO routes it to the Worker. */
+/** The made-up host the sandbox reaches Vex's `/gw/mcp` on; the Sandbox DO routes it to the Worker. */
 export const GATEWAY_HOST = "kriyabot.internal"
 
 /** Set explicitly: `exec` may not inherit the image's environment. */

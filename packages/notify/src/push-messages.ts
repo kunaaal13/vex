@@ -123,7 +123,7 @@ export function testNotice(id: string = crypto.randomUUID()): PushNotice {
   return {
     eventId: `test:${id}`,
     kind: "test",
-    title: "Kriya notifications are on",
+    title: "Vex notifications are on",
     body: "You will hear from your bots when they need you.",
     url: "/settings/notifications",
     tag: "test",

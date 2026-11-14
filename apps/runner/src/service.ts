@@ -78,7 +78,7 @@ ${args}
 /** A systemd user unit that starts the runner with the user's session and restarts it on exit. */
 function systemdUnit(root: string): string {
   return `[Unit]
-Description=Kriya runner
+Description=Vex runner
 After=network-online.target
 
 [Service]
@@ -112,7 +112,7 @@ function launchdDomain(): string {
  */
 export function installService(root: string): void {
   if (!existsSync(CONFIG_FILE)) {
-    console.error("Pair the runner first: bun run runner pair <token> --url <Kriya URL>")
+    console.error("Pair the runner first: bun run runner pair <token> --url <Vex URL>")
     process.exit(1)
   }
 

@@ -3,7 +3,7 @@ import type { ApiType } from "@vex/api/types"
 import { hasKey, isString } from "@vex/shared/guards"
 import { hc } from "hono/client"
 
-/** The typed client for Kriya's `/api` (same origin; the session cookie rides along). */
+/** The typed client for Vex's `/api` (same origin; the session cookie rides along). */
 export const api = hc<ApiType>("/", { init: { credentials: "include" } }).api
 
 /**
@@ -21,7 +21,7 @@ export async function readJson<T>(
     const body: unknown = await response.json().catch(() => null)
     const message = hasKey(body, "error") && isString(body.error) ? body.error : null
 
-    throw new Error(message ?? `Kriya answered ${response.status}. Try again.`)
+    throw new Error(message ?? `Vex answered ${response.status}. Try again.`)
   }
 
   return response.json()

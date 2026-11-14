@@ -1,5 +1,5 @@
 /**
- * Webhook presets, pure: for each sender Kriyabot knows (GitHub, Linear, Stripe), its signature
+ * Webhook presets, pure: for each sender Vex knows (GitHub, Linear, Stripe), its signature
  * scheme, where a delivery's event type is read, a starting instruction, and what to set up on the
  * sender's side. `custom` is any other sender.
  */
@@ -20,7 +20,7 @@ export interface PresetInfo {
   /** A starting instruction; the user may change it. */
   instruction: string
   scheme: SignatureScheme
-  /** The sender makes the signing secret, and the user pastes it into Kriyabot (Linear, Stripe). */
+  /** The sender makes the signing secret, and the user pastes it into Vex (Linear, Stripe). */
   senderSecret: boolean
   /** The header or field the event type comes from, for the setup notes. */
   eventSource: string

@@ -1,4 +1,4 @@
-# Kriya
+# Vex
 
 A personal, multi-user team of AI bots, deployed on Cloudflare. Bots run on API models (Workers AI, your own keys) or on your own Codex (ChatGPT plan) or Claude Code (Claude plan) subscription through the unmodified vendor CLI. MCP is first-class.
 

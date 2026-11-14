@@ -210,7 +210,7 @@ export class BrowserTabs {
     }
   }
 
-  /** Ends the chat's handoff from Kriyabot's side (the card's buttons); a no-op without one. */
+  /** Ends the chat's handoff from Vex's side (the card's buttons); a no-op without one. */
   async finishHandoff(key: string, success: boolean): Promise<void> {
     const tab = this.tabs.get(key)
 
@@ -218,7 +218,7 @@ export class BrowserTabs {
 
     const ended: HandoffCompleteRequest = { success }
 
-    if (!success) ended.reason = "The user stopped in Kriyabot"
+    if (!success) ended.reason = "The user stopped in Vex"
 
     await tab.cdp.send("Cloudflare.handoffComplete", ended).catch(() => undefined)
   }

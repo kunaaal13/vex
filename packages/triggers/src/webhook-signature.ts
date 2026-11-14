@@ -10,7 +10,7 @@
 
 import type { DeliveryHeaders } from "./webhooks"
 
-/** Every signing secret Kriyabot makes starts with this, so it is recognisable when pasted somewhere it should not be. */
+/** Every signing secret Vex makes starts with this, so it is recognisable when pasted somewhere it should not be. */
 export const SIGNING_SECRET_PREFIX = "whsec_"
 
 /** How far a signed timestamp may be from now, either way. */

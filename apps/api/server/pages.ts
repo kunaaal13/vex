@@ -14,16 +14,26 @@ import { z } from "zod"
 /** Where the desktop app's installers are published. */
 const DOWNLOAD_URL = "https://github.com/kunaaal13/kriyabot/releases/latest"
 
-/** The desktop app's link scheme: `kriyabot://invite/<code>` opens sign-up there. */
-const APP_SCHEME = "kriyabot"
+/** The desktop app's link scheme: `vex://invite/<code>` opens sign-up there. */
+const APP_SCHEME = "vex"
+
+/** The scheme installs made before the rename registered; their links still open the same pages. */
+const LEGACY_APP_SCHEME = "kriyabot"
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
+
+/** The same app page under the scheme older installs registered. */
+const legacyOf = (link: string) => link.replace(`${APP_SCHEME}://`, `${LEGACY_APP_SCHEME}://`)
+
+/** The way back for a desktop app too old to know `vex://`, under a primary button. */
+const legacyLink = (link: string) =>
+  `<a class="link" href="${escape(legacyOf(link))}">Using an older version? Open in Kriya</a>`
 
 /** Where a finished MCP server sign-in lands in the app: Settings → Connectors. */
 const MCP_SETTINGS_LINK = `${APP_SCHEME}://settings/mcp`
 
 /**
- * One small page in Kriya's look: the mark, a title, and the given body. `openLink` sends the
+ * One small page in Vex's look: the mark, a title, and the given body. `openLink` sends the
  * browser on to that link once the page shows (the desktop app's scheme).
  */
 function page(
@@ -39,7 +49,7 @@ function page(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${refresh}
-<title>${escape(title)} · Kriya</title>
+<title>${escape(title)} · Vex</title>
 <style>
   :root { color-scheme: light dark; --bg: #fff; --fg: #171717; --muted: #6b6b6b; --border: #e5e5e5; --primary: #171717; --on-primary: #fff; --danger: #b91c1c; }
   @media (prefers-color-scheme: dark) { :root { --bg: #101010; --fg: #ededed; --muted: #a0a0a0; --border: #2a2a2a; --primary: #ededed; --on-primary: #101010; --danger: #f87171; } }
@@ -87,7 +97,8 @@ function backToApp(heading: string, message: string, params: Record<string, stri
     heading,
     `<h1>${escape(heading)}</h1>
 <p>${escape(message)}</p>
-<a class="button" href="${escape(link.toString())}">Open Kriya</a>`,
+<a class="button" href="${escape(link.toString())}">Open Vex</a>
+${legacyLink(link.toString())}`,
     200,
     link.toString(),
   )
@@ -105,8 +116,8 @@ function signInForm(redirect: string, error: string | null): Response {
 
   return page(
     "Sign in",
-    `<h1>Sign in to Kriya</h1>
-<p>An app is asking to connect to your Kriya. Sign in to continue.</p>
+    `<h1>Sign in to Vex</h1>
+<p>An app is asking to connect to your Vex. Sign in to continue.</p>
 ${message}
 <form method="post" action="/sign-in">
 <input type="hidden" name="redirect" value="${escape(redirect)}">
@@ -119,7 +130,7 @@ ${message}
 }
 
 /**
- * Kriya's few server pages, now that people use the desktop app: where to get it, invite links
+ * Vex's few server pages, now that people use the desktop app: where to get it, invite links
  * that open it, and sign-in for apps connecting over MCP (OAuth needs a browser page).
  */
 export const pages = new Hono<{ Bindings: Env }>()
@@ -127,9 +138,9 @@ export const pages = new Hono<{ Bindings: Env }>()
   .get("/download", () =>
     page(
       "Download",
-      `<h1>Kriya is a desktop app</h1>
-<p>Download Kriya for macOS or Linux, sign in, and your bots are there.</p>
-<a class="button" href="${DOWNLOAD_URL}">Download Kriya</a>`,
+      `<h1>Vex is a desktop app</h1>
+<p>Download Vex for macOS or Linux, sign in, and your bots are there.</p>
+<a class="button" href="${DOWNLOAD_URL}">Download Vex</a>`,
     ),
   )
   .get("/invite/:code", (c) => {
@@ -138,10 +149,11 @@ export const pages = new Hono<{ Bindings: Env }>()
 
     return page(
       "You're invited",
-      `<h1>You're invited to Kriya</h1>
-<p>Open the invite in Kriya to create your account. Don't have it yet? Download it first, then come back to this link.</p>
-<a class="button" href="${escape(open)}">Open in Kriya</a>
-<a class="link" href="${DOWNLOAD_URL}">Download Kriya</a>`,
+      `<h1>You're invited to Vex</h1>
+<p>Open the invite in Vex to create your account. Don't have it yet? Download it first, then come back to this link.</p>
+<a class="button" href="${escape(open)}">Open in Vex</a>
+${legacyLink(open)}
+<a class="link" href="${DOWNLOAD_URL}">Download Vex</a>`,
     )
   })
   // The UserHub's MCP OAuth callback lands here, then hands the user back to the desktop app.
@@ -151,14 +163,15 @@ export const pages = new Hono<{ Bindings: Env }>()
     const heading = failed ? "Sign-in didn't finish" : "Server connected"
 
     const message = failed
-      ? "Go back to Kriya and connect the server again from Settings → Connectors."
-      : "You can close this tab. Kriya shows the server in Settings → Connectors."
+      ? "Go back to Vex and connect the server again from Settings → Connectors."
+      : "You can close this tab. Vex shows the server in Settings → Connectors."
 
     return page(
       heading,
       `<h1>${heading}</h1>
 <p>${message}</p>
-<a class="button" href="${escape(MCP_SETTINGS_LINK)}">Open Kriya</a>`,
+<a class="button" href="${escape(MCP_SETTINGS_LINK)}">Open Vex</a>
+${legacyLink(MCP_SETTINGS_LINK)}`,
       200,
       MCP_SETTINGS_LINK,
     )
@@ -216,8 +229,8 @@ export const pages = new Hono<{ Bindings: Env }>()
       return backToApp(
         "Sign-in didn't finish",
         noAccount
-          ? "There's no Kriya account for that Google address yet. Ask for an invite."
-          : "Go back to Kriya and try again.",
+          ? "There's no Vex account for that Google address yet. Ask for an invite."
+          : "Go back to Vex and try again.",
         { error: noAccount ? "no-account" : "failed" },
       )
     }
@@ -227,7 +240,7 @@ export const pages = new Hono<{ Bindings: Env }>()
       .catch(() => null)
 
     if (!issued) {
-      return backToApp("Sign-in didn't finish", "Go back to Kriya and try again.", {
+      return backToApp("Sign-in didn't finish", "Go back to Vex and try again.", {
         error: "failed",
       })
     }
@@ -242,7 +255,7 @@ export const pages = new Hono<{ Bindings: Env }>()
       deleteCookie(c, HANDOFF_COOKIE, { path: "/desktop" })
     }
 
-    const done = backToApp("Signed in", "You're signed in to Kriya. You can close this tab.", {
+    const done = backToApp("Signed in", "You're signed in to Vex. You can close this tab.", {
       token: issued.token,
     })
 
@@ -280,8 +293,8 @@ export const pages = new Hono<{ Bindings: Env }>()
     page(
       "Not found",
       `<h1>Nothing here</h1>
-<p>Kriya lives in the desktop app now.</p>
-<a class="button" href="${DOWNLOAD_URL}">Download Kriya</a>`,
+<p>Vex lives in the desktop app now.</p>
+<a class="button" href="${DOWNLOAD_URL}">Download Vex</a>`,
       404,
     ),
   )

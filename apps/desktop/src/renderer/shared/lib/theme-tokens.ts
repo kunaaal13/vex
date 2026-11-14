@@ -37,7 +37,7 @@ export interface VariantTheme {
 /** The colour themes of both variants on this device. */
 export type ThemeColors = Record<ThemeVariant, VariantTheme>
 
-/** Kriyabot's own colours, mirroring the defaults in index.css. */
+/** Vex's own colours, mirroring the defaults in index.css. */
 const KRIYABOT_COLORS: Record<ThemeVariant, ChromeTheme> = {
   light: {
     accent: "#c74614",
@@ -55,8 +55,8 @@ const KRIYABOT_COLORS: Record<ThemeVariant, ChromeTheme> = {
   },
 }
 
-/** Kriyabot's own look; unchanged, the stylesheet's defaults apply as designed. */
-export const DEFAULT_PRESET: ThemePreset = { id: "kriyabot", label: "Kriya", ...KRIYABOT_COLORS }
+/** Vex's own look; unchanged, the stylesheet's defaults apply as designed. */
+export const DEFAULT_PRESET: ThemePreset = { id: "kriyabot", label: "Vex", ...KRIYABOT_COLORS }
 
 /** Every preset, the default first. */
 export const ALL_PRESETS: readonly ThemePreset[] = [DEFAULT_PRESET, ...THEME_PRESETS]
@@ -106,7 +106,7 @@ export function variantColors(theme: VariantTheme, variant: ThemeVariant): Chrom
 }
 
 /**
- * The CSS custom properties a variant sets on <html>, or null when it is Kriyabot's own look
+ * The CSS custom properties a variant sets on <html>, or null when it is Vex's own look
  * unchanged (the stylesheet's defaults then apply, exactly as designed).
  */
 export function themeVariables(theme: VariantTheme, variant: ThemeVariant): ThemeVariables | null {
@@ -123,7 +123,7 @@ const SHARE_PREFIX = "codex-theme-v1:"
 export function themeShareString(theme: VariantTheme, variant: ThemeVariant): string {
   const colors = variantColors(theme, variant)
 
-  // Codex knows its own catalog's ids; Kriyabot's default shares as Codex's.
+  // Codex knows its own catalog's ids; Vex's default shares as Codex's.
   const codeThemeId = theme.preset === DEFAULT_PRESET.id ? "codex" : theme.preset
 
   return `${SHARE_PREFIX}${JSON.stringify({

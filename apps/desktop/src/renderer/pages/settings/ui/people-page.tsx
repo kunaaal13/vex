@@ -98,7 +98,7 @@ function PersonRow({
             </label>
             <Switch
               id={`person-${person.id}-active`}
-              aria-label={`Active: ${person.email} can use Kriya`}
+              aria-label={`Active: ${person.email} can use Vex`}
               checked={!person.disabled}
               disabled={self}
               onCheckedChange={(on) => onChange({ disabled: !on })}
@@ -111,7 +111,7 @@ function PersonRow({
 }
 
 /**
- * The owner's view of everyone on this Kriya: this month's usage, a monthly turn cap each, and a
+ * The owner's view of everyone on this Vex: this month's usage, a monthly turn cap each, and a
  * switch to turn someone off. Owner and admins only (the hub refuses anyone else).
  */
 export function PeoplePage({ userId }: { userId: string }) {
@@ -131,7 +131,7 @@ export function PeoplePage({ userId }: { userId: string }) {
     <>
       <SettingsHeader
         title="People"
-        description="Everyone on this Kriya, what they used this month, and their monthly limits."
+        description="Everyone on this Vex, what they used this month, and their monthly limits."
       />
       <SettingsSection title="Invite someone" className="mb-6">
         <InviteLink />

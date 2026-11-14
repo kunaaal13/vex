@@ -14,7 +14,7 @@ const SKILLS_DIRS: Record<RunnerEngine, string> = {
   "claude-code": ".claude/skills",
 }
 
-/** Writes the bot's skills into its folder, replacing the last turn's (Kriyabot owns this dir). */
+/** Writes the bot's skills into its folder, replacing the last turn's (Vex owns this dir). */
 export function writeSkills(engine: RunnerEngine, cwd: string, skills: RunnerTurn["skills"]): void {
   const dir = join(cwd, SKILLS_DIRS[engine])
 
@@ -41,7 +41,7 @@ export function writeSkills(engine: RunnerEngine, cwd: string, skills: RunnerTur
 
 /**
  * Downloads the files attached to a turn's message into the bot's folder. Each path comes from
- * Kriyabot as `attachments/<seq>/<name>`; one that would land outside `cwd` is refused.
+ * Vex as `attachments/<seq>/<name>`; one that would land outside `cwd` is refused.
  */
 export async function writeAttachments(
   config: RunnerConfig,

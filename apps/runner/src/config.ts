@@ -20,7 +20,7 @@ export function flag(args: string[], name: string): string | undefined {
 /** The saved pairing; exits with a hint when the runner was never paired. */
 export function readConfig(): RunnerConfig {
   if (!existsSync(CONFIG_FILE)) {
-    console.error("Not paired yet. In Kriya: Settings → Runners → Add runner.")
+    console.error("Not paired yet. In Vex: Settings → Runners → Add runner.")
     process.exit(1)
   }
 

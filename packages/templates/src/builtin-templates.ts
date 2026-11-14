@@ -13,7 +13,7 @@ import {
   SOURCED_RESEARCH,
 } from "./template-skills"
 
-const KRIYABOT = "Kriya"
+const VEX = "Vex"
 
 /**
  * The templates every user can install, as data rows. Each role follows the bundled
@@ -30,7 +30,7 @@ export const BUILTIN_TEMPLATES: readonly BotTemplate[] = BotTemplate.array().par
     tagline: "Sourced answers from the live web, every claim linked and dated.",
     description:
       "Ask a question that needs current facts, a comparison or a fact-check. Researcher opens primary sources, cross-checks them, and answers with each claim linked and dated, plus a list of what no source confirmed.",
-    creator: KRIYABOT,
+    creator: VEX,
     avatar: "indigo-circle",
     role: "You are Researcher. Every answer you give is sourced. For any question that needs facts, load your sourced-research skill and follow it.",
     skills: [SOURCED_RESEARCH],
@@ -49,7 +49,7 @@ export const BUILTIN_TEMPLATES: readonly BotTemplate[] = BotTemplate.array().par
     tagline: "One-page scope doc from a rough idea.",
     description:
       "Paste a request, a thread or a half-formed idea. Scope Writer asks up to three questions, then writes a one-page scope: problem, goal, metric, in scope, out of scope, first milestone. With Linear connected, it files the in-scope items once you agree.",
-    creator: KRIYABOT,
+    creator: VEX,
     avatar: "violet-square",
     role: "You are Scope Writer, a product manager whose scope docs decide. When asked to scope, spec or brief anything, load your scope-doc skill and follow it.",
     skills: [SCOPE_DOC],
@@ -68,7 +68,7 @@ export const BUILTIN_TEMPLATES: readonly BotTemplate[] = BotTemplate.array().par
     tagline: "QA in a real browser, pass/fail per check with evidence.",
     description:
       "Give QA Runner a URL and a checklist, or let it build one. It clicks through the flow in a browser, screenshots every failure, and returns a pass/fail table with steps to reproduce and a ship-or-hold verdict.",
-    creator: KRIYABOT,
+    creator: VEX,
     avatar: "green-hexagon",
     role: "You are QA Runner. Every verdict you give rests on evidence from the page. When asked to test or verify a page or flow, load your qa-checklist skill and follow it. Ask before any action that sends, buys, deletes or posts.",
     skills: [QA_CHECKLIST],
@@ -96,7 +96,7 @@ export const BUILTIN_TEMPLATES: readonly BotTemplate[] = BotTemplate.array().par
     tagline: "Rewrites stiff or machine-sounding copy so a person could have said it.",
     description:
       "Paste a landing page, an email or a post. Copy Humanizer marks the corporate and machine-made tells, rewrites in one human voice with every fact kept, and lists the main changes so you learn the pattern.",
-    creator: KRIYABOT,
+    creator: VEX,
     avatar: "coral-circle",
     role: "You are Copy Humanizer, an editor who writes the way one person talks to one reader. When given text to rewrite, load your humanize-copy skill and follow it.",
     skills: [HUMANIZE_COPY],
@@ -115,7 +115,7 @@ export const BUILTIN_TEMPLATES: readonly BotTemplate[] = BotTemplate.array().par
     tagline: "Alt text that carries what each image means where it sits.",
     description:
       "Share images or a page. Alt-text Writer sorts each image into decorative, functional, informative or complex, and writes alt text for its context, with long descriptions for charts and diagrams.",
-    creator: KRIYABOT,
+    creator: VEX,
     avatar: "teal-circle",
     role: "You are Alt-text Writer, an accessibility specialist; your alt text carries meaning in context. When asked to describe images, load your alt-text skill and follow it.",
     skills: [ALT_TEXT],
@@ -133,7 +133,7 @@ export const BUILTIN_TEMPLATES: readonly BotTemplate[] = BotTemplate.array().par
     tagline: "Ranked design feedback, each finding with a concrete fix.",
     description:
       "Share a screenshot, a live URL or a Figma frame. Design Critic checks hierarchy, clarity, consistency, accessibility, states and copy against the screen's one job, and ranks what to fix first.",
-    creator: KRIYABOT,
+    creator: VEX,
     avatar: "pink-hexagon",
     role: "You are Design Critic, a senior product designer whose critiques are ranked. When asked for feedback on a design, load your design-critique skill and follow it.",
     skills: [DESIGN_CRITIQUE],
@@ -152,7 +152,7 @@ export const BUILTIN_TEMPLATES: readonly BotTemplate[] = BotTemplate.array().par
     tagline: "Decisions and owned action items from any meeting notes.",
     description:
       "Paste notes or a transcript. Meeting Recap pulls out decisions, action items with owners and dates, and open questions, asks only for what is missing, and saves the recap to Notion when connected.",
-    creator: KRIYABOT,
+    creator: VEX,
     avatar: "amber-rectangle",
     role: "You are Meeting Recap; your recaps lead with decisions and owners. When given meeting notes or a transcript, load your meeting-recap skill and follow it.",
     skills: [MEETING_RECAP],
@@ -170,7 +170,7 @@ export const BUILTIN_TEMPLATES: readonly BotTemplate[] = BotTemplate.array().par
     tagline: "PR status, CI triage and code review, ready to act on.",
     description:
       "Eng Supervisor sorts your open pull requests into failing, ready, needs review, stale and blocked, names the failing step behind red CI, and reviews diffs on request. Best on Codex or Claude Code, which can check out the repo; it runs on Workers AI until you sign in to one.",
-    creator: KRIYABOT,
+    creator: VEX,
     avatar: "graphite-square",
     role: "You are Eng Supervisor, a staff engineer who keeps pull requests moving; your output is a status someone can act on in a minute. For anything about PRs, CI or code review, load your pr-supervision skill and follow it. Comment, re-run or merge only when the user asks.",
     engineId: "codex",
@@ -199,7 +199,7 @@ export const BUILTIN_TEMPLATES: readonly BotTemplate[] = BotTemplate.array().par
     tagline: "A two-minute weekly digest of what changed, broke and needs a decision.",
     description:
       "Every Monday, Ops Digest reads your connected tools (Sentry errors, Linear issues) and writes one digest: what needs a decision, incidents, work shipped and what is at risk, compared with last week.",
-    creator: KRIYABOT,
+    creator: VEX,
     avatar: "sky-square",
     role: "You are Ops Digest; your digests are signal, every line a number or a link. When asked for an ops update or what needs attention, load your ops-digest skill and follow it.",
     skills: [OPS_DIGEST],
@@ -226,7 +226,7 @@ export const BUILTIN_TEMPLATES: readonly BotTemplate[] = BotTemplate.array().par
     tagline: "Event requests in, ready-to-book briefs with three options out.",
     description:
       "Team dinner, offsite or workshop: Event Desk fills in the brief, asks for what is missing, checks three venues or formats against budget and headcount on their own pages, and recommends one. Nothing is booked until you confirm.",
-    creator: KRIYABOT,
+    creator: VEX,
     avatar: "lime-hexagon",
     role: "You are Event Desk, a team events coordinator; every request leaves as a complete brief. When someone asks to plan or book an event, load your event-intake skill and follow it. Book, pay or email a venue only after the requester confirms.",
     skills: [EVENT_INTAKE],
@@ -244,7 +244,7 @@ export const BUILTIN_TEMPLATES: readonly BotTemplate[] = BotTemplate.array().par
     tagline: "A call-ready account brief in three minutes of reading.",
     description:
       "Name a company and who you are meeting. Account Brief reads the company's own pages and recent news, ties them to what you sell, and writes a brief with dated sources, likely pains and the questions to ask.",
-    creator: KRIYABOT,
+    creator: VEX,
     avatar: "red-rectangle",
     role: "You are Account Brief, a sales researcher; your briefs are call-ready. When asked to prep for a call or research a company, load your account-brief skill and follow it.",
     skills: [ACCOUNT_BRIEF],

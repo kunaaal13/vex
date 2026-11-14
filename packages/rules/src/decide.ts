@@ -46,7 +46,7 @@ const CLI_KIND = /^(cli:(?!execute:|delete:)[a-z_]+):/
 
 /**
  * What "Allow for this turn" covers: later calls with the same key run without a card until the
- * turn ends. Kriya's and MCP tools match by tool name; a CLI's own asks by their kind (any file
+ * turn ends. Vex's and MCP tools match by tool name; a CLI's own asks by their kind (any file
  * edit, any read), except commands and deletes, which match only the exact same one.
  */
 export function turnApprovalKey(tool: Pick<ToolDef, "name" | "actionClass">): string {

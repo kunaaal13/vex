@@ -1,6 +1,6 @@
 # @vex/mcp
 
-Kriyabot as an MCP server: what Claude Code, Cursor and other MCP clients get once the user connects them. Design: `docs/architecture.md` §5 MCP server.
+Vex as an MCP server: what Claude Code, Cursor and other MCP clients get once the user connects them. Design: `docs/architecture.md` §5 MCP server.
 
 | Import                  | Contents                                                                                                                                                                                                                                                                                 | Kind                    |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |

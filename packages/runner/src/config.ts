@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-/** A runner's pairing: where Kriya is, and who this runner is there. */
+/** A runner's pairing: where Vex is, and who this runner is there. */
 export const RunnerConfig = z.object({
   url: z.string(),
   userId: z.string(),
@@ -17,7 +17,7 @@ export function runnerAuthorization(config: RunnerConfig): string {
   return `Bearer ${config.userId}.${config.runnerId}.${config.secret}`
 }
 
-/** Kriya's origin without a trailing slash, so paths join cleanly. */
+/** Vex's origin without a trailing slash, so paths join cleanly. */
 export function normalizeOrigin(url: string): string {
   return url.replace(/\/+$/, "")
 }

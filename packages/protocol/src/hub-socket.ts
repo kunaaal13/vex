@@ -314,7 +314,7 @@ export const EngineLoginStatus = z.discriminatedUnion("state", [
 
 export type EngineLoginStatus = z.infer<typeof EngineLoginStatus>
 
-/** Engines whose CLI sign-in Kriyabot drives in the sandbox. */
+/** Engines whose CLI sign-in Vex drives in the sandbox. */
 export const LoginEngineId = z.enum(["codex", "claude-code"])
 
 export type LoginEngineId = z.infer<typeof LoginEngineId>

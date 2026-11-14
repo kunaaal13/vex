@@ -3,7 +3,7 @@
 Runs a user's Codex and Claude Code turns on their own computer, with its CLI logins and files, for bots set to "Runs on: <this runner>". This is the terminal front end of `@vex/runner`; the desktop app (`apps/desktop`) runs the same runner without a terminal. Design: `docs/architecture.md` §9 Local runner.
 
 ```sh
-bun run runner pair <token> --url https://<kriyabot-host>   # token from Settings → Runners → Add runner
+bun run runner pair <token> --url https://<vex-host>   # token from Settings → Runners → Add runner
 bun run runner [--root ~/kriyabot-workspace]                 # keep it running
 ```
 
@@ -27,7 +27,7 @@ The service runs this checkout's `src/main.ts` with the Bun and the `PATH` of th
 
 ## Updating
 
-`git pull && bun install` in the Kriya folder, then restart the runner (or `bun run runner install` again for the service). Settings → Runners shows each runner's version; a runner too old for the server is marked "Update needed", and its turns fail with the same hint.
+`git pull && bun install` in the Vex folder, then restart the runner (or `bun run runner install` again for the service). Settings → Runners shows each runner's version; a runner too old for the server is marked "Update needed", and its turns fail with the same hint.
 
 ## Connection
 

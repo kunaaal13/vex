@@ -19,11 +19,11 @@ import {
 } from "@/shared/ui/dialog"
 import { History, RotateCcw } from "@/shared/ui/icons"
 
-/** Who made a change, in words: "You", "A bot", "Before history", "Kriya". */
+/** Who made a change, in words: "You", "A bot", "Before history", "Vex". */
 const ACTOR = new Map([
   ["user", "You"],
   ["earlier", "Before history"],
-  ["system", "Kriya"],
+  ["system", "Vex"],
 ])
 
 function actorName(actor: string): string {

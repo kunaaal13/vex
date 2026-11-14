@@ -1,5 +1,5 @@
 // Card in the settings-card look: rounded-xl, 1px border, a 2% ink fill, rows separated by
-// hairlines, behind Kriyabot's Card API.
+// hairlines, behind Vex's Card API.
 
 import { cn } from "cn"
 import type * as React from "react"

@@ -53,7 +53,7 @@ export function shownVariant(theme: Theme): ThemeVariant {
 /** The custom properties the last colour theme set, so the next one clears them first. */
 let appliedVariables: string[] = []
 
-/** Puts a variant's colour tokens on <html>; Kriyabot's own look leaves the stylesheet's. */
+/** Puts a variant's colour tokens on <html>; Vex's own look leaves the stylesheet's. */
 function applyColors(colors: ThemeColors, variant: ThemeVariant): void {
   const style = document.documentElement.style
   const variables = themeVariables(colors[variant], variant)

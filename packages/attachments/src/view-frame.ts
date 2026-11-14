@@ -7,7 +7,7 @@ import {
 } from "@vex/protocol/html-view"
 
 /**
- * The frame every `render_html` view is shown in: its content security policy, Kriya's colours
+ * The frame every `render_html` view is shown in: its content security policy, Vex's colours
  * and fonts as CSS variables on `:root`, a base sheet that puts the view straight on the chat
  * background and gives plain elements the chat's look, Chart.js defaults to match, and a small
  * script that reports the view's height to the chat, takes light/dark switches from it, and hands
@@ -15,7 +15,7 @@ import {
  * styles come later in the document, so they win over all of it.
  */
 
-/** Colours a view reads, per appearance. `--chart-1` is Kriya's accent. */
+/** Colours a view reads, per appearance. `--chart-1` is Vex's accent. */
 const COLORS = {
   light: {
     "--background": "#ffffff",
@@ -278,7 +278,7 @@ export function pinLibraryScripts(html: string): string {
 }
 
 /**
- * A view's HTML with Kriya's frame (policy, theme in `appearance`, base sheet, Chart.js defaults,
+ * A view's HTML with Vex's frame (policy, theme in `appearance`, base sheet, Chart.js defaults,
  * height and link script) put at the top of its head, ready to send to the view frame page.
  */
 export function frameView(source: string, appearance: ViewAppearance): string {

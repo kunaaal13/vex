@@ -44,7 +44,7 @@ function ago(at: number, now: number): string {
 const titleOf = (thread: ThreadSummary) => thread.title ?? "New chat"
 
 /**
- * Chats Kriyabot opens itself, named "<Kind> · <name>": a tag instead of the prefix. A side chat
+ * Chats Vex opens itself, named "<Kind> · <name>": a tag instead of the prefix. A side chat
  * (`/btw`) is tagged too.
  */
 type ChatKind = "MCP" | "Room" | "Routine" | "Side chat"

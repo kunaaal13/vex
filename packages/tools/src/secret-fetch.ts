@@ -82,7 +82,7 @@ export async function secretFetch(
     headers["Content-Type"] = "application/json"
   }
 
-  headers["User-Agent"] = "Kriya"
+  headers["User-Agent"] = "Vex"
 
   const request = injectSecret({ url: call.url, headers }, secret.placement, secret.value)
 

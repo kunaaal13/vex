@@ -64,7 +64,7 @@ export function listWebhooks(host: BotHost): Webhook[] {
   )
 }
 
-/** A signing secret Kriyabot makes. */
+/** A signing secret Vex makes. */
 const newSigningSecret = () => `${SIGNING_SECRET_PREFIX}${randomSecret()}`
 
 /**

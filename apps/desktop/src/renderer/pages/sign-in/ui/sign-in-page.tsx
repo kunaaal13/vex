@@ -24,9 +24,9 @@ type GoogleError = "no-account" | "failed" | "unavailable"
 
 /** What to tell the user for each way a Google sign-in fails. */
 const GOOGLE_ERROR_TEXT = {
-  "no-account": "There's no Kriya account for that Google address yet. Ask for an invite.",
+  "no-account": "There's no Vex account for that Google address yet. Ask for an invite.",
   failed: "Google sign-in didn't finish. Try again.",
-  unavailable: "Google sign-in isn't set up on this Kriya. Sign in with your email.",
+  unavailable: "Google sign-in isn't set up on this Vex. Sign in with your email.",
 } satisfies Record<GoogleError, string>
 
 /** How often the page asks whether Google sign-in finished, and for how long. */

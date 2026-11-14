@@ -1,4 +1,4 @@
-// Status dot and chip, plus a tone map for Kriyabot's pipeline states so every surface colours a
+// Status dot and chip, plus a tone map for Vex's pipeline states so every surface colours a
 // status the same way.
 
 import { cva, type VariantProps } from "class-variance-authority"

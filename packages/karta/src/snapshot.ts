@@ -154,7 +154,7 @@ export interface RunnerState {
   id: string
   name: string
   online: boolean
-  /** Too old a runner for this Kriya: its turns fail until it is updated. */
+  /** Too old a runner for this Vex: its turns fail until it is updated. */
   outdated: boolean
 }
 

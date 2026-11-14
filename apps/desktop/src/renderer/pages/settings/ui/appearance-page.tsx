@@ -235,7 +235,7 @@ function AppIconSection() {
         })}
       </fieldset>
       <p className="px-1 pt-1 text-xs text-muted-foreground">
-        Shown in the Dock and the app switcher while Kriya runs.
+        Shown in the Dock and the app switcher while Vex runs.
       </p>
     </SettingsSection>
   )
@@ -320,13 +320,13 @@ function ComposerSection() {
   )
 }
 
-/** How Kriya looks on this device: follow the OS, or always light or dark. */
+/** How Vex looks on this device: follow the OS, or always light or dark. */
 export function AppearancePage() {
   const { theme, setTheme } = useTheme()
 
   return (
     <>
-      <SettingsHeader title="Appearance" description="How Kriya looks on this device." />
+      <SettingsHeader title="Appearance" description="How Vex looks on this device." />
       <SettingsSection title="Theme">
         <fieldset className="grid grid-cols-3 gap-3">
           <legend className="sr-only">Theme</legend>

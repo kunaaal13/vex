@@ -90,7 +90,7 @@ export const RunnerTurn = z.object({
       z.object({
         name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
         markdown: z.string(),
-        /** Its other files (references, scripts), relative to its folder; never run by Kriyabot. */
+        /** Its other files (references, scripts), relative to its folder; never run by Vex. */
         files: z.array(z.object({ path: z.string().max(300), content: z.string() })).default([]),
       }),
     )
@@ -231,7 +231,7 @@ export const RunnerGitInput = z.object({
 
 export type RunnerGitInput = z.infer<typeof RunnerGitInput>
 
-/** Kriyabot → runner. */
+/** Vex → runner. */
 export const ToRunner = z.discriminatedUnion("type", [
   z.object({ type: z.literal("turn.start"), turnId: z.string(), turn: RunnerTurn }),
   /** Stop a running turn: the runner cancels its prompt; the turn ends with `cancelled`. */
@@ -307,7 +307,7 @@ export type ToRunner = z.infer<typeof ToRunner>
 /** A turn's messages carry `seq`: 1, 2, 3… per turn, so a reconnect replays the gap once. */
 const Seq = z.int().min(1)
 
-/** Runner → Kriyabot. */
+/** Runner → Vex. */
 export const FromRunner = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("hello"),

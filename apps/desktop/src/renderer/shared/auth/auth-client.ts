@@ -6,7 +6,7 @@ export interface AuthResult {
 }
 
 /**
- * Posts to Better Auth at `/api/auth/*`. The page's own origin: the desktop app passes it to Kriya
+ * Posts to Better Auth at `/api/auth/*`. The page's own origin: the desktop app passes it to Vex
  * and keeps the session token itself, so the page never handles it.
  */
 /** The sign-up request body; `inviteCode` only when one was given. */
@@ -24,7 +24,7 @@ async function postAuth(path: string, body: Record<string, string>): Promise<Aut
   const answer: unknown = await response.json().catch(() => null)
   const message = hasKey(answer, "message") && isString(answer.message) ? answer.message : null
 
-  return { error: { message: message ?? `Kriya answered ${response.status}. Try again.` } }
+  return { error: { message: message ?? `Vex answered ${response.status}. Try again.` } }
 }
 
 /** Signs in with email and password. */
@@ -32,7 +32,7 @@ export function signIn(input: { email: string; password: string }): Promise<Auth
   return postAuth("/sign-in/email", input)
 }
 
-/** Ends the session here and in Kriya. */
+/** Ends the session here and in Vex. */
 export function signOut(): Promise<AuthResult> {
   return postAuth("/sign-out", {})
 }

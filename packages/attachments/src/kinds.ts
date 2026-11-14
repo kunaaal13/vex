@@ -1,7 +1,7 @@
 import { isOwnKeyOf } from "@vex/shared/guards"
 
 /**
- * Which files Kriyabot accepts and how each is handled. Pure and browser-safe: the upload route,
+ * Which files Vex accepts and how each is handled. Pure and browser-safe: the upload route,
  * the engines and the composer all read the same allow-list.
  */
 
@@ -99,7 +99,7 @@ function extensionOf(name: string): string {
 }
 
 /**
- * The allowed MIME type for an upload, or null when Kriyabot does not take that file. The
+ * The allowed MIME type for an upload, or null when Vex does not take that file. The
  * browser's type wins when it is allowed; a missing or vague one falls back to the extension.
  * Windows sends `.csv` as `application/vnd.ms-excel`, so a `.csv` name settles that case.
  */

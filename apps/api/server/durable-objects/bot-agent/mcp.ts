@@ -21,7 +21,7 @@ import { publishThreads } from "./events"
 import { parseReport } from "./helpers"
 import type { BotHost } from "./host"
 
-/** Turns started from outside a chat: Kriyabot's MCP server, commitment checks and Desk actions. */
+/** Turns started from outside a chat: Vex's MCP server, commitment checks and Desk actions. */
 
 /**
  * A message from an MCP client, as the user: into `threadId`, or the client's own chat

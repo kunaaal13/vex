@@ -31,7 +31,7 @@ const TURN_MS = 3600
 /**
  * The frame for sign-in and sign-up: one calm centred column. The crew floats on top, taking
  * turns to speak, and falls quiet while the person types; then the title, the form,
- * the switch link, and what the name means at the bottom.
+ * the switch link, and the tagline at the bottom.
  */
 export function AuthLayout({
   title,
@@ -100,10 +100,7 @@ export function AuthLayout({
         </div>
       </div>
       <footer className="auth-enter absolute inset-x-0 bottom-8 grid justify-items-center gap-1 px-6 text-center [--auth-step:4]">
-        <p lang="hi" className="text-base leading-normal text-muted-foreground">
-          क्रिया
-        </p>
-        <p className="text-xs leading-normal text-muted-foreground/70">Kriya means action.</p>
+        <p className="text-xs leading-normal text-muted-foreground/70">Your team, ready to act.</p>
       </footer>
     </main>
   )

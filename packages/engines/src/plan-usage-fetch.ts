@@ -82,7 +82,7 @@ export async function readCodexUsage(auth: string, now: number): Promise<UsageRe
     const headers = new Headers({
       Authorization: `Bearer ${token.accessToken}`,
       Accept: "application/json",
-      "User-Agent": "Kriyabot",
+      "User-Agent": "Vex",
     })
 
     if (token.accountId) headers.set("ChatGPT-Account-Id", token.accountId)

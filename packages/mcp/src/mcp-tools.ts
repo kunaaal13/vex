@@ -3,7 +3,7 @@ import type { InboxItem } from "@vex/protocol/inbox"
 import { z } from "zod"
 
 /**
- * Kriyabot as an MCP server: the tools an MCP client (Claude Code, Cursor, …) gets once the user
+ * Vex as an MCP server: the tools an MCP client (Claude Code, Cursor, …) gets once the user
  * connects it. The Worker injects `KriyabotApi`, bound to the signed-in user's Durable Objects.
  */
 
@@ -88,7 +88,7 @@ export function buildMcpServer(api: KriyabotApi, scopes: readonly string[]): Mcp
 
   server.registerTool(
     "list_bots",
-    { description: "List the user's Kriya bots: id, name, engine and what each is for." },
+    { description: "List the user's Vex bots: id, name, engine and what each is for." },
     async () => json(await api.listBots()),
   )
 

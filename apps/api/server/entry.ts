@@ -293,7 +293,7 @@ async function knownAgent(env: Env, userId: string, target: AgentTarget): Promis
   return true
 }
 
-/** Kriyabot's own routes: the gateway, hooks, runners, API, MCP sign-in, agents, then the pages. */
+/** Vex's own routes: the gateway, hooks, runners, API, MCP sign-in, agents, then the pages. */
 const app = {
   async fetch(request, env) {
     const url = new URL(request.url)
@@ -328,7 +328,7 @@ const app = {
   },
 } satisfies ExportedHandler<Env>
 
-// ── Kriyabot as an MCP server ─────────────────────────────────────────
+// ── Vex as an MCP server ──────────────────────────────────────────────
 
 const OAUTH_AUTHORIZE = "/oauth/authorize"
 
@@ -357,7 +357,7 @@ const mcpApi = {
   },
 }
 
-/** The MCP tools' view of one user's Kriyabot: their hub, bots and rooms. */
+/** The MCP tools' view of one user's Vex: their hub, bots and rooms. */
 function kriyabotApi(env: Env, { userId, client }: z.infer<typeof McpProps>): KriyabotApi {
   const hub = () => getAgentByName(env.USER_HUB, userId)
   const bot = (botId: number) => getAgentByName(env.BOT_AGENT, botAgentName(userId, botId))
@@ -426,7 +426,7 @@ const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
 
 /**
- * `/oauth/authorize`: an MCP client asks to connect. The user signs in with their Kriyabot session
+ * `/oauth/authorize`: an MCP client asks to connect. The user signs in with their Vex session
  * (sent to sign-in and back if needed), sees who is asking and where access goes, and allows or
  * denies. Uses the OAuth library's consent helpers, so the form cannot be forged or replayed.
  */

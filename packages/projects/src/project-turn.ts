@@ -95,7 +95,7 @@ export function projectTurn(
   if (!slug || !binding.branch) {
     return {
       kind: "refused",
-      message: "This chat's worktree is not where Kriya made it. Start a new chat in the project.",
+      message: "This chat's worktree is not where Vex made it. Start a new chat in the project.",
     }
   }
 

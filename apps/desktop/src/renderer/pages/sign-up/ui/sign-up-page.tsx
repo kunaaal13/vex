@@ -39,8 +39,8 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
       title="Join your team"
       description={
         invite
-          ? "You’re invited to Kriya. Set up your account to meet your bots."
-          : "Kriya is invite-only. Paste the code from your invite link."
+          ? "You’re invited to Vex. Set up your account to meet your bots."
+          : "Vex is invite-only. Paste the code from your invite link."
       }
       footer={
         <>
@@ -105,7 +105,7 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
               )}
             </form.AppField>
             <p className="text-xs text-muted-foreground">
-              Leave empty only if you are setting up Kriya as its owner.
+              Leave empty only if you are setting up Vex as its owner.
             </p>
           </div>
         )}

@@ -52,7 +52,7 @@ export function HandoffCardView({
         view.opener = null
         view.location.href = url
       } else {
-        setError("Your browser blocked the new window. Allow pop-ups for Kriya and try again.")
+        setError("Your browser blocked the new window. Allow pop-ups for Vex and try again.")
       }
     } catch (cause) {
       view?.close()

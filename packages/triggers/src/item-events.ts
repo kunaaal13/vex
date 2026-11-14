@@ -668,7 +668,7 @@ function linearEvent(payload: JsonValue): ItemEvent | null {
 
 /**
  * The delivery as news about a pull request or issue, or null when it is not one (a push, a
- * Stripe event, an event type Kriyabot does not read).
+ * Stripe event, an event type Vex does not read).
  */
 export function itemEvent(
   preset: WebhookPreset,

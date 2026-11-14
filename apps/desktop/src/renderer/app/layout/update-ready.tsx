@@ -32,7 +32,7 @@ export function UpdateReady({ className }: { className?: string }) {
               variant="subtle"
               size="xs"
               corners="capsule"
-              aria-label={`Update ready: Kriya ${update.version}`}
+              aria-label={`Update ready: Vex ${update.version}`}
             />
           }
         >
@@ -41,7 +41,7 @@ export function UpdateReady({ className }: { className?: string }) {
         </PopoverTrigger>
         <PopoverContent side="right" align="end" sideOffset={10} className="w-80">
           <PopoverHeader>
-            <PopoverTitle>Kriya {update.version} is ready</PopoverTitle>
+            <PopoverTitle>Vex {update.version} is ready</PopoverTitle>
             <PopoverDescription>
               Restart to finish updating, or it installs the next time you quit.
             </PopoverDescription>

@@ -1,4 +1,4 @@
-// Badge: small rounded-sm label with tinted status variants. Kriyabot's variant names keep working;
+// Badge: small rounded-sm label with tinted status variants. Vex's variant names keep working;
 
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"

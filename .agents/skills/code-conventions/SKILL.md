@@ -1,6 +1,6 @@
 ---
 name: code-conventions
-description: Kriyabot's code conventions beyond what lint enforces. Load before writing or editing TypeScript, React components, Durable Objects or package code in this repo.
+description: Vex's code conventions beyond what lint enforces. Load before writing or editing TypeScript, React components, Durable Objects or package code in this repo.
 ---
 
 # Code conventions

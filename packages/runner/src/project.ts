@@ -16,7 +16,7 @@ import type { DirEntry, DirListing } from "@vex/protocol/projects"
 
 /**
  * Project folders on this computer: checking a folder the hub names before working in it, listing
- * folders for the add-project dialog, and keeping Kriya's own `.kriya/` out of the repository.
+ * folders for the add-project dialog, and keeping Vex's own `.kriya/` out of the repository.
  */
 
 /** The most child folders one listing returns. */
@@ -103,7 +103,7 @@ export async function listDirs(exec: Exec, path: string | null): Promise<DirList
 }
 
 /**
- * Keeps `.kriya/` (Kriya's attachments and worktrees inside a project) out of the repository by
+ * Keeps `.kriya/` (Vex's attachments and worktrees inside a project) out of the repository by
  * listing it in `.git/info/exclude`, the repository's own ignore file that is never committed. A
  * folder that is not a git repository is left as it is.
  */

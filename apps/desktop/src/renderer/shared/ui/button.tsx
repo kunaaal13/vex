@@ -64,7 +64,7 @@ const buttonVariants = cva(
   },
 )
 
-/** Kriyabot's button: flat variants, sizes and focus ring. `render` swaps the element. */
+/** Vex's button: flat variants, sizes and focus ring. `render` swaps the element. */
 function Button({
   className,
   variant = "default",

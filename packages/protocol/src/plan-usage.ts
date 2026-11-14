@@ -19,7 +19,7 @@ export type PlanLine = z.infer<typeof PlanLine>
 
 /**
  * A CLI engine's plan usage, read with the user's sealed sign-in: `ok` with its windows, `signed-out`
- * (no sign-in in Kriya), `stale` (the sign-in needs a turn or a fresh sign-in to renew), or `error`.
+ * (no sign-in in Vex), `stale` (the sign-in needs a turn or a fresh sign-in to renew), or `error`.
  */
 export const PlanUsage = z.object({
   engineId: z.enum(["claude-code", "codex"]),

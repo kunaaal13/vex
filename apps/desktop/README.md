@@ -1,6 +1,6 @@
 # @vex/desktop
 
-The Kriya app for macOS and Linux: Kriya's UI in a sandboxed window, served by the app itself, with this computer's runner (`@vex/runner`) built into the main process. Bots set to "Runs on: <this computer>" take their Codex and Claude Code turns here, with the computer's own CLI logins. Design: `docs/architecture.md` §9 Desktop app.
+The Vex app for macOS and Linux: Vex's UI in a sandboxed window, served by the app itself, with this computer's runner (`@vex/runner`) built into the main process. Bots set to "Runs on: <this computer>" take their Codex and Claude Code turns here, with the computer's own CLI logins. Design: `docs/architecture.md` §9 Desktop app.
 
 ```sh
 bun run dev                        # the API (apps/api), at http://localhost:3000
@@ -16,7 +16,7 @@ Pair from the app: Settings → Runners → **Use this computer**. Pairing turns
 | `src/main/main.ts`                                                          | Entry: single instance, quit flow (stops the runner and its CLIs; asks first while turns run), links, menu, Dock icon, updater                                              |
 | `src/main/app-menu.ts`                                                      | The app menu, with Open at Login                                                                                                                                            |
 | `src/main/quit-prompt.ts`                                                   | Whether quitting asks first ("Don't ask again", saved in `quit-prefs.json`)                                                                                                 |
-| `src/main/app-name.ts`                                                      | `APP_DISPLAY_NAME`: Kriya ("Kriya Dev" in development); `app.getName()` stays Kriyabot                                                                                      |
+| `src/main/app-name.ts`                                                      | `APP_DISPLAY_NAME`: Vex ("Vex Dev" in development); `app.getName()` stays Kriyabot                                                                                          |
 | `src/main/app-icon.ts`                                                      | The Dock icon the user picked in Settings → Appearance (`app-icon.json`, `build/app-icons/<name>.png`)                                                                      |
 | `src/main/app-log.ts`                                                       | The app's log file, rotated past a size limit                                                                                                                               |
 | `src/main/app-protocol.ts`                                                  | `app://kriyabot`: the built page (or Vite in development) and the `/api` proxy that signs requests with the session                                                         |
@@ -41,7 +41,7 @@ Pair from the app: Settings → Runners → **Use this computer**. Pairing turns
 | `src/renderer/`                                                             | The UI (Feature-Sliced Design; Vite, TanStack Router, Query, Form, Tailwind, shadcn); `index.html`, `main.tsx`, `routes/`                                                   |
 | `scripts/`                                                                  | `build.ts` (Bun bundles main as ESM and preload as CJS; Vite builds the page), `dev.ts` (Vite plus a renamed dev Electron.app on macOS), `package.ts` (electron-builder)    |
 
-- The app talks to `--url`, `KRIYABOT_URL`, or the URL baked in by `build.ts`, in that order. The page always runs at `app://kriyabot`; only its sockets reach Kriya's host directly.
+- The app talks to `--url`, `KRIYABOT_URL`, or the URL baked in by `build.ts`, in that order. The page always runs at `app://kriyabot`; only its sockets reach Vex's host directly.
 - Logs: `~/Library/Logs/Kriyabot/main.log` on macOS (`Kriyabot Dev` in development), `~/.config/Kriyabot/logs` on Linux, with the runner's and the adapters' output.
 - Packaged, the adapters and their CLI binaries live in `Resources/runtime/node_modules`, outside the asar. The `runAsNode` fuse stays on for them (a boot line drops `ELECTRON_RUN_AS_NODE` before the adapter loads, and Codex runs its native binary via `CODEX_PATH`); the other risky fuses are off. Without a Developer ID the app is signed ad hoc.
 - Releases: built locally for now with `bun run package` here (`scripts/package.ts`), on a machine of each target OS and CPU; there is no release workflow. For a signed, notarized Mac build set electron-builder's `CSC_LINK` (or `CSC_NAME`), `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`; `KRIYABOT_PUBLISH=1` (with `GH_TOKEN`) uploads to a draft GitHub release.

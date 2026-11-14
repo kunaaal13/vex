@@ -92,7 +92,7 @@ export const files = new Hono<ApiEnv>()
     if (!mime) {
       return c.json(
         {
-          error: `Kriya cannot take ${name}. Attach an image, PDF, text, CSV, Markdown, JSON, spreadsheet, audio or video file.`,
+          error: `Vex cannot take ${name}. Attach an image, PDF, text, CSV, Markdown, JSON, spreadsheet, audio or video file.`,
         },
         415,
       )

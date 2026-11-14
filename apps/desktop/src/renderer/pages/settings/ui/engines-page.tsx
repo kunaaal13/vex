@@ -33,7 +33,7 @@ type Login =
   | { kind: "done" }
   | { kind: "failed"; text: string }
 
-/** One subscription engine whose sign-in Kriyabot drives. Data: add an engine by adding a row. */
+/** One subscription engine whose sign-in Vex drives. Data: add an engine by adding a row. */
 interface EngineCard {
   engineId: LoginEngineId
   name: string

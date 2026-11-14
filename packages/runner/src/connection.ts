@@ -159,7 +159,7 @@ export class RunnerConnection {
       this.retryTimer = setTimeout(() => this.connect(), wait)
     }
 
-    const opening = setTimeout(() => retry("Could not reach Kriya"), OPEN_TIMEOUT_MS)
+    const opening = setTimeout(() => retry("Could not reach Vex"), OPEN_TIMEOUT_MS)
 
     const pinger = setInterval(() => {
       if (socket.readyState !== WebSocket.OPEN) return
@@ -168,7 +168,7 @@ export class RunnerConnection {
       const silent = this.welcomed && Date.now() - heardAt > SILENCE_MS
 
       if (silent) {
-        retry("Kriya stopped answering")
+        retry("Vex stopped answering")
 
         return
       }

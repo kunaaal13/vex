@@ -38,7 +38,7 @@ function submitLabel(saving: boolean, published: boolean): string {
 
 /**
  * "Publish as template" for a bot's settings: shares the bot's role, look, engine, its own
- * skills, its directory MCP servers and its routines with everyone on this Kriyabot. Its memory,
+ * skills, its directory MCP servers and its routines with everyone on this Vex. Its memory,
  * chats, webhooks, keys and custom servers stay private. Publishing again updates the template.
  */
 export function PublishTemplateCard({ bot }: { bot: Bot }) {

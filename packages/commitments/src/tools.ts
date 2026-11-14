@@ -35,7 +35,7 @@ export function commitmentToolCommand(
 export const COMMITMENT_REPORT: ToolDef = {
   name: "commitment_report",
   description:
-    "Finish this commitment check: report once what you found. unchanged if nothing new, progress with new evidence, needs_you for a blocker only the user can clear, resolved only with evidence that the whole condition is met, failed if you could not check. Changes nothing outside Kriyabot.",
+    "Finish this commitment check: report once what you found. unchanged if nothing new, progress with new evidence, needs_you for a blocker only the user can clear, resolved only with evidence that the whole condition is met, failed if you could not check. Changes nothing outside Vex.",
   inputSchema: {
     type: "object",
     properties: {

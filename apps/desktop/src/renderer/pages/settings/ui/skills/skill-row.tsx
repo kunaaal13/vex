@@ -14,11 +14,11 @@ import { SettingsRow } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
 /** Sources the hub stamps on the skills it seeds; older rows still carry the app's old name. */
-const BUNDLED_SOURCES = new Set(["Kriya", "Kriyabot"])
+const BUNDLED_SOURCES = new Set(["Kriya", "Kriyabot", "Vex"])
 
 /** Where a skill came from, as its status line says it. */
 function originLabel(source: string | null): string | null {
-  if (source && BUNDLED_SOURCES.has(source)) return "From Kriya"
+  if (source && BUNDLED_SOURCES.has(source)) return "From Vex"
 
   return skillOrigin(source)
 }

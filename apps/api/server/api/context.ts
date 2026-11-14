@@ -24,7 +24,7 @@ const MIN_DESKTOP_VERSION = "0.1.0"
 /** Answers 426 to a desktop app older than {@link MIN_DESKTOP_VERSION}; other clients pass. */
 export const versionGate = createMiddleware<ApiEnv>(async (c, next) => {
   if (isOutdatedClient(c.req.header("X-Kriyabot-Client"), MIN_DESKTOP_VERSION)) {
-    return c.json({ error: "Update Kriyabot to keep using it." }, 426)
+    return c.json({ error: "Update Vex to keep using it." }, 426)
   }
 
   await next()

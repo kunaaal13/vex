@@ -57,7 +57,7 @@ export const BotTemplate = z.object({
   /** One line under the name on the card. */
   tagline: z.string().trim().min(1).max(120),
   description: z.string().trim().min(1).max(2000),
-  /** Display name of whoever made it ("Kriyabot" for built-ins). */
+  /** Display name of whoever made it ("Vex" for built-ins). */
   creator: z.string().trim().min(1).max(80),
   avatar: BotFace,
   /** The bot's role brief (also seeds its MEMORY.md, like a hand-made bot). */

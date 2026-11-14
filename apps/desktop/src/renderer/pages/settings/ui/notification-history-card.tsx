@@ -16,7 +16,7 @@ function outcome(record: NotificationRecord): string {
 
   if (record.sent > 0) return "Sent"
 
-  if (record.failed > 0) return "Not delivered: Kriya was not running"
+  if (record.failed > 0) return "Not delivered: Vex was not running"
 
   return DECISION_LABEL.get(record.decision) ?? "Not needed any more"
 }
@@ -78,7 +78,7 @@ export function NotificationHistoryCard() {
       ) : null}
       {records.length > 0 ? (
         <p className="px-1 text-xs text-muted-foreground">
-          Sent means Kriya on your computer received it.
+          Sent means Vex on your computer received it.
         </p>
       ) : null}
     </SettingsSection>

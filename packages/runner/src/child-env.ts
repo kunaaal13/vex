@@ -1,6 +1,6 @@
 /**
  * Variables the runner never passes to a CLI. Runtime switches of the app around it (Node,
- * Bun, Electron, Kriyabot's own) would change how the CLI and every command it runs behave; vendor
+ * Bun, Electron, Vex's own) would change how the CLI and every command it runs behave; vendor
  * API keys and base URLs would quietly move a subscription CLI onto API billing or another
  * endpoint.
  */

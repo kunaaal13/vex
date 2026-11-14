@@ -305,13 +305,13 @@ const PERSON = {
 } as const
 
 /**
- * Tools only the owner's or an admin's Karta has: who is on this Kriya, invites, monthly caps,
+ * Tools only the owner's or an admin's Karta has: who is on this Vex, invites, monthly caps,
  * and turning someone off.
  */
 export const KARTA_ADMIN_TOOLS: readonly ToolDef[] = [
   tool(
     "people_list",
-    "Everyone on this Kriya: name, email, role, this month's turns and tokens, their monthly turn cap, and whether they are turned off.",
+    "Everyone on this Vex: name, email, role, this month's turns and tokens, their monthly turn cap, and whether they are turned off.",
     {},
     [],
     "read",

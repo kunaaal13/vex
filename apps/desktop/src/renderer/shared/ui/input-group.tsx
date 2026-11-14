@@ -1,4 +1,4 @@
-// Input group with Kriyabot's API: one bordered shell around a borderless control plus inline or
+// Input group with Vex's API: one bordered shell around a borderless control plus inline or
 // block addons. Focus darkens the shell border; clicking an addon does not move focus.
 
 import { cva, type VariantProps } from "class-variance-authority"

@@ -1,5 +1,5 @@
 // Shadcn's dropdown menu on Base UI Menu: Portal > Positioner > Popup, items highlighted through
-// `data-highlighted`, submenus as SubmenuRoot + SubmenuTrigger. Kriyabot keeps the DropdownMenu*
+// `data-highlighted`, submenus as SubmenuRoot + SubmenuTrigger. Vex keeps the DropdownMenu*
 // names and Radix's `onSelect` on items so call sites stay the same.
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu"

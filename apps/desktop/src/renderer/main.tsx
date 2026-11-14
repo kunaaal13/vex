@@ -1,4 +1,4 @@
-/** The desktop app's page: Kriya's UI, served from `app://kriyabot` by the main process. */
+/** The desktop app's page: Vex's UI, served from `app://kriyabot` by the main process. */
 import { RouterProvider } from "@tanstack/react-router"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"

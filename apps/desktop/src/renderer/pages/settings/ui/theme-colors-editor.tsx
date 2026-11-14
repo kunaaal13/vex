@@ -127,7 +127,7 @@ function ImportThemeDialog({
         <DialogHeader>
           <DialogTitle>Import a theme</DialogTitle>
           <DialogDescription>
-            Paste a theme copied from Kriya or the Codex app. It replaces your light or dark colors,
+            Paste a theme copied from Vex or the Codex app. It replaces your light or dark colors,
             whichever it was made for.
           </DialogDescription>
         </DialogHeader>
