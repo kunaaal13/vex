@@ -4,7 +4,7 @@ import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 
-import { BranchChip, botTakesProjects } from "@/entities/project"
+import { BranchChip, botFitsProject, botTakesProjects } from "@/entities/project"
 import { ProjectMenu } from "@/features/manage-project"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Badge } from "@/shared/ui/badge"
@@ -15,6 +15,7 @@ import { PageHeader } from "@/shared/ui/page-header"
 import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 
 import { NewProjectChat } from "./new-project-chat"
+import { ProjectSettings } from "./project-settings"
 
 /** "Writing" or "Needs you" beside a chat that is not idle. */
 function ChatStatus({ chat }: { chat: ProjectChat }) {
@@ -73,6 +74,9 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
   const botsById = new Map((bots.data ?? []).map((bot) => [bot.id, bot]))
 
   const eligible = (bots.data ?? []).filter(
+    (bot) => bot.kind === "bot" && project !== undefined && botFitsProject(bot, project),
+  )
+  const runnerBots = (bots.data ?? []).filter(
     (bot) => bot.kind === "bot" && botTakesProjects(bot) && bot.runnerId === project?.runnerId,
   )
 
@@ -150,6 +154,12 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
               {errorMessage(chats.error, "Could not load this project's chats. Try again.")}
             </p>
           ) : null}
+        </section>
+        <section className="mt-12 grid gap-3" aria-labelledby="project-settings">
+          <h2 id="project-settings" className="text-sm font-medium">
+            Settings
+          </h2>
+          <ProjectSettings project={project} bots={runnerBots} />
         </section>
       </div>
     </main>

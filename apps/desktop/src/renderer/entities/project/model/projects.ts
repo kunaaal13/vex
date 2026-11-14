@@ -1,4 +1,5 @@
 import { engineById } from "@kriyabot/engines/catalog"
+import { projectAllows } from "@kriyabot/projects/project-turn"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { ChatProject, Project } from "@kriyabot/protocol/projects"
 import type { RunnerSummary } from "@kriyabot/protocol/runner"
@@ -13,14 +14,22 @@ export function botTakesProjects(bot: Pick<Bot, "engineId" | "runnerId">): boole
   return engineById(bot.engineId)?.kind === "cli" && bot.runnerId !== null
 }
 
-/** The projects a bot can start a chat in: not archived, on the bot's runner. */
+/** Whether a bot may start a chat in a project: on its runner, and let in by its settings. */
+export function botFitsProject(
+  bot: Pick<Bot, "id" | "engineId" | "runnerId">,
+  project: Project,
+): boolean {
+  if (!botTakesProjects(bot) || project.archived) return false
+
+  return project.runnerId === bot.runnerId && projectAllows(project, bot)
+}
+
+/** The projects a bot can start a chat in: live, on the bot's runner, and letting it in. */
 export function projectsForBot(
   projects: readonly Project[],
-  bot: Pick<Bot, "engineId" | "runnerId">,
+  bot: Pick<Bot, "id" | "engineId" | "runnerId">,
 ): Project[] {
-  if (!botTakesProjects(bot)) return []
-
-  return projects.filter((project) => !project.archived && project.runnerId === bot.runnerId)
+  return projects.filter((project) => botFitsProject(bot, project))
 }
 
 /** The branch a project chat works on: its worktree's, else the project's checked-out branch. */

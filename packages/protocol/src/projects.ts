@@ -19,6 +19,11 @@ export const ProjectPath = z
   .max(1024)
   .refine((path) => path.startsWith("/"), "A project folder is an absolute path")
 
+/** The CLI engines a project can let in (the runner's engines). */
+export const ProjectEngine = z.enum(["codex", "claude-code"])
+
+export type ProjectEngine = z.infer<typeof ProjectEngine>
+
 /** A project as the browser sees it. */
 export const Project = z.object({
   id: ProjectId,
@@ -30,12 +35,30 @@ export const Project = z.object({
   defaultBranch: z.string().nullable(),
   /** Run in a new worktree before its first turn (`npm install`, …); null: nothing. */
   setupCommand: z.string().nullable(),
+  /** What a worktree chat's branch starts with (`kriya/`). */
+  branchPrefix: z.string().default("kriya/"),
+  /** The bots that may work here; null: every CLI bot on the project's runner. */
+  botIds: z.array(z.int().positive()).nullable().default(null),
+  /** The engines that may work here; null: both. */
+  engineIds: z.array(ProjectEngine).nullable().default(null),
   pinned: z.boolean(),
   archived: z.boolean(),
   createdAt: z.int(),
 })
 
 export type Project = z.infer<typeof Project>
+
+/** A project's settings: its worktrees' setup command and branch prefix, and who may work in it. */
+export const ProjectSettingsInput = z.object({
+  projectId: ProjectId,
+  /** Empty or null: no setup command. */
+  setupCommand: z.string().trim().max(2000).nullable(),
+  branchPrefix: z.string().trim().max(40),
+  botIds: z.array(z.int().positive()).max(200).nullable(),
+  engineIds: z.array(ProjectEngine).min(1, "Let at least one engine in").nullable(),
+})
+
+export type ProjectSettingsInput = z.infer<typeof ProjectSettingsInput>
 
 const ProjectName = z.string().trim().min(1).max(60)
 

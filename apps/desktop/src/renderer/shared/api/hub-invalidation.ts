@@ -13,6 +13,7 @@ export type HubMethod =
   | "updateProject"
   | "deleteProject"
   | "startProjectChat"
+  | "setProjectSettings"
   | "changeCommitment"
   | "setCommitmentChecks"
   | "snoozeCommitment"
@@ -71,6 +72,7 @@ export const hubInvalidations = {
   updateProject: ["projects"],
   deleteProject: ["projects"],
   startProjectChat: ["projectChats"],
+  setProjectSettings: ["projects"],
   changeCommitment: ["commitments", "commitmentHistory"],
   setCommitmentChecks: ["commitments", "commitmentHistory"],
   snoozeCommitment: ["commitments", "commitmentHistory"],

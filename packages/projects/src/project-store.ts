@@ -79,6 +79,33 @@ export function updateProject(
   return projectById(storage, projectId)
 }
 
+/** What a project's settings become; the prefix was checked first. */
+export interface ProjectSettings {
+  setupCommand: string | null
+  branchPrefix: string
+  botIds: readonly number[] | null
+  engineIds: readonly string[] | null
+}
+
+/** Saves a project's settings; returns it, or null when it is gone. */
+export function saveProjectSettings(
+  storage: DurableObjectStorage,
+  projectId: number,
+  settings: ProjectSettings,
+): Project | null {
+  storage.sql.exec(
+    `UPDATE projects SET setup_command = ?, branch_prefix = ?, bot_ids = ?, engine_ids = ?
+      WHERE id = ?`,
+    settings.setupCommand,
+    settings.branchPrefix,
+    settings.botIds ? JSON.stringify(settings.botIds) : null,
+    settings.engineIds ? JSON.stringify(settings.engineIds) : null,
+    projectId,
+  )
+
+  return projectById(storage, projectId)
+}
+
 /** Forgets a project. Its folder on the runner is left as it is. */
 export function deleteProject(storage: DurableObjectStorage, projectId: number): void {
   storage.sql.exec("DELETE FROM projects WHERE id = ?", projectId)

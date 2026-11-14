@@ -118,8 +118,10 @@ import {
   insertProject,
   listProjects,
   projectById,
+  saveProjectSettings,
   updateProject,
 } from "@kriyabot/projects/project-store"
+import { branchPrefixProblem } from "@kriyabot/projects/worktree-names"
 import { parseBotLook, pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import {
   BotCommitmentInput,
@@ -220,6 +222,7 @@ import {
   ProjectId,
   type ProjectChat,
   ProjectIdInput,
+  ProjectSettingsInput,
   StartProjectChatInput,
   UpdateProjectInput,
 } from "@kriyabot/protocol/projects"
@@ -613,6 +616,31 @@ export class UserHub extends Agent<Env> {
   updateProject(input: UpdateProjectInput): Project {
     const parsed = UpdateProjectInput.parse(input)
     const project = updateProject(this.ctx.storage, parsed)
+
+    if (!project) throw new Error("No such project")
+
+    return project
+  }
+
+  /**
+   * A project's settings: the setup command its new worktrees run, their branch prefix, and which
+   * bots and engines may work in it. Chats already in it follow the new rules from their next turn.
+   */
+  @callable()
+  setProjectSettings(input: ProjectSettingsInput): Project {
+    const { projectId, setupCommand, branchPrefix, botIds, engineIds } =
+      ProjectSettingsInput.parse(input)
+
+    const problem = branchPrefixProblem(branchPrefix)
+
+    if (problem) throw new Error(problem)
+
+    const project = saveProjectSettings(this.ctx.storage, projectId, {
+      setupCommand: setupCommand || null,
+      branchPrefix,
+      botIds,
+      engineIds,
+    })
 
     if (!project) throw new Error("No such project")
 

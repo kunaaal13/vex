@@ -4,8 +4,9 @@ import type { RunnerProject } from "@kriyabot/protocol/runner"
 import { worktreeSlugOf } from "./worktree-names"
 
 /**
- * Where a CLI turn works, decided from the chat's project binding. Pure: the BotAgent loads the
- * binding, the project row and where the bot runs, and sends the result to the runner.
+ * Where a CLI turn works, decided from the chat's project binding, and who may work in a project.
+ * Pure: the BotAgent loads the binding, the project row and the bot, and sends the result to the
+ * runner.
  */
 
 /** A turn's working folder: the bot's own, a project's, or a reason the turn cannot run. */
@@ -14,15 +15,53 @@ export type ProjectTurn =
   | { kind: "project"; project: RunnerProject }
   | { kind: "refused"; message: string }
 
+/** The bot a turn or a new chat is for: its id, engine, and the runner it runs on (null: cloud). */
+export interface ProjectBot {
+  id: number
+  engineId: string
+  runnerId: string | null
+}
+
+/** Whether the project's settings let this bot in: its own list of bots, and of engines. */
+export function projectAllows(
+  project: Pick<Project, "botIds" | "engineIds">,
+  bot: Pick<ProjectBot, "id" | "engineId">,
+): boolean {
+  const botAllowed = project.botIds === null || project.botIds.includes(bot.id)
+  const engineAllowed =
+    project.engineIds === null || project.engineIds.some((engine) => engine === bot.engineId)
+
+  return botAllowed && engineAllowed
+}
+
+/**
+ * Why `bot` cannot work in `project`, or null when it can: the project must be on the bot's
+ * runner (the cloud has no projects), and its settings must let the bot in.
+ */
+export function projectRefusal(project: Project, bot: ProjectBot): string | null {
+  if (!bot.runnerId) {
+    return `${project.name} is a folder on one of your runners, and this bot runs in the cloud. Put the bot on that runner in its settings, or start a new chat.`
+  }
+
+  if (project.runnerId !== bot.runnerId) {
+    return `${project.name} is on another runner than this bot. Put the bot on the project's runner in its settings, or start a new chat.`
+  }
+
+  if (!projectAllows(project, bot)) {
+    return `${project.name}'s settings do not let this bot work in it. Change them on the project's page.`
+  }
+
+  return null
+}
+
 /**
  * Where a turn works. `binding` is the chat's project (null: the bot's folder), `project` the
- * project's row (null once deleted), and `runnerId` the runner the bot's turns run on (null: the
- * cloud sandbox, which has no projects).
+ * project's row (null once deleted), and `bot` the bot whose turn it is.
  */
 export function projectTurn(
   binding: ChatProject | null,
   project: Project | null,
-  runnerId: string | null,
+  bot: ProjectBot,
 ): ProjectTurn {
   if (!binding) return { kind: "bot" }
 
@@ -33,19 +72,9 @@ export function projectTurn(
     }
   }
 
-  if (!runnerId) {
-    return {
-      kind: "refused",
-      message: `${project.name} is a folder on one of your runners, and this bot now runs in the cloud. Put the bot back on that runner in its settings, or start a new chat.`,
-    }
-  }
+  const refusal = projectRefusal(project, bot)
 
-  if (project.runnerId !== runnerId) {
-    return {
-      kind: "refused",
-      message: `${project.name} is on another runner than this bot. Put the bot on the project's runner in its settings, or start a new chat.`,
-    }
-  }
+  if (refusal) return { kind: "refused", message: refusal }
 
   const place: RunnerProject = { id: project.id, path: project.path }
 

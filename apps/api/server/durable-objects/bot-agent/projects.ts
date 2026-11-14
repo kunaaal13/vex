@@ -4,13 +4,13 @@ import { engineById } from "@kriyabot/engines/catalog"
 import { cleanCommitMessage, commitMessagePrompt } from "@kriyabot/engines/commit-messages"
 import { workersAiText } from "@kriyabot/engines/summary-gen"
 import { bindChatProject, chatProjectOf } from "@kriyabot/projects/chat-project-store"
-import { type ProjectTurn, projectTurn } from "@kriyabot/projects/project-turn"
 import {
-  chatSlug,
-  DEFAULT_BRANCH_PREFIX,
-  worktreeBranch,
-  worktreePath,
-} from "@kriyabot/projects/worktree-names"
+  type ProjectBot,
+  projectRefusal,
+  type ProjectTurn,
+  projectTurn,
+} from "@kriyabot/projects/project-turn"
+import { chatSlug, worktreeBranch, worktreePath } from "@kriyabot/projects/worktree-names"
 import { ThreadIdInput } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import {
@@ -96,6 +96,11 @@ export function runnerOf(bot: Bot): string | null {
   return onRunner ? bot.runnerId : null
 }
 
+/** The bot as the project rules see it: its id, engine, and the runner its CLI turns run on. */
+function projectBot(bot: Bot): ProjectBot {
+  return { id: bot.id, engineId: bot.engineId, runnerId: runnerOf(bot) }
+}
+
 /** Where a chat's CLI turns work: the bot's folder, its project's folder, or why they cannot. */
 export async function chatWorkFolder(
   host: BotHost,
@@ -110,7 +115,7 @@ export async function chatWorkFolder(
   const hub = await getAgentByName(host.env.USER_HUB, userId)
   const project = await hub.projectFor(binding.projectId)
 
-  return projectTurn(binding, project, runnerOf(bot))
+  return projectTurn(binding, project, projectBot(bot))
 }
 
 /**
@@ -137,12 +142,9 @@ export async function setChatProject(host: BotHost, input: SetChatProjectInput):
       throw socketError("invalid_input", `${project.name} is archived. Unarchive it first.`)
     }
 
-    if (runnerOf(bot) !== project.runnerId) {
-      throw socketError(
-        "invalid_input",
-        `${bot.name} does not run on the computer that holds ${project.name}`,
-      )
-    }
+    const refusal = projectRefusal(project, projectBot(bot))
+
+    if (refusal) throw socketError("invalid_input", refusal)
 
     binding = { projectId, environment, worktreePath: null, branch: null }
 
@@ -158,7 +160,7 @@ export async function setChatProject(host: BotHost, input: SetChatProjectInput):
       const slug = chatSlug(bot.name, bot.id, threadId)
 
       binding.worktreePath = worktreePath(project.path, slug)
-      binding.branch = worktreeBranch(DEFAULT_BRANCH_PREFIX, slug)
+      binding.branch = worktreeBranch(project.branchPrefix, slug)
     }
   }
 

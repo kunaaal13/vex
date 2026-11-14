@@ -29,6 +29,7 @@
     "@kriyabot/database": "workspace:*",
     "@kriyabot/engines": "workspace:*",
     "@kriyabot/karta": "workspace:*",
+    "@kriyabot/projects": "workspace:*",
     "@kriyabot/protocol": "workspace:*",
     "@kriyabot/routines": "workspace:*",
     "@kriyabot/runner": "workspace:*",

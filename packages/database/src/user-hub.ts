@@ -3,7 +3,7 @@ import { Commitment } from "@kriyabot/protocol/commitments"
 import { EngineChoice, EngineFailureReason } from "@kriyabot/protocol/engine-status"
 import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
 import type { InboxThreadState } from "@kriyabot/protocol/inbox"
-import type { Project } from "@kriyabot/protocol/projects"
+import { type Project, ProjectEngine } from "@kriyabot/protocol/projects"
 import { z } from "zod"
 
 import type { Migrations } from "./durable-migrations"
@@ -256,6 +256,11 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     created_at INTEGER NOT NULL,
     UNIQUE (runner_id, path)
   )`,
+  // A project's settings: what its worktree branches start with, and who may work in it (JSON
+  // arrays of bot ids and engine ids; NULL lets every CLI bot on its runner in).
+  `ALTER TABLE projects ADD COLUMN branch_prefix TEXT NOT NULL DEFAULT 'kriya/'`,
+  `ALTER TABLE projects ADD COLUMN bot_ids TEXT`,
+  `ALTER TABLE projects ADD COLUMN engine_ids TEXT`,
 ]
 
 export const BotRow = z.object({
@@ -384,12 +389,26 @@ export const ProjectRow = z.object({
   path: z.string(),
   default_branch: z.string().nullable(),
   setup_command: z.string().nullable(),
+  branch_prefix: z.string().default("kriya/"),
+  bot_ids: z.string().nullable().default(null),
+  engine_ids: z.string().nullable().default(null),
   pinned: z.int(),
   archived: z.int(),
   created_at: z.int(),
 })
 
 export type ProjectRow = z.infer<typeof ProjectRow>
+
+/** A JSON list column read back with `item`; NULL (or anything unreadable) is null. */
+function listOf<T>(json: string | null, item: z.ZodType<T>): T[] | null {
+  if (json === null) return null
+
+  try {
+    return z.array(item).nullable().catch(null).parse(JSON.parse(json))
+  } catch {
+    return null
+  }
+}
 
 /** Row → the project the browser and the BotAgents see. */
 export function toProject(row: ProjectRow): Project {
@@ -400,6 +419,9 @@ export function toProject(row: ProjectRow): Project {
     path: row.path,
     defaultBranch: row.default_branch,
     setupCommand: row.setup_command,
+    branchPrefix: row.branch_prefix,
+    botIds: listOf(row.bot_ids, z.int().positive()),
+    engineIds: listOf(row.engine_ids, ProjectEngine),
     pinned: row.pinned !== 0,
     archived: row.archived !== 0,
     createdAt: row.created_at,
