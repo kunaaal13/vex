@@ -30,8 +30,8 @@ export const Project = z.object({
   defaultBranch: z.string().nullable(),
   /** Run in a new worktree before its first turn (`npm install`, …); null: nothing. */
   setupCommand: z.string().nullable(),
-  /** What a worktree chat's branch starts with (`kriya/`). */
-  branchPrefix: z.string().default("kriya/"),
+  /** What a worktree chat's branch starts with (`vex/`; a project made before the rename keeps its stored one). */
+  branchPrefix: z.string().default("vex/"),
   /** The project's team: the bots that work here. A bot joins when one of its chats binds here. */
   botIds: z.array(z.int().positive()).default([]),
   pinned: z.boolean(),

@@ -430,7 +430,9 @@ export const ProjectRow = z.object({
   path: z.string(),
   default_branch: z.string().nullable(),
   setup_command: z.string().nullable(),
-  branch_prefix: z.string().default("kriya/"),
+  // The column is NOT NULL and always written explicitly; this fallback matches the code's default
+  // (`DEFAULT_BRANCH_PREFIX`). A project made before the rename keeps its stored `kriya/`.
+  branch_prefix: z.string().default("vex/"),
   bot_ids: z.string().nullable().default(null),
   pinned: z.int(),
   archived: z.int(),
