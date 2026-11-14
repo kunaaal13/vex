@@ -112,6 +112,7 @@ import {
   PushNotice,
   testNotice,
 } from "@kriyabot/notify/push-messages"
+import { botRunsAt, placeRefusal } from "@kriyabot/projects/bot-place"
 import { folderName } from "@kriyabot/projects/project-path"
 import {
   deleteProject,
@@ -655,11 +656,12 @@ export class UserHub extends Agent<Env> {
   }
 
   /**
-   * Adds a Codex or Claude Code bot to a project's team, or takes one off. A bot taken off stops at
-   * its chats' next message there; its chats stay on the project's page.
+   * Adds a Codex or Claude Code bot to a project's team, or takes one off; a bot marked "Only run
+   * here" joins only projects on its own computer. A bot taken off stops at its chats' next message
+   * there; its chats stay on the project's page.
    */
   @callable()
-  setProjectTeam(input: ProjectTeamInput): Project {
+  async setProjectTeam(input: ProjectTeamInput): Promise<Project> {
     const { projectId, botId, member } = ProjectTeamInput.parse(input)
     const project = projectById(this.ctx.storage, projectId)
 
@@ -675,6 +677,14 @@ export class UserHub extends Agent<Env> {
 
     if (engineById(bot.engineId)?.kind !== "cli") {
       throw new Error("Only Codex and Claude Code bots work in projects")
+    }
+
+    // A bot marked "Only run here" works only in projects on its own computer.
+    if (!botRunsAt(bot, project.runnerId)) {
+      const runners = bot.runnerId ? await this.listRunners() : []
+      const name = runners.find((runner) => runner.id === bot.runnerId)?.name ?? null
+
+      throw new Error(placeRefusal(bot, project.runnerId, name) ?? "This bot cannot join here")
     }
 
     return this.savedTeam(projectId, withTeamMember(project.botIds, botId))
@@ -2450,6 +2460,7 @@ export class UserHub extends Agent<Env> {
       engine_id = ${engine?.id ?? current.engineId},
       model = ${model},
       runner_id = ${isUndefined(patch.runnerId) ? current.runnerId : patch.runnerId},
+      runs_only = ${(patch.runsOnly ?? current.runsOnly) ? 1 : 0},
       background_model = ${backgroundModel},
       background_mcp = ${backgroundMcp ? 1 : 0},
       fallbacks = ${JSON.stringify(fallbacks)},
