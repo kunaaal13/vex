@@ -4,16 +4,16 @@ import type { ToolDef } from "@vex/protocol/tool-catalog"
 import { z } from "zod"
 
 /**
- * Karta's management tools: data rows for the engines, and the zod schemas their calls are parsed
+ * Vector's management tools: data rows for the engines, and the zod schemas their calls are parsed
  * with. Reads run on their own; changes wait for the user on a card; deletes always ask.
  */
 
 /** Rule keys: changes and deletes are separate, so "always allow" on a change never covers a delete. */
-export const KARTA_READ = "karta-read"
-export const KARTA_CHANGE = "karta"
-export const KARTA_DELETE = "karta-delete"
+export const VECTOR_READ = "vector-read"
+export const VECTOR_CHANGE = "vector"
+export const VECTOR_DELETE = "vector-delete"
 
-/** One argument in a tool's JSON schema, as far as Karta's tools describe them. */
+/** One argument in a tool's JSON schema, as far as Vector's tools describe them. */
 interface ArgumentSchema {
   readonly type: string | readonly string[]
   readonly description?: string
@@ -75,12 +75,12 @@ const tool = (
   description,
   inputSchema: { type: "object", properties, required: [...required], additionalProperties: false },
   effect,
-  actionClass: { read: KARTA_READ, write: KARTA_CHANGE, destructive: KARTA_DELETE }[effect],
+  actionClass: { read: VECTOR_READ, write: VECTOR_CHANGE, destructive: VECTOR_DELETE }[effect],
   origin: { kind: "builtin" },
 })
 
-/** Every tool Karta has, on top of the built-ins every bot has. */
-export const KARTA_TOOLS: readonly ToolDef[] = [
+/** Every tool Vector has, on top of the built-ins every bot has. */
+export const VECTOR_TOOLS: readonly ToolDef[] = [
   tool(
     "setup_overview",
     "Overview of the user's whole setup in full: every bot with its role, engine, model, skills, services, starter prompts and routines (prompts, schedules, paused), plus rooms, the skill library and connected services. Use when the [Setup] note is not enough.",
@@ -305,10 +305,10 @@ const PERSON = {
 } as const
 
 /**
- * Tools only the owner's or an admin's Karta has: who is on this Vex, invites, monthly caps,
+ * Tools only the owner's or an admin's Vector has: who is on this Vex, invites, monthly caps,
  * and turning someone off.
  */
-export const KARTA_ADMIN_TOOLS: readonly ToolDef[] = [
+export const VECTOR_ADMIN_TOOLS: readonly ToolDef[] = [
   tool(
     "people_list",
     "Everyone on this Vex: name, email, role, this month's turns and tokens, their monthly turn cap, and whether they are turned off.",
@@ -348,18 +348,18 @@ export const KARTA_ADMIN_TOOLS: readonly ToolDef[] = [
 
 const Names = z.array(z.string().trim().min(1)).max(20).default([])
 
-/** A routine as Karta sends it; `paused` defaults to true. */
-export const KartaRoutine = z.object({
+/** A routine as Vector sends it; `paused` defaults to true. */
+export const VectorRoutine = z.object({
   name: z.string().trim().min(1).max(80),
   prompt: z.string().trim().min(1).max(8000),
   schedule: RoutineSchedule,
   paused: z.boolean().default(true),
 })
 
-export type KartaRoutine = z.infer<typeof KartaRoutine>
+export type VectorRoutine = z.infer<typeof VectorRoutine>
 
 /** Each tool's arguments, parsed before it runs. */
-export const KartaInputs = {
+export const VectorInputs = {
   setup_overview: z.object({}),
   bot_details: z.object({ bot: z.string() }),
   bot_chat_read: z.object({
@@ -376,7 +376,7 @@ export const KartaInputs = {
     model: z.string().optional(),
     skills: Names,
     services: Names,
-    routines: z.array(KartaRoutine).max(5).default([]),
+    routines: z.array(VectorRoutine).max(5).default([]),
     starterPrompts: z.array(z.string().trim().min(1).max(200)).max(3).default([]),
   }),
   bot_update: z.object({
@@ -391,7 +391,7 @@ export const KartaInputs = {
     addServices: Names,
     removeServices: Names,
   }),
-  routine_save: KartaRoutine.extend({ bot: z.string() }),
+  routine_save: VectorRoutine.extend({ bot: z.string() }),
   routine_control: z.object({
     bot: z.string(),
     routine: z.string(),
@@ -436,24 +436,24 @@ export const KartaInputs = {
   routine_delete: z.object({ bot: z.string(), routine: z.string() }),
 } as const
 
-/** A Karta tool's name. */
-export type KartaToolName = keyof typeof KartaInputs
+/** A Vector tool's name. */
+export type VectorToolName = keyof typeof VectorInputs
 
-/** A Karta tool's arguments after its schema parsed them. */
-export type KartaInput<Name extends KartaToolName> = z.output<(typeof KartaInputs)[Name]>
+/** A Vector tool's arguments after its schema parsed them. */
+export type VectorInput<Name extends VectorToolName> = z.output<(typeof VectorInputs)[Name]>
 
 /** One schema per tool, typed so a tool's name picks its own parsed arguments. */
-type KartaParsers = { [Name in KartaToolName]: z.ZodType<KartaInput<Name>> }
+type VectorParsers = { [Name in VectorToolName]: z.ZodType<VectorInput<Name>> }
 
-/** Parses a Karta tool's raw arguments with that tool's own schema; throws when they do not fit. */
-export function parseKartaInput<Name extends KartaToolName>(
+/** Parses a Vector tool's raw arguments with that tool's own schema; throws when they do not fit. */
+export function parseVectorInput<Name extends VectorToolName>(
   name: Name,
   input: JsonValue,
-): KartaInput<Name> {
-  const parsers: KartaParsers = KartaInputs
+): VectorInput<Name> {
+  const parsers: VectorParsers = VectorInputs
 
   return parsers[name].parse(input)
 }
 
-/** Whether `name` is one of Karta's tools. */
-export const isKartaTool = (name: string): name is KartaToolName => name in KartaInputs
+/** Whether `name` is one of Vector's tools. */
+export const isVectorTool = (name: string): name is VectorToolName => name in VectorInputs

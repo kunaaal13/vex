@@ -89,7 +89,8 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   )`,
   // A bot's starter prompts (JSON string[], up to 3): example first messages its empty chat offers.
   `ALTER TABLE bots ADD COLUMN starter_prompts TEXT NOT NULL DEFAULT '[]'`,
-  // 'karta' marks the built-in setup bot (one per user); every other bot is 'bot'.
+  // 'vector' marks the built-in setup bot (one per user); every other bot is 'bot'. Rows created
+  // before it was renamed from Karta still say 'karta', and decode to the same kind.
   `ALTER TABLE bots ADD COLUMN kind TEXT NOT NULL DEFAULT 'bot'`,
   // Saved model lists are refetched once: CLI lists now carry effort levels (model[level]).
   `DELETE FROM model_lists`,
@@ -354,7 +355,10 @@ export function toBot(
     runnerId: row.runner_id,
     runsOnly: row.runs_only !== 0,
     starterPrompts: starterPromptsOf(row.starter_prompts),
-    kind: row.kind === "karta" ? "karta" : "bot",
+    // `karta` is the built-in setup bot's kind from before it was renamed to Vector. Rows written
+    // then still carry it, so it decodes to the same thing: every reader downstream asks for
+    // "vector" and must not see a user's setup bot as an ordinary one.
+    kind: row.kind === "vector" || row.kind === "karta" ? "vector" : "bot",
     backgroundModel: row.background_model,
     backgroundMcp: row.background_mcp !== 0,
     pinned: row.pinned !== 0,

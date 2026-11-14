@@ -1,4 +1,4 @@
-// Home: a calm start screen. A greeting and Karta's composer sit just above the middle, with the
+// Home: a calm start screen. A greeting and Vector's composer sit just above the middle, with the
 // user's bots and the ways to build one by hand as a quiet row of pills under it.
 
 import { useQuery } from "@tanstack/react-query"
@@ -10,7 +10,7 @@ import type { InboxItem } from "@vex/protocol/inbox"
 import { cn } from "cn"
 
 import { botRoster, rosterFace, StatusDot } from "@/entities/bot"
-import { useKarta } from "@/features/ask-karta"
+import { useVector } from "@/features/ask-vector"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import type { SessionUser } from "@/shared/auth/session"
@@ -19,7 +19,7 @@ import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { ArrowRight, LayoutGrid, Plus } from "@/shared/ui/icons"
 
 import { greeting, roleLine } from "../model/greeting"
-import { ComposerSkeleton, KartaComposer } from "./karta-composer"
+import { ComposerSkeleton, VectorComposer } from "./vector-composer"
 
 /** "3 things need you": a quiet pill to the Inbox, shown only while something waits. */
 function NeedsYou({ count }: { count: number }) {
@@ -95,13 +95,13 @@ function BotPills({ bots, inbox }: { bots: readonly Bot[]; inbox: readonly Inbox
   )
 }
 
-/** The default screen: greet, take a request for Karta, and list the user's bots. */
+/** The default screen: greet, take a request for Vector, and list the user's bots. */
 export function HomePage({ user }: { user: SessionUser }) {
   const { userId } = useHubActions()
   const bots = useQuery(hubQueries.bots(userId))
   const inbox = useQuery(hubQueries.inbox(userId))
   const desk = useQuery(hubQueries.desk(userId))
-  const karta = useKarta()
+  const vector = useVector()
 
   const now = useNow(60_000)
 
@@ -117,14 +117,14 @@ export function HomePage({ user }: { user: SessionUser }) {
       <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col px-4 sm:px-6">
         {/* Bottom padding lifts the greeting and box a little above the middle. */}
         <section
-          aria-label="Ask Karta"
+          aria-label="Ask Vector"
           className="grid flex-1 content-center gap-6 pt-12 pb-[max(3rem,10vh)]"
         >
           <NeedsYou count={needsYou} />
           <h1 className="text-center font-display text-[28px] leading-tight font-semibold tracking-[-0.02em] text-balance text-foreground">
             {greeting(user.name, hour)}
           </h1>
-          {karta ? <KartaComposer userId={userId} karta={karta} /> : <ComposerSkeleton />}
+          {vector ? <VectorComposer userId={userId} vector={vector} /> : <ComposerSkeleton />}
           <div className="pt-6">
             <BotPills bots={yours} inbox={inboxItems} />
           </div>

@@ -61,9 +61,9 @@ import { CallPreviewView } from "./call-preview"
 import { keysReachCard } from "./card-keys"
 import { DeniedReason, DenyNoteForm } from "./deny-note"
 import { HandoffCardView } from "./handoff-card"
-import { hasKartaPreview, KartaCardPreview, kartaCardTitle } from "./karta-plan"
 import { QuestionCardView } from "./question-card"
 import { type ProvideSecret, SecretCardView } from "./secret-card"
+import { hasVectorPreview, VectorCardPreview, vectorCardTitle } from "./vector-plan"
 
 /** Timeline items sit under the bot's text, past its 28px avatar and the 12px gap. */
 const INDENT = "ml-10"
@@ -468,11 +468,11 @@ function ToolApprovalCard({
 
   const open = card.state === "open"
   const suggestAlways = suggestsAlways(card)
-  const kartaTitle = kartaCardTitle(card.action)
+  const vectorTitle = vectorCardTitle(card.action)
 
   const preview =
-    card.input === undefined || !hasKartaPreview(card.action) ? null : (
-      <KartaCardPreview action={card.action} input={card.input} settled={!open} />
+    card.input === undefined || !hasVectorPreview(card.action) ? null : (
+      <VectorCardPreview action={card.action} input={card.input} settled={!open} />
     )
 
   const decide = (decision: AnswerInput["decision"], reason?: string) => {
@@ -545,8 +545,8 @@ function ToolApprovalCard({
       >
         <p className="flex items-center gap-2 text-sm">
           <ShieldQuestion className="size-4 shrink-0 text-warning" aria-hidden="true" />
-          {kartaTitle ? (
-            <span className="min-w-0 font-medium">{kartaTitle}</span>
+          {vectorTitle ? (
+            <span className="min-w-0 font-medium">{vectorTitle}</span>
           ) : (
             <span className="min-w-0">
               Wants to use <span className="font-medium">{toolLabel(card.action)}</span>

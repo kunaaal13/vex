@@ -214,8 +214,10 @@ export function BotProfilePage({ botId }: { botId: number }) {
       width="form"
     >
       {(bot) =>
-        bot.kind === "karta" ? (
-          <SettingsEmptyState>Karta's name, look and instructions are built in.</SettingsEmptyState>
+        bot.kind === "vector" ? (
+          <SettingsEmptyState>
+            Vector's name, look and instructions are built in.
+          </SettingsEmptyState>
         ) : (
           <div className="grid gap-12">
             <ProfileForm key={bot.id} bot={bot} />
@@ -328,8 +330,8 @@ export function BotTemplatePage({ botId }: { botId: number }) {
       width="form"
     >
       {(bot) =>
-        bot.kind === "karta" ? (
-          <SettingsEmptyState>Karta is built in, so it can't be shared.</SettingsEmptyState>
+        bot.kind === "vector" ? (
+          <SettingsEmptyState>Vector is built in, so it can't be shared.</SettingsEmptyState>
         ) : (
           <PublishTemplateCard bot={bot} />
         )

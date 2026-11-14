@@ -65,7 +65,7 @@ interface PresetLook {
 }
 
 /**
- * The preset looks: templates, Karta and new bots start from one. Bots saved before custom faces
+ * The preset looks: templates, Vector and new bots start from one. Bots saved before custom faces
  * stored one of these names, and still read as it.
  */
 export const BOT_AVATAR_LOOKS = {

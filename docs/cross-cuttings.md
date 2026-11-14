@@ -9,7 +9,7 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 2. **Pins and reactions in rooms.** Rooms show neither; the bot cannot unpin. Where: RoomAgent, `pages/rooms`.
 3. **Codex subagent steps.** Codex's `spawnAgent` shows as a subagent row with no steps: its steps need the ACP `subagents` client capability (native child sessions). Where: `@vex/engines/acp-client`, `acp-events`.
 4. **Projects: what is left.** The setup command's output reaches the chat when it ends, not as it runs (tool events carry no partial output); a project chat gets none of the bot's Vex skills (writing them would touch the user's repository; the CLI still loads the computer's own); the add-project browser cannot make a folder or show hidden ones; a worktree is never removed on its own (only when its chat is deleted and the user says so), and nothing lists worktrees whose chats are gone. Where: `@vex/runner/worktree`, `workspace`, `features/add-project`.
-5. **Bot self-edit notice.** "Updated its instructions" covers Karta's `bot_update` only; if ordinary bots get a tool to edit their own role, record before and after the same way. Where: `@vex/karta`, timeline.
+5. **Bot self-edit notice.** "Updated its instructions" covers Vector's `bot_update` only; if ordinary bots get a tool to edit their own role, record before and after the same way. Where: `@vex/vector`, timeline.
 
 ## Engines and sandbox (check on the next deploy)
 
@@ -69,7 +69,7 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 41. **Memory tied to a site**, recalled when the browser opens it. [openbot: `browser-tab-operations.ts`]
 42. **Semantic recall.** An embeddings index over history, memory provenance (author, chat, turn, when) and how often each memory was applied. [busy: `history-embeddings.ts`; nuphos: `memory-slots/`] Where: Vectorize beside `memory_fts`.
 43. **Hash-locked skill installs.** A sha256 per installed file gives installed / modified / needs-repair / update-available; a skill the user modified is not overwritten unless forced; `skill_save` needs the expected revision. [openbot: `skill-marketplace-service.ts`] Where: `@vex/skills`, UserHub.
-44. **One operations registry.** Each management operation defined once (zod input, level `read` / `act` / `manage`, effect read / write / destructive) and exposed as a Karta tool, an MCP tool and a browser call, with a ceiling rule (a caller cannot grant more than it has) and `clientRequestId` replays. [coworkers: `control/operation.ts`, `control/access.ts`] Where: `@vex/karta`, `/mcp`, UserHub.
+44. **One operations registry.** Each management operation defined once (zod input, level `read` / `act` / `manage`, effect read / write / destructive) and exposed as a Vector tool, an MCP tool and a browser call, with a ceiling rule (a caller cannot grant more than it has) and `clientRequestId` replays. [coworkers: `control/operation.ts`, `control/access.ts`] Where: `@vex/vector`, `/mcp`, UserHub.
 45. **Fleet tools for any bot.** A per-bot "Manage other bots" switch gives `list_fleet`, `set_child_instructions` (always a card), `set_child_bot_model`, `create_child_routine` and `archive_bot`, only in runs the owner started. Extends One operations registry. [rakazo: `fleet-tools.ts`]
 46. **Import from Grok Bot, Hermes or OpenClaw.** The user picks instructions, memory, skills and routines; routines arrive paused. [openbot: `resources/agent-import/`; rakazo: `agent-import/`] Where: UserHub `createBot`, templates.
 

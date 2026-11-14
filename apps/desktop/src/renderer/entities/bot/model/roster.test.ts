@@ -44,7 +44,7 @@ test("botRoster puts pinned first, then the main list, sections by name, hidden 
     bot(3, { hidden: true, pinned: true }),
     bot(4, { section: "Personal" }),
     bot(6),
-    bot(7, { kind: "karta" }),
+    bot(7, { kind: "vector" }),
   ])
 
   expect(ids(roster.pinned)).toEqual([2])
@@ -60,12 +60,12 @@ test("botRoster keeps the oldest first within a group", () => {
   expect(ids(botRoster([bot(3), bot(1), bot(2)]).main)).toEqual([1, 2, 3])
 })
 
-test("sectionNames lists every section in use, Karta excluded", () => {
+test("sectionNames lists every section in use, Vector excluded", () => {
   const bots = [
     bot(1, { section: "Work" }),
     bot(2, { section: "Home", hidden: true }),
     bot(3, { section: "Work" }),
-    bot(4, { kind: "karta", section: "Nope" }),
+    bot(4, { kind: "vector", section: "Nope" }),
   ]
 
   expect(sectionNames(bots)).toEqual(["Home", "Work"])

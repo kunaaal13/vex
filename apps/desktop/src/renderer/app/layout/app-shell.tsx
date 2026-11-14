@@ -278,8 +278,8 @@ export function AppShell({ user }: { user: SessionUser }) {
     deleteRoom.mutate(room.id)
   }
 
-  // Karta has its own row; the Bots list (`BotRoster`) is everything else.
-  const karta = state.bots?.find((bot) => bot.kind === "karta") ?? null
+  // Vector has its own row; the Bots list (`BotRoster`) is everything else.
+  const vector = state.bots?.find((bot) => bot.kind === "vector") ?? null
 
   const appNav = (
     <SidebarContent>
@@ -323,17 +323,17 @@ export function AppShell({ user }: { user: SessionUser }) {
               <span>Routines</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
-          {karta ? (
+          {vector ? (
             <SidebarMenuItem>
               <SidebarMenuButton
-                tooltip="Karta: set up anything"
+                tooltip="Vector: set up anything"
                 className={ICON_ROW}
                 render={
-                  <Link to="/bots/$botId" params={{ botId: karta.id }} activeProps={ACTIVE_ROW} />
+                  <Link to="/bots/$botId" params={{ botId: vector.id }} activeProps={ACTIVE_ROW} />
                 }
               >
-                <RailFace avatar={karta.avatar} size={16} />
-                <span>Karta</span>
+                <RailFace avatar={vector.avatar} size={16} />
+                <span>Vector</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           ) : null}

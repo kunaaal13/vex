@@ -34,8 +34,8 @@ export const Bot = z.object({
   runsOnly: z.boolean().default(false),
   /** Example first messages the chat offers on an empty thread (set by a template; up to 3). */
   starterPrompts: z.array(z.string()),
-  /** `karta`: the built-in setup bot every user has (fixed name and look, cannot be deleted). */
-  kind: z.enum(["bot", "karta"]),
+  /** `vector`: the built-in setup bot every user has (fixed name and look, cannot be deleted). */
+  kind: z.enum(["bot", "vector"]),
   /** A cheaper model of the same engine for background work; null: the bot's own model. */
   backgroundModel: z.string().nullable().default(null),
   /**
@@ -493,7 +493,7 @@ export const WriteUserMemoryInput = SetUserMemoryInput.extend({
 
 export type WriteUserMemoryInput = z.infer<typeof WriteUserMemoryInput>
 
-/** The hub tells open pages the setup changed elsewhere (Karta made a change): refetch it. */
+/** The hub tells open pages the setup changed elsewhere (Vector made a change): refetch it. */
 export const SetupChangedMessage = z.object({ type: z.literal("setup-changed") })
 
 export type SetupChangedMessage = z.infer<typeof SetupChangedMessage>
@@ -507,7 +507,7 @@ export const SetPersonLimitInput = z.object({
 
 export type SetPersonLimitInput = z.infer<typeof SetPersonLimitInput>
 
-/** One person on the instance, as the People page and Karta's people tools see them. */
+/** One person on the instance, as the People page and Vector's people tools see them. */
 export interface Person {
   id: string
   name: string

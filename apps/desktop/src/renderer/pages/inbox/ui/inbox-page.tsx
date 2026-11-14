@@ -9,7 +9,7 @@ import { cn } from "cn"
 import { type ReactNode, useRef } from "react"
 
 import { needsUser, useCommitments } from "@/entities/commitment"
-import { KartaWelcome } from "@/features/ask-karta"
+import { VectorWelcome } from "@/features/ask-vector"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useFocusWithin } from "@/shared/hooks/use-focus-within"
@@ -190,7 +190,7 @@ export function InboxPage() {
             </SegmentedControl>
           }
         />
-        <KartaWelcome />
+        <VectorWelcome />
         {asksShown > 0 ? (
           <section className="grid gap-2.5" aria-label="Needs you">
             <SectionTitle tone="warning" count={asksShown}>

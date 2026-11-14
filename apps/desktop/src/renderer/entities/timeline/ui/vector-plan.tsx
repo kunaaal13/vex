@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
 import { engineById } from "@vex/engines/catalog"
-import { planEngine } from "@vex/karta/snapshot"
-import { KartaInputs } from "@vex/karta/tools"
 import { pickAvatar } from "@vex/protocol/bot-avatars"
 import { describeSchedule } from "@vex/routines/schedule"
 import { parseSkillMd } from "@vex/skills/skill-md"
+import { planEngine } from "@vex/vector/snapshot"
+import { VectorInputs } from "@vex/vector/tools"
 import { cn } from "cn"
 import type { ReactNode } from "react"
 
@@ -19,7 +19,7 @@ import { ArrowRight, CalendarClock, MessageSquareText } from "@/shared/ui/icons"
 import { RoomAvatar } from "@/shared/ui/room-avatar"
 import { TagPill } from "@/shared/ui/tag"
 
-/** What a Karta card asks, in place of "Wants to use bot create". */
+/** What a Vector card asks, in place of "Wants to use bot create". */
 const TITLES = new Map([
   ["bot_create", "Create a bot"],
   ["bot_update", "Change a bot"],
@@ -41,8 +41,8 @@ const TITLES = new Map([
   ["person_turn_off", "Turn someone off or on"],
 ])
 
-/** The card's title for a Karta tool; null for any other tool. */
-export function kartaCardTitle(action: string): string | null {
+/** The card's title for a Vector tool; null for any other tool. */
+export function vectorCardTitle(action: string): string | null {
   return TITLES.get(action) ?? null
 }
 
@@ -63,16 +63,16 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * Karta's bot_create plan as the bot it will be: face, name, where it runs, role, skills,
+ * Vector's bot_create plan as the bot it will be: face, name, where it runs, role, skills,
  * services, routines and starter prompts. Null when the input is not a bot_create plan.
  */
-export function KartaBotPlan({ input, settled }: { input: unknown; settled: boolean }) {
+export function VectorBotPlan({ input, settled }: { input: unknown; settled: boolean }) {
   const { userId } = useHubActions()
   const botList = useQuery(hubQueries.bots(userId))
   const serverList = useQuery(hubQueries.mcpServers(userId))
 
   const state = { bots: botList.data, mcpServers: serverList.data }
-  const parsed = KartaInputs.bot_create.safeParse(input)
+  const parsed = VectorInputs.bot_create.safeParse(input)
 
   if (!parsed.success) return null
 
@@ -272,7 +272,7 @@ function BotChangePreview({ input }: { input: unknown }) {
   const serverList = useQuery(hubQueries.mcpServers(userId))
 
   const state = { bots: botList.data, mcpServers: serverList.data }
-  const parsed = KartaInputs.bot_update.safeParse(input)
+  const parsed = VectorInputs.bot_update.safeParse(input)
 
   if (!parsed.success) return null
 
@@ -365,7 +365,7 @@ function BotChangePreview({ input }: { input: unknown }) {
 
 /** routine_save: the routine as it will run, on its bot. */
 function RoutinePreview({ input }: { input: unknown }) {
-  const parsed = KartaInputs.routine_save.safeParse(input)
+  const parsed = VectorInputs.routine_save.safeParse(input)
 
   if (!parsed.success) return null
 
@@ -398,7 +398,7 @@ function RoutinePreview({ input }: { input: unknown }) {
 
 /** routine_control: which routine, on which bot, and what happens to it. */
 function RoutineControlPreview({ input }: { input: unknown }) {
-  const parsed = KartaInputs.routine_control.safeParse(input)
+  const parsed = VectorInputs.routine_control.safeParse(input)
 
   if (!parsed.success) return null
 
@@ -423,8 +423,8 @@ function RoomPreview({ action, input }: { action: string; input: unknown }) {
   const rooms = useQuery(hubQueries.rooms(userId))
 
   const state = { bots: bots.data, rooms: rooms.data }
-  const created = action === "room_create" ? KartaInputs.room_create.safeParse(input) : null
-  const updated = action === "room_update" ? KartaInputs.room_update.safeParse(input) : null
+  const created = action === "room_create" ? VectorInputs.room_create.safeParse(input) : null
+  const updated = action === "room_update" ? VectorInputs.room_update.safeParse(input) : null
 
   const room = updated?.success
     ? state.rooms?.find((r) => r.name.toLowerCase() === updated.data.room.toLowerCase())
@@ -477,7 +477,7 @@ function RoomPreview({ action, input }: { action: string; input: unknown }) {
 
 /** skill_create: the skill's name, description and who gets it. */
 function SkillPreview({ input }: { input: unknown }) {
-  const parsed = KartaInputs.skill_create.safeParse(input)
+  const parsed = VectorInputs.skill_create.safeParse(input)
   const skill = parsed.success ? parseSkillMd(parsed.data.markdown) : null
 
   if (!parsed.success || !skill?.ok) return null
@@ -510,19 +510,19 @@ function LossPreview({ action, input }: { action: string; input: unknown }) {
   let note = ""
 
   if (action === "bot_delete") {
-    const call = KartaInputs.bot_delete.safeParse(input)
+    const call = VectorInputs.bot_delete.safeParse(input)
 
     if (call.success) items.push(<BotChip key="b" name={call.data.bot} />)
 
     note = "Its chats, memory, routines and files go too. This cannot be undone."
   } else if (action === "bots_delete") {
-    const call = KartaInputs.bots_delete.safeParse(input)
+    const call = VectorInputs.bots_delete.safeParse(input)
 
     for (const name of call.data?.bots ?? []) items.push(<BotChip key={name} name={name} />)
 
     note = "Each one's chats, memory, routines and files go too. This cannot be undone."
   } else if (action === "chats_archive") {
-    const call = KartaInputs.chats_archive.safeParse(input)
+    const call = VectorInputs.chats_archive.safeParse(input)
 
     for (const chat of call.data?.chats ?? []) {
       items.push(
@@ -534,7 +534,7 @@ function LossPreview({ action, input }: { action: string; input: unknown }) {
 
     note = call.data ? `From ${call.data.bot}. Archived chats leave the list.` : ""
   } else if (action === "room_delete") {
-    const call = KartaInputs.room_delete.safeParse(input)
+    const call = VectorInputs.room_delete.safeParse(input)
 
     if (call.success) {
       items.push(
@@ -546,7 +546,7 @@ function LossPreview({ action, input }: { action: string; input: unknown }) {
 
     note = "Its messages go; its bots and their own chats stay."
   } else if (action === "routine_delete") {
-    const call = KartaInputs.routine_delete.safeParse(input)
+    const call = VectorInputs.routine_delete.safeParse(input)
 
     if (call.success) {
       items.push(
@@ -556,7 +556,7 @@ function LossPreview({ action, input }: { action: string; input: unknown }) {
       )
     }
   } else if (action === "service_disconnect") {
-    const call = KartaInputs.service_disconnect.safeParse(input)
+    const call = VectorInputs.service_disconnect.safeParse(input)
 
     if (call.success)
       items.push(<TagPill key="s" tag={{ kind: "server", name: call.data.service }} />)
@@ -574,7 +574,7 @@ function LossPreview({ action, input }: { action: string; input: unknown }) {
   )
 }
 
-/** Karta actions whose card draws a preview instead of the text summary. */
+/** Vector actions whose card draws a preview instead of the text summary. */
 const PREVIEWED = new Set([
   "bot_create",
   "bot_update",
@@ -592,10 +592,10 @@ const PREVIEWED = new Set([
 ])
 
 /** Whether a card for `action` draws a preview (else it keeps its text summary). */
-export const hasKartaPreview = (action: string) => PREVIEWED.has(action)
+export const hasVectorPreview = (action: string) => PREVIEWED.has(action)
 
-/** A Karta card's preview for its action; null for actions that keep the text summary. */
-export function KartaCardPreview({
+/** A Vector card's preview for its action; null for actions that keep the text summary. */
+export function VectorCardPreview({
   action,
   input,
   settled,
@@ -606,7 +606,7 @@ export function KartaCardPreview({
 }) {
   switch (action) {
     case "bot_create":
-      return <KartaBotPlan input={input} settled={settled} />
+      return <VectorBotPlan input={input} settled={settled} />
     case "bot_update":
       return <BotChangePreview input={input} />
     case "routine_save":

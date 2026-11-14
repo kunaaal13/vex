@@ -18,7 +18,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
     title: "Anywhere",
     shortcuts: [
-      { keys: ["mod+k"], label: "Search, or ask Karta" },
+      { keys: ["mod+k"], label: "Search, or ask Vector" },
       { keys: ["mod+b"], label: "Show or hide the sidebar" },
       { keys: ["mod+1"], label: "Open the 1st…9th bot (⌘1–⌘9)" },
       { keys: ["mod+/", "?"], label: "Keyboard shortcuts" },

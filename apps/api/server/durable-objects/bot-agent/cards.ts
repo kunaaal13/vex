@@ -4,8 +4,6 @@ import { toolCallPreview } from "@vex/chat/call-preview"
 import { describeToolInput } from "@vex/chat/cards"
 import { allowStreak, cardById, deleteRule, rulesOf, saveRule } from "@vex/chat/event-store"
 import type { ToolCallRequest } from "@vex/engines/engine"
-import { describeKartaCall } from "@vex/karta/describe"
-import { isKartaTool } from "@vex/karta/tools"
 import { approvalNotice, questionNotice } from "@vex/notify/push-messages"
 import { AnswerInput, SetRuleInput } from "@vex/protocol/bot-socket"
 import type { CallPreview } from "@vex/protocol/engine-event"
@@ -15,6 +13,8 @@ import { isUndefined } from "@vex/shared/guards"
 import { ASK_USER } from "@vex/tools/ask-user"
 import { toolLabel } from "@vex/tools/mcp-catalog"
 import { REQUEST_SECRET } from "@vex/tools/secrets"
+import { describeVectorCall } from "@vex/vector/describe"
+import { isVectorTool } from "@vex/vector/tools"
 import { getAgentByName } from "agents"
 
 import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "./constants"
@@ -180,14 +180,14 @@ export async function approve(
     type: "approval",
     cardId,
     action: def.name,
-    detail: describeKartaCall(def.name, call.input) ?? describeToolInput(call.input),
+    detail: describeVectorCall(def.name, call.input) ?? describeToolInput(call.input),
     allowedBefore: allowStreak(host.storage, def.name),
   }
 
-  // Karta's cards draw a preview of the plan from its arguments; others draw the call itself.
-  if (isKartaTool(def.name)) approval.input = call.input
+  // Vector's cards draw a preview of the plan from its arguments; others draw the call itself.
+  if (isVectorTool(def.name)) approval.input = call.input
 
-  const drawn = isKartaTool(def.name) ? null : (cli?.preview ?? toolCallPreview(call.input))
+  const drawn = isVectorTool(def.name) ? null : (cli?.preview ?? toolCallPreview(call.input))
 
   if (drawn) approval.preview = drawn
 

@@ -8,7 +8,7 @@ A personal, multi-user team of AI bots, deployed on Cloudflare. Bots run on API 
 
 ### Make a bot
 
-Give it a face, a name and a role, or have Karta build it for you.
+Give it a face, a name and a role, or have Vector build it for you.
 
 ![New bot](docs/screenshots/new-bot.png)
 

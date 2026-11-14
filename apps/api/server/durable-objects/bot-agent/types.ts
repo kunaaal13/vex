@@ -44,7 +44,7 @@ export interface TurnTools {
   lastActivity: number
   /** The type of the last event this turn logged, so the Inbox hears when it starts writing. */
   lastEventType: string | null
-  /** Karta only: the [Setup] note added after the message being answered; empty for other bots. */
+  /** Vector only: the [Setup] note added after the message being answered; empty for other bots. */
   setupNote: string
   /** A Desk action's tool: allowed once this turn without a card (the user saw its draft). */
   preApproved: string | null

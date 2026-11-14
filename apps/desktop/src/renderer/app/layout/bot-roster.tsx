@@ -18,7 +18,7 @@ import {
   StatusDot,
   updateCachedBot,
 } from "@/entities/bot"
-import { AskKartaLink } from "@/features/ask-karta"
+import { AskVectorLink } from "@/features/ask-vector"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -186,7 +186,7 @@ export function BotRoster({
     remove: onDelete,
   }
 
-  const empty = bots !== null && bots.every((bot) => bot.kind === "karta")
+  const empty = bots !== null && bots.every((bot) => bot.kind === "vector")
 
   return (
     <SidebarGroup>
@@ -208,9 +208,9 @@ export function BotRoster({
         {empty ? (
           <p className="px-2 py-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
             No bots yet.{" "}
-            <AskKartaLink prompt="" className="text-foreground underline underline-offset-4">
-              Ask Karta
-            </AskKartaLink>
+            <AskVectorLink prompt="" className="text-foreground underline underline-offset-4">
+              Ask Vector
+            </AskVectorLink>
             , or pick one with +.
           </p>
         ) : null}

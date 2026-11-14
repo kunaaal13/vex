@@ -59,7 +59,7 @@ export async function sha256(text: string): Promise<string> {
 /** Log events that change what the inbox shows: a turn starting or ending, a card opening or answered. */
 /**
  * The thread with notes after the message being answered: a `[The user tagged …]` line when it
- * tags skills or servers, and `note` (Karta's [Setup]) when given.
+ * tags skills or servers, and `note` (Vector's [Setup]) when given.
  */
 export function withTagHint(
   history: ChatMessage[],

@@ -7,7 +7,7 @@ export const ENGINES_ACTION_CLASS = "engines"
 
 /**
  * Lists the user's engines with whether each is signed in, the room left in its plan windows and
- * any recent failure, so a bot (Karta above all) can pick an engine with room. Runs in the
+ * any recent failure, so a bot (Vector above all) can pick an engine with room. Runs in the
  * BotAgent on the hub's `engineStatus`.
  */
 export const ENGINE_STATUS: ToolDef = {

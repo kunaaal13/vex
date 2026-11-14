@@ -17,8 +17,6 @@ import { COMMITMENT_REPORT, COMMITMENT_TOOLS, commitmentToolCommand } from "@vex
 import { EFFECT_OF_KIND, isGatewayToolCall, type PermissionAsk } from "@vex/engines/acp-events"
 import { cliActionClass } from "@vex/engines/cli-scope"
 import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
-import { runKartaTool } from "@vex/karta/run"
-import { isKartaTool } from "@vex/karta/tools"
 import { CommitmentReport } from "@vex/protocol/commitments"
 import type { LogEvent } from "@vex/protocol/event-log"
 import { toJsonValue } from "@vex/protocol/json"
@@ -59,6 +57,8 @@ import {
   SUGGEST_REPLIES,
 } from "@vex/tools/reply-tools"
 import { LIST_SECRETS, REQUEST_SECRET, SECRET_FETCH } from "@vex/tools/secrets"
+import { runVectorTool } from "@vex/vector/run"
+import { isVectorTool } from "@vex/vector/tools"
 import { getAgentByName } from "agents"
 
 import { browserArgs, runBrowserTool, runHandoff } from "./browser"
@@ -67,13 +67,13 @@ import { askBot } from "./delegation"
 import { append } from "./events"
 import { cliTurnKey, loggedInput, readSkill } from "./helpers"
 import type { BotHost } from "./host"
-import { kartaDeps } from "./karta"
 import { pinFromTool, reactToUser } from "./pins"
 import { notifyMe } from "./progress"
 import { askUser } from "./questions"
 import { saveRoutine } from "./routines"
 import { listSecretsOutput, requestSecret, runSecretFetch } from "./secrets"
 import type { TurnTools } from "./types"
+import { vectorDeps } from "./vector"
 
 /** Tool calls: rules and cards, then running each built-in, MCP or gateway call. */
 
@@ -284,8 +284,8 @@ export async function dispatch(
     }
   }
 
-  if (isKartaTool(def.name)) {
-    const result = await runKartaTool(kartaDeps(host, turn.userId), def.name, call.input)
+  if (isVectorTool(def.name)) {
+    const result = await runVectorTool(vectorDeps(host, turn.userId), def.name, call.input)
 
     // Open pages show the new or changed bots, rooms and skills without a reload.
     if (def.effect !== "read") {

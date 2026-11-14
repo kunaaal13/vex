@@ -235,7 +235,7 @@ export function updateRoutine(
     routine.quietHours?.end ?? null,
     routine.checkIn ? 1 : 0,
     routine.stopWhen || null,
-    // Absent keeps the routine's setting (Karta and the bot's own edits do not send it).
+    // Absent keeps the routine's setting (Vector and the bot's own edits do not send it).
     routine.missed ?? null,
     routine.onLimit ?? null,
     watch,

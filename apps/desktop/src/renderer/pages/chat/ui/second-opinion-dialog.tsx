@@ -47,7 +47,7 @@ export function SecondOpinionDialog({
 }: {
   open: boolean
   host: Bot
-  /** The user's bots that can be a guest (Karta is not one). */
+  /** The user's bots that can be a guest (Vector is not one). */
   bots: readonly Bot[]
   /** What the composer held when the dialog opened. */
   question: string

@@ -128,7 +128,7 @@ export const ApprovalEvent = z.object({
   cardId: z.string(),
   action: z.string(),
   detail: z.string(),
-  /** The call's arguments, for cards that draw a preview of them (Karta's plans). */
+  /** The call's arguments, for cards that draw a preview of them (Vector's plans). */
   input: JsonValue.optional(),
   /** What the call would do, drawn readably on the card (an email, a command, a diff). */
   preview: CallPreview.optional(),

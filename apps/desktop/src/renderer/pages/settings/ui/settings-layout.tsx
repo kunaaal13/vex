@@ -1,6 +1,6 @@
 import { Outlet, useRouterState } from "@tanstack/react-router"
 
-import { AskKartaFloat } from "@/features/ask-karta"
+import { AskVectorFloat } from "@/features/ask-vector"
 import {
   Bell,
   BookOpen,
@@ -37,8 +37,8 @@ export interface SettingsSection {
   group: SettingsGroup
   /** Shown only to the owner and admins. */
   adminOnly?: boolean
-  /** Context passed to Karta when asking for help from this section. */
-  kartaPrompt?: string
+  /** Context passed to Vector when asking for help from this section. */
+  vectorPrompt?: string
 }
 
 /** The nav's groups, in order: what bots run on, what they can use, the app, the workspace. */
@@ -53,68 +53,68 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: "Engines",
     icon: Cpu,
     group: "Bots run on",
-    kartaPrompt: "Help me choose what my bots run on",
+    vectorPrompt: "Help me choose what my bots run on",
   },
   {
     to: "/settings/api-keys",
     label: "API keys",
     icon: KeyRound,
     group: "Bots run on",
-    kartaPrompt: "Do I need an API key? Help me decide",
+    vectorPrompt: "Do I need an API key? Help me decide",
   },
   {
     to: "/settings/runners",
     label: "Runners",
     icon: Laptop,
     group: "Bots run on",
-    kartaPrompt: "Help me run my bots on this computer",
+    vectorPrompt: "Help me run my bots on this computer",
   },
   {
     to: "/settings/projects",
     label: "Projects",
     icon: Folder,
     group: "Bots run on",
-    kartaPrompt: "Help me set up a project for my coding bots",
+    vectorPrompt: "Help me set up a project for my coding bots",
   },
   {
     to: "/settings/mcp",
     label: "Connectors",
     icon: Plug,
     group: "What bots can use",
-    kartaPrompt: "Help me connect a service to my bots",
+    vectorPrompt: "Help me connect a service to my bots",
   },
   {
     to: "/settings/skills",
     label: "Skills",
     icon: BookOpen,
     group: "What bots can use",
-    kartaPrompt: "Help me write a skill for one of my bots",
+    vectorPrompt: "Help me write a skill for one of my bots",
   },
   {
     to: "/settings/browser",
     label: "Browser sign-ins",
     icon: Globe,
     group: "What bots can use",
-    kartaPrompt: "How do my bots sign in to websites?",
+    vectorPrompt: "How do my bots sign in to websites?",
   },
   {
     to: "/settings/memory",
     label: "Memory",
     icon: Brain,
     group: "What bots can use",
-    kartaPrompt: "What do you know about me?",
+    vectorPrompt: "What do you know about me?",
   },
   { to: "/settings/appearance", label: "Appearance", icon: Palette, group: "App" },
   { to: "/settings/notifications", label: "Notifications", icon: Bell, group: "App" },
   { to: "/settings/people", label: "People", icon: Users, group: "Workspace", adminOnly: true },
 ]
 
-/** Settings frame: the open section in a centred column, with Karta floating in the corner. */
+/** Settings frame: the open section in a centred column, with Vector floating in the corner. */
 export function SettingsLayout() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
 
   const section = SETTINGS_SECTIONS.find((item) => item.to === pathname.replace(/\/$/, ""))
-  const prompt = section?.kartaPrompt ?? `Help me with ${section?.label ?? "my settings"}`
+  const prompt = section?.vectorPrompt ?? `Help me with ${section?.label ?? "my settings"}`
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -123,7 +123,7 @@ export function SettingsLayout() {
           <Outlet />
         </div>
       </main>
-      <AskKartaFloat prompt={prompt} />
+      <AskVectorFloat prompt={prompt} />
     </div>
   )
 }

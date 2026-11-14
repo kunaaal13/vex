@@ -60,9 +60,6 @@ import { modelFacts } from "@vex/engines/model-facts"
 import { loadModelsDev } from "@vex/engines/models-dev"
 import { runEngine } from "@vex/engines/run-engine"
 import { usageLimitIn } from "@vex/engines/usage-limits"
-import { KARTA_ROLE } from "@vex/karta/role"
-import { setupNote } from "@vex/karta/snapshot"
-import { KARTA_ADMIN_TOOLS, KARTA_TOOLS } from "@vex/karta/tools"
 import { backgroundNotice, chatNotice, type PushNotice } from "@vex/notify/push-messages"
 import { finalReply, turnNoticeNeeded } from "@vex/notify/turn-notice"
 import type { EngineChoice, EngineFailure, EngineSwitchReason } from "@vex/protocol/engine-status"
@@ -98,6 +95,9 @@ import { NOTIFY_ME } from "@vex/tools/notify-me"
 import { PIN_MESSAGE } from "@vex/tools/pin-message"
 import { REACT, SHOW, SKILL_SUGGEST, SUGGEST_REPLIES } from "@vex/tools/reply-tools"
 import { credentialValues, SecretRedactor } from "@vex/vault/redact"
+import { VECTOR_ROLE } from "@vex/vector/role"
+import { setupNote } from "@vex/vector/snapshot"
+import { VECTOR_ADMIN_TOOLS, VECTOR_TOOLS } from "@vex/vector/tools"
 import { getAgentByName } from "agents"
 
 import { branchNote, compactedOf, compactIfNeeded, nameThread } from "./chats"
@@ -109,7 +109,6 @@ import { edgeBlocked } from "./edge-retry"
 import { append, appendEngineEvent, publish, publishThreads } from "./events"
 import { CliBridge, cliTurnKey, isRetryable, sha256, withTagHint } from "./helpers"
 import type { BotHost } from "./host"
-import { kartaSetup } from "./karta"
 import { hitLimit, limitOf, publishLimit } from "./limits"
 import { takeDeskAllow } from "./mcp"
 import { countTurnForReview, promptMemoryOf, settleMemory } from "./memory"
@@ -120,6 +119,7 @@ import { secretValues } from "./secrets"
 import { sideChatContext } from "./side-chats"
 import { cliPermission, runTool } from "./tools"
 import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from "./types"
+import { vectorSetup } from "./vector"
 
 /** Turns: starting a background turn, running an API or CLI engine turn, and start-up. */
 
@@ -607,7 +607,7 @@ type Attempt =
 interface TurnSetup {
   host: BotHost
   turn: TurnTools
-  /** The bot as stored, with Karta's role and the background model applied. */
+  /** The bot as stored, with Vector's role and the background model applied. */
   bot: Bot
   tools: readonly ToolDef[]
   skills: readonly SkillDoc[]
@@ -652,8 +652,8 @@ export async function runTurn(
     const found = await hub.getBot(owner.botId)
     const stored = found ? chatBot(host, threadId, found) : found
 
-    // Karta's role is code, so a change to it reaches every user's Karta.
-    const withRole = stored?.kind === "karta" ? { ...stored, role: KARTA_ROLE } : stored
+    // Vector's role is code, so a change to it reaches every user's Vector.
+    const withRole = stored?.kind === "vector" ? { ...stored, role: VECTOR_ROLE } : stored
 
     // A second opinion this bot gives as a guest: read-only, on the engine and model asked for.
     const guest = background ? host.state.guestTurns.get(threadId) : undefined
@@ -664,12 +664,12 @@ export async function runTurn(
       throw new Error("This bot or its engine no longer exists")
     }
 
-    const karta = bot.kind === "karta"
+    const vector = bot.kind === "vector"
 
-    // Karta's people tools are for the instance's owner and admins only.
-    const role = karta ? await roleOf(host.env.DB, owner.userId) : null
+    // Vector's people tools are for the instance's owner and admins only.
+    const role = vector ? await roleOf(host.env.DB, owner.userId) : null
 
-    const setupNoteText = karta ? setupNote(await kartaSetup(host, owner.userId)) : ""
+    const setupNoteText = vector ? setupNote(await vectorSetup(host, owner.userId)) : ""
     const skills = await hub.skillsForBot(owner.botId)
 
     const others = (await hub.listBots()).filter(
@@ -710,8 +710,8 @@ export async function runTurn(
       PIN_MESSAGE,
       // A reaction answers the user's own message; background turns have nobody to react to.
       ...(background ? [] : [REACT]),
-      ...(karta ? KARTA_TOOLS : []),
-      ...(karta && (role === "owner" || role === "admin") ? KARTA_ADMIN_TOOLS : []),
+      ...(vector ? VECTOR_TOOLS : []),
+      ...(vector && (role === "owner" || role === "admin") ? VECTOR_ADMIN_TOOLS : []),
       ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),
       ...mcpTools,
     ]

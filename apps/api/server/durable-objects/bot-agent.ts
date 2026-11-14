@@ -1,4 +1,3 @@
-import type { BotDiagnostics } from "@vex/karta/snapshot"
 import type { AttachmentRef } from "@vex/protocol/attachments"
 import type {
   AnswerInput,
@@ -83,6 +82,7 @@ import type {
 import { type CreatedWebhook, type Webhook } from "@vex/protocol/triggers"
 import type { LinkEventInput, LinkEventResult } from "@vex/triggers/item-events"
 import type { DeliveryHeaders } from "@vex/triggers/webhooks"
+import type { BotDiagnostics } from "@vex/vector/snapshot"
 import { Agent, callable } from "agents"
 
 import { roomMessage, roomThread } from "./bot-agent/bots"
@@ -124,7 +124,6 @@ import {
 import { type EdgeRetryPayload, retryEdgeBlock } from "./bot-agent/edge-retry"
 import { type BotHost, initialState } from "./bot-agent/host"
 import { botInboxItems, markChatSeen } from "./bot-agent/inbox"
-import { diagnostics } from "./bot-agent/karta"
 import { dismissLimit, limitState, resumeAfterLimit, setLimitResume } from "./bot-agent/limits"
 import { commitmentChat, deskRun, mcpMessage, runCommitmentCheck } from "./bot-agent/mcp"
 import {
@@ -178,6 +177,7 @@ import { deleteSecret, listSecrets, provideSecret, replaceSecret } from "./bot-a
 import { bringBack, expireSideChat, nextPrompt, openSideChat } from "./bot-agent/side-chats"
 import { gatewayRequest } from "./bot-agent/tools"
 import { backgroundTurn, chatTurn, onStart } from "./bot-agent/turns"
+import { diagnostics } from "./bot-agent/vector"
 import {
   createWebhook,
   editWebhook,
@@ -672,7 +672,7 @@ export class BotAgent extends Agent<Env> {
   }
 
   /**
-   * Chats with nothing new since `before` (DO RPC for Karta's tidy-up), leaving out the chats a
+   * Chats with nothing new since `before` (DO RPC for Vector's tidy-up), leaving out the chats a
    * room or a routine writes in, since those must stay.
    */
   staleChats(before: number): { id: number; title: string; lastAt: number }[] {
@@ -680,7 +680,7 @@ export class BotAgent extends Agent<Env> {
   }
 
   /**
-   * Facts for diagnosing this bot (DO RPC for Karta's `bot_diagnose`): each routine with its last
+   * Facts for diagnosing this bot (DO RPC for Vector's `bot_diagnose`): each routine with its last
    * runs, the latest errors in its chats, and usage limits still in force.
    */
   diagnostics(): BotDiagnostics {

@@ -58,9 +58,9 @@ import { TIMEZONE_KEY } from "./constants"
 import { publishThreads, startUserTurn } from "./events"
 import { queuedAttachments, socketError } from "./helpers"
 import type { BotHost } from "./host"
-import { ensureKartaCheckIn } from "./karta"
 import { answerFromComposer } from "./questions"
 import { publishQueue } from "./queue"
+import { ensureVectorCheckIn } from "./vector"
 
 /** Chats: the list, branching, compaction, replay for the browser, sending and attachments. */
 
@@ -364,7 +364,7 @@ export async function send(host: BotHost, input: SendInput): Promise<{ turnId: n
 
   if (timezone && isTimezone(timezone)) {
     await host.storage.put(TIMEZONE_KEY, timezone)
-    host.waitUntil(ensureKartaCheckIn(host, timezone))
+    host.waitUntil(ensureVectorCheckIn(host, timezone))
   }
 
   // Before any write: awaiting R2 lets other calls in, so the checks below run after it.
@@ -410,7 +410,7 @@ export async function send(host: BotHost, input: SendInput): Promise<{ turnId: n
 }
 
 /**
- * Chats with nothing new since `before` (DO RPC for Karta's tidy-up), leaving out the chats a
+ * Chats with nothing new since `before` (DO RPC for Vector's tidy-up), leaving out the chats a
  * room or a routine writes in, since those must stay.
  */
 export function staleChats(

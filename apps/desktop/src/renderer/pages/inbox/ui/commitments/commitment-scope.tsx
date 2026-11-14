@@ -25,7 +25,7 @@ export function CommitmentScope({
 }: {
   item: Commitment
   stale: boolean
-  /** The bots that can take it over (not Karta). */
+  /** The bots that can take it over (not Vector). */
   bots: readonly Bot[]
   onSaved: (item: Commitment) => void
 }) {

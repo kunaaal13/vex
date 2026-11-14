@@ -1,5 +1,5 @@
 // New bot: one calm column. The face on top (click it to pick another), then the name and the role,
-// and a quiet line pointing to the quicker ways: Karta, or a template.
+// and a quiet line pointing to the quicker ways: Vector, or a template.
 
 import { useSelector } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
@@ -7,7 +7,7 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { pickAvatar } from "@vex/protocol/bot-avatars"
 import { CreateBotInput } from "@vex/protocol/hub-socket"
 
-import { AskKartaLink } from "@/features/ask-karta"
+import { AskVectorLink } from "@/features/ask-vector"
 import { RoleField } from "@/features/role-draft"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
@@ -98,9 +98,9 @@ export function NewBotPage() {
 
         <p className="text-center text-md text-muted-foreground">
           Or{" "}
-          <AskKartaLink prompt="" className={QUIET_LINK}>
-            describe it to Karta
-          </AskKartaLink>{" "}
+          <AskVectorLink prompt="" className={QUIET_LINK}>
+            describe it to Vector
+          </AskVectorLink>{" "}
           and it builds the bot for you, or{" "}
           <Link to="/bots/gallery" className={QUIET_LINK}>
             start from a template

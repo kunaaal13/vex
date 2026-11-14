@@ -1,4 +1,4 @@
-// Home's start box: the chat composer, wired to Karta's newest chat.
+// Home's start box: the chat composer, wired to Vector's newest chat.
 
 import { useNavigate } from "@tanstack/react-router"
 import { attachmentSupport } from "@vex/attachments/support"
@@ -26,7 +26,7 @@ const SUGGESTIONS = [
 /** What the box asks; also its accessible name. */
 const PLACEHOLDER = "What should a bot do for you?"
 
-/** The box's height while it loads, so the page does not jump when Karta's chat arrives. */
+/** The box's height while it loads, so the page does not jump when Vector's chat arrives. */
 export function ComposerSkeleton() {
   return <Skeleton className="h-[7.25rem] w-full rounded-(--composer-radius)" />
 }
@@ -52,29 +52,29 @@ function Suggestions({ onPick }: { onPick: (prompt: string) => void }) {
 }
 
 /**
- * The composer for one of Karta's chats. Sending works as it does in that chat (text, files, tags,
- * voice), then opens the chat to watch Karta set things up.
+ * The composer for one of Vector's chats. Sending works as it does in that chat (text, files, tags,
+ * voice), then opens the chat to watch Vector set things up.
  */
 function ThreadComposer({
   userId,
-  karta,
+  vector,
   threadId,
 }: {
   userId: string
-  karta: Bot
+  vector: Bot
   threadId: number
 }) {
   const navigate = useNavigate()
-  const { messages, send, busy } = useBotThread(karta.id, threadId)
-  const facts = useModelFacts(karta.engineId, karta.model)
-  const tags = useTags({ bot: karta })
+  const { messages, send, busy } = useBotThread(vector.id, threadId)
+  const facts = useModelFacts(vector.engineId, vector.model)
+  const tags = useTags({ bot: vector })
 
-  const support = attachmentSupport(karta.engineId, karta.model, facts)
+  const support = attachmentSupport(vector.engineId, vector.model, facts)
 
-  // Its own draft key, so a half-typed request here never shows up in Karta's chat.
+  // Its own draft key, so a half-typed request here never shows up in Vector's chat.
   const composer = useComposer({
     userId,
-    key: `home:karta:${threadId}`,
+    key: `home:vector:${threadId}`,
     send,
     accept: support.accept,
   })
@@ -89,7 +89,7 @@ function ThreadComposer({
 
     await navigate({
       to: "/bots/$botId",
-      params: { botId: karta.id },
+      params: { botId: vector.id },
       search: { thread: threadId },
     })
   }
@@ -98,14 +98,14 @@ function ThreadComposer({
     <div className="grid gap-3" {...files.dropProps}>
       <input {...files.inputProps} />
       <Composer
-        trailing={<BotModelPicker bot={karta} />}
+        trailing={<BotModelPicker bot={vector} />}
         value={draft}
         onChange={setDraft}
         onSubmit={() => void submit()}
         label={PLACEHOLDER}
         placeholder={PLACEHOLDER}
         canSend={composer.canSend}
-        sendLabel={busy ? "Queue for Karta" : "Ask Karta"}
+        sendLabel={busy ? "Queue for Vector" : "Ask Vector"}
         attach={{
           onClick: files.openPicker,
           disabled: support.reason !== null,
@@ -131,13 +131,13 @@ function ThreadComposer({
   )
 }
 
-/** Home's start box, once Karta and its newest chat have loaded. */
-export function KartaComposer({ userId, karta }: { userId: string; karta: Bot }) {
-  const chats = useBotThreads(karta.id)
+/** Home's start box, once Vector and its newest chat have loaded. */
+export function VectorComposer({ userId, vector }: { userId: string; vector: Bot }) {
+  const chats = useBotThreads(vector.id)
 
   const thread = chats.threads?.[0] ?? null
 
   if (!thread) return <ComposerSkeleton />
 
-  return <ThreadComposer userId={userId} karta={karta} threadId={thread.id} />
+  return <ThreadComposer userId={userId} vector={vector} threadId={thread.id} />
 }

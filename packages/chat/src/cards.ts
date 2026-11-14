@@ -12,7 +12,7 @@ export interface ApprovalCard {
   turnId: number
   action: string
   detail: string
-  /** The call's arguments when the event carries them (Karta's plan cards). */
+  /** The call's arguments when the event carries them (Vector's plan cards). */
   input?: JsonValue
   /** The call drawn readably (an email, a command, a diff, fields). */
   preview?: CallPreview

@@ -8,7 +8,7 @@ export const INBOX_EVENTS = new Set(["user_msg", "approval", "answer", "done", "
 /** Events that change what a running turn shows it is doing (its working item's `activity`). */
 export const ACTIVITY_EVENTS = new Set(["tool_start", "tool_end"])
 
-/** Where the user's browser timezone is kept (sent with each message), for routines Karta adds. */
+/** Where the user's browser timezone is kept (sent with each message), for routines Vector adds. */
 export const TIMEZONE_KEY = "user-timezone"
 
 /** Where the slash commands the bot's CLI last offered are kept (`CliCommands`). */
@@ -17,8 +17,8 @@ export const CLI_COMMANDS_KEY = "cli-commands"
 /** How many of a thread's newest files a sandbox turn makes sure are in the bot's folder. */
 export const SANDBOX_FILES_KEPT = 10
 
-/** Set once Karta's weekly check-in exists, so it is created only once. */
-export const CHECK_IN_KEY = "karta-check-in"
+/** Set once Vector's weekly check-in exists, so it is created only once. */
+export const CHECK_IN_KEY = "vector-check-in"
 
 /** How long an MCP message waits for the bot's reply before answering "still working". */
 export const MCP_WAIT_MS = 90_000

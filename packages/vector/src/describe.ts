@@ -3,25 +3,25 @@ import { describeSchedule } from "@vex/routines/schedule"
 
 import { engineName } from "./snapshot"
 import {
-  isKartaTool,
-  type KartaInput,
-  type KartaRoutine,
-  type KartaToolName,
-  parseKartaInput,
+  isVectorTool,
+  type VectorInput,
+  type VectorRoutine,
+  type VectorToolName,
+  parseVectorInput,
 } from "./tools"
 
-/** Approval-card text for Karta's tools: what will change, in the user's words. Pure. */
+/** Approval-card text for Vector's tools: what will change, in the user's words. Pure. */
 
-const routineLine = (routine: KartaRoutine) =>
+const routineLine = (routine: VectorRoutine) =>
   `• ${routine.name}: ${describeSchedule(routine.schedule)}${routine.paused ? ", starts paused" : ", starts on"}\n  "${routine.prompt}"`
 
 const names = (label: string, items: readonly string[]) =>
   items.length > 0 ? [`${label}: ${items.join(", ")}`] : []
 
 /** Card text per tool, from its parsed arguments; tools left out get no card text. */
-type KartaDescribers = { [Name in KartaToolName]?: (input: KartaInput<Name>) => string }
+type VectorDescribers = { [Name in VectorToolName]?: (input: VectorInput<Name>) => string }
 
-const DESCRIBERS: KartaDescribers = {
+const DESCRIBERS: VectorDescribers = {
   bot_create: (plan) =>
     [
       `New bot: ${plan.name}`,
@@ -92,19 +92,22 @@ const DESCRIBERS: KartaDescribers = {
   },
 }
 
-/** The card text for a Karta tool, from its parsed arguments. */
-function describe<Name extends KartaToolName>(name: Name, input: KartaInput<Name>): string | null {
+/** The card text for a Vector tool, from its parsed arguments. */
+function describe<Name extends VectorToolName>(
+  name: Name,
+  input: VectorInput<Name>,
+): string | null {
   const describer = DESCRIBERS[name]
 
   return describer ? describer(input) : null
 }
 
-/** The card text for a Karta call; null for other tools or input that does not parse. */
-export function describeKartaCall(name: string, input: JsonValue): string | null {
-  if (!isKartaTool(name)) return null
+/** The card text for a Vector call; null for other tools or input that does not parse. */
+export function describeVectorCall(name: string, input: JsonValue): string | null {
+  if (!isVectorTool(name)) return null
 
   try {
-    return describe(name, parseKartaInput(name, input))
+    return describe(name, parseVectorInput(name, input))
   } catch {
     return null
   }

@@ -55,7 +55,7 @@ export interface ToolCallView {
   skill: SkillSuggestion | null
   /** The emoji the call put on a user message (`react`). */
   reaction: Reaction | null
-  /** A bot's instructions the call rewrote (Karta's `bot_update`), for View / Undo. */
+  /** A bot's instructions the call rewrote (Vector's `bot_update`), for View / Undo. */
   roleChange: RoleChange | null
   /** `input` or `output` is only a preview; the BotAgent's `toolCall` returns the whole. */
   clipped: boolean

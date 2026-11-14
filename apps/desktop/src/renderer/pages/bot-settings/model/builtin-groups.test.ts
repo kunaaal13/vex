@@ -17,7 +17,7 @@ import { REACT, SHOW, SKILL_SUGGEST, SUGGEST_REPLIES } from "@vex/tools/reply-to
 
 import { BUILTIN_GROUPS } from "./builtin-groups"
 
-// Karta's tools are left out: Karta is a built-in bot whose tools page is not this one.
+// Vector's tools are left out: Vector is a built-in bot whose tools page is not this one.
 const catalogs = [
   ...BUILTIN_TOOLS,
   SKILL_READ,

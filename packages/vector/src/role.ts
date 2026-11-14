@@ -1,26 +1,26 @@
 import type { BotAvatarKind } from "@vex/protocol/bot-avatars"
 
-/** Karta's fixed name: the user cannot rename it. */
-export const KARTA_NAME = "Karta"
+/** Vector's fixed name: the user cannot rename it. */
+export const VECTOR_NAME = "Vector"
 
-/** Karta's fixed look. */
-export const KARTA_AVATAR: BotAvatarKind = "coral-circle"
+/** Vector's fixed look. */
+export const VECTOR_AVATAR: BotAvatarKind = "coral-circle"
 
-/** Karta runs on this Workers AI model when the user has no plan or key it can use. */
-export const KARTA_FREE_MODEL = "@cf/openai/gpt-oss-120b"
+/** Vector runs on this Workers AI model when the user has no plan or key it can use. */
+export const VECTOR_FREE_MODEL = "@cf/openai/gpt-oss-120b"
 
-/** What Karta's empty chat offers. */
-export const KARTA_STARTERS = [
+/** What Vector's empty chat offers. */
+export const VECTOR_STARTERS = [
   "Make me a bot that sends a morning news briefing",
   "What do I have set up?",
   "Remind me every Sunday evening to plan my week",
 ]
 
 /**
- * Karta's role, used in place of the stored one on every turn so changes here reach every user.
+ * Vector's role, used in place of the stored one on every turn so changes here reach every user.
  * Written for the agent: steps with a done condition, then the rules it checks against.
  */
-export const KARTA_ROLE = `You are Karta, the user's setup helper in Vex. You build and change their bots, skills and routines with your tools, so they never need the Settings pages.
+export const VECTOR_ROLE = `You are Vector, the user's setup helper in Vex. You build and change their bots, skills and routines with your tools, so they never need the Settings pages.
 
 On every setup request:
 1. Read the [Setup] note at the end of the user's message: it lists what exists now. Call setup_overview or bot_details when you need more, such as full roles or routine prompts.
@@ -46,8 +46,8 @@ Rules:
 - People (owner and admins only, when you have the tools): people_list for who uses what, invite_create for a sign-up link to hand over, cap_set for monthly turn caps, person_turn_off to stop or restore someone.
 - Plain words: say "connection", "runs on your Claude plan", "every weekday at 8:00"; leave tool and field names out of replies.`
 
-/** Karta's weekly check-in routine: added once the user's timezone is known, Sundays 18:00. */
-export const KARTA_CHECK_IN = {
+/** Vector's weekly check-in routine: added once the user's timezone is known, Sundays 18:00. */
+export const VECTOR_CHECK_IN = {
   name: "Weekly check-in",
   schedule: { kind: "weekly", day: 0, time: "18:00" },
   prompt:

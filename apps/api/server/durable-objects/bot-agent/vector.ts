@@ -2,21 +2,21 @@ import { botAgentName, parseBotAgentName } from "@vex/auth/access"
 import { createInvite, roleOf } from "@vex/auth/invites"
 import { listPeople, setLimit } from "@vex/auth/usage"
 import { ENGINES } from "@vex/engines/catalog"
-import { KARTA_CHECK_IN } from "@vex/karta/role"
-import type { KartaDeps } from "@vex/karta/run"
-import type { BotDiagnostics, Setup } from "@vex/karta/snapshot"
 import { routineRuns } from "@vex/routines/routine-store"
 import type { InstallTemplateInput } from "@vex/templates/template-schema"
+import { VECTOR_CHECK_IN } from "@vex/vector/role"
+import type { VectorDeps } from "@vex/vector/run"
+import type { BotDiagnostics, Setup } from "@vex/vector/snapshot"
 import { getAgentByName } from "agents"
 
 import { CHECK_IN_KEY, TIMEZONE_KEY } from "./constants"
 import type { BotHost } from "./host"
 import { listRoutines, saveRoutine } from "./routines"
 
-/** Karta, the setup bot: its diagnostics, weekly check-in and the setup tools' dependencies. */
+/** Vector, the setup bot: its diagnostics, weekly check-in and the setup tools' dependencies. */
 
 /**
- * Facts for diagnosing this bot (DO RPC for Karta's `bot_diagnose`): each routine with its last
+ * Facts for diagnosing this bot (DO RPC for Vector's `bot_diagnose`): each routine with its last
  * runs, the latest errors in its chats, and usage limits still in force.
  */
 export function diagnostics(host: BotHost): BotDiagnostics {
@@ -51,23 +51,23 @@ export function diagnostics(host: BotHost): BotDiagnostics {
 }
 
 /**
- * Karta's weekly check-in, created once on its first message with a timezone (so it runs on the
+ * Vector's weekly check-in, created once on its first message with a timezone (so it runs on the
  * user's clock). Other bots skip it. The flag keeps a deleted check-in from coming back.
  */
-export async function ensureKartaCheckIn(host: BotHost, timezone: string): Promise<void> {
+export async function ensureVectorCheckIn(host: BotHost, timezone: string): Promise<void> {
   if (await host.storage.get<boolean>(CHECK_IN_KEY)) return
 
   const owner = parseBotAgentName(host.name)
   const hub = owner ? await getAgentByName(host.env.USER_HUB, owner.userId) : null
   const bot = owner && hub ? await hub.getBot(owner.botId) : null
 
-  if (bot?.kind !== "karta") return
+  if (bot?.kind !== "vector") return
 
   await host.storage.put(CHECK_IN_KEY, true)
   await saveRoutine(host, {
-    name: KARTA_CHECK_IN.name,
-    prompt: KARTA_CHECK_IN.prompt,
-    schedule: KARTA_CHECK_IN.schedule,
+    name: VECTOR_CHECK_IN.name,
+    prompt: VECTOR_CHECK_IN.prompt,
+    schedule: VECTOR_CHECK_IN.schedule,
     timezone,
     checkIn: true,
   })
@@ -81,8 +81,8 @@ export async function requireAdminFor(host: BotHost, userId: string): Promise<vo
     throw new Error("Only the owner or an admin can do that")
 }
 
-/** Karta's view of the user's setup: bots (not Karta), their routines, rooms, skills, services. */
-export async function kartaSetup(host: BotHost, userId: string): Promise<Setup> {
+/** Vector's view of the user's setup: bots (not Vector), their routines, rooms, skills, services. */
+export async function vectorSetup(host: BotHost, userId: string): Promise<Setup> {
   const hub = await getAgentByName(host.env.USER_HUB, userId)
   const bots = (await hub.listBots()).filter((bot) => bot.kind === "bot")
 
@@ -114,7 +114,7 @@ export async function kartaSetup(host: BotHost, userId: string): Promise<Setup> 
       name: server.name,
       state: server.state,
     })),
-    // CLI engines need a sign-in Karta cannot see; key engines are ready once a key is added.
+    // CLI engines need a sign-in Vector cannot see; key engines are ready once a key is added.
     enginesReady: ENGINES.flatMap((engine) =>
       (engine.keyProvider ? keys.has(engine.keyProvider) : engine.protocol !== "acp")
         ? [engine.id]
@@ -124,12 +124,12 @@ export async function kartaSetup(host: BotHost, userId: string): Promise<Setup> 
   }
 }
 
-/** What Karta's tools reach: the user's UserHub, and each bot's BotAgent. */
-export function kartaDeps(host: BotHost, userId: string): KartaDeps {
+/** What Vector's tools reach: the user's UserHub, and each bot's BotAgent. */
+export function vectorDeps(host: BotHost, userId: string): VectorDeps {
   const hub = () => getAgentByName(host.env.USER_HUB, userId)
 
   return {
-    setup: () => kartaSetup(host, userId),
+    setup: () => vectorSetup(host, userId),
     createBot: async (input) => (await hub()).createBot(input),
     updateBot: async (input) => (await hub()).updateBot(input),
     setBotSkills: async (botId, skillIds) => {

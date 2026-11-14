@@ -27,14 +27,14 @@ describe("inboxCard", () => {
       inboxCard({
         type: "approval",
         cardId: "c3",
-        action: "karta_create_bot",
+        action: "vector_create_bot",
         detail: "Create a bot",
         input: { name: "Scout" },
         preview: { kind: "command", command: "ls" },
       }),
     ).toEqual({
       id: "c3",
-      action: "karta_create_bot",
+      action: "vector_create_bot",
       detail: "Create a bot",
       preview: { kind: "command", command: "ls" },
     })

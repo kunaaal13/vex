@@ -4,9 +4,9 @@ import type { Room } from "@vex/protocol/rooms"
 import type { Routine, RoutineRun } from "@vex/protocol/routines"
 import { describeSchedule } from "@vex/routines/schedule"
 
-/** Everything Karta's notes are built from, gathered once per turn. Pure: no I/O here. */
+/** Everything Vector's notes are built from, gathered once per turn. Pure: no I/O here. */
 export interface Setup {
-  /** The user's bots, Karta left out. */
+  /** The user's bots, Vector left out. */
   bots: readonly Bot[]
   routines: ReadonlyMap<number, readonly Routine[]>
   /** When anything last happened in each bot's chats (epoch ms); null when never. */
@@ -40,7 +40,7 @@ export function usualEngine(bots: readonly Bot[]): { engineId: string; model: st
   return top ? { engineId: top[0], model: top[1].model } : null
 }
 
-/** Workers AI model Karta's plans use when the user has no other engine. */
+/** Workers AI model Vector's plans use when the user has no other engine. */
 const FREE_MODEL = "@cf/openai/gpt-oss-120b"
 
 /** The engine and model a new bot starts on. */
@@ -79,8 +79,8 @@ const serviceNames = (bot: Bot, setup: Setup) =>
 const list = (items: readonly string[]) => (items.length > 0 ? items.join(", ") : "none")
 
 /**
- * The short [Setup] note appended to each user message Karta answers: one line per bot and the
- * facts Karta checks before acting. Kept small; `overviewText` has the full detail.
+ * The short [Setup] note appended to each user message Vector answers: one line per bot and the
+ * facts Vector checks before acting. Kept small; `overviewText` has the full detail.
  */
 export function setupNote(setup: Setup): string {
   const usual = usualEngine(setup.bots)

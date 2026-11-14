@@ -14,7 +14,7 @@ export function NewRoomPage() {
   const { userId, actions } = useHubActions()
   const bots = useQuery(hubQueries.bots(userId))
 
-  // Karta sets things up; it does not join rooms.
+  // Vector sets things up; it does not join rooms.
   const memberBots = bots.data?.filter((bot) => bot.kind === "bot") ?? []
 
   return (

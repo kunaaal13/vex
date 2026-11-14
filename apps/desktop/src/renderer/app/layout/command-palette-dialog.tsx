@@ -92,7 +92,7 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
 
   const state = { bots: bots.data, rooms: rooms.data }
   const currentBot = state.bots?.find((bot) => bot.id === Number(params.botId)) ?? null
-  const karta = state.bots?.find((bot) => bot.kind === "karta") ?? null
+  const vector = state.bots?.find((bot) => bot.kind === "vector") ?? null
 
   async function go(run: () => Promise<void>) {
     onDone()
@@ -102,31 +102,31 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
   return (
     <Command>
       <CommandInput
-        placeholder="Search, or ask Karta to set something up…"
+        placeholder="Search, or ask Vector to set something up…"
         value={query}
         onValueChange={setQuery}
       />
       <CommandList>
         <CommandEmpty>Nothing matches.</CommandEmpty>
-        {karta ? (
-          <CommandGroup heading="Karta">
-            {/* Always shown, whatever the search: it carries the typed text over to Karta. */}
+        {vector ? (
+          <CommandGroup heading="Vector">
+            {/* Always shown, whatever the search: it carries the typed text over to Vector. */}
             <CommandItem
               forceMount
-              value="ask karta"
+              value="ask vector"
               onSelect={() =>
                 void go(() =>
                   navigate({
                     to: "/bots/$botId",
-                    params: { botId: karta.id },
+                    params: { botId: vector.id },
                     search: { ask: query.trim() },
                   }),
                 )
               }
             >
-              <BotAvatar avatar={karta.avatar} size={16} />
+              <BotAvatar avatar={vector.avatar} size={16} />
               <span className="min-w-0 flex-1 truncate">
-                Ask Karta
+                Ask Vector
                 {query.trim() ? (
                   <span className="text-muted-foreground">: “{query.trim()}”</span>
                 ) : (

@@ -826,8 +826,8 @@ function composerHint(name: string, asking: boolean, busy: boolean): string {
   return `Message ${name}…`
 }
 
-/** What Karta's empty chat says about it (its role is instructions, not an introduction). */
-const KARTA_INTRO =
+/** What Vector's empty chat says about it (its role is instructions, not an introduction). */
+const VECTOR_INTRO =
   "I set up Vex for you: new bots, routines, skills, rooms and connections. Tell me what you need."
 
 /**
@@ -845,8 +845,8 @@ function EmptyState({
   onPrompt: (text: string) => void
 }) {
   const intro =
-    bot.kind === "karta"
-      ? KARTA_INTRO
+    bot.kind === "vector"
+      ? VECTOR_INTRO
       : bot.role || "No role yet. Give it one in the bot's settings."
 
   return (
@@ -900,7 +900,7 @@ export function ChatPage({
   user: SessionUser
   botId: number
   threadId: number | undefined
-  /** Text for the composer, from an "Ask Karta" link. */
+  /** Text for the composer, from an "Ask Vector" link. */
   ask?: string | undefined
   /** A message to scroll to once the chat shows it (a pin's seq). */
   at?: number | undefined

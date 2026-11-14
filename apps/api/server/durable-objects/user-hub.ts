@@ -84,8 +84,6 @@ import { loadModelsDev } from "@vex/engines/models-dev"
 import { readClaudeUsage, readCodexUsage } from "@vex/engines/plan-usage-fetch"
 import { generateRole } from "@vex/engines/role-gen"
 import { cleanRole, rolePrompt } from "@vex/engines/role-prompts"
-import { KARTA_AVATAR, KARTA_FREE_MODEL, KARTA_NAME, KARTA_STARTERS } from "@vex/karta/role"
-import { usualEngine } from "@vex/karta/snapshot"
 import {
   claimNotices,
   deferNotice,
@@ -315,6 +313,8 @@ import {
 import { runNativeTool } from "@vex/tools/native-tools"
 import { openWithAny, seal } from "@vex/vault/sealing"
 import { deriveUserKey } from "@vex/vault/user-key"
+import { VECTOR_AVATAR, VECTOR_FREE_MODEL, VECTOR_NAME, VECTOR_STARTERS } from "@vex/vector/role"
+import { usualEngine } from "@vex/vector/snapshot"
 import {
   type AddMcpServerOptions,
   Agent,
@@ -399,7 +399,7 @@ export class UserHub extends Agent<Env> {
   override onStart(): void {
     applyMigrations(this.ctx.storage, USER_HUB_MIGRATIONS)
     this.seedSkills()
-    this.ensureKarta()
+    this.ensureVector()
     this.ctx.waitUntil(this.resealOld())
     this.ctx.waitUntil(this.scheduleUploadSweep())
     // Also retires the every-minute drain cron older hubs scheduled (see `drainPlan`).
@@ -453,24 +453,43 @@ export class UserHub extends Agent<Env> {
     await setLimit(this.env.DB, patch.userId, limit)
   }
 
-  // ── Karta ─────────────────────────────────────────────────────────────
+  // ── Vector ─────────────────────────────────────────────────────────────
 
   /**
-   * Every user has one Karta, the built-in setup bot. It starts on the engine most of their bots
-   * use, else free Workers AI; its role is code (`KARTA_ROLE`), so the stored one stays empty.
+   * Every user has one Vector, the built-in setup bot. It starts on the engine most of their bots
+   * use, else free Workers AI; its role is code (`VECTOR_ROLE`), so the stored one stays empty.
+   *
+   * `kind` is `'karta'` for every user who existed before the rename and `'vector'` for anyone
+   * created after it. Both are the same bot: matching only the new value would insert a second
+   * setup bot beside the one a user already has, so the lookup takes either.
    */
-  private ensureKarta(): void {
-    const [existing] = this.sql<{ id: number }>`SELECT id FROM bots WHERE kind = 'karta'`
+  private ensureVector(): void {
+    const [existing] = this.sql<{
+      id: number
+    }>`SELECT id FROM bots WHERE kind IN ('karta', 'vector')`
 
-    if (existing) return
+    if (existing) {
+      this.renameVector(existing.id)
+
+      return
+    }
 
     const usual = usualEngine(this.listBots())
     const engineId = usual?.engineId ?? DEFAULT_ENGINE.id
-    const model = usual?.model ?? KARTA_FREE_MODEL
+    const model = usual?.model ?? VECTOR_FREE_MODEL
 
     this.sql`INSERT INTO bots (name, role, avatar, engine_id, model, created_at, starter_prompts, kind)
-      VALUES (${KARTA_NAME}, '', ${KARTA_AVATAR}, ${engineId}, ${model}, ${Date.now()},
-        ${JSON.stringify(KARTA_STARTERS)}, 'karta')`
+      VALUES (${VECTOR_NAME}, '', ${VECTOR_AVATAR}, ${engineId}, ${model}, ${Date.now()},
+        ${JSON.stringify(VECTOR_STARTERS)}, 'vector')`
+  }
+
+  /**
+   * Moves a setup bot created before the rename to its new name, once. Only a bot still called
+   * `Karta` is touched: a user who renamed it themselves keeps what they chose.
+   */
+  private renameVector(botId: number): void {
+    this.sql`UPDATE bots SET name = ${VECTOR_NAME}
+      WHERE id = ${botId} AND name = 'Karta' AND kind = 'karta'`
   }
 
   // ── Uploads ───────────────────────────────────────────────────────────
@@ -2461,9 +2480,9 @@ export class UserHub extends Agent<Env> {
     const main = { engineId: engine?.id ?? current.engineId, model }
     const fallbacks = engineCandidates(main, patch.fallbacks ?? current.fallbacks).slice(1)
 
-    // Karta keeps its name and look; its role lives in code. It has its own sidebar row, so the
+    // Vector keeps its name and look; its role lives in code. It has its own sidebar row, so the
     // roster controls (pin, hide, mute, pause, section) stay off for it.
-    const fixed = current.kind === "karta"
+    const fixed = current.kind === "vector"
 
     this.sql`UPDATE bots SET
       name = ${fixed ? current.name : (patch.name ?? current.name)},
@@ -2495,7 +2514,7 @@ export class UserHub extends Agent<Env> {
   async deleteBot(input: DeleteBotInput): Promise<void> {
     const { botId } = DeleteBotInput.parse(input)
 
-    if (this.getBot(botId)?.kind === "karta") throw new Error("Karta cannot be deleted")
+    if (this.getBot(botId)?.kind === "vector") throw new Error("Vector cannot be deleted")
 
     const bot = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, botId))
 
@@ -2579,7 +2598,7 @@ export class UserHub extends Agent<Env> {
     const counts = new Map<string, { count: number; model: string }>()
 
     for (const bot of this.listBots()) {
-      if (bot.id === newBotId || bot.kind === "karta" || !this.engineUsable(bot.engineId)) continue
+      if (bot.id === newBotId || bot.kind === "vector" || !this.engineUsable(bot.engineId)) continue
 
       const entry = counts.get(bot.engineId)
 
@@ -2682,7 +2701,7 @@ export class UserHub extends Agent<Env> {
     const publish = PublishTemplateInput.parse(input)
     const bot = this.getBot(publish.botId)
 
-    if (!bot || bot.kind === "karta") throw new Error("No such bot")
+    if (!bot || bot.kind === "vector") throw new Error("No such bot")
 
     const servers = this.connectorState().servers
 
@@ -3116,7 +3135,7 @@ export class UserHub extends Agent<Env> {
     this.inboxes.set(botId, await agent.inboxItems().catch(() => []))
   }
 
-  /** The setup changed outside the browser (Karta): every open page refetches it. DO RPC only. */
+  /** The setup changed outside the browser (Vector): every open page refetches it. DO RPC only. */
   announceSetupChange(): void {
     const message: SetupChangedMessage = { type: "setup-changed" }
 
