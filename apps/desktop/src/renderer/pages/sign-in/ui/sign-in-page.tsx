@@ -10,6 +10,7 @@ import {
   newHandoffNonce,
   signIn,
 } from "@/shared/auth/auth-client"
+import { devSignIn, isDevBuild } from "@/shared/auth/dev-sign-in"
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useInterval } from "@/shared/hooks/use-interval"
 import { useRunOnce } from "@/shared/hooks/use-run-once"
@@ -111,6 +112,23 @@ export function SignInPage({
     openGoogleSignIn(nonce)
   }
 
+  /** A development build's way in: creates and signs in the local owner account. */
+  const startDevSignIn = async () => {
+    setError(null)
+    setFinishing(true)
+
+    const result = await devSignIn()
+
+    if (result.ok) {
+      await navigate({ to: redirectTo ?? "/" })
+
+      return
+    }
+
+    setFinishing(false)
+    setError(result.message ?? "Local sign-in failed.")
+  }
+
   const form = useAppForm({
     defaultValues: { email: "", password: "" },
     onSubmit: async ({ value, formApi }) => {
@@ -195,6 +213,18 @@ export function SignInPage({
           <GoogleMark aria-hidden="true" />
           {handoff ? "Waiting for Google…" : "Continue with Google"}
         </Button>
+        {/* Development builds only: `isDevBuild()` is a compile-time false in a release, so this
+            button and its handler are removed from the shipped bundle. */}
+        {isDevBuild() ? (
+          <Button
+            variant="ghost"
+            size="xl"
+            disabled={pending || finishing}
+            onClick={() => void startDevSignIn()}
+          >
+            Continue as local dev
+          </Button>
+        ) : null}
       </form>
     </AuthLayout>
   )

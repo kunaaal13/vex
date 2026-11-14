@@ -57,6 +57,37 @@ export const api = new Hono<ApiEnv>()
 
     return c.json({ token })
   })
+  // Local development only: creates and signs in the owner account so a fresh checkout has a way
+  // in. Refused unless the Worker is running locally, and the page's button that calls it is
+  // compiled out of a release build. See `shared/auth/dev-sign-in.ts` in the desktop app.
+  //
+  // Registered before `requireUser` on purpose: the whole point is that nobody is signed in yet.
+  .post("/dev/sign-in", async (c) => {
+    if (c.env.VEX_ENVIRONMENT !== "development") return c.json({ message: "Not found." }, 404)
+
+    const auth = getAuth(c.env)
+    const body = await c.req.json<{ name?: string; email?: string; password?: string }>()
+    const email = body.email?.trim().toLowerCase()
+    const password = body.password
+
+    if (!email || !password) return c.json({ message: "Email and password are required." }, 400)
+
+    // Sign in first: the account usually exists after the first run.
+    const signedIn = await auth.api.signInEmail({
+      body: { email, password },
+      asResponse: true,
+    })
+
+    if (signedIn.ok) return signedIn
+
+    // No account yet: create the owner. `decideSignUp` allows this only for `OWNER_EMAIL`.
+    const created = await auth.api.signUpEmail({
+      body: { email, password, name: body.name?.trim() || "Local Dev" },
+      asResponse: true,
+    })
+
+    return created
+  })
   // Everything after Better Auth's own routes needs a signed-in user.
   .use(requireUser)
   .route("/", files)
