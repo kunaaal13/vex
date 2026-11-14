@@ -4,7 +4,7 @@ import { cn } from "cn"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 
 /**
- * A project's team as a small row of overlapping faces, the first `max` of them; a sidebar row's
+ * A project's team as a small row of faces, the first `max` of them; a sidebar row's
  * quiet hint of who works there. Decorative: `label` names them for assistive tech.
  */
 export function TeamFaces({
@@ -25,7 +25,7 @@ export function TeamFaces({
   return (
     <span
       title={bots.map((bot) => bot.name).join(", ")}
-      className={cn("flex shrink-0 items-center -space-x-1.5", className)}
+      className={cn("flex shrink-0 items-center gap-0.5", className)}
     >
       {shown.map((bot) => (
         <BotAvatar key={bot.id} avatar={bot.avatar} size={size} className="shrink-0" />

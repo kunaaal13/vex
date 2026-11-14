@@ -26,7 +26,6 @@ import {
   SidebarGroupAction,
   SidebarGroupLabel,
   SidebarMenu,
-  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/shared/ui/sidebar"
@@ -136,8 +135,8 @@ export function ProjectNav({ userId }: { userId: string }) {
 }
 
 /**
- * One project: a row that opens its page, with its team's faces (the first three, quiet) at its
- * end, a hover action for a new chat, and a menu to pin or archive it.
+ * One project: a row that opens its page, with its team's first three faces at its end, and a
+ * menu to start a chat in it, pin or archive it.
  */
 function ProjectRow({
   project,
@@ -174,11 +173,7 @@ function ProjectRow({
           {project.pinned ? (
             <Pin aria-label="Pinned" className="size-3 shrink-0 text-muted-foreground" />
           ) : null}
-          {/* Gives way to the hover action, which sits in the same spot. */}
-          <TeamFaces
-            bots={team}
-            className="opacity-60 transition-opacity group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0"
-          />
+          <TeamFaces bots={team} />
         </ContextMenuTrigger>
         <ContextMenuContent className="w-48">
           <ContextMenuItem onSelect={onNewChat}>
@@ -199,11 +194,6 @@ function ProjectRow({
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
-      <IconTooltip label="New chat in project">
-        <SidebarMenuAction showOnHover aria-label="New chat in project" onClick={onNewChat}>
-          <MessageSquarePlus aria-hidden="true" />
-        </SidebarMenuAction>
-      </IconTooltip>
     </SidebarMenuItem>
   )
 }
