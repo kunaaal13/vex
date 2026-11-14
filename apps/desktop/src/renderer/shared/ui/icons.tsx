@@ -112,6 +112,7 @@ import {
   UserGroupIcon,
   UserIcon,
   UserMultipleIcon,
+  UserRemove01Icon,
   ViewIcon,
   ViewOffSlashIcon,
   WebhookIcon,
@@ -271,6 +272,7 @@ const GLYPHS = {
   TriangleAlert: Alert02Icon,
   Undo2: Undo02Icon,
   Unplug: PlugSocketIcon,
+  UserMinus: UserRemove01Icon,
   UserPlus: UserAdd01Icon,
   UserRound: UserIcon,
   Users: UserMultipleIcon,
@@ -428,6 +430,7 @@ export const Trash2 = icon("Trash2")
 export const TriangleAlert = icon("TriangleAlert")
 export const Undo2 = icon("Undo2")
 export const Unplug = icon("Unplug")
+export const UserMinus = icon("UserMinus")
 export const UserPlus = icon("UserPlus")
 export const UserRound = icon("UserRound")
 export const Users = icon("Users")

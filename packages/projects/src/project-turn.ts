@@ -1,6 +1,7 @@
 import type { ChatProject, Project } from "@kriyabot/protocol/projects"
 import type { RunnerProject } from "@kriyabot/protocol/runner"
 
+import { onTeam } from "./project-team"
 import { worktreeSlugOf } from "./worktree-names"
 
 /**
@@ -22,23 +23,20 @@ export interface ProjectBot {
   runnerId: string | null
 }
 
-/** Whether the project's settings let this bot in: its own list of bots, and of engines. */
+/** Whether the project lets this bot in: the bot is on its team. */
 export function projectAllows(
-  project: Pick<Project, "botIds" | "engineIds">,
-  bot: Pick<ProjectBot, "id" | "engineId">,
+  project: Pick<Project, "botIds">,
+  bot: Pick<ProjectBot, "id">,
 ): boolean {
-  const botAllowed = project.botIds === null || project.botIds.includes(bot.id)
-  const engineAllowed =
-    project.engineIds === null || project.engineIds.some((engine) => engine === bot.engineId)
-
-  return botAllowed && engineAllowed
+  return onTeam(project, bot.id)
 }
 
 /**
- * Why `bot` cannot work in `project`, or null when it can: the project must be on the bot's
- * runner (the cloud has no projects), and its settings must let the bot in.
+ * Why `bot` cannot work in `project` at all, or null when it can: the project must be on the
+ * bot's runner (the cloud has no projects). Binding a chat checks only this, since binding puts
+ * the bot on the team.
  */
-export function projectRefusal(project: Project, bot: ProjectBot): string | null {
+export function projectPlaceRefusal(project: Project, bot: ProjectBot): string | null {
   if (!bot.runnerId) {
     return `${project.name} is a folder on one of your runners, and this bot runs in the cloud. Put the bot on that runner in its settings, or start a new chat.`
   }
@@ -47,8 +45,20 @@ export function projectRefusal(project: Project, bot: ProjectBot): string | null
     return `${project.name} is on another runner than this bot. Put the bot on the project's runner in its settings, or start a new chat.`
   }
 
+  return null
+}
+
+/**
+ * Why `bot` cannot take a turn in `project`, or null when it can: the project must be on the
+ * bot's runner, and the bot on its team.
+ */
+export function projectRefusal(project: Project, bot: ProjectBot): string | null {
+  const place = projectPlaceRefusal(project, bot)
+
+  if (place) return place
+
   if (!projectAllows(project, bot)) {
-    return `${project.name}'s settings do not let this bot work in it. Change them on the project's page.`
+    return `This bot is no longer on ${project.name}'s team. Add it back on the project's page, or start a new chat.`
   }
 
   return null

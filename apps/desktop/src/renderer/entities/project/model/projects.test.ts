@@ -1,8 +1,18 @@
 import { expect, test } from "bun:test"
 
+import { lookOf } from "@kriyabot/protocol/bot-avatars"
+import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { Project } from "@kriyabot/protocol/projects"
 
-import { botTakesProjects, chatBranch, projectsForBot, runnerTakesProjects } from "./projects"
+import {
+  botFitsProject,
+  botsToAdd,
+  botTakesProjects,
+  chatBranch,
+  projectsForBot,
+  runnerTakesProjects,
+  teamBots,
+} from "./projects"
 
 const project = (id: number, runnerId: string, archived = false): Project => ({
   id,
@@ -12,8 +22,7 @@ const project = (id: number, runnerId: string, archived = false): Project => ({
   defaultBranch: "main",
   setupCommand: null,
   branchPrefix: "kriya/",
-  botIds: null,
-  engineIds: null,
+  botIds: [],
   pinned: false,
   archived,
   createdAt: 1,
@@ -25,18 +34,62 @@ test("only CLI bots on a runner take projects", () => {
   expect(botTakesProjects({ engineId: "anthropic", runnerId: "r1" })).toBe(false)
 })
 
-test("a bot sees the live projects on its own runner that let it in", () => {
+test("a bot's chat can pick any live project on its runner, team or not", () => {
   const all = [
     project(1, "r1"),
     project(2, "r2"),
     project(3, "r1", true),
-    { ...project(4, "r1"), engineIds: ["claude-code" as const] },
     { ...project(5, "r1"), botIds: [9] },
   ]
-
   const bot = { id: 9, engineId: "codex", runnerId: "r1" }
 
   expect(projectsForBot(all, bot).map((p) => p.id)).toEqual([1, 5])
+})
+
+test("a new chat from the project's page picks from its team", () => {
+  const bot = { id: 9, engineId: "codex", runnerId: "r1" }
+
+  expect(botFitsProject(bot, project(1, "r1"))).toBe(false)
+  expect(botFitsProject(bot, { ...project(1, "r1"), botIds: [9] })).toBe(true)
+  expect(botFitsProject({ ...bot, runnerId: "r2" }, { ...project(1, "r1"), botIds: [9] })).toBe(
+    false,
+  )
+})
+
+test("the team lists its bots in order; Add bot offers the rest on the runner", () => {
+  const make = (id: number, engineId: string, runnerId: string | null): Bot => ({
+    id,
+    name: `b${id}`,
+    role: "",
+    avatar: lookOf("blue-rectangle"),
+    engineId,
+    model: "m",
+    createdAt: 1,
+    mcpServerIds: [],
+    toolsOff: [],
+    skillIds: [],
+    runnerId,
+    starterPrompts: [],
+    kind: "bot",
+    backgroundModel: null,
+    backgroundMcp: true,
+    pinned: false,
+    hidden: false,
+    muted: false,
+    paused: false,
+    section: null,
+    fallbacks: [],
+  })
+  const bots = [
+    make(1, "codex", "r1"),
+    make(2, "claude-code", "r1"),
+    make(3, "anthropic", "r1"),
+    make(4, "codex", "r2"),
+  ]
+  const p = { ...project(1, "r1"), botIds: [2, 7] }
+
+  expect(teamBots(p, bots).map((bot) => bot.id)).toEqual([2])
+  expect(botsToAdd(p, bots).map((bot) => bot.id)).toEqual([1])
 })
 
 test("runners say whether they take projects", () => {

@@ -47,7 +47,7 @@ export function RevertFilesDialog({ rewind, onKeep, onRevert, onCancel }: Revert
         <DialogHeader>
           <DialogTitle>Revert files too?</DialogTitle>
           <DialogDescription>
-            Later turns changed files in the bot's folder. Put them back as they were {when}, or
+            Later turns changed files in this chat's folder. Put them back as they were {when}, or
             keep them as they are. You can undo a revert.
           </DialogDescription>
         </DialogHeader>

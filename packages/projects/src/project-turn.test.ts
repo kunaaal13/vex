@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 
 import type { ChatProject, Project } from "@kriyabot/protocol/projects"
 
-import { projectAllows, projectTurn } from "./project-turn"
+import { projectAllows, projectPlaceRefusal, projectRefusal, projectTurn } from "./project-turn"
 
 const PROJECT: Project = {
   id: 7,
@@ -12,8 +12,7 @@ const PROJECT: Project = {
   defaultBranch: "main",
   setupCommand: null,
   branchPrefix: "kriya/",
-  botIds: null,
-  engineIds: null,
+  botIds: [3],
   pinned: false,
   archived: false,
   createdAt: 1,
@@ -72,12 +71,16 @@ test("a deleted project, the sandbox and another runner refuse the turn", () => 
   })
 })
 
-test("a project's settings decide which bots and engines work in it", () => {
+test("a project's team decides which bots work in it", () => {
   expect(projectAllows(PROJECT, BOT)).toBe(true)
-  expect(projectAllows({ botIds: [4], engineIds: null }, BOT)).toBe(false)
-  expect(projectAllows({ botIds: [3], engineIds: ["codex"] }, BOT)).toBe(false)
-  expect(projectAllows({ botIds: [3], engineIds: ["claude-code"] }, BOT)).toBe(true)
+  expect(projectAllows({ botIds: [4] }, BOT)).toBe(false)
   expect(projectTurn(CHECKOUT, { ...PROJECT, botIds: [] }, BOT)).toMatchObject({
     kind: "refused",
   })
+})
+
+test("binding checks the place only, since it puts the bot on the team", () => {
+  expect(projectPlaceRefusal({ ...PROJECT, botIds: [] }, BOT)).toBeNull()
+  expect(projectPlaceRefusal(PROJECT, { ...BOT, runnerId: "r2" })).not.toBeNull()
+  expect(projectRefusal({ ...PROJECT, botIds: [] }, BOT)).not.toBeNull()
 })

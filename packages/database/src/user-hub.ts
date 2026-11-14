@@ -3,7 +3,7 @@ import { Commitment } from "@kriyabot/protocol/commitments"
 import { EngineChoice, EngineFailureReason } from "@kriyabot/protocol/engine-status"
 import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
 import type { InboxThreadState } from "@kriyabot/protocol/inbox"
-import { type Project, ProjectEngine } from "@kriyabot/protocol/projects"
+import type { Project } from "@kriyabot/protocol/projects"
 import { z } from "zod"
 
 import type { Migrations } from "./durable-migrations"
@@ -261,6 +261,27 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `ALTER TABLE projects ADD COLUMN branch_prefix TEXT NOT NULL DEFAULT 'kriya/'`,
   `ALTER TABLE projects ADD COLUMN bot_ids TEXT`,
   `ALTER TABLE projects ADD COLUMN engine_ids TEXT`,
+  // A project's team is explicit (@kriyabot/projects/project-team): `bot_ids` lists every bot
+  // that works there. NULL ("every CLI bot on the runner") becomes the Codex and Claude Code bots
+  // on the project's runner now; an explicit list keeps its bots. The engine list folds in: a
+  // bot whose engine the project kept out is left out, and the column goes.
+  `UPDATE projects SET bot_ids = (
+    SELECT json_group_array(id) FROM (
+      SELECT bots.id AS id FROM bots
+      WHERE bots.kind = 'bot'
+        AND bots.engine_id IN ('codex', 'claude-code')
+        AND (
+          (projects.bot_ids IS NULL AND bots.runner_id = projects.runner_id)
+          OR bots.id IN (SELECT value FROM json_each(projects.bot_ids))
+        )
+        AND (
+          projects.engine_ids IS NULL
+          OR bots.engine_id IN (SELECT value FROM json_each(projects.engine_ids))
+        )
+      ORDER BY bots.id
+    )
+  )`,
+  `ALTER TABLE projects DROP COLUMN engine_ids`,
 ]
 
 export const BotRow = z.object({
@@ -391,7 +412,6 @@ export const ProjectRow = z.object({
   setup_command: z.string().nullable(),
   branch_prefix: z.string().default("kriya/"),
   bot_ids: z.string().nullable().default(null),
-  engine_ids: z.string().nullable().default(null),
   pinned: z.int(),
   archived: z.int(),
   created_at: z.int(),
@@ -420,8 +440,7 @@ export function toProject(row: ProjectRow): Project {
     defaultBranch: row.default_branch,
     setupCommand: row.setup_command,
     branchPrefix: row.branch_prefix,
-    botIds: listOf(row.bot_ids, z.int().positive()),
-    engineIds: listOf(row.engine_ids, ProjectEngine),
+    botIds: listOf(row.bot_ids, z.int().positive()) ?? [],
     pinned: row.pinned !== 0,
     archived: row.archived !== 0,
     createdAt: row.created_at,

@@ -5,6 +5,7 @@
   "exports": {
     "./project-path": "./src/project-path.ts",
     "./project-turn": "./src/project-turn.ts",
+    "./project-team": "./src/project-team.ts",
     "./chat-runner": "./src/chat-runner.ts",
     "./worktree-names": "./src/worktree-names.ts",
     "./project-store": "./src/project-store.ts",

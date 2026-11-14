@@ -14,6 +14,7 @@ export type HubMethod =
   | "deleteProject"
   | "startProjectChat"
   | "setProjectSettings"
+  | "setProjectTeam"
   | "changeCommitment"
   | "setCommitmentChecks"
   | "snoozeCommitment"
@@ -63,7 +64,7 @@ const ENGINE_ACCESS = ["apiKeys", "models", "modelFacts", "planUsage"] as const
 export const hubInvalidations = {
   createBot: ["bots"],
   updateBot: ["bots"],
-  deleteBot: ["bots", "rooms", "inbox", "commitments", "browserSites", "desk"],
+  deleteBot: ["bots", "rooms", "projects", "inbox", "commitments", "browserSites", "desk"],
   draftRole: [],
   createRoom: ["rooms"],
   updateRoom: ["rooms"],
@@ -71,8 +72,9 @@ export const hubInvalidations = {
   createProject: ["projects"],
   updateProject: ["projects"],
   deleteProject: ["projects"],
-  startProjectChat: ["projectChats"],
+  startProjectChat: ["projects", "projectChats"],
   setProjectSettings: ["projects"],
+  setProjectTeam: ["projects", "projectChats"],
   changeCommitment: ["commitments", "commitmentHistory"],
   setCommitmentChecks: ["commitments", "commitmentHistory"],
   snoozeCommitment: ["commitments", "commitmentHistory"],

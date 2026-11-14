@@ -118,9 +118,12 @@ import {
   insertProject,
   listProjects,
   projectById,
+  dropBotFromTeams,
   saveProjectSettings,
+  saveProjectTeam,
   updateProject,
 } from "@kriyabot/projects/project-store"
+import { onTeam, withoutTeamMember, withTeamMember } from "@kriyabot/projects/project-team"
 import { branchPrefixFor, branchPrefixProblem } from "@kriyabot/projects/worktree-names"
 import { parseBotLook, pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import {
@@ -223,6 +226,7 @@ import {
   type ProjectChat,
   ProjectIdInput,
   ProjectSettingsInput,
+  ProjectTeamInput,
   StartProjectChatInput,
   UpdateProjectInput,
 } from "@kriyabot/protocol/projects"
@@ -631,14 +635,10 @@ export class UserHub extends Agent<Env> {
     return project
   }
 
-  /**
-   * A project's settings: the setup command its new worktrees run, their branch prefix, and which
-   * bots and engines may work in it. Chats already in it follow the new rules from their next turn.
-   */
+  /** A project's settings: the setup command its new worktrees run, and their branch prefix. */
   @callable()
   setProjectSettings(input: ProjectSettingsInput): Project {
-    const { projectId, setupCommand, branchPrefix, botIds, engineIds } =
-      ProjectSettingsInput.parse(input)
+    const { projectId, setupCommand, branchPrefix } = ProjectSettingsInput.parse(input)
 
     const problem = branchPrefixProblem(branchPrefix)
 
@@ -647,9 +647,52 @@ export class UserHub extends Agent<Env> {
     const project = saveProjectSettings(this.ctx.storage, projectId, {
       setupCommand: setupCommand || null,
       branchPrefix,
-      botIds,
-      engineIds,
     })
+
+    if (!project) throw new Error("No such project")
+
+    return project
+  }
+
+  /**
+   * Adds a Codex or Claude Code bot to a project's team, or takes one off. A bot taken off stops at
+   * its chats' next message there; its chats stay on the project's page.
+   */
+  @callable()
+  setProjectTeam(input: ProjectTeamInput): Project {
+    const { projectId, botId, member } = ProjectTeamInput.parse(input)
+    const project = projectById(this.ctx.storage, projectId)
+
+    if (!project) throw new Error("No such project")
+
+    if (!member) {
+      return this.savedTeam(projectId, withoutTeamMember(project.botIds, botId))
+    }
+
+    const bot = this.getBot(botId)
+
+    if (!bot || bot.kind !== "bot") throw new Error("No such bot")
+
+    if (engineById(bot.engineId)?.kind !== "cli") {
+      throw new Error("Only Codex and Claude Code bots work in projects")
+    }
+
+    return this.savedTeam(projectId, withTeamMember(project.botIds, botId))
+  }
+
+  /** A bot's chat was bound to a project (DO RPC from its BotAgent): the bot joins the team. */
+  joinProjectTeam(input: { projectId: number; botId: number }): void {
+    const { projectId, botId } = ProjectTeamInput.omit({ member: true }).parse(input)
+    const project = projectById(this.ctx.storage, projectId)
+
+    if (!project || onTeam(project, botId)) return
+
+    this.savedTeam(projectId, withTeamMember(project.botIds, botId))
+  }
+
+  /** Saves a project's team and returns the project. */
+  private savedTeam(projectId: number, botIds: readonly number[]): Project {
+    const project = saveProjectTeam(this.ctx.storage, projectId, botIds)
 
     if (!project) throw new Error("No such project")
 
@@ -673,7 +716,8 @@ export class UserHub extends Agent<Env> {
 
   /**
    * A project's chats across the user's bots, newest first (`GET /api/v1/projects/:id/chats`):
-   * every CLI bot on the project's runner is asked for its own.
+   * the team and every CLI bot on the project's runner are asked for their own, so a bot taken
+   * off the team still lists its chats there.
    */
   async projectChats(input: ProjectIdInput): Promise<ProjectChat[]> {
     const { projectId } = ProjectIdInput.parse(input)
@@ -682,7 +726,9 @@ export class UserHub extends Agent<Env> {
     if (!project) throw new Error("No such project")
 
     const bots = this.listBots().filter(
-      (bot) => bot.runnerId === project.runnerId && engineById(bot.engineId)?.kind === "cli",
+      (bot) =>
+        engineById(bot.engineId)?.kind === "cli" &&
+        (bot.runnerId === project.runnerId || onTeam(project, bot.id)),
     )
 
     const lists = await Promise.all(
@@ -2439,6 +2485,7 @@ export class UserHub extends Agent<Env> {
     this.sql`DELETE FROM room_members WHERE bot_id = ${botId}`
     this.sql`DELETE FROM inbox_threads WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bots WHERE id = ${botId}`
+    dropBotFromTeams(this.ctx.storage, botId)
     deleteBotDeskCards(this.ctx.storage, botId)
     this.broadcastDesk()
   }

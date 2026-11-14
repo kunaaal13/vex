@@ -74,7 +74,7 @@ export function useBotThreads(botId: number) {
     [bot],
   )
 
-  /** Binds a chat without messages to a project (null: the bot's folder); the list carries it back. */
+  /** Binds a chat without messages to a project (null: the bot's folder, its Home); the list carries it back. */
   const setProject = useCallback(
     async (input: SetChatProjectInput) => {
       await bot.call("setChatProject", [input])

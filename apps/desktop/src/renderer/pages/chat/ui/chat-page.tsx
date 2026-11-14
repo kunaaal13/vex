@@ -21,6 +21,7 @@ import { withoutCliNotices } from "@kriyabot/engines/acp-events"
 import { engineById } from "@kriyabot/engines/catalog"
 import type { AnswerInput, PinnedMessage, ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
+import type { Project } from "@kriyabot/protocol/projects"
 import type { SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
 import { isQuietReply } from "@kriyabot/routines/watch"
 import { errorMessage } from "@kriyabot/shared/errors"
@@ -51,6 +52,7 @@ import {
 } from "react"
 
 import { faceState } from "@/entities/bot"
+import { projectsOfBot, WorksIn } from "@/entities/project"
 import {
   ApprovalCardView,
   NoteLine,
@@ -119,6 +121,7 @@ import {
   CalendarClock,
   Cpu,
   FileEdit,
+  Folder,
   GitCompare,
   MessageSquarePlus,
   MessageSquareText,
@@ -826,8 +829,20 @@ function composerHint(name: string, asking: boolean, busy: boolean): string {
 const KARTA_INTRO =
   "I set up Kriya for you: new bots, routines, skills, rooms and connections. Tell me what you need."
 
-/** A new chat: the bot, what it is for, and its starter prompts to fill the composer with. */
-function EmptyState({ bot, onPrompt }: { bot: Bot; onPrompt: (text: string) => void }) {
+/**
+ * A new chat: the bot, what it is for, the projects it works in, and its starter prompts to fill
+ * the composer with.
+ */
+function EmptyState({
+  bot,
+  projects,
+  onPrompt,
+}: {
+  bot: Bot
+  /** The projects whose team includes the bot. */
+  projects: readonly Project[]
+  onPrompt: (text: string) => void
+}) {
   const intro =
     bot.kind === "karta"
       ? KARTA_INTRO
@@ -843,6 +858,7 @@ function EmptyState({ bot, onPrompt }: { bot: Bot; onPrompt: (text: string) => v
         <p className="line-clamp-2 text-md text-pretty whitespace-pre-line text-muted-foreground">
           {intro}
         </p>
+        <WorksIn projects={projects} className="justify-center" />
         {bot.starterPrompts.length > 0 ? (
           <div className="mt-3 grid w-full gap-2">
             {bot.starterPrompts.map((prompt) => (
@@ -1029,6 +1045,9 @@ function Conversation({
   )
   const secondOpinion = useSecondOpinion(botId, thread.id)
   const roster = useQuery(hubQueries.bots(user.id))
+  const projects = useQuery(hubQueries.projects(user.id))
+  // A project chat's breadcrumb starts at its project.
+  const chatProject = projects.data?.find((item) => item.id === thread.project?.projectId)
   // The composer's text when "Second opinion" was picked; null keeps the dialog closed.
   const [askingGuest, setAskingGuest] = useState<string | null>(null)
   const guestBots = (roster.data ?? []).filter((candidate) => candidate.kind === "bot")
@@ -1441,7 +1460,7 @@ function Conversation({
           {
             id: "changes",
             label: "Review changes",
-            detail: `What this chat changed in ${bot.name}'s folder`,
+            detail: `What this chat changed in ${chatProject?.name ?? "Home"}`,
             icon: GitCompare,
             keywords: "diff files",
             run: () => setChangesTarget({ seq: latestChanges.seq, scope: "chat", path: null }),
@@ -1515,6 +1534,22 @@ function Conversation({
           >
             <SidebarTrigger className="md:hidden" />
             <nav aria-label="Chat" className="flex min-w-0 flex-1 items-center gap-1">
+              {chatProject ? (
+                <>
+                  <Link
+                    to="/projects/$projectId"
+                    params={{ projectId: chatProject.id }}
+                    className="flex min-w-0 shrink items-center gap-1.5 rounded-md px-1.5 py-1 text-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                    title={`${chatProject.name}'s page`}
+                  >
+                    <Folder aria-hidden="true" className="size-4 shrink-0" />
+                    <span className="truncate">{chatProject.name}</span>
+                  </Link>
+                  <span aria-hidden="true" className="text-muted-foreground/40">
+                    /
+                  </span>
+                </>
+              ) : null}
               <Link
                 to="/bots/$botId/settings"
                 params={{ botId }}
@@ -1605,7 +1640,11 @@ function Conversation({
           ) : null}
 
           {messages.length === 0 ? (
-            <EmptyState bot={bot} onPrompt={setDraft} />
+            <EmptyState
+              bot={bot}
+              projects={projectsOfBot(projects.data ?? [], botId)}
+              onPrompt={setDraft}
+            />
           ) : (
             <div className="relative flex min-h-0 flex-1 flex-col">
               <section

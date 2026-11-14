@@ -1,10 +1,12 @@
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { ChatEnvironment, ChatProject } from "@kriyabot/protocol/projects"
+import { useQueryClient } from "@tanstack/react-query"
 import { useCallback } from "react"
 
 import { useBotAccount } from "@/shared/api/bot-connection"
 import { botLiveKeys } from "@/shared/api/bot-realtime"
 import type { BotThreads } from "@/shared/api/bot-threads"
+import { hubKeys } from "@/shared/api/hub-keys"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 
 /** What a pick changes: one chat's project and where in it the chat works. */
@@ -28,10 +30,12 @@ function pickedProject(pick: ProjectPick): ChatProject | null {
 
 /**
  * One chat's project with a setter that shows the pick at once; a refused save (the chat already
- * started, the project went away) puts the old one back.
+ * started, the project went away) puts the old one back. A saved pick puts the bot on the
+ * project's team, so the projects are read again.
  */
 export function useChatProject(botId: number, thread: ThreadSummary, chats: BotThreads) {
   const { userId } = useBotAccount()
+  const queryClient = useQueryClient()
 
   const update = useActionMutation({
     mutationFn: (pick: ProjectPick) => chats.setProject(pick),
@@ -44,6 +48,11 @@ export function useChatProject(botId: number, thread: ThreadSummary, chats: BotT
         ),
     },
     errorMessage: "Could not change the chat's project",
+    onSuccess: (_saved, pick) => {
+      if (pick.projectId === null) return
+
+      void queryClient.invalidateQueries({ queryKey: hubKeys.resource(userId, "projects") })
+    },
   })
 
   const { mutate } = update

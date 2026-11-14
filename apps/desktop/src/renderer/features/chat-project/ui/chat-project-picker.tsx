@@ -22,7 +22,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/shared/ui/command"
-import { ChevronDown, Folder, FolderPlus, GitBranch, Plus } from "@/shared/ui/icons"
+import { ChevronDown, Folder, FolderPlus, GitBranch, House, Plus } from "@/shared/ui/icons"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
 
 import { addableFolders } from "../model/folder-choices"
@@ -31,8 +31,8 @@ import { useChatProject } from "../model/use-chat-project"
 /** The look of the row over the composer: quiet text that lights up on hover. */
 const PILL = "h-7 max-w-64 min-w-0 shrink-0 gap-1.5 rounded-lg px-2 text-xs font-normal"
 
-/** What cmdk matches the bot's own folder by, with its name; projects and folders use name and path. */
-const BOT_FOLDER_VALUE = "bot folder"
+/** What cmdk matches the bot's own folder (its Home) by, with its name; projects and folders use name and path. */
+const HOME_VALUE = "home bot folder"
 
 /** Why a runner's home folders cannot be listed now, or null when they can. */
 function foldersProblem(runner: RunnerSummary | undefined): string | null {
@@ -46,7 +46,7 @@ function foldersProblem(runner: RunnerSummary | undefined): string | null {
 }
 
 /**
- * The project picker over a CLI bot's empty chat: the bot's own folder, a project on the computer the
+ * The project picker over a CLI bot's empty chat: Home (the bot's own folder), a project on the computer the
  * chat runs on, or one of that computer's home folders (added as a project when picked); "Add new
  * project" opens the full dialog. A git project gets a Worktree switch beside it. In the cloud it is
  * a dimmed pill that says why there are no projects.
@@ -76,7 +76,7 @@ export function ChatProjectPicker({
   const choices = projectsForBot(projects.data ?? [], runBot)
   const current = projects.data?.find((item) => item.id === chatProject.project?.projectId)
   const environment = chatProject.project?.environment ?? "checkout"
-  const label = current?.name ?? `${bot.name}'s folder`
+  const label = current?.name ?? "Home"
 
   const listing = useQuery({
     ...hubQueries.runnerDirs(userId, runnerId, null),
@@ -149,7 +149,11 @@ export function ChatProjectPicker({
             />
           }
         >
-          <Folder aria-hidden="true" className="size-3.5 shrink-0" />
+          {current ? (
+            <Folder aria-hidden="true" className="size-3.5 shrink-0" />
+          ) : (
+            <House aria-hidden="true" className="size-3.5 shrink-0" />
+          )}
           <span className="min-w-0 truncate max-sm:sr-only">{label}</span>
           <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 opacity-60" />
         </PopoverTrigger>
@@ -160,13 +164,13 @@ export function ChatProjectPicker({
               <CommandEmpty>No projects or folders match</CommandEmpty>
               <CommandGroup heading="Projects">
                 <CommandItem
-                  value={`${BOT_FOLDER_VALUE} ${bot.name}`}
+                  value={`${HOME_VALUE} ${bot.name}`}
                   data-checked={!current}
                   onSelect={() => pickProject(null)}
                 >
-                  <Folder aria-hidden="true" />
+                  <House aria-hidden="true" />
                   <span className="grid min-w-0 flex-1">
-                    <span className="truncate">Bot&apos;s folder</span>
+                    <span className="truncate">Home</span>
                     <span className="truncate text-2xs text-muted-foreground">
                       {bot.name}&apos;s own workspace
                     </span>

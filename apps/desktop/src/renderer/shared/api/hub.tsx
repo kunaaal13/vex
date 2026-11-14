@@ -36,6 +36,7 @@ import type {
   CreateProjectInput,
   Project,
   ProjectSettingsInput,
+  ProjectTeamInput,
   StartProjectChatInput,
   UpdateProjectInput,
 } from "@kriyabot/protocol/projects"
@@ -79,8 +80,10 @@ export interface HubActions {
   deleteProject: (projectId: number) => Promise<void>
   /** A new chat of a CLI bot, bound to the project; returns where to open it. */
   startProjectChat: (input: StartProjectChatInput) => Promise<{ botId: number; threadId: number }>
-  /** A project's setup command, branch prefix and who may work in it. */
+  /** A project's setup command and branch prefix. */
   setProjectSettings: (input: ProjectSettingsInput) => Promise<Project>
+  /** Adds a bot to a project's team, or takes it off. */
+  setProjectTeam: (input: ProjectTeamInput) => Promise<Project>
   changeCommitment: (input: ChangeCommitmentInput) => Promise<Commitment>
   setCommitmentChecks: (input: SetCommitmentChecksInput) => Promise<Commitment>
   snoozeCommitment: (input: SnoozeCommitmentInput) => Promise<Commitment>
@@ -327,6 +330,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       deleteProject: (projectId) => call("deleteProject", [{ projectId }]),
       startProjectChat: (input) => call("startProjectChat", [input]),
       setProjectSettings: (input) => call("setProjectSettings", [input]),
+      setProjectTeam: (input) => call("setProjectTeam", [input]),
       changeCommitment: (input) => call("changeCommitment", [input]),
       setCommitmentChecks: (input) => call("setCommitmentChecks", [input]),
       snoozeCommitment: (input) => call("snoozeCommitment", [input]),

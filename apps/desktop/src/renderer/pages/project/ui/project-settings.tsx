@@ -1,52 +1,29 @@
-import { engineById } from "@kriyabot/engines/catalog"
 import { branchPrefixProblem } from "@kriyabot/projects/worktree-names"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import type { Project, ProjectEngine } from "@kriyabot/protocol/projects"
+import type { Project } from "@kriyabot/protocol/projects"
 
 import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
-import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Loader2 } from "@/shared/ui/icons"
 import { SettingsCard, SettingsSection } from "@/shared/ui/settings-panel"
-import { Switch } from "@/shared/ui/switch"
-
-/** The engines a project can let in, with their names, in the order the form lists them. */
-const ENGINES = [
-  { id: "claude-code", label: "Claude Code" },
-  { id: "codex", label: "Codex" },
-] as const satisfies readonly { id: ProjectEngine; label: string }[]
 
 /** The form's values: plain fields the controls edit. */
 interface SettingsValues {
   setupCommand: string
   branchPrefix: string
-  /** Every CLI bot on the runner, or only `botIds`. */
-  everyBot: boolean
-  botIds: number[]
-  engineIds: ProjectEngine[]
 }
 
 /** A project's settings as the form starts with them. */
-function valuesOf(project: Project, bots: readonly Bot[]): SettingsValues {
-  return {
-    setupCommand: project.setupCommand ?? "",
-    branchPrefix: project.branchPrefix,
-    everyBot: project.botIds === null,
-    botIds: project.botIds ?? bots.map((bot) => bot.id),
-    engineIds: project.engineIds ?? ENGINES.map((engine) => engine.id),
-  }
+function valuesOf(project: Project): SettingsValues {
+  return { setupCommand: project.setupCommand ?? "", branchPrefix: project.branchPrefix }
 }
 
-/** The engine's short name for a bot's row. */
-const engineName = (bot: Bot) => engineById(bot.engineId)?.label.split(" (")[0] ?? bot.engineId
-
 /**
- * A project's settings: the setup command new worktrees run, their branch prefix, and which of
- * the CLI bots on its computer (and which engines) may work in it.
+ * A project's settings: the setup command new worktrees run and their branch prefix. Who works
+ * here is the team, on the project's page above.
  */
-export function ProjectSettings({ project, bots }: { project: Project; bots: readonly Bot[] }) {
+export function ProjectSettings({ project }: { project: Project }) {
   const { actions } = useHubActions()
 
   const save = useActionMutation({
@@ -56,14 +33,12 @@ export function ProjectSettings({ project, bots }: { project: Project; bots: rea
   })
 
   const form = useAppForm({
-    defaultValues: valuesOf(project, bots),
+    defaultValues: valuesOf(project),
     onSubmit: async ({ value }) => {
       await save.mutateAsync({
         projectId: project.id,
         setupCommand: value.setupCommand.trim() || null,
         branchPrefix: value.branchPrefix.trim(),
-        botIds: value.everyBot ? null : value.botIds,
-        engineIds: value.engineIds.length === ENGINES.length ? null : value.engineIds,
       })
     },
   })
@@ -119,94 +94,6 @@ export function ProjectSettings({ project, bots }: { project: Project; bots: rea
             </p>
           </div>
         </SettingsCard>
-      </SettingsSection>
-
-      <SettingsSection title="Who can work here">
-        <form.Field
-          name="engineIds"
-          validators={{
-            onChange: ({ value }) =>
-              value.length === 0 ? "Let at least one engine in." : undefined,
-          }}
-        >
-          {(field) => (
-            <SettingsCard>
-              {ENGINES.map((engine) => (
-                <div key={engine.id} className="flex items-center gap-2.5 px-3 py-2">
-                  <span className="min-w-0 flex-1 text-md font-medium">{engine.label}</span>
-                  <Switch
-                    aria-label={`${engine.label} bots may work here`}
-                    checked={field.state.value.includes(engine.id)}
-                    disabled={busy}
-                    onCheckedChange={(on) =>
-                      field.handleChange(
-                        on
-                          ? [...field.state.value, engine.id]
-                          : field.state.value.filter((id) => id !== engine.id),
-                      )
-                    }
-                  />
-                </div>
-              ))}
-              {field.state.meta.errors.length > 0 ? (
-                <p role="alert" className="px-3 pb-2 text-xs text-destructive">
-                  Let at least one engine in.
-                </p>
-              ) : null}
-            </SettingsCard>
-          )}
-        </form.Field>
-        <form.Subscribe selector={(state) => state.values.everyBot}>
-          {(everyBot) => (
-            <SettingsCard>
-              <form.Field name="everyBot">
-                {(field) => (
-                  <div className="flex items-center gap-2.5 px-3 py-2">
-                    <span className="min-w-0 flex-1 text-md font-medium">
-                      Every Codex and Claude Code bot on this computer
-                    </span>
-                    <Switch
-                      aria-label="Every bot on this computer may work here"
-                      checked={field.state.value}
-                      disabled={busy}
-                      onCheckedChange={field.handleChange}
-                    />
-                  </div>
-                )}
-              </form.Field>
-              {everyBot ? null : (
-                <form.Field name="botIds">
-                  {(field) =>
-                    bots.map((bot) => (
-                      <div key={bot.id} className="flex items-center gap-2.5 px-3 py-2">
-                        <BotAvatar avatar={bot.avatar} size={24} />
-                        <span className="min-w-0 flex-1 truncate text-md">{bot.name}</span>
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          {engineName(bot)}
-                        </span>
-                        <Switch
-                          aria-label={`${bot.name} may work here`}
-                          checked={field.state.value.includes(bot.id)}
-                          disabled={busy}
-                          onCheckedChange={(on) =>
-                            field.handleChange(
-                              on
-                                ? [...field.state.value, bot.id]
-                                : field.state.value.filter((id) => id !== bot.id),
-                            )
-                          }
-                        />
-                      </div>
-                    ))
-                  }
-                </form.Field>
-              )}
-            </SettingsCard>
-          )}
-        </form.Subscribe>
-        <p className="px-1 text-xs text-muted-foreground">
-          A chat already in the project stops at its next message if its bot is no longer let in.
-        </p>
       </SettingsSection>
 
       <form.Subscribe

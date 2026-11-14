@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { type FormEvent, useState } from "react"
 
-import { botFitsProject } from "@/entities/project"
+import { botFitsProject, teamBots } from "@/entities/project"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -21,18 +21,21 @@ import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-co
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 
 /**
- * "New chat in project": pick one of the CLI bots on the project's computer that may work there
- * (and, for a git project, the folder itself or a new worktree), then open the new chat. The
- * caller owns the trigger and the open state.
+ * "New chat in project": pick one of the project's team on its computer (and, for a git project,
+ * the folder itself or a new worktree), then open the new chat. The caller owns the trigger and
+ * the open state.
  */
 export function NewProjectChatDialog({
   project,
   open,
   onOpenChange: setOpen,
+  botId: initialBotId,
 }: {
   project: Project
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** The team member picked first; the first one when left out. */
+  botId?: number | undefined
 }) {
   const navigate = useNavigate()
   const { userId, actions } = useHubActions()
@@ -41,8 +44,9 @@ export function NewProjectChatDialog({
   const [picked, setPicked] = useState<number | null>(null)
   const [environment, setEnvironment] = useState<ChatEnvironment>("checkout")
 
-  const bots = (all.data ?? []).filter((bot) => bot.kind === "bot" && botFitsProject(bot, project))
-  const botId = picked ?? bots[0]?.id ?? null
+  const bots = teamBots(project, all.data ?? []).filter((bot) => botFitsProject(bot, project))
+  const preferred = bots.find((bot) => bot.id === initialBotId)?.id
+  const botId = picked ?? preferred ?? bots[0]?.id ?? null
 
   const start = useActionMutation({
     mutationFn: actions.startProjectChat,
@@ -71,14 +75,12 @@ export function NewProjectChatDialog({
         <form className="grid gap-4" onSubmit={onSubmit}>
           <DialogHeader>
             <DialogTitle>New chat in {project.name}</DialogTitle>
-            <DialogDescription>
-              A Codex or Claude Code bot on this project&apos;s computer works in it.
-            </DialogDescription>
+            <DialogDescription>One of the project&apos;s team works in it.</DialogDescription>
           </DialogHeader>
           {bots.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No Codex or Claude Code bot runs on this computer yet. In a bot&apos;s settings, set
-              Runs on to this computer, then come back.
+              No bot on this project&apos;s team runs on its computer. Add one with Add bot on the
+              project&apos;s page.
             </p>
           ) : (
             <div className="grid gap-1.5">

@@ -2,6 +2,8 @@ import { ProjectRow, toProject } from "@kriyabot/database/user-hub"
 import type { Project, UpdateProjectInput } from "@kriyabot/protocol/projects"
 import { isUndefined } from "@kriyabot/shared/guards"
 
+import { onTeam, withoutTeamMember } from "./project-team"
+
 /** The user's projects in the UserHub's SQLite (`projects`). */
 
 const rowsOf = (cursor: SqlStorageCursor<Record<string, SqlStorageValue>>): Project[] =>
@@ -43,8 +45,8 @@ export function insertProject(storage: DurableObjectStorage, project: NewProject
 
   const [row] = rowsOf(
     storage.sql.exec(
-      `INSERT INTO projects (name, runner_id, path, default_branch, branch_prefix, created_at)
-        VALUES (?, ?, ?, ?, ?, ?) RETURNING *`,
+      `INSERT INTO projects (name, runner_id, path, default_branch, branch_prefix, bot_ids, created_at)
+        VALUES (?, ?, ?, ?, ?, '[]', ?) RETURNING *`,
       project.name,
       project.runnerId,
       project.path,
@@ -85,8 +87,6 @@ export function updateProject(
 export interface ProjectSettings {
   setupCommand: string | null
   branchPrefix: string
-  botIds: readonly number[] | null
-  engineIds: readonly string[] | null
 }
 
 /** Saves a project's settings; returns it, or null when it is gone. */
@@ -96,16 +96,37 @@ export function saveProjectSettings(
   settings: ProjectSettings,
 ): Project | null {
   storage.sql.exec(
-    `UPDATE projects SET setup_command = ?, branch_prefix = ?, bot_ids = ?, engine_ids = ?
-      WHERE id = ?`,
+    "UPDATE projects SET setup_command = ?, branch_prefix = ? WHERE id = ?",
     settings.setupCommand,
     settings.branchPrefix,
-    settings.botIds ? JSON.stringify(settings.botIds) : null,
-    settings.engineIds ? JSON.stringify(settings.engineIds) : null,
     projectId,
   )
 
   return projectById(storage, projectId)
+}
+
+/** Saves a project's team (`bot_ids`); returns the project, or null when it is gone. */
+export function saveProjectTeam(
+  storage: DurableObjectStorage,
+  projectId: number,
+  botIds: readonly number[],
+): Project | null {
+  storage.sql.exec(
+    "UPDATE projects SET bot_ids = ? WHERE id = ?",
+    JSON.stringify(botIds),
+    projectId,
+  )
+
+  return projectById(storage, projectId)
+}
+
+/** Takes a deleted bot off every project's team. */
+export function dropBotFromTeams(storage: DurableObjectStorage, botId: number): void {
+  for (const project of listProjects(storage)) {
+    if (!onTeam(project, botId)) continue
+
+    saveProjectTeam(storage, project.id, withoutTeamMember(project.botIds, botId))
+  }
 }
 
 /** Forgets a project. Its folder on the runner is left as it is. */

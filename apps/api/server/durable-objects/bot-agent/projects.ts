@@ -13,7 +13,7 @@ import {
 import { withChatRunner } from "@kriyabot/projects/chat-runner"
 import {
   type ProjectBot,
-  projectRefusal,
+  projectPlaceRefusal,
   type ProjectTurn,
   projectTurn,
 } from "@kriyabot/projects/project-turn"
@@ -132,20 +132,20 @@ export async function chatWorkFolder(
 }
 
 /**
- * Binds a chat to a project (or back to the bot's folder) before its first message. Only CLI bots
- * on a runner can work in a project, and only one on that runner; archived projects take no new
- * chats.
+ * Binds a chat to a project (or back to the bot's folder, its Home) before its first message.
+ * Only CLI bots on a runner can work in a project, and only one on that runner; archived projects
+ * take no new chats. A bound bot joins the project's team.
  */
 export async function setChatProject(host: BotHost, input: SetChatProjectInput): Promise<void> {
   const { threadId, projectId, environment } = SetChatProjectInput.parse(input)
+  const owner = parseBotAgentName(host.name)
   let binding: ChatProject | null = null
 
+  if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
+
+  const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+
   if (projectId !== null) {
-    const owner = parseBotAgentName(host.name)
-
-    if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
-
-    const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
     const stored = await hub.getBot(owner.botId)
     const project = await hub.projectFor(projectId)
 
@@ -158,7 +158,8 @@ export async function setChatProject(host: BotHost, input: SetChatProjectInput):
       throw socketError("invalid_input", `${project.name} is archived. Unarchive it first.`)
     }
 
-    const refusal = projectRefusal(project, projectBot(bot))
+    // Binding puts the bot on the team, so only the place is checked here.
+    const refusal = projectPlaceRefusal(project, projectBot(bot))
 
     if (refusal) throw socketError("invalid_input", refusal)
 
@@ -190,6 +191,8 @@ export async function setChatProject(host: BotHost, input: SetChatProjectInput):
       "A chat's project is set before its first message. Start a new chat to pick another.",
     )
   }
+
+  if (binding) await hub.joinProjectTeam({ projectId: binding.projectId, botId: owner.botId })
 
   publishThreads(host)
 }

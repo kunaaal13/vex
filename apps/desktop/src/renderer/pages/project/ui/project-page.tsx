@@ -5,9 +5,10 @@ import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
 
-import { botTakesProjects, useProjectChats } from "@/entities/project"
+import { useProjectChats } from "@/entities/project"
 import { ChatMenu, useChatActions } from "@/features/chat-actions"
 import { ProjectMenu } from "@/features/manage-project"
+import { ProjectTeam } from "@/features/project-team"
 import { NewProjectChatDialog } from "@/features/start-project-chat"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Badge } from "@/shared/ui/badge"
@@ -90,7 +91,7 @@ function ChatRow({
   )
 }
 
-/** A project: where it is, then its chats across every bot or its settings, one at a time. */
+/** A project: where it is and its team, then its chats across every bot or its settings, one at a time. */
 export function ProjectPage({ userId, projectId }: { userId: string; projectId: number }) {
   const navigate = useNavigate()
   const projects = useQuery(hubQueries.projects(userId))
@@ -99,15 +100,18 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
   const { query: chatsQuery, chats } = useProjectChats(userId, projectId)
 
   const [starting, setStarting] = useState(false)
+  // The team member a "New chat here" picked; undefined lets the dialog pick the first.
+  const [startWith, setStartWith] = useState<number | undefined>(undefined)
   const [tab, setTab] = useState("chats")
 
   const project = projects.data?.find((item) => item.id === projectId)
   const runner = runners.data?.find((item) => item.id === project?.runnerId)
   const botsById = new Map((bots.data ?? []).map((bot) => [bot.id, bot]))
 
-  const runnerBots = (bots.data ?? []).filter(
-    (bot) => bot.kind === "bot" && botTakesProjects(bot) && bot.runnerId === project?.runnerId,
-  )
+  function startChat(botId: number | undefined) {
+    setStartWith(botId)
+    setStarting(true)
+  }
 
   if (!project) {
     return (
@@ -150,14 +154,21 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
           }
           action={
             <>
-              <Button disabled={project.archived} onClick={() => setStarting(true)}>
+              <Button disabled={project.archived} onClick={() => startChat(undefined)}>
                 <MessageSquarePlus aria-hidden="true" /> New chat
               </Button>
-              <NewProjectChatDialog project={project} open={starting} onOpenChange={setStarting} />
+              <NewProjectChatDialog
+                key={startWith ?? "team"}
+                project={project}
+                botId={startWith}
+                open={starting}
+                onOpenChange={setStarting}
+              />
               <ProjectMenu project={project} onDeleted={() => void navigate({ to: "/" })} />
             </>
           }
         />
+        <ProjectTeam project={project} onNewChat={(bot) => startChat(bot.id)} />
         <SegmentedControl
           value={tab}
           onValueChange={setTab}
@@ -172,7 +183,7 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
           </SegmentedControlItem>
           <SegmentedControlItem value="settings">Settings</SegmentedControlItem>
         </SegmentedControl>
-        {tab === "settings" ? <ProjectSettings project={project} bots={runnerBots} /> : null}
+        {tab === "settings" ? <ProjectSettings project={project} /> : null}
         {tab === "chats" ? (
           <div className="grid gap-3">
             {chatsQuery.isPending ? (
@@ -182,8 +193,7 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
             ) : null}
             {chats?.length === 0 ? (
               <SettingsEmptyState>
-                No chats in this project yet. Start one with a Codex or Claude Code bot on{" "}
-                {runner?.name ?? "its computer"}.
+                No chats in this project yet. Add a bot to the team, then start one with New chat.
               </SettingsEmptyState>
             ) : null}
             {chats && chats.length > 0 ? (
