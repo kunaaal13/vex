@@ -81,6 +81,15 @@ export function bindChatProject(
   return null
 }
 
+/** Records the branch a project chat's folder has checked out now (after a switch in the app). */
+export function setChatBranch(
+  storage: DurableObjectStorage,
+  threadId: number,
+  branch: string | null,
+): void {
+  storage.sql.exec("UPDATE threads SET branch = ? WHERE id = ?", branch, threadId)
+}
+
 /** Gives a branch of a chat the same project and folder as the chat it came from. */
 export function copyChatProject(storage: DurableObjectStorage, from: number, to: number): void {
   storage.sql.exec(

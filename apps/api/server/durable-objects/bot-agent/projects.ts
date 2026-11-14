@@ -3,7 +3,11 @@ import { archiveThread, listThreads, openCards, openTurnOf } from "@kriyabot/cha
 import { engineById } from "@kriyabot/engines/catalog"
 import { cleanCommitMessage, commitMessagePrompt } from "@kriyabot/engines/commit-messages"
 import { workersAiText } from "@kriyabot/engines/summary-gen"
-import { bindChatProject, chatProjectOf } from "@kriyabot/projects/chat-project-store"
+import {
+  bindChatProject,
+  chatProjectOf,
+  setChatBranch,
+} from "@kriyabot/projects/chat-project-store"
 import {
   type ProjectBot,
   projectRefusal,
@@ -211,9 +215,22 @@ async function gitPlace(
  */
 export async function chatGit(host: BotHost, input: ChatGitInput): Promise<GitResult> {
   const { threadId, action } = ChatGitInput.parse(input)
-  const { userId, runnerId, project } = await gitPlace(host, threadId)
 
-  return host.env.RUNNER_HUB.getByName(userId).runGit({ runnerId, project, action })
+  // A switch under a running reply would move the files the CLI is editing.
+  if (action.kind === "switch" && openTurnOf(host.storage, threadId)) {
+    throw socketError("busy", "Wait for the reply to finish, then switch branches")
+  }
+
+  const { userId, runnerId, project } = await gitPlace(host, threadId)
+  const result = await host.env.RUNNER_HUB.getByName(userId).runGit({ runnerId, project, action })
+
+  // The chat shows the branch its folder is on; keep it in step with what git reports.
+  if (chatProjectOf(host.storage, threadId)?.branch !== result.status.branch) {
+    setChatBranch(host.storage, threadId, result.status.branch)
+    publishThreads(host)
+  }
+
+  return result
 }
 
 /**

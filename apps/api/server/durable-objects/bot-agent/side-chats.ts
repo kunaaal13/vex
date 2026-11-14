@@ -36,6 +36,7 @@ import {
 import { engineById } from "@kriyabot/engines/catalog"
 import { generateNextPrompt } from "@kriyabot/engines/next-prompt-gen"
 import { workersAiText } from "@kriyabot/engines/summary-gen"
+import { copyChatProject } from "@kriyabot/projects/chat-project-store"
 import {
   NextPrompt,
   NextPromptInput,
@@ -99,6 +100,9 @@ export async function openSideChat(
       "Side chats fork a chat's context. Wait for its first reply.",
     )
   }
+
+  // The aside works where its chat does: the same project folder or worktree.
+  copyChatProject(host.storage, threadId, sideId)
 
   publishThreads(host)
   await host.schedule(new Date(now + SIDE_CHAT_IDLE_MS), "expireSideChat", { threadId: sideId })

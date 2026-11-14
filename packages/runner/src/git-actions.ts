@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process"
+import { readFile } from "node:fs/promises"
+import { join } from "node:path"
 import { promisify } from "node:util"
 
 import type { Exec } from "@kriyabot/engines/checkpoints"
@@ -39,6 +41,51 @@ export function porcelainPaths(porcelain: string): string[] {
   }
 
   return paths
+}
+
+/** New files in `git status --porcelain=v1 -z` output (`??`), which `git diff HEAD` leaves out. Pure. */
+export function untrackedPaths(porcelain: string): string[] {
+  return porcelain.split("\0").flatMap((entry) => (entry.startsWith("?? ") ? [entry.slice(3)] : []))
+}
+
+/** A new file as a diff of added lines, so a commit message can describe it. Pure. */
+export function newFilePatch(path: string, text: string): string {
+  const lines = text.endsWith("\n") ? text.slice(0, -1).split("\n") : text.split("\n")
+
+  return [
+    `diff --git a/${path} b/${path}`,
+    "new file",
+    `+++ b/${path}`,
+    ...lines.map((line) => `+${line}`),
+  ].join("\n")
+}
+
+/** The biggest new file whose text goes into the status patch. */
+const MAX_NEW_FILE = 20_000
+
+/** New files' text as added-line diffs, within `budget` characters; binary and large files skipped. */
+async function untrackedPatch(
+  dir: string,
+  paths: readonly string[],
+  budget: number,
+): Promise<string> {
+  const parts: string[] = []
+  let left = budget
+
+  for (const path of paths) {
+    if (left <= 0) break
+
+    const text = await readFile(join(dir, path), "utf8").catch(() => null)
+
+    if (text === null || text.length > MAX_NEW_FILE || text.includes("\0")) continue
+
+    const part = newFilePatch(path, text)
+
+    parts.push(part)
+    left -= part.length
+  }
+
+  return parts.join("\n")
 }
 
 /** Runs the GitHub CLI in `dir` with the user's environment; its stdout, or a rejection. */
@@ -87,7 +134,22 @@ export async function gitStatus(exec: Exec, dir: string): Promise<GitStatus> {
   const porcelain = await exec(
     inDir(dir, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]),
   )
-  const diff = await orElse(exec, inDir(dir, ["diff", "HEAD", "--no-color", "--no-ext-diff"]), "")
+  const tracked = await orElse(
+    exec,
+    inDir(dir, ["diff", "HEAD", "--no-color", "--no-ext-diff"]),
+    "",
+  )
+  const added = await untrackedPatch(
+    dir,
+    untrackedPaths(porcelain),
+    MAX_STATUS_PATCH - tracked.length,
+  )
+  const diff = [tracked, added].filter(Boolean).join("\n")
+  const branches = (
+    await orElse(exec, inDir(dir, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]), "")
+  )
+    .split("\n")
+    .filter(Boolean)
   const hasGh = await gh(dir, ["--version"]).then(
     () => true,
     () => false,
@@ -102,6 +164,7 @@ export async function gitStatus(exec: Exec, dir: string): Promise<GitStatus> {
     patch: diff.slice(0, MAX_STATUS_PATCH),
     remote: (await pushRemote(exec, dir)) !== null,
     gh: hasGh,
+    branches,
   }
 }
 
@@ -170,6 +233,18 @@ export async function runGitAction(exec: Exec, dir: string, action: GitAction): 
 
       output = opened.output
       url = opened.url
+      break
+    }
+
+    case "switch": {
+      // `check-ref-format` refuses names git would not take, before anything changes.
+      await exec(inDir(dir, ["check-ref-format", "--branch", action.branch]))
+      await exec(
+        inDir(dir, action.create ? ["switch", "-c", action.branch] : ["switch", action.branch]),
+      )
+      output = action.create
+        ? `Made and switched to ${action.branch}.`
+        : `Switched to ${action.branch}.`
       break
     }
   }

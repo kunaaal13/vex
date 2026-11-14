@@ -79,7 +79,7 @@ import { ChangesPanel, type ChangesTarget, TurnChanges } from "@/features/code-c
 import { FindInChat } from "@/features/find-in-chat"
 import { BotModelPicker } from "@/features/model-picker"
 import { PinsButton, PinToggle } from "@/features/pinned-messages"
-import { GitActions } from "@/features/project-git"
+import { BranchPicker, GitActions } from "@/features/project-git"
 import { RoleChangeLine } from "@/features/role-change"
 import { useCliCommands } from "@/shared/api/bot-commands"
 import { useBotPins } from "@/shared/api/bot-pins"
@@ -893,9 +893,13 @@ export function ChatPage({
 
   const bot = botList.data?.find((candidate) => candidate.id === botId)
 
-  // The asked-for chat if it still exists, else the most recent one.
+  // The asked-for chat if it still exists, else the most recent one that is not a side chat: a
+  // `/btw` fork is newer than its parent, and opening it full page would hide the parent.
   const current =
-    chats.threads?.find((thread) => thread.id === threadId) ?? chats.threads?.[0] ?? null
+    chats.threads?.find((thread) => thread.id === threadId) ??
+    chats.threads?.find((thread) => !thread.side) ??
+    chats.threads?.[0] ??
+    null
 
   if ((botList.isError && !bot) || (chats.error && !chats.threads)) {
     return (
@@ -1755,6 +1759,14 @@ function Conversation({
                       <ContextRing context={context} windowSize={facts?.context ?? null} />
                       {cliBot && messages.length === 0 ? (
                         <ChatProjectPicker bot={bot} thread={thread} chats={chats} />
+                      ) : null}
+                      {cliBot && messages.length > 0 && thread.project ? (
+                        <BranchPicker
+                          botId={botId}
+                          threadId={thread.id}
+                          chat={thread.project}
+                          busy={busy}
+                        />
                       ) : null}
                       <BotModelPicker bot={bot} />
                     </>

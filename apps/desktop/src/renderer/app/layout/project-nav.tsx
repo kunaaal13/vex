@@ -28,8 +28,8 @@ import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { ACTIVE_ROW, RAIL } from "./sidebar-rows"
 
-/** Project rows: a folder tile beside the name and branch. */
-const ROW = cn("h-11", RAIL)
+/** Project rows: one line like a bot's, a folder glyph, the name, its branch quiet on the right. */
+const ROW = cn("h-8", RAIL)
 
 /** A project with an update's pin or archive applied, for the optimistic row. */
 function withChanges(project: Project, input: UpdateProjectInput): Project {
@@ -78,7 +78,6 @@ export function ProjectNav({ userId }: { userId: string }) {
               <ContextMenuTrigger
                 render={
                   <SidebarMenuButton
-                    size="lg"
                     tooltip={project.name}
                     className={ROW}
                     render={
@@ -91,22 +90,17 @@ export function ProjectNav({ userId }: { userId: string }) {
                   />
                 }
               >
-                <span className="grid size-8 shrink-0 place-items-center rounded-lg border bg-secondary text-muted-foreground group-data-[collapsible=icon]:size-7">
-                  <Folder aria-hidden="true" className="size-4" />
-                </span>
-                <span className="grid min-w-0">
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <span className="truncate text-md text-foreground/95">{project.name}</span>
-                    {project.pinned ? (
-                      <Pin aria-label="Pinned" className="size-3 shrink-0 text-muted-foreground" />
-                    ) : null}
-                  </span>
-                  {project.defaultBranch ? (
-                    <BranchChip branch={project.defaultBranch} />
-                  ) : (
-                    <span className="truncate text-2xs text-muted-foreground">Folder</span>
-                  )}
-                </span>
+                <Folder aria-hidden="true" className="size-4.5 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                {project.pinned ? (
+                  <Pin aria-label="Pinned" className="size-3 shrink-0 text-muted-foreground" />
+                ) : null}
+                {project.defaultBranch ? (
+                  <BranchChip
+                    branch={project.defaultBranch}
+                    className="max-w-[45%] shrink-0 text-muted-foreground/70"
+                  />
+                ) : null}
               </ContextMenuTrigger>
               <ContextMenuContent className="w-44">
                 <ContextMenuItem

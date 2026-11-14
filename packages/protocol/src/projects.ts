@@ -171,6 +171,8 @@ export const GitStatus = z.object({
   remote: z.boolean(),
   /** Whether the GitHub CLI (`gh`) is installed on the runner, for Open PR. */
   gh: z.boolean(),
+  /** The repository's local branches, for the composer's branch picker; older runners send none. */
+  branches: z.array(z.string()).default([]),
 })
 
 export type GitStatus = z.infer<typeof GitStatus>
@@ -181,6 +183,17 @@ export const GitAction = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("commit"), message: z.string().trim().min(1).max(5000) }),
   z.object({ kind: z.literal("push") }),
   z.object({ kind: z.literal("pr") }),
+  /** Check out `branch` in the chat's folder, making it from the current commit with `create`. */
+  z.object({
+    kind: z.literal("switch"),
+    branch: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .regex(/^(?!-)[^\s~^:?*[\\]+$/, "Not a valid branch name"),
+    create: z.boolean().default(false),
+  }),
 ])
 
 export type GitAction = z.infer<typeof GitAction>

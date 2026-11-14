@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
-import { porcelainPaths, runGitAction } from "./git-actions"
+import { newFilePatch, porcelainPaths, runGitAction, untrackedPaths } from "./git-actions"
 
 const run = promisify(execFile)
 
@@ -50,4 +50,17 @@ test("commit takes everything, and the status after it is clean", async () => {
 
   expect(after.status.files).toEqual([])
   expect(await exec(["git", "-C", dir, "log", "--format=%s"])).toBe("feat: add a\n")
+})
+
+test("untrackedPaths lists only new files", () => {
+  expect(untrackedPaths(" M a.ts\0?? todo/index.html\0?? todo/src/main.ts\0")).toEqual([
+    "todo/index.html",
+    "todo/src/main.ts",
+  ])
+})
+
+test("newFilePatch shows a new file as added lines", () => {
+  expect(newFilePatch("todo/a.ts", "one\ntwo\n")).toBe(
+    "diff --git a/todo/a.ts b/todo/a.ts\nnew file\n+++ b/todo/a.ts\n+one\n+two",
+  )
 })

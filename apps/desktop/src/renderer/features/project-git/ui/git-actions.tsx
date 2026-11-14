@@ -25,6 +25,7 @@ const DONE: Record<Exclude<GitAction["kind"], "status">, string> = {
   commit: "Committed",
   push: "Pushed",
   pr: "Pull request ready",
+  switch: "Switched branch",
 }
 
 /** "3 uncommitted · 2 to push": where the branch stands, in a few words. */
@@ -87,7 +88,9 @@ function GitBar({ botId, threadId }: { botId: number; threadId: number }) {
     loadingMessage: "Working…",
     successMessage: (_: GitResult, variables: GitAction) =>
       variables.kind === "status" ? "Up to date" : DONE[variables.kind],
-    successDescription: (result: GitResult) => result.output,
+    // A commit names its subject; git's own words would only repeat the title.
+    successDescription: (result: GitResult, variables: GitAction) =>
+      variables.kind === "commit" ? (variables.message.split("\n")[0] ?? "") : result.output,
     errorMessage: "The git action failed",
     onSuccess: (result, variables) => {
       if (variables.kind === "commit") setMessage(null)
