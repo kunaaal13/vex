@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { AttachmentRefs } from "./attachments"
+import { CliCommand } from "./engine-event"
 import { DenyReason, EventRecord, MAX_MESSAGE_LENGTH, MAX_REPLY_LENGTH } from "./event-log"
 import { ClientId, Seq, ThreadId, TurnId } from "./ids"
 
@@ -295,6 +296,21 @@ export const ScreenInput = z.object({ threadId: ThreadId })
 
 export type ScreenInput = z.infer<typeof ScreenInput>
 
+/**
+ * The slash commands the bot's CLI engine offered at its last session (`engine` is its name, as
+ * "Claude Code"), for the composer's `/` menu. Empty for API engines and before a CLI's first turn.
+ */
+export const CliCommands = z.object({
+  engineId: z.string(),
+  engine: z.string(),
+  commands: z.array(CliCommand),
+})
+
+export type CliCommands = z.infer<typeof CliCommands>
+
+/** The bot's CLI commands changed. */
+export const CommandsMessage = CliCommands.extend({ type: z.literal("commands") })
+
 export const ServerMessage = z.discriminatedUnion("type", [
   EventsMessage,
   SocketErrorMessage,
@@ -302,6 +318,7 @@ export const ServerMessage = z.discriminatedUnion("type", [
   ScreenMessage,
   QueueMessage,
   LimitMessage,
+  CommandsMessage,
 ])
 
 export type ServerMessage = z.infer<typeof ServerMessage>

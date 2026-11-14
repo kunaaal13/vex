@@ -40,7 +40,8 @@ export function append(
 
 /**
  * Logs an engine event. Reasoning deltas are merged and written every `REASONING_FLUSH_MS`, or
- * as soon as any other event of the turn arrives, so the log keeps its order.
+ * as soon as any other event of the turn arrives, so the log keeps its order. A CLI's `commands`
+ * are not logged (CLI turns keep them with `saveCliCommands`).
  */
 export function appendEngineEvent(
   host: BotHost,
@@ -48,6 +49,8 @@ export function appendEngineEvent(
   turnId: number,
   event: EngineEvent,
 ): void {
+  if (event.type === "commands") return
+
   if (event.type === "usage") recordTokens(host, event.inputTokens, event.outputTokens)
 
   if (event.type !== "reasoning") {

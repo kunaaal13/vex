@@ -1,6 +1,7 @@
+import { nestSubagentSteps } from "@kriyabot/chat/tool-calls"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 
-import { ApprovalCardView, ThinkingBubble, ToolChip } from "@/entities/timeline"
+import { ApprovalCardView, SubagentRun, ThinkingBubble, ToolChip } from "@/entities/timeline"
 import { HtmlViews, MessageAttachments } from "@/features/attachments"
 import { useBotSecretActions } from "@/shared/api/bot-secrets"
 import { useBotThread } from "@/shared/api/bot-thread"
@@ -34,6 +35,7 @@ export function LiveTurn({
   const secrets = useBotSecretActions(bot.id)
 
   const firstOpenCard = cards.find((card) => card.state === "open")
+  const nested = nestSubagentSteps(toolCalls)
 
   const turnId = Math.max(
     0,
@@ -63,15 +65,21 @@ export function LiveTurn({
               ]
             : [],
         ),
-        ...toolCalls.flatMap((call) => {
+        ...nested.top.flatMap((call) => {
           if (call.turnId !== turnId) return []
 
-          const shown = [
-            {
-              seq: call.firstSeq,
-              node: <ToolChip key={`t${call.callId}`} call={call} loadDetail={toolDetail} />,
-            },
-          ]
+          const row = call.subagent ? (
+            <SubagentRun
+              key={`t${call.callId}`}
+              call={call}
+              steps={nested.steps}
+              loadDetail={toolDetail}
+            />
+          ) : (
+            <ToolChip key={`t${call.callId}`} call={call} loadDetail={toolDetail} />
+          )
+
+          const shown = [{ seq: call.firstSeq, node: row }]
 
           if (call.files.length > 0)
             shown.push({

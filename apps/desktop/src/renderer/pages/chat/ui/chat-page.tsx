@@ -4,7 +4,7 @@ import { canRevertFrom, type ChangesView } from "@kriyabot/chat/changes"
 import type { ChatMessage } from "@kriyabot/chat/messages"
 import type { PlanView } from "@kriyabot/chat/plans"
 import { retryPlan, turnRanTools } from "@kriyabot/chat/retry"
-import type { ToolCallView } from "@kriyabot/chat/tool-calls"
+import { nestSubagentSteps, type ToolCallView } from "@kriyabot/chat/tool-calls"
 import { latestTurnOffers } from "@kriyabot/chat/turn-offers"
 import type { TurnTime } from "@kriyabot/chat/turn-times"
 import { readUserError } from "@kriyabot/chat/user-errors"
@@ -37,6 +37,7 @@ import {
   QuickReplies,
   ShowBlocks,
   ProgressLine,
+  SubagentRun,
   ThinkingBubble,
   ToolChip,
   type ToolDetailLoader,
@@ -49,6 +50,7 @@ import { ChatOutline, turnAnchor } from "@/features/chat-outline"
 import { ChangesPanel, type ChangesTarget, TurnChanges } from "@/features/code-changes"
 import { FindInChat } from "@/features/find-in-chat"
 import { BotModelPicker } from "@/features/model-picker"
+import { useCliCommands } from "@/shared/api/bot-commands"
 import { useBotSecretActions } from "@/shared/api/bot-secrets"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
@@ -289,14 +291,28 @@ interface TimelineEntry {
 }
 
 /**
- * One tool call's timeline entry: a `notify_me` update reads as a progress line, which never folds
- * into a run; any other call is a chip.
+ * One tool call's timeline entry: a `notify_me` update reads as a progress line and a CLI
+ * subagent as one row holding its steps (from `steps`), neither of which folds into a run; any
+ * other call is a chip.
  */
-function toolEntry(call: ToolCallView, loadDetail: ToolDetailLoader): TimelineEntry {
+function toolEntry(
+  call: ToolCallView,
+  steps: ReadonlyMap<string, readonly ToolCallView[]>,
+  loadDetail: ToolDetailLoader,
+): TimelineEntry {
   const progress = call.name === NOTIFY_ME.name ? notifyMeMessage(call.input) : null
 
   if (progress !== null) {
     return { seq: call.firstSeq, node: <ProgressLine key={`t${call.callId}`} text={progress} /> }
+  }
+
+  if (call.subagent) {
+    return {
+      seq: call.firstSeq,
+      node: (
+        <SubagentRun key={`t${call.callId}`} call={call} steps={steps} loadDetail={loadDetail} />
+      ),
+    }
   }
 
   return {
@@ -423,6 +439,7 @@ const Timeline = memo(function Timeline({
   const firstOpenCard = cards.find((card) => card.state === "open")
 
   const editable = busy ? undefined : editableMessage(messages)
+  const nested = nestSubagentSteps(toolCalls)
 
   const entries: TimelineEntry[] = [
     ...messages.map((message) => ({
@@ -444,7 +461,8 @@ const Timeline = memo(function Timeline({
           />
         ),
     })),
-    ...toolCalls.map((call) => toolEntry(call, toolDetail)),
+    // A CLI subagent's calls sit inside its row.
+    ...nested.top.map((call) => toolEntry(call, nested.steps, toolDetail)),
     // Files a bot shared sit right under the call that made them.
     ...toolCalls.flatMap((call) =>
       call.files.length > 0
@@ -760,7 +778,8 @@ function Conversation({
     (seq: number, path: string | null) => setChangesTarget({ seq, scope: "turn", path }),
     [],
   )
-  const tags = useTags({ bot })
+  const cliCommands = useCliCommands(bot)
+  const tags = useTags({ bot, commands: cliCommands })
 
   useShowingChat(botId, thread.id)
 

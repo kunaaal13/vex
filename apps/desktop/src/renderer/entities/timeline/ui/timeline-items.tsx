@@ -6,6 +6,7 @@ import {
   type Activity,
   activityOf,
   editLabel,
+  subagentStatus,
   summarizeActivity,
   type ToolCallView,
 } from "@kriyabot/chat/tool-calls"
@@ -45,6 +46,7 @@ import {
   Search,
   ShieldQuestion,
   Terminal,
+  UsersRound,
   Wrench,
 } from "@/shared/ui/icons"
 import { IconTooltip } from "@/shared/ui/tooltip"
@@ -239,6 +241,63 @@ export function ProgressLine({ text }: { text: string }) {
       <BellRing className="mt-px size-3.5 shrink-0" aria-hidden="true" />
       <span className="min-w-0 break-words">{text}</span>
     </p>
+  )
+}
+
+/**
+ * A call that started a CLI subagent: its task and a live status ("Running · 4 steps", "Done in 1m
+ * 12s"); opens to the subagent's own calls (from `steps`, by call id) and its report.
+ */
+export function SubagentRun({
+  call,
+  steps,
+  nested = false,
+  loadDetail,
+}: {
+  call: ToolCallView
+  steps: ReadonlyMap<string, readonly ToolCallView[]>
+  nested?: boolean
+  loadDetail?: ToolDetailLoader | undefined
+}) {
+  const own = steps.get(call.callId) ?? []
+
+  return (
+    <details className={cn(!nested && INDENT, "group min-w-0")}>
+      <summary className={ROW}>
+        <UsersRound className="size-3.5 shrink-0" aria-hidden="true" />
+        <span className="truncate">{call.subagent?.task || "Subagent"}</span>
+        <span
+          className={cn(
+            "shrink-0 text-muted-foreground/70 tabular-nums",
+            call.status === "failed" && "text-destructive",
+          )}
+        >
+          {subagentStatus(call, own.length)}
+        </span>
+        {call.status === "running" ? (
+          <Loader2 className="size-3 shrink-0 animate-spin" aria-hidden="true" />
+        ) : null}
+        <RowChevron />
+      </summary>
+      <div className="mt-0.5 ml-1.5 grid min-w-0 border-l border-border-light pl-3">
+        {own.map((step) =>
+          step.subagent ? (
+            <SubagentRun
+              key={step.callId}
+              call={step}
+              steps={steps}
+              nested
+              loadDetail={loadDetail}
+            />
+          ) : (
+            <ToolChip key={step.callId} call={step} nested loadDetail={loadDetail} />
+          ),
+        )}
+        {call.output ? (
+          <pre className={cn(CODE, "mt-1.5 mb-1 max-w-2xl")}>{call.output}</pre>
+        ) : null}
+      </div>
+    </details>
   )
 }
 

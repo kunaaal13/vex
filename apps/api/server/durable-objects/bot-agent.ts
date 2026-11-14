@@ -24,6 +24,7 @@ import type {
 } from "@kriyabot/protocol/bot-socket"
 import {
   type BrowserScreen,
+  type CliCommands,
   type HistoryPage,
   type MemoryFileSummary,
   type ThreadQueue,
@@ -82,6 +83,7 @@ import {
   toolCall,
 } from "./bot-agent/chats"
 import { revertFiles, undoRevertFiles } from "./bot-agent/checkpoints"
+import { cliCommandsOf } from "./bot-agent/commands"
 import {
   botAnswer,
   botRequest,
@@ -361,6 +363,12 @@ export class BotAgent extends Agent<Env> {
   @callable()
   listThreads(): ThreadSummary[] {
     return chatList(this.host)
+  }
+
+  /** The slash commands the bot's CLI offered at its last session, for the composer's `/` menu. */
+  @callable()
+  async cliCommands(): Promise<CliCommands | null> {
+    return cliCommandsOf(this.host)
   }
 
   /** Opens a new, empty chat; every tab gets the new list. */

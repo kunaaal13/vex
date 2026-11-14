@@ -59,7 +59,7 @@ import { useLatest } from "@/shared/hooks/use-latest"
 import { isLongPaste } from "@/shared/lib/long-paste"
 import { type RecallDirection, type RecallState, recallStep } from "@/shared/lib/prompt-recall"
 
-import { type Tag, TagIcon, TagPill, tagToken } from "./tag"
+import { isPill, type Tag, TagIcon, TagPill, tagToken } from "./tag"
 
 /** New on every module reload, so hot reload remounts the editor with the new node classes. */
 const EDITOR_RELOAD_KEY = Math.random().toString(36).slice(2)
@@ -125,11 +125,13 @@ const $createTagNode = (tag: Tag) => new TagNode(tag)
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
-/** Any known tag's token, not glued to a word before or after it. */
+/** Any known pill tag's token, not glued to a word before or after it (CLI commands stay text). */
 function tagPattern(tags: readonly Tag[]): RegExp | null {
-  if (tags.length === 0) return null
+  const tokens = tags
+    .flatMap((tag) => (isPill(tag) ? [escape(tagToken(tag))] : []))
+    .toSorted((a, b) => b.length - a.length)
 
-  const tokens = tags.map((tag) => escape(tagToken(tag))).toSorted((a, b) => b.length - a.length)
+  if (tokens.length === 0) return null
 
   return new RegExp(`(?<![\\p{L}\\p{N}_@/#])(${tokens.join("|")})(?![\\p{L}\\p{N}_-])`, "giu")
 }
@@ -349,22 +351,30 @@ class TagOption extends MenuOption {
   }
 }
 
-/** What each trigger lists: `@` everything, `/` skills, `#` MCP servers. */
+/** What each trigger lists: `@` everything, `/` skills and the CLI's commands, `#` MCP servers. */
 const TRIGGER_KINDS = new Map<string, readonly Tag["kind"][]>([
   ["@", ["bot", "skill", "server"]],
-  ["/", ["skill"]],
+  ["/", ["skill", "command"]],
   ["#", ["server"]],
 ])
 
-const GROUP_TITLE: Record<Tag["kind"], string> = {
+const GROUP_TITLE: Record<Exclude<Tag["kind"], "command">, string> = {
   bot: "Bots",
   skill: "Skills",
   server: "Connectors",
 }
 
+/** A group's heading in the tag list: CLI commands go under their CLI's name. */
+function groupTitle(tag: Tag): string {
+  if (tag.kind === "command") return `${tag.engine} commands`
+
+  return GROUP_TITLE[tag.kind]
+}
+
 /**
- * Typing `@` lists everything that can be tagged, grouped; `/` lists skills and `#` MCP servers.
- * Picking one drops its pill in place of what was typed.
+ * Typing `@` lists everything that can be tagged, grouped; `/` lists skills and the CLI's own
+ * commands, `#` MCP servers. Picking one drops its pill in place of what was typed; a CLI command
+ * goes in as plain `/name ` text, for the CLI to run.
  */
 function TagMenuPlugin({ tags }: { tags: readonly Tag[] }) {
   const [query, setQuery] = useState<string | null>(null)
@@ -387,14 +397,17 @@ function TagMenuPlugin({ tags }: { tags: readonly Tag[] }) {
   }, [tags, query, trigger])
 
   function onSelect(option: TagOption, replace: TextNode | null, close: () => void) {
-    const pill = $createTagNode(option.tag)
+    const node = isPill(option.tag)
+      ? $createTagNode(option.tag)
+      : $createTextNode(tagToken(option.tag))
+
     const space = $createTextNode(" ")
 
     if (replace) {
-      replace.replace(pill)
-      pill.insertAfter(space)
+      replace.replace(node)
+      node.insertAfter(space)
     } else {
-      $insertNodes([pill, space])
+      $insertNodes([node, space])
     }
 
     space.select(1, 1)
@@ -434,17 +447,18 @@ const renderTagMenu: MenuRenderFn<TagOption> = (
         // Lexical anchors below the caret line; the list opens above it instead, since the
         // composer sits at the bottom of the screen.
         <ul
-          aria-label="Tag a bot, skill or server"
+          aria-label="Tag a bot, skill or server, or pick a command"
           className="absolute bottom-[calc(200%+0.5rem)] left-0 grid max-h-80 w-80 max-w-[calc(100vw-2rem)] gap-0.5 overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
         >
           {options.map((option, index) => {
-            const heading = options[index - 1]?.tag.kind !== option.tag.kind
+            const previous = options[index - 1]
+            const heading = !previous || groupTitle(previous.tag) !== groupTitle(option.tag)
 
             return (
               <li key={option.key} className="grid min-w-0">
                 {heading ? (
                   <span className="px-2 pt-1.5 pb-0.5 text-2xs font-medium text-muted-foreground">
-                    {GROUP_TITLE[option.tag.kind]}
+                    {groupTitle(option.tag)}
                   </span>
                 ) : null}
                 <button
@@ -469,7 +483,7 @@ const renderTagMenu: MenuRenderFn<TagOption> = (
                   </span>
                   <span className="min-w-0 flex-1 truncate">{option.tag.name}</span>
                   {option.tag.detail ? (
-                    <span className="shrink-0 text-2xs text-muted-foreground">
+                    <span className="max-w-[55%] min-w-0 truncate text-2xs text-muted-foreground">
                       {option.tag.detail}
                     </span>
                   ) : null}

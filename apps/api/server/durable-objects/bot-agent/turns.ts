@@ -82,6 +82,7 @@ import { SHOW, SKILL_SUGGEST, SUGGEST_REPLIES } from "@kriyabot/tools/reply-tool
 import { getAgentByName } from "agents"
 
 import { branchNote, compactedOf, compactIfNeeded, nameThread } from "./chats"
+import { saveCliCommands } from "./commands"
 import { SANDBOX_FILES_KEPT, TIMEZONE_KEY } from "./constants"
 import { continueStalled } from "./continuation"
 import { deskAllowed, deskPostedIn, postBotCard } from "./desk"
@@ -327,8 +328,16 @@ export async function runCliTurn(
     exp: Date.now() + TURN_TOKEN_TTL_MS,
   })
 
+  const engine = { id: profile.id, label: profile.label.split(" (")[0] ?? profile.label }
+
   const bridge = new CliBridge(
     (event) => {
+      if (event.type === "commands") {
+        host.waitUntil(saveCliCommands(host, engine, event.commands))
+
+        return
+      }
+
       appendEngineEvent(host, turn.threadId, turn.turnId, event)
     },
     (ask) => cliPermission(host, turn, ask),

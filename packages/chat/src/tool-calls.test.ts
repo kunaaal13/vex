@@ -1,6 +1,83 @@
 import { expect, test } from "bun:test"
 
-import { editLabel, summarizeActivity, type ToolCallView } from "./tool-calls"
+import type { EventRecord } from "@kriyabot/protocol/event-log"
+
+import {
+  editLabel,
+  nestSubagentSteps,
+  reduceToolCalls,
+  subagentStatus,
+  summarizeActivity,
+  type ToolCallView,
+} from "./tool-calls"
+
+test("a subagent's calls nest under its call, which reports its status", () => {
+  const call = (callId: string, extra: Partial<ToolCallView> = {}): ToolCallView => ({
+    callId,
+    threadId: 1,
+    turnId: 1,
+    name: callId,
+    status: "ok",
+    firstSeq: 0,
+    input: "",
+    output: null,
+    files: [],
+    view: null,
+    blocks: null,
+    replies: null,
+    skill: null,
+    clipped: false,
+    kind: null,
+    diffs: [],
+    startedAt: 0,
+    endedAt: 72_000,
+    parentCallId: null,
+    subagent: null,
+    ...extra,
+  })
+
+  const agent = call("agent", { subagent: { task: "Find the bug" } })
+  const steps = [call("a", { parentCallId: "agent" }), call("b", { parentCallId: "agent" })]
+  const orphan = call("c", { parentCallId: "gone" })
+
+  const nested = nestSubagentSteps([agent, ...steps, orphan, call("d")])
+
+  expect(nested.top.map((entry) => entry.callId)).toEqual(["agent", "c", "d"])
+  expect(nested.steps.get("agent")?.map((entry) => entry.callId)).toEqual(["a", "b"])
+
+  expect(subagentStatus(agent, 2)).toBe("Done in 1m 12s · 2 steps")
+  expect(subagentStatus({ ...agent, status: "running", endedAt: null }, 4)).toBe(
+    "Running · 4 steps",
+  )
+  expect(subagentStatus({ ...agent, status: "running", endedAt: null }, 0)).toBe("Running")
+  expect(subagentStatus({ ...agent, status: "failed", endedAt: 20_000 }, 1)).toBe(
+    "Failed after 20s · 1 step",
+  )
+})
+
+test("tool events fold into a call with its subagent task and times", () => {
+  const record = (seq: number, at: number, event: EventRecord["event"]): EventRecord => ({
+    seq,
+    threadId: 1,
+    turnId: 1,
+    at,
+    event,
+  })
+
+  const calls = [
+    record(1, 1000, { type: "tool_start", callId: "x", name: "Task", input: {} }),
+    record(2, 1100, { type: "subagent", callId: "x", task: "Map the repo" }),
+    record(3, 5000, { type: "tool_end", callId: "x", output: "done", ok: true }),
+  ].reduce<readonly ToolCallView[]>(reduceToolCalls, [])
+
+  expect(calls[0]).toMatchObject({
+    subagent: { task: "Map the repo" },
+    startedAt: 1000,
+    endedAt: 5000,
+    parentCallId: null,
+    status: "ok",
+  })
+})
 
 test("a run of calls reads as what was done, in order", () => {
   const call = (

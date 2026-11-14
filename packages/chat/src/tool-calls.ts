@@ -6,6 +6,8 @@ import type { JsonValue } from "@kriyabot/protocol/json"
 import type { QuickReplies, ShowBlocks, SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
 import { isString } from "@kriyabot/shared/guards"
 
+import { formatDuration } from "./turn-times"
+
 /** How much of a call's input and output its opened chip shows (`toolCall` returns this much). */
 export const DETAIL_CHARS = 20_000
 
@@ -51,9 +53,19 @@ export interface ToolCallView {
   kind: ToolKind | null
   /** Files the call changes or changed, newest report first. */
   diffs: FileDiff[]
+  /** When the call started and ended (null while it runs). */
+  startedAt: number
+  endedAt: number | null
+  /** The call of the CLI subagent that made this one, which shows it as one of its steps. */
+  parentCallId: string | null
+  /** Set when the call started a CLI subagent: its task (empty until the CLI names it). */
+  subagent: { task: string } | null
 }
 
-/** Folds `tool_start` and `tool_end` into the chips; any other event returns `calls` unchanged. */
+/**
+ * Folds `tool_start`, `subagent` and `tool_end` into the chips; any other event returns `calls`
+ * unchanged.
+ */
 export function reduceToolCalls(
   calls: readonly ToolCallView[],
   record: EventRecord,
@@ -81,17 +93,24 @@ export function reduceToolCalls(
         clipped,
         kind: event.kind ?? null,
         diffs: event.diffs ?? [],
+        startedAt: record.at,
+        endedAt: null,
+        parentCallId: event.parentCallId ?? null,
+        subagent: null,
       },
     ]
   }
 
-  if (event.type !== "tool_end") return calls
+  if (event.type !== "tool_end" && event.type !== "subagent") return calls
 
   // The call is almost always among the newest, so look from the end.
   const index = calls.findLastIndex((call) => call.callId === event.callId)
   const call = calls[index]
 
   if (!call) return calls
+
+  if (event.type === "subagent")
+    return calls.with(index, { ...call, subagent: { task: event.task } })
 
   return calls.with(index, {
     ...call,
@@ -104,7 +123,54 @@ export function reduceToolCalls(
     skill: event.skill ?? null,
     clipped: call.clipped || clipped,
     diffs: event.diffs ?? call.diffs,
+    endedAt: record.at,
   })
+}
+
+/**
+ * Calls as the chat lists them: `top` are the calls shown in the timeline; `steps` holds, by a
+ * subagent call's id, the calls its subagent made, in order. A step whose subagent call is not
+ * among `calls` (an older page) stays in `top`.
+ */
+export function nestSubagentSteps(calls: readonly ToolCallView[]): {
+  top: ToolCallView[]
+  steps: ReadonlyMap<string, readonly ToolCallView[]>
+} {
+  const ids = new Set(calls.map((call) => call.callId))
+  const top: ToolCallView[] = []
+  const steps = new Map<string, ToolCallView[]>()
+
+  for (const call of calls) {
+    const parent = call.parentCallId
+
+    if (parent === null || parent === call.callId || !ids.has(parent)) {
+      top.push(call)
+
+      continue
+    }
+
+    const list = steps.get(parent)
+
+    if (list) list.push(call)
+    else steps.set(parent, [call])
+  }
+
+  return { top, steps }
+}
+
+/**
+ * A subagent call's status line: "Running · 4 steps", "Done in 1m 12s · 4 steps", "Failed after
+ * 20s". The step count is left out while there are none (Codex reports no steps).
+ */
+export function subagentStatus(call: ToolCallView, steps: number): string {
+  const noun = steps === 1 ? "step" : "steps"
+  const counted = steps > 0 ? ` · ${steps} ${noun}` : ""
+
+  if (call.status === "running" || call.endedAt === null) return `Running${counted}`
+
+  const took = formatDuration(call.endedAt - call.startedAt)
+
+  return call.status === "ok" ? `Done in ${took}${counted}` : `Failed after ${took}${counted}`
 }
 
 /** What a call did, as a run's summary groups it. */

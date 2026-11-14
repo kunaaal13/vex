@@ -1,4 +1,5 @@
 import type {
+  AvailableCommand,
   ContentBlock,
   PermissionOption,
   RequestPermissionRequest,
@@ -7,11 +8,17 @@ import type {
   ToolCallUpdate,
   ToolKind,
 } from "@agentclientprotocol/sdk"
-import { type EngineEvent, type FileDiff, MAX_DIFF_TEXT } from "@kriyabot/protocol/engine-event"
+import {
+  type CliCommand,
+  type EngineEvent,
+  type FileDiff,
+  MAX_DIFF_TEXT,
+} from "@kriyabot/protocol/engine-event"
 import { toJsonValue } from "@kriyabot/protocol/json"
 import type { ToolEffect } from "@kriyabot/protocol/tool-catalog"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { hasKey, isString, isUndefined } from "@kriyabot/shared/guards"
+import { z } from "zod"
 
 import { cliScope, relativeTo } from "./cli-scope"
 
@@ -118,22 +125,149 @@ export function isGatewayToolCall(title: string): boolean {
 const CLI_REVIEW_TITLES = new Set(["Guardian Review"])
 
 /**
- * One `session/update` → zero or more log events. Plans, modes and usage are dropped for now.
- * `hidden` carries the ids of gateway calls across updates of one turn (their updates have no title).
+ * What Claude Code's ACP adapter puts in an update's `_meta`: the tool behind a call (`Agent`,
+ * `Bash`, …) and, on a subagent's own reports, the call id of the Agent or Task call that started
+ * it. Codex's adapter names no parent unless the client takes native subagent sessions, which we
+ * don't.
+ */
+const ClaudeCodeMeta = z.object({
+  claudeCode: z.object({
+    toolName: z.string().optional(),
+    parentToolUseId: z.string().optional(),
+  }),
+})
+
+type ClaudeCodeFields = z.infer<typeof ClaudeCodeMeta>["claudeCode"]
+
+/** The `_meta.claudeCode` fields of an update, or none. */
+function claudeCodeMeta(meta: unknown): ClaudeCodeFields {
+  return ClaudeCodeMeta.safeParse(meta).data?.claudeCode ?? {}
+}
+
+/** The call that started the subagent an update came from; null for the main agent's own. */
+export function parentCallOf(meta: unknown): string | null {
+  return claudeCodeMeta(meta).parentToolUseId ?? null
+}
+
+/** Claude Code's tools that start a subagent. */
+const CLAUDE_SUBAGENT_TOOLS = new Set(["Agent", "Task"])
+
+/** Codex's call that starts a subagent (its title is the collaboration tool's name). */
+const CODEX_SPAWN = "spawnAgent"
+
+const TASK_LIMIT = 120
+
+const SubagentInput = z.object({
+  description: z.string().optional(),
+  prompt: z.string().optional(),
+})
+
+/** `text`'s first line, trimmed and capped. */
+function firstLine(text: string): string {
+  const line = text.trim().split("\n")[0]?.trim() ?? ""
+
+  return line.length > TASK_LIMIT ? `${line.slice(0, TASK_LIMIT)}…` : line
+}
+
+/** The fields of a `tool_call` or `tool_call_update` that tell a subagent call. */
+type CallFacts = Pick<ToolCallUpdate, "toolCallId" | "rawInput" | "_meta"> & { title: string }
+
+/**
+ * The task of a call that starts a CLI subagent (Claude Code's Agent or Task, Codex's
+ * `spawnAgent`), or null for any other call. Empty until the CLI has streamed the call's input.
+ */
+export function subagentTask(call: Omit<CallFacts, "toolCallId">): string | null {
+  const { toolName } = claudeCodeMeta(call._meta)
+  const claude = !isUndefined(toolName) && CLAUDE_SUBAGENT_TOOLS.has(toolName)
+
+  return claude || call.title === CODEX_SPAWN ? taskOf(call) : null
+}
+
+/**
+ * A subagent call's task: Claude Code's description (also its title once streamed), else the
+ * first line of the prompt (Codex). A bare tool name or Codex's tool name is no task.
+ */
+function taskOf(call: Omit<CallFacts, "toolCallId">): string {
+  const input = SubagentInput.safeParse(call.rawInput).data ?? {}
+  const bare = CLAUDE_SUBAGENT_TOOLS.has(call.title) || call.title === CODEX_SPAWN
+  const title = bare ? "" : call.title
+
+  return firstLine(input.description || title || input.prompt || "")
+}
+
+/** The CLI's advertised commands as the composer lists them, without a leading `/`. */
+export function cliCommands(commands: readonly AvailableCommand[]): CliCommand[] {
+  return commands.flatMap((command) => {
+    const name = command.name.replace(/^\//, "").trim()
+
+    if (!name) return []
+
+    const out: CliCommand = { name, description: command.description }
+
+    if (command.input?.hint) out.hint = command.input.hint
+
+    return [out]
+  })
+}
+
+/**
+ * What one turn remembers across its `session/update`s: `hidden` holds the ids of gateway calls
+ * (their later updates have no title); `subagents` each subagent call's task as last reported.
+ */
+export interface UpdateState {
+  hidden: Set<string>
+  subagents: Map<string, string>
+}
+
+/** A fresh `UpdateState` for a turn. */
+export function updateState(): UpdateState {
+  return { hidden: new Set(), subagents: new Map() }
+}
+
+/** A `subagent` event when `call` starts a subagent whose task is new or newly named. */
+function subagentEvents(call: CallFacts, state: UpdateState): EngineEvent[] {
+  const known = state.subagents.get(call.toolCallId)
+
+  // Later updates may leave out the `_meta` that marked the call; it is known by its id then.
+  const task = isUndefined(known) ? subagentTask(call) : taskOf(call)
+
+  if (task === null || task === known) return []
+
+  // A later update without the input keeps the task already named.
+  if (!isUndefined(known) && !task) return []
+
+  state.subagents.set(call.toolCallId, task)
+
+  return [{ type: "subagent", callId: call.toolCallId, task }]
+}
+
+/**
+ * One `session/update` → zero or more engine events. Modes are dropped. A subagent's own words are
+ * dropped too: its report reaches the chat as its call's result.
  */
 export function eventsFromUpdate(
   update: SessionUpdate,
-  hidden: Set<string> = new Set(),
+  state: UpdateState = updateState(),
   cwd = "",
 ): EngineEvent[] {
+  const { hidden } = state
+
   switch (update.sessionUpdate) {
+    case "available_commands_update": {
+      return [{ type: "commands", commands: cliCommands(update.availableCommands) }]
+    }
+
     case "agent_message_chunk": {
+      if (parentCallOf(update._meta) !== null) return []
+
       const text = withoutCliNotices(blockText(update.content))
 
       return text ? [{ type: "text", delta: text }] : []
     }
 
     case "agent_thought_chunk": {
+      if (parentCallOf(update._meta) !== null) return []
+
       const text = blockText(update.content)
 
       return text ? [{ type: "reasoning", delta: text }] : []
@@ -159,9 +293,15 @@ export function eventsFromUpdate(
 
       if (diffs.length > 0) start.diffs = diffs
 
-      if (update.status !== "completed" && update.status !== "failed") return [start]
+      const parent = parentCallOf(update._meta)
 
-      return [start, toolEnd(update, cwd)]
+      if (parent !== null) start.parentCallId = parent
+
+      const opened = [start, ...subagentEvents(update, state)]
+
+      if (update.status !== "completed" && update.status !== "failed") return opened
+
+      return [...opened, toolEnd(update, cwd)]
     }
 
     case "plan": {
@@ -191,9 +331,14 @@ export function eventsFromUpdate(
     case "tool_call_update": {
       if (hidden.has(update.toolCallId)) return []
 
-      if (update.status !== "completed" && update.status !== "failed") return []
+      // A subagent call's streamed input names its task.
+      const named = state.subagents.has(update.toolCallId)
+        ? subagentEvents({ ...update, title: update.title ?? "" }, state)
+        : []
 
-      return [toolEnd(update, cwd)]
+      if (update.status !== "completed" && update.status !== "failed") return named
+
+      return [...named, toolEnd(update, cwd)]
     }
 
     default: {

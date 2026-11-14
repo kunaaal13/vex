@@ -19,6 +19,7 @@ import {
   type PermissionAsk,
   permissionAsk,
   permissionResponse,
+  updateState,
 } from "./acp-events"
 
 /** How long reopening a chat's session (`session/load` or `session/resume`) may take. */
@@ -153,19 +154,20 @@ export async function runAcpTurn(
   steering?: TurnSteer,
 ): Promise<AcpTurnResult> {
   let replaying = false
-  const gatewayCalls = new Set<string>()
+  const updates = updateState()
 
   const app = new ClientApp()
     .onNotification("session/update", async ({ params }) => {
-      if (replaying) return
+      // The command list is the session's now, not history: it passes even during a replay.
+      if (replaying && params.update.sessionUpdate !== "available_commands_update") return
 
-      for (const event of eventsFromUpdate(params.update, gatewayCalls, turn.cwd))
+      for (const event of eventsFromUpdate(params.update, updates, turn.cwd))
         await bridge.event(event)
     })
     .onRequest("session/request_permission", async ({ params }) => {
       // The CLI's own approval for a Kriya tool (Codex in read-only mode asks before MCP calls,
       // untitled): the gateway applies Kriya's rules and card to that call, so this one is allowed.
-      if (gatewayCalls.has(params.toolCall.toolCallId)) {
+      if (updates.hidden.has(params.toolCall.toolCallId)) {
         return permissionResponse(params.options, true)
       }
 

@@ -3,6 +3,7 @@ export {
   PlanCard,
   QuickReplies,
   ProgressLine,
+  SubagentRun,
   ThinkingBubble,
   ToolChip,
   type ToolDetailLoader,

@@ -1,3 +1,4 @@
+import type { CliCommands } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useQuery } from "@tanstack/react-query"
 import { useMemo } from "react"
@@ -11,9 +12,19 @@ const NO_TAGS: readonly Tag[] = []
 
 /**
  * What a composer can tag: `bots` (a room's members), plus skills and connected MCP servers. With
- * `bot`, only that bot's skills (its own and global ones) and the servers it may use.
+ * `bot`, only that bot's skills (its own and global ones) and the servers it may use. With
+ * `commands` (a CLI bot's, from `useCliCommands`), its CLI's own slash commands too, except those
+ * that are the bot's skills (the CLI lists the skills Kriyabot gives it).
  */
-export function useTags({ bot, bots = NO_TAGS }: { bot?: Bot; bots?: readonly Tag[] }): Tag[] {
+export function useTags({
+  bot,
+  bots = NO_TAGS,
+  commands = null,
+}: {
+  bot?: Bot
+  bots?: readonly Tag[]
+  commands?: CliCommands | null
+}): Tag[] {
   const { userId } = useHubActions()
   const { data: skills } = useQuery(hubQueries.skills(userId))
   const { data: servers } = useQuery(hubQueries.mcpServers(userId))
@@ -31,6 +42,21 @@ export function useTags({ bot, bots = NO_TAGS }: { bot?: Bot; bots?: readonly Ta
         : [],
     )
 
-    return [...bots, ...skillTags, ...serverTags]
-  }, [bot, bots, skills, servers])
+    const skillNames = new Set(skillTags.map((tag) => tag.name.toLowerCase()))
+
+    const commandTags: Tag[] = (commands?.commands ?? []).flatMap((command) =>
+      skillNames.has(command.name.toLowerCase())
+        ? []
+        : [
+            {
+              kind: "command",
+              name: command.name,
+              engine: commands?.engine ?? "CLI",
+              detail: command.description,
+            },
+          ],
+    )
+
+    return [...bots, ...skillTags, ...commandTags, ...serverTags]
+  }, [bot, bots, skills, servers, commands])
 }

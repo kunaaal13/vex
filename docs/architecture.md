@@ -170,7 +170,7 @@ CREATE TABLE commitment_turns (check_id TEXT PRIMARY KEY, commitment_id TEXT, th
   report TEXT);  -- each check's commitment_report
 ```
 
-`events.type` is one of `user_msg`, `text`, `reasoning`, `tool_start`, `tool_end`, `approval`, `answer`, `question`, `usage`, `done`, `error` or `trigger`.
+`events.type` is one of `user_msg`, `text`, `reasoning`, `tool_start`, `subagent`, `tool_end`, `approval`, `answer`, `question`, `usage`, `done`, `error` or `trigger`.
 
 ## 4. Engines
 
@@ -191,7 +191,8 @@ interface Engine {
 type EngineEvent =
   | { type: "text"; delta: string }
   | { type: "reasoning"; delta: string }
-  | { type: "tool_start"; callId: string; name: string; input: unknown }
+  | { type: "tool_start"; callId: string; name: string; input: unknown; parentCallId?: string }
+  | { type: "subagent"; callId: string; task: string } // a CLI call started a subagent
   | { type: "tool_end"; callId: string; output: unknown; ok: boolean }
   | { type: "approval"; cardId: string; action: string; detail: string }
   | { type: "question"; cardId: string; text: string; options?: string[] }
@@ -204,6 +205,7 @@ type EngineEvent =
     }
   | { type: "done"; resumeCursor?: string }
   | { type: "error"; message: string }
+  | { type: "commands"; commands: CliCommand[] } // a CLI's slash commands; never logged
 ```
 
 ### API engines
@@ -350,7 +352,8 @@ A skill is a `SKILL.md` (name, description, instructions) in the user's library 
 - **Save as skill:** the bot suggests it; nothing offers it automatically. After a multi-step run it expects the user to ask for again, the bot calls `skill_suggest` (`SKILL_SUGGEST` in `@kriyabot/tools/reply-tools`, rule key `skills`, a read, allowed by default) with a proposed name and one line on why (`SkillSuggestion`); its description tells the bot to suggest sparingly and never twice for the same workflow. The suggestion rides on the call's `tool_end` (`skill`). The newest turn's footer, if it finished cleanly and saved no skill (`latestTurnOffers`), shows "Save as skill" with the reason as its tooltip. Pressing it sends `saveAsSkillPrompt(name)` as the user's message: the bot writes the run up (steps in order, decisions and why, the result's shape, where to ask first, changing values as inputs, nothing secret) with `skill_save`, which still asks first.
 - API engines see the skills index (names and descriptions) in the system prompt and load a skill's instructions with `skill_read`; the result lists its other files, and `skill_read` with `file` reads one.
 - CLI engines get each skill written as `skills/<name>/SKILL.md` with its other files beside it (paths checked to stay inside the folder) in their state dir before every turn and load them natively; `skill_save` reaches them through `/gw/mcp`. Kriyabot never runs a skill's scripts; a CLI may, under its own permission mode and our approval cards.
-- **Tags:** the composer (Lexical) inserts pills that are plain text: `@Name` for a bot (rooms), `/name` for a skill, `#name` for an MCP server; `@` lists all three, `/` skills, `#` servers. When the message being answered tags one of the bot's skills or servers (`tagHint` in `@kriyabot/chat/tags`; server names from `UserHub.serverNamesForBot`), the turn gets one `[The user tagged …]` line after it: appended to the last user message for API engines and to the prompt for CLI engines. Stored text is unchanged; chats render known tags as pills.
+- **Tags:** the composer (Lexical) inserts pills that are plain text: `@Name` for a bot (rooms), `/name` for a skill, `#name` for an MCP server; `@` lists all three, `/` skills, `#` servers. A CLI bot's `/` also lists its CLI's own slash commands (below). When the message being answered tags one of the bot's skills or servers (`tagHint` in `@kriyabot/chat/tags`; server names from `UserHub.serverNamesForBot`), the turn gets one `[The user tagged …]` line after it: appended to the last user message for API engines and to the prompt for CLI engines. Stored text is unchanged; chats render known tags as pills.
+- **CLI commands:** ACP `available_commands_update` (sent after each session opens, even during a `session/load` replay, and again when the list changes) becomes a `commands` event that is never logged: the BotAgent keeps the latest list with the engine's id and name under `cli-commands` (`saveCliCommands`, unchanged lists write nothing) and broadcasts a `commands` message; `cliCommands()` reads it. The desktop (`useCliCommands`, a live snapshot like the chat list; ignored once the bot's engine changed) adds them to `/` under "Claude Code commands" with their descriptions, leaving out any that is one of the bot's skills (the CLI lists the skills Kriyabot writes for it). Picking one inserts plain `/name ` text, not a pill, so the CLI runs it; it works when the message starts with the command (a clock line and tag hints follow it).
 
 ### Connect an MCP server
 
@@ -474,6 +477,8 @@ Every bot has browser tools (`@kriyabot/browser`), built-ins that run in the Bot
 ### Tool activity
 
 Tool calls show as quiet rows between messages (`ToolChip`, `ToolRun` in `entities/timeline`): a glyph for the kind of work and what was done. A CLI's calls carry ACP's `kind` and the `diffs` they make (`tool_start` / `tool_end`, `diffsOf` in `@kriyabot/engines/acp-events`: at most 8 files, each side capped at `MAX_DIFF_TEXT`); a row's label is the CLI's own title, a built-in's "Used <tool>". Two or more finished calls in a row fold into one line of what was done, in order (`summarizeActivity`: "Read 2 files, ran 3 commands · 1 failed"). An edit row reads "Created notes.md" / "Edited a.ts" from its diffs (`editLabel`); Codex's own review steps ("Guardian Review") get no row. Opening a row shows the snippet the CLI reported (a CLI may send only the changed lines), a command with its output, or the input and result. The real, final changes come from checkpoints (below).
+
+**CLI subagents.** Claude Code's ACP adapter stamps every report of a subagent (started by its Agent or Task tool) with `_meta.claudeCode.parentToolUseId`, the starting call's id; `eventsFromUpdate` puts it on the step's `tool_start` as `parentCallId` and drops the subagent's own text and thinking (its report arrives as the starting call's result). The starting call (Claude Code's `_meta.claudeCode.toolName` Agent or Task; Codex's `spawnAgent`) gets a `subagent` event with its task (the description, or the prompt's first line), sent again once the CLI has streamed the input that names it. The chat folds steps under their subagent (`nestSubagentSteps`): one row (`SubagentRun`) with the task and a live status ("Running · 4 steps", "Done in 1m 12s · 4 steps", `subagentStatus` from the call's start and end), opening to its steps and its report; it never folds into a run. Codex names no parent unless the client takes native subagent sessions (ACP `subagents` capability), which we don't, so a Codex subagent is one row with its task and no steps. A step whose subagent is on an older page stays a plain row.
 
 ### Checkpoints and changes
 

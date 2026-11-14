@@ -10,6 +10,8 @@ export const botLiveKeys = {
     [...botLiveKeys.all(userId, botId), "threads"] as const,
   screen: (userId: string, botId: number, threadId: number) =>
     [...botLiveKeys.all(userId, botId), "screen", threadId] as const,
+  commands: (userId: string, botId: number) =>
+    [...botLiveKeys.all(userId, botId), "commands"] as const,
 }
 
 /** Broadcasts replace shared snapshots and cancel reads that could roll them back. */
@@ -24,6 +26,14 @@ export function reconcileBotMessage(
 
     void client.cancelQueries({ queryKey, exact: true })
     client.setQueryData(queryKey, message.threads)
+  }
+
+  if (message.type === "commands") {
+    const queryKey = botLiveKeys.commands(userId, botId)
+    const { type: _type, ...commands } = message
+
+    void client.cancelQueries({ queryKey, exact: true })
+    client.setQueryData(queryKey, commands)
   }
 
   if (message.type === "screen") {

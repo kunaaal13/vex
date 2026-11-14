@@ -36,6 +36,10 @@ const call = (turnId: number, status: ToolCallView["status"] = "ok"): ToolCallVi
   clipped: false,
   kind: null,
   diffs: [],
+  startedAt: 0,
+  endedAt: null,
+  parentCallId: null,
+  subagent: null,
 })
 
 const failure = "Could not reach Claude. Try again in a moment.\n\nReference: network/http-503"

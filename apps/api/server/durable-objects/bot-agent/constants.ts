@@ -8,6 +8,9 @@ export const INBOX_EVENTS = new Set(["user_msg", "approval", "answer", "done", "
 /** Where the user's browser timezone is kept (sent with each message), for routines Karta adds. */
 export const TIMEZONE_KEY = "user-timezone"
 
+/** Where the slash commands the bot's CLI last offered are kept (`CliCommands`). */
+export const CLI_COMMANDS_KEY = "cli-commands"
+
 /** How many of a thread's newest files a sandbox turn makes sure are in the bot's folder. */
 export const SANDBOX_FILES_KEPT = 10
 

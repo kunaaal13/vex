@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import { AttachmentRefs } from "./attachments"
-import { EngineEvent } from "./engine-event"
+import { LoggedEngineEvent } from "./engine-event"
 import { ClientId, Seq, ThreadId, TurnId } from "./ids"
 
 export const MAX_MESSAGE_LENGTH = 32_000
@@ -52,7 +52,7 @@ export const AnswerEvent = z.object({
 export const LogEvent = z.discriminatedUnion("type", [
   UserMessageEvent,
   AnswerEvent,
-  ...EngineEvent.options,
+  ...LoggedEngineEvent.options,
 ])
 
 export type LogEvent = z.infer<typeof LogEvent>

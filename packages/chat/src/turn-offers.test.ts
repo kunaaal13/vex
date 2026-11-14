@@ -30,6 +30,10 @@ const call = (turnId: number, name: string, extra: Partial<ToolCallView> = {}): 
   clipped: false,
   kind: null,
   diffs: [],
+  startedAt: 0,
+  endedAt: null,
+  parentCallId: null,
+  subagent: null,
   ...extra,
 })
 

@@ -47,6 +47,22 @@ export const ToolStartEvent = z.object({
   kind: ToolKind.optional(),
   /** Files the call will change, when the CLI says so up front. */
   diffs: z.array(FileDiff).optional(),
+  /**
+   * Set when a CLI subagent made this call: the `callId` of the call that started the subagent
+   * (Claude Code's Agent or Task tool), so the chat shows it as one of that subagent's steps.
+   */
+  parentCallId: z.string().optional(),
+})
+
+/**
+ * The call `callId` started a CLI subagent working on `task` (Claude Code's Agent or Task tool,
+ * Codex's `spawnAgent`). It follows the call's `tool_start`; a later one for the same call names
+ * the task better once the CLI has streamed the call's input.
+ */
+export const SubagentEvent = z.object({
+  type: z.literal("subagent"),
+  callId: z.string(),
+  task: z.string(),
 })
 
 export const ToolEndEvent = z.object({
@@ -186,6 +202,24 @@ export const RestoreResult = z.object({
 })
 
 export type RestoreResult = z.infer<typeof RestoreResult>
+/** One of the CLI's own slash commands, from ACP `available_commands_update`. */
+export const CliCommand = z.object({
+  name: z.string(),
+  description: z.string(),
+  /** What to type after the command, when it takes input. */
+  hint: z.string().optional(),
+})
+
+export type CliCommand = z.infer<typeof CliCommand>
+
+/**
+ * The CLI's slash commands now (each replaces the last). Not logged: the BotAgent keeps the
+ * latest list for the composer's `/` menu.
+ */
+export const CommandsEvent = z.object({
+  type: z.literal("commands"),
+  commands: z.array(CliCommand),
+})
 
 /** Turn finished. `resumeCursor` is the CLI's own session id, when the engine has one. */
 export const TurnDoneEvent = z.object({
@@ -196,10 +230,12 @@ export const TurnDoneEvent = z.object({
 /** Turn failed; the turn ends after this event. */
 export const TurnErrorEvent = z.object({ type: z.literal("error"), message: z.string() })
 
-export const EngineEvent = z.discriminatedUnion("type", [
+/** The engine events the bot's log keeps: all but `commands`. */
+export const LoggedEngineEvent = z.discriminatedUnion("type", [
   TextEvent,
   ReasoningEvent,
   ToolStartEvent,
+  SubagentEvent,
   ToolEndEvent,
   ApprovalEvent,
   QuestionEvent,
@@ -209,6 +245,13 @@ export const EngineEvent = z.discriminatedUnion("type", [
   ChangesEvent,
   TurnDoneEvent,
   TurnErrorEvent,
+])
+
+export type LoggedEngineEvent = z.infer<typeof LoggedEngineEvent>
+
+export const EngineEvent = z.discriminatedUnion("type", [
+  ...LoggedEngineEvent.options,
+  CommandsEvent,
 ])
 
 export type EngineEvent = z.infer<typeof EngineEvent>
