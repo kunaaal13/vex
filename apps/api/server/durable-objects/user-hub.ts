@@ -602,6 +602,11 @@ export class UserHub extends Agent<Env> {
     const { runnerId, path, name } = CreateProjectInput.parse(input)
     const listing = await this.env.RUNNER_HUB.getByName(this.name).listDirs({ runnerId, path })
 
+    // The listing of the home folder itself has no parent; a project is always inside it.
+    if (listing.parent === null) {
+      throw new Error("Pick a folder inside your home folder, not the home folder itself.")
+    }
+
     return insertProject(this.ctx.storage, {
       name: name ?? folderName(listing.path),
       runnerId,

@@ -1,9 +1,12 @@
-import type { GitAction, GitResult, GitStatus } from "@kriyabot/protocol/projects"
+import type { ChatProject, GitAction, GitResult, GitStatus } from "@kriyabot/protocol/projects"
 import { errorMessage } from "@kriyabot/shared/errors"
+import { useQuery } from "@tanstack/react-query"
 import { type FormEvent, useState } from "react"
 
 import { BranchChip } from "@/entities/project"
+import { useBotAccount } from "@/shared/api/bot-connection"
 import { useChatGit } from "@/shared/api/bot-git"
+import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Button } from "@/shared/ui/button"
 import {
@@ -42,9 +45,29 @@ function standing(status: GitStatus): string {
 /**
  * The Changes drawer's git bar for a project chat: its branch and state, Commit (with a message
  * the bot drafts and the user edits), Push, and Open PR when the runner has the GitHub CLI. Each
- * runs on the bot's runner in this chat's folder only.
+ * runs on the bot's runner in this chat's folder only. A project that is no git repository gets
+ * none.
  */
-export function GitActions({ botId, threadId }: { botId: number; threadId: number }) {
+export function GitActions({
+  botId,
+  threadId,
+  chat,
+}: {
+  botId: number
+  threadId: number
+  chat: ChatProject
+}) {
+  const { userId } = useBotAccount()
+  const projects = useQuery(hubQueries.projects(userId))
+
+  const project = projects.data?.find((item) => item.id === chat.projectId)
+  const git = chat.environment === "worktree" || Boolean(project?.defaultBranch)
+
+  return git ? <GitBar botId={botId} threadId={threadId} /> : null
+}
+
+/** The bar itself, for a chat whose folder is a git repository. */
+function GitBar({ botId, threadId }: { botId: number; threadId: number }) {
   const git = useChatGit(botId, threadId, true)
 
   const [message, setMessage] = useState<string | null>(null)

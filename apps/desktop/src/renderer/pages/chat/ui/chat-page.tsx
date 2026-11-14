@@ -1787,7 +1787,11 @@ function Conversation({
             onTarget={setChangesTarget}
             onClose={() => setChangesTarget(null)}
             load={changesPatch}
-            footer={thread.project ? <GitActions botId={botId} threadId={thread.id} /> : null}
+            footer={
+              thread.project ? (
+                <GitActions botId={botId} threadId={thread.id} chat={thread.project} />
+              ) : null
+            }
           />
         ) : null}
       </div>
