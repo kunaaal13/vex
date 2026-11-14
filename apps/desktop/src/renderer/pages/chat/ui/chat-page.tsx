@@ -84,6 +84,7 @@ import { Markdown } from "@/shared/ui/markdown"
 import { SidebarTrigger } from "@/shared/ui/sidebar"
 import { StashChip } from "@/shared/ui/stash-chip"
 import { TagsContext, tagMap } from "@/shared/ui/tag"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ContextRing } from "./context-ring"
@@ -210,16 +211,17 @@ const UserMessage = memo(function UserMessage({
         ) : null}
       </div>
       {onEdit ? (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="self-end text-muted-foreground opacity-0 group-hover/user:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-          aria-label="Edit and resend in a new branch"
-          title="Edit and resend in a new branch"
-          onClick={() => onEdit(message)}
-        >
-          <Pencil aria-hidden="true" />
-        </Button>
+        <IconTooltip label="Edit and resend in a new branch">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="self-end text-muted-foreground opacity-0 group-hover/user:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+            aria-label="Edit and resend in a new branch"
+            onClick={() => onEdit(message)}
+          >
+            <Pencil aria-hidden="true" />
+          </Button>
+        </IconTooltip>
       ) : null}
     </div>
   )

@@ -8,6 +8,7 @@ import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { RefreshCw } from "@/shared/ui/icons"
 import { SettingsCard, SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 /** What happened to a notification, in words, from its enqueue decision and delivery outcomes. */
 function outcome(record: NotificationRecord): string {
@@ -37,15 +38,17 @@ export function NotificationHistoryCard() {
     <SettingsSection
       title="Recent"
       action={
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Refresh recent notifications"
-          disabled={history.isFetching}
-          onClick={() => void history.refetch()}
-        >
-          <RefreshCw aria-hidden="true" />
-        </Button>
+        <IconTooltip label="Refresh">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Refresh recent notifications"
+            disabled={history.isFetching}
+            onClick={() => void history.refetch()}
+          >
+            <RefreshCw aria-hidden="true" />
+          </Button>
+        </IconTooltip>
       }
     >
       {history.error ? (

@@ -14,6 +14,7 @@ import {
   RotateCw,
   X,
 } from "@/shared/ui/icons"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 import type { AttachmentStatus } from "../model/use-attachments"
 
@@ -143,26 +144,23 @@ export function AttachmentChip({
         <span className="flex min-w-0 flex-1 items-center gap-2">{body}</span>
       )}
       {status === "failed" && onRetry ? (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          onClick={onRetry}
-          aria-label={`Retry uploading ${name}`}
-          title="Retry"
-        >
-          <RotateCw aria-hidden="true" className="size-3.5" />
-        </Button>
+        <IconTooltip label="Retry">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            onClick={onRetry}
+            aria-label={`Retry uploading ${name}`}
+          >
+            <RotateCw aria-hidden="true" className="size-3.5" />
+          </Button>
+        </IconTooltip>
       ) : null}
       {onRemove ? (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          onClick={onRemove}
-          aria-label={`Remove ${name}`}
-          title="Remove"
-        >
-          <X aria-hidden="true" className="size-3.5" />
-        </Button>
+        <IconTooltip label="Remove">
+          <Button variant="ghost" size="icon-xs" onClick={onRemove} aria-label={`Remove ${name}`}>
+            <X aria-hidden="true" className="size-3.5" />
+          </Button>
+        </IconTooltip>
       ) : null}
       {status === "uploading" ? (
         <progress

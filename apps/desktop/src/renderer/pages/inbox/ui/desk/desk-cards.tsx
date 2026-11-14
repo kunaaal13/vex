@@ -21,6 +21,7 @@ import { AlarmClock, ChevronDown, CornerDownRight, MessageSquareText, X } from "
 import { Kbd } from "@/shared/ui/kbd"
 import { SiteFavicon } from "@/shared/ui/link-chip"
 import { Markdown } from "@/shared/ui/markdown"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { ago } from "../../model/ago"
 import { wakeTime } from "../../model/inbox-actions"
@@ -356,21 +357,22 @@ function CardTools({
 }) {
   return (
     <>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Open chat"
-        title="Open chat (O)"
-        render={
-          <Link
-            to="/bots/$botId"
-            params={{ botId: card.botId }}
-            search={{ thread: card.threadId }}
-          />
-        }
-      >
-        <MessageSquareText aria-hidden="true" />
-      </Button>
+      <IconTooltip label="Open chat (O)">
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Open chat"
+          render={
+            <Link
+              to="/bots/$botId"
+              params={{ botId: card.botId }}
+              search={{ thread: card.threadId }}
+            />
+          }
+        >
+          <MessageSquareText aria-hidden="true" />
+        </Button>
+      </IconTooltip>
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
@@ -396,16 +398,17 @@ function CardTools({
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Dismiss"
-        title="Dismiss (X)"
-        disabled={busy}
-        onClick={onDismiss}
-      >
-        <X aria-hidden="true" />
-      </Button>
+      <IconTooltip label="Dismiss (X)">
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Dismiss"
+          disabled={busy}
+          onClick={onDismiss}
+        >
+          <X aria-hidden="true" />
+        </Button>
+      </IconTooltip>
     </>
   )
 }

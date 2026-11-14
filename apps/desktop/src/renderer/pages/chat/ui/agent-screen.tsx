@@ -6,6 +6,7 @@ import { Button } from "@/shared/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/shared/ui/dialog"
 import { ExternalLink, Maximize2, X } from "@/shared/ui/icons"
 import { SiteFavicon } from "@/shared/ui/link-chip"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 /** Whether a tool call is one of the browser tools (also under a CLI's `server__tool` names). */
 export const isBrowserCall = (name: string) => /(^|__)browser_/.test(name)
@@ -84,25 +85,27 @@ export function AgentScreen({
           ) : null}
         </button>
         <div className="absolute top-8 right-2 flex gap-1 opacity-0 transition-opacity group-focus-within/screen:opacity-100 group-hover/screen:opacity-100">
-          <a
-            href={screen.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={OVERLAY_BUTTON}
-            aria-label={`Open ${host} in a new tab`}
-            title="Open the page"
-          >
-            <ExternalLink className="size-3.5" aria-hidden="true" />
-          </a>
-          <button
-            type="button"
-            className={OVERLAY_BUTTON}
-            aria-label="Watch larger"
-            title="Watch larger"
-            onClick={() => setViewing(true)}
-          >
-            <Maximize2 className="size-3.5" aria-hidden="true" />
-          </button>
+          <IconTooltip label="Open the page">
+            <a
+              href={screen.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={OVERLAY_BUTTON}
+              aria-label={`Open ${host} in a new tab`}
+            >
+              <ExternalLink className="size-3.5" aria-hidden="true" />
+            </a>
+          </IconTooltip>
+          <IconTooltip label="Watch larger">
+            <button
+              type="button"
+              className={OVERLAY_BUTTON}
+              aria-label="Watch larger"
+              onClick={() => setViewing(true)}
+            >
+              <Maximize2 className="size-3.5" aria-hidden="true" />
+            </button>
+          </IconTooltip>
         </div>
       </div>
       <ScreenWindow
@@ -159,25 +162,27 @@ function ScreenWindow({
             <SiteFavicon url={url} className="size-3.5 shrink-0" />
             <span className="truncate">{url}</span>
           </span>
-          <a
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`Open ${host} in a new tab`}
-            title="Open the page"
-            className="grid size-8 place-items-center rounded-lg text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-          >
-            <ExternalLink className="size-4" aria-hidden="true" />
-          </a>
-          <button
-            type="button"
-            onClick={() => onOpenChange(false)}
-            aria-label="Close"
-            title="Close (Esc)"
-            className="grid size-8 cursor-pointer place-items-center rounded-lg text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-          >
-            <X className="size-4" aria-hidden="true" />
-          </button>
+          <IconTooltip label="Open the page" side="bottom">
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Open ${host} in a new tab`}
+              className="grid size-8 place-items-center rounded-lg text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <ExternalLink className="size-4" aria-hidden="true" />
+            </a>
+          </IconTooltip>
+          <IconTooltip label="Close (Esc)" side="bottom">
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              aria-label="Close"
+              className="grid size-8 cursor-pointer place-items-center rounded-lg text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+          </IconTooltip>
         </div>
         <div className="relative bg-[#0d0d0d]">
           <img

@@ -6,6 +6,7 @@ import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { desktopBridge } from "@/shared/lib/desktop"
 import { Button } from "@/shared/ui/button"
 import { ChevronDown, ChevronUp, X } from "@/shared/ui/icons"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { findCountLabel } from "../model/find-count"
 
@@ -125,35 +126,33 @@ export function FindInChat({ className }: { className?: string }) {
       >
         {count}
       </output>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Previous match"
-        title="Previous match (Shift+Enter)"
-        disabled={!result?.matches}
-        onClick={() => step(false)}
-      >
-        <ChevronUp aria-hidden="true" />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Next match"
-        title="Next match (Enter)"
-        disabled={!result?.matches}
-        onClick={() => step(true)}
-      >
-        <ChevronDown aria-hidden="true" />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Close find"
-        title="Close (Esc)"
-        onClick={close}
-      >
-        <X aria-hidden="true" />
-      </Button>
+      <IconTooltip label="Previous match (Shift+Enter)">
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Previous match"
+          disabled={!result?.matches}
+          onClick={() => step(false)}
+        >
+          <ChevronUp aria-hidden="true" />
+        </Button>
+      </IconTooltip>
+      <IconTooltip label="Next match (Enter)">
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Next match"
+          disabled={!result?.matches}
+          onClick={() => step(true)}
+        >
+          <ChevronDown aria-hidden="true" />
+        </Button>
+      </IconTooltip>
+      <IconTooltip label="Close (Esc)">
+        <Button variant="ghost" size="icon-xs" aria-label="Close find" onClick={close}>
+          <X aria-hidden="true" />
+        </Button>
+      </IconTooltip>
     </search>
   )
 }

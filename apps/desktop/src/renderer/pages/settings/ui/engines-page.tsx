@@ -15,6 +15,7 @@ import { Button } from "@/shared/ui/button"
 import { Box, Check, Copy, ExternalLink, Loader2 } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { SettingsCard, SettingsRow } from "@/shared/ui/settings-panel"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { SettingsHeader } from "./settings-layout"
 
@@ -267,9 +268,16 @@ function DeviceCodeSteps({ prompt }: { prompt: LoginPrompt }) {
           <code className="rounded-md border bg-background px-3 py-1.5 font-mono text-lg tracking-[0.3em]">
             {prompt.code}
           </code>
-          <Button variant="ghost" size="icon" aria-label="Copy code" onClick={() => void onCopy()}>
-            {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          </Button>
+          <IconTooltip label="Copy code">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Copy code"
+              onClick={() => void onCopy()}
+            >
+              {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+            </Button>
+          </IconTooltip>
         </span>
       </li>
       <li className="flex items-center gap-2 text-muted-foreground">

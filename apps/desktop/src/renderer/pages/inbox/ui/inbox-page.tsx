@@ -43,6 +43,7 @@ import {
 import { Kbd } from "@/shared/ui/kbd"
 import { PageHeader } from "@/shared/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { ago } from "../model/ago"
 import { wakeTime } from "../model/inbox-actions"
@@ -457,16 +458,17 @@ function RowActions({
 }) {
   return (
     <div className="absolute inset-y-0 right-2 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100">
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        aria-label={item.pinned ? "Unpin" : "Pin to top"}
-        title={item.pinned ? "Unpin" : "Pin to top"}
-        disabled={busy}
-        onClick={() => onAction({ type: item.pinned ? "unpin" : "pin" })}
-      >
-        {item.pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
-      </Button>
+      <IconTooltip label={item.pinned ? "Unpin" : "Pin to top"}>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={item.pinned ? "Unpin" : "Pin to top"}
+          disabled={busy}
+          onClick={() => onAction({ type: item.pinned ? "unpin" : "pin" })}
+        >
+          {item.pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
+        </Button>
+      </IconTooltip>
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
@@ -495,16 +497,17 @@ function RowActions({
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Done"
-        title="Done: hide until something new happens"
-        disabled={busy}
-        onClick={() => onAction({ type: "done" })}
-      >
-        <Check aria-hidden="true" />
-      </Button>
+      <IconTooltip label="Done: hide until something new happens">
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Done"
+          disabled={busy}
+          onClick={() => onAction({ type: "done" })}
+        >
+          <Check aria-hidden="true" />
+        </Button>
+      </IconTooltip>
     </div>
   )
 }

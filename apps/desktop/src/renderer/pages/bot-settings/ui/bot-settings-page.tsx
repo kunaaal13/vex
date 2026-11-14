@@ -37,6 +37,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "@/shared/ui/settings-panel"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 import type { Editing } from "../model/routine-draft"
 import { BotSkills } from "./bot-skills"
@@ -127,14 +128,16 @@ export function BotSettingsLayout({ botId }: { botId: number }) {
       <div className="mx-auto w-full max-w-3xl px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
         <nav aria-label={`${bot.name} settings`} className="mb-6 md:hidden">
           <div className="mb-3 flex items-center gap-3">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Back to ${bot.name}`}
-              render={<Link to="/bots/$botId" params={{ botId }} />}
-            >
-              <ArrowLeft aria-hidden="true" />
-            </Button>
+            <IconTooltip label={`Back to ${bot.name}`}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Back to ${bot.name}`}
+                render={<Link to="/bots/$botId" params={{ botId }} />}
+              >
+                <ArrowLeft aria-hidden="true" />
+              </Button>
+            </IconTooltip>
             <BotAvatar avatar={bot.avatar} size={28} />
             <p className="truncate text-md font-semibold">{bot.name}</p>
           </div>

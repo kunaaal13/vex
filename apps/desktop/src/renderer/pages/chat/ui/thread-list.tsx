@@ -29,6 +29,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
 import { ChevronsUpDown, MoreHorizontal, Pencil, Plus, SquarePen, Trash2 } from "@/shared/ui/icons"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 /** "3m", "2h", "Tue", "12 Oct": short enough for a list row. */
 function ago(at: number, now: number): string {
@@ -152,21 +153,22 @@ export function ChatSwitcher({
 
   return (
     <>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="max-w-[min(28rem,50vw)] min-w-0 justify-start gap-1 px-1.5 font-normal text-muted-foreground hover:text-foreground"
-        title="Switch chat (⌘J)"
-        onClick={() => setOpen(true)}
-      >
-        <span className="truncate">{currentTitle.title}</span>
-        {currentTitle.kind ? (
-          <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-3xs">
-            {currentTitle.kind}
-          </span>
-        ) : null}
-        <ChevronsUpDown className="size-3 shrink-0 opacity-60" aria-hidden="true" />
-      </Button>
+      <IconTooltip label="Switch chat (⌘J)" side="bottom">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="max-w-[min(28rem,50vw)] min-w-0 justify-start gap-1 px-1.5 font-normal text-muted-foreground hover:text-foreground"
+          onClick={() => setOpen(true)}
+        >
+          <span className="truncate">{currentTitle.title}</span>
+          {currentTitle.kind ? (
+            <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-3xs">
+              {currentTitle.kind}
+            </span>
+          ) : null}
+          <ChevronsUpDown className="size-3 shrink-0 opacity-60" aria-hidden="true" />
+        </Button>
+      </IconTooltip>
       <CommandDialog
         className="max-h-[min(34rem,72svh)]"
         open={open}

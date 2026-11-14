@@ -26,6 +26,7 @@ import { Check, Copy, Loader2, Plus, ShieldCheck, Webhook as WebhookIcon } from 
 import { Label } from "@/shared/ui/label"
 import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 /** A webhook's full URL, from the path the bot returns once. */
 const fullUrl = (path: string) => `${window.location.origin}${path}`
@@ -370,14 +371,16 @@ function CopyField({ label, value }: { label: string; value: string }) {
         <code className="min-w-0 flex-1 rounded-md border bg-chat-code-surface px-3 py-2 text-xs break-all">
           {value}
         </code>
-        <Button
-          variant="outline"
-          size="icon"
-          aria-label={`Copy ${label.toLowerCase()}`}
-          onClick={() => void onCopy()}
-        >
-          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-        </Button>
+        <IconTooltip label={`Copy ${label.toLowerCase()}`}>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label={`Copy ${label.toLowerCase()}`}
+            onClick={() => void onCopy()}
+          >
+            {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          </Button>
+        </IconTooltip>
       </div>
     </div>
   )

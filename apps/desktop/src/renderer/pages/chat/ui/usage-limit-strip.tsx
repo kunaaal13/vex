@@ -5,6 +5,7 @@ import { useNow } from "@/shared/hooks/use-now"
 import { Button } from "@/shared/ui/button"
 import { TriangleAlert, X } from "@/shared/ui/icons"
 import { Switch } from "@/shared/ui/switch"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { ComposerTray } from "./composer-tray"
 
@@ -66,16 +67,17 @@ export function UsageLimitStrip({
             Carry on at reset
           </label>
         </span>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="text-muted-foreground hover:text-foreground"
-          aria-label="Dismiss"
-          title="Dismiss"
-          onClick={onDismiss}
-        >
-          <X aria-hidden="true" />
-        </Button>
+        <IconTooltip label="Dismiss">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="text-muted-foreground hover:text-foreground"
+            aria-label="Dismiss"
+            onClick={onDismiss}
+          >
+            <X aria-hidden="true" />
+          </Button>
+        </IconTooltip>
       </div>
     </ComposerTray>
   )

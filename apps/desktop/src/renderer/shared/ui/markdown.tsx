@@ -54,6 +54,7 @@ import {
   TriangleAlertIcon,
   WrapTextIcon,
 } from "@/shared/ui/icons"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { CopyButton } from "./copy-button"
 import { ZoomableImage } from "./image-viewer"
@@ -167,16 +168,17 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
       <div className="chat-markdown-codeblock__header">
         <span className="chat-markdown-codeblock__lang">{language}</span>
         <div className="chat-markdown-codeblock__actions">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={() => setWrap((value) => !value)}
-            aria-pressed={wrap}
-            aria-label={label}
-            title={label}
-          >
-            <WrapTextIcon aria-hidden="true" className="size-3" />
-          </Button>
+          <IconTooltip label={label}>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => setWrap((value) => !value)}
+              aria-pressed={wrap}
+              aria-label={label}
+            >
+              <WrapTextIcon aria-hidden="true" className="size-3" />
+            </Button>
+          </IconTooltip>
           <CopyButton text={code} label="Copy code" />
         </div>
       </div>

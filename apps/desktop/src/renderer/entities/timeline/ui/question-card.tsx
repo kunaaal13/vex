@@ -11,6 +11,7 @@ import { Button } from "@/shared/ui/button"
 import { ArrowUp, MessageCircleQuestion } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Kbd } from "@/shared/ui/kbd"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { keysReachCard } from "./card-keys"
 
@@ -123,15 +124,17 @@ export function QuestionCardView({
               maxLength={MAX_REPLY_LENGTH}
               className="h-8"
             />
-            <Button
-              type="submit"
-              size="icon-sm"
-              aria-label="Send answer"
-              disabled={!other.trim()}
-              className="shrink-0 rounded-full"
-            >
-              <ArrowUp aria-hidden="true" />
-            </Button>
+            <IconTooltip label="Send answer">
+              <Button
+                type="submit"
+                size="icon-sm"
+                aria-label="Send answer"
+                disabled={!other.trim()}
+                className="shrink-0 rounded-full"
+              >
+                <ArrowUp aria-hidden="true" />
+              </Button>
+            </IconTooltip>
           </form>
         ) : null}
         {open ? (

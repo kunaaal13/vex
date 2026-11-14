@@ -57,7 +57,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/shared/ui/sidebar"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
+import { IconTooltip, Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
 import { BotRoster } from "./bot-roster"
 import { BotSettingsNav } from "./bot-settings-nav"
@@ -344,12 +344,11 @@ export function AppShell({ user }: { user: SessionUser }) {
       <SidebarGroup>
         <SidebarGroupLabel>Rooms</SidebarGroupLabel>
         {state.rooms?.length ? (
-          <SidebarGroupAction
-            title="New room"
-            render={<Link to="/rooms/new" aria-label="New room" />}
-          >
-            <Plus aria-hidden="true" />
-          </SidebarGroupAction>
+          <IconTooltip label="New room">
+            <SidebarGroupAction render={<Link to="/rooms/new" aria-label="New room" />}>
+              <Plus aria-hidden="true" />
+            </SidebarGroupAction>
+          </IconTooltip>
         ) : null}
         <SidebarMenu>
           {state.rooms?.length === 0 ? <NewRow to="/rooms/new" label="New room" /> : null}

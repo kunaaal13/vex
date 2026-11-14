@@ -12,6 +12,7 @@ import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { Download, RotateCw, X, ZoomIn, ZoomOut } from "@/shared/ui/icons"
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./dialog"
+import { IconTooltip } from "./tooltip"
 
 const MIN_SCALE = 0.05
 const MAX_SCALE = 8
@@ -250,29 +251,31 @@ function Stage({ src, alt, onClose }: { src: string; alt: string; onClose: () =>
             setView({ scale, x: 0, y: 0, rotation: 0, fit: true })
           }}
         />
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close (Esc)"
-          title="Close (Esc)"
-          className="absolute top-4 right-4 grid size-9 cursor-pointer place-items-center rounded-full bg-white/10 text-white/80 backdrop-blur-md transition-colors hover:bg-white/20 hover:text-white"
-        >
-          <X className="size-4" aria-hidden="true" />
-        </button>
+        <IconTooltip label="Close (Esc)" side="bottom">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close (Esc)"
+            className="absolute top-4 right-4 grid size-9 cursor-pointer place-items-center rounded-full bg-white/10 text-white/80 backdrop-blur-md transition-colors hover:bg-white/20 hover:text-white"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </IconTooltip>
         <div className="pointer-events-none absolute inset-x-0 bottom-5 grid justify-items-center gap-2">
           <p className="max-w-[80vw] truncate text-xs text-white/60">{alt || name}</p>
           <div className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-white/10 bg-black/55 p-1 text-white/80 backdrop-blur-md">
             <BarButton label="Zoom out (−)" onClick={() => zoomBy(1 / STEP)}>
               <ZoomOut aria-hidden="true" />
             </BarButton>
-            <button
-              type="button"
-              onClick={fit}
-              title="Fit to screen (0)"
-              className="h-7 min-w-14 cursor-pointer rounded-full px-2 text-xs tabular-nums hover:bg-white/10"
-            >
-              {Math.round(view.scale * 100)}%
-            </button>
+            <IconTooltip label="Fit to screen (0)">
+              <button
+                type="button"
+                onClick={fit}
+                className="h-7 min-w-14 cursor-pointer rounded-full px-2 text-xs tabular-nums hover:bg-white/10"
+              >
+                {Math.round(view.scale * 100)}%
+              </button>
+            </IconTooltip>
             <BarButton label="Zoom in (+)" onClick={() => zoomBy(STEP)}>
               <ZoomIn aria-hidden="true" />
             </BarButton>
@@ -280,15 +283,16 @@ function Stage({ src, alt, onClose }: { src: string; alt: string; onClose: () =>
             <BarButton label="Rotate (R)" onClick={rotate}>
               <RotateCw aria-hidden="true" />
             </BarButton>
-            <a
-              href={src}
-              download={name}
-              aria-label="Download"
-              title="Download"
-              className="grid size-7 place-items-center rounded-full hover:bg-white/10 [&_svg]:size-3.5"
-            >
-              <Download aria-hidden="true" />
-            </a>
+            <IconTooltip label="Download">
+              <a
+                href={src}
+                download={name}
+                aria-label="Download"
+                className="grid size-7 place-items-center rounded-full hover:bg-white/10 [&_svg]:size-3.5"
+              >
+                <Download aria-hidden="true" />
+              </a>
+            </IconTooltip>
           </div>
         </div>
       </div>
@@ -307,14 +311,15 @@ function BarButton({
   children: ReactNode
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      title={label}
-      className="grid size-7 cursor-pointer place-items-center rounded-full hover:bg-white/10 [&_svg]:size-3.5"
-    >
-      {children}
-    </button>
+    <IconTooltip label={label}>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={label}
+        className="grid size-7 cursor-pointer place-items-center rounded-full hover:bg-white/10 [&_svg]:size-3.5"
+      >
+        {children}
+      </button>
+    </IconTooltip>
   )
 }

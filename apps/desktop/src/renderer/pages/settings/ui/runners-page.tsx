@@ -21,6 +21,7 @@ import {
 } from "@/shared/ui/dialog"
 import { Check, Copy, Laptop, Loader2, Plus } from "@/shared/ui/icons"
 import { SettingsEmptyState } from "@/shared/ui/settings-panel"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { SettingsHeader } from "./settings-layout"
 import { ThisComputerCard } from "./this-computer-card"
@@ -236,14 +237,20 @@ function PairDialog({
                 <code className="min-w-0 flex-1 rounded-md border bg-chat-code-surface px-3 py-2 text-xs break-all">
                   {command}
                 </code>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  aria-label="Copy command"
-                  onClick={() => void onCopy(command)}
-                >
-                  {copied === command ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-                </Button>
+                <IconTooltip label="Copy command">
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    aria-label="Copy command"
+                    onClick={() => void onCopy(command)}
+                  >
+                    {copied === command ? (
+                      <Check aria-hidden="true" />
+                    ) : (
+                      <Copy aria-hidden="true" />
+                    )}
+                  </Button>
+                </IconTooltip>
               </div>
             </li>
           ))}

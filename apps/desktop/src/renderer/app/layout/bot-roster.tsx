@@ -63,6 +63,7 @@ import {
   SidebarMenuItem,
 } from "@/shared/ui/sidebar"
 import { toast } from "@/shared/ui/toast"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { ACTIVE_ROW, RAIL, RailFace } from "./sidebar-rows"
 
@@ -190,9 +191,11 @@ export function BotRoster({
         <JumpHotkey key={digit} digit={digit} onJump={jump} />
       ))}
       <SidebarGroupLabel>Bots</SidebarGroupLabel>
-      <SidebarGroupAction title="New bot" render={<Link to="/bots/new" aria-label="New bot" />}>
-        <Plus aria-hidden="true" />
-      </SidebarGroupAction>
+      <IconTooltip label="New bot">
+        <SidebarGroupAction render={<Link to="/bots/new" aria-label="New bot" />}>
+          <Plus aria-hidden="true" />
+        </SidebarGroupAction>
+      </IconTooltip>
       <SidebarMenu>
         {bots === null ? (
           <Delayed>
