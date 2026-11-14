@@ -1,11 +1,12 @@
 import { botAgentName, parseBotAgentName } from "@kriyabot/auth/access"
-import { transcriptForCli } from "@kriyabot/chat/context"
+import { transcriptForCli, workSteps } from "@kriyabot/chat/context"
 import {
   appendEvent,
   endTurn,
   openTurnOf,
   startTurn,
   threadMessages,
+  threadToolEvents,
   turnOfClientId,
 } from "@kriyabot/chat/event-store"
 import {
@@ -222,10 +223,16 @@ async function callGuest(host: BotHost, row: SecondOpinionRow): Promise<GuestOpi
 
   const transcript =
     row.round === 1
-      ? transcriptForCli(history, [], compactedOf(host, row.thread_id), {
-          assistant: hostName,
-          readMore: false,
-        })
+      ? // The work steps too: without them the guest cannot tell a view was shown or a file changed.
+        transcriptForCli(
+          history,
+          workSteps(threadToolEvents(host.storage, row.thread_id)),
+          compactedOf(host, row.thread_id),
+          {
+            assistant: hostName,
+            readMore: false,
+          },
+        )
       : ""
 
   const input: GuestOpinionInput = {

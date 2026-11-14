@@ -14,6 +14,7 @@ import {
 } from "@/shared/ui/dialog"
 import { Label } from "@/shared/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
+import { Textarea } from "@/shared/ui/textarea"
 
 import type { SecondOpinionRequest } from "../model/second-opinion"
 
@@ -57,13 +58,16 @@ export function SecondOpinionDialog({
   // Null: the guest's own engine and model.
   const [choice, setChoice] = useState<ModelChoice | null>(null)
   const modelId = useId()
+  const questionId = useId()
+  // The composer's text, without the `/…` that opened this dialog; the user can change it here.
+  const [draft, setDraft] = useState(() => question.replace(/^\/\S*\s*/, ""))
 
   const guest = bots.find((bot) => bot.id === guestId) ?? host
   const engineId = choice?.engineId ?? guest.engineId
   const model = choice?.model ?? guest.model
   const own = engineId === guest.engineId && model === guest.model
   const blocked = guest.id === host.id && own
-  const asked = question.trim()
+  const asked = draft.trim()
 
   const options = bots.map((bot) => ({
     value: String(bot.id),
@@ -126,10 +130,15 @@ export function SecondOpinionDialog({
             <p className="text-2xs text-muted-foreground">{modelNote(host, guest, own)}</p>
           </div>
           <div className="grid gap-1.5">
-            <Label>Question</Label>
-            <p className="line-clamp-4 rounded-lg border px-3 py-2 text-sm whitespace-pre-line text-muted-foreground">
-              {asked || REVIEW_LAST_ANSWER}
-            </p>
+            <Label htmlFor={questionId}>Question</Label>
+            <Textarea
+              id={questionId}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder={REVIEW_LAST_ANSWER}
+              maxLength={4000}
+              className="max-h-40 min-h-16 text-sm"
+            />
           </div>
         </div>
         <DialogFooter>
