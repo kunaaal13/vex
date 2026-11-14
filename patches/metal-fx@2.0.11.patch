@@ -1,0 +1,13 @@
+diff --git a/dist/index.es.js b/dist/index.es.js
+index 5602e033a20be070dcae2d9d2c4f3109289fcc2f..5fe8e49812e29647e1cca0095ccfa825b8e4b492 100644
+--- a/dist/index.es.js
++++ b/dist/index.es.js
+@@ -1062,7 +1062,7 @@ function ya(t) {
+     x.rafId = 0;
+     return;
+   }
+-  if (x.rafId = requestAnimationFrame(ya), t - Ro < qa) {
++  if (x.rafId = requestAnimationFrame(ya), t - Ro < (globalThis.vexMetalFrameMs ?? qa)) {
+     if (ie)
+       for (const o of x.glowQueue)
+         o.glowFast && o.visible && !o.paused && (o.glowFast = !!ie(o, t));

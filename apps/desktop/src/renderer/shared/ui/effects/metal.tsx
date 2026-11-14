@@ -44,6 +44,20 @@ const SILVER_FLOOR = "#55565cff"
 /** Slow the flow so the metal drifts rather than churns. */
 const SILVER_SPEED = 0.55
 
+/**
+ * metal-fx paints its shared frame at 15fps to save power, which reads as stutter on a ring that
+ * is meant to look like metal. The patch in `patches/metal-fx@2.0.11.patch` reads this value, so
+ * the app asks for every display frame up to 60.
+ */
+const FRAME_MS = 1000 / 60 - 2
+
+declare global {
+  // eslint-disable-next-line no-var
+  var vexMetalFrameMs: number | undefined
+}
+
+globalThis.vexMetalFrameMs = FRAME_MS
+
 let tunedTheme: "dark" | "light" | null = null
 
 function tuneSilver(theme: "dark" | "light"): void {
