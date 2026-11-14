@@ -176,7 +176,11 @@ function WindowGlassSection() {
   )
 }
 
-const APP_ICON_ITEMS = DesktopAppIcon.options.map((value) => ({ value, ...APP_ICONS[value] }))
+const APP_ICON_ITEMS = DesktopAppIcon.options.map((value) => ({
+  value,
+  name: APP_ICONS[value].name,
+  image: APP_ICONS[value].image,
+}))
 
 /** The Dock icon: the happy bot on one of four tiles, like a Mac app's alternate icons. */
 function AppIconSection() {
@@ -190,7 +194,10 @@ function AppIconSection() {
           const selected = item.value === icon
 
           return (
-            <label key={item.value} className="grid cursor-pointer justify-items-center gap-2">
+            <label
+              key={item.value}
+              className="relative grid cursor-pointer justify-items-center gap-2"
+            >
               <input
                 type="radio"
                 name="app-icon"
@@ -304,7 +311,7 @@ export function AppearancePage() {
             const selected = option === theme
 
             return (
-              <label key={option} className="grid cursor-pointer gap-2">
+              <label key={option} className="relative grid cursor-pointer gap-2">
                 <input
                   type="radio"
                   name="theme"
