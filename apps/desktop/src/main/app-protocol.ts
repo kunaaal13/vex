@@ -8,15 +8,16 @@ import { errorMessage } from "@vex/shared/errors"
 import { net, protocol, type Session, session } from "electron"
 
 import { pageCsp } from "./csp"
+import { ORIGIN_MIGRATION_PATH } from "./origin-storage"
 import type { SessionToken } from "./session-token"
-import { API_PATH, PAGE_HOST, PAGE_ORIGIN, PAGE_SCHEME } from "./urls"
+import { API_PATH, PAGE_HOSTS, PAGE_ORIGIN, PAGE_SCHEME } from "./urls"
 
 /** Request headers the API proxy passes on from the page. */
 const FORWARDED_HEADERS = ["Accept", "Accept-Language", "Content-Type", "If-None-Match", "Range"]
 
 /** What the protocol handler needs from the app around it. */
 export interface PageProtocolOptions {
-  /** Kriya's API origin: `/api/*` is passed through to it. */
+  /** Vex's API origin: `/api/*` is passed through to it. */
   apiOrigin: string
   /** The built page (`dist/renderer`), when packaged or built. */
   pageDir: string
@@ -147,17 +148,28 @@ async function proxyApi(options: PageProtocolOptions, request: Request, url: URL
 }
 
 /**
- * Serves `app://kriyabot`: the page (built files, or the dev server in development) and `/api`,
- * proxied to Kriya. The page and its API calls share one origin, so there is no CORS and images
+ * Serves `app://vex`: the page (built files, or the dev server in development) and `/api`,
+ * proxied to Vex. The page and its API calls share one origin, so there is no CORS and images
  * of attachments load with the session.
+ *
+ * The pre-rename host `app://kriyabot` is served too, and only so a hidden document can be opened
+ * there to carry its localStorage across (see `origin-storage.ts`).
  */
 export function handlePageProtocol(options: PageProtocolOptions): void {
   protocol.handle(PAGE_SCHEME, async (request) => {
     const url = new URL(request.url)
 
-    if (url.host !== PAGE_HOST) return new Response("Not found", { status: 404 })
+    if (!PAGE_HOSTS.includes(url.host as never)) return new Response("Not found", { status: 404 })
 
     // Bot views get their own document and policy, not the app page's (see `VIEW_FRAME_PATH`).
+    // The hidden document `origin-storage.ts` opens at the pre-rename host. It renders nothing:
+    // it exists so that origin's localStorage can be read and carried to the new one.
+    if (url.pathname === ORIGIN_MIGRATION_PATH) {
+      return new Response("<!doctype html><title>Vex</title>", {
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+      })
+    }
+
     if (url.pathname === VIEW_FRAME_PATH) {
       return new Response(VIEW_FRAME_HTML, {
         headers: {
@@ -177,7 +189,7 @@ export function handlePageProtocol(options: PageProtocolOptions): void {
     } catch (cause) {
       options.log.error(`${url.pathname}: ${errorMessage(cause, "request failed")}`)
 
-      return new Response(JSON.stringify({ error: "Kriya could not be reached. Try again." }), {
+      return new Response(JSON.stringify({ error: "Vex could not be reached. Try again." }), {
         status: 502,
         headers: { "Content-Type": "application/json" },
       })

@@ -31,7 +31,7 @@ const McpServer = z.object({
 })
 
 /**
- * A worktree chat's own git worktree: the runner makes it at `<project>/.kriya/worktrees/<slug>`
+ * A worktree chat's own git worktree: the runner makes it at `<project>/.vex/worktrees/<slug>`
  * on `branch` before the chat's first turn, then runs `setupCommand` in it.
  */
 export const RunnerWorktree = z.object({
@@ -106,8 +106,8 @@ export const RunnerTurn = z.object({
         path: z
           .string()
           .regex(
-            /^(?:\.kriya\/)?attachments\/\d+\/[^/\\]+$/,
-            "An attachment path is attachments/<seq>/<name>, under .kriya/ in a project",
+            /^(?:\.(?:kriya|vex)\/)?attachments\/\d+\/[^/\\]+$/,
+            "An attachment path is attachments/<seq>/<name>, under .vex/ in a project",
           ),
       }),
     )

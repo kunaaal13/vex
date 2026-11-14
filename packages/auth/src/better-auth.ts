@@ -66,8 +66,10 @@ function createAuth(env: AuthEnv) {
   return betterAuth({
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
-    // The desktop app's pages run on `app://kriyabot`.
+    // The desktop app's pages run on `app://vex`; `app://kriyabot` is where they ran before the
+    // rename, and an app built then is still signed in from there.
     trustedOrigins: [
+      "app://vex",
       "app://kriyabot",
       ...(env.BETTER_AUTH_EXTRA_ORIGINS ?? "").split(",").flatMap((origin) => {
         const trimmed = origin.trim()

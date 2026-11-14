@@ -5,16 +5,28 @@ import { dirname, join } from "node:path"
 import { CONFIG_FILE } from "./config"
 
 /** launchd's name for the runner (macOS). */
-const LAUNCHD_LABEL = "dev.kriya.runner"
+const LAUNCHD_LABEL = "dev.vex.runner"
 
 /** systemd's name for the runner (Linux). */
-const SYSTEMD_UNIT = "kriya-runner.service"
+const SYSTEMD_UNIT = "vex-runner.service"
+
+/** The names an install made before the rename used. Removed when the new one takes over. */
+const LEGACY_LAUNCHD_LABEL = "dev.kriya.runner"
+const LEGACY_SYSTEMD_UNIT = "kriya-runner.service"
 
 /** Where the service writes the runner's output. */
-const LOG_FILE = join(homedir(), ".kriyabot", "runner.log")
+const LOG_FILE = join(homedir(), ".vex", "runner.log")
 
 const PLIST_FILE = join(homedir(), "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`)
 const UNIT_FILE = join(homedir(), ".config", "systemd", "user", SYSTEMD_UNIT)
+
+const LEGACY_PLIST_FILE = join(
+  homedir(),
+  "Library",
+  "LaunchAgents",
+  `${LEGACY_LAUNCHD_LABEL}.plist`,
+)
+const LEGACY_UNIT_FILE = join(homedir(), ".config", "systemd", "user", LEGACY_SYSTEMD_UNIT)
 
 /** The command the service runs: this Bun, this runner, the chosen workspace root. */
 function runnerCommand(root: string): string[] {
@@ -121,6 +133,10 @@ export function installService(root: string): void {
   if (process.platform === "darwin") {
     mkdirSync(dirname(PLIST_FILE), { recursive: true })
     writeFileSync(PLIST_FILE, launchdPlist(root))
+    // An install from before the rename is still loaded and would start a second runner at
+    // login: stop it and take its file away, now that the new one is written.
+    run(["launchctl", "bootout", `${launchdDomain()}/${LEGACY_LAUNCHD_LABEL}`])
+    rmSync(LEGACY_PLIST_FILE, { force: true })
     // A previous install may still be loaded; replacing it needs a bootout first.
     run(["launchctl", "bootout", `${launchdDomain()}/${LAUNCHD_LABEL}`])
 
@@ -136,6 +152,10 @@ export function installService(root: string): void {
   if (process.platform === "linux") {
     mkdirSync(dirname(UNIT_FILE), { recursive: true })
     writeFileSync(UNIT_FILE, systemdUnit(root))
+
+    // The pre-rename unit would keep running beside this one: stop and remove it first.
+    run(["systemctl", "--user", "disable", "--now", LEGACY_SYSTEMD_UNIT])
+    rmSync(LEGACY_UNIT_FILE, { force: true })
 
     const loaded = run(["systemctl", "--user", "daemon-reload"])
     const started = loaded && run(["systemctl", "--user", "enable", "--now", SYSTEMD_UNIT])
@@ -156,6 +176,9 @@ export function uninstallService(): void {
   if (process.platform === "darwin") {
     run(["launchctl", "bootout", `${launchdDomain()}/${LAUNCHD_LABEL}`])
     rmSync(PLIST_FILE, { force: true })
+    // An install made before the rename is removed too, so nothing starts at login.
+    run(["launchctl", "bootout", `${launchdDomain()}/${LEGACY_LAUNCHD_LABEL}`])
+    rmSync(LEGACY_PLIST_FILE, { force: true })
     console.log("Uninstalled. The runner no longer starts at login.")
 
     return
@@ -164,6 +187,8 @@ export function uninstallService(): void {
   if (process.platform === "linux") {
     run(["systemctl", "--user", "disable", "--now", SYSTEMD_UNIT])
     rmSync(UNIT_FILE, { force: true })
+    run(["systemctl", "--user", "disable", "--now", LEGACY_SYSTEMD_UNIT])
+    rmSync(LEGACY_UNIT_FILE, { force: true })
     run(["systemctl", "--user", "daemon-reload"])
     console.log("Uninstalled. The runner no longer starts at login.")
 

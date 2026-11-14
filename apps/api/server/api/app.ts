@@ -10,11 +10,17 @@ import { files } from "./files"
 import { v1 } from "./reads"
 
 /** The desktop app's page origin (its `app://` scheme), allowed across origins. */
-export const DESKTOP_ORIGIN = "app://kriyabot"
+export const DESKTOP_ORIGIN = "app://vex"
 
-/** Origins that may call the API: Vex itself and the desktop app. */
+/**
+ * The page origin the desktop app used before it was renamed. Still allowed: an app built before
+ * the rename is running on users' machines and calls this API from there.
+ */
+export const LEGACY_DESKTOP_ORIGIN = "app://kriyabot"
+
+/** Origins that may call the API: Vex itself and the desktop app, before and after the rename. */
 function allowedOrigins(env: Env): string[] {
-  return [new URL(env.BETTER_AUTH_URL).origin, DESKTOP_ORIGIN]
+  return [new URL(env.BETTER_AUTH_URL).origin, DESKTOP_ORIGIN, LEGACY_DESKTOP_ORIGIN]
 }
 
 /**

@@ -396,9 +396,9 @@ export async function runCliTurn(
   const project = place.kind === "project" ? place.project : undefined
 
   // The message's files go into the working folder before the turn; the prompt lists their
-  // paths. In a project they go under its `.kriya/` folder, which git is told to ignore.
+  // paths. In a project they go under its `.vex/` folder, which git is told to ignore.
   const files = workspaceFiles(asked.firstSeq, asked.attachments ?? []).map((file) =>
-    project ? { ref: file.ref, path: `.kriya/${file.path}` } : file,
+    project ? { ref: file.ref, path: `.vex/${file.path}` } : file,
   )
 
   const hint = tagHint(asked.text, {

@@ -1,10 +1,20 @@
 /** Kriya's address when nothing else names one: the local dev server. */
 export const DEV_APP_URL = "http://localhost:3000"
 
-/** The page's own scheme and host: `app://kriyabot`, served by the main process. */
+/** The page's own scheme and host: `app://vex`, served by the main process. */
 export const PAGE_SCHEME = "app"
-export const PAGE_HOST = "kriyabot"
+export const PAGE_HOST = "vex"
 export const PAGE_ORIGIN = `${PAGE_SCHEME}://${PAGE_HOST}`
+
+/**
+ * The page origin this app used before it was renamed. Still served, so a document can be opened
+ * there to carry its localStorage over (see `origin-storage.ts`); nothing loads it otherwise.
+ */
+export const LEGACY_PAGE_HOST = "kriyabot"
+export const LEGACY_PAGE_ORIGIN = `${PAGE_SCHEME}://${LEGACY_PAGE_HOST}`
+
+/** Every host the page is served at: the current one, and the pre-rename one for the migration. */
+export const PAGE_HOSTS = [PAGE_HOST, LEGACY_PAGE_HOST] as const
 
 /** Requests under this path go to Kriya's API (with the session); the rest is the page. */
 export const API_PATH = "/api/"
@@ -26,7 +36,7 @@ export function resolveAppUrl(input: {
 }
 
 /**
- * Whether `url` is one of the app's own pages (`app://kriyabot/…`). Compared by scheme and host:
+ * Whether `url` is one of the app's own pages (`app://vex/…`). Compared by scheme and host:
  * Node's URL gives a non-web scheme the origin `"null"`.
  */
 export function isPageUrl(url: string): boolean {
@@ -34,7 +44,7 @@ export function isPageUrl(url: string): boolean {
 
   const parsed = new URL(url)
 
-  return parsed.protocol === `${PAGE_SCHEME}:` && parsed.host === PAGE_HOST
+  return parsed.protocol === `${PAGE_SCHEME}:` && PAGE_HOSTS.includes(parsed.host as never)
 }
 
 /** Whether `url` may go to the system browser: only web links, never `file:` or app schemes. */
@@ -46,21 +56,35 @@ export function isSafeExternalUrl(url: string): boolean {
   return protocol === "https:" || protocol === "http:" || protocol === "mailto:"
 }
 
-/** The app's own link scheme, registered with the OS: `kriyabot://…`. */
-export const LINK_SCHEME = "kriyabot"
+/** The app's own link scheme, registered with the OS: `vex://…`. */
+export const LINK_SCHEME = "vex"
 
 /**
- * The page a `kriyabot://` link opens, or null for a link the app does not know:
- * `kriyabot://invite/<code>` opens sign-up with the code filled in, and
- * `kriyabot://settings/mcp` (after an MCP server sign-in) opens Settings → Connectors, and
- * `kriyabot://signed-in?token=…` (after Google sign-in in the browser) opens sign-in to finish.
+ * The scheme this app used before it was renamed. Still answered: invite links, MCP sign-in
+ * callbacks and Google sign-in returns were sent as `kriyabot://` and are sitting in inboxes.
+ */
+export const LEGACY_LINK_SCHEME = "kriyabot"
+
+/** Every scheme the app answers, new one first. */
+export const LINK_SCHEMES = [LINK_SCHEME, LEGACY_LINK_SCHEME] as const
+
+/** Whether `link` uses one of the app's own schemes. */
+export function isAppLink(link: string): boolean {
+  return LINK_SCHEMES.some((scheme) => link.startsWith(`${scheme}://`))
+}
+
+/**
+ * The page a `vex://` or `kriyabot://` link opens, or null for a link the app does not know:
+ * `vex://invite/<code>` opens sign-up with the code filled in, and `vex://settings/mcp` (after an
+ * MCP server sign-in) opens Settings → Connectors, and `vex://signed-in?token=…` (after Google
+ * sign-in in the browser) opens sign-in to finish.
  */
 export function deepLinkPath(link: string): string | null {
   if (!URL.canParse(link)) return null
 
   const url = new URL(link)
 
-  if (url.protocol !== `${LINK_SCHEME}:`) return null
+  if (!LINK_SCHEMES.some((scheme) => url.protocol === `${scheme}:`)) return null
 
   if (url.host === "settings" && url.pathname === "/mcp") return "/settings/mcp"
 

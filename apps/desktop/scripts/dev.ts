@@ -59,18 +59,21 @@ async function macDevBundle(): Promise<string> {
     for (const [key, value] of [
       ["CFBundleName", "Kriya Dev"],
       ["CFBundleDisplayName", "Kriya Dev"],
-      ["CFBundleIdentifier", "dev.kriya.desktop.dev"],
+      ["CFBundleIdentifier", "dev.vex.desktop.dev"],
     ]) {
       await Bun.$`/usr/libexec/PlistBuddy -c ${`Set :${key} ${value}`} ${plist}`
     }
 
-    // macOS hands an app only the URL schemes its Info.plist declares (`kriyabot://` links).
+    // macOS hands an app only the URL schemes its Info.plist declares (`vex://` and the older
+    // `kriyabot://` links).
     for (const command of [
       "Add :CFBundleURLTypes array",
       "Add :CFBundleURLTypes:0 dict",
       "Add :CFBundleURLTypes:0:CFBundleURLName string Kriya Dev",
       "Add :CFBundleURLTypes:0:CFBundleURLSchemes array",
-      "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string kriyabot",
+      "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string vex",
+      "-c",
+      "Add :CFBundleURLTypes:0:CFBundleURLSchemes:1 string kriyabot",
     ]) {
       await Bun.$`/usr/libexec/PlistBuddy -c ${command} ${plist}`
     }

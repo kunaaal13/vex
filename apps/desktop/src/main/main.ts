@@ -1,8 +1,9 @@
 /**
- * Kriyabot's desktop app: Kriya's UI in a hardened window (served from `app://kriyabot`, talking
- * to Kriya's API through the main process), plus this computer's runner, so bots set to "Runs on:
- * <this computer>" take turns here with its own Codex and Claude Code logins.
+ * Vex's desktop app: the UI in a hardened window (served from `app://kriyabot`, talking to Vex's
+ * API through the main process), plus this computer's runner, so bots set to "Runs on: <this
+ * computer>" take turns here with its own Codex and Claude Code logins.
  */
+import { existsSync, renameSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 
@@ -18,26 +19,51 @@ import { APP_DISPLAY_NAME } from "./app-name"
 import { handlePageProtocol, registerPageScheme, signApiRequests } from "./app-protocol"
 import { registerIpc } from "./ipc"
 import { showNotice } from "./notifications"
+import { adoptPreviousOriginStorage } from "./origin-storage"
 import { LocalPlanUsage } from "./plan-usage-local"
 import { asksOnQuit, stopAskingOnQuit } from "./quit-prompt"
 import { RunnerHost } from "./runner-host"
 import { SessionToken } from "./session-token"
 import { loadShellEnvironment } from "./shell-env"
 import { createUpdater } from "./updater"
-import { deepLinkPath, LINK_SCHEME, PAGE_ORIGIN, resolveAppUrl } from "./urls"
+import { deepLinkPath, isAppLink, LINK_SCHEMES, PAGE_ORIGIN, resolveAppUrl } from "./urls"
 import { limitWebRtc } from "./webrtc"
 import { createMainWindow, restrictPermissions } from "./window"
 import { applyWindowBlur } from "./window-glass"
 
 /** The folder bots work in, shared with the CLI runner's default. */
-const WORKSPACE_ROOT = join(homedir(), "kriyabot-workspace")
+const WORKSPACE_ROOT = join(homedir(), "vex-workspace")
 
-// People see the app as Kriya (`APP_DISPLAY_NAME`: bundle, menu, window, dialogs). Its internal
-// name stays "Kriyabot": the data folder, logs and the keychain item that `safeStorage` seals the
-// session token and runner pairing with are all keyed by it, so renaming it would sign everyone
-// out and unpair their runners. Development keeps its own name, so its pairing never replaces the
-// installed app's.
-app.setName(app.isPackaged ? "Kriyabot" : "Kriyabot Dev")
+/**
+ * Moves the data folder this app used before it was renamed from Kriya. It holds the session
+ * token, the runner pairing, window state, the chosen icon and the Chromium profile, so a rename
+ * that skipped this would sign every user out and unpair their runners.
+ *
+ * Runs before `app.setPath("userData", …)` and before any session or window exists. A folder that
+ * already exists under the new name wins: it means the move already happened, or the user has run
+ * this build before. The secrets inside are sealed with `safeStorage`, which is tied to this
+ * app's keychain identity rather than to the folder's name, so they still open after the move.
+ */
+function adoptPreviousDataFolder(previousName: string): void {
+  const appData = app.getPath("appData")
+  const current = join(appData, app.getName())
+  const previous = join(appData, previousName)
+
+  if (existsSync(current) || !existsSync(previous)) return
+
+  try {
+    renameSync(previous, current)
+  } catch {
+    // A move that fails (permissions, a second copy running) leaves the old folder in place: the
+    // app starts signed out rather than not starting at all.
+  }
+}
+
+// People see the app as Vex (`APP_DISPLAY_NAME`: bundle, menu, window, dialogs). Development keeps
+// its own name, so its pairing never replaces the installed app's.
+app.setName(app.isPackaged ? "Vex" : "Vex Dev")
+
+adoptPreviousDataFolder(app.isPackaged ? "Kriyabot" : "Kriyabot Dev")
 
 app.setPath("userData", join(app.getPath("appData"), app.getName()))
 
@@ -227,7 +253,7 @@ if (!primary) {
   app.on("second-instance", (_event, argv) => {
     showWindow()
 
-    const link = argv.find((arg) => arg.startsWith(`${LINK_SCHEME}://`))
+    const link = argv.find(isAppLink)
 
     if (link) openLink(link)
   })
@@ -305,6 +331,10 @@ async function start(): Promise<void> {
   handlePageProtocol(protocolOptions)
   signApiRequests(session.defaultSession, protocolOptions)
 
+  // The page moved from `app://kriyabot` to `app://vex`, and localStorage is per origin: carry the
+  // stored theme, panels and unsent drafts across before the window shows.
+  await adoptPreviousOriginStorage(session.defaultSession)
+
   const hidden = process.argv.includes("--hidden") || app.getLoginItemSettings().wasOpenedAtLogin
 
   mainWindow = createMainWindow({
@@ -334,10 +364,13 @@ async function start(): Promise<void> {
 
   // In development the dev bundle takes `kriyabot://` links (it declares the scheme on macOS; Linux
   // needs the app folder to start it), until the packaged app runs and takes them back.
-  if (app.isPackaged) app.setAsDefaultProtocolClient(LINK_SCHEME)
-  else app.setAsDefaultProtocolClient(LINK_SCHEME, process.execPath, [resolve(app.getAppPath())])
+  // Both schemes are claimed: `vex://` for new links, `kriyabot://` for the ones already sent.
+  for (const scheme of LINK_SCHEMES) {
+    if (app.isPackaged) app.setAsDefaultProtocolClient(scheme)
+    else app.setAsDefaultProtocolClient(scheme, process.execPath, [resolve(app.getAppPath())])
+  }
 
-  const firstLink = pendingLink ?? process.argv.find((arg) => arg.startsWith(`${LINK_SCHEME}://`))
+  const firstLink = pendingLink ?? process.argv.find(isAppLink)
 
   if (firstLink) openLink(firstLink)
 

@@ -33,7 +33,7 @@ if (!(Bun.env.VEX_URL ?? Bun.env.KRIYABOT_URL)) {
 await Bun.$`bun ${join(import.meta.dir, "build.ts")}`
 
 // Staged outside the repo, so Bun treats the runtime as its own project, not a workspace member.
-const stage = mkdtempSync(join(tmpdir(), "kriyabot-desktop-"))
+const stage = mkdtempSync(join(tmpdir(), "vex-desktop-"))
 const appDir = join(stage, "app")
 const runtimeDir = join(stage, "runtime")
 
@@ -42,10 +42,10 @@ cpSync(join(root, "dist"), appDir, { recursive: true, filter: (path) => !path.en
 writeFileSync(
   join(appDir, "package.json"),
   JSON.stringify({
-    name: "kriyabot",
-    productName: "Kriya",
+    name: "vex",
+    productName: "Vex",
     version: manifest.version,
-    description: "Kriya desktop",
+    description: "Vex desktop",
     main: "main.js",
     type: "module",
   }),
@@ -59,7 +59,7 @@ mkdirSync(runtimeDir, { recursive: true })
 
 writeFileSync(
   join(runtimeDir, "package.json"),
-  JSON.stringify({ name: "kriyabot-runtime", private: true, dependencies: runtimeDependencies }),
+  JSON.stringify({ name: "vex-runtime", private: true, dependencies: runtimeDependencies }),
 )
 
 await Bun.$`bun install --production --linker hoisted --ignore-scripts`.cwd(runtimeDir)
@@ -75,7 +75,7 @@ const signedMac = {
   entitlementsInherit: join(root, "build", "entitlements.mac.plist"),
   notarize: Boolean(Bun.env.APPLE_TEAM_ID),
   extendInfo: {
-    NSMicrophoneUsageDescription: "Kriya uses the microphone for voice messages.",
+    NSMicrophoneUsageDescription: "Vex uses the microphone for voice messages.",
   },
 } satisfies MacConfiguration
 
@@ -87,8 +87,8 @@ const mac: MacConfiguration =
 try {
   await build({
     config: {
-      appId: "dev.kriya.desktop",
-      productName: "Kriya",
+      appId: "dev.vex.desktop",
+      productName: "Vex",
       directories: {
         app: appDir,
         output: join(root, "release"),
@@ -117,8 +117,9 @@ try {
         target: ["AppImage"],
         category: "Utility",
       },
-      // `kriyabot://invite/<code>` links from invite pages open the app.
-      protocols: [{ name: "Kriya", schemes: ["kriyabot"] }],
+      // `vex://invite/<code>` links from invite pages open the app. `kriyabot://` stays declared:
+      // invite links and Google sign-in callbacks already sent use it, and the app still answers.
+      protocols: [{ name: "Vex", schemes: ["vex", "kriyabot"] }],
       publish: { provider: "github", owner: "kunaaal13", repo: "kriyabot" },
     },
     // CI sets VEX_PUBLISH=1 to upload to a draft GitHub release (needs GH_TOKEN).

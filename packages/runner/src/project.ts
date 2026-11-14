@@ -16,7 +16,7 @@ import type { DirEntry, DirListing } from "@vex/protocol/projects"
 
 /**
  * Project folders on this computer: checking a folder the hub names before working in it, listing
- * folders for the add-project dialog, and keeping Vex's own `.kriya/` out of the repository.
+ * folders for the add-project dialog, and keeping Vex's own `.vex/` out of the repository.
  */
 
 /** The most child folders one listing returns. */
@@ -103,7 +103,7 @@ export async function listDirs(exec: Exec, path: string | null): Promise<DirList
 }
 
 /**
- * Keeps `.kriya/` (Vex's attachments and worktrees inside a project) out of the repository by
+ * Keeps `.vex/` (Vex's attachments and worktrees inside a project) out of the repository by
  * listing it in `.git/info/exclude`, the repository's own ignore file that is never committed. A
  * folder that is not a git repository is left as it is.
  */
@@ -119,8 +119,15 @@ export async function excludeKriyaFolder(exec: Exec, folder: string): Promise<vo
   const exclude = join(gitDir, "info", "exclude")
   const current = existsSync(exclude) ? readFileSync(exclude, "utf8") : ""
 
-  if (current.split("\n").some((line) => line.trim() === ".kriya/")) return
+  if (current.split("\n").some((line) => line.trim() === ".vex/")) return
 
   mkdirSync(dirname(exclude), { recursive: true })
-  appendFileSync(exclude, `${current && !current.endsWith("\n") ? "\n" : ""}.kriya/\n`)
+  // `.kriya/` is where attachments and worktrees went before the rename: a project that already
+  // has it keeps it, and both stay out of the repository.
+  appendFileSync(
+    exclude,
+    `${current && !current.endsWith("\n") ? "\n" : ""}.vex/\n${
+      current.includes(".kriya/") ? "" : ".kriya/\n"
+    }`,
+  )
 }
