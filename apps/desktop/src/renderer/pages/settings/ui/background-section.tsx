@@ -1,5 +1,5 @@
 import { cn } from "cn"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 
 import { useTheme } from "@/shared/hooks/use-theme"
 import {
@@ -25,6 +25,20 @@ interface Picked {
   revision: number
 }
 
+/** Whether the OS is in dark mode, live. Under "system" the theme store does not notify on an OS
+ *  flip, so the section subscribes itself or it keeps rendering the previous variant. */
+function subscribeColorScheme(listener: () => void): () => void {
+  const list = window.matchMedia("(prefers-color-scheme: dark)")
+
+  list.addEventListener("change", listener)
+
+  return () => list.removeEventListener("change", listener)
+}
+
+function prefersDark(): boolean {
+  return window.matchMedia("(prefers-color-scheme: dark)").matches
+}
+
 /**
  * The background image behind the app, and the treatment applied to it.
  *
@@ -35,7 +49,8 @@ interface Picked {
  */
 export function BackgroundSection() {
   const { theme } = useTheme()
-  const light = shownVariant(theme) === "light"
+  const osDark = useSyncExternalStore(subscribeColorScheme, prefersDark, () => false)
+  const light = theme === "system" ? !osDark : shownVariant(theme) === "light"
   const input = useRef<HTMLInputElement>(null)
 
   const [picked, setPicked] = useState<Picked | null>(null)
@@ -60,6 +75,9 @@ export function BackgroundSection() {
       .catch((cause: unknown) => {
         if (cancelled) return
 
+        // The old preview would otherwise sit beside the error, reading as if the failed choice
+        // had worked.
+        setPreview(null)
         setError(cause instanceof Error ? cause.message : "Could not render that effect.")
       })
 

@@ -194,7 +194,5 @@ export function clearBackgroundEffectUrl(): void {
 /** Stops the worker, rejects what it owed and drops every cache. The next render starts afresh. */
 export function disposeBackgroundEffects(): void {
   stopWorker("The background effect worker was stopped.")
-  loadedSources.clear()
-  renderedEffects.clear()
   clearBackgroundEffectUrl()
 }
