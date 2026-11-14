@@ -199,7 +199,9 @@ function ViewFullScreen({
         <DialogDescription className="sr-only">
           The view full screen. Plus and minus zoom, 0 shows actual size; Escape closes.
         </DialogDescription>
-        <div className="flex h-11 shrink-0 items-center gap-2 border-b px-3 text-text-secondary">
+        {/* On macOS the window's traffic lights sit over this bar's left end, so the title starts
+            after them; the bar drags the window like the app's own header rows. */}
+        <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3 text-text-secondary [-webkit-app-region:drag] in-data-[desktop=darwin]:pl-[calc(var(--desktop-traffic-lights-width)+12px)] [&_button]:[-webkit-app-region:no-drag]">
           <DialogTitle className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
             {view.title}
           </DialogTitle>
@@ -224,10 +226,14 @@ function ViewFullScreen({
             <X aria-hidden="true" />
           </ToolButton>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto">
-          <div className="mx-auto w-full max-w-5xl px-6 py-8">
-            {/* The frame lays out at 1/zoom of the column and is scaled back up to fill it. */}
-            <div style={{ height: height * zoom }}>
+        {/* The view on a dotted canvas, in a card at reading width, centred. */}
+        <div className="min-h-0 flex-1 overflow-auto bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-size-[16px_16px]">
+          <div className="mx-auto w-full max-w-4xl px-6 py-10">
+            {/* The frame lays out at 1/zoom of the card and is scaled back up to fill it. */}
+            <div
+              className="overflow-hidden rounded-xl border bg-background p-4 shadow-lg"
+              style={{ height: height * zoom + 32 }}
+            >
               {open ? (
                 <ViewFrame
                   key={generation}
