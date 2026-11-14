@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query"
+import { Bot } from "@vex/protocol/hub-socket"
 
 import { api, readJson } from "./api-client"
 import { hubKeys } from "./hub-keys"
@@ -8,7 +9,8 @@ export const hubQueries = {
   bots: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "bots"),
-      queryFn: ({ signal }) => readJson(api.v1.bots.$get({}, { init: { signal } })),
+      queryFn: async ({ signal }) =>
+        Bot.array().parse(await readJson(api.v1.bots.$get({}, { init: { signal } }))),
     }),
   apiKeys: (userId: string) =>
     queryOptions({

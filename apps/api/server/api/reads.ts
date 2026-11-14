@@ -56,7 +56,18 @@ export const v1 = new Hono<ApiEnv>()
 
     return c.json({ id: user.id, email: user.email, name: user.name, role })
   })
-  .get("/bots", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listBots()))
+  .get("/bots", async (c) => {
+    const bots = await (await userHub(c.env, c.get("user"))).listBots()
+
+    // Older desktop builds recognise the built-in assistant by its former wire kind.
+    if (c.req.header("Origin") === "app://kriyabot") {
+      return c.json(
+        bots.map((bot) => ({ ...bot, kind: bot.kind === "vector" ? "karta" : bot.kind })),
+      )
+    }
+
+    return c.json(bots)
+  })
   .get("/rooms", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listRooms()))
   .get("/projects", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listProjects()))
   .get("/projects/:projectId/chats", validate("param", ProjectParam), async (c) => {
