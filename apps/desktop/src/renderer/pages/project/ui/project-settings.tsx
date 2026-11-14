@@ -79,38 +79,45 @@ export function ProjectSettings({ project, bots }: { project: Project; bots: rea
       }}
     >
       <SettingsSection title="Worktrees" className="not-first:mt-0">
-        <SettingsCard className="grid gap-4 p-3">
-          <form.AppField name="setupCommand">
-            {(field) => (
-              <field.TextField
-                label="Setup command"
-                placeholder="bun install"
-                maxLength={2000}
-                readOnly={busy}
-              />
-            )}
-          </form.AppField>
-          <p className="-mt-2 text-xs text-muted-foreground">
-            Runs in each new worktree before its first reply; if it fails, the worktree is removed
-            and the reply can be tried again.
-          </p>
-          <form.AppField
-            name="branchPrefix"
-            validators={{ onChange: ({ value }) => branchPrefixProblem(value.trim()) ?? undefined }}
-          >
-            {(field) => (
-              <field.TextField
-                label="Branch prefix"
-                placeholder="kriya/"
-                maxLength={40}
-                readOnly={busy}
-              />
-            )}
-          </form.AppField>
-          <p className="-mt-2 text-xs text-muted-foreground">
-            A new worktree&apos;s branch is this, then the bot and chat. Chats that already have a
-            worktree keep their branch.
-          </p>
+        {/* One row per field with its hint, so the card's dividers fall between fields. */}
+        <SettingsCard>
+          <div className="grid gap-2 p-3">
+            <form.AppField name="setupCommand">
+              {(field) => (
+                <field.TextField
+                  label="Setup command"
+                  placeholder="bun install"
+                  maxLength={2000}
+                  readOnly={busy}
+                />
+              )}
+            </form.AppField>
+            <p className="text-xs text-muted-foreground">
+              Runs in each new worktree before its first reply; if it fails, the worktree is removed
+              and the reply can be tried again.
+            </p>
+          </div>
+          <div className="grid gap-2 p-3">
+            <form.AppField
+              name="branchPrefix"
+              validators={{
+                onChange: ({ value }) => branchPrefixProblem(value.trim()) ?? undefined,
+              }}
+            >
+              {(field) => (
+                <field.TextField
+                  label="Branch prefix"
+                  placeholder="kriya/"
+                  maxLength={40}
+                  readOnly={busy}
+                />
+              )}
+            </form.AppField>
+            <p className="text-xs text-muted-foreground">
+              A new worktree&apos;s branch is this, then the bot and chat. Chats that already have a
+              worktree keep their branch.
+            </p>
+          </div>
         </SettingsCard>
       </SettingsSection>
 
