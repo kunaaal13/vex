@@ -12,6 +12,7 @@
     "./connection": "./src/connection.ts",
     "./workspace": "./src/workspace.ts",
     "./project": "./src/project.ts",
+    "./worktree": "./src/worktree.ts",
     "./runner": "./src/runner.ts",
     "./child-env": "./src/child-env.ts",
     "./deliveries": "./src/deliveries.ts"

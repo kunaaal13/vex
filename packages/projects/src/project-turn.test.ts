@@ -35,6 +35,28 @@ test("a checkout chat works in the project folder on its runner", () => {
   })
 })
 
+test("a worktree chat works in its own worktree, with the project's setup command", () => {
+  const worktree: ChatProject = {
+    projectId: 7,
+    environment: "worktree",
+    worktreePath: "/Users/ada/code/site/.kriya/worktrees/ada-1-2",
+    branch: "kriya/ada-1-2",
+  }
+
+  expect(projectTurn(worktree, { ...PROJECT, setupCommand: "bun install" }, "r1")).toEqual({
+    kind: "project",
+    project: {
+      id: 7,
+      path: "/Users/ada/code/site",
+      worktree: { slug: "ada-1-2", branch: "kriya/ada-1-2", setupCommand: "bun install" },
+    },
+  })
+
+  expect(
+    projectTurn({ ...worktree, worktreePath: "/Users/ada/elsewhere" }, PROJECT, "r1"),
+  ).toMatchObject({ kind: "refused" })
+})
+
 test("a deleted project, the sandbox and another runner refuse the turn", () => {
   expect(projectTurn(CHECKOUT, null, "r1")).toMatchObject({ kind: "refused" })
   expect(projectTurn(CHECKOUT, PROJECT, null)).toMatchObject({ kind: "refused" })

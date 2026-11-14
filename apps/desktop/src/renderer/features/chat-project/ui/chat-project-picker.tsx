@@ -1,5 +1,6 @@
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { ChatEnvironment } from "@kriyabot/protocol/projects"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
@@ -49,7 +50,9 @@ export function ChatProjectPicker({
 
   const choices = projectsForBot(projects.data ?? [], bot)
   const current = projects.data?.find((item) => item.id === chatProject.project?.projectId)
-  const label = current?.name ?? "Bot's folder"
+  const worktree = chatProject.project?.environment === "worktree"
+  const suffix = worktree ? " · worktree" : ""
+  const label = current ? `${current.name}${suffix}` : "Bot's folder"
 
   if (!botTakesProjects(bot)) {
     return (
@@ -119,6 +122,40 @@ export function ChatProjectPicker({
             ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
+        {current?.defaultBranch ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Environment</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={chatProject.project?.environment ?? "checkout"}
+                onValueChange={(value) => {
+                  const environment = ChatEnvironment.safeParse(value)
+
+                  if (environment.success) chatProject.set(current.id, environment.data)
+                }}
+              >
+                <DropdownMenuRadioItem value="checkout" className="items-start">
+                  <span className="grid gap-0.5">
+                    <span>In the folder</span>
+                    <span className="text-xs text-muted-foreground">
+                      Works on what is checked out there now.
+                    </span>
+                  </span>
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="worktree" className="items-start">
+                  <span className="grid gap-0.5">
+                    <span>New worktree</span>
+                    <span className="text-xs text-muted-foreground">
+                      Its own folder and branch, made before the first reply; runs the
+                      project&apos;s setup command.
+                    </span>
+                  </span>
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+          </>
+        ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem render={<Link to="/settings/projects" />}>
           <Plus aria-hidden="true" />

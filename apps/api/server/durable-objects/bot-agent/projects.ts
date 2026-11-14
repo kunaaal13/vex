@@ -1,9 +1,21 @@
 import { parseBotAgentName } from "@kriyabot/auth/access"
+import { openTurnOf } from "@kriyabot/chat/event-store"
 import { engineById } from "@kriyabot/engines/catalog"
 import { bindChatProject, chatProjectOf } from "@kriyabot/projects/chat-project-store"
 import { type ProjectTurn, projectTurn } from "@kriyabot/projects/project-turn"
+import {
+  chatSlug,
+  DEFAULT_BRANCH_PREFIX,
+  worktreeBranch,
+  worktreePath,
+} from "@kriyabot/projects/worktree-names"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
-import { type ChatProject, SetChatProjectInput } from "@kriyabot/protocol/projects"
+import {
+  type ChatProject,
+  RemoveChatWorktreeInput,
+  SetChatProjectInput,
+  type WorktreeRemoval,
+} from "@kriyabot/protocol/projects"
 import { RunnerEngine } from "@kriyabot/protocol/runner"
 import { getAgentByName } from "agents"
 
@@ -69,11 +81,22 @@ export async function setChatProject(host: BotHost, input: SetChatProjectInput):
       )
     }
 
-    if (environment !== "checkout") {
-      throw socketError("invalid_input", "New worktrees are not available yet")
-    }
-
     binding = { projectId, environment, worktreePath: null, branch: null }
+
+    if (environment === "worktree") {
+      if (project.defaultBranch === null) {
+        throw socketError(
+          "invalid_input",
+          `${project.name} is not a git repository, so it has no worktrees. Work in the folder instead.`,
+        )
+      }
+
+      // Named now, so the chat shows its branch before the runner makes it on the first turn.
+      const slug = chatSlug(bot.name, bot.id, threadId)
+
+      binding.worktreePath = worktreePath(project.path, slug)
+      binding.branch = worktreeBranch(DEFAULT_BRANCH_PREFIX, slug)
+    }
   }
 
   const refused = bindChatProject(host.storage, threadId, binding)
@@ -88,4 +111,43 @@ export async function setChatProject(host: BotHost, input: SetChatProjectInput):
   }
 
   publishThreads(host)
+}
+
+/**
+ * Removes a worktree chat's worktree on its runner, and its branch when git calls it merged (the
+ * app offers it when the chat is deleted). The chat keeps its history; sending again in it, or in
+ * a branch of it, makes the worktree again from the branch if that is still there.
+ */
+export async function removeChatWorktree(
+  host: BotHost,
+  input: RemoveChatWorktreeInput,
+): Promise<WorktreeRemoval> {
+  const { threadId, deleteBranch } = RemoveChatWorktreeInput.parse(input)
+  const owner = parseBotAgentName(host.name)
+
+  if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
+
+  if (openTurnOf(host.storage, threadId)) {
+    throw socketError("busy", "Wait for the reply to finish, then remove the worktree")
+  }
+
+  const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+  const bot = await hub.getBot(owner.botId)
+
+  if (!bot) throw socketError("not_found", "This bot no longer exists")
+
+  const place = await chatWorkFolder(host, owner.userId, threadId, bot)
+  const runnerId = runnerOf(bot)
+
+  if (place.kind === "refused") throw socketError("not_found", place.message)
+
+  if (place.kind !== "project" || !place.project.worktree || !runnerId) {
+    throw socketError("not_found", "This chat has no worktree")
+  }
+
+  return host.env.RUNNER_HUB.getByName(owner.userId).removeWorktree({
+    runnerId,
+    project: { ...place.project, worktree: place.project.worktree },
+    deleteBranch,
+  })
 }

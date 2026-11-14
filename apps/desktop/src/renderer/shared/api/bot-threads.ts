@@ -1,5 +1,5 @@
 import type { ApprovalMode, ThreadSummary } from "@kriyabot/protocol/bot-socket"
-import type { SetChatProjectInput } from "@kriyabot/protocol/projects"
+import type { SetChatProjectInput, WorktreeRemoval } from "@kriyabot/protocol/projects"
 import { useQuery } from "@tanstack/react-query"
 import { useCallback } from "react"
 
@@ -78,6 +78,13 @@ export function useBotThreads(botId: number) {
     [bot],
   )
 
+  /** Removes a worktree chat's worktree, and its branch when merged. */
+  const removeWorktree = useCallback(
+    (threadId: number) =>
+      bot.call<WorktreeRemoval>("removeChatWorktree", [{ threadId, deleteBranch: true }]),
+    [bot],
+  )
+
   const archive = useCallback(
     async (threadId: number) => {
       await bot.call("archiveThread", [{ threadId }])
@@ -97,6 +104,7 @@ export function useBotThreads(botId: number) {
     archive,
     setApprovalMode,
     setProject,
+    removeWorktree,
   }
 }
 

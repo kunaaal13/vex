@@ -3,7 +3,7 @@ import type { PermissionAsk } from "@kriyabot/engines/acp-events"
 import { cliScope } from "@kriyabot/engines/cli-scope"
 import type { RestoreResult } from "@kriyabot/protocol/engine-event"
 import { PreviewViewInput, type ViewPreview } from "@kriyabot/protocol/html-view"
-import { type DirListing, ListDirsInput } from "@kriyabot/protocol/projects"
+import { type DirListing, ListDirsInput, type WorktreeRemoval } from "@kriyabot/protocol/projects"
 import {
   FromRunner,
   MIN_RUNNER_PROTOCOL,
@@ -12,6 +12,7 @@ import {
   type RunnerCapability,
   RunnerEngine,
   RunnerRestoreInput,
+  RunnerWorktreeRemoveInput,
   type RunnerSummary,
   type RunnerTurn,
   type RunnerTurnMessage,
@@ -107,7 +108,7 @@ const PREVIEW_ANSWER_MS = 30_000
 const LIST_ANSWER_MS = 15_000
 
 /** A runner's answer to one of the hub's requests (folder listings, git actions). */
-type RunnerAnswer = Extract<FromRunner, { type: "dirs.listed" }>
+type RunnerAnswer = Extract<FromRunner, { type: "dirs.listed" | "worktree.removed" }>
 
 interface PendingRequest {
   resolve: (answer: RunnerAnswer) => void
@@ -419,7 +420,8 @@ export class RunnerHub extends DurableObject<Env> {
         break
       }
 
-      case "dirs.listed": {
+      case "dirs.listed":
+      case "worktree.removed": {
         this.requests.get(message.requestId)?.resolve(message)
         this.requests.delete(message.requestId)
         break
@@ -466,6 +468,10 @@ export class RunnerHub extends DurableObject<Env> {
     // An older runner would ignore the project and work in the bot's folder instead.
     if (turn.project && !this.capable(runnerId, "projects")) {
       return Promise.reject(new Error(tooOld(name, "work in projects")))
+    }
+
+    if (turn.project?.worktree && !this.capable(runnerId, "worktrees")) {
+      return Promise.reject(new Error(tooOld(name, "make worktrees")))
     }
 
     const turnId = crypto.randomUUID()
@@ -628,9 +634,33 @@ export class RunnerHub extends DurableObject<Env> {
       path,
     }))
 
-    if (!answer.listing) throw new Error(answer.error ?? "The runner could not list that folder")
+    if (answer.type !== "dirs.listed" || !answer.listing) {
+      throw new Error(answer.error ?? "The runner could not list that folder")
+    }
 
     return answer.listing
+  }
+
+  /**
+   * Removes a worktree chat's worktree on its runner (DO RPC from the chat's BotAgent), and its
+   * branch when asked and git calls it merged. The runner refuses while a turn works in it.
+   */
+  async removeWorktree(input: RunnerWorktreeRemoveInput): Promise<WorktreeRemoval> {
+    const { runnerId, project, deleteBranch } = RunnerWorktreeRemoveInput.parse(input)
+
+    const answer = await this.request(
+      runnerId,
+      "worktrees",
+      "remove worktrees",
+      (requestId) => ({ type: "worktree.remove", requestId, project, deleteBranch }),
+      RESTORE_ANSWER_MS,
+    )
+
+    if (answer.type !== "worktree.removed" || !answer.removed) {
+      throw new Error(answer.error ?? "The runner could not remove the worktree")
+    }
+
+    return answer.removed
   }
 
   /** An online runner that can run `engineId`, if any (an outdated one still lists models). */

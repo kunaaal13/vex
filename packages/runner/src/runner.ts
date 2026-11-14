@@ -37,6 +37,7 @@ import { consoleLog, type RunnerLog } from "./log"
 import { excludeKriyaFolder, listDirs, projectFolder } from "./project"
 import { TurnLog, type UnnumberedTurnMessage } from "./turn-log"
 import { writeAttachments, writeSkills } from "./workspace"
+import { ensureWorktree, removeWorktree, worktreeFolder } from "./worktree"
 
 const execFileAsync = promisify(execFile)
 
@@ -259,6 +260,11 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         void previewView(message.requestId, message.html, message.appearance)
         break
       }
+
+      case "worktree.remove": {
+        void answerWorktreeRemove(message)
+        break
+      }
     }
   }
 
@@ -305,23 +311,66 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     connection.send({ type: "turn.steered", steerId, outcome })
   }
 
-  /** Where a turn works: the project's checked folder, else the bot's folder under the root. */
+  /**
+   * Where a turn works: a worktree chat's worktree in its checked project folder, the project
+   * folder itself, else the bot's folder under the root.
+   */
   function workFolder(folder: string, project: RunnerProject | undefined): string {
-    return project ? projectFolder(project.path) : join(root, folder)
+    if (!project) return join(root, folder)
+
+    const projectDir = projectFolder(project.path)
+
+    return project.worktree ? worktreeFolder(projectDir, project.worktree.slug) : projectDir
   }
 
   /**
    * Where a folder's checkpoints live: under the root, never inside the folder (a project's
    * repository is the user's own). A bot folder has one shadow repository; a project has one per
-   * bot, holding each chat's refs, so a branch of a chat still finds the refs it copied.
+   * bot (and per worktree), holding each chat's refs, so a branch of a chat still finds the refs it
+   * copied.
    */
   function placeOf(folder: string, cwd: string, project: RunnerProject | undefined) {
     if (!project) return { gitDir: join(root, ".checkpoints", `${folder}.git`), workTree: cwd }
 
+    const name = project.worktree ? `${folder}-${project.worktree.slug}` : folder
+
     return {
-      gitDir: join(root, ".checkpoints", "projects", String(project.id), `${folder}.git`),
+      gitDir: join(root, ".checkpoints", "projects", String(project.id), `${name}.git`),
       workTree: cwd,
     } satisfies CheckpointPlace
+  }
+
+  /** Removes an archived chat's worktree (and its merged branch) and answers. */
+  async function answerWorktreeRemove(
+    message: Extract<ToRunner, { type: "worktree.remove" }>,
+  ): Promise<void> {
+    const { requestId, project, deleteBranch } = message
+
+    try {
+      if (!project.worktree) throw new Error("This chat has no worktree")
+
+      const projectDir = projectFolder(project.path)
+      const dir = worktreeFolder(projectDir, project.worktree.slug)
+      const busy = [...turns.values()].some((turn) => turn.running && turn.cwd === dir)
+
+      if (busy) throw new Error("A turn is still running in this worktree")
+
+      const removed = await removeWorktree(
+        runGit,
+        projectDir,
+        project.worktree,
+        deleteBranch ? "if-merged" : "keep",
+      )
+
+      log.info(`Removed the worktree ${dir}`)
+      connection.send({ type: "worktree.removed", requestId, removed })
+    } catch (cause) {
+      connection.send({
+        type: "worktree.removed",
+        requestId,
+        error: errorMessage(cause, "Could not remove the worktree"),
+      })
+    }
   }
 
   /** Puts a bot's or project's folder back to a checkpoint; refused while a turn works in it. */
@@ -395,6 +444,16 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
 
       // A project is the user's own folder: Kriya's files stay in an ignored `.kriya/`, and the
       // bot's skills are not written into it (the CLI still loads the computer's own skills).
+      if (turn.project?.worktree) {
+        await ensureWorktree(
+          runGit,
+          projectFolder(turn.project.path),
+          turn.project.worktree,
+          (event) => emit(turnId, { type: "turn.event", turnId, event }),
+          live.stop.signal,
+        )
+      }
+
       if (turn.project) await excludeKriyaFolder(runGit, cwd)
       else mkdirSync(cwd, { recursive: true })
 

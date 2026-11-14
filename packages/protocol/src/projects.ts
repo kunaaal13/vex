@@ -92,6 +92,21 @@ export const SetChatProjectInput = z.object({
 
 export type SetChatProjectInput = z.input<typeof SetChatProjectInput>
 
+/** Remove an archived worktree chat's worktree, and its branch when git calls it merged. */
+export const RemoveChatWorktreeInput = z.object({
+  threadId: ThreadId,
+  deleteBranch: z.boolean().default(true),
+})
+
+export type RemoveChatWorktreeInput = z.input<typeof RemoveChatWorktreeInput>
+
+/** What removing a chat's worktree did: the folder is gone; the branch only when it was merged. */
+export const WorktreeRemoval = z.object({
+  branchDeleted: z.boolean(),
+})
+
+export type WorktreeRemoval = z.infer<typeof WorktreeRemoval>
+
 /** Browse a runner's folders when adding a project; no path starts at the home folder. */
 export const ListDirsInput = z.object({
   runnerId: z.string().min(1),

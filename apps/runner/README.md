@@ -7,7 +7,7 @@ bun run runner pair <token> --url https://<kriyabot-host>   # token from Setting
 bun run runner [--root ~/kriyabot-workspace]                 # keep it running
 ```
 
-Each bot works in `<root>/bot-<id>`, or, in a project chat, in the project's folder (Settings → Projects): the runner checks it is an existing folder inside your home folder, symlinks resolved, and keeps its checkpoints under `<root>/.checkpoints/projects/`, never in your repository. Pairing is saved in `~/.kriyabot/runner.json`; removing the runner in Settings revokes it.
+Each bot works in `<root>/bot-<id>`, or, in a project chat, in the project's folder (Settings → Projects): the runner checks it is an existing folder inside your home folder, symlinks resolved, and keeps its checkpoints under `<root>/.checkpoints/projects/`, never in your repository. A worktree chat works in `<project>/.kriya/worktrees/<chat>` on its own `kriya/…` branch, made (and the project's setup command run) before its first turn. Pairing is saved in `~/.kriyabot/runner.json`; removing the runner in Settings revokes it.
 
 Files the user attaches to a message are downloaded before the turn to `<root>/bot-<id>/attachments/<seq>/<name>` (from `GET /runner/attachments/<id>`, with the runner's own token), and the prompt lists their paths. In a project they go to `<project>/.kriya/attachments/…`, and `.kriya/` is added to the repository's `.git/info/exclude`.
 

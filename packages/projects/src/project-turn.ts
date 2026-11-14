@@ -1,6 +1,8 @@
 import type { ChatProject, Project } from "@kriyabot/protocol/projects"
 import type { RunnerProject } from "@kriyabot/protocol/runner"
 
+import { worktreeSlugOf } from "./worktree-names"
+
 /**
  * Where a CLI turn works, decided from the chat's project binding. Pure: the BotAgent loads the
  * binding, the project row and where the bot runs, and sends the result to the runner.
@@ -45,5 +47,20 @@ export function projectTurn(
     }
   }
 
-  return { kind: "project", project: { id: project.id, path: project.path } }
+  const place: RunnerProject = { id: project.id, path: project.path }
+
+  if (binding.environment === "checkout") return { kind: "project", project: place }
+
+  const slug = binding.worktreePath ? worktreeSlugOf(project.path, binding.worktreePath) : null
+
+  if (!slug || !binding.branch) {
+    return {
+      kind: "refused",
+      message: "This chat's worktree is not where Kriya made it. Start a new chat in the project.",
+    }
+  }
+
+  place.worktree = { slug, branch: binding.branch, setupCommand: project.setupCommand }
+
+  return { kind: "project", project: place }
 }

@@ -3,7 +3,7 @@ import { z } from "zod"
 import { AttachmentId } from "./attachments"
 import { CheckpointRef, EngineEvent, FileDiff, RestoreResult } from "./engine-event"
 import { ViewAppearance, ViewPreview } from "./html-view"
-import { DirListing, ProjectId, ProjectPath } from "./projects"
+import { DirListing, ProjectId, ProjectPath, WorktreeRemoval } from "./projects"
 
 /**
  * The local runner: a small program on the user's own machine that runs CLI engine turns there
@@ -24,12 +24,26 @@ const McpServer = z.object({
 })
 
 /**
- * A project chat's working folder on the runner: the project folder (`checkout`). The runner
- * checks it is an existing folder under the user's home before working there.
+ * A worktree chat's own git worktree: the runner makes it at `<project>/.kriya/worktrees/<slug>`
+ * on `branch` before the chat's first turn, then runs `setupCommand` in it.
+ */
+export const RunnerWorktree = z.object({
+  slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/),
+  branch: z.string().min(1).max(200),
+  setupCommand: z.string().max(2000).nullable(),
+})
+
+export type RunnerWorktree = z.infer<typeof RunnerWorktree>
+
+/**
+ * A project chat's working folder on the runner: the project folder (`checkout`), or a worktree of
+ * it. The runner checks the project folder is an existing folder under the user's home first.
  */
 export const RunnerProject = z.object({
   id: ProjectId,
   path: ProjectPath,
+  /** Set for a worktree chat; only sent to runners with the `worktrees` capability. */
+  worktree: RunnerWorktree.optional(),
 })
 
 export type RunnerProject = z.infer<typeof RunnerProject>
@@ -149,6 +163,8 @@ export const RunnerCapability = z.enum([
   "preview",
   /** Runs `RunnerTurn.project` turns in the project folder and answers `dirs.list`. */
   "projects",
+  /** Makes `RunnerProject.worktree` before a turn and takes `worktree.remove`. */
+  "worktrees",
 ])
 
 /** How a steer went (`SteerOutcome` in `@kriyabot/engines/acp-client`). */
@@ -188,6 +204,15 @@ export const RunnerRestoreInput = z.object({
 
 export type RunnerRestoreInput = z.infer<typeof RunnerRestoreInput>
 
+/** `RunnerHub.removeWorktree`: remove a worktree chat's worktree (and merged branch) on a runner. */
+export const RunnerWorktreeRemoveInput = z.object({
+  runnerId: z.string().min(1),
+  project: RunnerProject.required({ worktree: true }),
+  deleteBranch: z.boolean(),
+})
+
+export type RunnerWorktreeRemoveInput = z.infer<typeof RunnerWorktreeRemoveInput>
+
 /** Kriyabot → runner. */
 export const ToRunner = z.discriminatedUnion("type", [
   z.object({ type: z.literal("turn.start"), turnId: z.string(), turn: RunnerTurn }),
@@ -223,6 +248,16 @@ export const ToRunner = z.discriminatedUnion("type", [
     requestId: z.string(),
     html: z.string(),
     appearance: ViewAppearance,
+  }),
+  /**
+   * Remove a chat's worktree (`project.worktree`), and its branch when `deleteBranch` and git calls
+   * it merged; only to runners with the `worktrees` capability.
+   */
+  z.object({
+    type: z.literal("worktree.remove"),
+    requestId: z.string(),
+    project: RunnerProject,
+    deleteBranch: z.boolean(),
   }),
   /**
    * The answer to `hello`. `resume`: turns the hub still waits on, with the last `seq` it got, so
@@ -308,6 +343,13 @@ export const FromRunner = z.discriminatedUnion("type", [
     type: z.literal("dirs.listed"),
     requestId: z.string(),
     listing: DirListing.optional(),
+    error: z.string().optional(),
+  }),
+  /** The answer to `worktree.remove`: what was removed, or why nothing was. */
+  z.object({
+    type: z.literal("worktree.removed"),
+    requestId: z.string(),
+    removed: WorktreeRemoval.optional(),
     error: z.string().optional(),
   }),
   z.object({ type: z.literal("ping") }),

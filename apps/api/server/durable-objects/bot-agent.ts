@@ -49,7 +49,11 @@ import type { MarkSeenInput } from "@kriyabot/protocol/inbox"
 import { type InboxItem } from "@kriyabot/protocol/inbox"
 import type { MemoryHistoryInput, RestoreMemoryInput } from "@kriyabot/protocol/memory-history"
 import { type MemoryRevision } from "@kriyabot/protocol/memory-history"
-import type { SetChatProjectInput } from "@kriyabot/protocol/projects"
+import type {
+  RemoveChatWorktreeInput,
+  SetChatProjectInput,
+  WorktreeRemoval,
+} from "@kriyabot/protocol/projects"
 import type {
   RoutineIdInput,
   SaveRoutineInput,
@@ -121,7 +125,7 @@ import {
   writeMemoryFile,
 } from "./bot-agent/memory"
 import { pinFromUser, pinsOf, unpinFromUser } from "./bot-agent/pins"
-import { setChatProject } from "./bot-agent/projects"
+import { removeChatWorktree, setChatProject } from "./bot-agent/projects"
 import {
   drainQueue,
   listQueue,
@@ -526,6 +530,15 @@ export class BotAgent extends Agent<Env> {
   @callable()
   setChatProject(input: SetChatProjectInput): Promise<void> {
     return setChatProject(this.host, input)
+  }
+
+  /**
+   * Removes a worktree chat's worktree on its runner, and its branch when git calls it merged; the
+   * app offers it when a worktree chat is deleted.
+   */
+  @callable()
+  removeChatWorktree(input: RemoveChatWorktreeInput): Promise<WorktreeRemoval> {
+    return removeChatWorktree(this.host, input)
   }
 
   /** Hides a chat. A running turn in it must finish first. The last visible chat is replaced. */

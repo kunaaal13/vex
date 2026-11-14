@@ -1,5 +1,6 @@
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
@@ -29,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
 import { ChevronsUpDown, MoreHorizontal, Pencil, Plus, SquarePen, Trash2 } from "@/shared/ui/icons"
+import { toast } from "@/shared/ui/toast"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
 /** "3m", "2h", "Tue", "12 Oct": short enough for a list row. */
@@ -271,6 +273,29 @@ function ChatList({
     if (!confirmed) return
 
     await chats.archive(thread.id)
+
+    if (thread.project?.environment !== "worktree") return
+
+    const removeTree = await alert.confirm({
+      title: "Remove its worktree too?",
+      description: `The chat's folder in the project goes. Its branch${thread.project.branch ? `, ${thread.project.branch},` : ""} is deleted too if it was merged; otherwise it stays.`,
+      confirmLabel: "Remove worktree",
+      cancelLabel: "Keep it",
+    })
+
+    if (!removeTree) return
+
+    toast.promise(chats.removeWorktree(thread.id), {
+      loading: "Removing the worktree…",
+      success: (removed) =>
+        removed.branchDeleted
+          ? "Worktree and branch removed"
+          : "Worktree removed; its branch stays (not merged)",
+      error: (cause: unknown) => ({
+        message: "Could not remove the worktree",
+        description: errorMessage(cause, "Try again."),
+      }),
+    })
   }
 
   const groups = groupByAge(chats.threads ?? [], now)
