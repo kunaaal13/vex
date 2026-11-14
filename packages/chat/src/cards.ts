@@ -1,3 +1,4 @@
+import type { CallPreview } from "@kriyabot/protocol/engine-event"
 import type { CardDecision, EventRecord } from "@kriyabot/protocol/event-log"
 import type { JsonValue } from "@kriyabot/protocol/json"
 import { isObject, isString, isUndefined } from "@kriyabot/shared/guards"
@@ -13,6 +14,8 @@ export interface ApprovalCard {
   detail: string
   /** The call's arguments when the event carries them (Karta's plan cards). */
   input?: JsonValue
+  /** The call drawn readably (an email, a command, a diff, fields). */
+  preview?: CallPreview
   /** Times in a row the user allowed this tool before; see `suggestsAlways`. */
   allowedBefore?: number
   state: CardState
@@ -68,6 +71,8 @@ export function cardChangeFor(record: EventRecord): CardChange {
     }
 
     if (!isUndefined(event.input)) card.input = event.input
+
+    if (!isUndefined(event.preview)) card.preview = event.preview
 
     if (!isUndefined(event.allowedBefore)) card.allowedBefore = event.allowedBefore
 

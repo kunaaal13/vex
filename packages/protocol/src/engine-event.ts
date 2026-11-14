@@ -10,11 +10,42 @@ export const TextEvent = z.object({ type: z.literal("text"), delta: z.string() }
 
 export const ReasoningEvent = z.object({ type: z.literal("reasoning"), delta: z.string() })
 
+/** What a call does, as a CLI reports it (ACP's tool kinds); built-in and MCP calls have none. */
+export const ToolKind = z.enum([
+  "read",
+  "edit",
+  "delete",
+  "move",
+  "search",
+  "execute",
+  "think",
+  "fetch",
+  "switch_mode",
+  "other",
+])
+
+export type ToolKind = z.infer<typeof ToolKind>
+
+/** The most text one side of a file diff keeps; longer files are cut, with a note. */
+export const MAX_DIFF_TEXT = 40_000
+
+/** One file a call changes: its text before (null for a new file) and after. */
+export const FileDiff = z.object({
+  path: z.string(),
+  oldText: z.string().max(MAX_DIFF_TEXT).nullable(),
+  newText: z.string().max(MAX_DIFF_TEXT),
+})
+
+export type FileDiff = z.infer<typeof FileDiff>
+
 export const ToolStartEvent = z.object({
   type: z.literal("tool_start"),
   callId: z.string(),
   name: z.string(),
   input: JsonValue,
+  kind: ToolKind.optional(),
+  /** Files the call will change, when the CLI says so up front. */
+  diffs: z.array(FileDiff).optional(),
 })
 
 export const ToolEndEvent = z.object({
@@ -26,7 +57,28 @@ export const ToolEndEvent = z.object({
   files: z.array(AttachmentRef).optional(),
   /** The view the call rendered (`render_html`), shown sandboxed under it. */
   view: HtmlView.optional(),
+  /** Files the call changed (a CLI's edits). */
+  diffs: z.array(FileDiff).optional(),
 })
+
+/** A call shown the way a person reads it, on its approval card. */
+export const CallPreview = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("email"),
+    to: z.string(),
+    cc: z.string().optional(),
+    subject: z.string(),
+    body: z.string(),
+  }),
+  z.object({ kind: z.literal("command"), command: z.string() }),
+  z.object({ kind: z.literal("diff"), diffs: z.array(FileDiff) }),
+  z.object({
+    kind: z.literal("fields"),
+    fields: z.array(z.object({ label: z.string(), value: z.string() })),
+  }),
+])
+
+export type CallPreview = z.infer<typeof CallPreview>
 
 export const ApprovalEvent = z.object({
   type: z.literal("approval"),
@@ -35,6 +87,8 @@ export const ApprovalEvent = z.object({
   detail: z.string(),
   /** The call's arguments, for cards that draw a preview of them (Karta's plans). */
   input: JsonValue.optional(),
+  /** What the call would do, drawn readably on the card (an email, a command, a diff). */
+  preview: CallPreview.optional(),
   /**
    * How many times in a row the user allowed this tool before (since their last denial), so the
    * card can suggest Always allow. Absent on older events and on handoff cards.

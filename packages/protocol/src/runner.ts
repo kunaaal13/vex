@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import { AttachmentId } from "./attachments"
-import { EngineEvent } from "./engine-event"
+import { EngineEvent, FileDiff } from "./engine-event"
 
 /**
  * The local runner: a small program on the user's own machine that runs CLI engine turns there
@@ -85,6 +85,8 @@ const PermissionAsk = z.object({
   input: z.unknown(),
   /** Exactly what is asked for (the command or file); absent from runners before it existed. */
   scope: z.string().max(200).optional(),
+  /** The files it would change; absent from runners before it existed. */
+  diffs: z.array(FileDiff).optional(),
 })
 
 /**

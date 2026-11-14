@@ -1,7 +1,13 @@
 import { isHandoffTool } from "@kriyabot/browser/browser-catalog"
+import { approveLabel } from "@kriyabot/chat/call-preview"
 import { type ApprovalCard, suggestsAlways } from "@kriyabot/chat/cards"
 import type { PlanView } from "@kriyabot/chat/plans"
-import { summarizeToolRun, type ToolCallView } from "@kriyabot/chat/tool-calls"
+import {
+  type Activity,
+  activityOf,
+  summarizeActivity,
+  type ToolCallView,
+} from "@kriyabot/chat/tool-calls"
 import { formatDuration, type TurnTime } from "@kriyabot/chat/turn-times"
 import type { AnswerInput, ToolCallDetail } from "@kriyabot/protocol/bot-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
@@ -9,31 +15,39 @@ import { ASK_USER } from "@kriyabot/tools/ask-user"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { REQUEST_SECRET } from "@kriyabot/tools/secrets"
 import { cn } from "cn"
-import { memo, type SyntheticEvent, useRef, useState } from "react"
+import { memo, type SyntheticEvent, useMemo, useRef, useState } from "react"
 
 import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { useNow } from "@/shared/hooks/use-now"
 import { haptic } from "@/shared/lib/haptics"
+import { fileDiffRows } from "@/shared/lib/line-diff"
 import { occurrenceKeys } from "@/shared/lib/occurrence-keys"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { CopyButton } from "@/shared/ui/copy-button"
 import {
-  Check,
   ChevronRight,
   Circle,
   CircleCheck,
   CircleDot,
+  FileEdit,
+  FileText,
   GitBranch,
+  Globe,
+  type IconComponent,
   ListChecks,
   Loader2,
+  Monitor,
+  Search,
   ShieldQuestion,
+  Terminal,
   Wrench,
-  X,
 } from "@/shared/ui/icons"
 
+import { CallPreviewView } from "./call-preview"
 import { keysReachCard } from "./card-keys"
 import { DeniedReason, DenyNoteForm } from "./deny-note"
+import { DiffStatLabel, FileDiffView } from "./file-diff"
 import { HandoffCardView } from "./handoff-card"
 import { hasKartaPreview, KartaCardPreview, kartaCardTitle } from "./karta-plan"
 import { QuestionCardView } from "./question-card"
@@ -42,16 +56,15 @@ import { type ProvideSecret, SecretCardView } from "./secret-card"
 /** Timeline items sit under the bot's text, past its 28px avatar and the 12px gap. */
 const INDENT = "ml-10"
 
-/** One tool call, as a small line between messages. */
-/** A call's status mark: spinner, check or cross. */
+/** A running call spins; a failed one says so; a finished one shows nothing extra. */
 function CallStatus({ status }: { status: ToolCallView["status"] }) {
   if (status === "running") {
     return <Loader2 className="size-3 shrink-0 animate-spin" aria-label="running" />
   }
 
-  if (status === "ok") return <Check className="size-3 shrink-0 text-success" aria-label="done" />
+  if (status === "ok") return null
 
-  return <X className="size-3 shrink-0 text-destructive" aria-label="failed" />
+  return <span className="shrink-0 text-destructive">failed</span>
 }
 
 /** Fetches a call's whole input and result, for a chip whose events carried previews. */
@@ -64,37 +77,91 @@ type LoadedDetail =
   | { kind: "loaded"; detail: ToolCallDetail; status: ToolCallView["status"] }
   | { kind: "failed"; message: string }
 
-/** A call's arguments and result, shown when its row is opened (previews until `detail` loads). */
+const CODE =
+  "max-h-64 overflow-auto rounded-lg bg-chat-code-surface px-3 py-2 font-mono text-2xs break-all whitespace-pre-wrap"
+
+/**
+ * A call's body when its row is opened: an edit's diffs, a command with its output, or the
+ * arguments and result (previews until `loaded` has the whole).
+ */
 function CallDetails({ call, loaded }: { call: ToolCallView; loaded: LoadedDetail }) {
   const detail = loaded.kind === "loaded" && loaded.status === call.status ? loaded.detail : call
+  const activity = activityOf(call)
 
-  const pre =
-    "max-h-48 overflow-auto rounded-md bg-chat-code-surface px-2.5 py-1.5 text-2xs break-all whitespace-pre-wrap"
+  if (activity === "edit" && call.diffs.length > 0) {
+    return (
+      <div className="mt-1.5 mb-1 grid max-w-2xl gap-2">
+        {call.diffs.map((diff) => (
+          <FileDiffView key={diff.path} diff={diff} />
+        ))}
+      </div>
+    )
+  }
 
-  return (
-    <div className="mt-1.5 grid gap-1.5">
-      <p className="text-3xs font-medium">Input</p>
-      <pre className={pre}>{detail.input}</pre>
-      {detail.output === null ? null : (
-        <>
-          <p className="text-3xs font-medium">Result</p>
-          <pre className={pre}>{detail.output}</pre>
-        </>
-      )}
+  const notes = (
+    <>
       {loaded.kind === "loading" ? <p className="text-3xs">Loading the whole call…</p> : null}
       {loaded.kind === "failed" ? (
         <p className="text-3xs text-destructive">{loaded.message}</p>
       ) : null}
+    </>
+  )
+
+  if (activity === "run") {
+    return (
+      <div className="mt-1.5 mb-1 grid max-w-2xl gap-1.5">
+        <pre className={CODE}>
+          <span className="text-muted-foreground select-none">$ </span>
+          {callLabel(call)}
+          {detail.output ? `\n\n${detail.output}` : null}
+        </pre>
+        {notes}
+      </div>
+    )
+  }
+
+  return (
+    <div className="mt-1.5 mb-1 grid max-w-2xl gap-1.5">
+      <pre className={CODE}>{detail.input}</pre>
+      {detail.output === null ? null : <pre className={CODE}>{detail.output}</pre>}
+      {notes}
     </div>
   )
 }
 
-const CHIP =
-  "inline-flex max-w-full cursor-pointer list-none items-center gap-1.5 rounded-md border bg-secondary px-2 py-0.5 text-2xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden"
+/** One glyph per kind of work, so a run reads at a glance. */
+const ACTIVITY_ICON = {
+  read: FileText,
+  edit: FileEdit,
+  run: Terminal,
+  search: Search,
+  fetch: Globe,
+  browse: Monitor,
+  other: Wrench,
+} satisfies Record<Activity, IconComponent>
+
+/** A call's line: a CLI's own title ("Read a.ts", a command), else "Used <tool>". */
+function callLabel(call: ToolCallView): string {
+  return call.kind ? call.name.replaceAll("`", "") : `Used ${toolLabel(call.name)}`
+}
+
+const ROW =
+  "group/row flex max-w-full cursor-pointer list-none items-center gap-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden"
+
+/** The disclosure mark at a row's end: shown on hover or while open. */
+function RowChevron() {
+  return (
+    <ChevronRight
+      className="size-3 shrink-0 opacity-0 transition-[transform,opacity] group-open:rotate-90 group-open:opacity-100 group-hover/row:opacity-100"
+      aria-hidden="true"
+    />
+  )
+}
 
 /**
- * One tool call as a small line between messages; opens to show its input and result. A `clipped`
- * call's events carried previews, so opening it fetches the whole with `loadDetail`.
+ * One tool call as a quiet line between messages: its kind's glyph and what it did; opens to the
+ * diff, the command's output, or the input and result. A `clipped` call's events carried
+ * previews, so opening it fetches the whole with `loadDetail`.
  */
 export const ToolChip = memo(function ToolChip({
   call,
@@ -125,22 +192,44 @@ export const ToolChip = memo(function ToolChip({
     }
   }
 
+  const activity = activityOf(call)
+  const Icon = ACTIVITY_ICON[activity]
+  const { diffs } = call
+
+  // An edit's size at a glance: every file's lines added and removed.
+  const stat = useMemo(() => {
+    if (activity !== "edit" || diffs.length === 0) return null
+
+    const total = { added: 0, removed: 0 }
+
+    for (const diff of diffs) {
+      const { stat: one } = fileDiffRows(diff.oldText, diff.newText)
+
+      total.added += one.added
+      total.removed += one.removed
+    }
+
+    return total
+  }, [activity, diffs])
+
   return (
-    <details
-      className={cn(!nested && INDENT, "group text-muted-foreground")}
-      onToggle={(event) => void onToggle(event)}
-    >
-      <summary className={CHIP}>
-        <Wrench className="size-3 shrink-0" aria-hidden="true" />
-        <span className="truncate">Used {toolLabel(call.name)}</span>
+    <details className={cn(!nested && INDENT, "group")} onToggle={(event) => void onToggle(event)}>
+      <summary className={ROW}>
+        <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+        <span className="truncate">{callLabel(call)}</span>
+        {stat ? <DiffStatLabel stat={stat} created={false} /> : null}
         <CallStatus status={call.status} />
+        <RowChevron />
       </summary>
       <CallDetails call={call} loaded={loaded} />
     </details>
   )
 })
 
-/** Several finished calls in a row, as one line ("Used x, y and 2 more"); opens to each call. */
+/**
+ * Several finished calls in a row as one line of what was done ("Read 2 files, ran 3 commands");
+ * opens to each call.
+ */
 export function ToolRun({
   calls,
   loadDetail,
@@ -148,24 +237,18 @@ export function ToolRun({
   calls: readonly ToolCallView[]
   loadDetail?: ToolDetailLoader | undefined
 }) {
-  const failed = calls.filter((call) => call.status === "failed").length
+  const kinds = new Set(calls.map(activityOf))
+  const [only] = kinds
+  const Icon = kinds.size === 1 && only ? ACTIVITY_ICON[only] : Wrench
 
   return (
-    <details className={cn(INDENT, "group text-muted-foreground")}>
-      <summary className={CHIP}>
-        <Wrench className="size-3 shrink-0" aria-hidden="true" />
-        <span className="truncate">
-          {summarizeToolRun(
-            calls.map((call) => toolLabel(call.name)),
-            failed,
-          )}
-        </span>
-        <ChevronRight
-          className="size-3 shrink-0 transition-transform group-open:rotate-90"
-          aria-hidden="true"
-        />
+    <details className={cn(INDENT, "group")}>
+      <summary className={ROW}>
+        <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+        <span className="truncate">{summarizeActivity(calls, toolLabel)}</span>
+        <RowChevron />
       </summary>
-      <div className="mt-1.5 grid gap-1 border-l pl-3">
+      <div className="mt-0.5 ml-1.5 grid border-l border-border-light pl-3">
         {calls.map((call) => (
           <ToolChip key={call.callId} call={call} nested loadDetail={loadDetail} />
         ))}
@@ -253,7 +336,7 @@ function ToolApprovalCard({
 
   const choices = [
     {
-      label: "Allow once",
+      label: approveLabel(card.preview),
       variant: suggestAlways ? ("outline" as const) : ("default" as const),
       run: () => decide("allow"),
     },
@@ -305,8 +388,8 @@ function ToolApprovalCard({
     <div ref={cardRef} className={INDENT}>
       <div
         className={cn(
-          "grid max-w-xl gap-2.5 rounded-xl border p-3",
-          open ? "border-warning/40 bg-warning/5" : "opacity-70",
+          "grid max-w-2xl gap-3 rounded-xl border border-border-light bg-foreground/2 p-3",
+          !open && "opacity-70",
         )}
       >
         <p className="flex items-center gap-2 text-sm">
@@ -319,13 +402,13 @@ function ToolApprovalCard({
             </span>
           )}
         </p>
-        {preview ? (
-          preview
-        ) : (
-          <pre className="max-h-64 overflow-auto rounded-md bg-chat-code-surface px-3 py-2 text-2xs break-all whitespace-pre-wrap">
+        {preview ?? null}
+        {!preview && card.preview ? <CallPreviewView preview={card.preview} /> : null}
+        {!preview && !card.preview ? (
+          <pre className="max-h-64 overflow-auto rounded-lg bg-chat-code-surface px-3 py-2 font-mono text-2xs break-all whitespace-pre-wrap">
             {card.detail}
           </pre>
-        )}
+        ) : null}
         {suggestAlways ? (
           <p className="text-xs text-muted-foreground">
             You allowed this {card.allowedBefore} times in a row. Always allow it to skip this card

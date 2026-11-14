@@ -3,6 +3,7 @@ import { prepareView } from "@kriyabot/attachments/html-view"
 import { formatBytes } from "@kriyabot/attachments/kinds"
 import { putAttachment } from "@kriyabot/attachments/store"
 import { isBrowserTool, isHandoffTool } from "@kriyabot/browser/browser-catalog"
+import { cliCallPreview } from "@kriyabot/chat/call-preview"
 import { denialSteerText, deniedToolOutput } from "@kriyabot/chat/cards"
 import { DESK_POST, parseDeskPost } from "@kriyabot/chat/desk-tools"
 import { approvalModeOf, rulesOf } from "@kriyabot/chat/event-store"
@@ -483,6 +484,7 @@ export async function cliPermission(
     turn,
     { callId: ask.callId, name: ask.title, input: toJsonValue(ask.input) },
     def,
+    cliCallPreview(ask),
   )
 
   if (decision === "deny") turn.declined.add(def.actionClass)

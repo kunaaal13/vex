@@ -466,6 +466,10 @@ Every bot has browser tools (`@kriyabot/browser`), built-ins that run in the Bot
   - **Refresh:** when a tab with saved sites closes (idle or replaced), it captures the tab again and `refreshBrowserSites` re-seals those sites, so rotated session cookies stay current. A forgotten site stays in tabs open now until they close.
   - **Limits:** localStorage is captured only for the page open when the handoff ends; sessionStorage and IndexedDB are not kept. Sites that bind a session to IP or device may still ask again, because each Browser Run session can come from a different address.
 
+### Tool activity
+
+Tool calls show as quiet rows between messages (`ToolChip`, `ToolRun` in `entities/timeline`): a glyph for the kind of work and what was done. A CLI's calls carry ACP's `kind` and the `diffs` they make (`tool_start` / `tool_end`, `diffsOf` in `@kriyabot/engines/acp-events`: at most 8 files, each side capped at `MAX_DIFF_TEXT`); a row's label is the CLI's own title, a built-in's "Used <tool>". Two or more finished calls in a row fold into one line of what was done, in order (`summarizeActivity`: "Read 2 files, ran 3 commands · 1 failed"). Opening a row shows an edit's per-file diff (`FileDiffView`: name, `+a −b`, changed lines with three of context, the rest folded; `fileDiffRows` in `shared/lib/line-diff`), a command with its output, or the input and result.
+
 ### Plans and context
 
 ACP `plan` updates become `plan` events (the turn's task list; the chat shows it as a checklist that updates in place) and `usage_update` becomes `context` events (`used`/`size` tokens; a ring in the composer, amber from 75%, red from 90%). API engines report no window: their `usage` event carries `contextTokens` (the last step's input plus output), and the ring takes the size from models.dev (`facts.context`). Neither changes whether the turn is running.
@@ -577,6 +581,8 @@ first notice only when no page has that bot's chat open; UserHub.notify enqueues
 **App feel:** on a narrow window the router animates path changes with View Transitions (`defaultViewTransition`, `@/shared/lib/screen-transition`). The shell takes `--app-height` from the visual viewport (`useAppViewport`), so the composer stays above the keyboard.
 
 **Deny with a reason:** the card's "Deny with note…" (the last choice, so the number keys of the others stay put) opens a field; its words go with the denial (`AnswerInput.reason`, `DenyReason`: trimmed, at most 500 characters, blank is none, ignored on anything but `deny`). The `answer` event keeps them, so the card reads "Denied: <reason>" after a reload. Where they reach the agent: a call that runs through `runTool` (API engines, and Kriya's own tools at a CLI's gateway) gets them as its result (`deniedToolOutput`); a CLI's own permission ask cannot carry them, since ACP's `RequestPermissionResponse` holds only the chosen option, so after the rejection goes back (a 500 ms head start) they follow as the user's own steering message (`denialSteerText`, through the same `steerTurn` Steer uses). A CLI or runner that cannot steer goes without; the card and the log still hold the words. Inbox and notification answers send no reason.
+
+**Readable cards:** an approval event carries a `preview` (`@kriyabot/chat/call-preview`): a CLI's command or diff (`cliCallPreview`, from the permission ask's `diffs`), else drawn from the arguments, an email as To / Cc / Subject / body and anything else as labelled fields (`toolCallPreview`). The approve button says what allowing does (`approveLabel`: Send email, Run command, Apply edit, else Allow once). Karta's cards keep their own plan preview.
 
 Approval notifications open the chat; Allow and Deny happen on the card. `POST /api/cards/answer` (signed in, the bot must be the user's) stays for a client with notification buttons.
 

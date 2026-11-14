@@ -114,6 +114,9 @@ import {
   Wrench01Icon,
   ZoomInIcon,
   ZoomOutIcon,
+  FileEditIcon,
+  Mail01Icon,
+  TerminalIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type HugeiconsIconProps, type IconSvgElement } from "@hugeicons/react"
 import { isUndefined } from "@kriyabot/shared/guards"
@@ -162,6 +165,7 @@ const GLYPHS = {
   EyeOff: ViewOffSlashIcon,
   FileAudio: FileMusicIcon,
   FileDown: FileDownloadIcon,
+  FileEdit: FileEditIcon,
   FileImage: FileImageIcon,
   FileSpreadsheet: FileSpreadsheetIcon,
   FileText: File02Icon,
@@ -187,6 +191,7 @@ const GLYPHS = {
   Loader2: Loading02Icon,
   LogIn: Login01Icon,
   LogOut: Logout01Icon,
+  Mail: Mail01Icon,
   Maximize2: ArrowExpandDiagonal01Icon,
   MessageCircleQuestion: MessageQuestionIcon,
   MessageSquare: Message01Icon,
@@ -225,6 +230,7 @@ const GLYPHS = {
   SquarePen: PencilEdit02Icon,
   StepForward: NextIcon,
   Sun: Sun03Icon,
+  Terminal: TerminalIcon,
   Trash2: Delete02Icon,
   TriangleAlert: Alert02Icon,
   Undo2: Undo02Icon,
@@ -298,6 +304,7 @@ export const Eye = icon("Eye")
 export const EyeOff = icon("EyeOff")
 export const FileAudio = icon("FileAudio")
 export const FileDown = icon("FileDown")
+export const FileEdit = icon("FileEdit")
 export const FileImage = icon("FileImage")
 export const FileSpreadsheet = icon("FileSpreadsheet")
 export const FileText = icon("FileText")
@@ -323,6 +330,7 @@ export const Loader = icon("Loader")
 export const Loader2 = icon("Loader2")
 export const LogIn = icon("LogIn")
 export const LogOut = icon("LogOut")
+export const Mail = icon("Mail")
 export const Maximize2 = icon("Maximize2")
 export const MessageCircleQuestion = icon("MessageCircleQuestion")
 export const MessageSquare = icon("MessageSquare")
@@ -361,6 +369,7 @@ export const Sparkles = icon("Sparkles")
 export const SquarePen = icon("SquarePen")
 export const StepForward = icon("StepForward")
 export const Sun = icon("Sun")
+export const Terminal = icon("Terminal")
 export const Trash2 = icon("Trash2")
 export const TriangleAlert = icon("TriangleAlert")
 export const Undo2 = icon("Undo2")

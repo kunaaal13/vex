@@ -1,4 +1,5 @@
 import type { AttachmentRef } from "@kriyabot/protocol/attachments"
+import type { FileDiff, ToolKind } from "@kriyabot/protocol/engine-event"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
 import type { HtmlView } from "@kriyabot/protocol/html-view"
 import type { JsonValue } from "@kriyabot/protocol/json"
@@ -39,6 +40,10 @@ export interface ToolCallView {
   view: HtmlView | null
   /** `input` or `output` is only a preview; the BotAgent's `toolCall` returns the whole. */
   clipped: boolean
+  /** What the call does, when a CLI said (read, edit, execute…). */
+  kind: ToolKind | null
+  /** Files the call changes or changed, newest report first. */
+  diffs: FileDiff[]
 }
 
 /** Folds `tool_start` and `tool_end` into the chips; any other event returns `calls` unchanged. */
@@ -64,6 +69,8 @@ export function reduceToolCalls(
         files: [],
         view: null,
         clipped,
+        kind: event.kind ?? null,
+        diffs: event.diffs ?? [],
       },
     ]
   }
@@ -83,15 +90,88 @@ export function reduceToolCalls(
     files: event.files ?? [],
     view: event.view ?? null,
     clipped: call.clipped || clipped,
+    diffs: event.diffs ?? call.diffs,
   })
 }
 
-/** One line for a run of finished calls: "Used browser open, web fetch and 2 more · 1 failed". */
-export function summarizeToolRun(names: readonly string[], failed: number): string {
-  const unique = [...new Set(names)]
-  const shown = unique.slice(0, 2).join(", ")
-  const more = unique.length > 2 ? ` and ${unique.length - 2} more` : ""
+/** What a call did, as a run's summary groups it. */
+export type Activity = "read" | "edit" | "run" | "search" | "fetch" | "browse" | "other"
+
+/** A CLI's tool kinds, as activities. */
+const ACTIVITY_OF_KIND: Readonly<Record<ToolKind, Activity>> = {
+  read: "read",
+  edit: "edit",
+  delete: "edit",
+  move: "edit",
+  search: "search",
+  execute: "run",
+  fetch: "fetch",
+  think: "other",
+  switch_mode: "other",
+  other: "other",
+}
+
+/** Built-in tools that read as one of the activities (the rest are "other"). */
+const BUILTIN_ACTIVITY: Readonly<Record<string, Activity>> = {
+  web_fetch: "fetch",
+  url_check: "fetch",
+  memory_read: "read",
+  skill_read: "read",
+  history_read: "read",
+  memory_search: "search",
+  history_search: "search",
+}
+
+/** What one call did. CLI calls by their kind; built-ins by name; the rest are "other". */
+export function activityOf(call: Pick<ToolCallView, "kind" | "name">): Activity {
+  if (call.kind) return ACTIVITY_OF_KIND[call.kind]
+
+  if (call.name.startsWith("browser_")) return "browse"
+
+  return BUILTIN_ACTIVITY[call.name] ?? "other"
+}
+
+/** One activity's words, given how many: "read 2 files", "ran 1 command". */
+const PHRASES: Readonly<Record<Exclude<Activity, "other">, (count: number) => string>> = {
+  read: (count) => `read ${count} ${count === 1 ? "file" : "files"}`,
+  edit: (count) => `edited ${count} ${count === 1 ? "file" : "files"}`,
+  run: (count) => `ran ${count} ${count === 1 ? "command" : "commands"}`,
+  search: (count) => `searched ${count} ${count === 1 ? "time" : "times"}`,
+  fetch: (count) => `fetched ${count} ${count === 1 ? "page" : "pages"}`,
+  browse: (count) => `used the browser ${count === 1 ? "once" : `${count} times`}`,
+}
+
+/**
+ * One line for a run of finished calls, in the order the work happened: "Read 2 files, ran 3
+ * commands · 1 failed". Edits count the files changed; other tools are named by `label`. Pure.
+ */
+export function summarizeActivity(
+  calls: readonly Pick<ToolCallView, "kind" | "name" | "status" | "diffs">[],
+  label: (name: string) => string,
+): string {
+  const counts = new Map<Activity, number>()
+  const others: string[] = []
+
+  for (const call of calls) {
+    const activity = activityOf(call)
+    const files = activity === "edit" ? Math.max(1, call.diffs.length) : 1
+
+    counts.set(activity, (counts.get(activity) ?? 0) + files)
+
+    if (activity === "other") others.push(label(call.name))
+  }
+
+  const parts = [...counts.keys()].map((activity) => {
+    if (activity !== "other") return PHRASES[activity](counts.get(activity) ?? 0)
+
+    const unique = [...new Set(others)]
+
+    return unique.length === 1 ? `used ${unique[0]}` : `used ${unique.length} tools`
+  })
+
+  const text = parts.join(", ")
+  const failed = calls.filter((call) => call.status === "failed").length
   const failures = failed > 0 ? ` · ${failed} failed` : ""
 
-  return `Used ${shown}${more} (${names.length} calls)${failures}`
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}${failures}`
 }

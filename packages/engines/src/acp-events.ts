@@ -7,11 +7,11 @@ import type {
   ToolCallUpdate,
   ToolKind,
 } from "@agentclientprotocol/sdk"
-import type { EngineEvent } from "@kriyabot/protocol/engine-event"
+import { type EngineEvent, type FileDiff, MAX_DIFF_TEXT } from "@kriyabot/protocol/engine-event"
 import { toJsonValue } from "@kriyabot/protocol/json"
 import type { ToolEffect } from "@kriyabot/protocol/tool-catalog"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isUndefined } from "@kriyabot/shared/guards"
+import { hasKey, isString, isUndefined } from "@kriyabot/shared/guards"
 
 import { cliScope } from "./cli-scope"
 
@@ -35,6 +35,30 @@ function blockText(block: ContentBlock): string {
   return block.type === "text" ? block.text : ""
 }
 
+/** At most this many files of one call keep their diff. */
+const MAX_DIFF_FILES = 8
+
+/** Text cut to `MAX_DIFF_TEXT`, so one huge file never bloats the log. */
+const capDiffText = (text: string) =>
+  text.length > MAX_DIFF_TEXT ? text.slice(0, MAX_DIFF_TEXT) : text
+
+/** The files a call's content changes (ACP `diff` items), capped. Pure. */
+export function diffsOf(content: ToolCallUpdate["content"]): FileDiff[] {
+  const diffs: FileDiff[] = []
+
+  for (const item of content ?? []) {
+    if (item.type !== "diff" || diffs.length >= MAX_DIFF_FILES) continue
+
+    diffs.push({
+      path: item.path,
+      oldText: isString(item.oldText) ? capDiffText(item.oldText) : null,
+      newText: capDiffText(item.newText),
+    })
+  }
+
+  return diffs
+}
+
 /** A finished call's output: its text content, else its raw output as JSON, capped. */
 function toolOutputText({
   content,
@@ -51,6 +75,24 @@ function toolOutputText({
   const output = text || (isUndefined(rawOutput) ? "" : JSON.stringify(rawOutput))
 
   return output.length > OUTPUT_LIMIT ? `${output.slice(0, OUTPUT_LIMIT)}…` : output
+}
+
+/** A finished call's `tool_end`: ok or failed, its output, and the files it changed. */
+function toolEnd(
+  update: Pick<ToolCallUpdate, "toolCallId" | "status" | "content" | "rawOutput">,
+): EngineEvent {
+  const end: Extract<EngineEvent, { type: "tool_end" }> = {
+    type: "tool_end",
+    callId: update.toolCallId,
+    ok: update.status === "completed",
+    output: toolOutputText(update),
+  }
+
+  const diffs = diffsOf(update.content)
+
+  if (diffs.length > 0) end.diffs = diffs
+
+  return end
 }
 
 /**
@@ -93,24 +135,22 @@ export function eventsFromUpdate(
         return []
       }
 
-      const start: EngineEvent = {
+      const start: Extract<EngineEvent, { type: "tool_start" }> = {
         type: "tool_start",
         callId: update.toolCallId,
         name: update.title,
         input: toJsonValue(update.rawInput ?? {}),
       }
 
+      if (update.kind) start.kind = update.kind
+
+      const diffs = diffsOf(update.content)
+
+      if (diffs.length > 0) start.diffs = diffs
+
       if (update.status !== "completed" && update.status !== "failed") return [start]
 
-      return [
-        start,
-        {
-          type: "tool_end",
-          callId: update.toolCallId,
-          ok: update.status === "completed",
-          output: toolOutputText(update),
-        },
-      ]
+      return [start, toolEnd(update)]
     }
 
     case "plan": {
@@ -142,14 +182,7 @@ export function eventsFromUpdate(
 
       if (update.status !== "completed" && update.status !== "failed") return []
 
-      return [
-        {
-          type: "tool_end",
-          callId: update.toolCallId,
-          ok: update.status === "completed",
-          output: toolOutputText(update),
-        },
-      ]
+      return [toolEnd(update)]
     }
 
     default: {
@@ -169,6 +202,8 @@ export interface PermissionAsk {
    * allow" saves a rule for that and nothing wider.
    */
   scope: string
+  /** The files it would change, when the CLI sends them with the ask. */
+  diffs: FileDiff[]
 }
 
 /** The ask as our approval flow sees it; `cwd` makes file scopes relative to the bot's folder. */
@@ -184,6 +219,7 @@ export function permissionAsk(request: RequestPermissionRequest, cwd: string): P
     kind,
     input,
     scope: cliScope({ kind, title, rawInput: input, location, cwd }),
+    diffs: diffsOf(request.toolCall.content),
   }
 }
 

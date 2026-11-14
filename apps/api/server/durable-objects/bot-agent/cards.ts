@@ -1,5 +1,6 @@
 import { parseBotAgentName } from "@kriyabot/auth/access"
 import { isHandoffTool } from "@kriyabot/browser/browser-catalog"
+import { toolCallPreview } from "@kriyabot/chat/call-preview"
 import { describeToolInput } from "@kriyabot/chat/cards"
 import { allowStreak, cardById, deleteRule, rulesOf, saveRule } from "@kriyabot/chat/event-store"
 import type { ToolCallRequest } from "@kriyabot/engines/engine"
@@ -7,6 +8,7 @@ import { describeKartaCall } from "@kriyabot/karta/describe"
 import { isKartaTool } from "@kriyabot/karta/tools"
 import { approvalNotice, questionNotice } from "@kriyabot/notify/push-messages"
 import { AnswerInput, SetRuleInput } from "@kriyabot/protocol/bot-socket"
+import type { CallPreview } from "@kriyabot/protocol/engine-event"
 import type { CardDecision, LogEvent } from "@kriyabot/protocol/event-log"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { isUndefined } from "@kriyabot/shared/guards"
@@ -150,12 +152,16 @@ export interface CardAnswer {
   reason: string | undefined
 }
 
-/** Opens an approval card for a call and waits for its answer. */
+/**
+ * Opens an approval card for a call and waits for its answer. `preview` draws the call readably
+ * (a CLI's command or diff); without one, it is drawn from the arguments (an email, fields).
+ */
 export async function approve(
   host: BotHost,
   turn: TurnTools,
   call: ToolCallRequest,
   def: ToolDef,
+  preview?: CallPreview | null,
 ): Promise<CardAnswer> {
   const cardId = call.callId
   const answered = new Promise<CardAnswer>((resolve) =>
@@ -170,8 +176,12 @@ export async function approve(
     allowedBefore: allowStreak(host.storage, def.name),
   }
 
-  // Karta's cards draw a preview of the plan from its arguments.
+  // Karta's cards draw a preview of the plan from its arguments; others draw the call itself.
   if (isKartaTool(def.name)) approval.input = call.input
+
+  const drawn = isKartaTool(def.name) ? null : (preview ?? toolCallPreview(call.input))
+
+  if (drawn) approval.preview = drawn
 
   append(host, turn.threadId, turn.turnId, approval)
 
