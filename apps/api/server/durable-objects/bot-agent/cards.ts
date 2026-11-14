@@ -152,16 +152,24 @@ export interface CardAnswer {
   reason: string | undefined
 }
 
+/** What a CLI's own ask adds to its card. */
+export interface CliAsk {
+  /** The call drawn readably (a command or a diff). */
+  preview: CallPreview | null
+  /** The CLI subagent call whose step asks, so the card shows inside that subagent's row. */
+  parentCallId: string | null
+}
+
 /**
- * Opens an approval card for a call and waits for its answer. `preview` draws the call readably
- * (a CLI's command or diff); without one, it is drawn from the arguments (an email, fields).
+ * Opens an approval card for a call and waits for its answer. A CLI's ask brings its own preview
+ * (`cli`); without one, the call is drawn from the arguments (an email, fields).
  */
 export async function approve(
   host: BotHost,
   turn: TurnTools,
   call: ToolCallRequest,
   def: ToolDef,
-  preview?: CallPreview | null,
+  cli?: CliAsk,
 ): Promise<CardAnswer> {
   const cardId = call.callId
   const answered = new Promise<CardAnswer>((resolve) =>
@@ -179,9 +187,11 @@ export async function approve(
   // Karta's cards draw a preview of the plan from its arguments; others draw the call itself.
   if (isKartaTool(def.name)) approval.input = call.input
 
-  const drawn = isKartaTool(def.name) ? null : (preview ?? toolCallPreview(call.input))
+  const drawn = isKartaTool(def.name) ? null : (cli?.preview ?? toolCallPreview(call.input))
 
   if (drawn) approval.preview = drawn
+
+  if (cli?.parentCallId) approval.parentCallId = cli.parentCallId
 
   append(host, turn.threadId, turn.turnId, approval)
 

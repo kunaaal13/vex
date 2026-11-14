@@ -193,7 +193,29 @@ export async function compactIfNeeded(
 
   if (!due) return current
 
-  const fold = messagesToCompact(messages, state.throughSeq)
+  return compactThread(host, threadId, contextTokens)
+}
+
+/**
+ * Compacts a chat now, whatever its size (the composer's "Compact first" on a long, idle chat).
+ * Same summary and fallbacks as `compactIfNeeded`.
+ */
+export async function compactNow(
+  host: BotHost,
+  threadId: number,
+): Promise<{ summary: string; throughSeq: number } | null> {
+  return compactThread(host, threadId, lastContextTokens(host.storage, threadId) ?? 0)
+}
+
+/** Folds the chat's older messages into its summary; on failure the chat stays as it was. */
+async function compactThread(
+  host: BotHost,
+  threadId: number,
+  contextTokens: number,
+): Promise<{ summary: string; throughSeq: number } | null> {
+  const state = compactionOf(host.storage, threadId)
+  const current = compactedOf(host, threadId)
+  const fold = messagesToCompact(threadMessages(host.storage, threadId), state.throughSeq)
 
   if (!fold) return current
 
@@ -374,7 +396,12 @@ export async function send(host: BotHost, input: SendInput): Promise<{ turnId: n
 
   const turnId = startUserTurn(host, threadId, text, clientId, attachments)
 
-  host.waitUntil(host.runTurn(threadId, turnId))
+  // "Compact first": the summary is in place before the turn reads the chat.
+  const run = parsed.data.compact
+    ? compactNow(host, threadId).then(() => host.runTurn(threadId, turnId))
+    : host.runTurn(threadId, turnId)
+
+  host.waitUntil(run)
 
   return { turnId }
 }

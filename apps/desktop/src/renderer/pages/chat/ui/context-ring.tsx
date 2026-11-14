@@ -8,7 +8,7 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS
 const COMPACT = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 })
 
 /** A token count as "850", "12.5k" or "1m". */
-const tokens = (count: number) => COMPACT.format(count).toLowerCase()
+export const formatTokens = (count: number) => COMPACT.format(count).toLowerCase()
 
 /**
  * How full the model's context window is: a small ring, amber from 75%, red from 90%. The window
@@ -28,8 +28,8 @@ export function ContextRing({
 
   const share = Math.min(1, context.used / total)
   const percent = Math.round(share * 100)
-  const used = tokens(context.used)
-  const size = tokens(total)
+  const used = formatTokens(context.used)
+  const size = formatTokens(total)
 
   const label = `Context ${percent}% full (${used} of ${size} tokens)`
 

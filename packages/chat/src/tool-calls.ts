@@ -6,6 +6,7 @@ import type { JsonValue } from "@kriyabot/protocol/json"
 import type { QuickReplies, ShowBlocks, SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
 import { isString } from "@kriyabot/shared/guards"
 
+import type { ApprovalCard } from "./cards"
 import { formatDuration } from "./turn-times"
 
 /** How much of a call's input and output its opened chip shows (`toolCall` returns this much). */
@@ -156,6 +157,96 @@ export function nestSubagentSteps(calls: readonly ToolCallView[]): {
   }
 
   return { top, steps }
+}
+
+/**
+ * Cards as the chat lists them: `top` are the cards shown in the timeline; `inside` holds, by a
+ * subagent call's id, the cards its subagent's steps asked. A card names that call
+ * (`parentCallId`); an older one is found through the step it asked for, whose call id is the
+ * card's id. A card whose subagent call is not among `calls` stays in `top`.
+ */
+export function nestSubagentCards(
+  cards: readonly ApprovalCard[],
+  calls: readonly ToolCallView[],
+): { top: ApprovalCard[]; inside: ReadonlyMap<string, readonly ApprovalCard[]> } {
+  const parents = new Map(calls.map((call) => [call.callId, call.parentCallId]))
+  const top: ApprovalCard[] = []
+  const inside = new Map<string, ApprovalCard[]>()
+
+  for (const card of cards) {
+    const parent = card.parentCallId ?? parents.get(card.id) ?? null
+
+    if (parent === null || !parents.has(parent)) {
+      top.push(card)
+
+      continue
+    }
+
+    const list = inside.get(parent)
+
+    if (list) list.push(card)
+    else inside.set(parent, [card])
+  }
+
+  return { top, inside }
+}
+
+/** One line inside a subagent's row: one of its steps, or a card one of them asked. */
+export type SubagentRowItem =
+  | { kind: "step"; call: ToolCallView }
+  | { kind: "card"; card: ApprovalCard }
+
+/**
+ * A subagent row's lines in order: its steps, each card right under the step it asked for (same
+ * id), and a card with no such step where it opened.
+ */
+export function subagentRowItems(
+  steps: readonly ToolCallView[],
+  cards: readonly ApprovalCard[],
+): SubagentRowItem[] {
+  const byStep = new Map<string, ApprovalCard[]>()
+  const loose: ApprovalCard[] = []
+  const ids = new Set(steps.map((step) => step.callId))
+
+  for (const card of cards) {
+    const list = byStep.get(card.id)
+
+    if (!ids.has(card.id)) loose.push(card)
+    else if (list) list.push(card)
+    else byStep.set(card.id, [card])
+  }
+
+  const placed = steps.flatMap((step) => [
+    { seq: step.firstSeq, item: { kind: "step" as const, call: step } },
+    ...(byStep.get(step.callId) ?? []).map((card) => ({
+      seq: step.firstSeq,
+      item: { kind: "card" as const, card },
+    })),
+  ])
+
+  const items = [
+    ...placed,
+    ...loose.map((card) => ({ seq: card.openedSeq, item: { kind: "card" as const, card } })),
+  ]
+
+  // A stable sort keeps each card right after its step, which shares its seq.
+  return items.toSorted((a, b) => a.seq - b.seq).map((entry) => entry.item)
+}
+
+/**
+ * Whether a card waits inside the subagent row of `callId`: one of its own, or one inside a
+ * subagent one of its steps started. The row stays open while one does.
+ */
+export function subagentWaits(
+  callId: string,
+  steps: ReadonlyMap<string, readonly ToolCallView[]>,
+  cards: ReadonlyMap<string, readonly ApprovalCard[]>,
+): boolean {
+  if ((cards.get(callId) ?? []).some((card) => card.state === "open")) return true
+
+  return (steps.get(callId) ?? []).some(
+    (step) => step.subagent !== null && subagentWaits(step.callId, steps, cards),
+  )
 }
 
 /** Claude Code's own bookkeeping tags inside a subagent's report, never meant for a person. */

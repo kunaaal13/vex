@@ -1,10 +1,11 @@
 import { attachmentSupport } from "@kriyabot/attachments/support"
 import type { ApprovalCard } from "@kriyabot/chat/cards"
 import { canRevertFrom, type ChangesView } from "@kriyabot/chat/changes"
+import { asksBeforeResuming } from "@kriyabot/chat/cold-cache"
 import type { ChatMessage } from "@kriyabot/chat/messages"
 import type { PlanView } from "@kriyabot/chat/plans"
 import { retryPlan, turnRanTools } from "@kriyabot/chat/retry"
-import { nestSubagentSteps, type ToolCallView } from "@kriyabot/chat/tool-calls"
+import { nestSubagentCards, nestSubagentSteps, type ToolCallView } from "@kriyabot/chat/tool-calls"
 import { latestTurnOffers } from "@kriyabot/chat/turn-offers"
 import type { TurnTime } from "@kriyabot/chat/turn-times"
 import { readUserError } from "@kriyabot/chat/user-errors"
@@ -74,6 +75,7 @@ import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useDraftStash } from "@/shared/hooks/use-draft-stash"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
 import { useLatest } from "@/shared/hooks/use-latest"
+import type { SendMessage } from "@/shared/hooks/use-message-draft"
 import { useShowingChat } from "@/shared/hooks/use-showing-chat"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
 import { saveDraft } from "@/shared/lib/drafts"
@@ -114,6 +116,7 @@ import { toast } from "@/shared/ui/toast"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { AgentScreen, isBrowserCall } from "./agent-screen"
+import { ColdResumeStrip } from "./cold-resume-strip"
 import { ContextRing } from "./context-ring"
 import { FailedReplyNote } from "./failed-reply"
 import { QueuePanel } from "./queue-panel"
@@ -309,16 +312,43 @@ interface TimelineEntry {
 /** Tools whose result shows elsewhere (blocks, reply buttons, the footer's skill offer). */
 const REPLY_TOOLS = new Set([SHOW.name, SUGGEST_REPLIES.name, SKILL_SUGGEST.name])
 
+/** Cards a CLI subagent's steps asked, by its call id, and how the page draws one in its row. */
+interface SubagentCards {
+  inside: ReadonlyMap<string, readonly ApprovalCard[]>
+  render: (card: ApprovalCard) => ReactNode
+}
+
+/**
+ * The chat's size and how long it sat idle when sending now should ask first
+ * (`asksBeforeResuming`), else null.
+ */
+function coldResumeOf(
+  context: { used: number } | null,
+  turnTimes: readonly TurnTime[],
+  busy: boolean,
+  now: number,
+): { contextTokens: number; idleMs: number } | null {
+  const contextTokens = context?.used ?? null
+  const lastTurnEndedAt = busy ? null : (turnTimes.at(-1)?.endedAt ?? null)
+
+  if (contextTokens === null || lastTurnEndedAt === null) return null
+
+  if (!asksBeforeResuming({ contextTokens, lastTurnEndedAt, now })) return null
+
+  return { contextTokens, idleMs: now - lastTurnEndedAt }
+}
+
 /**
  * One tool call's timeline entry: a `notify_me` update reads as a progress line and a CLI
- * subagent as one row holding its steps (from `steps`), neither of which folds into a run; any
- * other call is a chip. A reply tool that worked has no row: its blocks, replies or skill offer
- * are the result.
+ * subagent as one row holding its steps (from `steps`) and the cards they asked, neither of
+ * which folds into a run; any other call is a chip. A reply tool that worked has no row: its
+ * blocks, replies or skill offer are the result.
  */
 function toolEntry(
   call: ToolCallView,
   steps: ReadonlyMap<string, readonly ToolCallView[]>,
   loadDetail: ToolDetailLoader,
+  subagentCards: SubagentCards,
 ): TimelineEntry[] {
   if (call.status !== "failed" && REPLY_TOOLS.has(call.name)) return []
 
@@ -333,7 +363,14 @@ function toolEntry(
       {
         seq: call.firstSeq,
         node: (
-          <SubagentRun key={`t${call.callId}`} call={call} steps={steps} loadDetail={loadDetail} />
+          <SubagentRun
+            key={`t${call.callId}`}
+            call={call}
+            steps={steps}
+            loadDetail={loadDetail}
+            cards={subagentCards.inside}
+            renderCard={subagentCards.render}
+          />
         ),
       },
     ]
@@ -466,6 +503,26 @@ const Timeline = memo(function Timeline({
 
   const editable = busy ? undefined : editableMessage(messages)
   const nested = nestSubagentSteps(toolCalls)
+  // A card a subagent's step asked sits in that subagent's row, under the step.
+  const nestedCards = nestSubagentCards(cards, toolCalls)
+
+  const cardView = (card: ApprovalCard, inRow: boolean) => (
+    <ApprovalCardView
+      key={`c${card.id}`}
+      card={card}
+      onAnswer={(input) => void answer(input)}
+      onStop={() => void stop()}
+      shortcuts={card.id === firstOpenCard?.id}
+      openBrowser={liveView}
+      provideSecret={secrets.provide}
+      nested={inRow}
+    />
+  )
+
+  const subagentCards: SubagentCards = {
+    inside: nestedCards.inside,
+    render: (card) => cardView(card, true),
+  }
 
   const entries: TimelineEntry[] = [
     ...messages.map((message) => ({
@@ -488,7 +545,7 @@ const Timeline = memo(function Timeline({
         ),
     })),
     // A CLI subagent's calls sit inside its row.
-    ...nested.top.flatMap((call) => toolEntry(call, nested.steps, toolDetail)),
+    ...nested.top.flatMap((call) => toolEntry(call, nested.steps, toolDetail, subagentCards)),
     // Files a bot shared sit right under the call that made them.
     ...toolCalls.flatMap((call) =>
       call.files.length > 0
@@ -573,20 +630,7 @@ const Timeline = memo(function Timeline({
       seq: plan.firstSeq,
       node: <PlanCard key={`p${plan.turnId}`} plan={plan} />,
     })),
-    ...cards.map((card) => ({
-      seq: card.openedSeq,
-      node: (
-        <ApprovalCardView
-          key={`c${card.id}`}
-          card={card}
-          onAnswer={(input) => void answer(input)}
-          onStop={() => void stop()}
-          shortcuts={card.id === firstOpenCard?.id}
-          openBrowser={liveView}
-          provideSecret={secrets.provide}
-        />
-      ),
-    })),
+    ...nestedCards.top.map((card) => ({ seq: card.openedSeq, node: cardView(card, false) })),
     {
       // Right after the latest browser call, so the screen sits where the browsing happens.
       seq: (toolCalls.findLast((call) => isBrowserCall(call.name))?.firstSeq ?? Infinity) + 0.5,
@@ -822,11 +866,26 @@ function Conversation({
   useShowingChat(botId, thread.id)
 
   const support = attachmentSupport(bot.engineId, bot.model, facts)
+  // Set by "Compact first" for the one send it starts.
+  const compactNext = useRef(false)
+  // Sending into a long, idle chat waits here for Resume, Compact first or Start fresh.
+  const [coldAsk, setColdAsk] = useState<{ contextTokens: number; idleMs: number } | null>(null)
+
+  const sendDraft = useCallback<SendMessage>(
+    (text, attachments, clientId) => {
+      const compact = compactNext.current
+
+      compactNext.current = false
+
+      return send(text, attachments, clientId, compact)
+    },
+    [send],
+  )
 
   const composer = useComposer({
     userId: user.id,
     key: `bot:${botId}:${thread.id}`,
-    send,
+    send: sendDraft,
     accept: support.accept,
   })
 
@@ -882,6 +941,23 @@ function Conversation({
     },
     successMessage: "Edit your message in this branch, then send it",
     errorMessage: "Could not branch to edit this message",
+  })
+
+  // "Start fresh": the draft moves to a new chat, ready to send there.
+  const startFresh = useActionMutation({
+    mutationFn: async (text: string) => {
+      const fresh = await chats.create()
+
+      saveDraft(user.id, `bot:${botId}:${fresh.id}`, text)
+
+      return fresh
+    },
+    onSuccess: (fresh) => {
+      setDraft("")
+      void navigate({ to: "/bots/$botId", params: { botId }, search: { thread: fresh.id } })
+    },
+    successMessage: "Your message is in a new chat. Send it when ready",
+    errorMessage: "Could not start a new chat",
   })
 
   const editTurn = editInBranch.mutate
@@ -984,7 +1060,36 @@ function Conversation({
   }
 
   function submit() {
+    const cold = composer.canSend ? coldResumeOf(context, turnTimes, busy, Date.now()) : null
+
+    if (cold) {
+      setColdAsk(cold)
+
+      return
+    }
+
     void composer.submit()
+  }
+
+  function resume() {
+    setColdAsk(null)
+    void composer.submit()
+  }
+
+  async function compactFirst() {
+    setColdAsk(null)
+    compactNext.current = true
+
+    try {
+      await composer.submit()
+    } finally {
+      compactNext.current = false
+    }
+  }
+
+  function freshChat() {
+    setColdAsk(null)
+    startFresh.mutate(draft)
   }
 
   async function startChat() {
@@ -1215,6 +1320,16 @@ function Conversation({
               ) : null}
               {stash.stashed ? <StashChip onRestore={stash.restore} /> : null}
               <div>
+                {coldAsk ? (
+                  <ColdResumeStrip
+                    contextTokens={coldAsk.contextTokens}
+                    idleMs={coldAsk.idleMs}
+                    onResume={resume}
+                    onCompact={() => void compactFirst()}
+                    onFresh={freshChat}
+                    onDismiss={() => setColdAsk(null)}
+                  />
+                ) : null}
                 {limit ? (
                   <UsageLimitStrip
                     limit={limit}

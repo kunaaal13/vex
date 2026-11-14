@@ -93,6 +93,8 @@ const PermissionAsk = z.object({
   scope: z.string().max(200).optional(),
   /** The files it would change; absent from runners before it existed. */
   diffs: z.array(FileDiff).optional(),
+  /** The CLI subagent call whose step asks; absent from runners before it existed. */
+  parentCallId: z.string().nullable().optional(),
 })
 
 /**

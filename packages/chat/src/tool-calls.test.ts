@@ -2,41 +2,46 @@ import { describe, expect, test } from "bun:test"
 
 import type { EventRecord } from "@kriyabot/protocol/event-log"
 
+import type { ApprovalCard } from "./cards"
 import {
   editLabel,
+  nestSubagentCards,
   nestSubagentSteps,
   reduceToolCalls,
   subagentReport,
+  subagentRowItems,
   subagentStatus,
+  subagentWaits,
   summarizeActivity,
   type ToolCallView,
 } from "./tool-calls"
 
-test("a subagent's calls nest under its call, which reports its status", () => {
-  const call = (callId: string, extra: Partial<ToolCallView> = {}): ToolCallView => ({
-    callId,
-    threadId: 1,
-    turnId: 1,
-    name: callId,
-    status: "ok",
-    firstSeq: 0,
-    input: "",
-    output: null,
-    files: [],
-    view: null,
-    blocks: null,
-    replies: null,
-    skill: null,
-    clipped: false,
-    kind: null,
-    diffs: [],
-    startedAt: 0,
-    endedAt: 72_000,
-    parentCallId: null,
-    subagent: null,
-    ...extra,
-  })
+/** A finished call, with `extra` over the defaults. */
+const call = (callId: string, extra: Partial<ToolCallView> = {}): ToolCallView => ({
+  callId,
+  threadId: 1,
+  turnId: 1,
+  name: callId,
+  status: "ok",
+  firstSeq: 0,
+  input: "",
+  output: null,
+  files: [],
+  view: null,
+  blocks: null,
+  replies: null,
+  skill: null,
+  clipped: false,
+  kind: null,
+  diffs: [],
+  startedAt: 0,
+  endedAt: 72_000,
+  parentCallId: null,
+  subagent: null,
+  ...extra,
+})
 
+test("a subagent's calls nest under its call, which reports its status", () => {
   const agent = call("agent", { subagent: { task: "Find the bug" } })
   const steps = [call("a", { parentCallId: "agent" }), call("b", { parentCallId: "agent" })]
   const orphan = call("c", { parentCallId: "gone" })
@@ -132,4 +137,62 @@ describe("subagentReport", () => {
   test("leaves a plain report as it is", () => {
     expect(subagentReport("Found 3 files.")).toBe("Found 3 files.")
   })
+})
+
+/** An approval card for call `id`, open unless `extra` says otherwise. */
+const card = (id: string, extra: Partial<ApprovalCard> = {}): ApprovalCard => ({
+  id,
+  threadId: 1,
+  turnId: 1,
+  action: "Bash",
+  detail: "",
+  state: "open",
+  openedSeq: 0,
+  closedSeq: null,
+  ...extra,
+})
+
+test("a subagent step's card sits in the subagent's row, right under the step", () => {
+  const agent = call("agent", { subagent: { task: "Fix it" }, firstSeq: 1 })
+  const inner = call("inner", { parentCallId: "agent", subagent: { task: "Look" }, firstSeq: 2 })
+  const a = call("a", { parentCallId: "agent", firstSeq: 3 })
+  const b = call("b", { parentCallId: "agent", firstSeq: 5 })
+  const deep = call("deep", { parentCallId: "inner", firstSeq: 6 })
+  const calls = [agent, inner, a, b, deep]
+
+  const cards = [
+    // Named by the event, by the step's own id (older events), a nested subagent, and none.
+    card("a", { parentCallId: "agent", openedSeq: 4 }),
+    card("b", { openedSeq: 7, state: "allowed" }),
+    card("deep", { openedSeq: 8 }),
+    card("gateway", { openedSeq: 9 }),
+    card("lost", { parentCallId: "gone", openedSeq: 10 }),
+  ]
+
+  const nested = nestSubagentCards(cards, calls)
+  const steps = nestSubagentSteps(calls).steps
+
+  expect(nested.top.map((entry) => entry.id)).toEqual(["gateway", "lost"])
+  expect(nested.inside.get("agent")?.map((entry) => entry.id)).toEqual(["a", "b"])
+  expect(nested.inside.get("inner")?.map((entry) => entry.id)).toEqual(["deep"])
+
+  const row = subagentRowItems(steps.get("agent") ?? [], nested.inside.get("agent") ?? [])
+  const lines = row.map((item) =>
+    item.kind === "step" ? item.call.callId : `card ${item.card.id}`,
+  )
+
+  expect(lines).toEqual(["inner", "a", "card a", "b", "card b"])
+
+  // A card for no listed step keeps its place by when it opened.
+  const loose = subagentRowItems([a, b], [card("x", { openedSeq: 4 })])
+
+  expect(loose.map((item) => item.kind)).toEqual(["step", "card", "step"])
+
+  // The open card in the nested subagent keeps both rows open; answered ones do not.
+  expect(subagentWaits("agent", steps, nested.inside)).toBe(true)
+  expect(subagentWaits("inner", steps, nested.inside)).toBe(true)
+
+  const answered = new Map([["agent", [card("b", { state: "denied" })]]])
+
+  expect(subagentWaits("agent", steps, answered)).toBe(false)
 })

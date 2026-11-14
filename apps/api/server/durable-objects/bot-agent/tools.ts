@@ -538,7 +538,7 @@ export async function cliPermission(
     turn,
     { callId: ask.callId, name: ask.title, input: toJsonValue(ask.input) },
     def,
-    cliCallPreview(ask),
+    { preview: cliCallPreview(ask), parentCallId: ask.parentCallId },
   )
 
   if (decision === "deny") turn.declined.add(def.actionClass)

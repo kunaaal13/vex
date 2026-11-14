@@ -251,14 +251,16 @@ export function useBotThread(botId: number, threadId: number) {
   }
 
   /**
-   * Sends the user's text and any uploaded files (`AttachmentRef`s from `useAttachments`).
-   * Rejects on failure; the composer (`useMessageDraft`) owns showing it.
+   * Sends the user's text and any uploaded files (`AttachmentRef`s from `useAttachments`); with
+   * `compact`, the chat is compacted before the bot answers. Rejects on failure; the composer
+   * (`useMessageDraft`) owns showing it.
    */
   const send = useCallback(
     async (
       text: string,
       attachments: readonly AttachmentRef[] = [],
       clientId: string = crypto.randomUUID(),
+      compact = false,
     ) => {
       const input: SendInput = {
         threadId,
@@ -267,6 +269,8 @@ export function useBotThread(botId: number, threadId: number) {
         attachments: [...attachments],
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       }
+
+      if (compact) input.compact = true
 
       await bot.call("send", [input])
     },

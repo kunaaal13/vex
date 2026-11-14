@@ -117,6 +117,12 @@ export const ApprovalEvent = z.object({
    * card can suggest Always allow. Absent on older events and on handoff cards.
    */
   allowedBefore: z.int().nonnegative().optional(),
+  /**
+   * Set when a CLI subagent's step asks: the `callId` of the call that started the subagent, so
+   * the chat shows the card inside that subagent's row. Absent on older events; the card's id is
+   * then the step's own `callId`, whose `tool_start` names the parent.
+   */
+  parentCallId: z.string().optional(),
 })
 
 export const QuestionEvent = z.object({

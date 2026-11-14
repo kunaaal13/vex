@@ -1,4 +1,5 @@
-import { nestSubagentSteps } from "@kriyabot/chat/tool-calls"
+import type { ApprovalCard } from "@kriyabot/chat/cards"
+import { nestSubagentCards, nestSubagentSteps } from "@kriyabot/chat/tool-calls"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 
 import { ApprovalCardView, SubagentRun, ThinkingBubble, ToolChip } from "@/entities/timeline"
@@ -36,6 +37,21 @@ export function LiveTurn({
 
   const firstOpenCard = cards.find((card) => card.state === "open")
   const nested = nestSubagentSteps(toolCalls)
+  // A card a subagent's step asked sits in that subagent's row, under the step.
+  const nestedCards = nestSubagentCards(cards, toolCalls)
+
+  const cardView = (card: ApprovalCard, inRow: boolean) => (
+    <ApprovalCardView
+      key={`c${card.id}`}
+      card={card}
+      onAnswer={(input) => void answer(input)}
+      onStop={() => void stop()}
+      shortcuts={card.id === firstOpenCard?.id}
+      openBrowser={liveView}
+      provideSecret={secrets.provide}
+      nested={inRow}
+    />
+  )
 
   const turnId = Math.max(
     0,
@@ -74,6 +90,8 @@ export function LiveTurn({
               call={call}
               steps={nested.steps}
               loadDetail={toolDetail}
+              cards={nestedCards.inside}
+              renderCard={(card) => cardView(card, true)}
             />
           ) : (
             <ToolChip key={`t${call.callId}`} call={call} loadDetail={toolDetail} />
@@ -107,25 +125,8 @@ export function LiveTurn({
 
           return shown
         }),
-        ...cards.flatMap((card) =>
-          card.turnId === turnId
-            ? [
-                {
-                  seq: card.openedSeq,
-                  node: (
-                    <ApprovalCardView
-                      key={`c${card.id}`}
-                      card={card}
-                      onAnswer={(input) => void answer(input)}
-                      onStop={() => void stop()}
-                      shortcuts={card.id === firstOpenCard?.id}
-                      openBrowser={liveView}
-                      provideSecret={secrets.provide}
-                    />
-                  ),
-                },
-              ]
-            : [],
+        ...nestedCards.top.flatMap((card) =>
+          card.turnId === turnId ? [{ seq: card.openedSeq, node: cardView(card, false) }] : [],
         ),
       ].toSorted((a, b) => a.seq - b.seq)
     : []

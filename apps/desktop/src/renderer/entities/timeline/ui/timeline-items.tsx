@@ -7,7 +7,9 @@ import {
   activityOf,
   editLabel,
   subagentReport,
+  subagentRowItems,
   subagentStatus,
+  subagentWaits,
   summarizeActivity,
   type ToolCallView,
 } from "@kriyabot/chat/tool-calls"
@@ -19,7 +21,7 @@ import { ASK_USER } from "@kriyabot/tools/ask-user"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { REQUEST_SECRET } from "@kriyabot/tools/secrets"
 import { cn } from "cn"
-import { memo, type SyntheticEvent, useRef, useState } from "react"
+import { memo, type ReactNode, type SyntheticEvent, useRef, useState } from "react"
 
 import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { haptic } from "@/shared/lib/haptics"
@@ -246,26 +248,43 @@ export function ProgressLine({ text }: { text: string }) {
   )
 }
 
+/** No cards inside any subagent row. */
+const NO_CARDS: ReadonlyMap<string, readonly ApprovalCard[]> = new Map()
+
 /**
  * A call that started a CLI subagent: its task and a live status ("Running · 4 steps", "Done in 1m
- * 12s"); opens to the subagent's own calls (from `steps`, by call id) and its report.
+ * 12s"); opens to the subagent's own calls (from `steps`, by call id), the cards they asked (from
+ * `cards`, drawn by `renderCard` under their step) and its report. It stays open while a card in
+ * it waits.
  */
 export function SubagentRun({
   call,
   steps,
   nested = false,
   loadDetail,
+  cards = NO_CARDS,
+  renderCard,
 }: {
   call: ToolCallView
   steps: ReadonlyMap<string, readonly ToolCallView[]>
   nested?: boolean
   loadDetail?: ToolDetailLoader | undefined
+  cards?: ReadonlyMap<string, readonly ApprovalCard[]>
+  renderCard?: ((card: ApprovalCard) => ReactNode) | undefined
 }) {
+  const [opened, setOpened] = useState(false)
+
   const own = steps.get(call.callId) ?? []
+  const items = subagentRowItems(own, renderCard ? (cards.get(call.callId) ?? []) : [])
   const report = call.output ? subagentReport(call.output) : ""
+  const waiting = renderCard !== undefined && subagentWaits(call.callId, steps, cards)
 
   return (
-    <details className={cn(!nested && INDENT, "group min-w-0")}>
+    <details
+      className={cn(!nested && INDENT, "group min-w-0")}
+      open={opened || waiting}
+      onToggle={(event) => setOpened(event.currentTarget.open)}
+    >
       <summary className={ROW}>
         <UsersRound className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="truncate">{call.subagent?.task || "Subagent"}</span>
@@ -283,19 +302,25 @@ export function SubagentRun({
         <RowChevron />
       </summary>
       <div className="mt-0.5 ml-1.5 grid min-w-0 border-l border-border-light pl-3">
-        {own.map((step) =>
-          step.subagent ? (
+        {items.map((item) => {
+          if (item.kind === "card") return renderCard?.(item.card)
+
+          const step = item.call
+
+          return step.subagent ? (
             <SubagentRun
               key={step.callId}
               call={step}
               steps={steps}
               nested
               loadDetail={loadDetail}
+              cards={cards}
+              renderCard={renderCard}
             />
           ) : (
             <ToolChip key={step.callId} call={step} nested loadDetail={loadDetail} />
-          ),
-        )}
+          )
+        })}
         {report ? (
           <Markdown text={report} className="mt-1.5 mb-1 max-w-2xl text-sm text-muted-foreground" />
         ) : null}
@@ -358,6 +383,8 @@ export function ApprovalCardView({
   shortcuts?: boolean
   openBrowser?: (threadId: number) => Promise<string>
   provideSecret?: ProvideSecret
+  /** Drawn inside a subagent's row, under the step that asked: no indent of its own. */
+  nested?: boolean
 }) {
   if (props.card.action === REQUEST_SECRET.name) {
     return (
@@ -388,12 +415,14 @@ function ToolApprovalCard({
   onAnswer,
   onStop,
   shortcuts = false,
+  nested = false,
 }: {
   card: ApprovalCard
   onAnswer: (input: AnswerInput) => void
   /** Ends the turn after denying ("Deny and stop"); omitted, that choice is not offered. */
   onStop?: () => void
   shortcuts?: boolean
+  nested?: boolean
 }) {
   const cardRef = useRef<HTMLDivElement>(null)
   const [noting, setNoting] = useState(false)
@@ -463,7 +492,7 @@ function ToolApprovalCard({
   )
 
   return (
-    <div ref={cardRef} className={INDENT}>
+    <div ref={cardRef} className={nested ? "my-1" : INDENT}>
       <div
         className={cn(
           "grid max-w-2xl gap-3 rounded-xl border border-border-light bg-foreground/2 p-3",

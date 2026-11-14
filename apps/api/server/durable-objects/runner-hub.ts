@@ -319,6 +319,7 @@ export class RunnerHub extends DurableObject<Env> {
               cwd: "",
             }),
           diffs: message.ask.diffs ?? [],
+          parentCallId: message.ask.parentCallId ?? null,
         }
 
         void Promise.resolve(turn.bridge.permission(ask))

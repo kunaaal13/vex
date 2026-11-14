@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test"
 
-import type { SessionUpdate } from "@agentclientprotocol/sdk"
+import type { RequestPermissionRequest, SessionUpdate } from "@agentclientprotocol/sdk"
 
 import {
   cliCommands,
   eventsFromUpdate,
   parentCallOf,
+  permissionAsk,
   subagentTask,
   updateState,
 } from "./acp-events"
@@ -39,6 +40,20 @@ test("parentCallOf reads Claude Code's parent tool use id and nothing else", () 
   expect(parentCallOf({ parentToolUseId: "toolu_1" })).toBeNull()
   expect(parentCallOf(null)).toBeNull()
   expect(parentCallOf(undefined)).toBeNull()
+})
+
+/** Claude Code asking to run a command, with `meta` on its tool call. */
+const bashAsk = (meta: { [key: string]: unknown }): RequestPermissionRequest => ({
+  sessionId: "s",
+  options: [],
+  toolCall: { toolCallId: "toolu_2", title: "Bash", kind: "execute", _meta: meta },
+})
+
+test("a subagent step's permission ask names the subagent's call", () => {
+  expect(
+    permissionAsk(bashAsk({ claudeCode: { parentToolUseId: "toolu_1" } }), "").parentCallId,
+  ).toBe("toolu_1")
+  expect(permissionAsk(bashAsk({ claudeCode: { toolName: "Bash" } }), "").parentCallId).toBeNull()
 })
 
 test("subagentTask names the task of Claude Code's Agent and Codex's spawnAgent calls only", () => {

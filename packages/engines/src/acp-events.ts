@@ -360,6 +360,8 @@ export interface PermissionAsk {
   scope: string
   /** The files it would change, when the CLI sends them with the ask. */
   diffs: FileDiff[]
+  /** The call that started the CLI subagent whose step this is; null for the main agent's own. */
+  parentCallId: string | null
 }
 
 /** The ask as our approval flow sees it; `cwd` makes file scopes relative to the bot's folder. */
@@ -376,6 +378,7 @@ export function permissionAsk(request: RequestPermissionRequest, cwd: string): P
     input,
     scope: cliScope({ kind, title, rawInput: input, location, cwd }),
     diffs: diffsOf(request.toolCall.content, cwd),
+    parentCallId: parentCallOf(request.toolCall._meta),
   }
 }
 

@@ -18,6 +18,8 @@ export interface ApprovalCard {
   preview?: CallPreview
   /** Times in a row the user allowed this tool before; see `suggestsAlways`. */
   allowedBefore?: number
+  /** The CLI subagent call whose step asked; the chat shows the card inside its row. */
+  parentCallId?: string
   state: CardState
   /** The user's words on a denial, when they typed any. */
   reason?: string
@@ -75,6 +77,8 @@ export function cardChangeFor(record: EventRecord): CardChange {
     if (!isUndefined(event.preview)) card.preview = event.preview
 
     if (!isUndefined(event.allowedBefore)) card.allowedBefore = event.allowedBefore
+
+    if (!isUndefined(event.parentCallId)) card.parentCallId = event.parentCallId
 
     return { kind: "open", card }
   }
