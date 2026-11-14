@@ -1,4 +1,5 @@
 import { desktopBridge } from "./desktop"
+import { readWithLegacy } from "./legacy-keys"
 import {
   parseThemeColors,
   type ThemeColors,
@@ -14,14 +15,14 @@ export const THEMES: readonly Theme[] = ["system", "light", "dark"]
 /** Each theme's name as the UI shows it. */
 export const THEME_NAMES: Record<Theme, string> = { system: "System", light: "Light", dark: "Dark" }
 
-const STORAGE_KEY = "kriyabot-theme"
+const STORAGE_KEY = "vex-theme"
 
 const isTheme = (value: unknown): value is Theme => THEMES.some((theme) => theme === value)
 
 /** The saved theme; "system" when none is saved or storage is unavailable. */
 export function readTheme(): Theme {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY)
+    const saved = readWithLegacy(STORAGE_KEY, localStorage)
 
     return isTheme(saved) ? saved : "system"
   } catch {
@@ -105,10 +106,10 @@ export function chooseTheme(theme: Theme): void {
   for (const listener of listeners) listener()
 }
 
-const COLORS_KEY = "kriyabot-theme-colors"
+const COLORS_KEY = "vex-theme-colors"
 
 /** Each variant's resolved tokens, for `public/theme-boot.js` to apply before the first paint. */
-const VARIABLES_KEY = "kriyabot-theme-variables"
+const VARIABLES_KEY = "vex-theme-variables"
 
 /** The colour themes every part of the page shares; read from storage on first use. */
 let colors: ThemeColors | null = null
@@ -118,7 +119,7 @@ export function currentColors(): ThemeColors {
   if (colors) return colors
 
   try {
-    colors = parseThemeColors(localStorage.getItem(COLORS_KEY))
+    colors = parseThemeColors(readWithLegacy(COLORS_KEY, localStorage))
   } catch {
     colors = parseThemeColors(null)
   }

@@ -20,10 +20,13 @@ const manifest = z
   .parse(await Bun.file(join(root, "package.json")).json())
 
 /** Values baked into both bundles; an unset URL leaves the development default. */
-const baked = new Map([["process.env.KRIYABOT_DESKTOP_VERSION", JSON.stringify(manifest.version)]])
+const baked = new Map([["process.env.VEX_DESKTOP_VERSION", JSON.stringify(manifest.version)]])
 
-if (Bun.env.KRIYABOT_URL) {
-  baked.set("process.env.KRIYABOT_BAKED_URL", JSON.stringify(new URL(Bun.env.KRIYABOT_URL).origin))
+// `KRIYABOT_URL` is still read: existing `.env` files and CI secrets set it.
+const appUrl = Bun.env.VEX_URL ?? Bun.env.KRIYABOT_URL
+
+if (appUrl) {
+  baked.set("process.env.VEX_BAKED_URL", JSON.stringify(new URL(appUrl).origin))
 }
 
 const define = Object.fromEntries(baked)

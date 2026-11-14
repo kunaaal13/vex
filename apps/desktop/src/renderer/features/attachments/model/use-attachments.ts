@@ -14,6 +14,7 @@ import {
 import { z } from "zod"
 
 import { useLatest } from "@/shared/hooks/use-latest"
+import { readWithLegacy } from "@/shared/lib/legacy-keys"
 import { pastedFileName } from "@/shared/lib/long-paste"
 import { toast } from "@/shared/ui/toast"
 
@@ -150,12 +151,12 @@ function rejectReason(file: File, mime: string | null): string | null {
 }
 
 /** Set once the long-paste hint has been shown, so it shows only the first time. */
-const LONG_PASTE_HINT_KEY = "kriyabot-hint:long-paste"
+const LONG_PASTE_HINT_KEY = "vex-hint:long-paste"
 
 /** Shows the long-paste hint the first time a paste becomes a file in this browser. */
 function hintLongPaste() {
   try {
-    if (window.localStorage.getItem(LONG_PASTE_HINT_KEY)) return
+    if (readWithLegacy(LONG_PASTE_HINT_KEY, window.localStorage)) return
 
     window.localStorage.setItem(LONG_PASTE_HINT_KEY, "1")
   } catch {

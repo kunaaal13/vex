@@ -18,7 +18,7 @@ const apiOrigin =
 
 const bridge: DesktopBridge = {
   platform: process.platform,
-  version: process.env.KRIYABOT_DESKTOP_VERSION ?? "",
+  version: process.env.VEX_DESKTOP_VERSION ?? "",
   apiOrigin,
   setTheme: (theme) => ipcRenderer.invoke(DESKTOP_CHANNELS.setTheme, theme),
   appIcon: {

@@ -1,6 +1,8 @@
 // The code theme: which syntax colours diffs and chat code blocks use, a light and a dark pair
 // chosen in Settings → Appearance. Per device, like the app theme.
 
+import { readWithLegacy } from "./legacy-keys"
+
 /** One code theme: a name, and the Shiki theme for each scheme. */
 export interface CodeTheme {
   name: string
@@ -37,7 +39,7 @@ export type CodeThemeId = keyof typeof CODE_THEMES
 
 export const DEFAULT_CODE_THEME: CodeThemeId = "pierre"
 
-const STORAGE_KEY = "kriyabot-code-theme"
+const STORAGE_KEY = "vex-code-theme"
 
 const isCodeThemeId = (value: string | null): value is CodeThemeId =>
   value !== null && Object.hasOwn(CODE_THEMES, value)
@@ -45,7 +47,7 @@ const isCodeThemeId = (value: string | null): value is CodeThemeId =>
 /** The saved code theme, or the default; blocked storage reads as the default. */
 function readCodeTheme(): CodeThemeId {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY)
+    const saved = readWithLegacy(STORAGE_KEY, localStorage)
 
     return isCodeThemeId(saved) ? saved : DEFAULT_CODE_THEME
   } catch {

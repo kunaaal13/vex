@@ -77,8 +77,8 @@ const BOT_ROW = cn("h-8", RAIL)
 const FOLD_ROW =
   "h-7 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden [&>svg]:size-3"
 
-const FOLDED_KEY = "kriyabot-roster-folded"
-const HIDDEN_OPEN_KEY = "kriyabot-roster-hidden-open"
+const FOLDED_KEY = "vex-roster-folded"
+const HIDDEN_OPEN_KEY = "vex-roster-hidden-open"
 
 /** What a bot row's menu can do; the roster owns the writes. */
 interface RosterActions {

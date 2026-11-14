@@ -1,6 +1,7 @@
 import { isUndefined } from "@vex/shared/guards"
 
 import { type DraftEntries, parseDrafts, serializeDrafts } from "./draft-entries"
+import { readWithLegacy } from "./legacy-keys"
 
 /** Typing settles this long before the drafts are written to storage. */
 const WRITE_DELAY_MS = 500
@@ -41,7 +42,7 @@ function textStore(prefix: string): TextStore {
 
   function readStored(userId: string): string | null {
     try {
-      return window.localStorage.getItem(storageKey(userId))
+      return readWithLegacy(storageKey(userId), window.localStorage)
     } catch {
       return null
     }
@@ -127,10 +128,10 @@ function textStore(prefix: string): TextStore {
 }
 
 /** What each conversation's composer holds. */
-const drafts = textStore("kriyabot-drafts:")
+const drafts = textStore("vex-drafts:")
 
 /** Text set aside with ⌘S, one per conversation, until ⌘S brings it back. */
-const stashes = textStore("kriyabot-stash:")
+const stashes = textStore("vex-stash:")
 
 /** Reads this account's unsent conversation text. */
 export function readDraft(userId: string, key: string): string {

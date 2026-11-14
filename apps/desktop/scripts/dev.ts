@@ -121,8 +121,8 @@ const child = Bun.spawn([electron, root, ...Bun.argv.slice(2)], {
   cwd: root,
   env: {
     ...Bun.env,
-    KRIYABOT_URL: Bun.env.KRIYABOT_URL ?? "http://localhost:3000",
-    KRIYABOT_RENDERER_URL: RENDERER_URL,
+    VEX_URL: Bun.env.VEX_URL ?? Bun.env.KRIYABOT_URL ?? "http://localhost:3000",
+    VEX_RENDERER_URL: RENDERER_URL,
   },
   stdio: ["inherit", "inherit", "inherit"],
 })

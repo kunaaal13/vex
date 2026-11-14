@@ -26,8 +26,8 @@ const manifest = z
 /** The packages installed into `Resources/runtime`: the adapters, at the app's pinned versions. */
 const RUNTIME_PACKAGES = ["@agentclientprotocol/claude-agent-acp", "@agentclientprotocol/codex-acp"]
 
-if (!Bun.env.KRIYABOT_URL) {
-  console.warn("KRIYABOT_URL is not set: the app will open http://localhost:3000 by default.")
+if (!(Bun.env.VEX_URL ?? Bun.env.KRIYABOT_URL)) {
+  console.warn("VEX_URL is not set: the app will open http://localhost:3000 by default.")
 }
 
 await Bun.$`bun ${join(import.meta.dir, "build.ts")}`
@@ -121,8 +121,8 @@ try {
       protocols: [{ name: "Kriya", schemes: ["kriyabot"] }],
       publish: { provider: "github", owner: "kunaaal13", repo: "kriyabot" },
     },
-    // CI sets KRIYABOT_PUBLISH=1 to upload to a draft GitHub release (needs GH_TOKEN).
-    publish: Bun.env.KRIYABOT_PUBLISH === "1" ? "always" : "never",
+    // CI sets VEX_PUBLISH=1 to upload to a draft GitHub release (needs GH_TOKEN).
+    publish: (Bun.env.VEX_PUBLISH ?? Bun.env.KRIYABOT_PUBLISH) === "1" ? "always" : "never",
     // `--dir`: an unpacked app only, for a quick local check.
     dir: Bun.argv.includes("--dir"),
   })

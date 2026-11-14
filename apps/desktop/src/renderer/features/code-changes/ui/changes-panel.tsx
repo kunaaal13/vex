@@ -308,7 +308,7 @@ export function ChangesPanel({
   /** Shown under the diffs: a project chat's git actions. */
   footer?: ReactNode
 }) {
-  const [prefs, setPrefs] = useStoredState("kriyabot-changes-pane", ViewPrefs, DEFAULT_PREFS)
+  const [prefs, setPrefs] = useStoredState("vex-changes-pane", ViewPrefs, DEFAULT_PREFS)
   const diffsRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(prefs.width)
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())

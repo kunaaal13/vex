@@ -9,6 +9,9 @@ const DROPPED = [
   /^NODE_PATH$/,
   /^BUN_OPTIONS$/,
   /^ELECTRON_/,
+  /^VEX_/,
+  // Still dropped: a child CLI must never inherit the app's own switches, whatever they are
+  // called on a machine set up before the rename.
   /^KRIYABOT_/,
   /^ANTHROPIC_API_KEY$/,
   /^ANTHROPIC_AUTH_TOKEN$/,

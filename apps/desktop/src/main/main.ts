@@ -51,9 +51,9 @@ const token = new SessionToken()
 
 const appUrl = resolveAppUrl({
   argv: process.argv,
-  env: process.env["KRIYABOT_URL"],
+  env: process.env["VEX_URL"] ?? process.env["KRIYABOT_URL"],
   // Replaced with the production origin by `scripts/build.ts`; unset in development.
-  baked: process.env.KRIYABOT_BAKED_URL,
+  baked: process.env.VEX_BAKED_URL,
 })
 
 /**
@@ -291,7 +291,7 @@ async function start(): Promise<void> {
     apiOrigin: appUrl,
     pageDir: join(import.meta.dirname, "renderer"),
     // `scripts/dev.ts` sets it; a packaged app always serves its own files.
-    devServer: app.isPackaged ? null : (process.env["KRIYABOT_RENDERER_URL"] ?? null),
+    devServer: app.isPackaged ? null : (process.env["VEX_RENDERER_URL"] ?? null),
     token,
     client: `desktop/${app.getVersion()}`,
     log,

@@ -10,6 +10,7 @@ test("childEnvironment keeps the computer's basics and drops runtime switches an
       SSH_AUTH_SOCK: "/tmp/agent",
       NODE_OPTIONS: "--inspect",
       ELECTRON_RUN_AS_NODE: "1",
+      VEX_URL: "https://vex.example",
       KRIYABOT_URL: "https://kriya.example",
       ANTHROPIC_API_KEY: "sk-ant-x",
       OPENAI_API_KEY: "sk-x",

@@ -506,7 +506,7 @@ function hasOwnPhoneBar(pathname: string): boolean {
   )
 }
 
-const SIDEBAR_KEY = "kriyabot-sidebar-collapsed"
+const SIDEBAR_KEY = "vex-sidebar-collapsed"
 
 /**
  * Whether the sidebar was left collapsed. Saved as JSON `true`/`false`; older builds wrote "1"/"0",
