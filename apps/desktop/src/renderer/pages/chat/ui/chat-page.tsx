@@ -16,7 +16,12 @@ import { isQuietReply } from "@kriyabot/routines/watch"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { NOTIFY_ME, notifyMeMessage } from "@kriyabot/tools/notify-me"
-import { saveAsSkillPrompt } from "@kriyabot/tools/reply-tools"
+import {
+  saveAsSkillPrompt,
+  SHOW,
+  SKILL_SUGGEST,
+  SUGGEST_REPLIES,
+} from "@kriyabot/tools/reply-tools"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
@@ -290,36 +295,46 @@ interface TimelineEntry {
   call?: ToolCallView
 }
 
+/** Tools whose result shows elsewhere (blocks, reply buttons, the footer's skill offer). */
+const REPLY_TOOLS = new Set([SHOW.name, SUGGEST_REPLIES.name, SKILL_SUGGEST.name])
+
 /**
  * One tool call's timeline entry: a `notify_me` update reads as a progress line and a CLI
  * subagent as one row holding its steps (from `steps`), neither of which folds into a run; any
- * other call is a chip.
+ * other call is a chip. A reply tool that worked has no row: its blocks, replies or skill offer
+ * are the result.
  */
 function toolEntry(
   call: ToolCallView,
   steps: ReadonlyMap<string, readonly ToolCallView[]>,
   loadDetail: ToolDetailLoader,
-): TimelineEntry {
+): TimelineEntry[] {
+  if (call.status !== "failed" && REPLY_TOOLS.has(call.name)) return []
+
   const progress = call.name === NOTIFY_ME.name ? notifyMeMessage(call.input) : null
 
   if (progress !== null) {
-    return { seq: call.firstSeq, node: <ProgressLine key={`t${call.callId}`} text={progress} /> }
+    return [{ seq: call.firstSeq, node: <ProgressLine key={`t${call.callId}`} text={progress} /> }]
   }
 
   if (call.subagent) {
-    return {
-      seq: call.firstSeq,
-      node: (
-        <SubagentRun key={`t${call.callId}`} call={call} steps={steps} loadDetail={loadDetail} />
-      ),
-    }
+    return [
+      {
+        seq: call.firstSeq,
+        node: (
+          <SubagentRun key={`t${call.callId}`} call={call} steps={steps} loadDetail={loadDetail} />
+        ),
+      },
+    ]
   }
 
-  return {
-    seq: call.firstSeq,
-    call,
-    node: <ToolChip key={`t${call.callId}`} call={call} loadDetail={loadDetail} />,
-  }
+  return [
+    {
+      seq: call.firstSeq,
+      call,
+      node: <ToolChip key={`t${call.callId}`} call={call} loadDetail={loadDetail} />,
+    },
+  ]
 }
 
 /** Folds runs of two or more neighbouring finished tool calls into one expandable line. */
@@ -462,7 +477,7 @@ const Timeline = memo(function Timeline({
         ),
     })),
     // A CLI subagent's calls sit inside its row.
-    ...nested.top.map((call) => toolEntry(call, nested.steps, toolDetail)),
+    ...nested.top.flatMap((call) => toolEntry(call, nested.steps, toolDetail)),
     // Files a bot shared sit right under the call that made them.
     ...toolCalls.flatMap((call) =>
       call.files.length > 0
@@ -1071,7 +1086,7 @@ function Conversation({
                     changes={changes}
                     onOpenChanges={openTurnChanges}
                   />
-                  {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
+                  {thinking ? <ThinkingBubble reasoning={reasoning} status={false} /> : null}
                 </div>
               </section>
               <ChatOutline

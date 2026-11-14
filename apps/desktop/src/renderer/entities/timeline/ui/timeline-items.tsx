@@ -21,7 +21,6 @@ import { cn } from "cn"
 import { memo, type SyntheticEvent, useRef, useState } from "react"
 
 import { useEventListener } from "@/shared/hooks/use-event-listener"
-import { useNow } from "@/shared/hooks/use-now"
 import { haptic } from "@/shared/lib/haptics"
 import { occurrenceKeys } from "@/shared/lib/occurrence-keys"
 import { Badge } from "@/shared/ui/badge"
@@ -50,6 +49,7 @@ import {
   Wrench,
 } from "@/shared/ui/icons"
 import { IconTooltip } from "@/shared/ui/tooltip"
+import { WorkingStatus } from "@/shared/ui/working-status"
 
 import { CallPreviewView } from "./call-preview"
 import { keysReachCard } from "./card-keys"
@@ -521,24 +521,28 @@ function ToolApprovalCard({
   )
 }
 
-/** Shown while the bot works but has not started writing: three dots, plus its live reasoning. */
-export function ThinkingBubble({ reasoning }: { reasoning: string }) {
+/**
+ * Shown while the bot works but has not started writing: its live reasoning, under the working
+ * loader unless `status` is off (the chat page's turn footer already shows it).
+ */
+export function ThinkingBubble({
+  reasoning,
+  status = true,
+}: {
+  reasoning: string
+  status?: boolean
+}) {
   const lastLine = reasoning.trim().split("\n").at(-1)?.slice(-160) ?? ""
 
+  if (!status && !lastLine) return null
+
   return (
-    <output className={cn(INDENT, "grid gap-1")} aria-live="polite">
-      <span className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span className="flex gap-1" aria-hidden="true">
-          <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.3s]" />
-          <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.15s]" />
-          <span className="size-1.5 animate-bounce rounded-full bg-current" />
-        </span>
-        Thinking…
-      </span>
+    <div className={cn(INDENT, "grid gap-1")}>
+      {status ? <WorkingStatus /> : null}
       {lastLine ? (
         <p className="truncate text-xs text-muted-foreground/70 italic">{lastLine}</p>
       ) : null}
-    </output>
+    </div>
   )
 }
 
@@ -633,7 +637,7 @@ export function TurnFooter({
   return (
     <div className={cn(INDENT, "-mt-2 flex h-6 items-center gap-0.5")}>
       <p className="mr-1.5 text-2xs text-muted-foreground/80 tabular-nums">
-        {time.endedAt === null ? <LiveElapsed since={time.startedAt} /> : null}
+        {time.endedAt === null ? <WorkingStatus since={time.startedAt} /> : null}
         {time.endedAt !== null && !time.failed
           ? `Worked for ${formatDuration(time.endedAt - time.startedAt)}`
           : null}
@@ -694,10 +698,4 @@ export function QuickReplies({
       ))}
     </div>
   )
-}
-
-function LiveElapsed({ since }: { since: number }) {
-  const now = useNow(1000)
-
-  return `Working for ${formatDuration(now - since)}`
 }

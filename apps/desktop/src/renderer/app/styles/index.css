@@ -362,10 +362,34 @@
   --animate-spin-stepped-slow: spin-stepped 2.6s steps(52, end) infinite;
   --animate-pane-enter: pane-enter 140ms ease-out;
   --animate-label-enter: label-enter 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  /* The working loader: a pixel brightening in its wave, and light sweeping across the word. */
+  --animate-pixel-on: pixel-on 650ms ease-in-out infinite;
+  --animate-shimmer-text: shimmer-text 1.4s linear infinite;
 
   @keyframes skeleton {
     to {
       background-position: -200% 0;
+    }
+  }
+
+  @keyframes pixel-on {
+    0%,
+    100% {
+      opacity: 0.15;
+    }
+
+    35% {
+      opacity: 1;
+    }
+  }
+
+  @keyframes shimmer-text {
+    from {
+      background-position: 100% 0;
+    }
+
+    to {
+      background-position: -100% 0;
     }
   }
 
