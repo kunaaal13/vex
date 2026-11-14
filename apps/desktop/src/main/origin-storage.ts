@@ -29,13 +29,15 @@ export async function adoptPreviousOriginStorage(target: Session): Promise<void>
 
   if (previous === null) return
 
-  const pairs = Object.entries(previous).filter(([key]) => isCarried(key))
+  const pairs = Object.entries(previous)
+    .filter(([key]) => isCarried(key))
+    .sort(
+      ([left], [right]) =>
+        Number(left.startsWith("kriyabot")) - Number(right.startsWith("kriyabot")),
+    )
 
-  if (pairs.length > 0) await writeOrigin(target, pairs)
-
-  // Set even when there was nothing to carry: the old origin has been looked at, and looking
-  // again would only risk bringing back something deleted.
-  await markMigrated(target)
+  // Mark only after all writes succeed, so a blocked or full store can retry on the next launch.
+  await writeOrigin(target, pairs)
 }
 
 /** Whether this profile has already been carried over. */
@@ -47,11 +49,6 @@ async function hasMigrated(target: Session): Promise<boolean> {
   )
 
   return typeof value === "string" && value !== "null"
-}
-
-/** Sets the marker at the new origin. */
-async function markMigrated(target: Session): Promise<void> {
-  await writeOrigin(target, [], `localStorage.setItem(${JSON.stringify(MIGRATED_MARKER)}, "1")`)
 }
 
 /** Every key an origin holds, read from a hidden document there; null when it cannot be read. */
@@ -73,18 +70,19 @@ async function readOrigin(
   }
 }
 
-/** Writes `pairs` (and `extra` script, if given) from a document at the new origin. */
-async function writeOrigin(target: Session, pairs: [string, string][], extra = ""): Promise<void> {
+/** Writes `pairs` and the completion marker from a document at the new origin. */
+async function writeOrigin(target: Session, pairs: [string, string][]): Promise<void> {
   await inHiddenWindow(
     target,
     PAGE_ORIGIN,
     `(() => {
       const pairs = ${JSON.stringify(pairs)}
       for (const [key, value] of pairs) {
-        const name = key.startsWith("kriyabot-") ? "vex-" + key.slice("kriyabot-".length) : key
+        const name = key.startsWith("kriyabot-") ? "vex-" + key.slice("kriyabot-".length)
+          : key.startsWith("kriyabot:") ? "vex:" + key.slice("kriyabot:".length) : key
         if (localStorage.getItem(name) === null) localStorage.setItem(name, value)
       }
-      ${extra}
+      localStorage.setItem(${JSON.stringify(MIGRATED_MARKER)}, "1")
     })()`,
   )
 }
@@ -119,7 +117,7 @@ async function inHiddenWindow(
  * already under the new name.
  */
 function isCarried(key: string): boolean {
-  return key.startsWith("kriyabot-") || key.startsWith("vex-")
+  return ["kriyabot-", "kriyabot:", "vex-", "vex:"].some((prefix) => key.startsWith(prefix))
 }
 
 /** The path the hidden window loads. It renders nothing; the handler answers it like any page. */
