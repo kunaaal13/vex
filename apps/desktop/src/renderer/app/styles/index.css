@@ -1,9 +1,13 @@
 /*
- * Vex's design tokens (Tailwind v4): accent #c74614 light / #f2612d dark, ink #0d0d0d /
- * #fcfcfc, surface #ffffff / #111111, plus the radius scale, type scale and motion.
+ * Vex's design tokens (Tailwind v4).
+ *
+ * One accent, and it is silver: no hue means anything on its own, and state is carried by
+ * brightness, shape and words. The neutral ramp sits at hue 240 with zero saturation, so the
+ * greys read cool and metallic rather than muddy. The orange Vex shipped before this lives on as
+ * the `vex-orange` preset (shared/lib/theme-presets.ts), unchanged.
  *
  * Compatibility decisions:
- *   --accent  = the neutral hover fill shadcn components expect; the orange tint lives on
+ *   --accent  = the neutral hover fill shadcn components expect; the silver tint lives on
  *               --accent-tint.
  *   --input   = the border colour, because shadcn draws input borders with border-input; the
  *               control fill lives on --control.
@@ -68,6 +72,10 @@
     "Liberation Mono", Menlo, monospace;
   /* Headings, the wordmark and empty-state names; body text stays in Geist. */
   --font-display-family: "Bricolage Grotesque Variable", var(--font-ui-family);
+  /* Dotted display text (shared/ui/dotted-text.tsx). The Bitcount woff2 files are not vendored
+     yet, so both faces fall back to the mono font; they render as plain mono until they are. */
+  --font-dotted: "Bitcount Prop Single", var(--font-mono-family);
+  --font-dotted-fixed: "Bitcount Single", var(--font-mono-family);
   /* A 13px base and its scale; static until a text-size setting exists. */
   --app-font-size-ui: 13px;
   --app-font-size-ui-lg: 14px;
@@ -101,19 +109,26 @@
   --destructive-foreground: #ffffff;
   --border: rgb(13 13 13 / 0.069);
   --input: rgb(13 13 13 / 0.069);
-  --ring: #c74614;
+  --ring: #8a8a8f;
 
   /* ── Colour: extras ──────────────────────────────────── */
-  --brand: #c74614;
-  /* Series colours for diagrams and bot views (`COLORS` in @vex/attachments/view-frame). */
+  --brand: #8a8a8f;
+  /* The identity mark: mono, the default app icon. A light tile with a graphite V, so the mark
+     drawn inside the app matches the icon in the Dock. `--brand-mark-*` is the V; `--brand-mark-tile`
+     is the tile behind it when a surface wants the full lockup. */
+  --brand-mark-from: #55585e;
+  --brand-mark-to: #1f2124;
+  --brand-mark-tile: #ffffff;
+  /* Series colours for diagrams and bot views (`COLORS` in @vex/attachments/view-frame).
+     Series 1 is the accent, so it follows the theme; the rest stay distinguishable hues. */
   --series-1: var(--brand);
   --series-2: #0d9488;
   --series-3: #2563eb;
   --series-4: #9333ea;
   --series-5: #e11d48;
   --series-6: #65a30d;
-  --accent-tint: #faefea;
-  --link: #c74614;
+  --accent-tint: #f2f2f4;
+  --link: #5c5c63;
   --control: #ffffff;
   --border-light: rgb(13 13 13 / 0.06);
   --border-heavy: rgb(13 13 13 / 0.059);
@@ -126,9 +141,11 @@
   --success-foreground: #ffffff;
   --warning: #a14a04;
   --warning-foreground: #ffffff;
-  /* Info points at the brand accent, so info and links read orange. */
-  --info: #c74614;
-  --info-foreground: #c74614;
+  /* Info points at the accent, so info and links read silver. `--info` is used as a text colour
+     (markdown alerts, file-tree renames), so it takes the darker step that clears 4.5:1 on white;
+     `--info-foreground` is the same value for historical reasons. */
+  --info: #5c5c63;
+  --info-foreground: #5c5c63;
   --skill: #751ed9;
   --status-success: var(--success);
   --status-failure: var(--destructive);
@@ -177,6 +194,21 @@
      must keep what is behind unreadable. */
   --overlay-surface: color-mix(in srgb, var(--popover) 85%, transparent);
 
+  /* ── Dot matrix ──────────────────────────────────────── */
+  /* Figures are lit silver (a gradient, like the logo's dots); labels take the text colour
+     around them. Read by DottedText and the dot-matrix generator. */
+  --dot-top: #3f3f46;
+  --dot-bottom: #09090b;
+  --dot-ink: color-mix(in srgb, var(--foreground) 55%, transparent);
+
+  /* ── Glass ───────────────────────────────────────────── */
+  /* A top-lit fill, a hairline ring and a brighter top edge: the material for things that float
+     over a scene. Never on something that moves with the scroll or tips in 3D — a live blur under
+     a moving element repaints every frame. */
+  --glass-fill: linear-gradient(180deg, rgb(255 255 255 / 0.92), rgb(255 255 255 / 0.72));
+  --glass-base: color-mix(in srgb, #fff 55%, transparent);
+  --glass-edge: inset 0 1px 0 0 rgb(255 255 255 / 0.9);
+
   /* ── Shadows ─────────────────────────────────────────── */
   --app-shadow-composer: 0 4px 18px -6px color-mix(in srgb, var(--foreground) 7%, transparent);
   --app-shadow-dialog: 0 16px 50px -12px rgb(0 0 0 / 0.34);
@@ -202,16 +234,20 @@
     --destructive-foreground: #111111;
     --border: rgb(252 252 252 / 0.072);
     --input: rgb(252 252 252 / 0.072);
-    --ring: rgb(245 128 86 / 0.63);
+    --ring: rgb(200 200 204 / 0.63);
 
-    --brand: #f2612d;
+    --brand: #c8c8cc;
+    /* Noir: the dark tile with a light V, the second icon in the picker. */
+    --brand-mark-from: #f0f0f2;
+    --brand-mark-to: #8d9096;
+    --brand-mark-tile: #1c1c1e;
     --series-2: #2dd4bf;
     --series-3: #60a5fa;
     --series-4: #c084fc;
     --series-5: #fb7185;
     --series-6: #a3e635;
-    --accent-tint: #230e06;
-    --link: #f58056;
+    --accent-tint: #1a1a1d;
+    --link: #b4b4ba;
     --control: #171717;
     --border-light: rgb(252 252 252 / 0.046);
     --border-heavy: rgb(252 252 252 / 0.118);
@@ -223,8 +259,8 @@
     --success-foreground: #111111;
     --warning: #f5b44a;
     --warning-foreground: #111111;
-    --info: #f2612d;
-    --info-foreground: #f58056;
+    --info: #c8c8cc;
+    --info-foreground: #b4b4ba;
     --skill: #b06dff;
     /* Status tints step toward white so they do not read as heavy blocks on near-black. */
     --status-success: color-mix(in srgb, var(--success) 72%, white);
@@ -250,6 +286,18 @@
     --composer-surface: #171717;
     --composer-focus-border: #252525;
     --surface-border: color-mix(in srgb, var(--border) var(--surface-border-strength), transparent);
+
+    --dot-top: #fafafa;
+    --dot-bottom: #9a9aa3;
+    --dot-ink: color-mix(in srgb, var(--foreground) 55%, transparent);
+
+    --glass-fill: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--foreground) 7%, transparent),
+      color-mix(in srgb, var(--foreground) 2.5%, transparent) 60%
+    );
+    --glass-base: color-mix(in srgb, var(--background) 62%, transparent);
+    --glass-edge: inset 0 1px 0 0 rgb(255 255 255 / 0.09);
 
     --app-shadow-composer: 0 6px 24px -10px rgb(0 0 0 / 0.3);
     --app-shadow-dialog: 0 16px 50px -12px rgb(0 0 0 / 0.7);
@@ -314,6 +362,9 @@
 
   /* Extras */
   --color-brand: var(--brand);
+  --color-brand-mark-from: var(--brand-mark-from);
+  --color-brand-mark-to: var(--brand-mark-to);
+  --color-brand-mark-tile: var(--brand-mark-tile);
   --color-accent-tint: var(--accent-tint);
   --color-link: var(--link);
   --color-control: var(--control);
