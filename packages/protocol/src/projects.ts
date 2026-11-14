@@ -115,6 +115,28 @@ export const SetChatProjectInput = z.object({
 
 export type SetChatProjectInput = z.input<typeof SetChatProjectInput>
 
+/**
+ * Where a chat's CLI turns run when the chat says so itself: the cloud sandbox, or one of the
+ * user's runners. A chat without one (null) runs where its bot is set to run.
+ */
+export const ChatRunner = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("cloud") }),
+  z.object({ kind: z.literal("runner"), runnerId: z.string().min(1).max(64) }),
+])
+
+export type ChatRunner = z.infer<typeof ChatRunner>
+
+/**
+ * Sets where a chat that has no messages yet runs (null: where its bot runs). A project that is
+ * not on the new runner is let go.
+ */
+export const SetChatRunnerInput = z.object({
+  threadId: ThreadId,
+  runner: ChatRunner.nullable(),
+})
+
+export type SetChatRunnerInput = z.input<typeof SetChatRunnerInput>
+
 /** One chat in a project, from any of the user's bots, as the project page lists it. */
 export const ProjectChat = z.object({
   botId: z.int().positive(),

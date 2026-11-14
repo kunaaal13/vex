@@ -344,6 +344,10 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     CHECK (environment IS NULL OR environment IN ('checkout', 'worktree'))`,
   `ALTER TABLE threads ADD COLUMN worktree_path TEXT`,
   `ALTER TABLE threads ADD COLUMN branch TEXT`,
+  // Where a CLI chat's turns run when the chat says so itself, set before its first message and
+  // fixed after: 'cloud' (the sandbox) or 'runner:<runnerId>'. NULL runs where the bot runs.
+  `ALTER TABLE threads ADD COLUMN runs_on TEXT
+    CHECK (runs_on IS NULL OR runs_on = 'cloud' OR runs_on LIKE 'runner:_%')`,
 ]
 
 /** A side chat's row (`side_chats`). */

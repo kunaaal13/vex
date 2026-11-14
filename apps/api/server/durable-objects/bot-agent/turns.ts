@@ -121,7 +121,7 @@ import { kartaSetup } from "./karta"
 import { hitLimit, limitOf, publishLimit } from "./limits"
 import { takeDeskAllow } from "./mcp"
 import { countTurnForReview, promptMemoryOf, settleMemory } from "./memory"
-import { chatWorkFolder } from "./projects"
+import { chatBot, chatWorkFolder } from "./projects"
 import { drainQueue, watchTurn } from "./queue"
 import { recentPushes, routineOfThread } from "./routines"
 import { secretValues } from "./secrets"
@@ -656,7 +656,9 @@ export async function runTurn(
     if (refused) throw new Error(refusalText(refused))
 
     const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
-    const stored = await hub.getBot(owner.botId)
+    // A chat that picked where it runs (a runner or the cloud) runs there, not where the bot does.
+    const found = await hub.getBot(owner.botId)
+    const stored = found ? chatBot(host, threadId, found) : found
 
     // Karta's role is code, so a change to it reaches every user's Karta.
     const withRole = stored?.kind === "karta" ? { ...stored, role: KARTA_ROLE } : stored

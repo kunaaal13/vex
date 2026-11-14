@@ -1,0 +1,84 @@
+import { chatRunnerFor, chatRunnerId } from "@kriyabot/projects/chat-runner"
+import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
+import type { Bot } from "@kriyabot/protocol/hub-socket"
+import type { Project } from "@kriyabot/protocol/projects"
+import { errorMessage } from "@kriyabot/shared/errors"
+import { useState } from "react"
+
+import { AddProjectDialog } from "@/features/add-project"
+import { ChatProjectPicker, useChatProject } from "@/features/chat-project"
+import { ChatRunnerPicker } from "@/features/chat-runner"
+import { BranchPicker } from "@/features/project-git"
+import type { BotThreads } from "@/shared/api/bot-threads"
+import { toast } from "@/shared/ui/toast"
+
+/**
+ * Where a CLI bot's chat works, in the row over the composer: before the first message, the
+ * computer it runs on and its project (with the add-project dialog, whose new project it picks);
+ * after, the project and its branch.
+ */
+export function ChatPlaceRow({
+  bot,
+  thread,
+  chats,
+  started,
+  busy,
+}: {
+  bot: Bot
+  thread: ThreadSummary
+  chats: BotThreads
+  /** The chat has messages: where it works is fixed. */
+  started: boolean
+  busy: boolean
+}) {
+  const chatProject = useChatProject(bot.id, thread, chats)
+  const [adding, setAdding] = useState(false)
+
+  const runnerId = chatRunnerId(thread.runner, bot.runnerId)
+
+  async function onAdded(project: Project) {
+    // The dialog can add a folder on another computer: the chat moves there to work in it.
+    if (project.runnerId !== runnerId) {
+      const moved = await chats
+        .setRunner({ threadId: thread.id, runner: chatRunnerFor(project.runnerId, bot.runnerId) })
+        .then(() => true)
+        .catch((cause: unknown) => {
+          toast.error("Could not move the chat to that computer", {
+            description: errorMessage(cause, "Pick the project again from the list."),
+          })
+
+          return false
+        })
+
+      if (!moved) return
+    }
+
+    chatProject.set(project.id)
+  }
+
+  if (started) {
+    return thread.project ? (
+      <div className="flex min-w-0 items-center gap-1 px-1.5 pb-1.5">
+        <BranchPicker botId={bot.id} threadId={thread.id} chat={thread.project} busy={busy} />
+      </div>
+    ) : null
+  }
+
+  return (
+    <div className="flex min-w-0 items-center gap-1 px-1.5 pb-1.5">
+      <ChatRunnerPicker bot={bot} thread={thread} chats={chats} />
+      <ChatProjectPicker
+        bot={bot}
+        thread={thread}
+        chats={chats}
+        onAddProject={() => setAdding(true)}
+      />
+      <AddProjectDialog
+        open={adding}
+        onOpenChange={setAdding}
+        runnerId={runnerId}
+        onAdded={(project) => void onAdded(project)}
+      />
+    </div>
+  )
+}

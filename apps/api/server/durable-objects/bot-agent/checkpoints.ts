@@ -10,7 +10,7 @@ import { getAgentByName } from "agents"
 
 import { socketError } from "./helpers"
 import type { BotHost } from "./host"
-import { chatWorkFolder, runnerOf } from "./projects"
+import { chatBot, chatWorkFolder, runnerOf } from "./projects"
 
 /**
  * Rewinding a CLI bot's folder: back to a turn's before-capture, or undoing the last revert. The
@@ -40,11 +40,13 @@ async function restore(
     throw socketError("not_found", "Only bots on Codex or Claude Code keep files to revert")
   }
 
-  const runnerId = runnerOf(bot)
+  // A chat runs on the runner it picked, which may not be the bot's own.
+  const ran = isUndefined(threadId) ? bot : chatBot(host, threadId, bot)
+  const runnerId = runnerOf(ran)
 
   const place = isUndefined(threadId)
     ? ({ kind: "bot" } as const)
-    : await chatWorkFolder(host, owner.userId, threadId, bot)
+    : await chatWorkFolder(host, owner.userId, threadId, ran)
 
   if (place.kind === "refused") throw socketError("not_found", place.message)
 

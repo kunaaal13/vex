@@ -56,10 +56,13 @@ export function AddProjectDialog({
   open,
   onOpenChange,
   onAdded,
+  runnerId: startOn = null,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   onAdded?: (project: Project) => void
+  /** The computer to start on; else this one, or the first that can take projects. */
+  runnerId?: string | null
 }) {
   const { userId, actions } = useHubActions()
   const runners = useQuery(hubQueries.runners(userId))
@@ -71,7 +74,7 @@ export function AddProjectDialog({
 
   const list = runners.data ?? []
   const thisComputer = desktop.status?.runnerId ?? null
-  const runnerId = pickedRunner ?? firstRunner(list, thisComputer)
+  const runnerId = pickedRunner ?? startOn ?? firstRunner(list, thisComputer)
   const runner = list.find((candidate) => candidate.id === runnerId)
   const problem = runnerProblem(runner)
   const native = runnerId !== null && runnerId === thisComputer && desktopBridge() !== null
