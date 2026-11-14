@@ -6,8 +6,8 @@ import type { ReactNode } from "react"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
-import { Button } from "@/shared/ui/button"
 import { ArrowUpRight } from "@/shared/ui/icons"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
 /** The user's Karta, once the hub has loaded its bots; null until then. */
 export function useKarta(): Bot | null {
@@ -43,21 +43,32 @@ export function AskKartaLink({
   )
 }
 
-/** "Ask Karta" action with a contextual prompt, used in the settings footer. */
-export function AskKartaButton({ prompt }: { prompt: string }) {
+/**
+ * Karta's face floating in the corner of a page: hover names it, a click opens Karta's chat with
+ * `prompt` ready to send. Place it inside a `relative` frame that does not scroll.
+ */
+export function AskKartaFloat({ prompt }: { prompt: string }) {
   const karta = useKarta()
 
   if (!karta) return null
 
   return (
-    <Button
-      variant="outline"
-      size="sm"
-      render={<Link to="/bots/$botId" params={{ botId: karta.id }} search={{ ask: prompt }} />}
-    >
-      <BotAvatar avatar={karta.avatar} size={16} />
-      Ask Karta
-    </Button>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Link
+            to="/bots/$botId"
+            params={{ botId: karta.id }}
+            search={{ ask: prompt }}
+            aria-label="Ask Karta"
+            className="absolute right-5 bottom-5 z-10 grid size-11 place-items-center rounded-full border border-border bg-popover shadow-lg shadow-black/20 transition-transform duration-150 hover:scale-105 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-95 motion-reduce:transition-none"
+          />
+        }
+      >
+        <BotAvatar avatar={karta.avatar} size={28} />
+      </TooltipTrigger>
+      <TooltipContent side="left">Ask Karta</TooltipContent>
+    </Tooltip>
   )
 }
 

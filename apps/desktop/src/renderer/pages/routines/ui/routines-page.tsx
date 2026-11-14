@@ -19,8 +19,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import { PageHeader } from "@/shared/ui/page-header"
+import {
+  SettingsCard,
+  SettingsEmptyState,
+  SettingsRow,
+  SettingsSection,
+} from "@/shared/ui/settings-panel"
 
-import { OVERVIEW_REFRESH_MS, routinesOverviewQuery } from "../api/routines-overview"
+import { routinesOverviewQuery } from "../api/routines-overview"
 
 const OUTCOMES: Record<RoutineOutcome, string> = {
   messaged: "Reply posted",
@@ -47,30 +54,39 @@ export function RoutinesPage({ userId }: { userId: string }) {
   }
 
   return (
-    <main className="mx-auto grid min-h-0 w-full max-w-5xl flex-1 content-start gap-8 overflow-y-auto p-4 md:p-8">
-      <header className="grid gap-2">
-        <h1 className="text-2xl font-semibold">Routines</h1>
-        <p className="text-sm text-muted-foreground">
-          Scheduled work across your bots. Next runs and results use your local time.
-        </p>
-        <p className="text-xs text-muted-foreground">
-          Results refresh every {OVERVIEW_REFRESH_MS / 1000} seconds while this page is open.
-          Background actions that need approval are blocked.
-        </p>
-      </header>
-      {state.error ? <p role="alert">{state.error}</p> : null}
-      {state.bots === null ? <output>Loading bots…</output> : null}
-      {state.bots?.length === 0 ? (
-        <p>Create a bot first, then add a routine in its settings.</p>
-      ) : null}
-      {state.bots?.map((bot) => (
-        <BotRoutines
-          key={bot.botId}
-          userId={userId}
-          bot={bot}
-          reload={() => void overview.refetch()}
+    <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="mx-auto w-full max-w-3xl px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
+        <PageHeader
+          title="Routines"
+          description="Scheduled work across your bots. Next runs and results use your local time."
         />
-      ))}
+        {state.error ? (
+          <p role="alert" className="mb-6 text-md text-destructive">
+            {state.error}
+          </p>
+        ) : null}
+        {state.bots === null ? (
+          <output className="text-md text-muted-foreground">Loading bots…</output>
+        ) : null}
+        {state.bots?.length === 0 ? (
+          <SettingsEmptyState>
+            <p>Create a bot first, then add a routine in its settings.</p>
+            <Button variant="outline" size="sm" render={<Link to="/bots/new" />}>
+              New bot
+            </Button>
+          </SettingsEmptyState>
+        ) : null}
+        <div>
+          {state.bots?.map((bot) => (
+            <BotRoutines
+              key={bot.botId}
+              userId={userId}
+              bot={bot}
+              reload={() => void overview.refetch()}
+            />
+          ))}
+        </div>
+      </div>
     </main>
   )
 }
@@ -127,114 +143,112 @@ function BotRoutines({
     command.mutate({ routine, action })
 
   return (
-    <section className="grid gap-3" aria-label={`${bot.name} routines`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-medium">{bot.name}</h2>
-        <Link
-          to="/bots/$botId/settings/routines"
-          params={{ botId: bot.botId }}
-          className="text-sm underline underline-offset-4"
+    <SettingsSection
+      title={bot.name}
+      action={
+        <Button
+          variant="ghost"
+          size="xs"
+          render={<Link to="/bots/$botId/settings/routines" params={{ botId: bot.botId }} />}
         >
-          Manage routines
-        </Link>
-      </div>
+          Manage
+        </Button>
+      }
+    >
       {error ? (
-        <div role="alert" className="text-sm text-destructive">
-          {error}{" "}
+        <div role="alert" className="flex items-center gap-2 px-1 text-md text-destructive">
+          {error}
           <Button variant="ghost" size="sm" onClick={() => reload()}>
             Refresh
           </Button>
         </div>
       ) : null}
       {routines?.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No routines yet. Add one in this bot’s settings.
-        </p>
+        <SettingsEmptyState>No routines yet. Add one in this bot’s settings.</SettingsEmptyState>
       ) : null}
-      <ul className="grid gap-3">
-        {routines?.map((routine) => {
-          const last = routine.runs[0]
+      {routines && routines.length > 0 ? (
+        <SettingsCard>
+          {routines.map((routine) => {
+            const last = routine.runs[0]
 
-          return (
-            <li key={routine.id} className="grid gap-3 rounded-xl border p-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="grid gap-1">
-                  <h3 className="font-medium">{routine.name}</h3>
-                  <p className="text-xs text-muted-foreground">
-                    {describeSchedule(routine.schedule)} · {routine.timezone}
-                  </p>
-                </div>
-                <Badge variant={routine.paused ? "outline" : "secondary"}>
-                  {routine.paused ? "Paused" : "Enabled"}
-                </Badge>
-              </div>
-              <p className="text-sm">
-                {routine.nextAt === null
-                  ? "No scheduled run"
-                  : `Next: ${localTime(routine.nextAt)}`}
-              </p>
-              {routine.pausedReason ? (
-                <p className="text-sm text-warning">{routine.pausedReason}</p>
-              ) : null}
-              <div className="text-sm text-muted-foreground">
-                {last ? (
+            return (
+              <SettingsRow
+                key={routine.id}
+                title={routine.name}
+                description={`${describeSchedule(routine.schedule)} · ${routine.timezone} · ${
+                  routine.nextAt === null
+                    ? "No scheduled run"
+                    : `Next: ${localTime(routine.nextAt)}`
+                }`}
+                status={
                   <>
-                    <p>
-                      Last result: {OUTCOMES[last.outcome]} · {localTime(last.at)}
-                    </p>
-                    {last.note ? <p>{last.note}</p> : null}
+                    {routine.pausedReason ? (
+                      <p className="text-warning">{routine.pausedReason}</p>
+                    ) : null}
+                    {last ? (
+                      <p>
+                        Last result: {OUTCOMES[last.outcome]} · {localTime(last.at)}
+                      </p>
+                    ) : (
+                      <p>No results yet</p>
+                    )}
+                    {last?.note ? <p>{last.note}</p> : null}
+                    {last?.outcome === "blocked" ? (
+                      <p>Review this bot’s tool rules before enabling unattended actions.</p>
+                    ) : null}
+                    {last?.outcome === "failed" ? (
+                      <p>Open output for the engine or turn error.</p>
+                    ) : null}
                   </>
-                ) : (
-                  <p>No results yet</p>
-                )}
-                {last?.outcome === "blocked" ? (
-                  <p>Review this bot’s tool rules before enabling unattended actions.</p>
-                ) : null}
-                {last?.outcome === "failed" ? (
-                  <p>Open output for the engine or turn error.</p>
-                ) : null}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={pending !== null}
-                  onClick={() => act(routine, "run")}
-                >
-                  Run now
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={pending !== null}
-                  onClick={() => {
-                    if (routine.paused) setPreview(routine)
-                    else act(routine, "pause")
-                  }}
-                >
-                  {routine.paused ? "Enable…" : "Pause"}
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setPreview(routine)}>
-                  Preview schedule
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  render={
-                    <Link
-                      to="/bots/$botId"
-                      params={{ botId: bot.botId }}
-                      search={{ thread: routine.threadId }}
-                    />
-                  }
-                >
-                  Open output
-                </Button>
-              </div>
-            </li>
-          )
-        })}
-      </ul>
+                }
+                control={
+                  <Badge variant={routine.paused ? "outline" : "secondary"}>
+                    {routine.paused ? "Paused" : "Enabled"}
+                  </Badge>
+                }
+              >
+                <div className="-ml-2 flex flex-wrap gap-1 pt-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={pending !== null}
+                    onClick={() => act(routine, "run")}
+                  >
+                    Run now
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={pending !== null}
+                    onClick={() => {
+                      if (routine.paused) setPreview(routine)
+                      else act(routine, "pause")
+                    }}
+                  >
+                    {routine.paused ? "Enable…" : "Pause"}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setPreview(routine)}>
+                    Preview schedule
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    render={
+                      <Link
+                        to="/bots/$botId"
+                        params={{ botId: bot.botId }}
+                        search={{ thread: routine.threadId }}
+                      />
+                    }
+                  >
+                    Open output
+                  </Button>
+                </div>
+              </SettingsRow>
+            )
+          })}
+        </SettingsCard>
+      ) : null}
       <Dialog
         open={preview !== null}
         onOpenChange={(open) => {
@@ -265,6 +279,6 @@ function BotRoutines({
           ) : null}
         </DialogContent>
       </Dialog>
-    </section>
+    </SettingsSection>
   )
 }

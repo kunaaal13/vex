@@ -2,9 +2,11 @@ import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { CreateBotInput } from "@kriyabot/protocol/hub-socket"
 import { useQuery } from "@tanstack/react-query"
 import { Link, Outlet, useNavigate } from "@tanstack/react-router"
+import { cn } from "cn"
 import { type ReactNode, useState } from "react"
 
 import { RoleField } from "@/features/role-draft"
+import { botQueries } from "@/shared/api/bot-queries"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -28,7 +30,13 @@ import {
   Webhook as WebhookIcon,
   Wrench,
 } from "@/shared/ui/icons"
-import { SettingsCard, SettingsEmptyState, SettingsRow } from "@/shared/ui/settings-panel"
+import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
+import {
+  SettingsCard,
+  SettingsEmptyState,
+  SettingsRow,
+  SettingsSection,
+} from "@/shared/ui/settings-panel"
 
 import type { Editing } from "../model/routine-draft"
 import { BotSkills } from "./bot-skills"
@@ -116,7 +124,7 @@ export function BotSettingsLayout({ botId }: { botId: number }) {
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto w-full max-w-3xl p-4 sm:p-8">
+      <div className="mx-auto w-full max-w-3xl px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
         <nav aria-label={`${bot.name} settings`} className="mb-6 md:hidden">
           <div className="mb-3 flex items-center gap-3">
             <Button
@@ -153,50 +161,39 @@ export function BotSettingsLayout({ botId }: { botId: number }) {
   )
 }
 
-/** The title block every bot settings section opens with. */
-function SectionHeader({
-  title,
-  description,
-  action,
-}: {
-  title: string
-  description: string
-  action?: ReactNode
-}) {
-  return (
-    <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-      <div className="grid gap-1.5">
-        <h1 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.02em]">
-          {title}
-        </h1>
-        <p className="max-w-prose text-md text-muted-foreground">{description}</p>
-      </div>
-      {action ? <div className="flex shrink-0 gap-2">{action}</div> : null}
-    </header>
-  )
-}
-
-/** Renders a section for a bot that exists (the layout shows loading and missing states). */
+/**
+ * Renders a section for a bot that exists (the layout shows loading and missing states). A `form`
+ * section is one narrow centred column; a `list` section uses the full width.
+ */
 function Section({
   botId,
   title,
   description,
   action,
+  width = "list",
   children,
 }: {
   botId: number
   title: string
-  description: string
+  description: ReactNode
   action?: ReactNode
+  width?: "form" | "list"
   children: (bot: Bot) => ReactNode
 }) {
   const bot = useBot(botId)
 
   if (!bot) return null
 
+  const form = width === "form"
+
   return (
-    <section aria-label={title}>
-      <SectionHeader title={title} description={description} action={action} />
+    <section aria-label={title} className={cn(form ? "mx-auto w-full max-w-xl" : null)}>
+      <PageHeader
+        title={title}
+        description={description}
+        action={action}
+        align={form ? "center" : "start"}
+      />
       {children(bot)}
     </section>
   )
@@ -208,17 +205,17 @@ export function BotProfilePage({ botId }: { botId: number }) {
       botId={botId}
       title="Profile"
       description="How the bot looks and what it is told to be."
+      width="form"
     >
       {(bot) =>
         bot.kind === "karta" ? (
-          <SettingsEmptyState>
-            Karta's name, look and instructions are built in, so it always knows how to set up
-            Kriya. You can change the engine and model it runs on under Engine.
-          </SettingsEmptyState>
+          <SettingsEmptyState>Karta's name, look and instructions are built in.</SettingsEmptyState>
         ) : (
-          <div className="grid gap-8">
+          <div className="grid gap-12">
             <ProfileForm key={bot.id} bot={bot} />
-            <DangerZone bot={bot} />
+            <SettingsSection title="Danger zone" className="not-first:mt-0">
+              <DangerZone bot={bot} />
+            </SettingsSection>
           </div>
         )
       }
@@ -232,6 +229,7 @@ export function BotEnginePage({ botId }: { botId: number }) {
       botId={botId}
       title="Engine"
       description="The model that answers. Subscription engines use your own sign-in from Settings."
+      width="form"
     >
       {(bot) => <EnginePicker key={bot.id} bot={bot} />}
     </Section>
@@ -260,7 +258,15 @@ export function BotSkillsPage({ botId }: { botId: number }) {
     <Section
       botId={botId}
       title="Skills"
-      description='Instructions this bot follows for particular tasks. "All bots" skills are set in Settings → Skills.'
+      description={
+        <>
+          Instructions this bot follows for particular tasks; skills for every bot live in{" "}
+          <Link to="/settings/skills" className={QUIET_LINK}>
+            Settings
+          </Link>
+          .
+        </>
+      }
     >
       {(bot) => <BotSkills bot={bot} />}
     </Section>
@@ -280,14 +286,22 @@ export function BotMemoryPage({ userId, botId }: { userId: string; botId: number
 }
 
 export function BotRoutinesPage({ userId, botId }: { userId: string; botId: number }) {
+  const routines = useQuery(botQueries.routines(userId, botId))
   const [editing, setEditing] = useState<Editing>(null)
+
+  // While the list is empty its empty state carries the create actions, so the header stays bare.
+  const hasRoutines = (routines.data?.length ?? 0) > 0
 
   return (
     <Section
       botId={botId}
       title="Routines"
-      description="Prompts this bot runs on a schedule, each in its own chat. You get a notification when one finishes while you are away."
-      action={<NewRoutineActions onNew={(preset) => setEditing({ kind: "new", preset })} />}
+      description="Prompts this bot runs on a schedule."
+      action={
+        hasRoutines ? (
+          <NewRoutineActions onNew={(preset) => setEditing({ kind: "new", preset })} />
+        ) : null
+      }
     >
       {(bot) => (
         <RoutinesCard userId={userId} bot={bot} editing={editing} onEditingChange={setEditing} />
@@ -301,11 +315,12 @@ export function BotTemplatePage({ botId }: { botId: number }) {
     <Section
       botId={botId}
       title="Template"
-      description="Share this bot as a template that everyone on this Kriya can add a copy of."
+      description="Share a copy of this bot with everyone on this Kriya; its memory, chats, keys and webhooks stay private."
+      width="form"
     >
       {(bot) =>
         bot.kind === "karta" ? (
-          <SettingsEmptyState>Karta is built in, so it can't be published.</SettingsEmptyState>
+          <SettingsEmptyState>Karta is built in, so it can't be shared.</SettingsEmptyState>
         ) : (
           <PublishTemplateCard bot={bot} />
         )
@@ -319,7 +334,7 @@ export function BotWebhooksPage({ userId, botId }: { userId: string; botId: numb
     <Section
       botId={botId}
       title="Webhooks"
-      description="Secret URLs that wake this bot when another service sends something."
+      description="Secret URLs that wake this bot from another service."
     >
       {(bot) => <WebhooksCard userId={userId} bot={bot} />}
     </Section>
@@ -352,7 +367,7 @@ function ProfileForm({ bot }: { bot: Bot }) {
         void form.handleSubmit().catch(() => undefined)
       }}
     >
-      <fieldset className="grid gap-5" disabled={save.isPending}>
+      <fieldset className="grid gap-6" disabled={save.isPending}>
         <div className="flex justify-center">
           <form.Field name="avatar">
             {(field) => <FaceField value={field.state.value} onChange={field.handleChange} />}
@@ -378,11 +393,9 @@ function ProfileForm({ bot }: { bot: Bot }) {
             </form.Field>
           )}
         </form.Subscribe>
-        <div className="flex items-center justify-end gap-3">
-          <Button type="submit" disabled={save.isPending}>
-            {save.isPending ? "Saving…" : "Save profile"}
-          </Button>
-        </div>
+        <Button type="submit" size="lg" className="w-full" disabled={save.isPending}>
+          {save.isPending ? "Saving…" : "Save profile"}
+        </Button>
       </fieldset>
     </form>
   )

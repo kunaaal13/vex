@@ -3,15 +3,7 @@ import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { Button } from "@/shared/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/shared/ui/card"
-import { BellRing } from "@/shared/ui/icons"
+import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 
 import { NotificationHistoryCard } from "./notification-history-card"
 import { QuietHoursCard } from "./quiet-hours-card"
@@ -46,31 +38,27 @@ export function NotificationsPage() {
     <>
       <SettingsHeader
         title="Notifications"
-        description="Kriya tells you when a bot is waiting for your OK and its chat is not open, and reminds you if it is still waiting 4 hours later. Notifications show on this computer while Kriya runs, even with its window closed."
+        description="Kriya tells you on this computer when a bot is waiting for your OK."
       />
-      <div className="grid gap-4">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-3 text-base">
-              <BellRing className="size-5" aria-hidden="true" />
-              This computer
-            </CardTitle>
-            <CardDescription>Send a test to check notifications show up here.</CardDescription>
-          </CardHeader>
-          {message ? (
-            <CardContent>
-              <output className="text-sm text-muted-foreground">{message}</output>
-            </CardContent>
-          ) : null}
-          <CardFooter>
-            <Button variant="outline" disabled={busy} onClick={() => void onTest()}>
-              Send a test
-            </Button>
-          </CardFooter>
-        </Card>
-        <QuietHoursCard />
-        <NotificationHistoryCard />
-      </div>
+      <SettingsSection title="This computer">
+        <SettingsCard>
+          <SettingsRow
+            title="Test notification"
+            description="Check that notifications show up here."
+            control={
+              <Button variant="outline" disabled={busy} onClick={() => void onTest()}>
+                Send a test
+              </Button>
+            }
+          >
+            {message ? (
+              <output className="block pt-2 text-sm text-muted-foreground">{message}</output>
+            ) : null}
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      <QuietHoursCard />
+      <NotificationHistoryCard />
     </>
   )
 }

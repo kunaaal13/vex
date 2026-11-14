@@ -1,1 +1,1 @@
-export { AskKartaButton, AskKartaLink, KartaWelcome, useKarta } from "./ui/ask-karta"
+export { AskKartaFloat, AskKartaLink, KartaWelcome, useKarta } from "./ui/ask-karta"

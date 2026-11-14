@@ -56,7 +56,7 @@ export function McpServersPage() {
     <>
       <SettingsHeader
         title="Connectors"
-        description="Connect your apps once here, then turn each on for the bots that should use it. Apps that need an account open their own sign-in page."
+        description="Connect your apps once, then turn each on for the bots that should use it."
         action={
           <Button variant="outline" onClick={() => setDraft({ name: "", url: "" })}>
             <Plus aria-hidden="true" /> Custom connector
@@ -68,7 +68,7 @@ export function McpServersPage() {
           {errorMessage(servers.error, "Could not load servers.")}
         </p>
       ) : null}
-      <div className="grid gap-10">
+      <div>
         <ConnectedList servers={servers.data ?? null} onRemove={actions.disconnectMcpServer} />
         <Directory connectedUrls={connectedUrls} busyId={busyId} onPick={onPick} />
       </div>

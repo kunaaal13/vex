@@ -8,17 +8,9 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { Button } from "@/shared/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/shared/ui/card"
-import { Moon } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
+import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
 /** The browser's timezone, the default before the user picks one. */
@@ -30,28 +22,17 @@ export function QuietHoursCard() {
   const settings = useQuery(hubQueries.notificationSettings(userId))
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-3 text-base">
-          <Moon className="size-4" aria-hidden="true" />
-          Quiet hours
-        </CardTitle>
-        <CardDescription>
-          Alerts that need you wait until quiet hours end; updates are not sent. Bots keep working.
-        </CardDescription>
-      </CardHeader>
+    <SettingsSection title="Quiet hours">
       {settings.data ? (
         <QuietHoursForm settings={settings.data} />
       ) : (
-        <CardContent>
-          <p className="text-sm text-muted-foreground">
-            {settings.error
-              ? errorMessage(settings.error, "Could not load quiet hours.")
-              : "Loading…"}
-          </p>
-        </CardContent>
+        <p className="px-1 text-sm text-muted-foreground">
+          {settings.error
+            ? errorMessage(settings.error, "Could not load quiet hours.")
+            : "Loading…"}
+        </p>
       )}
-    </Card>
+    </SettingsSection>
   )
 }
 
@@ -91,24 +72,27 @@ function QuietHoursForm({ settings }: { settings: NotificationSettings }) {
         void form.handleSubmit().catch(() => undefined)
       }}
     >
-      <CardContent className="grid gap-4">
+      <SettingsCard>
         <form.Field name="on">
           {(field) => (
-            <div className="flex items-center justify-between gap-4">
-              <Label htmlFor={`${id}-on`}>Hold alerts during quiet hours</Label>
-              <Switch
-                id={`${id}-on`}
-                checked={field.state.value}
-                disabled={busy}
-                onCheckedChange={field.handleChange}
-              />
-            </div>
+            <SettingsRow
+              title={<label htmlFor={`${id}-on`}>Hold alerts during quiet hours</label>}
+              description="Alerts wait until they end and updates are not sent; bots keep working."
+              control={
+                <Switch
+                  id={`${id}-on`}
+                  checked={field.state.value}
+                  disabled={busy}
+                  onCheckedChange={field.handleChange}
+                />
+              }
+            />
           )}
         </form.Field>
         <form.Subscribe selector={(state) => state.values.on}>
           {(on) =>
             on ? (
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid gap-4 px-3 py-3 sm:grid-cols-3">
                 <form.Field name="start">
                   {(field) => (
                     <div className="grid gap-1.5">
@@ -116,6 +100,7 @@ function QuietHoursForm({ settings }: { settings: NotificationSettings }) {
                       <Input
                         id={`${id}-start`}
                         type="time"
+                        className="tabular-nums"
                         value={field.state.value}
                         disabled={busy}
                         onChange={(event) => field.handleChange(event.target.value)}
@@ -130,6 +115,7 @@ function QuietHoursForm({ settings }: { settings: NotificationSettings }) {
                       <Input
                         id={`${id}-end`}
                         type="time"
+                        className="tabular-nums"
                         value={field.state.value}
                         disabled={busy}
                         onChange={(event) => field.handleChange(event.target.value)}
@@ -155,12 +141,12 @@ function QuietHoursForm({ settings }: { settings: NotificationSettings }) {
             ) : null
           }
         </form.Subscribe>
-      </CardContent>
-      <CardFooter className="mt-4">
-        <Button type="submit" size="sm" disabled={busy}>
-          Save quiet hours
-        </Button>
-      </CardFooter>
+        <div className="flex justify-end px-3 py-2.5">
+          <Button type="submit" disabled={busy}>
+            Save quiet hours
+          </Button>
+        </div>
+      </SettingsCard>
     </form>
   )
 }

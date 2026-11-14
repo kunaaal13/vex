@@ -1,7 +1,6 @@
 import { Outlet, useRouterState } from "@tanstack/react-router"
-import type { ReactNode } from "react"
 
-import { AskKartaButton } from "@/features/ask-karta"
+import { AskKartaFloat } from "@/features/ask-karta"
 import {
   Bell,
   BookOpen,
@@ -15,6 +14,7 @@ import {
   Plug,
   Users,
 } from "@/shared/ui/icons"
+import { PageHeader } from "@/shared/ui/page-header"
 
 /** One settings section: its route, nav label and icon. */
 export interface SettingsSection {
@@ -100,7 +100,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { to: "/settings/people", label: "People", icon: Users, group: "Workspace", adminOnly: true },
 ]
 
-/** Settings frame: the open section, centred. The app sidebar shows the section list. */
+/** Settings frame: the open section in a centred column, with Karta floating in the corner. */
 export function SettingsLayout() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
 
@@ -109,37 +109,15 @@ export function SettingsLayout() {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl p-4 sm:p-8">
+      <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div className="mx-auto w-full max-w-3xl px-4 pt-12 pb-24 sm:px-6 sm:pt-16">
           <Outlet />
         </div>
-      </div>
-      <footer className="flex shrink-0 px-4 py-4 sm:px-8 sm:py-6">
-        <AskKartaButton prompt={prompt} />
-      </footer>
+      </main>
+      <AskKartaFloat prompt={prompt} />
     </div>
   )
 }
 
 /** The title block every settings section opens with. */
-export function SettingsHeader({
-  title,
-  description,
-  action,
-}: {
-  title: string
-  description: ReactNode
-  action?: ReactNode
-}) {
-  return (
-    <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-      <div className="grid min-w-0 flex-1 gap-1">
-        <h1 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.02em]">
-          {title}
-        </h1>
-        <p className="max-w-prose text-md text-muted-foreground">{description}</p>
-      </div>
-      {action ? <div className="flex shrink-0 gap-2">{action}</div> : null}
-    </header>
-  )
-}
+export const SettingsHeader = PageHeader

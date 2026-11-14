@@ -122,10 +122,10 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
   return (
     <div className="grid gap-3">
       {hooks?.length === 0 ? (
-        <SettingsEmptyState className="grid justify-items-center gap-4">
+        <SettingsEmptyState>
           <p className="max-w-md">
-            No webhooks yet. A webhook gives this bot a secret URL: when GitHub, Stripe, a cron job
-            or a script POSTs to it, the bot reads what arrived and acts on your instruction.
+            No webhooks yet. A webhook is a secret URL that wakes this bot when another service
+            sends to it.
           </p>
           <Button onClick={() => setCreating(true)}>
             <Plus aria-hidden="true" /> New webhook

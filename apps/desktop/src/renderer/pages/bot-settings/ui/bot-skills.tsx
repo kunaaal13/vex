@@ -7,9 +7,9 @@ import { updateCachedBot } from "@/entities/bot"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
-import { CatalogCard, CatalogGrid, SkillLogo, skillOrigin } from "@/shared/ui/catalog-card"
-import { Empty, EmptyDescription, EmptyIcon, EmptyTitle } from "@/shared/ui/empty"
-import { ScrollText } from "@/shared/ui/icons"
+import { SkillLogo, skillOrigin } from "@/shared/ui/catalog-card"
+import { QUIET_LINK } from "@/shared/ui/page-header"
+import { SettingsCard, SettingsEmptyState, SettingsRow } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
 /** Which skills this bot has: every "All bots" skill, plus the ones switched on here. */
@@ -39,54 +39,50 @@ export function BotSkills({ bot }: { bot: Bot }) {
 
   if (skills?.length === 0) {
     return (
-      <Empty bordered className="gap-3 p-6 md:p-8">
-        <EmptyIcon>
-          <ScrollText />
-        </EmptyIcon>
-        <EmptyTitle className="text-sm">No skills yet</EmptyTitle>
-        <EmptyDescription className="text-xs">
-          <Link
-            to="/settings/skills"
-            className="font-medium text-foreground underline underline-offset-4"
-          >
+      <SettingsEmptyState>
+        <p className="max-w-sm">
+          No skills yet.{" "}
+          <Link to="/settings/skills" className={QUIET_LINK}>
             Add one in Settings
           </Link>{" "}
           or ask this bot to draft one.
-        </EmptyDescription>
-      </Empty>
+        </p>
+      </SettingsEmptyState>
     )
   }
 
   return (
-    <CatalogGrid>
+    <div className="grid gap-3">
       {failure ? (
         <p role="alert" className="text-sm text-destructive">
           {errorMessage(failure, "Could not load skills. Try again.")}
         </p>
       ) : null}
-      {skills?.map((skill) => {
-        const on = skill.global || bot.skillIds.includes(skill.id)
+      {skills && skills.length > 0 ? (
+        <SettingsCard>
+          {skills.map((skill) => {
+            const on = skill.global || bot.skillIds.includes(skill.id)
 
-        return (
-          <CatalogCard
-            key={skill.id}
-            logo={<SkillLogo source={skill.source} />}
-            title={skill.name}
-            titleClassName="font-mono"
-            subtitle={skill.global ? "All bots · set in Settings" : skillOrigin(skill.source)}
-            description={skill.description}
-            active={on}
-            aside={
-              <Switch
-                aria-label={`Give ${skill.name} to this bot`}
-                checked={on}
-                disabled={skill.global || assignment.isPending}
-                onCheckedChange={(checked) => toggle(skill, checked)}
+            return (
+              <SettingsRow
+                key={skill.id}
+                leading={<SkillLogo source={skill.source} />}
+                title={skill.name}
+                description={skill.description}
+                status={skill.global ? "All bots · set in Settings" : skillOrigin(skill.source)}
+                control={
+                  <Switch
+                    aria-label={`Give ${skill.name} to this bot`}
+                    checked={on}
+                    disabled={skill.global || assignment.isPending}
+                    onCheckedChange={(checked) => toggle(skill, checked)}
+                  />
+                }
               />
-            }
-          />
-        )
-      })}
-    </CatalogGrid>
+            )
+          })}
+        </SettingsCard>
+      ) : null}
+    </div>
   )
 }

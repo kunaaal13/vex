@@ -4,6 +4,7 @@ import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Button } from "@/shared/ui/button"
 import { Monitor } from "@/shared/ui/icons"
+import { SettingsCard, SettingsRow } from "@/shared/ui/settings-panel"
 
 /**
  * Until this computer runs bots: one click pairs the app's built-in runner. Once paired, the
@@ -34,23 +35,19 @@ export function ThisComputerCard({
   if (!runner || !status || status.runnerId !== null) return null
 
   return (
-    <section className="grid gap-3 rounded-xl border p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="flex min-w-0 flex-1 items-center gap-3">
-          <Monitor className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="grid min-w-0 gap-0.5">
-            <span className="text-sm font-medium">Run bots on this computer</span>
-            <span className="text-xs text-muted-foreground">
-              Codex and Claude Code bots use this computer&apos;s own logins and files. Kriya then
-              opens at login and keeps running in the menu bar.
-            </span>
-          </span>
-        </span>
-        <Button disabled={pairing.isPending} onClick={() => pairing.mutate()}>
-          Use this computer
-        </Button>
-      </div>
-      {status.notice ? <p className="text-xs text-warning">{status.notice}</p> : null}
-    </section>
+    <SettingsCard>
+      <SettingsRow
+        leading={<Monitor aria-hidden="true" />}
+        title="Run bots on this computer"
+        description="Codex and Claude Code bots use this computer's own logins and files; Kriya then keeps running in the menu bar."
+        control={
+          <Button disabled={pairing.isPending} onClick={() => pairing.mutate()}>
+            Use this computer
+          </Button>
+        }
+      >
+        {status.notice ? <p className="pt-2 text-xs text-warning">{status.notice}</p> : null}
+      </SettingsRow>
+    </SettingsCard>
   )
 }

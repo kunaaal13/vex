@@ -10,10 +10,18 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Button } from "@/shared/ui/button"
 import { Label } from "@/shared/ui/label"
+import { QUIET_LINK } from "@/shared/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 
 /** The "Runs on" value for the cloud sandbox (runner ids are random base64url, never this). */
 const SANDBOX = "sandbox"
+
+/** The save button's words: saving, just saved, or what pressing it does. */
+function saveLabel(saving: boolean, saved: boolean): string {
+  if (saving) return "Saving…"
+
+  return saved ? "Saved" : "Save engine"
+}
 
 /** Engine and model for one bot. Models come live from the provider (or the CLI) via the hub. */
 export function EnginePicker({ bot }: { bot: Bot }) {
@@ -66,7 +74,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
   }
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-6">
       <div className="grid gap-2">
         <Label htmlFor="engine-model">Engine and model</Label>
         <ModelPicker
@@ -94,7 +102,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
           model={backgroundModel ?? model}
           onChange={(choice) => setBackgroundModel(choice.model === model ? null : choice.model)}
         />
-        <p className="text-xs text-muted-foreground">
+        <p id="engine-background-model-hint" className="text-xs text-pretty text-muted-foreground">
           {backgroundModel === null
             ? "Same as the main model. Pick a cheaper one for routines, check-ins, webhooks and commitment checks."
             : "Routines, check-ins, webhooks and commitment checks run on this; chats keep the main model."}
@@ -109,7 +117,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
             items={runnerItems}
             onValueChange={(next) => setRunnerId(next === SANDBOX ? null : next)}
           >
-            <SelectTrigger id="runs-on" className="w-full">
+            <SelectTrigger id="runs-on" aria-describedby="runs-on-hint" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -121,21 +129,23 @@ export function EnginePicker({ bot }: { bot: Bot }) {
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">
+          <p id="runs-on-hint" className="text-xs text-pretty text-muted-foreground">
             A runner uses your own computer&apos;s login and files.{" "}
-            <Link to="/settings/runners" className="underline underline-offset-2">
+            <Link to="/settings/runners" className={QUIET_LINK}>
               Manage runners
             </Link>
           </p>
         </div>
       ) : null}
 
-      <div className="flex items-center justify-end gap-3">
-        {saved && !dirty ? <span className="text-xs text-muted-foreground">Saved</span> : null}
-        <Button disabled={!model || !dirty || save.isPending} onClick={() => onSave()}>
-          Save engine
-        </Button>
-      </div>
+      <Button
+        size="lg"
+        className="w-full"
+        disabled={!model || !dirty || save.isPending}
+        onClick={() => onSave()}
+      >
+        {saveLabel(save.isPending, saved && !dirty)}
+      </Button>
     </div>
   )
 }

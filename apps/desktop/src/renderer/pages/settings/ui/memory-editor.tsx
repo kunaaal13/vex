@@ -1,5 +1,5 @@
 import { useSelector } from "@tanstack/react-form"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 
 import type { UserMemory, WriteUserMemoryResult } from "@/shared/api/user-memory"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -40,12 +40,15 @@ export function MemoryEditor({
   latest,
   write,
   publish,
+  history,
 }: {
   latest: UserMemory
   /** Saves `body` only if USER.md is still at `expectedUpdatedAt`. */
   write: (input: MemorySave) => Promise<WriteUserMemoryResult>
   /** Shares a version the server returned with every observer of USER.md. */
   publish: (memory: UserMemory) => void
+  /** The version history control, shown inside the editor card. */
+  history?: ReactNode
 }) {
   const save = useActionMutation({
     mutationFn: async (input: MemorySave) => {
@@ -127,6 +130,7 @@ export function MemoryEditor({
             empty="Your bots know nothing about you yet. Click to write who you are and how you like answers."
             footer={
               <>
+                {history ? <span className="mr-auto">{history}</span> : null}
                 {dirty ? (
                   <span className="text-xs text-muted-foreground">Unsaved changes</span>
                 ) : null}

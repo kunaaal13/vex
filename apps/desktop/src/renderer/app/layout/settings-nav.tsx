@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 
 import { SETTINGS_GROUPS, SETTINGS_SECTIONS } from "@/pages/settings"
 import { ArrowLeft } from "@/shared/ui/icons"
@@ -18,13 +18,18 @@ const ACTIVE_ROW = {
 
 /** The sidebar while settings is open: a way back to the app, then the sections in their groups. */
 export function SettingsNav({
+  backHref,
   rowClassName,
   admin,
 }: {
+  /** The last page outside settings (path, search and hash), for "Back to app". */
+  backHref: string
   rowClassName: string
   /** The owner or an admin: they also see People. */
   admin: boolean
 }) {
+  const navigate = useNavigate()
+
   return (
     <SidebarContent>
       <SidebarGroup>
@@ -33,7 +38,7 @@ export function SettingsNav({
             <SidebarMenuButton
               tooltip="Back to app"
               className={rowClassName}
-              render={<Link to="/inbox" />}
+              onClick={() => void navigate({ href: backHref })}
             >
               <ArrowLeft aria-hidden="true" />
               <span>Back to app</span>

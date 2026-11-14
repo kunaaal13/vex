@@ -16,11 +16,11 @@ import { useAppForm } from "@/shared/hooks/use-app-form"
 import { resetIfUnchanged } from "@/shared/lib/form-reset"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
-import { LayoutGrid } from "@/shared/ui/icons"
+import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
+import { QUIET_LINK } from "@/shared/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
-import { StatusChip } from "@/shared/ui/status-chip"
 
 const CATEGORY_ITEMS = TEMPLATE_CATEGORIES.map((category) => ({
   value: category,
@@ -33,7 +33,7 @@ const PROMPT_SLOTS = [0, 1, 2] as const
 function submitLabel(saving: boolean, published: boolean): string {
   if (saving) return "Publishing…"
 
-  return published ? "Update template" : "Publish as template"
+  return published ? "Update template" : "Publish template"
 }
 
 /**
@@ -109,21 +109,8 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
   if (publication.isPending) return null
 
   return (
-    <SettingsSection
-      title="Publish"
-      action={
-        <Button variant="ghost" size="sm" render={<Link to="/bots/gallery" />}>
-          <LayoutGrid aria-hidden="true" />
-          Gallery
-        </Button>
-      }
-    >
-      <SettingsCard>
-        <SettingsRow
-          title={published ? "Published in the gallery" : "Publish as template"}
-          description="Everyone on this Kriya can add a copy: role, look, engine, this bot's own skills, its connectors from the directory, its routines and starter prompts. Memory, chats, webhooks, keys and custom servers stay private."
-          control={published ? <StatusChip tone="success">Published</StatusChip> : null}
-        />
+    <div className="grid gap-12">
+      <div className="grid gap-8">
         <form
           key={bot.id}
           onSubmit={(event) => {
@@ -131,7 +118,7 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
             void form.handleSubmit().catch(() => undefined)
           }}
         >
-          <fieldset className="grid gap-4 px-3 py-3" disabled={saving}>
+          <fieldset className="grid gap-6" disabled={saving}>
             <form.Field name="category">
               {(field) => (
                 <div className="grid gap-2">
@@ -187,38 +174,58 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
               )}
             </form.AppField>
             <fieldset className="grid gap-2">
-              <legend className="mb-2 text-md font-medium">Starter prompts</legend>
+              <Label render={<legend />} className="mb-2">
+                Starter prompts
+              </Label>
               {PROMPT_SLOTS.map((slot) => (
-                <form.AppField key={slot} name={`starterPrompts[${slot}]`}>
+                <form.Field key={slot} name={`starterPrompts[${slot}]`}>
                   {(field) => (
-                    <field.TextField
-                      label={`Starter prompt ${slot + 1}`}
+                    <Input
+                      name={field.name}
+                      aria-label={`Starter prompt ${slot + 1}`}
                       maxLength={300}
                       placeholder="An example first message"
+                      value={field.state.value}
+                      onBlur={field.handleBlur}
+                      onChange={(event) => field.handleChange(event.target.value)}
                     />
                   )}
-                </form.AppField>
+                </form.Field>
               ))}
             </fieldset>
             {error ? <p className="text-md text-destructive">{error}</p> : null}
-            <div className="flex flex-wrap justify-end gap-2">
-              {published ? (
+            <Button type="submit" size="lg" className="w-full" disabled={saving}>
+              {submitLabel(saving, published !== null)}
+            </Button>
+          </fieldset>
+        </form>
+        <p className="text-center text-md text-muted-foreground">
+          <Link to="/bots/gallery" className={QUIET_LINK}>
+            See it in the gallery
+          </Link>
+        </p>
+      </div>
+      {published ? (
+        <SettingsSection title="Published" className="not-first:mt-0">
+          <SettingsCard>
+            <SettingsRow
+              title="Unpublish template"
+              description="It leaves the gallery; bots people already added keep working."
+              control={
                 <Button
                   type="button"
                   variant="destructive-outline"
+                  size="sm"
                   disabled={unpublish.isPending || saving}
                   onClick={() => void onUnpublish(published)}
                 >
                   Unpublish
                 </Button>
-              ) : null}
-              <Button type="submit" disabled={saving}>
-                {submitLabel(saving, published !== null)}
-              </Button>
-            </div>
-          </fieldset>
-        </form>
-      </SettingsCard>
-    </SettingsSection>
+              }
+            />
+          </SettingsCard>
+        </SettingsSection>
+      ) : null}
+    </div>
   )
 }

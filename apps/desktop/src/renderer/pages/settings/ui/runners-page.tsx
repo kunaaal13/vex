@@ -19,8 +19,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
-import { Empty, EmptyDescription } from "@/shared/ui/empty"
 import { Check, Copy, Laptop, Loader2, Plus } from "@/shared/ui/icons"
+import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 
 import { SettingsHeader } from "./settings-layout"
 import { ThisComputerCard } from "./this-computer-card"
@@ -89,7 +89,7 @@ export function RunnersPage() {
     <>
       <SettingsHeader
         title="Runners"
-        description="Run Codex and Claude Code turns on your own computer, with its logins and files, instead of the cloud sandbox. Pick a runner per bot in its settings."
+        description="Run Codex and Claude Code on your own computers, with their logins and files."
         action={
           <Button disabled={pairingRequest.isPending} onClick={() => pairingRequest.mutate()}>
             <Plus aria-hidden="true" /> Add runner
@@ -104,11 +104,9 @@ export function RunnersPage() {
           </Delayed>
         ) : null}
         {runners?.length === 0 ? (
-          <Empty>
-            <EmptyDescription>
-              No runners yet. Add one to run bots on this computer.
-            </EmptyDescription>
-          </Empty>
+          <SettingsEmptyState>
+            No runners yet. Add one to run bots on your computer.
+          </SettingsEmptyState>
         ) : null}
         {runners && runners.length > 0 ? (
           <ul className="divide-y rounded-xl border">
@@ -119,6 +117,9 @@ export function RunnersPage() {
                   <span className="grid min-w-0 gap-0.5">
                     <span className="flex items-center gap-2">
                       <span className="truncate text-sm font-medium">{runner.name}</span>
+                      {runner.id === thisComputerId ? (
+                        <Badge variant="secondary">This computer</Badge>
+                      ) : null}
                       <span
                         className={cn(
                           "size-2 shrink-0 rounded-full",
@@ -130,7 +131,7 @@ export function RunnersPage() {
                         {runner.online ? "Online" : "Offline"}
                       </span>
                     </span>
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-xs text-muted-foreground tabular-nums">
                       {runner.version ? `Version ${runner.version} · ` : null}
                       {runner.lastSeenAt
                         ? `Last seen ${new Date(runner.lastSeenAt).toLocaleString()}`
@@ -145,10 +146,7 @@ export function RunnersPage() {
                   </span>
                 </span>
                 <span className="flex flex-wrap items-center gap-2">
-                  {runner.id === thisComputerId ? (
-                    <Badge variant="outline">This computer</Badge>
-                  ) : null}
-                  {runner.outdated ? <Badge variant="warning">Update needed</Badge> : null}
+                  {runner.outdated ? <Badge variant="secondary">Update needed</Badge> : null}
                   {runner.engines.map((engine) => (
                     <Badge key={engine} variant="secondary">
                       {ENGINE_LABEL[engine]}

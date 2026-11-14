@@ -64,12 +64,12 @@ export function InviteLink() {
 
   return (
     <div className="grid gap-2">
-      <div className="flex flex-wrap items-center gap-3">
-        <Button size="sm" onClick={() => void create()} disabled={busy}>
+      <div className="grid justify-items-start gap-1.5">
+        <Button variant="outline" onClick={() => void create()} disabled={busy}>
           <UserPlus aria-hidden="true" />
           {link ? "Create another link" : "Create invite link"}
         </Button>
-        <p className="text-md text-muted-foreground">
+        <p className="px-1 text-xs text-muted-foreground">
           Each link works once; they get their own bots and engine logins.
         </p>
       </div>

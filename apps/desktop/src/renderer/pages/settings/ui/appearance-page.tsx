@@ -104,11 +104,11 @@ function WindowGlassSection() {
     <SettingsSection title="Window">
       <SettingsCard>
         <SettingsRow
-          title="Window"
+          title="Background"
           description="Solid, or translucent with the desktop showing through, blurred"
           control={
             <SegmentedControl
-              aria-label="Window"
+              aria-label="Window background"
               value={glass.enabled ? "translucent" : "solid"}
               onValueChange={(value) => setGlass({ ...glass, enabled: value === "translucent" })}
             >

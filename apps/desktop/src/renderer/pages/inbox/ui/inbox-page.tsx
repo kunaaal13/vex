@@ -41,6 +41,7 @@ import {
   TriangleAlert,
 } from "@/shared/ui/icons"
 import { Kbd } from "@/shared/ui/kbd"
+import { PageHeader } from "@/shared/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 
 import { ago } from "../model/ago"
@@ -160,15 +161,15 @@ export function InboxPage() {
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div ref={listRef} className="mx-auto grid w-full max-w-3xl gap-6 p-4 sm:p-8">
-        <header className="grid gap-4">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="grid gap-1">
-              <h1 className="font-display text-[26px] leading-tight font-semibold tracking-[-0.02em]">
-                Inbox
-              </h1>
-              <Summary needs={needCount} working={working} replies={replies} />
-            </div>
+      <div
+        ref={listRef}
+        className="mx-auto grid w-full max-w-3xl gap-6 px-4 pt-12 pb-16 sm:px-6 sm:pt-16"
+      >
+        <PageHeader
+          className="mb-2"
+          title="Inbox"
+          description={<Summary needs={needCount} working={working} replies={replies} />}
+          action={
             <SegmentedControl
               aria-label="Show"
               value={filter}
@@ -183,8 +184,8 @@ export function InboxPage() {
                 </SegmentedControlItem>
               ))}
             </SegmentedControl>
-          </div>
-        </header>
+          }
+        />
         <KartaWelcome />
         {asksShown > 0 ? (
           <section className="grid gap-2.5" aria-label="Needs you">
@@ -261,27 +262,30 @@ export function InboxPage() {
   )
 }
 
-/** One sentence under the title: what waits, what runs, what is new; or that all is quiet. */
+/**
+ * One sentence under the title (inline, inside the header's paragraph): what waits, what runs,
+ * what is new; or that all is quiet.
+ */
 function Summary({ needs, working, replies }: { needs: number; working: number; replies: number }) {
   const parts = [
     needs > 0 ? { text: `${needs} need${needs === 1 ? "s" : ""} you`, tone: "text-warning" } : null,
     working > 0 ? { text: `${working} working`, tone: "text-success" } : null,
-    replies > 0 ? { text: `${replies} new`, tone: "text-info" } : null,
+    replies > 0 ? { text: `${replies} new`, tone: "font-normal" } : null,
   ].filter((part) => part !== null)
 
   if (parts.length === 0) {
-    return <p className="text-sm text-muted-foreground">You're all caught up.</p>
+    return "You're all caught up."
   }
 
   return (
-    <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+    <span className="flex flex-wrap items-center gap-x-2">
       {parts.map((part, index) => (
         <span key={part.text} className="flex items-center gap-2">
           {index > 0 ? <span aria-hidden="true">·</span> : null}
           <span className={cn("font-medium", part.tone)}>{part.text}</span>
         </span>
       ))}
-    </p>
+    </span>
   )
 }
 

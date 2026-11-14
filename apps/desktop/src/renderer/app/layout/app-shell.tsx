@@ -17,6 +17,7 @@ import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppBadge } from "@/shared/hooks/use-app-badge"
 import { useAppViewport } from "@/shared/hooks/use-app-viewport"
 import { useNow } from "@/shared/hooks/use-now"
+import { useOnChange } from "@/shared/hooks/use-on-change"
 import { useStoredState } from "@/shared/hooks/use-stored-state"
 import { TAB_PAGES } from "@/shared/lib/screen-transition"
 import { useAlert } from "@/shared/ui/alert"
@@ -63,7 +64,7 @@ import { CommandPalette } from "./command-palette"
 import { MobileTabBar } from "./mobile-tab-bar"
 import { PlanUsageRings } from "./plan-usage"
 import { SettingsNav } from "./settings-nav"
-import { ACTIVE_ROW, RAIL, RailFace } from "./sidebar-rows"
+import { ACTIVE_ROW, NewRow, RAIL, RailFace } from "./sidebar-rows"
 import { UpdateReady } from "./update-ready"
 import { UserMenu } from "./user-menu"
 
@@ -213,6 +214,16 @@ export function AppShell({ user }: { user: SessionUser }) {
     select: (location) => location.pathname.startsWith("/settings"),
   })
 
+  // Where "Back to app" returns: the last page outside settings, or Home before there is one.
+  const appHref = useLocation({
+    select: (location) => (location.pathname.startsWith("/settings") ? null : location.href),
+  })
+  const [backHref, setBackHref] = useState(() => appHref ?? "/")
+
+  useOnChange(appHref, (next) => {
+    if (next !== null) setBackHref(next)
+  })
+
   // A bot's settings swap the sidebar for that bot's sections.
   const settingsBotId = useLocation({
     select: (location) => /^\/bots\/([^/]+)\/settings/.exec(location.pathname)?.[1] ?? null,
@@ -328,18 +339,16 @@ export function AppShell({ user }: { user: SessionUser }) {
 
       <SidebarGroup>
         <SidebarGroupLabel>Rooms</SidebarGroupLabel>
-        <SidebarGroupAction
-          title="New room"
-          render={<Link to="/rooms/new" aria-label="New room" />}
-        >
-          <Plus aria-hidden="true" />
-        </SidebarGroupAction>
+        {state.rooms?.length ? (
+          <SidebarGroupAction
+            title="New room"
+            render={<Link to="/rooms/new" aria-label="New room" />}
+          >
+            <Plus aria-hidden="true" />
+          </SidebarGroupAction>
+        ) : null}
         <SidebarMenu>
-          {state.rooms?.length === 0 ? (
-            <p className="px-2 py-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-              No rooms yet. Start one with + to put bots in one chat.
-            </p>
-          ) : null}
+          {state.rooms?.length === 0 ? <NewRow to="/rooms/new" label="New room" /> : null}
           {state.rooms?.map((room) => (
             <SidebarMenuItem key={room.id}>
               <ContextMenu>
@@ -410,6 +419,7 @@ export function AppShell({ user }: { user: SessionUser }) {
 
         {inSettings ? (
           <SettingsNav
+            backHref={backHref}
             rowClassName={ICON_ROW}
             admin={user.role === "owner" || user.role === "admin"}
           />

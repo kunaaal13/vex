@@ -10,10 +10,11 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useAbortable } from "@/shared/hooks/use-abortable"
 import { useAsyncPoll } from "@/shared/hooks/use-async-poll"
 import { formText } from "@/shared/lib/form-data"
-import { EngineLogo, LogoTile } from "@/shared/ui/brand-logo"
+import { EngineLogo } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
 import { Box, Check, Copy, ExternalLink, Loader2 } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
+import { SettingsCard, SettingsRow } from "@/shared/ui/settings-panel"
 
 import { SettingsHeader } from "./settings-layout"
 
@@ -65,14 +66,14 @@ export function EnginesPage() {
     <>
       <SettingsHeader
         title="Engines"
-        description="Run bots on your own subscriptions. Each engine's CLI runs in your private sandbox and signs in with its vendor's own login; Kriya never sees your password."
+        description="Run bots on your own subscriptions, signed in through each vendor's own login."
       />
-      <div className="grid gap-3">
+      <SettingsCard>
         {ENGINE_CARDS.map((engine) => (
           <EngineLoginCard key={engine.engineId} engine={engine} />
         ))}
         <SandboxCard />
-      </div>
+      </SettingsCard>
     </>
   )
 }
@@ -159,26 +160,14 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
   const showNotes = active || login.kind === "done" || login.kind === "failed"
 
   return (
-    <section
-      aria-label={engine.name}
-      className="overflow-hidden rounded-xl border border-border bg-card transition-colors hover:border-foreground/15"
-    >
-      <div className="flex items-center gap-3 p-4">
-        <LogoTile>
-          <EngineLogo engine={engine.engineId} />
-        </LogoTile>
-        <div className="grid min-w-0 flex-1 gap-0.5">
-          <span className="flex items-center gap-2">
-            <h2 className="text-md font-medium">{engine.name}</h2>
-            <StatusPill signedIn={signedIn} />
-          </span>
-          <p className="truncate text-xs text-muted-foreground" title={engine.description}>
-            {engine.description}
-          </p>
-        </div>
-        {active ? null : (
+    <SettingsRow
+      leading={<EngineLogo engine={engine.engineId} />}
+      title={engine.name}
+      description={engine.description}
+      status={<StatusPill signedIn={signedIn} />}
+      control={
+        active ? null : (
           <Button
-            size="sm"
             variant={signedIn ? "outline" : "default"}
             disabled={starting}
             onClick={() => void onSignIn()}
@@ -186,15 +175,16 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
             {starting ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
             {starting ? "Starting…" : actionLabel}
           </Button>
-        )}
-      </div>
+        )
+      }
+    >
       {keys.error ? (
-        <p role="alert" className="px-4 pb-4 text-sm text-destructive">
+        <p role="alert" className="pt-2 text-sm text-destructive">
           {errorMessage(keys.error, "Could not load sign-in status.")}
         </p>
       ) : null}
       {showNotes ? (
-        <div className="grid gap-4 border-t border-border bg-secondary/40 p-4">
+        <div className="mt-3 grid gap-4">
           {active && login.prompt.kind === "device" ? (
             <DeviceCodeSteps prompt={login.prompt} />
           ) : null}
@@ -218,7 +208,7 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
           ) : null}
         </div>
       ) : null}
-    </section>
+    </SettingsRow>
   )
 }
 
@@ -227,7 +217,7 @@ function StatusPill({ signedIn }: { signedIn: boolean }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 text-2xs",
+        "inline-flex items-center gap-1.5",
         signedIn ? "text-success" : "text-muted-foreground",
       )}
     >
@@ -372,36 +362,28 @@ function SandboxCard() {
   const checking = status.kind === "checking"
 
   return (
-    <section
-      aria-label="Sandbox"
-      className="overflow-hidden rounded-xl border border-border bg-card transition-colors hover:border-foreground/15"
-    >
-      <div className="flex items-center gap-3 p-4">
-        <LogoTile>
-          <Box className="text-muted-foreground" aria-hidden="true" />
-        </LogoTile>
-        <div className="grid min-w-0 flex-1 gap-0.5">
-          <h2 className="text-md font-medium">Sandbox</h2>
-          <p className="text-xs text-muted-foreground">
-            Your private container for engine CLIs. Starts on demand, sleeps after 10 idle minutes.
-          </p>
-        </div>
-        <Button variant="outline" size="sm" disabled={checking} onClick={() => void onCheck()}>
+    <SettingsRow
+      leading={<Box aria-hidden="true" />}
+      title="Sandbox"
+      description="Your private container for engine CLIs; it sleeps after 10 idle minutes."
+      control={
+        <Button variant="outline" disabled={checking} onClick={() => void onCheck()}>
           {checking ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
           {checking ? "Starting…" : "Check"}
         </Button>
-      </div>
+      }
+    >
       {status.kind === "ok" || status.kind === "failed" ? (
         <p
           role={status.kind === "failed" ? "alert" : undefined}
           className={cn(
-            "border-t border-border bg-secondary/40 px-4 py-3 text-sm",
+            "pt-2 text-sm",
             status.kind === "ok" ? "text-muted-foreground" : "text-destructive",
           )}
         >
           {status.text}
         </p>
       ) : null}
-    </section>
+    </SettingsRow>
   )
 }

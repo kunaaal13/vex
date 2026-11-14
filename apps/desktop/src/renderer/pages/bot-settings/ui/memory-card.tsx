@@ -43,6 +43,15 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
   const agent = useBotCommands(bot.id)
   const query = botQueries.memoryFiles(userId, bot.id)
   const list = useQuery(query)
+  const historyKey = botKeys.resource(userId, bot.id, "memoryHistory")
+  const loadHistory = () => agent.query<MemoryRevision[]>("memoryHistory", [{}])
+
+  // With no files left, History shows only if there is something to bring back.
+  const pastRevisions = useQuery({
+    queryKey: historyKey,
+    queryFn: loadHistory,
+    enabled: list.data?.length === 0,
+  })
 
   const deletion = useActionMutation({
     mutationFn: ({ path, rev }: { path: string; rev: number }) =>
@@ -58,6 +67,8 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
   const files = list.data ?? null
   const error = list.error ? errorMessage(list.error, "Could not load memory. Try again.") : null
   const hasMain = files?.some((file) => file.path === MAIN_FILE) ?? false
+  const hasFiles = files !== null && files.length > 0
+  const showHistory = hasFiles || (pastRevisions.data?.length ?? 0) > 0
 
   function reload() {
     return queryClient.invalidateQueries({ queryKey: query.queryKey })
@@ -102,34 +113,33 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
       title="Files"
       action={
         <>
-          {files && files.length > 0 ? (
+          {hasFiles ? (
             <Button variant="ghost" size="sm" onClick={onCreate}>
               <Plus aria-hidden="true" /> {hasMain ? "New file" : `Start ${MAIN_FILE}`}
             </Button>
           ) : null}
-          <MemoryHistory
-            variant="ghost"
-            size="sm"
-            queryKey={botKeys.resource(userId, bot.id, "memoryHistory")}
-            load={() => agent.query<MemoryRevision[]>("memoryHistory", [{}])}
-            restore={(input) => agent.call("restoreMemory", [input])}
-            onRestored={onRestored}
-          />
+          {showHistory ? (
+            <MemoryHistory
+              variant="ghost"
+              size="sm"
+              queryKey={historyKey}
+              load={loadHistory}
+              restore={(input) => agent.call("restoreMemory", [input])}
+              onRestored={onRestored}
+            />
+          ) : null}
         </>
       }
     >
       {files?.length === 0 ? (
-        <SettingsEmptyState className="grid justify-items-center gap-4">
-          <p className="max-w-sm">
-            Nothing remembered yet. The bot writes notes here as it learns about you and its work,
-            or you can start its memory yourself.
-          </p>
+        <SettingsEmptyState>
+          <p className="max-w-sm">No memory yet. The bot adds notes as it learns.</p>
           <Button onClick={onCreate}>
             <Plus aria-hidden="true" /> Start {MAIN_FILE}
           </Button>
         </SettingsEmptyState>
       ) : null}
-      {files && files.length > 0 ? (
+      {hasFiles ? (
         <SettingsCard>
           <ul className="divide-y divide-border">
             {files.map((file) => (

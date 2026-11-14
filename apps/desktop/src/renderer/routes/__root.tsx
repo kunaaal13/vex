@@ -11,6 +11,8 @@ import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
 
 import { useDesktopNavigation } from "@/shared/hooks/use-desktop-navigation"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
+import { Button } from "@/shared/ui/button"
+import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
 import { TooltipProvider } from "@/shared/ui/tooltip"
 
 // Out of the way of the chat composer: middle of the right edge, shown on hover.
@@ -26,39 +28,41 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 /** Any page that throws lands here instead of a blank screen. */
 function RootError({ error, reset }: ErrorComponentProps) {
   return (
-    <main className="grid min-h-svh place-items-center p-8">
-      <div className="grid max-w-md justify-items-center gap-3 text-center">
-        <h1 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.02em]">
-          Something went wrong
-        </h1>
-        <p className="text-sm break-words text-muted-foreground">
-          {errorMessage(error, "The page failed to load.")}
-        </p>
-        <button
-          type="button"
-          className="rounded-md border px-3 py-1.5 text-sm hover:bg-accent"
+    <main className="grid min-h-svh place-items-center px-4 py-12 sm:px-6">
+      <div className="grid w-full max-w-md justify-items-center gap-6 text-center">
+        <PageHeader
+          align="center"
+          className="mb-0"
+          title="Something went wrong"
+          description={
+            <span className="break-words">{errorMessage(error, "The page failed to load.")}</span>
+          }
+        />
+        <Button
+          variant="outline"
           onClick={() => {
             reset()
             window.location.reload()
           }}
         >
           Reload
-        </button>
+        </Button>
       </div>
     </main>
   )
 }
 
+/** A route that does not exist: the title and a quiet way home. */
 function NotFound() {
   return (
-    <main className="grid min-h-svh place-items-center p-8">
-      <div className="grid justify-items-center gap-3 text-center">
-        <h1 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.02em]">
-          Page not found
-        </h1>
-        <Link to="/" className="text-sm underline underline-offset-4">
-          Back to your bots
-        </Link>
+    <main className="grid min-h-svh place-items-center px-4 py-12 sm:px-6">
+      <div className="grid w-full max-w-md justify-items-center gap-6 text-center">
+        <PageHeader align="center" className="mb-0" title="Page not found" />
+        <p className="text-md text-muted-foreground">
+          <Link to="/" className={QUIET_LINK}>
+            Back to your bots
+          </Link>
+        </p>
       </div>
     </main>
   )

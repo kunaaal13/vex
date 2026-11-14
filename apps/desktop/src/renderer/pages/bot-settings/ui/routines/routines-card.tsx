@@ -149,7 +149,7 @@ export function RoutinesCard({
   return (
     <div className="grid gap-3">
       {routines?.length === 0 ? (
-        <SettingsEmptyState className="grid justify-items-center gap-4">
+        <SettingsEmptyState>
           <p className="max-w-sm">
             No routines yet. Try a 9am summary of your issues, or a check-in that only speaks up
             when something needs you.

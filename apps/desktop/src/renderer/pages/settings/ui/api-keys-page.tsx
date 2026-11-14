@@ -10,12 +10,11 @@ import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useSecretMutation } from "@/shared/hooks/use-secret-mutation"
 import { useAlert } from "@/shared/ui/alert"
-import { Badge } from "@/shared/ui/badge"
-import { EngineLogo, LogoTile } from "@/shared/ui/brand-logo"
+import { EngineLogo } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card"
 import { Label } from "@/shared/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
+import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 
 import { SettingsHeader } from "./settings-layout"
 
@@ -24,23 +23,47 @@ interface ProviderInfo {
   label: string
   hint: string
   logo: string
+  /** What a pasted key looks like, as the key field's placeholder. */
+  placeholder: string
 }
 
 /** Each provider's name, where to get its key, and the engine whose logo it wears. */
 const PROVIDERS = {
-  anthropic: { label: "Anthropic", hint: "console.anthropic.com → API keys", logo: "anthropic" },
-  openai: { label: "OpenAI", hint: "platform.openai.com → API keys", logo: "openai" },
-  openrouter: { label: "OpenRouter", hint: "openrouter.ai → Keys", logo: "openrouter" },
-  google: { label: "Google AI", hint: "aistudio.google.com → Get API key", logo: "google" },
+  anthropic: {
+    label: "Anthropic",
+    hint: "console.anthropic.com → API keys",
+    logo: "anthropic",
+    placeholder: "sk-ant-…",
+  },
+  openai: {
+    label: "OpenAI",
+    hint: "platform.openai.com → API keys",
+    logo: "openai",
+    placeholder: "sk-…",
+  },
+  openrouter: {
+    label: "OpenRouter",
+    hint: "openrouter.ai → Keys",
+    logo: "openrouter",
+    placeholder: "sk-or-…",
+  },
+  google: {
+    label: "Google AI",
+    hint: "aistudio.google.com → Get API key",
+    logo: "google",
+    placeholder: "AIza…",
+  },
   "claude-auth": {
     label: "Claude login",
     logo: "claude-code",
     hint: "Use Engines → Sign in with Claude. Or paste a token from `claude setup-token`.",
+    placeholder: "sk-ant-oat01-…",
   },
   "codex-auth": {
     label: "Codex login",
     logo: "codex",
     hint: "Prefer Engines → Sign in to Codex. Or paste ~/.codex/auth.json from your own machine.",
+    placeholder: '{ "tokens": … }',
   },
 } satisfies Record<ApiKeyProvider, ProviderInfo>
 
@@ -121,120 +144,131 @@ export function ApiKeysPage() {
     <>
       <SettingsHeader
         title="API keys"
-        description="Optional. Bots run on Workers AI without any key; add a provider's key to use its models. Keys are encrypted for your account and never shown again."
+        description="Optional: add a provider's key to use its models; bots run on Workers AI without one."
       />
       {keys.error ? (
         <p role="alert" className="text-sm text-destructive">
           {errorMessage(keys.error, "Could not load API key status.")}
         </p>
       ) : null}
-      <div className="grid gap-6">
-        <ul className="divide-y rounded-xl border">
-          {ApiKeyProvider.options.map((id) => {
-            const stored = keys.data?.find((key) => key.provider === id)
+      <SettingsCard>
+        {ApiKeyProvider.options.map((id) => {
+          const stored = keys.data?.find((key) => key.provider === id)
 
-            return (
-              <li key={id} className="flex items-center gap-3 px-4 py-3">
-                <LogoTile className="size-9">
-                  <EngineLogo engine={PROVIDERS[id].logo} />
-                </LogoTile>
-                <div className="grid min-w-0 flex-1 gap-0.5">
-                  <span className="text-sm font-medium">{PROVIDERS[id].label}</span>
-                  {stored ? (
-                    <span className="text-xs text-muted-foreground">
-                      Added {new Date(stored.addedAt).toLocaleDateString()}
-                    </span>
-                  ) : null}
-                </div>
-                {stored ? (
-                  <span className="flex items-center gap-2">
-                    <Badge variant="secondary">
-                      {LOGIN_PROVIDERS.has(id) ? "Saved" : `••••${stored.last4}`}
-                    </Badge>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-muted-foreground hover:text-destructive"
-                      disabled={deletion.isPending}
-                      onClick={() => void onRemove(id)}
-                    >
-                      Remove
-                    </Button>
-                  </span>
+          return (
+            <SettingsRow
+              key={id}
+              leading={<EngineLogo engine={PROVIDERS[id].logo} />}
+              title={PROVIDERS[id].label}
+              status={
+                stored ? (
+                  <StoredStatus id={id} last4={stored.last4} addedAt={stored.addedAt} />
                 ) : (
-                  <span className="text-xs text-muted-foreground">Not set</span>
+                  "Not set"
+                )
+              }
+              control={
+                stored ? (
+                  <Button
+                    variant="ghost"
+                    className="text-muted-foreground hover:text-destructive"
+                    disabled={deletion.isPending}
+                    onClick={() => void onRemove(id)}
+                  >
+                    Remove
+                  </Button>
+                ) : null
+              }
+            />
+          )
+        })}
+      </SettingsCard>
+
+      <SettingsSection title="Add a key">
+        <form
+          className="grid gap-4 px-1"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void form.handleSubmit().catch(() => undefined)
+          }}
+        >
+          <div className="grid items-start gap-4 sm:grid-cols-[12rem_1fr]">
+            <form.Field name="provider">
+              {(field) => (
+                <div className="grid gap-2">
+                  <Label htmlFor="provider">Provider</Label>
+                  <Select
+                    value={field.state.value}
+                    disabled={saving}
+                    items={PROVIDER_ITEMS}
+                    onValueChange={(value) => {
+                      const parsed = ApiKeyProvider.safeParse(value)
+
+                      if (parsed.success) field.handleChange(parsed.data)
+                    }}
+                  >
+                    <SelectTrigger id="provider" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ApiKeyProvider.options.map((id) => (
+                        <SelectItem key={id} value={id}>
+                          <EngineLogo engine={PROVIDERS[id].logo} />
+                          {PROVIDERS[id].label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </form.Field>
+            <div className="grid gap-1.5">
+              <form.AppField
+                name="key"
+                validators={{ onBlur: z.string().min(8, "Enter at least 8 characters.") }}
+              >
+                {(field) => (
+                  <field.TextField
+                    label={KEY_LABEL[provider] ?? "Key"}
+                    type="password"
+                    autoComplete="off"
+                    placeholder={PROVIDERS[provider].placeholder}
+                    aria-describedby="api-key-hint"
+                    minLength={8}
+                    required
+                    readOnly={saving}
+                  />
                 )}
-              </li>
-            )
-          })}
-        </ul>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Add or replace a key</CardTitle>
-            <CardDescription>{PROVIDERS[provider].hint}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form
-              className="grid gap-4"
-              onSubmit={(event) => {
-                event.preventDefault()
-                void form.handleSubmit().catch(() => undefined)
-              }}
-            >
-              <div className="grid gap-4 sm:grid-cols-[12rem_1fr]">
-                <form.Field name="provider">
-                  {(field) => (
-                    <div className="grid gap-2">
-                      <Label htmlFor="provider">Provider</Label>
-                      <Select
-                        value={field.state.value}
-                        disabled={saving}
-                        items={PROVIDER_ITEMS}
-                        onValueChange={(value) => {
-                          const parsed = ApiKeyProvider.safeParse(value)
-
-                          if (parsed.success) field.handleChange(parsed.data)
-                        }}
-                      >
-                        <SelectTrigger id="provider" className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {ApiKeyProvider.options.map((id) => (
-                            <SelectItem key={id} value={id}>
-                              <EngineLogo engine={PROVIDERS[id].logo} />
-                              {PROVIDERS[id].label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
-                </form.Field>
-                <form.AppField
-                  name="key"
-                  validators={{ onBlur: z.string().min(8, "Enter at least 8 characters.") }}
-                >
-                  {(field) => (
-                    <field.TextField
-                      label={KEY_LABEL[provider] ?? "Key"}
-                      type="password"
-                      autoComplete="off"
-                      minLength={8}
-                      required
-                      readOnly={saving}
-                    />
-                  )}
-                </form.AppField>
-              </div>
-              <Button type="submit" className="justify-self-end" disabled={saving}>
-                {saving ? "Saving…" : "Save key"}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      </div>
+              </form.AppField>
+              <p id="api-key-hint" className="text-xs text-muted-foreground">
+                {PROVIDERS[provider].hint}
+              </p>
+            </div>
+          </div>
+          <Button type="submit" className="justify-self-end" disabled={saving}>
+            {saving ? "Saving…" : "Save key"}
+          </Button>
+        </form>
+      </SettingsSection>
     </>
+  )
+}
+
+/** A saved key's status line: Saved, its last 4 characters (keys only) and when it was added. */
+function StoredStatus({
+  id,
+  last4,
+  addedAt,
+}: {
+  id: ApiKeyProvider
+  last4: string
+  addedAt: number
+}) {
+  const tail = LOGIN_PROVIDERS.has(id) ? "" : ` · ••••${last4}`
+
+  return (
+    <span className="tabular-nums">
+      Saved{tail} · added {new Date(addedAt).toLocaleDateString()}
+    </span>
   )
 }

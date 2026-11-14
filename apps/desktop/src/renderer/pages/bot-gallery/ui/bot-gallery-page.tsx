@@ -1,5 +1,5 @@
-// The bot gallery: underline tabs in a top strip, a centred hero and search, then sections of flat
-// two-column rows.
+// The bot gallery: one column with a centred header, the search, quiet category pills, then sections
+// of flat two-column rows and a quiet line pointing to a bot from scratch.
 
 import { errorMessage } from "@kriyabot/shared/errors"
 import type { TemplateListing } from "@kriyabot/templates/template-schema"
@@ -10,15 +10,15 @@ import { useDeferredValue } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
-import { Button } from "@/shared/ui/button"
-import { Plus, SearchIcon } from "@/shared/ui/icons"
+import { SearchIcon } from "@/shared/ui/icons"
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
   InputGroupText,
 } from "@/shared/ui/input-group"
-import { SettingsEmptyState } from "@/shared/ui/settings-panel"
+import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
+import { SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
 import { Skeleton } from "@/shared/ui/skeleton"
 
 import { filterTemplates, GALLERY_TABS, type GalleryTab } from "../model/gallery-filter"
@@ -29,8 +29,8 @@ const galleryRoute = getRouteApi("/_authed/bots/gallery")
 
 const SKELETON_ROWS = ["a", "b", "c", "d", "e", "f"]
 
-/** One underline tab in the top strip. */
-function TabButton({
+/** One quiet category pill under the search; the selected one takes the secondary fill. */
+function TabPill({
   label,
   active,
   onClick,
@@ -45,10 +45,10 @@ function TabButton({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "inline-flex h-10 shrink-0 items-center border-b-2 px-1 text-sm font-medium transition-colors",
+        "inline-flex h-8 shrink-0 cursor-pointer items-center rounded-full border border-border/70 px-3 text-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
         active
-          ? "border-foreground text-foreground"
-          : "border-transparent text-muted-foreground hover:text-foreground/80",
+          ? "bg-secondary text-foreground"
+          : "text-muted-foreground hover:border-foreground/20 hover:bg-hover hover:text-foreground",
       )}
     >
       {label}
@@ -69,16 +69,13 @@ function TemplateSection({
   if (templates.length === 0) return null
 
   return (
-    <section aria-label={title}>
-      <h2 className="px-3 pt-2 pb-1 font-display text-[15px] font-semibold text-foreground">
-        {title}
-      </h2>
-      <ul className="grid grid-cols-1 sm:grid-cols-2">
+    <SettingsSection title={title}>
+      <ul className="-mx-2 grid grid-cols-1 sm:grid-cols-2">
         {templates.map((template) => (
           <TemplateCard key={template.id} template={template} onOpen={onOpen} />
         ))}
       </ul>
-    </section>
+    </SettingsSection>
   )
 }
 
@@ -111,25 +108,17 @@ export function BotGalleryPage() {
   const published = shown.filter((template) => template.source === "published")
 
   return (
-    <main className="relative flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-4 overflow-x-auto border-b border-border px-4 sm:px-6">
-        {GALLERY_TABS.map((name) => (
-          <TabButton key={name} label={name} active={tab === name} onClick={() => setTab(name)} />
-        ))}
-      </div>
+    <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="mx-auto grid w-full max-w-4xl gap-6 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
+        <PageHeader
+          align="center"
+          className="mb-2"
+          title="Bot gallery"
+          description="Add a ready-made bot, then make it yours in its settings."
+        />
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="px-6 pt-10 pb-6 text-center">
-          <h1 className="font-display text-[28px] font-semibold tracking-[-0.02em] text-foreground">
-            Bot gallery
-          </h1>
-          <p className="mt-1 text-md text-muted-foreground">
-            Add a ready-made bot, then make it yours in its settings.
-          </p>
-        </div>
-
-        <div className="mx-auto flex max-w-2xl items-center gap-2 px-6 pb-6">
-          <InputGroup className="flex-1 rounded-xl bg-background/70 shadow-xs">
+        <div className="grid gap-3">
+          <InputGroup className="rounded-xl bg-background/70 shadow-xs">
             <InputGroupAddon>
               <InputGroupText>
                 <SearchIcon aria-hidden="true" className="size-4 text-muted-foreground/60" />
@@ -142,13 +131,14 @@ export function BotGalleryPage() {
               placeholder="Search bots"
             />
           </InputGroup>
-          <Button variant="outline" render={<Link to="/bots/new" />}>
-            <Plus aria-hidden="true" />
-            From scratch
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {GALLERY_TABS.map((name) => (
+              <TabPill key={name} label={name} active={tab === name} onClick={() => setTab(name)} />
+            ))}
+          </div>
         </div>
 
-        <div className="mx-auto max-w-5xl px-3 pb-10 sm:px-5">
+        <div>
           {error ? <SettingsEmptyState>{error}</SettingsEmptyState> : null}
           {!error && templates === null ? (
             <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
@@ -158,15 +148,19 @@ export function BotGalleryPage() {
             </div>
           ) : null}
           {templates !== null && shown.length === 0 ? (
-            <SettingsEmptyState>
-              No bots match. Try another word or category, or start one from scratch.
-            </SettingsEmptyState>
+            <SettingsEmptyState>No bots match. Try another word or category.</SettingsEmptyState>
           ) : null}
-          <div className="space-y-6">
-            <TemplateSection title="From Kriya" templates={builtIn} onOpen={setOpen} />
-            <TemplateSection title="Shared by people here" templates={published} onOpen={setOpen} />
-          </div>
+          <TemplateSection title="From Kriya" templates={builtIn} onOpen={setOpen} />
+          <TemplateSection title="Shared by people here" templates={published} onOpen={setOpen} />
         </div>
+
+        <p className="text-center text-md text-muted-foreground">
+          Or{" "}
+          <Link to="/bots/new" className={QUIET_LINK}>
+            start from scratch
+          </Link>
+          .
+        </p>
       </div>
 
       <TemplateDialog

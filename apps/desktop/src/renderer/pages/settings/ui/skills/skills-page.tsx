@@ -67,10 +67,7 @@ export function SkillsPage() {
 
   return (
     <>
-      <SettingsHeader
-        title="Skills"
-        description="Instructions bots follow for particular tasks. A bot sees each name and description, and loads the rest when a task matches."
-      />
+      <SettingsHeader title="Skills" description="Instructions bots load when a task matches." />
 
       <SettingsSection
         title="Your skills"

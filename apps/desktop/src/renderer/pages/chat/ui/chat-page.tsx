@@ -506,7 +506,7 @@ function EmptyState({ bot, onPrompt }: { bot: Bot; onPrompt: (text: string) => v
         <h2 className="font-display text-xl leading-tight font-semibold tracking-[-0.02em]">
           {bot.name}
         </h2>
-        <p className="line-clamp-3 text-md text-pretty whitespace-pre-line text-muted-foreground">
+        <p className="line-clamp-2 text-md text-pretty whitespace-pre-line text-muted-foreground">
           {intro}
         </p>
         {bot.starterPrompts.length > 0 ? (

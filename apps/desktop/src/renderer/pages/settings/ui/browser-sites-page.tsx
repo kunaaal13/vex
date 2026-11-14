@@ -8,9 +8,9 @@ import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
-import { Empty, EmptyDescription } from "@/shared/ui/empty"
 import { Globe } from "@/shared/ui/icons"
 import { SiteFavicon } from "@/shared/ui/link-chip"
+import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
 import { SettingsHeader } from "./settings-layout"
@@ -31,10 +31,7 @@ export function BrowserSitesPage() {
 
   return (
     <>
-      <SettingsHeader
-        title="Browser sign-ins"
-        description="When you sign in to a site in a bot's browser, Kriya keeps that sign-in, encrypted, so the bot's next tabs start signed in. Choose which bots may use each one."
-      />
+      <SettingsHeader title="Browser sign-ins" description="Sites your bots stay signed in to." />
       <div className="grid gap-3">
         {sites === null && !error ? (
           <Delayed>
@@ -42,12 +39,9 @@ export function BrowserSitesPage() {
           </Delayed>
         ) : null}
         {sites?.length === 0 ? (
-          <Empty>
-            <EmptyDescription>
-              No saved sign-ins yet. When a bot asks you to take over its browser and you sign in,
-              the site shows up here.
-            </EmptyDescription>
-          </Empty>
+          <SettingsEmptyState>
+            Sites you sign in to while taking over a bot&apos;s browser show up here.
+          </SettingsEmptyState>
         ) : null}
         {sites && sites.length > 0 ? (
           <ul className="divide-y rounded-xl border">
@@ -113,7 +107,7 @@ function SiteRow({ site, bots }: { site: BrowserSite; bots: readonly Bot[] }) {
           <SiteFavicon url={`https://${site.site}`} className="size-4 shrink-0" />
           <span className="grid min-w-0 gap-0.5">
             <span className="truncate text-sm font-medium">{site.site}</span>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs text-muted-foreground tabular-nums">
               Saved by {savedBy} on {new Date(site.savedAt).toLocaleDateString()} · last used{" "}
               {new Date(site.refreshedAt).toLocaleString()}
             </span>

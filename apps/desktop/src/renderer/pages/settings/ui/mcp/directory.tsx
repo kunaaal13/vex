@@ -8,9 +8,9 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
 import { LogoTile, ServiceLogo } from "@/shared/ui/brand-logo"
-import { Empty, EmptyDescription, EmptyIcon } from "@/shared/ui/empty"
 import { Loader2, Plus, Search } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
+import { SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
 
 const SEARCH_DELAY_MS = 400
 
@@ -57,17 +57,12 @@ export function Directory({
   })
 
   return (
-    <section className="grid gap-4" aria-labelledby="mcp-directory">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="grid gap-1">
-          <h3 id="mcp-directory" className="text-sm font-medium">
-            Directory
-          </h3>
-          <p className="text-xs text-muted-foreground">
-            Official connectors from their vendors. Search also looks in the public MCP Registry.
-          </p>
-        </div>
-        <div className="relative w-full sm:w-64">
+    <SettingsSection title="Directory" className="not-first:mt-10">
+      <p className="px-1 text-xs text-muted-foreground">
+        Official connectors from their vendors; search also looks in the public MCP Registry.
+      </p>
+      <div className="grid gap-8 pt-2">
+        <div className="relative w-full">
           <Search
             className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden="true"
@@ -81,61 +76,60 @@ export function Directory({
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
-      </div>
 
-      {shelves.map((shelf) => (
-        <Shelf key={shelf.id} title={shelf.title}>
-          {shelf.entries.map((entry) => (
-            <DirectoryRow key={entry.id} entry={entry} busy={busyId === entry.id} onPick={onPick} />
-          ))}
-        </Shelf>
-      ))}
-      {trimmed && shelves.length === 0 && trimmed.length < 2 ? (
-        <p className="px-1 text-xs text-muted-foreground">No featured connector matches.</p>
-      ) : null}
+        {shelves.map((shelf) => (
+          <Shelf key={shelf.id} title={shelf.title}>
+            {shelf.entries.map((entry) => (
+              <DirectoryRow
+                key={entry.id}
+                entry={entry}
+                busy={busyId === entry.id}
+                onPick={onPick}
+              />
+            ))}
+          </Shelf>
+        ))}
+        {trimmed && shelves.length === 0 && trimmed.length < 2 ? (
+          <p className="px-1 text-xs text-muted-foreground">No featured connector matches.</p>
+        ) : null}
 
-      {trimmed.length >= 2 ? (
-        <div className="grid gap-3">
-          <div className="flex items-center gap-2">
-            <h4 className="text-xs font-medium text-muted-foreground">MCP Registry</h4>
-            {searching ? (
-              <Loader2 className="size-3 animate-spin text-muted-foreground" aria-hidden="true" />
+        {trimmed.length >= 2 ? (
+          <div className="grid gap-3">
+            <div className="flex items-center gap-2">
+              <h4 className="text-xs font-medium text-muted-foreground">MCP Registry</h4>
+              {searching ? (
+                <Loader2 className="size-3 animate-spin text-muted-foreground" aria-hidden="true" />
+              ) : null}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Anyone can publish to the registry. Connect only what you trust the publisher of.
+            </p>
+            {searchError ? <p className="text-sm text-destructive">{searchError}</p> : null}
+            {results?.length === 0 && !searching ? (
+              <SettingsEmptyState>
+                No remote servers match “{trimmed}”. Try another name, or add a custom connector.
+              </SettingsEmptyState>
+            ) : null}
+            {results && results.length > 0 ? (
+              <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-2">
+                {results.flatMap((entry) =>
+                  connectedUrls.has(entry.url)
+                    ? []
+                    : [
+                        <DirectoryRow
+                          key={`${entry.publisher}:${entry.url}`}
+                          entry={entry}
+                          busy={busyId === entry.id}
+                          onPick={onPick}
+                        />,
+                      ],
+                )}
+              </div>
             ) : null}
           </div>
-          <p className="text-xs text-muted-foreground">
-            Anyone can publish to the registry. Connect only what you trust the publisher of.
-          </p>
-          {searchError ? <p className="text-sm text-destructive">{searchError}</p> : null}
-          {results?.length === 0 && !searching ? (
-            <Empty bordered className="gap-3 p-6 md:p-8">
-              <EmptyIcon>
-                <Search />
-              </EmptyIcon>
-              <EmptyDescription className="text-xs">
-                No remote servers match “{trimmed}”. Try another name, or add it as a custom
-                connector.
-              </EmptyDescription>
-            </Empty>
-          ) : null}
-          {results && results.length > 0 ? (
-            <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-2">
-              {results.flatMap((entry) =>
-                connectedUrls.has(entry.url)
-                  ? []
-                  : [
-                      <DirectoryRow
-                        key={`${entry.publisher}:${entry.url}`}
-                        entry={entry}
-                        busy={busyId === entry.id}
-                        onPick={onPick}
-                      />,
-                    ],
-              )}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-    </section>
+        ) : null}
+      </div>
+    </SettingsSection>
   )
 }
 
@@ -154,7 +148,7 @@ const SHELVES: { id: NonNullable<McpDirectoryEntry["category"]>; title: string }
 function Shelf({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="grid gap-1" aria-label={title}>
-      <h3 className="px-3 text-md font-medium text-foreground">{title}</h3>
+      <h3 className="px-3 text-xs text-muted-foreground">{title}</h3>
       <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-2">{children}</div>
     </section>
   )
@@ -189,7 +183,7 @@ function DirectoryRow({
       </LogoTile>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-md font-medium">{entry.title}</span>
-        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+        <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
           {entry.description || "No description."}
         </span>
       </span>

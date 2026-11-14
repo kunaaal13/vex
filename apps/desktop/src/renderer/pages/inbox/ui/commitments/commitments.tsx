@@ -10,6 +10,7 @@ import { Button } from "@/shared/ui/button"
 import { Dialog } from "@/shared/ui/dialog"
 import { ClipboardList } from "@/shared/ui/icons"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
+import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 
 import { CommitmentChecks } from "./commitment-checks"
 import { CommitmentEditor } from "./commitment-editor"
@@ -81,11 +82,11 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
         </output>
       ) : null}
       {list !== null && items.length === 0 ? (
-        <p className="px-2 py-4 text-xs text-muted-foreground">
+        <SettingsEmptyState className="py-6">
           {view === "commitments" && closed
             ? "No closed commitments yet."
             : "Ask a bot to track an outcome. It stays here until resolved or cancelled."}
-        </p>
+        </SettingsEmptyState>
       ) : null}
       <ul className="grid gap-px">
         {items.map((item) => (

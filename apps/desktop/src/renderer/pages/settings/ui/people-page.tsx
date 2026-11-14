@@ -92,12 +92,18 @@ function PersonRow({
               ))}
             </SelectContent>
           </Select>
-          <Switch
-            aria-label={`${person.email} can use Kriya`}
-            checked={!person.disabled}
-            disabled={self}
-            onCheckedChange={(on) => onChange({ disabled: !on })}
-          />
+          <span className="flex items-center gap-2">
+            <label htmlFor={`person-${person.id}-active`} className="text-xs text-muted-foreground">
+              Active
+            </label>
+            <Switch
+              id={`person-${person.id}-active`}
+              aria-label={`Active: ${person.email} can use Kriya`}
+              checked={!person.disabled}
+              disabled={self}
+              onCheckedChange={(on) => onChange({ disabled: !on })}
+            />
+          </span>
         </>
       }
     />
@@ -125,7 +131,7 @@ export function PeoplePage({ userId }: { userId: string }) {
     <>
       <SettingsHeader
         title="People"
-        description="Everyone on this Kriya, what they used this month, and their limits. A person at their limit gets a message instead of a reply until the month resets."
+        description="Everyone on this Kriya, what they used this month, and their monthly limits."
       />
       <SettingsSection title="Invite someone" className="mb-6">
         <InviteLink />

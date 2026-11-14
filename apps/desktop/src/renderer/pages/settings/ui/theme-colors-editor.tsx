@@ -127,8 +127,8 @@ function ImportThemeDialog({
         <DialogHeader>
           <DialogTitle>Import a theme</DialogTitle>
           <DialogDescription>
-            Paste a theme copied from Kriya or the Codex app. It replaces your light or dark
-            colours, whichever it was made for.
+            Paste a theme copied from Kriya or the Codex app. It replaces your light or dark colors,
+            whichever it was made for.
           </DialogDescription>
         </DialogHeader>
         <Textarea
@@ -217,16 +217,19 @@ export function ThemeColorsEditor() {
     <SettingsSection
       title="Colors"
       action={
-        <SegmentedControl
-          value={variant}
-          aria-label="Theme to edit"
-          onValueChange={(next) => {
-            if (next === "light" || next === "dark") setVariant(next)
-          }}
-        >
-          <SegmentedControlItem value="light">Light</SegmentedControlItem>
-          <SegmentedControlItem value="dark">Dark</SegmentedControlItem>
-        </SegmentedControl>
+        <>
+          <span className="text-xs text-muted-foreground">Editing</span>
+          <SegmentedControl
+            value={variant}
+            aria-label="Theme to edit"
+            onValueChange={(next) => {
+              if (next === "light" || next === "dark") setVariant(next)
+            }}
+          >
+            <SegmentedControlItem value="light">Light</SegmentedControlItem>
+            <SegmentedControlItem value="dark">Dark</SegmentedControlItem>
+          </SegmentedControl>
+        </>
       }
     >
       <SettingsCard>
@@ -235,7 +238,7 @@ export function ThemeColorsEditor() {
           description={
             choice.colors
               ? "Changed from this preset. Reset to go back to it."
-              : "A starting palette; change any colour below."
+              : "A starting palette; change any color below."
           }
           control={
             <Select

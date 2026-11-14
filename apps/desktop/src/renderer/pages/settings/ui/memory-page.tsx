@@ -25,7 +25,7 @@ export function MemoryPage() {
     <>
       <SettingsHeader
         title="Memory"
-        description="What every bot knows about you. It goes into each bot's instructions; bots can add to it too, after asking."
+        description="What every bot knows about you, and adds to after asking."
       />
       {memory.error ? (
         <p role="alert" className="text-sm text-destructive">
@@ -33,17 +33,21 @@ export function MemoryPage() {
         </p>
       ) : null}
       {memory.data ? (
-        <div className="grid gap-3">
-          <MemoryEditor latest={memory.data} write={write} publish={publish} />
-          <div>
+        <MemoryEditor
+          latest={memory.data}
+          write={write}
+          publish={publish}
+          history={
             <MemoryHistory
               queryKey={[...hubKeys.resource(userId, "userMemory"), "history"]}
               load={actions.userMemoryHistory}
               restore={actions.restoreUserMemory}
               onRestored={() => void queryClient.invalidateQueries({ queryKey: query.queryKey })}
+              variant="ghost"
+              size="sm"
             />
-          </div>
-        </div>
+          }
+        />
       ) : (
         <Delayed>
           <p className="text-sm text-muted-foreground">Loading…</p>

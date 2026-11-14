@@ -13,9 +13,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
-import { Empty, EmptyDescription, EmptyIcon, EmptyTitle } from "@/shared/ui/empty"
 import { ExpandableText } from "@/shared/ui/expandable-text"
-import { LogIn, MoreHorizontal, Plug, Unplug } from "@/shared/ui/icons"
+import { LogIn, MoreHorizontal, Unplug } from "@/shared/ui/icons"
+import { SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
 import type { StatusTone } from "@/shared/ui/status-chip"
 
 const STATE_TEXT = new Map([
@@ -77,20 +77,11 @@ export function ConnectedList({
   if (servers === null) return null
 
   return (
-    <section className="grid gap-2" aria-labelledby="mcp-connected">
-      <h3 id="mcp-connected" className="px-3 text-md font-medium">
-        Your servers
-      </h3>
+    <SettingsSection title="Your servers">
       {servers.length === 0 ? (
-        <Empty bordered className="gap-3 p-6 md:p-8">
-          <EmptyIcon>
-            <Plug />
-          </EmptyIcon>
-          <EmptyTitle className="text-sm">No connectors yet</EmptyTitle>
-          <EmptyDescription className="text-xs">
-            Pick one from the shelves below, or add a custom server by its URL.
-          </EmptyDescription>
-        </Empty>
+        <SettingsEmptyState>
+          No connectors yet. Pick one from the directory below, or add a custom one.
+        </SettingsEmptyState>
       ) : (
         <CatalogGrid className="items-start gap-3">
           {servers.map((server) => {
@@ -100,6 +91,7 @@ export function ConnectedList({
             return (
               <CatalogCard
                 key={server.id}
+                className="bg-foreground/2"
                 logo={<ServiceLogo name={known?.title ?? server.name} url={server.url} />}
                 title={known?.title ?? server.name}
                 subtitle={known?.description ?? hostOf(server.url)}
@@ -174,7 +166,7 @@ export function ConnectedList({
           })}
         </CatalogGrid>
       )}
-    </section>
+    </SettingsSection>
   )
 }
 

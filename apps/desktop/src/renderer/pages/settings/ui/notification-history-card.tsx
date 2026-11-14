@@ -6,32 +6,18 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/shared/ui/card"
-import { History, RefreshCw } from "@/shared/ui/icons"
+import { RefreshCw } from "@/shared/ui/icons"
+import { SettingsCard, SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
 
 /** What happened to a notification, in words, from its enqueue decision and delivery outcomes. */
-function outcome(record: NotificationRecord) {
-  if (record.pending > 0) {
-    return {
-      label: record.decision === "deferred" ? "Held for quiet hours" : "Sending",
-      failed: false,
-    }
-  }
+function outcome(record: NotificationRecord): string {
+  if (record.pending > 0) return record.decision === "deferred" ? "Held for quiet hours" : "Sending"
 
-  if (record.sent > 0) {
-    return { label: "Sent", failed: false }
-  }
+  if (record.sent > 0) return "Sent"
 
-  if (record.failed > 0) return { label: "Not delivered: Kriya was not running", failed: true }
+  if (record.failed > 0) return "Not delivered: Kriya was not running"
 
-  return { label: DECISION_LABEL.get(record.decision) ?? "Not needed any more", failed: false }
+  return DECISION_LABEL.get(record.decision) ?? "Not needed any more"
 }
 
 const DECISION_LABEL = new Map([
@@ -48,54 +34,50 @@ export function NotificationHistoryCard() {
   const records = history.data ?? []
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-3 text-base">
-          <History className="size-4" aria-hidden="true" />
-          Recent notifications
-        </CardTitle>
-        <CardDescription>Sent means Kriya on your computer received it.</CardDescription>
-        <CardAction>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Refresh recent notifications"
-            disabled={history.isFetching}
-            onClick={() => void history.refetch()}
-          >
-            <RefreshCw aria-hidden="true" />
-          </Button>
-        </CardAction>
-      </CardHeader>
-      <CardContent>
-        {history.error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage(history.error, "Could not load recent notifications.")}
-          </p>
-        ) : null}
-        {history.data && records.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No notifications yet.</p>
-        ) : null}
-        {records.length > 0 ? (
-          <ul className="grid max-h-96 gap-3 overflow-y-auto">
-            {records.map((record) => {
-              const { label, failed } = outcome(record)
-
-              return (
-                <li key={record.id} className="flex items-start justify-between gap-3">
-                  <span className="grid min-w-0 gap-0.5">
-                    <span className="truncate text-sm font-medium">{record.title}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {new Date(record.at).toLocaleString()}
-                    </span>
+    <SettingsSection
+      title="Recent"
+      action={
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Refresh recent notifications"
+          disabled={history.isFetching}
+          onClick={() => void history.refetch()}
+        >
+          <RefreshCw aria-hidden="true" />
+        </Button>
+      }
+    >
+      {history.error ? (
+        <p role="alert" className="px-1 text-sm text-destructive">
+          {errorMessage(history.error, "Could not load recent notifications.")}
+        </p>
+      ) : null}
+      {history.data && records.length === 0 ? (
+        <SettingsEmptyState>No notifications yet.</SettingsEmptyState>
+      ) : null}
+      {records.length > 0 ? (
+        <SettingsCard className="max-h-96 overflow-y-auto">
+          <ul className="divide-y divide-border">
+            {records.map((record) => (
+              <li key={record.id} className="flex items-start justify-between gap-3 px-3 py-2.5">
+                <span className="grid min-w-0 gap-0.5">
+                  <span className="truncate text-md font-medium">{record.title}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {new Date(record.at).toLocaleString()}
                   </span>
-                  <Badge variant={failed ? "destructive" : "secondary"}>{label}</Badge>
-                </li>
-              )
-            })}
+                </span>
+                <Badge variant="secondary">{outcome(record)}</Badge>
+              </li>
+            ))}
           </ul>
-        ) : null}
-      </CardContent>
-    </Card>
+        </SettingsCard>
+      ) : null}
+      {records.length > 0 ? (
+        <p className="px-1 text-xs text-muted-foreground">
+          Sent means Kriya on your computer received it.
+        </p>
+      ) : null}
+    </SettingsSection>
   )
 }

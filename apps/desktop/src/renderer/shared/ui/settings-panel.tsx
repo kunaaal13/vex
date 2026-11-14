@@ -94,7 +94,10 @@ export function SettingsRow({
   )
 }
 
-/** A dashed placeholder for "nothing here yet". */
+/**
+ * The one "nothing here yet" box: dashed, centred, one short sentence and at most one action
+ * (pass it as a child after the text).
+ */
 export function SettingsEmptyState({
   children,
   className,
@@ -105,7 +108,7 @@ export function SettingsEmptyState({
   return (
     <div
       className={cn(
-        "rounded-xl border border-dashed border-border px-4 py-10 text-center text-md text-muted-foreground",
+        "grid justify-items-center gap-4 rounded-xl border border-dashed border-border px-4 py-10 text-center text-md text-pretty text-muted-foreground",
         className,
       )}
     >

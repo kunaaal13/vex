@@ -42,7 +42,10 @@ const RULE_OPTIONS: { value: RuleMode | "default"; label: string; detail: string
 /** Tool lists longer than this get a filter box. */
 const FILTER_FROM = 8
 
-/** One rule picker: how calls with this rule key are gated. */
+/**
+ * One rule picker: how calls with this rule key are gated. At the default it stays quiet (ghost,
+ * muted); a changed rule shows in full ink.
+ */
 function RuleSelect({
   label,
   value,
@@ -52,9 +55,16 @@ function RuleSelect({
   value: RuleMode | undefined
   onChange: (value: string) => void
 }) {
+  const changed = value !== undefined
+
   return (
     <Select value={value ?? "default"} onValueChange={onChange} items={RULE_OPTIONS}>
-      <SelectTrigger size="sm" aria-label={label} className="w-44">
+      <SelectTrigger
+        size="sm"
+        variant={changed ? "default" : "ghost"}
+        aria-label={label}
+        className={cn("w-44", changed ? null : "data-[variant=ghost]:text-muted-foreground")}
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectContent align="end" className="w-72">
