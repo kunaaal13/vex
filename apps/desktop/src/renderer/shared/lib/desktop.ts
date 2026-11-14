@@ -63,17 +63,24 @@ export interface AgentSocketTarget {
 }
 
 /**
- * Where the agents sockets connect: Kriya's API host, over `wss` unless it is plain `http` (local
- * development). The page itself is served from the app's own origin, so it cannot be used here.
+ * Kriya's API origin, where other services reach it (webhook URLs): the app's bridge says; the
+ * page's own origin is the app's, so it is only the fallback outside the app.
  */
-export function agentSocketTarget(): AgentSocketTarget {
+export function apiOrigin(): string {
   // Outside the app (tests) there is neither a bridge nor a page location.
   const fallback = isUndefined(globalThis.location)
     ? "http://localhost"
     : globalThis.location.origin
 
-  const origin = desktopBridge()?.apiOrigin || fallback
-  const url = new URL(origin)
+  return desktopBridge()?.apiOrigin || fallback
+}
+
+/**
+ * Where the agents sockets connect: Kriya's API host, over `wss` unless it is plain `http` (local
+ * development). The page itself is served from the app's own origin, so it cannot be used here.
+ */
+export function agentSocketTarget(): AgentSocketTarget {
+  const url = new URL(apiOrigin())
 
   return { host: url.host, protocol: url.protocol === "http:" ? "ws" : "wss" }
 }
