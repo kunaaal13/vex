@@ -73,8 +73,15 @@ export interface WorkerResponse {
   error?: string
 }
 
-/** Revisions kept in each cache. Three covers the current image, the one before it and one pending. */
-const MAX_CACHED_REVISIONS = 3
+/**
+ * Entries kept in each cache.
+ *
+ * `renderedEffects` is keyed by source, effect and theme, so one image can occupy eight entries
+ * (five treatments, three of which differ by theme). A cap of three would evict the treatment the
+ * user just looked at every time they flipped to another, which is the opposite of the point. This
+ * holds a few images' worth of every treatment instead.
+ */
+const MAX_CACHED_REVISIONS = 3 * BACKGROUND_EFFECTS.length * 2
 
 /** The `v` in a `?v=12` source key; 0 when the key carries no revision. */
 export function revisionOf(key: string): number {
