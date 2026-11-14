@@ -3,7 +3,6 @@ import type { ApprovalCard } from "@kriyabot/chat/cards"
 import type { ChatMessage } from "@kriyabot/chat/messages"
 import type { PlanView } from "@kriyabot/chat/plans"
 import { retryPlan, turnRanTools } from "@kriyabot/chat/retry"
-import { SAVE_AS_SKILL_PROMPT, skillOfferTurn } from "@kriyabot/chat/skill-offer"
 import type { ToolCallView } from "@kriyabot/chat/tool-calls"
 import type { TurnTime } from "@kriyabot/chat/turn-times"
 import { readUserError } from "@kriyabot/chat/user-errors"
@@ -345,7 +344,6 @@ const Timeline = memo(function Timeline({
   toolDetail,
   answer,
   stop,
-  onSaveSkill,
   onRetry,
   onBranch,
   onEdit,
@@ -361,8 +359,6 @@ const Timeline = memo(function Timeline({
   toolDetail: ToolDetailLoader
   answer: (input: AnswerInput) => Promise<void>
   stop: () => Promise<void>
-  /** Asks the bot to keep its last multi-step run as a skill. */
-  onSaveSkill: () => void
   /** Fills the composer to retry a failed reply: its request again, or a continuation. */
   onRetry: (failed: ChatMessage) => void
   /** Copies the chat up to a turn into a new chat and opens it. */
@@ -373,7 +369,6 @@ const Timeline = memo(function Timeline({
   const liveView = useLiveView(bot.id)
   const secrets = useBotSecretActions(bot.id)
 
-  const offerTurn = skillOfferTurn(turnTimes, toolCalls)
   const replyTexts = turnReplyTexts(messages)
 
   // Keys 1–4 answer the oldest open card only, so one press never answers two.
@@ -442,7 +437,6 @@ const Timeline = memo(function Timeline({
           time={time}
           copyText={replyTexts.get(time.turnId)}
           onBranch={busy ? undefined : onBranch}
-          onSaveSkill={time.turnId === offerTurn && !busy ? onSaveSkill : undefined}
         />
       ),
     })),
@@ -682,11 +676,6 @@ function Conversation({
   const stash = useDraftStash(user.id, `bot:${botId}:${thread.id}`, draft, setDraft)
   const history = useMemo(() => recallHistory(messages), [messages])
 
-  const saveSkill = useActionMutation({
-    mutationFn: async () => send(SAVE_AS_SKILL_PROMPT),
-    errorMessage: "Could not ask the bot to save a skill",
-  })
-
   // Stable for the memoized rows: reads the newest messages through a ref, not a closure.
   const latestMessages = useRef(messages)
   const latestCalls = useRef(toolCalls)
@@ -871,7 +860,6 @@ function Conversation({
                   toolDetail={toolDetail}
                   answer={answer}
                   stop={stop}
-                  onSaveSkill={() => saveSkill.mutate()}
                   onRetry={retryReply}
                   onBranch={branchHere}
                   onEdit={editHere}
@@ -963,7 +951,6 @@ function Conversation({
                     <BotModelPicker bot={bot} />
                   </>
                 }
-                className={cn((queue.items.length > 0 || limit !== null) && "rounded-t-none")}
               >
                 <ApprovalModePicker mode={approval.mode} onChange={approval.set} />
               </Composer>

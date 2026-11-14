@@ -3,8 +3,10 @@ import { type KeyboardEvent, useRef, useState } from "react"
 
 import { useRunOnce } from "@/shared/hooks/use-run-once"
 import { Button } from "@/shared/ui/button"
-import { CornerDownRight, Pencil, Play, X } from "@/shared/ui/icons"
+import { ArrowUp, CornerDownRight, ListTodo, Pencil, Play, X } from "@/shared/ui/icons"
 import { Textarea } from "@/shared/ui/textarea"
+
+import { ComposerTray } from "./composer-tray"
 
 /** A queued message's text being rewritten in place. */
 interface QueueEdit {
@@ -58,7 +60,7 @@ function QueueItemEditor({
   }
 
   return (
-    <li className="grid gap-1.5 rounded-lg bg-background p-2">
+    <li className="my-1 grid gap-1.5 rounded-lg bg-background p-2">
       <Textarea
         ref={field}
         aria-label="Queued message"
@@ -81,9 +83,9 @@ function QueueItemEditor({
 }
 
 /**
- * Messages waiting for the running turn, joined to the top of the composer. Steer sends one now
- * (the running turn stops for it); Edit rewrites one that has not started; a paused queue (after
- * Stop or a failure) waits for Resume.
+ * Messages waiting for the running turn, in a tray on top of the composer. Send now steers one in
+ * (a CLI takes it mid-turn; otherwise the running reply stops for it); Edit rewrites one that has
+ * not started; a paused queue (after Stop or a failure) waits for Resume.
  */
 export function QueuePanel({
   queue,
@@ -117,23 +119,22 @@ export function QueuePanel({
   }
 
   return (
-    <section
-      aria-label="Queued messages"
-      className="grid gap-1 rounded-t-2xl border border-b-0 bg-secondary px-3 pt-2 pb-3"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-medium text-muted-foreground">
+    <ComposerTray label="Queued messages">
+      <div className="flex h-6 items-center gap-2 text-2xs text-muted-foreground">
+        <ListTodo className="size-3.5 shrink-0" aria-hidden="true" />
+        <p className="min-w-0 flex-1 truncate">
+          {queue.paused ? "Paused · " : null}
           {queue.items.length} queued
-          {queue.paused ? " · paused" : " · sends when the reply finishes"}
+          {queue.paused ? null : " · sends when this reply finishes"}
         </p>
         {queue.paused ? (
-          <Button variant="ghost" size="xs" onClick={onResume}>
+          <Button variant="ghost" size="xs" className="h-6 px-2 text-2xs" onClick={onResume}>
             <Play aria-hidden="true" />
             Resume
           </Button>
         ) : null}
       </div>
-      <ul className="grid gap-1">
+      <ul className="grid">
         {queue.items.map((item) =>
           // An item that started while being edited leaves the queue, and its editor with it.
           edit?.id === item.id ? (
@@ -147,30 +148,20 @@ export function QueuePanel({
               onCancel={() => setEdit(null)}
             />
           ) : (
-            <li
-              key={item.id}
-              className="flex items-center gap-2 rounded-lg bg-background px-2 py-1.5"
-            >
+            <li key={item.id} className="group/queued flex h-8 items-center gap-1.5">
               <CornerDownRight
-                className="size-3.5 shrink-0 text-muted-foreground"
+                className="size-3.5 shrink-0 text-muted-foreground/70"
                 aria-hidden="true"
               />
               <span className="min-w-0 flex-1 truncate text-sm" title={item.text}>
-                {item.text}
+                {item.text || `${item.attachments.length} file(s)`}
               </span>
               <Button
                 variant="ghost"
-                size="xs"
-                title="Stop the current reply and send this now"
-                onClick={() => onSteer(item.id)}
-              >
-                Steer
-              </Button>
-              <Button
-                variant="ghost"
                 size="icon-xs"
+                className="text-muted-foreground hover:text-foreground"
                 aria-label="Edit queued message"
-                title="Edit queued message"
+                title="Edit"
                 onClick={() => setEdit({ id: item.id, text: item.text })}
               >
                 <Pencil aria-hidden="true" />
@@ -178,16 +169,27 @@ export function QueuePanel({
               <Button
                 variant="ghost"
                 size="icon-xs"
+                className="text-muted-foreground hover:text-foreground"
                 aria-label="Remove from queue"
-                title="Remove from queue"
+                title="Remove"
                 onClick={() => onRemove(item.id)}
               >
                 <X aria-hidden="true" />
+              </Button>
+              <Button
+                variant="outline"
+                size="xs"
+                className="h-6 gap-1 rounded-full px-2.5 text-2xs"
+                title="Send this now: the bot takes it in while it works"
+                onClick={() => onSteer(item.id)}
+              >
+                <ArrowUp aria-hidden="true" />
+                Send now
               </Button>
             </li>
           ),
         )}
       </ul>
-    </section>
+    </ComposerTray>
   )
 }

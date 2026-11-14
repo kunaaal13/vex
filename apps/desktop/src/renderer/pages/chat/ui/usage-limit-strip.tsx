@@ -1,8 +1,12 @@
 import type { UsageLimit } from "@kriyabot/protocol/bot-socket"
+import { useId } from "react"
 
 import { useNow } from "@/shared/hooks/use-now"
 import { Button } from "@/shared/ui/button"
 import { TriangleAlert, X } from "@/shared/ui/icons"
+import { Switch } from "@/shared/ui/switch"
+
+import { ComposerTray } from "./composer-tray"
 
 /** "2h 15m", "40m", "under a minute": how long until `at`. */
 function untilText(at: number, now: number): string {
@@ -32,6 +36,7 @@ export function UsageLimitStrip({
   onDismiss: () => void
 }) {
   const now = useNow(30_000)
+  const toggleId = useId()
 
   const time = new Date(limit.resetsAt).toLocaleTimeString(undefined, {
     hour: "numeric",
@@ -43,33 +48,35 @@ export function UsageLimitStrip({
     : `resets in ${untilText(limit.resetsAt, now)} (${time})`
 
   return (
-    <section
-      aria-label="Usage limit"
-      className="flex flex-wrap items-center gap-2 rounded-t-2xl border border-b-0 border-warning/40 bg-warning/10 px-3 py-2 text-sm"
-    >
-      <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
-      <p className="min-w-0 flex-1">
-        <span className="font-medium">{limit.engine} usage limit reached</span>
-        <span className="text-muted-foreground"> · {when}</span>
-      </p>
-      <label className="flex cursor-pointer items-center gap-2 text-xs">
-        <input
-          type="checkbox"
-          className="size-3.5 accent-primary"
-          checked={limit.autoResume}
-          onChange={(event) => onAutoResume(event.target.checked)}
-        />
-        Carry on at reset
-      </label>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Dismiss"
-        title="Dismiss"
-        onClick={onDismiss}
-      >
-        <X aria-hidden="true" />
-      </Button>
-    </section>
+    <ComposerTray label="Usage limit" tone="warning">
+      <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        <TriangleAlert className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
+        <p className="min-w-0 flex-1">
+          <span className="font-medium">{limit.engine} usage limit reached</span>
+          <span className="text-muted-foreground"> · {when}</span>
+        </p>
+        <span className="flex items-center gap-2 text-muted-foreground">
+          <Switch
+            id={toggleId}
+            className="[--thumb-size:--spacing(3.5)] sm:[--thumb-size:--spacing(3.5)]"
+            checked={limit.autoResume}
+            onCheckedChange={(checked) => onAutoResume(checked)}
+          />
+          <label htmlFor={toggleId} className="cursor-pointer">
+            Carry on at reset
+          </label>
+        </span>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="text-muted-foreground hover:text-foreground"
+          aria-label="Dismiss"
+          title="Dismiss"
+          onClick={onDismiss}
+        >
+          <X aria-hidden="true" />
+        </Button>
+      </div>
+    </ComposerTray>
   )
 }

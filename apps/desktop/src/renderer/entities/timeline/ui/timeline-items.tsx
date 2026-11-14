@@ -28,7 +28,6 @@ import {
   ListChecks,
   Loader2,
   ShieldQuestion,
-  Sparkles,
   Wrench,
   X,
 } from "@/shared/ui/icons"
@@ -427,22 +426,18 @@ export function PlanCard({ plan }: { plan: PlanView }) {
 const FOOTER_ACTION = "text-muted-foreground/80 hover:text-foreground"
 
 /**
- * One quiet line under a turn: "Worked for 1m 4s", then (once it finished) copy the reply,
- * branch from here and, after a multi-step run, save it as a skill. A running turn ticks in place
- * without re-rendering the chat.
+ * One quiet line under a turn: "Worked for 1m 4s", then (once it finished) copy the reply and
+ * branch from here. A running turn ticks in place without re-rendering the chat.
  */
 export function TurnFooter({
   time,
   copyText,
   onBranch,
-  onSaveSkill,
 }: {
   time: TurnTime
   /** The turn's reply, for the copy button. */
   copyText?: string | undefined
   onBranch?: ((turnId: number) => void) | undefined
-  /** Set on the turn that may become a skill; the bot drafts it and still asks before saving. */
-  onSaveSkill?: (() => void) | undefined
 }) {
   const finished = time.endedAt !== null
 
@@ -470,18 +465,6 @@ export function TurnFooter({
           onClick={() => onBranch(time.turnId)}
         >
           <GitBranch aria-hidden="true" className="size-3" />
-        </Button>
-      ) : null}
-      {finished && onSaveSkill ? (
-        <Button
-          variant="ghost"
-          size="xs"
-          className="h-6 gap-1 px-1.5 text-2xs font-normal text-muted-foreground hover:text-foreground"
-          title="Keep these steps as a reusable skill"
-          onClick={onSaveSkill}
-        >
-          <Sparkles aria-hidden="true" className="size-3" />
-          Save as skill
         </Button>
       ) : null}
     </div>

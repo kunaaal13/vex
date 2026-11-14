@@ -735,10 +735,10 @@ html:active-view-transition-type(tab) {
   }
 
   /* Frosted glass (Settings → Appearance → Window, `html[data-glass]`): the desktop shows through,
-     blurred (`applyWindowBlur` in the main process). One see-through layer only, since layers
-     stack and turn solid. `full`: the window's frame at `--window-opacity` in the page colour,
-     no fill on the page, a faint light tint on the sidebar. `sidebar`: the frame in the shell
-     colour at that opacity, the page solid. `off` (and before the page has applied it): solid. */
+     blurred (`applyWindowBlur` in the main process). `full`: the window's frame in the shell colour
+     at `--window-opacity`, and the page a rounded inset card over it in the page colour, partly
+     see-through, so the two still read apart. `sidebar`: the same frame, the page solid. `off`
+     (and before the page has applied it): solid. */
   --window-opacity: 90%;
 
   &[data-glass="full"],
@@ -755,21 +755,16 @@ html:active-view-transition-type(tab) {
   }
 
   &[data-glass="full"] [data-slot="sidebar-wrapper"] {
-    background-color: color-mix(in srgb, var(--app-content) var(--window-opacity), transparent);
-  }
-
-  /* The tint fills the whole sidebar column (not the padded inner panel), so it reaches the window
-     edges and the top under the traffic lights with no inset border. */
-  &[data-glass="full"] [data-slot="sidebar-container"] {
-    background-color: color-mix(in srgb, var(--foreground) 3%, transparent);
+    background-color: color-mix(in srgb, var(--app-shell) var(--window-opacity), transparent);
   }
 
   &[data-glass="full"] [data-slot="sidebar-inner"] {
     background-color: transparent;
   }
 
+  /* Over the frame's fill, so it ends up nearly solid while the desktop still tints it. */
   &[data-glass="full"] [data-slot="sidebar-inset"] {
-    background-color: transparent;
+    background-color: color-mix(in srgb, var(--app-content) 72%, transparent);
   }
 
   /* On glass the page is see-through, and a card's faint tint (`bg-foreground/2`…`/6`) would be
