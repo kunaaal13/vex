@@ -29,7 +29,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
-import { MessageSquarePlus, Plus, UserMinus } from "@/shared/ui/icons"
+import { MessageSquarePlus, Minus, Plus, UserMinus } from "@/shared/ui/icons"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
@@ -113,7 +113,7 @@ const roleLine = (bot: Bot) =>
 
 /**
  * One bot in the Add bot list: its face and name in full colour over its role. One that can join
- * shows a plus that fills in when highlighted; the rest a short reason, without fading.
+ * shows a plus that fills in when highlighted, a team member a minus that takes it off; the rest a short reason, without fading.
  */
 function AddBotRow({
   bot,
@@ -121,6 +121,7 @@ function AddBotRow({
   place,
   busy,
   onAdd,
+  onRemove,
 }: {
   bot: Bot
   choice: TeamChoice
@@ -128,15 +129,18 @@ function AddBotRow({
   place: string | null
   busy: boolean
   onAdd: () => void
+  onRemove: () => void
 }) {
+  const member = choice === "member"
+
   const reason = choice === "elsewhere" ? onlyRunsLabel(bot.runnerId, place) : NOT_ADDABLE[choice]
 
   return (
     <CommandItem
       value={`${bot.name} ${bot.id}`}
       check={false}
-      disabled={choice !== "add" || busy}
-      onSelect={onAdd}
+      disabled={(choice !== "add" && !member) || busy}
+      onSelect={member ? onRemove : onAdd}
       className="items-center gap-3 py-2 data-[disabled=true]:opacity-100"
     >
       <BotAvatar avatar={bot.avatar} size={32} className="shrink-0" />
@@ -152,6 +156,14 @@ function AddBotRow({
           className="grid size-7 shrink-0 place-items-center rounded-full border border-border text-muted-foreground transition-colors group-data-[selected=true]/command-item:border-transparent group-data-[selected=true]/command-item:bg-primary group-data-[selected=true]/command-item:text-primary-foreground"
         >
           <Plus className="size-3.5 opacity-100!" />
+        </span>
+      ) : null}
+      {member ? (
+        <span
+          aria-hidden="true"
+          className="grid size-7 shrink-0 place-items-center rounded-full border border-border text-muted-foreground transition-colors group-data-[selected=true]/command-item:border-transparent group-data-[selected=true]/command-item:bg-destructive group-data-[selected=true]/command-item:text-white"
+        >
+          <Minus className="size-3.5 opacity-100!" />
         </span>
       ) : null}
       {reason ? (
@@ -274,6 +286,10 @@ export function ProjectTeam({
                         }
                         busy={change.isPending}
                         onAdd={() => add(bot)}
+                        onRemove={() => {
+                          setAdding(false)
+                          void remove(bot)
+                        }}
                       />
                     ))}
                   </CommandGroup>

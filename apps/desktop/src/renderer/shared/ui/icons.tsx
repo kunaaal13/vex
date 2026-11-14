@@ -88,6 +88,7 @@ import {
   PlayIcon,
   Plug01Icon,
   PlugSocketIcon,
+  MinusSignIcon,
   PlusSignIcon,
   QuoteUpIcon,
   RefreshIcon,
@@ -250,6 +251,7 @@ const GLYPHS = {
   PinOff: PinOffIcon,
   Play: PlayIcon,
   Plug: Plug01Icon,
+  Minus: MinusSignIcon,
   Plus: PlusSignIcon,
   Quote: QuoteUpIcon,
   RefreshCw: ReloadIcon,
@@ -408,6 +410,7 @@ export const Pin = icon("Pin")
 export const PinOff = icon("PinOff")
 export const Play = icon("Play")
 export const Plug = icon("Plug")
+export const Minus = icon("Minus")
 export const Plus = icon("Plus")
 export const Quote = icon("Quote")
 export const RefreshCw = icon("RefreshCw")
