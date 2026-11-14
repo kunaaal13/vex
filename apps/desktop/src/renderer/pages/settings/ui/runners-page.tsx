@@ -8,6 +8,7 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useDesktopRunner } from "@/shared/hooks/use-desktop-runner"
+import { apiOrigin } from "@/shared/lib/desktop"
 import { useAlert } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
@@ -196,9 +197,7 @@ function PairDialog({
 }) {
   const [copied, setCopied] = useState<string | null>(null)
 
-  const pairCommand = pairing
-    ? `bun run runner pair ${pairing.pairToken} --url ${window.location.origin}`
-    : ""
+  const pairCommand = pairing ? `bun run runner pair ${pairing.pairToken} --url ${apiOrigin()}` : ""
 
   const commands = [pairCommand, "bun run runner"]
 
