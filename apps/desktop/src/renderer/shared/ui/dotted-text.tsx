@@ -69,6 +69,9 @@ export function DotMatrix({ text, kind = "figure", className }: DotMatrixProps) 
       aria-label={text}
       className={cn("h-[1em] w-auto shrink-0", className)}
     >
+      {/* A `<title>` is how an SVG carries its accessible name; `role="img"` on one is what the
+          a11y lint rejects, and the label alone is not reliably exposed. */}
+      <title>{text}</title>
       {kind === "figure" ? (
         <defs>
           <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
