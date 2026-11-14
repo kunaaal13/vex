@@ -1,6 +1,7 @@
 import {
   type ViewAppearance,
   VIEW_LIBRARIES,
+  VIEW_METHODS,
   viewLibraryScript,
   viewPackageUrl,
 } from "@kriyabot/protocol/html-view"
@@ -179,12 +180,16 @@ const THEME_CSS =
  */
 const CHART_DEFAULTS = `var K;try{Object.defineProperty(window,"Chart",{configurable:true,get:function(){return K},set:function(c){K=c;try{var s=getComputedStyle(r),v=function(n){return s.getPropertyValue(n).trim()},d=c.defaults,p=d.plugins;d.font.family=v("--font-sans");d.font.size=12;d.color=v("--muted-foreground");d.borderColor=v("--border");d.maintainAspectRatio=false;d.elements.line.borderWidth=2;d.elements.line.tension=0.3;d.elements.point.radius=0;d.elements.point.hoverRadius=4;d.elements.bar.borderRadius=4;p.legend.labels.usePointStyle=true;p.legend.labels.boxWidth=6;p.legend.labels.boxHeight=6;p.legend.labels.padding=14;p.legend.align="start";d.layout.padding={top:4,bottom:4};d.scale.ticks.padding=8;d.scale.border.display=false;var t=p.tooltip;t.backgroundColor=v("--popover");t.titleColor=v("--foreground");t.bodyColor=v("--foreground");t.borderColor=v("--border");t.borderWidth=1;t.padding=8;t.cornerRadius=6;t.usePointStyle=true;t.boxWidth=6;t.boxHeight=6}catch(e){}}})}catch(e){}`
 
+/** A method name as a JavaScript string literal, for the frame scripts. */
+const method = (name: keyof typeof VIEW_METHODS) => JSON.stringify(VIEW_METHODS[name])
+
 /**
- * Sets the chat's appearance before paint, then listens for switches; posts the view's height on
- * every resize and turns http(s) link clicks into requests to the chat.
+ * Sets the chat's appearance before paint, then listens for switches
+ * (`ui/notifications/host-context-changed`); posts the view's height on every resize
+ * (`ui/notifications/size-changed`) and turns http(s) link clicks into `ui/open-link` requests.
  */
 const frameScript = (appearance: ViewAppearance) =>
-  `(function(){var r=document.documentElement;function set(t){if(t==="light"||t==="dark")r.setAttribute(${JSON.stringify(THEME_ATTRIBUTE)},t)}set(${JSON.stringify(appearance)});${CHART_DEFAULTS};if(window.parent===window)return;var P=window.parent;window.addEventListener("message",function(e){var d=e.data;if(e.source===P&&d&&d.kriya==="theme")set(d.appearance)});var h=0,z=function(){var v=Math.ceil(r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height);if(v===h||v<=0)return;h=v;P.postMessage({kriya:"size",height:v},"*")};if(window.ResizeObserver){var o=new ResizeObserver(z);o.observe(r);document.addEventListener("DOMContentLoaded",function(){if(document.body)o.observe(document.body)})}document.addEventListener("DOMContentLoaded",z);window.addEventListener("load",z);document.addEventListener("click",function(e){var l=e.target&&e.target.closest?e.target.closest("a[href]"):null,u;if(!l||!e.isTrusted)return;try{u=new URL(l.getAttribute("href"),document.baseURI)}catch(x){return}if(!/^https?:$/.test(u.protocol))return;e.preventDefault();P.postMessage({kriya:"link",url:u.href},"*")},true)})();`
+  `(function(){var r=document.documentElement;function set(t){if(t==="light"||t==="dark")r.setAttribute(${JSON.stringify(THEME_ATTRIBUTE)},t)}set(${JSON.stringify(appearance)});${CHART_DEFAULTS};if(window.parent===window)return;var P=window.parent,send=function(m){m.jsonrpc="2.0";P.postMessage(m,"*")};window.addEventListener("message",function(e){var d=e.data;if(e.source===P&&d&&d.method===${method("context")}&&d.params)set(d.params.theme)});var h=0,n=0,z=function(){var v=Math.ceil(r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height);if(v===h||v<=0)return;h=v;send({method:${method("size")},params:{height:v}})};if(window.ResizeObserver){var o=new ResizeObserver(z);o.observe(r);document.addEventListener("DOMContentLoaded",function(){if(document.body)o.observe(document.body)})}document.addEventListener("DOMContentLoaded",z);window.addEventListener("load",z);document.addEventListener("click",function(e){var l=e.target&&e.target.closest?e.target.closest("a[href]"):null,u;if(!l||!e.isTrusted)return;try{u=new URL(l.getAttribute("href"),document.baseURI)}catch(x){return}if(!/^https?:$/.test(u.protocol))return;e.preventDefault();send({id:"link-"+ ++n,method:${method("openLink")},params:{url:u.href}})},true)})();`
 
 /** The frame's head markup: policy first, so it covers everything after it. */
 const frameMarkup = (appearance: ViewAppearance) =>
@@ -244,14 +249,10 @@ const NO_WEBRTC = `var w=window,D=Document.prototype,E=Element.prototype,N=NodeL
 /**
  * The view frame page, served under `VIEW_CSP`: it takes WebRTC and nested frames away
  * (`NO_WEBRTC`), tells the chat it is ready, then writes the one framed view the chat sends back
- * into itself. Only the parent's first `view` message counts.
+ * into itself. Only the parent's first `ui/notifications/sandbox-resource-ready` counts.
  */
-export const VIEW_FRAME_HTML = `<!doctype html><meta charset="utf-8"><script>(function(){${NO_WEBRTC};var P=w.parent,done=false;w.addEventListener("message",function(e){var d=e.data;if(done||e.source!==P||!d||d.kriya!=="view"||typeof d.html!=="string")return;done=true;open(document);new MutationObserver(cut).observe(document,{childList:true,subtree:true});write(document,d.html.replace(/shadowrootmode/gi,"data-shadowrootmode"));close(document)});P.postMessage({kriya:"ready"},"*")})();</script>`
+export const VIEW_FRAME_HTML = `<!doctype html><meta charset="utf-8"><script>(function(){${NO_WEBRTC};var P=w.parent,done=false;w.addEventListener("message",function(e){var d=e.data;if(done||e.source!==P||!d||d.method!==${method("content")}||!d.params||typeof d.params.html!=="string")return;done=true;open(document);new MutationObserver(cut).observe(document,{childList:true,subtree:true});write(document,d.params.html.replace(/shadowrootmode/gi,"data-shadowrootmode"));close(document)});P.postMessage({jsonrpc:"2.0",method:${method("ready")}},"*")})();</script>`
 
-/**
- * A view's HTML with Kriya's frame (policy, theme in `appearance`, base sheet, Chart.js defaults,
- * height and link script) put at the top of its head, ready to send to the view frame page.
- */
 /** A library `<script src>` on a public CDN, any version or file: jsDelivr, unpkg or cdnjs. */
 const LIBRARY_SCRIPT =
   /(<script\b[^>]*?\bsrc\s*=\s*["'])https?:\/\/(?:cdn\.jsdelivr\.net\/npm|unpkg\.com|cdnjs\.cloudflare\.com\/ajax\/libs)\/(chart\.js|d3)(?:@[^/"'\s]*)?(?:\/[^"'\s]*)?(["'])/gi
@@ -274,6 +275,10 @@ export function pinLibraryScripts(html: string): string {
   })
 }
 
+/**
+ * A view's HTML with Kriya's frame (policy, theme in `appearance`, base sheet, Chart.js defaults,
+ * height and link script) put at the top of its head, ready to send to the view frame page.
+ */
 export function frameView(source: string, appearance: ViewAppearance): string {
   const html = pinLibraryScripts(source)
   const at = insertAt(html)

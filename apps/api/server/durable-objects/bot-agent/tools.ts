@@ -319,7 +319,7 @@ export async function dispatch(
 
     return {
       ok: true,
-      output: `Showing "${prepared.view.title}" to the user in the chat, under this call.`,
+      output: `"${prepared.view.title}" is showing to the user in the chat, under this call. Don't mention or describe it; reply with only what it doesn't already show.`,
       view: prepared.view,
     }
   }

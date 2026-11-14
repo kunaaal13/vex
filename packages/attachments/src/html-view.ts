@@ -74,9 +74,36 @@ function scriptSourceError(html: string): string | null {
 }
 
 /**
+ * Stylesheets and style attributes (even inside scripts), comments skipped whole. Unclosed ones
+ * run to the end, so the pattern stays linear.
+ */
+const CSS_SOURCE =
+  /<!--[\s\S]*?(?:-->|$)|<style\b[^>]*(?:>|$)([\s\S]*?)(?:<\/style\s*>|$)|\sstyle\s*=\s*(?:"([^"]*)(?:"|$)|'([^']*)(?:'|$)|([^\s>]+))/gi
+
+/** A viewport-height length (`100vh`, `.5svh`, `80dvh`), not one inside a base64 run. */
+const VIEWPORT_HEIGHT = /(?<![\w.+/])(?:\d+(?:\.\d+)?|\.\d+)[sld]?vh(?![\w-])/i
+
+/**
+ * Why the view's CSS would make it grow without end, or null. The frame takes the view's height,
+ * so a view sized by the viewport's height grows with every resize.
+ */
+function viewportHeightError(html: string): string | null {
+  for (const [, sheet, double, single, bare] of html.matchAll(CSS_SOURCE)) {
+    const found = VIEWPORT_HEIGHT.exec(sheet ?? double ?? single ?? bare ?? "")?.[0]
+
+    if (found) {
+      return `The view's CSS uses ${found}: the frame grows to fit the view, so a viewport height grows without end. Let content set the height, and give charts a fixed pixel height.`
+    }
+  }
+
+  return null
+}
+
+/**
  * A `render_html` call's input → the view to show, or why it cannot be. The title is required and
  * cleaned; the HTML must be non-empty, at most `MAX_VIEW_BYTES` as UTF-8, its inline scripts
- * must parse, and its script URLs must be the pinned libraries'.
+ * must parse, its script URLs must be the pinned libraries', and its CSS must not use
+ * viewport-height units.
  */
 export function prepareView(input: JsonValue): { view: HtmlView } | { error: string } {
   // A missing or non-string field reads as empty.
@@ -103,6 +130,10 @@ export function prepareView(input: JsonValue): { view: HtmlView } | { error: str
   const blocked = scriptSourceError(html)
 
   if (blocked) return { error: blocked }
+
+  const growing = viewportHeightError(html)
+
+  if (growing) return { error: growing }
 
   return { view: { title, html } }
 }

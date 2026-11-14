@@ -52,25 +52,62 @@ export const ViewAppearance = z.enum(["light", "dark"])
 export type ViewAppearance = z.infer<typeof ViewAppearance>
 
 /**
+ * The MCP Apps (`io.modelcontextprotocol/ui`) methods the view frame speaks, as JSON-RPC 2.0, so a
+ * bot's view and an MCP server's `ui://` app can share one bridge.
+ */
+export const VIEW_METHODS = {
+  /** Frame → chat: the frame page is listening for the view. */
+  ready: "ui/notifications/sandbox-proxy-ready",
+  /** Chat → frame: the framed view to write, once. */
+  content: "ui/notifications/sandbox-resource-ready",
+  /** Frame → chat: the view's content height changed. */
+  size: "ui/notifications/size-changed",
+  /** Frame → chat (a request): open an http(s) link the user clicked. */
+  openLink: "ui/open-link",
+  /** Chat → frame: the user switched between light and dark. */
+  context: "ui/notifications/host-context-changed",
+} as const
+
+const JsonRpc = z.literal("2.0")
+
+/**
  * What a view frame posts to the chat: that it is ready for the view's HTML, the content height,
  * or a link the user clicked.
  */
-export const ViewFrameMessage = z.discriminatedUnion("kriya", [
-  z.object({ kriya: z.literal("ready") }),
-  z.object({ kriya: z.literal("size"), height: z.number().positive().finite() }),
-  z.object({ kriya: z.literal("link"), url: z.url({ protocol: /^https?$/ }) }),
+export const ViewFrameMessage = z.discriminatedUnion("method", [
+  z.object({ jsonrpc: JsonRpc, method: z.literal(VIEW_METHODS.ready) }),
+  z.object({
+    jsonrpc: JsonRpc,
+    method: z.literal(VIEW_METHODS.size),
+    params: z.object({ height: z.number().positive().finite() }),
+  }),
+  z.object({
+    jsonrpc: JsonRpc,
+    id: z.union([z.string().max(64), z.number().int()]),
+    method: z.literal(VIEW_METHODS.openLink),
+    params: z.object({ url: z.url({ protocol: /^https?$/ }) }),
+  }),
 ])
 
 export type ViewFrameMessage = z.infer<typeof ViewFrameMessage>
 
 /** What the chat posts to a ready view frame: the framed view to write into it, once. */
 export interface ViewContentMessage {
-  kriya: "view"
-  html: string
+  jsonrpc: "2.0"
+  method: typeof VIEW_METHODS.content
+  params: { html: string }
 }
 
 /** What the chat posts to a view when the user switches between light and dark. */
 export interface ViewThemeMessage {
-  kriya: "theme"
-  appearance: ViewAppearance
+  jsonrpc: "2.0"
+  method: typeof VIEW_METHODS.context
+  params: { theme: ViewAppearance }
+}
+
+/** The chat's answer to a view's `ui/open-link` request. */
+export interface ViewResultMessage {
+  jsonrpc: "2.0"
+  id: string | number
+  result: Record<string, never>
 }

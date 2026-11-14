@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { runInNewContext } from "node:vm"
 
-import { VIEW_CDN } from "@kriyabot/protocol/html-view"
+import { VIEW_CDN, VIEW_METHODS } from "@kriyabot/protocol/html-view"
 
 import { prepareView } from "./html-view"
 import { pinLibraryScripts, VIEW_CSP, VIEW_FRAME_HTML, VIEW_LIBRARY_SCRIPTS } from "./view-frame"
@@ -148,8 +148,8 @@ function fakeDom() {
   class FakeParent {
     readonly posted: string[] = []
 
-    postMessage(message: { kriya: string }): void {
-      this.posted.push(message.kriya)
+    postMessage(message: { method: string }): void {
+      this.posted.push(message.method)
     }
   }
 
@@ -164,7 +164,12 @@ function fakeDom() {
   }
 }
 
-type Listener = (event: { data: { kriya: string; html: string }; source: unknown }) => void
+interface ContentEvent {
+  data: { jsonrpc: "2.0"; method: string; params: { html: string } }
+  source: unknown
+}
+
+type Listener = (event: ContentEvent) => void
 
 /** Runs the frame page's script against the fakes. */
 function runFramePage() {
@@ -218,7 +223,11 @@ function runFramePage() {
   })
 
   const send = (html: string) => {
-    for (const listener of listeners) listener({ data: { kriya: "view", html }, source: parent })
+    for (const listener of listeners)
+      listener({
+        data: { jsonrpc: "2.0", method: VIEW_METHODS.content, params: { html } },
+        source: parent,
+      })
   }
 
   return { ...dom, window, document, parent, observers, send }
@@ -244,7 +253,7 @@ describe("the view frame page", () => {
       })
     }
 
-    expect(parent.posted).toEqual(["ready"])
+    expect(parent.posted).toEqual([VIEW_METHODS.ready])
   })
 
   test("takes away what could hide a frame from it, and document.write", () => {
@@ -326,6 +335,21 @@ describe("script URLs in a view", () => {
 
   test("a data-src attribute is not a script URL", () => {
     expect(view('<script data-src="x">var a = 1</script>')).toHaveProperty("view")
+  })
+})
+
+describe("viewport heights in a view", () => {
+  test("a vh length in a sheet or style attribute is refused", () => {
+    expect(view("<style>main{min-height:100vh}</style>")).toHaveProperty("error")
+    expect(view('<style></style><div style="height:.5svh"></div>')).toHaveProperty("error")
+  })
+
+  test("vh in script text, a comment or a base64 run passes", () => {
+    expect(view('<script>var size = "100vh"</script>')).toHaveProperty("view")
+    expect(view("<!-- 100vh --><style>a{color:red}</style>")).toHaveProperty("view")
+    expect(view("<style>a{background:url(data:image/png;base64,ab+1vh)}</style>")).toHaveProperty(
+      "view",
+    )
   })
 })
 

@@ -3,7 +3,9 @@ import {
   type HtmlView,
   type ViewContentMessage,
   ViewFrameMessage,
+  type ViewResultMessage,
   type ViewThemeMessage,
+  VIEW_METHODS,
 } from "@kriyabot/protocol/html-view"
 import { cn } from "cn"
 import { useEffect, useRef, useState } from "react"
@@ -41,10 +43,11 @@ function HtmlViewFrame({ view }: { view: HtmlView }) {
       if (!message.success) return
 
       // Framed in the appearance of the moment, so the view paints in it; later switches are messages.
-      if (message.data.kriya === "ready") {
+      if (message.data.method === VIEW_METHODS.ready) {
         const content: ViewContentMessage = {
-          kriya: "view",
-          html: frameView(view.html, appearance),
+          jsonrpc: "2.0",
+          method: VIEW_METHODS.content,
+          params: { html: frameView(view.html, appearance) },
         }
 
         target.postMessage(content, "*")
@@ -52,19 +55,30 @@ function HtmlViewFrame({ view }: { view: HtmlView }) {
         return
       }
 
-      if (message.data.kriya === "size") {
-        setHeight(Math.min(MAX_HEIGHT, Math.ceil(message.data.height)))
+      if (message.data.method === VIEW_METHODS.size) {
+        setHeight(Math.min(MAX_HEIGHT, Math.ceil(message.data.params.height)))
 
         return
       }
 
-      window.open(message.data.url, "_blank", "noopener,noreferrer")
+      // A view's script can post a link request by itself; only a click the user just made opens one.
+      const clicked = document.activeElement === frame.current && navigator.userActivation.isActive
+
+      if (clicked) window.open(message.data.params.url, "_blank", "noopener,noreferrer")
+
+      const result: ViewResultMessage = { jsonrpc: "2.0", id: message.data.id, result: {} }
+
+      target.postMessage(result, "*")
     },
     { target: typeof window === "undefined" ? undefined : window },
   )
 
   useEffect(() => {
-    const message: ViewThemeMessage = { kriya: "theme", appearance }
+    const message: ViewThemeMessage = {
+      jsonrpc: "2.0",
+      method: VIEW_METHODS.context,
+      params: { theme: appearance },
+    }
 
     frame.current?.contentWindow?.postMessage(message, "*")
   }, [appearance])
