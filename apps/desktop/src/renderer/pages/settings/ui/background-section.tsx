@@ -48,8 +48,6 @@ export function BackgroundSection() {
 
     let cancelled = false
 
-    setError(null)
-
     const sourceKey = `${picked.file.name}:${picked.revision}`
 
     void renderBackgroundEffect(sourceKey, picked.file, effect, light)
@@ -57,6 +55,7 @@ export function BackgroundSection() {
         if (cancelled) return
 
         setPreview(backgroundEffectUrl(blob))
+        setError(null)
       })
       .catch((cause: unknown) => {
         if (cancelled) return
