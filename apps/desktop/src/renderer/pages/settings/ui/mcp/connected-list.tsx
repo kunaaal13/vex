@@ -1,5 +1,5 @@
-import type { McpServerSummary } from "@kriyabot/protocol/hub-socket"
-import { FEATURED_MCP_SERVERS } from "@kriyabot/tools/mcp-directory"
+import type { McpServerSummary } from "@vex/protocol/hub-socket"
+import { FEATURED_MCP_SERVERS } from "@vex/tools/mcp-directory"
 import { cn } from "cn"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"

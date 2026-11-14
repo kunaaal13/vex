@@ -1,7 +1,7 @@
-import type { Commitment } from "@kriyabot/protocol/commitments"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
+import type { Commitment } from "@vex/protocol/commitments"
+import { errorMessage } from "@vex/shared/errors"
 
 import { CommitmentRow, needsUser, useCommitments } from "@/entities/commitment"
 import { useHubActions } from "@/shared/api/hub"

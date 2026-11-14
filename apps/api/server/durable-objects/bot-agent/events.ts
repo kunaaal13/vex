@@ -1,17 +1,12 @@
-import { parseBotAgentName } from "@kriyabot/auth/access"
-import { addTokens } from "@kriyabot/auth/usage"
-import {
-  appendEvent,
-  listThreads,
-  startTurn,
-  titleFromFirstMessage,
-} from "@kriyabot/chat/event-store"
-import { forBrowser } from "@kriyabot/chat/replay"
-import type { AttachmentRef } from "@kriyabot/protocol/attachments"
-import type { ServerMessage } from "@kriyabot/protocol/bot-socket"
-import type { EngineEvent } from "@kriyabot/protocol/engine-event"
-import { type EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
-import { isUndefined } from "@kriyabot/shared/guards"
+import { parseBotAgentName } from "@vex/auth/access"
+import { addTokens } from "@vex/auth/usage"
+import { appendEvent, listThreads, startTurn, titleFromFirstMessage } from "@vex/chat/event-store"
+import { forBrowser } from "@vex/chat/replay"
+import type { AttachmentRef } from "@vex/protocol/attachments"
+import type { ServerMessage } from "@vex/protocol/bot-socket"
+import type { EngineEvent } from "@vex/protocol/engine-event"
+import { type EventRecord, LogEvent } from "@vex/protocol/event-log"
+import { isUndefined } from "@vex/shared/guards"
 
 import { ACTIVITY_EVENTS, INBOX_EVENTS, REASONING_FLUSH_MS } from "./constants"
 import type { BotHost } from "./host"

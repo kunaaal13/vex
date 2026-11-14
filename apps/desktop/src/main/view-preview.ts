@@ -1,4 +1,4 @@
-import { frameView, VIEW_FRAME_PATH } from "@kriyabot/attachments/view-frame"
+import { frameView, VIEW_FRAME_PATH } from "@vex/attachments/view-frame"
 import {
   MAX_PREVIEW_CONSOLE,
   MAX_PREVIEW_LINE,
@@ -8,7 +8,7 @@ import {
   type ViewAppearance,
   VIEW_METHODS,
   type ViewPreview,
-} from "@kriyabot/protocol/html-view"
+} from "@vex/protocol/html-view"
 import { BrowserWindow, type WebContents, type WebFrameMain } from "electron"
 import { z } from "zod"
 

@@ -1,5 +1,5 @@
-import type { AttachmentRef } from "@kriyabot/protocol/attachments"
-import type { RoomState } from "@kriyabot/protocol/rooms"
+import type { AttachmentRef } from "@vex/protocol/attachments"
+import type { RoomState } from "@vex/protocol/rooms"
 import { useAgent } from "agents/react"
 import { useCallback, useState } from "react"
 

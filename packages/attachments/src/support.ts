@@ -1,5 +1,5 @@
-import type { ModelFacts } from "@kriyabot/protocol/hub-socket"
-import { isOwnKeyOf } from "@kriyabot/shared/guards"
+import type { ModelFacts } from "@vex/protocol/hub-socket"
+import { isOwnKeyOf } from "@vex/shared/guards"
 
 import { ATTACHMENT_TYPES, type AttachmentKind } from "./kinds"
 

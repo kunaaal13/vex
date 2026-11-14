@@ -1,6 +1,6 @@
-# @kriyabot/runner
+# @vex/runner
 
-Runs a user's Codex and Claude Code turns on their own computer, with its CLI logins and files, for bots set to "Runs on: <this runner>". This is the terminal front end of `@kriyabot/runner`; the desktop app (`apps/desktop`) runs the same runner without a terminal. Design: `docs/architecture.md` §9 Local runner.
+Runs a user's Codex and Claude Code turns on their own computer, with its CLI logins and files, for bots set to "Runs on: <this runner>". This is the terminal front end of `@vex/runner`; the desktop app (`apps/desktop`) runs the same runner without a terminal. Design: `docs/architecture.md` §9 Local runner.
 
 ```sh
 bun run runner pair <token> --url https://<kriyabot-host>   # token from Settings → Runners → Add runner
@@ -47,4 +47,4 @@ Before and after each turn the runner captures the bot's folder into a shadow gi
 | `src/config.ts`  | The saved pairing (`~/.kriyabot/runner.json`), `--root` and other flags |
 | `src/service.ts` | launchd plist and systemd unit for `install` / `uninstall`              |
 
-The runner itself (connection, turns, adapters, replay buffer) is `@kriyabot/runner` in `packages/runner`; see its README.
+The runner itself (connection, turns, adapters, replay buffer) is `@vex/runner` in `packages/runner`; see its README.

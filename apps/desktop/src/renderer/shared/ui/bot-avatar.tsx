@@ -1,4 +1,4 @@
-import type { BotLook } from "@kriyabot/protocol/bot-avatars"
+import type { BotLook } from "@vex/protocol/bot-avatars"
 import { RobotHead, type RobotHeadState } from "robot-heads"
 
 /** What a bot is doing, as its face shows it: one of robot-heads' states. */

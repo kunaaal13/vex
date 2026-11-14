@@ -1,6 +1,6 @@
-import type { NotificationSettings } from "@kriyabot/protocol/notifications"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
+import type { NotificationSettings } from "@vex/protocol/notifications"
+import { errorMessage } from "@vex/shared/errors"
 import { useId } from "react"
 
 import { useHubActions } from "@/shared/api/hub"

@@ -7,28 +7,23 @@ import {
   runAcpTurn,
   type SteerOutcome,
   TurnSteer,
-} from "@kriyabot/engines/acp-client"
-import { turnLaunchEnv } from "@kriyabot/engines/acp-client"
-import { type AcpCredentials, acpLaunch, GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
-import { engineById } from "@kriyabot/engines/catalog"
+} from "@vex/engines/acp-client"
+import { turnLaunchEnv } from "@vex/engines/acp-client"
+import { type AcpCredentials, acpLaunch, GATEWAY_HOST } from "@vex/engines/acp-profiles"
+import { engineById } from "@vex/engines/catalog"
 import {
   beginCheckpoint,
   type CheckpointPlace,
   finishCheckpoint,
   restoreCheckpoint,
-} from "@kriyabot/engines/checkpoints"
-import {
-  LOGIN_TTL_MS,
-  type LoginPrompt,
-  loginFlow,
-  parseLoginPrompt,
-} from "@kriyabot/engines/cli-login"
-import { type DeliveryLog, rememberDelivery } from "@kriyabot/engines/delivery"
-import { CheckpointRef, type RestoreResult } from "@kriyabot/protocol/engine-event"
-import type { EngineLoginStatus } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { isUndefined } from "@kriyabot/shared/guards"
-import { isSafeSkillPath } from "@kriyabot/skills/skill-bundle"
+} from "@vex/engines/checkpoints"
+import { LOGIN_TTL_MS, type LoginPrompt, loginFlow, parseLoginPrompt } from "@vex/engines/cli-login"
+import { type DeliveryLog, rememberDelivery } from "@vex/engines/delivery"
+import { CheckpointRef, type RestoreResult } from "@vex/protocol/engine-event"
+import type { EngineLoginStatus } from "@vex/protocol/hub-socket"
+import { errorMessage } from "@vex/shared/errors"
+import { isUndefined } from "@vex/shared/guards"
+import { isSafeSkillPath } from "@vex/skills/skill-bundle"
 import { getAgentByName } from "agents"
 import { DurableObject } from "cloudflare:workers"
 import { z } from "zod"

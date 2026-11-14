@@ -1,6 +1,6 @@
-import type { ChatProject, GitAction, GitResult, GitStatus } from "@kriyabot/protocol/projects"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
+import type { ChatProject, GitAction, GitResult, GitStatus } from "@vex/protocol/projects"
+import { errorMessage } from "@vex/shared/errors"
 import { type FormEvent, useState } from "react"
 
 import { BranchChip } from "@/entities/project"

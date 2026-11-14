@@ -1,4 +1,4 @@
-import { type BotAvatarKind, lookOf } from "@kriyabot/protocol/bot-avatars"
+import { type BotAvatarKind, lookOf } from "@vex/protocol/bot-avatars"
 import { cn } from "cn"
 import { type ReactNode, useRef, useState } from "react"
 

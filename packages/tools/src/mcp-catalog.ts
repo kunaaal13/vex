@@ -1,6 +1,6 @@
-import { mcpToolKey } from "@kriyabot/protocol/hub-socket"
-import type { ToolDef, ToolEffect } from "@kriyabot/protocol/tool-catalog"
-import { isObject } from "@kriyabot/shared/guards"
+import { mcpToolKey } from "@vex/protocol/hub-socket"
+import type { ToolDef, ToolEffect } from "@vex/protocol/tool-catalog"
+import { isObject } from "@vex/shared/guards"
 
 /** The slice of an MCP `Tool` this module reads (agents SDK `getMcpServers().tools`). */
 export interface McpToolListing {

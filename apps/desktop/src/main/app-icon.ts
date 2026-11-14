@@ -1,8 +1,8 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { DesktopAppIcon } from "@kriyabot/protocol/desktop"
-import type { RunnerLog } from "@kriyabot/runner/log"
+import { DesktopAppIcon } from "@vex/protocol/desktop"
+import type { RunnerLog } from "@vex/runner/log"
 import { app, nativeImage } from "electron"
 import { z } from "zod"
 

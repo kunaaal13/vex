@@ -25,7 +25,7 @@ export const RoutineSchedule = z.discriminatedUnion("kind", [
   }),
   /**
    * Five-field cron (`minute hour day-of-month month day-of-week`), checked on save by
-   * `@kriyabot/routines/cron` (runs at least 5 minutes apart).
+   * `@vex/routines/cron` (runs at least 5 minutes apart).
    */
   z.object({ kind: z.literal("cron"), expression: z.string().trim().min(9).max(120) }),
 ])

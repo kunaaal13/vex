@@ -1,39 +1,35 @@
-import { prepareBotFile } from "@kriyabot/attachments/bot-files"
-import { prepareView, previewReport } from "@kriyabot/attachments/html-view"
-import { formatBytes } from "@kriyabot/attachments/kinds"
-import { putAttachment } from "@kriyabot/attachments/store"
-import { isBrowserTool, isHandoffTool } from "@kriyabot/browser/browser-catalog"
-import { cliCallPreview } from "@kriyabot/chat/call-preview"
-import { denialSteerText, deniedToolOutput } from "@kriyabot/chat/cards"
-import { DESK_POST, parseDeskPost } from "@kriyabot/chat/desk-tools"
-import { approvalModeOf, rulesOf } from "@kriyabot/chat/event-store"
+import { prepareBotFile } from "@vex/attachments/bot-files"
+import { prepareView, previewReport } from "@vex/attachments/html-view"
+import { formatBytes } from "@vex/attachments/kinds"
+import { putAttachment } from "@vex/attachments/store"
+import { isBrowserTool, isHandoffTool } from "@vex/browser/browser-catalog"
+import { cliCallPreview } from "@vex/chat/call-preview"
+import { denialSteerText, deniedToolOutput } from "@vex/chat/cards"
+import { DESK_POST, parseDeskPost } from "@vex/chat/desk-tools"
+import { approvalModeOf, rulesOf } from "@vex/chat/event-store"
 import {
   HistoryReadInput,
   HistorySearchInput,
   readHistory,
   searchHistory,
-} from "@kriyabot/chat/history-search"
-import {
-  COMMITMENT_REPORT,
-  COMMITMENT_TOOLS,
-  commitmentToolCommand,
-} from "@kriyabot/commitments/tools"
-import { EFFECT_OF_KIND, isGatewayToolCall, type PermissionAsk } from "@kriyabot/engines/acp-events"
-import { cliActionClass } from "@kriyabot/engines/cli-scope"
-import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
-import { runKartaTool } from "@kriyabot/karta/run"
-import { isKartaTool } from "@kriyabot/karta/tools"
-import { CommitmentReport } from "@kriyabot/protocol/commitments"
-import type { LogEvent } from "@kriyabot/protocol/event-log"
-import { toJsonValue } from "@kriyabot/protocol/json"
-import { SaveRoutineInput } from "@kriyabot/protocol/routines"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@kriyabot/routines/routine-tools"
-import { BLOCKED_OUTPUT, decide, turnApprovalKey } from "@kriyabot/rules/decide"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isObject, isString, isUndefined } from "@kriyabot/shared/guards"
-import { SKILL_WRITING_GUIDE } from "@kriyabot/skills/bundled-skills"
-import { ASK_USER } from "@kriyabot/tools/ask-user"
+} from "@vex/chat/history-search"
+import { COMMITMENT_REPORT, COMMITMENT_TOOLS, commitmentToolCommand } from "@vex/commitments/tools"
+import { EFFECT_OF_KIND, isGatewayToolCall, type PermissionAsk } from "@vex/engines/acp-events"
+import { cliActionClass } from "@vex/engines/cli-scope"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
+import { runKartaTool } from "@vex/karta/run"
+import { isKartaTool } from "@vex/karta/tools"
+import { CommitmentReport } from "@vex/protocol/commitments"
+import type { LogEvent } from "@vex/protocol/event-log"
+import { toJsonValue } from "@vex/protocol/json"
+import { SaveRoutineInput } from "@vex/protocol/routines"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
+import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/routines/routine-tools"
+import { BLOCKED_OUTPUT, decide, turnApprovalKey } from "@vex/rules/decide"
+import { errorMessage } from "@vex/shared/errors"
+import { hasKey, isObject, isString, isUndefined } from "@vex/shared/guards"
+import { SKILL_WRITING_GUIDE } from "@vex/skills/bundled-skills"
+import { ASK_USER } from "@vex/tools/ask-user"
 import {
   FILE_CREATE,
   HISTORY_READ,
@@ -43,16 +39,16 @@ import {
   SKILL_READ,
   SKILL_SAVE,
   USER_MEMORY_WRITE,
-} from "@kriyabot/tools/builtin-catalog"
-import { runBuiltin } from "@kriyabot/tools/builtin-tools"
-import { ENGINE_STATUS, engineStatusText } from "@kriyabot/tools/engine-status"
-import { callFingerprint, isCycling, isRunaway } from "@kriyabot/tools/loop-guard"
-import { gatewayCallId, handleGatewayMessage } from "@kriyabot/tools/mcp-gateway"
-import { botAuthor } from "@kriyabot/tools/memory-history"
-import { redactSecrets } from "@kriyabot/tools/memory-rules"
-import { MEMORY_FILE_LIMIT } from "@kriyabot/tools/memory-store"
-import { NOTIFY_ME } from "@kriyabot/tools/notify-me"
-import { PIN_MESSAGE } from "@kriyabot/tools/pin-message"
+} from "@vex/tools/builtin-catalog"
+import { runBuiltin } from "@vex/tools/builtin-tools"
+import { ENGINE_STATUS, engineStatusText } from "@vex/tools/engine-status"
+import { callFingerprint, isCycling, isRunaway } from "@vex/tools/loop-guard"
+import { gatewayCallId, handleGatewayMessage } from "@vex/tools/mcp-gateway"
+import { botAuthor } from "@vex/tools/memory-history"
+import { redactSecrets } from "@vex/tools/memory-rules"
+import { MEMORY_FILE_LIMIT } from "@vex/tools/memory-store"
+import { NOTIFY_ME } from "@vex/tools/notify-me"
+import { PIN_MESSAGE } from "@vex/tools/pin-message"
 import {
   prepareReplies,
   prepareShow,
@@ -61,8 +57,8 @@ import {
   SHOW,
   SKILL_SUGGEST,
   SUGGEST_REPLIES,
-} from "@kriyabot/tools/reply-tools"
-import { LIST_SECRETS, REQUEST_SECRET, SECRET_FETCH } from "@kriyabot/tools/secrets"
+} from "@vex/tools/reply-tools"
+import { LIST_SECRETS, REQUEST_SECRET, SECRET_FETCH } from "@vex/tools/secrets"
 import { getAgentByName } from "agents"
 
 import { browserArgs, runBrowserTool, runHandoff } from "./browser"

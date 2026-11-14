@@ -1,5 +1,5 @@
-import { ChatLinkRow } from "@kriyabot/database/bot-agent"
-import type { ChatLink, LinkSource } from "@kriyabot/protocol/chat-links"
+import { ChatLinkRow } from "@vex/database/bot-agent"
+import type { ChatLink, LinkSource } from "@vex/protocol/chat-links"
 
 import type { LinkHealth, ParsedLink } from "./chat-links"
 

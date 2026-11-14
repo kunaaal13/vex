@@ -1,5 +1,5 @@
-import { attachmentNote, type LoadedAttachment } from "@kriyabot/attachments/content"
-import type { TurnInput } from "@kriyabot/protocol/turn-input"
+import { attachmentNote, type LoadedAttachment } from "@vex/attachments/content"
+import type { TurnInput } from "@vex/protocol/turn-input"
 import type { FilePart, ImagePart, ModelMessage, TextPart } from "ai"
 
 /** Turning a turn's attached files into AI SDK message parts. Pure. */

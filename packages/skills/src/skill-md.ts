@@ -1,4 +1,4 @@
-import { isUndefined } from "@kriyabot/shared/guards"
+import { isUndefined } from "@vex/shared/guards"
 
 /**
  * `SKILL.md` files (Agent Skills format): YAML frontmatter with `name` and `description`, then the

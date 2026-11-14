@@ -1,4 +1,4 @@
-import { isUndefined } from "@kriyabot/shared/guards"
+import { isUndefined } from "@vex/shared/guards"
 
 import { type DraftEntries, parseDrafts, serializeDrafts } from "./draft-entries"
 

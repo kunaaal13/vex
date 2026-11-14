@@ -1,7 +1,7 @@
 // The Dock icon, picked in Settings → Appearance (macOS). The desktop app's main process owns
 // the choice, so it is on the Dock before the page loads; the page asks for it and sets it.
 
-import type { DesktopAppIcon } from "@kriyabot/protocol/desktop"
+import type { DesktopAppIcon } from "@vex/protocol/desktop"
 
 import daylight from "@/shared/assets/app-icons/daylight.svg"
 import defaultIcon from "@/shared/assets/app-icons/default.svg"

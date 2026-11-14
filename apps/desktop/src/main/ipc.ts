@@ -7,8 +7,8 @@ import {
   DesktopTheme,
   DesktopWindowBlur,
   PairDesktopRunnerInput,
-} from "@kriyabot/protocol/desktop"
-import type { PlanUsage } from "@kriyabot/protocol/plan-usage"
+} from "@vex/protocol/desktop"
+import type { PlanUsage } from "@vex/protocol/plan-usage"
 import {
   app,
   type BrowserWindow,

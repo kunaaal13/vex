@@ -1,5 +1,5 @@
-import type { BotDiagnostics } from "@kriyabot/karta/snapshot"
-import type { AttachmentRef } from "@kriyabot/protocol/attachments"
+import type { BotDiagnostics } from "@vex/karta/snapshot"
+import type { AttachmentRef } from "@vex/protocol/attachments"
 import type {
   AnswerInput,
   BranchThreadInput,
@@ -26,7 +26,7 @@ import type {
   ToolCallInput,
   UpdateQueuedInput,
   WriteMemoryInput,
-} from "@kriyabot/protocol/bot-socket"
+} from "@vex/protocol/bot-socket"
 import {
   type BrowserScreen,
   type CliCommands,
@@ -38,18 +38,18 @@ import {
   type ThreadSummary,
   type ToolCallDetail,
   type UsageLimit,
-} from "@kriyabot/protocol/bot-socket"
-import type { LinkChatInput, SetAutoFixInput } from "@kriyabot/protocol/chat-links"
-import type { CommitmentChatInput, RunCommitmentCheckInput } from "@kriyabot/protocol/commitments"
-import { type CommitmentCheckRun } from "@kriyabot/protocol/commitments"
-import type { BotAnswerInput, BotRequestInput } from "@kriyabot/protocol/delegation"
-import type { DeskRunInput } from "@kriyabot/protocol/desk"
-import type { RestoreResult } from "@kriyabot/protocol/engine-event"
-import type { HtmlView } from "@kriyabot/protocol/html-view"
-import type { MarkSeenInput } from "@kriyabot/protocol/inbox"
-import { type InboxItem } from "@kriyabot/protocol/inbox"
-import type { MemoryHistoryInput, RestoreMemoryInput } from "@kriyabot/protocol/memory-history"
-import { type MemoryRevision } from "@kriyabot/protocol/memory-history"
+} from "@vex/protocol/bot-socket"
+import type { LinkChatInput, SetAutoFixInput } from "@vex/protocol/chat-links"
+import type { CommitmentChatInput, RunCommitmentCheckInput } from "@vex/protocol/commitments"
+import { type CommitmentCheckRun } from "@vex/protocol/commitments"
+import type { BotAnswerInput, BotRequestInput } from "@vex/protocol/delegation"
+import type { DeskRunInput } from "@vex/protocol/desk"
+import type { RestoreResult } from "@vex/protocol/engine-event"
+import type { HtmlView } from "@vex/protocol/html-view"
+import type { MarkSeenInput } from "@vex/protocol/inbox"
+import { type InboxItem } from "@vex/protocol/inbox"
+import type { MemoryHistoryInput, RestoreMemoryInput } from "@vex/protocol/memory-history"
+import { type MemoryRevision } from "@vex/protocol/memory-history"
 import type {
   ChatEnvironment,
   ChatGitInput,
@@ -59,34 +59,30 @@ import type {
   SetChatProjectInput,
   SetChatRunnerInput,
   WorktreeRemoval,
-} from "@kriyabot/protocol/projects"
+} from "@vex/protocol/projects"
 import type {
   RoutineIdInput,
   SaveRoutineInput,
   SetRoutinePausedInput,
-} from "@kriyabot/protocol/routines"
-import { type Routine } from "@kriyabot/protocol/routines"
+} from "@vex/protocol/routines"
+import { type Routine } from "@vex/protocol/routines"
 import type {
   GuestOpinion,
   GuestOpinionInput,
   SecondOpinion,
   StartSecondOpinionInput,
-} from "@kriyabot/protocol/second-opinion"
-import type {
-  ProvideSecretInput,
-  ReplaceSecretInput,
-  SecretNameInput,
-} from "@kriyabot/protocol/secrets"
-import { type SecretSummary } from "@kriyabot/protocol/secrets"
+} from "@vex/protocol/second-opinion"
+import type { ProvideSecretInput, ReplaceSecretInput, SecretNameInput } from "@vex/protocol/secrets"
+import { type SecretSummary } from "@vex/protocol/secrets"
 import type {
   CreateWebhookInput,
   UpdateWebhookInput,
   WebhookIdInput,
   WebhookSigningInput,
-} from "@kriyabot/protocol/triggers"
-import { type CreatedWebhook, type Webhook } from "@kriyabot/protocol/triggers"
-import type { LinkEventInput, LinkEventResult } from "@kriyabot/triggers/item-events"
-import type { DeliveryHeaders } from "@kriyabot/triggers/webhooks"
+} from "@vex/protocol/triggers"
+import { type CreatedWebhook, type Webhook } from "@vex/protocol/triggers"
+import type { LinkEventInput, LinkEventResult } from "@vex/triggers/item-events"
+import type { DeliveryHeaders } from "@vex/triggers/webhooks"
 import { Agent, callable } from "agents"
 
 import { roomMessage, roomThread } from "./bot-agent/bots"
@@ -902,7 +898,7 @@ export class BotAgent extends Agent<Env> {
 
   /**
    * Background memory review: one tool-less Workers AI call reads the chats since the last review
-   * and MEMORY.md, and proposes entries to add, update or forget (`@kriyabot/tools/memory-review`).
+   * and MEMORY.md, and proposes entries to add, update or forget (`@vex/tools/memory-review`).
    * The user's own lines never change. Saved as one revision by "system"; a failed call waits for
    * the next threshold.
    */

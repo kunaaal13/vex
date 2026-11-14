@@ -1,6 +1,6 @@
-import type { Commitment } from "@kriyabot/protocol/commitments"
-import { ThreadId } from "@kriyabot/protocol/ids"
-import { clip as clipText, oneLine, plainText } from "@kriyabot/shared/text"
+import type { Commitment } from "@vex/protocol/commitments"
+import { ThreadId } from "@vex/protocol/ids"
+import { clip as clipText, oneLine, plainText } from "@vex/shared/text"
 import { z } from "zod"
 
 /**

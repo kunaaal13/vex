@@ -1,4 +1,4 @@
-import { RoutineRow } from "@kriyabot/database/bot-agent"
+import { RoutineRow } from "@vex/database/bot-agent"
 import {
   type LimitPolicy,
   type MissedRunPolicy,
@@ -7,9 +7,9 @@ import {
   RoutineRun,
   RoutineSchedule,
   RoutineWatch,
-} from "@kriyabot/protocol/routines"
-import { BLOCKED_OUTPUT } from "@kriyabot/rules/decide"
-import { isString } from "@kriyabot/shared/guards"
+} from "@vex/protocol/routines"
+import { BLOCKED_OUTPUT } from "@vex/rules/decide"
+import { isString } from "@vex/shared/guards"
 
 /** A BotAgent's routines in its SQLite. */
 

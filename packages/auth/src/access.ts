@@ -1,4 +1,4 @@
-import { isInteger } from "@kriyabot/shared/guards"
+import { isInteger } from "@vex/shared/guards"
 
 /** A request aimed at one Durable Object instance: `/agents/<agent>/<instance>/...`. */
 export interface AgentTarget {

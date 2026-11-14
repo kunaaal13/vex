@@ -3,10 +3,10 @@ import {
   MAX_VIEW_BYTES,
   MAX_VIEW_TITLE,
   type ViewPreview,
-} from "@kriyabot/protocol/html-view"
-import type { JsonValue } from "@kriyabot/protocol/json"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { isObject, isString } from "@kriyabot/shared/guards"
+} from "@vex/protocol/html-view"
+import type { JsonValue } from "@vex/protocol/json"
+import { errorMessage } from "@vex/shared/errors"
+import { isObject, isString } from "@vex/shared/guards"
 import { parse } from "acorn"
 
 import { formatBytes } from "./kinds"

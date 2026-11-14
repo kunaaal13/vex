@@ -1,12 +1,12 @@
-import { headAttachment } from "@kriyabot/attachments/store"
-import { parseBotAgentName } from "@kriyabot/auth/access"
-import { compactionPrompt, messagesToCompact, shouldCompact } from "@kriyabot/chat/compaction"
+import { headAttachment } from "@vex/attachments/store"
+import { parseBotAgentName } from "@vex/auth/access"
+import { compactionPrompt, messagesToCompact, shouldCompact } from "@vex/chat/compaction"
 import {
   compactionOf,
   failCompaction,
   lastContextTokens,
   saveCompaction,
-} from "@kriyabot/chat/compaction-store"
+} from "@vex/chat/compaction-store"
 import {
   archiveThread,
   branchThread,
@@ -26,14 +26,14 @@ import {
   threadWindow,
   toolCallRecords,
   turnOfClientId,
-} from "@kriyabot/chat/event-store"
-import { compactRecords, WINDOW_MESSAGES } from "@kriyabot/chat/replay"
-import { toolDetailText } from "@kriyabot/chat/tool-calls"
-import { cleanTitle, titlePrompt } from "@kriyabot/engines/chat-titles"
-import { generateSummary } from "@kriyabot/engines/summary-gen"
-import { generateTitle } from "@kriyabot/engines/title-gen"
-import { copyChatProject } from "@kriyabot/projects/chat-project-store"
-import type { AttachmentRef } from "@kriyabot/protocol/attachments"
+} from "@vex/chat/event-store"
+import { compactRecords, WINDOW_MESSAGES } from "@vex/chat/replay"
+import { toolDetailText } from "@vex/chat/tool-calls"
+import { cleanTitle, titlePrompt } from "@vex/engines/chat-titles"
+import { generateSummary } from "@vex/engines/summary-gen"
+import { generateTitle } from "@vex/engines/title-gen"
+import { copyChatProject } from "@vex/projects/chat-project-store"
+import type { AttachmentRef } from "@vex/protocol/attachments"
 import {
   BranchThreadInput,
   type ChangesPatch,
@@ -49,10 +49,10 @@ import {
   type ThreadSummary,
   type ToolCallDetail,
   ToolCallInput,
-} from "@kriyabot/protocol/bot-socket"
-import { routineRows } from "@kriyabot/routines/routine-store"
-import { isTimezone } from "@kriyabot/routines/schedule"
-import { errorMessage } from "@kriyabot/shared/errors"
+} from "@vex/protocol/bot-socket"
+import { routineRows } from "@vex/routines/routine-store"
+import { isTimezone } from "@vex/routines/schedule"
+import { errorMessage } from "@vex/shared/errors"
 
 import { TIMEZONE_KEY } from "./constants"
 import { publishThreads, startUserTurn } from "./events"

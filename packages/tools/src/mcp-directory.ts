@@ -1,4 +1,4 @@
-import type { McpDirectoryEntry, McpDirectorySkills } from "@kriyabot/protocol/hub-socket"
+import type { McpDirectoryEntry, McpDirectorySkills } from "@vex/protocol/hub-socket"
 import { z } from "zod"
 
 import { type NativeConnectorId, nativeUrl } from "./native-connectors"

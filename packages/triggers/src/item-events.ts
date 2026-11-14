@@ -9,10 +9,10 @@ import {
   githubItemKey,
   type HealthUpdate,
   linearIssueKey,
-} from "@kriyabot/chat/chat-links"
-import { CiState, LinkState, ReviewState } from "@kriyabot/protocol/chat-links"
-import type { JsonValue } from "@kriyabot/protocol/json"
-import type { WebhookPreset } from "@kriyabot/protocol/triggers"
+} from "@vex/chat/chat-links"
+import { CiState, LinkState, ReviewState } from "@vex/protocol/chat-links"
+import type { JsonValue } from "@vex/protocol/json"
+import type { WebhookPreset } from "@vex/protocol/triggers"
 import { z } from "zod"
 
 import type { DeliveryEvent } from "./webhook-presets"

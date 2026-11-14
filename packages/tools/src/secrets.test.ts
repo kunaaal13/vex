@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import type { SecretPlacement } from "@kriyabot/protocol/secrets"
+import type { SecretPlacement } from "@vex/protocol/secrets"
 
 import { secretFetch } from "./secret-fetch"
 import {

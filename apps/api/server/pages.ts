@@ -1,12 +1,12 @@
-import { getAuth } from "@kriyabot/auth/better-auth"
+import { getAuth } from "@vex/auth/better-auth"
 import {
   HANDOFF_COOKIE,
   HANDOFF_COOKIE_SECONDS,
   HANDOFF_TOKEN_SECONDS,
   handoffKey,
   isHandoffNonce,
-} from "@kriyabot/auth/desktop-handoff"
-import { hasKey, isString, isUndefined } from "@kriyabot/shared/guards"
+} from "@vex/auth/desktop-handoff"
+import { hasKey, isString, isUndefined } from "@vex/shared/guards"
 import { Hono } from "hono"
 import { deleteCookie, getCookie, setCookie } from "hono/cookie"
 import { z } from "zod"

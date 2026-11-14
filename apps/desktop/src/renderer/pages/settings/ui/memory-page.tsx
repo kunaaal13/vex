@@ -1,5 +1,5 @@
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { errorMessage } from "@vex/shared/errors"
 
 import { MemoryHistory } from "@/features/memory-history"
 import { useHubActions } from "@/shared/api/hub"

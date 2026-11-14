@@ -139,7 +139,7 @@ import {
   CloudIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type HugeiconsIconProps, type IconSvgElement } from "@hugeicons/react"
-import { isUndefined } from "@kriyabot/shared/guards"
+import { isUndefined } from "@vex/shared/guards"
 import type * as React from "react"
 
 /** Props an app icon takes: SVG attributes plus Hugeicons' `size` and `strokeWidth`. */

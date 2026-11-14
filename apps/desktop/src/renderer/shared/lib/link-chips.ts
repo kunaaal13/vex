@@ -1,4 +1,4 @@
-import { isString } from "@kriyabot/shared/guards"
+import { isString } from "@vex/shared/guards"
 
 /** Matches the hrefs that get a favicon: absolute http(s) links. */
 const EXTERNAL_HTTP = /^https?:\/\//i

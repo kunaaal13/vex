@@ -1,14 +1,14 @@
-import { openCards } from "@kriyabot/chat/event-store"
-import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
-import type { CardDecision } from "@kriyabot/protocol/event-log"
-import { toJsonValue } from "@kriyabot/protocol/json"
+import { openCards } from "@vex/chat/event-store"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
+import type { CardDecision } from "@vex/protocol/event-log"
+import { toJsonValue } from "@vex/protocol/json"
 import {
   ASK_USER,
   ASK_USER_BACKGROUND,
   AskUserInput,
   askUserOutput,
   composerAnswer,
-} from "@kriyabot/tools/ask-user"
+} from "@vex/tools/ask-user"
 
 import { pushCard, settleCard } from "./cards"
 import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "./constants"

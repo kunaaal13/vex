@@ -1,10 +1,10 @@
 // The bot gallery: one column with a centred header, the search, quiet category pills, then sections
 // of flat two-column rows and a quiet line pointing to a bot from scratch.
 
-import { errorMessage } from "@kriyabot/shared/errors"
-import type { TemplateListing } from "@kriyabot/templates/template-schema"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
+import { errorMessage } from "@vex/shared/errors"
+import type { TemplateListing } from "@vex/templates/template-schema"
 import { cn } from "cn"
 import { useDeferredValue } from "react"
 

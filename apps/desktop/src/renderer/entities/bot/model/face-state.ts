@@ -1,4 +1,4 @@
-import type { InboxItem } from "@kriyabot/protocol/inbox"
+import type { InboxItem } from "@vex/protocol/inbox"
 import type { RobotHeadState } from "robot-heads"
 
 /** What a bot's turn is doing right now, as a chat or room sees it. */

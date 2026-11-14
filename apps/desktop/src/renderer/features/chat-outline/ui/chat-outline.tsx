@@ -1,7 +1,7 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
-import type { ChatMessage } from "@kriyabot/chat/messages"
-import type { TurnTime } from "@kriyabot/chat/turn-times"
-import { isUndefined } from "@kriyabot/shared/guards"
+import type { ChatMessage } from "@vex/chat/messages"
+import type { TurnTime } from "@vex/chat/turn-times"
+import { isUndefined } from "@vex/shared/guards"
 import { cn } from "cn"
 import { memo, type RefObject, useCallback, useEffect, useMemo, useState } from "react"
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import type { AttachmentRef } from "@kriyabot/protocol/attachments"
+import type { AttachmentRef } from "@vex/protocol/attachments"
 
 import { HANDOVER_BYTES_MAX, pickHandoverFiles } from "./handover"
 

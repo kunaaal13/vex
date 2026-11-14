@@ -1,12 +1,12 @@
-import type { JsonValue } from "@kriyabot/protocol/json"
+import type { JsonValue } from "@vex/protocol/json"
 import {
   SECRET_PLACEHOLDER,
   type SecretPlacement,
   SecretRequest,
   type SecretSummary,
-} from "@kriyabot/protocol/secrets"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import { hasKey, isObject, isString } from "@kriyabot/shared/guards"
+} from "@vex/protocol/secrets"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
+import { hasKey, isObject, isString } from "@vex/shared/guards"
 
 /** The rule key of the secret tools ("secrets" in a bot's tool rules). */
 export const SECRETS_ACTION_CLASS = "secrets"

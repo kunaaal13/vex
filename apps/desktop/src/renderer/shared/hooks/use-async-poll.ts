@@ -1,5 +1,5 @@
-import { errorMessage } from "@kriyabot/shared/errors"
-import { isNull } from "@kriyabot/shared/guards"
+import { errorMessage } from "@vex/shared/errors"
+import { isNull } from "@vex/shared/guards"
 import { useEffect, useEffectEvent } from "react"
 
 /**

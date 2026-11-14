@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process"
 import { hostname } from "node:os"
 
-import type { DesktopRunnerStatus } from "@kriyabot/protocol/desktop"
-import type { AdapterLauncher } from "@kriyabot/runner/adapter"
-import type { RunnerConfig } from "@kriyabot/runner/config"
-import type { RunnerLog } from "@kriyabot/runner/log"
-import { pairRunner } from "@kriyabot/runner/pair"
-import { type RunnerHandle, type RunnerStatus, startRunner } from "@kriyabot/runner/runner"
+import type { DesktopRunnerStatus } from "@vex/protocol/desktop"
+import type { AdapterLauncher } from "@vex/runner/adapter"
+import type { RunnerConfig } from "@vex/runner/config"
+import type { RunnerLog } from "@vex/runner/log"
+import { pairRunner } from "@vex/runner/pair"
+import { type RunnerHandle, type RunnerStatus, startRunner } from "@vex/runner/runner"
 import { powerSaveBlocker } from "electron"
 
 import { clearPairing, readPairing, savePairing } from "./pairing-store"

@@ -2,9 +2,9 @@ import {
   ChangeCommitmentInput,
   ProposeCommitmentInput,
   type BotCommitmentInput,
-} from "@kriyabot/protocol/commitments"
-import type { JsonValue } from "@kriyabot/protocol/json"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+} from "@vex/protocol/commitments"
+import type { JsonValue } from "@vex/protocol/json"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
 
 import { RECENT_CLOSED_LIMIT } from "./lifecycle"
 

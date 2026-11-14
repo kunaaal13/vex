@@ -1,6 +1,6 @@
-import type { ApprovalCard } from "@kriyabot/chat/cards"
-import { nestSubagentCards, nestSubagentSteps } from "@kriyabot/chat/tool-calls"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
+import type { ApprovalCard } from "@vex/chat/cards"
+import { nestSubagentCards, nestSubagentSteps } from "@vex/chat/tool-calls"
+import type { Bot } from "@vex/protocol/hub-socket"
 
 import { faceState } from "@/entities/bot"
 import { ApprovalCardView, SubagentRun, ThinkingBubble, ToolChip } from "@/entities/timeline"

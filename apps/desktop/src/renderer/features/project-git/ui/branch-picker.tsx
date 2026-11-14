@@ -1,5 +1,5 @@
-import type { ChatProject } from "@kriyabot/protocol/projects"
 import { useQuery } from "@tanstack/react-query"
+import type { ChatProject } from "@vex/protocol/projects"
 import { cn } from "cn"
 import { useState } from "react"
 

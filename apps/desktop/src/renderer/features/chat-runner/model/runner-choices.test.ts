@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import type { RunnerSummary } from "@kriyabot/protocol/runner"
+import type { RunnerSummary } from "@vex/protocol/runner"
 
 import { runnerChoices, runnerNote } from "./runner-choices"
 

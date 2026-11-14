@@ -1,6 +1,6 @@
-import { LogEvent } from "@kriyabot/protocol/event-log"
-import type { InboxItem, TurnActivity } from "@kriyabot/protocol/inbox"
-import { hasKey, isString } from "@kriyabot/shared/guards"
+import { LogEvent } from "@vex/protocol/event-log"
+import type { InboxItem, TurnActivity } from "@vex/protocol/inbox"
+import { hasKey, isString } from "@vex/shared/guards"
 
 import { inboxCard } from "./inbox"
 

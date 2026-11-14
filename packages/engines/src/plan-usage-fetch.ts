@@ -1,4 +1,4 @@
-import type { PlanUsage } from "@kriyabot/protocol/plan-usage"
+import type { PlanUsage } from "@vex/protocol/plan-usage"
 
 import {
   claudePlanToken,

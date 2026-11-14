@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, test } from "bun:test"
 
-import { type ChangeCommitmentInput, Commitment } from "@kriyabot/protocol/commitments"
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react"
+import { type ChangeCommitmentInput, Commitment } from "@vex/protocol/commitments"
 import { createRef, useImperativeHandle, useState } from "react"
 
 import { Dialog } from "@/shared/ui/dialog"

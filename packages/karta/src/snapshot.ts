@@ -1,8 +1,8 @@
-import { DEFAULT_ENGINE, engineById } from "@kriyabot/engines/catalog"
-import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
-import type { Room } from "@kriyabot/protocol/rooms"
-import type { Routine, RoutineRun } from "@kriyabot/protocol/routines"
-import { describeSchedule } from "@kriyabot/routines/schedule"
+import { DEFAULT_ENGINE, engineById } from "@vex/engines/catalog"
+import type { Bot, Skill } from "@vex/protocol/hub-socket"
+import type { Room } from "@vex/protocol/rooms"
+import type { Routine, RoutineRun } from "@vex/protocol/routines"
+import { describeSchedule } from "@vex/routines/schedule"
 
 /** Everything Karta's notes are built from, gathered once per turn. Pure: no I/O here. */
 export interface Setup {

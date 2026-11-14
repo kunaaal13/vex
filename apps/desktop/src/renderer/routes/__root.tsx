@@ -1,4 +1,3 @@
-import { errorMessage } from "@kriyabot/shared/errors"
 import { TanStackDevtools } from "@tanstack/react-devtools"
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
@@ -8,6 +7,7 @@ import {
   createRootRouteWithContext,
 } from "@tanstack/react-router"
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
+import { errorMessage } from "@vex/shared/errors"
 
 import { useDesktopNavigation } from "@/shared/hooks/use-desktop-navigation"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"

@@ -1,7 +1,7 @@
-import type { AttachmentRef } from "@kriyabot/protocol/attachments"
-import type { EventRecord } from "@kriyabot/protocol/event-log"
-import type { MessageSpeaker } from "@kriyabot/protocol/second-opinion"
-import { isUndefined } from "@kriyabot/shared/guards"
+import type { AttachmentRef } from "@vex/protocol/attachments"
+import type { EventRecord } from "@vex/protocol/event-log"
+import type { MessageSpeaker } from "@vex/protocol/second-opinion"
+import { isUndefined } from "@vex/shared/guards"
 
 export type MessageStatus = "streaming" | "done" | "error"
 

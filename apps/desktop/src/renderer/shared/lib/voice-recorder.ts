@@ -1,4 +1,4 @@
-import { hasKey, isString } from "@kriyabot/shared/guards"
+import { hasKey, isString } from "@vex/shared/guards"
 
 /** Waveform history kept for the recorder bar (newest last). */
 export const MAX_WAVEFORM_SAMPLES = 160

@@ -1,4 +1,4 @@
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
 
 /** The rule key every browser tool shares ("browser" in a bot's tool rules). */
 export const BROWSER_ACTION_CLASS = "browser"

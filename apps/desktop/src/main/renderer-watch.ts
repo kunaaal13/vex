@@ -1,4 +1,4 @@
-import type { RunnerLog } from "@kriyabot/runner/log"
+import type { RunnerLog } from "@vex/runner/log"
 import { app, type BrowserWindow, dialog } from "electron"
 
 import { recoveryStep } from "./renderer-recovery"

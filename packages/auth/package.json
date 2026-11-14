@@ -1,5 +1,5 @@
 {
-  "name": "@kriyabot/auth",
+  "name": "@vex/auth",
   "private": true,
   "type": "module",
   "exports": {
@@ -16,9 +16,9 @@
     "typecheck": "tsgo --noEmit"
   },
   "dependencies": {
-    "@kriyabot/database": "workspace:*",
-    "@kriyabot/protocol": "workspace:*",
-    "@kriyabot/shared": "workspace:*",
+    "@vex/database": "workspace:*",
+    "@vex/protocol": "workspace:*",
+    "@vex/shared": "workspace:*",
     "better-auth": "^1.7.18",
     "drizzle-orm": "^0.45.4"
   },

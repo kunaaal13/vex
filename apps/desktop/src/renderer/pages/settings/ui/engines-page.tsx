@@ -1,7 +1,7 @@
-import type { LoginPrompt } from "@kriyabot/engines/cli-login"
-import type { ApiKeyProvider, LoginEngineId } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
+import type { LoginPrompt } from "@vex/engines/cli-login"
+import type { ApiKeyProvider, LoginEngineId } from "@vex/protocol/hub-socket"
+import { errorMessage } from "@vex/shared/errors"
 import { cn } from "cn"
 import { type FormEvent, useState } from "react"
 

@@ -1,17 +1,12 @@
-import { headAttachment } from "@kriyabot/attachments/store"
-import { botAgentName, parseRoomAgentName } from "@kriyabot/auth/access"
-import { applyMigrations } from "@kriyabot/database/durable-migrations"
-import { ROOM_AGENT_MIGRATIONS } from "@kriyabot/database/room-agent"
-import { roomNotice } from "@kriyabot/notify/push-messages"
-import { type AttachmentRef, AttachmentRefs } from "@kriyabot/protocol/attachments"
-import { HtmlView } from "@kriyabot/protocol/html-view"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import {
-  type Room,
-  type RoomMessage,
-  RoomSendInput,
-  type RoomState,
-} from "@kriyabot/protocol/rooms"
+import { headAttachment } from "@vex/attachments/store"
+import { botAgentName, parseRoomAgentName } from "@vex/auth/access"
+import { applyMigrations } from "@vex/database/durable-migrations"
+import { ROOM_AGENT_MIGRATIONS } from "@vex/database/room-agent"
+import { roomNotice } from "@vex/notify/push-messages"
+import { type AttachmentRef, AttachmentRefs } from "@vex/protocol/attachments"
+import { HtmlView } from "@vex/protocol/html-view"
+import type { Bot } from "@vex/protocol/hub-socket"
+import { type Room, type RoomMessage, RoomSendInput, type RoomState } from "@vex/protocol/rooms"
 import {
   firstSpeakers,
   LIVE_MESSAGES,
@@ -20,8 +15,8 @@ import {
   roomTurnText,
   unseenAttachments,
   unseenBy,
-} from "@kriyabot/rooms/room-turns"
-import { errorMessage } from "@kriyabot/shared/errors"
+} from "@vex/rooms/room-turns"
+import { errorMessage } from "@vex/shared/errors"
 import { Agent, callable, getAgentByName } from "agents"
 import { z } from "zod"
 

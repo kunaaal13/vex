@@ -1,6 +1,6 @@
-import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useParams } from "@tanstack/react-router"
+import type { Bot } from "@vex/protocol/hub-socket"
 import { useState } from "react"
 
 import { useBotThreads } from "@/shared/api/bot-threads"

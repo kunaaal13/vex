@@ -6,7 +6,7 @@ import type {
   RoutineSchedule,
   RoutineWatch,
   SaveRoutineInput,
-} from "@kriyabot/protocol/routines"
+} from "@vex/protocol/routines"
 
 /** A new routine's starting values: blank, or the check-in preset. */
 export interface Preset {

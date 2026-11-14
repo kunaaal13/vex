@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
-import { RunnerConfig } from "@kriyabot/runner/config"
+import { RunnerConfig } from "@vex/runner/config"
 
 /** Where `pair` saves the runner's credentials (mode 600). */
 export const CONFIG_FILE = join(homedir(), ".kriyabot", "runner.json")

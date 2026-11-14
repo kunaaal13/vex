@@ -1,4 +1,4 @@
-import { DesktopAppIcon } from "@kriyabot/protocol/desktop"
+import { DesktopAppIcon } from "@vex/protocol/desktop"
 import { cn } from "cn"
 import { useSyncExternalStore } from "react"
 

@@ -1,8 +1,8 @@
-import { parseBotAgentName } from "@kriyabot/auth/access"
-import { DESK_POST } from "@kriyabot/chat/desk-tools"
-import { rulesOf } from "@kriyabot/chat/event-store"
-import type { PostDeskCardInput } from "@kriyabot/protocol/desk"
-import { decide } from "@kriyabot/rules/decide"
+import { parseBotAgentName } from "@vex/auth/access"
+import { DESK_POST } from "@vex/chat/desk-tools"
+import { rulesOf } from "@vex/chat/event-store"
+import type { PostDeskCardInput } from "@vex/protocol/desk"
+import { decide } from "@vex/rules/decide"
 import { getAgentByName } from "agents"
 
 import type { BotHost } from "./host"

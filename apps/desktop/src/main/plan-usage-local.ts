@@ -3,8 +3,8 @@ import { existsSync, readFileSync } from "node:fs"
 import { homedir, userInfo } from "node:os"
 import { join } from "node:path"
 
-import { readClaudeUsage, readCodexUsage } from "@kriyabot/engines/plan-usage-fetch"
-import type { PlanUsage } from "@kriyabot/protocol/plan-usage"
+import { readClaudeUsage, readCodexUsage } from "@vex/engines/plan-usage-fetch"
+import type { PlanUsage } from "@vex/protocol/plan-usage"
 
 /** A read is reused this long, so the sidebar's polling never reaches the vendors more often. */
 const TTL_MS = 2 * 60_000

@@ -6,9 +6,9 @@
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 
-import { DESKTOP_CHANNELS } from "@kriyabot/protocol/desktop"
-import type { AdapterCommand, AdapterLauncher } from "@kriyabot/runner/adapter"
-import { findAdapterScript, findClaudeBinary, findCodexBinary } from "@kriyabot/runner/adapter"
+import { DESKTOP_CHANNELS } from "@vex/protocol/desktop"
+import type { AdapterCommand, AdapterLauncher } from "@vex/runner/adapter"
+import { findAdapterScript, findClaudeBinary, findCodexBinary } from "@vex/runner/adapter"
 import { app, type BrowserWindow, dialog, powerMonitor, session } from "electron"
 
 import { chooseAppIcon, savedAppIcon, showAppIcon } from "./app-icon"

@@ -1,8 +1,8 @@
 // Home's start box: the chat composer, wired to Karta's newest chat.
 
-import { attachmentSupport } from "@kriyabot/attachments/support"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useNavigate } from "@tanstack/react-router"
+import { attachmentSupport } from "@vex/attachments/support"
+import type { Bot } from "@vex/protocol/hub-socket"
 import { useMemo } from "react"
 
 import { PendingFiles, useComposer } from "@/features/attachments"

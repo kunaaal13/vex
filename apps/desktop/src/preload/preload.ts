@@ -9,7 +9,7 @@ import {
   type DesktopFindResult,
   type DesktopRunnerStatus,
   type DesktopUpdate,
-} from "@kriyabot/protocol/desktop"
+} from "@vex/protocol/desktop"
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron"
 
 /** Kriya's API origin, handed over by the main process as a command-line argument. */

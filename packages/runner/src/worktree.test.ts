@@ -5,8 +5,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
-import type { EngineEvent } from "@kriyabot/protocol/engine-event"
-import { errorMessage } from "@kriyabot/shared/errors"
+import type { EngineEvent } from "@vex/protocol/engine-event"
+import { errorMessage } from "@vex/shared/errors"
 
 import { ensureWorktree, removeWorktree, worktreeFolder } from "./worktree"
 

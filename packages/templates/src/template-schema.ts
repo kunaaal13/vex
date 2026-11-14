@@ -1,7 +1,7 @@
-import { BotFace } from "@kriyabot/protocol/bot-avatars"
-import { Bot, BotId, McpDirectoryEntry, StarterPrompts } from "@kriyabot/protocol/hub-socket"
-import { RoutineSchedule } from "@kriyabot/protocol/routines"
-import { parseSkillMd } from "@kriyabot/skills/skill-md"
+import { BotFace } from "@vex/protocol/bot-avatars"
+import { Bot, BotId, McpDirectoryEntry, StarterPrompts } from "@vex/protocol/hub-socket"
+import { RoutineSchedule } from "@vex/protocol/routines"
+import { parseSkillMd } from "@vex/skills/skill-md"
 import { z } from "zod"
 
 /**

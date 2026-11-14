@@ -1,14 +1,14 @@
-import type { AcpBridge, AcpModel, AcpTurnResult } from "@kriyabot/engines/acp-client"
-import type { PermissionAsk } from "@kriyabot/engines/acp-events"
-import { cliScope } from "@kriyabot/engines/cli-scope"
-import type { RestoreResult } from "@kriyabot/protocol/engine-event"
-import { PreviewViewInput, type ViewPreview } from "@kriyabot/protocol/html-view"
+import type { AcpBridge, AcpModel, AcpTurnResult } from "@vex/engines/acp-client"
+import type { PermissionAsk } from "@vex/engines/acp-events"
+import { cliScope } from "@vex/engines/cli-scope"
+import type { RestoreResult } from "@vex/protocol/engine-event"
+import { PreviewViewInput, type ViewPreview } from "@vex/protocol/html-view"
 import {
   type DirListing,
   type GitResult,
   ListDirsInput,
   type WorktreeRemoval,
-} from "@kriyabot/protocol/projects"
+} from "@vex/protocol/projects"
 import {
   FromRunner,
   MIN_RUNNER_PROTOCOL,
@@ -24,8 +24,8 @@ import {
   type RunnerTurnMessage,
   type SteerOutcome,
   type ToRunner,
-} from "@kriyabot/protocol/runner"
-import { isNull, isString, isUndefined } from "@kriyabot/shared/guards"
+} from "@vex/protocol/runner"
+import { isNull, isString, isUndefined } from "@vex/shared/guards"
 import { DurableObject } from "cloudflare:workers"
 import { z } from "zod"
 

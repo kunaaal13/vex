@@ -1,5 +1,5 @@
-import type { JsonValue } from "@kriyabot/protocol/json"
-import { describeSchedule } from "@kriyabot/routines/schedule"
+import type { JsonValue } from "@vex/protocol/json"
+import { describeSchedule } from "@vex/routines/schedule"
 
 import { engineName } from "./snapshot"
 import {

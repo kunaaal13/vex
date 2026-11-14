@@ -1,5 +1,5 @@
-import type { CliCommands, ServerMessage } from "@kriyabot/protocol/bot-socket"
-import type { CliCommand } from "@kriyabot/protocol/engine-event"
+import type { CliCommands, ServerMessage } from "@vex/protocol/bot-socket"
+import type { CliCommand } from "@vex/protocol/engine-event"
 
 import { CLI_COMMANDS_KEY } from "./constants"
 import type { BotHost } from "./host"

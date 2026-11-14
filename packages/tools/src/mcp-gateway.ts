@@ -1,6 +1,6 @@
-import { type JsonValue, toJsonValue } from "@kriyabot/protocol/json"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import { hasKey, isNumber, isObject, isString } from "@kriyabot/shared/guards"
+import { type JsonValue, toJsonValue } from "@vex/protocol/json"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
+import { hasKey, isNumber, isObject, isString } from "@vex/shared/guards"
 
 import { callFingerprint } from "./loop-guard"
 

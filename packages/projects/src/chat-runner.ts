@@ -1,4 +1,4 @@
-import type { ChatRunner } from "@kriyabot/protocol/projects"
+import type { ChatRunner } from "@vex/protocol/projects"
 
 /**
  * Where one chat's CLI turns run: the chat's own choice, made before its first message, else the

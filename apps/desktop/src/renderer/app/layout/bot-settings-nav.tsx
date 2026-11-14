@@ -1,5 +1,5 @@
-import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { Link } from "@tanstack/react-router"
+import type { Bot } from "@vex/protocol/hub-socket"
 import { cn } from "cn"
 
 import { BOT_SETTINGS_GROUPS, BOT_SETTINGS_SECTIONS } from "@/pages/bot-settings"

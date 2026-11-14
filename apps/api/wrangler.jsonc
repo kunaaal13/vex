@@ -14,7 +14,7 @@
 
   "ai": { "binding": "AI", "remote": true },
 
-  // Browser Rendering for the bots' browser tools (@kriyabot/browser).
+  // Browser Rendering for the bots' browser tools (@vex/browser).
   "browser": { "binding": "BROWSER" },
 
   // database_id is omitted on purpose: wrangler provisions the database on first deploy.

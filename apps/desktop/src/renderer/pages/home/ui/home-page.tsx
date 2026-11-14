@@ -1,12 +1,12 @@
 // Home: a calm start screen. A greeting and Karta's composer sit just above the middle, with the
 // user's bots and the ways to build one by hand as a quiet row of pills under it.
 
-import { cardNeedsUser } from "@kriyabot/chat/desk"
-import { botStatus, needsYouCount } from "@kriyabot/chat/inbox"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import type { InboxItem } from "@kriyabot/protocol/inbox"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
+import { cardNeedsUser } from "@vex/chat/desk"
+import { botStatus, needsYouCount } from "@vex/chat/inbox"
+import type { Bot } from "@vex/protocol/hub-socket"
+import type { InboxItem } from "@vex/protocol/inbox"
 import { cn } from "cn"
 
 import { botRoster, rosterFace, StatusDot } from "@/entities/bot"

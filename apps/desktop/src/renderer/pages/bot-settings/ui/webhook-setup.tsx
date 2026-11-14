@@ -1,5 +1,5 @@
-import type { CreatedWebhook, Webhook, WebhookPreset } from "@kriyabot/protocol/triggers"
-import { WEBHOOK_PRESETS } from "@kriyabot/triggers/webhook-presets"
+import type { CreatedWebhook, Webhook, WebhookPreset } from "@vex/protocol/triggers"
+import { WEBHOOK_PRESETS } from "@vex/triggers/webhook-presets"
 import { useState } from "react"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"

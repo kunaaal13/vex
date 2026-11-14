@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopRunnerStatus } from "@kriyabot/protocol/desktop"
+import type { DesktopBridge, DesktopRunnerStatus } from "@vex/protocol/desktop"
 
 import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"

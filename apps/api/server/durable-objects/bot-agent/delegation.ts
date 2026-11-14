@@ -1,13 +1,13 @@
-import { pickHandoverFiles } from "@kriyabot/attachments/handover"
-import { botAgentName, parseBotAgentName } from "@kriyabot/auth/access"
-import { openTurnOf, threadExists } from "@kriyabot/chat/event-store"
-import { BotRequestRow, DelegationRow } from "@kriyabot/database/bot-agent"
-import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
-import { MAX_ATTACHMENTS } from "@kriyabot/protocol/attachments"
-import { BotAnswerInput, BotRequestInput } from "@kriyabot/protocol/delegation"
-import { BOT_PAUSED_NOTE } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isArray, isString } from "@kriyabot/shared/guards"
+import { pickHandoverFiles } from "@vex/attachments/handover"
+import { botAgentName, parseBotAgentName } from "@vex/auth/access"
+import { openTurnOf, threadExists } from "@vex/chat/event-store"
+import { BotRequestRow, DelegationRow } from "@vex/database/bot-agent"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
+import { MAX_ATTACHMENTS } from "@vex/protocol/attachments"
+import { BotAnswerInput, BotRequestInput } from "@vex/protocol/delegation"
+import { BOT_PAUSED_NOTE } from "@vex/protocol/hub-socket"
+import { errorMessage } from "@vex/shared/errors"
+import { hasKey, isArray, isString } from "@vex/shared/guards"
 import {
   answersMessage,
   blockedText,
@@ -17,7 +17,7 @@ import {
   GAVE_UP_TEXT,
   requestText,
   sentText,
-} from "@kriyabot/tools/delegation"
+} from "@vex/tools/delegation"
 import { getAgentByName } from "agents"
 
 import { botThread, chatFiles, turnShares } from "./bots"

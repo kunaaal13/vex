@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 
-import type { DesktopUpdate } from "@kriyabot/protocol/desktop"
-import type { RunnerLog } from "@kriyabot/runner/log"
-import { errorMessage } from "@kriyabot/shared/errors"
+import type { DesktopUpdate } from "@vex/protocol/desktop"
+import type { RunnerLog } from "@vex/runner/log"
+import { errorMessage } from "@vex/shared/errors"
 import { app } from "electron"
 import electronUpdater from "electron-updater"
 

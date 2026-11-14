@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import type { InboxItem } from "@kriyabot/protocol/inbox"
+import type { InboxItem } from "@vex/protocol/inbox"
 
 import { INBOX_PREVIEW_CHARS, INBOX_DETAIL_CHARS, inboxCard, withoutCard } from "./inbox"
 

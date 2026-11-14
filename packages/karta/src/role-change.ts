@@ -1,5 +1,5 @@
-import type { RoleChange } from "@kriyabot/protocol/engine-event"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
+import type { RoleChange } from "@vex/protocol/engine-event"
+import type { Bot } from "@vex/protocol/hub-socket"
 
 /**
  * The role change a `bot_update` makes, for the chat's "Updated its instructions" line: the bot

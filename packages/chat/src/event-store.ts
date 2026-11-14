@@ -5,12 +5,12 @@ import {
   RuleRow,
   type TURN_OUTCOMES,
   TurnRow,
-} from "@kriyabot/database/bot-agent"
-import { toChatProject, toChatRunner } from "@kriyabot/projects/chat-project-store"
-import { ApprovalMode, ThreadSummary } from "@kriyabot/protocol/bot-socket"
-import type { CheckpointRef } from "@kriyabot/protocol/engine-event"
-import type { EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
-import { isNumber, isString, isUndefined } from "@kriyabot/shared/guards"
+} from "@vex/database/bot-agent"
+import { toChatProject, toChatRunner } from "@vex/projects/chat-project-store"
+import { ApprovalMode, ThreadSummary } from "@vex/protocol/bot-socket"
+import type { CheckpointRef } from "@vex/protocol/engine-event"
+import type { EventRecord, LogEvent } from "@vex/protocol/event-log"
+import { isNumber, isString, isUndefined } from "@vex/shared/guards"
 
 import { type CardChange, cardChangeFor } from "./cards"
 import { chatLinksByThread } from "./chat-link-store"

@@ -3,9 +3,9 @@
  * there (loops and floods held back), and the short framed message the bot reads.
  */
 
-import { MAX_FIX_ATTEMPTS, WAKES_PER_HOUR } from "@kriyabot/chat/chat-links"
-import { untagged } from "@kriyabot/chat/tags"
-import type { LinkState } from "@kriyabot/protocol/chat-links"
+import { MAX_FIX_ATTEMPTS, WAKES_PER_HOUR } from "@vex/chat/chat-links"
+import { untagged } from "@vex/chat/tags"
+import type { LinkState } from "@vex/protocol/chat-links"
 
 import { type ItemEvent, type ItemWake, KRIYA_MARKER } from "./item-events"
 

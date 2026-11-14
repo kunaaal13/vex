@@ -2,7 +2,7 @@ import { createAnthropic } from "@ai-sdk/anthropic"
 import { createGoogleGenerativeAI } from "@ai-sdk/google"
 import { createOpenAI } from "@ai-sdk/openai"
 import type { LanguageModelV4 } from "@ai-sdk/provider"
-import type { ApiKeyProvider } from "@kriyabot/protocol/hub-socket"
+import type { ApiKeyProvider } from "@vex/protocol/hub-socket"
 import { type CloudflareLanguageModelId, createAI } from "agents/models/ai-sdk"
 
 import type { EngineProfile } from "./catalog"

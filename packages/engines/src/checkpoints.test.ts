@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { errorMessage } from "@kriyabot/shared/errors"
+import { errorMessage } from "@vex/shared/errors"
 
 import {
   beginCheckpoint,

@@ -1,8 +1,8 @@
-import { parseBotAgentName } from "@kriyabot/auth/access"
-import { cardById } from "@kriyabot/chat/event-store"
-import { SecretRow } from "@kriyabot/database/bot-agent"
-import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
-import type { CardDecision } from "@kriyabot/protocol/event-log"
+import { parseBotAgentName } from "@vex/auth/access"
+import { cardById } from "@vex/chat/event-store"
+import { SecretRow } from "@vex/database/bot-agent"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
+import type { CardDecision } from "@vex/protocol/event-log"
 import {
   ProvideSecretInput,
   ReplaceSecretInput,
@@ -10,18 +10,18 @@ import {
   SecretPlacement,
   SecretRequest,
   type SecretSummary,
-} from "@kriyabot/protocol/secrets"
-import { hasKey, isNonEmptyString } from "@kriyabot/shared/guards"
-import { secretFetch } from "@kriyabot/tools/secret-fetch"
+} from "@vex/protocol/secrets"
+import { hasKey, isNonEmptyString } from "@vex/shared/guards"
+import { secretFetch } from "@vex/tools/secret-fetch"
 import {
   formatSecretList,
   parseSecretFetch,
   parseSecretRequest,
   placementText,
   REQUEST_SECRET,
-} from "@kriyabot/tools/secrets"
-import { openWithAny, seal } from "@kriyabot/vault/sealing"
-import { deriveUserKey } from "@kriyabot/vault/user-key"
+} from "@vex/tools/secrets"
+import { openWithAny, seal } from "@vex/vault/sealing"
+import { deriveUserKey } from "@vex/vault/user-key"
 import { getAgentByName } from "agents"
 import { z } from "zod"
 

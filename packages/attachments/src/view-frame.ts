@@ -4,7 +4,7 @@ import {
   VIEW_METHODS,
   viewLibraryScript,
   viewPackageUrl,
-} from "@kriyabot/protocol/html-view"
+} from "@vex/protocol/html-view"
 
 /**
  * The frame every `render_html` view is shown in: its content security policy, Kriya's colours

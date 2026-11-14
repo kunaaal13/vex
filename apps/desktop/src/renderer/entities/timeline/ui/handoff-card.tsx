@@ -1,6 +1,6 @@
-import type { ApprovalCard } from "@kriyabot/chat/cards"
-import type { AnswerInput } from "@kriyabot/protocol/bot-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
+import type { ApprovalCard } from "@vex/chat/cards"
+import type { AnswerInput } from "@vex/protocol/bot-socket"
+import { errorMessage } from "@vex/shared/errors"
 import { cn } from "cn"
 import { useState } from "react"
 

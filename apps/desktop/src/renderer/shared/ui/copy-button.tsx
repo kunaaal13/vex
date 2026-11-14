@@ -1,4 +1,4 @@
-import { isNull } from "@kriyabot/shared/guards"
+import { isNull } from "@vex/shared/guards"
 import { useEffect, useRef, useState } from "react"
 
 import { CheckIcon, CopyIcon } from "@/shared/ui/icons"

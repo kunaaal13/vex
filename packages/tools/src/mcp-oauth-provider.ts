@@ -1,9 +1,9 @@
 // The UserHub's MCP OAuth provider: the agents SDK's Durable Object provider, with the tokens it
 // stores sealed with the user's key like every other secret.
 
-import { isObject } from "@kriyabot/shared/guards"
-import { openWithAny, type Sealed, seal } from "@kriyabot/vault/sealing"
 import type { OAuthClientInformationContext, StoredOAuthTokens } from "@modelcontextprotocol/client"
+import { isObject } from "@vex/shared/guards"
+import { openWithAny, type Sealed, seal } from "@vex/vault/sealing"
 import { DurableObjectOAuthClientProvider } from "agents"
 import { z } from "zod"
 

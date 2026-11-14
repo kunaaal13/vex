@@ -1,5 +1,5 @@
-import type { InboxItem } from "@kriyabot/protocol/inbox"
 import { McpServer } from "@modelcontextprotocol/server"
+import type { InboxItem } from "@vex/protocol/inbox"
 import { z } from "zod"
 
 /**

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 
-import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import { act, cleanup, renderHook } from "@testing-library/react"
+import type { AttachmentRef } from "@vex/protocol/attachments"
 
 import { useAttachments } from "./use-attachments"
 

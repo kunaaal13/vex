@@ -1,4 +1,4 @@
-import type { ChatMessage } from "@kriyabot/chat/messages"
+import type { ChatMessage } from "@vex/chat/messages"
 
 import { Button } from "@/shared/ui/button"
 import {

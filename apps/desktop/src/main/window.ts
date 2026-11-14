@@ -1,5 +1,5 @@
-import { DESKTOP_API_ARG } from "@kriyabot/protocol/desktop"
-import type { RunnerLog } from "@kriyabot/runner/log"
+import { DESKTOP_API_ARG } from "@vex/protocol/desktop"
+import type { RunnerLog } from "@vex/runner/log"
 import {
   app,
   BrowserWindow,

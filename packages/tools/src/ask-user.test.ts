@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { MAX_REPLY_LENGTH } from "@kriyabot/protocol/event-log"
+import { MAX_REPLY_LENGTH } from "@vex/protocol/event-log"
 
 import {
   ASK_USER,

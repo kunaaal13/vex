@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { runInNewContext } from "node:vm"
 
-import { VIEW_CDN, VIEW_METHODS } from "@kriyabot/protocol/html-view"
+import { VIEW_CDN, VIEW_METHODS } from "@vex/protocol/html-view"
 
 import { prepareView } from "./html-view"
 import {

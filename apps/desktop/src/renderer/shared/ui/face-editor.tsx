@@ -9,7 +9,7 @@ import {
   SCREEN_COLORS,
   SHELL_COLORS,
   TRIM_COLORS,
-} from "@kriyabot/protocol/bot-avatars"
+} from "@vex/protocol/bot-avatars"
 import { cn } from "cn"
 
 import { BotAvatar } from "./bot-avatar"

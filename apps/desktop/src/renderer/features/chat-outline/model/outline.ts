@@ -1,8 +1,8 @@
-import type { ChatMessage } from "@kriyabot/chat/messages"
-import type { TurnTime } from "@kriyabot/chat/turn-times"
-import { readUserError } from "@kriyabot/chat/user-errors"
-import { withoutCliNotices } from "@kriyabot/engines/acp-events"
-import { isQuietReply } from "@kriyabot/routines/watch"
+import type { ChatMessage } from "@vex/chat/messages"
+import type { TurnTime } from "@vex/chat/turn-times"
+import { readUserError } from "@vex/chat/user-errors"
+import { withoutCliNotices } from "@vex/engines/acp-events"
+import { isQuietReply } from "@vex/routines/watch"
 
 /** One user message in the outline: what they asked, how the bot began to answer, and when. */
 export interface OutlineTurn {

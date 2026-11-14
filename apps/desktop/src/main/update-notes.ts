@@ -1,4 +1,4 @@
-import { isString } from "@kriyabot/shared/guards"
+import { isString } from "@vex/shared/guards"
 
 /** Release notes longer than this are cut, for a short popover. */
 const MAX_NOTES = 1500

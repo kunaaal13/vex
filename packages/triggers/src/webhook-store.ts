@@ -1,11 +1,11 @@
-import { WebhookDeliveryRow, WebhookRow } from "@kriyabot/database/bot-agent"
+import { WebhookDeliveryRow, WebhookRow } from "@vex/database/bot-agent"
 import {
   type Webhook,
   type WebhookDeliveryOutcome,
   WebhookFilters,
   type WebhookPreset,
-} from "@kriyabot/protocol/triggers"
-import { isUndefined } from "@kriyabot/shared/guards"
+} from "@vex/protocol/triggers"
+import { isUndefined } from "@vex/shared/guards"
 
 import { hasFilters, NO_FILTERS } from "./webhook-filters"
 import { DEDUPE_WINDOW_MS, DELIVERY_LOG_SIZE } from "./webhooks"

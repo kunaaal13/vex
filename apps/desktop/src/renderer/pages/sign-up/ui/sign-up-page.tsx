@@ -1,6 +1,6 @@
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useSelector } from "@tanstack/react-form"
 import { Link, useNavigate } from "@tanstack/react-router"
+import { errorMessage } from "@vex/shared/errors"
 import { useState } from "react"
 import { z } from "zod"
 

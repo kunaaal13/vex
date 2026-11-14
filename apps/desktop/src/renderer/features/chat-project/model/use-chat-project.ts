@@ -1,6 +1,6 @@
-import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
-import type { ChatEnvironment, ChatProject } from "@kriyabot/protocol/projects"
 import { useQueryClient } from "@tanstack/react-query"
+import type { ThreadSummary } from "@vex/protocol/bot-socket"
+import type { ChatEnvironment, ChatProject } from "@vex/protocol/projects"
 import { useCallback } from "react"
 
 import { useBotAccount } from "@/shared/api/bot-connection"

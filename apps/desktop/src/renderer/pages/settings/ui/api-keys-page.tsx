@@ -1,7 +1,7 @@
-import { ApiKeyProvider } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useSelector } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
+import { ApiKeyProvider } from "@vex/protocol/hub-socket"
+import { errorMessage } from "@vex/shared/errors"
 import { z } from "zod"
 
 import { useHubActions } from "@/shared/api/hub"

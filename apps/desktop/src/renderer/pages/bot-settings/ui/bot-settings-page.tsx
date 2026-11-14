@@ -1,7 +1,7 @@
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import { CreateBotInput } from "@kriyabot/protocol/hub-socket"
 import { useQuery } from "@tanstack/react-query"
 import { Link, Outlet, useNavigate } from "@tanstack/react-router"
+import type { Bot } from "@vex/protocol/hub-socket"
+import { CreateBotInput } from "@vex/protocol/hub-socket"
 import { cn } from "cn"
 import { type ReactNode, useState } from "react"
 

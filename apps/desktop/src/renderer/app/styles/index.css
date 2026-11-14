@@ -105,7 +105,7 @@
 
   /* ── Colour: extras ──────────────────────────────────── */
   --brand: #c74614;
-  /* Series colours for diagrams and bot views (`COLORS` in @kriyabot/attachments/view-frame). */
+  /* Series colours for diagrams and bot views (`COLORS` in @vex/attachments/view-frame). */
   --series-1: var(--brand);
   --series-2: #0d9488;
   --series-3: #2563eb;

@@ -1,8 +1,4 @@
-import {
-  CommitmentCommandRow,
-  CommitmentEventRow,
-  CommitmentRow,
-} from "@kriyabot/database/user-hub"
+import { CommitmentCommandRow, CommitmentEventRow, CommitmentRow } from "@vex/database/user-hub"
 import {
   Commitment,
   type CommitmentEvent,
@@ -10,9 +6,9 @@ import {
   type ChangeCommitmentInput,
   type CommitmentActor,
   type ProposeCommitmentInput,
-} from "@kriyabot/protocol/commitments"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { isUndefined } from "@kriyabot/shared/guards"
+} from "@vex/protocol/commitments"
+import { errorMessage } from "@vex/shared/errors"
+import { isUndefined } from "@vex/shared/guards"
 import { z } from "zod"
 
 import { nextCheckAt, validateCheckSettings } from "./checks"

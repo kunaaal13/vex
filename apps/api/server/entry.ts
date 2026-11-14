@@ -5,7 +5,7 @@ import {
   OAuthProvider,
   type OAuthProviderOptions,
 } from "@cloudflare/workers-oauth-provider"
-import { getAttachment } from "@kriyabot/attachments/store"
+import { getAttachment } from "@vex/attachments/store"
 import {
   type AgentTarget,
   botAgentName,
@@ -14,26 +14,26 @@ import {
   parseBotAgentName,
   parseRoomAgentName,
   roomAgentName,
-} from "@kriyabot/auth/access"
-import { identify } from "@kriyabot/auth/session"
-import { verifyTurnToken } from "@kriyabot/auth/turn-token"
-import { consentPage } from "@kriyabot/mcp/consent-page"
-import { buildMcpServer, type KriyabotApi, MCP_SCOPES, READ_SCOPE } from "@kriyabot/mcp/mcp-tools"
-import { AttachmentId } from "@kriyabot/protocol/attachments"
-import { hasKey, isArray, isString } from "@kriyabot/shared/guards"
+} from "@vex/auth/access"
+import { identify } from "@vex/auth/session"
+import { verifyTurnToken } from "@vex/auth/turn-token"
+import { consentPage } from "@vex/mcp/consent-page"
+import { buildMcpServer, type KriyabotApi, MCP_SCOPES, READ_SCOPE } from "@vex/mcp/mcp-tools"
+import { AttachmentId } from "@vex/protocol/attachments"
+import { hasKey, isArray, isString } from "@vex/shared/guards"
 import {
   GATEWAY_KEEPALIVE_MS,
   keepaliveChunk,
   keepaliveFor,
   sseMessage,
   streamFailure,
-} from "@kriyabot/tools/mcp-gateway"
+} from "@vex/tools/mcp-gateway"
 import {
   callbackOwnerKey,
   FIXED_CLIENT_CALLBACK_PATH,
   parseSignInState,
-} from "@kriyabot/tools/mcp-oauth-clients"
-import { deliveryHeaders, parseWebhookPath, WEBHOOK_BODY_MAX } from "@kriyabot/triggers/webhooks"
+} from "@vex/tools/mcp-oauth-clients"
+import { deliveryHeaders, parseWebhookPath, WEBHOOK_BODY_MAX } from "@vex/triggers/webhooks"
 import { getAgentByName, routeAgentRequest } from "agents"
 import { createMcpHandler } from "agents/mcp"
 import { z } from "zod"

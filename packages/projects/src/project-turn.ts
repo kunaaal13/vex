@@ -1,5 +1,5 @@
-import type { ChatProject, Project } from "@kriyabot/protocol/projects"
-import type { RunnerProject } from "@kriyabot/protocol/runner"
+import type { ChatProject, Project } from "@vex/protocol/projects"
+import type { RunnerProject } from "@vex/protocol/runner"
 
 import { onTeam } from "./project-team"
 import { worktreeSlugOf } from "./worktree-names"

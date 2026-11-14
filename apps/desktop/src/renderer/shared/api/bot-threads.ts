@@ -1,10 +1,10 @@
-import type { ApprovalMode, ThreadSummary } from "@kriyabot/protocol/bot-socket"
+import { useQuery } from "@tanstack/react-query"
+import type { ApprovalMode, ThreadSummary } from "@vex/protocol/bot-socket"
 import type {
   SetChatProjectInput,
   SetChatRunnerInput,
   WorktreeRemoval,
-} from "@kriyabot/protocol/projects"
-import { useQuery } from "@tanstack/react-query"
+} from "@vex/protocol/projects"
 import { useCallback } from "react"
 
 import { useBotStream } from "@/shared/hooks/use-bot-stream"

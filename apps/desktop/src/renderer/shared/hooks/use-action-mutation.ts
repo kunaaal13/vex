@@ -1,11 +1,11 @@
-import { errorMessage } from "@kriyabot/shared/errors"
-import { isString, isUndefined } from "@kriyabot/shared/guards"
 import {
   type QueryKey,
   useMutation,
   type UseMutationOptions,
   useQueryClient,
 } from "@tanstack/react-query"
+import { errorMessage } from "@vex/shared/errors"
+import { isString, isUndefined } from "@vex/shared/guards"
 
 import { toast } from "@/shared/ui/toast"
 

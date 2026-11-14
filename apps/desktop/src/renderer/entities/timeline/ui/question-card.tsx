@@ -1,7 +1,7 @@
-import type { ApprovalCard } from "@kriyabot/chat/cards"
-import type { AnswerInput } from "@kriyabot/protocol/bot-socket"
-import { MAX_REPLY_LENGTH } from "@kriyabot/protocol/event-log"
-import { AskUserInput } from "@kriyabot/tools/ask-user"
+import type { ApprovalCard } from "@vex/chat/cards"
+import type { AnswerInput } from "@vex/protocol/bot-socket"
+import { MAX_REPLY_LENGTH } from "@vex/protocol/event-log"
+import { AskUserInput } from "@vex/tools/ask-user"
 import { cn } from "cn"
 import { useRef, useState } from "react"
 

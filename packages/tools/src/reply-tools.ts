@@ -1,4 +1,4 @@
-import type { JsonValue } from "@kriyabot/protocol/json"
+import type { JsonValue } from "@vex/protocol/json"
 import {
   MAX_LIST_ROWS,
   MAX_QUICK_REPLIES,
@@ -9,9 +9,9 @@ import {
   Reaction,
   ShowBlocks,
   SkillSuggestion,
-} from "@kriyabot/protocol/reply-blocks"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import { hasKey } from "@kriyabot/shared/guards"
+} from "@vex/protocol/reply-blocks"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
+import { hasKey } from "@vex/shared/guards"
 import type { z } from "zod"
 
 /**

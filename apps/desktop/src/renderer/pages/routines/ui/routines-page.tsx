@@ -1,9 +1,9 @@
-import type { BotRoutinesOverview } from "@kriyabot/api/types"
-import type { Routine, RoutineOutcome } from "@kriyabot/protocol/routines"
-import { describeSchedule } from "@kriyabot/routines/schedule"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
+import type { BotRoutinesOverview } from "@vex/api/types"
+import type { Routine, RoutineOutcome } from "@vex/protocol/routines"
+import { describeSchedule } from "@vex/routines/schedule"
+import { errorMessage } from "@vex/shared/errors"
 import { useState } from "react"
 
 import { RoutinePreview } from "@/entities/routine"

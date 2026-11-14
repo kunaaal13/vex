@@ -3,7 +3,7 @@
 // with the hover fill. Kriyabot keeps string values and Radix's `onValueChange(value: string)`.
 
 import { Select as SelectPrimitive } from "@base-ui/react/select"
-import { isString } from "@kriyabot/shared/guards"
+import { isString } from "@vex/shared/guards"
 import { cn } from "cn"
 
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "@/shared/ui/icons"

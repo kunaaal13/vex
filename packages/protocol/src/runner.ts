@@ -79,7 +79,7 @@ export const RunnerTurn = z.object({
   /** `text` is one of the CLI's slash commands: it goes alone, with no preamble; absent: false. */
   command: z.boolean().optional(),
   /**
-   * Names this delivery of the user's message (`deliveryIdOf` in `@kriyabot/engines/delivery`): a
+   * Names this delivery of the user's message (`deliveryIdOf` in `@vex/engines/delivery`): a
    * turn handed over again after a restart runs only if its CLI session shows it never arrived.
    * Absent from older hubs.
    */
@@ -176,7 +176,7 @@ export const RunnerCapability = z.enum([
   "git",
 ])
 
-/** How a steer went (`SteerOutcome` in `@kriyabot/engines/acp-client`). */
+/** How a steer went (`SteerOutcome` in `@vex/engines/acp-client`). */
 export const SteerOutcome = z.enum(["injected", "idle", "unsupported", "failed"])
 
 export type SteerOutcome = z.infer<typeof SteerOutcome>

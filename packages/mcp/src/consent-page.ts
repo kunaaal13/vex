@@ -1,4 +1,4 @@
-import { isOwnKeyOf } from "@kriyabot/shared/guards"
+import { isOwnKeyOf } from "@vex/shared/guards"
 
 /** The OAuth consent page an MCP client sends the user to. Pure: HTML from escaped values. */
 

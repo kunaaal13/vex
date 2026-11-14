@@ -1,8 +1,8 @@
-import { parseBotAgentName } from "@kriyabot/auth/access"
-import { inboxItems, markSeen } from "@kriyabot/chat/inbox-store"
-import { type InboxItem, MarkSeenInput } from "@kriyabot/protocol/inbox"
-import { ASK_USER } from "@kriyabot/tools/ask-user"
-import { toolLabel } from "@kriyabot/tools/mcp-catalog"
+import { parseBotAgentName } from "@vex/auth/access"
+import { inboxItems, markSeen } from "@vex/chat/inbox-store"
+import { type InboxItem, MarkSeenInput } from "@vex/protocol/inbox"
+import { ASK_USER } from "@vex/tools/ask-user"
+import { toolLabel } from "@vex/tools/mcp-catalog"
 import { getAgentByName } from "agents"
 
 import { INBOX_PUSH_MS } from "./constants"

@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, relative, resolve as resolvePath } from "node:path"
 
-import type { RunnerEngine, RunnerTurn } from "@kriyabot/protocol/runner"
+import type { RunnerEngine, RunnerTurn } from "@vex/protocol/runner"
 
 import { runnerAuthorization, type RunnerConfig } from "./config"
 

@@ -1,5 +1,5 @@
-import type { Bot, UpdateBotInput } from "@kriyabot/protocol/hub-socket"
-import { isUndefined } from "@kriyabot/shared/guards"
+import type { Bot, UpdateBotInput } from "@vex/protocol/hub-socket"
+import { isUndefined } from "@vex/shared/guards"
 
 /** One named sub-group of the sidebar's Bots list. */
 export interface RosterSection {

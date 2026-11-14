@@ -1,5 +1,5 @@
-import { botAgentName, parseBotAgentName } from "@kriyabot/auth/access"
-import { transcriptForCli, workSteps } from "@kriyabot/chat/context"
+import { botAgentName, parseBotAgentName } from "@vex/auth/access"
+import { transcriptForCli, workSteps } from "@vex/chat/context"
 import {
   appendEvent,
   endTurn,
@@ -8,7 +8,7 @@ import {
   threadMessages,
   threadToolEvents,
   turnOfClientId,
-} from "@kriyabot/chat/event-store"
+} from "@vex/chat/event-store"
 import {
   canContinue,
   conclusionsPrompt,
@@ -20,13 +20,13 @@ import {
   OPENING,
   type OpinionEvent,
   type OpinionState,
-} from "@kriyabot/chat/second-opinion"
-import { SecondOpinionRow } from "@kriyabot/database/bot-agent"
-import { engineById } from "@kriyabot/engines/catalog"
-import { workersAiText } from "@kriyabot/engines/summary-gen"
-import { ThreadIdInput, type ServerMessage } from "@kriyabot/protocol/bot-socket"
-import { type LogEvent, MAX_MESSAGE_LENGTH } from "@kriyabot/protocol/event-log"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
+} from "@vex/chat/second-opinion"
+import { SecondOpinionRow } from "@vex/database/bot-agent"
+import { engineById } from "@vex/engines/catalog"
+import { workersAiText } from "@vex/engines/summary-gen"
+import { ThreadIdInput, type ServerMessage } from "@vex/protocol/bot-socket"
+import { type LogEvent, MAX_MESSAGE_LENGTH } from "@vex/protocol/event-log"
+import type { Bot } from "@vex/protocol/hub-socket"
 import {
   type GuestOpinion,
   GuestOpinionInput,
@@ -34,9 +34,9 @@ import {
   OpinionGuest,
   type SecondOpinion,
   StartSecondOpinionInput,
-} from "@kriyabot/protocol/second-opinion"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { isString } from "@kriyabot/shared/guards"
+} from "@vex/protocol/second-opinion"
+import { errorMessage } from "@vex/shared/errors"
+import { isString } from "@vex/shared/guards"
 import { getAgentByName } from "agents"
 
 import { namedThread } from "./bots"

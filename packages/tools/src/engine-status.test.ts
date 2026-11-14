@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import type { EngineStatus } from "@kriyabot/protocol/engine-status"
+import type { EngineStatus } from "@vex/protocol/engine-status"
 
 import { engineStatusText } from "./engine-status"
 

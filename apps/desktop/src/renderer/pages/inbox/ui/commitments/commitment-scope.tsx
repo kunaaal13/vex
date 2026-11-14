@@ -1,6 +1,6 @@
-import { type Commitment, EditCommitmentInput } from "@kriyabot/protocol/commitments"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useSelector } from "@tanstack/react-form"
+import { type Commitment, EditCommitmentInput } from "@vex/protocol/commitments"
+import type { Bot } from "@vex/protocol/hub-socket"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"

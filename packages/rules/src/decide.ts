@@ -1,5 +1,5 @@
-import type { ApprovalMode } from "@kriyabot/protocol/bot-socket"
-import type { ToolDef, ToolEffect } from "@kriyabot/protocol/tool-catalog"
+import type { ApprovalMode } from "@vex/protocol/bot-socket"
+import type { ToolDef, ToolEffect } from "@vex/protocol/tool-catalog"
 
 export type RuleMode = "allow" | "ask" | "block"
 

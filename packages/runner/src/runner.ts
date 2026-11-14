@@ -9,16 +9,16 @@ import {
   runAcpTurn,
   turnLaunchEnv,
   TurnSteer,
-} from "@kriyabot/engines/acp-client"
-import type { PermissionAsk } from "@kriyabot/engines/acp-events"
+} from "@vex/engines/acp-client"
+import type { PermissionAsk } from "@vex/engines/acp-events"
 import {
   beginCheckpoint,
   type Checkpoint,
   type CheckpointPlace,
   finishCheckpoint,
   restoreCheckpoint,
-} from "@kriyabot/engines/checkpoints"
-import type { ViewAppearance, ViewPreview } from "@kriyabot/protocol/html-view"
+} from "@vex/engines/checkpoints"
+import type { ViewAppearance, ViewPreview } from "@vex/protocol/html-view"
 import {
   RUNNER_PROTOCOL,
   RunnerCapability,
@@ -26,8 +26,8 @@ import {
   type RunnerProject,
   type RunnerTurn,
   type ToRunner,
-} from "@kriyabot/protocol/runner"
-import { errorMessage } from "@kriyabot/shared/errors"
+} from "@vex/protocol/runner"
+import { errorMessage } from "@vex/shared/errors"
 
 import { type AdapterLauncher, type RunningAdapter, spawnAdapter, stopAllAdapters } from "./adapter"
 import type { RunnerConfig } from "./config"

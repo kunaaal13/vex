@@ -1,4 +1,4 @@
-import type { BotAvatarKind } from "@kriyabot/protocol/bot-avatars"
+import type { BotAvatarKind } from "@vex/protocol/bot-avatars"
 
 /** Karta's fixed name: the user cannot rename it. */
 export const KARTA_NAME = "Karta"

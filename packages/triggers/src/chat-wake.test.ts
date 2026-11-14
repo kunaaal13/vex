@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { MAX_FIX_ATTEMPTS, WAKES_PER_HOUR } from "@kriyabot/chat/chat-links"
+import { MAX_FIX_ATTEMPTS, WAKES_PER_HOUR } from "@vex/chat/chat-links"
 
 import { planWake, type WakeFacts, wakePrompt } from "./chat-wake"
 import type { ItemEvent, ItemWake } from "./item-events"

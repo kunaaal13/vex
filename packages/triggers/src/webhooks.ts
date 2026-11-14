@@ -3,9 +3,9 @@
  * from the payload, the body framed as outside information), and how repeats are told apart.
  */
 
-import { untagged } from "@kriyabot/chat/tags"
-import type { JsonValue } from "@kriyabot/protocol/json"
-import { hasOwnKey, isArray, isInteger, isString, isUndefined } from "@kriyabot/shared/guards"
+import { untagged } from "@vex/chat/tags"
+import type { JsonValue } from "@vex/protocol/json"
+import { hasOwnKey, isArray, isInteger, isString, isUndefined } from "@vex/shared/guards"
 import { z } from "zod"
 
 /** The largest body a webhook accepts. */

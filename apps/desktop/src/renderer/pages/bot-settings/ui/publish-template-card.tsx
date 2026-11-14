@@ -1,12 +1,12 @@
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
+import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
+import type { Bot } from "@vex/protocol/hub-socket"
+import { errorMessage } from "@vex/shared/errors"
 import {
   TEMPLATE_CATEGORIES,
   TemplateCategory,
   type TemplateListing,
-} from "@kriyabot/templates/template-schema"
-import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+} from "@vex/templates/template-schema"
 import { z } from "zod"
 
 import { useHubActions } from "@/shared/api/hub"

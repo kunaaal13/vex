@@ -176,7 +176,7 @@ export const ModelPrice = z.discriminatedUnion("kind", [
 export type ModelPrice = z.infer<typeof ModelPrice>
 
 /**
- * Facts about one model on one engine, from models.dev (`@kriyabot/engines/model-facts`). The
+ * Facts about one model on one engine, from models.dev (`@vex/engines/model-facts`). The
  * price comes from the engine's own provider entry, so the same model can differ per engine.
  */
 export const ModelFacts = z.object({

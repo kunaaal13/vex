@@ -1,4 +1,4 @@
-import type { SecondOpinion, StartSecondOpinionInput } from "@kriyabot/protocol/second-opinion"
+import type { SecondOpinion, StartSecondOpinionInput } from "@vex/protocol/second-opinion"
 import { useRef, useState } from "react"
 
 import { useBotStream } from "@/shared/hooks/use-bot-stream"

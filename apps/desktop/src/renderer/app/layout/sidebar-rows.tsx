@@ -1,5 +1,5 @@
-import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { Link } from "@tanstack/react-router"
+import type { Bot } from "@vex/protocol/hub-socket"
 import { cn } from "cn"
 
 import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"

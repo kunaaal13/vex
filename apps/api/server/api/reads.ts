@@ -1,15 +1,11 @@
-import { botAgentName } from "@kriyabot/auth/access"
-import { roleOf } from "@kriyabot/auth/invites"
-import { RuleMode } from "@kriyabot/protocol/bot-socket"
-import {
-  ModelFacts,
-  SearchMcpDirectoryInput,
-  WriteUserMemoryInput,
-} from "@kriyabot/protocol/hub-socket"
-import type { NotificationSettings } from "@kriyabot/protocol/notifications"
-import type { Routine } from "@kriyabot/protocol/routines"
-import { SecretSummary } from "@kriyabot/protocol/secrets"
-import { TemplateListing } from "@kriyabot/templates/template-schema"
+import { botAgentName } from "@vex/auth/access"
+import { roleOf } from "@vex/auth/invites"
+import { RuleMode } from "@vex/protocol/bot-socket"
+import { ModelFacts, SearchMcpDirectoryInput, WriteUserMemoryInput } from "@vex/protocol/hub-socket"
+import type { NotificationSettings } from "@vex/protocol/notifications"
+import type { Routine } from "@vex/protocol/routines"
+import { SecretSummary } from "@vex/protocol/secrets"
+import { TemplateListing } from "@vex/templates/template-schema"
 import { getAgentByName } from "agents"
 import { Hono } from "hono"
 import { z } from "zod"

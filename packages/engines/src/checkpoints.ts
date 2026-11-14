@@ -3,9 +3,9 @@ import type {
   ChangesEvent,
   CheckpointRef,
   RestoreResult,
-} from "@kriyabot/protocol/engine-event"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { isUndefined } from "@kriyabot/shared/guards"
+} from "@vex/protocol/engine-event"
+import { errorMessage } from "@vex/shared/errors"
+import { isUndefined } from "@vex/shared/guards"
 
 /**
  * Checkpoints of a bot's folder around each CLI turn, in a shadow git repository of their own

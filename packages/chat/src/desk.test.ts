@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
-import { applyMigrations } from "@kriyabot/database/durable-migrations"
-import { USER_HUB_MIGRATIONS } from "@kriyabot/database/user-hub"
-import type { BotDeskPostInput } from "@kriyabot/protocol/desk"
-import { sqliteStorage } from "@kriyabot/test-support/sqlite-storage"
+import { applyMigrations } from "@vex/database/durable-migrations"
+import { USER_HUB_MIGRATIONS } from "@vex/database/user-hub"
+import type { BotDeskPostInput } from "@vex/protocol/desk"
+import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import { cardNeedsUser, DESK_DAILY_CAP, deskRunText, isShowing } from "./desk"
 import {

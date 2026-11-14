@@ -4,7 +4,7 @@
 // markdown.css.
 
 // KaTeX's stylesheet is imported once in app/styles/index.css (tokens.css).
-import { hasKey, isArray, isNil, isNull, isString, isUndefined } from "@kriyabot/shared/guards"
+import { hasKey, isArray, isNil, isNull, isString, isUndefined } from "@vex/shared/guards"
 import { cn } from "cn"
 import {
   createContext,

@@ -1,6 +1,6 @@
-import type { ApiType } from "@kriyabot/api/types"
-import { hasKey, isString } from "@kriyabot/shared/guards"
 import { redirect } from "@tanstack/react-router"
+import type { ApiType } from "@vex/api/types"
+import { hasKey, isString } from "@vex/shared/guards"
 import { hc } from "hono/client"
 
 /** The typed client for Kriya's `/api` (same origin; the session cookie rides along). */

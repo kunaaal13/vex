@@ -1,4 +1,5 @@
-import type { LoginPrompt } from "@kriyabot/engines/cli-login"
+import { useQueryClient } from "@tanstack/react-query"
+import type { LoginPrompt } from "@vex/engines/cli-login"
 import {
   type ChangeCommitmentInput,
   type CheckCommitmentNowInput,
@@ -6,8 +7,8 @@ import {
   type SetCommitmentChecksInput,
   type EditCommitmentInput,
   type SnoozeCommitmentInput,
-} from "@kriyabot/protocol/commitments"
-import type { ActOnDeskCardInput, UpdateDeskCardInput } from "@kriyabot/protocol/desk"
+} from "@vex/protocol/commitments"
+import type { ActOnDeskCardInput, UpdateDeskCardInput } from "@vex/protocol/desk"
 import type {
   ApiKeySummary,
   Bot,
@@ -24,14 +25,14 @@ import type {
   InstallSkillsInput,
   SaveSkillInput,
   UpdateBotInput,
-} from "@kriyabot/protocol/hub-socket"
+} from "@vex/protocol/hub-socket"
 import {
   type InboxThreadState,
   type RestoreInboxThreadInput,
   type UpdateInboxThreadInput,
-} from "@kriyabot/protocol/inbox"
-import type { MemoryRevision, RestoreMemoryInput } from "@kriyabot/protocol/memory-history"
-import type { NotificationSettings } from "@kriyabot/protocol/notifications"
+} from "@vex/protocol/inbox"
+import type { MemoryRevision, RestoreMemoryInput } from "@vex/protocol/memory-history"
+import type { NotificationSettings } from "@vex/protocol/notifications"
 import type {
   CreateProjectInput,
   Project,
@@ -39,16 +40,15 @@ import type {
   ProjectTeamInput,
   StartProjectChatInput,
   UpdateProjectInput,
-} from "@kriyabot/protocol/projects"
-import type { CreateRoomInput, Room, UpdateRoomInput } from "@kriyabot/protocol/rooms"
-import { isUndefined } from "@kriyabot/shared/guards"
+} from "@vex/protocol/projects"
+import type { CreateRoomInput, Room, UpdateRoomInput } from "@vex/protocol/rooms"
+import { isUndefined } from "@vex/shared/guards"
 import type {
   InstallTemplateInput,
   InstallTemplateResult,
   PublishTemplateInput,
   TemplateListing,
-} from "@kriyabot/templates/template-schema"
-import { useQueryClient } from "@tanstack/react-query"
+} from "@vex/templates/template-schema"
 import { useAgent } from "agents/react"
 import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, useRef } from "react"
 

@@ -3,7 +3,7 @@ import type {
   Commitment,
   CommitmentField,
   EditCommitmentInput,
-} from "@kriyabot/protocol/commitments"
+} from "@vex/protocol/commitments"
 
 import { nextCheckAt, resolvedBy } from "./checks"
 

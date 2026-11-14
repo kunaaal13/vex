@@ -1,5 +1,5 @@
-import type { ModelFacts, ModelInfo, ModelPrice } from "@kriyabot/protocol/hub-socket"
-import { isObject, isUndefined } from "@kriyabot/shared/guards"
+import type { ModelFacts, ModelInfo, ModelPrice } from "@vex/protocol/hub-socket"
+import { isObject, isUndefined } from "@vex/shared/guards"
 import { z } from "zod"
 
 /**

@@ -1,7 +1,7 @@
-import type { CallPreview } from "@kriyabot/protocol/engine-event"
-import type { CardDecision, EventRecord } from "@kriyabot/protocol/event-log"
-import type { JsonValue } from "@kriyabot/protocol/json"
-import { isObject, isString, isUndefined } from "@kriyabot/shared/guards"
+import type { CallPreview } from "@vex/protocol/engine-event"
+import type { CardDecision, EventRecord } from "@vex/protocol/event-log"
+import type { JsonValue } from "@vex/protocol/json"
+import { isObject, isString, isUndefined } from "@vex/shared/guards"
 
 export type CardState = "open" | "allowed" | "denied" | "expired"
 

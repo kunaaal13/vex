@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import type { ChatProject, Project } from "@kriyabot/protocol/projects"
+import type { ChatProject, Project } from "@vex/protocol/projects"
 
 import { projectAllows, projectPlaceRefusal, projectRefusal, projectTurn } from "./project-turn"
 

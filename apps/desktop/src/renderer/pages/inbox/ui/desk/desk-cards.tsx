@@ -1,7 +1,7 @@
-import { snoozePresets } from "@kriyabot/chat/inbox-lifecycle"
-import type { DeskAction, DeskCard } from "@kriyabot/protocol/desk"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { Link } from "@tanstack/react-router"
+import { snoozePresets } from "@vex/chat/inbox-lifecycle"
+import type { DeskAction, DeskCard } from "@vex/protocol/desk"
+import type { Bot } from "@vex/protocol/hub-socket"
 import { cn } from "cn"
 import { type ReactNode, useRef, useState } from "react"
 

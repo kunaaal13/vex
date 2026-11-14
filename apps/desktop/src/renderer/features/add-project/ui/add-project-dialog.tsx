@@ -1,7 +1,7 @@
-import type { CreateProjectInput, Project } from "@kriyabot/protocol/projects"
-import type { RunnerSummary } from "@kriyabot/protocol/runner"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
+import type { CreateProjectInput, Project } from "@vex/protocol/projects"
+import type { RunnerSummary } from "@vex/protocol/runner"
+import { errorMessage } from "@vex/shared/errors"
 import { cn } from "cn"
 import { type FormEvent, useState } from "react"
 

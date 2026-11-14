@@ -1,6 +1,6 @@
-import type { RoutineSchedule } from "@kriyabot/protocol/routines"
-import { cronError } from "@kriyabot/routines/cron"
-import { describeSchedule } from "@kriyabot/routines/schedule"
+import type { RoutineSchedule } from "@vex/protocol/routines"
+import { cronError } from "@vex/routines/cron"
+import { describeSchedule } from "@vex/routines/schedule"
 import { cn } from "cn"
 import { useId } from "react"
 

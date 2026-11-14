@@ -1,4 +1,4 @@
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
 import { z } from "zod"
 
 /** The rule key of `pin_message` ("pins" in a bot's tool rules). */

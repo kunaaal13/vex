@@ -1,5 +1,5 @@
-import type { Commitment } from "@kriyabot/protocol/commitments"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
+import type { Commitment } from "@vex/protocol/commitments"
+import type { Bot } from "@vex/protocol/hub-socket"
 
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { ChevronRight, ClipboardList } from "@/shared/ui/icons"

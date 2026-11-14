@@ -13,11 +13,11 @@ import {
   type EngineEvent,
   type FileDiff,
   MAX_DIFF_TEXT,
-} from "@kriyabot/protocol/engine-event"
-import { toJsonValue } from "@kriyabot/protocol/json"
-import type { ToolEffect } from "@kriyabot/protocol/tool-catalog"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isString, isUndefined } from "@kriyabot/shared/guards"
+} from "@vex/protocol/engine-event"
+import { toJsonValue } from "@vex/protocol/json"
+import type { ToolEffect } from "@vex/protocol/tool-catalog"
+import { errorMessage } from "@vex/shared/errors"
+import { hasKey, isString, isUndefined } from "@vex/shared/guards"
 import { z } from "zod"
 
 import { cliScope, relativeTo } from "./cli-scope"

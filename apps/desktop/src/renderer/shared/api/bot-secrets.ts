@@ -1,8 +1,4 @@
-import type {
-  ProvideSecretInput,
-  ReplaceSecretInput,
-  SecretSummary,
-} from "@kriyabot/protocol/secrets"
+import type { ProvideSecretInput, ReplaceSecretInput, SecretSummary } from "@vex/protocol/secrets"
 import { useMemo } from "react"
 
 import { useBotCommands } from "@/shared/hooks/use-bot-commands"

@@ -1,5 +1,5 @@
-import { getAuth } from "@kriyabot/auth/better-auth"
-import { handoffKey, isHandoffNonce } from "@kriyabot/auth/desktop-handoff"
+import { getAuth } from "@vex/auth/better-auth"
+import { handoffKey, isHandoffNonce } from "@vex/auth/desktop-handoff"
 import { Hono } from "hono"
 import { cors } from "hono/cors"
 import { csrf } from "hono/csrf"

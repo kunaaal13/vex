@@ -1,6 +1,6 @@
-import type { Project } from "@kriyabot/protocol/projects"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
+import type { Project } from "@vex/protocol/projects"
+import { errorMessage } from "@vex/shared/errors"
 import { useState } from "react"
 
 import { BranchChip } from "@/entities/project"

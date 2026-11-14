@@ -1,4 +1,4 @@
-import type { ApprovalMode, ThreadSummary } from "@kriyabot/protocol/bot-socket"
+import type { ApprovalMode, ThreadSummary } from "@vex/protocol/bot-socket"
 import { useCallback } from "react"
 
 import { useBotAccount } from "@/shared/api/bot-connection"

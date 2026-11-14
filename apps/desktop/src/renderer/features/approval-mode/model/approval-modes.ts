@@ -1,4 +1,4 @@
-import type { ApprovalMode } from "@kriyabot/protocol/bot-socket"
+import type { ApprovalMode } from "@vex/protocol/bot-socket"
 
 import { type IconComponent, PencilLine, ShieldAlert, ShieldQuestion } from "@/shared/ui/icons"
 

@@ -1,20 +1,20 @@
-import { parseBotAgentName } from "@kriyabot/auth/access"
-import { BrowserProfile } from "@kriyabot/browser/browser-profile"
+import { parseBotAgentName } from "@vex/auth/access"
+import { BrowserProfile } from "@vex/browser/browser-profile"
 import {
   BrowserTabs,
   type HandoffResult,
   type ProfileStore,
   type ScreenFrame,
-} from "@kriyabot/browser/browser-tabs"
-import { formatRecording } from "@kriyabot/browser/teach-recorder"
-import { cardById } from "@kriyabot/chat/event-store"
-import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
-import { type BrowserScreen, ScreenInput, type ServerMessage } from "@kriyabot/protocol/bot-socket"
-import type { CardDecision } from "@kriyabot/protocol/event-log"
-import type { JsonValue } from "@kriyabot/protocol/json"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isArrayBuffer, isInteger, isString } from "@kriyabot/shared/guards"
+} from "@vex/browser/browser-tabs"
+import { formatRecording } from "@vex/browser/teach-recorder"
+import { cardById } from "@vex/chat/event-store"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
+import { type BrowserScreen, ScreenInput, type ServerMessage } from "@vex/protocol/bot-socket"
+import type { CardDecision } from "@vex/protocol/event-log"
+import type { JsonValue } from "@vex/protocol/json"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
+import { errorMessage } from "@vex/shared/errors"
+import { hasKey, isArrayBuffer, isInteger, isString } from "@vex/shared/guards"
 import { getAgentByName } from "agents"
 
 import { pushCard, settleCard } from "./cards"

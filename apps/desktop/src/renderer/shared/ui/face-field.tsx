@@ -1,4 +1,4 @@
-import type { BotLook } from "@kriyabot/protocol/bot-avatars"
+import type { BotLook } from "@vex/protocol/bot-avatars"
 import { useState } from "react"
 
 import { BotAvatar } from "./bot-avatar"

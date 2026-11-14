@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import type { Project } from "@kriyabot/protocol/projects"
+import type { Project } from "@vex/protocol/projects"
 
 import { onTeam, projectsOfBot, withoutTeamMember, withTeamMember } from "./project-team"
 

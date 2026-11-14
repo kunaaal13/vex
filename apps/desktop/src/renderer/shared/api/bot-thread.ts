@@ -1,12 +1,12 @@
-import { type ApprovalCard, reduceCards } from "@kriyabot/chat/cards"
-import { type ChangesView, reduceChanges } from "@kriyabot/chat/changes"
-import { type EngineSwitchView, reduceEngineSwitches } from "@kriyabot/chat/engine-fallback"
-import { type ChatMessage, reduce } from "@kriyabot/chat/messages"
-import { type PlanView, reducePlans } from "@kriyabot/chat/plans"
-import { type ChatNote, reduceNotes } from "@kriyabot/chat/side-chats"
-import { reduceToolCalls, type ToolCallView } from "@kriyabot/chat/tool-calls"
-import { reduceTurnTimes, type TurnTime } from "@kriyabot/chat/turn-times"
-import type { AttachmentRef } from "@kriyabot/protocol/attachments"
+import { type ApprovalCard, reduceCards } from "@vex/chat/cards"
+import { type ChangesView, reduceChanges } from "@vex/chat/changes"
+import { type EngineSwitchView, reduceEngineSwitches } from "@vex/chat/engine-fallback"
+import { type ChatMessage, reduce } from "@vex/chat/messages"
+import { type PlanView, reducePlans } from "@vex/chat/plans"
+import { type ChatNote, reduceNotes } from "@vex/chat/side-chats"
+import { reduceToolCalls, type ToolCallView } from "@vex/chat/tool-calls"
+import { reduceTurnTimes, type TurnTime } from "@vex/chat/turn-times"
+import type { AttachmentRef } from "@vex/protocol/attachments"
 import {
   type AnswerInput,
   type ChangesPatch,
@@ -17,11 +17,11 @@ import {
   type ThreadWindow,
   type ToolCallDetail,
   type UsageLimit,
-} from "@kriyabot/protocol/bot-socket"
-import type { RestoreResult } from "@kriyabot/protocol/engine-event"
-import type { EventRecord } from "@kriyabot/protocol/event-log"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { isUndefined } from "@kriyabot/shared/guards"
+} from "@vex/protocol/bot-socket"
+import type { RestoreResult } from "@vex/protocol/engine-event"
+import type { EventRecord } from "@vex/protocol/event-log"
+import { errorMessage } from "@vex/shared/errors"
+import { isUndefined } from "@vex/shared/guards"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { useAbortable } from "@/shared/hooks/use-abortable"

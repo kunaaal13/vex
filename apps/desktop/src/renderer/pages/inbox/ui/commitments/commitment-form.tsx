@@ -1,5 +1,5 @@
-import { ChangeCommitmentInput, type Commitment } from "@kriyabot/protocol/commitments"
 import { useSelector } from "@tanstack/react-form"
+import { ChangeCommitmentInput, type Commitment } from "@vex/protocol/commitments"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"

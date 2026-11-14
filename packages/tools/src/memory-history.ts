@@ -1,9 +1,5 @@
-import { MemoryRevisionRow } from "@kriyabot/database/memory-revisions"
-import {
-  type MemoryAuthor,
-  type MemoryRevision,
-  MemorySource,
-} from "@kriyabot/protocol/memory-history"
+import { MemoryRevisionRow } from "@vex/database/memory-revisions"
+import { type MemoryAuthor, type MemoryRevision, MemorySource } from "@vex/protocol/memory-history"
 
 import { redactSecrets } from "./memory-rules"
 

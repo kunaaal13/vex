@@ -1,26 +1,26 @@
-import { parseBotAgentName } from "@kriyabot/auth/access"
-import { archiveThread, listThreads, openCards, openTurnOf } from "@kriyabot/chat/event-store"
-import { engineById } from "@kriyabot/engines/catalog"
-import { cleanCommitMessage, commitMessagePrompt } from "@kriyabot/engines/commit-messages"
-import { workersAiText } from "@kriyabot/engines/summary-gen"
-import { placeRefusal } from "@kriyabot/projects/bot-place"
+import { parseBotAgentName } from "@vex/auth/access"
+import { archiveThread, listThreads, openCards, openTurnOf } from "@vex/chat/event-store"
+import { engineById } from "@vex/engines/catalog"
+import { cleanCommitMessage, commitMessagePrompt } from "@vex/engines/commit-messages"
+import { workersAiText } from "@vex/engines/summary-gen"
+import { placeRefusal } from "@vex/projects/bot-place"
 import {
   bindChatProject,
   bindChatRunner,
   chatProjectOf,
   chatRunnerOf,
   setChatBranch,
-} from "@kriyabot/projects/chat-project-store"
-import { chatRunnerFor, chatRunnerId, withChatRunner } from "@kriyabot/projects/chat-runner"
+} from "@vex/projects/chat-project-store"
+import { chatRunnerFor, chatRunnerId, withChatRunner } from "@vex/projects/chat-runner"
 import {
   type ProjectBot,
   projectPlaceRefusal,
   type ProjectTurn,
   projectTurn,
-} from "@kriyabot/projects/project-turn"
-import { chatSlug, worktreeBranch, worktreePath } from "@kriyabot/projects/worktree-names"
-import { ThreadIdInput } from "@kriyabot/protocol/bot-socket"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
+} from "@vex/projects/project-turn"
+import { chatSlug, worktreeBranch, worktreePath } from "@vex/projects/worktree-names"
+import { ThreadIdInput } from "@vex/protocol/bot-socket"
+import type { Bot } from "@vex/protocol/hub-socket"
 import {
   ChatGitInput,
   type ChatProject,
@@ -32,8 +32,8 @@ import {
   SetChatRunnerInput,
   StartProjectChatInput,
   type WorktreeRemoval,
-} from "@kriyabot/protocol/projects"
-import { RunnerEngine, type RunnerProject } from "@kriyabot/protocol/runner"
+} from "@vex/protocol/projects"
+import { RunnerEngine, type RunnerProject } from "@vex/protocol/runner"
 import { getAgentByName } from "agents"
 import type { z } from "zod"
 

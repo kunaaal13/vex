@@ -1,6 +1,6 @@
-import { engineById } from "@kriyabot/engines/catalog"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import { CreateRoomInput } from "@kriyabot/protocol/rooms"
+import { engineById } from "@vex/engines/catalog"
+import type { Bot } from "@vex/protocol/hub-socket"
+import { CreateRoomInput } from "@vex/protocol/rooms"
 import { type ReactNode } from "react"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"

@@ -1,4 +1,4 @@
-import type { DesktopUpdate } from "@kriyabot/protocol/desktop"
+import type { DesktopUpdate } from "@vex/protocol/desktop"
 import { useSyncExternalStore } from "react"
 
 import { desktopBridge } from "@/shared/lib/desktop"

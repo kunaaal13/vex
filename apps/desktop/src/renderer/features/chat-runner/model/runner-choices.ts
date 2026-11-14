@@ -1,4 +1,4 @@
-import type { RunnerSummary } from "@kriyabot/protocol/runner"
+import type { RunnerSummary } from "@vex/protocol/runner"
 
 /** One of the user's computers as the "Run on" list shows it. */
 export interface RunnerChoice {

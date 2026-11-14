@@ -1,5 +1,5 @@
 {
-  "name": "@kriyabot/templates",
+  "name": "@vex/templates",
   "private": true,
   "type": "module",
   "exports": {
@@ -13,11 +13,11 @@
     "typecheck": "tsgo --noEmit"
   },
   "dependencies": {
-    "@kriyabot/database": "workspace:*",
-    "@kriyabot/protocol": "workspace:*",
-    "@kriyabot/shared": "workspace:*",
-    "@kriyabot/skills": "workspace:*",
-    "@kriyabot/tools": "workspace:*",
+    "@vex/database": "workspace:*",
+    "@vex/protocol": "workspace:*",
+    "@vex/shared": "workspace:*",
+    "@vex/skills": "workspace:*",
+    "@vex/tools": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "zod": "^4.6.7"
   },

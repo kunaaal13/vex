@@ -1,4 +1,4 @@
-import { isOwnKeyOf } from "@kriyabot/shared/guards"
+import { isOwnKeyOf } from "@vex/shared/guards"
 
 /**
  * Which files Kriyabot accepts and how each is handled. Pure and browser-safe: the upload route,

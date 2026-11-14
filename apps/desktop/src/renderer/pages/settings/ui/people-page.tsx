@@ -1,6 +1,6 @@
-import type { Person } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
+import type { Person } from "@vex/protocol/hub-socket"
+import { errorMessage } from "@vex/shared/errors"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"

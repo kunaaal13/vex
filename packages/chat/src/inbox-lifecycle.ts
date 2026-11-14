@@ -1,5 +1,5 @@
-import type { InboxAction, InboxEntry, InboxItem, InboxThreadState } from "@kriyabot/protocol/inbox"
-import { isDefined } from "@kriyabot/shared/guards"
+import type { InboxAction, InboxEntry, InboxItem, InboxThreadState } from "@vex/protocol/inbox"
+import { isDefined } from "@vex/shared/guards"
 
 import { needsYou } from "./inbox"
 

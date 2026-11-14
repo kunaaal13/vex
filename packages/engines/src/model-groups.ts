@@ -1,5 +1,5 @@
-import type { ModelFacts, ModelInfo } from "@kriyabot/protocol/hub-socket"
-import { isUndefined } from "@kriyabot/shared/guards"
+import type { ModelFacts, ModelInfo } from "@vex/protocol/hub-socket"
+import { isUndefined } from "@vex/shared/guards"
 
 /** One model a picker shows, with its reasoning levels when the provider lists them separately. */
 export interface ModelGroup {

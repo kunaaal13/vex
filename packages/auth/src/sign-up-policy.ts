@@ -1,4 +1,4 @@
-import type { Role } from "@kriyabot/database/d1/membership"
+import type { Role } from "@vex/database/d1/membership"
 
 export interface SignUpFacts {
   email: string

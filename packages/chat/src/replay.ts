@@ -1,5 +1,5 @@
-import type { EventRecord } from "@kriyabot/protocol/event-log"
-import type { JsonValue } from "@kriyabot/protocol/json"
+import type { EventRecord } from "@vex/protocol/event-log"
+import type { JsonValue } from "@vex/protocol/json"
 
 import { capText, toolText } from "./tool-calls"
 

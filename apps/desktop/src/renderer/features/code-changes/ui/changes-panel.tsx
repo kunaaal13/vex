@@ -1,6 +1,6 @@
-import { type ChangesView, totalStat } from "@kriyabot/chat/changes"
-import type { ChangedFile } from "@kriyabot/protocol/engine-event"
 import { FileTree, useFileTree } from "@pierre/trees/react"
+import { type ChangesView, totalStat } from "@vex/chat/changes"
+import type { ChangedFile } from "@vex/protocol/engine-event"
 import { cn } from "cn"
 import { type PointerEvent, type ReactNode, useRef, useState } from "react"
 import { z } from "zod"

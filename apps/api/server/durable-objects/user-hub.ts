@@ -1,16 +1,16 @@
-import { deleteOrphanUploads } from "@kriyabot/attachments/cleanup"
-import { botAgentName, roomAgentName } from "@kriyabot/auth/access"
-import { nameOf, roleOf } from "@kriyabot/auth/invites"
-import { listPeople, setLimit } from "@kriyabot/auth/usage"
+import { deleteOrphanUploads } from "@vex/attachments/cleanup"
+import { botAgentName, roomAgentName } from "@vex/auth/access"
+import { nameOf, roleOf } from "@vex/auth/invites"
+import { listPeople, setLimit } from "@vex/auth/usage"
 import {
   BrowserProfile,
   EMPTY_PROFILE,
   mergeProfiles,
   pickSites,
   tidyProfile,
-} from "@kriyabot/browser/browser-profile"
-import { dropBotLinkKeys, linkedChats, setChatLinkKeys } from "@kriyabot/chat/chat-link-index"
-import { deskRunText } from "@kriyabot/chat/desk"
+} from "@vex/browser/browser-profile"
+import { dropBotLinkKeys, linkedChats, setChatLinkKeys } from "@vex/chat/chat-link-index"
+import { deskRunText } from "@vex/chat/desk"
 import {
   deleteBotDeskCards,
   dismissDeskCard,
@@ -22,13 +22,13 @@ import {
   reopenDeskCard,
   setActedTurn,
   snoozeDeskCard,
-} from "@kriyabot/chat/desk-store"
-import { engineCandidates } from "@kriyabot/chat/engine-fallback"
+} from "@vex/chat/desk-store"
+import { engineCandidates } from "@vex/chat/engine-fallback"
 import {
   clearEngineFailures,
   engineFailures,
   noteEngineFailure,
-} from "@kriyabot/chat/engine-fallback-store"
+} from "@vex/chat/engine-fallback-store"
 import {
   applyInboxStates,
   endedWork,
@@ -37,7 +37,7 @@ import {
   WORKING_GRACE_MS,
   withHeldWork,
   wokenThreads,
-} from "@kriyabot/chat/inbox-lifecycle"
+} from "@vex/chat/inbox-lifecycle"
 import {
   checkHistory,
   claimCheck,
@@ -48,9 +48,9 @@ import {
   setCommitmentChecks,
   skipCheck,
   snoozeCommitment,
-} from "@kriyabot/commitments/check-store"
-import { checkRefusal } from "@kriyabot/commitments/checks"
-import { commitmentNoticeCurrent, commitmentNoticeNeeded } from "@kriyabot/commitments/lifecycle"
+} from "@vex/commitments/check-store"
+import { checkRefusal } from "@vex/commitments/checks"
+import { commitmentNoticeCurrent, commitmentNoticeNeeded } from "@vex/commitments/lifecycle"
 import {
   commitmentHistory,
   createCommitment,
@@ -59,8 +59,8 @@ import {
   listCommitments,
   pruneCommitmentCommands,
   updateCommitment,
-} from "@kriyabot/commitments/store"
-import { applyMigrations } from "@kriyabot/database/durable-migrations"
+} from "@vex/commitments/store"
+import { applyMigrations } from "@vex/database/durable-migrations"
 import {
   ApiKeyRow,
   BrowserSiteRow,
@@ -73,19 +73,19 @@ import {
   toInboxThreadState,
   toSkill,
   USER_HUB_MIGRATIONS,
-} from "@kriyabot/database/user-hub"
-import type { AcpModel } from "@kriyabot/engines/acp-client"
-import type { AcpCredentials } from "@kriyabot/engines/acp-profiles"
-import { DEFAULT_ENGINE, ENGINES, type EngineProfile, engineById } from "@kriyabot/engines/catalog"
-import type { LoginPrompt } from "@kriyabot/engines/cli-login"
-import { modelFacts, withFacts } from "@kriyabot/engines/model-facts"
-import { listModels } from "@kriyabot/engines/model-lists"
-import { loadModelsDev } from "@kriyabot/engines/models-dev"
-import { readClaudeUsage, readCodexUsage } from "@kriyabot/engines/plan-usage-fetch"
-import { generateRole } from "@kriyabot/engines/role-gen"
-import { cleanRole, rolePrompt } from "@kriyabot/engines/role-prompts"
-import { KARTA_AVATAR, KARTA_FREE_MODEL, KARTA_NAME, KARTA_STARTERS } from "@kriyabot/karta/role"
-import { usualEngine } from "@kriyabot/karta/snapshot"
+} from "@vex/database/user-hub"
+import type { AcpModel } from "@vex/engines/acp-client"
+import type { AcpCredentials } from "@vex/engines/acp-profiles"
+import { DEFAULT_ENGINE, ENGINES, type EngineProfile, engineById } from "@vex/engines/catalog"
+import type { LoginPrompt } from "@vex/engines/cli-login"
+import { modelFacts, withFacts } from "@vex/engines/model-facts"
+import { listModels } from "@vex/engines/model-lists"
+import { loadModelsDev } from "@vex/engines/models-dev"
+import { readClaudeUsage, readCodexUsage } from "@vex/engines/plan-usage-fetch"
+import { generateRole } from "@vex/engines/role-gen"
+import { cleanRole, rolePrompt } from "@vex/engines/role-prompts"
+import { KARTA_AVATAR, KARTA_FREE_MODEL, KARTA_NAME, KARTA_STARTERS } from "@vex/karta/role"
+import { usualEngine } from "@vex/karta/snapshot"
 import {
   claimNotices,
   deferNotice,
@@ -96,7 +96,7 @@ import {
   noticeSummary,
   notificationRecords,
   pruneNotices,
-} from "@kriyabot/notify/outbox"
+} from "@vex/notify/outbox"
 import {
   deliveryAction,
   type DeliveryOutcome,
@@ -104,7 +104,7 @@ import {
   drainPlan,
   nextDrainAt,
   parseQuietHours,
-} from "@kriyabot/notify/outbox-policy"
+} from "@vex/notify/outbox-policy"
 import {
   commitmentNotice,
   commitmentNoticeReason,
@@ -112,9 +112,9 @@ import {
   noticeBotId,
   PushNotice,
   testNotice,
-} from "@kriyabot/notify/push-messages"
-import { botRunsAt, placeRefusal } from "@kriyabot/projects/bot-place"
-import { folderName } from "@kriyabot/projects/project-path"
+} from "@vex/notify/push-messages"
+import { botRunsAt, placeRefusal } from "@vex/projects/bot-place"
+import { folderName } from "@vex/projects/project-path"
 import {
   deleteProject,
   insertProject,
@@ -124,11 +124,11 @@ import {
   saveProjectSettings,
   saveProjectTeam,
   updateProject,
-} from "@kriyabot/projects/project-store"
-import { onTeam, withoutTeamMember, withTeamMember } from "@kriyabot/projects/project-team"
-import { branchPrefixFor, branchPrefixProblem } from "@kriyabot/projects/worktree-names"
-import { parseBotLook, pickAvatar } from "@kriyabot/protocol/bot-avatars"
-import { ChatLinkKeysInput, type LinkedChat, LinkedChatsInput } from "@kriyabot/protocol/chat-links"
+} from "@vex/projects/project-store"
+import { onTeam, withoutTeamMember, withTeamMember } from "@vex/projects/project-team"
+import { branchPrefixFor, branchPrefixProblem } from "@vex/projects/worktree-names"
+import { parseBotLook, pickAvatar } from "@vex/protocol/bot-avatars"
+import { ChatLinkKeysInput, type LinkedChat, LinkedChatsInput } from "@vex/protocol/chat-links"
 import {
   BotCommitmentInput,
   ChangeCommitmentInput,
@@ -142,20 +142,20 @@ import {
   EditCommitmentInput,
   SetCommitmentChecksInput,
   SnoozeCommitmentInput,
-} from "@kriyabot/protocol/commitments"
+} from "@vex/protocol/commitments"
 import {
   ActOnDeskCardInput,
   BotDeskPostInput,
   type DeskCard,
   type DeskMessage,
   UpdateDeskCardInput,
-} from "@kriyabot/protocol/desk"
+} from "@vex/protocol/desk"
 import {
   ClearEngineFailuresInput,
   type EngineStatus,
   NoteEngineFailureInput,
-} from "@kriyabot/protocol/engine-status"
-import { BOT_PAUSED_NOTE, BotId, type Person } from "@kriyabot/protocol/hub-socket"
+} from "@vex/protocol/engine-status"
+import { BOT_PAUSED_NOTE, BotId, type Person } from "@vex/protocol/hub-socket"
 import {
   SetPersonLimitInput,
   type SetupChangedMessage,
@@ -199,7 +199,7 @@ import {
   RefreshBrowserSitesInput,
   type BrowserSite,
   UpdateBotInput,
-} from "@kriyabot/protocol/hub-socket"
+} from "@vex/protocol/hub-socket"
 import {
   type InboxEntry,
   type InboxItem,
@@ -207,19 +207,19 @@ import {
   type InboxThreadState,
   RestoreInboxThreadInput,
   UpdateInboxThreadInput,
-} from "@kriyabot/protocol/inbox"
+} from "@vex/protocol/inbox"
 import {
   BotUserMemoryInput,
   type MemoryAuthor,
   type MemoryRevision,
   RestoreMemoryInput,
-} from "@kriyabot/protocol/memory-history"
+} from "@vex/protocol/memory-history"
 import {
   type NotificationMessage,
   type NotificationRecord,
   NotificationSettings,
-} from "@kriyabot/protocol/notifications"
-import type { PlanUsage } from "@kriyabot/protocol/plan-usage"
+} from "@vex/protocol/notifications"
+import type { PlanUsage } from "@vex/protocol/plan-usage"
 import {
   CreateProjectInput,
   type DirListing,
@@ -232,25 +232,25 @@ import {
   ProjectTeamInput,
   StartProjectChatInput,
   UpdateProjectInput,
-} from "@kriyabot/protocol/projects"
+} from "@vex/protocol/projects"
 import {
   CreateRoomInput,
   type Room,
   RoomId,
   RoomIdInput,
   UpdateRoomInput,
-} from "@kriyabot/protocol/rooms"
-import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@kriyabot/protocol/runner"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import { isTimezone } from "@kriyabot/routines/schedule"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isNonEmptyString, isObject, isUndefined } from "@kriyabot/shared/guards"
-import { BUNDLED_SKILLS } from "@kriyabot/skills/bundled-skills"
-import type { FoundSkill } from "@kriyabot/skills/skill-bundle"
-import { fetchSkillBundle } from "@kriyabot/skills/skill-fetch"
-import { parseSkillMd, type SkillDoc, toSkillMd } from "@kriyabot/skills/skill-md"
-import { parseSkillRef } from "@kriyabot/skills/skill-ref"
-import { BUILTIN_TEMPLATES, builtinTemplate } from "@kriyabot/templates/builtin-templates"
+} from "@vex/protocol/rooms"
+import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@vex/protocol/runner"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
+import { isTimezone } from "@vex/routines/schedule"
+import { errorMessage } from "@vex/shared/errors"
+import { hasKey, isNonEmptyString, isObject, isUndefined } from "@vex/shared/guards"
+import { BUNDLED_SKILLS } from "@vex/skills/bundled-skills"
+import type { FoundSkill } from "@vex/skills/skill-bundle"
+import { fetchSkillBundle } from "@vex/skills/skill-fetch"
+import { parseSkillMd, type SkillDoc, toSkillMd } from "@vex/skills/skill-md"
+import { parseSkillRef } from "@vex/skills/skill-ref"
+import { BUILTIN_TEMPLATES, builtinTemplate } from "@vex/templates/builtin-templates"
 import {
   type BotTemplate,
   BotTemplateInput,
@@ -259,13 +259,13 @@ import {
   PublishTemplateInput,
   TemplateIdInput,
   type TemplateListing,
-} from "@kriyabot/templates/template-schema"
+} from "@vex/templates/template-schema"
 import {
   snapshotTemplate,
   templateServers,
   templateSkillDocs,
   toListing,
-} from "@kriyabot/templates/template-snapshot"
+} from "@vex/templates/template-snapshot"
 import {
   creatorName,
   listPublishedTemplates,
@@ -274,14 +274,10 @@ import {
   savePublishedTemplate,
   templateOfBot,
   unpublishTemplate,
-} from "@kriyabot/templates/template-store"
-import { USER_MEMORY_FILE } from "@kriyabot/tools/builtin-catalog"
-import { type McpToolListing, mcpToolDefs } from "@kriyabot/tools/mcp-catalog"
-import {
-  FEATURED_MCP_SERVERS,
-  MCP_REGISTRY_URL,
-  registryEntries,
-} from "@kriyabot/tools/mcp-directory"
+} from "@vex/templates/template-store"
+import { USER_MEMORY_FILE } from "@vex/tools/builtin-catalog"
+import { type McpToolListing, mcpToolDefs } from "@vex/tools/mcp-catalog"
+import { FEATURED_MCP_SERVERS, MCP_REGISTRY_URL, registryEntries } from "@vex/tools/mcp-directory"
 import {
   exchangeCode,
   GrantRefusedError,
@@ -289,7 +285,7 @@ import {
   pkceChallenge,
   randomToken,
   refreshGrant,
-} from "@kriyabot/tools/mcp-fixed-grants"
+} from "@vex/tools/mcp-fixed-grants"
 import {
   authorizationUrl,
   callbackOwnerKey,
@@ -300,25 +296,25 @@ import {
   parseSignInState,
   REFRESH_MARGIN_MS,
   SIGN_IN_WINDOW_MS,
-} from "@kriyabot/tools/mcp-oauth-clients"
-import { SealedMcpOAuthProvider } from "@kriyabot/tools/mcp-oauth-provider"
-import { mcpResultText, type ToolResultText } from "@kriyabot/tools/mcp-results"
+} from "@vex/tools/mcp-oauth-clients"
+import { SealedMcpOAuthProvider } from "@vex/tools/mcp-oauth-provider"
+import { mcpResultText, type ToolResultText } from "@vex/tools/mcp-results"
 import {
   botAuthor,
   memoryRevisions,
   recordMemoryRevision,
   restoreTarget,
   USER_AUTHOR,
-} from "@kriyabot/tools/memory-history"
+} from "@vex/tools/memory-history"
 import {
   NATIVE_CONNECTORS,
   NativeConnectorId,
   nativeConnectorOf,
   nativeUrl,
-} from "@kriyabot/tools/native-connectors"
-import { runNativeTool } from "@kriyabot/tools/native-tools"
-import { openWithAny, seal } from "@kriyabot/vault/sealing"
-import { deriveUserKey } from "@kriyabot/vault/user-key"
+} from "@vex/tools/native-connectors"
+import { runNativeTool } from "@vex/tools/native-tools"
+import { openWithAny, seal } from "@vex/vault/sealing"
+import { deriveUserKey } from "@vex/vault/user-key"
 import {
   type AddMcpServerOptions,
   Agent,

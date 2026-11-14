@@ -1,4 +1,4 @@
-import type { OpinionPhase, SecondOpinion } from "@kriyabot/protocol/second-opinion"
+import type { OpinionPhase, SecondOpinion } from "@vex/protocol/second-opinion"
 
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"

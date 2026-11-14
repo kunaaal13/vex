@@ -1,19 +1,19 @@
-import { parseBotAgentName } from "@kriyabot/auth/access"
+import { parseBotAgentName } from "@vex/auth/access"
 import {
   createThread,
   listThreads,
   renameThread,
   threadMessages,
   turnOfClientId,
-} from "@kriyabot/chat/event-store"
-import { checkTurnPrompt } from "@kriyabot/commitments/checks"
+} from "@vex/chat/event-store"
+import { checkTurnPrompt } from "@vex/commitments/checks"
 import {
   CommitmentChatInput,
   type CommitmentCheckRun,
   RunCommitmentCheckInput,
-} from "@kriyabot/protocol/commitments"
-import { DeskRunInput } from "@kriyabot/protocol/desk"
-import { isUndefined } from "@kriyabot/shared/guards"
+} from "@vex/protocol/commitments"
+import { DeskRunInput } from "@vex/protocol/desk"
+import { isUndefined } from "@vex/shared/guards"
 
 import { send } from "./chats"
 import { MCP_WAIT_MS } from "./constants"

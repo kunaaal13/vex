@@ -10,9 +10,9 @@ import {
 import { homedir } from "node:os"
 import { dirname, isAbsolute, join } from "node:path"
 
-import type { Exec } from "@kriyabot/engines/checkpoints"
-import { projectPathProblem, withoutTrailingSlash } from "@kriyabot/projects/project-path"
-import type { DirEntry, DirListing } from "@kriyabot/protocol/projects"
+import type { Exec } from "@vex/engines/checkpoints"
+import { projectPathProblem, withoutTrailingSlash } from "@vex/projects/project-path"
+import type { DirEntry, DirListing } from "@vex/protocol/projects"
 
 /**
  * Project folders on this computer: checking a folder the hub names before working in it, listing

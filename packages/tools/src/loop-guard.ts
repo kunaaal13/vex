@@ -1,5 +1,5 @@
-import type { JsonValue } from "@kriyabot/protocol/json"
-import { isObject } from "@kriyabot/shared/guards"
+import type { JsonValue } from "@vex/protocol/json"
+import { isObject } from "@vex/shared/guards"
 
 /** How many identical calls one turn may make before the guard blocks the next. */
 export const REPEAT_LIMIT = 5

@@ -1,4 +1,4 @@
-import type { FoundSkillPreview, SkillPreview } from "@kriyabot/protocol/hub-socket"
+import type { FoundSkillPreview, SkillPreview } from "@vex/protocol/hub-socket"
 import { cn } from "cn"
 import { useState } from "react"
 

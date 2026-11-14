@@ -1,4 +1,4 @@
-import { isUndefined } from "@kriyabot/shared/guards"
+import { isUndefined } from "@vex/shared/guards"
 
 /** How long a crash counts against the reload budget. */
 export const CRASH_WINDOW_MS = 5 * 60_000

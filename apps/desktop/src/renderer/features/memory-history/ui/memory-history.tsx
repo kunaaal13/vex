@@ -1,8 +1,8 @@
-import type { MemoryRevision, RestoreMemoryInput } from "@kriyabot/protocol/memory-history"
-import { lineDiff } from "@kriyabot/routines/watch"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { type QueryKey, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
+import type { MemoryRevision, RestoreMemoryInput } from "@vex/protocol/memory-history"
+import { lineDiff } from "@vex/routines/watch"
+import { errorMessage } from "@vex/shared/errors"
 import { cn } from "cn"
 import { type ComponentProps, useState } from "react"
 

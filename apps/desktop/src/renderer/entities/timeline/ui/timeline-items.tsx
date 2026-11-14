@@ -1,7 +1,7 @@
-import { isHandoffTool } from "@kriyabot/browser/browser-catalog"
-import { approveLabel } from "@kriyabot/chat/call-preview"
-import { type ApprovalCard, suggestsAlways } from "@kriyabot/chat/cards"
-import type { PlanView } from "@kriyabot/chat/plans"
+import { isHandoffTool } from "@vex/browser/browser-catalog"
+import { approveLabel } from "@vex/chat/call-preview"
+import { type ApprovalCard, suggestsAlways } from "@vex/chat/cards"
+import type { PlanView } from "@vex/chat/plans"
 import {
   type Activity,
   activityOf,
@@ -12,14 +12,14 @@ import {
   subagentWaits,
   summarizeActivity,
   type ToolCallView,
-} from "@kriyabot/chat/tool-calls"
-import { formatDuration, type TurnTime } from "@kriyabot/chat/turn-times"
-import type { AnswerInput, ToolCallDetail } from "@kriyabot/protocol/bot-socket"
-import type { SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { ASK_USER } from "@kriyabot/tools/ask-user"
-import { toolLabel } from "@kriyabot/tools/mcp-catalog"
-import { REQUEST_SECRET } from "@kriyabot/tools/secrets"
+} from "@vex/chat/tool-calls"
+import { formatDuration, type TurnTime } from "@vex/chat/turn-times"
+import type { AnswerInput, ToolCallDetail } from "@vex/protocol/bot-socket"
+import type { SkillSuggestion } from "@vex/protocol/reply-blocks"
+import { errorMessage } from "@vex/shared/errors"
+import { ASK_USER } from "@vex/tools/ask-user"
+import { toolLabel } from "@vex/tools/mcp-catalog"
+import { REQUEST_SECRET } from "@vex/tools/secrets"
 import { cn } from "cn"
 import { memo, type ReactNode, type SyntheticEvent, useRef, useState } from "react"
 

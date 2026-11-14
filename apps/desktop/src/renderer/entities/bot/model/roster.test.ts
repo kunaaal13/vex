@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 
-import { lookOf } from "@kriyabot/protocol/bot-avatars"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { lookOf } from "@vex/protocol/bot-avatars"
+import type { Bot } from "@vex/protocol/hub-socket"
 
 import { applyRosterPatch, botRoster, jumpIndex, jumpOrder, sectionNames } from "./roster"
 

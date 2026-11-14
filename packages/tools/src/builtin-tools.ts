@@ -1,7 +1,7 @@
-import type { JsonValue } from "@kriyabot/protocol/json"
-import type { MemoryAuthor } from "@kriyabot/protocol/memory-history"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isArray, isNonEmptyString, isObject, isString } from "@kriyabot/shared/guards"
+import type { JsonValue } from "@vex/protocol/json"
+import type { MemoryAuthor } from "@vex/protocol/memory-history"
+import { errorMessage } from "@vex/shared/errors"
+import { hasKey, isArray, isNonEmptyString, isObject, isString } from "@vex/shared/guards"
 
 import { MEMORY_FILE } from "./builtin-catalog"
 import {

@@ -4,7 +4,7 @@ import type {
   ShowBlocks as ShowBlockList,
   ShowListRow,
   VerdictTone,
-} from "@kriyabot/protocol/reply-blocks"
+} from "@vex/protocol/reply-blocks"
 import { cn } from "cn"
 
 import { occurrenceKeys } from "@/shared/lib/occurrence-keys"

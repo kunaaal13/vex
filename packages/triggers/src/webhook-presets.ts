@@ -4,9 +4,9 @@
  * sender's side. `custom` is any other sender.
  */
 
-import type { JsonValue } from "@kriyabot/protocol/json"
-import type { WebhookPreset } from "@kriyabot/protocol/triggers"
-import { hasOwnKey, isString } from "@kriyabot/shared/guards"
+import type { JsonValue } from "@vex/protocol/json"
+import type { WebhookPreset } from "@vex/protocol/triggers"
+import { hasOwnKey, isString } from "@vex/shared/guards"
 
 import type { SignatureScheme } from "./webhook-signature"
 import type { DeliveryHeaders } from "./webhooks"

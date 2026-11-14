@@ -1,5 +1,5 @@
-import { user } from "@kriyabot/database/d1/auth"
-import { invites, type Role, userRoles } from "@kriyabot/database/d1/membership"
+import { user } from "@vex/database/d1/auth"
+import { invites, type Role, userRoles } from "@vex/database/d1/membership"
 import { eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 

@@ -1,12 +1,12 @@
-# @kriyabot/desktop
+# @vex/desktop
 
-The Kriya app for macOS and Linux: Kriya's UI in a sandboxed window, served by the app itself, with this computer's runner (`@kriyabot/runner`) built into the main process. Bots set to "Runs on: <this computer>" take their Codex and Claude Code turns here, with the computer's own CLI logins. Design: `docs/architecture.md` §9 Desktop app.
+The Kriya app for macOS and Linux: Kriya's UI in a sandboxed window, served by the app itself, with this computer's runner (`@vex/runner`) built into the main process. Bots set to "Runs on: <this computer>" take their Codex and Claude Code turns here, with the computer's own CLI logins. Design: `docs/architecture.md` §9 Desktop app.
 
 ```sh
 bun run dev                        # the API (apps/api), at http://localhost:3000
 bun run desktop                    # this app against it, with hot reload (KRIYABOT_URL=… for another API)
-KRIYABOT_URL=https://… bun run --filter @kriyabot/desktop package          # release/ (dmg, zip / AppImage)
-bun run --filter @kriyabot/desktop package -- --dir                        # unpacked app only
+KRIYABOT_URL=https://… bun run --filter @vex/desktop package          # release/ (dmg, zip / AppImage)
+bun run --filter @vex/desktop package -- --dir                        # unpacked app only
 ```
 
 Pair from the app: Settings → Runners → **Use this computer**. Pairing turns on opening at login (a checkbox in the app menu). There is no tray icon: on macOS, closing the window hides it while the runner keeps going.
@@ -23,7 +23,7 @@ Pair from the app: Settings → Runners → **Use this computer**. Pairing turns
 | `src/main/session-token.ts`                                                 | The session's bearer token, encrypted with `safeStorage`; the page never sees it                                                                                            |
 | `src/main/window.ts`                                                        | The main window: sandbox, no spellcheck, hidden-inset title bar on macOS, links off the app go to the browser, permission filter, right-click menu, crash watch             |
 | `src/main/window-state.ts`                                                  | The window's last size and position (`window-state.json`)                                                                                                                   |
-| `src/main/ipc.ts`                                                           | `@kriyabot/protocol/desktop` calls, only from the main window's top frame on `app://kriyabot`; `pickFolder` opens the native folder dialog for adding a project             |
+| `src/main/ipc.ts`                                                           | `@vex/protocol/desktop` calls, only from the main window's top frame on `app://kriyabot`; `pickFolder` opens the native folder dialog for adding a project                  |
 | `src/main/context-menu.ts`                                                  | The native right-click menu (Copy Link, Cut/Copy/Paste/Select All) when the page shows none of its own                                                                      |
 | `src/main/renderer-watch.ts`                                                | Reloads a crashed page (with backoff, then asks Reload / Quit) and offers Wait / Reload for a hung one                                                                      |
 | `src/main/window-glass.ts`                                                  | Frosts the window on macOS: loads `window-blur.node` (`native/window-blur.m`, compiled by `scripts/build.ts`) and sets the blur behind the window, falling back to vibrancy |

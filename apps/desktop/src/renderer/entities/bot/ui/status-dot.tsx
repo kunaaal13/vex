@@ -1,4 +1,4 @@
-import type { BotStatus } from "@kriyabot/chat/inbox"
+import type { BotStatus } from "@vex/chat/inbox"
 import { cn } from "cn"
 
 /** How one bot state shows on its avatar: the words for it and the dot's colour. */

@@ -1,5 +1,5 @@
-import { MessageRow, PinRow } from "@kriyabot/database/bot-agent"
-import type { PinAuthor, PinnedMessage } from "@kriyabot/protocol/bot-socket"
+import { MessageRow, PinRow } from "@vex/database/bot-agent"
+import type { PinAuthor, PinnedMessage } from "@vex/protocol/bot-socket"
 
 import { MAX_PINS, pinExcerpt } from "./pins"
 

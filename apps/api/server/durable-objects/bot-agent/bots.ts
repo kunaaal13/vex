@@ -1,6 +1,6 @@
-import { createThread, listThreads, renameThread, threadExists } from "@kriyabot/chat/event-store"
-import type { AttachmentRef } from "@kriyabot/protocol/attachments"
-import type { HtmlView } from "@kriyabot/protocol/html-view"
+import { createThread, listThreads, renameThread, threadExists } from "@vex/chat/event-store"
+import type { AttachmentRef } from "@vex/protocol/attachments"
+import type { HtmlView } from "@vex/protocol/html-view"
 
 import { storedAttachments } from "./chats"
 import { publishThreads } from "./events"

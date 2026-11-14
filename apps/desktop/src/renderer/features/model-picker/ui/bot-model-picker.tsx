@@ -1,5 +1,5 @@
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import { RunnerEngine } from "@kriyabot/protocol/runner"
+import type { Bot } from "@vex/protocol/hub-socket"
+import { RunnerEngine } from "@vex/protocol/runner"
 
 import { updateCachedBot } from "@/entities/bot"
 import { useHubActions } from "@/shared/api/hub"

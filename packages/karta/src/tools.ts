@@ -1,6 +1,6 @@
-import type { JsonValue } from "@kriyabot/protocol/json"
-import { RoutineSchedule } from "@kriyabot/protocol/routines"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import type { JsonValue } from "@vex/protocol/json"
+import { RoutineSchedule } from "@vex/protocol/routines"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
 import { z } from "zod"
 
 /**

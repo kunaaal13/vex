@@ -1,7 +1,7 @@
-import { engineById } from "@kriyabot/engines/catalog"
-import type { CliCommands } from "@kriyabot/protocol/bot-socket"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useQuery } from "@tanstack/react-query"
+import { engineById } from "@vex/engines/catalog"
+import type { CliCommands } from "@vex/protocol/bot-socket"
+import type { Bot } from "@vex/protocol/hub-socket"
 
 import { useBotCommands } from "@/shared/hooks/use-bot-commands"
 

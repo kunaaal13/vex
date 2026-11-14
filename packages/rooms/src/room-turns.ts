@@ -1,5 +1,5 @@
-import { type AttachmentRef, MAX_ATTACHMENTS } from "@kriyabot/protocol/attachments"
-import type { RoomMessage } from "@kriyabot/protocol/rooms"
+import { type AttachmentRef, MAX_ATTACHMENTS } from "@vex/protocol/attachments"
+import type { RoomMessage } from "@vex/protocol/rooms"
 
 /** Bot replies one user message may set off, hand-offs included, so two bots never loop. */
 export const MAX_BOT_TURNS = 6

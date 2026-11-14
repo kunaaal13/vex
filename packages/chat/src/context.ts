@@ -1,7 +1,7 @@
-import type { EventRecord } from "@kriyabot/protocol/event-log"
-import type { JsonValue } from "@kriyabot/protocol/json"
-import type { TurnInput, TurnMessage } from "@kriyabot/protocol/turn-input"
-import { isString } from "@kriyabot/shared/guards"
+import type { EventRecord } from "@vex/protocol/event-log"
+import type { JsonValue } from "@vex/protocol/json"
+import type { TurnInput, TurnMessage } from "@vex/protocol/turn-input"
+import { isString } from "@vex/shared/guards"
 
 import { describeToolInput } from "./cards"
 import { summarySection } from "./compaction"

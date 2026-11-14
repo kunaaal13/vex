@@ -1,5 +1,5 @@
-import { VIEW_LIBRARIES, viewLibraryScript } from "@kriyabot/protocol/html-view"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import { VIEW_LIBRARIES, viewLibraryScript } from "@vex/protocol/html-view"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
 
 import { ASK_USER } from "./ask-user"
 import { ENGINE_STATUS } from "./engine-status"
@@ -296,7 +296,7 @@ export const FILE_CREATE: ToolDef = {
 /**
  * Shows the user a self-contained HTML view (chart, diagram, table, mockup, small dashboard) in the
  * chat. The HTML lives on the call's `tool_end` event and is shown only sandboxed (`frameView` in
- * `@kriyabot/attachments/view-frame`).
+ * `@vex/attachments/view-frame`).
  */
 export const RENDER_HTML: ToolDef = {
   name: "render_html",

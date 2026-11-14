@@ -1,4 +1,4 @@
-import type { ApiKeyProvider } from "@kriyabot/protocol/hub-socket"
+import type { ApiKeyProvider } from "@vex/protocol/hub-socket"
 
 /** Engines as data. Phase 3 moves these rows into UserHub's `engine_profiles` table. */
 export interface EngineProfile {

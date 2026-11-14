@@ -1,16 +1,16 @@
-import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
+import type { Bot } from "@vex/protocol/hub-socket"
 import type {
   CreatedWebhook,
   Webhook,
   WebhookDelivery,
   WebhookFilters,
   WebhookPreset,
-} from "@kriyabot/protocol/triggers"
-import { CreateWebhookInput, WebhookPreset as WebhookPresets } from "@kriyabot/protocol/triggers"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { WEBHOOK_PRESETS } from "@kriyabot/triggers/webhook-presets"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+} from "@vex/protocol/triggers"
+import { CreateWebhookInput, WebhookPreset as WebhookPresets } from "@vex/protocol/triggers"
+import { errorMessage } from "@vex/shared/errors"
+import { WEBHOOK_PRESETS } from "@vex/triggers/webhook-presets"
 import { cn } from "cn"
 import { useState } from "react"
 

@@ -1,9 +1,9 @@
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import type { Routine, SaveRoutineInput } from "@kriyabot/protocol/routines"
-import { describeSchedule } from "@kriyabot/routines/schedule"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
+import type { Bot } from "@vex/protocol/hub-socket"
+import type { Routine, SaveRoutineInput } from "@vex/protocol/routines"
+import { describeSchedule } from "@vex/routines/schedule"
+import { errorMessage } from "@vex/shared/errors"
 import { cn } from "cn"
 
 import { botQueries } from "@/shared/api/bot-queries"

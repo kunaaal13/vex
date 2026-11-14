@@ -1,4 +1,4 @@
-import { FilterValue, PointerFilter, type WebhookFilters } from "@kriyabot/protocol/triggers"
+import { FilterValue, PointerFilter, type WebhookFilters } from "@vex/protocol/triggers"
 
 /**
  * Webhook filters as the filters dialog edits them: event types as one comma-separated line, and

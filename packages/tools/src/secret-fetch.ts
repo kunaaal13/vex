@@ -1,5 +1,5 @@
-import type { SecretPlacement } from "@kriyabot/protocol/secrets"
-import { isError } from "@kriyabot/shared/guards"
+import type { SecretPlacement } from "@vex/protocol/secrets"
+import { isError } from "@vex/shared/guards"
 
 import { RESULT_CHAR_LIMIT } from "./mcp-results"
 import { injectSecret, onOrigin, redactSecret, type SecretFetchCall } from "./secrets"

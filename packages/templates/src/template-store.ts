@@ -1,5 +1,5 @@
-import { user } from "@kriyabot/database/d1/auth"
-import { type BotTemplateRow, botTemplates } from "@kriyabot/database/d1/templates"
+import { user } from "@vex/database/d1/auth"
+import { type BotTemplateRow, botTemplates } from "@vex/database/d1/templates"
 import { and, desc, eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 

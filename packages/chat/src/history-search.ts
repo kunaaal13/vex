@@ -1,4 +1,4 @@
-import { isString } from "@kriyabot/shared/guards"
+import { isString } from "@vex/shared/guards"
 import { z } from "zod"
 
 /** Matches one search returns, newest first. */

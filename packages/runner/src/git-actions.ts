@@ -3,9 +3,9 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
-import type { Exec } from "@kriyabot/engines/checkpoints"
-import type { GitAction, GitResult, GitStatus } from "@kriyabot/protocol/projects"
-import { errorMessage } from "@kriyabot/shared/errors"
+import type { Exec } from "@vex/engines/checkpoints"
+import type { GitAction, GitResult, GitStatus } from "@vex/protocol/projects"
+import { errorMessage } from "@vex/shared/errors"
 
 import { childEnvironment } from "./child-env"
 import { parsePrView, PR_VIEW_FIELDS } from "./pr-view"

@@ -1,4 +1,4 @@
-import { TEMPLATE_CATEGORIES } from "@kriyabot/templates/template-schema"
+import { TEMPLATE_CATEGORIES } from "@vex/templates/template-schema"
 import { z } from "zod"
 
 /** Shareable gallery browsing state; malformed optional filters fall back to the full catalog. */

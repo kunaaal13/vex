@@ -1,6 +1,6 @@
-import { FromRunner, RUNNER_PING, ToRunner } from "@kriyabot/protocol/runner"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { isString } from "@kriyabot/shared/guards"
+import { FromRunner, RUNNER_PING, ToRunner } from "@vex/protocol/runner"
+import { errorMessage } from "@vex/shared/errors"
+import { isString } from "@vex/shared/guards"
 
 import { retryDelay } from "./backoff"
 import { runnerAuthorization, type RunnerConfig } from "./config"

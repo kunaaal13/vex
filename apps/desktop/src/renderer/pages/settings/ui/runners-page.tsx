@@ -1,6 +1,6 @@
-import type { RunnerSummary } from "@kriyabot/protocol/runner"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
+import type { RunnerSummary } from "@vex/protocol/runner"
+import { errorMessage } from "@vex/shared/errors"
 import { cn } from "cn"
 import { useState } from "react"
 

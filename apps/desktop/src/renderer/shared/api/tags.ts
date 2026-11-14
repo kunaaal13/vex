@@ -1,6 +1,6 @@
-import type { CliCommands } from "@kriyabot/protocol/bot-socket"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useQuery } from "@tanstack/react-query"
+import type { CliCommands } from "@vex/protocol/bot-socket"
+import type { Bot } from "@vex/protocol/hub-socket"
 import { useMemo } from "react"
 
 import type { Tag } from "@/shared/ui/tag"

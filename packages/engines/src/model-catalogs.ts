@@ -1,4 +1,4 @@
-import type { ModelInfo } from "@kriyabot/protocol/hub-socket"
+import type { ModelInfo } from "@vex/protocol/hub-socket"
 import { z } from "zod"
 
 /** Pure parsers: each provider's "list models" response → the chat models a bot can use. */

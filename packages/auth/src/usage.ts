@@ -1,6 +1,6 @@
-import { user } from "@kriyabot/database/d1/auth"
-import { usageMonths, userLimits, userRoles } from "@kriyabot/database/d1/membership"
-import type { Person } from "@kriyabot/protocol/hub-socket"
+import { user } from "@vex/database/d1/auth"
+import { usageMonths, userLimits, userRoles } from "@vex/database/d1/membership"
+import type { Person } from "@vex/protocol/hub-socket"
 import { and, eq, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 

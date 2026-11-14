@@ -3,9 +3,9 @@ import type {
   EngineFailure,
   EngineFailureReason,
   EngineSwitchReason,
-} from "@kriyabot/protocol/engine-status"
-import type { EngineSwitchEvent, EventRecord } from "@kriyabot/protocol/event-log"
-import type { PlanWindow } from "@kriyabot/protocol/plan-usage"
+} from "@vex/protocol/engine-status"
+import type { EngineSwitchEvent, EventRecord } from "@vex/protocol/event-log"
+import type { PlanWindow } from "@vex/protocol/plan-usage"
 
 import type { UserErrorKind } from "./user-errors"
 

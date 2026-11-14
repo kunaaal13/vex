@@ -1,6 +1,6 @@
-import { describeSchedule } from "@kriyabot/routines/schedule"
-import type { InstallTemplateResult, TemplateListing } from "@kriyabot/templates/template-schema"
 import { Link, useNavigate } from "@tanstack/react-router"
+import { describeSchedule } from "@vex/routines/schedule"
+import type { InstallTemplateResult, TemplateListing } from "@vex/templates/template-schema"
 import { type ReactNode } from "react"
 
 import { useHubActions } from "@/shared/api/hub"

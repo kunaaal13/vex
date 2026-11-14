@@ -1,15 +1,15 @@
-import { threadMessages } from "@kriyabot/chat/event-store"
-import { listPins, pinMessage, unpinMessage } from "@kriyabot/chat/pin-store"
-import { MAX_PINS, pinTarget } from "@kriyabot/chat/pins"
-import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
+import { threadMessages } from "@vex/chat/event-store"
+import { listPins, pinMessage, unpinMessage } from "@vex/chat/pin-store"
+import { MAX_PINS, pinTarget } from "@vex/chat/pins"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
 import {
   PinInput,
   type PinAuthor,
   type PinnedMessage,
   type ServerMessage,
-} from "@kriyabot/protocol/bot-socket"
-import { PinMessageInput } from "@kriyabot/tools/pin-message"
-import { prepareReaction } from "@kriyabot/tools/reply-tools"
+} from "@vex/protocol/bot-socket"
+import { PinMessageInput } from "@vex/tools/pin-message"
+import { prepareReaction } from "@vex/tools/reply-tools"
 
 import { socketError } from "./helpers"
 import type { BotHost } from "./host"

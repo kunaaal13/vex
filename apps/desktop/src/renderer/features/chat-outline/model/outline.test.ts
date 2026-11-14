@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import type { ChatMessage } from "@kriyabot/chat/messages"
+import type { ChatMessage } from "@vex/chat/messages"
 
 import {
   condenseTurns,

@@ -1,15 +1,15 @@
-import type { AttachmentRef } from "@kriyabot/protocol/attachments"
-import type { FileDiff, RoleChange, ToolKind } from "@kriyabot/protocol/engine-event"
-import type { EventRecord } from "@kriyabot/protocol/event-log"
-import type { HtmlView } from "@kriyabot/protocol/html-view"
-import type { JsonValue } from "@kriyabot/protocol/json"
+import type { AttachmentRef } from "@vex/protocol/attachments"
+import type { FileDiff, RoleChange, ToolKind } from "@vex/protocol/engine-event"
+import type { EventRecord } from "@vex/protocol/event-log"
+import type { HtmlView } from "@vex/protocol/html-view"
+import type { JsonValue } from "@vex/protocol/json"
 import type {
   QuickReplies,
   Reaction,
   ShowBlocks,
   SkillSuggestion,
-} from "@kriyabot/protocol/reply-blocks"
-import { isString } from "@kriyabot/shared/guards"
+} from "@vex/protocol/reply-blocks"
+import { isString } from "@vex/shared/guards"
 
 import type { ApprovalCard } from "./cards"
 import { formatDuration } from "./turn-times"

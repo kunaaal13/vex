@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs"
 import { join } from "node:path"
 
-import type { RunnerLog } from "@kriyabot/runner/log"
+import type { RunnerLog } from "@vex/runner/log"
 import { app } from "electron"
 
 /** Past this size the log moves to `main.old.log` and a fresh one starts. */

@@ -1,5 +1,5 @@
 {
-  "name": "@kriyabot/runner",
+  "name": "@vex/runner",
   "private": true,
   "type": "module",
   "exports": {
@@ -26,10 +26,10 @@
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.107.0",
     "@agentclientprotocol/codex-acp": "2.6.0",
-    "@kriyabot/engines": "workspace:*",
-    "@kriyabot/projects": "workspace:*",
-    "@kriyabot/protocol": "workspace:*",
-    "@kriyabot/shared": "workspace:*",
+    "@vex/engines": "workspace:*",
+    "@vex/projects": "workspace:*",
+    "@vex/protocol": "workspace:*",
+    "@vex/shared": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {

@@ -1,7 +1,7 @@
 import type { JSONSchema7 } from "@ai-sdk/provider"
-import type { EngineEvent, UsageEvent } from "@kriyabot/protocol/engine-event"
-import { toJsonValue } from "@kriyabot/protocol/json"
-import { isError, isString } from "@kriyabot/shared/guards"
+import type { EngineEvent, UsageEvent } from "@vex/protocol/engine-event"
+import { toJsonValue } from "@vex/protocol/json"
+import { isError, isString } from "@vex/shared/guards"
 import {
   dynamicTool,
   isStepCount,

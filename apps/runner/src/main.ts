@@ -1,7 +1,7 @@
 /**
  * Kriyabot's local runner CLI: runs CLI engine turns (Codex, Claude Code) on this machine, with its
  * own logins and files, for bots set to "Runs on: <this runner>". The desktop app runs the same
- * runner (`@kriyabot/runner`) without a terminal.
+ * runner (`@vex/runner`) without a terminal.
  *
  *   bun run runner pair <token> [--url http://localhost:3000] [--name "My Mac"]
  *   bun run runner [--root ~/kriyabot-workspace]
@@ -12,10 +12,10 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { hostname } from "node:os"
 import { dirname, resolve as resolvePath } from "node:path"
 
-import { scriptLauncher } from "@kriyabot/runner/adapter"
-import { pairRunner } from "@kriyabot/runner/pair"
-import { startRunner } from "@kriyabot/runner/runner"
-import { errorMessage } from "@kriyabot/shared/errors"
+import { scriptLauncher } from "@vex/runner/adapter"
+import { pairRunner } from "@vex/runner/pair"
+import { startRunner } from "@vex/runner/runner"
+import { errorMessage } from "@vex/shared/errors"
 
 import { CONFIG_FILE, DEFAULT_ROOT, flag, readConfig } from "./config"
 import { installService, uninstallService } from "./service"

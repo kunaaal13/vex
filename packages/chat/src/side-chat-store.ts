@@ -1,4 +1,4 @@
-import { EventRow, SideChatRow } from "@kriyabot/database/bot-agent"
+import { EventRow, SideChatRow } from "@vex/database/bot-agent"
 
 import { branchThread, lastSeqOf } from "./event-store"
 import { toEventRecord } from "./rows"

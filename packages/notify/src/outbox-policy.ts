@@ -1,7 +1,7 @@
-import type { NotificationSettings } from "@kriyabot/protocol/notifications"
-import { QuietHours } from "@kriyabot/protocol/routines"
-import { afterQuiet } from "@kriyabot/routines/schedule"
-import { isDefined } from "@kriyabot/shared/guards"
+import type { NotificationSettings } from "@vex/protocol/notifications"
+import { QuietHours } from "@vex/protocol/routines"
+import { afterQuiet } from "@vex/routines/schedule"
+import { isDefined } from "@vex/shared/guards"
 
 import { PushNotice, type NoticeKind } from "./push-messages"
 

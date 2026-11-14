@@ -9,8 +9,8 @@ import {
   PROTOCOL_VERSION,
   type ResumeSessionResponse,
 } from "@agentclientprotocol/sdk"
-import type { EngineEvent } from "@kriyabot/protocol/engine-event"
-import { errorMessage } from "@kriyabot/shared/errors"
+import type { EngineEvent } from "@vex/protocol/engine-event"
+import { errorMessage } from "@vex/shared/errors"
 import { z } from "zod"
 
 import {

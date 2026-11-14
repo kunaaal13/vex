@@ -1,10 +1,10 @@
-# @kriyabot/rules
+# @vex/rules
 
 Whether a tool call runs, asks first, or is blocked. Pure.
 
-| Import                   | Contents                                                                                                                                                                                                                                                                                                                                |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@kriyabot/rules/decide` | `decide(rules, tool, { background, approvalMode? })` → `allow` / `ask` / `block`, `allowedByMode(mode, tool)` (the chat's approval mode turning an ask into allow), `turnApprovalKey(tool)` (what a card's "Allow for this turn" covers), `RuleMode`, `DEFAULT_MODES`, `DecideContext`, `BLOCKED_OUTPUT` (a blocked call's tool output) |
+| Import              | Contents                                                                                                                                                                                                                                                                                                                                |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@vex/rules/decide` | `decide(rules, tool, { background, approvalMode? })` → `allow` / `ask` / `block`, `allowedByMode(mode, tool)` (the chat's approval mode turning an ask into allow), `turnApprovalKey(tool)` (what a card's "Allow for this turn" covers), `RuleMode`, `DEFAULT_MODES`, `DecideContext`, `BLOCKED_OUTPUT` (a blocked call's tool output) |
 
 - A saved rule for the tool's action class (`mcp:<server>`, …) wins. Without one, the tool's own `defaultMode` applies (memory writes run), then `DEFAULT_MODES`: `read` runs, `write` and `destructive` ask.
 - In the background (routines, email, webhooks) nobody can answer a card, so `ask` becomes `block` unless the tool only reads.

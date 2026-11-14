@@ -2,9 +2,9 @@ import { existsSync, statSync } from "node:fs"
 import { extname, join, normalize, relative } from "node:path"
 import { pathToFileURL } from "node:url"
 
-import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_FRAME_PATH } from "@kriyabot/attachments/view-frame"
-import type { RunnerLog } from "@kriyabot/runner/log"
-import { errorMessage } from "@kriyabot/shared/errors"
+import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_FRAME_PATH } from "@vex/attachments/view-frame"
+import type { RunnerLog } from "@vex/runner/log"
+import { errorMessage } from "@vex/shared/errors"
 import { net, protocol, type Session, session } from "electron"
 
 import { pageCsp } from "./csp"
