@@ -450,11 +450,12 @@ export async function runTool(
 
   turn.calls.push(fingerprint)
 
-  if (turn.checkId && def.effect !== "read") {
+  if (turn.readOnly && def.effect !== "read") {
     return finish({
       ok: false,
-      output:
-        "A commitment check only reads and reports. Call commitment_report with what you found.",
+      output: turn.checkId
+        ? "A commitment check only reads and reports. Call commitment_report with what you found."
+        : "This turn only reads. Answer in words instead.",
     })
   }
 
@@ -537,8 +538,9 @@ export async function cliPermission(
     origin: { kind: "builtin" },
   }
 
-  // A commitment check may only read; the CLI's own edits and commands are refused.
-  if (turn.checkId && def.effect !== "read") return false
+  // A read-only turn (a commitment check, a guest's second opinion) may only read; the CLI's own
+  // edits, commands and mode switches (leaving plan mode) are refused.
+  if (turn.readOnly && (def.effect !== "read" || ask.kind === "switch_mode")) return false
 
   const mode = decide(rulesOf(host.storage), def, {
     background: turn.background,

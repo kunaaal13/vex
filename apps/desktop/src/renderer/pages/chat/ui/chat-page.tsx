@@ -117,6 +117,7 @@ import {
   Pencil,
   Settings,
   UserRound,
+  Users,
   Wrench,
 } from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
@@ -128,6 +129,7 @@ import { TagsContext, tagMap } from "@/shared/ui/tag"
 import { toast } from "@/shared/ui/toast"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
+import { useSecondOpinion } from "../model/second-opinion"
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ColdResumeStrip } from "./cold-resume-strip"
 import { ContextRing } from "./context-ring"
@@ -135,6 +137,9 @@ import { FailedReplyNote } from "./failed-reply"
 import { QueuePanel } from "./queue-panel"
 import { QuoteSelection } from "./quote-selection"
 import { droppedFrom, RevertFilesDialog, type Rewind } from "./revert-files-dialog"
+import { SecondOpinionDialog } from "./second-opinion-dialog"
+import { ConclusionsMessage, GuestMessage } from "./second-opinion-messages"
+import { SecondOpinionStrip } from "./second-opinion-strip"
 import { ChatSwitcher, NewChatButton } from "./thread-list"
 import { UsageLimitStrip } from "./usage-limit-strip"
 
@@ -350,6 +355,23 @@ const BotMessage = memo(function BotMessage({
   )
 })
 
+/** A second opinion's message (a guest's answer or the conclusions); null for anyone else's. */
+function speakerRow(message: ChatMessage): ReactNode {
+  const speaker = message.speaker
+
+  if (!speaker) return null
+
+  return (
+    <div key={`m${message.firstSeq}`} {...messageAnchor(message.firstSeq)} className={SETTLED}>
+      {speaker.kind === "guest" ? (
+        <GuestMessage message={message} speaker={speaker} />
+      ) : (
+        <ConclusionsMessage message={message} guestName={speaker.name} />
+      )}
+    </div>
+  )
+}
+
 interface TimelineEntry {
   seq: number
   node: ReactNode
@@ -491,7 +513,8 @@ function groupToolRuns(
 function editableMessage(messages: readonly ChatMessage[]): ChatMessage | undefined {
   const last = messages.findLast((message) => message.role === "user")
 
-  if (!last?.text.trim()) return undefined
+  // A second opinion's message is not the user's to edit.
+  if (!last?.text.trim() || last.speaker) return undefined
 
   const opener = messages.find((message) => message.turnId === last.turnId)
 
@@ -586,11 +609,19 @@ const Timeline = memo(function Timeline({
   }
   const reactions = reactionsBySeq(toolCalls)
 
+  // A closed second opinion's conclusions end their turn at once: no footer under them.
+  const noteTurns = new Set(
+    messages.flatMap((message) =>
+      message.speaker?.kind === "conclusions" ? [message.turnId] : [],
+    ),
+  )
+
   const entries: TimelineEntry[] = [
     ...messages.map((message) => ({
       seq: message.firstSeq,
       node:
-        message.role === "user" ? (
+        speakerRow(message) ??
+        (message.role === "user" ? (
           <UserMessage
             key={`m${message.firstSeq}`}
             message={message}
@@ -609,7 +640,7 @@ const Timeline = memo(function Timeline({
             pinned={pinned.has(message.firstSeq)}
             onTogglePin={onTogglePin}
           />
-        ),
+        )),
     })),
     // A CLI subagent's calls sit inside its row.
     ...nested.top.flatMap((call) => toolEntry(call, nested.steps, toolDetail, subagentCards)),
@@ -688,19 +719,25 @@ const Timeline = memo(function Timeline({
         />
       ),
     })),
-    ...turnTimes.map((time) => ({
-      seq: time.lastSeq + 0.4,
-      node: (
-        <TurnFooter
-          key={`w${time.turnId}`}
-          time={time}
-          copyText={replyTexts.get(time.turnId)}
-          onBranch={busy ? undefined : onBranch}
-          skill={offers?.turnId === time.turnId ? offers.skill : null}
-          onSaveSkill={onSaveSkill}
-        />
-      ),
-    })),
+    ...turnTimes.flatMap((time) =>
+      noteTurns.has(time.turnId)
+        ? []
+        : [
+            {
+              seq: time.lastSeq + 0.4,
+              node: (
+                <TurnFooter
+                  key={`w${time.turnId}`}
+                  time={time}
+                  copyText={replyTexts.get(time.turnId)}
+                  onBranch={busy ? undefined : onBranch}
+                  skill={offers?.turnId === time.turnId ? offers.skill : null}
+                  onSaveSkill={onSaveSkill}
+                />
+              ),
+            },
+          ],
+    ),
     ...(offers?.replies
       ? [
           {
@@ -949,6 +986,11 @@ function Conversation({
     (seq: number, path: string | null) => setChangesTarget({ seq, scope: "turn", path }),
     [],
   )
+  const secondOpinion = useSecondOpinion(botId, thread.id)
+  const roster = useQuery(hubQueries.bots(user.id))
+  // The composer's text when "Second opinion" was picked; null keeps the dialog closed.
+  const [askingGuest, setAskingGuest] = useState<string | null>(null)
+  const guestBots = (roster.data ?? []).filter((candidate) => candidate.kind === "bot")
   const cliCommands = useCliCommands(bot)
   const tags = useTags({ bot, commands: cliCommands })
   const pins = useBotPins(botId)
@@ -982,6 +1024,22 @@ function Conversation({
   const { files, draft, setDraft } = composer
   const stash = useDraftStash(user.id, `bot:${botId}:${thread.id}`, draft, setDraft)
   const history = useMemo(() => recallHistory(messages), [messages])
+
+  const startOpinion = useActionMutation({
+    mutationFn: secondOpinion.start,
+    onSuccess: () => setDraft(""),
+    errorMessage: "Could not start the second opinion",
+  })
+
+  const continueOpinion = useActionMutation({
+    mutationFn: secondOpinion.continueRound,
+    errorMessage: "Could not continue the second opinion",
+  })
+
+  const closeOpinion = useActionMutation({
+    mutationFn: secondOpinion.close,
+    errorMessage: "Could not close the second opinion",
+  })
 
   const sendText = useActionMutation({
     mutationFn: async (text: string) => send(text),
@@ -1276,6 +1334,19 @@ function Conversation({
           },
         ]
       : []),
+    ...(bot.kind === "bot" && !secondOpinion.opinion
+      ? [
+          {
+            id: "second-opinion",
+            label: "Second opinion",
+            detail: "Bring in another bot or model as a read-only guest",
+            icon: Users,
+            keywords: "review guest compare consult",
+            // What is typed so far is the question; the slash command itself is already gone.
+            run: () => setAskingGuest(draft),
+          },
+        ]
+      : []),
     {
       id: "settings",
       label: "Bot settings",
@@ -1478,6 +1549,14 @@ function Conversation({
                     onDismiss={() => setColdAsk(null)}
                   />
                 ) : null}
+                {secondOpinion.opinion ? (
+                  <SecondOpinionStrip
+                    opinion={secondOpinion.opinion}
+                    hostName={bot.name}
+                    onContinue={() => continueOpinion.mutate()}
+                    onClose={() => closeOpinion.mutate()}
+                  />
+                ) : null}
                 {limit ? (
                   <UsageLimitStrip
                     limit={limit}
@@ -1539,6 +1618,19 @@ function Conversation({
           />
         ) : null}
       </div>
+      {askingGuest === null ? null : (
+        <SecondOpinionDialog
+          open
+          host={bot}
+          bots={guestBots}
+          question={askingGuest}
+          onStart={(request) => {
+            setAskingGuest(null)
+            startOpinion.mutate(request)
+          }}
+          onCancel={() => setAskingGuest(null)}
+        />
+      )}
       <RevertFilesDialog
         rewind={rewind}
         onKeep={(next) => {

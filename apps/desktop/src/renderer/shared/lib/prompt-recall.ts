@@ -1,5 +1,6 @@
 /** ArrowUp / ArrowDown recall of the prompts already sent in a chat, shell style. Pure. */
 
+import type { ChatMessage } from "@kriyabot/chat/messages"
 import { isUndefined } from "@kriyabot/shared/guards"
 
 /** Which sent prompt the composer shows (0 is the newest) and the exact text it put there. */
@@ -18,18 +19,18 @@ export interface RecallStep {
 }
 
 /**
- * The prompts a chat can recall, newest first: the user's messages with text, a prompt sent twice
- * in a row listed once.
+ * The prompts a chat can recall, newest first: the user's own messages with text (not a second
+ * opinion's, which have a `speaker`), a prompt sent twice in a row listed once.
  */
 export function recallHistory(
-  messages: readonly { role: "user" | "assistant"; text: string }[],
+  messages: readonly Pick<ChatMessage, "role" | "text" | "speaker">[],
 ): string[] {
   const history: string[] = []
 
   for (const message of messages.toReversed()) {
     const text = message.text.trim()
 
-    if (message.role !== "user" || !text || history.at(-1) === text) continue
+    if (message.role !== "user" || message.speaker || !text || history.at(-1) === text) continue
 
     history.push(text)
   }

@@ -5,7 +5,7 @@ import type { SecretRedactor } from "@kriyabot/vault/redact"
 import type { Agent } from "agents"
 
 import type { EdgeRetryPayload } from "./edge-retry"
-import type { BackgroundTurn, BackgroundTurnInput, TurnTools } from "./types"
+import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from "./types"
 
 /**
  * What the BotAgent's parts work with: the Durable Object's storage, env and Agent helpers, and the
@@ -18,6 +18,11 @@ export interface BotState {
   deskAllows: Map<number, string>
   /** Commitment checks waiting for their chat's next background turn (`runCommitmentCheck`). */
   checkTurns: Map<number, string>
+  /**
+   * Second opinions this bot answers as a guest, by its chat (`guestOpinion`): the turn there is
+   * read-only and runs on this engine and model when set, else the bot's own.
+   */
+  guestTurns: Map<number, GuestEngine>
   /** Approval cards a running turn is waiting on, by card id. Lost on restart; see `onStart`. */
   waiting: Map<string, (decision: CardDecision, reason?: string, reply?: string) => void>
   /** Turns running right now, by turn id: the gateway serves tools only to these. */
@@ -60,6 +65,7 @@ export interface ScheduledPayloads {
   runBotRequest: { id: string }
   expireDelegation: { taskId: string }
   relayDelegations: { turnId: number }
+  runSecondOpinion: { id: number }
 }
 
 /** The BotAgent methods its modules schedule by name; each takes the payload it was given. */
@@ -97,6 +103,7 @@ export function initialState(): BotState {
   return {
     deskAllows: new Map<number, string>(),
     checkTurns: new Map<number, string>(),
+    guestTurns: new Map<number, GuestEngine>(),
     waiting: new Map<string, (decision: CardDecision, reason?: string, reply?: string) => void>(),
     running: new Map<number, TurnTools>(),
     browserTabs: undefined,

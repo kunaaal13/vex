@@ -299,6 +299,29 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     by TEXT NOT NULL CHECK (by IN ('user', 'bot')),
     at INTEGER NOT NULL
   )`,
+  // Who said a user-side message the user did not write (`MessageSpeaker`): a second opinion's
+  // guest answer or its conclusions.
+  `ALTER TABLE messages ADD COLUMN speaker TEXT`,
+  // Second opinions in this bot's chats (host side): the guest (`OpinionGuest` JSON, and the engine
+  // and model it runs on when not its own), the round and phase, the guest's answer while it waits
+  // to be posted, and the seq of the guest's last posted answer (what it has seen through).
+  `CREATE TABLE second_opinions (
+    id INTEGER PRIMARY KEY,
+    thread_id INTEGER NOT NULL,
+    guest TEXT NOT NULL,
+    guest_engine TEXT,
+    guest_model TEXT,
+    question TEXT NOT NULL,
+    phase TEXT NOT NULL CHECK (phase IN ('guest', 'host', 'waiting', 'closing', 'closed')),
+    round INTEGER NOT NULL,
+    attempt INTEGER NOT NULL DEFAULT 0,
+    failed TEXT,
+    reply TEXT,
+    seen_seq INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    closed_at INTEGER
+  )`,
+  `CREATE INDEX second_opinions_open ON second_opinions(thread_id) WHERE phase != 'closed'`,
 ]
 
 export const ThreadRow = z.object({
@@ -347,6 +370,8 @@ export const MessageRow = z.object({
   last_seq: z.int().positive(),
   /** JSON `AttachmentRef[]` on user messages with files; null otherwise. */
   attachments: z.string().nullable().default(null),
+  /** JSON `MessageSpeaker` on a second opinion's guest answer or conclusions; null otherwise. */
+  speaker: z.string().nullable().default(null),
 })
 
 export type MessageRow = z.infer<typeof MessageRow>
@@ -496,3 +521,23 @@ export const PinRow = z.object({
 })
 
 export type PinRow = z.infer<typeof PinRow>
+
+/** One second opinion in a chat (`second_opinions`); `guest` is `OpinionGuest` JSON. */
+export const SecondOpinionRow = z.object({
+  id: z.int().positive(),
+  thread_id: z.int().positive(),
+  guest: z.string(),
+  guest_engine: z.string().nullable(),
+  guest_model: z.string().nullable(),
+  question: z.string(),
+  phase: z.enum(["guest", "host", "waiting", "closing", "closed"]),
+  round: z.int().positive(),
+  attempt: z.int().nonnegative(),
+  failed: z.string().nullable(),
+  reply: z.string().nullable(),
+  seen_seq: z.int().nonnegative(),
+  created_at: z.int(),
+  closed_at: z.int().nullable(),
+})
+
+export type SecondOpinionRow = z.infer<typeof SecondOpinionRow>

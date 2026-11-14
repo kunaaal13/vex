@@ -4,6 +4,7 @@ import { AttachmentRefs } from "./attachments"
 import { CliCommand } from "./engine-event"
 import { DenyReason, EventRecord, MAX_MESSAGE_LENGTH, MAX_REPLY_LENGTH } from "./event-log"
 import { ClientId, Seq, ThreadId, TurnId } from "./ids"
+import { SecondOpinionMessage } from "./second-opinion"
 
 /** Messages on a browser ↔ BotAgent WebSocket. Inputs are callable arguments; server messages are broadcasts. */
 
@@ -356,6 +357,7 @@ export const ServerMessage = z.discriminatedUnion("type", [
   LimitMessage,
   CommandsMessage,
   PinsMessage,
+  SecondOpinionMessage,
 ])
 
 export type ServerMessage = z.infer<typeof ServerMessage>

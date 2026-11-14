@@ -40,11 +40,10 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 
 18. **Suggested next prompt** in the composer. [t3code]
 19. **Side chats.** `/btw` opens a fork with the chat's context while the main chat keeps working; Bring back folds what was learned in; idle side chats expire. [t3code: `docs/user/thread-sidebar.md`] Where: `branchThread`, the `/` menu.
-20. **Second opinion.** `/second opinion` brings a bot on another model in; guest and host answer once each per round; the user steps in or presses Continue; the conclusions stay in the chat. [busy: `docs/second-opinion.md`] Where: RoomAgent.
-21. **Turn trace and spend.** One timeline per turn of thinking, tool calls and subagents with duration, tokens and cost; per-bot spend, chat vs background; usage by model with cache savings. [openbot: `agent/turn-traces.ts`; busy: `docs/chat-observability.md`; coworkers: `agents/spend.ts`; t3code: `docs/user/usage.md`] Where: over the `events` log, UserHub usage.
-22. **Short-lived helpers.** Throwaway helpers, optionally in the background, as Running / Done rows; or child chats that archive when idle. [rakazo: `background-helpers.ts`; nuphos: `preview-tools/threads.ts`] Where: BotAgent.
-23. **Plans with delegated steps.** Up to 20 steps, each with an owner, acyclic dependencies and required evidence, revision-checked, with dispatch budgets; the plan posts as a card with Start, a smaller alternative and Cancel. Do with Room task tree and Pipelines. [busy: `docs/agent-plans.md`; openbot: `acknowledge_request`]
-24. **Library page.** Every file and picture from all chats in one grid, with search, type filter and folders bots can file into. [openbot] Where: R2 attachments.
+20. **Turn trace and spend.** One timeline per turn of thinking, tool calls and subagents with duration, tokens and cost; per-bot spend, chat vs background; usage by model with cache savings. [openbot: `agent/turn-traces.ts`; busy: `docs/chat-observability.md`; coworkers: `agents/spend.ts`; t3code: `docs/user/usage.md`] Where: over the `events` log, UserHub usage.
+21. **Short-lived helpers.** Throwaway helpers, optionally in the background, as Running / Done rows; or child chats that archive when idle. [rakazo: `background-helpers.ts`; nuphos: `preview-tools/threads.ts`] Where: BotAgent.
+22. **Plans with delegated steps.** Up to 20 steps, each with an owner, acyclic dependencies and required evidence, revision-checked, with dispatch budgets; the plan posts as a card with Start, a smaller alternative and Cancel. Do with Room task tree and Pipelines. [busy: `docs/agent-plans.md`; openbot: `acknowledge_request`]
+23. **Library page.** Every file and picture from all chats in one grid, with search, type filter and folders bots can file into. [openbot] Where: R2 attachments.
 
 ## Rooms
 

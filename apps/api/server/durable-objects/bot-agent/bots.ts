@@ -11,7 +11,11 @@ import type { BotHost } from "./host"
 
 /** The chat this bot answers another bot's requests in ("Bot · <name>"), made on first use. */
 export function botThread(host: BotHost, fromName: string): number {
-  const title = `Bot · ${fromName}`
+  return namedThread(host, `Bot · ${fromName}`)
+}
+
+/** This bot's chat with exactly this title, made on first use. */
+export function namedThread(host: BotHost, title: string): number {
   const existing = listThreads(host.storage).find((thread) => thread.title === title)
 
   if (existing) return existing.id

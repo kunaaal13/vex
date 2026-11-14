@@ -8,6 +8,7 @@
     "./compaction-store": "./src/compaction-store.ts",
     "./cold-cache": "./src/cold-cache.ts",
     "./context": "./src/context.ts",
+    "./second-opinion": "./src/second-opinion.ts",
     "./rows": "./src/rows.ts",
     "./event-store": "./src/event-store.ts",
     "./cards": "./src/cards.ts",

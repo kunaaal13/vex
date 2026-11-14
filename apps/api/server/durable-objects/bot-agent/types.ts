@@ -50,7 +50,12 @@ export interface TurnTools {
   preApproved: string | null
   /** The commitment check this turn runs: it may only read and `commitment_report`. */
   checkId: string | null
+  /** Only reads run: a commitment check, or a second opinion this bot gives as a guest. */
+  readOnly: boolean
 }
+
+/** The engine and model a guest turn runs on instead of the bot's own; null keeps its own. */
+export type GuestEngine = { engineId: string; model: string } | null
 
 /** What a background turn starts from: the chat, its message and how its result is reported. */
 export type BackgroundTurnInput = {

@@ -3,6 +3,7 @@ import { z } from "zod"
 import { AttachmentRefs } from "./attachments"
 import { LoggedEngineEvent } from "./engine-event"
 import { ClientId, Seq, ThreadId, TurnId } from "./ids"
+import { MessageSpeaker } from "./second-opinion"
 
 export const MAX_MESSAGE_LENGTH = 32_000
 
@@ -13,6 +14,8 @@ export const UserMessageEvent = z.object({
   clientId: ClientId,
   /** References only; the bytes live in R2. */
   attachments: AttachmentRefs.optional(),
+  /** Set when someone else said it in the user's place: a second opinion's guest or conclusions. */
+  speaker: MessageSpeaker.optional(),
 })
 
 /**

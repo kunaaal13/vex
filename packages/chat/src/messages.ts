@@ -1,5 +1,6 @@
 import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
+import type { MessageSpeaker } from "@kriyabot/protocol/second-opinion"
 import { isUndefined } from "@kriyabot/shared/guards"
 
 export type MessageStatus = "streaming" | "done" | "error"
@@ -15,6 +16,8 @@ export interface ChatMessage {
   lastSeq: number
   /** Files on a user message, by reference (`/api/attachments/<id>` serves each to its owner). */
   attachments?: AttachmentRef[]
+  /** On a user-side message someone else said: a second opinion's guest or its conclusions. */
+  speaker?: MessageSpeaker
 }
 
 /** What one event does to the message projection. The server applies it to SQL, the client to memory. */
@@ -62,10 +65,13 @@ export function messageChangeFor(
 
       if (change.kind !== "open") return change
 
-      const opening: Extract<MessageChange, { kind: "open" }> = {
-        kind: "open",
-        message: attachments.length > 0 ? { ...change.message, attachments } : change.message,
-      }
+      const message: ChatMessage = { ...change.message }
+
+      if (attachments.length > 0) message.attachments = attachments
+
+      if (event.speaker) message.speaker = event.speaker
+
+      const opening: Extract<MessageChange, { kind: "open" }> = { kind: "open", message }
 
       if (open) opening.closes = open.firstSeq
 

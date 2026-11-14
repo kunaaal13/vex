@@ -52,6 +52,12 @@ import type {
 } from "@kriyabot/protocol/routines"
 import { type Routine } from "@kriyabot/protocol/routines"
 import type {
+  GuestOpinion,
+  GuestOpinionInput,
+  SecondOpinion,
+  StartSecondOpinionInput,
+} from "@kriyabot/protocol/second-opinion"
+import type {
   ProvideSecretInput,
   ReplaceSecretInput,
   SecretNameInput,
@@ -129,6 +135,15 @@ import {
   runRoutineNow,
   saveRoutine,
 } from "./bot-agent/routines"
+import {
+  closeSecondOpinion,
+  continueSecondOpinion,
+  guestOpinion,
+  repairSecondOpinions,
+  runSecondOpinion,
+  secondOpinionState,
+  startSecondOpinion,
+} from "./bot-agent/second-opinion"
 import { deleteSecret, listSecrets, provideSecret, replaceSecret } from "./bot-agent/secrets"
 import { gatewayRequest } from "./bot-agent/tools"
 import { backgroundTurn, chatTurn, onStart } from "./bot-agent/turns"
@@ -178,6 +193,7 @@ export class BotAgent extends Agent<Env> {
     onStart(this.host)
     repairRoutineRuns(this.host)
     repairBotRequests(this.host)
+    this.ctx.waitUntil(repairSecondOpinions(this.host))
     this.ctx.waitUntil(cancelOrphanSchedules(this))
   }
 
@@ -303,6 +319,43 @@ export class BotAgent extends Agent<Env> {
   /** Scheduled: the answers to one turn's handed-out tasks go into its chat, once all are in. */
   async relayDelegations(payload: { turnId: number }): Promise<void> {
     return relayDelegations(this.host, payload)
+  }
+
+  /** The chat's open second opinion, if any (the composer strip). */
+  @callable()
+  secondOpinionState(input: ThreadIdInput): SecondOpinion | null {
+    return secondOpinionState(this.host, input)
+  }
+
+  /** Brings a guest into the chat: another bot, or this one on another engine or model. */
+  @callable()
+  async startSecondOpinion(input: StartSecondOpinionInput): Promise<SecondOpinion> {
+    return startSecondOpinion(this.host, input)
+  }
+
+  /** Another round of the chat's second opinion, or the same one again after a failed answer. */
+  @callable()
+  async continueSecondOpinion(input: ThreadIdInput): Promise<void> {
+    return continueSecondOpinion(this.host, input)
+  }
+
+  /** Ends the chat's second opinion; its conclusions follow in the chat. */
+  @callable()
+  async closeSecondOpinion(input: ThreadIdInput): Promise<void> {
+    return closeSecondOpinion(this.host, input)
+  }
+
+  /** Scheduled: a second opinion's next step (the guest's answer, or its conclusions). */
+  async runSecondOpinion(payload: { id: number }): Promise<void> {
+    return runSecondOpinion(this.host, payload)
+  }
+
+  /**
+   * Another bot's chat asks this one for a second opinion (DO RPC): one read-only round in
+   * "Second opinion · <host>", on the engine and model asked for. Returns the answer.
+   */
+  async guestOpinion(input: GuestOpinionInput): Promise<GuestOpinion> {
+    return guestOpinion(this.host, input)
   }
 
   /** The chat this bot answers a room in ("Room · <name>"), made on first use and renamed with the room. */

@@ -6,6 +6,7 @@ import { isString } from "@kriyabot/shared/guards"
 import { describeToolInput } from "./cards"
 import { summarySection } from "./compaction"
 import type { ChatMessage } from "./messages"
+import { speakerLabel, spokenText } from "./second-opinion"
 
 /** The bot fields a prompt needs. */
 export interface BotPersona {
@@ -119,7 +120,7 @@ export function buildContext(
             {
               seq: message.firstSeq,
               role: message.role,
-              content: message.text,
+              content: spokenText(message),
               attachments: message.attachments ?? [],
             },
           ]
@@ -235,6 +236,19 @@ function withFileNames(message: ChatMessage): string {
 }
 
 /**
+ * Who reads a transcript: `assistant` names the bot's own lines ("You" for the bot itself, its
+ * name for a second opinion's guest), and `readMore` adds the pointer to `history_read`, which
+ * only the bot whose chat it is can follow.
+ */
+export interface TranscriptReader {
+  assistant: string
+  readMore: boolean
+}
+
+/** The bot reading its own chat back. */
+const OWN_CHAT: TranscriptReader = { assistant: "You", readMore: true }
+
+/**
  * How much earlier conversation a CLI agent that lost its session gets back, in characters, split
  * like OpenBot's handoff: the chat's opening request, the latest messages, a sample of older ones
  * (each cut short) and the old session's work steps.
@@ -251,8 +265,8 @@ const OLDER_MESSAGE_CHARS = 300
 const cutTo = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max)} […cut]` : text
 
-const transcriptLine = (message: ChatMessage, max = CLI_MESSAGE_CHARS) =>
-  `${message.role === "user" ? "User" : "You"}: ${cutTo(withFileNames(message), max)}`
+const transcriptLine = (message: ChatMessage, reader: TranscriptReader, max = CLI_MESSAGE_CHARS) =>
+  `${speakerLabel(message, reader.assistant)}: ${cutTo(withFileNames(message), max)}`
 
 /** As many lines as fit in `budget`, newest kept, in their original order. */
 function newestThatFit(lines: readonly string[], budget: number): string[] {
@@ -285,12 +299,13 @@ export function workSteps(records: readonly EventRecord[]): string[] {
  * restarted, or the engine changed). Within `CLI_HANDOFF_BUDGET`: the chat's first request (what it
  * is about), the latest messages in full, older ones cut short, and the work steps of earlier
  * turns, then a note to read anything left out with `history_read`. Only finished messages,
- * excluding the one being answered.
+ * excluding the one being answered. `reader` names the lines for someone else reading the chat.
  */
 export function transcriptForCli(
   history: readonly ChatMessage[],
   steps: readonly string[] = [],
   compacted: { summary: string; throughSeq: number } | null = null,
+  reader: TranscriptReader = OWN_CHAT,
 ): string {
   const after = compacted?.throughSeq ?? 0
   const done = history.filter((message) => message.status === "done" && message.firstSeq > after)
@@ -300,23 +315,23 @@ export function transcriptForCli(
 
   if (!first) return summary.join("")
 
-  const opening = cutTo(transcriptLine(first), CLI_HANDOFF_BUDGET.header)
+  const opening = cutTo(transcriptLine(first, reader), CLI_HANDOFF_BUDGET.header)
 
   const recent = newestThatFit(
-    rest.map((message) => transcriptLine(message)),
+    rest.map((message) => transcriptLine(message, reader)),
     CLI_HANDOFF_BUDGET.recent,
   )
 
   const before = rest.slice(0, rest.length - recent.length)
 
   const older = newestThatFit(
-    before.map((message) => transcriptLine(message, OLDER_MESSAGE_CHARS)),
+    before.map((message) => transcriptLine(message, reader, OLDER_MESSAGE_CHARS)),
     CLI_HANDOFF_BUDGET.older,
   )
 
   const work = newestThatFit(steps, CLI_HANDOFF_BUDGET.steps)
   const skipped = before.length - older.length
-  const cut = skipped > 0 || older.length > 0 || work.length < steps.length
+  const cut = reader.readMore && (skipped > 0 || older.length > 0 || work.length < steps.length)
 
   return [
     ...summary,

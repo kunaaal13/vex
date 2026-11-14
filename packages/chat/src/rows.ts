@@ -1,6 +1,7 @@
 import type { EventRow, MessageRow } from "@kriyabot/database/bot-agent"
 import { AttachmentRefs } from "@kriyabot/protocol/attachments"
 import { type EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
+import { MessageSpeaker } from "@kriyabot/protocol/second-opinion"
 
 import type { ChatMessage } from "./messages"
 
@@ -30,6 +31,8 @@ export function toChatMessage(row: MessageRow): ChatMessage {
   }
 
   if (row.attachments) message.attachments = AttachmentRefs.parse(JSON.parse(row.attachments))
+
+  if (row.speaker) message.speaker = MessageSpeaker.parse(JSON.parse(row.speaker))
 
   return message
 }

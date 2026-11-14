@@ -37,6 +37,7 @@ import {
   threadToolEvents,
   turnOfClientId,
 } from "@kriyabot/chat/event-store"
+import { spokenText } from "@kriyabot/chat/second-opinion"
 import { tagHint } from "@kriyabot/chat/tags"
 import { classifyUserError, isEdgeBlocked, userErrorText } from "@kriyabot/chat/user-errors"
 import { COMMITMENT_REPORT, COMMITMENT_TOOLS } from "@kriyabot/commitments/tools"
@@ -65,9 +66,10 @@ import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@kriyabot/routines/rout
 import { pushAllowed } from "@kriyabot/routines/run-rules"
 import { isQuietReply } from "@kriyabot/routines/watch"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { isNonEmptyString } from "@kriyabot/shared/guards"
+import { isNonEmptyString, isUndefined } from "@kriyabot/shared/guards"
 import { toSkillMd } from "@kriyabot/skills/skill-md"
 import { skillIndex } from "@kriyabot/skills/skill-prompt"
+import { ASK_USER } from "@kriyabot/tools/ask-user"
 import {
   BOT_HOPS_MAX,
   BUILTIN_TOOLS,
@@ -82,6 +84,7 @@ import {
 } from "@kriyabot/tools/builtin-catalog"
 import { GAVE_UP_TEXT, retryText } from "@kriyabot/tools/delegation"
 import { discardStaged } from "@kriyabot/tools/memory-stage"
+import { NOTIFY_ME } from "@kriyabot/tools/notify-me"
 import { PIN_MESSAGE } from "@kriyabot/tools/pin-message"
 import { REACT, SHOW, SKILL_SUGGEST, SUGGEST_REPLIES } from "@kriyabot/tools/reply-tools"
 import { credentialValues, SecretRedactor } from "@kriyabot/vault/redact"
@@ -104,7 +107,7 @@ import { drainQueue, watchTurn } from "./queue"
 import { recentPushes, routineOfThread } from "./routines"
 import { secretValues } from "./secrets"
 import { cliPermission, runTool } from "./tools"
-import type { BackgroundTurn, BackgroundTurnInput, TurnTools } from "./types"
+import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from "./types"
 
 /** Turns: starting a background turn, running an API or CLI engine turn, and start-up. */
 
@@ -326,6 +329,37 @@ async function tellUser(
   await hub.notify(notice(bot)).catch(() => undefined)
 }
 
+/** Tools a guest giving a second opinion keeps: reads, without the ones that talk to the user. */
+const GUEST_HIDDEN = new Set([
+  ASK_USER.name,
+  NOTIFY_ME.name,
+  SHOW.name,
+  SUGGEST_REPLIES.name,
+  SKILL_SUGGEST.name,
+  REACT.name,
+])
+
+function guestTools(offered: readonly ToolDef[]): ToolDef[] {
+  return offered.filter((def) => def.effect === "read" && !GUEST_HIDDEN.has(def.name))
+}
+
+/**
+ * The bot as this turn runs it: a guest turn on the engine and model it was asked to use (or its
+ * own chat model), a background turn on the bot's background model when it has one.
+ */
+function turnBot(bot: Bot, background: boolean, guest: GuestEngine | undefined): Bot {
+  if (guest) {
+    // A local runner serves the bot's own engine; another engine runs in the sandbox.
+    const runnerId = guest.engineId === bot.engineId ? bot.runnerId : null
+
+    return { ...bot, engineId: guest.engineId, model: guest.model, runnerId }
+  }
+
+  if (!isUndefined(guest) || !background || !bot.backgroundModel) return bot
+
+  return { ...bot, model: bot.backgroundModel }
+}
+
 /** One turn on a subscription CLI (Codex) in the user's sandbox, over ACP. */
 export async function runCliTurn(
   host: BotHost,
@@ -357,6 +391,7 @@ export async function runCliTurn(
   const command =
     offered?.engineId === profile.id &&
     !files.length &&
+    !asked.speaker &&
     isCliCommand(
       asked.text,
       offered.commands.map((entry) => entry.name),
@@ -365,7 +400,9 @@ export async function runCliTurn(
   const text = command
     ? asked.text.trim()
     : withClock(
-        [workspacePrompt(asked.text, files), hint, turn.setupNote].filter(Boolean).join("\n\n"),
+        [workspacePrompt(spokenText(asked), files), hint, turn.setupNote]
+          .filter(Boolean)
+          .join("\n\n"),
         clock,
       )
 
@@ -411,6 +448,9 @@ export async function runCliTurn(
   const runnerEngine = RunnerEngine.safeParse(profile.id)
   const onRunner = Boolean(bot.runnerId && runnerEngine.success)
 
+  // A guest giving a second opinion runs in the CLI's read-only mode where it has one.
+  const guestMode = host.state.guestTurns.has(turn.threadId) ? profile.readOnlyAcpMode : undefined
+
   const shared = {
     skills: [...turn.skills.values()].map((skill) => ({
       name: skill.name,
@@ -427,7 +467,7 @@ export async function runCliTurn(
         workSteps(threadToolEvents(host.storage, turn.threadId)),
         compactedOf(host, turn.threadId),
       ),
-    mode: onRunner ? (profile.runnerAcpMode ?? profile.acpMode) : profile.acpMode,
+    mode: guestMode ?? (onRunner ? (profile.runnerAcpMode ?? profile.acpMode) : profile.acpMode),
     resumeCursor,
     // Checkpoints of the bot's folder diff each turn and the chat as a whole, and keep the folder
     // as it was before this turn so a branch can revert it.
@@ -547,11 +587,10 @@ export async function runTurn(
     // Karta's role is code, so a change to it reaches every user's Karta.
     const withRole = stored?.kind === "karta" ? { ...stored, role: KARTA_ROLE } : stored
 
-    // Routines, check-ins, webhooks and checks run on the cheaper model when the bot has one.
-    const bot =
-      background && withRole?.backgroundModel
-        ? { ...withRole, model: withRole.backgroundModel }
-        : withRole
+    // A second opinion this bot gives as a guest: read-only, on the engine and model asked for.
+    const guest = background ? host.state.guestTurns.get(threadId) : undefined
+    const guesting = !isUndefined(guest)
+    const bot = withRole ? turnBot(withRole, background, guest) : withRole
 
     const profile = bot ? engineById(bot.engineId) : undefined
 
@@ -581,7 +620,7 @@ export async function runTurn(
       ? ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId)))
       : []
 
-    const tools = [
+    const offered = [
       ...BUILTIN_TOOLS,
       HISTORY_SEARCH,
       HISTORY_READ,
@@ -607,6 +646,8 @@ export async function runTurn(
       ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),
       ...mcpTools,
     ]
+
+    const tools = guesting ? guestTools(offered) : offered
 
     const userMemory = (await hub.getUserMemory()).body
 
@@ -658,6 +699,7 @@ export async function runTurn(
       setupNote: setupNoteText,
       preApproved: background ? null : takeDeskAllow(host, threadId),
       checkId,
+      readOnly: checkId !== null || guesting,
     }
 
     host.state.running.set(turnId, turn)

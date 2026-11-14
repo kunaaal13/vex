@@ -18,6 +18,8 @@ export interface EngineProfile {
    * differs from `acpMode`.
    */
   runnerAcpMode?: string
+  /** The mode for a read-only turn (a second opinion's guest), when the CLI has one. */
+  readOnlyAcpMode?: string
 }
 
 export const WORKERS_AI: EngineProfile = {
@@ -71,6 +73,7 @@ export const ENGINES: readonly EngineProfile[] = [
     // It needs Codex's OS sandbox (Seatbelt, bwrap), which works on the user's computer but not
     // in a local Docker sandbox; the cloud sandbox keeps Codex's default (Auto review) for now.
     runnerAcpMode: "read-only",
+    readOnlyAcpMode: "read-only",
   },
   {
     id: "claude-code",

@@ -1,4 +1,5 @@
 import type { ChatMessage } from "./messages"
+import { speakerLabel } from "./second-opinion"
 
 /**
  * Automatic context compaction, the rules: when a chat's context nears the model's window, its
@@ -70,9 +71,7 @@ export function compactionPrompt(
   previous: string | null,
   messages: readonly ChatMessage[],
 ): string {
-  const lines = messages.map(
-    (message) => `${message.role === "user" ? "User" : "Assistant"}: ${message.text}`,
-  )
+  const lines = messages.map((message) => `${speakerLabel(message, "Assistant")}: ${message.text}`)
 
   let text = lines.join("\n\n")
 
