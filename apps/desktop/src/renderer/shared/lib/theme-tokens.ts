@@ -37,17 +37,24 @@ export interface VariantTheme {
 /** The colour themes of both variants on this device. */
 export type ThemeColors = Record<ThemeVariant, VariantTheme>
 
-/** Vex's own colours, mirroring the defaults in index.css. */
+/**
+ * Vex's own colours, mirroring the defaults in index.css.
+ *
+ * One accent, and it is silver. No hue means anything on its own: state is carried by brightness,
+ * shape and words. The neutral ramp sits at hue 240 with zero saturation, so the greys read cool
+ * and metallic rather than muddy. This is the look the design system was built around; the orange
+ * that shipped before it lives on as the `vex-orange` preset.
+ */
 const VEX_COLORS: Record<ThemeVariant, ChromeTheme> = {
   light: {
-    accent: "#c74614",
+    accent: "#8a8a8f",
     surface: "#ffffff",
     ink: "#0d0d0d",
     contrast: 0,
     semanticColors: { diffAdded: "#047a32", diffRemoved: "#e02e2a", skill: "#751ed9" },
   },
   dark: {
-    accent: "#f2612d",
+    accent: "#c8c8cc",
     surface: "#111111",
     ink: "#fcfcfc",
     contrast: 0,
