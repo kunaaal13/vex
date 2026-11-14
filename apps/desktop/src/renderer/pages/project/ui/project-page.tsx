@@ -5,7 +5,8 @@ import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
 
-import { BranchChip, botTakesProjects, useProjectChats } from "@/entities/project"
+import { botTakesProjects, useProjectChats } from "@/entities/project"
+import { ChatMenu, useChatActions } from "@/features/chat-actions"
 import { ProjectMenu } from "@/features/manage-project"
 import { NewProjectChatDialog } from "@/features/start-project-chat"
 import { hubQueries } from "@/shared/api/hub-queries"
@@ -13,8 +14,9 @@ import { Badge } from "@/shared/ui/badge"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
-import { Folder, MessageSquarePlus } from "@/shared/ui/icons"
+import { MessageSquarePlus } from "@/shared/ui/icons"
 import { PageHeader } from "@/shared/ui/page-header"
+import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 
 import { ProjectSettings } from "./project-settings"
@@ -33,22 +35,42 @@ function ChatStatus({ chat }: { chat: ProjectChat }) {
   )
 }
 
-/** One chat in the project: its bot, title, branch and status; opens the chat. */
-function ChatRow({ chat, bot }: { chat: ProjectChat; bot: Bot | undefined }) {
+/** One chat in the project: its bot, title, branch and status; opens the chat. A ⋯ menu renames or deletes it. */
+function ChatRow({
+  chat,
+  bot,
+  onChanged,
+}: {
+  chat: ProjectChat
+  bot: Bot | undefined
+  onChanged: () => void
+}) {
+  const actions = useChatActions(chat.botId)
+
+  const title = chat.title ?? "New chat"
+  const ref = {
+    threadId: chat.threadId,
+    title,
+    worktree: chat.environment === "worktree",
+    branch: chat.branch,
+  }
+
   return (
-    <li>
+    <li className="group flex items-center gap-2 pr-3 transition-colors hover:bg-secondary/60">
       <Link
         to="/bots/$botId"
         params={{ botId: chat.botId }}
         search={{ thread: chat.threadId }}
-        className="flex items-center gap-3 p-3 transition-colors hover:bg-secondary/60"
+        className="flex min-w-0 flex-1 items-center gap-3 p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         {bot ? <BotAvatar avatar={bot.avatar} size={28} className="shrink-0" /> : null}
         <span className="grid min-w-0 flex-1 gap-0.5">
-          <span className="truncate text-sm font-medium">{chat.title ?? "New chat"}</span>
+          <span className="truncate text-sm font-medium">{title}</span>
           <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
             <span className="truncate">{bot?.name ?? "Deleted bot"}</span>
-            {chat.branch ? <BranchChip branch={chat.branch} /> : null}
+            {chat.branch ? (
+              <span className="min-w-0 truncate font-mono text-2xs">{chat.branch}</span>
+            ) : null}
             <span className="shrink-0 tabular-nums">
               {new Date(chat.lastAt).toLocaleDateString(undefined, {
                 month: "short",
@@ -59,11 +81,16 @@ function ChatRow({ chat, bot }: { chat: ProjectChat; bot: Bot | undefined }) {
         </span>
         <ChatStatus chat={chat} />
       </Link>
+      <ChatMenu
+        title={title}
+        onRename={() => void actions.rename(ref).then(onChanged)}
+        onDelete={() => void actions.remove(ref).then(onChanged)}
+      />
     </li>
   )
 }
 
-/** A project: where it is, its chats across every bot, and a new chat in it. */
+/** A project: where it is, then its chats across every bot or its settings, one at a time. */
 export function ProjectPage({ userId, projectId }: { userId: string; projectId: number }) {
   const navigate = useNavigate()
   const projects = useQuery(hubQueries.projects(userId))
@@ -72,6 +99,7 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
   const { query: chatsQuery, chats } = useProjectChats(userId, projectId)
 
   const [starting, setStarting] = useState(false)
+  const [tab, setTab] = useState("chats")
 
   const project = projects.data?.find((item) => item.id === projectId)
   const runner = runners.data?.find((item) => item.id === project?.runnerId)
@@ -101,20 +129,23 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
         <PageHeader
           title={
             <span className="flex items-center gap-3">
-              <Folder aria-hidden="true" className="size-6 shrink-0 text-muted-foreground" />
               <span className="truncate">{project.name}</span>
               {project.archived ? <Badge variant="secondary">Archived</Badge> : null}
             </span>
           }
           description={
-            <span className="grid gap-1">
-              <span className="truncate font-mono text-xs" title={project.path}>
+            <span className="flex min-w-0 items-center gap-1.5 text-xs">
+              <span className="shrink-0">{runner?.name ?? "Removed runner"}</span>
+              <span aria-hidden="true">·</span>
+              <span className="truncate font-mono" title={project.path}>
                 {project.path}
               </span>
-              <span className="flex items-center gap-3 text-xs">
-                <span>{runner?.name ?? "Removed runner"}</span>
-                {project.defaultBranch ? <BranchChip branch={project.defaultBranch} /> : null}
-              </span>
+              {project.defaultBranch ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="shrink-0 font-mono">{project.defaultBranch}</span>
+                </>
+              ) : null}
             </span>
           }
           action={
@@ -127,44 +158,53 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
             </>
           }
         />
-        <section className="grid gap-3" aria-labelledby="project-chats">
-          <h2 id="project-chats" className="text-sm font-medium">
+        <SegmentedControl
+          value={tab}
+          onValueChange={setTab}
+          aria-label="Project view"
+          className="mb-6"
+        >
+          <SegmentedControlItem value="chats">
             Chats
-          </h2>
-          {chatsQuery.isPending ? (
-            <Delayed>
-              <p className="text-sm text-muted-foreground">Loading…</p>
-            </Delayed>
-          ) : null}
-          {chats?.length === 0 ? (
-            <SettingsEmptyState>
-              No chats in this project yet. Start one with a Codex or Claude Code bot on{" "}
-              {runner?.name ?? "its computer"}.
-            </SettingsEmptyState>
-          ) : null}
-          {chats && chats.length > 0 ? (
-            <ul className="divide-y overflow-hidden rounded-xl border">
-              {chats.map((chat) => (
-                <ChatRow
-                  key={`${chat.botId}:${chat.threadId}`}
-                  chat={chat}
-                  bot={botsById.get(chat.botId)}
-                />
-              ))}
-            </ul>
-          ) : null}
-          {chatsQuery.error ? (
-            <p className="text-sm text-destructive" role="alert">
-              {errorMessage(chatsQuery.error, "Could not load this project's chats. Try again.")}
-            </p>
-          ) : null}
-        </section>
-        <section className="mt-12 grid gap-3" aria-labelledby="project-settings">
-          <h2 id="project-settings" className="text-sm font-medium">
-            Settings
-          </h2>
-          <ProjectSettings project={project} bots={runnerBots} />
-        </section>
+            {chats && chats.length > 0 ? (
+              <span className="text-muted-foreground tabular-nums">{chats.length}</span>
+            ) : null}
+          </SegmentedControlItem>
+          <SegmentedControlItem value="settings">Settings</SegmentedControlItem>
+        </SegmentedControl>
+        {tab === "settings" ? <ProjectSettings project={project} bots={runnerBots} /> : null}
+        {tab === "chats" ? (
+          <div className="grid gap-3">
+            {chatsQuery.isPending ? (
+              <Delayed>
+                <p className="text-sm text-muted-foreground">Loading…</p>
+              </Delayed>
+            ) : null}
+            {chats?.length === 0 ? (
+              <SettingsEmptyState>
+                No chats in this project yet. Start one with a Codex or Claude Code bot on{" "}
+                {runner?.name ?? "its computer"}.
+              </SettingsEmptyState>
+            ) : null}
+            {chats && chats.length > 0 ? (
+              <ul className="divide-y overflow-hidden rounded-xl border">
+                {chats.map((chat) => (
+                  <ChatRow
+                    key={`${chat.botId}:${chat.threadId}`}
+                    chat={chat}
+                    bot={botsById.get(chat.botId)}
+                    onChanged={() => void chatsQuery.refetch()}
+                  />
+                ))}
+              </ul>
+            ) : null}
+            {chatsQuery.error ? (
+              <p className="text-sm text-destructive" role="alert">
+                {errorMessage(chatsQuery.error, "Could not load this project's chats. Try again.")}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </main>
   )

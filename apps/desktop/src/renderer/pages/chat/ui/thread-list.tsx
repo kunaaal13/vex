@@ -1,17 +1,16 @@
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
 import { useState } from "react"
 
+import { ChatMenu, useChatActions } from "@/features/chat-actions"
 import type { BotThreads } from "@/shared/api/bot-threads"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { useNow } from "@/shared/hooks/use-now"
-import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import {
   Command,
@@ -22,15 +21,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/shared/ui/command"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/shared/ui/dropdown-menu"
-import { ChevronsUpDown, MoreHorizontal, Pencil, Plus, SquarePen, Trash2 } from "@/shared/ui/icons"
-import { toast } from "@/shared/ui/toast"
+import { ChevronsUpDown, Plus, SquarePen } from "@/shared/ui/icons"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
 /** "3m", "2h", "Tue", "12 Oct": short enough for a list row. */
@@ -100,45 +91,6 @@ function groupByAge(threads: readonly ThreadSummary[], now: number) {
   }
 
   return buckets.filter((bucket) => bucket.threads.length > 0)
-}
-
-/** Row actions must not also select the row: cmdk selects on click and on Enter. */
-const keep = (event: { stopPropagation: () => void }) => event.stopPropagation()
-
-/** A chat row's ⋯ menu (rename, delete), shown on hover, on the selected row and while open. */
-function ThreadMenu({
-  title,
-  onRename,
-  onDelete,
-}: {
-  title: string
-  onRename: () => void
-  onDelete: () => void
-}) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label={`More for ${title}`}
-        onClick={keep}
-        onPointerDown={keep}
-        onKeyDown={keep}
-        className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground opacity-0 transition-[opacity,background-color] duration-150 outline-none group-hover:opacity-100 group-data-[selected=true]:opacity-100 hover:bg-foreground/8 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-foreground/8 data-popup-open:text-foreground data-popup-open:opacity-100"
-      >
-        <MoreHorizontal className="size-4" aria-hidden="true" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-36" onClick={keep}>
-        <DropdownMenuItem onSelect={onRename}>
-          <Pencil aria-hidden="true" />
-          Rename…
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onSelect={onDelete}>
-          <Trash2 aria-hidden="true" />
-          Delete…
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
 }
 
 /**
@@ -229,7 +181,7 @@ function ChatList({
   onDone: () => void
 }) {
   const navigate = useNavigate()
-  const alert = useAlert()
+  const actions = useChatActions(bot.id)
   const now = useNow(60_000)
   const { userId } = useHubActions()
   const inbox = useQuery(hubQueries.inbox(userId))
@@ -251,52 +203,13 @@ function ChatList({
     await open(thread.id)
   }
 
-  async function rename(thread: ThreadSummary) {
-    const title = await alert.prompt({
-      title: "Rename chat",
-      label: "Name",
-      defaultValue: titleOf(thread),
-      confirmLabel: "Rename",
-    })
-
-    if (title) await chats.rename(thread.id, title)
-  }
-
-  async function remove(thread: ThreadSummary) {
-    const confirmed = await alert.confirm({
-      title: `Delete “${titleOf(thread)}”?`,
-      description: "It disappears from the list.",
-      destructive: true,
-      confirmLabel: "Delete",
-    })
-
-    if (!confirmed) return
-
-    await chats.archive(thread.id)
-
-    if (thread.project?.environment !== "worktree") return
-
-    const removeTree = await alert.confirm({
-      title: "Remove its worktree too?",
-      description: `The chat's folder in the project goes. Its branch${thread.project.branch ? `, ${thread.project.branch},` : ""} is deleted too if it was merged; otherwise it stays.`,
-      confirmLabel: "Remove worktree",
-      cancelLabel: "Keep it",
-    })
-
-    if (!removeTree) return
-
-    toast.promise(chats.removeWorktree(thread.id), {
-      loading: "Removing the worktree…",
-      success: (removed) =>
-        removed.branchDeleted
-          ? "Worktree and branch removed"
-          : "Worktree removed; its branch stays (not merged)",
-      error: (cause: unknown) => ({
-        message: "Could not remove the worktree",
-        description: errorMessage(cause, "Try again."),
-      }),
-    })
-  }
+  /** What the shared rename and delete need from a row's chat. */
+  const refOf = (thread: ThreadSummary) => ({
+    threadId: thread.id,
+    title: titleOf(thread),
+    worktree: thread.project?.environment === "worktree",
+    branch: thread.project?.branch ?? null,
+  })
 
   const groups = groupByAge(chats.threads ?? [], now)
 
@@ -351,10 +264,11 @@ function ChatList({
                   >
                     {current ? "Current" : ago(thread.lastAt, now)}
                   </span>
-                  <ThreadMenu
+                  <ChatMenu
                     title={titleOf(thread)}
-                    onRename={() => void rename(thread)}
-                    onDelete={() => void remove(thread)}
+                    onRename={() => void actions.rename(refOf(thread))}
+                    onDelete={() => void actions.remove(refOf(thread))}
+                    className="group-data-[selected=true]:opacity-100"
                   />
                 </CommandItem>
               )
