@@ -32,6 +32,12 @@ function stopWorker(message: string): void {
   worker?.terminate()
   worker = null
 
+  // The caches describe what that worker had decoded and rendered. They die with it: a source
+  // cached as loaded would otherwise skip its load message on the next worker, which then answers
+  // "source is not loaded" and fails the same way on every retry.
+  loadedSources.clear()
+  renderedEffects.clear()
+
   const owed = [...pending.values()]
 
   pending.clear()
