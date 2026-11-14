@@ -59,7 +59,7 @@ function Member({
             <button
               type="button"
               aria-label={`${bot.name}, on the team`}
-              className="grid shrink-0 cursor-pointer place-items-center rounded-full ring-2 ring-background transition-transform outline-none hover:z-10 hover:-translate-y-0.5 focus-visible:z-10 focus-visible:ring-ring"
+              className="grid shrink-0 cursor-pointer place-items-center rounded-md transition-transform outline-none hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring"
             />
           }
         >
@@ -215,7 +215,7 @@ export function ProjectTeam({
     <section aria-label="Team" className="mb-6 flex flex-wrap items-center gap-3">
       <h2 className="text-xs font-medium text-muted-foreground">Team</h2>
       {team.length > 0 ? (
-        <ul className="flex items-center -space-x-1.5">
+        <ul className="flex items-center gap-1">
           {team.map((bot) => (
             <li key={bot.id} className="flex">
               <Member
