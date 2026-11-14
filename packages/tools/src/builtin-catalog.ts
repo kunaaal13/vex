@@ -301,7 +301,7 @@ export const FILE_CREATE: ToolDef = {
 export const RENDER_HTML: ToolDef = {
   name: "render_html",
   description: [
-    "Show the user a finished chart, diagram, table, mockup or small dashboard inline in this chat, under this call. Use it unasked when data has a trend or comparison a chart says better than prose, and whenever the user asks to see something. This is how the user sees a visual: never write an HTML file, start a server or describe the visual in words instead. For two to four headline numbers or a short list, show is lighter; for a file the user keeps or sends on, use file_create.",
+    "Show the user a finished chart, diagram, table, mockup or small dashboard inline in this chat, under this call. Use it unasked when data has a trend or comparison a chart says better than prose, and whenever the user asks to see something. This is how the user sees a visual: never write an HTML file, start a server or describe the visual in words instead. For two to four headline numbers or a short list, show is lighter; for a file the user keeps or sends on, use file_create. When html_preview is offered, check the view with it first and fix what it reports.",
     `Pass one self-contained HTML document: inline its CSS, script and data. The only outside scripts it may load are these exact URLs: ${VIEW_LIBRARIES.map((library) => `${library.name} ${viewLibraryScript(library)}`).join(", ")}. The view cannot load other scripts, styles or fonts, fetch URLs, load outside images, embed frames, use shadow DOM or submit forms; http(s) links open in a new tab. At most 500 KB; inline scripts must parse.`,
     "Layout: the view sits straight on the chat background at reply width (about 720 px on desktop, 360 px on phones). Leave html, body and the outer element without a background, card, border, side padding or title banner; this wins over any style that sets a page background. Kriya adds an 8 px gutter. Use fluid widths. A box that needs its own background gets 16 px padding and var(--radius) corners. Give charts a fixed pixel height (180 to 280 px). Let content set the height: no vh units, no height:100% on html or body.",
     'Design: match the chat\'s quiet, compact look. Body text is 13 px; labels, legends, axes and notes 12 px in --muted-foreground; a key figure at most 20 px, weight 600. Give it room to breathe: 16 px between blocks (summary, controls, chart, notes), 6 px between a heading and its text, 8 px between grouped controls, and 12 px between a chart and its notes; never stack blocks edge to edge. Plain h1-h3, p, table, button, details and small elements already have that look and spacing as direct children of body, so style them sparingly. Buttons are 28 px tall; mark the active one with aria-pressed="true". Use one accent series colour and the muted text colour for the rest of the chrome; no gradients, heavy shadows or emoji.',
@@ -320,6 +320,32 @@ export const RENDER_HTML: ToolDef = {
     additionalProperties: false,
   },
   effect: "write",
+  actionClass: "views",
+  defaultMode: "allow",
+  origin: { kind: "builtin" },
+}
+
+/**
+ * Checks a view before `render_html` shows it: the user's desktop app loads it in a hidden window,
+ * in the same frame and policy as the chat, and reports its height at a phone's and the chat's
+ * width, sideways overflow, blank chart canvases and what it logged. Offered only while a desktop
+ * app is online to do it.
+ */
+export const HTML_PREVIEW: ToolDef = {
+  name: "html_preview",
+  description: [
+    "Check a view before you show it with render_html: Kriya loads it, just as the chat will, at a phone's width and the chat's, and reports its height, sideways overflow, chart canvases that drew nothing, and console errors (script errors and anything the view's policy blocked).",
+    "Pass the same HTML you will pass to render_html. Fix every problem it reports and check again, then call render_html with the same HTML. It does not show anything to the user.",
+  ].join(" "),
+  inputSchema: {
+    type: "object",
+    properties: {
+      html: { type: "string", description: "The whole HTML document, from <!doctype html> on" },
+    },
+    required: ["html"],
+    additionalProperties: false,
+  },
+  effect: "read",
   actionClass: "views",
   defaultMode: "allow",
   origin: { kind: "builtin" },

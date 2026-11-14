@@ -1,5 +1,5 @@
 import { prepareBotFile } from "@kriyabot/attachments/bot-files"
-import { prepareView } from "@kriyabot/attachments/html-view"
+import { prepareView, previewReport } from "@kriyabot/attachments/html-view"
 import { formatBytes } from "@kriyabot/attachments/kinds"
 import { putAttachment } from "@kriyabot/attachments/store"
 import { isBrowserTool, isHandoffTool } from "@kriyabot/browser/browser-catalog"
@@ -31,13 +31,14 @@ import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@kriyabot/routines/routine-tools"
 import { BLOCKED_OUTPUT, decide, turnApprovalKey } from "@kriyabot/rules/decide"
 import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isString, isUndefined } from "@kriyabot/shared/guards"
+import { hasKey, isObject, isString, isUndefined } from "@kriyabot/shared/guards"
 import { SKILL_WRITING_GUIDE } from "@kriyabot/skills/bundled-skills"
 import { ASK_USER } from "@kriyabot/tools/ask-user"
 import {
   FILE_CREATE,
   HISTORY_READ,
   HISTORY_SEARCH,
+  HTML_PREVIEW,
   RENDER_HTML,
   SKILL_READ,
   SKILL_SAVE,
@@ -309,6 +310,28 @@ export async function dispatch(
       ok: true,
       output: `Shared ${ref.name} (${formatBytes(ref.size)}); the user sees it in the chat with a download button.`,
       files: [ref],
+    }
+  }
+
+  if (def.name === HTML_PREVIEW.name) {
+    // The same checks render_html makes come first, so the bot fixes those before a desktop round trip.
+    const html = isObject(call.input) && isString(call.input.html) ? call.input.html : ""
+    const prepared = prepareView({ title: "Preview", html })
+
+    if ("error" in prepared) return { ok: false, output: prepared.error }
+
+    try {
+      const preview = await host.env.RUNNER_HUB.getByName(turn.userId).previewView({
+        html,
+        appearance: "light",
+      })
+
+      return { ok: true, output: previewReport(preview) }
+    } catch (cause) {
+      return {
+        ok: false,
+        output: `Could not check the view: ${errorMessage(cause, "the check failed")}. If the view's own script is at fault (an endless loop), fix it; otherwise show it with render_html without checking.`,
+      }
     }
   }
 

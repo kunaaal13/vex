@@ -19,6 +19,7 @@ import {
   restoreCheckpoint,
 } from "@kriyabot/engines/checkpoints"
 import type { CheckpointRef } from "@kriyabot/protocol/engine-event"
+import type { ViewAppearance, ViewPreview } from "@kriyabot/protocol/html-view"
 import {
   RUNNER_PROTOCOL,
   RunnerCapability,
@@ -87,6 +88,11 @@ export interface RunnerOptions {
   onStatus?: (status: RunnerStatus) => void
   /** The runner was removed in Settings; it has stopped and its pairing no longer works. */
   onRemoved?: () => void
+  /**
+   * Loads a bot's HTML view in a hidden window and reports how it laid out and what it logged.
+   * Only the desktop app has one; without it the runner does not offer `preview`.
+   */
+  preview?: (html: string, appearance: ViewAppearance) => Promise<ViewPreview>
 }
 
 /** A started runner. */
@@ -129,7 +135,9 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         engines: RunnerEngine.options.filter((engine) => launch(engine)),
         version: options.version,
         protocol: RUNNER_PROTOCOL,
-        capabilities: RunnerCapability.options,
+        capabilities: RunnerCapability.options.filter(
+          (capability) => capability !== "preview" || options.preview,
+        ),
         turns: [...turns.values()].map((turn) => ({
           turnId: turn.log.turnId,
           seq: turn.log.lastSeq,
@@ -240,6 +248,11 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         void restoreFiles(message.requestId, message.folder, message.ref)
         break
       }
+
+      case "view.preview": {
+        void previewView(message.requestId, message.html, message.appearance)
+        break
+      }
     }
   }
 
@@ -254,6 +267,29 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     if (!command) throw new Error(`The ${engine} adapter is not installed next to the runner`)
 
     return spawnAdapter(command, cwd, log, env)
+  }
+
+  /** Checks a bot's view with the app's previewer and answers with what it saw, or why it could not. */
+  async function previewView(
+    requestId: string,
+    html: string,
+    appearance: ViewAppearance,
+  ): Promise<void> {
+    if (!options.preview) {
+      connection.send({ type: "view.previewed", requestId, error: "This runner cannot preview" })
+
+      return
+    }
+
+    try {
+      const preview = await options.preview(html, appearance)
+
+      connection.send({ type: "view.previewed", requestId, preview })
+    } catch (cause) {
+      const error = errorMessage(cause, "The preview failed").slice(0, 500)
+
+      connection.send({ type: "view.previewed", requestId, error })
+    }
   }
 
   /** Steers a running turn and answers with how it went; an unknown or ended turn is `idle`. */

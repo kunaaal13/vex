@@ -111,3 +111,50 @@ export interface ViewResultMessage {
   id: string | number
   result: Record<string, never>
 }
+
+/** The widths a preview checks a view at: a phone, then the chat column on a desktop. */
+export const PREVIEW_WIDTHS = [360, 728] as const
+
+/** The most console lines a preview keeps, and how long each may be. */
+export const MAX_PREVIEW_CONSOLE = 20
+export const MAX_PREVIEW_LINE = 500
+
+/** A console line the view logged while it was checked (CSP blocks and uncaught errors included). */
+export const PreviewConsoleLine = z.object({
+  level: z.enum(["error", "warning", "info", "debug"]),
+  text: z.string().max(MAX_PREVIEW_LINE),
+})
+
+export type PreviewConsoleLine = z.infer<typeof PreviewConsoleLine>
+
+/** How the view laid out at one width. */
+export const PreviewLayout = z.object({
+  width: z.int().positive(),
+  /** Its content height in CSS pixels. */
+  height: z.int().min(0),
+  /** Content wider than the frame, so it scrolls sideways. */
+  overflows: z.boolean(),
+  /** Chart canvases that drew nothing. */
+  blankCanvases: z.int().min(0),
+})
+
+export type PreviewLayout = z.infer<typeof PreviewLayout>
+
+/**
+ * What the desktop app saw when it loaded a view in a hidden window before the bot rendered it:
+ * the layout at each of `PREVIEW_WIDTHS`, and what the view logged.
+ */
+export const ViewPreview = z.object({
+  layouts: z.array(PreviewLayout).max(PREVIEW_WIDTHS.length),
+  console: z.array(PreviewConsoleLine).max(MAX_PREVIEW_CONSOLE),
+})
+
+export type ViewPreview = z.infer<typeof ViewPreview>
+
+/** `RunnerHub.previewView`: the view's HTML and the look to check it in. */
+export const PreviewViewInput = z.object({
+  html: z.string().min(1).max(MAX_VIEW_BYTES),
+  appearance: ViewAppearance,
+})
+
+export type PreviewViewInput = z.infer<typeof PreviewViewInput>

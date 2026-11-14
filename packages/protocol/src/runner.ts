@@ -2,6 +2,7 @@ import { z } from "zod"
 
 import { AttachmentId } from "./attachments"
 import { CheckpointRef, EngineEvent, FileDiff, RestoreResult } from "./engine-event"
+import { ViewAppearance, ViewPreview } from "./html-view"
 
 /**
  * The local runner: a small program on the user's own machine that runs CLI engine turns there
@@ -121,6 +122,8 @@ export const RunnerCapability = z.enum([
   "steer",
   /** Takes `files.restore`: puts a bot's folder back to a checkpoint. */
   "restore",
+  /** Takes `view.preview`: loads a bot's HTML view in a hidden window (the desktop app only). */
+  "preview",
 ])
 
 /** How a steer went (`SteerOutcome` in `@kriyabot/engines/acp-client`). */
@@ -178,6 +181,13 @@ export const ToRunner = z.discriminatedUnion("type", [
     requestId: z.string(),
     folder: RestoreFolder,
     ref: CheckpointRef,
+  }),
+  /** Check a bot's view before it is shown; only to runners with the `preview` capability. */
+  z.object({
+    type: z.literal("view.preview"),
+    requestId: z.string(),
+    html: z.string(),
+    appearance: ViewAppearance,
   }),
   /**
    * The answer to `hello`. `resume`: turns the hub still waits on, with the last `seq` it got, so
@@ -250,6 +260,13 @@ export const FromRunner = z.discriminatedUnion("type", [
     requestId: z.string(),
     result: RestoreResult.optional(),
     error: z.string().optional(),
+  }),
+  /** The answer to `view.preview`: what the view did, or why it could not be checked. */
+  z.object({
+    type: z.literal("view.previewed"),
+    requestId: z.string(),
+    preview: ViewPreview.optional(),
+    error: z.string().max(500).optional(),
   }),
   z.object({ type: z.literal("ping") }),
 ])

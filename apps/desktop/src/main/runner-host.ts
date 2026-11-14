@@ -10,6 +10,7 @@ import { type RunnerHandle, type RunnerStatus, startRunner } from "@kriyabot/run
 import { powerSaveBlocker } from "electron"
 
 import { clearPairing, readPairing, savePairing } from "./pairing-store"
+import { previewView } from "./view-preview"
 
 /** Shown after Kriya removed this computer's runner, until it is paired again. */
 const REMOVED_NOTICE = "This computer was removed in Settings → Runners. Pair it again to use it."
@@ -136,6 +137,7 @@ export class RunnerHost {
       version: this.options.version,
       launch: this.options.launch,
       log: this.options.log,
+      preview: previewView,
       onStatus: (status) => {
         this.runnerStatus = status
         this.keepAwake(status.activeTurns > 0)

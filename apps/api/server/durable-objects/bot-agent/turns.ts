@@ -94,6 +94,7 @@ import {
   HISTORY_READ,
   HISTORY_SEARCH,
   messageBotTool,
+  HTML_PREVIEW,
   RENDER_HTML,
   SKILL_READ,
   SKILL_SAVE,
@@ -671,6 +672,9 @@ export async function runTurn(
       ? ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId)))
       : []
 
+    // Views are checked in the user's desktop app; without one open, the bot renders directly.
+    const preview = await host.env.RUNNER_HUB.getByName(owner.userId).canPreview()
+
     const offered = [
       ...BUILTIN_TOOLS,
       HISTORY_SEARCH,
@@ -685,6 +689,7 @@ export async function runTurn(
       // A routine's own run may say it failed, with why.
       ...(routineOfThread(host, threadId) === null ? [] : [ROUTINE_REPORT_FAILURE]),
       FILE_CREATE,
+      ...(preview ? [HTML_PREVIEW] : []),
       RENDER_HTML,
       SHOW,
       SUGGEST_REPLIES,

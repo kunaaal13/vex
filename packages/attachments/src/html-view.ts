@@ -1,4 +1,9 @@
-import { type HtmlView, MAX_VIEW_BYTES, MAX_VIEW_TITLE } from "@kriyabot/protocol/html-view"
+import {
+  type HtmlView,
+  MAX_VIEW_BYTES,
+  MAX_VIEW_TITLE,
+  type ViewPreview,
+} from "@kriyabot/protocol/html-view"
 import type { JsonValue } from "@kriyabot/protocol/json"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { isObject, isString } from "@kriyabot/shared/guards"
@@ -136,4 +141,55 @@ export function prepareView(input: JsonValue): { view: HtmlView } | { error: str
   if (growing) return { error: growing }
 
   return { view: { title, html } }
+}
+
+/**
+ * What `html_preview` tells the bot about a checked view: each problem on its own line with what
+ * to do, or that it is ready for `render_html`.
+ */
+export function previewReport(preview: ViewPreview): string {
+  const sizes = preview.layouts.map(
+    (layout) => `${layout.height} px tall at ${layout.width} px wide`,
+  )
+  const problems: string[] = []
+
+  for (const layout of preview.layouts) {
+    if (layout.height === 0) {
+      problems.push(`At ${layout.width} px wide the view shows nothing: it has no height.`)
+    }
+
+    if (layout.overflows) {
+      problems.push(
+        `At ${layout.width} px wide the content is wider than the frame and scrolls sideways. Use fluid widths, wrap long rows, or let wide tables scroll inside their own box.`,
+      )
+    }
+
+    if (layout.blankCanvases > 0) {
+      problems.push(
+        `At ${layout.width} px wide ${layout.blankCanvases} chart canvas(es) drew nothing. Check the chart's data and that its script ran.`,
+      )
+    }
+  }
+
+  const logged = preview.console.filter(
+    (line) => line.level === "error" || line.level === "warning",
+  )
+
+  for (const line of logged) problems.push(`Console ${line.level}: ${line.text}`)
+
+  const size = sizes.length > 0 ? `It is ${sizes.join(", ")}.` : ""
+
+  if (problems.length === 0) {
+    return [size, "No problems found. Show it with render_html, passing the same HTML."]
+      .filter(Boolean)
+      .join(" ")
+  }
+
+  return [
+    size,
+    `${problems.length} problem(s) to fix before you show it:`,
+    ...problems.map((problem) => `- ${problem}`),
+  ]
+    .filter(Boolean)
+    .join("\n")
 }

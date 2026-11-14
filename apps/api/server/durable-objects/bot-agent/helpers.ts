@@ -12,7 +12,7 @@ import { HtmlView } from "@kriyabot/protocol/html-view"
 import type { JsonValue } from "@kriyabot/protocol/json"
 import { hasKey, isObject, isString } from "@kriyabot/shared/guards"
 import type { SkillDoc } from "@kriyabot/skills/skill-md"
-import { RENDER_HTML } from "@kriyabot/tools/builtin-catalog"
+import { HTML_PREVIEW, RENDER_HTML } from "@kriyabot/tools/builtin-catalog"
 import { RpcTarget } from "cloudflare:workers"
 import { z } from "zod"
 
@@ -75,12 +75,15 @@ export function withTagHint(
   return history.with(last, { ...asked, text: [asked.text, hint].filter(Boolean).join("\n\n") })
 }
 
+/** Tools whose `html` input the event log keeps only as its size. */
+const HTML_INPUTS = new Set([RENDER_HTML.name, HTML_PREVIEW.name])
+
 /**
  * A call's input as the event log keeps it. `render_html`'s HTML is kept once, as the view on its
- * `tool_end`, so the start records only its size.
+ * `tool_end`, and `html_preview`'s is only checked, so their starts record only its size.
  */
 export function loggedInput(name: string, input: JsonValue): JsonValue {
-  if (name !== RENDER_HTML.name || !isObject(input) || !hasKey(input, "html")) return input
+  if (!HTML_INPUTS.has(name) || !isObject(input) || !hasKey(input, "html")) return input
 
   const html = isString(input.html) ? input.html : ""
 

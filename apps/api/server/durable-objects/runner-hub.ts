@@ -2,6 +2,7 @@ import type { AcpBridge, AcpModel, AcpTurnResult } from "@kriyabot/engines/acp-c
 import type { PermissionAsk } from "@kriyabot/engines/acp-events"
 import { cliScope } from "@kriyabot/engines/cli-scope"
 import type { RestoreResult } from "@kriyabot/protocol/engine-event"
+import { PreviewViewInput, type ViewPreview } from "@kriyabot/protocol/html-view"
 import {
   FromRunner,
   RUNNER_PING,
@@ -92,6 +93,14 @@ interface PendingRestore {
 /** How long a restore waits for the runner's answer. */
 const RESTORE_ANSWER_MS = 60_000
 
+interface PendingPreview {
+  resolve: (preview: ViewPreview) => void
+  reject: (error: Error) => void
+}
+
+/** How long a desktop app has to load and measure a view. */
+const PREVIEW_ANSWER_MS = 30_000
+
 async function sha256(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
 
@@ -126,6 +135,8 @@ export class RunnerHub extends DurableObject<Env> {
   private readonly modelRequests = new Map<string, PendingModels>()
   /** Restores sent to a runner, waiting for its `files.restored`, by request id. */
   private readonly restoreRequests = new Map<string, PendingRestore>()
+  /** Views sent to a desktop app to check, waiting for its `view.previewed`, by request id. */
+  private readonly previewRequests = new Map<string, PendingPreview>()
   /** Steers sent to a runner, waiting for its `turn.steered`, by steer id. */
   private readonly steerRequests = new Map<string, (outcome: SteerOutcome) => void>()
   /** The caller's stop key → this hub's turn id, while the turn runs. */
@@ -377,6 +388,17 @@ export class RunnerHub extends DurableObject<Env> {
         break
       }
 
+      case "view.previewed": {
+        const request = this.previewRequests.get(message.requestId)
+
+        this.previewRequests.delete(message.requestId)
+
+        if (message.preview) request?.resolve(message.preview)
+        else request?.reject(new Error(message.error ?? "The desktop app could not check the view"))
+
+        break
+      }
+
       case "ping": {
         // Normally answered by auto-response; this covers a ping that reached the handler anyway.
         socket.send(RUNNER_PONG)
@@ -514,6 +536,42 @@ export class RunnerHub extends DurableObject<Env> {
       setTimeout(() => {
         if (this.restoreRequests.delete(requestId)) reject(new Error("The runner did not answer"))
       }, RESTORE_ANSWER_MS)
+    })
+  }
+
+  /** An online desktop app that can check views before they are shown, if any. */
+  private previewer(): string | null {
+    return (
+      this.listRunners().find((runner) => runner.online && this.capable(runner.id, "preview"))
+        ?.id ?? null
+    )
+  }
+
+  /** Whether a desktop app is online to check views (`html_preview` is offered only then). */
+  canPreview(): boolean {
+    return !isNull(this.previewer())
+  }
+
+  /**
+   * Loads a bot's view in a hidden window of the user's desktop app and returns how it laid out
+   * and what it logged. Rejects when no desktop app is online or it does not answer in time.
+   */
+  previewView(input: PreviewViewInput): Promise<ViewPreview> {
+    const { html, appearance } = PreviewViewInput.parse(input)
+    const runnerId = this.previewer()
+
+    if (isNull(runnerId)) return Promise.reject(new Error("No desktop app is open to check views"))
+
+    const requestId = crypto.randomUUID()
+
+    return new Promise<ViewPreview>((resolve, reject) => {
+      this.previewRequests.set(requestId, { resolve, reject })
+      this.send(runnerId, { type: "view.preview", requestId, html, appearance })
+      setTimeout(() => {
+        if (this.previewRequests.delete(requestId)) {
+          reject(new Error("The desktop app did not finish checking the view in time"))
+        }
+      }, PREVIEW_ANSWER_MS)
     })
   }
 
