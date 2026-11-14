@@ -8,8 +8,11 @@ import { app } from "electron"
 const MAX_LOG_BYTES = 5 * 1024 * 1024
 
 /**
- * The app's log: `~/Library/Logs/Vex/main.log` on macOS, `~/.config/Vex/logs` on Linux.
- * The runner's and the CLIs' output lands here too. Also echoed to the terminal in development.
+ * The app's log: `~/Library/Logs/Kriyabot/main.log` on macOS, `~/.config/Kriyabot/logs` on Linux.
+ * The folder comes from Electron's `logs` path, which follows `app.getName()`: the name stays
+ * "Kriyabot" on purpose (`safeStorage` derives its keychain entry from it), even though the app
+ * people see is Vex. The runner's and the CLIs' output lands here too. Also echoed to the terminal
+ * in development.
  */
 export function createAppLog(): RunnerLog {
   const dir = app.getPath("logs")

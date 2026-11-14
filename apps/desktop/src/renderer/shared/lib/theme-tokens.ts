@@ -38,7 +38,7 @@ export interface VariantTheme {
 export type ThemeColors = Record<ThemeVariant, VariantTheme>
 
 /** Vex's own colours, mirroring the defaults in index.css. */
-const KRIYABOT_COLORS: Record<ThemeVariant, ChromeTheme> = {
+const VEX_COLORS: Record<ThemeVariant, ChromeTheme> = {
   light: {
     accent: "#c74614",
     surface: "#ffffff",
@@ -55,8 +55,12 @@ const KRIYABOT_COLORS: Record<ThemeVariant, ChromeTheme> = {
   },
 }
 
-/** Vex's own look; unchanged, the stylesheet's defaults apply as designed. */
-export const DEFAULT_PRESET: ThemePreset = { id: "kriyabot", label: "Vex", ...KRIYABOT_COLORS }
+/**
+ * Vex's own look; unchanged, the stylesheet's defaults apply as designed. The id stays `kriyabot`:
+ * it is written into every stored theme (`ThemeColors`), so renaming it would drop a user's saved
+ * choice back to the default on the next launch.
+ */
+export const DEFAULT_PRESET: ThemePreset = { id: "kriyabot", label: "Vex", ...VEX_COLORS }
 
 /** Every preset, the default first. */
 export const ALL_PRESETS: readonly ThemePreset[] = [DEFAULT_PRESET, ...THEME_PRESETS]
@@ -75,7 +79,7 @@ export function presetsFor(variant: ThemeVariant): ThemePreset[] {
 export function presetColors(presetId: string, variant: ThemeVariant): ChromeTheme {
   const preset = ALL_PRESETS.find((candidate) => candidate.id === presetId)
 
-  return preset?.[variant] ?? KRIYABOT_COLORS[variant]
+  return preset?.[variant] ?? VEX_COLORS[variant]
 }
 
 /** Whether two colour sets are the same colours. */

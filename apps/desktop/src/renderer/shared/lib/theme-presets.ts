@@ -2,7 +2,8 @@ import type { ThemePreset } from "./theme-tokens"
 
 /**
  * Colour presets: well-known editor colour schemes, as the five colours the theme tokens derive
- * from. A preset offers the variants it has; the default (`kriyabot`) lives in `theme-tokens.ts`.
+ * from. A preset offers the variants it has; the default (`kriyabot`, Vex's own look) lives in
+ * `theme-tokens.ts`.
  */
 export const THEME_PRESETS: readonly ThemePreset[] = [
   {
