@@ -158,6 +158,14 @@ export function nestSubagentSteps(calls: readonly ToolCallView[]): {
   return { top, steps }
 }
 
+/** Claude Code's own bookkeeping tags inside a subagent's report, never meant for a person. */
+const CLI_META_TAG = /<(tools-used-before-summary|system-reminder)>[\s\S]*?<\/\1>/g
+
+/** A subagent's report as the user should read it: the CLI's bookkeeping tags taken out. */
+export function subagentReport(output: string): string {
+  return output.replace(CLI_META_TAG, "").trim()
+}
+
 /**
  * A subagent call's status line: "Running · 4 steps", "Done in 1m 12s · 4 steps", "Failed after
  * 20s". The step count is left out while there are none (Codex reports no steps).

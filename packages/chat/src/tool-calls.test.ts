@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 
 import type { EventRecord } from "@kriyabot/protocol/event-log"
 
@@ -6,6 +6,7 @@ import {
   editLabel,
   nestSubagentSteps,
   reduceToolCalls,
+  subagentReport,
   subagentStatus,
   summarizeActivity,
   type ToolCallView,
@@ -118,4 +119,17 @@ test("edits count distinct files and name the file", () => {
   expect(summarizeActivity([call([created]), call([edited])], (name) => name)).toBe("Edited 1 file")
   expect(editLabel([created])).toBe("Created notes.md")
   expect(editLabel([edited])).toBe("Edited notes.md")
+})
+
+describe("subagentReport", () => {
+  test("drops Claude Code's bookkeeping tags and keeps the report", () => {
+    const output =
+      "<tools-used-before-summary>Bash</tools-used-before-summary>\n\n/workspace/8 is empty, so the count is **0**."
+
+    expect(subagentReport(output)).toBe("/workspace/8 is empty, so the count is **0**.")
+  })
+
+  test("leaves a plain report as it is", () => {
+    expect(subagentReport("Found 3 files.")).toBe("Found 3 files.")
+  })
 })

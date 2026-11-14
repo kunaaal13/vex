@@ -6,6 +6,7 @@ import {
   type Activity,
   activityOf,
   editLabel,
+  subagentReport,
   subagentStatus,
   summarizeActivity,
   type ToolCallView,
@@ -48,6 +49,7 @@ import {
   UsersRound,
   Wrench,
 } from "@/shared/ui/icons"
+import { Markdown } from "@/shared/ui/markdown"
 import { IconTooltip } from "@/shared/ui/tooltip"
 import { WorkingStatus } from "@/shared/ui/working-status"
 
@@ -260,6 +262,7 @@ export function SubagentRun({
   loadDetail?: ToolDetailLoader | undefined
 }) {
   const own = steps.get(call.callId) ?? []
+  const report = call.output ? subagentReport(call.output) : ""
 
   return (
     <details className={cn(!nested && INDENT, "group min-w-0")}>
@@ -293,8 +296,8 @@ export function SubagentRun({
             <ToolChip key={step.callId} call={step} nested loadDetail={loadDetail} />
           ),
         )}
-        {call.output ? (
-          <pre className={cn(CODE, "mt-1.5 mb-1 max-w-2xl")}>{call.output}</pre>
+        {report ? (
+          <Markdown text={report} className="mt-1.5 mb-1 max-w-2xl text-sm text-muted-foreground" />
         ) : null}
       </div>
     </details>
