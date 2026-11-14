@@ -80,3 +80,20 @@ test("signing out erases a draft written before the rename, and it does not come
   // Sign-out is a privacy boundary: reading again must not resurrect it from the old key.
   expect(readDraft("relaunched", "room:5")).toBe("")
 })
+
+test("clearing the last draft erases the pre-rename copy, so it cannot come back", () => {
+  window.localStorage.setItem(
+    "kriyabot-drafts:relaunched",
+    JSON.stringify({ v: 1, drafts: { "room:7": { text: "delete me", savedAt: Date.now() } } }),
+  )
+
+  expect(readDraft("relaunched", "room:7")).toBe("delete me")
+
+  // The user clears the composer: the store flushes an empty map, which is a deletion.
+  saveDraft("relaunched", "room:7", "")
+  window.dispatchEvent(new window.Event("pagehide"))
+
+  expect(window.localStorage.getItem("vex-drafts:relaunched")).toBeNull()
+  expect(window.localStorage.getItem("kriyabot-drafts:relaunched")).toBeNull()
+  expect(readDraft("relaunched", "room:7")).toBe("")
+})

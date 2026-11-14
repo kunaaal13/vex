@@ -69,10 +69,18 @@ function textStore(prefix: string): TextStore {
     if (!entries) return
 
     const stored = serializeDrafts(entries, Date.now())
+    const legacy = legacyKeyOf(storageKey(userId))
 
+    // Removing the last draft is a deletion, so the pre-rename key has to go too: a read would
+    // otherwise find it still there and copy the deleted text forward again.
     try {
-      if (stored === null) window.localStorage.removeItem(storageKey(userId))
-      else window.localStorage.setItem(storageKey(userId), stored)
+      if (stored === null) {
+        window.localStorage.removeItem(storageKey(userId))
+
+        if (legacy !== null) window.localStorage.removeItem(legacy)
+      } else {
+        window.localStorage.setItem(storageKey(userId), stored)
+      }
     } catch {
       // Storage blocked or full: the text still lasts for this session.
     }

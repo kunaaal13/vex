@@ -194,12 +194,17 @@ export type ChangedFile = z.infer<typeof ChangedFile>
 
 /**
  * A checkpoint the bot's folder can be put back to: a turn's before-capture
- * (`refs/kriya/turns/<chat>/<turn>`) or the capture taken just before the last restore
- * (`refs/kriya/undo`). Only these refs, so a restore never reaches anything else in the repo.
+ * (`refs/vex/turns/<chat>/<turn>`) or the capture taken just before the last restore
+ * (`refs/vex/undo`). Only these refs, so a restore never reaches anything else in the repo.
+ *
+ * Both prefixes are accepted. `refs/kriya/…` is what this app wrote before it was renamed, and it
+ * is still what an older desktop or runner on the other end of the wire sends and expects; a
+ * schema that took only the new one would make every checkpoint written by a pre-rename build
+ * unreadable, and every new one unreadable to it.
  */
 export const CheckpointRef = z
   .string()
-  .regex(/^refs\/kriya\/(?:turns\/[\w-]+\/\d+|undo)$/, "Not a checkpoint ref")
+  .regex(/^refs\/(?:kriya|vex)\/(?:turns\/[\w-]+\/\d+|undo)$/, "Not a checkpoint ref")
 
 export type CheckpointRef = z.infer<typeof CheckpointRef>
 
