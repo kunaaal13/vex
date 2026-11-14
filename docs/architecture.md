@@ -11,24 +11,28 @@ Desktop app (Electron: React UI at app://kriyabot, local runner)
    │  HTTPS (/api, proxied with the session) + WebSocket (agents)
    ▼
 Worker `kriyabot`  (Hono API + custom server entry; a few server pages)
-   ├─ Better Auth  ─► D1 `kriyabot-core`   users, sessions, invites, roles, quotas, usage
-   ├─ UserHub DO   (id = userId)            config, keys, MCP client, engine accounts
+   ├─ Better Auth  ─► D1 `kriyabot-core`   users, sessions, invites, roles, limits, usage
+   ├─ UserHub DO   (id = userId)            config, keys, MCP client, sealed CLI logins
    ├─ BotAgent DO  (id = userId:botId)      event log, projections, rules, routines, memory
-   ├─ Sandbox      (id = userId)            container: runner + vendor CLIs + /workspace
+   ├─ RoomAgent DO (id = userId:roomId)     a room's shared log
+   ├─ RunnerHub DO (id = userId)            the user's paired local runners
+   ├─ Sandbox      (id = userId)            container: vendor CLIs over ACP + /workspace
    ├─ AI Gateway   ─► Workers AI · Anthropic · OpenAI · OpenRouter
-   ├─ R2 `kriyabot-blobs`                   large payloads, attachments, encrypted snapshots
-   └─ Email Routing
+   ├─ R2 `kriyabot-blobs`                   attachments, bot files, cached conversions
+   └─ Email Routing (not yet)
 ```
 
 **Ownership.** Each piece of state has exactly one owner:
 
-| Owner          | Owns                                                                                                                                                                                                               | Holds none of                                |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
-| D1             | identity, invites, roles, quotas, daily usage                                                                                                                                                                      | bot data                                     |
-| UserHub        | bots roster, engine profiles and accounts, encrypted API keys, MCP connections and tokens, tool catalog, shared memory, commitments and their history, Desk cards, the notification outbox, saved browser sign-ins | chat history                                 |
-| BotAgent       | one bot's event log, projections, threads, rules, routines, memory, secrets                                                                                                                                        | MCP tokens, API keys                         |
-| Sandbox/runner | live CLI processes, files on disk, cached CLI logins                                                                                                                                                               | durable truth: the DO is the source of truth |
-| R2             | blobs and encrypted snapshots, under `u/<userId>/…`                                                                                                                                                                | anything queried                             |
+| Owner          | Owns                                                                                                                                                                                                          | Holds none of                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| D1             | identity, invites, roles, limits, monthly usage                                                                                                                                                               | bot data                                         |
+| UserHub        | bots roster, model lists, sealed API keys and CLI logins, MCP connections and tokens, tool catalog, shared memory, commitments and their history, Desk cards, the notification outbox, saved browser sign-ins | chat history                                     |
+| BotAgent       | one bot's event log, projections, threads, rules, routines, memory, secrets                                                                                                                                   | MCP tokens, API keys                             |
+| Sandbox/runner | live CLI processes, files on disk, cached CLI logins                                                                                                                                                          | durable truth: the DO is the source of truth     |
+| RoomAgent      | one room's message log                                                                                                                                                                                        | bot chats (each bot answers in its own BotAgent) |
+| RunnerHub      | paired runners and their live sockets                                                                                                                                                                         | files, CLI logins                                |
+| R2             | files (uploads, bot files, cached conversions), under `u/<userId>/…`                                                                                                                                          | anything queried                                 |
 
 ## 2. Data-oriented core
 
@@ -42,32 +46,32 @@ The schema is the source of truth. Code transforms rows into rows.
   - Replaying a turn reproduces it exactly.
   - Swapping engines never changes the projections.
 - **Behavior as data.** Engine profiles, tools, rules and routines are rows. Adding one means inserting a row.
-  - Drivers dispatch on `engine_profiles.protocol`: `acp`, `ai-sdk`, or `stream-json` (reserved).
+  - Engines are rows in code (`ENGINES` in `@kriyabot/engines/catalog`); drivers dispatch on their `protocol`: `acp` or `ai-sdk`.
 - **Pure logic, effects at the edges.**
   - Each domain is a package (§15). Inside it, pure functions and effectful code (network, container, MCP, R2, push) live in separate files; a pure file imports nothing effectful.
   - DO classes stay thin: load rows, call the pure functions, append and persist.
 - **Hot/cold split.**
   - Rows are small and fixed-shape.
-  - Any payload over 12k characters (tool output, files, screenshots) goes to R2. The row keeps a `blob_ref`.
-- **Keys.** Integer or ULID ids, with a per-bot `seq`. The only JSON column is the opaque `payload`.
+  - Files go to R2 and rows keep their refs (§6 Attachments). Tool output the model sees is cut at 12k characters (`mcpResultText`); browsers get 600-character previews (`forBrowser`). **Not yet:** moving large tool output itself to R2.
+- **Keys.** Integer or ULID ids, with a per-bot `seq`. `events.payload` holds the JSON event; other JSON columns are small typed values (attachment refs, snapshots).
 
 **Pure functions** (home package in brackets):
 
 ```ts
-reduce(p: Projections, e: EventRow): Projections                          // [chat]
-buildContext(bot: BotRow, mem: MemoryRow[], tools: ToolRow[], recent: EventRow[]): TurnInput  // [chat]
-decide(rules: RuleRow[], tool: ToolRow, ctx: TurnCtx): "allow" | "ask" | "block"  // [rules]
-shapeResults(events: EventRow[]): EventRow[]      // [tools] 12k cap, newest 3 pages, newest 2 images
-loopGuard(recent: EventRow[]): { blocked: boolean; reason?: string }   // [tools] 5 identical calls
-dueRoutines(rows: RoutineRow[], now: number): RoutineRow[]              // [routines]
-toAcpArgs(profile: EngineProfileRow, input: TurnInput): { cmd: string; args: string[]; env: Env }  // [engines]
-parseAgentPath(pathname: string): AgentTarget | null                    // [auth]
-ownsInstance(userId: string, target: AgentTarget): boolean              // [auth]
+reduce(messages: ChatMessage[], record: EventRecord): ChatMessage[]    // [chat/messages]
+buildContext(bot: BotPersona, history: ChatMessage[], now: Date, opts): TurnInput  // [chat/context]
+decide(rules: Map<string, RuleMode>, tool: ToolDef, ctx: DecideContext): RuleMode  // [rules/decide]
+mcpResultText(result: unknown, limit = 12_000): ToolResultText          // [tools/mcp-results] cut with a note
+isRunaway(earlier: string[], fingerprint: string, limit = 5): boolean    // [tools/loop-guard]; isCycling too
+nextRunAt(schedule: RoutineSchedule, timezone: string, after: number): number | null  // [routines/schedule]
+acpLaunch(engineId: string, creds: AcpCredentials, stateDir?): AcpLaunch  // [engines/acp-profiles]
+parseAgentPath(pathname: string): AgentTarget | null                    // [auth/access]
+ownsInstance(userId: string, target: AgentTarget): boolean              // [auth/access]
 ```
 
 ## 3. Schema
 
-The source of truth is `@kriyabot/database` (`packages/database/README.md`). The blocks below are the target shape; columns land phase by phase through append-only migrations.
+The source of truth is `@kriyabot/database` (`packages/database/README.md`). The blocks below are a summary of the main tables (some columns left out); DO tables change through append-only migrations.
 
 ### D1 `kriyabot-core`
 
@@ -75,8 +79,9 @@ The source of truth is `@kriyabot/database` (`packages/database/README.md`). The
 -- Better Auth tables: user, session, account, verification
 CREATE TABLE invites (code TEXT PRIMARY KEY, email TEXT, created_by TEXT, used_at INT);
 CREATE TABLE user_roles (user_id TEXT PRIMARY KEY, role TEXT CHECK(role IN ('owner','admin','member')));
-CREATE TABLE quotas (user_id TEXT PRIMARY KEY, turns_day INT, sandbox_min_day INT, bots_max INT, disabled INT DEFAULT 0);
-CREATE TABLE usage_day (user_id TEXT, day TEXT, turns INT, sandbox_sec INT, ai_neurons INT, PRIMARY KEY(user_id, day));
+CREATE TABLE user_limits (user_id TEXT PRIMARY KEY, turns_per_month INT, disabled INT DEFAULT 0);
+CREATE TABLE usage_months (user_id TEXT, month TEXT, turns INT, input_tokens INT, output_tokens INT,
+  PRIMARY KEY(user_id, month));  -- month is UTC `YYYY-MM`
 -- templates users published for everyone on this instance (built-ins live in code)
 CREATE TABLE bot_templates (id TEXT PRIMARY KEY, creator_user_id TEXT, creator_name TEXT, source_bot_id INT,
   name TEXT, category TEXT, template TEXT, created_at INT, updated_at INT, UNIQUE(creator_user_id, source_bot_id));
@@ -87,6 +92,8 @@ CREATE TABLE bot_templates (id TEXT PRIMARY KEY, creator_user_id TEXT, creator_n
 ```sql
 CREATE TABLE bots (id INTEGER PRIMARY KEY, name TEXT, role TEXT, avatar TEXT, engine_id TEXT, model TEXT,
   created_at INT,
+  kind TEXT DEFAULT 'bot',  -- 'karta' for the built-in setup bot
+  runner_id TEXT,  -- set: CLI turns run on that local runner (§9)
   starter_prompts TEXT,  -- JSON string[], up to 3 example first messages (set by templates)
   background_model TEXT,  -- same engine, for routines, check-ins, webhooks and checks; NULL: model
   background_mcp INT DEFAULT 1,  -- 0: background turns get no MCP tools ("Use connected apps in background")
@@ -94,18 +101,28 @@ CREATE TABLE bots (id INTEGER PRIMARY KEY, name TEXT, role TEXT, avatar TEXT, en
   muted INT DEFAULT 0,  -- 1: no update notices from the bot (approvals still notify); Inbox still shows them
   paused INT DEFAULT 0,  -- 1: background work skipped, each run logged "The bot was paused." (§11 Pause a bot)
   section TEXT);  -- sidebar section name; NULL: the main Bots list
-CREATE TABLE engine_profiles (id TEXT PRIMARY KEY, kind TEXT CHECK(kind IN ('api','cli')),
-  protocol TEXT, cmd TEXT, args TEXT, env_strip TEXT, login_cmd TEXT, models_cmd TEXT, version TEXT);
-CREATE TABLE engine_accounts (engine_id TEXT PRIMARY KEY, status TEXT, auth_blob_ref TEXT, checked_at INT);
-CREATE TABLE api_keys (provider TEXT PRIMARY KEY, ciphertext BLOB, iv BLOB, added_at INT);
-CREATE TABLE mcp_servers (id INTEGER PRIMARY KEY, name TEXT, url TEXT, status TEXT, auth TEXT);
-CREATE TABLE tools (id INTEGER PRIMARY KEY, source TEXT CHECK(source IN ('builtin','mcp')), server_id INT,
-  name TEXT, schema_ref TEXT, effect TEXT CHECK(effect IN ('read','write','destructive')),
-  action_class TEXT, UNIQUE(server_id, name));
-  -- an MCP tool's effect: readOnlyHint / destructiveHint when present; with neither, a read verb first
-  -- (after the server's name) and no change word anywhere reads as 'read' (`guessesReadOnly`), else 'write'
-CREATE TABLE bot_tools (bot_id INT, tool_id INT, PRIMARY KEY(bot_id, tool_id));
-CREATE TABLE shared_memory (key TEXT PRIMARY KEY, body TEXT, rev INT);
+-- engines are code (`ENGINES` in @kriyabot/engines/catalog); a CLI login is sealed in api_keys
+-- as `codex-auth` / `claude-auth`; MCP servers live in the agents SDK's own tables
+CREATE TABLE api_keys (provider TEXT PRIMARY KEY, ciphertext BLOB, iv BLOB, last4 TEXT, added_at INT);
+CREATE TABLE model_lists (engine_id TEXT PRIMARY KEY, models TEXT, fetched_at INT);
+CREATE TABLE bot_mcp_servers (bot_id INT, server_id TEXT, PRIMARY KEY(bot_id, server_id));
+CREATE TABLE bot_mcp_tools_off (bot_id INT, server_id TEXT, tool_name TEXT,
+  PRIMARY KEY(bot_id, server_id, tool_name));
+  -- tool rows are derived per turn (§7); an MCP tool's effect: readOnlyHint / destructiveHint when
+  -- present; with neither, a read verb first (after the server's name) and no change word anywhere
+  -- reads as 'read' (`guessesReadOnly`), else 'write'
+CREATE TABLE native_connectors (id TEXT PRIMARY KEY, name TEXT, connector TEXT, created_at INT);
+CREATE TABLE mcp_grants (server_id TEXT PRIMARY KEY, issuer TEXT, nonce TEXT, code_verifier TEXT,
+  started_at INT, auth_url TEXT, ciphertext BLOB, iv BLOB, expires_at INT);  -- §6 Connect an MCP server
+CREATE TABLE user_memory (path TEXT PRIMARY KEY, body TEXT, updated_at INT);  -- USER.md
+CREATE TABLE skills (id INTEGER PRIMARY KEY, name TEXT UNIQUE, description TEXT, body TEXT, source TEXT,
+  global INT DEFAULT 0, version TEXT, digest TEXT, created_at INT, updated_at INT);
+CREATE TABLE bot_skills (bot_id INT, skill_id INT, PRIMARY KEY(bot_id, skill_id));
+CREATE TABLE skill_files (skill_id INT, path TEXT, content TEXT, PRIMARY KEY(skill_id, path));
+CREATE TABLE rooms (id INTEGER PRIMARY KEY, name TEXT, created_at INT);
+CREATE TABLE room_members (room_id INT, bot_id INT, position INT, PRIMARY KEY(room_id, bot_id));
+CREATE TABLE inbox_threads (bot_id INT, thread_id INT, pinned_at INT, snoozed_at INT, snoozed_until INT,
+  done_at INT, PRIMARY KEY(bot_id, thread_id));  -- §Inbox Lifecycle
 -- Saved browser sign-ins (§7 Browser): one sealed BrowserProfile per site, AAD `browser_sites:<site>`.
 CREATE TABLE browser_sites (site TEXT PRIMARY KEY, ciphertext BLOB, iv BLOB, saved_by_bot INT,
   saved_at INT, refreshed_at INT);
@@ -138,29 +155,33 @@ CREATE TABLE notification_settings (id INTEGER PRIMARY KEY CHECK(id = 1), timezo
 ### BotAgent
 
 ```sql
-CREATE TABLE threads (id INTEGER PRIMARY KEY, title TEXT, engine_id TEXT, resume_cursor TEXT,
-  last_seq INT, archived INT DEFAULT 0,
+CREATE TABLE threads (id INTEGER PRIMARY KEY, title TEXT, title_source TEXT, created_at INT,
+  archived INT DEFAULT 0, resume_cursor TEXT, persona_hash TEXT,
   approval_mode TEXT DEFAULT 'ask' CHECK(approval_mode IN ('ask','edits','full')));  -- §8
 -- one row per turn; a row with ended_at NULL means the thread is busy
 CREATE TABLE turns (id INTEGER PRIMARY KEY, thread_id INT, started_at INT, ended_at INT,
   outcome TEXT CHECK(outcome IN ('done','error','interrupted')));
 CREATE TABLE events (seq INTEGER PRIMARY KEY, thread_id INT, turn_id INT, at INT, type TEXT,
-  client_id TEXT, ref TEXT, payload TEXT, blob_ref TEXT);
-CREATE INDEX ev_thread ON events(thread_id, seq);
-CREATE INDEX ev_thread_turn ON events(thread_id, turn_id);  -- chat windows and history pages by turn
-CREATE UNIQUE INDEX ev_client_id ON events(client_id) WHERE client_id IS NOT NULL;  -- send idempotency
+  client_id TEXT, payload TEXT);
+CREATE INDEX events_thread_seq ON events(thread_id, seq);
+CREATE INDEX events_thread_turn ON events(thread_id, turn_id);  -- chat windows and history pages by turn
+CREATE UNIQUE INDEX events_client_id ON events(client_id) WHERE client_id IS NOT NULL;  -- send idempotency
 
 -- projections (rebuildable from events)
 CREATE TABLE messages (id INTEGER PRIMARY KEY, thread_id INT, turn_id INT, role TEXT, text TEXT,
-  status TEXT CHECK(status IN ('streaming','done','error')), first_seq INT, last_seq INT);
-CREATE TABLE cards (id TEXT PRIMARY KEY, thread_id INT, kind TEXT, action_class TEXT, detail TEXT,
-  state TEXT, opened_seq INT, closed_seq INT, expires_at INT);
+  status TEXT CHECK(status IN ('streaming','done','error')), first_seq INT, last_seq INT,
+  attachments TEXT);
+CREATE TABLE cards (id TEXT PRIMARY KEY, thread_id INT, turn_id INT, action TEXT, detail TEXT,
+  state TEXT CHECK(state IN ('open','allowed','denied','expired')), opened_seq INT, closed_seq INT);
 
 -- config as data
-CREATE TABLE rules (action_class TEXT PRIMARY KEY, mode TEXT CHECK(mode IN ('allow','ask','block')));
-CREATE TABLE routines (id INTEGER PRIMARY KEY, cron TEXT, prompt TEXT, watch TEXT, paused INT, next_at INT);
-CREATE TABLE routine_runs (id INTEGER PRIMARY KEY, routine_id INT, turn_id INT, started_at INT, outcome TEXT);
-CREATE TABLE memory (path TEXT PRIMARY KEY, body TEXT, rev INT);       -- MEMORY.md, log/YYYY-MM-DD.md
+CREATE TABLE rules (action_class TEXT PRIMARY KEY, mode TEXT CHECK(mode IN ('allow','ask','block')),
+  updated_at INT);
+CREATE TABLE routines (id INTEGER PRIMARY KEY, name TEXT, prompt TEXT, schedule TEXT, timezone TEXT,
+  paused INT, thread_id INT, next_at INT, watch TEXT, check_in INT, missed TEXT, on_limit TEXT,
+  run_client_id TEXT, …);  -- §11
+CREATE TABLE routine_runs (id INTEGER PRIMARY KEY, routine_id INT, at INT, outcome TEXT, note TEXT);
+CREATE TABLE memory (path TEXT PRIMARY KEY, body TEXT, rev INT, updated_at INT);  -- MEMORY.md, notes
 CREATE TABLE memory_revisions (id INTEGER PRIMARY KEY, path TEXT, revision INT, body TEXT, at INT,
   actor TEXT, source TEXT, restored_from INT, UNIQUE(path, revision));  -- also in UserHub (USER.md)
 CREATE TABLE secrets (name TEXT PRIMARY KEY, origin TEXT, placement TEXT,  -- JSON: header+template or query param
@@ -170,9 +191,14 @@ CREATE TABLE commitment_turns (check_id TEXT PRIMARY KEY, commitment_id TEXT, th
   report TEXT);  -- each check's commitment_report
 CREATE TABLE pins (seq INTEGER PRIMARY KEY, thread_id INT, role TEXT, excerpt TEXT,
   by TEXT CHECK(by IN ('user','bot')), at INT);  -- pinned messages across the bot's chats
+-- also: queued, usage_limits, thread_seen, room_threads, screenshots, webhooks, webhook_deliveries,
+-- reported, background_pushes, memory_staged, memory_fts, memory_review, thread_compaction,
+-- branches, delegations, bot_requests (packages/database/README.md)
 ```
 
-`events.type` is one of `user_msg`, `text`, `reasoning`, `tool_start`, `subagent`, `tool_end`, `approval`, `answer`, `question`, `usage`, `done`, `error` or `trigger`.
+RunnerHub keeps `runners` (id, name, secret hash, version, protocol, capabilities, last seen) and one-time `pair_codes` (§9 Local runner). The RoomAgent keeps `messages` (§9 Rooms).
+
+`events.type` is one of `user_msg`, `answer` (`@kriyabot/protocol/event-log`) or a logged engine event: `text`, `reasoning`, `tool_start`, `subagent`, `tool_end`, `approval`, `question`, `usage`, `plan`, `context`, `changes`, `done` or `error` (`LoggedEngineEvent`; `commands` is never logged).
 
 ## 4. Engines
 
@@ -193,10 +219,40 @@ interface Engine {
 type EngineEvent =
   | { type: "text"; delta: string }
   | { type: "reasoning"; delta: string }
-  | { type: "tool_start"; callId: string; name: string; input: unknown; parentCallId?: string }
+  | {
+      type: "tool_start"
+      callId: string
+      name: string
+      input: unknown
+      kind?
+      diffs?
+      parentCallId?
+    }
   | { type: "subagent"; callId: string; task: string } // a CLI call started a subagent
-  | { type: "tool_end"; callId: string; output: unknown; ok: boolean }
-  | { type: "approval"; cardId: string; action: string; detail: string; parentCallId?: string }
+  | {
+      type: "tool_end"
+      callId: string
+      output: unknown
+      ok: boolean
+      files?
+      view?
+      diffs?
+      blocks?
+      replies?
+      skill?
+      reaction?
+      roleChange?
+    } // what the call made, shown in the chat (§6, §7)
+  | {
+      type: "approval"
+      cardId: string
+      action: string
+      detail: string
+      input?
+      preview?
+      allowedBefore?
+      parentCallId?
+    }
   | { type: "question"; cardId: string; text: string; options?: string[] }
   | {
       type: "usage"
@@ -205,6 +261,9 @@ type EngineEvent =
       costMicros?: number
       contextTokens?: number
     }
+  | { type: "plan"; entries: PlanEntry[] } // §7 Plans and context
+  | { type: "context"; used: number; size: number }
+  | { type: "changes"; files; patch; chatFiles; chatPatch; truncated?; turnRef? } // §7 Checkpoints
   | { type: "done"; resumeCursor?: string }
   | { type: "error"; message: string }
   | { type: "commands"; commands: CliCommand[] } // a CLI's slash commands; never logged
@@ -224,24 +283,25 @@ type EngineEvent =
   - Mapping (`FACT_SOURCES`): each engine reads its own provider entry, so price and window come from where the model runs (gpt-oss-120b is $0.35/$0.75 per M on Workers AI, $0.016/$0.059 on OpenRouter). Codex and Claude Code read `openai` / `anthropic` for capabilities only and always price as `{ kind: "plan" }`; a direct-API price never shows for a subscription engine, and a plan never for an API one.
   - Uses: picker rows show glyphs (images, tools, reasoning), the context window and the price ("$3 · $15 /M", "In plan"); `attachmentSupport` / `attachmentCaps` take image and raw-PDF support from the input modalities, falling back to the old rules (Workers AI vision regex); the context ring uses `facts.context` when the engine reports no window.
 - **Gateway:** metadata tags every call with `userId`, `botId` and `turnId`.
-- **Tool loop:** the harness runs it, with `maxSteps` 40. On a turn the user watches (not background), `turnBudget` (`@kriyabot/engines/turn-budget`) is asked before each step through `prepareStep`: after a minute without text to the user the step's instructions ask for a one-line update, after three minutes to wrap up, after five tools are off (`toolChoice: "none"`) so it answers. CLI engines run their own loop and get no budget.
+- **Tool loop:** the harness runs it, up to `MAX_STEPS` (40) steps (`stopWhen`). On a turn the user watches (not background), `turnBudget` (`@kriyabot/engines/turn-budget`) is asked before each step through `prepareStep`: after a minute without text to the user the step's instructions ask for a one-line update, after three minutes to wrap up, after five tools are off (`toolChoice: "none"`) so it answers. CLI engines run their own loop and get no budget.
 
 ### CLI engines
 
 Each CLI engine is the unmodified vendor CLI, driven over ACP by the runner (§9):
 
-| Profile              | Process                                     | Login, run inside the sandbox; the UI shows only the link or code |
-| -------------------- | ------------------------------------------- | ----------------------------------------------------------------- |
-| `codex-sub`          | `codex-acp`                                 | `codex login --device-auth`                                       |
-| `cursor-sub`         | `cursor-agent acp`                          | `cursor-agent login`, or a `CURSOR_API_KEY`                       |
-| `gemini-sub`, custom | `gemini --experimental-acp`, any ACP binary | that CLI's own login                                              |
+| Engine        | Process            | Login, run inside the sandbox; the UI shows only the link or code |
+| ------------- | ------------------ | ----------------------------------------------------------------- |
+| `codex`       | `codex-acp`        | `codex login --device-auth`                                       |
+| `claude-code` | `claude-agent-acp` | `claude auth login --claudeai`, then the user pastes the code     |
+
+**Not yet:** Cursor (`cursor-agent acp`), Gemini (`gemini --experimental-acp`) or any other ACP binary.
 
 **Subscription rules:**
 
 - Kriyabot contains **no OAuth client code** for ChatGPT. The CLI owns its credentials; Kriyabot only stores the CLI's own login file, sealed.
-- `env_strip` removes `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` so a subscription session stays on the subscription.
+- Adapters start from a clean environment without vendor API keys or base URLs (`childEnvironment` on the runner), so a stray `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` never moves a subscription session off the subscription.
 - Engine accounts belong to one user and are never shared or transferred.
-- **ChatGPT-plan login runs only through the local runner (§14).** Hosted use needs OpenAI's approval. Hosted Codex uses an API key.
+- **ChatGPT-plan login:** the sandbox sign-in (§6) works, but hosted use of a plan needs OpenAI's approval, so the local runner (§9) is the intended path; hosted Codex can also use an API key.
 - If an ACP adapter falls behind its CLI, add a native driver (Claude `stream-json`, `codex app-server`) behind the same interface.
 
 ## 5. Request entry and auth
@@ -250,14 +310,14 @@ Each CLI engine is the unmodified vendor CLI, driven over ACP by the runner (§9
 2. `/agents/user-hub/<id>` requires `id == userId`. `/agents/bot-agent/<id>` requires the id to start with `userId:`, and the user's hub must still have that bot (`UserHub.hasBot`, DO RPC): an unknown or deleted bot id gets 404 instead of waking an empty BotAgent that writes storage. API bot reads (`userBot`) make the same check. `/agents/room-agent/<id>` gets the same check through `UserHub.hasRoom`.
 3. Some paths carry their own credential instead:
 
-   | Path                         | Credential                                 |
-   | ---------------------------- | ------------------------------------------ |
-   | `/gw/mcp`                    | turn token                                 |
-   | `/hooks/:bot/:token`         | per-hook secret, compared in constant time |
-   | `/oauth/callback`            | MCP OAuth state                            |
-   | `/connectors/oauth/callback` | MCP OAuth state (fixed-client servers)     |
-   | `/api/auth/*`                | Better Auth itself                         |
-   | `/runner/*`                  | the runner's own `userId.runnerId.secret`  |
+   | Path                                        | Credential                                                       |
+   | ------------------------------------------- | ---------------------------------------------------------------- |
+   | `/gw/mcp`                                   | turn token                                                       |
+   | `/hooks/<userId>/<botId>/<hookId>/<secret>` | the URL's secret, compared in constant time; optional HMAC (§11) |
+   | `/oauth/callback`                           | MCP OAuth state                                                  |
+   | `/connectors/oauth/callback`                | MCP OAuth state (fixed-client servers)                           |
+   | `/api/auth/*`                               | Better Auth itself                                               |
+   | `/runner/*`                                 | the runner's own `userId.runnerId.secret`                        |
 
 4. Sign-up is email + password (or Google) and invite-only (`decideSignUp` in `@kriyabot/auth/sign-up-policy`):
    - The first account on `OWNER_EMAIL` needs no invite and becomes `owner`.
@@ -267,7 +327,7 @@ Each CLI engine is the unmodified vendor CLI, driven over ACP by the runner (§9
    - **Google sign-in** (optional `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, a web client separate from the connectors' agent client): it signs in to the account already on that Google address (account linking, Google trusted, `requireLocalEmailVerified: false`) or creates the owner's; any other new address needs an invite, so it is refused. The desktop app picks a random nonce and opens `/desktop/google?handoff=<nonce>` in the system browser, which sets the `kriya_handoff` cookie and starts Better Auth's Google flow there (its state cookie must live in that browser). Google returns to `/api/auth/callback/google`, then `/desktop/signed-in`, which mints a one-time token (`oneTimeToken` plugin, hashed, 3 minutes), leaves it in `OAUTH_KV` under `desktop-handoff:<nonce>` (3 minutes) and also links `kriyabot://signed-in?token=…` as a fallback. The app polls `GET /api/desktop/handoff/<nonce>` (unauthenticated: the nonce is the credential; handed out once), then posts the token to `/api/auth/one-time-token/verify`, whose `set-auth-token` the main process keeps like any sign-in.
    - `GET /api/site-favicon?domain=<host>` (signed in) returns a site's raster favicon for chat link chips. The Worker fetches it (Google, then DuckDuckGo) so the browser never asks a third party, and keeps it a week in the Cache API.
    - `POST /api/transcribe` (signed in) turns a composer voice note (16 kHz mono WAV, under 5 minutes) into `{ text }` with Whisper (`@cf/openai/whisper-large-v3-turbo`) on Workers AI. The audio is not stored; usage runs on the Workers AI free daily allowance.
-5. Quota middleware checks `quotas` and `usage_day` before each turn and before waking a sandbox. Over the limit, the user gets a "limit reached" card.
+5. Every turn first calls `claimTurn` (`@kriyabot/auth/usage`, D1 `user_limits` / `usage_months`): a turned-off user or one at their monthly turn cap gets the refusal as the turn's error, with no model call (§14 People and caps).
 
 ### MCP server
 
@@ -309,7 +369,7 @@ A bot has many chats (`threads`). The chat list (`listThreads`, newest activity 
 
 Users attach files to a chat or room message. `@kriyabot/attachments` owns the rules; `AttachmentRef` (`{ id, name, mime, size }`) is in `@kriyabot/protocol/attachments`.
 
-- **Upload:** `POST /api/attachments?name=<file name>` (signed in; raw body, `Content-Type` = the file's type) stores the file in R2 `BLOBS` at `u/<userId>/attachments/<uuid>` and returns its ref. Limits: 25 MiB per file, 10 files per message. Types are allow-listed (`ATTACHMENT_TYPES`: PNG, JPEG, GIF, WebP, PDF, text, Markdown, CSV, TSV, JSON, XLSX/XLS/ODS, MP3/M4A/WAV/OGG/WebM/FLAC audio, MP4/WebM/MOV video); images, PDFs and text must match their leading bytes. No upload or shared file is ever HTML or SVG; bot pages (below) are the one, sandboxed, exception.
+- **Upload:** `POST /api/attachments?name=<file name>` (signed in; raw body, `Content-Type` = the file's type) stores the file in R2 `BLOBS` at `u/<userId>/attachments/<uuid>` and returns its ref. Limits: 25 MiB per file, 10 files per message. Types are allow-listed (`ATTACHMENT_TYPES`: PNG, JPEG, GIF, WebP, PDF, text, Markdown, CSV, TSV, JSON, XLSX/XLS/ODS, MP3/M4A/WAV/OGG/WebM/FLAC audio, MP4/WebM/MOV video); images, PDFs and text must match their leading bytes. No upload or shared file is ever HTML or SVG; bot views (below) are the one, sandboxed, exception, and they are never stored as files.
 - **Serve:** `GET /api/attachments/<id>` to its owner only (the key is built from the session). Raster images are inline for previews; everything else, or `?download=1`, is `application/octet-stream` with an RFC 6266 `Content-Disposition`, `nosniff` and a `sandbox` CSP.
 - **Send:** `SendInput.attachments` carries refs; text may be empty when files are attached. The BotAgent re-reads each ref's name, type and size from R2 (a missing file fails the send), and the `user_msg` event stores the refs, never bytes. The `messages` projection (`messages.attachments`) and `queued.attachments` keep them as JSON, so the browser's `ChatMessage.attachments` renders chips and thumbnails.
 - **API engines:** `buildContext` carries refs on `TurnMessage.attachments`; the newest 10 in context are loaded (`loadAttachments`), older ones become one-line notes. `attachmentSupport` / `attachmentCaps` decide per engine and model: images become image parts for models that see (models.dev input modalities when known, else Workers AI only for vision models), otherwise a note; PDFs are file parts for Anthropic, OpenAI and Google models that read PDFs, and Markdown from Workers AI `toMarkdown` elsewhere; text files are inlined (40k characters, then a truncation marker); spreadsheets go through `toMarkdown`; audio becomes a Whisper transcript; video is a note. Conversions and transcripts are cached in R2 beside the file (`.md`, `.transcript`). Images over 10 MB and raw bytes beyond 40 MB per turn become notes.
@@ -353,16 +413,16 @@ A skill is a `SKILL.md` (name, description, instructions) in the user's library 
 - **Installing** (`@kriyabot/skills/skill-ref`, `skill-bundle`, `skill-fetch`; Settings → Skills → Add skills): the user pastes an `npx skills add …` command (only parsed, never run), `owner/repo[/path]`, a GitHub repo, tree or blob link, a skills.sh page, or a domain that publishes `/.well-known/agent-skills/index.json`.
   - `previewSkills` reads the source: a GitHub repo's tarball from codeload at its newest commit (or the ref given), or a site's index, each of whose files must match the digest the index publishes. Every folder with a `SKILL.md` is a skill (shallowest first); text files beside it are its resources (a root `SKILL.md` takes only `references/`, `scripts/`, `assets/`); binaries, files over 256 KiB and anything past 1 MiB per skill are left out and listed. Each skill gets a digest over its files.
   - The user reads each `SKILL.md` and its file list, ticks skills (status: new, installed, replaces yours) and chooses whether all bots get them. `installSkills` fetches the source again at the reviewed commit and refuses a skill whose digest changed; it stores the skill (`skills.version`, `skills.digest`) and its files (`skill_files`). Only the user installs: no bot tool or outside agent can. Editing an installed skill here drops its digest.
-- **Turn footer:** one line under each turn: "Worked for 1m 13s" (or "Stopped after …"), then, once it finished, Copy (the turn's reply text, its bot messages joined), Branch from here, and Save as skill when the bot suggested one (§6 Skills) (`TurnFooter` in `entities/timeline`). The buttons are always visible.
+- **Turn footer:** one line under each turn: "Worked for 1m 13s" (or "Stopped after …"), then, once it finished, Copy (the turn's reply text, its bot messages joined), Branch from here, and Save as skill when the bot suggested one (below) (`TurnFooter` in `entities/timeline`). The buttons are always visible.
 - **Save as skill:** the bot suggests it; nothing offers it automatically. After a multi-step run it expects the user to ask for again, the bot calls `skill_suggest` (`SKILL_SUGGEST` in `@kriyabot/tools/reply-tools`, rule key `skills`, a read, allowed by default) with a proposed name and one line on why (`SkillSuggestion`); its description tells the bot to suggest sparingly and never twice for the same workflow. The suggestion rides on the call's `tool_end` (`skill`). The newest turn's footer, if it finished cleanly and saved no skill (`latestTurnOffers`), shows "Save as skill" with the reason as its tooltip. Pressing it sends `saveAsSkillPrompt(name)` as the user's message: the bot writes the run up (steps in order, decisions and why, the result's shape, where to ask first, changing values as inputs, nothing secret) with `skill_save`, which still asks first.
 - API engines see the skills index (names and descriptions) in the system prompt and load a skill's instructions with `skill_read`; the result lists its other files, and `skill_read` with `file` reads one.
 - CLI engines get each skill written as `skills/<name>/SKILL.md` with its other files beside it (paths checked to stay inside the folder) in their state dir before every turn and load them natively; `skill_save` reaches them through `/gw/mcp`. Kriyabot never runs a skill's scripts; a CLI may, under its own permission mode and our approval cards.
-- **Tags:** the composer (Lexical) inserts pills that are plain text: `@Name` for a bot (rooms), `/name` for a skill, `#name` for an MCP server; `@` lists all three, `/` skills, `#` servers. A CLI bot's `/` also lists its CLI's own slash commands (below). When the message being answered tags one of the bot's skills or servers (`tagHint` in `@kriyabot/chat/tags`; server names from `UserHub.serverNamesForBot`), the turn gets one `[The user tagged …]` line after it: appended to the last user message for API engines and to the prompt for CLI engines. Stored text is unchanged; chats render known tags as pills.
-- **CLI commands:** ACP `available_commands_update` (sent after each session opens, even during a `session/load` replay, and again when the list changes) becomes a `commands` event that is never logged: the BotAgent keeps the latest list with the engine's id and name under `cli-commands` (`saveCliCommands`, unchanged lists write nothing) and broadcasts a `commands` message; `cliCommands()` reads it. The desktop (`useCliCommands`, a live snapshot like the chat list; ignored once the bot's engine changed) adds them to `/` under "Claude Code commands" with their descriptions, leaving out any that is one of the bot's skills (the CLI lists the skills Kriyabot writes for it). Picking one inserts plain `/name ` text, not a pill, so the CLI runs it. A message that starts with one of the stored commands (`isCliCommand`, for the same engine, with no attached files) goes to the CLI alone, with `command: true` on the turn: no clock line, tag hints, persona or transcript before or after it, since the CLI only runs a command that comes first and reads the rest as its arguments. That turn stores an empty persona hash, so the next turn restates the instructions.
+- **Tags:** the composer (Lexical) inserts pills that are plain text: `@Name` for a bot (rooms), `/name` for a skill, `#name` for an MCP server; `@` lists all three, `/` skills, `#` servers. In a chat, `/` also lists the chat's actions under "Chat" (New chat, Attach files, Review changes, Bot settings) and the approval modes (`SlashMenuPlugin`, `slashActions` in `pages/chat`; picking one clears what was typed and runs it), and a CLI bot's `/` its CLI's own slash commands (below). The menu spans the composer card's width. When the message being answered tags one of the bot's skills or servers (`tagHint` in `@kriyabot/chat/tags`; server names from `UserHub.serverNamesForBot`), the turn gets one `[The user tagged …]` line after it: appended to the last user message for API engines and to the prompt for CLI engines. Stored text is unchanged; chats render known tags as pills.
+- **CLI commands:** ACP `available_commands_update` (sent after each session opens, even during a `session/load` replay, and again when the list changes) becomes a `commands` event that is never logged: the BotAgent keeps the latest list with the engine's id and name under `cli-commands` (`saveCliCommands`, unchanged lists write nothing) and broadcasts a `commands` message; `cliCommands()` reads it. The desktop (`useCliCommands`, a live snapshot like the chat list; ignored once the bot's engine changed) adds them to `/` under "<CLI> commands" (e.g. "Claude Code commands") with their descriptions, leaving out any that is one of the bot's skills (the CLI lists the skills Kriyabot writes for it). Picking one inserts plain `/name ` text, not a pill, so the CLI runs it. A message that starts with one of the stored commands (`isCliCommand`, for the same engine, with no attached files) goes to the CLI alone, with `command: true` on the turn: no clock line, tag hints, persona or transcript before or after it, since the CLI only runs a command that comes first and reads the rest as its arguments. When that turn opened a new session or the instructions had changed, it stores an empty persona hash, so the next turn restates them.
 
 ### Connect an MCP server
 
-Settings → Connectors lists a curated directory of official vendor servers (`@kriyabot/tools/mcp-directory`), on shelves (popular, Google, developer, productivity, notes and knowledge, meeting notes, web research, Cloudflare; token servers: GitHub, Jina AI). Some entries carry the vendor's skills (`McpDirectorySkills`: a GitHub repo pinned to a commit and folder): when such a server first reaches `ready`, `UserHub.installServerSkills` installs them into the library as non-global skills at that commit, skipping names already there, once per entry (DO storage `directory-skills:<id>`), without ever affecting the connection. The page also searches the public MCP Registry through `UserHub.searchMcpDirectory` (results are unvetted; the page says so). Connect calls `UserHub.connectMcpServer(name, url)`; servers with OAuth hand back an `authUrl`, the user signs in there in the browser, and the agents SDK callback sends them to the Worker's `/server-connected` page, which opens `kriyabot://settings/mcp` in the desktop app (the page never shows the callback's error text). The settings list refetches whenever the window regains focus. Servers without self-registration (GitHub) take a bearer token in the custom-server form. Gmail and Google Calendar are Kriya's own connectors (`@kriyabot/tools/native-connectors`, addressed `kriya://gmail` and `kriya://google-calendar`), because Google's Workspace MCP servers only serve projects in its Developer Preview. They call Google's public Gmail and Calendar APIs (`native-tools`) and look like any other connected server: `UserHub.connectorState` merges them (table `native_connectors`) with the SDK's servers for the cards, per-bot switches, tool rows and rules, and `callMcpTool` runs them with the user's token. Gmail asks for `gmail.modify` (read, drafts, send, labels; never deletes), Calendar for `calendar.calendarlist.readonly` + `calendar.events`. They sign in with the instance's Google OAuth client for agents (optional Worker secrets `GOOGLE_AGENT_CLIENT_ID` / `GOOGLE_AGENT_CLIENT_SECRET`; without them connecting says so); the hub runs that sign-in itself (`mcp-oauth-clients`, `mcp-fixed-grants`): PKCE, `state` = `<nonce>.<serverId>`, the pending sign-in and then the sealed tokens in `mcp_grants` (AAD `mcp_grants:<server_id>`), refreshed a minute before expiry (one refresh at a time; a refused refresh starts a new sign-in). A registered client lists one exact redirect URI, so these return to the shared `/connectors/oauth/callback`: `mcp-callback:<id>` → userId in `OAUTH_KV` (deleted on disconnect) lets the Worker call that hub's `finishGrant`. A server whose token lapses (no refresh token, or revoked) goes back to `authenticating` with a fresh `authUrl`, and its card shows "Needs sign-in". In development the dev bundle registers `kriyabot://` too, so the `/server-connected` page reopens it. Bots then opt in per server on their own settings page (`/bots/$botId/settings`).
+Settings → Connectors lists a curated directory of official vendor servers (`@kriyabot/tools/mcp-directory`), on shelves (popular, Google, developer, productivity, notes and knowledge, meeting notes, web research, Cloudflare; token servers: GitHub, Jina AI). Some entries carry the vendor's skills (`McpDirectorySkills`: a GitHub repo pinned to a commit and folder): when such a server first reaches `ready`, `UserHub.installServerSkills` installs them into the library as non-global skills at that commit, skipping names already there, once per entry (DO storage `directory-skills:<id>`), without ever affecting the connection. The page also searches the public MCP Registry through `UserHub.searchMcpDirectory` (results are unvetted; the page says so). Connect calls `UserHub.connectMcpServer(name, url)`; servers with OAuth hand back an `authUrl`, the user signs in there in the browser, and the agents SDK callback sends them to the Worker's `/server-connected` page, which opens `kriyabot://settings/mcp` in the desktop app (the page never shows the callback's error text). The settings list refetches whenever the window regains focus. Servers without self-registration (GitHub) take a bearer token in the custom-server form. Gmail and Google Calendar are Kriya's own connectors (`@kriyabot/tools/native-connectors`, addressed `kriya://gmail` and `kriya://google-calendar`), because Google's Workspace MCP servers only serve projects in its Developer Preview. They call Google's public Gmail and Calendar APIs (`native-tools`) and look like any other connected server: `UserHub.connectorState` merges them (table `native_connectors`) with the SDK's servers for the cards, per-bot switches, tool rows and rules, and `callMcpTool` runs them with the user's token. Gmail asks for `gmail.modify` (read, drafts, send, labels; never deletes), Calendar for `calendar.calendarlist.readonly` + `calendar.events`. They sign in with the instance's Google OAuth client for agents (optional Worker secrets `GOOGLE_AGENT_CLIENT_ID` / `GOOGLE_AGENT_CLIENT_SECRET`; without them connecting says so); the hub runs that sign-in itself (`mcp-oauth-clients`, `mcp-fixed-grants`): PKCE, `state` = `<nonce>.<serverId>`, the pending sign-in and then the sealed tokens in `mcp_grants` (AAD `mcp_grants:<server_id>`), refreshed a minute before expiry (one refresh at a time; a refused refresh starts a new sign-in). A registered client lists one exact redirect URI, so these return to the shared `/connectors/oauth/callback`: `mcp-callback:<id>` → userId in `OAUTH_KV` (deleted on disconnect) lets the Worker call that hub's `finishGrant`. A server whose token lapses (no refresh token, or revoked) goes back to `authenticating` with a fresh `authUrl`, and its card shows "Needs sign-in". In development the dev bundle registers `kriyabot://` too, so the `/server-connected` page reopens it. Bots then opt in per server on their own settings page (`/bots/$botId/settings`). Engines, servers and skills show their brand's mark (`EngineLogo`, `ServiceLogo` in `shared/ui/brand-logo`: Simple Icons marks, full-colour svgl logos in `shared/assets/brands` for multicolour brands such as Gmail, Slack and Figma, else the site's favicon).
 
 ### Connect an API key
 
@@ -373,12 +433,7 @@ A masked card sends the key to `UserHub.setApiKey(provider, key)`. The hub encry
 - **Home** (`/`, `pages/home`) is the default screen. A greeting sits over the chat composer (`Composer`: always a card, the text over one row of actions: attach and the mode pill left, the model picker, mic and send right), wired to Karta's newest chat: sending goes through the same `useBotThread` send and attachment flow as typing in Karta's chat, then opens that chat. Chips under it fill the box. A pill links to the Inbox while something needs the user, and the user's bots (Karta excluded, hidden ones left out) list below with their sidebar status dots, beside links to the gallery and the form.
 - **New bot** (`/bots/new`, `pages/new-bot`) is a full page: two quicker paths (Karta's chat, the gallery), then a live preview of the bot's empty chat beside the form (face, name, role with "Write it for me"). The sidebar's + next to Bots, the command palette's "New bot" and the gallery's "From scratch" open it.
 
-`UserHub.createBot` inserts the `bots` row, then initializes `BotAgent(userId:botId)`:
-
-- seeds the default `rules`;
-- writes `MEMORY.md` from the role brief;
-- creates thread #1;
-- inserts `bot_tools` rows (default toolset plus the MCP servers the user selected).
+`UserHub.createBot` inserts the `bots` row (on Workers AI, with a face picked unlike the others), then wakes `BotAgent(userId:botId)`, whose start runs its migrations and creates thread #1. Rules start empty: each tool's default applies until the user saves one. MCP servers are allowed per bot afterwards (`bot_mcp_servers`).
 
 ### Bot templates
 
@@ -405,20 +460,21 @@ A template is an installable bot as data (`BotTemplate` in `@kriyabot/templates/
 ```
 1  append user_msg; input = buildContext(...)
 2  token = mintTurnToken({userId, botId, threadId, turnId, exp:+30m})   HMAC(GATEWAY_SECRET)
-3  Sandbox(userId).ensureRunning(); BotAgent opens WS to runner :8787
-4  ─► {op:"turn", turnId, profile, cwd:"/workspace/<botId>", resumeCursor, system, prompt,
-       mcp:[{name:"kriya", url:"/gw/mcp", headers:{Authorization:"Bearer <token>"}}], mode}
-5  runner: toAcpArgs → spawn → initialize → session/load(resumeCursor) | session/new({cwd, mcpServers})
-          → session/prompt
+3  runCliTurn: bots.runner_id set → RunnerHub.runTurn (§9 Local runner)
+               else → Sandbox(userId).runAcpTurn(turn, bridge) over DO RPC (the container starts if asleep)
+4  the CLI's sealed login (codex-auth / claude-auth) is written into its state dir; skills, files
+5  acpLaunch → spawn the adapter in /workspace/<botId> → initialize
+     → session/load(resumeCursor) | session/new({cwd, mcpServers:[kriya → /gw/mcp, Bearer token]})
+     → session/set_mode(mode), session/set_model → session/prompt
 6  ACP → EngineEvent:  agent_message_chunk→text · tool_call(_update)→tool_start/end
                        session/request_permission→approval (JSON-RPC id held open)
 7  per event: append → reduce → broadcast   (identical to the API path)
-8  CLI-native tools (Bash, Edit) run in /workspace; Kriyabot and MCP tools go through /gw/mcp
-9  ◄─ {op:"done", resumeCursor, usage} → threads.resume_cursor; append usage, done
-10 if the login dir changed (token refresh) → snapshot to R2
+8  CLI-native tools (Bash, Edit) run in the bot's folder; Kriyabot and MCP tools go through /gw/mcp
+9  turn ends → threads.resume_cursor; append changes (§7 Checkpoints), usage, done
+10 if the CLI refreshed its login during the turn → the hub re-seals it
 ```
 
-`mode` is the engine's fixed ACP session mode (`acpMode` / `runnerAcpMode` in `@kriyabot/engines/catalog`, set with `session/set_mode`): one in which the CLI asks before every change, so its own edits and commands reach `cliPermission` and our cards. The mode is a security boundary: if the CLI refuses it, the turn fails before the prompt is sent, rather than running in whatever mode the CLI defaults to. How much a chat asks is decided on our side, by the chat's approval mode (§8), never by loosening the CLI's mode.
+`mode` is the engine's fixed ACP session mode (`acpMode` / `runnerAcpMode` in `@kriyabot/engines/catalog`, set with `session/set_mode`): one in which the CLI asks before every change (Claude Code's `default`; Codex's `read-only` on a local runner, while hosted Codex keeps its default mode, since its OS sandbox does not run in the container), so its own edits and commands reach `cliPermission` and our cards. The mode is a security boundary: if the CLI refuses it, the turn fails before the prompt is sent, rather than running in whatever mode the CLI defaults to. How much a chat asks is decided on our side, by the chat's approval mode (§8), never by loosening the CLI's mode.
 
 The gateway runs `decide()` on Kriyabot and MCP tools whatever the CLI mode.
 
@@ -429,15 +485,15 @@ The gateway runs `decide()` on Kriyabot and MCP tools whatever the CLI mode.
   - Connections use the agents SDK `addMcpServer` with an OAuth callback at `/oauth/callback` (native connectors: `/connectors/oauth/callback`).
   - Sign-in goes through `SealedMcpOAuthProvider` (`@kriyabot/tools/mcp-oauth-provider`, from `UserHub.createMcpOAuthProvider`): the SDK's DO provider, with tokens sealed under the user key (context `mcp_tokens:<serverId>`; tokens stored in the clear by older hubs are still read and sealed on their next save)
   - Tokens never leave the hub.
-  - Each bot reaches only the servers listed in its `bot_tools` rows.
+  - Each bot reaches only the servers listed in its `bot_mcp_servers` rows, minus the tools switched off in `bot_mcp_tools_off`.
 - **`/gw/mcp`** is the single tool surface for every engine:
   1. `verify(token)` resolves the caller to `{userId, botId, threadId, turnId}`. An expired token gets 401.
-  2. The tool must appear in the bot's `bot_tools`.
+  2. The tool must be one of the turn's tools (built-ins plus the bot's allowed servers).
   3. `decide(rules, tool, ctx)` returns allow, ask or block.
   4. Dispatch:
      - `builtin` → `@kriyabot/tools` functions plus DO calls;
-     - `mcp` → `UserHub.callTool` → remote server.
-  5. `shapeResults` caps the output. Overflow goes to R2 with a summary returned.
+     - `mcp` → `UserHub.callMcpTool` → remote server (or Google's APIs for a native connector).
+  5. `mcpResultText` caps the output at 12k characters with a note of what was cut.
   6. Append `tool_end` to the BotAgent log.
 - **`/gw/mcp` today:** stateless Streamable HTTP, JSON responses only (`initialize`, `ping`, `tools/list`, `tools/call`). The entry verifies the turn token and calls `BotAgent.gatewayRequest(turnId, body)`; it serves only a turn that is still running, with that turn's tool rows, through the same `runTool` (log, loop guard, `decide()`, cards). Gateway calls appear in the chat like any other tool call.
   - **Stable call ids.** A `tools/call` gets the call id `gatewayCallId(turnId, requestId, name, args)` (`@kriyabot/tools/mcp-gateway`): `gw-` plus the first 32 hex characters of the SHA-256 of the turn id, the JSON-RPC request id and the call's fingerprint (tool name plus key-sorted arguments). A CLI that resends the same request gets the same id, so idempotent stores (commitments' `commitment_commands`) replay it; a deliberate second identical call carries a new JSON-RPC id and runs.
@@ -456,7 +512,7 @@ The gateway runs `decide()` on Kriyabot and MCP tools whatever the CLI mode.
   - `ask_user` (`@kriyabot/tools/ask-user`, rule key `questions`, allowed by default; BotAgent `questions.ts`): one question with 1–6 choices (`{ label ≤80, detail ≤140 }`) and, unless `allowOther` is false, a field for the user's own words. It opens a card (an `approval` event whose `action` is `ask_user`, `detail` the question, `input` the choices) and waits; the answer is the `answer` event's `reply`, which the model reads as `The user answered: "…"`. Skip is a `deny`; expiry tells the bot to carry on and say what it assumed. Number keys pick a choice on the oldest open card. **Answering from the composer:** while a question card waits, a chat message answers it instead of queuing (`composerAnswer`, BotAgent `answerFromComposer`, from `send`): the oldest open `ask_user` card in that chat takes the trimmed text as its `reply`. The message is logged first as a `user_msg` in the waiting turn (with its client id, so a retried send finds it, as a steered message does), so it shows as the user's bubble, and then the card closes as answered. Approval cards are left alone (a message beside only them still queues), and so is a message with files, an empty one or one longer than `MAX_REPLY_LENGTH`. The composer's hint reads "Answer <bot>'s question…" while one waits. The Inbox answers questions too (§Inbox). Background turns are refused (the result points to `desk_post`). The push is `questionNotice` (the question as its body, no answer buttons). CLI bots reach it through `/gw/mcp`, whose keepalive outlasts the wait. The unused `question` engine event stays in the schema.
   - `notify_me` (`@kriyabot/tools/notify-me`, rule key `progress`, allowed by default; BotAgent `progress.ts`): one short progress line (≤300 characters) mid-turn, without ending the turn. The call itself is the record: the chat draws a `notify_me` call as a quiet progress line (`ProgressLine` in `entities/timeline`) instead of a tool chip. In the user's own chat, while no socket is open on the bot, it also sends `progressNotice` (kind `update`, subject the chat, the chat's tag, so the turn's own notice replaces it), at most once per `NOTIFY_ME_PUSH_GAP_MS` (5 minutes) per chat (`BotState.progressPushes`, in memory); the hub's mute and quiet hours apply as to any update. Background turns only log the line (their end notice tells the user). CLI bots reach it through `/gw/mcp`.
   - **Instructions changed by a bot:** no tool lets a bot rewrite its own role; Karta's `bot_update` rewrites another bot's. When it changes the role, the result carries `roleChange` (`RoleChange { botId, bot, before, after }` from `roleChangeOf` in `@kriyabot/karta/role-change`), kept on the call's `tool_end`. The chat draws a quiet line under the call (`RoleChangeLine` in `features/role-change`): "Updated its instructions" (or "Updated Newsy's instructions" for another bot) with View (`CodeDiff` of before and after) and Undo (the hub's `updateBot` with the previous text), offered only while the bot's role is still what the call wrote; otherwise it says Undone or Changed again since.
-- **Lazy catalog:** past 20 tools, the model sees only `tool_search` and `tool_call`.
+- **Not yet:** a lazy catalog (past 20 tools, only `tool_search` and `tool_call`).
 - API engines call the same functions in-process. CLI engines receive `/gw/mcp` as their only MCP server, in `session/new`.
 
 ### Browser
@@ -469,7 +525,7 @@ Every bot has browser tools (`@kriyabot/browser`), built-ins that run in the Bot
 - Screenshots are JPEGs in the BotAgent's `screenshots` table (newest 50), served by its `onRequest` at `/agents/bot-agent/<userId>:<botId>/screenshots/<id>.jpg` behind the usual owner check. The tool hands the model a Markdown image to put in its reply.
 - CLI engines reach the same tools through `/gw/mcp`.
 - **Agent's screen:** each tab runs a CDP screencast (`Page.startScreencast`, JPEG). The BotAgent broadcasts frames as `screen` messages (at most 4 a second, the newest always last; `frame: null` when the tab closes), and the `screen` callable returns the newest frame to a page that opens late. The chat shows it inline, right after the latest browser call, with Working/Idle; it is view-only.
-- **Handoff** (`browser_handoff`, Coworkers' "take over"): the bot gives the user its tab to sign in, pass a two-factor check or a CAPTCHA. It opens `url` if given, then a handoff card (an `approval` event whose `action` is the tool; `isHandoffTool`) replaces the approval card, so the rule only matters when it is `block`. Background turns are refused. The card waits up to 30 minutes (`HANDOFF_SECONDS`, Browser Run's cap) with no reminder push.
+- **Handoff** (`browser_handoff`, "take over"): the bot gives the user its tab to sign in, pass a two-factor check or a CAPTCHA. It opens `url` if given, then a handoff card (an `approval` event whose `action` is the tool; `isHandoffTool`) replaces the approval card, so the rule only matters when it is `block`. Background turns are refused. The card waits up to 30 minutes (`HANDOFF_SECONDS`, Browser Run's cap) with no reminder push.
   - **Live View:** the card's "Open the browser" calls the `liveView({ threadId })` callable, which mints a fresh `Cloudflare.getLiveView` link (`mode: "tab"`, unused after 5 minutes). The link is a credential: it is never logged or stored, only returned to the owner's socket and opened in a new window.
   - **Finishing:** the BotAgent also starts `Cloudflare.handoff` on the tab, so Live View shows the instructions with Done / Failed; its `Cloudflare.handoffComplete` event settles the card (`allow` / `deny`). Answering on the card (I'm done / I couldn't do it), stopping the turn or expiry sends `Cloudflare.handoffComplete` the other way. Where handoff is unsupported (local dev), the card's buttons alone finish it. The tab never closes for idleness during a handoff.
   - **Result:** done → the model gets the page snapshot after; it never sees what the user typed. Couldn't → the failure reason; expired → "did not take over in time".
@@ -482,7 +538,7 @@ Every bot has browser tools (`@kriyabot/browser`), built-ins that run in the Bot
 
 ### Tool activity
 
-Tool calls show as quiet rows between messages (`ToolChip`, `ToolRun` in `entities/timeline`): a glyph for the kind of work and what was done. A CLI's calls carry ACP's `kind` and the `diffs` they make (`tool_start` / `tool_end`, `diffsOf` in `@kriyabot/engines/acp-events`: at most 8 files, each side capped at `MAX_DIFF_TEXT`); a row's label is the CLI's own title, a built-in's "Used <tool>". Two or more finished calls in a row fold into one line of what was done, in order (`summarizeActivity`: "Read 2 files, ran 3 commands · 1 failed"). An edit row reads "Created notes.md" / "Edited a.ts" from its diffs (`editLabel`); Codex's own review steps ("Guardian Review") get no row. Opening a row shows the snippet the CLI reported (a CLI may send only the changed lines), a command with its output, or the input and result. The real, final changes come from checkpoints (below).
+Tool calls show as quiet rows between messages (`ToolChip`, `ToolRun` in `entities/timeline`): a glyph for the kind of work and what was done. A CLI's calls carry ACP's `kind` and the `diffs` they make (`tool_start` / `tool_end`, `diffsOf` in `@kriyabot/engines/acp-events`: at most 8 files, each side capped at `MAX_DIFF_TEXT`); a row's label is the CLI's own title, a built-in's "Used <tool>". Two or more finished calls in a row fold into one line of what was done, in order (`summarizeActivity`: "Read 2 files, ran 3 commands · 1 failed"). An edit row reads "Created notes.md" / "Edited a.ts" from its diffs (`editLabel`); Codex's own review steps ("Guardian Review") get no row. Opening a row shows the snippet the CLI reported (a CLI may send only the changed lines), a command with its output, or the input and result. The real, final changes come from checkpoints (below). Calls whose result shows elsewhere get no row (`REPLY_TOOLS` in `pages/chat`: `show`, `suggest_replies`, `skill_suggest`, `react`, `ask_user`, `pin_message`), and `notify_me` is a progress line (§7 Built-in tools). While a turn runs, the chat shows `WorkingStatus` (`shared/ui/working-status`): a 3×3 dot grid with a wave across it (`PixelLoader`), a shimmering word that changes every 6 s, and a timer.
 
 **CLI subagents.** Claude Code's ACP adapter stamps every report of a subagent (started by its Agent or Task tool) with `_meta.claudeCode.parentToolUseId`, the starting call's id; `eventsFromUpdate` puts it on the step's `tool_start` as `parentCallId` and drops the subagent's own text and thinking (its report arrives as the starting call's result). The starting call (Claude Code's `_meta.claudeCode.toolName` Agent or Task; Codex's `spawnAgent`) gets a `subagent` event with its task (the description, or the prompt's first line), sent again once the CLI has streamed the input that names it. The chat folds steps under their subagent (`nestSubagentSteps`): one row (`SubagentRun`) with the task and a live status ("Running · 4 steps", "Done in 1m 12s · 4 steps", `subagentStatus` from the call's start and end), opening to its steps and its report; it never folds into a run. Codex names no parent unless the client takes native subagent sessions (ACP `subagents` capability), which we don't, so a Codex subagent is one row with its task and no steps. A step whose subagent is on an older page stays a plain row. When a step asks for approval, the card sits inside the row, right under that step (`nestSubagentCards`, `subagentRowItems`), and the row (and any row around it) stays open while a card in it waits (`subagentWaits`). The CLI's permission ask carries the same `_meta`, so `permissionAsk` names the subagent's call and the `approval` event keeps it as `parentCallId` (the runner protocol's ask carries it too; older runners send none). An older card without it is placed through its step: a CLI card's id is the asking call's own id, whose `tool_start` names the parent.
 
@@ -539,7 +595,7 @@ Work one bot hands another (`message_bot`, room turns) runs `watched`: every min
 
 ### Desk
 
-Findings bots put in front of the user, as cards in Inbox (`@kriyabot/chat/desk*`; schemas in `@kriyabot/protocol/desk`). Source: Coworkers' Desk plan. Approvals, running work and replies stay Inbox rows; a card is what the bot found and what it offers to do.
+Findings bots put in front of the user, as cards in Inbox (`@kriyabot/chat/desk*`; schemas in `@kriyabot/protocol/desk`). Approvals, running work and replies stay Inbox rows; a card is what the bot found and what it offers to do.
 
 - **Posting:** the `desk_post` tool (rule key `desk`, allowed by default, also in background turns) takes a title, a "why now" line, short Markdown findings, up to 3 sources and up to 3 actions (`label`, `prompt`, optional `preview` draft and `tool`). The BotAgent checks that each action's `tool` is one of the turn's tools, then `UserHub.botDeskPost` stores the card in `desk_cards`. The id comes from the tool call (`deskCardId`), so a resent call adds nothing. At most `DESK_DAILY_CAP` (10) cards per bot in 24 hours; past it the tool says to keep only what matters. Every engine reaches it through the dispatcher or `/gw/mcp`.
 - **Showing:** the hub broadcasts `desk` (every open or snoozed card, then the newest 20 closed) on every change; `desk()` loads it. Inbox shows "From your bots" at the top of All and Needs you. A card with actions needs the user: it counts in Needs you and in the sidebar badge, and it pushes a `deskNotice` (needs-you). Cards without actions push nothing, since the bot's reply notice covers them.
@@ -576,10 +632,9 @@ UserHub owns commitments across chats (`@kriyabot/commitments`; schemas in `@kri
 
 All approvals share one **card** type, whatever produced them:
 
-- AI SDK `needsApproval`;
-- ACP `session/request_permission`;
-- Codex approval requests;
-- `decide()` returning ask.
+- `decide()` returning ask, in `runTool` (API engines' calls and Kriya's tools at a CLI's gateway);
+- ACP `session/request_permission`, a CLI's own ask (`cliPermission`);
+- a tool whose card is the point: `ask_user`, `request_secret`, `browser_handoff` / `browser_teach`.
 
 **Approval mode** (per chat; `threads.approval_mode`, `ApprovalMode` in `@kriyabot/protocol/bot-socket`, `setApprovalMode` callable): the composer's pill (`features/approval-mode`), also stepped with Shift+Tab in the composer field. `decide(rules, tool, { background, approvalMode })` applies it after saved rules and defaults, only to calls that would ask (`allowedByMode`):
 
@@ -641,7 +696,7 @@ Background turns treat `ask` as `block`. The exception is tools with `effect = r
 
 **Models and turns:** the hub keeps each engine's model list in `model_lists` and serves it at once, refreshing it in the background after 6 hours, after a new key or sign-in, and from every CLI turn's session response; each turn applies the bot's model with `session/set_model`, keeps the CLI's session id per thread (`threads.resume_cursor`) and replays nothing on `session/load`. When the session is gone (the container restarted), the new session's first prompt carries the chat so far (`transcriptForCli`: the opening request, the latest messages in full, older ones shortened, the tools earlier turns used, and a pointer to `history_read` for what was left out; 32k characters in all). The bot's persona goes in ACP's `systemPrompt` (append mode) on `session/new` and `session/load` when the agent advertises it, so edits reach resumed sessions; otherwise it is prepended to a new session's first prompt. Claude Code runs in its Manual mode (`acpMode: "default"`), so its edits and risky commands arrive as permission asks. CLI permission asks map tool kinds to effects (`execute`/`delete` → destructive, `edit` → write, reads → read) and go through `decide()` and the same approval cards. Their action class is `cli:<kind>:<scope>` (`cliScope`: the exact command, the exact file relative to the bot's folder, else the exact title), so "Always allow" saves a rule for that command or file only; the bot's Tools settings list these rules with Remove (broad `cli:<kind>` rules from before no longer match and show there for removal). **Reopening a session:** `session/load` (or `session/resume` when only that is offered) within 90 s; only a session the CLI no longer has (`-32002`, "session not found") falls back to a new one with the transcript, any other failure fails the turn. **Stop:** `session/cancel`, waiting asks answered `cancelled`, and after 15 s the turn fails and the process is ended. Codex's `auth.json` is written into the container per turn and re-sealed if the CLI refreshed it.
 
-**Image** (`apps/api/sandbox/Dockerfile`): Node 24, git, ripgrep, `@openai/codex`, `@agentclientprotocol/codex-acp` (Cursor later), pinned. It runs as user `agent` in `/workspace` with `sleep infinity` as its entrypoint, so `exec` always has a running container. An update means a new image.
+**Image** (`apps/api/sandbox/Dockerfile`): Node 24, git, ripgrep, `@openai/codex`, `@agentclientprotocol/codex-acp`, `@anthropic-ai/claude-code`, `@agentclientprotocol/claude-agent-acp` (Cursor later), pinned. It runs as user `agent` in `/workspace` with `sleep infinity` as its entrypoint, so `exec` always has a running container. An update means a new image.
 
 **Local dev:** wrangler builds the image with Docker BuildKit (`docker buildx`) and runs it next to a `cloudflare/proxy-everything` container that carries its network traffic.
 
@@ -678,7 +733,8 @@ A bot whose CLI engine has `bots.runner_id` set runs its turns on the user's own
 - **Lifecycle:** single instance; there is no tray icon. On macOS closing the window hides it while the runner keeps going, and the Dock icon brings it back; elsewhere closing quits. Open at Login is a checkbox in the app menu (File on Linux), turned on by pairing; quitting asks first ("Quit Kriya?" with "Don't ask again", saved in `quit-prefs.json`; with turns running, a warning that always shows; never on Ctrl-C, shutdown or an update restart), then stops the runner and kills every adapter group before exit. Updates come from GitHub Releases through `electron-updater` (packaged builds, checked 15 s after start and every 4 hours, installed on quit). A downloaded update shows an "Update ready" pill under the plan rings (version and plain-text notes; channels `kriyabot:update-status`, `update-ready`, `update-restart`); Restart runs the normal quit flow, with its "bots are working" question, then `quitAndInstall`.
 - **Glass (macOS):** the window is see-through and the desktop behind it blurred. `native/window-blur.m`, a small Node-API addon compiled universal by `scripts/build.ts` (ad-hoc signed; unpacked from the asar when packaged), sets the window server's background blur radius through the private `CGSSetWindowBackgroundBlurRadius`, looked up at run time; without it the window keeps Apple's `under-window` vibrancy (`window-glass.ts`). The frame is drawn at `--window-opacity` in the shell colour; the page sits on it as a rounded, bordered inset card in the page colour (partly see-through when Translucent, solid with Sidebar only), so the sidebar and the page read apart. Settings → Appearance → Window sets Window: Solid or Translucent (default), Sidebar only (the page stays solid), Opacity (50–100%, default 90) and Blur (0–64, default 64); the page keys its fills on `html[data-glass]` (`off`, `sidebar`, `full`), per device in localStorage (`kriyabot-window-glass`), sent to the main process over `kriyabot:set-window-blur`.
 - **App icon (macOS):** the icon is the happy orange bot (`build/icon.png`, `icon.icns`; the tile-less orange bot is `favicon.svg` and `BrandMark`). Settings → Appearance → App Icon picks Default, Daylight, Mono or Noir (`DesktopAppIcon`); the main process saves the pick in `app-icon.json` and shows it with `app.dock.setIcon` at launch, before the window, from `build/app-icons/<name>.png` (copied to `dist/app-icons` by `scripts/build.ts`), over `kriyabot:app-icon` and `kriyabot:set-app-icon`. While the app is not running the Dock shows the bundle's Default icon.
-- **Robustness:** a renderer crash (not `clean-exit`) reloads the page after 0.5, 2 and 5 s, at most 3 times in 5 minutes, then asks Reload or Quit (`renderer-recovery.ts`, `renderer-watch.ts`); a hung page gets Wait or Reload. A native right-click menu (`context-menu.ts`) offers spelling fixes, Add to Dictionary, Copy Link and Cut/Copy/Paste/Select All; the app's own menus cancel the DOM event, so the two never both show.
+- **Robustness:** a renderer crash (not `clean-exit`) reloads the page after 0.5, 2 and 5 s, at most 3 times in 5 minutes, then asks Reload or Quit (`renderer-recovery.ts`, `renderer-watch.ts`); a hung page gets Wait or Reload. A native right-click menu (`context-menu.ts`) offers Copy Link and Cut/Copy/Paste/Select All; the app's own menus cancel the DOM event, so the two never both show.
+- **No spellcheck:** the window's `spellcheck` is off and `index.html` sets `spellcheck="false"` and `writingsuggestions="false"` on `<html>`, and the shared fields and the composer turn off `autoCorrect` / `autoCapitalize`, because macOS autocorrect rewrites names, commands and code as they are typed. The right-click menu's spelling entries (`context-menu-items.ts`) therefore never show.
 - **Packaging:** `scripts/package.ts` bundles main (ESM) and preload (CJS) with Bun, installs the adapters flat into `Resources/runtime` (outside the asar, since the CLIs are executables), and runs electron-builder (hardened runtime, entitlements for JIT and the microphone, fuses).
 
 ### Rooms
@@ -686,7 +742,7 @@ A bot whose CLI engine has `bots.runner_id` set runs its turns on the user's own
 A room is one chat shared by the user and several of their bots.
 
 - **Roster:** the UserHub's `rooms` and `room_members` tables (`position` is the speaking order). The browser gets them from `listRooms`.
-- **Log:** each room has a `RoomAgent` (`userId:roomId`) with a `messages` table (user lines may carry `attachments`; bot lines carry the files and `pages` they shared, see §6 Attachments). Its agents SDK state carries the last 200 messages and who is answering; the room page reads it live.
+- **Log:** each room has a `RoomAgent` (`userId:roomId`) with a `messages` table (user lines may carry `attachments`; bot lines carry the files they shared and the `views` they rendered, see §6 Attachments; the old `pages` column is unused). Its agents SDK state carries the last 200 messages and who is answering; the room page reads it live.
 - **A round:** a user message goes to the members it @mentions, or else to every member in order. Each member answers in turn: the RoomAgent gets the bot's "Room · <name>" chat (`BotAgent.roomThread`, mapped by `room_threads`), publishes it in `working`, then calls `BotAgent.roomMessage`, which runs a normal (interactive) turn there with the room messages the bot has not seen (`unseenBy`). A reply that @mentions another member hands that member the next turn. A round stops after `MAX_BOT_TURNS` replies, so bots cannot loop.
 - **Live turn:** the room page subscribes to the working member's room chat (`useBotThread`), so the reply streams in, tool calls show, and approval cards are answered in the room. The finished reply then joins the room log.
 - **Push:** when a round ends and nobody has the room open, one `roomNotice` push names who replied and links to the room.
@@ -694,19 +750,16 @@ A room is one chat shared by the user and several of their bots.
 ## 10. Sandbox lifecycle and recovery
 
 - **One sandbox per user, never shared.** Each bot gets `/workspace/<botId>`.
-- **Lifecycle:** `getSandbox(env.SANDBOX, userId)` with `sleepAfter: "10m"`.
-- **Cold start:**
-  1. Restore the login dirs and workspaces from R2.
-  2. Start the runner.
-  3. BotAgent connects.
+- **Lifecycle:** the `Sandbox` DO starts its container on the first call that needs it and sets a 10-minute inactivity timeout (`IDLE_TIMEOUT_MS`); a sign-in in progress keeps it up.
+- **Cold start:** nothing is restored. Each turn writes the sealed login, skills and missing attachments into the container before it runs (§9), and the CLI session is reopened or rebuilt from the transcript.
 
-| Failure                         | Handling                                                                                                                                     |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Runner WebSocket drops mid-turn | append `error`, then reconnect. The next turn calls `session/load(resumeCursor)`. If the sandbox died, the turn starts fresh from a summary. |
-| Container killed                | Logins restore from R2. Workspace changes made after the last snapshot are lost.                                                             |
-| DO evicted                      | SQLite persists. Cards and alarms survive.                                                                                                   |
-| UI disconnects                  | Reconnect with `from_seq` (the last replay's `cursor`); the DO replays the gap, compacted.                                                   |
-| CLI login expired               | `auth_error` sets `engine_accounts.status = expired` and opens a "Reconnect" card.                                                           |
+| Failure                        | Handling                                                                                                                                                                                              |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Container stopped or restarted | The next turn starts it again; `session/load` finds no session, so the new one opens with the chat so far (`transcriptForCli`). Files in `/workspace` do not survive it (no workspace snapshots yet). |
+| Runner socket drops mid-turn   | The turn keeps running on the runner and resumes on reconnect (§9 Resumable turns).                                                                                                                   |
+| DO evicted                     | SQLite persists. Cards and alarms survive.                                                                                                                                                            |
+| UI disconnects                 | Reconnect with the last replay's `cursor`; the DO replays the gap, compacted.                                                                                                                         |
+| CLI login expired              | A 401 from the CLI fails the turn as kind `signin` (§8 Failed replies): "Sign in again in Settings".                                                                                                  |
 
 ## 11. Triggers
 
@@ -714,12 +767,13 @@ Every trigger becomes a normal turn and carries an idempotency key. A duplicate 
 
 | Trigger       | Entry                                                    | Turn                                                                               |
 | ------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Routine       | BotAgent alarm → `dueRoutines`                           | `trigger:routine`, background                                                      |
-| Watch routine | alarm → `watch` check (URL hash or command output)       | only when the output changed                                                       |
+| Routine       | one BotAgent alarm per run at the routine's `next_at`    | client id `routine:<id>:<due time>`, background, in the routine's chat             |
+| Watch routine | the same alarm, then a `watch` check of the URL's text   | only when the page's text hash changed                                             |
 | Check-in      | a routine in check-in mode (every N hours, quiet hours)  | sees recent activity; replies `NOTHING` (no push) unless something is worth saying |
-| Email         | Email Routing → `email()` → `bot@domain`                 | raw mail to R2, `trigger:email`                                                    |
-| Webhook       | `/hooks/:userId/:botId/:hookId/:secret` (POST)           | background turn in the webhook's chat; optional HMAC signature, 24 h dedupe        |
-| Bot-to-bot    | `message_bot` → `botRequest` RPC, answer via `botAnswer` | `trigger:bot`, hop cap 6                                                           |
+| Webhook       | `/hooks/<userId>/<botId>/<hookId>/<secret>` (POST)       | `hook:<id>:<delivery>`, background, in the webhook's chat; optional HMAC, dedupe   |
+| Bot-to-bot    | `message_bot` → `botRequest` RPC, answer via `botAnswer` | `botreq:<id>`, watched background turn; hop cap `BOT_HOPS_MAX` (6)                 |
+
+**Not yet:** email (Email Routing to `bot@domain`).
 
 **Pause a bot** (`bots.paused`, `BOT_PAUSED_NOTE` in `@kriyabot/protocol/hub-socket`; Bot settings → Profile → Background work, and the roster's Pause bot): while paused, the bot's background work is skipped and each skip is logged "The bot was paused.": a scheduled routine or check-in run, or one waiting on a usage limit, is logged `skipped` in its run log (its schedule carries on; BotAgent `botPaused` asks the hub before each run); a webhook delivery is logged `paused` and answered 200, so the sender does not retry; a commitment check is finished as `skipped` (`skipCheck`: no failure counts, the next check is planned) and Check now says to resume the bot; another bot's `message_bot` is refused, and a task that arrived before the pause is answered blocked. Chats the user starts still run, and so do room turns, Run now and the relays of answers into a chat. Karta cannot be paused.
 
@@ -737,9 +791,9 @@ A webhook (`@kriyabot/triggers`) answers in its own chat. The URL is the credent
 
 ## 12. Security
 
-- **Per-user key:** `HKDF(MASTER_KEY, userId)` derives it. It encrypts that user's API keys, secrets and login snapshots with AES-GCM.
+- **Per-user key:** `HKDF(MASTER_KEY, userId)` derives it. It encrypts that user's API keys, CLI logins, MCP tokens, saved browser sign-ins and bot secrets with AES-GCM (`@kriyabot/vault`).
 - **Rotation:** set the old value as `MASTER_KEY_PREVIOUS` and a new `MASTER_KEY`. Each UserHub opens with either key and re-seals with the new one on start and on every read; remove `MASTER_KEY_PREVIOUS` once every user has been active.
-- **The container holds no Kriyabot credentials:** no API keys, MCP tokens or bot secrets. Its only credential is a turn token valid for 30 minutes and one turn. Outbound internet is open, for the CLIs.
+- **The container holds no Kriyabot credentials:** no API keys, MCP tokens or bot secrets. Its only Kriyabot credential is a turn token valid for 30 minutes and one turn; the user's own CLI login is written in for each turn (§9). Outbound internet is open, for the CLIs.
 - **Bot secrets** (`@kriyabot/tools/secrets`, `secret-fetch`; BotAgent `bot-agent/secrets.ts`):
   - `request_secret` (name, a bare `https://host[:port]` origin, a header with a `{value}` template or a query param, purpose) opens a card through the approval machinery (24 h expiry, 4 h reminder, Inbox needs-you). The card's password field calls `BotAgent.provideSecret({ cardId, value })`, which reads the request back from the card's own event, seals the value and settles the card. `answer()` refuses allow/always on a secret card, and its push has no buttons. A name already stored with the same origin and placement answers "already stored" unless `replace`; binding a name to a new origin or placement always asks again.
   - In a background turn it posts a Desk card ("Needs a key", action "Enter the key") instead.
@@ -773,7 +827,7 @@ A webhook (`@kriyabot/triggers`) answers in its own chat. The URL is the credent
 | People and caps        | D1 `user_limits` and `usage_months` (`@kriyabot/auth/usage`). Every turn first calls `claimTurn`: a turned-off user or one at their monthly turn cap gets the refusal as the turn's error, with no model call; tokens are added from `usage` events. Turned-off users get no session (`identify`, `getSessionUser`). Owner and admins manage it on Settings → People (`UserHub.listPeople`, `setPersonLimit`), or through their Karta (`KARTA_ADMIN_TOOLS`, offered only to them and checked again on every call). |
 | Karta                  | the built-in setup bot (`bots.kind = 'karta'`, one per user, created by `UserHub.ensureKarta`): fixed role and management tools in `@kriyabot/karta`, run in its BotAgent through UserHub and BotAgent RPC; changes and deletes ask on preview cards.                                                                                                                                                                                                                                                              |
 | Browser                | built-in tools via Browser Rendering                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Voice                  | a `@kriyabot/voice` package for speech-to-text and text-to-speech; events unchanged                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Voice                  | voice notes are built (`POST /api/transcribe`, §5); text-to-speech would be a `@kriyabot/voice` package; events unchanged                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ## 15. Layout
 
@@ -781,7 +835,8 @@ A webhook (`@kriyabot/triggers`) answers in its own chat. The URL is the credent
 apps/api/                 the Worker: API, agents, integrations; no UI
   server/
     entry.ts              custom Worker entry: /api, /agents, /gw/mcp, /hooks, /runner, OAuth, then pages
-    pages.ts              server pages: /download, /invite/<code> (opens the app), /sign-in for MCP OAuth
+    pages.ts              server pages: /download, /invite/<code> (opens the app), /sign-in for MCP OAuth,
+                          /server-connected, the desktop Google sign-in hand-off
     api/                  the Hono API: Better Auth, /api/v1 reads, files; ApiType for the typed client
     durable-objects/      UserHub, BotAgent, RoomAgent, RunnerHub, Sandbox: thin; load rows → package functions → append
 apps/api/sandbox/         Dockerfile for the per-user container (no server inside)
@@ -789,18 +844,20 @@ apps/runner/              local runner CLI (pair, run, install as a service) ove
 apps/desktop/             Electron app: the UI and the local runner
   src/main/               main process: window, app:// protocol and /api proxy, session token, runner, menu
   src/preload/            the window's bridge (window.kriyabotDesktop)
-  src/renderer/           the UI, Feature-Sliced Design layers: app, pages, features (attachments,
-                          model-picker, role-draft, ask-karta), entities (bot, commitment, routine,
-                          timeline), shared (presentational ui, api, hooks, lib); Vite + TanStack Router
+  src/renderer/           the UI, Feature-Sliced Design layers: app, pages, features (approval-mode,
+                          ask-karta, attachments, chat-outline, code-changes, find-in-chat,
+                          memory-history, model-picker, pinned-messages, role-change, role-draft,
+                          shortcuts-sheet), entities (bot, commitment, routine, timeline), shared
+                          (presentational ui, api, hooks, lib); Vite + TanStack Router
 packages/                 one package per domain, one subpath export per file
   protocol/               EngineEvent, TurnInput, client, runner and desktop messages (zod)
   runner/                 the local runner: connection, turns, adapters (Bun and Node)
   database/               D1 Drizzle schema + migrations, DO SQLite DDL + row types
   auth/                   Better Auth setup, identify(), access rules
   chat/                   event log reduce, buildContext, projections
-  engines/                Engine interface, API driver (AI SDK), CLI driver (runner client)
-  tools/                  gateway, built-in tools, shapeResults, loopGuard
-  rules/                  decide(), approval levels
+  engines/                engine catalog, API driver (AI SDK), ACP client, checkpoints, models, plan usage
+  tools/                  gateway, built-in tools, MCP catalog and results, loop guard
+  rules/                  decide(), approval modes, allow-for-this-turn keys
   browser/                browser tools: tabs, page snapshots, screenshots
   rooms/                  who answers a room message, what each bot sees
   routines/               dueRoutines, watch checks
@@ -809,6 +866,12 @@ packages/                 one package per domain, one subpath export per file
   shared/                 runtime-agnostic utilities (@kriyabot/shared/guards)
   test-support/           bun test fakes (SQLite-backed DurableObjectStorage); dev dependency only
   templates/              bot templates: schema, built-in rows, publish snapshots, D1 store
+  commitments/            commitments: commands, history, checks
+  skills/                 skill library: sources, bundles, installs
+  notify/                 notices and the notification outbox
+  triggers/               webhooks
+  mcp/                    Kriyabot as an MCP server (§5)
+  vault/                  per-user key and sealing (§12)
 ```
 
 **Stack:**
@@ -839,16 +902,18 @@ packages/                 one package per domain, one subpath export per file
 
 **Bindings:**
 
-- `AI`
-- `USER_HUB`, `BOT_AGENT`, `SANDBOX` (DOs; `SANDBOX` is backed by a container)
+- `AI`, `BROWSER` (Browser Rendering)
+- `USER_HUB`, `BOT_AGENT`, `ROOM_AGENT`, `RUNNER_HUB`, `SANDBOX` (DOs; `SANDBOX` is backed by a container)
 - `DB` (D1)
 - `BLOBS` (R2)
+- `OAUTH_KV` (KV: MCP OAuth grants, desktop sign-in handoffs, connector callbacks)
 
 **Secrets:**
 
-- `MASTER_KEY`
+- `MASTER_KEY` (and `MASTER_KEY_PREVIOUS` while rotating)
 - `GATEWAY_SECRET`
-- `BETTER_AUTH_SECRET`
+- `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `OWNER_EMAIL`
+- optional: `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (sign-in), `GOOGLE_AGENT_CLIENT_ID` / `GOOGLE_AGENT_CLIENT_SECRET` (connectors)
 
 ## 16. Build phases
 
@@ -860,11 +925,6 @@ Each phase ends on its **done** check.
    _Done:_ a bot calls a remote MCP tool after the user approves its card.
 3. **Subscription engines.** Sandbox image, ACP driver, in-app sign-in, Codex and Claude Code turns (done); Cursor later.
    _Done:_ a Claude-subscription bot edits a file in `/workspace`, survives the sandbox sleeping, and resumes its session.
-4. **Proactive.** Routines (done), notifications (done; Web Push until the desktop app, now app delivery), URL watch (done), memory tools and pages (done), webhooks (done), check-ins and quiet hours (done), bot-to-bot (done); email parked; quotas and admin parked in cross-cuttings.
+4. **Proactive.** Routines (done), notifications (done; Web Push until the desktop app, now app delivery), URL watch (done), memory tools (done), webhooks (done), check-ins and quiet hours (done), bot-to-bot (done); email parked; monthly caps and People (done, §14).
    _Done:_ a 9am routine posts a summary and sends a push.
 5. **Extensions.** Local runner (done), rooms (done), browser (done), Kriyabot as an MCP server (done).
-
-## References
-
-- `fayazara/coworkers`: Cloudflare-native DO topology, hub-owned MCP, rules and cards, origin-bound secrets, turn hygiene.
-- `milind-soni/OpenMausBot`: drives vendor CLIs on subscriptions, an ACP engine port, a permission broker, per-turn MCP proxies, one dedicated machine per hosted user.

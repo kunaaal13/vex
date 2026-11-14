@@ -35,13 +35,16 @@ The service runs this checkout's `src/main.ts` with the Bun and the `PATH` of th
 - **Turns survive a dropped connection.** A running turn keeps going; its events are numbered and kept until the server acknowledges them, then replayed after reconnecting. The server waits 3 minutes for the runner to come back before it fails the turn.
 - **Stop** ends the CLI's whole process group, so no `codex` or `claude` process is left behind. Quitting the runner (Ctrl-C or the service stopping) does the same for every running turn.
 
+## Checkpoints
+
+Before and after each turn the runner captures the bot's folder into a shadow git repository, `<root>/.checkpoints/bot-<id>.git` (the folder's own `.git` is never touched), so the chat can show what a turn changed and revert it (`docs/architecture.md` §7 Checkpoints and changes).
+
 ## Files
 
-| File            | Contents                                                                |
-| --------------- | ----------------------------------------------------------------------- |
-| `main.ts`       | Commands (`pair`, `install`, `uninstall`, run) and turn handling        |
-| `config.ts`     | The saved pairing (`~/.kriyabot/runner.json`) and argument flags        |
-| `connection.ts` | The kept-alive WebSocket: backoff, ping deadline, `welcome` gating      |
-| `turn-log.ts`   | Per-turn numbering and the bounded replay buffer (pure)                 |
-| `adapter.ts`    | Spawning ACP adapters in their own process group, and killing the group |
-| `service.ts`    | launchd plist and systemd unit for `install` / `uninstall`              |
+| File             | Contents                                                                |
+| ---------------- | ----------------------------------------------------------------------- |
+| `src/main.ts`    | Commands (`pair`, `install`, `uninstall`, run)                          |
+| `src/config.ts`  | The saved pairing (`~/.kriyabot/runner.json`), `--root` and other flags |
+| `src/service.ts` | launchd plist and systemd unit for `install` / `uninstall`              |
+
+The runner itself (connection, turns, adapters, replay buffer) is `@kriyabot/runner` in `packages/runner`; see its README.
