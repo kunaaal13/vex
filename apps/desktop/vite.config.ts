@@ -39,6 +39,11 @@ export default defineConfig({
       "@lexical/react/LexicalOnChangePlugin",
       "@lexical/react/LexicalPlainTextPlugin",
       "@lexical/react/LexicalTypeaheadMenuPlugin",
+      // The effects layer: all three import React, so finding one mid-session re-bundles and the
+      // page loads two copies of it.
+      "metal-fx",
+      "thinking-orbs",
+      "ogl",
     ],
   },
   plugins: [
