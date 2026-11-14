@@ -252,7 +252,8 @@ export async function draftCommitMessage(host: BotHost, input: ThreadIdInput): P
   const raw = await workersAiText(
     { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID },
     commitMessagePrompt(status.files, status.patch),
-    { purpose: "commit-message", maxOutputTokens: 200 },
+    // Room for the model's reasoning as well as the message (see `NEXT_PROMPT_TOKENS`).
+    { purpose: "commit-message", maxOutputTokens: 1_000 },
   ).catch(() => "")
 
   return cleanCommitMessage(raw, status.files)

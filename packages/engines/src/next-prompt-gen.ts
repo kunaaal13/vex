@@ -5,8 +5,12 @@ import type { EngineProfile } from "./catalog"
 import type { EngineDeps } from "./engine"
 import { workersAiText } from "./summary-gen"
 
-/** The longest a suggested next prompt's answer may run, in tokens. */
-const NEXT_PROMPT_TOKENS = 40
+/**
+ * The most a suggested next prompt's call may write, in tokens. Workers AI's default model reasons
+ * before it answers, and that counts too: a small cap left the answer empty. `cleanNextPrompt`
+ * still cuts the suggestion to one short line.
+ */
+const NEXT_PROMPT_TOKENS = 600
 
 /**
  * One short, tool-free call for the composer's suggested next prompt (`nextPromptPrompt`). With

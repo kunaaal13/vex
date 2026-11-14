@@ -253,7 +253,8 @@ export async function nextPrompt(host: BotHost, input: NextPromptInput): Promise
 
   const result: NextPrompt = { turnId, text }
 
-  await host.storage.put(nextPromptKey(threadId), result)
+  // Only a suggestion is kept: an empty answer or a failed call is asked again next time.
+  if (text !== null) await host.storage.put(nextPromptKey(threadId), result)
 
   return result
 }
