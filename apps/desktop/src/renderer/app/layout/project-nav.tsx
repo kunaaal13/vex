@@ -7,7 +7,7 @@ import { useState } from "react"
 import { z } from "zod"
 
 import { faceState } from "@/entities/bot"
-import { BranchChip, useProjectChats } from "@/entities/project"
+import { useProjectChats } from "@/entities/project"
 import { NewProjectChatDialog } from "@/features/start-project-chat"
 import { useHubActions } from "@/shared/api/hub"
 import { hubKeys } from "@/shared/api/hub-keys"
@@ -48,7 +48,7 @@ import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { ACTIVE_ROW, RAIL } from "./sidebar-rows"
 
-/** Project rows: one line like a bot's, a folder glyph, the name, its branch quiet on the right. */
+/** Project rows: one line like a bot's, a folder glyph and the name. */
 const ROW = cn("h-8", RAIL)
 
 /** The projects whose chats show under them, kept per device. */
@@ -200,12 +200,6 @@ function ProjectRow({
             {project.pinned ? (
               <Pin aria-label="Pinned" className="size-3 shrink-0 text-muted-foreground" />
             ) : null}
-            {project.defaultBranch ? (
-              <BranchChip
-                branch={project.defaultBranch}
-                className="max-w-[45%] shrink-0 text-muted-foreground/70"
-              />
-            ) : null}
           </ContextMenuTrigger>
           <ContextMenuContent className="w-48">
             <ContextMenuItem onSelect={openPage}>
@@ -265,7 +259,6 @@ function ProjectChats({ userId, project }: { userId: string; project: Project })
           key={`${item.botId}:${item.threadId}`}
           chat={item}
           bot={botsById.get(item.botId)}
-          defaultBranch={project.defaultBranch}
           active={chat?.params.botId === item.botId && chat.search.thread === item.threadId}
         />
       ))}
@@ -291,26 +284,17 @@ function chatMark(chat: ProjectChat): "waiting" | "working" | null {
   return chat.running ? "working" : null
 }
 
-/** A chat's branch for its row: only one that differs from the project's own. */
-function otherBranch(chat: ProjectChat, defaultBranch: string | null): string | null {
-  if (chat.branch === defaultBranch) return null
-
-  return chat.branch
-}
-
 /**
  * One chat under its project: the bot's face (moving while a reply runs, listening while it
- * waits), the title, its branch when not the project's own, and a working or needs-you mark.
+ * waits), the title, and a working or needs-you mark. Branches stay in the chat, not the sidebar.
  */
 function ChatRow({
   chat,
   bot,
-  defaultBranch,
   active,
 }: {
   chat: ProjectChat
   bot: Bot | undefined
-  defaultBranch: string | null
   active: boolean
 }) {
   const title = chat.title ?? "New chat"
@@ -323,7 +307,6 @@ function ChatRow({
     justFinished: false,
     paused: false,
   })
-  const branch = otherBranch(chat, defaultBranch)
   const mark = chatMark(chat)
 
   return (
@@ -342,7 +325,6 @@ function ChatRow({
       >
         {bot ? <BotAvatar avatar={bot.avatar} size={16} activity={activity} /> : null}
         <span className="min-w-0 flex-1 truncate">{title}</span>
-        {branch ? <BranchChip branch={branch} className="max-w-[40%] shrink-0" /> : null}
         {mark === "waiting" ? (
           <span className="size-1.5 shrink-0 rounded-full bg-warning">
             <span className="sr-only">Needs you</span>
