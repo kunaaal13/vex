@@ -282,6 +282,10 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     )
   )`,
   `ALTER TABLE projects DROP COLUMN engine_ids`,
+  // 1: the bot only runs where `runner_id` says (the cloud when NULL): its chats cannot move
+  // elsewhere and it cannot join projects on other computers. 0: `runner_id` is only where new
+  // chats start (@kriyabot/projects/bot-place).
+  `ALTER TABLE bots ADD COLUMN runs_only INTEGER NOT NULL DEFAULT 0`,
 ]
 
 export const BotRow = z.object({
@@ -303,6 +307,7 @@ export const BotRow = z.object({
   paused: z.int().default(0),
   section: z.string().nullable().default(null),
   fallbacks: z.string().default("[]"),
+  runs_only: z.int().default(0),
 })
 
 export type BotRow = z.infer<typeof BotRow>
@@ -337,6 +342,7 @@ export function toBot(
     toolsOff: [...toolsOff],
     skillIds: [...skillIds],
     runnerId: row.runner_id,
+    runsOnly: row.runs_only !== 0,
     starterPrompts: starterPromptsOf(row.starter_prompts),
     kind: row.kind === "karta" ? "karta" : "bot",
     backgroundModel: row.background_model,

@@ -1,3 +1,4 @@
+import { botRunsAt, onlyRunsLabel } from "@kriyabot/projects/bot-place"
 import { chatRunnerFor, chatRunnerId } from "@kriyabot/projects/chat-runner"
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
@@ -26,8 +27,8 @@ const CLOUD_VALUE = "cloud"
 
 /**
  * "Run on", first in the row over a CLI bot's empty chat: the cloud or one of the user's computers,
- * where the bot runs by default. Fixed once the first message is sent; a project that is not on
- * the new computer is let go.
+ * where the bot runs by default. A bot marked "Only run here" leaves the other places disabled.
+ * Fixed once the first message is sent; a project that is not on the new computer is let go.
  */
 export function ChatRunnerPicker({
   bot,
@@ -51,6 +52,12 @@ export function ChatRunnerPicker({
   const here = choices.find((choice) => choice.id === current)
   const label = current === null ? "Cloud" : (here?.name ?? "A removed computer")
   const project = projects.data?.find((item) => item.id === thread.project?.projectId)
+  const ownName = choices.find((choice) => choice.id === bot.runnerId)?.name ?? null
+
+  // A bot marked "Only run here" keeps its chats at its own place; the rest stay listed, disabled.
+  const footer = bot.runsOnly
+    ? `${onlyRunsLabel(bot.runnerId, ownName)}. Change it in the bot's settings.`
+    : "Fixed once you send the first message."
 
   function pick(target: string | null) {
     setOpen(false)
@@ -97,6 +104,7 @@ export function ChatRunnerPicker({
               <CommandItem
                 value={CLOUD_VALUE}
                 data-checked={current === null}
+                disabled={!botRunsAt(bot, null)}
                 onSelect={() => pick(null)}
               >
                 <Cloud aria-hidden="true" />
@@ -112,6 +120,7 @@ export function ChatRunnerPicker({
                   key={choice.id}
                   choice={choice}
                   checked={choice.id === current}
+                  disabled={!botRunsAt(bot, choice.id)}
                   onSelect={() => pick(choice.id)}
                 />
               ))}
@@ -123,9 +132,7 @@ export function ChatRunnerPicker({
               </CommandItem>
             </CommandGroup>
           </CommandList>
-          <p className="border-t px-3 py-2 text-2xs text-muted-foreground">
-            Fixed once you send the first message.
-          </p>
+          <p className="border-t px-3 py-2 text-2xs text-muted-foreground">{footer}</p>
         </Command>
       </PopoverContent>
     </Popover>
@@ -136,14 +143,22 @@ export function ChatRunnerPicker({
 function RunnerItem({
   choice,
   checked,
+  disabled,
   onSelect,
 }: {
   choice: RunnerChoice
   checked: boolean
+  /** The bot only runs elsewhere. */
+  disabled: boolean
   onSelect: () => void
 }) {
   return (
-    <CommandItem value={`${choice.name} ${choice.id}`} data-checked={checked} onSelect={onSelect}>
+    <CommandItem
+      value={`${choice.name} ${choice.id}`}
+      data-checked={checked}
+      disabled={disabled}
+      onSelect={onSelect}
+    >
       <Laptop aria-hidden="true" />
       <span className="grid min-w-0 flex-1">
         <span className="truncate">{choice.name}</span>

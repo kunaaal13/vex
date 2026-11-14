@@ -13,6 +13,7 @@ import { Button } from "@/shared/ui/button"
 import { Label } from "@/shared/ui/label"
 import { QUIET_LINK } from "@/shared/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
+import { Switch } from "@/shared/ui/switch"
 
 import { FallbackPicker, fallbackRows } from "./fallback-picker"
 
@@ -40,6 +41,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
   const [engineId, setEngineId] = useState(bot.engineId)
   const [model, setModel] = useState(bot.model)
   const [runnerId, setRunnerId] = useState(bot.runnerId)
+  const [runsOnly, setRunsOnly] = useState(bot.runsOnly)
   const [backgroundModel, setBackgroundModel] = useState(bot.backgroundModel)
   const [fallbacks, setFallbacks] = useState(() => fallbackRows(bot.fallbacks))
 
@@ -54,7 +56,8 @@ export function EnginePicker({ bot }: { bot: Bot }) {
       fallbacks.map((row) => row.choice),
       bot.fallbacks,
     ) ||
-    (onRunner ? runnerId : null) !== bot.runnerId
+    (onRunner ? runnerId : null) !== bot.runnerId ||
+    (onRunner && runsOnly !== bot.runsOnly)
 
   const runnerItems = [
     { value: SANDBOX, label: "Cloud sandbox" },
@@ -77,6 +80,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
       engineId,
       model,
       runnerId: onRunner ? runnerId : null,
+      runsOnly: onRunner ? runsOnly : bot.runsOnly,
       backgroundModel,
       fallbacks: fallbacks.map((row) => row.choice),
     })
@@ -141,11 +145,25 @@ export function EnginePicker({ bot }: { bot: Bot }) {
             </SelectContent>
           </Select>
           <p id="runs-on-hint" className="text-xs text-pretty text-muted-foreground">
-            A runner uses your own computer&apos;s login and files.{" "}
+            New chats start here. A runner uses your own computer&apos;s login and files.{" "}
             <Link to="/settings/runners" className={QUIET_LINK}>
               Manage runners
             </Link>
           </p>
+          <div className="mt-2 flex items-start justify-between gap-4">
+            <div className="grid gap-1">
+              <Label htmlFor="runs-only">Only run here</Label>
+              <p id="runs-only-hint" className="text-xs text-pretty text-muted-foreground">
+                Chats can&apos;t move elsewhere and it can&apos;t join projects on other computers.
+              </p>
+            </div>
+            <Switch
+              id="runs-only"
+              aria-describedby="runs-only-hint"
+              checked={runsOnly}
+              onCheckedChange={setRunsOnly}
+            />
+          </div>
         </div>
       ) : null}
 

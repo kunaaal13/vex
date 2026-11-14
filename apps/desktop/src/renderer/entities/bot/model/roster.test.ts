@@ -19,6 +19,7 @@ function bot(id: number, fields: Partial<Bot> = {}): Bot {
     toolsOff: [],
     skillIds: [],
     runnerId: null,
+    runsOnly: false,
     starterPrompts: [],
     kind: "bot",
     backgroundModel: null,

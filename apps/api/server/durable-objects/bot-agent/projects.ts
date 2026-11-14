@@ -3,6 +3,7 @@ import { archiveThread, listThreads, openCards, openTurnOf } from "@kriyabot/cha
 import { engineById } from "@kriyabot/engines/catalog"
 import { cleanCommitMessage, commitMessagePrompt } from "@kriyabot/engines/commit-messages"
 import { workersAiText } from "@kriyabot/engines/summary-gen"
+import { placeRefusal } from "@kriyabot/projects/bot-place"
 import {
   bindChatProject,
   bindChatRunner,
@@ -10,7 +11,7 @@ import {
   chatRunnerOf,
   setChatBranch,
 } from "@kriyabot/projects/chat-project-store"
-import { chatRunnerFor, withChatRunner } from "@kriyabot/projects/chat-runner"
+import { chatRunnerFor, chatRunnerId, withChatRunner } from "@kriyabot/projects/chat-runner"
 import {
   type ProjectBot,
   projectPlaceRefusal,
@@ -91,6 +92,8 @@ export async function startProjectChat(
 
   if (!stored || !project) throw socketError("not_found", "That project or bot no longer exists")
 
+  await refusePlace(host, owner.userId, stored, project.runnerId)
+
   const thread = newChat(host)
 
   // A bot that runs in the cloud or on another computer works in the project from its computer:
@@ -115,6 +118,27 @@ export function runnerOf(bot: Bot): string | null {
   const onRunner = profile?.kind === "cli" && RunnerEngine.safeParse(profile.id).success
 
   return onRunner ? bot.runnerId : null
+}
+
+/**
+ * Refuses (with words to show) when a bot marked "Only run here" would run a chat at `target` (a
+ * runner id, null for the cloud): anywhere but its own place.
+ */
+async function refusePlace(
+  host: BotHost,
+  userId: string,
+  bot: Bot,
+  target: string | null,
+): Promise<void> {
+  const own = runnerOf(bot)
+
+  if (placeRefusal({ ...bot, runnerId: own }, target, null) === null) return
+
+  const runners = own ? await host.env.RUNNER_HUB.getByName(userId).listRunners() : []
+  const name = runners.find((runner) => runner.id === own)?.name ?? null
+  const refusal = placeRefusal({ ...bot, runnerId: own }, target, name)
+
+  if (refusal) throw socketError("invalid_input", refusal)
 }
 
 /** The bot as one chat runs it: on the runner (or the cloud) the chat picked, else its own. */
@@ -163,6 +187,9 @@ export async function setChatProject(host: BotHost, input: SetChatProjectInput):
     const project = await hub.projectFor(projectId)
 
     if (!stored || !project) throw socketError("not_found", "That project or bot no longer exists")
+
+    // A chat may have picked its place before the bot was marked "Only run here".
+    await refusePlace(host, owner.userId, stored, project.runnerId)
 
     // The project must be on the runner this chat runs on, which may not be the bot's own.
     const bot = chatBot(host, threadId, stored)
@@ -230,6 +257,8 @@ export async function setChatRunner(host: BotHost, input: SetChatRunnerInput): P
   if (profile?.kind !== "cli" || !RunnerEngine.safeParse(profile.id).success) {
     throw socketError("invalid_input", "Only Codex and Claude Code bots can run on a computer")
   }
+
+  await refusePlace(host, owner.userId, stored, chatRunnerId(runner, stored.runnerId))
 
   if (runner?.kind === "runner") {
     const runners = await host.env.RUNNER_HUB.getByName(owner.userId).listRunners()

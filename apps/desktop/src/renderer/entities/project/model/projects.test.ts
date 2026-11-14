@@ -47,7 +47,7 @@ test("a bot's chat can pick any live project on its runner, team or not", () => 
 })
 
 test("a new chat from the project's page picks from its team", () => {
-  const bot = { id: 9, engineId: "codex" }
+  const bot = { id: 9, engineId: "codex", runnerId: null, runsOnly: false }
 
   expect(botFitsProject(bot, project(1, "r1"))).toBe(false)
   expect(botFitsProject(bot, { ...project(1, "r1"), botIds: [9] })).toBe(true)
@@ -55,6 +55,15 @@ test("a new chat from the project's page picks from its team", () => {
     botFitsProject({ ...bot, engineId: "anthropic" }, { ...project(1, "r1"), botIds: [9] }),
   ).toBe(false)
   expect(botFitsProject(bot, { ...project(1, "r1", true), botIds: [9] })).toBe(false)
+  expect(botFitsProject({ ...bot, runsOnly: true }, { ...project(1, "r1"), botIds: [9] })).toBe(
+    false,
+  )
+  expect(
+    botFitsProject(
+      { ...bot, runnerId: "r1", runsOnly: true },
+      { ...project(1, "r1"), botIds: [9] },
+    ),
+  ).toBe(true)
 })
 
 test("the team lists its bots in order; any Codex or Claude Code bot can join", () => {
@@ -70,6 +79,7 @@ test("the team lists its bots in order; any Codex or Claude Code bot can join", 
     toolsOff: [],
     skillIds: [],
     runnerId,
+    runsOnly: false,
     starterPrompts: [],
     kind: "bot",
     backgroundModel: null,
@@ -92,6 +102,10 @@ test("the team lists its bots in order; any Codex or Claude Code bot can join", 
   expect(teamBots(p, bots).map((bot) => bot.id)).toEqual([2])
   expect(bots.map((bot) => teamChoice(p, bot))).toEqual(["add", "member", "api", "add"])
   expect(teamChoice(p, { ...make(5, "codex", "r1"), runnerId: null })).toBe("add")
+  expect(teamChoice(p, { ...make(6, "codex", "r1"), runsOnly: true })).toBe("add")
+  expect(teamChoice(p, { ...make(7, "codex", "r2"), runsOnly: true })).toBe("member")
+  expect(teamChoice(p, { ...make(8, "codex", "r2"), runsOnly: true })).toBe("elsewhere")
+  expect(teamChoice(p, { ...make(9, "codex", null), runsOnly: true })).toBe("elsewhere")
 })
 
 test("runners say whether they take projects", () => {

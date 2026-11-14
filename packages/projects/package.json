@@ -7,6 +7,7 @@
     "./project-turn": "./src/project-turn.ts",
     "./project-team": "./src/project-team.ts",
     "./chat-runner": "./src/chat-runner.ts",
+    "./bot-place": "./src/bot-place.ts",
     "./worktree-names": "./src/worktree-names.ts",
     "./project-store": "./src/project-store.ts",
     "./chat-project-store": "./src/chat-project-store.ts"

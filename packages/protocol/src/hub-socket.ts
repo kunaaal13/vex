@@ -27,6 +27,11 @@ export const Bot = z.object({
   skillIds: z.array(z.int()),
   /** For CLI engines: the local runner it runs on, or null for the cloud sandbox. */
   runnerId: z.string().nullable(),
+  /**
+   * true: the bot only runs where `runnerId` says, so its chats cannot move elsewhere and it
+   * cannot join projects on other computers. false: `runnerId` is where new chats start.
+   */
+  runsOnly: z.boolean().default(false),
   /** Example first messages the chat offers on an empty thread (set by a template; up to 3). */
   starterPrompts: z.array(z.string()),
   /** `karta`: the built-in setup bot every user has (fixed name and look, cannot be deleted). */
@@ -87,6 +92,8 @@ export const UpdateBotInput = z.object({
   model: z.string().trim().min(1).max(200).optional(),
   /** null moves a CLI bot back to the cloud sandbox. */
   runnerId: z.string().min(1).nullable().optional(),
+  /** true: the bot only runs at its `runnerId` (the cloud when null). */
+  runsOnly: z.boolean().optional(),
   /** Routines, check-ins, webhooks and checks run on this model; null: the bot's own. */
   backgroundModel: z.string().trim().min(1).max(200).nullable().optional(),
   /** Replaces the bot's fallbacks; entries matching the main engine and model are dropped. */

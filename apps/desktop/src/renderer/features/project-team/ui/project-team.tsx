@@ -1,3 +1,4 @@
+import { onlyRunsLabel } from "@kriyabot/projects/bot-place"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { Project, ProjectTeamInput } from "@kriyabot/protocol/projects"
 import { useQuery } from "@tanstack/react-query"
@@ -82,11 +83,12 @@ function Member({
   )
 }
 
-/** Why a bot in the Add bot list cannot be picked, in a word or two. */
+/** Why a bot in the Add bot list cannot be picked, in a word or two; `elsewhere` names its place. */
 const NOT_ADDABLE = {
   add: null,
   member: null,
   api: "API model",
+  elsewhere: null,
 } satisfies Record<TeamChoice, string | null>
 
 /** The Add bot list's groups, in order: who can join, the team, then who cannot. */
@@ -98,6 +100,7 @@ interface TeamGroup {
 const GROUPS: readonly TeamGroup[] = [
   { heading: "Can join", choices: ["add"] },
   { heading: "On the team", choices: ["member"] },
+  { heading: "Only run elsewhere", choices: ["elsewhere"] },
   { heading: "Can't work in folders", choices: ["api"] },
 ]
 
@@ -115,15 +118,18 @@ const roleLine = (bot: Bot) =>
 function AddBotRow({
   bot,
   choice,
+  place,
   busy,
   onAdd,
 }: {
   bot: Bot
   choice: TeamChoice
+  /** The name of the computer the bot runs on; null: the cloud, or a removed computer. */
+  place: string | null
   busy: boolean
   onAdd: () => void
 }) {
-  const reason = NOT_ADDABLE[choice]
+  const reason = choice === "elsewhere" ? onlyRunsLabel(bot.runnerId, place) : NOT_ADDABLE[choice]
 
   return (
     <CommandItem
@@ -161,7 +167,7 @@ function AddBotRow({
  * A project's team row: the faces of the bots that work there, each with a menu to start a chat or
  * take it off the team (after a confirm), then Add bot, which lists every bot with its role: the
  * Codex and Claude Code bots can join (their chats here run on the project's computer); bots on
- * an API model say why not.
+ * an API model, or that only run elsewhere, say why not.
  */
 export function ProjectTeam({
   project,
@@ -174,6 +180,7 @@ export function ProjectTeam({
   const alert = useAlert()
   const { userId, actions } = useHubActions()
   const bots = useQuery(hubQueries.bots(userId))
+  const runners = useQuery(hubQueries.runners(userId))
 
   const [adding, setAdding] = useState(false)
 
@@ -262,6 +269,9 @@ export function ProjectTeam({
                         key={bot.id}
                         bot={bot}
                         choice={choice}
+                        place={
+                          runners.data?.find((runner) => runner.id === bot.runnerId)?.name ?? null
+                        }
                         busy={change.isPending}
                         onAdd={() => add(bot)}
                       />
@@ -271,8 +281,8 @@ export function ProjectTeam({
               })}
             </CommandList>
             <p className="border-t px-3 py-2 text-2xs text-muted-foreground">
-              Any Codex or Claude Code bot can join. Its chats here run on this project&apos;s
-              computer.
+              Any Codex or Claude Code bot can join, unless it only runs elsewhere. Its chats here
+              run on this project&apos;s computer.
             </p>
           </Command>
         </PopoverContent>
