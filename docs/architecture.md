@@ -779,7 +779,7 @@ A bot whose CLI engine has `bots.runner_id` set runs its turns on the user's own
 
 ### Projects
 
-A project is a folder on one of the user's runner machines, often a git repository, that CLI bots (Codex, Claude Code) work in instead of the bot's own folder. Only runners have projects: a cloud sandbox chat cannot pick one (its `/workspace` does not survive a restart; see `docs/cross-cuttings.md`).
+A project is a folder on one of the user's runner machines, often a git repository, that CLI bots (Codex, Claude Code) work in instead of the bot's own folder. Only runners have projects: a cloud sandbox chat cannot pick one (its `/workspace` does not survive a restart; the plan is "Cloud projects" in `docs/cross-cuttings.md`).
 
 - **Roster** (UserHub `projects`, `@kriyabot/projects/project-store`): name, runner, absolute path, the branch checked out when it was added, setup command, pinned, archived. Callables `listProjects`, `createProject`, `updateProject` (rename, pin, archive), `deleteProject`; `GET /api/v1/projects`. Deleting a project forgets it; the folder stays.
 - **Adding:** `createProject({ runnerId, path })` asks the runner first (`RunnerHub.listDirs` → `dirs.list`): the folder must pass `projectFolder` there, and the listing says whether it is a git repository and on which branch; the project keeps the folder's real path. Settings → Projects → Add project browses the runner's folders (`GET /api/v1/runners/:runnerId/dirs?path=`, from the home folder down, hidden folders left out); on this computer the desktop bridge's `pickFolder` opens the native folder dialog in the main process instead.

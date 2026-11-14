@@ -8,7 +8,8 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 
 2. **Pins and reactions in rooms.** Rooms show neither; the bot cannot unpin. Where: RoomAgent, `pages/rooms`.
 3. **Codex subagent steps.** Codex's `spawnAgent` shows as a subagent row with no steps: its steps need the ACP `subagents` client capability (native child sessions). Where: `@kriyabot/engines/acp-client`, `acp-events`.
-4. **Bot self-edit notice.** "Updated its instructions" covers Karta's `bot_update` only; if ordinary bots get a tool to edit their own role, record before and after the same way. Where: `@kriyabot/karta`, timeline.
+4. **Projects: what is left.** The setup command's output reaches the chat when it ends, not as it runs (tool events carry no partial output); a project chat gets none of the bot's Kriya skills (writing them would touch the user's repository; the CLI still loads the computer's own); the add-project browser cannot make a folder or show hidden ones; a worktree is never removed on its own (only when its chat is deleted and the user says so), and nothing lists worktrees whose chats are gone. Where: `@kriyabot/runner/worktree`, `workspace`, `features/add-project`.
+5. **Bot self-edit notice.** "Updated its instructions" covers Karta's `bot_update` only; if ordinary bots get a tool to edit their own role, record before and after the same way. Where: `@kriyabot/karta`, timeline.
 
 ## Engines and sandbox (check on the next deploy)
 
@@ -82,7 +83,14 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 49. **Voice.** Replies read aloud per bot, realtime calls, and `call_user`. [rakazo: `docs/voice-and-calls.md`]
 50. **Meetings.** Join and leave through Recall.ai; speech arrives as messages; the bot can type in the meeting chat. [nuphos: `lib/meetings/recall.ts`]
 51. **The user's own computer.** Shell and native apps from the desktop app, approved per app. [nuphos: `local_cua`; rakazo: `user-computer-tools.ts`] Where: local runner.
-52. **Remote code tasks.** Pick a repo, `start_code_task`, steer and cancel it, a diff card and a pinned completion notice. [busy: `docs/code-tasks.md`]
+52. **Cloud projects.** A project that is a GitHub repository cloned in the user's cloud sandbox, for bots that run in the cloud. Not built: the sandbox's `/workspace` is lost whenever the container restarts (10 idle minutes, a deploy, an eviction), so a clone, its uncommitted work and a worktree would vanish between turns, and the checkpoints that make revert safe live there too. Plan:
+    1. **Storage first.** Persist each project's folder outside the container: a tarball of the work tree plus `.git` in R2 at `u/<userId>/projects/<projectId>.tar.zst`, restored at the first turn after a cold start and saved after every turn (also after a failure or stop), with a size cap per project (say 1 GiB) and a refusal past it. A turn takes a lease on the project (Sandbox DO storage) so two chats never restore over each other. Or wait for Cloudflare container volumes and mount one per user.
+    2. **Clone.** `projects.kind = 'github'` with `repo` (`owner/name`) and no `runner_id`. Clone with a token the user grants for that one repository only: a GitHub App installation token (short-lived, minted by the UserHub per turn, written into the container's git credential helper for the turn and removed after), never a personal token kept in the container, so §12 "the container holds no Kriyabot credentials" stays true outside a turn.
+    3. **Turns.** `Sandbox.runAcpTurn` takes `cwd = /workspace/projects/<projectId>` (or `.kriya/worktrees/<slug>` inside it), restores it, runs, checkpoints with a shadow repository under `/workspace/.checkpoints/projects/`, saves it back. The same `ChatProject` binding, `projectTurn` (refusing a cloud project on a runner bot and the reverse) and approval relax apply.
+    4. **Git actions.** Commit as today; push and open a pull request through the GitHub API with the same installation token from the UserHub, not `gh` in the container.
+    5. **Limits.** Restore and save time per turn (measure on a medium repository), R2 storage per user, and the egress allowlist (Engines and sandbox) for `github.com`.
+       Where: Sandbox DO, `@kriyabot/projects`, UserHub (GitHub App sign-in), R2.
+53. **Remote code tasks.** Pick a repo, `start_code_task`, steer and cancel it, a diff card and a pinned completion notice. [busy: `docs/code-tasks.md`]
 
 ## Parked
 
