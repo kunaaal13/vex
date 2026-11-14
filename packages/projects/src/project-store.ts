@@ -25,6 +25,7 @@ export interface NewProject {
   runnerId: string
   path: string
   defaultBranch: string | null
+  branchPrefix: string
   now: number
 }
 
@@ -42,12 +43,13 @@ export function insertProject(storage: DurableObjectStorage, project: NewProject
 
   const [row] = rowsOf(
     storage.sql.exec(
-      `INSERT INTO projects (name, runner_id, path, default_branch, created_at)
-        VALUES (?, ?, ?, ?, ?) RETURNING *`,
+      `INSERT INTO projects (name, runner_id, path, default_branch, branch_prefix, created_at)
+        VALUES (?, ?, ?, ?, ?, ?) RETURNING *`,
       project.name,
       project.runnerId,
       project.path,
       project.defaultBranch,
+      project.branchPrefix,
       project.now,
     ),
   )

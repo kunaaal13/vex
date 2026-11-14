@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 
 import {
+  branchPrefixFor,
   branchPrefixProblem,
   chatSlug,
   worktreeBranch,
@@ -38,4 +39,12 @@ test("branch prefixes follow git's rules", () => {
   expect(branchPrefixProblem("a b")).not.toBeNull()
   expect(branchPrefixProblem("a//b")).not.toBeNull()
   expect(branchPrefixProblem("-x")).not.toBeNull()
+})
+
+test("a new project's prefix is the user's first name", () => {
+  expect(branchPrefixFor("Ada Lovelace")).toBe("ada/")
+  expect(branchPrefixFor("  Zoë ")).toBe("zoe/")
+  expect(branchPrefixFor("")).toBe("kriya/")
+  expect(branchPrefixFor(null)).toBe("kriya/")
+  expect(branchPrefixFor("!!!")).toBe("kriya/")
 })

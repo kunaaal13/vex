@@ -1,3 +1,4 @@
+import { user } from "@kriyabot/database/d1/auth"
 import { invites, type Role, userRoles } from "@kriyabot/database/d1/membership"
 import { eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
@@ -12,6 +13,17 @@ function newInviteCode(): string {
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replace(/=+$/, "")
+}
+
+/** The user's display name, or null when they are gone. */
+export async function nameOf(db: D1Database, userId: string): Promise<string | null> {
+  const [row] = await drizzle(db)
+    .select({ name: user.name })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1)
+
+  return row?.name ?? null
 }
 
 export async function roleOf(db: D1Database, userId: string): Promise<Role | null> {

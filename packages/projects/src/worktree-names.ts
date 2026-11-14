@@ -6,7 +6,7 @@ import { withoutTrailingSlash } from "./project-path"
  * chat binds and the runner checks what it is sent.
  */
 
-/** The branch prefix a project starts with. */
+/** The branch prefix a project starts with when the user's name gives none. */
 export const DEFAULT_BRANCH_PREFIX = "kriya/"
 
 /** Where a project's chat worktrees live, relative to the project folder. */
@@ -49,6 +49,13 @@ export function branchPrefixProblem(prefix: string): string | null {
   }
 
   return null
+}
+
+/** A new project's branch prefix: the user's first name as a slug (`ada/`), else the default. */
+export function branchPrefixFor(userName: string | null): string {
+  const first = slugify(userName?.trim().split(/\s+/)[0] ?? "", 30)
+
+  return first ? `${first}/` : DEFAULT_BRANCH_PREFIX
 }
 
 /** The branch a chat's worktree works on: the project's prefix, then the chat's slug. */

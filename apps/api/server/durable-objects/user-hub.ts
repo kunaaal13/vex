@@ -1,6 +1,6 @@
 import { deleteOrphanUploads } from "@kriyabot/attachments/cleanup"
 import { botAgentName, roomAgentName } from "@kriyabot/auth/access"
-import { roleOf } from "@kriyabot/auth/invites"
+import { nameOf, roleOf } from "@kriyabot/auth/invites"
 import { listPeople, setLimit } from "@kriyabot/auth/usage"
 import {
   BrowserProfile,
@@ -121,7 +121,7 @@ import {
   saveProjectSettings,
   updateProject,
 } from "@kriyabot/projects/project-store"
-import { branchPrefixProblem } from "@kriyabot/projects/worktree-names"
+import { branchPrefixFor, branchPrefixProblem } from "@kriyabot/projects/worktree-names"
 import { parseBotLook, pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import {
   BotCommitmentInput,
@@ -607,11 +607,15 @@ export class UserHub extends Agent<Env> {
       throw new Error("Pick a folder inside your home folder, not the home folder itself.")
     }
 
+    // Worktree branches start with the user's name (`ada/…`), as people name their own branches.
+    const userName = await nameOf(this.env.DB, this.name)
+
     return insertProject(this.ctx.storage, {
       name: name ?? folderName(listing.path),
       runnerId,
       path: listing.path,
       defaultBranch: listing.branch,
+      branchPrefix: branchPrefixFor(userName),
       now: Date.now(),
     })
   }
