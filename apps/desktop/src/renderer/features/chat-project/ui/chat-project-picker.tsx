@@ -28,10 +28,11 @@ import { useChatProject } from "../model/use-chat-project"
 /** The radio value for "no project": the bot's own folder. */
 const BOT_FOLDER = "bot"
 
-const PILL = "h-8 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-normal"
+/** The look of the row over the composer: quiet text that lights up on hover. */
+const PILL = "h-7 shrink-0 gap-1.5 rounded-lg px-2 text-xs font-normal"
 
 /**
- * The composer's project pill for a CLI bot's chat that has no messages yet: work in the bot's
+ * The project picker over the composer for a CLI bot's chat that has no messages yet: work in the bot's
  * own folder, or in one of the projects on the bot's runner. A cloud bot gets a dimmed pill that
  * says why it has none.
  */
@@ -87,7 +88,7 @@ export function ChatProjectPicker({
         }
       >
         <Folder aria-hidden="true" className="size-3.5" />
-        <span className="max-w-40 truncate max-sm:sr-only">{label}</span>
+        <span className="max-w-64 truncate max-sm:sr-only">{label}</span>
         <ChevronDown aria-hidden="true" className="size-3.5 opacity-60" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-80">

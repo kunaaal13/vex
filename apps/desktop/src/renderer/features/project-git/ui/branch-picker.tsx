@@ -20,11 +20,11 @@ import {
 import { Check, ChevronDown, Folder, GitBranch, Plus } from "@/shared/ui/icons"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
 
-/** The composer's pill look, beside the model picker. */
-const PILL = "h-8 max-w-64 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-normal"
+/** The look of the row over the composer: quiet text that lights up on hover. */
+const PILL = "h-7 max-w-80 min-w-0 gap-1.5 rounded-lg px-2 text-xs font-normal"
 
 /**
- * The composer's project and branch for a chat already working in a project: where it works and
+ * The project and branch over the composer for a chat already working in a project: where it works and
  * which branch its folder has checked out, live from git. Opening it lists the branches to switch
  * to, and a name that matches none makes it from the current commit. Switching waits for a running
  * reply to finish.
@@ -75,11 +75,11 @@ export function BranchPicker({
   const label = (
     <>
       <Folder aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="max-w-28 truncate max-sm:sr-only">{project?.name ?? "Project"}</span>
+      <span className="max-w-48 truncate max-sm:sr-only">{project?.name ?? "Project"}</span>
       {branch ? (
         <>
-          <GitBranch aria-hidden="true" className="size-3.5 shrink-0 opacity-70" />
-          <span className="max-w-32 truncate font-mono text-2xs">{branch}</span>
+          <GitBranch aria-hidden="true" className="ml-1.5 size-3.5 shrink-0 opacity-70" />
+          <span className="min-w-0 truncate font-mono text-2xs">{branch}</span>
         </>
       ) : null}
     </>
@@ -107,7 +107,7 @@ export function BranchPicker({
         {label}
         <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 opacity-60" />
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-72 p-0">
+      <PopoverContent side="top" align="start" className="w-72 p-0">
         <Command shouldFilter>
           <CommandInput
             value={search}

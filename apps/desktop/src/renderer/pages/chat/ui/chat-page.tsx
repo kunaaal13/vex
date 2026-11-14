@@ -74,7 +74,7 @@ import {
 } from "@/features/approval-mode"
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
 import { ChatOutline, turnAnchor } from "@/features/chat-outline"
-import { ChatProjectBadge, ChatProjectPicker } from "@/features/chat-project"
+import { ChatProjectPicker } from "@/features/chat-project"
 import { ChangesPanel, type ChangesTarget, TurnChanges } from "@/features/code-changes"
 import { FindInChat } from "@/features/find-in-chat"
 import { BotModelPicker } from "@/features/model-picker"
@@ -1528,7 +1528,6 @@ function Conversation({
                 /
               </span>
               <ChatSwitcher bot={bot} chats={chats} current={thread} />
-              {thread.project ? <ChatProjectBadge chat={thread.project} /> : null}
               {busy ? (
                 <output
                   key={activity}
@@ -1698,6 +1697,23 @@ function Conversation({
               ) : null}
               {stash.stashed ? <StashChip onRestore={stash.restore} /> : null}
               <div>
+                {/* Where the chat works, over the trays that hang off the composer's top edge,
+                    so the composer's own row keeps to mode, model and send. */}
+                {cliBot && (messages.length === 0 || thread.project) ? (
+                  <div className="flex min-w-0 items-center gap-1 px-1.5 pb-1.5">
+                    {messages.length === 0 ? (
+                      <ChatProjectPicker bot={bot} thread={thread} chats={chats} />
+                    ) : null}
+                    {messages.length > 0 && thread.project ? (
+                      <BranchPicker
+                        botId={botId}
+                        threadId={thread.id}
+                        chat={thread.project}
+                        busy={busy}
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
                 {coldAsk ? (
                   <ColdResumeStrip
                     contextTokens={coldAsk.contextTokens}
@@ -1757,17 +1773,6 @@ function Conversation({
                   trailing={
                     <>
                       <ContextRing context={context} windowSize={facts?.context ?? null} />
-                      {cliBot && messages.length === 0 ? (
-                        <ChatProjectPicker bot={bot} thread={thread} chats={chats} />
-                      ) : null}
-                      {cliBot && messages.length > 0 && thread.project ? (
-                        <BranchPicker
-                          botId={botId}
-                          threadId={thread.id}
-                          chat={thread.project}
-                          busy={busy}
-                        />
-                      ) : null}
                       <BotModelPicker bot={bot} />
                     </>
                   }
