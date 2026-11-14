@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdirSync } from "node:fs"
+import { existsSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
@@ -33,6 +33,7 @@ import { type AdapterLauncher, type RunningAdapter, spawnAdapter, stopAllAdapter
 import type { RunnerConfig } from "./config"
 import { RunnerConnection } from "./connection"
 import { fileDeliveryLog } from "./deliveries"
+import { runGitAction } from "./git-actions"
 import { consoleLog, type RunnerLog } from "./log"
 import { excludeKriyaFolder, listDirs, projectFolder } from "./project"
 import { TurnLog, type UnnumberedTurnMessage } from "./turn-log"
@@ -265,6 +266,11 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         void answerWorktreeRemove(message)
         break
       }
+
+      case "git.run": {
+        void answerGit(message)
+        break
+      }
     }
   }
 
@@ -338,6 +344,40 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       gitDir: join(root, ".checkpoints", "projects", String(project.id), `${name}.git`),
       workTree: cwd,
     } satisfies CheckpointPlace
+  }
+
+  /**
+   * Runs a git action the user clicked, in the chat's folder only (its worktree, or the project
+   * folder), and answers. Anything but a status waits until no turn works there.
+   */
+  async function answerGit(message: Extract<ToRunner, { type: "git.run" }>): Promise<void> {
+    const { requestId, project, action } = message
+
+    try {
+      const cwd = workFolder("", project)
+
+      if (!existsSync(cwd)) {
+        throw new Error("This chat's worktree is not there yet. Send a message to make it.")
+      }
+
+      const busy = [...turns.values()].some((turn) => turn.running && turn.cwd === cwd)
+
+      if (busy && action.kind !== "status") {
+        throw new Error("Wait for the bot's reply to finish, then try again.")
+      }
+
+      const result = await runGitAction(runGit, cwd, action)
+
+      if (action.kind !== "status") log.info(`git ${action.kind} in ${cwd}`)
+
+      connection.send({ type: "git.result", requestId, result })
+    } catch (cause) {
+      connection.send({
+        type: "git.result",
+        requestId,
+        error: errorMessage(cause, "The git action failed"),
+      })
+    }
   }
 
   /** Removes an archived chat's worktree (and its merged branch) and answers. */

@@ -13,6 +13,7 @@
     "./workspace": "./src/workspace.ts",
     "./project": "./src/project.ts",
     "./worktree": "./src/worktree.ts",
+    "./git-actions": "./src/git-actions.ts",
     "./runner": "./src/runner.ts",
     "./child-env": "./src/child-env.ts",
     "./deliveries": "./src/deliveries.ts"

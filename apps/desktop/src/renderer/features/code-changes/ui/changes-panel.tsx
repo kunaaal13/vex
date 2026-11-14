@@ -297,6 +297,7 @@ export function ChangesPanel({
   onTarget,
   onClose,
   load,
+  footer,
 }: {
   botId: number
   changes: readonly ChangesView[]
@@ -304,6 +305,8 @@ export function ChangesPanel({
   onTarget: (target: ChangesTarget) => void
   onClose: () => void
   load: ChangesPatchLoader
+  /** Shown under the diffs: a project chat's git actions. */
+  footer?: ReactNode
 }) {
   const [prefs, setPrefs] = useStoredState("kriyabot-changes-pane", ViewPrefs, DEFAULT_PREFS)
   const diffsRef = useRef<HTMLDivElement>(null)
@@ -538,6 +541,7 @@ export function ChangesPanel({
             </div>
           </div>
         </div>
+        {footer}
       </SheetContent>
     </Sheet>
   )

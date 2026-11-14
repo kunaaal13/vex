@@ -3,7 +3,14 @@ import { z } from "zod"
 import { AttachmentId } from "./attachments"
 import { CheckpointRef, EngineEvent, FileDiff, RestoreResult } from "./engine-event"
 import { ViewAppearance, ViewPreview } from "./html-view"
-import { DirListing, ProjectId, ProjectPath, WorktreeRemoval } from "./projects"
+import {
+  DirListing,
+  GitAction,
+  GitResult,
+  ProjectId,
+  ProjectPath,
+  WorktreeRemoval,
+} from "./projects"
 
 /**
  * The local runner: a small program on the user's own machine that runs CLI engine turns there
@@ -165,6 +172,8 @@ export const RunnerCapability = z.enum([
   "projects",
   /** Makes `RunnerProject.worktree` before a turn and takes `worktree.remove`. */
   "worktrees",
+  /** Takes `git.run`: status, commit, push and pull requests in a project chat's folder. */
+  "git",
 ])
 
 /** How a steer went (`SteerOutcome` in `@kriyabot/engines/acp-client`). */
@@ -213,6 +222,15 @@ export const RunnerWorktreeRemoveInput = z.object({
 
 export type RunnerWorktreeRemoveInput = z.infer<typeof RunnerWorktreeRemoveInput>
 
+/** `RunnerHub.runGit`: one git action in a project chat's folder on a runner. */
+export const RunnerGitInput = z.object({
+  runnerId: z.string().min(1),
+  project: RunnerProject,
+  action: GitAction,
+})
+
+export type RunnerGitInput = z.infer<typeof RunnerGitInput>
+
 /** Kriyabot → runner. */
 export const ToRunner = z.discriminatedUnion("type", [
   z.object({ type: z.literal("turn.start"), turnId: z.string(), turn: RunnerTurn }),
@@ -258,6 +276,16 @@ export const ToRunner = z.discriminatedUnion("type", [
     requestId: z.string(),
     project: RunnerProject,
     deleteBranch: z.boolean(),
+  }),
+  /**
+   * A git action the user clicked in a project chat's Changes drawer, run in that chat's folder
+   * (its worktree, or the project folder) only; only to runners with the `git` capability.
+   */
+  z.object({
+    type: z.literal("git.run"),
+    requestId: z.string(),
+    project: RunnerProject,
+    action: GitAction,
   }),
   /**
    * The answer to `hello`. `resume`: turns the hub still waits on, with the last `seq` it got, so
@@ -350,6 +378,13 @@ export const FromRunner = z.discriminatedUnion("type", [
     type: z.literal("worktree.removed"),
     requestId: z.string(),
     removed: WorktreeRemoval.optional(),
+    error: z.string().optional(),
+  }),
+  /** The answer to `git.run`: how it went, or why it failed. */
+  z.object({
+    type: z.literal("git.result"),
+    requestId: z.string(),
+    result: GitResult.optional(),
     error: z.string().optional(),
   }),
   z.object({ type: z.literal("ping") }),

@@ -1,6 +1,8 @@
 import { parseBotAgentName } from "@kriyabot/auth/access"
 import { archiveThread, listThreads, openCards, openTurnOf } from "@kriyabot/chat/event-store"
 import { engineById } from "@kriyabot/engines/catalog"
+import { cleanCommitMessage, commitMessagePrompt } from "@kriyabot/engines/commit-messages"
+import { workersAiText } from "@kriyabot/engines/summary-gen"
 import { bindChatProject, chatProjectOf } from "@kriyabot/projects/chat-project-store"
 import { type ProjectTurn, projectTurn } from "@kriyabot/projects/project-turn"
 import {
@@ -9,9 +11,12 @@ import {
   worktreeBranch,
   worktreePath,
 } from "@kriyabot/projects/worktree-names"
+import { ThreadIdInput } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import {
+  ChatGitInput,
   type ChatProject,
+  type GitResult,
   type ProjectChat,
   ProjectId,
   RemoveChatWorktreeInput,
@@ -19,7 +24,7 @@ import {
   StartProjectChatInput,
   type WorktreeRemoval,
 } from "@kriyabot/protocol/projects"
-import { RunnerEngine } from "@kriyabot/protocol/runner"
+import { RunnerEngine, type RunnerProject } from "@kriyabot/protocol/runner"
 import { getAgentByName } from "agents"
 import type { z } from "zod"
 
@@ -169,6 +174,69 @@ export async function setChatProject(host: BotHost, input: SetChatProjectInput):
   }
 
   publishThreads(host)
+}
+
+/** Where a project chat's git actions run: its runner and its folder. Refuses any other chat. */
+async function gitPlace(
+  host: BotHost,
+  threadId: number,
+): Promise<{ userId: string; runnerId: string; project: RunnerProject }> {
+  const owner = parseBotAgentName(host.name)
+
+  if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
+
+  const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+  const bot = await hub.getBot(owner.botId)
+
+  if (!bot) throw socketError("not_found", "This bot no longer exists")
+
+  const place = await chatWorkFolder(host, owner.userId, threadId, bot)
+  const runnerId = runnerOf(bot)
+
+  if (place.kind === "refused") throw socketError("not_found", place.message)
+
+  if (place.kind !== "project" || !runnerId) {
+    throw socketError("not_found", "Git actions are for chats in a project")
+  }
+
+  return { userId: owner.userId, runnerId, project: place.project }
+}
+
+/**
+ * A git action the user clicked in a project chat's Changes drawer (status, commit, push, open a
+ * pull request), run on the bot's runner in the chat's folder only. No card: the click is the
+ * user's own act.
+ */
+export async function chatGit(host: BotHost, input: ChatGitInput): Promise<GitResult> {
+  const { threadId, action } = ChatGitInput.parse(input)
+  const { userId, runnerId, project } = await gitPlace(host, threadId)
+
+  return host.env.RUNNER_HUB.getByName(userId).runGit({ runnerId, project, action })
+}
+
+/**
+ * A commit message for what a project chat's folder has not committed yet, from one cheap Workers
+ * AI call over the files and the diff; the files named plainly when the call fails.
+ */
+export async function draftCommitMessage(host: BotHost, input: ThreadIdInput): Promise<string> {
+  const { threadId } = ThreadIdInput.parse(input)
+  const { userId, runnerId, project } = await gitPlace(host, threadId)
+
+  const { status } = await host.env.RUNNER_HUB.getByName(userId).runGit({
+    runnerId,
+    project,
+    action: { kind: "status" },
+  })
+
+  if (status.files.length === 0) throw socketError("not_found", "There is nothing to commit")
+
+  const raw = await workersAiText(
+    { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID },
+    commitMessagePrompt(status.files, status.patch),
+    { purpose: "commit-message", maxOutputTokens: 200 },
+  ).catch(() => "")
+
+  return cleanCommitMessage(raw, status.files)
 }
 
 /**

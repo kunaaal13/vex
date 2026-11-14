@@ -3,7 +3,12 @@ import type { PermissionAsk } from "@kriyabot/engines/acp-events"
 import { cliScope } from "@kriyabot/engines/cli-scope"
 import type { RestoreResult } from "@kriyabot/protocol/engine-event"
 import { PreviewViewInput, type ViewPreview } from "@kriyabot/protocol/html-view"
-import { type DirListing, ListDirsInput, type WorktreeRemoval } from "@kriyabot/protocol/projects"
+import {
+  type DirListing,
+  type GitResult,
+  ListDirsInput,
+  type WorktreeRemoval,
+} from "@kriyabot/protocol/projects"
 import {
   FromRunner,
   MIN_RUNNER_PROTOCOL,
@@ -11,6 +16,7 @@ import {
   RUNNER_PONG,
   type RunnerCapability,
   RunnerEngine,
+  RunnerGitInput,
   RunnerRestoreInput,
   RunnerWorktreeRemoveInput,
   type RunnerSummary,
@@ -107,8 +113,11 @@ const PREVIEW_ANSWER_MS = 30_000
 /** How long a folder listing waits for the runner's answer. */
 const LIST_ANSWER_MS = 15_000
 
+/** How long a git action (a push, a pull request) waits for the runner's answer. */
+const GIT_ANSWER_MS = 120_000
+
 /** A runner's answer to one of the hub's requests (folder listings, git actions). */
-type RunnerAnswer = Extract<FromRunner, { type: "dirs.listed" | "worktree.removed" }>
+type RunnerAnswer = Extract<FromRunner, { type: "dirs.listed" | "worktree.removed" | "git.result" }>
 
 interface PendingRequest {
   resolve: (answer: RunnerAnswer) => void
@@ -421,7 +430,8 @@ export class RunnerHub extends DurableObject<Env> {
       }
 
       case "dirs.listed":
-      case "worktree.removed": {
+      case "worktree.removed":
+      case "git.result": {
         this.requests.get(message.requestId)?.resolve(message)
         this.requests.delete(message.requestId)
         break
@@ -661,6 +671,28 @@ export class RunnerHub extends DurableObject<Env> {
     }
 
     return answer.removed
+  }
+
+  /**
+   * Runs one git action the user clicked in a project chat's folder on its runner (DO RPC from the
+   * chat's BotAgent): status, commit, push or a pull request.
+   */
+  async runGit(input: RunnerGitInput): Promise<GitResult> {
+    const { runnerId, project, action } = RunnerGitInput.parse(input)
+
+    const answer = await this.request(
+      runnerId,
+      "git",
+      "run git actions",
+      (requestId) => ({ type: "git.run", requestId, project, action }),
+      GIT_ANSWER_MS,
+    )
+
+    if (answer.type !== "git.result" || !answer.result) {
+      throw new Error(answer.error ?? "The runner could not run that git action")
+    }
+
+    return answer.result
   }
 
   /** An online runner that can run `engineId`, if any (an outdated one still lists models). */

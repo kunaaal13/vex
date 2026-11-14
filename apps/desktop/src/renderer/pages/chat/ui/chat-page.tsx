@@ -79,6 +79,7 @@ import { ChangesPanel, type ChangesTarget, TurnChanges } from "@/features/code-c
 import { FindInChat } from "@/features/find-in-chat"
 import { BotModelPicker } from "@/features/model-picker"
 import { PinsButton, PinToggle } from "@/features/pinned-messages"
+import { GitActions } from "@/features/project-git"
 import { RoleChangeLine } from "@/features/role-change"
 import { useCliCommands } from "@/shared/api/bot-commands"
 import { useBotPins } from "@/shared/api/bot-pins"
@@ -1786,6 +1787,7 @@ function Conversation({
             onTarget={setChangesTarget}
             onClose={() => setChangesTarget(null)}
             load={changesPatch}
+            footer={thread.project ? <GitActions botId={botId} threadId={thread.id} /> : null}
           />
         ) : null}
       </div>

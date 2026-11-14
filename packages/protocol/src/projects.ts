@@ -132,6 +132,50 @@ export const WorktreeRemoval = z.object({
 
 export type WorktreeRemoval = z.infer<typeof WorktreeRemoval>
 
+/** A project chat's git state on its runner, for the Changes drawer's git actions. */
+export const GitStatus = z.object({
+  /** The checked-out branch; null when detached. */
+  branch: z.string().nullable(),
+  /** Its upstream (`origin/main`); null before the first push. */
+  upstream: z.string().nullable(),
+  ahead: z.int().nonnegative(),
+  behind: z.int().nonnegative(),
+  /** Changed, added or deleted paths not yet committed. */
+  files: z.array(z.string()),
+  /** The uncommitted diff (cut), for a commit message. */
+  patch: z.string(),
+  /** Whether the repository has a remote to push to. */
+  remote: z.boolean(),
+  /** Whether the GitHub CLI (`gh`) is installed on the runner, for Open PR. */
+  gh: z.boolean(),
+})
+
+export type GitStatus = z.infer<typeof GitStatus>
+
+/** What a git action button asks the runner to do, in the chat's folder only. */
+export const GitAction = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("status") }),
+  z.object({ kind: z.literal("commit"), message: z.string().trim().min(1).max(5000) }),
+  z.object({ kind: z.literal("push") }),
+  z.object({ kind: z.literal("pr") }),
+])
+
+export type GitAction = z.infer<typeof GitAction>
+
+/** How a git action went: the state after it, what git printed, and a pull request's link. */
+export const GitResult = z.object({
+  status: GitStatus,
+  output: z.string(),
+  url: z.string().nullable(),
+})
+
+export type GitResult = z.infer<typeof GitResult>
+
+/** A git action in one project chat's folder (its worktree, or the project folder). */
+export const ChatGitInput = z.object({ threadId: ThreadId, action: GitAction })
+
+export type ChatGitInput = z.infer<typeof ChatGitInput>
+
 /** Browse a runner's folders when adding a project; no path starts at the home folder. */
 export const ListDirsInput = z.object({
   runnerId: z.string().min(1),

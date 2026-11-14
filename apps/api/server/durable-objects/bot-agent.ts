@@ -51,6 +51,8 @@ import type { MemoryHistoryInput, RestoreMemoryInput } from "@kriyabot/protocol/
 import { type MemoryRevision } from "@kriyabot/protocol/memory-history"
 import type {
   ChatEnvironment,
+  ChatGitInput,
+  GitResult,
   ProjectChat,
   RemoveChatWorktreeInput,
   SetChatProjectInput,
@@ -128,6 +130,8 @@ import {
 } from "./bot-agent/memory"
 import { pinFromUser, pinsOf, unpinFromUser } from "./bot-agent/pins"
 import {
+  chatGit,
+  draftCommitMessage,
   projectChats,
   removeChatWorktree,
   setChatProject,
@@ -546,6 +550,21 @@ export class BotAgent extends Agent<Env> {
   @callable()
   removeChatWorktree(input: RemoveChatWorktreeInput): Promise<WorktreeRemoval> {
     return removeChatWorktree(this.host, input)
+  }
+
+  /**
+   * A git action the user clicked in a project chat's Changes drawer (status, commit, push, open a
+   * pull request), run in that chat's folder on the bot's runner.
+   */
+  @callable()
+  chatGit(input: ChatGitInput): Promise<GitResult> {
+    return chatGit(this.host, input)
+  }
+
+  /** A commit message for a project chat's uncommitted changes, for the user to edit. */
+  @callable()
+  draftCommitMessage(input: ThreadIdInput): Promise<string> {
+    return draftCommitMessage(this.host, input)
   }
 
   /** This bot's chats in one project, for the project page (DO RPC from the UserHub). */

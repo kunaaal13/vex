@@ -15,6 +15,8 @@ export const botLiveKeys = {
   pins: (userId: string, botId: number) => [...botLiveKeys.all(userId, botId), "pins"] as const,
   nextPrompt: (userId: string, botId: number, threadId: number, turnId: number) =>
     [...botLiveKeys.all(userId, botId), "next-prompt", threadId, turnId] as const,
+  git: (userId: string, botId: number, threadId: number) =>
+    [...botLiveKeys.all(userId, botId), "git", threadId] as const,
 }
 
 /** Broadcasts replace shared snapshots and cancel reads that could roll them back. */
