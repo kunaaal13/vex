@@ -6,7 +6,6 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 
 ## Follow-ups from shipped work
 
-1. **An expired question ends the turn.** When an `ask_user` card expires (or the turn is interrupted while it waits), the turn can carry on and reply as if it had asked. It should end, or tell the model plainly that nobody answered. Where: BotAgent `questions.ts`, `@kriyabot/tools/ask-user`.
 2. **Pins and reactions in rooms.** Rooms show neither; the bot cannot unpin. Where: RoomAgent, `pages/rooms`.
 3. **Codex subagent steps.** Codex's `spawnAgent` shows as a subagent row with no steps: its steps need the ACP `subagents` client capability (native child sessions). Where: `@kriyabot/engines/acp-client`, `acp-events`.
 4. **Bot self-edit notice.** "Updated its instructions" covers Karta's `bot_update` only; if ordinary bots get a tool to edit their own role, record before and after the same way. Where: `@kriyabot/karta`, timeline.
@@ -28,16 +27,14 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 9. **Engine and model fallback.** On a usage limit, missing credits, an expired sign-in or a provider error, move to the next ready model or engine from an ordered list, skipping one that failed recently or whose window resets soon. A chat that moves between CLIs (Claude Code → Codex) gets a budgeted handoff (~16k tokens: the original request, recent turns, command outcomes; `transcriptForCli` builds most of it) and a divider. [openbot: `agent/model-tools.ts`; nuphos: `runtime-fallback.ts`, `conversation-runtime-move.ts`; coworkers: `agents/models.ts`] Where: BotAgent turns, a `bots` column.
 10. **Plan quota for bots.** Probe each engine's 5-hour and weekly windows (cached 10 minutes, with history) and give bots a tool to pick an engine with room left; today only the user sees the rings. [nuphos: `runtime-quota*.ts`] Where: UserHub `planUsage`, Karta.
 11. **Several accounts per engine.** Use one account until it nears a limit, then the one that resets first. `engine_accounts` is keyed by `engine_id` today. [openbot: `agent/provider-account-pool.ts`] Where: UserHub, Sandbox credentials.
-12. **Crash reconciliation by delivery id.** Send the message's `client_id` with every CLI turn; after a sandbox or runner restart, read the CLI session's history to tell whether that turn ran before re-running or failing it. [openbot: `agent/boot-recovery.ts`] Where: Sandbox DO, RunnerHub, `acp-client`.
-13. **Fast path.** Answer short, action-free messages without starting a CLI, with one `escalate` tool whose status replaces the loader; first token under 1.2 s. [busy: `docs/fast-path.md`]
+12. **Fast path.** Answer short, action-free messages without starting a CLI, with one `escalate` tool whose status replaces the loader; first token under 1.2 s. [busy: `docs/fast-path.md`]
 
 ## Approvals and safety
 
 13. **Approval rules with conditions.** Allow under conditions (a recipient domain, an amount, a repo) beside the one mode per action class. Where: `@kriyabot/rules/decide`, `rules` table.
 14. **Auto-approval by a model.** A model checks each action against what the owner asked for; off-task or irreversible actions still ask; memory saves after reading outside content are judged separately; Preview dry-runs a rule. Extends Approval rules with conditions and the approval mode. [rakazo: `auto-review.ts`, `docs/approvals.md`]
 15. **Read-only consultations.** A consulted bot gets no web fetch, MCP or memory writes and cannot consult further. [busy: `docs/consultations.md`] Where: `message_bot`.
-16. **Secrets redacted from streamed output.** [nuphos: `streamed-token-redaction.ts`] Where: BotAgent stream.
-17. **Vault fill for browser forms.** Logins, TOTP codes, cards and addresses go from a card straight into page fields; the model never sees them, capture is blocked during entry and fields are cleared after submit; `request_vault_item` asks for a missing one. [busy: `tools/request_form.ts`; openbot: `browser-card-fill.ts`] Where: `@kriyabot/browser`, `@kriyabot/vault`.
+16. **Vault fill for browser forms.** Logins, TOTP codes, cards and addresses go from a card straight into page fields; the model never sees them, capture is blocked during entry and fields are cleared after submit; `request_vault_item` asks for a missing one. [busy: `tools/request_form.ts`; openbot: `browser-card-fill.ts`] Where: `@kriyabot/browser`, `@kriyabot/vault`.
 
 ## Chat
 

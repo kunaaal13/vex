@@ -14,6 +14,7 @@ import { hasKey, isObject, isString } from "@kriyabot/shared/guards"
 import type { SkillDoc } from "@kriyabot/skills/skill-md"
 import { RENDER_HTML } from "@kriyabot/tools/builtin-catalog"
 import { RpcTarget } from "cloudflare:workers"
+import { z } from "zod"
 
 /** Small helpers the BotAgent and its parts share: secrets, hashes, errors and log cells. */
 
@@ -141,6 +142,22 @@ export function parseReport(json: string | null): CommitmentReport | null {
   } catch {
     return null
   }
+}
+
+/**
+ * Names a CLI turn where it runs (the user's Sandbox or RunnerHub, shared by all their bots), for
+ * Stop and Steer: turn ids repeat across bots, so the bot's id comes first.
+ */
+export function cliTurnKey(botId: number, turnId: number): string {
+  return `${botId}:${turnId}`
+}
+
+/** The platform's mark on a DO call that failed because the object restarted (a deploy, a reset). */
+const Retryable = z.object({ retryable: z.literal(true) })
+
+/** Whether a failed DO RPC may be tried again: the other object restarted mid-call. */
+export function isRetryable(cause: unknown): boolean {
+  return Retryable.safeParse(cause).success
 }
 
 /** The BotAgent end of a CLI turn, handed to the Sandbox over DO RPC. */

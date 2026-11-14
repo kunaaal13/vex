@@ -1,6 +1,7 @@
 import type { BrowserTabs } from "@kriyabot/browser/browser-tabs"
 import { type ScreenFrame } from "@kriyabot/browser/browser-tabs"
 import type { CardDecision } from "@kriyabot/protocol/event-log"
+import type { SecretRedactor } from "@kriyabot/vault/redact"
 import type { Agent } from "agents"
 
 import type { EdgeRetryPayload } from "./edge-retry"
@@ -38,6 +39,14 @@ export interface BotState {
   progressPushes: Map<number, number>
   /** Reasoning text held back per turn so a burst of tiny deltas becomes one log row. */
   reasoning: Map<number, { threadId: number; delta: string }>
+  /** Per running turn: the secret values it knows, hidden in everything it logs. */
+  redactions: Map<number, TurnRedaction>
+}
+
+/** A running turn's redactor, with its chat so held-back text can be written on its own. */
+export interface TurnRedaction {
+  threadId: number
+  redactor: SecretRedactor
 }
 
 /** The BotAgent methods its modules schedule by name, each with the payload it takes. */
@@ -99,6 +108,7 @@ export function initialState(): BotState {
       { sentAt: number; pending: ScreenFrame; timer: ReturnType<typeof setTimeout> | null }
     >(),
     reasoning: new Map<number, { threadId: number; delta: string }>(),
+    redactions: new Map<number, TurnRedaction>(),
     progressPushes: new Map<number, number>(),
   }
 }

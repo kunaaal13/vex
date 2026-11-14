@@ -10,7 +10,7 @@ import { DELEGATION_CHECK_MS, isStuck } from "@kriyabot/tools/delegation"
 
 import { settleCard } from "./cards"
 import { append, startUserTurn } from "./events"
-import { queuedAttachments, socketError } from "./helpers"
+import { cliTurnKey, queuedAttachments, socketError } from "./helpers"
 import type { BotHost } from "./host"
 
 /** Each chat's queue of waiting messages, Stop and Steer, and the watch on delegated turns. */
@@ -64,7 +64,7 @@ async function steerIntoTurn(host: BotHost, threadId: number, id: number): Promi
 
   if (!turn?.cli || !item || queuedAttachments(item.attachments).length > 0) return false
 
-  const key = String(turn.turnId)
+  const key = cliTurnKey(turn.botId, turn.turnId)
 
   const outcome =
     turn.cli === "sandbox"
@@ -168,7 +168,7 @@ export async function stopThread(host: BotHost, threadId: number): Promise<void>
     if (card.turn_id === turn.turnId) settleCard(host, card.id, "expired")
   }
 
-  const key = String(turn.turnId)
+  const key = cliTurnKey(turn.botId, turn.turnId)
 
   if (turn.cli === "sandbox") await host.env.SANDBOX.getByName(turn.userId).stopTurn(key)
 

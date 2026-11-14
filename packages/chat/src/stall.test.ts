@@ -9,11 +9,20 @@ function ending(patch: Partial<TurnEnding>): TurnEnding {
     plan: null,
     userDeclined: false,
     endedOnReaction: false,
+    questionUnanswered: false,
     ...patch,
   }
 }
 
 describe("stallReason", () => {
+  test("a question nobody answered ends the turn, even when it ended on the call", () => {
+    expect(stallReason(ending({ toolAfterReply: true, questionUnanswered: true }))).toBeNull()
+
+    expect(
+      stallReason(ending({ reply: "Let me check the weather there.", questionUnanswered: true })),
+    ).toBeNull()
+  })
+
   test("a turn that ends on a reaction answered with it", () => {
     expect(stallReason(ending({ toolAfterReply: true }))).toBe("silent")
     expect(stallReason(ending({ toolAfterReply: true, endedOnReaction: true }))).toBeNull()

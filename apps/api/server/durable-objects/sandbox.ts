@@ -23,6 +23,7 @@ import {
   loginFlow,
   parseLoginPrompt,
 } from "@kriyabot/engines/cli-login"
+import { type DeliveryLog, rememberDelivery } from "@kriyabot/engines/delivery"
 import { CheckpointRef, type RestoreResult } from "@kriyabot/protocol/engine-event"
 import type { EngineLoginStatus } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
@@ -68,6 +69,9 @@ interface PendingLogin {
 }
 
 const LOGIN_KEY = "pending-login"
+
+/** The latest CLI deliveries whose prompt this sandbox sent (`DeliveryLog`). */
+const DELIVERIES_KEY = "prompted-deliveries"
 
 /** Where a device-code sign-in writes its login, apart from the turns' state dir. */
 const LOGIN_HOME = "/home/agent/.cli-login"
@@ -457,6 +461,25 @@ export class Sandbox extends DurableObject<Env> {
     }
   }
 
+  /**
+   * Which turns' prompts went to a CLI, kept in storage: a turn handed over again after this
+   * object or its container restarted is checked against the CLI's session before it runs.
+   */
+  private deliveries(): DeliveryLog {
+    const read = async () =>
+      z
+        .array(z.string())
+        .catch([])
+        .parse((await this.ctx.storage.get(DELIVERIES_KEY)) ?? [])
+
+    return {
+      prompted: async (deliveryId) => (await read()).includes(deliveryId),
+      markPrompted: async (deliveryId) => {
+        await this.ctx.storage.put(DELIVERIES_KEY, rememberDelivery(await read(), deliveryId))
+      },
+    }
+  }
+
   /** Cancels a running turn (`session/cancel` to its CLI); it then ends with `cancelled`. */
   stopTurn(stopKey: string): void {
     this.stops.get(stopKey)?.abort()
@@ -546,6 +569,7 @@ export class Sandbox extends DurableObject<Env> {
         bridge,
         stop.signal,
         steering,
+        this.deliveries(),
       ).catch((cause: unknown) => {
         const reason = errorMessage(cause, "Unknown error")
         const detail = stderrTail.trim().split("\n").slice(-3).join(" ").slice(0, 600)

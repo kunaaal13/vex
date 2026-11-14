@@ -21,6 +21,13 @@ import {
   permissionResponse,
   updateState,
 } from "./acp-events"
+import {
+  ALREADY_RAN,
+  type DeliveryLog,
+  promptInHistory,
+  ReplayedPrompts,
+  UNSURE_RAN,
+} from "./delivery"
 
 /** How long reopening a chat's session (`session/load` or `session/resume`) may take. */
 export const SESSION_OPEN_TIMEOUT_MS = 90_000
@@ -135,6 +142,12 @@ export interface AcpTurn {
    * transcript before it, since the CLI only runs a command that comes first.
    */
   command?: boolean | undefined
+  /**
+   * Names this delivery of the user's message (`deliveryIdOf`). With a `DeliveryLog`, a delivery
+   * already prompted once (the executor restarted) runs again only if the session shows it never
+   * arrived.
+   */
+  deliveryId?: string | undefined
 }
 
 export interface AcpTurnResult {
@@ -147,7 +160,8 @@ export interface AcpTurnResult {
 
 /**
  * One turn with an ACP agent over a process's stdin/stdout: initialize, load or start the session,
- * prompt, and forward every update. Replayed history during `session/load` is not forwarded.
+ * prompt, and forward every update. Replayed history during `session/load` is not forwarded; its
+ * user prompts are read to tell whether a redelivered turn already ran (`deliveries`).
  */
 export async function runAcpTurn(
   io: { stdin: WritableStream<Uint8Array>; stdout: ReadableStream<Uint8Array> },
@@ -157,14 +171,28 @@ export async function runAcpTurn(
   signal?: AbortSignal,
   /** Lets the caller steer the turn while its prompt runs. */
   steering?: TurnSteer,
+  /** Where the executor records prompted deliveries; without it every turn runs as sent. */
+  deliveries?: DeliveryLog,
 ): Promise<AcpTurnResult> {
   let replaying = false
   const updates = updateState()
+  const replayed = new ReplayedPrompts()
 
   const app = new ClientApp()
     .onNotification("session/update", async ({ params }) => {
+      const { update } = params
+
+      if (replaying) {
+        const chunk =
+          update.sessionUpdate === "user_message_chunk" && update.content.type === "text"
+            ? update.content.text
+            : null
+
+        replayed.add(update.sessionUpdate, chunk)
+      }
+
       // The command list is the session's now, not history: it passes even during a replay.
-      if (replaying && params.update.sessionUpdate !== "available_commands_update") return
+      if (replaying && update.sessionUpdate !== "available_commands_update") return
 
       for (const event of eventsFromUpdate(params.update, updates, turn.cwd))
         await bridge.event(event)
@@ -210,6 +238,13 @@ export async function runAcpTurn(
     const canLoad = Boolean(init.agentCapabilities?.loadSession)
     const canResume = Boolean(init.agentCapabilities?.sessionCapabilities?.resume)
 
+    // This delivery's prompt went out before (the executor restarted mid-turn): only a session
+    // whose history can be read back says whether it got there.
+    const redelivered =
+      turn.deliveryId && deliveries ? await deliveries.prompted(turn.deliveryId) : false
+
+    if (redelivered && !(turn.resumeCursor && canLoad)) throw new Error(UNSURE_RAN)
+
     if (turn.resumeCursor && (canLoad || canResume)) {
       replaying = true
 
@@ -239,11 +274,15 @@ export async function runAcpTurn(
       } catch (cause) {
         if (!isSessionGone(cause)) throw cause
 
+        if (redelivered) throw new Error(UNSURE_RAN, { cause })
+
         sessionId = null
       } finally {
         replaying = false
       }
     }
+
+    if (redelivered && promptInHistory(replayed.texts(), turn.text)) throw new Error(ALREADY_RAN)
 
     const resumed = sessionId !== null
 
@@ -318,6 +357,8 @@ export async function runAcpTurn(
     signal?.addEventListener("abort", cancel, { once: true })
 
     if (signal?.aborted) cancel()
+
+    if (turn.deliveryId && deliveries) await deliveries.markPrompted(turn.deliveryId)
 
     const prompting = context.request("session/prompt", {
       sessionId,

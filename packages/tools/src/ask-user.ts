@@ -65,11 +65,16 @@ export const ASK_USER: ToolDef = {
   origin: { kind: "builtin" },
 }
 
+/**
+ * What the model reads when nobody answered (the card expired, or the turn was stopped while it
+ * waited): the turn ends here, since going on would act on an answer the user never gave.
+ */
+export const ASK_USER_UNANSWERED =
+  "Nobody answered the question. Do not guess an answer and do not carry on with the task: end your turn now with one short line saying you will continue once they answer."
+
 /** What the model reads after the card settles. Pure. */
 export function askUserOutput(decision: CardDecision, reply: string | undefined): string {
-  if (decision === "expired") {
-    return "Nobody answered in time. Carry on with your best judgement and say what you assumed."
-  }
+  if (decision === "expired") return ASK_USER_UNANSWERED
 
   if (decision === "deny" || !reply) {
     return "The user chose not to answer. Do not ask again this turn; carry on without it or say what you need."

@@ -4,7 +4,8 @@ import type { PlanView } from "./plans"
  * Continuing a foreground chat turn that stopped before the work was done: open plan steps left,
  * a last line that only announces the next step ("Let me check the logs."), a bare "Shall I
  * continue?", or tool calls with no words after them (unless the last one was a reaction). A phrase that waits on the user or on time
- * ("once you approve", "tomorrow") means the stop was meant. Each continuation is a new turn named
+ * ("once you approve", "tomorrow"), a declined card or a question nobody answered means the stop
+ * was meant. Each continuation is a new turn named
  * by a client id that carries the request it continues and its count, at most
  * `MAX_CONTINUATIONS` per request. Pure.
  */
@@ -30,6 +31,8 @@ export interface TurnEnding {
   userDeclined: boolean
   /** The turn's last call put a reaction on the user's message (`react`): that was the answer. */
   endedOnReaction: boolean
+  /** A question card (`ask_user`) in this turn closed with nobody answering it: the turn waits on them. */
+  questionUnanswered: boolean
 }
 
 /** Words that mean the bot is waiting on purpose: on the user, on time, or on someone else. */
@@ -65,7 +68,8 @@ function lastSentence(reply: string): string {
 
 /** Why the turn stalled, or null when it ended as it meant to. */
 export function stallReason(ending: TurnEnding): StallReason | null {
-  if (ending.userDeclined) return null
+  // Carrying on would act on an answer the user never gave.
+  if (ending.userDeclined || ending.questionUnanswered) return null
 
   const reply = ending.reply.trim()
 

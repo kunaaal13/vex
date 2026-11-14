@@ -146,6 +146,20 @@ async function openSecret(host: BotHost, row: SecretRow): Promise<string> {
   return plaintext
 }
 
+/**
+ * Every stored secret's value, opened for one turn so the turn's output can be redacted (the
+ * values stay in memory). A secret that will not open is left out.
+ */
+export async function secretValues(host: BotHost): Promise<string[]> {
+  const rows = SecretRow.array().parse(host.sql`SELECT * FROM secrets`)
+
+  if (rows.length === 0) return []
+
+  const values = await Promise.all(rows.map((row) => openSecret(host, row).catch(() => null)))
+
+  return values.filter((value) => isNonEmptyString(value))
+}
+
 /** What an open `request_secret` card asked for, read back from its `approval` event. */
 function requestOfCard(host: BotHost, cardId: string): SecretRequest {
   const [row] = z

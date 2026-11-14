@@ -12,7 +12,8 @@
     "./connection": "./src/connection.ts",
     "./workspace": "./src/workspace.ts",
     "./runner": "./src/runner.ts",
-    "./child-env": "./src/child-env.ts"
+    "./child-env": "./src/child-env.ts",
+    "./deliveries": "./src/deliveries.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit",

@@ -67,7 +67,7 @@ import { browserArgs, runBrowserTool, runHandoff } from "./browser"
 import { approve } from "./cards"
 import { askBot } from "./delegation"
 import { append } from "./events"
-import { loggedInput, readSkill } from "./helpers"
+import { cliTurnKey, loggedInput, readSkill } from "./helpers"
 import type { BotHost } from "./host"
 import { kartaDeps } from "./karta"
 import { pinFromTool, reactToUser } from "./pins"
@@ -580,7 +580,7 @@ const DENIAL_STEER_DELAY_MS = 500
  * runner that cannot take it mid-turn just goes without; the card and the log keep the words.
  */
 async function steerDenialReason(host: BotHost, turn: TurnTools, text: string): Promise<void> {
-  const key = String(turn.turnId)
+  const key = cliTurnKey(turn.botId, turn.turnId)
 
   if (!turn.cli) return
 

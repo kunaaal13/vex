@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test"
 
 import { MAX_REPLY_LENGTH } from "@kriyabot/protocol/event-log"
 
-import { ASK_USER, composerAnswer, type OpenCard } from "./ask-user"
+import {
+  ASK_USER,
+  ASK_USER_UNANSWERED,
+  askUserOutput,
+  composerAnswer,
+  type OpenCard,
+} from "./ask-user"
 
 const question = (id: string, threadId: number, seq: number): OpenCard => ({
   id,
@@ -57,5 +63,16 @@ describe("composerAnswer", () => {
     expect(
       composerAnswer({ cards, threadId: 1, text: "a".repeat(MAX_REPLY_LENGTH + 1), files: 0 }),
     ).toBeNull()
+  })
+})
+
+describe("askUserOutput", () => {
+  test("an answer reaches the model as the user's words", () => {
+    expect(askUserOutput("allow", "Paris")).toBe('The user answered: "Paris"')
+  })
+
+  test("no answer in time ends the turn instead of guessing", () => {
+    expect(askUserOutput("expired", undefined)).toBe(ASK_USER_UNANSWERED)
+    expect(ASK_USER_UNANSWERED).toContain("end your turn now")
   })
 })

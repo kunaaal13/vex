@@ -6,6 +6,7 @@ import {
   type TurnEnding,
 } from "@kriyabot/chat/stall"
 import { PlanEvent } from "@kriyabot/protocol/engine-event"
+import { ASK_USER } from "@kriyabot/tools/ask-user"
 import { REACT } from "@kriyabot/tools/reply-tools"
 
 import { startUserTurn } from "./events"
@@ -13,7 +14,10 @@ import type { BotHost } from "./host"
 
 /** Foreground chat turns that stopped before the work was done get carried on by themselves. */
 
-/** What a finished turn left behind: its last words, whether a call came after, its plan. */
+/**
+ * What a finished turn left behind: its last words, whether a call came after, its plan, and
+ * whether the user declined a card or let a question go unanswered.
+ */
 function turnEnding(host: BotHost, turnId: number): TurnEnding {
   const [last] = host.sql<{ text: string; last_seq: number }>`
     SELECT text, last_seq FROM messages
@@ -24,6 +28,7 @@ function turnEnding(host: BotHost, turnId: number): TurnEnding {
     tool_after: number
     reacted: number
     declined: number
+    unanswered: number
     plan: string | null
   }>`
     SELECT
@@ -33,6 +38,11 @@ function turnEnding(host: BotHost, turnId: number): TurnEnding {
         WHERE turn_id = ${turnId} AND type = 'tool_start' ORDER BY seq DESC LIMIT 1), 0) AS reacted,
       EXISTS (SELECT 1 FROM events WHERE turn_id = ${turnId} AND type = 'answer'
         AND json_extract(payload, '$.decision') = 'deny') AS declined,
+      EXISTS (SELECT 1 FROM events a JOIN events q ON q.turn_id = a.turn_id AND q.type = 'approval'
+          AND json_extract(q.payload, '$.cardId') = json_extract(a.payload, '$.cardId')
+        WHERE a.turn_id = ${turnId} AND a.type = 'answer'
+          AND json_extract(a.payload, '$.decision') = 'expired'
+          AND json_extract(q.payload, '$.action') = ${ASK_USER.name}) AS unanswered,
       (SELECT payload FROM events WHERE turn_id = ${turnId} AND type = 'plan'
         ORDER BY seq DESC LIMIT 1) AS plan`
 
@@ -44,6 +54,7 @@ function turnEnding(host: BotHost, turnId: number): TurnEnding {
     plan: plan?.entries ?? null,
     userDeclined: facts?.declined === 1,
     endedOnReaction: facts?.reacted === 1,
+    questionUnanswered: facts?.unanswered === 1,
   }
 }
 

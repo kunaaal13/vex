@@ -23,6 +23,7 @@ import { FALLBACK_CARD_CALL, fallbackCard, fallbackCardNeeded } from "@kriyabot/
 import { DESK_POST } from "@kriyabot/chat/desk-tools"
 import {
   backfillThreadTitles,
+  clientIdOfTurn,
   endTurn,
   interruptOpenTurns,
   openCards,
@@ -44,6 +45,7 @@ import { applyMigrations } from "@kriyabot/database/durable-migrations"
 import { GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
 import { TURN_ATTACHMENTS } from "@kriyabot/engines/attachment-parts"
 import { engineById, type EngineProfile } from "@kriyabot/engines/catalog"
+import { deliveryIdOf } from "@kriyabot/engines/delivery"
 import type { EngineRequest } from "@kriyabot/engines/engine"
 import { modelFacts } from "@kriyabot/engines/model-facts"
 import { loadModelsDev } from "@kriyabot/engines/models-dev"
@@ -63,6 +65,7 @@ import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@kriyabot/routines/rout
 import { pushAllowed } from "@kriyabot/routines/run-rules"
 import { isQuietReply } from "@kriyabot/routines/watch"
 import { errorMessage } from "@kriyabot/shared/errors"
+import { isNonEmptyString } from "@kriyabot/shared/guards"
 import { toSkillMd } from "@kriyabot/skills/skill-md"
 import { skillIndex } from "@kriyabot/skills/skill-prompt"
 import {
@@ -81,6 +84,7 @@ import { GAVE_UP_TEXT, retryText } from "@kriyabot/tools/delegation"
 import { discardStaged } from "@kriyabot/tools/memory-stage"
 import { PIN_MESSAGE } from "@kriyabot/tools/pin-message"
 import { REACT, SHOW, SKILL_SUGGEST, SUGGEST_REPLIES } from "@kriyabot/tools/reply-tools"
+import { credentialValues, SecretRedactor } from "@kriyabot/vault/redact"
 import { getAgentByName } from "agents"
 
 import { branchNote, compactedOf, compactIfNeeded, nameThread } from "./chats"
@@ -90,7 +94,7 @@ import { continueStalled } from "./continuation"
 import { deskAllowed, deskPostedIn, postBotCard } from "./desk"
 import { edgeBlocked } from "./edge-retry"
 import { append, appendEngineEvent, publish, publishThreads } from "./events"
-import { CliBridge, sha256, withTagHint } from "./helpers"
+import { CliBridge, cliTurnKey, isRetryable, sha256, withTagHint } from "./helpers"
 import type { BotHost } from "./host"
 import { kartaSetup } from "./karta"
 import { hitLimit, limitOf, publishLimit } from "./limits"
@@ -98,6 +102,7 @@ import { takeDeskAllow } from "./mcp"
 import { countTurnForReview, promptMemoryOf, settleMemory } from "./memory"
 import { drainQueue, watchTurn } from "./queue"
 import { recentPushes, routineOfThread } from "./routines"
+import { secretValues } from "./secrets"
 import { cliPermission, runTool } from "./tools"
 import type { BackgroundTurn, BackgroundTurnInput, TurnTools } from "./types"
 
@@ -120,10 +125,42 @@ export function onStart(host: BotHost): void {
     })
   }
 
-  for (const record of interruptOpenTurns(host.storage, Date.now())) publish(host, record)
+  const interrupted = interruptOpenTurns(host.storage, Date.now())
+
+  for (const record of interrupted) publish(host, record)
+
+  if (interrupted.length > 0) {
+    host.waitUntil(
+      stopOrphanedCliTurns(
+        host,
+        interrupted.map((record) => record.turnId),
+      ),
+    )
+  }
 
   // Turns cut off by a restart never finished: their memory writes go too.
   discardStaged(host.storage, null)
+}
+
+/**
+ * A CLI may still be working on a turn a restart cut off, with nobody left to take its events or
+ * answer its questions: stop it where it runs, so it does not go on as if a card had been
+ * answered. Never throws.
+ */
+async function stopOrphanedCliTurns(host: BotHost, turnIds: readonly number[]): Promise<void> {
+  const owner = parseBotAgentName(host.name)
+
+  if (!owner) return
+
+  const sandbox = host.env.SANDBOX.getByName(owner.userId)
+  const runners = host.env.RUNNER_HUB.getByName(owner.userId)
+
+  for (const turnId of turnIds) {
+    const key = cliTurnKey(owner.botId, turnId)
+
+    await sandbox.stopTurn(key).catch(() => undefined)
+    await runners.stopTurn(key).catch(() => undefined)
+  }
 }
 
 /**
@@ -397,6 +434,9 @@ export async function runCliTurn(
     chat: String(turn.threadId),
     chatTurn: turn.turnId,
     command,
+    // The executor records it before prompting, so a turn handed over again after a restart is
+    // checked against the CLI's session instead of running twice.
+    deliveryId: deliveryIdOf(turn.botId, turn.turnId, clientIdOfTurn(host.storage, turn.turnId)),
   }
 
   const gateway = (url: string) => [
@@ -408,12 +448,24 @@ export async function runCliTurn(
     },
   ]
 
-  const stopKey = String(turn.turnId)
+  const stopKey = cliTurnKey(turn.botId, turn.turnId)
 
   turn.cli = onRunner ? "runner" : "sandbox"
 
-  // On the user's own machine: its logins and files, Kriyabot's tools over the public URL.
-  const result =
+  const credentials = onRunner ? null : await hub.credentialsFor(profile.id)
+
+  // The turn token and the CLI's login are this turn's secrets too.
+  host.state.redactions
+    .get(turn.turnId)
+    ?.redactor.add([
+      token,
+      ...Object.values(credentials ?? {}).flatMap((value) =>
+        isNonEmptyString(value) ? credentialValues(value) : [],
+      ),
+    ])
+
+  const send = async () =>
+    // On the user's own machine: its logins and files, Kriyabot's tools over the public URL.
     bot.runnerId && runnerEngine.success
       ? {
           ...(await host.env.RUNNER_HUB.getByName(turn.userId).runTurn(
@@ -434,7 +486,7 @@ export async function runCliTurn(
             ...shared,
             engineId: profile.id,
             stopKey,
-            credentials: await hub.credentialsFor(profile.id),
+            credentials: credentials ?? {},
             cwd: `/workspace/${turn.botId}`,
             mcpServers: gateway(`http://${GATEWAY_HOST}/gw/mcp`),
             // The container may have restarted since earlier messages: their files go back too
@@ -446,6 +498,14 @@ export async function runCliTurn(
           },
           bridge,
         )
+
+  // The Sandbox or RunnerHub restarted mid-turn (a deploy): hand the same delivery over once more.
+  // It runs only if the CLI's session shows the prompt never arrived; otherwise it fails saying so.
+  const result = await send().catch(async (cause: unknown) => {
+    if (!isRetryable(cause) || turn.stop.signal.aborted) throw cause
+
+    return send()
+  })
 
   setResumeCursor(host.storage, turn.threadId, result.resumeCursor)
   // A command turn delivered no instructions: an empty hash makes the next turn restate them, both
@@ -602,6 +662,12 @@ export async function runTurn(
 
     host.state.running.set(turnId, turn)
 
+    // What this turn knows that must never reach the log or a browser; a CLI turn adds its own.
+    const redactor = new SecretRedactor(apiKey ? [apiKey] : [])
+
+    redactor.add(await secretValues(host))
+    host.state.redactions.set(turnId, { threadId, redactor })
+
     if (profile.protocol === "acp") {
       await runCliTurn(host, turn, bot, profile)
       append(host, threadId, turnId, { type: "done" })
@@ -728,6 +794,7 @@ export async function runTurn(
     if (outcome === "done" && !stopped && !background) countTurnForReview(host)
 
     host.state.running.delete(turnId)
+    host.state.redactions.delete(turnId)
     endTurn(host.storage, turnId, outcome, Date.now())
 
     // A failed turn holds the queue until the user resumes it; otherwise the next message runs.

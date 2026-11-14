@@ -39,6 +39,12 @@ export const RunnerTurn = z.object({
   chatTurn: z.int().positive().optional(),
   /** `text` is one of the CLI's slash commands: it goes alone, with no preamble; absent: false. */
   command: z.boolean().optional(),
+  /**
+   * Names this delivery of the user's message (`deliveryIdOf` in `@kriyabot/engines/delivery`): a
+   * turn handed over again after a restart runs only if its CLI session shows it never arrived.
+   * Absent from older hubs.
+   */
+  deliveryId: z.string().max(400).optional(),
   /** The bot's skills as `SKILL.md` files; the runner writes them as project skills in `folder`. */
   skills: z
     .array(

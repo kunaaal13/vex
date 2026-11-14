@@ -31,6 +31,7 @@ import { errorMessage } from "@kriyabot/shared/errors"
 import { type AdapterLauncher, type RunningAdapter, spawnAdapter, stopAllAdapters } from "./adapter"
 import type { RunnerConfig } from "./config"
 import { RunnerConnection } from "./connection"
+import { fileDeliveryLog } from "./deliveries"
 import { consoleLog, type RunnerLog } from "./log"
 import { TurnLog, type UnnumberedTurnMessage } from "./turn-log"
 import { writeAttachments, writeSkills } from "./workspace"
@@ -104,6 +105,9 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
   const { config, root, launch } = options
   const log = options.log ?? consoleLog
   const turns = new Map<string, LiveTurn>()
+
+  // Which turns' prompts went to a CLI, across restarts: a turn handed over again is checked first.
+  const deliveries = fileDeliveryLog(join(root, ".deliveries.json"))
 
   let online = false
 
@@ -341,6 +345,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         bridge,
         live.stop.signal,
         live.steering,
+        deliveries,
       )
 
       await reportChanges()
