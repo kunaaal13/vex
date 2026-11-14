@@ -11,6 +11,7 @@ import { BROWSER_TOOLS } from "@kriyabot/browser/browser-catalog"
 import {
   buildContext,
   clockLine,
+  isCliCommand,
   withClock,
   memoryNotes,
   toolNotes,
@@ -82,7 +83,7 @@ import { SHOW, SKILL_SUGGEST, SUGGEST_REPLIES } from "@kriyabot/tools/reply-tool
 import { getAgentByName } from "agents"
 
 import { branchNote, compactedOf, compactIfNeeded, nameThread } from "./chats"
-import { saveCliCommands } from "./commands"
+import { cliCommandsOf, saveCliCommands } from "./commands"
 import { SANDBOX_FILES_KEPT, TIMEZONE_KEY } from "./constants"
 import { continueStalled } from "./continuation"
 import { deskAllowed, deskPostedIn, postBotCard } from "./desk"
@@ -312,11 +313,23 @@ export async function runCliTurn(
   })
 
   const clock = clockLine(new Date(), (await host.storage.get<string>(TIMEZONE_KEY)) ?? null)
+  const offered = await cliCommandsOf(host)
 
-  const text = withClock(
-    [workspacePrompt(asked.text, files), hint, turn.setupNote].filter(Boolean).join("\n\n"),
-    clock,
-  )
+  // One of the CLI's own commands goes alone: anything after it would become its arguments.
+  const command =
+    offered?.engineId === profile.id &&
+    !files.length &&
+    isCliCommand(
+      asked.text,
+      offered.commands.map((entry) => entry.name),
+    )
+
+  const text = command
+    ? asked.text.trim()
+    : withClock(
+        [workspacePrompt(asked.text, files), hint, turn.setupNote].filter(Boolean).join("\n\n"),
+        clock,
+      )
 
   // Kriyabot's own tools (memory, web_fetch, the user's MCP servers) reach the CLI through
   // /gw/mcp, authorised for this turn only.
@@ -367,7 +380,7 @@ export async function runCliTurn(
       files: skill.files ?? [],
     })),
     model: bot.model,
-    text: stale ? withChangedInstructions(persona, text) : text,
+    text: stale && !command ? withChangedInstructions(persona, text) : text,
     persona,
     transcript:
       branchNote(host, turn.threadId) +
@@ -382,6 +395,7 @@ export async function runCliTurn(
     // as it was before this turn so a branch can revert it.
     chat: String(turn.threadId),
     chatTurn: turn.turnId,
+    command,
   }
 
   const gateway = (url: string) => [
@@ -433,7 +447,11 @@ export async function runCliTurn(
         )
 
   setResumeCursor(host.storage, turn.threadId, result.resumeCursor)
-  setPersonaHash(host.storage, turn.threadId, personaHash)
+  // A command turn delivered no instructions: an empty hash makes the next turn restate them, both
+  // on a new session and when they changed.
+  const delivered = command && (stale || !result.resumed) ? "" : personaHash
+
+  setPersonaHash(host.storage, turn.threadId, delivered)
   await hub.noteCliModels(profile.id, result.models)
 }
 

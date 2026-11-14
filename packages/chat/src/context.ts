@@ -209,6 +209,17 @@ function isKnownZone(zone: string): boolean {
   }
 }
 
+/**
+ * True when `text` starts with one of the CLI's own slash commands (`/review`, `/compact focus`):
+ * such a message goes to the CLI as the whole prompt, since a command only runs when it comes
+ * first. A path (`/Users/me`) or an unknown name is plain text.
+ */
+export function isCliCommand(text: string, names: readonly string[]): boolean {
+  const name = /^\/([^\s/]+)(?:\s|$)/.exec(text.trimStart())?.[1]
+
+  return name !== undefined && names.includes(name)
+}
+
 /** A CLI turn's message with the clock line after it (CLI personas stay fixed across turns). */
 export function withClock(text: string, clock: string): string {
   return `${text}\n\n[${clock}]`

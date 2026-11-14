@@ -37,6 +37,8 @@ export const RunnerTurn = z.object({
   chat: z.string().optional(),
   /** The turn's id in its chat, so its before-capture is kept for a revert; absent from older hubs. */
   chatTurn: z.int().positive().optional(),
+  /** `text` is one of the CLI's slash commands: it goes alone, with no preamble; absent: false. */
+  command: z.boolean().optional(),
   /** The bot's skills as `SKILL.md` files; the runner writes them as project skills in `folder`. */
   skills: z
     .array(

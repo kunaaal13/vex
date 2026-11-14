@@ -2,7 +2,14 @@ import { describe, expect, test } from "bun:test"
 
 import type { EventRecord } from "@kriyabot/protocol/event-log"
 
-import { CLI_HANDOFF_BUDGET, clockLine, transcriptForCli, withClock, workSteps } from "./context"
+import {
+  CLI_HANDOFF_BUDGET,
+  clockLine,
+  isCliCommand,
+  transcriptForCli,
+  withClock,
+  workSteps,
+} from "./context"
 import type { ChatMessage } from "./messages"
 
 const message = (seq: number, role: ChatMessage["role"], text: string): ChatMessage => ({
@@ -78,5 +85,22 @@ describe("clockLine", () => {
 
   test("follows a CLI message", () => {
     expect(withClock("hi", "It is now…")).toBe("hi\n\n[It is now…]")
+  })
+})
+
+describe("isCliCommand", () => {
+  const names = ["review", "compact", "plugin:run"]
+
+  test("a known command alone or with arguments", () => {
+    expect(isCliCommand("/review", names)).toBe(true)
+    expect(isCliCommand("/compact keep the plan", names)).toBe(true)
+    expect(isCliCommand("  /plugin:run\nnext line", names)).toBe(true)
+  })
+
+  test("paths, unknown names and mid-text commands are plain text", () => {
+    expect(isCliCommand("/Users/me/notes.md fix this", names)).toBe(false)
+    expect(isCliCommand("/reviews", names)).toBe(false)
+    expect(isCliCommand("please /review", names)).toBe(false)
+    expect(isCliCommand("/", names)).toBe(false)
   })
 })

@@ -130,6 +130,11 @@ export interface AcpTurn {
   chat?: string | undefined
   /** The turn's id in its chat: its before-capture is kept so its changes can be reverted. */
   chatTurn?: number | undefined
+  /**
+   * `text` is one of the CLI's own slash commands. It goes as the whole prompt, with no persona or
+   * transcript before it, since the CLI only runs a command that comes first.
+   */
+  command?: boolean | undefined
 }
 
 export interface AcpTurnResult {
@@ -304,7 +309,7 @@ export async function runAcpTurn(
       : ""
 
     const preamble = promptSlot ? earlier.trimStart() : `${turn.persona}${earlier}`
-    const text = resumed || !preamble ? turn.text : `${preamble}\n\n${turn.text}`
+    const text = resumed || turn.command || !preamble ? turn.text : `${preamble}\n\n${turn.text}`
 
     const cancel = () => {
       void context.notify("session/cancel", { sessionId }).catch(() => undefined)
