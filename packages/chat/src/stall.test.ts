@@ -3,10 +3,22 @@ import { describe, expect, test } from "bun:test"
 import { MAX_CONTINUATIONS, nextContinuation, stallReason, type TurnEnding } from "./stall"
 
 function ending(patch: Partial<TurnEnding>): TurnEnding {
-  return { reply: "", toolAfterReply: false, plan: null, userDeclined: false, ...patch }
+  return {
+    reply: "",
+    toolAfterReply: false,
+    plan: null,
+    userDeclined: false,
+    endedOnReaction: false,
+    ...patch,
+  }
 }
 
 describe("stallReason", () => {
+  test("a turn that ends on a reaction answered with it", () => {
+    expect(stallReason(ending({ toolAfterReply: true }))).toBe("silent")
+    expect(stallReason(ending({ toolAfterReply: true, endedOnReaction: true }))).toBeNull()
+  })
+
   test("a finished answer is not a stall", () => {
     expect(stallReason(ending({ reply: "The build passes and the PR is open." }))).toBeNull()
     expect(stallReason(ending({ reply: "I'll keep that in mind." }))).toBeNull()

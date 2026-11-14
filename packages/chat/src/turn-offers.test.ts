@@ -27,6 +27,8 @@ const call = (turnId: number, name: string, extra: Partial<ToolCallView> = {}): 
   blocks: null,
   replies: null,
   skill: null,
+  reaction: null,
+  roleChange: null,
   clipped: false,
   kind: null,
   diffs: [],

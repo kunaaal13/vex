@@ -32,6 +32,8 @@ export interface TurnTools {
   calls: string[]
   /** Action classes the user declined this turn: later calls skip the card and are declined. */
   declined: Set<string>
+  /** `turnApprovalKey`s the user allowed for this turn on a card: later calls skip the card. */
+  allowedThisTurn: Set<string>
   /** Gateway calls by stable call id, so a resent `tools/call` shares the first run's result. */
   gatewayCalls: Map<string, Promise<ToolCallOutcome>>
   /** Aborted by Stop (or Steer): ends the engine call; a CLI turn is also cancelled where it runs. */

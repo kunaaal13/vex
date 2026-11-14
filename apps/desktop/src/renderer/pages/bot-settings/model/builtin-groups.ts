@@ -15,6 +15,8 @@ import {
   LayoutGrid,
   MessageSquareText,
   PanelsTopLeft,
+  Pin,
+  Smile,
   UserRound,
 } from "@/shared/ui/icons"
 
@@ -108,6 +110,18 @@ export const BUILTIN_GROUPS: readonly BuiltinGroup[] = [
     name: "Quick replies",
     detail: "Suggest short replies you can tap to send",
     icon: MessageSquareText,
+  },
+  {
+    actionClass: "reactions",
+    name: "Reactions",
+    detail: "Put an emoji on your message, in place of a reply or with one",
+    icon: Smile,
+  },
+  {
+    actionClass: "pins",
+    name: "Pins",
+    detail: "Pin messages worth coming back to, in the chat header's list",
+    icon: Pin,
   },
   {
     actionClass: "bots",

@@ -288,7 +288,7 @@ async function askOnCard(
   return decision
 }
 
-const REQUEST_ANSWERS: Record<Exclude<CardDecision, "allow" | "always">, string> = {
+const REQUEST_ANSWERS: Record<Exclude<CardDecision, "allow" | "always" | "turn">, string> = {
   deny: "The user declined to give this secret. Do not ask again this turn; answer without it.",
   expired: "Nobody entered the secret in time. Answer without it.",
 }

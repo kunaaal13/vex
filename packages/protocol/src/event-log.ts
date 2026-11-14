@@ -15,8 +15,11 @@ export const UserMessageEvent = z.object({
   attachments: AttachmentRefs.optional(),
 })
 
-/** How a user (or the clock) settled an approval card. `always` also saves an allow rule. */
-export const CardDecision = z.enum(["allow", "deny", "always", "expired"])
+/**
+ * How a user (or the clock) settled an approval card. `always` also saves an allow rule; `turn`
+ * allows this call and every later one of the same kind until the turn ends, saving nothing.
+ */
+export const CardDecision = z.enum(["allow", "deny", "always", "turn", "expired"])
 
 export type CardDecision = z.infer<typeof CardDecision>
 

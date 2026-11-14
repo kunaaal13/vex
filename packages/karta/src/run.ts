@@ -1,5 +1,6 @@
 import { engineById } from "@kriyabot/engines/catalog"
 import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
+import type { RoleChange } from "@kriyabot/protocol/engine-event"
 import type { Person, Bot, Skill, UpdateBotInput } from "@kriyabot/protocol/hub-socket"
 import type { JsonValue } from "@kriyabot/protocol/json"
 import type { Routine, SaveRoutineInput } from "@kriyabot/protocol/routines"
@@ -8,6 +9,7 @@ import { isString } from "@kriyabot/shared/guards"
 import type { InstallTemplateResult, TemplateListing } from "@kriyabot/templates/template-schema"
 import { FEATURED_MCP_SERVERS } from "@kriyabot/tools/mcp-directory"
 
+import { roleChangeOf } from "./role-change"
 import {
   type BotDiagnostics,
   botText,
@@ -80,6 +82,8 @@ export interface KartaDeps {
 export interface KartaResult {
   ok: boolean
   output: string
+  /** A bot's role this call rewrote, before and after, for the chat's notice with Undo. */
+  roleChange?: RoleChange
 }
 
 const fail = (output: string): KartaResult => ({ ok: false, output })
@@ -255,7 +259,16 @@ async function updateBot(deps: KartaDeps, patch: KartaInput<"bot_update">): Prom
     }
   }
 
-  return { ok: true, output: [`Updated ${patch.name ?? bot.name}.`, ...notes].join(" ") }
+  const result: KartaResult = {
+    ok: true,
+    output: [`Updated ${patch.name ?? bot.name}.`, ...notes].join(" "),
+  }
+
+  const roleChange = roleChangeOf(bot, patch)
+
+  if (roleChange) result.roleChange = roleChange
+
+  return result
 }
 
 async function saveRoutine(

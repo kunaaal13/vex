@@ -29,7 +29,7 @@ import { toJsonValue } from "@kriyabot/protocol/json"
 import { SaveRoutineInput } from "@kriyabot/protocol/routines"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@kriyabot/routines/routine-tools"
-import { BLOCKED_OUTPUT, decide } from "@kriyabot/rules/decide"
+import { BLOCKED_OUTPUT, decide, turnApprovalKey } from "@kriyabot/rules/decide"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { hasKey, isString, isUndefined } from "@kriyabot/shared/guards"
 import { SKILL_WRITING_GUIDE } from "@kriyabot/skills/bundled-skills"
@@ -50,10 +50,12 @@ import { botAuthor } from "@kriyabot/tools/memory-history"
 import { redactSecrets } from "@kriyabot/tools/memory-rules"
 import { MEMORY_FILE_LIMIT } from "@kriyabot/tools/memory-store"
 import { NOTIFY_ME } from "@kriyabot/tools/notify-me"
+import { PIN_MESSAGE } from "@kriyabot/tools/pin-message"
 import {
   prepareReplies,
   prepareShow,
   prepareSkillSuggestion,
+  REACT,
   SHOW,
   SKILL_SUGGEST,
   SUGGEST_REPLIES,
@@ -68,6 +70,7 @@ import { append } from "./events"
 import { loggedInput, readSkill } from "./helpers"
 import type { BotHost } from "./host"
 import { kartaDeps } from "./karta"
+import { pinFromTool, reactToUser } from "./pins"
 import { notifyMe } from "./progress"
 import { askUser } from "./questions"
 import { saveRoutine } from "./routines"
@@ -328,6 +331,10 @@ export async function dispatch(
     }
   }
 
+  if (def.name === REACT.name) return reactToUser(host, turn, call)
+
+  if (def.name === PIN_MESSAGE.name) return pinFromTool(host, turn, call)
+
   if (def.name === SKILL_SUGGEST.name) {
     const prepared = prepareSkillSuggestion(call.input)
 
@@ -416,6 +423,10 @@ export async function runTool(
 
     if (outcome.skill) end.skill = outcome.skill
 
+    if (outcome.reaction) end.reaction = outcome.reaction
+
+    if (outcome.roleChange) end.roleChange = outcome.roleChange
+
     append(host, threadId, turnId, end)
 
     return outcome
@@ -479,7 +490,10 @@ export async function runTool(
 
   if (preApproved) turn.preApproved = null
 
-  if (mode === "ask" && !preApproved) {
+  // "Allow for this turn" on an earlier card covers this call too.
+  const turnApproved = mode === "ask" && turn.allowedThisTurn.has(turnApprovalKey(def))
+
+  if (mode === "ask" && !preApproved && !turnApproved) {
     const { decision, reason } = await approve(host, turn, call, def)
 
     if (decision === "deny") {
@@ -487,6 +501,8 @@ export async function runTool(
 
       return finish({ ok: false, output: deniedToolOutput(reason) })
     }
+
+    if (decision === "turn") turn.allowedThisTurn.add(turnApprovalKey(def))
 
     if (decision === "expired")
       return finish({ ok: false, output: "Nobody approved this call in time" })
@@ -533,6 +549,8 @@ export async function cliPermission(
 
   if (turn.declined.has(def.actionClass)) return false
 
+  if (turn.allowedThisTurn.has(turnApprovalKey(def))) return true
+
   const { decision, reason } = await approve(
     host,
     turn,
@@ -543,13 +561,15 @@ export async function cliPermission(
 
   if (decision === "deny") turn.declined.add(def.actionClass)
 
+  if (decision === "turn") turn.allowedThisTurn.add(turnApprovalKey(def))
+
   // ACP's permission answer carries only the chosen option, so the user's words follow the
   // rejection as their own steering message, after this answer has gone back to the CLI.
   if (decision === "deny" && !isUndefined(reason)) {
     host.waitUntil(steerDenialReason(host, turn, denialSteerText(ask.title, reason)))
   }
 
-  return decision === "allow" || decision === "always"
+  return decision === "allow" || decision === "always" || decision === "turn"
 }
 
 /** How long a denial's reason waits behind the rejection before it is steered into the CLI. */

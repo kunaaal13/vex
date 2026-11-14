@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { type RuleMode, decide } from "./decide"
+import { type RuleMode, decide, turnApprovalKey } from "./decide"
 
 const NO_RULES = new Map<string, RuleMode>()
 
@@ -40,4 +40,24 @@ test("background turns are never relaxed by a chat's mode", () => {
 
   expect(decide(NO_RULES, command, background)).toBe("block")
   expect(decide(NO_RULES, { actionClass: "web", effect: "read" }, background)).toBe("allow")
+})
+
+test("allow for this turn covers a tool by name and a CLI's ask by its kind", () => {
+  const gmail = { name: "gmail__send_message", actionClass: "mcp:Gmail" }
+  const drafts = { name: "gmail__create_draft", actionClass: "mcp:Gmail" }
+
+  expect(turnApprovalKey(gmail)).toBe(turnApprovalKey(gmail))
+  expect(turnApprovalKey(gmail)).not.toBe(turnApprovalKey(drafts))
+  expect(turnApprovalKey({ name: "Edit a.ts", ...edit("src/a.ts") })).toBe(
+    turnApprovalKey({ name: "Edit b.ts", ...edit("/etc/b.conf") }),
+  )
+})
+
+test("allow for this turn keeps commands and deletes exact", () => {
+  const ls = { name: "ls", actionClass: "cli:execute:ls" }
+  const rm = { name: "rm", ...command }
+
+  expect(turnApprovalKey(ls)).toBe("cli:execute:ls")
+  expect(turnApprovalKey(ls)).not.toBe(turnApprovalKey(rm))
+  expect(turnApprovalKey({ name: "rm", actionClass: "cli:delete:a.ts" })).toBe("cli:delete:a.ts")
 })

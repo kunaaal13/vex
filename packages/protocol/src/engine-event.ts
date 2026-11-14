@@ -3,7 +3,7 @@ import { z } from "zod"
 import { AttachmentRef } from "./attachments"
 import { HtmlView } from "./html-view"
 import { JsonValue } from "./json"
-import { QuickReplies, ShowBlocks, SkillSuggestion } from "./reply-blocks"
+import { QuickReplies, Reaction, ShowBlocks, SkillSuggestion } from "./reply-blocks"
 
 /** What every engine (API or CLI) emits during a turn. The `type` values are also event-log types. */
 
@@ -65,6 +65,22 @@ export const SubagentEvent = z.object({
   task: z.string(),
 })
 
+/** The most text a `RoleChange` keeps per side; roles are capped well below it. */
+const MAX_ROLE_CHANGE_TEXT = 10_000
+
+/**
+ * A bot's instructions (its role) changed by a bot rather than the user: which bot, its name then,
+ * and the text before and after. The chat shows it as "Updated its instructions" with View / Undo.
+ */
+export const RoleChange = z.object({
+  botId: z.int().positive(),
+  bot: z.string(),
+  before: z.string().max(MAX_ROLE_CHANGE_TEXT),
+  after: z.string().max(MAX_ROLE_CHANGE_TEXT),
+})
+
+export type RoleChange = z.infer<typeof RoleChange>
+
 export const ToolEndEvent = z.object({
   type: z.literal("tool_end"),
   callId: z.string(),
@@ -82,6 +98,10 @@ export const ToolEndEvent = z.object({
   replies: QuickReplies.optional(),
   /** A workflow the bot thinks worth keeping (`skill_suggest`); the turn footer offers to save it. */
   skill: SkillSuggestion.optional(),
+  /** The emoji the call put on the user's message (`react`), shown as a badge on it. */
+  reaction: Reaction.optional(),
+  /** A bot's instructions the call rewrote, before and after, so the chat can show and undo it. */
+  roleChange: RoleChange.optional(),
 })
 
 /** A call shown the way a person reads it, on its approval card. */

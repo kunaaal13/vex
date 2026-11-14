@@ -1,3 +1,4 @@
+import { isUndefined } from "@kriyabot/shared/guards"
 import { z } from "zod"
 
 /** The most blocks one `show` call draws. */
@@ -109,3 +110,26 @@ export const SkillSuggestion = z.object({
 })
 
 export type SkillSuggestion = z.infer<typeof SkillSuggestion>
+
+/** A grapheme that reads as an emoji: a pictograph, a flag or a keycap. */
+const EMOJI = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|[#*0-9]️?⃣)/u
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" })
+
+/** Whether `text` is exactly one emoji (skin tones, joined sequences and flags count as one). Pure. */
+export function isSingleEmoji(text: string): boolean {
+  const [first, second] = graphemes.segment(text)
+
+  return !isUndefined(first) && isUndefined(second) && EMOJI.test(first.segment)
+}
+
+/**
+ * What `react` records on its `tool_end`: one emoji on a user message, named by the message's
+ * `seq` (its first event). The chat shows it as a badge on that message.
+ */
+export const Reaction = z.object({
+  seq: z.int().positive(),
+  emoji: z.string().trim().min(1).max(32).refine(isSingleEmoji, "Use exactly one emoji"),
+})
+
+export type Reaction = z.infer<typeof Reaction>

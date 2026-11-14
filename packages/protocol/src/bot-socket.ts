@@ -121,10 +121,13 @@ export const ToolCallDetail = z.object({ input: z.string(), output: z.string().n
 
 export type ToolCallDetail = z.infer<typeof ToolCallDetail>
 
-/** Settle an open approval card. `reason` goes with a denial only, as the user's words. */
+/**
+ * Settle an open approval card. `reason` goes with a denial only, as the user's words. `turn`
+ * allows this call and later ones of the same kind for the rest of the turn.
+ */
 export const AnswerInput = z.object({
   cardId: z.string().min(1),
-  decision: z.enum(["allow", "deny", "always"]),
+  decision: z.enum(["allow", "deny", "always", "turn"]),
   reason: DenyReason.optional(),
   /** A question card's answer (`ask_user`): a choice's label or the user's own words. */
   reply: z.string().trim().min(1).max(MAX_REPLY_LENGTH).optional(),
@@ -316,6 +319,34 @@ export type CliCommands = z.infer<typeof CliCommands>
 /** The bot's CLI commands changed. */
 export const CommandsMessage = CliCommands.extend({ type: z.literal("commands") })
 
+/** Who pinned a message: the user from its actions, or the bot with `pin_message`. */
+export const PinAuthor = z.enum(["user", "bot"])
+
+export type PinAuthor = z.infer<typeof PinAuthor>
+
+/**
+ * A pinned message, in any of the bot's chats: its `seq` (the message's first event, its identity),
+ * its chat, who wrote it, an excerpt of its text, who pinned it and when.
+ */
+export const PinnedMessage = z.object({
+  seq: Seq,
+  threadId: ThreadId,
+  role: z.enum(["user", "assistant"]),
+  excerpt: z.string(),
+  by: PinAuthor,
+  at: z.int(),
+})
+
+export type PinnedMessage = z.infer<typeof PinnedMessage>
+
+/** Pin or unpin one message by its `seq`. */
+export const PinInput = z.object({ seq: Seq })
+
+export type PinInput = z.infer<typeof PinInput>
+
+/** The bot's pinned messages changed; newest pin first. */
+export const PinsMessage = z.object({ type: z.literal("pins"), pins: z.array(PinnedMessage) })
+
 export const ServerMessage = z.discriminatedUnion("type", [
   EventsMessage,
   SocketErrorMessage,
@@ -324,6 +355,7 @@ export const ServerMessage = z.discriminatedUnion("type", [
   QueueMessage,
   LimitMessage,
   CommandsMessage,
+  PinsMessage,
 ])
 
 export type ServerMessage = z.infer<typeof ServerMessage>

@@ -289,6 +289,16 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   // The composer's approval mode for a chat (`ApprovalMode` in `@kriyabot/protocol/bot-socket`).
   `ALTER TABLE threads ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'ask'
     CHECK (approval_mode IN ('ask', 'edits', 'full'))`,
+  // Pinned messages across the bot's chats, by the message's first seq; `excerpt` is its text,
+  // cut, as the header's list shows it.
+  `CREATE TABLE pins (
+    seq INTEGER PRIMARY KEY,
+    thread_id INTEGER NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    excerpt TEXT NOT NULL,
+    by TEXT NOT NULL CHECK (by IN ('user', 'bot')),
+    at INTEGER NOT NULL
+  )`,
 ]
 
 export const ThreadRow = z.object({
@@ -474,3 +484,15 @@ export const SecretRow = z.object({
 })
 
 export type SecretRow = z.infer<typeof SecretRow>
+
+/** One pinned message (`pins`), keyed by the message's first seq. */
+export const PinRow = z.object({
+  seq: z.int().positive(),
+  thread_id: z.int().positive(),
+  role: z.enum(["user", "assistant"]),
+  excerpt: z.string(),
+  by: z.enum(["user", "bot"]),
+  at: z.int(),
+})
+
+export type PinRow = z.infer<typeof PinRow>

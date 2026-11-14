@@ -12,7 +12,8 @@ import {
   SKILL_SAVE,
   USER_MEMORY_WRITE,
 } from "@kriyabot/tools/builtin-catalog"
-import { SHOW, SKILL_SUGGEST, SUGGEST_REPLIES } from "@kriyabot/tools/reply-tools"
+import { PIN_MESSAGE } from "@kriyabot/tools/pin-message"
+import { REACT, SHOW, SKILL_SUGGEST, SUGGEST_REPLIES } from "@kriyabot/tools/reply-tools"
 
 import { BUILTIN_GROUPS } from "./builtin-groups"
 
@@ -27,6 +28,8 @@ const catalogs = [
   SHOW,
   SUGGEST_REPLIES,
   SKILL_SUGGEST,
+  REACT,
+  PIN_MESSAGE,
   messageBotTool([]),
   ...BROWSER_TOOLS,
   ...COMMITMENT_TOOLS,

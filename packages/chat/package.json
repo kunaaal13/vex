@@ -23,6 +23,8 @@
     "./desk-store": "./src/desk-store.ts",
     "./desk-tools": "./src/desk-tools.ts",
     "./history-search": "./src/history-search.ts",
+    "./pins": "./src/pins.ts",
+    "./pin-store": "./src/pin-store.ts",
     "./turn-offers": "./src/turn-offers.ts",
     "./user-errors": "./src/user-errors.ts",
     "./call-preview": "./src/call-preview.ts",

@@ -44,6 +44,7 @@ export type CardChange =
 const STATE_FOR: Readonly<Record<CardDecision, Exclude<CardState, "open">>> = {
   allow: "allowed",
   always: "allowed",
+  turn: "allowed",
   deny: "denied",
   expired: "expired",
 }

@@ -6,6 +6,7 @@ import {
   MAX_SHOW_ACTIONS,
   MAX_SHOW_BLOCKS,
   QuickReplies,
+  Reaction,
   ShowBlocks,
   SkillSuggestion,
 } from "@kriyabot/protocol/reply-blocks"
@@ -168,6 +169,35 @@ export const SKILL_SUGGEST: ToolDef = {
   actionClass: "skills",
   defaultMode: "allow",
   origin: { kind: "builtin" },
+}
+
+/**
+ * Puts one emoji on the user's latest message, in place of a reply or with one. The reaction rides
+ * on the call's `tool_end` (`reaction`) with the message's seq; a newer one replaces it.
+ */
+export const REACT: ToolDef = {
+  name: "react",
+  description:
+    "Put one emoji reaction on the user's latest message, e.g. 👍 for a plain thanks or ok. When the message needs no words back, react and write nothing else; otherwise react as well as replying, or just reply. React at most once per message.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      emoji: { type: "string", description: "Exactly one emoji" },
+    },
+    required: ["emoji"],
+    additionalProperties: false,
+  },
+  effect: "read",
+  actionClass: "reactions",
+  defaultMode: "allow",
+  origin: { kind: "builtin" },
+}
+
+/** `react`'s input parsed into its one emoji, or the problem for the model. */
+export function prepareReaction(input: JsonValue): { emoji: string } | { error: string } {
+  const emoji = Reaction.shape.emoji.safeParse(hasKey(input, "emoji") ? input.emoji : undefined)
+
+  return emoji.success ? { emoji: emoji.data } : { error: firstIssue(emoji.error, "reaction") }
 }
 
 /** What "Save as skill" asks the bot, as the user's message, for a suggestion named `name`. */

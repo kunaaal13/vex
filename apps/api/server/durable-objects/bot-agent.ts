@@ -6,6 +6,7 @@ import type {
   DeleteMemoryInput,
   HistoryInput,
   MemoryPathInput,
+  PinInput,
   QueuedItemInput,
   ChangesPatch,
   ChangesPatchInput,
@@ -27,6 +28,7 @@ import {
   type CliCommands,
   type HistoryPage,
   type MemoryFileSummary,
+  type PinnedMessage,
   type ThreadQueue,
   type ThreadReplay,
   type ThreadSummary,
@@ -107,6 +109,7 @@ import {
   reviewMemory,
   writeMemoryFile,
 } from "./bot-agent/memory"
+import { pinFromUser, pinsOf, unpinFromUser } from "./bot-agent/pins"
 import {
   drainQueue,
   listQueue,
@@ -369,6 +372,23 @@ export class BotAgent extends Agent<Env> {
   @callable()
   async cliCommands(): Promise<CliCommands | null> {
     return cliCommandsOf(this.host)
+  }
+
+  /** Pinned messages across every chat of this bot, newest pin first. */
+  @callable()
+  pins(): PinnedMessage[] {
+    return pinsOf(this.host)
+  }
+
+  /** Pins a message (by its seq) to the header's pin list; every tab gets the new list. */
+  @callable()
+  pinMessage(input: PinInput): PinnedMessage {
+    return pinFromUser(this.host, input)
+  }
+
+  @callable()
+  unpinMessage(input: PinInput): void {
+    return unpinFromUser(this.host, input)
   }
 
   /** Opens a new, empty chat; every tab gets the new list. */

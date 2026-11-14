@@ -1,9 +1,14 @@
 import type { LoadedAttachment } from "@kriyabot/attachments/content"
 import type { AttachmentRef } from "@kriyabot/protocol/attachments"
-import type { EngineEvent } from "@kriyabot/protocol/engine-event"
+import type { EngineEvent, RoleChange } from "@kriyabot/protocol/engine-event"
 import type { HtmlView } from "@kriyabot/protocol/html-view"
 import type { JsonValue } from "@kriyabot/protocol/json"
-import type { QuickReplies, ShowBlocks, SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
+import type {
+  QuickReplies,
+  Reaction,
+  ShowBlocks,
+  SkillSuggestion,
+} from "@kriyabot/protocol/reply-blocks"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import type { TurnInput } from "@kriyabot/protocol/turn-input"
 
@@ -27,6 +32,8 @@ export interface ToolCallOutcome {
   blocks?: ShowBlocks
   replies?: QuickReplies
   skill?: SkillSuggestion
+  reaction?: Reaction
+  roleChange?: RoleChange
 }
 
 /** One turn asked of an engine. */

@@ -33,6 +33,8 @@ const call = (turnId: number, status: ToolCallView["status"] = "ok"): ToolCallVi
   blocks: null,
   replies: null,
   skill: null,
+  reaction: null,
+  roleChange: null,
   clipped: false,
   kind: null,
   diffs: [],

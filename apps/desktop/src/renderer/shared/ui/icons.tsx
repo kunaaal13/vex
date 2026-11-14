@@ -98,6 +98,7 @@ import {
   Settings02Icon,
   ShieldQuestionMarkIcon,
   SidebarLeftIcon,
+  SmileIcon,
   SparklesIcon,
   Sun03Icon,
   TextWrapIcon,
@@ -242,6 +243,7 @@ const GLYPHS = {
   ShieldAlert: SecurityWarningIcon,
   ShieldCheck: SecurityCheckIcon,
   ShieldQuestion: ShieldQuestionMarkIcon,
+  Smile: SmileIcon,
   Sparkles: SparklesIcon,
   SquarePen: PencilEdit02Icon,
   StepForward: NextIcon,
@@ -389,6 +391,7 @@ export const Settings2 = icon("Settings2")
 export const ShieldAlert = icon("ShieldAlert")
 export const ShieldCheck = icon("ShieldCheck")
 export const ShieldQuestion = icon("ShieldQuestion")
+export const Smile = icon("Smile")
 export const Sparkles = icon("Sparkles")
 export const SquarePen = icon("SquarePen")
 export const StepForward = icon("StepForward")

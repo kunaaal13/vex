@@ -1,9 +1,14 @@
 import type { AttachmentRef } from "@kriyabot/protocol/attachments"
-import type { FileDiff, ToolKind } from "@kriyabot/protocol/engine-event"
+import type { FileDiff, RoleChange, ToolKind } from "@kriyabot/protocol/engine-event"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
 import type { HtmlView } from "@kriyabot/protocol/html-view"
 import type { JsonValue } from "@kriyabot/protocol/json"
-import type { QuickReplies, ShowBlocks, SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
+import type {
+  QuickReplies,
+  Reaction,
+  ShowBlocks,
+  SkillSuggestion,
+} from "@kriyabot/protocol/reply-blocks"
 import { isString } from "@kriyabot/shared/guards"
 
 import type { ApprovalCard } from "./cards"
@@ -48,6 +53,10 @@ export interface ToolCallView {
   replies: QuickReplies | null
   /** A workflow the bot suggested keeping as a skill (`skill_suggest`). */
   skill: SkillSuggestion | null
+  /** The emoji the call put on a user message (`react`). */
+  reaction: Reaction | null
+  /** A bot's instructions the call rewrote (Karta's `bot_update`), for View / Undo. */
+  roleChange: RoleChange | null
   /** `input` or `output` is only a preview; the BotAgent's `toolCall` returns the whole. */
   clipped: boolean
   /** What the call does, when a CLI said (read, edit, execute…). */
@@ -91,6 +100,8 @@ export function reduceToolCalls(
         blocks: null,
         replies: null,
         skill: null,
+        reaction: null,
+        roleChange: null,
         clipped,
         kind: event.kind ?? null,
         diffs: event.diffs ?? [],
@@ -122,10 +133,23 @@ export function reduceToolCalls(
     blocks: event.blocks ?? null,
     replies: event.replies ?? null,
     skill: event.skill ?? null,
+    reaction: event.reaction ?? null,
+    roleChange: event.roleChange ?? null,
     clipped: call.clipped || clipped,
     diffs: event.diffs ?? call.diffs,
     endedAt: record.at,
   })
+}
+
+/** The bot's reaction on each user message, by the message's seq; a later `react` replaces one. */
+export function reactionsBySeq(calls: readonly ToolCallView[]): ReadonlyMap<number, string> {
+  const reactions = new Map<number, string>()
+
+  for (const call of calls) {
+    if (call.reaction) reactions.set(call.reaction.seq, call.reaction.emoji)
+  }
+
+  return reactions
 }
 
 /**

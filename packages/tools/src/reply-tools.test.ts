@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  prepareReaction,
   prepareReplies,
   prepareShow,
   prepareSkillSuggestion,
@@ -98,5 +99,21 @@ describe("skill_suggest", () => {
 
     expect(prompt).toContain("weekly-report")
     expect(prompt).toContain("skill_save")
+  })
+})
+
+describe("react", () => {
+  test("takes exactly one emoji, including joined sequences, flags and keycaps", () => {
+    for (const emoji of ["👍", "👍🏽", "👩‍💻", "❤️", "🇵🇹", "1️⃣"]) {
+      expect(prepareReaction({ emoji })).toEqual({ emoji })
+    }
+  })
+
+  test("refuses text, two emoji and a missing emoji", () => {
+    expect(prepareReaction({ emoji: "ok" })).toHaveProperty("error")
+    expect(prepareReaction({ emoji: "👍👍" })).toHaveProperty("error")
+    expect(prepareReaction({ emoji: "👍 thanks" })).toHaveProperty("error")
+    expect(prepareReaction({ emoji: "1" })).toHaveProperty("error")
+    expect(prepareReaction({})).toHaveProperty("error")
   })
 })

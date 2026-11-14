@@ -406,9 +406,10 @@ export function ApprovalCardView({
 }
 
 /**
- * An approval card: the bot waits here until Allow, Always, Deny, or Deny and stop. "Deny with
- * note…" opens a field whose words go to the bot with the denial. With `shortcuts` (the oldest
- * open card on the page), number keys pick a choice, except while typing.
+ * An approval card: the bot waits here until Allow, Allow for this turn (this call and later ones
+ * of its kind, until the turn ends), Always, Deny, or Deny and stop. "Deny with note…" opens a
+ * field whose words go to the bot with the denial. With `shortcuts` (the oldest open card on the
+ * page), number keys pick a choice, except while typing.
  */
 function ToolApprovalCard({
   card,
@@ -446,6 +447,11 @@ function ToolApprovalCard({
       label: approveLabel(card.preview),
       variant: suggestAlways ? ("outline" as const) : ("default" as const),
       run: () => decide("allow"),
+    },
+    {
+      label: "Allow for this turn",
+      variant: "outline" as const,
+      run: () => decide("turn"),
     },
     {
       label: "Always allow",

@@ -6,6 +6,7 @@ import {
   type TurnEnding,
 } from "@kriyabot/chat/stall"
 import { PlanEvent } from "@kriyabot/protocol/engine-event"
+import { REACT } from "@kriyabot/tools/reply-tools"
 
 import { startUserTurn } from "./events"
 import type { BotHost } from "./host"
@@ -19,10 +20,17 @@ function turnEnding(host: BotHost, turnId: number): TurnEnding {
     WHERE turn_id = ${turnId} AND role = 'assistant' AND TRIM(text) != ''
     ORDER BY first_seq DESC LIMIT 1`
 
-  const [facts] = host.sql<{ tool_after: number; declined: number; plan: string | null }>`
+  const [facts] = host.sql<{
+    tool_after: number
+    reacted: number
+    declined: number
+    plan: string | null
+  }>`
     SELECT
       EXISTS (SELECT 1 FROM events WHERE turn_id = ${turnId} AND type = 'tool_start'
         AND seq > ${last?.last_seq ?? 0}) AS tool_after,
+      COALESCE((SELECT json_extract(payload, '$.name') = ${REACT.name} FROM events
+        WHERE turn_id = ${turnId} AND type = 'tool_start' ORDER BY seq DESC LIMIT 1), 0) AS reacted,
       EXISTS (SELECT 1 FROM events WHERE turn_id = ${turnId} AND type = 'answer'
         AND json_extract(payload, '$.decision') = 'deny') AS declined,
       (SELECT payload FROM events WHERE turn_id = ${turnId} AND type = 'plan'
@@ -35,6 +43,7 @@ function turnEnding(host: BotHost, turnId: number): TurnEnding {
     toolAfterReply: facts?.tool_after === 1,
     plan: plan?.entries ?? null,
     userDeclined: facts?.declined === 1,
+    endedOnReaction: facts?.reacted === 1,
   }
 }
 

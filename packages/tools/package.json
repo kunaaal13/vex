@@ -23,6 +23,7 @@
     "./secrets": "./src/secrets.ts",
     "./ask-user": "./src/ask-user.ts",
     "./notify-me": "./src/notify-me.ts",
+    "./pin-message": "./src/pin-message.ts",
     "./secret-fetch": "./src/secret-fetch.ts",
     "./mcp-oauth-clients": "./src/mcp-oauth-clients.ts",
     "./mcp-oauth-provider": "./src/mcp-oauth-provider.ts",

@@ -7,6 +7,7 @@ import {
   editLabel,
   nestSubagentCards,
   nestSubagentSteps,
+  reactionsBySeq,
   reduceToolCalls,
   subagentReport,
   subagentRowItems,
@@ -31,6 +32,8 @@ const call = (callId: string, extra: Partial<ToolCallView> = {}): ToolCallView =
   blocks: null,
   replies: null,
   skill: null,
+  reaction: null,
+  roleChange: null,
   clipped: false,
   kind: null,
   diffs: [],
@@ -83,6 +86,38 @@ test("tool events fold into a call with its subagent task and times", () => {
     parentCallId: null,
     status: "ok",
   })
+})
+
+test("reactions land on user messages by seq, the latest one winning", () => {
+  const record = (seq: number, event: EventRecord["event"]): EventRecord => ({
+    seq,
+    threadId: 1,
+    turnId: 1,
+    at: seq,
+    event,
+  })
+
+  const react = (seq: number, callId: string, target: number, emoji: string) => [
+    record(seq, { type: "tool_start", callId, name: "react", input: { emoji } }),
+    record(seq + 1, {
+      type: "tool_end",
+      callId,
+      output: "Reacted",
+      ok: true,
+      reaction: { seq: target, emoji },
+    }),
+  ]
+
+  const calls = [
+    ...react(2, "a", 1, "👍"),
+    ...react(6, "b", 5, "🎉"),
+    ...react(8, "c", 1, "❤️"),
+  ].reduce<readonly ToolCallView[]>(reduceToolCalls, [])
+
+  expect([...reactionsBySeq(calls)]).toEqual([
+    [1, "❤️"],
+    [5, "🎉"],
+  ])
 })
 
 test("a run of calls reads as what was done, in order", () => {

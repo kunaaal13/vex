@@ -5,20 +5,27 @@ import { asksBeforeResuming } from "@kriyabot/chat/cold-cache"
 import type { ChatMessage } from "@kriyabot/chat/messages"
 import type { PlanView } from "@kriyabot/chat/plans"
 import { retryPlan, turnRanTools } from "@kriyabot/chat/retry"
-import { nestSubagentCards, nestSubagentSteps, type ToolCallView } from "@kriyabot/chat/tool-calls"
+import {
+  nestSubagentCards,
+  nestSubagentSteps,
+  reactionsBySeq,
+  type ToolCallView,
+} from "@kriyabot/chat/tool-calls"
 import { latestTurnOffers } from "@kriyabot/chat/turn-offers"
 import type { TurnTime } from "@kriyabot/chat/turn-times"
 import { readUserError } from "@kriyabot/chat/user-errors"
 import { withoutCliNotices } from "@kriyabot/engines/acp-events"
-import type { AnswerInput, ThreadSummary } from "@kriyabot/protocol/bot-socket"
+import type { AnswerInput, PinnedMessage, ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
 import { isQuietReply } from "@kriyabot/routines/watch"
 import { errorMessage } from "@kriyabot/shared/errors"
+import { isUndefined } from "@kriyabot/shared/guards"
 import { ASK_USER } from "@kriyabot/tools/ask-user"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { NOTIFY_ME, notifyMeMessage } from "@kriyabot/tools/notify-me"
 import {
+  REACT,
   saveAsSkillPrompt,
   SHOW,
   SKILL_SUGGEST,
@@ -62,7 +69,10 @@ import { ChatOutline, turnAnchor } from "@/features/chat-outline"
 import { ChangesPanel, type ChangesTarget, TurnChanges } from "@/features/code-changes"
 import { FindInChat } from "@/features/find-in-chat"
 import { BotModelPicker } from "@/features/model-picker"
+import { PinsButton, PinToggle } from "@/features/pinned-messages"
+import { RoleChangeLine } from "@/features/role-change"
 import { useCliCommands } from "@/shared/api/bot-commands"
+import { useBotPins } from "@/shared/api/bot-pins"
 import { useBotSecretActions } from "@/shared/api/bot-secrets"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
@@ -195,6 +205,13 @@ function turnReplyTexts(messages: readonly ChatMessage[]): Map<number, string> {
   return texts
 }
 
+/** Marks a message's row with its seq, so a pin can scroll to it. */
+const MESSAGE_ATTRIBUTE = "data-message-seq"
+
+function messageAnchor(seq: number) {
+  return { [MESSAGE_ATTRIBUTE]: seq }
+}
+
 /** Longer user messages (a routine's page excerpt, a pasted log) start folded. */
 const FOLD_CHARS = 600
 
@@ -208,10 +225,17 @@ const SETTLED = "[contain-intrinsic-size:auto_6rem] [content-visibility:auto]"
 const UserMessage = memo(function UserMessage({
   message,
   onEdit,
+  reaction,
+  pinned,
+  onTogglePin,
 }: {
   message: ChatMessage
   /** Set on the user's latest message: edit it in a branch cut just before it. */
   onEdit?: ((message: ChatMessage) => void) | undefined
+  /** The bot's emoji on this message (`react`), shown as a badge on the bubble. */
+  reaction: string | undefined
+  pinned: boolean
+  onTogglePin: (seq: number) => void
 }) {
   const [open, setOpen] = useState(false)
 
@@ -220,9 +244,20 @@ const UserMessage = memo(function UserMessage({
   return (
     <div
       {...turnAnchor(message.firstSeq)}
-      className={cn("group/user flex justify-end gap-1", SETTLED)}
+      {...messageAnchor(message.firstSeq)}
+      className={cn("group/user group/message flex justify-end gap-1", SETTLED)}
     >
-      <div className="grid max-w-[80%] min-w-0 gap-1 rounded-(--radius-user-message) bg-user-message px-3.5 py-2.5 text-md squircle">
+      <PinToggle
+        pinned={pinned}
+        onToggle={() => onTogglePin(message.firstSeq)}
+        className="self-end"
+      />
+      <div
+        className={cn(
+          "relative grid max-w-[80%] min-w-0 gap-1 rounded-(--radius-user-message) bg-user-message px-3.5 py-2.5 text-md squircle",
+          reaction && "mb-2.5",
+        )}
+      >
         <MessageAttachments attachments={message.attachments} />
         {message.text ? (
           <Markdown
@@ -239,6 +274,12 @@ const UserMessage = memo(function UserMessage({
           >
             {open ? "Show less" : "Show more"}
           </button>
+        ) : null}
+        {reaction ? (
+          <span className="absolute -bottom-3 left-2 grid h-6 min-w-6 place-items-center rounded-full border border-border-light bg-background px-1 text-sm leading-none shadow-xs">
+            <span aria-hidden="true">{reaction}</span>
+            <span className="sr-only">The bot reacted with {reaction}</span>
+          </span>
         ) : null}
       </div>
       {onEdit ? (
@@ -264,12 +305,16 @@ const BotMessage = memo(function BotMessage({
   bot,
   ranTools,
   onRetry,
+  pinned,
+  onTogglePin,
 }: {
   message: ChatMessage
   bot: Bot
   /** The message's turn called tools, so a failure continues rather than resends. */
   ranTools: boolean
   onRetry: (failed: ChatMessage) => void
+  pinned: boolean
+  onTogglePin: (seq: number) => void
 }) {
   // A check-in that found nothing worth saying: a quiet line, not a reply.
   if (message.status === "done" && isQuietReply(message.text)) {
@@ -281,8 +326,14 @@ const BotMessage = memo(function BotMessage({
   const failure = message.status === "error" ? readUserError(message.text) : null
   const text = withoutCliNotices(message.text)
 
+  // A turn that answered with a reaction alone leaves no words: no empty bubble for it.
+  if (message.status === "done" && !text.trim()) return null
+
   return (
-    <div className={cn("flex gap-3", message.status !== "streaming" && SETTLED)}>
+    <div
+      {...messageAnchor(message.firstSeq)}
+      className={cn("group/message flex gap-3", message.status !== "streaming" && SETTLED)}
+    >
       <BotAvatar avatar={bot.avatar} size={28} />
       <div className="min-w-0 flex-1 pt-1">
         {failure ? (
@@ -298,6 +349,9 @@ const BotMessage = memo(function BotMessage({
           <Markdown text={text} streaming={message.status === "streaming"} />
         )}
       </div>
+      {message.status === "streaming" ? null : (
+        <PinToggle pinned={pinned} onToggle={() => onTogglePin(message.firstSeq)} />
+      )}
     </div>
   )
 })
@@ -309,8 +363,8 @@ interface TimelineEntry {
   call?: ToolCallView
 }
 
-/** Tools whose result shows elsewhere (blocks, reply buttons, the footer's skill offer). */
-const REPLY_TOOLS = new Set([SHOW.name, SUGGEST_REPLIES.name, SKILL_SUGGEST.name])
+/** Tools whose result shows elsewhere (blocks, reply buttons, the footer's skill offer, a badge). */
+const REPLY_TOOLS = new Set([SHOW.name, SUGGEST_REPLIES.name, SKILL_SUGGEST.name, REACT.name])
 
 /** Cards a CLI subagent's steps asked, by its call id, and how the page draws one in its row. */
 interface SubagentCards {
@@ -342,7 +396,7 @@ function coldResumeOf(
  * One tool call's timeline entry: a `notify_me` update reads as a progress line and a CLI
  * subagent as one row holding its steps (from `steps`) and the cards they asked, neither of
  * which folds into a run; any other call is a chip. A reply tool that worked has no row: its
- * blocks, replies or skill offer are the result.
+ * blocks, replies, skill offer or reaction badge are the result.
  */
 function toolEntry(
   call: ToolCallView,
@@ -463,6 +517,8 @@ const Timeline = memo(function Timeline({
   onEdit,
   changes,
   onOpenChanges,
+  pinned,
+  onTogglePin,
 }: {
   bot: Bot
   threadId: number
@@ -489,6 +545,10 @@ const Timeline = memo(function Timeline({
   changes: readonly ChangesView[]
   /** Opens the Changes panel on a turn's change set, at one file or the first. */
   onOpenChanges: (seq: number, path: string | null) => void
+  /** Seqs of the bot's pinned messages. */
+  pinned: ReadonlySet<number>
+  /** Pins or unpins the message whose first event is `seq`. */
+  onTogglePin: (seq: number) => void
 }) {
   const liveView = useLiveView(bot.id)
   const secrets = useBotSecretActions(bot.id)
@@ -523,6 +583,7 @@ const Timeline = memo(function Timeline({
     inside: nestedCards.inside,
     render: (card) => cardView(card, true),
   }
+  const reactions = reactionsBySeq(toolCalls)
 
   const entries: TimelineEntry[] = [
     ...messages.map((message) => ({
@@ -533,6 +594,9 @@ const Timeline = memo(function Timeline({
             key={`m${message.firstSeq}`}
             message={message}
             onEdit={message === editable ? onEdit : undefined}
+            reaction={reactions.get(message.firstSeq)}
+            pinned={pinned.has(message.firstSeq)}
+            onTogglePin={onTogglePin}
           />
         ) : (
           <BotMessage
@@ -541,6 +605,8 @@ const Timeline = memo(function Timeline({
             bot={bot}
             ranTools={message.status === "error" && turnRanTools(message.turnId, toolCalls)}
             onRetry={onRetry}
+            pinned={pinned.has(message.firstSeq)}
+            onTogglePin={onTogglePin}
           />
         ),
     })),
@@ -586,6 +652,23 @@ const Timeline = memo(function Timeline({
                   blocks={call.blocks}
                   onSend={onSend}
                   className="ml-10"
+                />
+              ),
+            },
+          ]
+        : [],
+    ),
+    // A bot's instructions a call rewrote, with View and Undo, under that call.
+    ...toolCalls.flatMap((call) =>
+      call.roleChange && call.status === "ok"
+        ? [
+            {
+              seq: call.firstSeq + 0.25,
+              node: (
+                <RoleChangeLine
+                  key={`i${call.callId}`}
+                  change={call.roleChange}
+                  chatBotId={bot.id}
                 />
               ),
             },
@@ -731,12 +814,15 @@ export function ChatPage({
   botId,
   threadId,
   ask,
+  at,
 }: {
   user: SessionUser
   botId: number
   threadId: number | undefined
   /** Text for the composer, from an "Ask Karta" link. */
   ask?: string | undefined
+  /** A message to scroll to once the chat shows it (a pin's seq). */
+  at?: number | undefined
 }) {
   const botList = useQuery(hubQueries.bots(user.id))
   const chats = useBotThreads(botId)
@@ -787,6 +873,7 @@ export function ChatPage({
           thread={current}
           chats={chats}
           ask={ask}
+          at={at}
         />
       ) : (
         <main className="grid flex-1 place-items-center text-sm text-muted-foreground">
@@ -804,12 +891,14 @@ function Conversation({
   thread,
   chats,
   ask,
+  at,
 }: {
   user: SessionUser
   bot: Bot
   thread: ThreadSummary
   chats: BotThreads
   ask?: string | undefined
+  at?: number | undefined
 }) {
   const botId = bot.id
 
@@ -862,6 +951,7 @@ function Conversation({
   )
   const cliCommands = useCliCommands(bot)
   const tags = useTags({ bot, commands: cliCommands })
+  const pins = useBotPins(botId)
 
   useShowingChat(botId, thread.id)
 
@@ -967,6 +1057,14 @@ function Conversation({
   const saveMutate = saveSkill.mutate
   const saveSkillHere = useCallback((skill: SkillSuggestion) => saveMutate(skill), [saveMutate])
 
+  const togglePin = useActionMutation({
+    mutationFn: (seq: number) => (pins.pinned.has(seq) ? pins.unpin(seq) : pins.pin(seq)),
+    errorMessage: "Could not change the pin",
+  })
+
+  const togglePinMutate = togglePin.mutate
+  const togglePinHere = useCallback((seq: number) => togglePinMutate(seq), [togglePinMutate])
+
   const rewindNow = useCallback(
     (next: Rewind) => {
       if (next.kind === "edit") editTurn(next.message)
@@ -1040,6 +1138,26 @@ function Conversation({
   const asking = cards.some((card) => card.state === "open" && card.action === ASK_USER.name)
   const activity = activityLine({ waiting, messages, toolCalls })
 
+  // `?at=` (a pin) scrolls to its message once the chat has loaded, then leaves the URL. A message
+  // older than the loaded window just opens its chat.
+  useEffect(() => {
+    if (isUndefined(at) || messages.length === 0) return
+
+    const row = scroller.current?.querySelector(`[${MESSAGE_ATTRIBUTE}="${at}"]`)
+
+    if (row) {
+      release()
+      row.scrollIntoView({ block: "center" })
+    }
+
+    void navigate({
+      to: "/bots/$botId",
+      params: { botId },
+      search: { thread: thread.id },
+      replace: true,
+    })
+  }, [at, messages.length, scroller, release, botId, thread.id, navigate])
+
   // `?ask=` filled the composer once; drop it from the URL so a reload does not fill it again.
   useEffect(() => {
     if (ask === undefined) return
@@ -1090,6 +1208,14 @@ function Conversation({
   function freshChat() {
     setColdAsk(null)
     startFresh.mutate(draft)
+  }
+
+  function openPin(pin: PinnedMessage) {
+    void navigate({
+      to: "/bots/$botId",
+      params: { botId },
+      search: { thread: pin.threadId, at: pin.seq },
+    })
   }
 
   async function startChat() {
@@ -1217,6 +1343,12 @@ function Conversation({
                 {chatChanged} changed
               </Button>
             ) : null}
+            <PinsButton
+              botId={botId}
+              botName={bot.name}
+              chats={chats.threads ?? []}
+              onOpen={openPin}
+            />
             <NewChatButton bot={bot} chats={chats} />
             <BotMenu botId={botId} />
           </header>
@@ -1274,6 +1406,8 @@ function Conversation({
                     onEdit={editHere}
                     changes={changes}
                     onOpenChanges={openTurnChanges}
+                    pinned={pins.pinned}
+                    onTogglePin={togglePinHere}
                   />
                   {thinking ? <ThinkingBubble reasoning={reasoning} status={false} /> : null}
                 </div>
