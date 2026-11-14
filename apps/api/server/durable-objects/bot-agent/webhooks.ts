@@ -187,7 +187,7 @@ export type WebhookStatus = 200 | 202 | 401 | 404 | 409
 
 /** The header a scheme's signature arrives in, for the log when it is missing. */
 const SIGNATURE_HEADER_NAMES = {
-  hmac: "X-Hub-Signature-256 or X-Kriya-Signature",
+  hmac: "X-Hub-Signature-256 or X-Vex-Signature",
   linear: "Linear-Signature",
   stripe: "Stripe-Signature",
 } satisfies Record<SignatureScheme, string>
