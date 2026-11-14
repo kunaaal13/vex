@@ -126,6 +126,8 @@ import {
   GitCompareIcon,
   FolderTreeIcon,
   ListViewIcon,
+  MessageMultiple01Icon,
+  ArrowTurnBackwardIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type HugeiconsIconProps, type IconSvgElement } from "@hugeicons/react"
 import { isUndefined } from "@kriyabot/shared/guards"
@@ -140,6 +142,8 @@ export type IconComponent = (props: IconProps) => React.ReactElement
 const GLYPHS = {
   FolderTree: FolderTreeIcon,
   ListView: ListViewIcon,
+  SideChat: MessageMultiple01Icon,
+  BringBack: ArrowTurnBackwardIcon,
   ChevronLeft: ArrowLeft01Icon,
   ChevronsDownUp: CollapseIcon,
   Columns2: LayoutTwoColumnIcon,
@@ -288,6 +292,8 @@ function icon(name: IconName): IconComponent {
 // One component per GLYPHS name, each named like the icon call sites asked for.
 export const FolderTree = icon("FolderTree")
 export const ListView = icon("ListView")
+export const SideChat = icon("SideChat")
+export const BringBack = icon("BringBack")
 export const ChevronLeft = icon("ChevronLeft")
 export const ChevronsDownUp = icon("ChevronsDownUp")
 export const Columns2 = icon("Columns2")

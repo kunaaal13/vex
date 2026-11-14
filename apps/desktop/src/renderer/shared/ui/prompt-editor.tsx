@@ -32,9 +32,11 @@ import {
   DecoratorNode,
   type EditorState,
   KEY_ARROW_DOWN_COMMAND,
+  KEY_ARROW_RIGHT_COMMAND,
   KEY_ARROW_UP_COMMAND,
   KEY_DOWN_COMMAND,
   KEY_ENTER_COMMAND,
+  KEY_TAB_COMMAND,
   type LexicalEditor,
   type LexicalNode,
   type NodeKey,
@@ -279,6 +281,40 @@ function RecallPlugin({ history, tags }: { history: readonly string[]; tags: rea
     return () => {
       up()
       down()
+    }
+  }, [editor, latest])
+
+  return null
+}
+
+/**
+ * Tab or → in the empty field takes the ghost `suggestion` as the draft, caret at its end. Typing
+ * anything else ignores it: the placeholder that shows it goes away.
+ */
+function SuggestionPlugin({ suggestion, tags }: { suggestion: string; tags: readonly Tag[] }) {
+  const [editor] = useLexicalComposerContext()
+  const latest = useLatest({ suggestion, tags })
+
+  useEffect(() => {
+    function accept(event: KeyboardEvent | null): boolean {
+      if (!event || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return false
+
+      const empty = editor.getEditorState().read(() => $getRoot().getTextContent() === "")
+
+      if (!empty || !latest.current.suggestion) return false
+
+      event.preventDefault()
+      editor.update(() => $setPlainText(latest.current.suggestion, latest.current.tags))
+
+      return true
+    }
+
+    const tab = editor.registerCommand(KEY_TAB_COMMAND, accept, COMMAND_PRIORITY_LOW)
+    const right = editor.registerCommand(KEY_ARROW_RIGHT_COMMAND, accept, COMMAND_PRIORITY_LOW)
+
+    return () => {
+      tab()
+      right()
     }
   }, [editor, latest])
 
@@ -669,6 +705,7 @@ export function PromptEditor({
   onLongPaste,
   history,
   placeholder,
+  suggestion,
   label,
   tags,
   actions,
@@ -685,6 +722,8 @@ export function PromptEditor({
   /** Prompts ArrowUp recalls, newest first (`recallHistory`). */
   history?: readonly string[] | undefined
   placeholder: string
+  /** A suggested next prompt, shown in grey in the empty field; Tab or → takes it. */
+  suggestion?: string | null | undefined
   label: string
   tags?: readonly Tag[] | undefined
   /** What `/` can do besides tagging (start a chat, switch the approval mode). */
@@ -742,17 +781,22 @@ export function PromptEditor({
             <ContentEditable
               ref={field}
               aria-label={label}
-              aria-placeholder={placeholder}
+              aria-placeholder={suggestion ? `${suggestion} (Tab to use)` : placeholder}
               placeholder={
                 // Same size and padding as the text, so the caret sits on the placeholder's first
                 // letter.
                 <p
                   className={cn(
-                    "pointer-events-none absolute inset-x-0 top-0 truncate text-md leading-relaxed text-muted-foreground/72",
+                    "pointer-events-none absolute inset-x-0 top-0 flex items-baseline gap-2 text-md leading-relaxed text-muted-foreground/72",
                     className,
                   )}
                 >
-                  {placeholder}
+                  <span className="min-w-0 truncate">{suggestion || placeholder}</span>
+                  {suggestion ? (
+                    <Kbd className="h-4 shrink-0 px-1 text-2xs" aria-hidden="true">
+                      Tab
+                    </Kbd>
+                  ) : null}
                 </p>
               }
               onPaste={onPaste}
@@ -776,6 +820,7 @@ export function PromptEditor({
         <SlashMenuPlugin tags={known} actions={doable} host={menuHost} />
       ) : null}
       {history ? <RecallPlugin history={history} tags={known} /> : null}
+      {suggestion ? <SuggestionPlugin suggestion={suggestion} tags={known} /> : null}
       {onLongPaste ? <LongPastePlugin onLongPaste={onLongPaste} /> : null}
     </LexicalComposer>
   )

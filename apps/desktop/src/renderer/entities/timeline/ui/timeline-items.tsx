@@ -33,6 +33,7 @@ import { CopyButton } from "@/shared/ui/copy-button"
 import {
   BookOpen,
   BellRing,
+  BringBack,
   ChevronRight,
   Circle,
   CircleCheck,
@@ -245,6 +246,27 @@ export function ProgressLine({ text }: { text: string }) {
       <BellRing className="mt-px size-3.5 shrink-0" aria-hidden="true" />
       <span className="min-w-0 break-words">{text}</span>
     </p>
+  )
+}
+
+/**
+ * A note a side chat brought back: a quiet line naming the side chat, with what it found. Not a
+ * message: the bot reads it on its next turn.
+ */
+export function NoteLine({ title, text }: { title: string; text: string }) {
+  return (
+    <div
+      className={cn(
+        INDENT,
+        "grid min-w-0 gap-0.5 border-l-2 border-border-light py-0.5 pl-2.5 text-xs text-muted-foreground",
+      )}
+    >
+      <p className="flex min-w-0 items-center gap-1.5 font-medium">
+        <BringBack className="size-3.5 shrink-0" aria-hidden="true" />
+        <span className="truncate">From the side chat “{title}”</span>
+      </p>
+      <p className="min-w-0 break-words whitespace-pre-line">{text}</p>
+    </div>
   )
 }
 

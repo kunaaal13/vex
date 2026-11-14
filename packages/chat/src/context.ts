@@ -91,6 +91,8 @@ export interface ContextOptions {
   compacted?: { summary: string; throughSeq: number } | null
   /** The user's IANA time zone (sent with each message), for the clock line; UTC when unknown. */
   timezone?: string | null
+  /** Side chat context: the side chat's brief, or the notes side chats brought back. */
+  notes?: string
 }
 
 /**
@@ -109,6 +111,7 @@ export function buildContext(
     skills = "",
     compacted = null,
     timezone = null,
+    notes = "",
   }: ContextOptions = {},
 ): TurnInput | null {
   const after = compacted?.throughSeq ?? 0
@@ -165,6 +168,7 @@ export function buildContext(
     memoryNotes(memory, userMemory),
     skills,
     compacted ? summarySection(compacted.summary) : "",
+    notes,
   ]
     .filter(Boolean)
     .join("\n")

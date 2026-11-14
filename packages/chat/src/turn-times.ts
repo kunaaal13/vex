@@ -18,6 +18,9 @@ export function reduceTurnTimes(
 ): readonly TurnTime[] {
   const { event, turnId, at, seq } = record
 
+  // A note brought back from a side chat lands after a turn ended; it is not part of its work.
+  if (event.type === "note") return times
+
   // The event's turn is almost always the newest, so look from the end.
   const index = times.findLastIndex((time) => time.turnId === turnId)
   const current = times[index]

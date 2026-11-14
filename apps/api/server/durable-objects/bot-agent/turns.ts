@@ -106,6 +106,7 @@ import { countTurnForReview, promptMemoryOf, settleMemory } from "./memory"
 import { drainQueue, watchTurn } from "./queue"
 import { recentPushes, routineOfThread } from "./routines"
 import { secretValues } from "./secrets"
+import { sideChatContext } from "./side-chats"
 import { cliPermission, runTool } from "./tools"
 import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from "./types"
 
@@ -397,10 +398,12 @@ export async function runCliTurn(
       offered.commands.map((entry) => entry.name),
     )
 
+  const side = sideChatContext(host, turn.threadId, turn.turnId)
+
   const text = command
     ? asked.text.trim()
     : withClock(
-        [workspacePrompt(spokenText(asked), files), hint, turn.setupNote]
+        [workspacePrompt(spokenText(asked), files), hint, side.fresh, turn.setupNote]
           .filter(Boolean)
           .join("\n\n"),
         clock,
@@ -462,6 +465,7 @@ export async function runCliTurn(
     persona,
     transcript:
       branchNote(host, turn.threadId) +
+      [side.brief, side.earlier].flatMap((part) => (part ? [`${part}\n\n`] : [])).join("") +
       transcriptForCli(
         history,
         workSteps(threadToolEvents(host.storage, turn.threadId)),
@@ -667,6 +671,8 @@ export async function runTurn(
       setupNoteText,
     )
 
+    const side = sideChatContext(host, threadId, turnId)
+
     const input = buildContext(bot, history, new Date(), {
       memory: promptMemoryOf(host),
       userMemory,
@@ -674,6 +680,7 @@ export async function runTurn(
       skills: skillIndex(skills),
       compacted,
       timezone: (await host.storage.get<string>(TIMEZONE_KEY)) ?? null,
+      notes: [side.brief, side.notes].filter(Boolean).join("\n"),
     })
 
     if (!input) throw new Error("Nothing to answer in this thread")

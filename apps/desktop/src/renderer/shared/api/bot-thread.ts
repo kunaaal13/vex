@@ -2,6 +2,7 @@ import { type ApprovalCard, reduceCards } from "@kriyabot/chat/cards"
 import { type ChangesView, reduceChanges } from "@kriyabot/chat/changes"
 import { type ChatMessage, reduce } from "@kriyabot/chat/messages"
 import { type PlanView, reducePlans } from "@kriyabot/chat/plans"
+import { type ChatNote, reduceNotes } from "@kriyabot/chat/side-chats"
 import { reduceToolCalls, type ToolCallView } from "@kriyabot/chat/tool-calls"
 import { reduceTurnTimes, type TurnTime } from "@kriyabot/chat/turn-times"
 import type { AttachmentRef } from "@kriyabot/protocol/attachments"
@@ -45,6 +46,8 @@ export interface ThreadView {
   turnTimes: readonly TurnTime[]
   /** What each CLI turn changed in the bot's folder. */
   changes: readonly ChangesView[]
+  /** Notes side chats brought back into this chat. */
+  notes: readonly ChatNote[]
 }
 
 const EMPTY: ThreadView = {
@@ -57,10 +60,14 @@ const EMPTY: ThreadView = {
   context: null,
   turnTimes: [],
   changes: [],
+  notes: [],
 }
 
-/** Status reports that arrive during a turn without saying whether it still runs. */
-const SIDE_EVENTS = new Set(["plan", "context", "usage", "changes"])
+/**
+ * Events that arrive during or after a turn without saying whether it still runs: status reports,
+ * and a side chat's note, which may join a turn that already ended.
+ */
+const SIDE_EVENTS = new Set(["plan", "context", "usage", "changes", "note"])
 
 function fold(view: ThreadView, record: EventRecord): ThreadView {
   return {
@@ -75,6 +82,7 @@ function fold(view: ThreadView, record: EventRecord): ThreadView {
     turnTimes: reduceTurnTimes(view.turnTimes, record),
     context: nextContext(view.context, record),
     changes: reduceChanges(view.changes, record),
+    notes: reduceNotes(view.notes, record),
   }
 }
 
@@ -101,6 +109,7 @@ function prepend(older: ThreadView, view: ThreadView): ThreadView {
     plans: [...older.plans, ...view.plans],
     turnTimes: [...older.turnTimes, ...view.turnTimes],
     changes: [...older.changes, ...view.changes],
+    notes: [...older.notes, ...view.notes],
     context: view.context ?? older.context,
   }
 }

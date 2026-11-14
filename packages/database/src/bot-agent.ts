@@ -322,7 +322,30 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     closed_at INTEGER
   )`,
   `CREATE INDEX second_opinions_open ON second_opinions(thread_id) WHERE phase != 'closed'`,
+  // Side chats (`/btw`): a fork of `parent_thread_id` with its context, one row per request.
+  // Messages after `forked_seq` are the side chat's own; "Bring back" summarizes those after
+  // `brought_back_seq` into a `note` event in the parent chat.
+  `CREATE TABLE side_chats (
+    thread_id INTEGER PRIMARY KEY REFERENCES threads(id),
+    parent_thread_id INTEGER NOT NULL,
+    request_id TEXT NOT NULL UNIQUE,
+    forked_seq INTEGER NOT NULL,
+    brought_back_seq INTEGER,
+    created_at INTEGER NOT NULL
+  )`,
 ]
+
+/** A side chat's row (`side_chats`). */
+export const SideChatRow = z.object({
+  thread_id: z.int().positive(),
+  parent_thread_id: z.int().positive(),
+  request_id: z.string(),
+  forked_seq: z.int().nonnegative(),
+  brought_back_seq: z.int().nullable(),
+  created_at: z.int(),
+})
+
+export type SideChatRow = z.infer<typeof SideChatRow>
 
 export const ThreadRow = z.object({
   id: z.int().positive(),

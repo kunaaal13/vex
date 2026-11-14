@@ -6,6 +6,9 @@ import type {
   DeleteMemoryInput,
   HistoryInput,
   MemoryPathInput,
+  NextPrompt,
+  NextPromptInput,
+  OpenSideChatInput,
   PinInput,
   QueuedItemInput,
   ChangesPatch,
@@ -145,6 +148,7 @@ import {
   startSecondOpinion,
 } from "./bot-agent/second-opinion"
 import { deleteSecret, listSecrets, provideSecret, replaceSecret } from "./bot-agent/secrets"
+import { bringBack, expireSideChat, nextPrompt, openSideChat } from "./bot-agent/side-chats"
 import { gatewayRequest } from "./bot-agent/tools"
 import { backgroundTurn, chatTurn, onStart } from "./bot-agent/turns"
 import {
@@ -469,6 +473,32 @@ export class BotAgent extends Agent<Env> {
   @callable()
   branchThread(input: BranchThreadInput): ThreadSummary {
     return branchChat(this.host, input)
+  }
+
+  /**
+   * `/btw`: forks a chat through its newest finished turn into a side chat and asks `text` there,
+   * while the chat itself keeps working. A repeated request returns the same side chat.
+   */
+  @callable()
+  openSideChat(input: OpenSideChatInput): Promise<ThreadSummary> {
+    return openSideChat(this.host, input)
+  }
+
+  /** "Bring back": a short note of what a side chat found joins the chat it came from. */
+  @callable()
+  bringBack(input: ThreadIdInput): Promise<void> {
+    return bringBack(this.host, input)
+  }
+
+  /** Scheduled: archives a side chat idle for a day, or looks again later. */
+  async expireSideChat(payload: { threadId: number }): Promise<void> {
+    return expireSideChat(this.host, payload)
+  }
+
+  /** The composer's suggested next prompt after a chat's newest finished turn. */
+  @callable()
+  nextPrompt(input: NextPromptInput): Promise<NextPrompt> {
+    return nextPrompt(this.host, input)
   }
 
   /**

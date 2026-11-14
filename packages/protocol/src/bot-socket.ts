@@ -166,6 +166,11 @@ export const ThreadSummary = z.object({
   /** When anything last happened in it, for ordering the list. */
   lastAt: z.int(),
   approvalMode: ApprovalMode,
+  /**
+   * A side chat (`/btw`): the chat it was forked from and its log's last copied seq, after which
+   * its own messages start. Null for an ordinary chat.
+   */
+  side: z.object({ parentId: ThreadId, forkedSeq: z.int().nonnegative() }).nullable().default(null),
 })
 
 export type ThreadSummary = z.infer<typeof ThreadSummary>
@@ -189,6 +194,29 @@ export const BranchThreadInput = z.object({
 })
 
 export type BranchThreadInput = z.infer<typeof BranchThreadInput>
+
+/**
+ * `/btw`: fork a chat into a side chat with its context and ask `text` there, while the chat
+ * itself keeps working. `requestId` makes a repeat a no-op.
+ */
+export const OpenSideChatInput = z.object({
+  threadId: ThreadId,
+  text: z.string().trim().min(1).max(MAX_MESSAGE_LENGTH),
+  requestId: z.string().min(8).max(100),
+  timezone: z.string().max(64).optional(),
+})
+
+export type OpenSideChatInput = z.infer<typeof OpenSideChatInput>
+
+/** The composer's ghost suggestion for the turn that just ended in a chat. */
+export const NextPromptInput = z.object({ threadId: ThreadId, turnId: TurnId })
+
+export type NextPromptInput = z.infer<typeof NextPromptInput>
+
+/** A suggested next message for one turn; null `text` when there is none. */
+export const NextPrompt = z.object({ turnId: TurnId, text: z.string().nullable() })
+
+export type NextPrompt = z.infer<typeof NextPrompt>
 
 /**
  * "Revert files": put a CLI bot's folder back to before the first turn from `fromTurnId` on that

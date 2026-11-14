@@ -54,10 +54,27 @@ export const AnswerEvent = z.object({
   reply: z.string().max(MAX_REPLY_LENGTH).optional(),
 })
 
+/** The most a side chat's brought-back note may hold. */
+export const MAX_NOTE_LENGTH = 1200
+
+/**
+ * A quiet note in a chat that is not anyone's message: what a side chat found, folded back by
+ * "Bring back". The bot reads it on its next turn; the chat shows it as a line.
+ */
+export const NoteEvent = z.object({
+  type: z.literal("note"),
+  text: z.string().min(1).max(MAX_NOTE_LENGTH),
+  /** The side chat it came from. */
+  from: z.object({ threadId: ThreadId, title: z.string().max(200) }),
+})
+
+export type NoteEvent = z.infer<typeof NoteEvent>
+
 /** Everything a bot's append-only log can hold. Projections are derived from these. */
 export const LogEvent = z.discriminatedUnion("type", [
   UserMessageEvent,
   AnswerEvent,
+  NoteEvent,
   ...LoggedEngineEvent.options,
 ])
 

@@ -1,5 +1,6 @@
 export {
   ApprovalCardView,
+  NoteLine,
   PlanCard,
   QuickReplies,
   ProgressLine,

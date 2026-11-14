@@ -47,6 +47,7 @@ export function Composer({
   onSubmit,
   label,
   placeholder,
+  suggestion,
   canSend,
   sendLabel = "Send",
   onStop,
@@ -67,6 +68,8 @@ export function Composer({
   onSubmit: () => void
   label: string
   placeholder: string
+  /** A suggested next prompt, in grey in the empty field; Tab or → takes it. */
+  suggestion?: string | null | undefined
   canSend: boolean
   sendLabel?: string
   /** While a reply runs: the send button stops it whenever there is nothing to send. */
@@ -158,6 +161,7 @@ export function Composer({
       onLongPaste={onLongPaste}
       history={history}
       placeholder={placeholder}
+      suggestion={suggestion}
       label={label}
       tags={tags}
       actions={actions}

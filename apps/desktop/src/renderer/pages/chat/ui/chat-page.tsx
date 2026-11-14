@@ -3,8 +3,10 @@ import type { ApprovalCard } from "@kriyabot/chat/cards"
 import { canRevertFrom, type ChangesView } from "@kriyabot/chat/changes"
 import { asksBeforeResuming } from "@kriyabot/chat/cold-cache"
 import type { ChatMessage } from "@kriyabot/chat/messages"
+import { nextPromptPlan, nextPromptText } from "@kriyabot/chat/next-prompt"
 import type { PlanView } from "@kriyabot/chat/plans"
 import { retryPlan, turnRanTools } from "@kriyabot/chat/retry"
+import { type ChatNote, sideQuestion } from "@kriyabot/chat/side-chats"
 import {
   nestSubagentCards,
   nestSubagentSteps,
@@ -49,6 +51,7 @@ import {
 import { faceState } from "@/entities/bot"
 import {
   ApprovalCardView,
+  NoteLine,
   PlanCard,
   QuickReplies,
   ShowBlocks,
@@ -81,6 +84,7 @@ import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useLiveView } from "@/shared/api/live-view"
 import { useModelFacts } from "@/shared/api/model-facts"
+import { useNextPrompt } from "@/shared/api/next-prompt"
 import { useTags } from "@/shared/api/tags"
 import type { SessionUser } from "@/shared/auth/session"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -89,6 +93,7 @@ import { useJustFinished } from "@/shared/hooks/use-just-finished"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
 import { useLatest } from "@/shared/hooks/use-latest"
 import type { SendMessage } from "@/shared/hooks/use-message-draft"
+import { useNextPromptSetting } from "@/shared/hooks/use-next-prompt-setting"
 import { useShowingChat } from "@/shared/hooks/use-showing-chat"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
 import { saveDraft } from "@/shared/lib/drafts"
@@ -106,6 +111,7 @@ import {
 import {
   ArrowUpRight,
   Brain,
+  BringBack,
   CalendarClock,
   Cpu,
   FileEdit,
@@ -116,6 +122,7 @@ import {
   Paperclip,
   Pencil,
   Settings,
+  SideChat,
   UserRound,
   Users,
   Wrench,
@@ -140,6 +147,7 @@ import { droppedFrom, RevertFilesDialog, type Rewind } from "./revert-files-dial
 import { SecondOpinionDialog } from "./second-opinion-dialog"
 import { ConclusionsMessage, GuestMessage } from "./second-opinion-messages"
 import { SecondOpinionStrip } from "./second-opinion-strip"
+import { SideChatPanel, type SideTimeline } from "./side-chat-panel"
 import { ChatSwitcher, NewChatButton } from "./thread-list"
 import { UsageLimitStrip } from "./usage-limit-strip"
 
@@ -543,6 +551,7 @@ const Timeline = memo(function Timeline({
   onOpenChanges,
   pinned,
   onTogglePin,
+  notes,
 }: {
   bot: Bot
   threadId: number
@@ -561,10 +570,10 @@ const Timeline = memo(function Timeline({
   onSaveSkill: (skill: SkillSuggestion) => void
   /** Fills the composer to retry a failed reply: its request again, or a continuation. */
   onRetry: (failed: ChatMessage) => void
-  /** Copies the chat up to a turn into a new chat and opens it. */
-  onBranch: (turnId: number) => void
-  /** Edits the user's latest message in a branch cut just before it. */
-  onEdit: (message: ChatMessage) => void
+  /** Copies the chat up to a turn into a new chat and opens it; unset in a side chat. */
+  onBranch?: ((turnId: number) => void) | undefined
+  /** Edits the user's latest message in a branch cut just before it; unset in a side chat. */
+  onEdit?: ((message: ChatMessage) => void) | undefined
   /** What each CLI turn changed in the bot's folder. */
   changes: readonly ChangesView[]
   /** Opens the Changes panel on a turn's change set, at one file or the first. */
@@ -573,6 +582,8 @@ const Timeline = memo(function Timeline({
   pinned: ReadonlySet<number>
   /** Pins or unpins the message whose first event is `seq`. */
   onTogglePin: (seq: number) => void
+  /** Notes side chats brought back into this chat. */
+  notes: readonly ChatNote[]
 }) {
   const liveView = useLiveView(bot.id)
   const secrets = useBotSecretActions(bot.id)
@@ -751,6 +762,10 @@ const Timeline = memo(function Timeline({
       seq: plan.firstSeq,
       node: <PlanCard key={`p${plan.turnId}`} plan={plan} />,
     })),
+    ...notes.map((note) => ({
+      seq: note.seq,
+      node: <NoteLine key={`n${note.seq}`} title={note.from.title} text={note.text} />,
+    })),
     ...nestedCards.top.map((card) => ({ seq: card.openedSeq, node: cardView(card, false) })),
     {
       // Right after the latest browser call, so the screen sits where the browsing happens.
@@ -921,6 +936,12 @@ export function ChatPage({
   )
 }
 
+/** The docked side chat: a new one waiting for its first question, or an open one. */
+type SideOpen = { kind: "new" } | { kind: "open"; thread: ThreadSummary }
+
+/** A side chat's timeline has no change sets of its own: files change from the main chat. */
+const NO_CHANGES: readonly ChangesView[] = []
+
 /** One chat with the bot, live. */
 function Conversation({
   user,
@@ -969,12 +990,15 @@ function Conversation({
     changesPatch,
     revertFiles,
     undoRevertFiles,
+    notes,
   } = useBotThread(botId, thread.id)
 
   const navigate = useNavigate()
   const facts = useModelFacts(bot.engineId, bot.model)
   const approval = useApprovalMode(botId, thread, chats)
   const [changesTarget, setChangesTarget] = useState<ChangesTarget | null>(null)
+  // The docked side chat: `new` until its first question forks this chat.
+  const [side, setSide] = useState<SideOpen | null>(null)
   // A branch or an edit waiting on "Revert files too?".
   const [rewind, setRewind] = useState<Rewind | null>(null)
   const changeSets = useLatest(changes)
@@ -1051,6 +1075,20 @@ function Conversation({
     errorMessage: "Could not ask the bot to save a skill",
   })
 
+  // A side chat opened from the list brings back from its header, like from the panel.
+  const bringBackHere = useActionMutation({
+    mutationFn: () => chats.bringBack(thread.id),
+    loadingMessage: "Bringing back what the side chat found…",
+    successMessage: "Added a note to the chat it came from",
+    errorMessage: "Could not bring this side chat back",
+  })
+
+  const openSideChat = useActionMutation({
+    mutationFn: (text: string) => chats.openSide(thread.id, text),
+    onSuccess: (opened) => setSide({ kind: "open", thread: opened }),
+    errorMessage: "Could not open a side chat",
+  })
+
   // Stable for the memoized rows: reads the newest messages through a ref, not a closure.
   const latestMessages = useRef(messages)
   const latestCalls = useRef(toolCalls)
@@ -1122,6 +1160,29 @@ function Conversation({
 
   const togglePinMutate = togglePin.mutate
   const togglePinHere = useCallback((seq: number) => togglePinMutate(seq), [togglePinMutate])
+  const pinnedSeqs = pins.pinned
+
+  // A side chat draws like this one, minus branching and file changes; its retries and skill
+  // offers send straight into it, since its composer is its own.
+  const sideTimeline = useCallback<SideTimeline>(
+    (view) => (
+      <Timeline
+        bot={bot}
+        {...view}
+        onSaveSkill={(skill) => view.onSend(saveAsSkillPrompt(skill.name))}
+        onRetry={(failed) => {
+          const plan = retryPlan(failed, view.messages, view.toolCalls)
+
+          if (plan) view.onSend(plan.text)
+        }}
+        changes={NO_CHANGES}
+        onOpenChanges={() => undefined}
+        pinned={pinnedSeqs}
+        onTogglePin={togglePinHere}
+      />
+    ),
+    [bot, pinnedSeqs, togglePinHere],
+  )
 
   const rewindNow = useCallback(
     (next: Rewind) => {
@@ -1214,6 +1275,29 @@ function Conversation({
     paused: bot.paused,
   })
 
+  const [suggestOn] = useNextPromptSetting()
+  const promptPlan = suggestOn
+    ? nextPromptPlan({
+        times: turnTimes,
+        calls: toolCalls,
+        waiting: cards.some((card) => card.state === "open"),
+        busy,
+      })
+    : null
+  const generated = useNextPrompt(
+    botId,
+    thread.id,
+    promptPlan && !promptPlan.reply ? promptPlan.turnId : null,
+  )
+  const suggestion = nextPromptText(promptPlan, generated)
+  // The list is newest activity first, so this is the side chat the header reopens.
+  const latestSide = chats.threads?.find((chat) => chat.side?.parentId === thread.id)
+  const canFork = turnTimes.some((time) => time.endedAt !== null)
+  const sideThread =
+    side?.kind === "open"
+      ? (chats.threads?.find((chat) => chat.id === side.thread.id) ?? side.thread)
+      : null
+
   // `?at=` (a pin) scrolls to its message once the chat has loaded, then leaves the URL. A message
   // older than the loaded window just opens its chat.
   useEffect(() => {
@@ -1254,6 +1338,18 @@ function Conversation({
   }
 
   function submit() {
+    const question = files.items.length === 0 ? sideQuestion(draft) : null
+
+    // `/btw <question>` asks it in a side chat; a bare `/btw` opens an empty one.
+    if (question !== null) {
+      setDraft("")
+
+      if (question) openSideChat.mutate(question)
+      else setSide({ kind: "new" })
+
+      return
+    }
+
     const cold = composer.canSend ? coldResumeOf(context, turnTimes, busy, Date.now()) : null
 
     if (cold) {
@@ -1347,6 +1443,18 @@ function Conversation({
           },
         ]
       : []),
+    ...(canFork
+      ? [
+          {
+            id: "side-chat",
+            label: "Side chat",
+            detail: "Ask on the side while this chat keeps going · /btw",
+            icon: SideChat,
+            keywords: "btw aside fork question",
+            run: () => setSide({ kind: "new" }),
+          },
+        ]
+      : []),
     {
       id: "settings",
       label: "Bot settings",
@@ -1428,6 +1536,36 @@ function Conversation({
                 {chatChanged} changed
               </Button>
             ) : null}
+            {thread.side ? (
+              <IconTooltip
+                label="Fold a short note of what you found into the chat it came from"
+                side="bottom"
+              >
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="gap-1.5 text-muted-foreground hover:text-foreground"
+                  disabled={busy || bringBackHere.isPending}
+                  onClick={() => bringBackHere.mutate()}
+                >
+                  <BringBack aria-hidden="true" />
+                  Bring back
+                </Button>
+              </IconTooltip>
+            ) : null}
+            {latestSide && !side ? (
+              <IconTooltip label="Open the latest side chat" side="bottom">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-muted-foreground hover:text-foreground"
+                  aria-label="Open the latest side chat"
+                  onClick={() => setSide({ kind: "open", thread: latestSide })}
+                >
+                  <SideChat aria-hidden="true" />
+                </Button>
+              </IconTooltip>
+            ) : null}
             <PinsButton
               botId={botId}
               botName={bot.name}
@@ -1493,6 +1631,7 @@ function Conversation({
                     onOpenChanges={openTurnChanges}
                     pinned={pins.pinned}
                     onTogglePin={togglePinHere}
+                    notes={notes}
                   />
                   {thinking ? <ThinkingBubble reasoning={reasoning} status={false} /> : null}
                 </div>
@@ -1577,6 +1716,7 @@ function Conversation({
                   onSubmit={submit}
                   label={`Message ${bot.name}`}
                   placeholder={composerHint(bot.name, asking, busy)}
+                  suggestion={suggestion}
                   canSend={composer.canSend}
                   attach={{
                     onClick: files.openPicker,
@@ -1607,6 +1747,19 @@ function Conversation({
             </form>
           </div>
         </main>
+        {side ? (
+          <SideChatPanel
+            userId={user.id}
+            botId={botId}
+            parent={thread}
+            side={sideThread}
+            openSide={(text) => chats.openSide(thread.id, text)}
+            bringBack={chats.bringBack}
+            onOpened={(opened) => setSide({ kind: "open", thread: opened })}
+            onClose={() => setSide(null)}
+            timeline={sideTimeline}
+          />
+        ) : null}
         {changesTarget ? (
           <ChangesPanel
             botId={botId}

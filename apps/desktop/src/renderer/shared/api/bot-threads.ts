@@ -36,6 +36,31 @@ export function useBotThreads(botId: number) {
     [bot],
   )
 
+  /**
+   * `/btw`: a side chat forked from `threadId` with its context, asking `text` there; returns it.
+   * The chat itself keeps working.
+   */
+  const openSide = useCallback(
+    (threadId: number, text: string) =>
+      bot.call<ThreadSummary>("openSideChat", [
+        {
+          threadId,
+          text,
+          requestId: crypto.randomUUID(),
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        },
+      ]),
+    [bot],
+  )
+
+  /** Folds a short note of what a side chat found into the chat it came from. */
+  const bringBack = useCallback(
+    async (threadId: number) => {
+      await bot.call("bringBack", [{ threadId }])
+    },
+    [bot],
+  )
+
   /** The composer's approval mode for one chat; the chat list broadcast carries it back. */
   const setApprovalMode = useCallback(
     async (threadId: number, mode: ApprovalMode) => {
@@ -58,6 +83,8 @@ export function useBotThreads(botId: number) {
     create,
     rename,
     branch,
+    openSide,
+    bringBack,
     archive,
     setApprovalMode,
   }

@@ -2,6 +2,7 @@ import { DesktopAppIcon } from "@kriyabot/protocol/desktop"
 import { cn } from "cn"
 import { useSyncExternalStore } from "react"
 
+import { useNextPromptSetting } from "@/shared/hooks/use-next-prompt-setting"
 import { useTheme } from "@/shared/hooks/use-theme"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
 import { APP_ICONS, chooseAppIcon, currentAppIcon, subscribeAppIcon } from "@/shared/lib/app-icon"
@@ -296,6 +297,29 @@ function CodeThemeSection() {
   )
 }
 
+/** The composer: whether it suggests a next prompt after a reply. */
+function ComposerSection() {
+  const [suggest, setSuggest] = useNextPromptSetting()
+
+  return (
+    <SettingsSection title="Composer">
+      <SettingsCard>
+        <SettingsRow
+          title="Suggest a next prompt"
+          description="After a reply, show a likely next message in grey; Tab or → takes it"
+          control={
+            <Switch
+              aria-label="Suggest a next prompt"
+              checked={suggest}
+              onCheckedChange={setSuggest}
+            />
+          }
+        />
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
 /** How Kriya looks on this device: follow the OS, or always light or dark. */
 export function AppearancePage() {
   const { theme, setTheme } = useTheme()
@@ -353,6 +377,7 @@ export function AppearancePage() {
         </p>
       </SettingsSection>
       <CodeThemeSection />
+      <ComposerSection />
       {desktopBridge()?.platform === "darwin" ? <WindowGlassSection /> : null}
       <ThemeColorsEditor />
       {desktopBridge()?.platform === "darwin" ? <AppIconSection /> : null}

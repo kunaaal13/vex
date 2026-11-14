@@ -66,6 +66,7 @@ export interface ScheduledPayloads {
   expireDelegation: { taskId: string }
   relayDelegations: { turnId: number }
   runSecondOpinion: { id: number }
+  expireSideChat: { threadId: number }
 }
 
 /** The BotAgent methods its modules schedule by name; each takes the payload it was given. */

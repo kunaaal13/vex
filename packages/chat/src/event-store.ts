@@ -508,9 +508,10 @@ const AUTO_TITLE_LENGTH = 60
 export function listThreads(storage: DurableObjectStorage): ThreadSummary[] {
   return storage.sql
     .exec(
-      `SELECT t.id, t.title, t.created_at, t.approval_mode,
+      `SELECT t.id, t.title, t.created_at, t.approval_mode, s.parent_thread_id AS side_of, s.forked_seq,
           COALESCE(MAX(e.at), t.created_at) AS last_at
         FROM threads t LEFT JOIN events e ON e.thread_id = t.id
+          LEFT JOIN side_chats s ON s.thread_id = t.id
         WHERE t.archived = 0
         GROUP BY t.id
         ORDER BY last_at DESC, t.id DESC`,
@@ -523,6 +524,7 @@ export function listThreads(storage: DurableObjectStorage): ThreadSummary[] {
         createdAt: row.created_at,
         lastAt: row.last_at,
         approvalMode: row.approval_mode,
+        side: isNumber(row.side_of) ? { parentId: row.side_of, forkedSeq: row.forked_seq } : null,
       }),
     )
 }

@@ -50,8 +50,11 @@ function ago(at: number, now: number): string {
 
 const titleOf = (thread: ThreadSummary) => thread.title ?? "New chat"
 
-/** Chats Kriyabot opens itself, named "<Kind> · <name>": a tag instead of the prefix. */
-type ChatKind = "MCP" | "Room" | "Routine"
+/**
+ * Chats Kriyabot opens itself, named "<Kind> · <name>": a tag instead of the prefix. A side chat
+ * (`/btw`) is tagged too.
+ */
+type ChatKind = "MCP" | "Room" | "Routine" | "Side chat"
 
 const KIND_PREFIX = /^(MCP|Room|Routine) · (.+)$/
 
@@ -61,7 +64,11 @@ interface ThreadTitle {
   title: string
 }
 
-function describeThread(title: string): ThreadTitle {
+function describeThread(thread: ThreadSummary): ThreadTitle {
+  const title = titleOf(thread)
+
+  if (thread.side) return { kind: "Side chat", title }
+
   const match = KIND_PREFIX.exec(title)
   const kind = match?.[1]
   const name = match?.[2]
@@ -147,7 +154,7 @@ export function ChatSwitcher({
 }) {
   const [open, setOpen] = useState(false)
 
-  const currentTitle = describeThread(titleOf(current))
+  const currentTitle = describeThread(current)
 
   useHotkey("mod+j", () => setOpen((value) => !value))
 
@@ -287,7 +294,7 @@ function ChatList({
         {groups.map((group) => (
           <CommandGroup key={group.title} heading={group.title}>
             {group.threads.map((thread) => {
-              const { kind, title } = describeThread(titleOf(thread))
+              const { kind, title } = describeThread(thread)
               const current = thread.id === currentId
               const unread = attention.has(thread.id) && !current
 
