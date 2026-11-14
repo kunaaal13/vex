@@ -72,7 +72,6 @@ async function macDevBundle(): Promise<string> {
       "Add :CFBundleURLTypes:0:CFBundleURLName string Vex Dev",
       "Add :CFBundleURLTypes:0:CFBundleURLSchemes array",
       "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string vex",
-      "-c",
       "Add :CFBundleURLTypes:0:CFBundleURLSchemes:1 string kriyabot",
     ]) {
       await Bun.$`/usr/libexec/PlistBuddy -c ${command} ${plist}`
