@@ -84,7 +84,7 @@ const BotArg = z.string().describe("The bot's name or id, e.g. Scout")
 
 /** The MCP server for one connection: read tools always, act tools when that scope was granted. */
 export function buildMcpServer(api: KriyabotApi, scopes: readonly string[]): McpServer {
-  const server = new McpServer({ name: "kriyabot", version: "0.1.0" })
+  const server = new McpServer({ name: "vex", version: "0.1.0" })
 
   server.registerTool(
     "list_bots",
