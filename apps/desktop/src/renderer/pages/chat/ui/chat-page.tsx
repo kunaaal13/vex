@@ -14,6 +14,7 @@ import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
 import { isQuietReply } from "@kriyabot/routines/watch"
 import { errorMessage } from "@kriyabot/shared/errors"
+import { ASK_USER } from "@kriyabot/tools/ask-user"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { NOTIFY_ME, notifyMeMessage } from "@kriyabot/tools/notify-me"
 import {
@@ -618,6 +619,18 @@ function activityLine({
   return messages.at(-1)?.status === "streaming" ? "writing…" : "thinking…"
 }
 
+/**
+ * The composer's hint: while a question card waits, a message answers it; while a reply runs,
+ * a message queues.
+ */
+function composerHint(name: string, asking: boolean, busy: boolean): string {
+  if (asking) return `Answer ${name}'s question…`
+
+  if (busy) return `Queue a message for ${name}…`
+
+  return `Message ${name}…`
+}
+
 /** What Karta's empty chat says about it (its role is instructions, not an introduction). */
 const KARTA_INTRO =
   "I set up Kriya for you: new bots, routines, skills, rooms and connections. Tell me what you need."
@@ -948,6 +961,7 @@ function Conversation({
     !toolCalls.some((call) => call.status === "running")
 
   const waiting = busy && cards.some((card) => card.state === "open")
+  const asking = cards.some((card) => card.state === "open" && card.action === ASK_USER.name)
   const activity = activityLine({ waiting, messages, toolCalls })
 
   // `?ask=` filled the composer once; drop it from the URL so a reload does not fill it again.
@@ -1220,7 +1234,7 @@ function Conversation({
                   onChange={setDraft}
                   onSubmit={submit}
                   label={`Message ${bot.name}`}
-                  placeholder={busy ? `Queue a message for ${bot.name}…` : `Message ${bot.name}…`}
+                  placeholder={composerHint(bot.name, asking, busy)}
                   canSend={composer.canSend}
                   attach={{
                     onClick: files.openPicker,

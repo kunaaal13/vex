@@ -1,3 +1,4 @@
+import { openCards } from "@kriyabot/chat/event-store"
 import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import type { CardDecision } from "@kriyabot/protocol/event-log"
 import { toJsonValue } from "@kriyabot/protocol/json"
@@ -6,9 +7,10 @@ import {
   ASK_USER_BACKGROUND,
   AskUserInput,
   askUserOutput,
+  composerAnswer,
 } from "@kriyabot/tools/ask-user"
 
-import { pushCard } from "./cards"
+import { pushCard, settleCard } from "./cards"
 import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "./constants"
 import { append } from "./events"
 import type { BotHost } from "./host"
@@ -61,4 +63,33 @@ export async function askUser(
   const { decision, reply } = await answered
 
   return { ok: decision === "allow", output: askUserOutput(decision, reply) }
+}
+
+/**
+ * A chat message sent while a question card waits in that chat answers it (`composerAnswer`):
+ * the message joins the waiting turn's log as the user's own, then the card closes with its text
+ * as the reply, which the `ask_user` call hands the model. Returns that turn, or null when the
+ * message does not answer a question and should queue as usual.
+ */
+export function answerFromComposer(
+  host: BotHost,
+  message: { threadId: number; text: string; clientId: string; files: number },
+): number | null {
+  const found = composerAnswer({
+    cards: openCards(host.storage),
+    threadId: message.threadId,
+    text: message.text,
+    files: message.files,
+  })
+
+  if (!found) return null
+
+  append(host, message.threadId, found.turnId, {
+    type: "user_msg",
+    text: message.text,
+    clientId: message.clientId,
+  })
+  settleCard(host, found.cardId, "allow", undefined, found.reply)
+
+  return found.turnId
 }

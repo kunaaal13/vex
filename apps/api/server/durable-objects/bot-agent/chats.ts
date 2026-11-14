@@ -58,6 +58,7 @@ import { publishThreads, startUserTurn } from "./events"
 import { queuedAttachments, socketError } from "./helpers"
 import type { BotHost } from "./host"
 import { ensureKartaCheckIn } from "./karta"
+import { answerFromComposer } from "./questions"
 import { publishQueue } from "./queue"
 
 /** Chats: the list, branching, compaction, replay for the browser, sending and attachments. */
@@ -325,7 +326,8 @@ export function toolCall(host: BotHost, input: ToolCallInput): ToolCallDetail {
 
 /**
  * Starts a turn answering `text` and its files, or queues it while a turn runs (it starts when
- * the thread is free). Repeating a `clientId` returns what it already did.
+ * the thread is free). While a question card waits in the chat, the text answers it instead
+ * (`answerFromComposer`). Repeating a `clientId` returns what it already did.
  */
 export async function send(host: BotHost, input: SendInput): Promise<{ turnId: number | null }> {
   const parsed = SendInput.safeParse(input)
@@ -348,6 +350,15 @@ export async function send(host: BotHost, input: SendInput): Promise<{ turnId: n
   if (repeated !== null) return { turnId: repeated }
 
   if (!threadExists(host.storage, threadId)) throw socketError("not_found", "No such thread")
+
+  const answered = answerFromComposer(host, {
+    threadId,
+    text,
+    clientId,
+    files: attachments.length,
+  })
+
+  if (answered !== null) return { turnId: answered }
 
   if (openTurnOf(host.storage, threadId)) {
     const files = attachments.length > 0 ? JSON.stringify(attachments) : null

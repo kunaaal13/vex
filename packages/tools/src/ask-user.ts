@@ -1,4 +1,4 @@
-import type { CardDecision } from "@kriyabot/protocol/event-log"
+import { type CardDecision, MAX_REPLY_LENGTH } from "@kriyabot/protocol/event-log"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { z } from "zod"
 
@@ -76,6 +76,45 @@ export function askUserOutput(decision: CardDecision, reply: string | undefined)
   }
 
   return `The user answered: ${JSON.stringify(reply)}`
+}
+
+/** An open card, as far as answering it from the chat composer goes. */
+export interface OpenCard {
+  id: string
+  thread_id: number
+  turn_id: number
+  action: string
+  opened_seq: number
+}
+
+/** A chat message that answers a question card: which card, its turn, and the reply it gives. */
+export interface ComposerAnswer {
+  cardId: string
+  turnId: number
+  reply: string
+}
+
+/**
+ * Whether a chat message answers a waiting question instead of queuing: the oldest open
+ * `ask_user` card in that chat takes the message's text as its answer. Approval cards are left
+ * alone, so a message while only they wait still queues; so does one with files, an empty one
+ * or one longer than an answer may be. Pure.
+ */
+export function composerAnswer(message: {
+  cards: readonly OpenCard[]
+  threadId: number
+  text: string
+  files: number
+}): ComposerAnswer | null {
+  const reply = message.text.trim()
+
+  if (message.files > 0 || reply === "" || reply.length > MAX_REPLY_LENGTH) return null
+
+  const [card] = message.cards
+    .filter((open) => open.thread_id === message.threadId && open.action === ASK_USER.name)
+    .toSorted((a, b) => a.opened_seq - b.opened_seq)
+
+  return card ? { cardId: card.id, turnId: card.turn_id, reply } : null
 }
 
 /** What the model reads when it asks in a background turn, where nobody can answer. */

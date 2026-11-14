@@ -1,4 +1,13 @@
-import type { InboxEntry, InboxItem, InboxKind } from "@kriyabot/protocol/inbox"
+import type { LogEvent } from "@kriyabot/protocol/event-log"
+import {
+  type InboxCard,
+  InboxChoices,
+  type InboxEntry,
+  type InboxItem,
+  type InboxKind,
+} from "@kriyabot/protocol/inbox"
+import { isUndefined } from "@kriyabot/shared/guards"
+import { clip } from "@kriyabot/shared/text"
 
 /** Inbox sections in the order the page shows them. Pure. */
 export const INBOX_SECTIONS: readonly { title: string; kinds: readonly InboxKind[] }[] = [
@@ -51,4 +60,42 @@ export function botStatus(items: readonly InboxItem[], botId: number): BotStatus
   if (mine.some((item) => item.kind === "unread" || item.kind === "failed")) return "unread"
 
   return null
+}
+
+/**
+ * The most characters (as JSON) of a call preview an Inbox card carries. A bigger one (a long
+ * diff) is left out, and the card's detail stands in for it.
+ */
+export const INBOX_PREVIEW_CHARS = 8000
+
+/** The most characters of a card's detail the Inbox carries. */
+export const INBOX_DETAIL_CHARS = 1000
+
+/**
+ * The card an open approval event stands for in the Inbox, kept small enough to broadcast: a
+ * question's choices when its input holds them, and the call's preview when it fits.
+ */
+export function inboxCard(event: Extract<LogEvent, { type: "approval" }>): InboxCard {
+  const card: InboxCard = {
+    id: event.cardId,
+    action: event.action,
+    detail: clip(event.detail, INBOX_DETAIL_CHARS),
+  }
+
+  const choices = InboxChoices.safeParse(event.input)
+
+  if (choices.success) card.choices = choices.data
+
+  const preview = event.preview
+
+  if (!isUndefined(preview) && JSON.stringify(preview).length <= INBOX_PREVIEW_CHARS) {
+    card.preview = preview
+  }
+
+  return card
+}
+
+/** The inbox once one card is answered: that card's item leaves, the chat's other items stay. */
+export function withoutCard<T extends InboxItem>(items: readonly T[], cardId: string): T[] {
+  return items.filter((item) => item.card?.id !== cardId)
 }

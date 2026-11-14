@@ -1,6 +1,8 @@
 import { parseBotAgentName } from "@kriyabot/auth/access"
 import { inboxItems, markSeen } from "@kriyabot/chat/inbox-store"
 import { type InboxItem, MarkSeenInput } from "@kriyabot/protocol/inbox"
+import { ASK_USER } from "@kriyabot/tools/ask-user"
+import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { getAgentByName } from "agents"
 
 import { INBOX_PUSH_MS } from "./constants"
@@ -8,9 +10,13 @@ import type { BotHost } from "./host"
 
 /** The bot's Inbox items, pushed to the UserHub in small batches. */
 
+/** A card's line in the Inbox: a question reads as itself, any other card names its tool. */
+const cardText = (action: string, detail: string) =>
+  action === ASK_USER.name ? detail : `Wants to use ${toolLabel(action)}`
+
 /** What this bot puts in the user's inbox. DO RPC from the UserHub. */
 export function botInboxItems(host: BotHost): InboxItem[] {
-  return inboxItems(host.storage, botIdOf(host))
+  return inboxItems(host.storage, botIdOf(host), cardText)
 }
 
 /** The user read a chat up to `seq`; its replies so far leave the inbox. */
@@ -34,7 +40,9 @@ export function pushInbox(host: BotHost): void {
 
     host.waitUntil(
       getAgentByName(host.env.USER_HUB, owner.userId)
-        .then((hub) => hub.setBotInbox(owner.botId, inboxItems(host.storage, owner.botId)))
+        .then((hub) =>
+          hub.setBotInbox(owner.botId, inboxItems(host.storage, owner.botId, cardText)),
+        )
         .catch(() => undefined),
     )
   }, INBOX_PUSH_MS)

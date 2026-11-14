@@ -6,7 +6,7 @@ import type { InboxAction, InboxEntry, InboxKind } from "@kriyabot/protocol/inbo
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
-import { useRef } from "react"
+import { type ReactNode, useRef } from "react"
 
 import { needsUser, useCommitments } from "@/entities/commitment"
 import { KartaWelcome } from "@/features/ask-karta"
@@ -48,8 +48,10 @@ import { IconTooltip } from "@/shared/ui/tooltip"
 import { ago } from "../model/ago"
 import { wakeTime } from "../model/inbox-actions"
 import { plainText } from "../model/plain-text"
+import { useCardAnswer } from "../model/use-card-answer"
 import { useDeskActions } from "../model/use-desk-actions"
 import { useInboxActions } from "../model/use-inbox-actions"
+import { CardAnswer } from "./card-answer"
 import { Commitments } from "./commitments/commitments"
 import { DeskNote, DeskTask } from "./desk/desk-cards"
 
@@ -108,6 +110,7 @@ export function InboxPage() {
   const now = useNow(60_000)
   const update = useInboxActions()
   const deskActions = useDeskActions()
+  const answer = useCardAnswer()
   const listRef = useRef<HTMLDivElement>(null)
 
   const items = inbox.data ?? []
@@ -209,12 +212,20 @@ export function InboxPage() {
               <ul className="grid gap-px rounded-2xl border border-warning/20 bg-card/40 p-1">
                 {asks.map((item) => (
                   <InboxRow
-                    key={`${item.kind}:${item.botId}:${item.threadId}:${item.at}`}
+                    key={`${item.kind}:${item.botId}:${item.threadId}:${item.at}:${item.card?.id ?? ""}`}
                     item={item}
                     now={now}
                     busy={pending(item)}
                     onAction={(action) => update.mutate({ entry: item, action })}
-                  />
+                  >
+                    {item.card ? (
+                      <CardAnswer
+                        card={item.card}
+                        busy={answer.isPending}
+                        onAnswer={(input) => answer.mutate({ botId: item.botId, input })}
+                      />
+                    ) : null}
+                  </InboxRow>
                 ))}
               </ul>
             ) : null}
@@ -355,16 +366,19 @@ function KeyLegend() {
   )
 }
 
+/** One chat's row; `children` (a waiting card's answer) sits under it, aligned with the text. */
 function InboxRow({
   item,
   now,
   busy,
   onAction,
+  children,
 }: {
   item: InboxEntry
   now: number
   busy: boolean
   onAction: (action: InboxAction) => void
+  children?: ReactNode
 }) {
   const { userId } = useHubActions()
   const bots = useQuery(hubQueries.bots(userId))
@@ -387,59 +401,62 @@ function InboxRow({
   })
 
   return (
-    <li ref={ref} className="group/row relative">
-      <Link
-        {...{ [ROVING_ITEM]: "" }}
-        to="/bots/$botId"
-        params={{ botId: item.botId }}
-        search={{ thread: item.threadId }}
-        className="group flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
-      >
-        <span className="relative shrink-0">
-          {bot ? <BotAvatar avatar={bot.avatar} size={32} /> : <span className="block size-8" />}
-          <span
-            title={kind.label}
-            className={cn(
-              "absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full ring-2 ring-app-content",
-              kind.badge,
-            )}
-          >
-            <Icon
-              className={cn("size-2.5", item.kind === "working" && "animate-spin")}
+    <li ref={ref} className="group/row">
+      <div className="relative">
+        <Link
+          {...{ [ROVING_ITEM]: "" }}
+          to="/bots/$botId"
+          params={{ botId: item.botId }}
+          search={{ thread: item.threadId }}
+          className="group flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+        >
+          <span className="relative shrink-0">
+            {bot ? <BotAvatar avatar={bot.avatar} size={32} /> : <span className="block size-8" />}
+            <span
+              title={kind.label}
+              className={cn(
+                "absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full ring-2 ring-app-content",
+                kind.badge,
+              )}
+            >
+              <Icon
+                className={cn("size-2.5", item.kind === "working" && "animate-spin")}
+                aria-hidden="true"
+              />
+            </span>
+          </span>
+          <span className="grid min-w-0 flex-1 gap-0.5">
+            <span className="flex min-w-0 items-baseline gap-2">
+              <span className={cn("truncate text-md", unread ? "font-semibold" : "font-medium")}>
+                {item.threadTitle}
+              </span>
+              <span className="sr-only">{kind.label}</span>
+            </span>
+            <span className="truncate text-xs text-muted-foreground">
+              <span className="text-foreground/80">{bot?.name ?? "A bot"}</span> ·{" "}
+              {plainText(item.text)}
+            </span>
+          </span>
+          <span className="flex shrink-0 items-center gap-2 transition-opacity group-focus-within/row:opacity-0 group-hover/row:opacity-0 pointer-coarse:opacity-0">
+            {item.pinned ? (
+              <Pin className="size-3 text-muted-foreground" aria-label="Pinned" />
+            ) : null}
+            {unread ? <span className="size-2 rounded-full bg-info" aria-hidden="true" /> : null}
+            <time
+              dateTime={new Date(item.at).toISOString()}
+              className="text-2xs text-muted-foreground tabular-nums"
+            >
+              {ago(item.at, now)}
+            </time>
+            <ChevronRight
+              className="size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
               aria-hidden="true"
             />
           </span>
-        </span>
-        <span className="grid min-w-0 flex-1 gap-0.5">
-          <span className="flex min-w-0 items-baseline gap-2">
-            <span className={cn("truncate text-md", unread ? "font-semibold" : "font-medium")}>
-              {item.threadTitle}
-            </span>
-            <span className="sr-only">{kind.label}</span>
-          </span>
-          <span className="truncate text-xs text-muted-foreground">
-            <span className="text-foreground/80">{bot?.name ?? "A bot"}</span> ·{" "}
-            {plainText(item.text)}
-          </span>
-        </span>
-        <span className="flex shrink-0 items-center gap-2 transition-opacity group-focus-within/row:opacity-0 group-hover/row:opacity-0 pointer-coarse:opacity-0">
-          {item.pinned ? (
-            <Pin className="size-3 text-muted-foreground" aria-label="Pinned" />
-          ) : null}
-          {unread ? <span className="size-2 rounded-full bg-info" aria-hidden="true" /> : null}
-          <time
-            dateTime={new Date(item.at).toISOString()}
-            className="text-2xs text-muted-foreground tabular-nums"
-          >
-            {ago(item.at, now)}
-          </time>
-          <ChevronRight
-            className="size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
-            aria-hidden="true"
-          />
-        </span>
-      </Link>
-      <RowActions item={item} now={now} busy={busy} onAction={onAction} />
+        </Link>
+        <RowActions item={item} now={now} busy={busy} onAction={onAction} />
+      </div>
+      {children ? <div className="pr-2 pb-2 pl-13">{children}</div> : null}
     </li>
   )
 }

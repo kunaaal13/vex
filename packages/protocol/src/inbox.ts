@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { CallPreview } from "./engine-event"
 import { BotId } from "./hub-socket"
 import { ThreadId } from "./ids"
 
@@ -11,7 +12,29 @@ export const InboxKind = z.enum(["card", "limit", "routine", "working", "unread"
 
 export type InboxKind = z.infer<typeof InboxKind>
 
-/** One item one bot reports for one of its chats. */
+/** A question card's choices (`ask_user`), and whether the user may type their own answer. */
+export const InboxChoices = z.object({
+  options: z.array(z.object({ label: z.string(), detail: z.string().optional() })),
+  allowOther: z.boolean(),
+})
+
+export type InboxChoices = z.infer<typeof InboxChoices>
+
+/**
+ * The open card a `card` item stands for, as its approval event drew it, so the Inbox can answer
+ * it in place: `choices` for a question, `preview` for a call drawn readably.
+ */
+export const InboxCard = z.object({
+  id: z.string(),
+  action: z.string(),
+  detail: z.string(),
+  choices: InboxChoices.optional(),
+  preview: CallPreview.optional(),
+})
+
+export type InboxCard = z.infer<typeof InboxCard>
+
+/** One item one bot reports for one of its chats; a `card` item carries its card. */
 export const InboxItem = z.object({
   kind: InboxKind,
   botId: BotId,
@@ -19,6 +42,7 @@ export const InboxItem = z.object({
   threadTitle: z.string(),
   text: z.string(),
   at: z.int(),
+  card: InboxCard.optional(),
 })
 
 export type InboxItem = z.infer<typeof InboxItem>

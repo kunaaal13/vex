@@ -1,5 +1,8 @@
+import { LogEvent } from "@kriyabot/protocol/event-log"
 import type { InboxItem } from "@kriyabot/protocol/inbox"
 import { hasKey, isString } from "@kriyabot/shared/guards"
+
+import { inboxCard } from "./inbox"
 
 /** What one BotAgent puts in the user's inbox, read from its own SQLite. */
 
@@ -24,8 +27,18 @@ function errorText(payload: string | null): string {
   }
 }
 
-/** This bot's inbox items: open cards, limits, self-paused routines, running turns, unread and failed replies. */
-export function inboxItems(storage: DurableObjectStorage, botId: number): InboxItem[] {
+/** How a card item reads in one line, from its action and detail (a question reads as itself). */
+export type CardText = (action: string, detail: string) => string
+
+/**
+ * This bot's inbox items: open cards (each carrying the card, see `inboxCard`), limits,
+ * self-paused routines, running turns, unread and failed replies.
+ */
+export function inboxItems(
+  storage: DurableObjectStorage,
+  botId: number,
+  cardText: CardText,
+): InboxItem[] {
   const titles = new Map(
     storage.sql
       .exec<{ id: number; title: string | null }>(
@@ -41,14 +54,20 @@ export function inboxItems(storage: DurableObjectStorage, botId: number): InboxI
       : []
 
   const cards = storage.sql
-    .exec<{ thread_id: number; action: string; at: number }>(
-      `SELECT c.thread_id, c.action, e.at FROM cards c JOIN events e ON e.seq = c.opened_seq
+    .exec<{ thread_id: number; action: string; detail: string; at: number; payload: string }>(
+      `SELECT c.thread_id, c.action, c.detail, e.at, e.payload
+        FROM cards c JOIN events e ON e.seq = c.opened_seq
         WHERE c.state = 'open'`,
     )
     .toArray()
-    .flatMap((row) =>
-      item("card", row.thread_id, `Wants to use ${row.action.replaceAll(/_+/g, " ")}`, row.at),
-    )
+    .flatMap((row) => {
+      const opened = LogEvent.safeParse(JSON.parse(row.payload))
+      const card = opened.success && opened.data.type === "approval" ? opened.data : null
+
+      return item("card", row.thread_id, cardText(row.action, row.detail), row.at).map((entry) =>
+        card ? { ...entry, card: inboxCard(card) } : entry,
+      )
+    })
 
   const limits = storage.sql
     .exec<{ thread_id: number; engine: string; resets_at: number; created_at: number }>(
