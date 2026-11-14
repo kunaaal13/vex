@@ -4,7 +4,7 @@
  * install script), then starts Electron. Start the API (`bun run dev`) first. `KRIYABOT_URL`
  * points it at another Vex.
  *
- * On macOS it runs a renamed copy of Electron.app ("Kriyabot Dev", with Kriya's icon), since the
+ * On macOS it runs a renamed copy of Electron.app ("Vex Dev", with Vex's icon), since the
  * menu bar and Dock take the app's name and icon from its bundle, not from the running code.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"

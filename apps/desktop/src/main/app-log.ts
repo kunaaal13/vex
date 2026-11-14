@@ -8,7 +8,7 @@ import { app } from "electron"
 const MAX_LOG_BYTES = 5 * 1024 * 1024
 
 /**
- * The app's log: `~/Library/Logs/Vex/main.log` on macOS, `~/.config/Kriyabot/logs` on Linux.
+ * The app's log: `~/Library/Logs/Vex/main.log` on macOS, `~/.config/Vex/logs` on Linux.
  * The runner's and the CLIs' output lands here too. Also echoed to the terminal in development.
  */
 export function createAppLog(): RunnerLog {

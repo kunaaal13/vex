@@ -12,7 +12,7 @@ import {
 } from "@vex/protocol/desktop"
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron"
 
-/** Kriya's API origin, handed over by the main process as a command-line argument. */
+/** Vex's API origin, handed over by the main process as a command-line argument. */
 const apiOrigin =
   process.argv.find((arg) => arg.startsWith(DESKTOP_API_ARG))?.slice(DESKTOP_API_ARG.length) ?? ""
 
