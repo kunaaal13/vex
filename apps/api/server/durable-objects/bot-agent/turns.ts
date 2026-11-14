@@ -364,6 +364,8 @@ export async function runCliTurn(
       ),
     mode: onRunner ? (profile.runnerAcpMode ?? profile.acpMode) : profile.acpMode,
     resumeCursor,
+    // Checkpoints of the bot's folder diff each turn and the chat as a whole.
+    chat: String(turn.threadId),
   }
 
   const gateway = (url: string) => [

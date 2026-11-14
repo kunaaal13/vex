@@ -11,6 +11,7 @@ import {
 import { turnLaunchEnv } from "@kriyabot/engines/acp-client"
 import { type AcpCredentials, acpLaunch, GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
 import { engineById } from "@kriyabot/engines/catalog"
+import { beginCheckpoint, finishCheckpoint } from "@kriyabot/engines/checkpoints"
 import {
   LOGIN_TTL_MS,
   type LoginPrompt,
@@ -500,6 +501,15 @@ export class Sandbox extends DurableObject<Env> {
     this.stops.set(turn.stopKey, stop)
     this.steers.set(turn.stopKey, steering)
 
+    // The bot's folder before the turn, so the turn's changes can be diffed after it.
+    // Beside the bot folders, not in one: a bot never sees or commits its checkpoints.
+    const place = {
+      gitDir: `/workspace/.checkpoints/${turn.cwd.split("/").at(-1) ?? "bot"}.git`,
+      workTree: turn.cwd,
+    }
+    const exec = (argv: string[]) => this.run(argv)
+    const checkpoint = turn.chat ? await beginCheckpoint(exec, place, turn.chat) : null
+
     try {
       const result = await runAcpTurn(
         { stdin: process.stdin, stdout: process.stdout },
@@ -516,6 +526,11 @@ export class Sandbox extends DurableObject<Env> {
 
       return result
     } finally {
+      // Also after a failed or stopped turn: whatever it changed is in the folder now.
+      const changes = checkpoint ? await finishCheckpoint(exec, place, checkpoint) : null
+
+      if (changes) await Promise.resolve(bridge.event(changes)).catch(() => undefined)
+
       this.stops.delete(turn.stopKey)
       this.steers.delete(turn.stopKey)
       process.kill()

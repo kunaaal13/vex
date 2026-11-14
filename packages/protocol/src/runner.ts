@@ -33,6 +33,8 @@ export const RunnerTurn = z.object({
   transcript: z.string(),
   resumeCursor: z.string().nullable(),
   mcpServers: z.array(McpServer),
+  /** The chat the turn belongs to, for checkpoints of the bot's folder; absent from older hubs. */
+  chat: z.string().optional(),
   /** The bot's skills as `SKILL.md` files; the runner writes them as project skills in `folder`. */
   skills: z
     .array(

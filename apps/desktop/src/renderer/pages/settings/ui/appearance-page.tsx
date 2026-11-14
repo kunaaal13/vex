@@ -1,11 +1,21 @@
 import { cn } from "cn"
+import { useSyncExternalStore } from "react"
 
 import { useTheme } from "@/shared/hooks/use-theme"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
+import {
+  CODE_THEMES,
+  chooseCodeTheme,
+  type CodeThemeId,
+  currentCodeTheme,
+  subscribeCodeTheme,
+} from "@/shared/lib/code-theme"
 import { desktopBridge } from "@/shared/lib/desktop"
 import { type Theme, THEME_NAMES, THEMES } from "@/shared/lib/theme"
+import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
 import { Check, Monitor, Moon, Sun } from "@/shared/ui/icons"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 import { Slider } from "@/shared/ui/slider"
 import { Switch } from "@/shared/ui/switch"
@@ -164,6 +174,62 @@ function WindowGlassSection() {
   )
 }
 
+const CODE_THEME_ITEMS = Object.entries(CODE_THEMES).map(([value, theme]) => ({
+  value,
+  label: theme.name,
+}))
+
+const isCodeThemeId = (value: unknown): value is CodeThemeId =>
+  CODE_THEME_ITEMS.some((item) => item.value === value)
+
+/** A small change to preview a code theme on: a function edited, a line added. */
+const SAMPLE = diffOfTexts(
+  "greet.ts",
+  `export function greet(name: string) {\n  return "Hello " + name\n}\n`,
+  `export function greet(name: string, excited = false) {\n  const line = \`Hello, \${name}\`\n  return excited ? line + "!" : line\n}\n`,
+)
+
+/** The syntax colours of diffs and chat code, with a live preview in the current scheme. */
+function CodeThemeSection() {
+  const codeTheme = useSyncExternalStore(subscribeCodeTheme, currentCodeTheme)
+
+  return (
+    <SettingsSection title="Code">
+      <SettingsCard>
+        <SettingsRow
+          title="Code theme"
+          description="Colours for code in chats and for file changes; light and dark follow the theme"
+          control={
+            <Select
+              value={codeTheme}
+              items={CODE_THEME_ITEMS}
+              onValueChange={(next) => {
+                if (isCodeThemeId(next)) chooseCodeTheme(next)
+              }}
+            >
+              <SelectTrigger className="w-52" aria-label="Code theme">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CODE_THEME_ITEMS.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
+        />
+        <div className="px-4 pb-4">
+          <div className="overflow-hidden rounded-lg border border-border-light">
+            <CodeDiff fileDiff={SAMPLE} />
+          </div>
+        </div>
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
 /** How Kriya looks on this device: follow the OS, or always light or dark. */
 export function AppearancePage() {
   const { theme, setTheme } = useTheme()
@@ -220,6 +286,7 @@ export function AppearancePage() {
           System follows your computer&apos;s light or dark setting.
         </p>
       </SettingsSection>
+      <CodeThemeSection />
       {desktopBridge()?.platform === "darwin" ? <WindowGlassSection /> : null}
       <ThemeColorsEditor />
     </>

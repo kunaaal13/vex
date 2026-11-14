@@ -24,6 +24,7 @@
     "./history-search": "./src/history-search.ts",
     "./user-errors": "./src/user-errors.ts",
     "./call-preview": "./src/call-preview.ts",
+    "./changes": "./src/changes.ts",
     "./edge-retry": "./src/edge-retry.ts",
     "./retry": "./src/retry.ts"
   },

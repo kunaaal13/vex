@@ -130,6 +130,35 @@ export const ContextEvent = z.object({
   size: z.int().positive(),
 })
 
+/** One file a turn (or a whole chat) changed in the bot's folder, from git. */
+export const ChangedFile = z.object({
+  path: z.string(),
+  /** The path before a rename. */
+  oldPath: z.string().optional(),
+  status: z.enum(["added", "modified", "deleted", "renamed"]),
+  added: z.int().nonnegative(),
+  removed: z.int().nonnegative(),
+  binary: z.literal(true).optional(),
+})
+
+export type ChangedFile = z.infer<typeof ChangedFile>
+
+/**
+ * What a CLI turn changed in the bot's folder, from checkpoints before and after it: the turn's
+ * files and unified patch, and the chat's so far (from its first turn). A patch too large to keep
+ * is empty, with `truncated`; the files still count.
+ */
+export const ChangesEvent = z.object({
+  type: z.literal("changes"),
+  files: z.array(ChangedFile),
+  patch: z.string(),
+  chatFiles: z.array(ChangedFile),
+  chatPatch: z.string(),
+  truncated: z.literal(true).optional(),
+})
+
+export type ChangesEvent = z.infer<typeof ChangesEvent>
+
 /** Turn finished. `resumeCursor` is the CLI's own session id, when the engine has one. */
 export const TurnDoneEvent = z.object({
   type: z.literal("done"),
@@ -149,6 +178,7 @@ export const EngineEvent = z.discriminatedUnion("type", [
   UsageEvent,
   PlanEvent,
   ContextEvent,
+  ChangesEvent,
   TurnDoneEvent,
   TurnErrorEvent,
 ])

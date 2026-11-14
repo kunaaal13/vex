@@ -60,4 +60,25 @@ function TooltipContent({
   )
 }
 
-export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger }
+/**
+ * An icon-only control with its name as a tooltip: pass the control (a button with its own
+ * `aria-label`) as the only child.
+ */
+function IconTooltip({
+  label,
+  side = "top",
+  children,
+}: {
+  label: string
+  side?: "top" | "bottom" | "left" | "right"
+  children: React.ReactElement
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={children} />
+      <TooltipContent side={side}>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+export { IconTooltip, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger }

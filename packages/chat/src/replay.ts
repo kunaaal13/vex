@@ -21,7 +21,10 @@ function previewOf(value: JsonValue): string | null {
   return text.length > TOOL_PREVIEW_CHARS ? capText(text, TOOL_PREVIEW_CHARS) : null
 }
 
-/** One record as a browser gets it: a long tool input or output becomes a preview, marked `clipped`. */
+/**
+ * One record as a browser gets it: a long tool input or output becomes a preview, and a change
+ * set loses its patches, each marked `clipped`.
+ */
 export function forBrowser(record: EventRecord): EventRecord {
   const { event } = record
 
@@ -39,6 +42,11 @@ export function forBrowser(record: EventRecord): EventRecord {
     return preview === null
       ? record
       : { ...record, clipped: true, event: { ...event, output: preview } }
+  }
+
+  // Patches load when the Changes panel opens (`changesPatch`); the files and counts ride along.
+  if (event.type === "changes" && (event.patch || event.chatPatch)) {
+    return { ...record, clipped: true, event: { ...event, patch: "", chatPatch: "" } }
   }
 
   return record

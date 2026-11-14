@@ -117,6 +117,13 @@ import {
   FileEditIcon,
   Mail01Icon,
   TerminalIcon,
+  ArrowLeft01Icon,
+  CollapseIcon,
+  LayoutTwoColumnIcon,
+  TextAlignJustifyCenterIcon,
+  GitCompareIcon,
+  FolderTreeIcon,
+  ListViewIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type HugeiconsIconProps, type IconSvgElement } from "@hugeicons/react"
 import { isUndefined } from "@kriyabot/shared/guards"
@@ -129,6 +136,13 @@ export type IconProps = Omit<HugeiconsIconProps, "icon" | "altIcon" | "showAlt">
 export type IconComponent = (props: IconProps) => React.ReactElement
 
 const GLYPHS = {
+  FolderTree: FolderTreeIcon,
+  ListView: ListViewIcon,
+  ChevronLeft: ArrowLeft01Icon,
+  ChevronsDownUp: CollapseIcon,
+  Columns2: LayoutTwoColumnIcon,
+  AlignJustify: TextAlignJustifyCenterIcon,
+  GitCompare: GitCompareIcon,
   AlarmClock: AlarmClockIcon,
   Archive: ArchiveIcon,
   ArrowDown: ArrowDown02Icon,
@@ -268,6 +282,13 @@ function icon(name: IconName): IconComponent {
 }
 
 // One component per GLYPHS name, each named like the icon call sites asked for.
+export const FolderTree = icon("FolderTree")
+export const ListView = icon("ListView")
+export const ChevronLeft = icon("ChevronLeft")
+export const ChevronsDownUp = icon("ChevronsDownUp")
+export const Columns2 = icon("Columns2")
+export const AlignJustify = icon("AlignJustify")
+export const GitCompare = icon("GitCompare")
 export const AlarmClock = icon("AlarmClock")
 export const Archive = icon("Archive")
 export const ArrowDown = icon("ArrowDown")

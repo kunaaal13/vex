@@ -16,15 +16,15 @@ import { ASK_USER } from "@kriyabot/tools/ask-user"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { REQUEST_SECRET } from "@kriyabot/tools/secrets"
 import { cn } from "cn"
-import { memo, type SyntheticEvent, useMemo, useRef, useState } from "react"
+import { memo, type SyntheticEvent, useRef, useState } from "react"
 
 import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { useNow } from "@/shared/hooks/use-now"
 import { haptic } from "@/shared/lib/haptics"
-import { fileDiffRows } from "@/shared/lib/line-diff"
 import { occurrenceKeys } from "@/shared/lib/occurrence-keys"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
+import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
 import { CopyButton } from "@/shared/ui/copy-button"
 import {
   ChevronRight,
@@ -44,11 +44,11 @@ import {
   Terminal,
   Wrench,
 } from "@/shared/ui/icons"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { CallPreviewView } from "./call-preview"
 import { keysReachCard } from "./card-keys"
 import { DeniedReason, DenyNoteForm } from "./deny-note"
-import { DiffStatLabel, FileDiffView } from "./file-diff"
 import { HandoffCardView } from "./handoff-card"
 import { hasKartaPreview, KartaCardPreview, kartaCardTitle } from "./karta-plan"
 import { QuestionCardView } from "./question-card"
@@ -93,7 +93,9 @@ function CallDetails({ call, loaded }: { call: ToolCallView; loaded: LoadedDetai
     return (
       <div className="mt-1.5 mb-1 grid max-w-2xl gap-2">
         {call.diffs.map((diff) => (
-          <FileDiffView key={diff.path} diff={diff} />
+          <div key={diff.path} className="overflow-hidden rounded-lg border border-border-light">
+            <CodeDiff fileDiff={diffOfTexts(diff.path, diff.oldText, diff.newText)} />
+          </div>
         ))}
       </div>
     )
@@ -150,11 +152,14 @@ function callLabel(call: ToolCallView): string {
 
   if (edit) return edit
 
-  return call.kind ? call.name.replaceAll("`", "") : `Used ${toolLabel(call.name)}`
+  // CLIs quote or backtick a command in its title; the row shows it bare.
+  const title = call.name.replaceAll("`", "").replace(/^"(.*)"$/s, "$1")
+
+  return call.kind ? title : `Used ${toolLabel(call.name)}`
 }
 
 const ROW =
-  "group/row flex max-w-full cursor-pointer list-none items-center gap-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden"
+  "group/row flex w-full max-w-full min-w-0 cursor-pointer list-none items-center gap-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden"
 
 /** The disclosure mark at a row's end: shown on hover or while open. */
 function RowChevron() {
@@ -202,30 +207,15 @@ export const ToolChip = memo(function ToolChip({
 
   const activity = activityOf(call)
   const Icon = ACTIVITY_ICON[activity]
-  const { diffs } = call
-
-  // An edit's size at a glance: every file's lines added and removed.
-  const stat = useMemo(() => {
-    if (activity !== "edit" || diffs.length === 0) return null
-
-    const total = { added: 0, removed: 0 }
-
-    for (const diff of diffs) {
-      const { stat: one } = fileDiffRows(diff.oldText, diff.newText)
-
-      total.added += one.added
-      total.removed += one.removed
-    }
-
-    return total
-  }, [activity, diffs])
 
   return (
-    <details className={cn(!nested && INDENT, "group")} onToggle={(event) => void onToggle(event)}>
+    <details
+      className={cn(!nested && INDENT, "group min-w-0")}
+      onToggle={(event) => void onToggle(event)}
+    >
       <summary className={ROW}>
         <Icon className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="truncate">{callLabel(call)}</span>
-        {stat ? <DiffStatLabel stat={stat} created={false} /> : null}
         <CallStatus status={call.status} />
         <RowChevron />
       </summary>
@@ -250,13 +240,13 @@ export function ToolRun({
   const Icon = kinds.size === 1 && only ? ACTIVITY_ICON[only] : Wrench
 
   return (
-    <details className={cn(INDENT, "group")}>
+    <details className={cn(INDENT, "group min-w-0")}>
       <summary className={ROW}>
         <Icon className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="truncate">{summarizeActivity(calls, toolLabel)}</span>
         <RowChevron />
       </summary>
-      <div className="mt-0.5 ml-1.5 grid border-l border-border-light pl-3">
+      <div className="mt-0.5 ml-1.5 grid min-w-0 border-l border-border-light pl-3">
         {calls.map((call) => (
           <ToolChip key={call.callId} call={call} nested loadDetail={loadDetail} />
         ))}
@@ -547,16 +537,17 @@ export function TurnFooter({
         <CopyButton text={copyText} label="Copy reply" className={FOOTER_ACTION} />
       ) : null}
       {finished && onBranch ? (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className={FOOTER_ACTION}
-          aria-label="Branch from here"
-          title="Branch from here: a new chat with everything up to this point"
-          onClick={() => onBranch(time.turnId)}
-        >
-          <GitBranch aria-hidden="true" className="size-3" />
-        </Button>
+        <IconTooltip label="Branch from here: a new chat with everything up to this point">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className={FOOTER_ACTION}
+            aria-label="Branch from here"
+            onClick={() => onBranch(time.turnId)}
+          >
+            <GitBranch aria-hidden="true" className="size-3" />
+          </Button>
+        </IconTooltip>
       ) : null}
     </div>
   )

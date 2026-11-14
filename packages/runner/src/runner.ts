@@ -1,5 +1,7 @@
+import { execFile } from "node:child_process"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
+import { promisify } from "node:util"
 
 import {
   type AcpBridge,
@@ -9,6 +11,7 @@ import {
   TurnSteer,
 } from "@kriyabot/engines/acp-client"
 import type { PermissionAsk } from "@kriyabot/engines/acp-events"
+import { beginCheckpoint, type Checkpoint, finishCheckpoint } from "@kriyabot/engines/checkpoints"
 import {
   RUNNER_PROTOCOL,
   RunnerCapability,
@@ -24,6 +27,16 @@ import { RunnerConnection } from "./connection"
 import { consoleLog, type RunnerLog } from "./log"
 import { TurnLog, type UnnumberedTurnMessage } from "./turn-log"
 import { writeAttachments, writeSkills } from "./workspace"
+
+const execFileAsync = promisify(execFile)
+
+/** Runs `git …` for checkpoints: stdout, or a rejection on a non-zero exit. Patches can be large. */
+async function runGit(argv: string[]): Promise<string> {
+  const [command = "git", ...args] = argv
+  const { stdout } = await execFileAsync(command, args, { maxBuffer: 64 * 1024 * 1024 })
+
+  return stdout
+}
 
 /**
  * How long an ended turn's last messages wait for the hub's ack before they are dropped anyway
@@ -249,8 +262,20 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     report()
     log.info(`Turn ${turnId.slice(0, 8)}: ${turn.engineId} in ${cwd}`)
 
+    // The bot's folder before the turn, beside the bot folders, so the turn's changes can be diffed.
+    const place = { gitDir: join(root, ".checkpoints", `${turn.folder}.git`), workTree: cwd }
+    let checkpoint: Checkpoint | null = null
+
+    // What the turn changed, as an event ahead of its end; also after a failure or a stop.
+    const reportChanges = async () => {
+      const changes = checkpoint ? await finishCheckpoint(runGit, place, checkpoint) : null
+
+      if (changes) emit(turnId, { type: "turn.event", turnId, event: changes })
+    }
+
     try {
       mkdirSync(cwd, { recursive: true })
+      checkpoint = turn.chat ? await beginCheckpoint(runGit, place, turn.chat) : null
       writeSkills(turn.engineId, cwd, turn.skills)
       await writeAttachments(config, cwd, turn.attachments)
       adapter = startAdapter(turn.engineId, cwd, turnLaunchEnv(turn.engineId, turn.model))
@@ -274,8 +299,10 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         live.steering,
       )
 
+      await reportChanges()
       emit(turnId, { type: "turn.done", turnId, result })
     } catch (cause) {
+      await reportChanges()
       emit(turnId, { type: "turn.failed", turnId, error: errorMessage(cause, "The turn failed") })
     } finally {
       // The adapter's whole process group: the CLI and anything it started.

@@ -1,6 +1,6 @@
 import type { CallPreview } from "@kriyabot/protocol/engine-event"
 
-import { FileDiffView } from "./file-diff"
+import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
 
 const CODE =
   "max-h-64 overflow-auto rounded-lg bg-chat-code-surface px-3 py-2 font-mono text-2xs break-all whitespace-pre-wrap"
@@ -20,7 +20,9 @@ export function CallPreviewView({ preview }: { preview: CallPreview }) {
     return (
       <div className="grid gap-2">
         {preview.diffs.map((diff) => (
-          <FileDiffView key={diff.path} diff={diff} />
+          <div key={diff.path} className="overflow-hidden rounded-lg border border-border-light">
+            <CodeDiff fileDiff={diffOfTexts(diff.path, diff.oldText, diff.newText)} />
+          </div>
         ))}
       </div>
     )

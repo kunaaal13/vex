@@ -125,6 +125,8 @@ export interface AcpTurn {
   resumeCursor: string | null
   /** MCP servers the CLI gets this turn: Kriyabot's own gateway, with a turn token. */
   mcpServers: McpServer[]
+  /** The chat this turn belongs to, so checkpoints diff the chat as a whole; absent: no checkpoints. */
+  chat?: string | undefined
 }
 
 export interface AcpTurnResult {

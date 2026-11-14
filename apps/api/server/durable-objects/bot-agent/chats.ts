@@ -10,6 +10,7 @@ import {
 import {
   archiveThread,
   branchThread,
+  changesAt,
   createThread,
   eventsAfter,
   firstExchangeToName,
@@ -34,6 +35,8 @@ import { generateTitle } from "@kriyabot/engines/title-gen"
 import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import {
   BranchThreadInput,
+  type ChangesPatch,
+  ChangesPatchInput,
   HistoryInput,
   type HistoryPage,
   RenameThreadInput,
@@ -295,6 +298,16 @@ export function history(host: BotHost, input: HistoryInput): HistoryPage {
     fromTurn: slice.fromTurn,
     hasEarlier: slice.hasEarlier,
   }
+}
+
+/** One `changes` event's patches, which replays leave out (the Changes panel loads them). */
+export function changesPatch(host: BotHost, input: ChangesPatchInput): ChangesPatch {
+  const { seq } = ChangesPatchInput.parse(input)
+  const changes = changesAt(host.storage, seq)
+
+  if (!changes) throw socketError("not_found", "No such change set")
+
+  return { patch: changes.patch, chatPatch: changes.chatPatch }
 }
 
 /** One tool call's whole input and result, for a chip whose events carried previews. */

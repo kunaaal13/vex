@@ -15,6 +15,7 @@
     "./model-lists": "./src/model-lists.ts",
     "./acp-events": "./src/acp-events.ts",
     "./acp-client": "./src/acp-client.ts",
+    "./checkpoints": "./src/checkpoints.ts",
     "./usage-limits": "./src/usage-limits.ts",
     "./role-prompts": "./src/role-prompts.ts",
     "./role-gen": "./src/role-gen.ts",

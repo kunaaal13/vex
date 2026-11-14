@@ -7,6 +7,8 @@ import type {
   HistoryInput,
   MemoryPathInput,
   QueuedItemInput,
+  ChangesPatch,
+  ChangesPatchInput,
   RenameThreadInput,
   SetApprovalModeInput,
   ScreenInput,
@@ -65,6 +67,7 @@ import {
   archiveChat,
   attachmentIds,
   branchChat,
+  changesPatch as changesPatchOf,
   chatList,
   chatTranscript,
   history,
@@ -404,6 +407,12 @@ export class BotAgent extends Agent<Env> {
   @callable()
   history(input: HistoryInput): HistoryPage {
     return history(this.host, input)
+  }
+
+  /** One change set's patches, for the Changes panel (replays leave them out). */
+  @callable()
+  changesPatch(input: ChangesPatchInput): ChangesPatch {
+    return changesPatchOf(this.host, input)
   }
 
   /** One tool call's whole input and result, for a chip whose events carried previews. */

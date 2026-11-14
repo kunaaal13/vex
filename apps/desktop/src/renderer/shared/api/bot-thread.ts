@@ -1,4 +1,5 @@
 import { type ApprovalCard, reduceCards } from "@kriyabot/chat/cards"
+import { type ChangesView, reduceChanges } from "@kriyabot/chat/changes"
 import { type ChatMessage, reduce } from "@kriyabot/chat/messages"
 import { type PlanView, reducePlans } from "@kriyabot/chat/plans"
 import { reduceToolCalls, type ToolCallView } from "@kriyabot/chat/tool-calls"
@@ -6,6 +7,7 @@ import { reduceTurnTimes, type TurnTime } from "@kriyabot/chat/turn-times"
 import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import {
   type AnswerInput,
+  type ChangesPatch,
   type HistoryPage,
   type SendInput,
   type ThreadQueue,
@@ -40,6 +42,8 @@ export interface ThreadView {
   context: { used: number; size: number | null } | null
   /** Each turn's start and end, for "Worked for …". */
   turnTimes: readonly TurnTime[]
+  /** What each CLI turn changed in the bot's folder. */
+  changes: readonly ChangesView[]
 }
 
 const EMPTY: ThreadView = {
@@ -51,10 +55,11 @@ const EMPTY: ThreadView = {
   plans: [],
   context: null,
   turnTimes: [],
+  changes: [],
 }
 
 /** Status reports that arrive during a turn without saying whether it still runs. */
-const SIDE_EVENTS = new Set(["plan", "context", "usage"])
+const SIDE_EVENTS = new Set(["plan", "context", "usage", "changes"])
 
 function fold(view: ThreadView, record: EventRecord): ThreadView {
   return {
@@ -68,6 +73,7 @@ function fold(view: ThreadView, record: EventRecord): ThreadView {
     plans: reducePlans(view.plans, record),
     turnTimes: reduceTurnTimes(view.turnTimes, record),
     context: nextContext(view.context, record),
+    changes: reduceChanges(view.changes, record),
   }
 }
 
@@ -93,6 +99,7 @@ function prepend(older: ThreadView, view: ThreadView): ThreadView {
     toolCalls: [...older.toolCalls, ...view.toolCalls],
     plans: [...older.plans, ...view.plans],
     turnTimes: [...older.turnTimes, ...view.turnTimes],
+    changes: [...older.changes, ...view.changes],
     context: view.context ?? older.context,
   }
 }
@@ -309,6 +316,12 @@ export function useBotThread(botId: number, threadId: number) {
     [bot, threadId],
   )
 
+  /** One change set's patches (the turn's and the chat's), which replays leave out. */
+  const changesPatch = useCallback(
+    (seq: number) => bot.call<ChangesPatch>("changesPatch", [{ seq }]),
+    [bot],
+  )
+
   const answer = useCallback(
     async (input: AnswerInput) => {
       try {
@@ -342,6 +355,7 @@ export function useBotThread(botId: number, threadId: number) {
     loadingEarlier,
     loadEarlier,
     toolDetail,
+    changesPatch,
     queue,
     stop,
     steer: (id: number) => act("steer", id),

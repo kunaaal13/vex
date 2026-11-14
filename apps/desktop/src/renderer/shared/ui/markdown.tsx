@@ -18,6 +18,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
 } from "react"
 import ReactMarkdown, { type Components, type Options } from "react-markdown"
 import remarkBreaks from "remark-breaks"
@@ -25,6 +26,7 @@ import remarkGfm from "remark-gfm"
 
 import { useStreamingMarkdownChildren } from "@/shared/hooks/use-streaming-markdown-children"
 import { useThrottledValue } from "@/shared/hooks/use-throttled-value"
+import { currentCodeTheme, subscribeCodeTheme } from "@/shared/lib/code-theme"
 import { isBareLink, isExternalHttp } from "@/shared/lib/link-chips"
 import {
   markdownUrlTransform,
@@ -137,7 +139,8 @@ function HighlightedCode({ code, language }: { code: string; language: string })
     streamingHighlightIntervalMs(code.length),
   )
 
-  const loaded = use(highlighterFor(language))
+  const codeTheme = useSyncExternalStore(subscribeCodeTheme, currentCodeTheme)
+  const loaded = use(highlighterFor(language, codeTheme))
 
   // Shiki escapes the code; the HTML holds only its own <pre>/<span> markup.
   const html = useMemo(

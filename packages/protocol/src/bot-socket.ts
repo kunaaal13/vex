@@ -2,7 +2,7 @@ import { z } from "zod"
 
 import { AttachmentRefs } from "./attachments"
 import { DenyReason, EventRecord, MAX_MESSAGE_LENGTH, MAX_REPLY_LENGTH } from "./event-log"
-import { ClientId, ThreadId, TurnId } from "./ids"
+import { ClientId, Seq, ThreadId, TurnId } from "./ids"
 
 /** Messages on a browser ↔ BotAgent WebSocket. Inputs are callable arguments; server messages are broadcasts. */
 
@@ -100,6 +100,15 @@ export const ToolCallInput = z.object({
 })
 
 export type ToolCallInput = z.infer<typeof ToolCallInput>
+
+/** The patches of one `changes` event, by its seq: the turn's and the chat's so far. */
+export const ChangesPatchInput = z.object({ seq: Seq })
+
+export type ChangesPatchInput = z.infer<typeof ChangesPatchInput>
+
+export const ChangesPatch = z.object({ patch: z.string(), chatPatch: z.string() })
+
+export type ChangesPatch = z.infer<typeof ChangesPatch>
 
 /** A tool call's input and result as text (capped); `output` is null while it runs. */
 export const ToolCallDetail = z.object({ input: z.string(), output: z.string().nullable() })

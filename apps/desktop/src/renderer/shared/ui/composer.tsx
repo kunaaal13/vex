@@ -15,7 +15,7 @@ import { Button } from "./button"
 import { type BeamPhase, HandoffBeam } from "./handoff-beam"
 import { PromptEditor, type PromptEditorHandle } from "./prompt-editor"
 import type { Tag } from "./tag"
-import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
+import { IconTooltip, Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 
 /** The composer's round buttons: one 32px size with 16px glyphs, so the row lines up. */
 const CIRCLE = "size-8 shrink-0 rounded-full sm:size-8 [&_svg]:size-4"
@@ -187,89 +187,94 @@ export function Composer({
 
   const voiceActions = (
     <>
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="circle"
-        className={CIRCLE}
-        aria-label="Discard voice note"
-        title="Discard (Esc)"
-        disabled={transcribing}
-        onClick={discard}
-      >
-        <X aria-hidden="true" />
-      </Button>
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="prominent"
-        className={CIRCLE}
-        aria-label={transcribing ? "Transcribing" : "Stop and transcribe"}
-        title="Stop and transcribe"
-        disabled={transcribing}
-        onClick={voice.stop}
-      >
-        {transcribing ? (
-          <Loader2 className="animate-spin" aria-hidden="true" />
-        ) : (
-          <span aria-hidden="true" className="block size-2.5 rounded-[2px] bg-current" />
-        )}
-      </Button>
+      <IconTooltip label="Discard (Esc)">
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="circle"
+          className={CIRCLE}
+          aria-label="Discard voice note"
+          disabled={transcribing}
+          onClick={discard}
+        >
+          <X aria-hidden="true" />
+        </Button>
+      </IconTooltip>
+      <IconTooltip label="Stop and transcribe">
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="prominent"
+          className={CIRCLE}
+          aria-label={transcribing ? "Transcribing" : "Stop and transcribe"}
+          disabled={transcribing}
+          onClick={voice.stop}
+        >
+          {transcribing ? (
+            <Loader2 className="animate-spin" aria-hidden="true" />
+          ) : (
+            <span aria-hidden="true" className="block size-2.5 rounded-[2px] bg-current" />
+          )}
+        </Button>
+      </IconTooltip>
     </>
   )
 
   const sendActions = (
     <>
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="ghost"
-        className={cn(CIRCLE, "text-muted-foreground hover:text-foreground")}
-        aria-label="Record a voice note"
-        title="Record a voice note"
-        disabled={voice.state === "starting"}
-        onClick={() => {
-          voice.clearError()
-          voice.start()
-        }}
-      >
-        {voice.state === "starting" ? (
-          <Loader2 className="animate-spin" aria-hidden="true" />
-        ) : (
-          <Mic aria-hidden="true" />
-        )}
-      </Button>
+      <IconTooltip label="Record a voice note">
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          className={cn(CIRCLE, "text-muted-foreground hover:text-foreground")}
+          aria-label="Record a voice note"
+          disabled={voice.state === "starting"}
+          onClick={() => {
+            voice.clearError()
+            voice.start()
+          }}
+        >
+          {voice.state === "starting" ? (
+            <Loader2 className="animate-spin" aria-hidden="true" />
+          ) : (
+            <Mic aria-hidden="true" />
+          )}
+        </Button>
+      </IconTooltip>
       {stopping ? (
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="prominent"
-          className={CIRCLE}
-          aria-label="Stop the reply"
-          title="Stop the reply (Esc)"
-          onClick={() => {
-            haptic()
-            onStop?.()
-          }}
-        >
-          <span aria-hidden="true" className="block size-2.5 rounded-[2px] bg-current" />
-        </Button>
+        <IconTooltip label="Stop the reply (Esc)">
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="prominent"
+            className={CIRCLE}
+            aria-label="Stop the reply"
+            onClick={() => {
+              haptic()
+              onStop?.()
+            }}
+          >
+            <span aria-hidden="true" className="block size-2.5 rounded-[2px] bg-current" />
+          </Button>
+        </IconTooltip>
       ) : (
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="prominent"
-          className={CIRCLE}
-          aria-label={sendLabel}
-          title={sendLabel}
-          disabled={!canSend}
-          onClick={() => {
-            haptic()
-            onSubmit()
-          }}
-        >
-          <ArrowUp aria-hidden="true" />
-        </Button>
+        <IconTooltip label={sendLabel}>
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="prominent"
+            className={CIRCLE}
+            aria-label={sendLabel}
+            disabled={!canSend}
+            onClick={() => {
+              haptic()
+              onSubmit()
+            }}
+          >
+            <ArrowUp aria-hidden="true" />
+          </Button>
+        </IconTooltip>
       )}
     </>
   )

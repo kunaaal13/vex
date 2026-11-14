@@ -285,6 +285,22 @@ export function threadWindow(
 }
 
 /** One tool call's `tool_start` and `tool_end` records (either may be missing), by turn and call. */
+/** The `changes` event stored at `seq`, or null when there is none there. */
+export function changesAt(
+  storage: DurableObjectStorage,
+  seq: number,
+): Extract<LogEvent, { type: "changes" }> | null {
+  const [row] = storage.sql
+    .exec("SELECT * FROM events WHERE seq = ? AND type = 'changes'", seq)
+    .toArray()
+
+  if (!row) return null
+
+  const { event } = toEventRecord(EventRow.parse(row))
+
+  return event.type === "changes" ? event : null
+}
+
 export function toolCallRecords(
   storage: DurableObjectStorage,
   threadId: number,

@@ -1,5 +1,6 @@
 import { attachmentSupport } from "@kriyabot/attachments/support"
 import type { ApprovalCard } from "@kriyabot/chat/cards"
+import type { ChangesView } from "@kriyabot/chat/changes"
 import type { ChatMessage } from "@kriyabot/chat/messages"
 import type { PlanView } from "@kriyabot/chat/plans"
 import { retryPlan, turnRanTools } from "@kriyabot/chat/retry"
@@ -38,6 +39,7 @@ import {
 import { ApprovalModePicker, useApprovalMode } from "@/features/approval-mode"
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
 import { ChatOutline, turnAnchor } from "@/features/chat-outline"
+import { ChangesPanel, type ChangesTarget, TurnChanges } from "@/features/code-changes"
 import { FindInChat } from "@/features/find-in-chat"
 import { BotModelPicker } from "@/features/model-picker"
 import { useBotSecretActions } from "@/shared/api/bot-secrets"
@@ -70,6 +72,7 @@ import {
   Brain,
   CalendarClock,
   Cpu,
+  FileEdit,
   MessageSquareText,
   MoreHorizontal,
   Pencil,
@@ -347,6 +350,8 @@ const Timeline = memo(function Timeline({
   onRetry,
   onBranch,
   onEdit,
+  changes,
+  onOpenChanges,
 }: {
   bot: Bot
   threadId: number
@@ -365,6 +370,10 @@ const Timeline = memo(function Timeline({
   onBranch: (turnId: number) => void
   /** Edits the user's latest message in a branch cut just before it. */
   onEdit: (message: ChatMessage) => void
+  /** What each CLI turn changed in the bot's folder. */
+  changes: readonly ChangesView[]
+  /** Opens the Changes panel on a turn's change set, at one file or the first. */
+  onOpenChanges: (seq: number, path: string | null) => void
 }) {
   const liveView = useLiveView(bot.id)
   const secrets = useBotSecretActions(bot.id)
@@ -429,6 +438,18 @@ const Timeline = memo(function Timeline({
           ]
         : [],
     ),
+    // What a CLI turn changed in the bot's folder, right above its footer.
+    ...changes.map((set) => ({
+      seq: (turnTimes.find((time) => time.turnId === set.turnId)?.lastSeq ?? set.seq) + 0.35,
+      node: (
+        <TurnChanges
+          key={`d${set.turnId}`}
+          files={set.files}
+          truncated={set.truncated}
+          onOpen={(path) => onOpenChanges(set.seq, path)}
+        />
+      ),
+    })),
     ...turnTimes.map((time) => ({
       seq: time.lastSeq + 0.4,
       node: (
@@ -654,11 +675,22 @@ function Conversation({
     loadingEarlier,
     loadEarlier,
     toolDetail,
+    changes,
+    changesPatch,
   } = useBotThread(botId, thread.id)
 
   const navigate = useNavigate()
   const facts = useModelFacts(bot.engineId, bot.model)
   const approval = useApprovalMode(botId, thread, chats)
+  const [changesTarget, setChangesTarget] = useState<ChangesTarget | null>(null)
+  const latestChanges = changes.at(-1)
+  const chatChanged = latestChanges?.chatFiles.length ?? 0
+
+  // Stable, so the memoized timeline does not re-render for it.
+  const openTurnChanges = useCallback(
+    (seq: number, path: string | null) => setChangesTarget({ seq, scope: "turn", path }),
+    [],
+  )
   const tags = useTags({ bot })
 
   useShowingChat(botId, thread.id)
@@ -767,197 +799,224 @@ function Conversation({
   return (
     // Tags (skills, servers) in every message of this chat show as pills.
     <TagsContext value={knownTags}>
-      <main className="relative flex min-h-0 flex-1 flex-col" {...files.dropProps}>
-        <input {...files.inputProps} />
-        {files.dragging ? (
-          <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-brand/60 bg-background/80 text-md font-medium backdrop-blur-sm">
-            Drop files to attach them
-          </div>
-        ) : null}
-        <header
-          data-app-bar
-          className="flex h-(--app-header-height) shrink-0 items-center gap-1 px-3 transition-[padding] duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] max-md:pl-1.5"
-        >
-          <SidebarTrigger className="md:hidden" />
-          <nav aria-label="Chat" className="flex min-w-0 flex-1 items-center gap-1">
-            <Link
-              to="/bots/$botId/settings"
-              params={{ botId }}
-              className="flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-secondary"
-              title={`${bot.name}'s settings`}
-            >
-              <BotAvatar
-                avatar={bot.avatar}
-                size={24}
-                activity={waiting ? "idle" : activityOf(messages.at(-1))}
-              />
-              <h1 className="text-md font-semibold">{bot.name}</h1>
-            </Link>
-            <span aria-hidden="true" className="text-muted-foreground/40">
-              /
-            </span>
-            <ChatSwitcher bot={bot} chats={chats} current={thread} />
-            {busy ? (
-              <output
-                key={activity}
-                className="flex min-w-0 animate-in items-center gap-1.5 truncate pl-1 text-2xs text-muted-foreground fade-in"
-              >
-                <span
-                  aria-hidden="true"
-                  className="size-1.5 shrink-0 animate-pulse rounded-full bg-info"
-                />
-                <span className="truncate">{activity}</span>
-              </output>
-            ) : null}
-          </nav>
-          <NewChatButton bot={bot} chats={chats} />
-          <BotMenu botId={botId} />
-        </header>
-        <FindInChat className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20" />
-
-        {chats.error ? (
-          <div role="alert" className="px-4 text-sm text-destructive">
-            Could not refresh chats. Showing the last loaded list.
-            <Button variant="ghost" onClick={() => void chats.retry()}>
-              Retry
-            </Button>
-          </div>
-        ) : null}
-
-        {messages.length === 0 ? (
-          <EmptyState bot={bot} onPrompt={setDraft} />
-        ) : (
-          <div className="relative flex min-h-0 flex-1 flex-col">
-            <section
-              ref={scroller}
-              className="relative flex-1 overflow-y-auto mask-[linear-gradient(to_bottom,transparent,black_1.5rem)]"
-              aria-label="Conversation"
-            >
-              <div
-                ref={content}
-                className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 px-4 py-6"
-              >
-                {hasEarlier ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="justify-self-center text-muted-foreground"
-                    disabled={loadingEarlier}
-                    onClick={showEarlier}
-                  >
-                    {loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
-                  </Button>
-                ) : null}
-                <Timeline
-                  bot={bot}
-                  threadId={thread.id}
-                  busy={busy}
-                  messages={messages}
-                  toolCalls={toolCalls}
-                  turnTimes={turnTimes}
-                  plans={plans}
-                  cards={cards}
-                  toolDetail={toolDetail}
-                  answer={answer}
-                  stop={stop}
-                  onRetry={retryReply}
-                  onBranch={branchHere}
-                  onEdit={editHere}
-                />
-                {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
-              </div>
-            </section>
-            <ChatOutline
-              messages={messages}
-              turnTimes={turnTimes}
-              scroller={scroller}
-              atEnd={atEnd}
-              onJump={release}
-            />
-            <JumpToLatest visible={!atEnd} onJump={jump} />
-            <QuoteSelection
-              container={scroller}
-              onQuote={(text) => {
-                const quote = text
-                  .split("\n")
-                  .map((line) => `> ${line}`)
-                  .join("\n")
-
-                setDraft(draft ? `${draft}\n\n${quote}\n\n` : `${quote}\n\n`)
-              }}
-            />
-          </div>
-        )}
-
-        <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <form
-            className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-1.5"
-            onSubmit={onSubmit}
-          >
-            {error ? (
-              <div className="text-sm text-destructive" role="alert">
-                <p>{error}</p>
-                <Button variant="ghost" onClick={() => void retry()}>
-                  Refresh chat status
-                </Button>
-              </div>
-            ) : null}
-            {composer.error ? (
-              <p className="text-sm text-destructive" role="alert">
-                {composer.error}
-              </p>
-            ) : null}
-            {stash.stashed ? <StashChip onRestore={stash.restore} /> : null}
-            <div>
-              {limit ? (
-                <UsageLimitStrip
-                  limit={limit}
-                  onAutoResume={(on) => void setLimitResume(on)}
-                  onDismiss={() => void dismissLimit()}
-                />
-              ) : null}
-              <QueuePanel
-                queue={queue}
-                onSteer={(id) => void steer(id)}
-                onRemove={(id) => void unqueue(id)}
-                onEdit={updateQueued}
-                onResume={() => void resumeQueue()}
-              />
-              <Composer
-                value={draft}
-                onChange={setDraft}
-                onSubmit={submit}
-                label={`Message ${bot.name}`}
-                placeholder={busy ? `Queue a message for ${bot.name}…` : `Message ${bot.name}…`}
-                canSend={composer.canSend}
-                attach={{
-                  onClick: files.openPicker,
-                  disabled: support.reason !== null,
-                  tooltip: support.reason ?? support.hint ?? "Attach files",
-                }}
-                onPaste={files.onPaste}
-                onLongPaste={files.addPastedText}
-                history={history}
-                tags={tags}
-                above={
-                  files.items.length > 0 || files.error ? <PendingFiles files={files} /> : null
-                }
-                sendLabel={busy ? "Queue" : "Send"}
-                onStop={busy ? () => void stop() : undefined}
-                onShiftTab={approval.cycle}
-                trailing={
-                  <>
-                    <ContextRing context={context} windowSize={facts?.context ?? null} />
-                    <BotModelPicker bot={bot} />
-                  </>
-                }
-              >
-                <ApprovalModePicker mode={approval.mode} onChange={approval.set} />
-              </Composer>
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col" {...files.dropProps}>
+          <input {...files.inputProps} />
+          {files.dragging ? (
+            <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-brand/60 bg-background/80 text-md font-medium backdrop-blur-sm">
+              Drop files to attach them
             </div>
-          </form>
-        </div>
-      </main>
+          ) : null}
+          <header
+            data-app-bar
+            className="flex h-(--app-header-height) shrink-0 items-center gap-1 px-3 transition-[padding] duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] max-md:pl-1.5"
+          >
+            <SidebarTrigger className="md:hidden" />
+            <nav aria-label="Chat" className="flex min-w-0 flex-1 items-center gap-1">
+              <Link
+                to="/bots/$botId/settings"
+                params={{ botId }}
+                className="flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-secondary"
+                title={`${bot.name}'s settings`}
+              >
+                <BotAvatar
+                  avatar={bot.avatar}
+                  size={24}
+                  activity={waiting ? "idle" : activityOf(messages.at(-1))}
+                />
+                <h1 className="text-md font-semibold">{bot.name}</h1>
+              </Link>
+              <span aria-hidden="true" className="text-muted-foreground/40">
+                /
+              </span>
+              <ChatSwitcher bot={bot} chats={chats} current={thread} />
+              {busy ? (
+                <output
+                  key={activity}
+                  className="flex min-w-0 animate-in items-center gap-1.5 truncate pl-1 text-2xs text-muted-foreground fade-in"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 shrink-0 animate-pulse rounded-full bg-info"
+                  />
+                  <span className="truncate">{activity}</span>
+                </output>
+              ) : null}
+            </nav>
+            {chatChanged > 0 && latestChanges ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="gap-1.5 text-muted-foreground hover:text-foreground"
+                onClick={() =>
+                  setChangesTarget({ seq: latestChanges.seq, scope: "chat", path: null })
+                }
+              >
+                <FileEdit aria-hidden="true" />
+                {chatChanged} changed
+              </Button>
+            ) : null}
+            <NewChatButton bot={bot} chats={chats} />
+            <BotMenu botId={botId} />
+          </header>
+          <FindInChat className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20" />
+
+          {chats.error ? (
+            <div role="alert" className="px-4 text-sm text-destructive">
+              Could not refresh chats. Showing the last loaded list.
+              <Button variant="ghost" onClick={() => void chats.retry()}>
+                Retry
+              </Button>
+            </div>
+          ) : null}
+
+          {messages.length === 0 ? (
+            <EmptyState bot={bot} onPrompt={setDraft} />
+          ) : (
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              <section
+                ref={scroller}
+                className="relative flex-1 overflow-y-auto mask-[linear-gradient(to_bottom,transparent,black_1.5rem)]"
+                aria-label="Conversation"
+              >
+                <div
+                  ref={content}
+                  className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 px-4 py-6"
+                >
+                  {hasEarlier ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="justify-self-center text-muted-foreground"
+                      disabled={loadingEarlier}
+                      onClick={showEarlier}
+                    >
+                      {loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
+                    </Button>
+                  ) : null}
+                  <Timeline
+                    bot={bot}
+                    threadId={thread.id}
+                    busy={busy}
+                    messages={messages}
+                    toolCalls={toolCalls}
+                    turnTimes={turnTimes}
+                    plans={plans}
+                    cards={cards}
+                    toolDetail={toolDetail}
+                    answer={answer}
+                    stop={stop}
+                    onRetry={retryReply}
+                    onBranch={branchHere}
+                    onEdit={editHere}
+                    changes={changes}
+                    onOpenChanges={openTurnChanges}
+                  />
+                  {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
+                </div>
+              </section>
+              <ChatOutline
+                messages={messages}
+                turnTimes={turnTimes}
+                scroller={scroller}
+                atEnd={atEnd}
+                onJump={release}
+              />
+              <JumpToLatest visible={!atEnd} onJump={jump} />
+              <QuoteSelection
+                container={scroller}
+                onQuote={(text) => {
+                  const quote = text
+                    .split("\n")
+                    .map((line) => `> ${line}`)
+                    .join("\n")
+
+                  setDraft(draft ? `${draft}\n\n${quote}\n\n` : `${quote}\n\n`)
+                }}
+              />
+            </div>
+          )}
+
+          <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <form
+              className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-1.5"
+              onSubmit={onSubmit}
+            >
+              {error ? (
+                <div className="text-sm text-destructive" role="alert">
+                  <p>{error}</p>
+                  <Button variant="ghost" onClick={() => void retry()}>
+                    Refresh chat status
+                  </Button>
+                </div>
+              ) : null}
+              {composer.error ? (
+                <p className="text-sm text-destructive" role="alert">
+                  {composer.error}
+                </p>
+              ) : null}
+              {stash.stashed ? <StashChip onRestore={stash.restore} /> : null}
+              <div>
+                {limit ? (
+                  <UsageLimitStrip
+                    limit={limit}
+                    onAutoResume={(on) => void setLimitResume(on)}
+                    onDismiss={() => void dismissLimit()}
+                  />
+                ) : null}
+                <QueuePanel
+                  queue={queue}
+                  onSteer={(id) => void steer(id)}
+                  onRemove={(id) => void unqueue(id)}
+                  onEdit={updateQueued}
+                  onResume={() => void resumeQueue()}
+                />
+                <Composer
+                  value={draft}
+                  onChange={setDraft}
+                  onSubmit={submit}
+                  label={`Message ${bot.name}`}
+                  placeholder={busy ? `Queue a message for ${bot.name}…` : `Message ${bot.name}…`}
+                  canSend={composer.canSend}
+                  attach={{
+                    onClick: files.openPicker,
+                    disabled: support.reason !== null,
+                    tooltip: support.reason ?? support.hint ?? "Attach files",
+                  }}
+                  onPaste={files.onPaste}
+                  onLongPaste={files.addPastedText}
+                  history={history}
+                  tags={tags}
+                  above={
+                    files.items.length > 0 || files.error ? <PendingFiles files={files} /> : null
+                  }
+                  sendLabel={busy ? "Queue" : "Send"}
+                  onStop={busy ? () => void stop() : undefined}
+                  onShiftTab={approval.cycle}
+                  trailing={
+                    <>
+                      <ContextRing context={context} windowSize={facts?.context ?? null} />
+                      <BotModelPicker bot={bot} />
+                    </>
+                  }
+                >
+                  <ApprovalModePicker mode={approval.mode} onChange={approval.set} />
+                </Composer>
+              </div>
+            </form>
+          </div>
+        </main>
+        {changesTarget ? (
+          <ChangesPanel
+            botId={botId}
+            changes={changes}
+            target={changesTarget}
+            onTarget={setChangesTarget}
+            onClose={() => setChangesTarget(null)}
+            load={changesPatch}
+          />
+        ) : null}
+      </div>
     </TagsContext>
   )
 }
