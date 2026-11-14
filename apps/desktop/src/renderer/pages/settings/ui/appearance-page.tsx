@@ -28,9 +28,9 @@ import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings
 import { Slider } from "@/shared/ui/slider"
 import { Switch } from "@/shared/ui/switch"
 
+import { BackgroundSection } from "./background-section"
 import { SettingsHeader } from "./settings-layout"
 import { ThemeColorsEditor } from "./theme-colors-editor"
-
 const THEME_ICON: Record<Theme, typeof Sun> = { system: Monitor, light: Sun, dark: Moon }
 
 /** A tiny app window in one scheme: sidebar, two chat lines and a composer. */
@@ -383,6 +383,7 @@ export function AppearancePage() {
       </SettingsSection>
       <CodeThemeSection />
       <ComposerSection />
+      <BackgroundSection />
       {desktopBridge()?.platform === "darwin" ? <WindowGlassSection /> : null}
       <ThemeColorsEditor />
       {desktopBridge()?.platform === "darwin" ? <AppIconSection /> : null}
