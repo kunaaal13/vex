@@ -305,6 +305,37 @@
   word-break: break-word;
 }
 
+.chat-markdown .chat-markdown-codeblock__error {
+  margin: 0;
+  padding: 0 0.6rem 0.25rem;
+  font-size: 0.72rem;
+  color: var(--destructive);
+}
+
+/* Pele draws Mermaid diagrams with the app's own tokens, so a theme switch recolours them without a redraw. */
+.pele {
+  --pele-bg: var(--background);
+  --pele-fg: var(--foreground);
+  --pele-muted: var(--muted-foreground);
+  --pele-line: var(--muted-foreground);
+  --pele-surface: var(--secondary);
+  --pele-surface-alt: var(--hover-strong);
+  --pele-border: color-mix(in srgb, var(--foreground) 24%, transparent);
+  --pele-accent: var(--brand);
+  --pele-critical: var(--destructive);
+  --pele-series-1: var(--series-1);
+  --pele-series-2: var(--series-2);
+  --pele-series-3: var(--series-3);
+  --pele-series-4: var(--series-4);
+  --pele-series-5: var(--series-5);
+  --pele-series-6: var(--series-6);
+}
+
+.chat-markdown .pele svg {
+  max-width: 100%;
+  height: auto;
+}
+
 /* Shiki dual-theme output: light colours inline, dark colours in --shiki-dark. */
 .chat-markdown .shiki {
   background: transparent !important;

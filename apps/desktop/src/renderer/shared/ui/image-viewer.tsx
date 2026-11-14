@@ -68,11 +68,14 @@ export function ZoomableImage({
 export function ImageViewer({
   src,
   alt,
+  name,
   open,
   onOpenChange,
 }: {
   src: string
   alt: string
+  /** The downloaded file's name; the last part of `src` when absent. */
+  name?: string
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -87,13 +90,25 @@ export function ImageViewer({
           Scroll or pinch to zoom, drag to move, double-click to zoom in or out. Plus, minus and 0
           zoom from the keyboard; R rotates.
         </DialogDescription>
-        {open ? <Stage src={src} alt={alt} onClose={() => onOpenChange(false)} /> : null}
+        {open ? (
+          <Stage src={src} alt={alt} name={name} onClose={() => onOpenChange(false)} />
+        ) : null}
       </DialogContent>
     </Dialog>
   )
 }
 
-function Stage({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+function Stage({
+  src,
+  alt,
+  name = src.split("/").at(-1) ?? "image",
+  onClose,
+}: {
+  src: string
+  alt: string
+  name?: string | undefined
+  onClose: () => void
+}) {
   const stage = useRef<HTMLDivElement>(null)
   const drag = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null)
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null)
@@ -207,8 +222,6 @@ function Stage({ src, alt, onClose }: { src: string; alt: string; onClose: () =>
       action()
     }
   })
-
-  const name = src.split("/").at(-1) ?? "image"
 
   return (
     <>

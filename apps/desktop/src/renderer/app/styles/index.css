@@ -105,6 +105,13 @@
 
   /* ── Colour: extras ──────────────────────────────────── */
   --brand: #c74614;
+  /* Series colours for diagrams and bot views (`COLORS` in @kriyabot/attachments/view-frame). */
+  --series-1: var(--brand);
+  --series-2: #0d9488;
+  --series-3: #2563eb;
+  --series-4: #9333ea;
+  --series-5: #e11d48;
+  --series-6: #65a30d;
   --accent-tint: #faefea;
   --link: #c74614;
   --control: #ffffff;
@@ -198,6 +205,11 @@
     --ring: rgb(245 128 86 / 0.63);
 
     --brand: #f2612d;
+    --series-2: #2dd4bf;
+    --series-3: #60a5fa;
+    --series-4: #c084fc;
+    --series-5: #fb7185;
+    --series-6: #a3e635;
     --accent-tint: #230e06;
     --link: #f58056;
     --control: #171717;

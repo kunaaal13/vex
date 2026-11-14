@@ -46,6 +46,7 @@ import {
   FileMusicIcon,
   FileSpreadsheetIcon,
   FileVideoIcon,
+  FlowchartIcon,
   FilterHorizontalIcon,
   FolderAddIcon,
   FolderImportIcon,
@@ -99,6 +100,7 @@ import {
   ShieldQuestionMarkIcon,
   SidebarLeftIcon,
   SmileIcon,
+  SourceCodeIcon,
   SparklesIcon,
   Sun03Icon,
   TextWrapIcon,
@@ -140,6 +142,8 @@ export type IconProps = Omit<HugeiconsIconProps, "icon" | "altIcon" | "showAlt">
 export type IconComponent = (props: IconProps) => React.ReactElement
 
 const GLYPHS = {
+  Code: SourceCodeIcon,
+  Flowchart: FlowchartIcon,
   FolderTree: FolderTreeIcon,
   ListView: ListViewIcon,
   SideChat: MessageMultiple01Icon,
@@ -326,6 +330,7 @@ export const CircleCheck = icon("CircleCheck")
 export const CircleDot = icon("CircleDot")
 export const ClipboardList = icon("ClipboardList")
 export const Clock = icon("Clock")
+export const Code = icon("Code")
 export const Copy = icon("Copy")
 export const CornerDownLeft = icon("CornerDownLeft")
 export const CornerDownRight = icon("CornerDownRight")
@@ -333,6 +338,7 @@ export const Cpu = icon("Cpu")
 export const Download = icon("Download")
 export const ExternalLink = icon("ExternalLink")
 export const Eye = icon("Eye")
+export const Flowchart = icon("Flowchart")
 export const EyeOff = icon("EyeOff")
 export const FileAudio = icon("FileAudio")
 export const FileDown = icon("FileDown")

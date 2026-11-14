@@ -47,6 +47,8 @@ import {
 } from "@/shared/lib/syntax-highlight"
 import { Button } from "@/shared/ui/button"
 import {
+  Code,
+  Flowchart,
   InfoIcon,
   LightbulbIcon,
   type IconComponent,
@@ -59,6 +61,7 @@ import { IconTooltip } from "@/shared/ui/tooltip"
 import { CopyButton } from "./copy-button"
 import { ZoomableImage } from "./image-viewer"
 import { EXTERNAL_LINK_CLASS, InlineLinkChip, LinkIcon } from "./link-chip"
+import { MermaidDiagram } from "./mermaid-diagram"
 import { MarkdownTag, type Tag, TagsContext, tagMap } from "./tag"
 
 type RemarkPlugins = NonNullable<Options["remarkPlugins"]>
@@ -156,6 +159,59 @@ function HighlightedCode({ code, language }: { code: string; language: string })
   return <div dangerouslySetInnerHTML={html} />
 }
 
+/**
+ * A `mermaid` fence: the diagram once the reply has finished streaming, with a toggle back to the
+ * code and the code shown with the reason when it cannot be drawn.
+ */
+function MermaidBlock({ code }: { code: string }) {
+  const streaming = use(StreamingContext)
+
+  const [showCode, setShowCode] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const diagram = !streaming && !showCode && isNull(error) && code.trim().length > 0
+  const label = showCode ? "Show diagram" : "Show code"
+
+  return (
+    <div className="chat-markdown-codeblock">
+      <div className="chat-markdown-codeblock__header">
+        <span className="chat-markdown-codeblock__lang">mermaid</span>
+        <div className="chat-markdown-codeblock__actions">
+          {streaming || error ? null : (
+            <IconTooltip label={label}>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => setShowCode((value) => !value)}
+                aria-label={label}
+              >
+                {showCode ? (
+                  <Flowchart aria-hidden="true" className="size-3" />
+                ) : (
+                  <Code aria-hidden="true" className="size-3" />
+                )}
+              </Button>
+            </IconTooltip>
+          )}
+          <CopyButton text={code} label="Copy code" />
+        </div>
+      </div>
+      {error ? (
+        <p className="chat-markdown-codeblock__error">Could not draw the diagram: {error}</p>
+      ) : null}
+      <div className="chat-markdown-codeblock__body">
+        {diagram ? (
+          <MermaidDiagram source={code} onError={setError} />
+        ) : (
+          <Suspense fallback={<PlainCode code={code} />}>
+            <HighlightedCode code={code} language="mermaid" />
+          </Suspense>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function CodeBlock({ code, language }: { code: string; language: string }) {
   const [wrap, setWrap] = useState(false)
 
@@ -241,6 +297,8 @@ const COMPONENTS: Components = {
     if (isNull(fenced)) {
       return <pre {...props}>{children}</pre>
     }
+
+    if (fenced.language === "mermaid") return <MermaidBlock code={fenced.code} />
 
     return <CodeBlock code={fenced.code} language={fenced.language} />
   },
