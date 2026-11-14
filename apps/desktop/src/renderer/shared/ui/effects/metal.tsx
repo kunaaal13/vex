@@ -52,7 +52,6 @@ const SILVER_SPEED = 0.55
 const FRAME_MS = 1000 / 60 - 2
 
 declare global {
-  // eslint-disable-next-line no-var
   var vexMetalFrameMs: number | undefined
 }
 

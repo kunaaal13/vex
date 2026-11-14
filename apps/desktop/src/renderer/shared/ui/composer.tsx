@@ -12,6 +12,7 @@ import type { VoiceState } from "@/shared/lib/voice-recorder"
 import { ArrowUp, Loader2, Mic, Plus, X } from "@/shared/ui/icons"
 
 import { Button } from "./button"
+import { SilverMetal } from "./effects/metal"
 import { type BeamPhase, HandoffBeam } from "./handoff-beam"
 import { PromptEditor, type PromptEditorHandle, type SlashAction } from "./prompt-editor"
 import type { Tag } from "./tag"
@@ -270,20 +271,24 @@ export function Composer({
         </IconTooltip>
       ) : (
         <IconTooltip label={sendLabel}>
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="prominent"
-            className={CIRCLE}
-            aria-label={sendLabel}
-            disabled={!canSend}
-            onClick={() => {
-              haptic()
-              onSubmit()
-            }}
-          >
-            <ArrowUp aria-hidden="true" />
-          </Button>
+          {/* The one metal ring in a chat: the action that matters. Paused while there is nothing
+              to send, so an idle composer costs nothing. */}
+          <SilverMetal variant="circle" active={canSend} strength={0.55} ringCssPx={1.5}>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="prominent"
+              className={CIRCLE}
+              aria-label={sendLabel}
+              disabled={!canSend}
+              onClick={() => {
+                haptic()
+                onSubmit()
+              }}
+            >
+              <ArrowUp aria-hidden="true" />
+            </Button>
+          </SilverMetal>
         </IconTooltip>
       )}
     </>
