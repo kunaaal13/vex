@@ -225,13 +225,13 @@ export async function compactIfNeeded(
   }
 }
 
-/** For a branched chat's new CLI session: files in the workspace were not rolled back. */
+/** For a branched chat's new CLI session: the workspace files may or may not match the branch point. */
 export function branchNote(host: BotHost, threadId: number): string {
   const [branch] = host.sql<{ thread_id: number }>`
     SELECT thread_id FROM branches WHERE thread_id = ${threadId}`
 
   return branch
-    ? "[This chat is a branch of another, taken at an earlier point. Files in your workspace were not rolled back; check them before relying on them.]\n\n"
+    ? "[This chat is a branch of another, taken at an earlier point. The user may or may not have reverted the files in your workspace to this point; check them before relying on them.]\n\n"
     : ""
 }
 

@@ -7,6 +7,7 @@ import {
   TurnRow,
 } from "@kriyabot/database/bot-agent"
 import { ApprovalMode, ThreadSummary } from "@kriyabot/protocol/bot-socket"
+import type { CheckpointRef } from "@kriyabot/protocol/engine-event"
 import type { EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
 import { isNumber, isString, isUndefined } from "@kriyabot/shared/guards"
 
@@ -299,6 +300,38 @@ export function changesAt(
   const { event } = toEventRecord(EventRow.parse(row))
 
   return event.type === "changes" ? event : null
+}
+
+/**
+ * The checkpoint before the first turn from `fromTurnId` on that changed files and kept its
+ * before-capture: reverting to it undoes what those turns did. Null when none did.
+ */
+export function revertRefFrom(
+  storage: DurableObjectStorage,
+  threadId: number,
+  fromTurnId: number,
+): CheckpointRef | null {
+  const rows = storage.sql
+    .exec(
+      `SELECT * FROM events WHERE thread_id = ? AND turn_id >= ? AND type = 'changes'
+        ORDER BY turn_id, seq`,
+      threadId,
+      fromTurnId,
+    )
+    .toArray()
+
+  for (const row of rows) {
+    const { event } = toEventRecord(EventRow.parse(row))
+
+    if (event.type === "changes" && event.turnRef) return event.turnRef
+  }
+
+  return null
+}
+
+/** Whether any of the bot's chats has a turn running. */
+export function hasOpenTurn(storage: DurableObjectStorage): boolean {
+  return storage.sql.exec("SELECT 1 FROM turns WHERE ended_at IS NULL LIMIT 1").toArray().length > 0
 }
 
 export function toolCallRecords(

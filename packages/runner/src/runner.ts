@@ -11,7 +11,14 @@ import {
   TurnSteer,
 } from "@kriyabot/engines/acp-client"
 import type { PermissionAsk } from "@kriyabot/engines/acp-events"
-import { beginCheckpoint, type Checkpoint, finishCheckpoint } from "@kriyabot/engines/checkpoints"
+import {
+  beginCheckpoint,
+  type Checkpoint,
+  type CheckpointPlace,
+  finishCheckpoint,
+  restoreCheckpoint,
+} from "@kriyabot/engines/checkpoints"
+import type { CheckpointRef } from "@kriyabot/protocol/engine-event"
 import {
   RUNNER_PROTOCOL,
   RunnerCapability,
@@ -46,6 +53,8 @@ const ENDED_TURN_TTL_MS = 15 * 60_000
 
 /** A turn this runner is running, or has ended but not yet heard the hub acknowledge. */
 interface LiveTurn {
+  /** The bot's folder it works in, relative to the root. */
+  folder: string
   log: TurnLog
   stop: AbortController
   /** Permission asks waiting for Kriyabot's answer (an approval card), by ask id. */
@@ -222,6 +231,11 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         void listModels(message.requestId, message.engineId)
         break
       }
+
+      case "files.restore": {
+        void restoreFiles(message.requestId, message.folder, message.ref)
+        break
+      }
     }
   }
 
@@ -245,10 +259,40 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     connection.send({ type: "turn.steered", steerId, outcome })
   }
 
+  /** Where a bot folder's checkpoints live: beside the bot folders, never inside one. */
+  function placeOf(folder: string): CheckpointPlace {
+    return { gitDir: join(root, ".checkpoints", `${folder}.git`), workTree: join(root, folder) }
+  }
+
+  /** Puts a bot's folder back to a checkpoint and answers; refused while a turn works in it. */
+  async function restoreFiles(
+    requestId: string,
+    folder: string,
+    ref: CheckpointRef,
+  ): Promise<void> {
+    const busy = [...turns.values()].some((turn) => turn.running && turn.folder === folder)
+
+    try {
+      if (busy) throw new Error("A turn is still running in this bot's folder")
+
+      const result = await restoreCheckpoint(runGit, placeOf(folder), ref)
+
+      log.info(`Restored ${folder} to ${ref}`)
+      connection.send({ type: "files.restored", requestId, result })
+    } catch (cause) {
+      connection.send({
+        type: "files.restored",
+        requestId,
+        error: errorMessage(cause, "Could not restore the files"),
+      })
+    }
+  }
+
   async function runTurn(turnId: string, turn: RunnerTurn): Promise<void> {
     const cwd = join(root, turn.folder)
 
     const live: LiveTurn = {
+      folder: turn.folder,
       log: new TurnLog(turnId),
       stop: new AbortController(),
       asks: new Map(),
@@ -263,7 +307,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     log.info(`Turn ${turnId.slice(0, 8)}: ${turn.engineId} in ${cwd}`)
 
     // The bot's folder before the turn, beside the bot folders, so the turn's changes can be diffed.
-    const place = { gitDir: join(root, ".checkpoints", `${turn.folder}.git`), workTree: cwd }
+    const place = placeOf(turn.folder)
     let checkpoint: Checkpoint | null = null
 
     // What the turn changed, as an event ahead of its end; also after a failure or a stop.
@@ -275,7 +319,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
 
     try {
       mkdirSync(cwd, { recursive: true })
-      checkpoint = turn.chat ? await beginCheckpoint(runGit, place, turn.chat) : null
+      checkpoint = turn.chat ? await beginCheckpoint(runGit, place, turn.chat, turn.chatTurn) : null
       writeSkills(turn.engineId, cwd, turn.skills)
       await writeAttachments(config, cwd, turn.attachments)
       adapter = startAdapter(turn.engineId, cwd, turnLaunchEnv(turn.engineId, turn.model))

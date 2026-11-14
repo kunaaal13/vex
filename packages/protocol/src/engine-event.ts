@@ -151,9 +151,21 @@ export const ChangedFile = z.object({
 export type ChangedFile = z.infer<typeof ChangedFile>
 
 /**
+ * A checkpoint the bot's folder can be put back to: a turn's before-capture
+ * (`refs/kriya/turns/<chat>/<turn>`) or the capture taken just before the last restore
+ * (`refs/kriya/undo`). Only these refs, so a restore never reaches anything else in the repo.
+ */
+export const CheckpointRef = z
+  .string()
+  .regex(/^refs\/kriya\/(?:turns\/[\w-]+\/\d+|undo)$/, "Not a checkpoint ref")
+
+export type CheckpointRef = z.infer<typeof CheckpointRef>
+
+/**
  * What a CLI turn changed in the bot's folder, from checkpoints before and after it: the turn's
  * files and unified patch, and the chat's so far (from its first turn). A patch too large to keep
- * is empty, with `truncated`; the files still count.
+ * is empty, with `truncated`; the files still count. `turnRef` keeps the folder as it was before
+ * the turn, so it can be restored; older events have none.
  */
 export const ChangesEvent = z.object({
   type: z.literal("changes"),
@@ -162,9 +174,18 @@ export const ChangesEvent = z.object({
   chatFiles: z.array(ChangedFile),
   chatPatch: z.string(),
   truncated: z.literal(true).optional(),
+  turnRef: CheckpointRef.optional(),
 })
 
 export type ChangesEvent = z.infer<typeof ChangesEvent>
+
+/** What a restore did to the bot's folder: files written back and files removed. */
+export const RestoreResult = z.object({
+  restored: z.int().nonnegative(),
+  removed: z.int().nonnegative(),
+})
+
+export type RestoreResult = z.infer<typeof RestoreResult>
 
 /** Turn finished. `resumeCursor` is the CLI's own session id, when the engine has one. */
 export const TurnDoneEvent = z.object({

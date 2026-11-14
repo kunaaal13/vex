@@ -365,8 +365,10 @@ export async function runCliTurn(
       ),
     mode: onRunner ? (profile.runnerAcpMode ?? profile.acpMode) : profile.acpMode,
     resumeCursor,
-    // Checkpoints of the bot's folder diff each turn and the chat as a whole.
+    // Checkpoints of the bot's folder diff each turn and the chat as a whole, and keep the folder
+    // as it was before this turn so a branch can revert it.
     chat: String(turn.threadId),
+    chatTurn: turn.turnId,
   }
 
   const gateway = (url: string) => [

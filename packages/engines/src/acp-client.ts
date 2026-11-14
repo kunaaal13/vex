@@ -127,6 +127,8 @@ export interface AcpTurn {
   mcpServers: McpServer[]
   /** The chat this turn belongs to, so checkpoints diff the chat as a whole; absent: no checkpoints. */
   chat?: string | undefined
+  /** The turn's id in its chat: its before-capture is kept so its changes can be reverted. */
+  chatTurn?: number | undefined
 }
 
 export interface AcpTurnResult {

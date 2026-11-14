@@ -1,11 +1,18 @@
-import type { ChangedFile, ChangesEvent } from "@kriyabot/protocol/engine-event"
+import type {
+  ChangedFile,
+  ChangesEvent,
+  CheckpointRef,
+  RestoreResult,
+} from "@kriyabot/protocol/engine-event"
 import { errorMessage } from "@kriyabot/shared/errors"
+import { isUndefined } from "@kriyabot/shared/guards"
 
 /**
  * Checkpoints of a bot's folder around each CLI turn, in a shadow git repository of their own
  * (`gitDir`), so a bot folder's own `.git`, if it has one, is never touched. Before a turn the
  * folder is captured; after it, the turn's patch and the chat's (from the chat's first capture)
- * become one `changes` event. Runs plain `git` argv commands through `exec`, so the local runner
+ * become one `changes` event. A turn that changed files keeps its before-capture as a ref, so the
+ * folder can be restored to it. Runs plain `git` argv commands through `exec`, so the local runner
  * and the cloud sandbox share it.
  */
 
@@ -56,8 +63,17 @@ const git = (place: CheckpointPlace, args: readonly string[]) => [
   ...args,
 ]
 
+const refName = (chat: string) => chat.replaceAll(/[^\w-]/g, "_")
+
 /** A ref per chat for its first capture, the base of the chat's whole diff. */
-const chatRef = (chat: string) => `refs/kriya/chats/${chat.replaceAll(/[^\w-]/g, "_")}`
+const chatRef = (chat: string) => `refs/kriya/chats/${refName(chat)}`
+
+/** A ref per turn for its before-capture, kept while the turn's changes can be reverted. */
+export const turnRef = (chat: string, turn: number): CheckpointRef =>
+  `refs/kriya/turns/${refName(chat)}/${turn}`
+
+/** The folder as it was just before the last restore, so the restore can be undone. */
+export const UNDO_REF: CheckpointRef = "refs/kriya/undo"
 
 /** Captures the folder as a commit and returns its id. */
 async function capture(exec: Exec, place: CheckpointPlace): Promise<string> {
@@ -82,20 +98,26 @@ async function ensureRepo(exec: Exec, place: CheckpointPlace): Promise<void> {
   await exec(["git", `--git-dir=${place.gitDir}`, "config", "core.bare", "false"])
 }
 
-/** What a turn captured before it ran: the commit, and the chat's base. */
+/**
+ * What a turn captured before it ran: the commit, the chat's base, and the ref holding the
+ * commit when the turn has an id.
+ */
 export interface Checkpoint {
   before: string
   base: string
+  ref?: CheckpointRef
 }
 
 /**
- * Captures the folder before a turn and makes sure the chat has a base. Null when git is missing
- * or fails, so a turn never fails over its checkpoint.
+ * Captures the folder before a turn and makes sure the chat has a base. With `turn`, the capture
+ * is kept as {@link turnRef} until the turn ends (and after, if it changed files). Null when git is
+ * missing or fails, so a turn never fails over its checkpoint.
  */
 export async function beginCheckpoint(
   exec: Exec,
   place: CheckpointPlace,
   chat: string,
+  turn?: number,
 ): Promise<Checkpoint | null> {
   try {
     await ensureRepo(exec, place)
@@ -112,7 +134,14 @@ export async function beginCheckpoint(
       },
     )
 
-    return { before, base }
+    const checkpoint: Checkpoint = { before, base }
+
+    if (!isUndefined(turn)) {
+      checkpoint.ref = turnRef(chat, turn)
+      await exec(git(place, ["update-ref", checkpoint.ref, before]))
+    }
+
+    return checkpoint
   } catch {
     return null
   }
@@ -215,7 +244,12 @@ export async function finishCheckpoint(
     const after = await capture(exec, place)
     const turn = await diffBetween(exec, place, checkpoint.before, after)
 
-    if (turn.files.length === 0) return null
+    if (turn.files.length === 0) {
+      // Nothing to revert: the turn's ref would only keep a capture alive.
+      if (checkpoint.ref) await exec(git(place, ["update-ref", "-d", checkpoint.ref]))
+
+      return null
+    }
 
     const chat = await diffBetween(exec, place, checkpoint.base, after)
 
@@ -229,6 +263,8 @@ export async function finishCheckpoint(
 
     if (turn.truncated || chat.truncated) event.truncated = true
 
+    if (checkpoint.ref) event.turnRef = checkpoint.ref
+
     return event
   } catch (cause) {
     // A failed diff costs the changes view, never the turn.
@@ -236,4 +272,51 @@ export async function finishCheckpoint(
 
     return null
   }
+}
+
+/** Paths in `--name-status -z --no-renames` output whose status letter is one of `codes`. Pure. */
+export function countStatus(statuses: string, codes: string): number {
+  const fields = statuses.split("\0")
+  let count = 0
+
+  for (let at = 0; at + 1 < fields.length; at += 2) {
+    if (codes.includes(fields[at]?.charAt(0) || "?")) count++
+  }
+
+  return count
+}
+
+/**
+ * Puts the bot's folder back to a checkpoint (`ref`): files changed since are written back, files
+ * created since are removed, and excluded paths (dependencies, builds, Kriyabot's own) stay as
+ * they are. The folder as it was just before is kept as {@link UNDO_REF}, so restoring that undoes
+ * this one. Throws when the checkpoint is gone or git fails.
+ */
+export async function restoreCheckpoint(
+  exec: Exec,
+  place: CheckpointPlace,
+  ref: CheckpointRef,
+): Promise<RestoreResult> {
+  const target = await exec(
+    git(place, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]),
+  ).then(
+    (id) => id.trim(),
+    () => {
+      throw new Error("That checkpoint is no longer kept")
+    },
+  )
+
+  const current = await capture(exec, place)
+
+  await exec(git(place, ["update-ref", UNDO_REF, current]))
+
+  const statuses = await exec(
+    git(place, ["diff", "--name-status", "-z", "--no-renames", current, target]),
+  )
+
+  // A two-tree switch from the capture just taken, whose tree the index now holds: git writes the
+  // target's files, removes the capture's extras, and leaves every path outside both trees alone.
+  await exec(git(place, ["read-tree", "-m", "-u", current, target]))
+
+  return { restored: countStatus(statuses, "AMT"), removed: countStatus(statuses, "D") }
 }

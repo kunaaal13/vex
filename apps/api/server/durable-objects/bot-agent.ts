@@ -10,6 +10,7 @@ import type {
   ChangesPatch,
   ChangesPatchInput,
   RenameThreadInput,
+  RevertFilesInput,
   SetApprovalModeInput,
   ScreenInput,
   SendInput,
@@ -35,6 +36,7 @@ import type { CommitmentChatInput, RunCommitmentCheckInput } from "@kriyabot/pro
 import { type CommitmentCheckRun } from "@kriyabot/protocol/commitments"
 import type { BotAnswerInput, BotRequestInput } from "@kriyabot/protocol/delegation"
 import type { DeskRunInput } from "@kriyabot/protocol/desk"
+import type { RestoreResult } from "@kriyabot/protocol/engine-event"
 import type { HtmlView } from "@kriyabot/protocol/html-view"
 import type { MarkSeenInput } from "@kriyabot/protocol/inbox"
 import { type InboxItem } from "@kriyabot/protocol/inbox"
@@ -79,6 +81,7 @@ import {
   subscribe,
   toolCall,
 } from "./bot-agent/chats"
+import { revertFiles, undoRevertFiles } from "./bot-agent/checkpoints"
 import {
   botAnswer,
   botRequest,
@@ -385,6 +388,21 @@ export class BotAgent extends Agent<Env> {
   @callable()
   branchThread(input: BranchThreadInput): ThreadSummary {
     return branchChat(this.host, input)
+  }
+
+  /**
+   * "Revert files": a CLI bot's folder back to before the first turn from `fromTurnId` on that
+   * changed files, on the runner or in the sandbox. Refused while a turn runs.
+   */
+  @callable()
+  revertFiles(input: RevertFilesInput): Promise<RestoreResult> {
+    return revertFiles(this.host, input)
+  }
+
+  /** Undoes the last "Revert files": the folder goes back to how it was just before it. */
+  @callable()
+  undoRevertFiles(): Promise<RestoreResult> {
+    return undoRevertFiles(this.host)
   }
 
   /** Hides a chat. A running turn in it must finish first. The last visible chat is replaced. */

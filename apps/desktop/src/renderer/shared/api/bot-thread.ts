@@ -16,6 +16,7 @@ import {
   type ToolCallDetail,
   type UsageLimit,
 } from "@kriyabot/protocol/bot-socket"
+import type { RestoreResult } from "@kriyabot/protocol/engine-event"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { isUndefined } from "@kriyabot/shared/guards"
@@ -322,6 +323,15 @@ export function useBotThread(botId: number, threadId: number) {
     [bot],
   )
 
+  /** Puts the bot's folder back to before the first turn from `fromTurnId` on that changed files. */
+  const revertFiles = useCallback(
+    (fromTurnId: number) => bot.call<RestoreResult>("revertFiles", [{ threadId, fromTurnId }]),
+    [bot, threadId],
+  )
+
+  /** Undoes the last revert of the bot's folder. */
+  const undoRevertFiles = useCallback(() => bot.call<RestoreResult>("undoRevertFiles"), [bot])
+
   const answer = useCallback(
     async (input: AnswerInput) => {
       try {
@@ -356,6 +366,8 @@ export function useBotThread(botId: number, threadId: number) {
     loadEarlier,
     toolDetail,
     changesPatch,
+    revertFiles,
+    undoRevertFiles,
     queue,
     stop,
     steer: (id: number) => act("steer", id),

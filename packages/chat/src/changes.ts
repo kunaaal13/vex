@@ -1,5 +1,6 @@
 import type { ChangedFile } from "@kriyabot/protocol/engine-event"
 import type { EventRecord } from "@kriyabot/protocol/event-log"
+import { isUndefined } from "@kriyabot/shared/guards"
 
 /**
  * What each CLI turn changed in the bot's folder, as the chat shows it: the projection of
@@ -13,6 +14,13 @@ export interface ChangesView {
   /** Everything the chat has changed so far, from its first turn. */
   chatFiles: ChangedFile[]
   truncated: boolean
+  /** The folder as it was before this turn is kept, so its changes can be reverted. */
+  revertable: boolean
+}
+
+/** Whether a turn from `fromTurnId` on changed files that "Revert files" can put back. */
+export function canRevertFrom(changes: readonly ChangesView[], fromTurnId: number): boolean {
+  return changes.some((entry) => entry.turnId >= fromTurnId && entry.revertable)
 }
 
 /** Folds a `changes` event in; one per turn, the newest report wins. */
@@ -30,6 +38,7 @@ export function reduceChanges(
     files: event.files,
     chatFiles: event.chatFiles,
     truncated: event.truncated === true,
+    revertable: !isUndefined(event.turnRef),
   }
 
   const index = changes.findIndex((entry) => entry.turnId === record.turnId)

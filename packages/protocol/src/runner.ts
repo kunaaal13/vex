@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import { AttachmentId } from "./attachments"
-import { EngineEvent, FileDiff } from "./engine-event"
+import { CheckpointRef, EngineEvent, FileDiff, RestoreResult } from "./engine-event"
 
 /**
  * The local runner: a small program on the user's own machine that runs CLI engine turns there
@@ -35,6 +35,8 @@ export const RunnerTurn = z.object({
   mcpServers: z.array(McpServer),
   /** The chat the turn belongs to, for checkpoints of the bot's folder; absent from older hubs. */
   chat: z.string().optional(),
+  /** The turn's id in its chat, so its before-capture is kept for a revert; absent from older hubs. */
+  chatTurn: z.int().positive().optional(),
   /** The bot's skills as `SKILL.md` files; the runner writes them as project skills in `folder`. */
   skills: z
     .array(
@@ -107,6 +109,8 @@ export const RunnerCapability = z.enum([
   "skills",
   /** Takes `turn.steer`: a message into a running turn, answered with `turn.steered`. */
   "steer",
+  /** Takes `files.restore`: puts a bot's folder back to a checkpoint. */
+  "restore",
 ])
 
 /** How a steer went (`SteerOutcome` in `@kriyabot/engines/acp-client`). */
@@ -132,6 +136,18 @@ const LiveTurn = z.object({
   asks: z.array(z.string()).default([]),
 })
 
+/** A bot's folder, as in `RunnerTurn.folder`: one plain name under the runner's root. */
+const RestoreFolder = z.string().regex(/^[\w-]+$/)
+
+/** `RunnerHub.restoreFiles`: put a bot's folder on a runner back to a checkpoint. */
+export const RunnerRestoreInput = z.object({
+  runnerId: z.string().min(1),
+  folder: RestoreFolder,
+  ref: CheckpointRef,
+})
+
+export type RunnerRestoreInput = z.infer<typeof RunnerRestoreInput>
+
 /** Kriyabot → runner. */
 export const ToRunner = z.discriminatedUnion("type", [
   z.object({ type: z.literal("turn.start"), turnId: z.string(), turn: RunnerTurn }),
@@ -146,6 +162,13 @@ export const ToRunner = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("permission.result"), askId: z.string(), allow: z.boolean() }),
   z.object({ type: z.literal("models.list"), requestId: z.string(), engineId: RunnerEngine }),
+  /** Put a bot's folder back to a checkpoint; only to runners with the `restore` capability. */
+  z.object({
+    type: z.literal("files.restore"),
+    requestId: z.string(),
+    folder: RestoreFolder,
+    ref: CheckpointRef,
+  }),
   /**
    * The answer to `hello`. `resume`: turns the hub still waits on, with the last `seq` it got, so
    * the runner replays what came after. `drop`: turns the hub has given up on; the runner stops
@@ -209,6 +232,13 @@ export const FromRunner = z.discriminatedUnion("type", [
     type: z.literal("models.result"),
     requestId: z.string(),
     models: z.array(AcpModel),
+    error: z.string().optional(),
+  }),
+  /** The answer to `files.restore`: what it did, or why it could not. */
+  z.object({
+    type: z.literal("files.restored"),
+    requestId: z.string(),
+    result: RestoreResult.optional(),
     error: z.string().optional(),
   }),
   z.object({ type: z.literal("ping") }),

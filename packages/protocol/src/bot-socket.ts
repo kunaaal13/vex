@@ -180,6 +180,14 @@ export const BranchThreadInput = z.object({
 
 export type BranchThreadInput = z.infer<typeof BranchThreadInput>
 
+/**
+ * "Revert files": put a CLI bot's folder back to before the first turn from `fromTurnId` on that
+ * changed files, alongside a branch or an edit that drops those turns.
+ */
+export const RevertFilesInput = z.object({ threadId: ThreadId, fromTurnId: z.int().positive() })
+
+export type RevertFilesInput = z.infer<typeof RevertFilesInput>
+
 /** Archive hides a chat from the list; its log stays. */
 export const ThreadIdInput = z.object({ threadId: ThreadId })
 

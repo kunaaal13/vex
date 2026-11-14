@@ -1,12 +1,14 @@
 import type { AcpBridge, AcpModel, AcpTurnResult } from "@kriyabot/engines/acp-client"
 import type { PermissionAsk } from "@kriyabot/engines/acp-events"
 import { cliScope } from "@kriyabot/engines/cli-scope"
+import type { RestoreResult } from "@kriyabot/protocol/engine-event"
 import {
   FromRunner,
   RUNNER_PING,
   RUNNER_PONG,
   RUNNER_PROTOCOL,
   RunnerEngine,
+  RunnerRestoreInput,
   type RunnerSummary,
   type RunnerTurn,
   type RunnerTurnMessage,
@@ -82,6 +84,14 @@ interface PendingModels {
   reject: (error: Error) => void
 }
 
+interface PendingRestore {
+  resolve: (result: RestoreResult) => void
+  reject: (error: Error) => void
+}
+
+/** How long a restore waits for the runner's answer. */
+const RESTORE_ANSWER_MS = 60_000
+
 async function sha256(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
 
@@ -114,6 +124,8 @@ function pairCode(): string {
 export class RunnerHub extends DurableObject<Env> {
   private readonly turns = new Map<string, PendingTurn>()
   private readonly modelRequests = new Map<string, PendingModels>()
+  /** Restores sent to a runner, waiting for its `files.restored`, by request id. */
+  private readonly restoreRequests = new Map<string, PendingRestore>()
   /** Steers sent to a runner, waiting for its `turn.steered`, by steer id. */
   private readonly steerRequests = new Map<string, (outcome: SteerOutcome) => void>()
   /** The caller's stop key → this hub's turn id, while the turn runs. */
@@ -353,6 +365,17 @@ export class RunnerHub extends DurableObject<Env> {
         break
       }
 
+      case "files.restored": {
+        const request = this.restoreRequests.get(message.requestId)
+
+        this.restoreRequests.delete(message.requestId)
+
+        if (message.result) request?.resolve(message.result)
+        else request?.reject(new Error(message.error ?? "The runner could not restore the files"))
+
+        break
+      }
+
       case "ping": {
         // Normally answered by auto-response; this covers a ping that reached the handler anyway.
         socket.send(RUNNER_PONG)
@@ -458,6 +481,38 @@ export class RunnerHub extends DurableObject<Env> {
       setTimeout(() => {
         if (this.modelRequests.delete(requestId)) reject(new Error("The runner did not answer"))
       }, 30_000)
+    })
+  }
+
+  /**
+   * Puts a bot's folder on a runner back to a checkpoint (DO RPC from the bot's BotAgent, which
+   * refuses while a turn runs). Rejects when the runner is offline, too old, or cannot do it.
+   */
+  restoreFiles(input: RunnerRestoreInput): Promise<RestoreResult> {
+    const { runnerId, folder, ref } = RunnerRestoreInput.parse(input)
+    const row = this.rows().find((candidate) => candidate.id === runnerId)
+    const name = row?.name ?? "This bot's runner"
+
+    if (this.ctx.getWebSockets(runnerId).length === 0) {
+      return Promise.reject(new Error(`${name} is offline. Start it with: bun run runner`))
+    }
+
+    if (!this.capable(runnerId, "restore")) {
+      return Promise.reject(
+        new Error(
+          `${name} is too old to revert files. Update it: in the Kriya folder on that computer run git pull && bun install, then restart the runner.`,
+        ),
+      )
+    }
+
+    const requestId = crypto.randomUUID()
+
+    return new Promise<RestoreResult>((resolve, reject) => {
+      this.restoreRequests.set(requestId, { resolve, reject })
+      this.send(runnerId, { type: "files.restore", requestId, folder, ref })
+      setTimeout(() => {
+        if (this.restoreRequests.delete(requestId)) reject(new Error("The runner did not answer"))
+      }, RESTORE_ANSWER_MS)
     })
   }
 

@@ -11,19 +11,26 @@ import {
 import { turnLaunchEnv } from "@kriyabot/engines/acp-client"
 import { type AcpCredentials, acpLaunch, GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
 import { engineById } from "@kriyabot/engines/catalog"
-import { beginCheckpoint, finishCheckpoint } from "@kriyabot/engines/checkpoints"
+import {
+  beginCheckpoint,
+  type CheckpointPlace,
+  finishCheckpoint,
+  restoreCheckpoint,
+} from "@kriyabot/engines/checkpoints"
 import {
   LOGIN_TTL_MS,
   type LoginPrompt,
   loginFlow,
   parseLoginPrompt,
 } from "@kriyabot/engines/cli-login"
+import { CheckpointRef, type RestoreResult } from "@kriyabot/protocol/engine-event"
 import type { EngineLoginStatus } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { isUndefined } from "@kriyabot/shared/guards"
 import { isSafeSkillPath } from "@kriyabot/skills/skill-bundle"
 import { getAgentByName } from "agents"
 import { DurableObject } from "cloudflare:workers"
+import { z } from "zod"
 
 /** A watch command is stopped after this long. */
 const COMMAND_TIMEOUT_MS = 60_000
@@ -67,6 +74,19 @@ const LOGIN_HOME = "/home/agent/.cli-login"
 
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
+
+/** `restoreFiles`: put one bot's folder back to a checkpoint. */
+const RestoreFilesInput = z.object({ botId: z.int().positive(), ref: CheckpointRef })
+
+type RestoreFilesInput = z.infer<typeof RestoreFilesInput>
+
+/**
+ * Where a bot folder's checkpoints live: beside the bot folders, not in one, so a bot never sees
+ * or commits them.
+ */
+function checkpointPlace(cwd: string): CheckpointPlace {
+  return { gitDir: `/workspace/.checkpoints/${cwd.split("/").at(-1) ?? "bot"}.git`, workTree: cwd }
+}
 
 /**
  * One per user (instance name = userId): owns that user's container, where the vendor agent CLIs
@@ -447,6 +467,16 @@ export class Sandbox extends DurableObject<Env> {
     return (await this.steers.get(stopKey)?.steer(text)) ?? "idle"
   }
 
+  /**
+   * Puts a bot's folder back to a checkpoint (`restoreCheckpoint`); the folder as it was is kept
+   * for an undo. The BotAgent refuses while one of the bot's turns runs.
+   */
+  async restoreFiles(input: RestoreFilesInput): Promise<RestoreResult> {
+    const { botId, ref } = RestoreFilesInput.parse(input)
+
+    return restoreCheckpoint((argv) => this.run(argv), checkpointPlace(`/workspace/${botId}`), ref)
+  }
+
   async runAcpTurn(turn: SandboxTurn, bridge: AcpBridge): Promise<SandboxTurnResult> {
     const launch = acpLaunch(turn.engineId, turn.credentials)
     const container = await this.container()
@@ -502,13 +532,12 @@ export class Sandbox extends DurableObject<Env> {
     this.steers.set(turn.stopKey, steering)
 
     // The bot's folder before the turn, so the turn's changes can be diffed after it.
-    // Beside the bot folders, not in one: a bot never sees or commits its checkpoints.
-    const place = {
-      gitDir: `/workspace/.checkpoints/${turn.cwd.split("/").at(-1) ?? "bot"}.git`,
-      workTree: turn.cwd,
-    }
+    const place = checkpointPlace(turn.cwd)
     const exec = (argv: string[]) => this.run(argv)
-    const checkpoint = turn.chat ? await beginCheckpoint(exec, place, turn.chat) : null
+
+    const checkpoint = turn.chat
+      ? await beginCheckpoint(exec, place, turn.chat, turn.chatTurn)
+      : null
 
     try {
       const result = await runAcpTurn(

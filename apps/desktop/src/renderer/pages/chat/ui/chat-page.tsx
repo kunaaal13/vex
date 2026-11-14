@@ -1,6 +1,6 @@
 import { attachmentSupport } from "@kriyabot/attachments/support"
 import type { ApprovalCard } from "@kriyabot/chat/cards"
-import type { ChangesView } from "@kriyabot/chat/changes"
+import { canRevertFrom, type ChangesView } from "@kriyabot/chat/changes"
 import type { ChatMessage } from "@kriyabot/chat/messages"
 import type { PlanView } from "@kriyabot/chat/plans"
 import { retryPlan, turnRanTools } from "@kriyabot/chat/retry"
@@ -58,6 +58,7 @@ import type { SessionUser } from "@/shared/auth/session"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useDraftStash } from "@/shared/hooks/use-draft-stash"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
+import { useLatest } from "@/shared/hooks/use-latest"
 import { useShowingChat } from "@/shared/hooks/use-showing-chat"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
 import { saveDraft } from "@/shared/lib/drafts"
@@ -89,6 +90,7 @@ import { Markdown } from "@/shared/ui/markdown"
 import { SidebarTrigger } from "@/shared/ui/sidebar"
 import { StashChip } from "@/shared/ui/stash-chip"
 import { TagsContext, tagMap } from "@/shared/ui/tag"
+import { toast } from "@/shared/ui/toast"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { AgentScreen, isBrowserCall } from "./agent-screen"
@@ -96,6 +98,7 @@ import { ContextRing } from "./context-ring"
 import { FailedReplyNote } from "./failed-reply"
 import { QueuePanel } from "./queue-panel"
 import { QuoteSelection } from "./quote-selection"
+import { droppedFrom, RevertFilesDialog, type Rewind } from "./revert-files-dialog"
 import { ChatSwitcher, NewChatButton } from "./thread-list"
 import { UsageLimitStrip } from "./usage-limit-strip"
 
@@ -722,12 +725,17 @@ function Conversation({
     toolDetail,
     changes,
     changesPatch,
+    revertFiles,
+    undoRevertFiles,
   } = useBotThread(botId, thread.id)
 
   const navigate = useNavigate()
   const facts = useModelFacts(bot.engineId, bot.model)
   const approval = useApprovalMode(botId, thread, chats)
   const [changesTarget, setChangesTarget] = useState<ChangesTarget | null>(null)
+  // A branch or an edit waiting on "Revert files too?".
+  const [rewind, setRewind] = useState<Rewind | null>(null)
+  const changeSets = useLatest(changes)
   const latestChanges = changes.at(-1)
   const chatChanged = latestChanges?.chatFiles.length ?? 0
 
@@ -804,13 +812,68 @@ function Conversation({
   })
 
   const editTurn = editInBranch.mutate
-  const editHere = useCallback((message: ChatMessage) => editTurn(message), [editTurn])
   const branchTurn = branchChat.mutate
   const sendMutate = sendText.mutate
   const sendHere = useCallback((text: string) => sendMutate(text), [sendMutate])
   const saveMutate = saveSkill.mutate
   const saveSkillHere = useCallback((skill: SkillSuggestion) => saveMutate(skill), [saveMutate])
-  const branchHere = useCallback((turnId: number) => branchTurn(turnId), [branchTurn])
+
+  const rewindNow = useCallback(
+    (next: Rewind) => {
+      if (next.kind === "edit") editTurn(next.message)
+      else branchTurn(next.turnId)
+    },
+    [editTurn, branchTurn],
+  )
+
+  // A plain toast, not a mutation: Undo still works once the page has moved to the branch.
+  const undoRevert = useCallback(() => {
+    toast.promise(undoRevertFiles(), {
+      loading: "Putting the files back…",
+      success: "Files put back as they were",
+      error: (cause: unknown) => ({
+        message: "Could not undo the revert",
+        description: errorMessage(cause, "Try again."),
+      }),
+    })
+  }, [undoRevertFiles])
+
+  // The folder comes back first; a failed revert leaves the chat where it is.
+  const revertThenRewind = useActionMutation({
+    mutationFn: async (next: Rewind) => {
+      await revertFiles(droppedFrom(next))
+
+      return next
+    },
+    onSuccess: (next) => rewindNow(next),
+    loadingMessage: "Reverting files…",
+    successMessage: "Files reverted",
+    successAction: () => ({ label: "Undo", onClick: undoRevert }),
+    successDuration: 15_000,
+    errorMessage: "Could not revert the files",
+  })
+
+  const revertAndRewind = revertThenRewind.mutate
+
+  // Ask about the files only when a dropped turn changed some that can be put back.
+  const rewindOrAsk = useCallback(
+    (next: Rewind) => {
+      const revertable = canRevertFrom(changeSets.current, droppedFrom(next))
+
+      if (revertable) setRewind(next)
+      else rewindNow(next)
+    },
+    [changeSets, rewindNow],
+  )
+
+  const editHere = useCallback(
+    (message: ChatMessage) => rewindOrAsk({ kind: "edit", message }),
+    [rewindOrAsk],
+  )
+  const branchHere = useCallback(
+    (turnId: number) => rewindOrAsk({ kind: "branch", turnId }),
+    [rewindOrAsk],
+  )
   const { scroller, content, atEnd, jump, release } = useStickToBottom(messages.length > 0)
   // Older pages arrive as whole turns, so the first message moves whenever earlier ones load.
   const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.firstSeq)
@@ -1078,6 +1141,18 @@ function Conversation({
           />
         ) : null}
       </div>
+      <RevertFilesDialog
+        rewind={rewind}
+        onKeep={(next) => {
+          setRewind(null)
+          rewindNow(next)
+        }}
+        onRevert={(next) => {
+          setRewind(null)
+          revertAndRewind(next)
+        }}
+        onCancel={() => setRewind(null)}
+      />
     </TagsContext>
   )
 }

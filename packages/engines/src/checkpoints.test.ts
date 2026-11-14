@@ -1,10 +1,28 @@
 import { expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { beginCheckpoint, finishCheckpoint, parseNumstat } from "./checkpoints"
+import { errorMessage } from "@kriyabot/shared/errors"
+
+import {
+  beginCheckpoint,
+  countStatus,
+  finishCheckpoint,
+  parseNumstat,
+  restoreCheckpoint,
+  turnRef,
+  UNDO_REF,
+} from "./checkpoints"
 
 const exec = async (argv: string[]) => {
   const [command = "git", ...args] = argv
@@ -60,6 +78,89 @@ test("a turn's changes and the chat's so far come from real files", async () => 
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test("a restore puts a turn's files back, and undo puts them forward again", async () => {
+  const root = mkdtempSync(join(tmpdir(), "kriya-restore-"))
+  const workTree = join(root, "bot-1")
+  const place = { gitDir: join(root, ".checkpoints", "bot-1.git"), workTree }
+  const read = (path: string) => readFileSync(join(workTree, path), "utf8")
+
+  mkdirSync(workTree, { recursive: true })
+  writeFileSync(join(workTree, "a.txt"), "one\n")
+  writeFileSync(join(workTree, "gone.txt"), "keep me\n")
+
+  try {
+    const first = await beginCheckpoint(exec, place, "7", 1)
+
+    if (!first) throw new Error("no checkpoint")
+
+    mkdirSync(join(workTree, "src", "deep"), { recursive: true })
+    mkdirSync(join(workTree, "node_modules", "x"), { recursive: true })
+    writeFileSync(join(workTree, "a.txt"), "changed\n")
+    writeFileSync(join(workTree, "src", "deep", "new.ts"), "new\n")
+    writeFileSync(join(workTree, "node_modules", "x", "dep.js"), "dep\n")
+    rmSync(join(workTree, "gone.txt"))
+
+    const turn1 = await finishCheckpoint(exec, place, first)
+
+    expect(turn1?.turnRef).toBe(turnRef("7", 1))
+
+    // A turn that changes nothing drops its ref.
+    const second = await beginCheckpoint(exec, place, "7", 2)
+
+    if (!second) throw new Error("no checkpoint")
+
+    expect(await finishCheckpoint(exec, place, second)).toBeNull()
+    const kept = await exec([
+      "git",
+      `--git-dir=${place.gitDir}`,
+      "rev-parse",
+      "--verify",
+      turnRef("7", 2),
+    ]).then(
+      () => true,
+      () => false,
+    )
+
+    expect(kept).toBe(false)
+
+    // A file the user wrote after the turn is captured, so the undo brings it back too.
+    writeFileSync(join(workTree, "later.md"), "later\n")
+
+    expect(await restoreCheckpoint(exec, place, turnRef("7", 1))).toEqual({
+      restored: 2,
+      removed: 2,
+    })
+    expect(read("a.txt")).toBe("one\n")
+    expect(read("gone.txt")).toBe("keep me\n")
+    expect(existsSync(join(workTree, "src"))).toBe(false)
+    expect(existsSync(join(workTree, "later.md"))).toBe(false)
+    // Excluded paths are never captured, so never touched.
+    expect(read("node_modules/x/dep.js")).toBe("dep\n")
+
+    await restoreCheckpoint(exec, place, UNDO_REF)
+
+    expect(read("a.txt")).toBe("changed\n")
+    expect(read("src/deep/new.ts")).toBe("new\n")
+    expect(read("later.md")).toBe("later\n")
+    expect(existsSync(join(workTree, "gone.txt"))).toBe(false)
+
+    const missing = await restoreCheckpoint(exec, place, turnRef("7", 9)).then(
+      () => "",
+      (cause: unknown) => errorMessage(cause, ""),
+    )
+
+    expect(missing).toBe("That checkpoint is no longer kept")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("status letters count by kind", () => {
+  expect(countStatus("M\0a\0A\0b\0D\0c\0T\0d\0", "AMT")).toBe(3)
+  expect(countStatus("M\0a\0A\0b\0D\0c\0", "D")).toBe(1)
+  expect(countStatus("", "D")).toBe(0)
 })
 
 test("numstat with renames and binaries parses", () => {
