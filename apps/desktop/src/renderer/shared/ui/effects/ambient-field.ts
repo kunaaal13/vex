@@ -335,7 +335,8 @@ export function createField(preferred: HTMLCanvasElement): FieldAttempt | null {
   if (gl) return { renderer: gl, canvas: preferred }
 
   // The attempt may have consumed the element's only context. A fresh canvas is cheap and is the
-  // only way the fallback can work.
+  // only way the fallback can work. `cloneNode` carries the element's attributes, which is what
+  // keeps the caller's sizing classes on the canvas that ends up in the document.
   const fallbackCanvas = preferred.cloneNode(false) as HTMLCanvasElement
   const flat = createField2d(fallbackCanvas)
 

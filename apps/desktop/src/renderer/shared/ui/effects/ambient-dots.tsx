@@ -29,23 +29,28 @@ function parseRgb(value: string, fallback: readonly [number, number, number]) {
  * has faded, or the surface is scrolled out of view.
  */
 export function AmbientDots({ className }: { className?: string }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const hostRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const host = canvasRef.current
+    const host = hostRef.current
 
     if (!host) return
 
-    const attempt = createField(host)
+    // A throwaway canvas for the attempt. It is never the one in the document: React owns `host`
+    // and nothing else, so a canvas that fails to get a context can be replaced without leaving
+    // React holding a detached node.
+    const probe = document.createElement("canvas")
+
+    probe.className = "pointer-events-none absolute inset-0 h-full w-full"
+
+    const attempt = createField(probe)
 
     if (!attempt) return
 
-    // WebGL2 may have spent the original element's context, in which case the fallback painted on a
-    // fresh canvas that is not in the document yet.
-    if (attempt.canvas !== host) host.replaceWith(attempt.canvas)
-
     const canvas = attempt.canvas
     const renderer = attempt.renderer
+
+    host.replaceChildren(canvas)
 
     let rgb: readonly [number, number, number] = [235, 238, 241]
     let alphaScale = 1
@@ -218,6 +223,7 @@ export function AmbientDots({ className }: { className?: string }) {
     return () => {
       cancelAnimationFrame(raf)
       renderer.dispose()
+      host.replaceChildren()
       window.removeEventListener("focus", wake)
       document.removeEventListener("visibilitychange", wake)
       still.removeEventListener("change", onStillChange)
@@ -231,8 +237,8 @@ export function AmbientDots({ className }: { className?: string }) {
   }, [])
 
   return (
-    <canvas
-      ref={canvasRef}
+    <div
+      ref={hostRef}
       aria-hidden="true"
       className={cn(
         "pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_85%_85%_at_50%_50%,#000_40%,transparent_82%)]",
