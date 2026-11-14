@@ -51,7 +51,7 @@ const EXCLUDES = [
 export const MAX_PATCH_CHARS = 400_000
 
 /** Fixed identity for checkpoint commits, so no user config is needed. */
-const IDENTITY = ["-c", "user.name=Kriya", "-c", "user.email=kriya@localhost"]
+const IDENTITY = ["-c", "user.name=Vex", "-c", "user.email=vex@localhost"]
 
 const git = (place: CheckpointPlace, args: readonly string[]) => [
   "git",
