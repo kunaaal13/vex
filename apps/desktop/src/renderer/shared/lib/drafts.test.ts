@@ -65,3 +65,18 @@ test("signing out erases stashes too", () => {
   expect(window.localStorage.getItem("vex-stash:writer")).toBeNull()
   expect(readStash("writer", "room:3")).toBe("")
 })
+
+test("signing out erases a draft written before the rename, and it does not come back", () => {
+  window.localStorage.setItem(
+    "kriyabot-drafts:relaunched",
+    JSON.stringify({ v: 1, drafts: { "room:5": { text: "private", savedAt: Date.now() } } }),
+  )
+
+  // Read once, so the legacy value has been copied to the new key.
+  expect(readDraft("relaunched", "room:5")).toBe("private")
+
+  discardDrafts("relaunched")
+
+  // Sign-out is a privacy boundary: reading again must not resurrect it from the old key.
+  expect(readDraft("relaunched", "room:5")).toBe("")
+})

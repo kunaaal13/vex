@@ -1,7 +1,7 @@
 import { isUndefined } from "@vex/shared/guards"
 
 import { type DraftEntries, parseDrafts, serializeDrafts } from "./draft-entries"
-import { readWithLegacy } from "./legacy-keys"
+import { legacyKeyOf, readWithLegacy } from "./legacy-keys"
 
 /** Typing settles this long before the drafts are written to storage. */
 const WRITE_DELAY_MS = 500
@@ -120,6 +120,12 @@ function textStore(prefix: string): TextStore {
 
       try {
         window.localStorage.removeItem(storageKey(userId))
+
+        // A draft written before the rename still sits under the old key, and a read would copy it
+        // forward again. Sign-out is a privacy boundary, so both names go.
+        const legacy = legacyKeyOf(storageKey(userId))
+
+        if (legacy !== null) window.localStorage.removeItem(legacy)
       } catch {
         // Storage blocked: nothing was written there either.
       }
