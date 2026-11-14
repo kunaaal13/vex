@@ -1,4 +1,4 @@
-import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
+import type { ApprovalMode, ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import { useQuery } from "@tanstack/react-query"
 import { useCallback } from "react"
 
@@ -36,6 +36,14 @@ export function useBotThreads(botId: number) {
     [bot],
   )
 
+  /** The composer's approval mode for one chat; the chat list broadcast carries it back. */
+  const setApprovalMode = useCallback(
+    async (threadId: number, mode: ApprovalMode) => {
+      await bot.call("setApprovalMode", [{ threadId, mode }])
+    },
+    [bot],
+  )
+
   const archive = useCallback(
     async (threadId: number) => {
       await bot.call("archiveThread", [{ threadId }])
@@ -51,6 +59,7 @@ export function useBotThreads(botId: number) {
     rename,
     branch,
     archive,
+    setApprovalMode,
   }
 }
 

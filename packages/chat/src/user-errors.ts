@@ -6,7 +6,15 @@
  */
 
 /** What went wrong, as far as the user is concerned. */
-export type UserErrorKind = "signin" | "key" | "runner" | "network" | "rate" | "context" | "unknown"
+export type UserErrorKind =
+  | "signin"
+  | "key"
+  | "runner"
+  | "blocked"
+  | "network"
+  | "rate"
+  | "context"
+  | "unknown"
 
 /** A classified failure: the words to show and the reference to copy. */
 export interface UserError {
@@ -31,6 +39,7 @@ const KINDS: readonly UserErrorKind[] = [
   "signin",
   "key",
   "runner",
+  "blocked",
   "network",
   "rate",
   "context",
@@ -48,6 +57,34 @@ const CONTEXT =
 
 const NETWORK =
   /\b(502|503|504)\b|fetch failed|network|econnreset|econnrefused|etimedout|enotfound|socket hang up|timed? ?out|connection (closed|reset|refused)|unavailable/i
+
+/**
+ * The vendor's Cloudflare edge refused a healthy request with its HTML 403 page ("Just a
+ * moment…", "Attention Required!"). CLIs keep only the page's text, and Claude Code labels every
+ * 403 an authentication failure, so the page's markers are the evidence the sign-in is fine.
+ */
+const EDGE_PAGE = /cloudflare|attention required|just a moment/i
+
+/** Whether a failure is the vendor's edge blocking the request, not a refused sign-in. */
+export function isEdgeBlocked(raw: string): boolean {
+  return /\b403\b/.test(raw) && EDGE_PAGE.test(raw)
+}
+
+/** An edge block, with or without a retry on the way (`retryInMs`, attempt `n` of `of`). */
+export function edgeBlockedError(
+  engine: FailedEngine,
+  retry?: { inMs: number; attempt: number; of: number },
+): UserError {
+  const next = retry
+    ? `Trying again in ${Math.ceil(retry.inMs / 1000)} s (${retry.attempt} of ${retry.of}).`
+    : "Send a message to carry on."
+
+  return {
+    kind: "blocked",
+    message: `${engine.label}'s network edge blocked the request for a moment. Your sign-in is fine. ${next}`,
+    ref: "blocked/http-403",
+  }
+}
 
 /** The marker the reference line starts with. */
 const REF_PREFIX = "Reference: "
@@ -81,6 +118,8 @@ export function classifyUserError(raw: string, engine: FailedEngine): UserError 
       ref: ref("runner"),
     }
   }
+
+  if (isEdgeBlocked(raw)) return edgeBlockedError(engine)
 
   if (AUTH.test(raw)) {
     return engine.subscription

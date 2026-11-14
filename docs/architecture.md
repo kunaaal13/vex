@@ -86,7 +86,7 @@ CREATE TABLE bot_templates (id TEXT PRIMARY KEY, creator_user_id TEXT, creator_n
 
 ```sql
 CREATE TABLE bots (id INTEGER PRIMARY KEY, name TEXT, role TEXT, avatar TEXT, engine_id TEXT, model TEXT,
-  level TEXT CHECK(level IN ('ask','edits','auto','full')), created_at INT,
+  created_at INT,
   starter_prompts TEXT,  -- JSON string[], up to 3 example first messages (set by templates)
   background_model TEXT,  -- same engine, for routines, check-ins, webhooks and checks; NULL: model
   background_mcp INT DEFAULT 1,  -- 0: background turns get no MCP tools ("Use connected apps in background")
@@ -138,7 +138,8 @@ CREATE TABLE notification_settings (id INTEGER PRIMARY KEY CHECK(id = 1), timezo
 
 ```sql
 CREATE TABLE threads (id INTEGER PRIMARY KEY, title TEXT, engine_id TEXT, resume_cursor TEXT,
-  last_seq INT, archived INT DEFAULT 0);
+  last_seq INT, archived INT DEFAULT 0,
+  approval_mode TEXT DEFAULT 'ask' CHECK(approval_mode IN ('ask','edits','full')));  -- §8
 -- one row per turn; a row with ended_at NULL means the thread is busy
 CREATE TABLE turns (id INTEGER PRIMARY KEY, thread_id INT, started_at INT, ended_at INT,
   outcome TEXT CHECK(outcome IN ('done','error','interrupted')));
@@ -342,7 +343,8 @@ A skill is a `SKILL.md` (name, description, instructions) in the user's library 
 - **Installing** (`@kriyabot/skills/skill-ref`, `skill-bundle`, `skill-fetch`; Settings → Skills → Add skills): the user pastes an `npx skills add …` command (only parsed, never run), `owner/repo[/path]`, a GitHub repo, tree or blob link, a skills.sh page, or a domain that publishes `/.well-known/agent-skills/index.json`.
   - `previewSkills` reads the source: a GitHub repo's tarball from codeload at its newest commit (or the ref given), or a site's index, each of whose files must match the digest the index publishes. Every folder with a `SKILL.md` is a skill (shallowest first); text files beside it are its resources (a root `SKILL.md` takes only `references/`, `scripts/`, `assets/`); binaries, files over 256 KiB and anything past 1 MiB per skill are left out and listed. Each skill gets a digest over its files.
   - The user reads each `SKILL.md` and its file list, ticks skills (status: new, installed, replaces yours) and chooses whether all bots get them. `installSkills` fetches the source again at the reviewed commit and refuses a skill whose digest changed; it stores the skill (`skills.version`, `skills.digest`) and its files (`skill_files`). Only the user installs: no bot tool or outside agent can. Editing an installed skill here drops its digest.
-- **Save as skill:** under the newest finished turn that made three or more tool calls (and saved no skill), the chat offers "Save this as a skill" (`skillOfferTurn`, `@kriyabot/chat/skill-offer`). Pressing it sends `SAVE_AS_SKILL_PROMPT` as the user's message: the bot writes the run up (steps, decisions, the result's shape, where to ask first; changing values as inputs) with `skill_save`, which still asks first.
+- **Turn footer:** one line under each turn: "Worked for 1m 13s" (or "Stopped after …"), then, once it finished, Copy (the turn's reply text, its bot messages joined), Branch from here and, on the skill-offer turn, Save as skill (`TurnFooter` in `entities/timeline`). The buttons are always visible.
+- **Save as skill:** under the newest finished turn that made three or more tool calls (and saved no skill), the chat offers "Save as skill" (`skillOfferTurn`, `@kriyabot/chat/skill-offer`). Pressing it sends `SAVE_AS_SKILL_PROMPT` as the user's message: the bot writes the run up (steps, decisions, the result's shape, where to ask first; changing values as inputs) with `skill_save`, which still asks first.
 - API engines see the skills index (names and descriptions) in the system prompt and load a skill's instructions with `skill_read`; the result lists its other files, and `skill_read` with `file` reads one.
 - CLI engines get each skill written as `skills/<name>/SKILL.md` with its other files beside it (paths checked to stay inside the folder) in their state dir before every turn and load them natively; `skill_save` reaches them through `/gw/mcp`. Kriyabot never runs a skill's scripts; a CLI may, under its own permission mode and our approval cards.
 - **Tags:** the composer (Lexical) inserts pills that are plain text: `@Name` for a bot (rooms), `/name` for a skill, `#name` for an MCP server; `@` lists all three, `/` skills, `#` servers. When the message being answered tags one of the bot's skills or servers (`tagHint` in `@kriyabot/chat/tags`; server names from `UserHub.serverNamesForBot`), the turn gets one `[The user tagged …]` line after it: appended to the last user message for API engines and to the prompt for CLI engines. Stored text is unchanged; chats render known tags as pills.
@@ -394,7 +396,7 @@ A template is an installable bot as data (`BotTemplate` in `@kriyabot/templates/
 2  token = mintTurnToken({userId, botId, threadId, turnId, exp:+30m})   HMAC(GATEWAY_SECRET)
 3  Sandbox(userId).ensureRunning(); BotAgent opens WS to runner :8787
 4  ─► {op:"turn", turnId, profile, cwd:"/workspace/<botId>", resumeCursor, system, prompt,
-       mcp:[{name:"kriya", url:"/gw/mcp", headers:{Authorization:"Bearer <token>"}}], level}
+       mcp:[{name:"kriya", url:"/gw/mcp", headers:{Authorization:"Bearer <token>"}}], mode}
 5  runner: toAcpArgs → spawn → initialize → session/load(resumeCursor) | session/new({cwd, mcpServers})
           → session/prompt
 6  ACP → EngineEvent:  agent_message_chunk→text · tool_call(_update)→tool_start/end
@@ -405,13 +407,7 @@ A template is an installable bot as data (`BotTemplate` in `@kriyabot/templates/
 10 if the login dir changed (token refresh) → snapshot to R2
 ```
 
-`level` sets the CLI permission mode (ACP `session/set_mode`). The mode is a security boundary: if the CLI refuses it, the turn fails before the prompt is sent, rather than running in whatever mode the CLI defaults to.
-
-| `level`         | CLI behavior        |
-| --------------- | ------------------- |
-| `ask`           | asks for everything |
-| `edits`         | auto-accepts edits  |
-| `auto` / `full` | the CLI's auto mode |
+`mode` is the engine's fixed ACP session mode (`acpMode` / `runnerAcpMode` in `@kriyabot/engines/catalog`, set with `session/set_mode`): one in which the CLI asks before every change, so its own edits and commands reach `cliPermission` and our cards. The mode is a security boundary: if the CLI refuses it, the turn fails before the prompt is sent, rather than running in whatever mode the CLI defaults to. How much a chat asks is decided on our side, by the chat's approval mode (§8), never by loosening the CLI's mode.
 
 The gateway runs `decide()` on Kriyabot and MCP tools whatever the CLI mode.
 
@@ -445,7 +441,8 @@ The gateway runs `decide()` on Kriyabot and MCP tools whatever the CLI mode.
   - `web_fetch` / `url_check` (`@kriyabot/tools/web-fetch`): one page as text, or up to 50 links' status and final URL at once. Rule key `web`.
   - `was_reported` / `mark_reported` (`@kriyabot/tools/reported-store`; BotAgent `reported`, newest 500): before reporting a finding the bot checks its stable key (a URL, an issue or release id), after it records it. Every routine and check-in prompt ends with the 20 newest as an information section (`reportedSection`), so background runs do not repeat themselves. Rule key `reported`; marking is allowed by default.
   - `history_search` / `history_read` (`@kriyabot/chat/history-search`): the bot searches its own finished messages across every chat (case-insensitive literal match, 10 newest per page, `before` to page) and opens one with its three neighbours either side. Reads, rule key `history`; results are labelled information, not requests.
-  - **Not yet:** `ask_user` (the `question` engine event exists, nothing emits it) and `notify_me`.
+  - `ask_user` (`@kriyabot/tools/ask-user`, rule key `questions`, allowed by default; BotAgent `questions.ts`): one question with 1–6 choices (`{ label ≤80, detail ≤140 }`) and, unless `allowOther` is false, a field for the user's own words. It opens a card (an `approval` event whose `action` is `ask_user`, `detail` the question, `input` the choices) and waits; the answer is the `answer` event's `reply`, which the model reads as `The user answered: "…"`. Skip is a `deny`; expiry tells the bot to carry on and say what it assumed. Number keys pick a choice on the oldest open card. Background turns are refused (the result points to `desk_post`). The push is `questionNotice` (the question as its body, no answer buttons). CLI bots reach it through `/gw/mcp`, whose keepalive outlasts the wait. The unused `question` engine event stays in the schema.
+  - **Not yet:** `notify_me`.
 - **Lazy catalog:** past 20 tools, the model sees only `tool_search` and `tool_call`.
 - API engines call the same functions in-process. CLI engines receive `/gw/mcp` as their only MCP server, in `session/new`.
 
@@ -476,7 +473,7 @@ ACP `plan` updates become `plan` events (the turn's task list; the chat shows it
 
 ### Stop, queue and steer
 
-- **Stop** (`BotAgent.stop`) aborts the running turn: API engines through the AI SDK's abort signal; CLI turns through `session/cancel` (Sandbox `stopTurn(stopKey)`, or RunnerHub `stopTurn` → `turn.cancel` to the runner). The turn's open cards close as expired, and what was written stands as the reply.
+- **Stop** (`BotAgent.stop`; in the composer, the send button turns into Stop while a reply runs and the box is empty, and Escape in the empty field stops too) aborts the running turn: API engines through the AI SDK's abort signal; CLI turns through `session/cancel` (Sandbox `stopTurn(stopKey)`, or RunnerHub `stopTurn` → `turn.cancel` to the runner). The turn's open cards close as expired, and what was written stands as the reply.
 - **Queue:** a message sent while a turn runs goes to the `queued` table and starts its own turn when the thread is free (`drainQueue` after every turn). `queue` broadcasts keep the composer's queue panel live; `listQueue` loads it. `updateQueued` rewrites an item's text in place while it still waits (the client id stays, so a retried send still deduplicates); once it left the queue the call is refused with `not_found`. Empty text is allowed only on an item with files.
 - **Pause:** Stop or a failed turn pauses the thread's queue (in memory) until Resume or Steer.
 - **Steer** sends a queued message now. A CLI turn takes it mid-turn when its CLI can: both claude-agent-acp and codex-acp advertise ACP's steering extension (`initialize._meta.steering.supported`), and `runAcpTurn`'s `TurnSteer` handle sends `_session/steering` with `idleBehavior: "promptRequired"` while the prompt runs. The path is Sandbox `steerTurn(stopKey, text)`, or RunnerHub `steerTurn` → `turn.steer` to a runner with the `steer` capability, answered by `turn.steered` within 10 s. On `injected` the item leaves the queue and its `user_msg` joins the running turn's log; that closes the reply streaming before it, so the steered answer gets its own bubble. Otherwise (API engines, a message with files, an older runner, no turn running yet or any more, a refusal) Steer falls back to moving the message to the front and stopping the running turn, so it runs next.
@@ -550,7 +547,19 @@ All approvals share one **card** type, whatever produced them:
 - Codex approval requests;
 - `decide()` returning ask.
 
-**Failed replies** (`@kriyabot/chat/user-errors`): the BotAgent classifies a turn's failure (`classifyUserError`: sign-in, API key, runner, network, rate, context, unknown) and writes the words and a reference (`signin/http-401`) as the `error` event's message; stack traces, paths and long ids never reach it. A reply cut short keeps its text and the failure follows it (the `close` change carries a `delta`). The chat reads it back (`readUserError`) and shows one next step for the kind (a Settings link, or Try again, which puts the failed turn's own message back in the composer; when that turn already called tools it is Continue instead, which puts a "check what already happened, don't repeat it, then finish" message there, so a retry never repeats side effects: `retryPlan` in `@kriyabot/chat/retry`) and a copy button for the reference.
+**Approval mode** (per chat; `threads.approval_mode`, `ApprovalMode` in `@kriyabot/protocol/bot-socket`, `setApprovalMode` callable): the composer's pill (`features/approval-mode`), also stepped with Shift+Tab in the composer field. `decide(rules, tool, { background, approvalMode })` applies it after saved rules and defaults, only to calls that would ask (`allowedByMode`):
+
+| Mode    | Runs without a card                                                                                 |
+| ------- | --------------------------------------------------------------------------------------------------- |
+| `ask`   | what the rules allow (the default)                                                                  |
+| `edits` | also a CLI's `edit` / `delete` / `move` of a file inside the bot's folder (a relative `cli:` scope) |
+| `full`  | every call that would ask                                                                           |
+
+Saved `block` rules still block; handoff, secret and question cards are the user's own act and still open; background turns ignore the mode (`ask` stays `block`). `BotAgent.runTool` and `cliPermission` read the chat's mode on every call, so a change applies mid-turn. A commitment check's CLI may only read, whatever the mode.
+
+**Failed replies** (`@kriyabot/chat/user-errors`): the BotAgent classifies a turn's failure (`classifyUserError`: sign-in, API key, runner, blocked, network, rate, context, unknown) and writes the words and a reference (`signin/http-401`) as the `error` event's message; stack traces, paths and long ids never reach it. A reply cut short keeps its text and the failure follows it (the `close` change carries a `delta`). The chat reads it back (`readUserError`) and shows one next step for the kind (a Settings link, or Try again, which puts the failed turn's own message back in the composer; when that turn already called tools it is Continue instead, which puts a "check what already happened, don't repeat it, then finish" message there, so a retry never repeats side effects: `retryPlan` in `@kriyabot/chat/retry`) and a copy button for the reference.
+
+**Edge blocks** (`isEdgeBlocked`, `edgeBlockedError` in `@kriyabot/chat/user-errors`; `@kriyabot/chat/edge-retry`; BotAgent `edge-retry.ts`): a vendor's Cloudflare edge sometimes refuses a healthy request with its HTML 403 page ("Just a moment…"), which Claude Code reports as an authentication failure. A 403 whose text carries the page's markers is kind `blocked`, not `signin`: the message says the sign-in is fine. In a foreground turn (an error, or a CLI turn whose whole short reply is the page) the BotAgent schedules `retryEdgeBlock` after 5, 15 and 45 s; each retry is a continuation turn (`EDGE_CONTINUE_PROMPT`) with client id `edge:<first turn>:<attempt>`, so a repeated alarm starts nothing twice, and it is skipped when the user already sent something newer or a turn is running. After the third, the message asks the user to send a message to carry on.
 
 ```
 source ─► append approval(ref: cardId) → cards row (open, expires_at +24h)

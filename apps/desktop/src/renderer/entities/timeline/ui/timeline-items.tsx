@@ -5,6 +5,7 @@ import { summarizeToolRun, type ToolCallView } from "@kriyabot/chat/tool-calls"
 import { formatDuration, type TurnTime } from "@kriyabot/chat/turn-times"
 import type { AnswerInput, ToolCallDetail } from "@kriyabot/protocol/bot-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
+import { ASK_USER } from "@kriyabot/tools/ask-user"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { REQUEST_SECRET } from "@kriyabot/tools/secrets"
 import { cn } from "cn"
@@ -16,6 +17,7 @@ import { haptic } from "@/shared/lib/haptics"
 import { occurrenceKeys } from "@/shared/lib/occurrence-keys"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
+import { CopyButton } from "@/shared/ui/copy-button"
 import {
   Check,
   ChevronRight,
@@ -26,13 +28,16 @@ import {
   ListChecks,
   Loader2,
   ShieldQuestion,
+  Sparkles,
   Wrench,
   X,
 } from "@/shared/ui/icons"
 
+import { keysReachCard } from "./card-keys"
 import { DeniedReason, DenyNoteForm } from "./deny-note"
 import { HandoffCardView } from "./handoff-card"
 import { hasKartaPreview, KartaCardPreview, kartaCardTitle } from "./karta-plan"
+import { QuestionCardView } from "./question-card"
 import { type ProvideSecret, SecretCardView } from "./secret-card"
 
 /** Timeline items sit under the bot's text, past its 28px avatar and the 12px gap. */
@@ -178,18 +183,8 @@ const CLOSED_TEXT: Record<Exclude<ApprovalCard["state"], "open">, string> = {
 
 /** An approval card: the bot waits here until Allow, Deny or Always. */
 /**
- * Whether a number key may answer the card: only when nothing else has focus (the page itself) or
- * focus is inside this card, so typing elsewhere, or a stray key in another control, never answers.
- */
-function keysReachCard(card: HTMLElement | null): boolean {
-  const active = document.activeElement
-
-  return active === null || active === document.body || Boolean(card?.contains(active))
-}
-
-/**
  * A card the bot waits on: a browser handoff (`browser_handoff`, `browser_teach`), a secret
- * request or a tool approval. `openBrowser` gives a handoff card its Live View link;
+ * request, a question (`ask_user`) or a tool approval. `openBrowser` gives a handoff card its Live View link;
  * `provideSecret` lets a secret card save the value.
  */
 export function ApprovalCardView({
@@ -207,6 +202,12 @@ export function ApprovalCardView({
   if (props.card.action === REQUEST_SECRET.name) {
     return (
       <SecretCardView card={props.card} onAnswer={props.onAnswer} provideSecret={provideSecret} />
+    )
+  }
+
+  if (props.card.action === ASK_USER.name) {
+    return (
+      <QuestionCardView card={props.card} onAnswer={props.onAnswer} shortcuts={props.shortcuts} />
     )
   }
 
@@ -422,20 +423,32 @@ export function PlanCard({ plan }: { plan: PlanView }) {
   )
 }
 
+/** The footer's icon buttons: always shown, quiet until hovered. */
+const FOOTER_ACTION = "text-muted-foreground/80 hover:text-foreground"
+
 /**
- * "Worked for 1m 4s" under a turn; a running turn ticks in place without re-rendering the chat.
- * A finished turn offers "Branch from here" when `onBranch` is given.
+ * One quiet line under a turn: "Worked for 1m 4s", then (once it finished) copy the reply,
+ * branch from here and, after a multi-step run, save it as a skill. A running turn ticks in place
+ * without re-rendering the chat.
  */
-export function TurnTimer({
+export function TurnFooter({
   time,
+  copyText,
   onBranch,
+  onSaveSkill,
 }: {
   time: TurnTime
+  /** The turn's reply, for the copy button. */
+  copyText?: string | undefined
   onBranch?: ((turnId: number) => void) | undefined
+  /** Set on the turn that may become a skill; the bot drafts it and still asks before saving. */
+  onSaveSkill?: (() => void) | undefined
 }) {
+  const finished = time.endedAt !== null
+
   return (
-    <div className={cn(INDENT, "group/turn flex items-center gap-2")}>
-      <p className="text-2xs text-muted-foreground/80 tabular-nums">
+    <div className={cn(INDENT, "-mt-2 flex h-6 items-center gap-0.5")}>
+      <p className="mr-1.5 text-2xs text-muted-foreground/80 tabular-nums">
         {time.endedAt === null ? <LiveElapsed since={time.startedAt} /> : null}
         {time.endedAt !== null && !time.failed
           ? `Worked for ${formatDuration(time.endedAt - time.startedAt)}`
@@ -444,32 +457,33 @@ export function TurnTimer({
           ? `Stopped after ${formatDuration(time.endedAt - time.startedAt)}`
           : null}
       </p>
-      {onBranch && time.endedAt !== null ? (
+      {finished && copyText ? (
+        <CopyButton text={copyText} label="Copy reply" className={FOOTER_ACTION} />
+      ) : null}
+      {finished && onBranch ? (
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className={FOOTER_ACTION}
+          aria-label="Branch from here"
+          title="Branch from here: a new chat with everything up to this point"
+          onClick={() => onBranch(time.turnId)}
+        >
+          <GitBranch aria-hidden="true" className="size-3" />
+        </Button>
+      ) : null}
+      {finished && onSaveSkill ? (
         <Button
           variant="ghost"
           size="xs"
-          className="h-5 px-1.5 text-2xs text-muted-foreground opacity-0 group-hover/turn:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-          title="A new chat with everything up to here, to try another direction"
-          onClick={() => onBranch(time.turnId)}
+          className="h-6 gap-1 px-1.5 text-2xs font-normal text-muted-foreground hover:text-foreground"
+          title="Keep these steps as a reusable skill"
+          onClick={onSaveSkill}
         >
-          <GitBranch aria-hidden="true" />
-          Branch from here
+          <Sparkles aria-hidden="true" className="size-3" />
+          Save as skill
         </Button>
       ) : null}
-    </div>
-  )
-}
-
-/**
- * Under a finished multi-step turn: offers to keep what the bot did as a skill. The bot drafts it
- * with `skill_save`, which still asks before saving.
- */
-export function SkillOffer({ busy, onSave }: { busy: boolean; onSave: () => void }) {
-  return (
-    <div className={cn(INDENT, "-mt-1")}>
-      <Button variant="outline" size="xs" className="px-2.5" disabled={busy} onClick={onSave}>
-        Save as a skill
-      </Button>
     </div>
   )
 }

@@ -5,11 +5,12 @@ import { allowStreak, cardById, deleteRule, rulesOf, saveRule } from "@kriyabot/
 import type { ToolCallRequest } from "@kriyabot/engines/engine"
 import { describeKartaCall } from "@kriyabot/karta/describe"
 import { isKartaTool } from "@kriyabot/karta/tools"
-import { approvalNotice } from "@kriyabot/notify/push-messages"
+import { approvalNotice, questionNotice } from "@kriyabot/notify/push-messages"
 import { AnswerInput, SetRuleInput } from "@kriyabot/protocol/bot-socket"
 import type { CardDecision, LogEvent } from "@kriyabot/protocol/event-log"
 import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { isUndefined } from "@kriyabot/shared/guards"
+import { ASK_USER } from "@kriyabot/tools/ask-user"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
 import { REQUEST_SECRET } from "@kriyabot/tools/secrets"
 import { getAgentByName } from "agents"
@@ -27,11 +28,22 @@ import type { TurnTools } from "./types"
  * a denial's `reason` is logged with the answer and handed to the waiting call.
  */
 export function answer(host: BotHost, input: AnswerInput): void {
-  const { cardId, decision, reason } = AnswerInput.parse(input)
+  const { cardId, decision, reason, reply } = AnswerInput.parse(input)
+  const action = cardById(host.storage, cardId)?.action
 
   // Only saving the value (`provideSecret`) answers a secret card yes.
-  if (decision !== "deny" && cardById(host.storage, cardId)?.action === REQUEST_SECRET.name) {
+  if (decision !== "deny" && action === REQUEST_SECRET.name) {
     throw socketError("invalid_input", "Enter the secret on its card")
+  }
+
+  if (action === ASK_USER.name) {
+    if (decision === "deny") return settleCard(host, cardId, "deny")
+
+    if (decision !== "allow" || isUndefined(reply)) {
+      throw socketError("invalid_input", "Pick an answer or type one")
+    }
+
+    return settleCard(host, cardId, "allow", undefined, reply)
   }
 
   settleCard(host, cardId, decision, decision === "deny" ? reason : undefined)
@@ -78,6 +90,14 @@ export async function pushCard(
 
   if (!bot) return
 
+  const question = action === ASK_USER.name ? cardById(host.storage, cardId)?.detail : undefined
+
+  if (!isUndefined(question)) {
+    await hub.notify(questionNotice(bot, question, cardId, reminder)).catch(() => undefined)
+
+    return
+  }
+
   await hub
     .notify(
       // A handoff needs the page (the Live View) and a secret its card, so no answer buttons.
@@ -104,6 +124,7 @@ export function settleCard(
   cardId: string,
   decision: CardDecision,
   reason?: string,
+  reply?: string,
 ): void {
   const card = cardById(host.storage, cardId)
 
@@ -115,9 +136,11 @@ export function settleCard(
 
   if (!isUndefined(reason)) event.reason = reason
 
+  if (!isUndefined(reply)) event.reply = reply
+
   append(host, card.thread_id, card.turn_id, event)
 
-  host.state.waiting.get(cardId)?.(decision, reason)
+  host.state.waiting.get(cardId)?.(decision, reason, reply)
   host.state.waiting.delete(cardId)
 }
 

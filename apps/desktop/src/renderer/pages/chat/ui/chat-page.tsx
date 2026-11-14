@@ -30,13 +30,13 @@ import {
 import {
   ApprovalCardView,
   PlanCard,
-  SkillOffer,
   ThinkingBubble,
   ToolChip,
   type ToolDetailLoader,
   ToolRun,
-  TurnTimer,
+  TurnFooter,
 } from "@/entities/timeline"
+import { ApprovalModePicker, useApprovalMode } from "@/features/approval-mode"
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
 import { ChatOutline, turnAnchor } from "@/features/chat-outline"
 import { FindInChat } from "@/features/find-in-chat"
@@ -59,7 +59,6 @@ import { recallHistory } from "@/shared/lib/prompt-recall"
 import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
-import { CopyButton } from "@/shared/ui/copy-button"
 import { Delayed } from "@/shared/ui/delayed"
 import {
   DropdownMenu,
@@ -141,6 +140,25 @@ function BotMenu({ botId }: { botId: number }) {
       </DropdownMenuContent>
     </DropdownMenu>
   )
+}
+
+/** Each turn's finished reply text (its bot messages joined), for the footer's copy button. */
+function turnReplyTexts(messages: readonly ChatMessage[]): Map<number, string> {
+  const texts = new Map<number, string>()
+
+  for (const message of messages) {
+    if (message.role !== "assistant" || message.status !== "done") continue
+
+    const text = withoutCliNotices(message.text).trim()
+
+    if (!text || isQuietReply(text)) continue
+
+    const before = texts.get(message.turnId)
+
+    texts.set(message.turnId, before ? `${before}\n\n${text}` : text)
+  }
+
+  return texts
 }
 
 /** Longer user messages (a routine's page excerpt, a pasted log) start folded. */
@@ -229,7 +247,7 @@ const BotMessage = memo(function BotMessage({
   const text = withoutCliNotices(message.text)
 
   return (
-    <div className={cn("group/message flex gap-3", message.status !== "streaming" && SETTLED)}>
+    <div className={cn("flex gap-3", message.status !== "streaming" && SETTLED)}>
       <BotAvatar avatar={bot.avatar} size={28} />
       <div className="min-w-0 flex-1 pt-1">
         {failure ? (
@@ -244,13 +262,6 @@ const BotMessage = memo(function BotMessage({
         ) : (
           <Markdown text={text} streaming={message.status === "streaming"} />
         )}
-        {message.status === "done" && text ? (
-          <CopyButton
-            text={text}
-            label="Copy reply"
-            className="mt-1 -ml-1.5 text-muted-foreground opacity-0 group-hover/message:opacity-100 hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100"
-          />
-        ) : null}
       </div>
     </div>
   )
@@ -363,6 +374,7 @@ const Timeline = memo(function Timeline({
   const secrets = useBotSecretActions(bot.id)
 
   const offerTurn = skillOfferTurn(turnTimes, toolCalls)
+  const replyTexts = turnReplyTexts(messages)
 
   // Keys 1–4 answer the oldest open card only, so one press never answers two.
   const firstOpenCard = cards.find((card) => card.state === "open")
@@ -425,19 +437,15 @@ const Timeline = memo(function Timeline({
     ...turnTimes.map((time) => ({
       seq: time.lastSeq + 0.4,
       node: (
-        <TurnTimer key={`w${time.turnId}`} time={time} onBranch={busy ? undefined : onBranch} />
+        <TurnFooter
+          key={`w${time.turnId}`}
+          time={time}
+          copyText={replyTexts.get(time.turnId)}
+          onBranch={busy ? undefined : onBranch}
+          onSaveSkill={time.turnId === offerTurn && !busy ? onSaveSkill : undefined}
+        />
       ),
     })),
-    ...turnTimes.flatMap((time) =>
-      time.turnId === offerTurn
-        ? [
-            {
-              seq: time.lastSeq + 0.45,
-              node: <SkillOffer key={`k${time.turnId}`} busy={busy} onSave={onSaveSkill} />,
-            },
-          ]
-        : [],
-    ),
     ...plans.map((plan) => ({
       seq: plan.firstSeq,
       node: <PlanCard key={`p${plan.turnId}`} plan={plan} />,
@@ -656,6 +664,7 @@ function Conversation({
 
   const navigate = useNavigate()
   const facts = useModelFacts(bot.engineId, bot.model)
+  const approval = useApprovalMode(botId, thread, chats)
   const tags = useTags({ bot })
 
   useShowingChat(botId, thread.id)
@@ -947,9 +956,11 @@ function Conversation({
                 }
                 sendLabel={busy ? "Queue" : "Send"}
                 onStop={busy ? () => void stop() : undefined}
+                onShiftTab={approval.cycle}
                 className={cn((queue.items.length > 0 || limit !== null) && "rounded-t-none")}
               >
                 <BotModelPicker bot={bot} />
+                <ApprovalModePicker mode={approval.mode} onChange={approval.set} />
                 <ContextRing context={context} windowSize={facts?.context ?? null} />
               </Composer>
             </div>

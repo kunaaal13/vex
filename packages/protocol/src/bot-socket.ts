@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import { AttachmentRefs } from "./attachments"
-import { DenyReason, EventRecord, MAX_MESSAGE_LENGTH } from "./event-log"
+import { DenyReason, EventRecord, MAX_MESSAGE_LENGTH, MAX_REPLY_LENGTH } from "./event-log"
 import { ClientId, ThreadId, TurnId } from "./ids"
 
 /** Messages on a browser ↔ BotAgent WebSocket. Inputs are callable arguments; server messages are broadcasts. */
@@ -111,6 +111,8 @@ export const AnswerInput = z.object({
   cardId: z.string().min(1),
   decision: z.enum(["allow", "deny", "always"]),
   reason: DenyReason.optional(),
+  /** A question card's answer (`ask_user`): a choice's label or the user's own words. */
+  reply: z.string().trim().min(1).max(MAX_REPLY_LENGTH).optional(),
 })
 
 export type AnswerInput = z.input<typeof AnswerInput>
@@ -127,6 +129,15 @@ export const SetRuleInput = z.object({
 
 export type SetRuleInput = z.infer<typeof SetRuleInput>
 
+/**
+ * How much a chat asks before its bot acts (the composer's mode): `ask` follows the rules,
+ * `edits` also lets a CLI change files in the bot's folder without a card, `full` turns every
+ * ask into allow. Saved blocks and background turns are never relaxed.
+ */
+export const ApprovalMode = z.enum(["ask", "edits", "full"])
+
+export type ApprovalMode = z.infer<typeof ApprovalMode>
+
 /** One chat with a bot, as the chat list shows it. */
 export const ThreadSummary = z.object({
   id: ThreadId,
@@ -135,9 +146,14 @@ export const ThreadSummary = z.object({
   createdAt: z.int(),
   /** When anything last happened in it, for ordering the list. */
   lastAt: z.int(),
+  approvalMode: ApprovalMode,
 })
 
 export type ThreadSummary = z.infer<typeof ThreadSummary>
+
+export const SetApprovalModeInput = z.object({ threadId: ThreadId, mode: ApprovalMode })
+
+export type SetApprovalModeInput = z.infer<typeof SetApprovalModeInput>
 
 export const RenameThreadInput = z.object({
   threadId: ThreadId,

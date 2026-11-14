@@ -10,6 +10,7 @@ import {
   ListChecks,
   ListTodo,
   type IconComponent,
+  MessageCircleQuestion,
   PanelsTopLeft,
   UserRound,
 } from "@/shared/ui/icons"
@@ -44,6 +45,12 @@ export const BUILTIN_GROUPS: readonly BuiltinGroup[] = [
     name: "Secrets",
     detail: "Ask you for API keys and call those APIs with them; it never sees the keys",
     icon: KeyRound,
+  },
+  {
+    actionClass: "questions",
+    name: "Questions",
+    detail: "Ask you a question with choices and wait for your answer",
+    icon: MessageCircleQuestion,
   },
   {
     actionClass: "memory",

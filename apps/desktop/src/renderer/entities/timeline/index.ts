@@ -1,10 +1,9 @@
 export {
   ApprovalCardView,
   PlanCard,
-  SkillOffer,
   ThinkingBubble,
   ToolChip,
   type ToolDetailLoader,
   ToolRun,
-  TurnTimer,
+  TurnFooter,
 } from "./ui/timeline-items"

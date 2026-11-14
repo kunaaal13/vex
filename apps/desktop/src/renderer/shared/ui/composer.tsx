@@ -4,6 +4,7 @@ import { cn } from "cn"
 import { MotionConfig, motion } from "motion/react"
 import { type ClipboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react"
 
+import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { useLatest } from "@/shared/hooks/use-latest"
 import { useVoiceRecorder } from "@/shared/hooks/use-voice-recorder"
@@ -42,9 +43,10 @@ const BEAM_LABELS = { idle: "", listening: "Recording", thinking: "Transcribing"
 
 /**
  * The prompt bar under a chat: a growing text field over a row of actions (the caller's
- * `leading` bits on the left; voice, stop and send on the right). Enter sends, Shift+Enter breaks
+ * `leading` bits on the left; voice and send on the right). Enter sends, Shift+Enter breaks
  * the line; ArrowUp in an empty field recalls `history`. The mic records a voice note and drops
- * its transcript into the text.
+ * its transcript into the text. While a reply runs, the send button is Stop until there is
+ * something to send, and Escape in the empty field stops too.
  */
 export function Composer({
   value,
@@ -55,6 +57,7 @@ export function Composer({
   canSend,
   sendLabel = "Send",
   onStop,
+  onShiftTab,
   attach,
   above,
   onPaste,
@@ -72,8 +75,10 @@ export function Composer({
   placeholder: string
   canSend: boolean
   sendLabel?: string
-  /** Shown as a Stop button while a reply runs. */
+  /** While a reply runs: the send button stops it whenever there is nothing to send. */
   onStop?: (() => void) | undefined
+  /** Shift+Tab in the field (the chat's approval mode); unset keeps the browser's focus move. */
+  onShiftTab?: (() => void) | undefined
   /** A paperclip button; `disabled` with a `tooltip` saying why when the model cannot read files. */
   attach?: { onClick: () => void; disabled: boolean; tooltip: string } | undefined
   /** Over the text (attached files): the composer opens up as a card while it is set. */
@@ -110,6 +115,39 @@ export function Composer({
   const listening = voice.state !== "idle"
 
   useHotkey("escape", discard, { enabled: listening, whileTyping: true })
+
+  // Only from the composer's own empty field, and only when nothing else (a tag list, a dialog)
+  // took the key first, so closing a menu never stops the reply.
+  useEventListener(
+    "keydown",
+    (event) => {
+      const inField = field.current?.element()?.contains(document.activeElement) ?? false
+
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || !inField) return
+
+      if (value.trim()) return
+
+      event.preventDefault()
+      onStop?.()
+    },
+    { enabled: Boolean(onStop) && !listening },
+  )
+
+  useEventListener(
+    "keydown",
+    (event) => {
+      const inField = field.current?.element()?.contains(document.activeElement) ?? false
+
+      if (event.key !== "Tab" || !event.shiftKey || event.defaultPrevented || !inField) return
+
+      event.preventDefault()
+      onShiftTab?.()
+    },
+    { enabled: Boolean(onShiftTab) },
+  )
+
+  // Stop takes the send button's place while there is nothing to send.
+  const stopping = onStop !== undefined && !canSend
 
   // One line of text sits in a pill beside its buttons; once it wraps, the composer stacks
   // (text above, buttons below) and stays stacked until the draft is cleared, so it never
@@ -241,34 +279,38 @@ export function Composer({
           <Mic aria-hidden="true" />
         )}
       </Button>
-      {onStop ? (
+      {stopping ? (
         <Button
           type="button"
           size="icon-sm"
-          variant="circle"
+          variant="prominent"
           className={CIRCLE}
           aria-label="Stop the reply"
-          title="Stop the reply"
-          onClick={onStop}
+          title="Stop the reply (Esc)"
+          onClick={() => {
+            haptic()
+            onStop?.()
+          }}
         >
           <span aria-hidden="true" className="block size-2.5 rounded-[2px] bg-current" />
         </Button>
-      ) : null}
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="prominent"
-        className={CIRCLE}
-        aria-label={sendLabel}
-        title={sendLabel}
-        disabled={!canSend}
-        onClick={() => {
-          haptic()
-          onSubmit()
-        }}
-      >
-        <ArrowUp aria-hidden="true" />
-      </Button>
+      ) : (
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="prominent"
+          className={CIRCLE}
+          aria-label={sendLabel}
+          title={sendLabel}
+          disabled={!canSend}
+          onClick={() => {
+            haptic()
+            onSubmit()
+          }}
+        >
+          <ArrowUp aria-hidden="true" />
+        </Button>
+      )}
     </div>
   )
 

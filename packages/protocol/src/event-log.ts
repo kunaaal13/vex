@@ -33,12 +33,19 @@ export const DenyReason = z
   .max(MAX_DENY_REASON_LENGTH)
   .transform((reason) => reason || undefined)
 
-/** The answer to an `approval` card. `reason`: the user's words on a denial, when they typed any. */
+/** The most a question card's answer may hold. */
+export const MAX_REPLY_LENGTH = 2000
+
+/**
+ * The answer to an `approval` card. `reason`: the user's words on a denial, when they typed any.
+ * `reply`: the answer to a question card (`ask_user`), a choice's label or the user's own words.
+ */
 export const AnswerEvent = z.object({
   type: z.literal("answer"),
   cardId: z.string(),
   decision: CardDecision,
   reason: z.string().max(MAX_DENY_REASON_LENGTH).optional(),
+  reply: z.string().max(MAX_REPLY_LENGTH).optional(),
 })
 
 /** Everything a bot's append-only log can hold. Projections are derived from these. */

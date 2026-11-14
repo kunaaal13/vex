@@ -100,6 +100,24 @@ export function approvalNotice(
   }
 }
 
+/** A bot asked the user a question (`ask_user`) and waits for the answer on its card. */
+export function questionNotice(
+  bot: { id: number; name: string },
+  question: string,
+  cardId: string,
+  reminder: boolean,
+): PushNotice {
+  return {
+    eventId: `card:${bot.id}:${cardId}:${reminder ? "reminder-4h" : "initial"}`,
+    subject: { kind: "card", botId: bot.id, cardId, answerable: false },
+    kind: "needs-you",
+    title: reminder ? `${bot.name} is still waiting for your answer` : `${bot.name} has a question`,
+    body: clip(plainText(question), REPLY_NOTICE_CHARS),
+    url: `/bots/${bot.id}`,
+    tag: `card-${bot.id}-${cardId}`,
+  }
+}
+
 /** Sent from Settings to check the whole path. Each check is its own event, so none is deduped. */
 export function testNotice(id: string = crypto.randomUUID()): PushNotice {
   return {

@@ -6,9 +6,13 @@
     "./decide": "./src/decide.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit"
+    "typecheck": "tsgo --noEmit",
+    "test": "bun test"
   },
   "dependencies": {
     "@kriyabot/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.13"
   }
 }

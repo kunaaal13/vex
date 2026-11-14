@@ -18,7 +18,7 @@ const SETTINGS_FIX: Partial<
 }
 
 /** Kinds where sending the same message again is the fix. */
-const RETRY_KINDS = new Set<UserErrorKind>(["network", "rate", "unknown"])
+const RETRY_KINDS = new Set<UserErrorKind>(["blocked", "network", "rate", "unknown"])
 
 /**
  * Why a reply failed and the one thing to do: a Settings link or Try again (the last message back

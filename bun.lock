@@ -308,6 +308,9 @@
       "dependencies": {
         "@kriyabot/protocol": "workspace:*",
       },
+      "devDependencies": {
+        "@types/bun": "^1.3.13",
+      },
     },
     "packages/runner": {
       "name": "@kriyabot/runner",

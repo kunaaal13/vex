@@ -18,6 +18,8 @@ export interface ApprovalCard {
   state: CardState
   /** The user's words on a denial, when they typed any. */
   reason?: string
+  /** A question card's answer (`ask_user`). */
+  reply?: string
   openedSeq: number
   closedSeq: number | null
 }
@@ -30,6 +32,7 @@ export type CardChange =
       state: Exclude<CardState, "open">
       seq: number
       reason: string | undefined
+      reply: string | undefined
     }
   | { kind: "none" }
 
@@ -78,6 +81,7 @@ export function cardChangeFor(record: EventRecord): CardChange {
       state: STATE_FOR[event.decision],
       seq,
       reason: event.reason,
+      reply: event.reply,
     }
   }
 
@@ -103,6 +107,8 @@ export function reduceCards(
   const closed: ApprovalCard = { ...card, state: change.state, closedSeq: change.seq }
 
   if (!isUndefined(change.reason)) closed.reason = change.reason
+
+  if (!isUndefined(change.reply)) closed.reply = change.reply
 
   return cards.with(index, closed)
 }

@@ -5,7 +5,7 @@ import { putAttachment } from "@kriyabot/attachments/store"
 import { isBrowserTool, isHandoffTool } from "@kriyabot/browser/browser-catalog"
 import { denialSteerText, deniedToolOutput } from "@kriyabot/chat/cards"
 import { DESK_POST, parseDeskPost } from "@kriyabot/chat/desk-tools"
-import { rulesOf } from "@kriyabot/chat/event-store"
+import { approvalModeOf, rulesOf } from "@kriyabot/chat/event-store"
 import {
   HistoryReadInput,
   HistorySearchInput,
@@ -32,6 +32,7 @@ import { BLOCKED_OUTPUT, decide } from "@kriyabot/rules/decide"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { hasKey, isString, isUndefined } from "@kriyabot/shared/guards"
 import { SKILL_WRITING_GUIDE } from "@kriyabot/skills/bundled-skills"
+import { ASK_USER } from "@kriyabot/tools/ask-user"
 import {
   FILE_CREATE,
   HISTORY_READ,
@@ -57,6 +58,7 @@ import { append } from "./events"
 import { loggedInput, readSkill } from "./helpers"
 import type { BotHost } from "./host"
 import { kartaDeps } from "./karta"
+import { askUser } from "./questions"
 import { saveRoutine } from "./routines"
 import { listSecretsOutput, requestSecret, runSecretFetch } from "./secrets"
 import type { TurnTools } from "./types"
@@ -390,12 +392,18 @@ export async function runTool(
     })
   }
 
-  const mode = decide(rulesOf(host.storage), def, { background: turn.background })
+  const mode = decide(rulesOf(host.storage), def, {
+    background: turn.background,
+    approvalMode: approvalModeOf(host.storage, threadId),
+  })
 
   if (mode === "block") return finish({ ok: false, output: BLOCKED_OUTPUT })
 
   // Handing the tab over is the user's own act, so its card replaces the approval card.
   if (isHandoffTool(def.name)) return finish(await runHandoff(host, turn, call, def))
+
+  // A question is the user's own act too: its card replaces the approval card.
+  if (def.name === ASK_USER.name) return finish(await askUser(host, turn, call))
 
   // The masked card is the user's own act too: it replaces the approval card.
   if (def.name === REQUEST_SECRET.name) {
@@ -458,14 +466,17 @@ export async function cliPermission(
     origin: { kind: "builtin" },
   }
 
-  const mode = decide(rulesOf(host.storage), def, { background: turn.background })
+  // A commitment check may only read; the CLI's own edits and commands are refused.
+  if (turn.checkId && def.effect !== "read") return false
+
+  const mode = decide(rulesOf(host.storage), def, {
+    background: turn.background,
+    approvalMode: approvalModeOf(host.storage, turn.threadId),
+  })
 
   if (mode !== "ask") return mode === "allow"
 
   if (turn.declined.has(def.actionClass)) return false
-
-  // A commitment check may only read; the CLI's own edits and commands are refused.
-  if (turn.checkId) return false
 
   const { decision, reason } = await approve(
     host,

@@ -6,7 +6,7 @@ import {
   type TURN_OUTCOMES,
   TurnRow,
 } from "@kriyabot/database/bot-agent"
-import { ThreadSummary } from "@kriyabot/protocol/bot-socket"
+import { ApprovalMode, ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
 import { isNumber, isString, isUndefined } from "@kriyabot/shared/guards"
 
@@ -38,6 +38,18 @@ export function turnOfClientId(storage: DurableObjectStorage, clientId: string):
     .toArray()
 
   return row ? Number(row.turn_id) : null
+}
+
+/** The client id of the user message that opened a turn, or null (a background turn has none). */
+export function clientIdOfTurn(storage: DurableObjectStorage, turnId: number): string | null {
+  const [row] = storage.sql
+    .exec(
+      "SELECT client_id FROM events WHERE turn_id = ? AND type = 'user_msg' ORDER BY seq LIMIT 1",
+      turnId,
+    )
+    .toArray()
+
+  return isString(row?.client_id) ? row.client_id : null
 }
 
 export function startTurn(storage: DurableObjectStorage, threadId: number, now: number): number {
@@ -445,7 +457,8 @@ const AUTO_TITLE_LENGTH = 60
 export function listThreads(storage: DurableObjectStorage): ThreadSummary[] {
   return storage.sql
     .exec(
-      `SELECT t.id, t.title, t.created_at, COALESCE(MAX(e.at), t.created_at) AS last_at
+      `SELECT t.id, t.title, t.created_at, t.approval_mode,
+          COALESCE(MAX(e.at), t.created_at) AS last_at
         FROM threads t LEFT JOIN events e ON e.thread_id = t.id
         WHERE t.archived = 0
         GROUP BY t.id
@@ -458,8 +471,26 @@ export function listThreads(storage: DurableObjectStorage): ThreadSummary[] {
         title: row.title,
         createdAt: row.created_at,
         lastAt: row.last_at,
+        approvalMode: row.approval_mode,
       }),
     )
+}
+
+/** A chat's approval mode; a missing chat asks. */
+export function approvalModeOf(storage: DurableObjectStorage, threadId: number): ApprovalMode {
+  const [row] = storage.sql
+    .exec("SELECT approval_mode FROM threads WHERE id = ?", threadId)
+    .toArray()
+
+  return ApprovalMode.catch("ask").parse(row?.approval_mode)
+}
+
+export function setApprovalMode(
+  storage: DurableObjectStorage,
+  threadId: number,
+  mode: ApprovalMode,
+): void {
+  storage.sql.exec("UPDATE threads SET approval_mode = ? WHERE id = ?", mode, threadId)
 }
 
 /** Opens a new, empty chat and returns its id. */

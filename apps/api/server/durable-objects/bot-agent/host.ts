@@ -3,6 +3,7 @@ import { type ScreenFrame } from "@kriyabot/browser/browser-tabs"
 import type { CardDecision } from "@kriyabot/protocol/event-log"
 import type { Agent } from "agents"
 
+import type { EdgeRetryPayload } from "./edge-retry"
 import type { BackgroundTurn, BackgroundTurnInput, TurnTools } from "./types"
 
 /**
@@ -17,7 +18,7 @@ export interface BotState {
   /** Commitment checks waiting for their chat's next background turn (`runCommitmentCheck`). */
   checkTurns: Map<number, string>
   /** Approval cards a running turn is waiting on, by card id. Lost on restart; see `onStart`. */
-  waiting: Map<string, (decision: CardDecision, reason?: string) => void>
+  waiting: Map<string, (decision: CardDecision, reason?: string, reply?: string) => void>
   /** Turns running right now, by turn id: the gateway serves tools only to these. */
   running: Map<number, TurnTools>
   /** This bot's browser tabs, one per chat; opened by the first browser tool call. */
@@ -44,6 +45,7 @@ export interface ScheduledPayloads {
   expireCard: { cardId: string }
   remindCard: { cardId: string }
   resumeAfterLimit: { threadId: number; resetsAt: number }
+  retryEdgeBlock: EdgeRetryPayload
   runBotRequest: { id: string }
   expireDelegation: { taskId: string }
   relayDelegations: { turnId: number }
@@ -84,7 +86,7 @@ export function initialState(): BotState {
   return {
     deskAllows: new Map<number, string>(),
     checkTurns: new Map<number, string>(),
-    waiting: new Map<string, (decision: CardDecision, reason?: string) => void>(),
+    waiting: new Map<string, (decision: CardDecision, reason?: string, reply?: string) => void>(),
     running: new Map<number, TurnTools>(),
     browserTabs: undefined,
     reviewing: false,

@@ -17,6 +17,7 @@ import {
   listThreads,
   openTurnOf,
   renameThread,
+  setApprovalMode,
   setModelTitle,
   setResumeCursor,
   threadExists,
@@ -37,6 +38,7 @@ import {
   type HistoryPage,
   RenameThreadInput,
   SendInput,
+  SetApprovalModeInput,
   SubscribeInput,
   ThreadIdInput,
   type ThreadReplay,
@@ -78,6 +80,16 @@ export function renameChat(host: BotHost, input: RenameThreadInput): void {
   const { threadId, title } = RenameThreadInput.parse(input)
 
   renameThread(host.storage, threadId, title)
+  publishThreads(host)
+}
+
+/** The composer's approval mode for one chat; it applies from the next tool call, even mid-turn. */
+export function setChatApprovalMode(host: BotHost, input: SetApprovalModeInput): void {
+  const { threadId, mode } = SetApprovalModeInput.parse(input)
+
+  if (!threadExists(host.storage, threadId)) throw socketError("not_found", "No such thread")
+
+  setApprovalMode(host.storage, threadId, mode)
   publishThreads(host)
 }
 

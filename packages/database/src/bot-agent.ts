@@ -286,6 +286,9 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   )`,
+  // The composer's approval mode for a chat (`ApprovalMode` in `@kriyabot/protocol/bot-socket`).
+  `ALTER TABLE threads ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'ask'
+    CHECK (approval_mode IN ('ask', 'edits', 'full'))`,
 ]
 
 export const ThreadRow = z.object({

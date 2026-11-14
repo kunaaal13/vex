@@ -36,7 +36,7 @@ import {
   turnOfClientId,
 } from "@kriyabot/chat/event-store"
 import { tagHint } from "@kriyabot/chat/tags"
-import { classifyUserError, userErrorText } from "@kriyabot/chat/user-errors"
+import { classifyUserError, isEdgeBlocked, userErrorText } from "@kriyabot/chat/user-errors"
 import { COMMITMENT_REPORT, COMMITMENT_TOOLS } from "@kriyabot/commitments/tools"
 import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
 import { applyMigrations } from "@kriyabot/database/durable-migrations"
@@ -83,6 +83,7 @@ import { getAgentByName } from "agents"
 import { branchNote, compactedOf, compactIfNeeded, nameThread } from "./chats"
 import { SANDBOX_FILES_KEPT, TIMEZONE_KEY } from "./constants"
 import { deskAllowed, deskPostedIn, postBotCard } from "./desk"
+import { edgeBlocked } from "./edge-retry"
 import { append, appendEngineEvent, publish, publishThreads } from "./events"
 import { CliBridge, sha256, withTagHint } from "./helpers"
 import type { BotHost } from "./host"
@@ -576,6 +577,17 @@ export async function runTurn(
         outcome = "error"
       }
 
+      // The CLI may end the turn with the edge's 403 page as its whole reply.
+      if (!limit && reply.length < 600 && isEdgeBlocked(reply)) {
+        await edgeBlocked(
+          host,
+          { threadId, turnId, background },
+          { label: engineLabel, subscription },
+          false,
+        )
+        outcome = "error"
+      }
+
       return
     }
 
@@ -645,6 +657,16 @@ export async function runTurn(
         type: "error",
         message: `${engineLabel} usage limit reached. ${limit.estimated ? "Trying again in about an hour." : `It resets at ${new Date(limit.resetsAt).toUTCString()}.`}`,
       })
+
+      return
+    }
+
+    if (isEdgeBlocked(raw)) {
+      await edgeBlocked(
+        host,
+        { threadId, turnId, background },
+        { label: engineLabel, subscription },
+      )
 
       return
     }

@@ -8,6 +8,7 @@ import type {
   MemoryPathInput,
   QueuedItemInput,
   RenameThreadInput,
+  SetApprovalModeInput,
   ScreenInput,
   SendInput,
   SetLimitResumeInput,
@@ -69,6 +70,7 @@ import {
   history,
   newChat,
   renameChat,
+  setChatApprovalMode,
   send,
   staleChats,
   subscribe,
@@ -82,6 +84,7 @@ import {
   repairBotRequests,
   runBotRequest,
 } from "./bot-agent/delegation"
+import { type EdgeRetryPayload, retryEdgeBlock } from "./bot-agent/edge-retry"
 import { type BotHost, initialState } from "./bot-agent/host"
 import { botInboxItems, markChatSeen } from "./bot-agent/inbox"
 import { diagnostics } from "./bot-agent/karta"
@@ -365,6 +368,12 @@ export class BotAgent extends Agent<Env> {
     return renameChat(this.host, input)
   }
 
+  /** The composer's approval mode for one chat (ask first, accept edits, don't ask). */
+  @callable()
+  setApprovalMode(input: SetApprovalModeInput): void {
+    return setChatApprovalMode(this.host, input)
+  }
+
   /**
    * "Branch from here": a new chat holding this one's turns up to and including `turnId`, to try
    * another direction. Refused while a reply is being written; a repeated request returns the same
@@ -546,6 +555,11 @@ export class BotAgent extends Agent<Env> {
   /** Scheduled: the limit lifted. Unless the user turned it off, the bot picks up where it stopped. */
   async resumeAfterLimit(payload: { threadId: number; resetsAt: number }): Promise<void> {
     return resumeAfterLimit(this.host, payload)
+  }
+
+  /** Scheduled: a turn the vendor's edge blocked carries on, unless the user already moved on. */
+  async retryEdgeBlock(payload: EdgeRetryPayload): Promise<void> {
+    return retryEdgeBlock(this.host, payload)
   }
 
   /**
