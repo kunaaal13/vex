@@ -290,3 +290,19 @@ export function frameView(source: string, appearance: ViewAppearance): string {
 
   return `${html.slice(0, at)}${charset}${viewport}${frameMarkup(appearance)}${html.slice(at)}`
 }
+
+/**
+ * The file name a downloaded view gets: its title with characters file systems refuse folded to
+ * spaces, at most 120 characters, then `.html`.
+ */
+export function viewFileName(title: string): string {
+  const name = Array.from(title, (char) => (char.charCodeAt(0) < 32 ? " " : char))
+    .join("")
+    .replace(/[\\/:*?"<>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120)
+    .trim()
+
+  return `${name || "View"}.html`
+}

@@ -4,7 +4,13 @@ import { runInNewContext } from "node:vm"
 import { VIEW_CDN, VIEW_METHODS } from "@kriyabot/protocol/html-view"
 
 import { prepareView } from "./html-view"
-import { pinLibraryScripts, VIEW_CSP, VIEW_FRAME_HTML, VIEW_LIBRARY_SCRIPTS } from "./view-frame"
+import {
+  pinLibraryScripts,
+  VIEW_CSP,
+  VIEW_FRAME_HTML,
+  VIEW_LIBRARY_SCRIPTS,
+  viewFileName,
+} from "./view-frame"
 
 /** The policy's directives, by name. */
 const directives = new Map(
@@ -375,5 +381,15 @@ describe("pinLibraryScripts", () => {
     const html = `<script src="${VIEW_LIBRARY_SCRIPTS[0] ?? ""}"></script>`
 
     expect(pinLibraryScripts(html)).toBe(html)
+  })
+})
+
+describe("viewFileName", () => {
+  test("folds characters file systems refuse and adds .html", () => {
+    expect(viewFileName('Q3 / revenue: "draft"')).toBe("Q3 revenue draft.html")
+  })
+
+  test("an empty title becomes View.html", () => {
+    expect(viewFileName(" \n ")).toBe("View.html")
   })
 })
