@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 
 import { pageCsp } from "./csp"
 
-test("pageCsp allows Kriya's sockets and keeps eval out of the packaged page", () => {
+test("pageCsp allows Vex's sockets and keeps eval out of the packaged page", () => {
   const csp = pageCsp({ apiOrigin: "https://kriya.example", dev: false })
 
   expect(csp).toContain("connect-src 'self' wss://kriya.example")

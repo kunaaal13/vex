@@ -2,7 +2,7 @@
   "name": "@vex/desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "Kriya for macOS and Linux: the web app in a window, with this computer's runner built in.",
+  "description": "Vex for macOS and Linux: the web app in a window, with this computer's runner built in.",
   "type": "module",
   "main": "dist/main.js",
   "scripts": {

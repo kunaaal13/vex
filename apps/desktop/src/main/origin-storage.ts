@@ -3,58 +3,98 @@ import { BrowserWindow, type Session } from "electron"
 import { LEGACY_PAGE_ORIGIN, PAGE_ORIGIN } from "./urls"
 
 /**
+ * Set at the new origin once the carry-over has run. Its presence is what makes the migration
+ * one-shot: without it every launch would copy the old origin's keys again, and a draft the user
+ * deleted would come back the next time the app started.
+ */
+export const MIGRATED_MARKER = "vex-origin-migrated"
+
+/**
  * Moves the page's stored settings from the origin this app used before the rename
  * (`app://kriyabot`) to the one it uses now (`app://vex`).
  *
  * localStorage is keyed by origin, so a new origin starts empty. Without this, a user's theme,
  * their collapsed panels and the text they had not sent would all be gone after the update.
- * Both origins are served by the same session, so the old one's storage is still readable — but
- * only from a document at that origin, which is why this opens one, hidden, and closes it again.
  *
- * Only keys the new origin does not already hold are written, so a value already saved there
- * wins. The old copy is left alone: a downgrade still finds it.
+ * Runs once. After the marker is set the old origin is never read again, so a key the user
+ * deletes stays deleted. Only keys the new origin does not already hold are written.
  *
  * Never throws. A machine that never ran the old origin, a blocked store or a failed window all
  * end the same way: the app starts with whatever it has.
  */
 export async function adoptPreviousOriginStorage(target: Session): Promise<void> {
-  const previous = await readPreviousOrigin(target)
+  if (await hasMigrated(target)) return
+
+  const previous = await readOrigin(target, LEGACY_PAGE_ORIGIN)
 
   if (previous === null) return
 
   const pairs = Object.entries(previous).filter(([key]) => isCarried(key))
 
-  if (pairs.length === 0) return
+  if (pairs.length > 0) await writeOrigin(target, pairs)
 
-  let window: BrowserWindow | null = null
+  // Set even when there was nothing to carry: the old origin has been looked at, and looking
+  // again would only risk bringing back something deleted.
+  await markMigrated(target)
+}
+
+/** Whether this profile has already been carried over. */
+async function hasMigrated(target: Session): Promise<boolean> {
+  const value = await inHiddenWindow(
+    target,
+    PAGE_ORIGIN,
+    `localStorage.getItem(${JSON.stringify(MIGRATED_MARKER)})`,
+  )
+
+  return typeof value === "string" && value !== "null"
+}
+
+/** Sets the marker at the new origin. */
+async function markMigrated(target: Session): Promise<void> {
+  await writeOrigin(target, [], `localStorage.setItem(${JSON.stringify(MIGRATED_MARKER)}, "1")`)
+}
+
+/** Every key an origin holds, read from a hidden document there; null when it cannot be read. */
+async function readOrigin(
+  target: Session,
+  origin: string,
+  expression = "JSON.stringify(localStorage)",
+): Promise<Record<string, string> | null> {
+  const value = await inHiddenWindow(target, origin, expression)
+
+  if (typeof value !== "string") return null
 
   try {
-    // Written from a document at the new origin, since that is the store being filled.
-    window = new BrowserWindow({
-      show: false,
-      webPreferences: { session: target, contextIsolation: true, sandbox: true },
-    })
+    const parsed = JSON.parse(value)
 
-    await window.loadURL(`${PAGE_ORIGIN}${ORIGIN_MIGRATION_PATH}`)
-
-    await window.webContents.executeJavaScript(
-      `(() => {
-        const pairs = ${JSON.stringify(pairs)}
-        for (const [key, value] of pairs) {
-          const name = key.startsWith("kriyabot-") ? "vex-" + key.slice("kriyabot-".length) : key
-          if (localStorage.getItem(name) === null) localStorage.setItem(name, value)
-        }
-      })()`,
-    )
+    return typeof parsed === "string" ? null : (parsed as Record<string, string>)
   } catch {
-    // Blocked or full: the app starts with defaults rather than failing to start.
-  } finally {
-    window?.destroy()
+    return null
   }
 }
 
-/** Every key the old origin holds, read from a hidden document there; null when it has none. */
-async function readPreviousOrigin(target: Session): Promise<Record<string, string> | null> {
+/** Writes `pairs` (and `extra` script, if given) from a document at the new origin. */
+async function writeOrigin(target: Session, pairs: [string, string][], extra = ""): Promise<void> {
+  await inHiddenWindow(
+    target,
+    PAGE_ORIGIN,
+    `(() => {
+      const pairs = ${JSON.stringify(pairs)}
+      for (const [key, value] of pairs) {
+        const name = key.startsWith("kriyabot-") ? "vex-" + key.slice("kriyabot-".length) : key
+        if (localStorage.getItem(name) === null) localStorage.setItem(name, value)
+      }
+      ${extra}
+    })()`,
+  )
+}
+
+/** Runs `expression` in a hidden window at `origin`; null when the window or the script fails. */
+async function inHiddenWindow(
+  target: Session,
+  origin: string,
+  expression: string,
+): Promise<unknown> {
   let window: BrowserWindow | null = null
 
   try {
@@ -63,11 +103,9 @@ async function readPreviousOrigin(target: Session): Promise<Record<string, strin
       webPreferences: { session: target, contextIsolation: true, sandbox: true },
     })
 
-    await window.loadURL(`${LEGACY_PAGE_ORIGIN}/origin-migration`)
+    await window.loadURL(`${origin}${ORIGIN_MIGRATION_PATH}`)
 
-    const stored = await window.webContents.executeJavaScript("JSON.stringify(localStorage)")
-
-    return typeof stored === "string" ? (JSON.parse(stored) as Record<string, string>) : null
+    return await window.webContents.executeJavaScript(expression)
   } catch {
     return null
   } finally {

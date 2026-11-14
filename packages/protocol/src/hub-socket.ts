@@ -34,8 +34,15 @@ export const Bot = z.object({
   runsOnly: z.boolean().default(false),
   /** Example first messages the chat offers on an empty thread (set by a template; up to 3). */
   starterPrompts: z.array(z.string()),
-  /** `vector`: the built-in setup bot every user has (fixed name and look, cannot be deleted). */
-  kind: z.enum(["bot", "vector"]),
+  /**
+   * `vector`: the built-in setup bot every user has (fixed name and look, cannot be deleted).
+   * `karta` is the same bot under the name it had before the rename, and is still on the wire
+   * from a desktop or runner built then. It is normalised here, so every reader downstream sees
+   * one value and none of them has to know the old name.
+   */
+  kind: z
+    .enum(["bot", "vector", "karta"])
+    .transform((kind) => (kind === "karta" ? "vector" : kind)),
   /** A cheaper model of the same engine for background work; null: the bot's own model. */
   backgroundModel: z.string().nullable().default(null),
   /**

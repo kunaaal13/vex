@@ -2,7 +2,7 @@
  * Runs the desktop app against the local API: builds the main process and preload, starts the
  * page's Vite dev server (hot reload), makes sure Electron's binary is downloaded (Bun skips its
  * install script), then starts Electron. Start the API (`bun run dev`) first. `KRIYABOT_URL`
- * points it at another Kriya.
+ * points it at another Vex.
  *
  * On macOS it runs a renamed copy of Electron.app ("Kriyabot Dev", with Kriya's icon), since the
  * menu bar and Dock take the app's name and icon from its bundle, not from the running code.
@@ -41,7 +41,7 @@ async function writeIcon(app: string): Promise<void> {
 
 /** The dev bundle's executable, made once per Electron version (an APFS clone, so it is cheap). */
 async function macDevBundle(): Promise<string> {
-  const app = join(root, ".electron", "Kriya Dev.app")
+  const app = join(root, ".electron", "Vex Dev.app")
   const stamp = join(root, ".electron", "version")
   // Bumped when the bundle's setup changes, so existing dev bundles are made again.
   const version = `${electronVersion}+happy-icon`
@@ -49,7 +49,7 @@ async function macDevBundle(): Promise<string> {
   const fresh = existsSync(app) && existsSync(stamp) && readFileSync(stamp, "utf8") === version
 
   if (!fresh) {
-    console.log("Preparing Kriya Dev.app…")
+    console.log("Preparing Vex Dev.app…")
     rmSync(join(root, ".electron"), { recursive: true, force: true })
     mkdirSync(join(root, ".electron"), { recursive: true })
     await Bun.$`cp -Rc ${join(electronDir, "dist", "Electron.app")} ${app}`
@@ -57,8 +57,8 @@ async function macDevBundle(): Promise<string> {
     const plist = join(app, "Contents", "Info.plist")
 
     for (const [key, value] of [
-      ["CFBundleName", "Kriya Dev"],
-      ["CFBundleDisplayName", "Kriya Dev"],
+      ["CFBundleName", "Vex Dev"],
+      ["CFBundleDisplayName", "Vex Dev"],
       ["CFBundleIdentifier", "dev.vex.desktop.dev"],
     ]) {
       await Bun.$`/usr/libexec/PlistBuddy -c ${`Set :${key} ${value}`} ${plist}`
@@ -69,7 +69,7 @@ async function macDevBundle(): Promise<string> {
     for (const command of [
       "Add :CFBundleURLTypes array",
       "Add :CFBundleURLTypes:0 dict",
-      "Add :CFBundleURLTypes:0:CFBundleURLName string Kriya Dev",
+      "Add :CFBundleURLTypes:0:CFBundleURLName string Vex Dev",
       "Add :CFBundleURLTypes:0:CFBundleURLSchemes array",
       "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string vex",
       "-c",

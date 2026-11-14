@@ -2,7 +2,7 @@
  * Bundles the desktop app into `dist/`: `main.js` (ESM, the main process, with every workspace
  * package inlined), `preload.cjs` (CommonJS, since sandboxed preloads cannot load ES modules) and
  * `renderer/` (the page, built by Vite). `KRIYABOT_URL` at build time becomes the app's default
- * Kriya address. `--no-renderer` skips the page (development serves it from Vite). On macOS it also
+ * Vex address. `--no-renderer` skips the page (development serves it from Vite). On macOS it also
  * compiles `window-blur.node` (`native/window-blur.m`), the window's adjustable glass blur; without
  * Xcode's tools the app falls back to Apple's vibrancy. The alternate Dock icons
  * (`build/app-icons`) are copied to `dist/app-icons`.

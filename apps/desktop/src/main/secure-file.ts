@@ -37,7 +37,7 @@ export function readSecret(name: string): string | null {
 /** Saves a secret encrypted; throws when this computer has no safe place for it. */
 export function writeSecret(name: string, value: string): void {
   if (!canStoreSecrets()) {
-    throw new Error("This computer has no keychain to keep Kriya's keys in. Set one up first.")
+    throw new Error("This computer has no keychain to keep Vex's keys in. Set one up first.")
   }
 
   writeFileSync(secureFile(name), safeStorage.encryptString(value), { mode: 0o600 })

@@ -72,7 +72,7 @@ async function loadedFrame(contents: WebContents): Promise<WebFrameMain> {
   while (Date.now() < deadline) {
     const frame = contents.mainFrame.frames[0]
 
-    // The frame page's own document is complete at once; the view carries Kriya's frame sheet.
+    // The frame page's own document is complete at once; the view carries Vex's frame sheet.
     const state = frame
       ? await read(
           frame,

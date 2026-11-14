@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process"
 import { existsSync, rmSync } from "node:fs"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 
 import type { Exec } from "@vex/engines/checkpoints"
-import { WORKTREES_DIR } from "@vex/projects/worktree-names"
+import { LEGACY_WORKTREES_DIR, WORKTREES_DIR } from "@vex/projects/worktree-names"
 import type { EngineEvent } from "@vex/protocol/engine-event"
 import type { RunnerWorktree } from "@vex/protocol/runner"
 import { errorMessage } from "@vex/shared/errors"
@@ -22,8 +22,19 @@ const SETUP_TIMEOUT_MS = 20 * 60_000
 /** The most setup output a tool row keeps: its last characters. */
 const MAX_SETUP_OUTPUT = 20_000
 
-/** The worktree's folder: `<project>/.kriya/worktrees/<slug>`. */
+/**
+ * The worktree's folder: `<project>/.vex/worktrees/<slug>`, or the pre-rename
+ * `<project>/.kriya/worktrees/<slug>` when that is where this chat's worktree already is.
+ *
+ * A chat bound before the rename has its worktree at the old path, and its branch is checked out
+ * there. Deriving the new path would find no `.git`, try `git worktree add` on a branch that is
+ * already checked out, and fail the turn.
+ */
 export function worktreeFolder(projectDir: string, slug: string): string {
+  const legacy = join(projectDir, LEGACY_WORKTREES_DIR, slug)
+
+  if (existsSync(legacy)) return legacy
+
   return join(projectDir, WORKTREES_DIR, slug)
 }
 
@@ -133,8 +144,9 @@ export async function ensureWorktree(
     () => false,
   )
 
-  const relative = `${WORKTREES_DIR}/${worktree.slug}`
-  const args = existing ? [relative, worktree.branch] : ["-b", worktree.branch, relative]
+  // The folder `worktreeFolder` resolved, as git wants it: relative to the project.
+  const target = relative(projectDir, dir)
+  const args = existing ? [target, worktree.branch] : ["-b", worktree.branch, target]
   const callId = `kriya-worktree-${worktree.slug}`
 
   event({
@@ -148,7 +160,7 @@ export async function ensureWorktree(
   try {
     const output = await exec(["git", "-C", projectDir, "worktree", "add", ...args])
 
-    event({ type: "tool_end", callId, ok: true, output: output.trim() || `Created ${relative}` })
+    event({ type: "tool_end", callId, ok: true, output: output.trim() || `Created ${target}` })
   } catch (cause) {
     const reason = errorMessage(cause, "git worktree add failed")
 

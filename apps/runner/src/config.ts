@@ -30,13 +30,16 @@ export function flag(args: string[], name: string): string | undefined {
   return index === -1 ? undefined : args[index + 1]
 }
 
+/** The file this machine's pairing is in: the new one, else the pre-rename one, else null. */
+export function configFile(): string | null {
+  if (existsSync(CONFIG_FILE)) return CONFIG_FILE
+
+  return existsSync(LEGACY_CONFIG_FILE) ? LEGACY_CONFIG_FILE : null
+}
+
 /** The saved pairing; exits with a hint when the runner was never paired. */
 export function readConfig(): RunnerConfig {
-  const file = existsSync(CONFIG_FILE)
-    ? CONFIG_FILE
-    : existsSync(LEGACY_CONFIG_FILE)
-      ? LEGACY_CONFIG_FILE
-      : null
+  const file = configFile()
 
   if (file === null) {
     console.error("Not paired yet. In Vex: Settings → Runners → Add runner.")

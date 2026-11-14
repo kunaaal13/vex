@@ -10,7 +10,7 @@ import { net, protocol, type Session, session } from "electron"
 import { pageCsp } from "./csp"
 import { ORIGIN_MIGRATION_PATH } from "./origin-storage"
 import type { SessionToken } from "./session-token"
-import { API_PATH, PAGE_HOSTS, PAGE_ORIGIN, PAGE_SCHEME } from "./urls"
+import { API_PATH, isPageHost, LEGACY_PAGE_HOST, PAGE_ORIGIN, PAGE_SCHEME } from "./urls"
 
 /** Request headers the API proxy passes on from the page. */
 const FORWARDED_HEADERS = ["Accept", "Accept-Language", "Content-Type", "If-None-Match", "Range"]
@@ -94,14 +94,14 @@ async function serveDev(options: PageProtocolOptions, devServer: string, url: UR
 }
 
 /**
- * `/api/*` from the page, passed to Kriya with the session token and the client version. The
+ * `/api/*` from the page, passed to Vex with the session token and the client version. The
  * token a sign-in returns (`set-auth-token`) is kept here and never reaches the page; cookies are
  * neither sent nor kept. Sign-out forgets the token.
  */
 async function proxyApi(options: PageProtocolOptions, request: Request, url: URL) {
   const headers = new Headers()
 
-  // Only what Kriya needs; the page's own Host, cookies and fetch metadata stay behind.
+  // Only what Vex needs; the page's own Host, cookies and fetch metadata stay behind.
   for (const name of FORWARDED_HEADERS) {
     const value = request.headers.get(name)
 
@@ -159,7 +159,14 @@ export function handlePageProtocol(options: PageProtocolOptions): void {
   protocol.handle(PAGE_SCHEME, async (request) => {
     const url = new URL(request.url)
 
-    if (!PAGE_HOSTS.includes(url.host as never)) return new Response("Not found", { status: 404 })
+    // The pre-rename host answers one path only: the hidden document the storage carry-over
+    // reads. It must not serve the app or the API proxy, or a second fully privileged origin
+    // would stay alive for no reason.
+    if (url.host === LEGACY_PAGE_HOST && url.pathname !== ORIGIN_MIGRATION_PATH) {
+      return new Response("Not found", { status: 404 })
+    }
+
+    if (!isPageHost(url.host)) return new Response("Not found", { status: 404 })
 
     // Bot views get their own document and policy, not the app page's (see `VIEW_FRAME_PATH`).
     // The hidden document `origin-storage.ts` opens at the pre-rename host. It renders nothing:
@@ -230,7 +237,7 @@ function signRequests(
 }
 
 /**
- * Signs what goes to Kriya: proxied API calls (through the API session), and the agents sockets'
+ * Signs what goes to Vex: proxied API calls (through the API session), and the agents sockets'
  * handshakes, which go straight from the page (WebSockets cannot pass through the protocol
  * handler).
  */

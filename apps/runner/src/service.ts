@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 
-import { CONFIG_FILE } from "./config"
+import { configFile } from "./config"
 
 /** launchd's name for the runner (macOS). */
 const LAUNCHD_LABEL = "dev.vex.runner"
@@ -123,7 +123,7 @@ function launchdDomain(): string {
  * user unit on Linux) that keeps it running, then starts it.
  */
 export function installService(root: string): void {
-  if (!existsSync(CONFIG_FILE)) {
+  if (configFile() === null) {
     console.error("Pair the runner first: bun run runner pair <token> --url <Vex URL>")
     process.exit(1)
   }

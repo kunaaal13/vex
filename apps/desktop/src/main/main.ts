@@ -1,5 +1,5 @@
 /**
- * Vex's desktop app: the UI in a hardened window (served from `app://kriyabot`, talking to Vex's
+ * Vex's desktop app: the UI in a hardened window (served from `app://vex`, talking to Vex's
  * API through the main process), plus this computer's runner, so bots set to "Runs on: <this
  * computer>" take turns here with its own Codex and Claude Code logins.
  */
@@ -31,8 +31,27 @@ import { limitWebRtc } from "./webrtc"
 import { createMainWindow, restrictPermissions } from "./window"
 import { applyWindowBlur } from "./window-glass"
 
-/** The folder bots work in, shared with the CLI runner's default. */
-const WORKSPACE_ROOT = join(homedir(), "vex-workspace")
+/**
+ * The folder bots work in, shared with the CLI runner's default. The pre-rename folder wins when
+ * it is the only one there is: it holds the bots' folders, their shadow checkpoint repositories
+ * and the delivery log, so starting in an empty `vex-workspace` would look like every bot's work
+ * had vanished and would lose the base of every checkpoint diff.
+ */
+function workspaceRoot(): string {
+  const current = join(homedir(), "vex-workspace")
+  const previous = join(homedir(), "kriyabot-workspace")
+
+  if (existsSync(current) || !existsSync(previous)) return current
+
+  return previous
+}
+
+/**
+ * The folder this app keeps its data in. It is not `app.getName()`: the name is what `safeStorage`
+ * derives its keychain entry from, so it has to stay what it has always been (see below), while
+ * the folder people see can be Vex's.
+ */
+const DATA_FOLDER = { packaged: "Vex", development: "Vex Dev" } as const
 
 /**
  * Moves the data folder this app used before it was renamed from Kriya. It holds the session
@@ -41,8 +60,7 @@ const WORKSPACE_ROOT = join(homedir(), "vex-workspace")
  *
  * Runs before `app.setPath("userData", …)` and before any session or window exists. A folder that
  * already exists under the new name wins: it means the move already happened, or the user has run
- * this build before. The secrets inside are sealed with `safeStorage`, which is tied to this
- * app's keychain identity rather than to the folder's name, so they still open after the move.
+ * this build before.
  */
 function adoptPreviousDataFolder(previousName: string): void {
   const appData = app.getPath("appData")
@@ -59,13 +77,19 @@ function adoptPreviousDataFolder(previousName: string): void {
   }
 }
 
-// People see the app as Vex (`APP_DISPLAY_NAME`: bundle, menu, window, dialogs). Development keeps
-// its own name, so its pairing never replaces the installed app's.
-app.setName(app.isPackaged ? "Vex" : "Vex Dev")
+// People see the app as Vex (`APP_DISPLAY_NAME`: bundle, menu, window, dialogs). Its internal name
+// stays "Kriyabot": Electron derives the `safeStorage` keychain entry from it (`<name> Safe
+// Storage`), so renaming it would make every sealed secret unreadable — every user signed out and
+// every desktop runner unpaired. The data folder is set explicitly below, so it can be Vex's
+// without touching the name. Development keeps its own name, so its pairing never replaces the
+// installed app's.
+app.setName(app.isPackaged ? "Kriyabot" : "Kriyabot Dev")
+
+const dataFolder = app.isPackaged ? DATA_FOLDER.packaged : DATA_FOLDER.development
 
 adoptPreviousDataFolder(app.isPackaged ? "Kriyabot" : "Kriyabot Dev")
 
-app.setPath("userData", join(app.getPath("appData"), app.getName()))
+app.setPath("userData", join(app.getPath("appData"), dataFolder))
 
 app.setAboutPanelOptions({ applicationName: APP_DISPLAY_NAME })
 
@@ -131,7 +155,7 @@ let quitPhase: "running" | "stopping" | "done" = "running"
 
 const runner = new RunnerHost({
   appUrl,
-  root: WORKSPACE_ROOT,
+  root: workspaceRoot(),
   version: `desktop ${app.getVersion()}`,
   launch: launchAdapter,
   log,
@@ -200,7 +224,7 @@ let quitWithoutAsking = false
 
 /**
  * Whether to really quit. With bots working on this computer it always warns (their turns would
- * fail); otherwise it asks "Quit Kriya?" unless the user ticked "Don't ask again".
+ * fail); otherwise it asks `Quit ${APP_DISPLAY_NAME}?` unless the user ticked "Don't ask again".
  */
 async function confirmQuit(): Promise<boolean> {
   if (quitWithoutAsking || updater.restarting()) return true
@@ -215,9 +239,9 @@ async function confirmQuit(): Promise<boolean> {
       buttons: ["Quit", "Cancel"],
       defaultId: 0,
       cancelId: 1,
-      message: "Quit Kriya?",
+      message: `Quit ${APP_DISPLAY_NAME}?`,
       detail:
-        "Your bots stop running on this computer and you won't get notifications until you open Kriya again.",
+        "Your bots stop running on this computer and you won't get notifications until you open Vex again.",
       checkboxLabel: "Don't ask again",
     })
 
@@ -232,7 +256,7 @@ async function confirmQuit(): Promise<boolean> {
     defaultId: 1,
     cancelId: 1,
     message: `${turns === 1 ? "A bot is" : `${turns} bots are`} working on this computer.`,
-    detail: "Quitting stops their turns. Keep Kriya running to let them finish.",
+    detail: "Quitting stops their turns. Keep Vex running to let them finish.",
   })
 
   return answer.response === 0
@@ -376,5 +400,5 @@ async function start(): Promise<void> {
 
   runner.start()
   updater.start()
-  log.info(`Kriya ${app.getVersion()} started for ${appUrl}`)
+  log.info(`Vex ${app.getVersion()} started for ${appUrl}`)
 }

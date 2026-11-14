@@ -1,4 +1,4 @@
-/** Kriya's address when nothing else names one: the local dev server. */
+/** Vex's address when nothing else names one: the local dev server. */
 export const DEV_APP_URL = "http://localhost:3000"
 
 /** The page's own scheme and host: `app://vex`, served by the main process. */
@@ -16,11 +16,16 @@ export const LEGACY_PAGE_ORIGIN = `${PAGE_SCHEME}://${LEGACY_PAGE_HOST}`
 /** Every host the page is served at: the current one, and the pre-rename one for the migration. */
 export const PAGE_HOSTS = [PAGE_HOST, LEGACY_PAGE_HOST] as const
 
-/** Requests under this path go to Kriya's API (with the session); the rest is the page. */
+/** Whether `host` is one the page is served at (the current one, or the pre-rename one). */
+export function isPageHost(host: string): boolean {
+  return PAGE_HOSTS.some((known) => known === host)
+}
+
+/** Requests under this path go to Vex's API (with the session); the rest is the page. */
 export const API_PATH = "/api/"
 
 /**
- * Kriya's API origin, from `--url <origin>`, `KRIYABOT_URL`, or the URL baked in at build time, in
+ * Vex's API origin, from `--url <origin>`, `KRIYABOT_URL`, or the URL baked in at build time, in
  * that order. Always an origin, with no path or trailing slash.
  */
 export function resolveAppUrl(input: {
@@ -44,7 +49,7 @@ export function isPageUrl(url: string): boolean {
 
   const parsed = new URL(url)
 
-  return parsed.protocol === `${PAGE_SCHEME}:` && PAGE_HOSTS.includes(parsed.host as never)
+  return parsed.protocol === `${PAGE_SCHEME}:` && parsed.host === PAGE_HOST
 }
 
 /** Whether `url` may go to the system browser: only web links, never `file:` or app schemes. */

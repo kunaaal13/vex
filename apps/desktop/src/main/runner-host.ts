@@ -12,12 +12,12 @@ import { powerSaveBlocker } from "electron"
 import { clearPairing, readPairing, savePairing } from "./pairing-store"
 import { previewView } from "./view-preview"
 
-/** Shown after Kriya removed this computer's runner, until it is paired again. */
+/** Shown after Vex removed this computer's runner, until it is paired again. */
 const REMOVED_NOTICE = "This computer was removed in Settings → Runners. Pair it again to use it."
 
 /** What the host needs from the app around it. */
 export interface RunnerHostOptions {
-  /** Kriya's origin; the runner pairs and connects only there. */
+  /** Vex's origin; the runner pairs and connects only there. */
   appUrl: string
   /** The folder bots work in. */
   root: string
@@ -60,11 +60,11 @@ export class RunnerHost {
 
   constructor(private readonly options: RunnerHostOptions) {}
 
-  /** Starts the runner if this computer was paired with the same Kriya before. */
+  /** Starts the runner if this computer was paired with the same Vex before. */
   start(): void {
     const saved = readPairing(this.options.log)
 
-    // A pairing made against another Kriya (the app was pointed elsewhere) stays unused.
+    // A pairing made against another Vex (the app was pointed elsewhere) stays unused.
     if (!saved || saved.url !== this.options.appUrl) return
 
     this.run(saved)

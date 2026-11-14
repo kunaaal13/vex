@@ -1,6 +1,6 @@
 /**
  * The page's Content-Security-Policy. Scripts come only from the app (plus WebAssembly for code
- * highlighting); network goes to the app's own origin (`/api`, proxied) and Kriya's sockets.
+ * highlighting); network goes to the app's own origin (`/api`, proxied) and Vex's sockets.
  * Development adds what Vite's dev server needs: inline and eval'd scripts, and its HMR socket.
  */
 export function pageCsp(input: { apiOrigin: string; dev: boolean }): string {

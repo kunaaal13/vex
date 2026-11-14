@@ -82,7 +82,7 @@ export function ProjectSettings({ project }: { project: Project }) {
               {(field) => (
                 <field.TextField
                   label="Branch prefix"
-                  placeholder="kriya/"
+                  placeholder="vex/"
                   maxLength={40}
                   readOnly={busy}
                 />
