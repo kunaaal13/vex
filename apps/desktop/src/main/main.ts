@@ -62,9 +62,9 @@ const DATA_FOLDER = { packaged: "Vex", development: "Vex Dev" } as const
  * already exists under the new name wins: it means the move already happened, or the user has run
  * this build before.
  */
-function adoptPreviousDataFolder(previousName: string): void {
+function adoptPreviousDataFolder(previousName: string, currentName: string): void {
   const appData = app.getPath("appData")
-  const current = join(appData, app.getName())
+  const current = join(appData, currentName)
   const previous = join(appData, previousName)
 
   if (existsSync(current) || !existsSync(previous)) return
@@ -87,7 +87,7 @@ app.setName(app.isPackaged ? "Kriyabot" : "Kriyabot Dev")
 
 const dataFolder = app.isPackaged ? DATA_FOLDER.packaged : DATA_FOLDER.development
 
-adoptPreviousDataFolder(app.isPackaged ? "Kriyabot" : "Kriyabot Dev")
+adoptPreviousDataFolder(app.isPackaged ? "Kriyabot" : "Kriyabot Dev", dataFolder)
 
 app.setPath("userData", join(app.getPath("appData"), dataFolder))
 
