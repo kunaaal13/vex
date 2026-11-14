@@ -50,6 +50,8 @@ import { type InboxItem } from "@kriyabot/protocol/inbox"
 import type { MemoryHistoryInput, RestoreMemoryInput } from "@kriyabot/protocol/memory-history"
 import { type MemoryRevision } from "@kriyabot/protocol/memory-history"
 import type {
+  ChatEnvironment,
+  ProjectChat,
   RemoveChatWorktreeInput,
   SetChatProjectInput,
   WorktreeRemoval,
@@ -125,7 +127,12 @@ import {
   writeMemoryFile,
 } from "./bot-agent/memory"
 import { pinFromUser, pinsOf, unpinFromUser } from "./bot-agent/pins"
-import { removeChatWorktree, setChatProject } from "./bot-agent/projects"
+import {
+  projectChats,
+  removeChatWorktree,
+  setChatProject,
+  startProjectChat,
+} from "./bot-agent/projects"
 import {
   drainQueue,
   listQueue,
@@ -539,6 +546,19 @@ export class BotAgent extends Agent<Env> {
   @callable()
   removeChatWorktree(input: RemoveChatWorktreeInput): Promise<WorktreeRemoval> {
     return removeChatWorktree(this.host, input)
+  }
+
+  /** This bot's chats in one project, for the project page (DO RPC from the UserHub). */
+  projectChats(input: number): ProjectChat[] {
+    return projectChats(this.host, input)
+  }
+
+  /** "New chat in project": a new chat bound to it; returns its id (DO RPC from the UserHub). */
+  startProjectChat(input: {
+    projectId: number
+    environment?: ChatEnvironment | undefined
+  }): Promise<number> {
+    return startProjectChat(this.host, input)
   }
 
   /** Hides a chat. A running turn in it must finish first. The last visible chat is replaced. */

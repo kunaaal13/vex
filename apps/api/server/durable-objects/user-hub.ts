@@ -218,7 +218,9 @@ import {
   ListDirsInput,
   type Project,
   ProjectId,
+  type ProjectChat,
   ProjectIdInput,
+  StartProjectChatInput,
   UpdateProjectInput,
 } from "@kriyabot/protocol/projects"
 import {
@@ -630,6 +632,49 @@ export class UserHub extends Agent<Env> {
     const parsed = ListDirsInput.parse(input)
 
     return this.env.RUNNER_HUB.getByName(this.name).listDirs(parsed)
+  }
+
+  /**
+   * A project's chats across the user's bots, newest first (`GET /api/v1/projects/:id/chats`):
+   * every CLI bot on the project's runner is asked for its own.
+   */
+  async projectChats(input: ProjectIdInput): Promise<ProjectChat[]> {
+    const { projectId } = ProjectIdInput.parse(input)
+    const project = projectById(this.ctx.storage, projectId)
+
+    if (!project) throw new Error("No such project")
+
+    const bots = this.listBots().filter(
+      (bot) => bot.runnerId === project.runnerId && engineById(bot.engineId)?.kind === "cli",
+    )
+
+    const lists = await Promise.all(
+      bots.map(async (bot) => {
+        const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, bot.id))
+
+        return agent.projectChats(projectId).catch(() => [])
+      }),
+    )
+
+    return lists.flat().sort((a, b) => b.lastAt - a.lastAt)
+  }
+
+  /**
+   * "New chat in project": a new chat of one of the user's CLI bots on the project's runner, bound
+   * to it. Returns the chat, for the app to open.
+   */
+  @callable()
+  async startProjectChat(
+    input: StartProjectChatInput,
+  ): Promise<{ botId: number; threadId: number }> {
+    const { projectId, botId, environment } = StartProjectChatInput.parse(input)
+
+    if (!this.hasBot(botId)) throw new Error("No such bot")
+
+    const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, botId))
+    const threadId = await agent.startProjectChat({ projectId, environment })
+
+    return { botId, threadId }
   }
 
   /** One project for a BotAgent's turn or chat, over DO RPC; null once deleted. */

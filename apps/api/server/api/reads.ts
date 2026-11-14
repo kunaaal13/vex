@@ -21,6 +21,9 @@ const Rules = z.record(z.string(), RuleMode)
 /** A bot id in the path. */
 const BotParam = z.object({ botId: z.coerce.number().int().positive() })
 
+/** A project id in the path. */
+const ProjectParam = z.object({ projectId: z.coerce.number().int().positive() })
+
 /** A runner id in the path. */
 const RunnerParam = z.object({ runnerId: z.string().min(1) })
 
@@ -60,6 +63,11 @@ export const v1 = new Hono<ApiEnv>()
   .get("/bots", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listBots()))
   .get("/rooms", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listRooms()))
   .get("/projects", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listProjects()))
+  .get("/projects/:projectId/chats", validate("param", ProjectParam), async (c) => {
+    const { projectId } = c.req.valid("param")
+
+    return c.json(await (await userHub(c.env, c.get("user"))).projectChats({ projectId }))
+  })
   .get("/inbox", async (c) => c.json(await (await userHub(c.env, c.get("user"))).inbox()))
   .get("/desk", async (c) => c.json(await (await userHub(c.env, c.get("user"))).desk()))
   .get("/runners", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listRunners()))

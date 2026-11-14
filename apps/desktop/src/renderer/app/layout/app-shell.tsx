@@ -64,6 +64,7 @@ import { BotSettingsNav } from "./bot-settings-nav"
 import { CommandPalette } from "./command-palette"
 import { MobileTabBar } from "./mobile-tab-bar"
 import { PlanUsageRings } from "./plan-usage"
+import { ProjectNav } from "./project-nav"
 import { SettingsNav } from "./settings-nav"
 import { ACTIVE_ROW, NewRow, RAIL, RailFace } from "./sidebar-rows"
 import { UpdateReady } from "./update-ready"
@@ -340,6 +341,8 @@ export function AppShell({ user }: { user: SessionUser }) {
       </SidebarGroup>
 
       <BotRoster bots={state.bots} inbox={state.inbox} onDelete={(bot) => void onDeleteBot(bot)} />
+
+      <ProjectNav userId={user.id} />
 
       <SidebarGroup>
         <SidebarGroupLabel>Rooms</SidebarGroupLabel>

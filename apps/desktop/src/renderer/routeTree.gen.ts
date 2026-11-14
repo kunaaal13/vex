@@ -19,6 +19,7 @@ import { Route as AuthedSettingsRouteRouteImport } from './routes/_authed/settin
 import { Route as AuthedBotsBotIdRouteImport } from './routes/_authed/bots.$botId'
 import { Route as AuthedBotsGalleryRouteImport } from './routes/_authed/bots.gallery'
 import { Route as AuthedBotsNewRouteImport } from './routes/_authed/bots.new'
+import { Route as AuthedProjectsProjectIdRouteImport } from './routes/_authed/projects.$projectId'
 import { Route as AuthedRoomsRoomIdRouteImport } from './routes/_authed/rooms.$roomId'
 import { Route as AuthedRoomsNewRouteImport } from './routes/_authed/rooms.new'
 import { Route as AuthedSettingsIndexRouteImport } from './routes/_authed/settings/index'
@@ -91,6 +92,11 @@ const AuthedBotsGalleryRoute = AuthedBotsGalleryRouteImport.update({
 const AuthedBotsNewRoute = AuthedBotsNewRouteImport.update({
   id: '/bots/new',
   path: '/bots/new',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedProjectsProjectIdRoute = AuthedProjectsProjectIdRouteImport.update({
+  id: '/projects/$projectId',
+  path: '/projects/$projectId',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedRoomsRoomIdRoute = AuthedRoomsRoomIdRouteImport.update({
@@ -234,6 +240,7 @@ export interface FileRoutesByFullPath {
   '/bots/$botId': typeof AuthedBotsBotIdRouteWithChildren
   '/bots/gallery': typeof AuthedBotsGalleryRoute
   '/bots/new': typeof AuthedBotsNewRoute
+  '/projects/$projectId': typeof AuthedProjectsProjectIdRoute
   '/rooms/$roomId': typeof AuthedRoomsRoomIdRoute
   '/rooms/new': typeof AuthedRoomsNewRoute
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
@@ -267,6 +274,7 @@ export interface FileRoutesByTo {
   '/': typeof AuthedIndexRoute
   '/bots/gallery': typeof AuthedBotsGalleryRoute
   '/bots/new': typeof AuthedBotsNewRoute
+  '/projects/$projectId': typeof AuthedProjectsProjectIdRoute
   '/rooms/$roomId': typeof AuthedRoomsRoomIdRoute
   '/rooms/new': typeof AuthedRoomsNewRoute
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
@@ -303,6 +311,7 @@ export interface FileRoutesById {
   '/_authed/bots/$botId': typeof AuthedBotsBotIdRouteWithChildren
   '/_authed/bots/gallery': typeof AuthedBotsGalleryRoute
   '/_authed/bots/new': typeof AuthedBotsNewRoute
+  '/_authed/projects/$projectId': typeof AuthedProjectsProjectIdRoute
   '/_authed/rooms/$roomId': typeof AuthedRoomsRoomIdRoute
   '/_authed/rooms/new': typeof AuthedRoomsNewRoute
   '/_authed/settings/api-keys': typeof AuthedSettingsApiKeysRoute
@@ -340,6 +349,7 @@ export interface FileRouteTypes {
     | '/bots/$botId'
     | '/bots/gallery'
     | '/bots/new'
+    | '/projects/$projectId'
     | '/rooms/$roomId'
     | '/rooms/new'
     | '/settings/api-keys'
@@ -373,6 +383,7 @@ export interface FileRouteTypes {
     | '/'
     | '/bots/gallery'
     | '/bots/new'
+    | '/projects/$projectId'
     | '/rooms/$roomId'
     | '/rooms/new'
     | '/settings/api-keys'
@@ -408,6 +419,7 @@ export interface FileRouteTypes {
     | '/_authed/bots/$botId'
     | '/_authed/bots/gallery'
     | '/_authed/bots/new'
+    | '/_authed/projects/$projectId'
     | '/_authed/rooms/$roomId'
     | '/_authed/rooms/new'
     | '/_authed/settings/api-keys'
@@ -510,6 +522,13 @@ declare module '@tanstack/react-router' {
       path: '/bots/new'
       fullPath: '/bots/new'
       preLoaderRoute: typeof AuthedBotsNewRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/projects/$projectId': {
+      id: '/_authed/projects/$projectId'
+      path: '/projects/$projectId'
+      fullPath: '/projects/$projectId'
+      preLoaderRoute: typeof AuthedProjectsProjectIdRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/rooms/$roomId': {
@@ -766,6 +785,7 @@ interface AuthedRouteChildren {
   AuthedBotsBotIdRoute: typeof AuthedBotsBotIdRouteWithChildren
   AuthedBotsGalleryRoute: typeof AuthedBotsGalleryRoute
   AuthedBotsNewRoute: typeof AuthedBotsNewRoute
+  AuthedProjectsProjectIdRoute: typeof AuthedProjectsProjectIdRoute
   AuthedRoomsRoomIdRoute: typeof AuthedRoomsRoomIdRoute
   AuthedRoomsNewRoute: typeof AuthedRoomsNewRoute
 }
@@ -778,6 +798,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedBotsBotIdRoute: AuthedBotsBotIdRouteWithChildren,
   AuthedBotsGalleryRoute: AuthedBotsGalleryRoute,
   AuthedBotsNewRoute: AuthedBotsNewRoute,
+  AuthedProjectsProjectIdRoute: AuthedProjectsProjectIdRoute,
   AuthedRoomsRoomIdRoute: AuthedRoomsRoomIdRoute,
   AuthedRoomsNewRoute: AuthedRoomsNewRoute,
 }

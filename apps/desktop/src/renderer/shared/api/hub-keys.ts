@@ -6,6 +6,7 @@ export const HUB_RESOURCES = [
   "mcpDirectory",
   "rooms",
   "projects",
+  "projectChats",
   "inbox",
   "commitments",
   "commitmentHistory",

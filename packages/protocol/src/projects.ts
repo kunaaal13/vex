@@ -92,6 +92,31 @@ export const SetChatProjectInput = z.object({
 
 export type SetChatProjectInput = z.input<typeof SetChatProjectInput>
 
+/** One chat in a project, from any of the user's bots, as the project page lists it. */
+export const ProjectChat = z.object({
+  botId: z.int().positive(),
+  threadId: ThreadId,
+  title: z.string().nullable(),
+  lastAt: z.int(),
+  environment: ChatEnvironment,
+  branch: z.string().nullable(),
+  /** A reply is being written now. */
+  running: z.boolean(),
+  /** An approval or question card waits for the user. */
+  waiting: z.boolean(),
+})
+
+export type ProjectChat = z.infer<typeof ProjectChat>
+
+/** "New chat in project": a new chat of `botId`, bound to the project. */
+export const StartProjectChatInput = z.object({
+  projectId: ProjectId,
+  botId: z.int().positive(),
+  environment: ChatEnvironment.default("checkout"),
+})
+
+export type StartProjectChatInput = z.input<typeof StartProjectChatInput>
+
 /** Remove an archived worktree chat's worktree, and its branch when git calls it merged. */
 export const RemoveChatWorktreeInput = z.object({
   threadId: ThreadId,

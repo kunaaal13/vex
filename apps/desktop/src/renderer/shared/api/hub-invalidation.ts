@@ -12,6 +12,7 @@ export type HubMethod =
   | "createProject"
   | "updateProject"
   | "deleteProject"
+  | "startProjectChat"
   | "changeCommitment"
   | "setCommitmentChecks"
   | "snoozeCommitment"
@@ -69,6 +70,7 @@ export const hubInvalidations = {
   createProject: ["projects"],
   updateProject: ["projects"],
   deleteProject: ["projects"],
+  startProjectChat: ["projectChats"],
   changeCommitment: ["commitments", "commitmentHistory"],
   setCommitmentChecks: ["commitments", "commitmentHistory"],
   snoozeCommitment: ["commitments", "commitmentHistory"],
@@ -120,6 +122,7 @@ export const hubResyncOnReconnect = {
   mcpDirectory: false,
   rooms: true,
   projects: true,
+  projectChats: true,
   inbox: true,
   commitments: true,
   commitmentHistory: true,

@@ -1,5 +1,5 @@
 import { parseBotAgentName } from "@kriyabot/auth/access"
-import { openTurnOf } from "@kriyabot/chat/event-store"
+import { archiveThread, listThreads, openCards, openTurnOf } from "@kriyabot/chat/event-store"
 import { engineById } from "@kriyabot/engines/catalog"
 import { bindChatProject, chatProjectOf } from "@kriyabot/projects/chat-project-store"
 import { type ProjectTurn, projectTurn } from "@kriyabot/projects/project-turn"
@@ -12,18 +12,76 @@ import {
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import {
   type ChatProject,
+  type ProjectChat,
+  ProjectId,
   RemoveChatWorktreeInput,
   SetChatProjectInput,
+  StartProjectChatInput,
   type WorktreeRemoval,
 } from "@kriyabot/protocol/projects"
 import { RunnerEngine } from "@kriyabot/protocol/runner"
 import { getAgentByName } from "agents"
+import type { z } from "zod"
 
+import { newChat } from "./chats"
 import { publishThreads } from "./events"
 import { socketError } from "./helpers"
 import type { BotHost } from "./host"
 
 /** Project chats: binding a chat to a project, and where its CLI turns work. */
+
+/** `startProjectChat` over DO RPC from the UserHub: the bot is this one. */
+const BotProjectChatInput = StartProjectChatInput.omit({ botId: true })
+
+/** This bot's chats in one project, newest first, for the project page (DO RPC from the hub). */
+export function projectChats(host: BotHost, input: number): ProjectChat[] {
+  const projectId = ProjectId.parse(input)
+  const owner = parseBotAgentName(host.name)
+
+  if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
+
+  const waiting = new Set(openCards(host.storage).map((card) => card.thread_id))
+
+  return listThreads(host.storage).flatMap((thread) => {
+    if (thread.project?.projectId !== projectId) return []
+
+    return [
+      {
+        botId: owner.botId,
+        threadId: thread.id,
+        title: thread.title,
+        lastAt: thread.lastAt,
+        environment: thread.project.environment,
+        branch: thread.project.branch,
+        running: openTurnOf(host.storage, thread.id) !== null,
+        waiting: waiting.has(thread.id),
+      },
+    ]
+  })
+}
+
+/**
+ * "New chat in project" (DO RPC from the hub): a new chat bound to the project, or nothing when
+ * the bot cannot work there. Returns the chat's id.
+ */
+export async function startProjectChat(
+  host: BotHost,
+  input: z.input<typeof BotProjectChatInput>,
+): Promise<number> {
+  const { projectId, environment } = BotProjectChatInput.parse(input)
+  const thread = newChat(host)
+
+  try {
+    await setChatProject(host, { threadId: thread.id, projectId, environment })
+  } catch (cause) {
+    archiveThread(host.storage, thread.id)
+    publishThreads(host)
+
+    throw cause
+  }
+
+  return thread.id
+}
 
 /** The runner a bot's CLI turns run on, or null for the cloud sandbox (or an API engine). */
 export function runnerOf(bot: Bot): string | null {

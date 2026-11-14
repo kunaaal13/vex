@@ -32,7 +32,12 @@ import {
 } from "@kriyabot/protocol/inbox"
 import type { MemoryRevision, RestoreMemoryInput } from "@kriyabot/protocol/memory-history"
 import type { NotificationSettings } from "@kriyabot/protocol/notifications"
-import type { CreateProjectInput, Project, UpdateProjectInput } from "@kriyabot/protocol/projects"
+import type {
+  CreateProjectInput,
+  Project,
+  StartProjectChatInput,
+  UpdateProjectInput,
+} from "@kriyabot/protocol/projects"
 import type { CreateRoomInput, Room, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import { isUndefined } from "@kriyabot/shared/guards"
 import type {
@@ -71,6 +76,8 @@ export interface HubActions {
   createProject: (input: CreateProjectInput) => Promise<Project>
   updateProject: (input: UpdateProjectInput) => Promise<Project>
   deleteProject: (projectId: number) => Promise<void>
+  /** A new chat of a CLI bot, bound to the project; returns where to open it. */
+  startProjectChat: (input: StartProjectChatInput) => Promise<{ botId: number; threadId: number }>
   changeCommitment: (input: ChangeCommitmentInput) => Promise<Commitment>
   setCommitmentChecks: (input: SetCommitmentChecksInput) => Promise<Commitment>
   snoozeCommitment: (input: SnoozeCommitmentInput) => Promise<Commitment>
@@ -315,6 +322,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       },
       updateProject: (input) => call("updateProject", [input]),
       deleteProject: (projectId) => call("deleteProject", [{ projectId }]),
+      startProjectChat: (input) => call("startProjectChat", [input]),
       changeCommitment: (input) => call("changeCommitment", [input]),
       setCommitmentChecks: (input) => call("setCommitmentChecks", [input]),
       snoozeCommitment: (input) => call("snoozeCommitment", [input]),

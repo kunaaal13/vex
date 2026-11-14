@@ -32,6 +32,19 @@ export const hubQueries = {
       queryKey: hubKeys.resource(userId, "projects"),
       queryFn: ({ signal }) => readJson(api.v1.projects.$get({}, { init: { signal } })),
     }),
+  /** A project's chats across the user's bots; polled while the project page is open. */
+  projectChats: (userId: string, projectId: number) =>
+    queryOptions({
+      queryKey: [...hubKeys.resource(userId, "projectChats"), projectId],
+      queryFn: ({ signal }) =>
+        readJson(
+          api.v1.projects[":projectId"].chats.$get(
+            { param: { projectId: String(projectId) } },
+            { init: { signal } },
+          ),
+        ),
+      refetchInterval: 15_000,
+    }),
   /** One folder on a runner and its child folders (the home folder for null), for adding a project. */
   runnerDirs: (userId: string, runnerId: string, path: string | null) =>
     queryOptions({

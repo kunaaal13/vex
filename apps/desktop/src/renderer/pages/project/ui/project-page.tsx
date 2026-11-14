@@ -1,0 +1,157 @@
+import type { Bot } from "@kriyabot/protocol/hub-socket"
+import type { ProjectChat } from "@kriyabot/protocol/projects"
+import { errorMessage } from "@kriyabot/shared/errors"
+import { useQuery } from "@tanstack/react-query"
+import { Link, useNavigate } from "@tanstack/react-router"
+
+import { BranchChip, botTakesProjects } from "@/entities/project"
+import { ProjectMenu } from "@/features/manage-project"
+import { hubQueries } from "@/shared/api/hub-queries"
+import { Badge } from "@/shared/ui/badge"
+import { BotAvatar } from "@/shared/ui/bot-avatar"
+import { Delayed } from "@/shared/ui/delayed"
+import { Folder } from "@/shared/ui/icons"
+import { PageHeader } from "@/shared/ui/page-header"
+import { SettingsEmptyState } from "@/shared/ui/settings-panel"
+
+import { NewProjectChat } from "./new-project-chat"
+
+/** "Writing" or "Needs you" beside a chat that is not idle. */
+function ChatStatus({ chat }: { chat: ProjectChat }) {
+  if (chat.waiting) return <Badge variant="warning">Needs you</Badge>
+
+  if (!chat.running) return null
+
+  return (
+    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-info" />
+      Working
+    </span>
+  )
+}
+
+/** One chat in the project: its bot, title, branch and status; opens the chat. */
+function ChatRow({ chat, bot }: { chat: ProjectChat; bot: Bot | undefined }) {
+  return (
+    <li>
+      <Link
+        to="/bots/$botId"
+        params={{ botId: chat.botId }}
+        search={{ thread: chat.threadId }}
+        className="flex items-center gap-3 p-3 transition-colors hover:bg-secondary/60"
+      >
+        {bot ? <BotAvatar avatar={bot.avatar} size={28} className="shrink-0" /> : null}
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="truncate text-sm font-medium">{chat.title ?? "New chat"}</span>
+          <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+            <span className="truncate">{bot?.name ?? "Deleted bot"}</span>
+            {chat.branch ? <BranchChip branch={chat.branch} /> : null}
+            <span className="shrink-0 tabular-nums">
+              {new Date(chat.lastAt).toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+              })}
+            </span>
+          </span>
+        </span>
+        <ChatStatus chat={chat} />
+      </Link>
+    </li>
+  )
+}
+
+/** A project: where it is, its chats across every bot, and a new chat in it. */
+export function ProjectPage({ userId, projectId }: { userId: string; projectId: number }) {
+  const navigate = useNavigate()
+  const projects = useQuery(hubQueries.projects(userId))
+  const runners = useQuery(hubQueries.runners(userId))
+  const bots = useQuery(hubQueries.bots(userId))
+  const chats = useQuery(hubQueries.projectChats(userId, projectId))
+
+  const project = projects.data?.find((item) => item.id === projectId)
+  const runner = runners.data?.find((item) => item.id === project?.runnerId)
+  const botsById = new Map((bots.data ?? []).map((bot) => [bot.id, bot]))
+
+  const eligible = (bots.data ?? []).filter(
+    (bot) => bot.kind === "bot" && botTakesProjects(bot) && bot.runnerId === project?.runnerId,
+  )
+
+  if (!project) {
+    return (
+      <main className="grid flex-1 place-items-center p-8 text-sm text-muted-foreground">
+        {projects.isPending ? (
+          <Delayed>Loading…</Delayed>
+        ) : (
+          <Link to="/settings/projects" className="hover:text-foreground">
+            This project no longer exists. See your projects
+          </Link>
+        )}
+      </main>
+    )
+  }
+
+  return (
+    <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="mx-auto w-full max-w-3xl px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
+        <PageHeader
+          title={
+            <span className="flex items-center gap-3">
+              <Folder aria-hidden="true" className="size-6 shrink-0 text-muted-foreground" />
+              <span className="truncate">{project.name}</span>
+              {project.archived ? <Badge variant="secondary">Archived</Badge> : null}
+            </span>
+          }
+          description={
+            <span className="grid gap-1">
+              <span className="truncate font-mono text-xs" title={project.path}>
+                {project.path}
+              </span>
+              <span className="flex items-center gap-3 text-xs">
+                <span>{runner?.name ?? "Removed runner"}</span>
+                {project.defaultBranch ? <BranchChip branch={project.defaultBranch} /> : null}
+              </span>
+            </span>
+          }
+          action={
+            <>
+              <NewProjectChat project={project} bots={eligible} />
+              <ProjectMenu project={project} onDeleted={() => void navigate({ to: "/" })} />
+            </>
+          }
+        />
+        <section className="grid gap-3" aria-labelledby="project-chats">
+          <h2 id="project-chats" className="text-sm font-medium">
+            Chats
+          </h2>
+          {chats.isPending ? (
+            <Delayed>
+              <p className="text-sm text-muted-foreground">Loading…</p>
+            </Delayed>
+          ) : null}
+          {chats.data?.length === 0 ? (
+            <SettingsEmptyState>
+              No chats in this project yet. Start one with a Codex or Claude Code bot on{" "}
+              {runner?.name ?? "its computer"}.
+            </SettingsEmptyState>
+          ) : null}
+          {chats.data && chats.data.length > 0 ? (
+            <ul className="divide-y overflow-hidden rounded-xl border">
+              {chats.data.map((chat) => (
+                <ChatRow
+                  key={`${chat.botId}:${chat.threadId}`}
+                  chat={chat}
+                  bot={botsById.get(chat.botId)}
+                />
+              ))}
+            </ul>
+          ) : null}
+          {chats.error ? (
+            <p className="text-sm text-destructive" role="alert">
+              {errorMessage(chats.error, "Could not load this project's chats. Try again.")}
+            </p>
+          ) : null}
+        </section>
+      </div>
+    </main>
+  )
+}
