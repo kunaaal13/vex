@@ -60,7 +60,7 @@ function pathOf(input: CliToolInput | undefined, location: string | null): strin
 }
 
 /** `path` relative to `cwd` when it is inside it; otherwise as given (absolute stays absolute). */
-function relativeTo(path: string, cwd: string): string {
+export function relativeTo(path: string, cwd: string): string {
   const root = cwd.endsWith("/") ? cwd : `${cwd}/`
 
   return path.startsWith(root) ? path.slice(root.length) : path

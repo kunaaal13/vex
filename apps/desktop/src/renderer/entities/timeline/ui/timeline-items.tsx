@@ -5,6 +5,7 @@ import type { PlanView } from "@kriyabot/chat/plans"
 import {
   type Activity,
   activityOf,
+  editLabel,
   summarizeActivity,
   type ToolCallView,
 } from "@kriyabot/chat/tool-calls"
@@ -140,8 +141,15 @@ const ACTIVITY_ICON = {
   other: Wrench,
 } satisfies Record<Activity, IconComponent>
 
-/** A call's line: a CLI's own title ("Read a.ts", a command), else "Used <tool>". */
+/**
+ * A call's line: an edit by the files it changed ("Edited notes.md"), else a CLI's own title
+ * ("Read a.ts", a command), else "Used <tool>".
+ */
 function callLabel(call: ToolCallView): string {
+  const edit = activityOf(call) === "edit" ? editLabel(call.diffs) : null
+
+  if (edit) return edit
+
   return call.kind ? call.name.replaceAll("`", "") : `Used ${toolLabel(call.name)}`
 }
 

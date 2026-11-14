@@ -13,7 +13,7 @@ import type { ToolEffect } from "@kriyabot/protocol/tool-catalog"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { hasKey, isString, isUndefined } from "@kriyabot/shared/guards"
 
-import { cliScope } from "./cli-scope"
+import { cliScope, relativeTo } from "./cli-scope"
 
 /** Pure translation between ACP and Kriyabot. No I/O. */
 
@@ -42,15 +42,18 @@ const MAX_DIFF_FILES = 8
 const capDiffText = (text: string) =>
   text.length > MAX_DIFF_TEXT ? text.slice(0, MAX_DIFF_TEXT) : text
 
-/** The files a call's content changes (ACP `diff` items), capped. Pure. */
-export function diffsOf(content: ToolCallUpdate["content"]): FileDiff[] {
+/**
+ * The files a call's content changes (ACP `diff` items), capped, with paths inside `cwd` (the
+ * bot's folder) made relative to it. Pure.
+ */
+export function diffsOf(content: ToolCallUpdate["content"], cwd = ""): FileDiff[] {
   const diffs: FileDiff[] = []
 
   for (const item of content ?? []) {
     if (item.type !== "diff" || diffs.length >= MAX_DIFF_FILES) continue
 
     diffs.push({
-      path: item.path,
+      path: cwd ? relativeTo(item.path, cwd) : item.path,
       oldText: isString(item.oldText) ? capDiffText(item.oldText) : null,
       newText: capDiffText(item.newText),
     })
@@ -80,6 +83,7 @@ function toolOutputText({
 /** A finished call's `tool_end`: ok or failed, its output, and the files it changed. */
 function toolEnd(
   update: Pick<ToolCallUpdate, "toolCallId" | "status" | "content" | "rawOutput">,
+  cwd: string,
 ): EngineEvent {
   const end: Extract<EngineEvent, { type: "tool_end" }> = {
     type: "tool_end",
@@ -88,7 +92,7 @@ function toolEnd(
     output: toolOutputText(update),
   }
 
-  const diffs = diffsOf(update.content)
+  const diffs = diffsOf(update.content, cwd)
 
   if (diffs.length > 0) end.diffs = diffs
 
@@ -108,12 +112,19 @@ export function isGatewayToolCall(title: string): boolean {
 }
 
 /**
+ * Codex's own review of a step in its Auto review mode ("Guardian Review"): bookkeeping, not
+ * work, so it gets no row. A step it refuses still shows as that step failing.
+ */
+const CLI_REVIEW_TITLES = new Set(["Guardian Review"])
+
+/**
  * One `session/update` → zero or more log events. Plans, modes and usage are dropped for now.
  * `hidden` carries the ids of gateway calls across updates of one turn (their updates have no title).
  */
 export function eventsFromUpdate(
   update: SessionUpdate,
   hidden: Set<string> = new Set(),
+  cwd = "",
 ): EngineEvent[] {
   switch (update.sessionUpdate) {
     case "agent_message_chunk": {
@@ -129,7 +140,7 @@ export function eventsFromUpdate(
     }
 
     case "tool_call": {
-      if (isGatewayToolCall(update.title)) {
+      if (isGatewayToolCall(update.title) || CLI_REVIEW_TITLES.has(update.title)) {
         hidden.add(update.toolCallId)
 
         return []
@@ -144,13 +155,13 @@ export function eventsFromUpdate(
 
       if (update.kind) start.kind = update.kind
 
-      const diffs = diffsOf(update.content)
+      const diffs = diffsOf(update.content, cwd)
 
       if (diffs.length > 0) start.diffs = diffs
 
       if (update.status !== "completed" && update.status !== "failed") return [start]
 
-      return [start, toolEnd(update)]
+      return [start, toolEnd(update, cwd)]
     }
 
     case "plan": {
@@ -182,7 +193,7 @@ export function eventsFromUpdate(
 
       if (update.status !== "completed" && update.status !== "failed") return []
 
-      return [toolEnd(update)]
+      return [toolEnd(update, cwd)]
     }
 
     default: {
@@ -219,7 +230,7 @@ export function permissionAsk(request: RequestPermissionRequest, cwd: string): P
     kind,
     input,
     scope: cliScope({ kind, title, rawInput: input, location, cwd }),
-    diffs: diffsOf(request.toolCall.content),
+    diffs: diffsOf(request.toolCall.content, cwd),
   }
 }
 

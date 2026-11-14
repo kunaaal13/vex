@@ -155,7 +155,8 @@ export async function runAcpTurn(
     .onNotification("session/update", async ({ params }) => {
       if (replaying) return
 
-      for (const event of eventsFromUpdate(params.update, gatewayCalls)) await bridge.event(event)
+      for (const event of eventsFromUpdate(params.update, gatewayCalls, turn.cwd))
+        await bridge.event(event)
     })
     .onRequest("session/request_permission", async ({ params }) => {
       // The CLI's own approval for a Kriya tool (Codex in read-only mode asks before MCP calls,

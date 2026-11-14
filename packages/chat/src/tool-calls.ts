@@ -143,7 +143,7 @@ const PHRASES: Readonly<Record<Exclude<Activity, "other">, (count: number) => st
 
 /**
  * One line for a run of finished calls, in the order the work happened: "Read 2 files, ran 3
- * commands · 1 failed". Edits count the files changed; other tools are named by `label`. Pure.
+ * commands · 1 failed". Edits count distinct files changed; other tools are named by `label`. Pure.
  */
 export function summarizeActivity(
   calls: readonly Pick<ToolCallView, "kind" | "name" | "status" | "diffs">[],
@@ -151,15 +151,20 @@ export function summarizeActivity(
 ): string {
   const counts = new Map<Activity, number>()
   const others: string[] = []
+  const edited = new Set<string>()
 
   for (const call of calls) {
     const activity = activityOf(call)
-    const files = activity === "edit" ? Math.max(1, call.diffs.length) : 1
 
-    counts.set(activity, (counts.get(activity) ?? 0) + files)
+    counts.set(activity, (counts.get(activity) ?? 0) + 1)
 
     if (activity === "other") others.push(label(call.name))
+
+    // Edits count the files changed, once each, however many times they were touched.
+    for (const diff of activity === "edit" ? call.diffs : []) edited.add(diff.path)
   }
+
+  if (edited.size > 0) counts.set("edit", edited.size)
 
   const parts = [...counts.keys()].map((activity) => {
     if (activity !== "other") return PHRASES[activity](counts.get(activity) ?? 0)
@@ -174,4 +179,22 @@ export function summarizeActivity(
   const failures = failed > 0 ? ` · ${failed} failed` : ""
 
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}${failures}`
+}
+
+/** A path's last segment. */
+const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1)
+
+/**
+ * An edit's line from the files it changed ("Created notes.md", "Edited a.ts", "Edited 3 files"),
+ * or null when it reported none and its own title has to do. Pure.
+ */
+export function editLabel(diffs: readonly FileDiff[]): string | null {
+  const paths = new Set(diffs.map((diff) => diff.path))
+  const [first] = diffs
+
+  if (!first) return null
+
+  if (paths.size > 1) return `Edited ${paths.size} files`
+
+  return `${first.oldText === null ? "Created" : "Edited"} ${baseName(first.path)}`
 }
