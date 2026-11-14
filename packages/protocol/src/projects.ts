@@ -1,0 +1,125 @@
+import { z } from "zod"
+
+import { ThreadId } from "./ids"
+
+/**
+ * Projects: a real folder (often a git repository) on one of the user's runners that CLI bots work
+ * in, instead of the bot's own folder. The roster lives in the UserHub; each chat that works in a
+ * project records it on its BotAgent thread.
+ */
+
+export const ProjectId = z.int().positive()
+
+export type ProjectId = z.infer<typeof ProjectId>
+
+/** An absolute folder path on a runner machine, as the user picked it. */
+export const ProjectPath = z
+  .string()
+  .min(1)
+  .max(1024)
+  .refine((path) => path.startsWith("/"), "A project folder is an absolute path")
+
+/** A project as the browser sees it. */
+export const Project = z.object({
+  id: ProjectId,
+  name: z.string(),
+  /** The runner whose machine holds the folder. */
+  runnerId: z.string(),
+  path: ProjectPath,
+  /** The branch checked out when the project was added; null when the folder is not a git repo. */
+  defaultBranch: z.string().nullable(),
+  /** Run in a new worktree before its first turn (`npm install`, …); null: nothing. */
+  setupCommand: z.string().nullable(),
+  pinned: z.boolean(),
+  archived: z.boolean(),
+  createdAt: z.int(),
+})
+
+export type Project = z.infer<typeof Project>
+
+const ProjectName = z.string().trim().min(1).max(60)
+
+/** Adds a folder on a runner as a project; the hub checks it there and detects git. */
+export const CreateProjectInput = z.object({
+  runnerId: z.string().min(1),
+  path: ProjectPath,
+  /** Defaults to the folder's name. */
+  name: ProjectName.optional(),
+})
+
+export type CreateProjectInput = z.infer<typeof CreateProjectInput>
+
+/** Rename, pin or archive a project; fields left out stay as they are. */
+export const UpdateProjectInput = z.object({
+  projectId: ProjectId,
+  name: ProjectName.optional(),
+  pinned: z.boolean().optional(),
+  archived: z.boolean().optional(),
+})
+
+export type UpdateProjectInput = z.infer<typeof UpdateProjectInput>
+
+export const ProjectIdInput = z.object({ projectId: ProjectId })
+
+export type ProjectIdInput = z.infer<typeof ProjectIdInput>
+
+/**
+ * Where a project chat works: `checkout` is the project folder itself; `worktree` is a git
+ * worktree of its own on a new branch, made before the chat's first turn.
+ */
+export const ChatEnvironment = z.enum(["checkout", "worktree"])
+
+export type ChatEnvironment = z.infer<typeof ChatEnvironment>
+
+/** A chat's project, fixed once its first message is sent. */
+export const ChatProject = z.object({
+  projectId: ProjectId,
+  environment: ChatEnvironment,
+  /** The worktree's folder (absolute, on the runner); null for a checkout chat. */
+  worktreePath: z.string().nullable(),
+  /** The worktree's branch; null for a checkout chat. */
+  branch: z.string().nullable(),
+})
+
+export type ChatProject = z.infer<typeof ChatProject>
+
+/** Binds a chat that has no messages yet to a project, or back to the bot's folder (`null`). */
+export const SetChatProjectInput = z.object({
+  threadId: ThreadId,
+  projectId: ProjectId.nullable(),
+  environment: ChatEnvironment.default("checkout"),
+})
+
+export type SetChatProjectInput = z.input<typeof SetChatProjectInput>
+
+/** Browse a runner's folders when adding a project; no path starts at the home folder. */
+export const ListDirsInput = z.object({
+  runnerId: z.string().min(1),
+  path: ProjectPath.nullable().default(null),
+})
+
+export type ListDirsInput = z.input<typeof ListDirsInput>
+
+/** One child folder in a listing. */
+export const DirEntry = z.object({
+  name: z.string(),
+  path: z.string(),
+  /** Whether it is the top of a git repository. */
+  git: z.boolean(),
+})
+
+export type DirEntry = z.infer<typeof DirEntry>
+
+/** A folder on a runner and its child folders (hidden ones left out), never above the home. */
+export const DirListing = z.object({
+  path: z.string(),
+  /** The folder above, or null at the home folder. */
+  parent: z.string().nullable(),
+  home: z.string(),
+  /** The branch checked out there when the folder is a git repository's top; else null. */
+  branch: z.string().nullable(),
+  git: z.boolean(),
+  dirs: z.array(DirEntry),
+})
+
+export type DirListing = z.infer<typeof DirListing>

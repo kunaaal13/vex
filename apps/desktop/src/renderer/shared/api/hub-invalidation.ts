@@ -9,6 +9,9 @@ export type HubMethod =
   | "createRoom"
   | "updateRoom"
   | "deleteRoom"
+  | "createProject"
+  | "updateProject"
+  | "deleteProject"
   | "changeCommitment"
   | "setCommitmentChecks"
   | "snoozeCommitment"
@@ -63,6 +66,9 @@ export const hubInvalidations = {
   createRoom: ["rooms"],
   updateRoom: ["rooms"],
   deleteRoom: ["rooms"],
+  createProject: ["projects"],
+  updateProject: ["projects"],
+  deleteProject: ["projects"],
   changeCommitment: ["commitments", "commitmentHistory"],
   setCommitmentChecks: ["commitments", "commitmentHistory"],
   snoozeCommitment: ["commitments", "commitmentHistory"],
@@ -113,12 +119,15 @@ export const hubResyncOnReconnect = {
   mcpServers: true,
   mcpDirectory: false,
   rooms: true,
+  projects: true,
   inbox: true,
   commitments: true,
   commitmentHistory: true,
   commitmentChecks: true,
   skills: true,
   runners: true,
+  // Read on demand while the add-project dialog browses.
+  runnerDirs: false,
   templates: true,
   publishedTemplate: true,
   userMemory: true,

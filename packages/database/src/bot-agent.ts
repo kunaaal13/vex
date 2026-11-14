@@ -336,6 +336,14 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   // The engine whose CLI session `resume_cursor` is; another engine starts a fresh session with
   // the chat's handoff. NULL (older chats): whichever engine the bot runs on.
   `ALTER TABLE threads ADD COLUMN resume_engine TEXT`,
+  // A chat's project (UserHub `projects.id`), set before its first message and fixed after;
+  // NULL works in the bot's own folder. `environment` is 'checkout' (the project folder) or
+  // 'worktree' (a git worktree of its own at `worktree_path` on `branch`).
+  `ALTER TABLE threads ADD COLUMN project_id INTEGER`,
+  `ALTER TABLE threads ADD COLUMN environment TEXT
+    CHECK (environment IS NULL OR environment IN ('checkout', 'worktree'))`,
+  `ALTER TABLE threads ADD COLUMN worktree_path TEXT`,
+  `ALTER TABLE threads ADD COLUMN branch TEXT`,
 ]
 
 /** A side chat's row (`side_chats`). */

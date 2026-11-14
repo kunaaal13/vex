@@ -26,6 +26,7 @@ const bridge: DesktopBridge = {
     set: (icon) => ipcRenderer.invoke(DESKTOP_CHANNELS.setAppIcon, icon),
   },
   planUsage: () => ipcRenderer.invoke(DESKTOP_CHANNELS.planUsage),
+  pickFolder: () => ipcRenderer.invoke(DESKTOP_CHANNELS.pickFolder),
   setBadge: (input) => ipcRenderer.invoke(DESKTOP_CHANNELS.setBadge, { count: input.count }),
   setWindowBlur: (input) =>
     ipcRenderer.invoke(DESKTOP_CHANNELS.setWindowBlur, { radius: input.radius }),

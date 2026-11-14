@@ -76,7 +76,7 @@ import {
   type SwitchedEngine,
 } from "@kriyabot/protocol/event-log"
 import type { ApiKeyProvider, Bot } from "@kriyabot/protocol/hub-socket"
-import { RunnerEngine } from "@kriyabot/protocol/runner"
+import { RunnerEngine, type RunnerTurn } from "@kriyabot/protocol/runner"
 import { ToolDef } from "@kriyabot/protocol/tool-catalog"
 import { runTurnFacts } from "@kriyabot/routines/routine-store"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@kriyabot/routines/routine-tools"
@@ -121,6 +121,7 @@ import { kartaSetup } from "./karta"
 import { hitLimit, limitOf, publishLimit } from "./limits"
 import { takeDeskAllow } from "./mcp"
 import { countTurnForReview, promptMemoryOf, settleMemory } from "./memory"
+import { chatWorkFolder } from "./projects"
 import { drainQueue, watchTurn } from "./queue"
 import { recentPushes, routineOfThread } from "./routines"
 import { secretValues } from "./secrets"
@@ -395,8 +396,18 @@ export async function runCliTurn(
     throw new Error("Nothing to answer in this thread")
   }
 
-  // The message's files go into the bot's folder before the turn; the prompt lists their paths.
-  const files = workspaceFiles(asked.firstSeq, asked.attachments ?? [])
+  // A project chat works in its project's folder on the bot's runner; others in the bot's folder.
+  const place = await chatWorkFolder(host, turn.userId, turn.threadId, bot)
+
+  if (place.kind === "refused") throw new Error(place.message)
+
+  const project = place.kind === "project" ? place.project : undefined
+
+  // The message's files go into the working folder before the turn; the prompt lists their
+  // paths. In a project they go under its `.kriya/` folder, which git is told to ignore.
+  const files = workspaceFiles(asked.firstSeq, asked.attachments ?? []).map((file) =>
+    project ? { ref: file.ref, path: `.kriya/${file.path}` } : file,
+  )
 
   const hint = tagHint(asked.text, {
     skills: (await hub.skillsForBot(turn.botId)).map((skill) => skill.name),
@@ -530,19 +541,27 @@ export async function runCliTurn(
       ),
     ])
 
+  const runnerTurn = (engineId: RunnerEngine): RunnerTurn => {
+    const sent: RunnerTurn = {
+      ...shared,
+      engineId,
+      folder: `bot-${turn.botId}`,
+      mcpServers: gateway(`${host.env.BETTER_AUTH_URL}/gw/mcp`),
+      attachments: files.map((file) => ({ id: file.ref.id, path: file.path })),
+    }
+
+    if (project) sent.project = project
+
+    return sent
+  }
+
   const send = async () =>
     // On the user's own machine: its logins and files, Kriyabot's tools over the public URL.
     bot.runnerId && runnerEngine.success
       ? {
           ...(await host.env.RUNNER_HUB.getByName(turn.userId).runTurn(
             bot.runnerId,
-            {
-              ...shared,
-              engineId: runnerEngine.data,
-              folder: `bot-${turn.botId}`,
-              mcpServers: gateway(`${host.env.BETTER_AUTH_URL}/gw/mcp`),
-              attachments: files.map((file) => ({ id: file.ref.id, path: file.path })),
-            },
+            runnerTurn(runnerEngine.data),
             bridge,
             stopKey,
           )),

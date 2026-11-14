@@ -348,8 +348,11 @@ export function useBotThread(botId: number, threadId: number) {
     [bot, threadId],
   )
 
-  /** Undoes the last revert of the bot's folder. */
-  const undoRevertFiles = useCallback(() => bot.call<RestoreResult>("undoRevertFiles"), [bot])
+  /** Undoes the last revert of this chat's folder (the bot's, or its project's). */
+  const undoRevertFiles = useCallback(
+    () => bot.call<RestoreResult>("undoRevertFiles", [{ threadId }]),
+    [bot, threadId],
+  )
 
   const answer = useCallback(
     async (input: AnswerInput) => {

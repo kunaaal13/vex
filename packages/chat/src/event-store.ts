@@ -6,6 +6,7 @@ import {
   type TURN_OUTCOMES,
   TurnRow,
 } from "@kriyabot/database/bot-agent"
+import { toChatProject } from "@kriyabot/projects/chat-project-store"
 import { ApprovalMode, ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { CheckpointRef } from "@kriyabot/protocol/engine-event"
 import type { EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
@@ -525,6 +526,7 @@ export function listThreads(storage: DurableObjectStorage): ThreadSummary[] {
   return storage.sql
     .exec(
       `SELECT t.id, t.title, t.created_at, t.approval_mode, s.parent_thread_id AS side_of, s.forked_seq,
+          t.project_id, t.environment, t.worktree_path, t.branch,
           COALESCE(MAX(e.at), t.created_at) AS last_at
         FROM threads t LEFT JOIN events e ON e.thread_id = t.id
           LEFT JOIN side_chats s ON s.thread_id = t.id
@@ -541,6 +543,7 @@ export function listThreads(storage: DurableObjectStorage): ThreadSummary[] {
         lastAt: row.last_at,
         approvalMode: row.approval_mode,
         side: isNumber(row.side_of) ? { parentId: row.side_of, forkedSeq: row.forked_seq } : null,
+        project: toChatProject(row),
       }),
     )
 }

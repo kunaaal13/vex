@@ -3,11 +3,13 @@ import type { PermissionAsk } from "@kriyabot/engines/acp-events"
 import { cliScope } from "@kriyabot/engines/cli-scope"
 import type { RestoreResult } from "@kriyabot/protocol/engine-event"
 import { PreviewViewInput, type ViewPreview } from "@kriyabot/protocol/html-view"
+import { type DirListing, ListDirsInput } from "@kriyabot/protocol/projects"
 import {
   FromRunner,
+  MIN_RUNNER_PROTOCOL,
   RUNNER_PING,
   RUNNER_PONG,
-  RUNNER_PROTOCOL,
+  type RunnerCapability,
   RunnerEngine,
   RunnerRestoreInput,
   type RunnerSummary,
@@ -101,6 +103,22 @@ interface PendingPreview {
 /** How long a desktop app has to load and measure a view. */
 const PREVIEW_ANSWER_MS = 30_000
 
+/** How long a folder listing waits for the runner's answer. */
+const LIST_ANSWER_MS = 15_000
+
+/** A runner's answer to one of the hub's requests (folder listings, git actions). */
+type RunnerAnswer = Extract<FromRunner, { type: "dirs.listed" }>
+
+interface PendingRequest {
+  resolve: (answer: RunnerAnswer) => void
+  reject: (error: Error) => void
+}
+
+/** What an outdated runner is told when it lacks a feature, by what it would have done. */
+function tooOld(name: string, doing: string): string {
+  return `${name} is too old to ${doing}. Update it: in the Kriya folder on that computer run git pull && bun install, then restart the runner (the desktop app updates itself).`
+}
+
 async function sha256(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
 
@@ -137,6 +155,8 @@ export class RunnerHub extends DurableObject<Env> {
   private readonly restoreRequests = new Map<string, PendingRestore>()
   /** Views sent to a desktop app to check, waiting for its `view.previewed`, by request id. */
   private readonly previewRequests = new Map<string, PendingPreview>()
+  /** Other requests sent to a runner (folder listings), waiting for its answer, by request id. */
+  private readonly requests = new Map<string, PendingRequest>()
   /** Steers sent to a runner, waiting for its `turn.steered`, by steer id. */
   private readonly steerRequests = new Map<string, (outcome: SteerOutcome) => void>()
   /** The caller's stop key → this hub's turn id, while the turn runs. */
@@ -399,6 +419,12 @@ export class RunnerHub extends DurableObject<Env> {
         break
       }
 
+      case "dirs.listed": {
+        this.requests.get(message.requestId)?.resolve(message)
+        this.requests.delete(message.requestId)
+        break
+      }
+
       case "ping": {
         // Normally answered by auto-response; this covers a ping that reached the handler anyway.
         socket.send(RUNNER_PONG)
@@ -436,6 +462,11 @@ export class RunnerHub extends DurableObject<Env> {
 
     // An old runner would take the turn and drop its unnumbered events: say so instead.
     if (row && this.outdated(row)) return Promise.reject(new Error(updateHint(name, row.version)))
+
+    // An older runner would ignore the project and work in the bot's folder instead.
+    if (turn.project && !this.capable(runnerId, "projects")) {
+      return Promise.reject(new Error(tooOld(name, "work in projects")))
+    }
 
     const turnId = crypto.randomUUID()
 
@@ -512,7 +543,7 @@ export class RunnerHub extends DurableObject<Env> {
    * refuses while a turn runs). Rejects when the runner is offline, too old, or cannot do it.
    */
   restoreFiles(input: RunnerRestoreInput): Promise<RestoreResult> {
-    const { runnerId, folder, ref } = RunnerRestoreInput.parse(input)
+    const { runnerId, folder, ref, project } = RunnerRestoreInput.parse(input)
     const row = this.rows().find((candidate) => candidate.id === runnerId)
     const name = row?.name ?? "This bot's runner"
 
@@ -521,18 +552,27 @@ export class RunnerHub extends DurableObject<Env> {
     }
 
     if (!this.capable(runnerId, "restore")) {
-      return Promise.reject(
-        new Error(
-          `${name} is too old to revert files. Update it: in the Kriya folder on that computer run git pull && bun install, then restart the runner.`,
-        ),
-      )
+      return Promise.reject(new Error(tooOld(name, "revert files")))
+    }
+
+    if (project && !this.capable(runnerId, "projects")) {
+      return Promise.reject(new Error(tooOld(name, "revert files in projects")))
     }
 
     const requestId = crypto.randomUUID()
 
+    const message: Extract<ToRunner, { type: "files.restore" }> = {
+      type: "files.restore",
+      requestId,
+      folder,
+      ref,
+    }
+
+    if (project) message.project = project
+
     return new Promise<RestoreResult>((resolve, reject) => {
       this.restoreRequests.set(requestId, { resolve, reject })
-      this.send(runnerId, { type: "files.restore", requestId, folder, ref })
+      this.send(runnerId, message)
       setTimeout(() => {
         if (this.restoreRequests.delete(requestId)) reject(new Error("The runner did not answer"))
       }, RESTORE_ANSWER_MS)
@@ -575,6 +615,24 @@ export class RunnerHub extends DurableObject<Env> {
     })
   }
 
+  /**
+   * A folder on a runner and its child folders (DO RPC from the UserHub), for adding a project:
+   * the home folder when no path is given. The runner refuses anything outside the home.
+   */
+  async listDirs(input: ListDirsInput): Promise<DirListing> {
+    const { runnerId, path } = ListDirsInput.parse(input)
+
+    const answer = await this.request(runnerId, "projects", "browse its folders", (requestId) => ({
+      type: "dirs.list",
+      requestId,
+      path,
+    }))
+
+    if (!answer.listing) throw new Error(answer.error ?? "The runner could not list that folder")
+
+    return answer.listing
+  }
+
   /** An online runner that can run `engineId`, if any (an outdated one still lists models). */
   onlineRunnerFor(engineId: RunnerEngine): string | null {
     return (
@@ -584,6 +642,39 @@ export class RunnerHub extends DurableObject<Env> {
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────
+
+  /**
+   * Sends a runner one request and waits for its answer. Rejects when the runner is offline, lacks
+   * `capability` (named in `doing` for the update hint), or does not answer in `ms`.
+   */
+  private request(
+    runnerId: string,
+    capability: RunnerCapability,
+    doing: string,
+    message: (requestId: string) => ToRunner,
+    ms = LIST_ANSWER_MS,
+  ): Promise<RunnerAnswer> {
+    const row = this.rows().find((candidate) => candidate.id === runnerId)
+    const name = row?.name ?? "This runner"
+
+    if (!row) return Promise.reject(new Error("That runner was removed"))
+
+    if (this.ctx.getWebSockets(runnerId).length === 0) {
+      return Promise.reject(new Error(`${name} is offline. Start it with: bun run runner`))
+    }
+
+    if (!this.capable(runnerId, capability)) return Promise.reject(new Error(tooOld(name, doing)))
+
+    const requestId = crypto.randomUUID()
+
+    return new Promise<RunnerAnswer>((resolve, reject) => {
+      this.requests.set(requestId, { resolve, reject })
+      this.send(runnerId, message(requestId))
+      setTimeout(() => {
+        if (this.requests.delete(requestId)) reject(new Error(`${name} did not answer`))
+      }, ms)
+    })
+  }
 
   private rows(): RunnerRow[] {
     return this.ctx.storage.sql
@@ -605,7 +696,7 @@ export class RunnerHub extends DurableObject<Env> {
     // Never connected yet: nothing known, so nothing to complain about.
     if (isNull(row.version)) return false
 
-    return row.protocol < RUNNER_PROTOCOL
+    return row.protocol < MIN_RUNNER_PROTOCOL
   }
 
   /** Whether a runner's turns can outlive its socket (it replays them on reconnect). */
@@ -641,7 +732,7 @@ export class RunnerHub extends DurableObject<Env> {
     )
 
     // An old runner gets no welcome (it would not understand it) and no turns; runTurn says why.
-    if (message.protocol < RUNNER_PROTOCOL) return
+    if (message.protocol < MIN_RUNNER_PROTOCOL) return
 
     const held = new Map(message.turns.map((live) => [live.turnId, live]))
     const resume: { turnId: string; seq: number }[] = []

@@ -101,6 +101,7 @@ export const DESKTOP_API_ARG = "--kriyabot-api="
 export const DESKTOP_CHANNELS = {
   setTheme: "kriyabot:set-theme",
   planUsage: "kriyabot:plan-usage",
+  pickFolder: "kriyabot:pick-folder",
   notify: "kriyabot:notify",
   navigate: "kriyabot:navigate",
   setBadge: "kriyabot:set-badge",
@@ -142,6 +143,8 @@ export interface DesktopBridge {
   }
   /** Plan usage from this computer's own Claude Code and Codex logins (the runner's). */
   planUsage: () => Promise<PlanUsage[]>
+  /** Opens the native folder picker (to add a project on this computer); null when cancelled. */
+  pickFolder: () => Promise<string | null>
   /** Shows a native notification; clicking it brings the window up on `path`. */
   notify: (notice: DesktopNotice) => Promise<void>
   /** Calls `listener` with a path the app wants shown (a clicked notification, a link); unsubscribes. */

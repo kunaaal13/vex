@@ -112,6 +112,14 @@ import {
   PushNotice,
   testNotice,
 } from "@kriyabot/notify/push-messages"
+import { folderName } from "@kriyabot/projects/project-path"
+import {
+  deleteProject,
+  insertProject,
+  listProjects,
+  projectById,
+  updateProject,
+} from "@kriyabot/projects/project-store"
 import { parseBotLook, pickAvatar } from "@kriyabot/protocol/bot-avatars"
 import {
   BotCommitmentInput,
@@ -204,6 +212,15 @@ import {
   NotificationSettings,
 } from "@kriyabot/protocol/notifications"
 import type { PlanUsage } from "@kriyabot/protocol/plan-usage"
+import {
+  CreateProjectInput,
+  type DirListing,
+  ListDirsInput,
+  type Project,
+  ProjectId,
+  ProjectIdInput,
+  UpdateProjectInput,
+} from "@kriyabot/protocol/projects"
 import {
   CreateRoomInput,
   type Room,
@@ -560,6 +577,66 @@ export class UserHub extends Agent<Env> {
 
     await this.env.RUNNER_HUB.getByName(this.name).deleteRunner(runnerId)
     this.sql`UPDATE bots SET runner_id = NULL WHERE runner_id = ${runnerId}`
+  }
+
+  // ── Projects ──────────────────────────────────────────────────────────
+
+  /** The user's projects, pinned first; archived ones too (the page hides them). */
+  @callable()
+  listProjects(): Project[] {
+    return listProjects(this.ctx.storage)
+  }
+
+  /**
+   * Adds a folder on a runner as a project. The runner checks it first (an existing folder under
+   * the user's home, symlinks resolved) and says whether it is a git repository and on which
+   * branch; the project keeps the folder's real path.
+   */
+  @callable()
+  async createProject(input: CreateProjectInput): Promise<Project> {
+    const { runnerId, path, name } = CreateProjectInput.parse(input)
+    const listing = await this.env.RUNNER_HUB.getByName(this.name).listDirs({ runnerId, path })
+
+    return insertProject(this.ctx.storage, {
+      name: name ?? folderName(listing.path),
+      runnerId,
+      path: listing.path,
+      defaultBranch: listing.branch,
+      now: Date.now(),
+    })
+  }
+
+  /** Renames, pins or archives a project. */
+  @callable()
+  updateProject(input: UpdateProjectInput): Project {
+    const parsed = UpdateProjectInput.parse(input)
+    const project = updateProject(this.ctx.storage, parsed)
+
+    if (!project) throw new Error("No such project")
+
+    return project
+  }
+
+  /** Forgets a project; its folder stays as it is, and its chats can no longer send. */
+  @callable()
+  deleteProject(input: ProjectIdInput): void {
+    const { projectId } = ProjectIdInput.parse(input)
+
+    deleteProject(this.ctx.storage, projectId)
+  }
+
+  /** A runner's folders, for the add-project dialog (`GET /api/v1/runners/:id/dirs`). */
+  listRunnerDirs(input: ListDirsInput): Promise<DirListing> {
+    const parsed = ListDirsInput.parse(input)
+
+    return this.env.RUNNER_HUB.getByName(this.name).listDirs(parsed)
+  }
+
+  /** One project for a BotAgent's turn or chat, over DO RPC; null once deleted. */
+  projectFor(input: number): Project | null {
+    const projectId = ProjectId.parse(input)
+
+    return projectById(this.ctx.storage, projectId)
   }
 
   // ── Shared memory ─────────────────────────────────────────────────────

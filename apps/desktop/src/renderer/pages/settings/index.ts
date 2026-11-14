@@ -14,6 +14,8 @@ export { NotificationsPage } from "./ui/notifications-page"
 
 export { PeoplePage } from "./ui/people-page"
 
+export { ProjectsPage } from "./ui/projects-page"
+
 export { RunnersPage } from "./ui/runners-page"
 
 export { SkillsPage } from "./ui/skills/skills-page"

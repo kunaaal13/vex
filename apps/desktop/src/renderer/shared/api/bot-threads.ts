@@ -1,4 +1,5 @@
 import type { ApprovalMode, ThreadSummary } from "@kriyabot/protocol/bot-socket"
+import type { SetChatProjectInput } from "@kriyabot/protocol/projects"
 import { useQuery } from "@tanstack/react-query"
 import { useCallback } from "react"
 
@@ -69,6 +70,14 @@ export function useBotThreads(botId: number) {
     [bot],
   )
 
+  /** Binds a chat without messages to a project (null: the bot's folder); the list carries it back. */
+  const setProject = useCallback(
+    async (input: SetChatProjectInput) => {
+      await bot.call("setChatProject", [input])
+    },
+    [bot],
+  )
+
   const archive = useCallback(
     async (threadId: number) => {
       await bot.call("archiveThread", [{ threadId }])
@@ -87,6 +96,7 @@ export function useBotThreads(botId: number) {
     bringBack,
     archive,
     setApprovalMode,
+    setProject,
   }
 }
 

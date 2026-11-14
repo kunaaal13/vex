@@ -15,6 +15,7 @@ import type {
   ChangesPatchInput,
   RenameThreadInput,
   RevertFilesInput,
+  UndoRevertFilesInput,
   SetApprovalModeInput,
   ScreenInput,
   SendInput,
@@ -48,6 +49,7 @@ import type { MarkSeenInput } from "@kriyabot/protocol/inbox"
 import { type InboxItem } from "@kriyabot/protocol/inbox"
 import type { MemoryHistoryInput, RestoreMemoryInput } from "@kriyabot/protocol/memory-history"
 import { type MemoryRevision } from "@kriyabot/protocol/memory-history"
+import type { SetChatProjectInput } from "@kriyabot/protocol/projects"
 import type {
   RoutineIdInput,
   SaveRoutineInput,
@@ -119,6 +121,7 @@ import {
   writeMemoryFile,
 } from "./bot-agent/memory"
 import { pinFromUser, pinsOf, unpinFromUser } from "./bot-agent/pins"
+import { setChatProject } from "./bot-agent/projects"
 import {
   drainQueue,
   listQueue,
@@ -512,8 +515,17 @@ export class BotAgent extends Agent<Env> {
 
   /** Undoes the last "Revert files": the folder goes back to how it was just before it. */
   @callable()
-  undoRevertFiles(): Promise<RestoreResult> {
-    return undoRevertFiles(this.host)
+  undoRevertFiles(input?: UndoRevertFilesInput): Promise<RestoreResult> {
+    return undoRevertFiles(this.host, input)
+  }
+
+  /**
+   * Binds a chat without messages to a project on the bot's runner (or back to the bot's folder):
+   * its CLI turns then work in the project folder. Fixed once the first message is sent.
+   */
+  @callable()
+  setChatProject(input: SetChatProjectInput): Promise<void> {
+    return setChatProject(this.host, input)
   }
 
   /** Hides a chat. A running turn in it must finish first. The last visible chat is replaced. */

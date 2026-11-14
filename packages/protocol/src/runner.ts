@@ -3,6 +3,7 @@ import { z } from "zod"
 import { AttachmentId } from "./attachments"
 import { CheckpointRef, EngineEvent, FileDiff, RestoreResult } from "./engine-event"
 import { ViewAppearance, ViewPreview } from "./html-view"
+import { DirListing, ProjectId, ProjectPath } from "./projects"
 
 /**
  * The local runner: a small program on the user's own machine that runs CLI engine turns there
@@ -22,11 +23,27 @@ const McpServer = z.object({
   headers: z.array(z.object({ name: z.string(), value: z.string() })),
 })
 
+/**
+ * A project chat's working folder on the runner: the project folder (`checkout`). The runner
+ * checks it is an existing folder under the user's home before working there.
+ */
+export const RunnerProject = z.object({
+  id: ProjectId,
+  path: ProjectPath,
+})
+
+export type RunnerProject = z.infer<typeof RunnerProject>
+
 /** One turn, as the runner runs it (the cloud sandbox's turn, minus credentials). */
 export const RunnerTurn = z.object({
   engineId: RunnerEngine,
   /** The bot's folder, relative to the runner's workspace root. */
   folder: z.string(),
+  /**
+   * Set for a project chat: the turn runs in the project's folder instead of `folder`, with its
+   * checkpoints kept under the runner's root. Only sent to runners with the `projects` capability.
+   */
+  project: RunnerProject.optional(),
   model: z.string(),
   text: z.string(),
   persona: z.string(),
@@ -67,7 +84,10 @@ export const RunnerTurn = z.object({
         id: AttachmentId,
         path: z
           .string()
-          .regex(/^attachments\/\d+\/[^/\\]+$/, "An attachment path is attachments/<seq>/<name>"),
+          .regex(
+            /^(?:\.kriya\/)?attachments\/\d+\/[^/\\]+$/,
+            "An attachment path is attachments/<seq>/<name>, under .kriya/ in a project",
+          ),
       }),
     )
     .default([]),
@@ -104,11 +124,14 @@ const PermissionAsk = z.object({
   parentCallId: z.string().nullable().optional(),
 })
 
+/** The runner protocol this build speaks (3: project chats and folder listings). */
+export const RUNNER_PROTOCOL = 3
+
 /**
- * The runner protocol this build speaks. A runner whose `hello` carries a lower one (or none: the
- * first runners) is told to update instead of being given turns.
+ * The oldest runner protocol the hub still gives turns. A runner whose `hello` carries a lower one
+ * (or none: the first runners) is told to update; newer features are gated on capabilities.
  */
-export const RUNNER_PROTOCOL = 2
+export const MIN_RUNNER_PROTOCOL = 2
 
 /** What this build's runner can do, sent in `hello`; the hub gates features on these flags. */
 export const RunnerCapability = z.enum([
@@ -124,6 +147,8 @@ export const RunnerCapability = z.enum([
   "restore",
   /** Takes `view.preview`: loads a bot's HTML view in a hidden window (the desktop app only). */
   "preview",
+  /** Runs `RunnerTurn.project` turns in the project folder and answers `dirs.list`. */
+  "projects",
 ])
 
 /** How a steer went (`SteerOutcome` in `@kriyabot/engines/acp-client`). */
@@ -157,6 +182,8 @@ export const RunnerRestoreInput = z.object({
   runnerId: z.string().min(1),
   folder: RestoreFolder,
   ref: CheckpointRef,
+  /** A project chat's folder instead of the bot's. */
+  project: RunnerProject.optional(),
 })
 
 export type RunnerRestoreInput = z.infer<typeof RunnerRestoreInput>
@@ -181,6 +208,14 @@ export const ToRunner = z.discriminatedUnion("type", [
     requestId: z.string(),
     folder: RestoreFolder,
     ref: CheckpointRef,
+    /** A project chat's folder; only to runners with the `projects` capability. */
+    project: RunnerProject.optional(),
+  }),
+  /** List a folder's child folders (the home when `path` is null); only to `projects` runners. */
+  z.object({
+    type: z.literal("dirs.list"),
+    requestId: z.string(),
+    path: ProjectPath.nullable(),
   }),
   /** Check a bot's view before it is shown; only to runners with the `preview` capability. */
   z.object({
@@ -267,6 +302,13 @@ export const FromRunner = z.discriminatedUnion("type", [
     requestId: z.string(),
     preview: ViewPreview.optional(),
     error: z.string().max(500).optional(),
+  }),
+  /** The answer to `dirs.list`: the listing, or why there is none. */
+  z.object({
+    type: z.literal("dirs.listed"),
+    requestId: z.string(),
+    listing: DirListing.optional(),
+    error: z.string().optional(),
   }),
   z.object({ type: z.literal("ping") }),
 ])

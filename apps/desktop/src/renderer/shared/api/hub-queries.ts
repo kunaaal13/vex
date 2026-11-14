@@ -27,6 +27,25 @@ export const hubQueries = {
       queryKey: hubKeys.resource(userId, "rooms"),
       queryFn: ({ signal }) => readJson(api.v1.rooms.$get({}, { init: { signal } })),
     }),
+  projects: (userId: string) =>
+    queryOptions({
+      queryKey: hubKeys.resource(userId, "projects"),
+      queryFn: ({ signal }) => readJson(api.v1.projects.$get({}, { init: { signal } })),
+    }),
+  /** One folder on a runner and its child folders (the home folder for null), for adding a project. */
+  runnerDirs: (userId: string, runnerId: string, path: string | null) =>
+    queryOptions({
+      queryKey: [...hubKeys.resource(userId, "runnerDirs"), runnerId, path],
+      queryFn: ({ signal }) =>
+        readJson(
+          api.v1.runners[":runnerId"].dirs.$get(
+            { param: { runnerId }, query: { path: path ?? "" } },
+            { init: { signal } },
+          ),
+        ),
+      staleTime: 10_000,
+      retry: false,
+    }),
   inbox: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "inbox"),

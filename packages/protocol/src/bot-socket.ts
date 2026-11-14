@@ -4,6 +4,7 @@ import { AttachmentRefs } from "./attachments"
 import { CliCommand } from "./engine-event"
 import { DenyReason, EventRecord, MAX_MESSAGE_LENGTH, MAX_REPLY_LENGTH } from "./event-log"
 import { ClientId, Seq, ThreadId, TurnId } from "./ids"
+import { ChatProject } from "./projects"
 import { SecondOpinionMessage } from "./second-opinion"
 
 /** Messages on a browser ↔ BotAgent WebSocket. Inputs are callable arguments; server messages are broadcasts. */
@@ -171,6 +172,8 @@ export const ThreadSummary = z.object({
    * its own messages start. Null for an ordinary chat.
    */
   side: z.object({ parentId: ThreadId, forkedSeq: z.int().nonnegative() }).nullable().default(null),
+  /** The project the chat works in; null: the bot's own folder. */
+  project: ChatProject.nullable().default(null),
 })
 
 export type ThreadSummary = z.infer<typeof ThreadSummary>
@@ -225,6 +228,14 @@ export type NextPrompt = z.infer<typeof NextPrompt>
 export const RevertFilesInput = z.object({ threadId: ThreadId, fromTurnId: z.int().positive() })
 
 export type RevertFilesInput = z.infer<typeof RevertFilesInput>
+
+/**
+ * Undo the last "Revert files". `threadId` names the chat that reverted: a project chat keeps its
+ * own undo; older apps send nothing and undo in the bot's folder.
+ */
+export const UndoRevertFilesInput = z.object({ threadId: ThreadId.optional() }).default({})
+
+export type UndoRevertFilesInput = z.input<typeof UndoRevertFilesInput>
 
 /** Archive hides a chat from the list; its log stays. */
 export const ThreadIdInput = z.object({ threadId: ThreadId })

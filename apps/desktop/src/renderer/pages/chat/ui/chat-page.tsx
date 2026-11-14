@@ -18,6 +18,7 @@ import { latestTurnOffers } from "@kriyabot/chat/turn-offers"
 import type { TurnTime } from "@kriyabot/chat/turn-times"
 import { readUserError } from "@kriyabot/chat/user-errors"
 import { withoutCliNotices } from "@kriyabot/engines/acp-events"
+import { engineById } from "@kriyabot/engines/catalog"
 import type { AnswerInput, PinnedMessage, ThreadSummary } from "@kriyabot/protocol/bot-socket"
 import type { Bot } from "@kriyabot/protocol/hub-socket"
 import type { SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
@@ -73,6 +74,7 @@ import {
 } from "@/features/approval-mode"
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
 import { ChatOutline, turnAnchor } from "@/features/chat-outline"
+import { ChatProjectBadge, ChatProjectPicker } from "@/features/chat-project"
 import { ChangesPanel, type ChangesTarget, TurnChanges } from "@/features/code-changes"
 import { FindInChat } from "@/features/find-in-chat"
 import { BotModelPicker } from "@/features/model-picker"
@@ -1032,6 +1034,7 @@ function Conversation({
   useShowingChat(botId, thread.id)
 
   const support = attachmentSupport(bot.engineId, bot.model, facts)
+  const cliBot = engineById(bot.engineId)?.kind === "cli"
   // Set by "Compact first" for the one send it starts.
   const compactNext = useRef(false)
   // Sending into a long, idle chat waits here for Resume, Compact first or Start fresh.
@@ -1520,6 +1523,7 @@ function Conversation({
                 /
               </span>
               <ChatSwitcher bot={bot} chats={chats} current={thread} />
+              {thread.project ? <ChatProjectBadge chat={thread.project} /> : null}
               {busy ? (
                 <output
                   key={activity}
@@ -1748,6 +1752,9 @@ function Conversation({
                   trailing={
                     <>
                       <ContextRing context={context} windowSize={facts?.context ?? null} />
+                      {cliBot && messages.length === 0 ? (
+                        <ChatProjectPicker bot={bot} thread={thread} chats={chats} />
+                      ) : null}
                       <BotModelPicker bot={bot} />
                     </>
                   }

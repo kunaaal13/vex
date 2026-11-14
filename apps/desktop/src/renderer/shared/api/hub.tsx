@@ -32,6 +32,7 @@ import {
 } from "@kriyabot/protocol/inbox"
 import type { MemoryRevision, RestoreMemoryInput } from "@kriyabot/protocol/memory-history"
 import type { NotificationSettings } from "@kriyabot/protocol/notifications"
+import type { CreateProjectInput, Project, UpdateProjectInput } from "@kriyabot/protocol/projects"
 import type { CreateRoomInput, Room, UpdateRoomInput } from "@kriyabot/protocol/rooms"
 import { isUndefined } from "@kriyabot/shared/guards"
 import type {
@@ -67,6 +68,9 @@ export interface HubActions {
   createRoom: (input: CreateRoomInput) => Promise<Room>
   updateRoom: (input: UpdateRoomInput) => Promise<void>
   deleteRoom: (roomId: number) => Promise<void>
+  createProject: (input: CreateProjectInput) => Promise<Project>
+  updateProject: (input: UpdateProjectInput) => Promise<Project>
+  deleteProject: (projectId: number) => Promise<void>
   changeCommitment: (input: ChangeCommitmentInput) => Promise<Commitment>
   setCommitmentChecks: (input: SetCommitmentChecksInput) => Promise<Commitment>
   snoozeCommitment: (input: SnoozeCommitmentInput) => Promise<Commitment>
@@ -262,7 +266,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
 
   // The next screen after a create reads the roster; list the new entry before its refetch lands.
   const remember = useCallback(
-    (resource: "bots" | "rooms", item: { id: number }) => {
+    (resource: "bots" | "rooms" | "projects", item: { id: number }) => {
       queryClient.setQueryData<{ id: number }[]>(hubKeys.resource(userId, resource), (list) =>
         list && !list.some((entry) => entry.id === item.id) ? [...list, item] : list,
       )
@@ -302,6 +306,15 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       },
       updateRoom: (input) => call("updateRoom", [input]),
       deleteRoom: (roomId) => call("deleteRoom", [{ roomId }]),
+      createProject: async (input) => {
+        const project = await call<Project>("createProject", [input])
+
+        remember("projects", project)
+
+        return project
+      },
+      updateProject: (input) => call("updateProject", [input]),
+      deleteProject: (projectId) => call("deleteProject", [{ projectId }]),
       changeCommitment: (input) => call("changeCommitment", [input]),
       setCommitmentChecks: (input) => call("setCommitmentChecks", [input]),
       snoozeCommitment: (input) => call("snoozeCommitment", [input]),

@@ -45,6 +45,7 @@
   },
   "dependencies": {
     "@kriyabot/database": "workspace:*",
+    "@kriyabot/projects": "workspace:*",
     "@kriyabot/protocol": "workspace:*",
     "@kriyabot/shared": "workspace:*",
     "zod": "^4.6.7"

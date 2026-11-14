@@ -12,8 +12,10 @@ import type { PlanUsage } from "@kriyabot/protocol/plan-usage"
 import {
   app,
   type BrowserWindow,
+  dialog,
   ipcMain,
   type IpcMainInvokeEvent,
+  type OpenDialogOptions,
   nativeTheme,
   type WebContents,
 } from "electron"
@@ -90,6 +92,20 @@ export function registerIpc(options: {
   handle(DESKTOP_CHANNELS.appIcon, () => options.appIcon.current())
   handleInput(DESKTOP_CHANNELS.setAppIcon, DesktopAppIcon, (icon) => options.appIcon.choose(icon))
   handle(DESKTOP_CHANNELS.planUsage, () => options.planUsage())
+  handle(DESKTOP_CHANNELS.pickFolder, async () => {
+    const parent = window()
+    const ask: OpenDialogOptions = {
+      title: "Add a project",
+      buttonLabel: "Add project",
+      properties: ["openDirectory", "createDirectory"],
+    }
+
+    const picked = parent
+      ? await dialog.showOpenDialog(parent, ask)
+      : await dialog.showOpenDialog(ask)
+
+    return picked.canceled ? null : (picked.filePaths[0] ?? null)
+  })
   handleInput(DESKTOP_CHANNELS.notify, DesktopNotice, (notice) => options.notify(notice))
   handle(DESKTOP_CHANNELS.runnerStatus, () => runner.status())
   handleInput(DESKTOP_CHANNELS.runnerPair, PairDesktopRunnerInput, ({ pairToken }) =>

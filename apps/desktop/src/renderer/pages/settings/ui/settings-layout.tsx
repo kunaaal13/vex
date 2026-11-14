@@ -6,6 +6,7 @@ import {
   BookOpen,
   Brain,
   Cpu,
+  Folder,
   Globe,
   KeyRound,
   Laptop,
@@ -21,6 +22,7 @@ export interface SettingsSection {
   to:
     | "/settings/engines"
     | "/settings/runners"
+    | "/settings/projects"
     | "/settings/api-keys"
     | "/settings/mcp"
     | "/settings/browser"
@@ -66,6 +68,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     icon: Laptop,
     group: "Bots run on",
     kartaPrompt: "Help me run my bots on this computer",
+  },
+  {
+    to: "/settings/projects",
+    label: "Projects",
+    icon: Folder,
+    group: "Bots run on",
+    kartaPrompt: "Help me set up a project for my coding bots",
   },
   {
     to: "/settings/mcp",

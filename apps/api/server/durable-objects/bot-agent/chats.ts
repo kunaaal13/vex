@@ -32,6 +32,7 @@ import { toolDetailText } from "@kriyabot/chat/tool-calls"
 import { cleanTitle, titlePrompt } from "@kriyabot/engines/chat-titles"
 import { generateSummary } from "@kriyabot/engines/summary-gen"
 import { generateTitle } from "@kriyabot/engines/title-gen"
+import { copyChatProject } from "@kriyabot/projects/chat-project-store"
 import type { AttachmentRef } from "@kriyabot/protocol/attachments"
 import {
   BranchThreadInput,
@@ -126,6 +127,8 @@ export function branchChat(host: BotHost, input: BranchThreadInput): ThreadSumma
   const title = `${source.title ?? "Chat"} (branch)`.slice(0, 80)
   const branch = branchThread(host.storage, { threadId, throughTurnId: turnId, title, now })
 
+  // The branch works where its chat did: the same project folder or worktree.
+  copyChatProject(host.storage, threadId, branch.threadId)
   host.sql`INSERT INTO branches (request_id, thread_id, source_thread_id, through_turn_id, created_at)
     VALUES (${requestId}, ${branch.threadId}, ${threadId}, ${turnId}, ${now})`
   publishThreads(host)

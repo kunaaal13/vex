@@ -40,6 +40,7 @@ const EXCLUDES = [
   "target",
   ".DS_Store",
   "attachments",
+  ".kriya",
   ".claude/skills",
   ".codex/skills",
   ".agents/skills",

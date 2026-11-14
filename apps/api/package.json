@@ -32,6 +32,7 @@
     "@kriyabot/karta": "workspace:*",
     "@kriyabot/mcp": "workspace:*",
     "@kriyabot/notify": "workspace:*",
+    "@kriyabot/projects": "workspace:*",
     "@kriyabot/protocol": "workspace:*",
     "@kriyabot/rooms": "workspace:*",
     "@kriyabot/routines": "workspace:*",

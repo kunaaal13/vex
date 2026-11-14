@@ -3,6 +3,7 @@ import { Commitment } from "@kriyabot/protocol/commitments"
 import { EngineChoice, EngineFailureReason } from "@kriyabot/protocol/engine-status"
 import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
 import type { InboxThreadState } from "@kriyabot/protocol/inbox"
+import type { Project } from "@kriyabot/protocol/projects"
 import { z } from "zod"
 
 import type { Migrations } from "./durable-migrations"
@@ -240,6 +241,21 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     engine_id TEXT NOT NULL, model TEXT NOT NULL, reason TEXT NOT NULL,
     at INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (engine_id, model)
   )`,
+  // Projects (@kriyabot/projects/project-store): a folder on one of the user's runners that CLI
+  // bots work in. `path` is absolute on that runner; `default_branch` is the branch checked out
+  // when it was added (NULL: not a git repository).
+  `CREATE TABLE projects (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    runner_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    default_branch TEXT,
+    setup_command TEXT,
+    pinned INTEGER NOT NULL DEFAULT 0,
+    archived INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    UNIQUE (runner_id, path)
+  )`,
 ]
 
 export const BotRow = z.object({
@@ -359,6 +375,36 @@ export function toInboxThreadState(row: InboxThreadRow): InboxThreadState {
 export const RoomRow = z.object({ id: z.int().positive(), name: z.string(), created_at: z.int() })
 
 export type RoomRow = z.infer<typeof RoomRow>
+
+/** One row of `projects`. */
+export const ProjectRow = z.object({
+  id: z.int().positive(),
+  name: z.string(),
+  runner_id: z.string(),
+  path: z.string(),
+  default_branch: z.string().nullable(),
+  setup_command: z.string().nullable(),
+  pinned: z.int(),
+  archived: z.int(),
+  created_at: z.int(),
+})
+
+export type ProjectRow = z.infer<typeof ProjectRow>
+
+/** Row → the project the browser and the BotAgents see. */
+export function toProject(row: ProjectRow): Project {
+  return {
+    id: row.id,
+    name: row.name,
+    runnerId: row.runner_id,
+    path: row.path,
+    defaultBranch: row.default_branch,
+    setupCommand: row.setup_command,
+    pinned: row.pinned !== 0,
+    archived: row.archived !== 0,
+    createdAt: row.created_at,
+  }
+}
 
 export const ApiKeyRow = z.object({
   provider: z.string(),

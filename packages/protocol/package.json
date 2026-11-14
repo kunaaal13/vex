@@ -22,6 +22,7 @@
     "./memory-history": "./src/memory-history.ts",
     "./notifications": "./src/notifications.ts",
     "./plan-usage": "./src/plan-usage.ts",
+    "./projects": "./src/projects.ts",
     "./reply-blocks": "./src/reply-blocks.ts",
     "./rooms": "./src/rooms.ts",
     "./routines": "./src/routines.ts",

@@ -24,8 +24,9 @@ export interface DecideContext {
 }
 
 /**
- * A CLI's change to one file inside the bot's folder: `cliScope` keeps such paths relative, so an
- * absolute path, a home path, a parent path or a hashed long scope never counts.
+ * A CLI's change to one file inside the chat's working folder (the bot's, or its project's):
+ * `cliScope` keeps such paths relative to the turn's `cwd`, so an absolute path, a home path, a
+ * parent path or a hashed long scope never counts.
  */
 const FOLDER_EDIT = /^cli:(?:edit|delete|move):(?![/~#]|\.\.)/
 

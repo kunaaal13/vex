@@ -18,12 +18,12 @@ import {
   finishCheckpoint,
   restoreCheckpoint,
 } from "@kriyabot/engines/checkpoints"
-import type { CheckpointRef } from "@kriyabot/protocol/engine-event"
 import type { ViewAppearance, ViewPreview } from "@kriyabot/protocol/html-view"
 import {
   RUNNER_PROTOCOL,
   RunnerCapability,
   RunnerEngine,
+  type RunnerProject,
   type RunnerTurn,
   type ToRunner,
 } from "@kriyabot/protocol/runner"
@@ -34,6 +34,7 @@ import type { RunnerConfig } from "./config"
 import { RunnerConnection } from "./connection"
 import { fileDeliveryLog } from "./deliveries"
 import { consoleLog, type RunnerLog } from "./log"
+import { excludeKriyaFolder, listDirs, projectFolder } from "./project"
 import { TurnLog, type UnnumberedTurnMessage } from "./turn-log"
 import { writeAttachments, writeSkills } from "./workspace"
 
@@ -55,8 +56,8 @@ const ENDED_TURN_TTL_MS = 15 * 60_000
 
 /** A turn this runner is running, or has ended but not yet heard the hub acknowledge. */
 interface LiveTurn {
-  /** The bot's folder it works in, relative to the root. */
-  folder: string
+  /** The folder it works in (absolute): the bot's, or a project's; null until it is checked. */
+  cwd: string | null
   log: TurnLog
   stop: AbortController
   /** Permission asks waiting for Kriyabot's answer (an approval card), by ask id. */
@@ -245,7 +246,12 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       }
 
       case "files.restore": {
-        void restoreFiles(message.requestId, message.folder, message.ref)
+        void restoreFiles(message)
+        break
+      }
+
+      case "dirs.list": {
+        void answerDirs(message.requestId, message.path)
         break
       }
 
@@ -299,25 +305,38 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     connection.send({ type: "turn.steered", steerId, outcome })
   }
 
-  /** Where a bot folder's checkpoints live: beside the bot folders, never inside one. */
-  function placeOf(folder: string): CheckpointPlace {
-    return { gitDir: join(root, ".checkpoints", `${folder}.git`), workTree: join(root, folder) }
+  /** Where a turn works: the project's checked folder, else the bot's folder under the root. */
+  function workFolder(folder: string, project: RunnerProject | undefined): string {
+    return project ? projectFolder(project.path) : join(root, folder)
   }
 
-  /** Puts a bot's folder back to a checkpoint and answers; refused while a turn works in it. */
-  async function restoreFiles(
-    requestId: string,
-    folder: string,
-    ref: CheckpointRef,
-  ): Promise<void> {
-    const busy = [...turns.values()].some((turn) => turn.running && turn.folder === folder)
+  /**
+   * Where a folder's checkpoints live: under the root, never inside the folder (a project's
+   * repository is the user's own). A bot folder has one shadow repository; a project has one per
+   * bot, holding each chat's refs, so a branch of a chat still finds the refs it copied.
+   */
+  function placeOf(folder: string, cwd: string, project: RunnerProject | undefined) {
+    if (!project) return { gitDir: join(root, ".checkpoints", `${folder}.git`), workTree: cwd }
+
+    return {
+      gitDir: join(root, ".checkpoints", "projects", String(project.id), `${folder}.git`),
+      workTree: cwd,
+    } satisfies CheckpointPlace
+  }
+
+  /** Puts a bot's or project's folder back to a checkpoint; refused while a turn works in it. */
+  async function restoreFiles(message: Extract<ToRunner, { type: "files.restore" }>) {
+    const { requestId, folder, ref, project } = message
 
     try {
-      if (busy) throw new Error("A turn is still running in this bot's folder")
+      const cwd = workFolder(folder, project)
+      const busy = [...turns.values()].some((turn) => turn.running && turn.cwd === cwd)
 
-      const result = await restoreCheckpoint(runGit, placeOf(folder), ref)
+      if (busy) throw new Error("A turn is still running in this folder")
 
-      log.info(`Restored ${folder} to ${ref}`)
+      const result = await restoreCheckpoint(runGit, placeOf(folder, cwd, project), ref)
+
+      log.info(`Restored ${cwd} to ${ref}`)
       connection.send({ type: "files.restored", requestId, result })
     } catch (cause) {
       connection.send({
@@ -328,11 +347,22 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     }
   }
 
-  async function runTurn(turnId: string, turn: RunnerTurn): Promise<void> {
-    const cwd = join(root, turn.folder)
+  /** Answers `dirs.list` for the add-project dialog. */
+  async function answerDirs(requestId: string, path: string | null): Promise<void> {
+    try {
+      connection.send({ type: "dirs.listed", requestId, listing: await listDirs(runGit, path) })
+    } catch (cause) {
+      connection.send({
+        type: "dirs.listed",
+        requestId,
+        error: errorMessage(cause, "Could not list that folder"),
+      })
+    }
+  }
 
+  async function runTurn(turnId: string, turn: RunnerTurn): Promise<void> {
     const live: LiveTurn = {
-      folder: turn.folder,
+      cwd: null,
       log: new TurnLog(turnId),
       stop: new AbortController(),
       asks: new Map(),
@@ -344,23 +374,34 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
 
     turns.set(turnId, live)
     report()
-    log.info(`Turn ${turnId.slice(0, 8)}: ${turn.engineId} in ${cwd}`)
 
-    // The bot's folder before the turn, beside the bot folders, so the turn's changes can be diffed.
-    const place = placeOf(turn.folder)
+    // The folder before the turn, kept outside it, so the turn's changes can be diffed.
+    let place: CheckpointPlace | null = null
     let checkpoint: Checkpoint | null = null
 
     // What the turn changed, as an event ahead of its end; also after a failure or a stop.
     const reportChanges = async () => {
-      const changes = checkpoint ? await finishCheckpoint(runGit, place, checkpoint) : null
+      const changes = checkpoint && place ? await finishCheckpoint(runGit, place, checkpoint) : null
 
       if (changes) emit(turnId, { type: "turn.event", turnId, event: changes })
     }
 
     try {
-      mkdirSync(cwd, { recursive: true })
+      const cwd = workFolder(turn.folder, turn.project)
+
+      live.cwd = cwd
+      log.info(`Turn ${turnId.slice(0, 8)}: ${turn.engineId} in ${cwd}`)
+      place = placeOf(turn.folder, cwd, turn.project)
+
+      // A project is the user's own folder: Kriya's files stay in an ignored `.kriya/`, and the
+      // bot's skills are not written into it (the CLI still loads the computer's own skills).
+      if (turn.project) await excludeKriyaFolder(runGit, cwd)
+      else mkdirSync(cwd, { recursive: true })
+
       checkpoint = turn.chat ? await beginCheckpoint(runGit, place, turn.chat, turn.chatTurn) : null
-      writeSkills(turn.engineId, cwd, turn.skills)
+
+      if (!turn.project) writeSkills(turn.engineId, cwd, turn.skills)
+
       await writeAttachments(config, cwd, turn.attachments)
       adapter = startAdapter(turn.engineId, cwd, turnLaunchEnv(turn.engineId, turn.model))
 

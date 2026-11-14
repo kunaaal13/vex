@@ -2,22 +2,28 @@ import { parseBotAgentName } from "@kriyabot/auth/access"
 import { hasOpenTurn, revertRefFrom } from "@kriyabot/chat/event-store"
 import { engineById } from "@kriyabot/engines/catalog"
 import { UNDO_REF } from "@kriyabot/engines/checkpoints"
-import { RevertFilesInput } from "@kriyabot/protocol/bot-socket"
+import { RevertFilesInput, UndoRevertFilesInput } from "@kriyabot/protocol/bot-socket"
 import type { CheckpointRef, RestoreResult } from "@kriyabot/protocol/engine-event"
-import { RunnerEngine } from "@kriyabot/protocol/runner"
+import type { RunnerRestoreInput } from "@kriyabot/protocol/runner"
+import { isUndefined } from "@kriyabot/shared/guards"
 import { getAgentByName } from "agents"
 
 import { socketError } from "./helpers"
 import type { BotHost } from "./host"
+import { chatWorkFolder, runnerOf } from "./projects"
 
 /**
  * Rewinding a CLI bot's folder: back to a turn's before-capture, or undoing the last revert. The
- * folder lives where the bot's turns run (the user's runner or the cloud sandbox), picked as
- * `runCliTurn` picks it.
+ * folder lives where the chat's turns run (the user's runner or the cloud sandbox), picked as
+ * `runCliTurn` picks it: a project chat's is its project folder on the runner.
  */
 
-/** Restores the bot's folder to `ref` where its turns run. Refused while any turn runs. */
-async function restore(host: BotHost, ref: CheckpointRef): Promise<RestoreResult> {
+/** Restores the chat's folder to `ref` where its turns run. Refused while any turn runs. */
+async function restore(
+  host: BotHost,
+  ref: CheckpointRef,
+  threadId: number | undefined,
+): Promise<RestoreResult> {
   if (hasOpenTurn(host.storage) || host.state.running.size > 0) {
     throw socketError("busy", "Wait for the bot to finish its reply, then revert the files")
   }
@@ -34,21 +40,27 @@ async function restore(host: BotHost, ref: CheckpointRef): Promise<RestoreResult
     throw socketError("not_found", "Only bots on Codex or Claude Code keep files to revert")
   }
 
-  const runnerEngine = RunnerEngine.safeParse(profile.id)
+  const runnerId = runnerOf(bot)
 
-  if (bot.runnerId && runnerEngine.success) {
-    return host.env.RUNNER_HUB.getByName(owner.userId).restoreFiles({
-      runnerId: bot.runnerId,
-      folder: `bot-${owner.botId}`,
-      ref,
-    })
+  const place = isUndefined(threadId)
+    ? ({ kind: "bot" } as const)
+    : await chatWorkFolder(host, owner.userId, threadId, bot)
+
+  if (place.kind === "refused") throw socketError("not_found", place.message)
+
+  if (runnerId) {
+    const input: RunnerRestoreInput = { runnerId, folder: `bot-${owner.botId}`, ref }
+
+    if (place.kind === "project") input.project = place.project
+
+    return host.env.RUNNER_HUB.getByName(owner.userId).restoreFiles(input)
   }
 
   return host.env.SANDBOX.getByName(owner.userId).restoreFiles({ botId: owner.botId, ref })
 }
 
 /**
- * "Revert files": puts the bot's folder back to before the first turn from `fromTurnId` on that
+ * "Revert files": puts the chat's folder back to before the first turn from `fromTurnId` on that
  * changed files. The folder as it was is kept, so `undoRevertFiles` puts it back.
  */
 export async function revertFiles(host: BotHost, input: RevertFilesInput): Promise<RestoreResult> {
@@ -57,10 +69,15 @@ export async function revertFiles(host: BotHost, input: RevertFilesInput): Promi
 
   if (!ref) throw socketError("not_found", "No later turn changed files that can be reverted")
 
-  return restore(host, ref)
+  return restore(host, ref, threadId)
 }
 
 /** Undoes the last revert: the folder goes back to how it was just before it. */
-export async function undoRevertFiles(host: BotHost): Promise<RestoreResult> {
-  return restore(host, UNDO_REF)
+export async function undoRevertFiles(
+  host: BotHost,
+  input: UndoRevertFilesInput,
+): Promise<RestoreResult> {
+  const { threadId } = UndoRevertFilesInput.parse(input)
+
+  return restore(host, UNDO_REF, threadId)
 }
