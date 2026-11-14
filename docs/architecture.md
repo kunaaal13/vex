@@ -244,19 +244,21 @@ Each CLI engine is the unmodified vendor CLI, driven over ACP by the runner (§9
 2. `/agents/user-hub/<id>` requires `id == userId`. `/agents/bot-agent/<id>` requires the id to start with `userId:`, and the user's hub must still have that bot (`UserHub.hasBot`, DO RPC): an unknown or deleted bot id gets 404 instead of waking an empty BotAgent that writes storage. API bot reads (`userBot`) make the same check. `/agents/room-agent/<id>` gets the same check through `UserHub.hasRoom`.
 3. Some paths carry their own credential instead:
 
-   | Path                 | Credential                                 |
-   | -------------------- | ------------------------------------------ |
-   | `/gw/mcp`            | turn token                                 |
-   | `/hooks/:bot/:token` | per-hook secret, compared in constant time |
-   | `/oauth/callback`    | MCP OAuth state                            |
-   | `/api/auth/*`        | Better Auth itself                         |
-   | `/runner/*`          | the runner's own `userId.runnerId.secret`  |
+   | Path                         | Credential                                 |
+   | ---------------------------- | ------------------------------------------ |
+   | `/gw/mcp`                    | turn token                                 |
+   | `/hooks/:bot/:token`         | per-hook secret, compared in constant time |
+   | `/oauth/callback`            | MCP OAuth state                            |
+   | `/connectors/oauth/callback` | MCP OAuth state (fixed-client servers)     |
+   | `/api/auth/*`                | Better Auth itself                         |
+   | `/runner/*`                  | the runner's own `userId.runnerId.secret`  |
 
-4. Sign-up is email + password and invite-only (`decideSignUp` in `@kriyabot/auth/sign-up-policy`):
+4. Sign-up is email + password (or Google) and invite-only (`decideSignUp` in `@kriyabot/auth/sign-up-policy`):
    - The first account on `OWNER_EMAIL` needs no invite and becomes `owner`.
    - Everyone else sends `inviteCode` in the `/api/auth/sign-up/email` body. Better Auth's `user.create.before` hook claims the invite atomically, so a code is spent once; an invite locked to an email accepts only that email.
    - New accounts get a `user_roles` row: `owner` or `member`.
    - Owners and admins mint codes with `POST /api/invites` (`{ email? }` → `{ code }`).
+   - **Google sign-in** (optional `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, a web client separate from the connectors' agent client): it signs in to the account already on that Google address (account linking, Google trusted, `requireLocalEmailVerified: false`) or creates the owner's; any other new address needs an invite, so it is refused. The desktop app picks a random nonce and opens `/desktop/google?handoff=<nonce>` in the system browser, which sets the `kriya_handoff` cookie and starts Better Auth's Google flow there (its state cookie must live in that browser). Google returns to `/api/auth/callback/google`, then `/desktop/signed-in`, which mints a one-time token (`oneTimeToken` plugin, hashed, 3 minutes), leaves it in `OAUTH_KV` under `desktop-handoff:<nonce>` (3 minutes) and also links `kriyabot://signed-in?token=…` as a fallback. The app polls `GET /api/desktop/handoff/<nonce>` (unauthenticated: the nonce is the credential; handed out once), then posts the token to `/api/auth/one-time-token/verify`, whose `set-auth-token` the main process keeps like any sign-in.
    - `GET /api/site-favicon?domain=<host>` (signed in) returns a site's raster favicon for chat link chips. The Worker fetches it (Google, then DuckDuckGo) so the browser never asks a third party, and keeps it a week in the Cache API.
    - `POST /api/transcribe` (signed in) turns a composer voice note (16 kHz mono WAV, under 5 minutes) into `{ text }` with Whisper (`@cf/openai/whisper-large-v3-turbo`) on Workers AI. The audio is not stored; usage runs on the Workers AI free daily allowance.
 5. Quota middleware checks `quotas` and `usage_day` before each turn and before waking a sandbox. Over the limit, the user gets a "limit reached" card.
@@ -331,7 +333,7 @@ Two layers, both plain markdown files:
   - **Conflicts:** the bot's Memory card saves and deletes with the `rev` it loaded (`expectedRev`); a file changed since gets a `conflict` socket error instead of being overwritten. USER.md keeps its `expectedUpdatedAt` check.
   - **Restore:** "History" (Memory card; Settings → Memory) lists the newest 100 versions with a line diff and a link to the source chat. Restore (`restoreMemory`, `restoreUserMemory`) saves the old version as a new one (a deleted version deletes the file), only while the file's newest version is still the one the user saw.
 
-API engines get both through `memoryNotes` in the system prompt; CLI engines get them in their session's system prompt. A CLI keeps the system prompt its session began with, so when the instructions change (`threads.persona_hash`), the next message in that chat restates them (`withChangedInstructions`).
+API engines get both through `memoryNotes` in the system prompt; CLI engines get them in their session's system prompt. A CLI keeps the system prompt its session began with, so when the instructions change (`threads.persona_hash`), the next message in that chat restates them (`withChangedInstructions`). Every turn also gets the clock in the user's time zone (`clockLine`; the zone is the one the app sends with each message, kept per bot under `user-timezone`): in the system prompt for API engines, after the message for CLI engines (`withClock`), so calendar times are the user's.
 
 ### Skills
 
@@ -347,7 +349,7 @@ A skill is a `SKILL.md` (name, description, instructions) in the user's library 
 
 ### Connect an MCP server
 
-Settings → Connectors lists a curated directory of official vendor servers (`@kriyabot/tools/mcp-directory`), on shelves (popular, developer, productivity, notes and knowledge, meeting notes, web research, Cloudflare; token servers: GitHub, Jina AI). Some entries carry the vendor's skills (`McpDirectorySkills`: a GitHub repo pinned to a commit and folder): when such a server first reaches `ready`, `UserHub.installServerSkills` installs them into the library as non-global skills at that commit, skipping names already there, once per entry (DO storage `directory-skills:<id>`), without ever affecting the connection. The page also searches the public MCP Registry through `UserHub.searchMcpDirectory` (results are unvetted; the page says so). Connect calls `UserHub.connectMcpServer(name, url)`; servers with OAuth hand back an `authUrl`, the user signs in there in the browser, and the agents SDK callback sends them to the Worker's `/server-connected` page, which opens `kriyabot://settings/mcp` in the desktop app (the page never shows the callback's error text). The settings list refetches whenever the window regains focus. Servers without self-registration (GitHub) take a bearer token in the custom-server form. A server whose token lapses (no refresh token, or revoked) goes back to `authenticating` with a fresh `authUrl`, and its card shows "Needs sign-in". In development the dev bundle registers `kriyabot://` too, so the `/server-connected` page reopens it. Bots then opt in per server on their own settings page (`/bots/$botId/settings`).
+Settings → Connectors lists a curated directory of official vendor servers (`@kriyabot/tools/mcp-directory`), on shelves (popular, Google, developer, productivity, notes and knowledge, meeting notes, web research, Cloudflare; token servers: GitHub, Jina AI). Some entries carry the vendor's skills (`McpDirectorySkills`: a GitHub repo pinned to a commit and folder): when such a server first reaches `ready`, `UserHub.installServerSkills` installs them into the library as non-global skills at that commit, skipping names already there, once per entry (DO storage `directory-skills:<id>`), without ever affecting the connection. The page also searches the public MCP Registry through `UserHub.searchMcpDirectory` (results are unvetted; the page says so). Connect calls `UserHub.connectMcpServer(name, url)`; servers with OAuth hand back an `authUrl`, the user signs in there in the browser, and the agents SDK callback sends them to the Worker's `/server-connected` page, which opens `kriyabot://settings/mcp` in the desktop app (the page never shows the callback's error text). The settings list refetches whenever the window regains focus. Servers without self-registration (GitHub) take a bearer token in the custom-server form. Gmail and Google Calendar are Kriya's own connectors (`@kriyabot/tools/native-connectors`, addressed `kriya://gmail` and `kriya://google-calendar`), because Google's Workspace MCP servers only serve projects in its Developer Preview. They call Google's public Gmail and Calendar APIs (`native-tools`) and look like any other connected server: `UserHub.connectorState` merges them (table `native_connectors`) with the SDK's servers for the cards, per-bot switches, tool rows and rules, and `callMcpTool` runs them with the user's token. Gmail asks for `gmail.modify` (read, drafts, send, labels; never deletes), Calendar for `calendar.calendarlist.readonly` + `calendar.events`. They sign in with the instance's Google OAuth client for agents (optional Worker secrets `GOOGLE_AGENT_CLIENT_ID` / `GOOGLE_AGENT_CLIENT_SECRET`; without them connecting says so); the hub runs that sign-in itself (`mcp-oauth-clients`, `mcp-fixed-grants`): PKCE, `state` = `<nonce>.<serverId>`, the pending sign-in and then the sealed tokens in `mcp_grants` (AAD `mcp_grants:<server_id>`), refreshed a minute before expiry (one refresh at a time; a refused refresh starts a new sign-in). A registered client lists one exact redirect URI, so these return to the shared `/connectors/oauth/callback`: `mcp-callback:<id>` → userId in `OAUTH_KV` (deleted on disconnect) lets the Worker call that hub's `finishGrant`. A server whose token lapses (no refresh token, or revoked) goes back to `authenticating` with a fresh `authUrl`, and its card shows "Needs sign-in". In development the dev bundle registers `kriyabot://` too, so the `/server-connected` page reopens it. Bots then opt in per server on their own settings page (`/bots/$botId/settings`).
 
 ### Connect an API key
 
@@ -417,7 +419,8 @@ The gateway runs `decide()` on Kriyabot and MCP tools whatever the CLI mode.
 
 - **The UserHub is the only MCP client.**
   - Tool rows are derived per turn, never stored: built-ins from code, MCP tools from the agents SDK's server state. The stored fact is `bot_mcp_servers` (which servers a bot may use); per-tool allowlists can come later.
-  - Connections use the agents SDK `addMcpServer` with an OAuth callback at `/oauth/callback`.
+  - Connections use the agents SDK `addMcpServer` with an OAuth callback at `/oauth/callback` (native connectors: `/connectors/oauth/callback`).
+  - Sign-in goes through `SealedMcpOAuthProvider` (`@kriyabot/tools/mcp-oauth-provider`, from `UserHub.createMcpOAuthProvider`): the SDK's DO provider, with tokens sealed under the user key (context `mcp_tokens:<serverId>`; tokens stored in the clear by older hubs are still read and sealed on their next save)
   - Tokens never leave the hub.
   - Each bot reaches only the servers listed in its `bot_tools` rows.
 - **`/gw/mcp`** is the single tool surface for every engine:

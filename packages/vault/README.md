@@ -1,6 +1,6 @@
 # @kriyabot/vault
 
-Sealing for every user secret: API keys, CLI login snapshots, saved browser sign-ins and bot secrets (BotAgent `secrets`, context `bot_secrets:<botId>:<name>`). WebCrypto only, so it runs in Workers and Durable Objects.
+Sealing for every user secret: API keys, CLI login snapshots, saved browser sign-ins, MCP OAuth tokens (`mcp_tokens:<serverId>`, via `@kriyabot/tools/mcp-oauth-provider`) and bot secrets (BotAgent `secrets`, context `bot_secrets:<botId>:<name>`). WebCrypto only, so it runs in Workers and Durable Objects.
 
 | Import                     | Contents                                                                                                                                                       | Kind                  |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |

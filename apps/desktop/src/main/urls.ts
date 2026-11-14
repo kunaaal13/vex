@@ -52,7 +52,8 @@ export const LINK_SCHEME = "kriyabot"
 /**
  * The page a `kriyabot://` link opens, or null for a link the app does not know:
  * `kriyabot://invite/<code>` opens sign-up with the code filled in, and
- * `kriyabot://settings/mcp` (after an MCP server sign-in) opens Settings → Connectors.
+ * `kriyabot://settings/mcp` (after an MCP server sign-in) opens Settings → Connectors, and
+ * `kriyabot://signed-in?token=…` (after Google sign-in in the browser) opens sign-in to finish.
  */
 export function deepLinkPath(link: string): string | null {
   if (!URL.canParse(link)) return null
@@ -63,7 +64,28 @@ export function deepLinkPath(link: string): string | null {
 
   if (url.host === "settings" && url.pathname === "/mcp") return "/settings/mcp"
 
+  if (url.host === "signed-in") return signedInPath(url.searchParams)
+
   const invite = /^\/?([A-Za-z0-9_-]{4,64})$/.exec(url.host === "invite" ? url.pathname : "")?.[1]
 
   return invite ? `/sign-up?invite=${encodeURIComponent(invite)}` : null
+}
+
+/** Why a Google sign-in in the browser came back without a token. */
+const GOOGLE_ERRORS = new Set(["no-account", "failed", "unavailable"])
+
+/**
+ * Sign-in finishing a Google sign-in: with the one-time token to trade for a session, or with
+ * the reason it failed. Anything else is ignored.
+ */
+function signedInPath(params: URLSearchParams): string | null {
+  const token = params.get("token")
+
+  if (token && /^[A-Za-z0-9_-]{16,128}$/.test(token)) {
+    return `/sign-in?ott=${encodeURIComponent(token)}`
+  }
+
+  const error = params.get("error")
+
+  return error && GOOGLE_ERRORS.has(error) ? `/sign-in?google=${error}` : null
 }

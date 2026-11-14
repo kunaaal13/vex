@@ -28,6 +28,11 @@ import {
   sseMessage,
   streamFailure,
 } from "@kriyabot/tools/mcp-gateway"
+import {
+  callbackOwnerKey,
+  FIXED_CLIENT_CALLBACK_PATH,
+  parseSignInState,
+} from "@kriyabot/tools/mcp-oauth-clients"
 import { signatureHeader } from "@kriyabot/triggers/webhook-signature"
 import { deliveryId, parseWebhookPath, WEBHOOK_BODY_MAX } from "@kriyabot/triggers/webhooks"
 import { getAgentByName, routeAgentRequest } from "agents"
@@ -124,6 +129,39 @@ async function runner(request: Request, env: Env, url: URL): Promise<Response> {
   }
 
   return new Response("Not found", { status: 404 })
+}
+
+/**
+ * `/connectors/oauth/callback`: where fixed-client servers (Google) return from sign-in. The server
+ * id in `state` names the hub that started it; the hub checks the state and trades the code for
+ * tokens, then the user lands on the connected page.
+ */
+async function mcpSignInCallback(env: Env, url: URL): Promise<Response> {
+  const state = url.searchParams.get("state")
+  const serverId = parseSignInState(state)?.serverId
+  const userId = serverId ? await env.OAUTH_KV.get(callbackOwnerKey(serverId)) : null
+  const done = new URL("/server-connected", env.BETTER_AUTH_URL)
+
+  if (!state || !userId) {
+    done.searchParams.set("error", "expired")
+
+    return Response.redirect(done.toString(), 302)
+  }
+
+  const finished = await (
+    await getAgentByName(env.USER_HUB, userId)
+  )
+    .finishGrant({
+      state,
+      code: url.searchParams.get("code"),
+      error: url.searchParams.get("error"),
+    })
+    .then(() => true)
+    .catch(() => false)
+
+  if (!finished) done.searchParams.set("error", "failed")
+
+  return Response.redirect(done.toString(), 302)
 }
 
 /**
@@ -266,6 +304,8 @@ const app = {
     if (url.pathname === "/gw/mcp") return gateway(request, env)
 
     if (url.pathname === OAUTH_AUTHORIZE) return authorize(request, env)
+
+    if (url.pathname === `/${FIXED_CLIENT_CALLBACK_PATH}`) return mcpSignInCallback(env, url)
 
     if (url.pathname.startsWith("/hooks/")) return webhook(request, env, url)
 

@@ -136,6 +136,7 @@ export function Directory({
 /** The directory's shelves, in order. */
 const SHELVES: { id: NonNullable<McpDirectoryEntry["category"]>; title: string }[] = [
   { id: "popular", title: "Popular" },
+  { id: "google", title: "Google" },
   { id: "developer", title: "Developer tools" },
   { id: "productivity", title: "Productivity" },
   { id: "notes", title: "Notes and knowledge" },

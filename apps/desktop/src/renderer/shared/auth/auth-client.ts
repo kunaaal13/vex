@@ -53,3 +53,32 @@ export function signUpWithInvite(input: {
 
   return postAuth("/sign-up/email", body)
 }
+
+/**
+ * Trades the one-time token a Google sign-in in the browser handed back (`kriyabot://signed-in`)
+ * for this app's own session; the desktop app keeps the session token, as with email sign-in.
+ */
+export function finishGoogleSignIn(token: string): Promise<AuthResult> {
+  return postAuth("/one-time-token/verify", { token })
+}
+
+/** A random nonce for one Google sign-in: the browser carries it, the app polls with it. */
+export function newHandoffNonce(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(24))
+
+  return btoa(String.fromCodePoint(...bytes))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "")
+}
+
+/** The one-time token a finished Google sign-in left for `nonce`, once; null while it runs. */
+export async function collectHandoff(nonce: string): Promise<string | null> {
+  const response = await fetch(`/api/desktop/handoff/${encodeURIComponent(nonce)}`)
+
+  if (!response.ok) return null
+
+  const answer: unknown = await response.json().catch(() => null)
+
+  return hasKey(answer, "token") && isString(answer.token) ? answer.token : null
+}

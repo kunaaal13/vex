@@ -333,7 +333,16 @@ export const McpDirectoryEntry = z.object({
   tokenHint: z.string().optional(),
   /** The directory shelf a featured server sits on; registry results have none. */
   category: z
-    .enum(["popular", "developer", "productivity", "notes", "meetings", "research", "cloudflare"])
+    .enum([
+      "popular",
+      "google",
+      "developer",
+      "productivity",
+      "notes",
+      "meetings",
+      "research",
+      "cloudflare",
+    ])
     .optional(),
   /** Vendor skills installed with this server; registry results have none. */
   skills: McpDirectorySkills.optional(),

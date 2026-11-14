@@ -9,3 +9,11 @@ BETTER_AUTH_URL=http://localhost:3000
 MASTER_KEY=
 # Signs /gw/mcp turn tokens. Any long random string.
 GATEWAY_SECRET=
+# Optional: "Sign in with Google". A Google OAuth web client; redirect URI:
+# <BETTER_AUTH_URL>/api/auth/callback/google.
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=
+# Optional: the Gmail and Google Calendar connectors. A second Google OAuth web client, marked
+# "Use this client for an AI-powered agent"; redirect URI: <BETTER_AUTH_URL>/connectors/oauth/callback.
+# GOOGLE_AGENT_CLIENT_ID=
+# GOOGLE_AGENT_CLIENT_SECRET=

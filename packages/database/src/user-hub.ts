@@ -205,6 +205,28 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `ALTER TABLE bots ADD COLUMN muted INTEGER NOT NULL DEFAULT 0`,
   // The sidebar section the user filed the bot under; NULL: the main Bots list.
   `ALTER TABLE bots ADD COLUMN section TEXT`,
+  // Sign-ins the hub runs itself for native connectors (Gmail, Google Calendar). While
+  // a sign-in is pending, the PKCE pieces and its URL are set; once done, the tokens are sealed
+  // (AAD `mcp_grants:<server_id>`) and `expires_at` is the access token's expiry in epoch ms.
+  `CREATE TABLE mcp_grants (
+    server_id TEXT PRIMARY KEY,
+    issuer TEXT NOT NULL,
+    nonce TEXT,
+    code_verifier TEXT,
+    started_at INTEGER,
+    auth_url TEXT,
+    ciphertext BLOB,
+    iv BLOB,
+    expires_at INTEGER
+  )`,
+  // Connectors Kriya implements itself (Gmail, Google Calendar), shown beside the SDK's MCP
+  // servers under the same kind of id.
+  `CREATE TABLE native_connectors (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    connector TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
 ]
 
 export const BotRow = z.object({

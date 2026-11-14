@@ -9,7 +9,8 @@
     "./usage": "./src/usage.ts",
     "./session": "./src/session.ts",
     "./sign-up-policy": "./src/sign-up-policy.ts",
-    "./turn-token": "./src/turn-token.ts"
+    "./turn-token": "./src/turn-token.ts",
+    "./desktop-handoff": "./src/desktop-handoff.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

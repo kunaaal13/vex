@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import type { EventRecord } from "@kriyabot/protocol/event-log"
 
-import { CLI_HANDOFF_BUDGET, transcriptForCli, workSteps } from "./context"
+import { CLI_HANDOFF_BUDGET, clockLine, transcriptForCli, withClock, workSteps } from "./context"
 import type { ChatMessage } from "./messages"
 
 const message = (seq: number, role: ChatMessage["role"], text: string): ChatMessage => ({
@@ -57,5 +57,26 @@ describe("CLI handoff transcript", () => {
     expect(text.length).toBeLessThan(
       Object.values(CLI_HANDOFF_BUDGET).reduce((sum, part) => sum + part, 0) + 1_000,
     )
+  })
+})
+
+describe("clockLine", () => {
+  const now = new Date("2026-11-14T06:30:00Z")
+
+  test("gives the user's local time, zone and offset", () => {
+    const line = clockLine(now, "Asia/Kolkata")
+
+    expect(line).toContain("Saturday, 14 November 2026")
+    expect(line).toContain("12:00")
+    expect(line).toContain("Asia/Kolkata (UTC+05:30)")
+  })
+
+  test("falls back to UTC when the zone is unknown or missing", () => {
+    expect(clockLine(now, null)).toContain("06:30 in the user's time zone, UTC (UTC+00:00)")
+    expect(clockLine(now, "Mars/Olympus")).toContain("UTC (UTC+00:00)")
+  })
+
+  test("follows a CLI message", () => {
+    expect(withClock("hi", "It is now…")).toBe("hi\n\n[It is now…]")
   })
 })

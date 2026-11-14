@@ -4,16 +4,112 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
 import { z } from "zod"
 
-import { signIn } from "@/shared/auth/auth-client"
+import {
+  collectHandoff,
+  finishGoogleSignIn,
+  newHandoffNonce,
+  signIn,
+} from "@/shared/auth/auth-client"
 import { useAppForm } from "@/shared/hooks/use-app-form"
+import { useInterval } from "@/shared/hooks/use-interval"
+import { useRunOnce } from "@/shared/hooks/use-run-once"
+import { desktopBridge } from "@/shared/lib/desktop"
 import { AuthLayout } from "@/shared/ui/auth-layout"
+import { GoogleMark } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
 import { Loader2 } from "@/shared/ui/icons"
 
-export function SignInPage({ redirectTo }: { redirectTo: string | undefined }) {
+/** Why a Google sign-in in the browser came back without a session. */
+type GoogleError = "no-account" | "failed" | "unavailable"
+
+/** What to tell the user for each way a Google sign-in fails. */
+const GOOGLE_ERROR_TEXT = {
+  "no-account": "There's no Kriya account for that Google address yet. Ask for an invite.",
+  failed: "Google sign-in didn't finish. Try again.",
+  unavailable: "Google sign-in isn't set up on this Kriya. Sign in with your email.",
+} satisfies Record<GoogleError, string>
+
+/** How often the page asks whether Google sign-in finished, and for how long. */
+const HANDOFF_POLL_MS = 1500
+const HANDOFF_WAIT_MS = 10 * 60_000
+
+/**
+ * Opens Google sign-in in the system browser with a fresh nonce, which the page then polls with.
+ * The browser's `kriyabot://signed-in` link is the fallback when polling misses it.
+ */
+function openGoogleSignIn(nonce: string): void {
+  const origin = desktopBridge()?.apiOrigin
+
+  if (origin) {
+    window.open(`${origin}/desktop/google?handoff=${encodeURIComponent(nonce)}`, "_blank")
+  }
+}
+
+export function SignInPage({
+  redirectTo,
+  oneTimeToken,
+  googleError,
+}: {
+  redirectTo: string | undefined
+  /** A Google sign-in's one-time token, traded for a session on arrival. */
+  oneTimeToken?: string | undefined
+  googleError?: GoogleError | undefined
+}) {
   const navigate = useNavigate()
 
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(
+    googleError ? GOOGLE_ERROR_TEXT[googleError] : null,
+  )
+  const [finishing, setFinishing] = useState(Boolean(oneTimeToken))
+  const [handoff, setHandoff] = useState<{ nonce: string; startedAt: number } | null>(null)
+
+  /** Trades a one-time token for the session, then opens the app. */
+  const finish = async (token: string) => {
+    setFinishing(true)
+
+    const { error: failure } = await finishGoogleSignIn(token)
+
+    if (!failure) {
+      await navigate({ to: redirectTo ?? "/", search: {} })
+
+      return
+    }
+
+    setFinishing(false)
+    setError("That Google sign-in expired. Try again.")
+  }
+
+  useRunOnce(() => {
+    if (oneTimeToken) void finish(oneTimeToken)
+  })
+
+  useInterval(
+    () => {
+      if (!handoff) return
+
+      if (Date.now() - handoff.startedAt > HANDOFF_WAIT_MS) {
+        setHandoff(null)
+
+        return
+      }
+
+      void collectHandoff(handoff.nonce).then((token) => {
+        if (!token) return
+
+        setHandoff(null)
+        void finish(token)
+      })
+    },
+    handoff && !finishing ? HANDOFF_POLL_MS : null,
+  )
+
+  const startGoogle = () => {
+    const nonce = newHandoffNonce()
+
+    setError(null)
+    setHandoff({ nonce, startedAt: Date.now() })
+    openGoogleSignIn(nonce)
+  }
 
   const form = useAppForm({
     defaultValues: { email: "", password: "" },
@@ -86,14 +182,18 @@ export function SignInPage({ redirectTo }: { redirectTo: string | undefined }) {
             {error}
           </p>
         ) : null}
-        <Button type="submit" size="xl" className="mt-1" disabled={pending}>
-          {pending ? (
+        <Button type="submit" size="xl" className="mt-1" disabled={pending || finishing}>
+          {pending || finishing ? (
             <>
               <Loader2 className="animate-spin" aria-hidden="true" /> Signing in…
             </>
           ) : (
             "Sign in"
           )}
+        </Button>
+        <Button variant="outline" size="xl" disabled={pending || finishing} onClick={startGoogle}>
+          <GoogleMark aria-hidden="true" />
+          {handoff ? "Waiting for Google…" : "Continue with Google"}
         </Button>
       </form>
     </AuthLayout>

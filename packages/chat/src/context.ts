@@ -88,6 +88,8 @@ export interface ContextOptions {
   skills?: string
   /** A compaction's summary and the last message seq it covers; older messages are left out. */
   compacted?: { summary: string; throughSeq: number } | null
+  /** The user's IANA time zone (sent with each message), for the clock line; UTC when unknown. */
+  timezone?: string | null
 }
 
 /**
@@ -105,6 +107,7 @@ export function buildContext(
     tools = [],
     skills = "",
     compacted = null,
+    timezone = null,
   }: ContextOptions = {},
 ): TurnInput | null {
   const after = compacted?.throughSeq ?? 0
@@ -157,7 +160,7 @@ export function buildContext(
   const system = [
     `You are ${bot.name}.`,
     bot.role,
-    `Today is ${now.toISOString().slice(0, 10)}.`,
+    clockLine(now, timezone),
     memoryNotes(memory, userMemory),
     skills,
     compacted ? summarySection(compacted.summary) : "",
@@ -166,6 +169,49 @@ export function buildContext(
     .join("\n")
 
   return { system, messages }
+}
+
+/**
+ * The clock every turn gets: weekday, date and time in the user's time zone with its UTC offset,
+ * so the times a bot reads and writes (calendar events, reminders) are the user's own. UTC when
+ * the zone is unknown or invalid.
+ */
+export function clockLine(now: Date, timezone: string | null): string {
+  const zone = timezone && isKnownZone(timezone) ? timezone : "UTC"
+
+  const when = new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(now)
+
+  const offset =
+    new Intl.DateTimeFormat("en-GB", { timeZone: zone, timeZoneName: "longOffset" })
+      .formatToParts(now)
+      .find((part) => part.type === "timeZoneName")?.value ?? "GMT"
+
+  return `It is now ${when} in the user's time zone, ${zone} (${offset === "GMT" ? "UTC+00:00" : offset.replace("GMT", "UTC")}). Read and write every time in this zone unless the user names another; give tools times with this offset.`
+}
+
+/** Whether the runtime knows `zone` as an IANA time zone. */
+function isKnownZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: zone })
+
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** A CLI turn's message with the clock line after it (CLI personas stay fixed across turns). */
+export function withClock(text: string, clock: string): string {
+  return `${text}\n\n[${clock}]`
 }
 
 /** A message's text, with the names of any files the user attached to it. */

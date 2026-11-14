@@ -4,7 +4,7 @@ import { hasKey, isNonEmptyString, isUndefined } from "@kriyabot/shared/guards"
 import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { APIError } from "better-auth/api"
-import { bearer } from "better-auth/plugins"
+import { bearer, oneTimeToken } from "better-auth/plugins"
 import { and, eq, isNull } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
@@ -21,6 +21,19 @@ export interface AuthEnv {
    * (`https://….trycloudflare.com`). Unset in production.
    */
   BETTER_AUTH_EXTRA_ORIGINS?: string
+  /** Optional: "Sign in with Google" (a Google OAuth web client, not the connectors' one). */
+  GOOGLE_CLIENT_ID?: string
+  GOOGLE_CLIENT_SECRET?: string
+}
+
+/** Google sign-in's provider settings, or none when its client isn't configured. */
+function socialProviders(env: AuthEnv) {
+  const clientId = env.GOOGLE_CLIENT_ID?.trim()
+  const clientSecret = env.GOOGLE_CLIENT_SECRET?.trim()
+
+  if (!clientId || !clientSecret) return {}
+
+  return { google: { clientId, clientSecret, prompt: "select_account" as const } }
 }
 
 export type Auth = ReturnType<typeof createAuth>
@@ -64,9 +77,20 @@ function createAuth(env: AuthEnv) {
     ],
     database: drizzleAdapter(db, { provider: "sqlite", schema: authSchema }),
     emailAndPassword: { enabled: true },
+    socialProviders: socialProviders(env),
+    // Google proves the address, so signing in with it reaches the account already on that email.
+    // Kriya never verifies emails itself (sign-up is invite-only), so the local check is off.
+    account: {
+      accountLinking: {
+        enabled: true,
+        trustedProviders: ["google"],
+        requireLocalEmailVerified: false,
+      },
+    },
     // The desktop app sends the session as `Authorization: Bearer`; sign-in returns it in the
-    // `set-auth-token` header.
-    plugins: [bearer()],
+    // `set-auth-token` header. Google sign-in finishes in the system browser, which hands the
+    // app a one-time token (`/desktop/signed-in`) that the app trades for its own session.
+    plugins: [bearer(), oneTimeToken({ storeToken: "hashed", expiresIn: 3 })],
     databaseHooks: {
       user: {
         create: {

@@ -235,12 +235,32 @@ import {
   unpublishTemplate,
 } from "@kriyabot/templates/template-store"
 import { USER_MEMORY_FILE } from "@kriyabot/tools/builtin-catalog"
-import { mcpToolDefs } from "@kriyabot/tools/mcp-catalog"
+import { type McpToolListing, mcpToolDefs } from "@kriyabot/tools/mcp-catalog"
 import {
   FEATURED_MCP_SERVERS,
   MCP_REGISTRY_URL,
   registryEntries,
 } from "@kriyabot/tools/mcp-directory"
+import {
+  exchangeCode,
+  GrantRefusedError,
+  GrantTokens,
+  pkceChallenge,
+  randomToken,
+  refreshGrant,
+} from "@kriyabot/tools/mcp-fixed-grants"
+import {
+  authorizationUrl,
+  callbackOwnerKey,
+  FIXED_CLIENT_CALLBACK_PATH,
+  ISSUER_SETUP,
+  type OAuthClientCredentials,
+  OAuthClientIssuer,
+  parseSignInState,
+  REFRESH_MARGIN_MS,
+  SIGN_IN_WINDOW_MS,
+} from "@kriyabot/tools/mcp-oauth-clients"
+import { SealedMcpOAuthProvider } from "@kriyabot/tools/mcp-oauth-provider"
 import { mcpResultText, type ToolResultText } from "@kriyabot/tools/mcp-results"
 import {
   botAuthor,
@@ -249,13 +269,35 @@ import {
   restoreTarget,
   USER_AUTHOR,
 } from "@kriyabot/tools/memory-history"
+import {
+  NATIVE_CONNECTORS,
+  NativeConnectorId,
+  nativeConnectorOf,
+  nativeUrl,
+} from "@kriyabot/tools/native-connectors"
+import { runNativeTool } from "@kriyabot/tools/native-tools"
 import { openWithAny, seal } from "@kriyabot/vault/sealing"
 import { deriveUserKey } from "@kriyabot/vault/user-key"
-import { type AddMcpServerOptions, Agent, callable, getAgentByName } from "agents"
+import {
+  type AddMcpServerOptions,
+  Agent,
+  type AgentMcpOAuthProvider,
+  callable,
+  getAgentByName,
+} from "agents"
 
 import { cancelOrphanSchedules } from "./schedules"
 
 /** One per user (instance name = userId). Owns the bots roster. */
+/** One connected server, remote or native, as the hub reports it. */
+interface ConnectorServer {
+  name: string
+  url: string
+  state: string
+  authUrl: string | null
+  error: string | null
+}
+
 /** The daily upload sweep: 04:17 UTC, off the hour so it never lines up with other work. */
 const UPLOAD_SWEEP_CRON = "17 4 * * *"
 
@@ -1082,23 +1124,122 @@ export class UserHub extends Agent<Env> {
   /** Connects a remote MCP server for this user. OAuth servers come back with an `authUrl` to visit. */
   @callable()
   async connectMcpServer(input: ConnectMcpServerInput): Promise<McpServerSummary> {
-    const { name, url, bearerToken } = ConnectMcpServerInput.parse(input)
+    const parsed = ConnectMcpServerInput.parse(input)
+    const { name, url } = parsed
 
-    if (Object.values(this.getMcpServers().servers).some((server) => server.name === name)) {
+    if (Object.values(this.connectorState().servers).some((server) => server.name === name)) {
       throw new Error(`A server named ${name} is already connected`)
     }
 
-    const options: AddMcpServerOptions = { callbackHost: this.env.BETTER_AUTH_URL }
-
-    if (bearerToken) options.transport = { headers: { Authorization: `Bearer ${bearerToken}` } }
-
-    const { id } = await this.addMcpServer(name, url, options)
+    const native = nativeConnectorOf(url)
+    const id = native ? await this.addNativeConnector(name, native) : await this.addRemote(parsed)
 
     const summary = this.listMcpServers().find((server) => server.id === id)
 
     if (!summary) throw new Error("The server did not register")
 
     return summary
+  }
+
+  /** Adds a remote MCP server through the agents SDK; returns its id. */
+  private async addRemote(input: ConnectMcpServerInput): Promise<string> {
+    const options: AddMcpServerOptions = { callbackHost: this.env.BETTER_AUTH_URL }
+
+    if (input.bearerToken) {
+      options.transport = { headers: { Authorization: `Bearer ${input.bearerToken}` } }
+    }
+
+    const { id } = await this.addMcpServer(input.name, input.url, options)
+
+    return id
+  }
+
+  /**
+   * Adds a native connector (Gmail, Google Calendar) and starts its sign-in, which returns to the
+   * shared callback path where the Worker finds this hub again from the id in `state`.
+   */
+  private async addNativeConnector(name: string, connector: NativeConnectorId): Promise<string> {
+    const { issuer } = NATIVE_CONNECTORS[connector]
+
+    if (!this.oauthClients()[issuer]) throw new Error(ISSUER_SETUP[issuer])
+
+    const id = `${connector}-${randomToken(12)
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9]/g, "")}`
+
+    this.sql`INSERT INTO native_connectors (id, name, connector, created_at)
+      VALUES (${id}, ${name}, ${connector}, ${Date.now()})`
+    await this.env.OAUTH_KV.put(callbackOwnerKey(id), this.name)
+    await this.startGrant(id)
+
+    return id
+  }
+
+  /** The native connectors the user added, by id. */
+  private nativeConnectors(): Map<string, { name: string; connector: NativeConnectorId }> {
+    return new Map(
+      this.sql<{ id: string; name: string; connector: string }>`
+        SELECT id, name, connector FROM native_connectors`.flatMap((row) => {
+        const connector = NativeConnectorId.safeParse(row.connector)
+
+        return connector.success ? [[row.id, { name: row.name, connector: connector.data }]] : []
+      }),
+    )
+  }
+
+  /**
+   * Every connected server, remote (the agents SDK's) and native, in one shape, with their tool
+   * listings. Native ones are `ready` once signed in, `authenticating` while a sign-in waits.
+   */
+  private connectorState(): {
+    servers: Record<string, ConnectorServer>
+    tools: McpToolListing[]
+  } {
+    const state = this.getMcpServers()
+    const servers: Record<string, ConnectorServer> = {}
+
+    for (const [id, server] of Object.entries(state.servers)) {
+      servers[id] = {
+        name: server.name,
+        url: server.server_url,
+        state: server.state,
+        authUrl: server.auth_url,
+        error: server.error,
+      }
+    }
+
+    const grants = new Map(
+      this.sql<{ server_id: string; auth_url: string | null; signed_in: number }>`
+        SELECT server_id, auth_url, ciphertext IS NOT NULL AS signed_in FROM mcp_grants`.map(
+        (row) => [row.server_id, row],
+      ),
+    )
+    const tools: McpToolListing[] = [...state.tools]
+
+    for (const [id, native] of this.nativeConnectors()) {
+      const grant = grants.get(id)
+      const signedIn = grant?.signed_in === 1
+
+      servers[id] = {
+        name: native.name,
+        url: nativeUrl(native.connector),
+        state: signedIn ? "ready" : grant?.auth_url ? "authenticating" : "failed",
+        authUrl: signedIn ? null : (grant?.auth_url ?? null),
+        error: signedIn || grant?.auth_url ? null : "Sign in again from Settings → Connectors",
+      }
+
+      for (const tool of NATIVE_CONNECTORS[native.connector].tools) {
+        tools.push({
+          serverId: id,
+          name: tool.name,
+          description: tool.description,
+          inputSchema: tool.inputSchema,
+          annotations: tool.annotations,
+        })
+      }
+    }
+
+    return { servers, tools }
   }
 
   /**
@@ -1168,7 +1309,13 @@ export class UserHub extends Agent<Env> {
   async disconnectMcpServer(input: DisconnectMcpServerInput): Promise<void> {
     const { serverId } = DisconnectMcpServerInput.parse(input)
 
-    await this.removeMcpServer(serverId)
+    if (this.nativeConnectors().has(serverId)) {
+      this.sql`DELETE FROM native_connectors WHERE id = ${serverId}`
+      this.sql`DELETE FROM mcp_grants WHERE server_id = ${serverId}`
+      await this.env.OAUTH_KV.delete(callbackOwnerKey(serverId))
+    } else {
+      await this.removeMcpServer(serverId)
+    }
 
     this.sql`DELETE FROM bot_mcp_servers WHERE server_id = ${serverId}`
     this.sql`DELETE FROM bot_mcp_tools_off WHERE server_id = ${serverId}`
@@ -1176,14 +1323,14 @@ export class UserHub extends Agent<Env> {
 
   @callable()
   listMcpServers(): McpServerSummary[] {
-    const state = this.getMcpServers()
+    const state = this.connectorState()
 
     return Object.entries(state.servers).map(([id, server]) => ({
       id,
       name: server.name,
-      url: server.server_url,
+      url: server.url,
       state: server.state,
-      authUrl: server.auth_url,
+      authUrl: server.authUrl,
       error: server.error,
       toolCount: state.tools.filter((tool) => tool.serverId === id).length,
       tools: state.tools.flatMap((tool) =>
@@ -1196,7 +1343,7 @@ export class UserHub extends Agent<Env> {
   @callable()
   setBotServers(input: SetBotServersInput): void {
     const { botId, serverIds } = SetBotServersInput.parse(input)
-    const known = new Set(Object.keys(this.getMcpServers().servers))
+    const known = new Set(Object.keys(this.connectorState().servers))
 
     this.ctx.storage.transactionSync(() => {
       this.sql`DELETE FROM bot_mcp_servers WHERE bot_id = ${botId}`
@@ -1242,7 +1389,7 @@ export class UserHub extends Agent<Env> {
   async toolsForBot(botId: number): Promise<string> {
     await this.mcp.waitForConnections({ timeout: 10_000 })
 
-    const state = this.getMcpServers()
+    const state = this.connectorState()
     const names = new Map(Object.entries(state.servers).map(([id, server]) => [id, server.name]))
 
     const defs: ToolDef[] = mcpToolDefs(
@@ -1257,7 +1404,7 @@ export class UserHub extends Agent<Env> {
 
   /** Names of the MCP servers a bot may use, for `#name` tags in its messages. DO RPC only. */
   serverNamesForBot(botId: number): string[] {
-    const servers = this.getMcpServers().servers
+    const servers = this.connectorState().servers
 
     return this.serverIdsOf(botId).flatMap((id) => servers[id]?.name ?? [])
   }
@@ -1277,6 +1424,16 @@ export class UserHub extends Agent<Env> {
 
     await this.mcp.waitForConnections({ timeout: 10_000 })
 
+    const native = this.nativeConnectors().get(call.serverId)
+
+    if (native) {
+      const token = await this.grantAccessToken(call.serverId)
+
+      if (!token) throw new Error(`Sign in to ${native.name} again in Settings → Connectors`)
+
+      return runNativeTool(native.connector, call.toolName, JSON.parse(call.argsJson), token)
+    }
+
     const args: unknown = JSON.parse(call.argsJson)
 
     const result = await this.mcp.callTool({
@@ -1286,6 +1443,202 @@ export class UserHub extends Agent<Env> {
     })
 
     return mcpResultText(result)
+  }
+
+  /**
+   * MCP sign-in for this hub: tokens sealed with the user's key, and fixed clients for servers
+   * without dynamic client registration.
+   */
+  override createMcpOAuthProvider(callbackUrl: string): AgentMcpOAuthProvider {
+    const provider = new SealedMcpOAuthProvider(this.ctx.storage, this.name, callbackUrl, {
+      keys: () => this.openingKeys(),
+    })
+
+    // SAFETY: it is the SDK's own provider class; the one mismatch is `clientMetadataUrl`, typed
+    // `string | undefined` by the SDK and optional in its interface, which this repo's
+    // exactOptionalPropertyTypes reads strictly. It is never set here, and the SDK checks for it.
+    return provider as AgentMcpOAuthProvider
+  }
+
+  // ── Fixed-client sign-ins (Google's Workspace servers) ─────────────────
+
+  /** Where the issuer sends the user back: one exact URI, registered with the client. */
+  private grantRedirectUri(): string {
+    return new URL(`/${FIXED_CLIENT_CALLBACK_PATH}`, this.env.BETTER_AUTH_URL).toString()
+  }
+
+  /** Starts (or restarts) a fixed-client server's sign-in; the server card shows its URL. */
+  private async startGrant(serverId: string): Promise<string> {
+    const native = this.nativeConnectors().get(serverId)
+    const fixed = native ? NATIVE_CONNECTORS[native.connector] : null
+    const credentials = fixed ? this.oauthClients()[fixed.issuer] : undefined
+
+    if (!fixed || !credentials) throw new Error("This server doesn't use a Kriya sign-in")
+
+    const nonce = randomToken(16)
+    const verifier = randomToken(48)
+    const authUrl = authorizationUrl({
+      issuer: fixed.issuer,
+      clientId: credentials.clientId,
+      redirectUri: this.grantRedirectUri(),
+      scopes: fixed.scopes,
+      state: `${nonce}.${serverId}`,
+      codeChallenge: await pkceChallenge(verifier),
+    })
+
+    this.sql`INSERT INTO mcp_grants (server_id, issuer, nonce, code_verifier, started_at, auth_url)
+      VALUES (${serverId}, ${fixed.issuer}, ${nonce}, ${verifier}, ${Date.now()}, ${authUrl})
+      ON CONFLICT (server_id) DO UPDATE SET nonce = excluded.nonce,
+        code_verifier = excluded.code_verifier, started_at = excluded.started_at,
+        auth_url = excluded.auth_url`
+
+    return authUrl
+  }
+
+  /**
+   * Finishes a fixed-client sign-in from the Worker's shared callback: checks the state, trades
+   * the code for tokens and seals them. Throws with a message for the user when it can't.
+   */
+  async finishGrant(input: { state: string; code: string | null; error: string | null }) {
+    const parsed = parseSignInState(input.state)
+    const [row] = parsed
+      ? this.sql<{
+          issuer: string
+          nonce: string | null
+          code_verifier: string | null
+          started_at: number | null
+        }>`
+          SELECT issuer, nonce, code_verifier, started_at FROM mcp_grants
+          WHERE server_id = ${parsed.serverId}`
+      : []
+
+    if (!parsed || !row || row.nonce !== parsed.nonce || !row.code_verifier) {
+      throw new Error("This sign-in link has expired. Connect the server again.")
+    }
+
+    if (input.error || !input.code) throw new Error("Sign-in was cancelled.")
+
+    if (Date.now() - (row.started_at ?? 0) > SIGN_IN_WINDOW_MS) {
+      await this.startGrant(parsed.serverId)
+
+      throw new Error("This sign-in took too long. Sign in again from Settings → Connectors.")
+    }
+
+    const issuer = OAuthClientIssuer.parse(row.issuer)
+    const credentials = this.oauthClients()[issuer]
+
+    if (!credentials) throw new Error(ISSUER_SETUP[issuer])
+
+    const tokens = await exchangeCode({
+      issuer,
+      credentials,
+      code: input.code,
+      verifier: row.code_verifier,
+      redirectUri: this.grantRedirectUri(),
+      now: Date.now(),
+    })
+
+    await this.saveGrant(parsed.serverId, tokens)
+  }
+
+  /** Seals a server's tokens and clears its pending sign-in. */
+  private async saveGrant(serverId: string, tokens: GrantTokens): Promise<void> {
+    const sealed = await seal(await this.key(), JSON.stringify(tokens), `mcp_grants:${serverId}`)
+
+    // Blobs go through `sql.exec`; the agents SDK's `this.sql` rejects ArrayBuffer.
+    this.ctx.storage.sql.exec(
+      `UPDATE mcp_grants SET nonce = NULL, code_verifier = NULL, started_at = NULL,
+        auth_url = NULL, ciphertext = ?, iv = ?, expires_at = ?
+      WHERE server_id = ?`,
+      sealed.ciphertext,
+      sealed.iv,
+      tokens.expiresAt,
+      serverId,
+    )
+  }
+
+  /** Grants being refreshed now, so concurrent calls share one refresh. */
+  private grantRefreshes = new Map<string, Promise<string | undefined>>()
+
+  /**
+   * A fixed-client server's access token, refreshed when it is about to expire. Undefined before
+   * sign-in, or when the issuer refused the refresh (the card then asks to sign in again).
+   */
+  private async grantAccessToken(serverId: string): Promise<string | undefined> {
+    const [row] = this.sql<{
+      issuer: string
+      ciphertext: ArrayBuffer | null
+      iv: ArrayBuffer | null
+    }>`
+      SELECT issuer, ciphertext, iv FROM mcp_grants WHERE server_id = ${serverId}`
+
+    if (!row?.ciphertext || !row.iv) return undefined
+
+    const { plaintext, keyIndex } = await openWithAny(
+      await this.openingKeys(),
+      { ciphertext: row.ciphertext, iv: row.iv },
+      `mcp_grants:${serverId}`,
+    )
+    const tokens = GrantTokens.parse(JSON.parse(plaintext))
+
+    if (keyIndex > 0) await this.saveGrant(serverId, tokens)
+
+    if (tokens.expiresAt - REFRESH_MARGIN_MS > Date.now()) return tokens.accessToken
+
+    const running = this.grantRefreshes.get(serverId)
+
+    if (running) return running
+
+    const refresh = this.refreshGrantFor(serverId, OAuthClientIssuer.parse(row.issuer), tokens)
+
+    this.grantRefreshes.set(serverId, refresh)
+
+    try {
+      return await refresh
+    } finally {
+      this.grantRefreshes.delete(serverId)
+    }
+  }
+
+  private async refreshGrantFor(
+    serverId: string,
+    issuer: OAuthClientIssuer,
+    tokens: GrantTokens,
+  ): Promise<string | undefined> {
+    const credentials = this.oauthClients()[issuer]
+
+    if (!credentials) return undefined
+
+    try {
+      const fresh = await refreshGrant({ issuer, credentials, tokens, now: Date.now() })
+
+      await this.saveGrant(serverId, fresh)
+
+      return fresh.accessToken
+    } catch (cause) {
+      if (!(cause instanceof GrantRefusedError)) throw cause
+
+      // Revoked or expired for good: forget the tokens and ask for a new sign-in.
+      this.sql`UPDATE mcp_grants SET ciphertext = NULL, iv = NULL, expires_at = NULL
+        WHERE server_id = ${serverId}`
+      await this.startGrant(serverId)
+
+      return undefined
+    }
+  }
+
+  /** Fixed OAuth clients from the Worker's optional secrets (so not in `Env`). */
+  private oauthClients(): Partial<Record<OAuthClientIssuer, OAuthClientCredentials>> {
+    const clientId = hasKey(this.env, "GOOGLE_AGENT_CLIENT_ID")
+      ? this.env.GOOGLE_AGENT_CLIENT_ID
+      : null
+    const clientSecret = hasKey(this.env, "GOOGLE_AGENT_CLIENT_SECRET")
+      ? this.env.GOOGLE_AGENT_CLIENT_SECRET
+      : null
+
+    if (!isNonEmptyString(clientId) || !isNonEmptyString(clientSecret)) return {}
+
+    return { google: { clientId, clientSecret } }
   }
 
   /** This user's sealing key, derived from MASTER_KEY once per instance. */
@@ -1860,7 +2213,7 @@ export class UserHub extends Agent<Env> {
 
   /** Names of the user's connected MCP servers: a directory server is connected under its id. */
   private connectedServerNames(): Set<string> {
-    return new Set(Object.values(this.getMcpServers().servers).map((server) => server.name))
+    return new Set(Object.values(this.connectorState().servers).map((server) => server.name))
   }
 
   private publishedListing(published: PublishedTemplate, connected: ReadonlySet<string>) {
@@ -1982,7 +2335,7 @@ export class UserHub extends Agent<Env> {
     const connected = this.connectedServerNames()
     const servers = templateServers(template.mcpServers, connected)
 
-    const serverIds = Object.entries(this.getMcpServers().servers).flatMap(([id, server]) =>
+    const serverIds = Object.entries(this.connectorState().servers).flatMap(([id, server]) =>
       template.mcpServers.includes(server.name) ? [id] : [],
     )
 
@@ -2026,7 +2379,7 @@ export class UserHub extends Agent<Env> {
 
     if (!bot || bot.kind === "karta") throw new Error("No such bot")
 
-    const servers = this.getMcpServers().servers
+    const servers = this.connectorState().servers
 
     const serverNames = bot.mcpServerIds.flatMap((id) => {
       const server = servers[id]

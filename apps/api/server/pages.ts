@@ -1,6 +1,14 @@
 import { getAuth } from "@kriyabot/auth/better-auth"
-import { isString, isUndefined } from "@kriyabot/shared/guards"
+import {
+  HANDOFF_COOKIE,
+  HANDOFF_COOKIE_SECONDS,
+  HANDOFF_TOKEN_SECONDS,
+  handoffKey,
+  isHandoffNonce,
+} from "@kriyabot/auth/desktop-handoff"
+import { hasKey, isString, isUndefined } from "@kriyabot/shared/guards"
 import { Hono } from "hono"
+import { deleteCookie, getCookie, setCookie } from "hono/cookie"
 import { z } from "zod"
 
 /** Where the desktop app's installers are published. */
@@ -61,6 +69,28 @@ ${body}
       "X-Frame-Options": "DENY",
     },
   })
+}
+
+/** Where Google sign-in hands the desktop app its one-time token (or the error). */
+const SIGNED_IN_LINK = `${APP_SCHEME}://signed-in`
+
+/** Better Auth's error codes for a Google sign-in that cannot make or find the account. */
+const NO_ACCOUNT_ERRORS = new Set(["unable_to_create_user", "signup_disabled", "FORBIDDEN"])
+
+/** Sends the browser back into the desktop app with `params`, with a button if it doesn't open. */
+function backToApp(heading: string, message: string, params: Record<string, string>): Response {
+  const link = new URL(SIGNED_IN_LINK)
+
+  for (const [name, value] of Object.entries(params)) link.searchParams.set(name, value)
+
+  return page(
+    heading,
+    `<h1>${escape(heading)}</h1>
+<p>${escape(message)}</p>
+<a class="button" href="${escape(link.toString())}">Open Kriya</a>`,
+    200,
+    link.toString(),
+  )
 }
 
 /** Only paths back into the MCP sign-in flow; anything else could send a signed-in user away. */
@@ -132,6 +162,93 @@ export const pages = new Hono<{ Bindings: Env }>()
       200,
       MCP_SETTINGS_LINK,
     )
+  })
+  // "Continue with Google" in the desktop app opens this in the system browser: Better Auth's
+  // state cookie must live in the browser that comes back from Google.
+  .get("/desktop/google", async (c) => {
+    const response = await getAuth(c.env).api.signInSocial({
+      body: {
+        provider: "google",
+        callbackURL: "/desktop/signed-in",
+        errorCallbackURL: "/desktop/signed-in",
+      },
+      headers: c.req.raw.headers,
+      asResponse: true,
+    })
+    const answer: unknown = await response.json().catch(() => null)
+    const url = hasKey(answer, "url") && isString(answer.url) ? answer.url : null
+
+    if (!response.ok || !url) {
+      return backToApp("Google sign-in isn't available", "Sign in with your email instead.", {
+        error: "unavailable",
+      })
+    }
+
+    const headers = new Headers({ Location: url })
+
+    for (const cookie of response.headers.getSetCookie()) headers.append("Set-Cookie", cookie)
+
+    // The app's nonce rides along in this browser, so the finished sign-in can find the app.
+    const handoff = c.req.query("handoff")
+
+    if (isHandoffNonce(handoff)) {
+      setCookie(c, HANDOFF_COOKIE, handoff, {
+        path: "/desktop",
+        httpOnly: true,
+        sameSite: "Lax",
+        secure: new URL(c.req.url).protocol === "https:",
+        maxAge: HANDOFF_COOKIE_SECONDS,
+      })
+
+      for (const cookie of c.res.headers.getSetCookie()) headers.append("Set-Cookie", cookie)
+    }
+
+    return new Response(null, { status: 302, headers })
+  })
+  // Google comes back here signed in (a session cookie in this browser). The app gets a
+  // three-minute, single-use token for that session, never the session itself.
+  .get("/desktop/signed-in", async (c) => {
+    const error = c.req.query("error")
+
+    if (!isUndefined(error)) {
+      const noAccount = NO_ACCOUNT_ERRORS.has(error)
+
+      return backToApp(
+        "Sign-in didn't finish",
+        noAccount
+          ? "There's no Kriya account for that Google address yet. Ask for an invite."
+          : "Go back to Kriya and try again.",
+        { error: noAccount ? "no-account" : "failed" },
+      )
+    }
+
+    const issued = await getAuth(c.env)
+      .api.generateOneTimeToken({ headers: c.req.raw.headers })
+      .catch(() => null)
+
+    if (!issued) {
+      return backToApp("Sign-in didn't finish", "Go back to Kriya and try again.", {
+        error: "failed",
+      })
+    }
+
+    // The app is polling for this nonce; the deep link below is the fallback.
+    const handoff = getCookie(c, HANDOFF_COOKIE)
+
+    if (isHandoffNonce(handoff)) {
+      await c.env.OAUTH_KV.put(handoffKey(handoff), issued.token, {
+        expirationTtl: HANDOFF_TOKEN_SECONDS,
+      })
+      deleteCookie(c, HANDOFF_COOKIE, { path: "/desktop" })
+    }
+
+    const done = backToApp("Signed in", "You're signed in to Kriya. You can close this tab.", {
+      token: issued.token,
+    })
+
+    for (const cookie of c.res.headers.getSetCookie()) done.headers.append("Set-Cookie", cookie)
+
+    return done
   })
   .get("/sign-in", (c) => signInForm(SafeRedirect.parse(c.req.query("redirect")), null))
   .post("/sign-in", async (c) => {

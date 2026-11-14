@@ -10,6 +10,8 @@ import { claimTurn, refusalText } from "@kriyabot/auth/usage"
 import { BROWSER_TOOLS } from "@kriyabot/browser/browser-catalog"
 import {
   buildContext,
+  clockLine,
+  withClock,
   memoryNotes,
   toolNotes,
   transcriptForCli,
@@ -79,7 +81,7 @@ import { discardStaged } from "@kriyabot/tools/memory-stage"
 import { getAgentByName } from "agents"
 
 import { branchNote, compactedOf, compactIfNeeded, nameThread } from "./chats"
-import { SANDBOX_FILES_KEPT } from "./constants"
+import { SANDBOX_FILES_KEPT, TIMEZONE_KEY } from "./constants"
 import { deskAllowed, deskPostedIn, postBotCard } from "./desk"
 import { append, appendEngineEvent, publish, publishThreads } from "./events"
 import { CliBridge, sha256, withTagHint } from "./helpers"
@@ -302,9 +304,12 @@ export async function runCliTurn(
     servers: await hub.serverNamesForBot(turn.botId),
   })
 
-  const text = [workspacePrompt(asked.text, files), hint, turn.setupNote]
-    .filter(Boolean)
-    .join("\n\n")
+  const clock = clockLine(new Date(), (await host.storage.get<string>(TIMEZONE_KEY)) ?? null)
+
+  const text = withClock(
+    [workspacePrompt(asked.text, files), hint, turn.setupNote].filter(Boolean).join("\n\n"),
+    clock,
+  )
 
   // Kriyabot's own tools (memory, web_fetch, the user's MCP servers) reach the CLI through
   // /gw/mcp, authorised for this turn only.
@@ -523,6 +528,7 @@ export async function runTurn(
       tools: toolNotes(threadToolEvents(host.storage, threadId)),
       skills: skillIndex(skills),
       compacted,
+      timezone: (await host.storage.get<string>(TIMEZONE_KEY)) ?? null,
     })
 
     if (!input) throw new Error("Nothing to answer in this thread")

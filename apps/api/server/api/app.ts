@@ -1,4 +1,5 @@
 import { getAuth } from "@kriyabot/auth/better-auth"
+import { handoffKey, isHandoffNonce } from "@kriyabot/auth/desktop-handoff"
 import { Hono } from "hono"
 import { cors } from "hono/cors"
 import { csrf } from "hono/csrf"
@@ -37,6 +38,19 @@ export const api = new Hono<ApiEnv>()
   .use(versionGate)
   .use(noStore)
   .on(["GET", "POST"], "/auth/*", (c) => getAuth(c.env).handler(c.req.raw))
+  // The desktop app polls here while Google sign-in runs in the browser; the nonce it chose is the
+  // credential, and the one-time token is handed out once.
+  .get("/desktop/handoff/:nonce", async (c) => {
+    const nonce = c.req.param("nonce")
+
+    if (!isHandoffNonce(nonce)) return c.json({ token: null }, 400)
+
+    const token = await c.env.OAUTH_KV.get(handoffKey(nonce))
+
+    if (token) await c.env.OAUTH_KV.delete(handoffKey(nonce))
+
+    return c.json({ token })
+  })
   // Everything after Better Auth's own routes needs a signed-in user.
   .use(requireUser)
   .route("/", files)

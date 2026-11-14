@@ -21,7 +21,13 @@
     "./reported-store": "./src/reported-store.ts",
     "./reported": "./src/reported.ts",
     "./secrets": "./src/secrets.ts",
-    "./secret-fetch": "./src/secret-fetch.ts"
+    "./secret-fetch": "./src/secret-fetch.ts",
+    "./mcp-oauth-clients": "./src/mcp-oauth-clients.ts",
+    "./mcp-oauth-provider": "./src/mcp-oauth-provider.ts",
+    "./mcp-fixed-grants": "./src/mcp-fixed-grants.ts",
+    "./native-connectors": "./src/native-connectors.ts",
+    "./native-tools": "./src/native-tools.ts",
+    "./gmail-format": "./src/gmail-format.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit",
@@ -32,6 +38,9 @@
     "@kriyabot/protocol": "workspace:*",
     "@kriyabot/shared": "workspace:*",
     "@kriyabot/skills": "workspace:*",
+    "@kriyabot/vault": "workspace:*",
+    "@modelcontextprotocol/client": "2.4.0",
+    "agents": "^0.33.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
