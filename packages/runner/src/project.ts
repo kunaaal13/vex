@@ -107,7 +107,7 @@ export async function listDirs(exec: Exec, path: string | null): Promise<DirList
  * listing it in `.git/info/exclude`, the repository's own ignore file that is never committed. A
  * folder that is not a git repository is left as it is.
  */
-export async function excludeKriyaFolder(exec: Exec, folder: string): Promise<void> {
+export async function excludeVexFolder(exec: Exec, folder: string): Promise<void> {
   const common = await exec(["git", "-C", folder, "rev-parse", "--git-common-dir"]).then(
     (out) => out.trim(),
     () => "",

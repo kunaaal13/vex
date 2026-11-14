@@ -35,7 +35,7 @@ import { RunnerConnection } from "./connection"
 import { fileDeliveryLog } from "./deliveries"
 import { runGitAction } from "./git-actions"
 import { consoleLog, type RunnerLog } from "./log"
-import { excludeKriyaFolder, listDirs, projectFolder } from "./project"
+import { excludeVexFolder, listDirs, projectFolder } from "./project"
 import { TurnLog, type UnnumberedTurnMessage } from "./turn-log"
 import { writeAttachments, writeSkills } from "./workspace"
 import { ensureWorktree, removeWorktree, worktreeFolder } from "./worktree"
@@ -482,7 +482,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       log.info(`Turn ${turnId.slice(0, 8)}: ${turn.engineId} in ${cwd}`)
       place = placeOf(turn.folder, cwd, turn.project)
 
-      // A project is the user's own folder: Vex's files stay in an ignored `.kriya/`, and the
+      // A project is the user's own folder: Vex's files stay in an ignored `.vex/`, and the
       // bot's skills are not written into it (the CLI still loads the computer's own skills).
       if (turn.project?.worktree) {
         await ensureWorktree(
@@ -494,7 +494,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         )
       }
 
-      if (turn.project) await excludeKriyaFolder(runGit, cwd)
+      if (turn.project) await excludeVexFolder(runGit, cwd)
       else mkdirSync(cwd, { recursive: true })
 
       checkpoint = turn.chat ? await beginCheckpoint(runGit, place, turn.chat, turn.chatTurn) : null

@@ -9,7 +9,7 @@ import type { RunnerWorktree } from "@vex/protocol/runner"
 import { errorMessage } from "@vex/shared/errors"
 
 import { childEnvironment } from "./child-env"
-import { excludeKriyaFolder } from "./project"
+import { excludeVexFolder } from "./project"
 
 /**
  * A worktree chat's own git worktree in its project: made (with the project's setup command) before
@@ -129,7 +129,7 @@ export async function ensureWorktree(
     throw new Error(`${worktree.branch} is not a valid branch name. Check the project's settings.`)
   })
 
-  await excludeKriyaFolder(exec, projectDir)
+  await excludeVexFolder(exec, projectDir)
 
   const existing = await exec([
     "git",
