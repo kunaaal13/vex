@@ -634,10 +634,13 @@ export function TurnFooter({
 }) {
   const finished = time.endedAt !== null
 
+  if (!finished) {
+    return <WorkingStatus since={time.startedAt} className={cn(INDENT, "-mt-2")} />
+  }
+
   return (
     <div className={cn(INDENT, "-mt-2 flex h-6 items-center gap-0.5")}>
       <p className="mr-1.5 text-2xs text-muted-foreground/80 tabular-nums">
-        {time.endedAt === null ? <WorkingStatus since={time.startedAt} /> : null}
         {time.endedAt !== null && !time.failed
           ? `Worked for ${formatDuration(time.endedAt - time.startedAt)}`
           : null}

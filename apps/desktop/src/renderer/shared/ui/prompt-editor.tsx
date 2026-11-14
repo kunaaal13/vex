@@ -47,6 +47,7 @@ import {
   type ClipboardEvent,
   type ReactNode,
   type Ref,
+  type RefObject,
   useEffect,
   useImperativeHandle,
   useMemo,
@@ -59,7 +60,9 @@ import { useLatest } from "@/shared/hooks/use-latest"
 import { isLongPaste } from "@/shared/lib/long-paste"
 import { type RecallDirection, type RecallState, recallStep } from "@/shared/lib/prompt-recall"
 
-import { isPill, type Tag, TagIcon, TagPill, tagToken } from "./tag"
+import { Check, CornerDownLeft, type IconComponent } from "./icons"
+import { Kbd, ShortcutKbd } from "./kbd"
+import { isPill, type Tag, TAG_PREFIX, TagIcon, TagPill, tagToken } from "./tag"
 
 /** New on every module reload, so hot reload remounts the editor with the new node classes. */
 const EDITOR_RELOAD_KEY = Math.random().toString(36).slice(2)
@@ -342,12 +345,36 @@ function LongPastePlugin({ onLongPaste }: { onLongPaste: (text: string) => boole
   return null
 }
 
-class TagOption extends MenuOption {
-  tag: Tag
+/**
+ * Something `/` can do right away instead of writing text: start a chat, attach files, switch the
+ * approval mode. Picking one clears what was typed and calls `run`.
+ */
+export interface SlashAction {
+  id: string
+  label: string
+  /** One line on what it does, shown beside the label. */
+  detail?: string | undefined
+  icon: IconComponent
+  /** The heading it sits under; "Chat" when unset. */
+  group?: string | undefined
+  /** Words it also matches, besides its label. */
+  keywords?: string | undefined
+  /** The key that does the same from the composer, as a hint ("⇧Tab"). */
+  shortcut?: string | undefined
+  /** Already in effect (the current approval mode): marked with a tick. */
+  active?: boolean | undefined
+  run: () => void
+}
 
-  constructor(tag: Tag) {
-    super(tagToken(tag))
-    this.tag = tag
+/** One row of the list: a tag to insert, or an action to run. */
+type SlashItem = { type: "tag"; tag: Tag } | { type: "action"; action: SlashAction }
+
+class SlashOption extends MenuOption {
+  item: SlashItem
+
+  constructor(item: SlashItem) {
+    super(item.type === "tag" ? tagToken(item.tag) : `action:${item.action.id}`)
+    this.item = item
   }
 }
 
@@ -364,19 +391,33 @@ const GROUP_TITLE: Record<Exclude<Tag["kind"], "command">, string> = {
   server: "Connectors",
 }
 
-/** A group's heading in the tag list: CLI commands go under their CLI's name. */
-function groupTitle(tag: Tag): string {
-  if (tag.kind === "command") return `${tag.engine} commands`
+/** A row's group heading: actions under "Chat", CLI commands under their CLI's name. */
+function groupTitle(item: SlashItem): string {
+  if (item.type === "action") return item.action.group ?? "Chat"
 
-  return GROUP_TITLE[tag.kind]
+  if (item.tag.kind === "command") return `${item.tag.engine} commands`
+
+  return GROUP_TITLE[item.tag.kind]
 }
 
+const matchesAction = (action: SlashAction, needle: string) =>
+  `${action.label} ${action.keywords ?? ""}`.toLowerCase().includes(needle)
+
 /**
- * Typing `@` lists everything that can be tagged, grouped; `/` lists skills and the CLI's own
- * commands, `#` MCP servers. Picking one drops its pill in place of what was typed; a CLI command
- * goes in as plain `/name ` text, for the CLI to run.
+ * Typing `@` lists everything that can be tagged, grouped; `/` lists the chat's actions, skills
+ * and the CLI's own commands, `#` MCP servers. Picking a tag drops its pill in place of what was
+ * typed (a CLI command goes in as plain `/name ` text, for the CLI to run); picking an action
+ * clears what was typed and runs it. With `host`, the list spans that element (the composer card).
  */
-function TagMenuPlugin({ tags }: { tags: readonly Tag[] }) {
+function SlashMenuPlugin({
+  tags,
+  actions,
+  host,
+}: {
+  tags: readonly Tag[]
+  actions: readonly SlashAction[]
+  host: RefObject<HTMLElement | null> | undefined
+}) {
   const [query, setQuery] = useState<string | null>(null)
   const [trigger, setTrigger] = useState("@")
 
@@ -388,19 +429,38 @@ function TagMenuPlugin({ tags }: { tags: readonly Tag[] }) {
     const needle = (query ?? "").toLowerCase()
     const kinds = TRIGGER_KINDS.get(trigger) ?? []
 
+    const acting =
+      trigger === "/"
+        ? actions.flatMap((action) =>
+            matchesAction(action, needle) ? [new SlashOption({ type: "action", action })] : [],
+          )
+        : []
+
     // Grouped in kind order, so each group's rows sit together under one heading.
-    return kinds.flatMap((kind) =>
+    const tagging = kinds.flatMap((kind) =>
       tags.flatMap((tag) =>
-        tag.kind === kind && tag.name.toLowerCase().includes(needle) ? [new TagOption(tag)] : [],
+        tag.kind === kind && tag.name.toLowerCase().includes(needle)
+          ? [new SlashOption({ type: "tag", tag })]
+          : [],
       ),
     )
-  }, [tags, query, trigger])
 
-  function onSelect(option: TagOption, replace: TextNode | null, close: () => void) {
-    const node = isPill(option.tag)
-      ? $createTagNode(option.tag)
-      : $createTextNode(tagToken(option.tag))
+    return [...acting, ...tagging]
+  }, [tags, actions, query, trigger])
 
+  function onSelect(option: SlashOption, replace: TextNode | null, close: () => void) {
+    const { item } = option
+
+    if (item.type === "action") {
+      replace?.remove()
+      close()
+      // After this editor update, so the action may move focus or change the draft.
+      queueMicrotask(item.action.run)
+
+      return
+    }
+
+    const node = isPill(item.tag) ? $createTagNode(item.tag) : $createTextNode(tagToken(item.tag))
     const space = $createTextNode(" ")
 
     if (replace) {
@@ -414,87 +474,179 @@ function TagMenuPlugin({ tags }: { tags: readonly Tag[] }) {
     close()
   }
 
+  const renderMenu: MenuRenderFn<SlashOption> = (anchor, menu) => {
+    const target = host?.current ?? anchor.current
+
+    if (!target || menu.options.length === 0) return null
+
+    return createPortal(<SlashMenu {...menu} spans={Boolean(host?.current)} />, target)
+  }
+
   return (
-    <LexicalTypeaheadMenuPlugin<TagOption>
+    <LexicalTypeaheadMenuPlugin<SlashOption>
       options={options}
       onQueryChange={setQuery}
       onSelectOption={onSelect}
-      triggerFn={(text, editor) => {
-        const match = at(text, editor) ?? slash(text, editor) ?? hash(text, editor)
+      triggerFn={(text, current) => {
+        const match = at(text, current) ?? slash(text, current) ?? hash(text, current)
 
         if (match) setTrigger(match.replaceableString.charAt(0))
 
         return match
       }}
-      // Ahead of Enter-to-send, so Enter picks a tag while the list is open.
+      // Ahead of Enter-to-send, so Enter picks a row while the list is open.
       commandPriority={COMMAND_PRIORITY_NORMAL}
       anchorClassName="z-50"
-      menuRenderFn={renderTagMenu}
+      menuRenderFn={renderMenu}
     />
   )
 }
 
-/**
- * The tag list Lexical draws while a trigger is typed (`menuRenderFn`): grouped rows above the
- * caret, highlighted by the arrow keys or the pointer. Outside the editor, so React keeps it stable.
- */
-const renderTagMenu: MenuRenderFn<TagOption> = (
-  anchor,
-  { options, selectedIndex, selectOptionAndCleanUp, setHighlightedIndex },
-) =>
-  anchor.current && options.length > 0
-    ? createPortal(
-        // Lexical anchors below the caret line; the list opens above it instead, since the
-        // composer sits at the bottom of the screen.
-        <ul
-          aria-label="Tag a bot, skill or server, or pick a command"
-          className="absolute bottom-[calc(200%+0.5rem)] left-0 grid max-h-80 w-80 max-w-[calc(100vw-2rem)] gap-0.5 overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
-        >
-          {options.map((option, index) => {
-            const previous = options[index - 1]
-            const heading = !previous || groupTitle(previous.tag) !== groupTitle(option.tag)
+/** A row's leading tile: the tag's face or the action's glyph. */
+function SlashIcon({ item }: { item: SlashItem }) {
+  if (item.type === "tag") return <TagIcon tag={item.tag} size={18} />
 
-            return (
-              <li key={option.key} className="grid min-w-0">
-                {heading ? (
-                  <span className="px-2 pt-1.5 pb-0.5 text-2xs font-medium text-muted-foreground">
-                    {groupTitle(option.tag)}
-                  </span>
-                ) : null}
-                <button
-                  type="button"
-                  // Arrow keys move the list from the editor; the rows never take focus.
-                  tabIndex={-1}
-                  ref={(element) => option.setRefElement(element)}
-                  data-highlighted={selectedIndex === index || undefined}
-                  onMouseEnter={() => setHighlightedIndex(index)}
-                  onMouseDown={(event) => {
-                    // Keep focus in the editor so the pill lands at the caret.
-                    event.preventDefault()
-                    selectOptionAndCleanUp(option)
-                  }}
+  const Icon = item.action.icon
+
+  return <Icon aria-hidden="true" />
+}
+
+/** One row: tile, name, its one-line detail, then a shortcut or a tick on the right. */
+function SlashRow({
+  item,
+  highlighted,
+  onHover,
+  onPick,
+  setRef,
+}: {
+  item: SlashItem
+  highlighted: boolean
+  onHover: () => void
+  onPick: () => void
+  setRef: (element: HTMLElement | null) => void
+}) {
+  const name = item.type === "tag" ? item.tag.name : item.action.label
+  const detail = item.type === "tag" ? item.tag.detail : item.action.detail
+  const prefix = item.type === "tag" ? TAG_PREFIX[item.tag.kind] : null
+  const action = item.type === "action" ? item.action : null
+
+  return (
+    <button
+      type="button"
+      // Arrow keys move the list from the editor; the rows never take focus.
+      tabIndex={-1}
+      ref={setRef}
+      data-highlighted={highlighted || undefined}
+      onMouseEnter={onHover}
+      onMouseDown={(event) => {
+        // Keep focus in the editor so a pill lands at the caret.
+        event.preventDefault()
+        onPick()
+      }}
+      className="group/row flex h-10 w-full min-w-0 cursor-default items-center gap-3 rounded-xl px-2 text-left text-sm transition-colors duration-75 data-highlighted:bg-foreground/6"
+    >
+      <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-foreground/5 text-muted-foreground ring-1 ring-foreground/5 transition-colors group-data-highlighted/row:bg-background group-data-highlighted/row:text-foreground [&_img]:size-4 [&_svg]:size-4">
+        <SlashIcon item={item} />
+      </span>
+      <span className="flex min-w-0 flex-1 items-baseline gap-2.5">
+        <span className="shrink-0 font-medium text-foreground">
+          {prefix ? <span className="text-muted-foreground/60">{prefix}</span> : null}
+          {name}
+        </span>
+        {detail ? (
+          <span className="min-w-0 truncate text-xs text-muted-foreground">{detail}</span>
+        ) : null}
+      </span>
+      {action?.active ? (
+        <Check aria-label="Current" className="size-4 shrink-0 text-foreground" />
+      ) : null}
+      {action?.shortcut && !action.active ? (
+        <ShortcutKbd keys={action.shortcut} className="shrink-0" />
+      ) : null}
+      <CornerDownLeft
+        aria-hidden="true"
+        className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-data-highlighted/row:opacity-100"
+      />
+    </button>
+  )
+}
+
+/**
+ * The list Lexical draws while a trigger is typed: grouped rows over a hint bar. With `spans` it
+ * fills the composer card's width just above it; otherwise it opens above the caret.
+ */
+function SlashMenu({
+  options,
+  selectedIndex,
+  selectOptionAndCleanUp,
+  setHighlightedIndex,
+  spans,
+}: {
+  options: SlashOption[]
+  selectedIndex: number | null
+  selectOptionAndCleanUp: (option: SlashOption) => void
+  setHighlightedIndex: (index: number) => void
+  spans: boolean
+}) {
+  return (
+    <div
+      className={cn(
+        "absolute z-50 grid animate-pane-enter overflow-hidden rounded-(--composer-radius) border border-surface-border bg-popover/96 text-popover-foreground shadow-composer backdrop-blur-xl",
+        spans
+          ? "inset-x-0 bottom-[calc(100%+0.5rem)]"
+          : "bottom-[calc(200%+0.5rem)] left-0 w-96 max-w-[calc(100vw-2rem)]",
+      )}
+    >
+      <ul
+        aria-label="Run an action, tag a bot, skill or server, or pick a command"
+        className="grid max-h-[min(22rem,50vh)] gap-px overflow-x-hidden overflow-y-auto overscroll-contain p-1.5"
+      >
+        {options.map((option, index) => {
+          const previous = options[index - 1]
+          const title = groupTitle(option.item)
+          const heading = !previous || groupTitle(previous.item) !== title
+
+          return (
+            <li key={option.key} className="grid min-w-0">
+              {heading ? (
+                <span
                   className={cn(
-                    "flex w-full min-w-0 cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm",
-                    "data-highlighted:bg-accent data-highlighted:text-accent-foreground",
+                    "px-2 pb-1 text-2xs font-medium text-muted-foreground",
+                    previous ? "pt-2.5" : "pt-1",
                   )}
                 >
-                  <span className="grid size-5 shrink-0 place-items-center text-muted-foreground [&_img]:size-4 [&_svg]:size-4">
-                    <TagIcon tag={option.tag} size={20} />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">{option.tag.name}</span>
-                  {option.tag.detail ? (
-                    <span className="max-w-[55%] min-w-0 truncate text-2xs text-muted-foreground">
-                      {option.tag.detail}
-                    </span>
-                  ) : null}
-                </button>
-              </li>
-            )
-          })}
-        </ul>,
-        anchor.current,
-      )
-    : null
+                  {title}
+                </span>
+              ) : null}
+              <SlashRow
+                item={option.item}
+                highlighted={selectedIndex === index}
+                onHover={() => setHighlightedIndex(index)}
+                onPick={() => selectOptionAndCleanUp(option)}
+                setRef={(element) => option.setRefElement(element)}
+              />
+            </li>
+          )
+        })}
+      </ul>
+      <p className="flex items-center gap-3 border-t border-border-light px-3 py-1.5 text-2xs text-muted-foreground">
+        <span className="flex items-center gap-1">
+          <Kbd className="h-4 min-w-4 text-2xs">↑</Kbd>
+          <Kbd className="h-4 min-w-4 text-2xs">↓</Kbd>
+          Move
+        </span>
+        <span className="flex items-center gap-1">
+          <Kbd className="h-4 min-w-4 text-2xs">↵</Kbd>
+          Pick
+        </span>
+        <span className="flex items-center gap-1">
+          <Kbd className="h-4 px-1 text-2xs">esc</Kbd>
+          Close
+        </span>
+      </p>
+    </div>
+  )
+}
 
 /** What the composer reaches into: focus, and the field's element for measuring. */
 export interface PromptEditorHandle {
@@ -519,6 +671,8 @@ export function PromptEditor({
   placeholder,
   label,
   tags,
+  actions,
+  menuHost,
   className,
 }: {
   ref?: Ref<PromptEditorHandle>
@@ -533,9 +687,14 @@ export function PromptEditor({
   placeholder: string
   label: string
   tags?: readonly Tag[] | undefined
+  /** What `/` can do besides tagging (start a chat, switch the approval mode). */
+  actions?: readonly SlashAction[] | undefined
+  /** The element the `/`, `@` and `#` list spans (the composer card); unset: above the caret. */
+  menuHost?: RefObject<HTMLElement | null> | undefined
   className?: string
 }) {
   const known = useMemo(() => tags ?? [], [tags])
+  const doable = useMemo(() => actions ?? [], [actions])
 
   const reported = useRef(value)
   const field = useRef<HTMLDivElement>(null)
@@ -611,7 +770,9 @@ export function PromptEditor({
       <OnChangePlugin onChange={onEditorChange} ignoreSelectionChange />
       <EditorRefPlugin editorRef={editorRef} />
       <EnterPlugin onEnter={onEnter} />
-      {known.length > 0 ? <TagMenuPlugin tags={known} /> : null}
+      {known.length > 0 || doable.length > 0 ? (
+        <SlashMenuPlugin tags={known} actions={doable} host={menuHost} />
+      ) : null}
       {history ? <RecallPlugin history={history} tags={known} /> : null}
       {onLongPaste ? <LongPastePlugin onLongPaste={onLongPaste} /> : null}
     </LexicalComposer>

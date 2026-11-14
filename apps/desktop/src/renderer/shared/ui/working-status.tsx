@@ -1,5 +1,5 @@
-// What a bot shows while it works: a 3×3 pixel grid with a chevron wave driving right, a
-// shimmering word that changes now and then, and (when the start is known) a live timer.
+// What a bot shows while it works: a 3×3 grid of dots with a soft wave rolling across it
+// diagonally, a shimmering word that changes now and then, and (when the start is known) a timer.
 
 import { formatDuration } from "@kriyabot/chat/turn-times"
 import { cn } from "cn"
@@ -8,15 +8,15 @@ import { useState } from "react"
 import { useInterval } from "@/shared/hooks/use-interval"
 import { useNow } from "@/shared/hooks/use-now"
 
-/** One wave lasts this long; shorter than the sweep across, so two fronts are always moving. */
-const WAVE_MS = 650
+/** One wave across the grid. */
+const WAVE_MS = 1200
 
-/** Each cell's delay: its column plus its distance from the middle row, a chevron pointing right. */
+/** Each dot's delay: its diagonal (row plus column), so the wave rolls from the top left corner. */
 const CELLS = Array.from({ length: 9 }, (_, index) => {
   const row = Math.floor(index / 3)
   const column = index % 3
 
-  return { id: `${row}-${column}`, delay: (column + Math.abs(row - 1)) * 90 }
+  return { id: `${row}-${column}`, delay: (row + column) * 110 }
 })
 
 /** Words in place of "Working", one picked at random and changed every `WORD_MS`. */
@@ -55,12 +55,12 @@ export function PixelLoader({ className = "" }: { className?: string }) {
   return (
     <span
       aria-hidden="true"
-      className={cn("grid shrink-0 grid-cols-[repeat(3,4px)] gap-[1.5px]", className)}
+      className={cn("grid shrink-0 grid-cols-[repeat(3,3px)] gap-[2.5px]", className)}
     >
       {CELLS.map(({ id, delay }) => (
         <span
           key={id}
-          className="size-1 animate-pixel-on rounded-[1px] bg-foreground opacity-15 motion-reduce:animate-none"
+          className="size-[3px] animate-pixel-on rounded-full bg-foreground opacity-20 motion-reduce:animate-none"
           style={{ animationDuration: `${WAVE_MS}ms`, animationDelay: `${delay}ms` }}
         />
       ))}
@@ -77,7 +77,7 @@ function ShimmerWord() {
   return (
     <span
       key={word}
-      className="bg-[linear-gradient(90deg,var(--muted-foreground)_35%,var(--foreground)_50%,var(--muted-foreground)_65%)] bg-size-[200%_100%] bg-clip-text text-xs font-medium text-transparent motion-safe:[animation:var(--animate-label-enter),var(--animate-shimmer-text)]"
+      className="bg-[linear-gradient(90deg,var(--muted-foreground)_35%,var(--foreground)_50%,var(--muted-foreground)_65%)] bg-size-[200%_100%] bg-clip-text text-sm text-transparent motion-safe:[animation:var(--animate-label-enter),var(--animate-shimmer-text)]"
     >
       {word}
     </span>
@@ -88,7 +88,7 @@ function Elapsed({ since }: { since: number }) {
   const now = useNow(1000)
 
   return (
-    <span className="font-mono text-2xs text-muted-foreground tabular-nums">
+    <span className="text-xs text-muted-foreground/70 tabular-nums">
       {formatDuration(now - since)}
     </span>
   )
@@ -103,7 +103,7 @@ export function WorkingStatus({
   className?: string
 }) {
   return (
-    <output className={cn("flex w-fit items-center gap-2.5", className)} aria-live="polite">
+    <output className={cn("flex h-6 w-fit items-center gap-2.5", className)} aria-live="polite">
       <PixelLoader />
       <ShimmerWord />
       {since === undefined ? null : <Elapsed since={since} />}

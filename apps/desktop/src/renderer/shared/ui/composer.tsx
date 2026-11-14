@@ -13,7 +13,7 @@ import { ArrowUp, Loader2, Mic, Plus, X } from "@/shared/ui/icons"
 
 import { Button } from "./button"
 import { type BeamPhase, HandoffBeam } from "./handoff-beam"
-import { PromptEditor, type PromptEditorHandle } from "./prompt-editor"
+import { PromptEditor, type PromptEditorHandle, type SlashAction } from "./prompt-editor"
 import type { Tag } from "./tag"
 import { IconTooltip, Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 
@@ -57,6 +57,7 @@ export function Composer({
   onLongPaste,
   history,
   tags,
+  actions,
   trailing,
   children,
   className,
@@ -84,6 +85,8 @@ export function Composer({
   history?: readonly string[] | undefined
   /** What `@`, `/` and `#` can tag (bots, skills, MCP servers): a list opens, tags show as pills. */
   tags?: readonly Tag[] | undefined
+  /** What `/` can do besides tagging: the chat's actions, listed first. */
+  actions?: readonly SlashAction[] | undefined
   /** Left of the action row, after the attach button: the chat's mode pill and such. */
   children?: ReactNode
   /** Right of the action row, before the mic: the model picker, the context ring. */
@@ -91,6 +94,7 @@ export function Composer({
   className?: string
 }) {
   const field = useRef<PromptEditorHandle>(null)
+  const card = useRef<HTMLDivElement>(null)
 
   const draft = useLatest(value)
 
@@ -156,6 +160,8 @@ export function Composer({
       placeholder={placeholder}
       label={label}
       tags={tags}
+      actions={actions}
+      menuHost={card}
       className="min-h-11 w-full px-2.5 pt-2 pb-1"
     />
   )
@@ -279,44 +285,47 @@ export function Composer({
     </>
   )
 
+  // The `/` list hangs off this wrapper: the beam clips whatever leaves the card.
   return (
-    <HandoffBeam
-      phase={beamPhase}
-      analyser={voice.analyser}
-      intensity={beamPhase === "idle" ? 0 : 1}
-      radius={RADIUS}
-      phaseLabels={BEAM_LABELS}
-      className="shadow-composer"
-    >
-      <div
-        className={cn(
-          "grid gap-1 rounded-(--composer-radius) border border-surface-border bg-composer-surface/92 p-1.5 backdrop-blur-xl transition-colors focus-within:border-composer-focus-border",
-          className,
-        )}
+    <div ref={card} className="relative">
+      <HandoffBeam
+        phase={beamPhase}
+        analyser={voice.analyser}
+        intensity={beamPhase === "idle" ? 0 : 1}
+        radius={RADIUS}
+        phaseLabels={BEAM_LABELS}
+        className="shadow-composer"
       >
-        {hasAbove ? <div className="px-1 pt-0.5">{above}</div> : null}
-        {editor}
-        <div className="flex items-center gap-1">
-          <div className="flex min-w-0 flex-1 items-center gap-1">
-            {attachButton}
-            {voice.error ? (
-              <p
-                role="alert"
-                className="min-w-0 truncate px-1.5 text-xs text-destructive"
-                title={voice.error}
-              >
-                {voice.error}
-              </p>
-            ) : (
-              children
-            )}
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {trailing}
-            {recording ? voiceActions : sendActions}
+        <div
+          className={cn(
+            "grid gap-1 rounded-(--composer-radius) border border-surface-border bg-composer-surface/92 p-1.5 backdrop-blur-xl transition-colors focus-within:border-composer-focus-border",
+            className,
+          )}
+        >
+          {hasAbove ? <div className="px-1 pt-0.5">{above}</div> : null}
+          {editor}
+          <div className="flex items-center gap-1">
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              {attachButton}
+              {voice.error ? (
+                <p
+                  role="alert"
+                  className="min-w-0 truncate px-1.5 text-xs text-destructive"
+                  title={voice.error}
+                >
+                  {voice.error}
+                </p>
+              ) : (
+                children
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {trailing}
+              {recording ? voiceActions : sendActions}
+            </div>
           </div>
         </div>
-      </div>
-    </HandoffBeam>
+      </HandoffBeam>
+    </div>
   )
 }

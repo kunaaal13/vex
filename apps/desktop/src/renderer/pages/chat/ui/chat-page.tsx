@@ -49,7 +49,12 @@ import {
   ToolRun,
   TurnFooter,
 } from "@/entities/timeline"
-import { ApprovalModePicker, useApprovalMode } from "@/features/approval-mode"
+import {
+  APPROVAL_MODE_LOOKS,
+  APPROVAL_MODES,
+  ApprovalModePicker,
+  useApprovalMode,
+} from "@/features/approval-mode"
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
 import { ChatOutline, turnAnchor } from "@/features/chat-outline"
 import { ChangesPanel, type ChangesTarget, TurnChanges } from "@/features/code-changes"
@@ -88,14 +93,19 @@ import {
   CalendarClock,
   Cpu,
   FileEdit,
+  GitCompare,
+  MessageSquarePlus,
   MessageSquareText,
   MoreHorizontal,
+  Paperclip,
   Pencil,
+  Settings,
   UserRound,
   Wrench,
 } from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
+import type { SlashAction } from "@/shared/ui/prompt-editor"
 import { SidebarTrigger } from "@/shared/ui/sidebar"
 import { StashChip } from "@/shared/ui/stash-chip"
 import { TagsContext, tagMap } from "@/shared/ui/tag"
@@ -963,6 +973,66 @@ function Conversation({
     void composer.submit()
   }
 
+  async function startChat() {
+    const fresh = await chats.create()
+
+    await navigate({ to: "/bots/$botId", params: { botId }, search: { thread: fresh.id } })
+  }
+
+  // What `/` can do in this chat, besides skills and the CLI's commands.
+  const slashActions: SlashAction[] = [
+    {
+      id: "new-chat",
+      label: "New chat",
+      detail: `Start fresh with ${bot.name}`,
+      icon: MessageSquarePlus,
+      keywords: "clear reset start",
+      run: () => void startChat(),
+    },
+    ...(support.reason === null
+      ? [
+          {
+            id: "attach",
+            label: "Attach files",
+            detail: support.hint ?? "Images, PDFs and text",
+            icon: Paperclip,
+            keywords: "upload file image",
+            run: files.openPicker,
+          },
+        ]
+      : []),
+    ...(latestChanges
+      ? [
+          {
+            id: "changes",
+            label: "Review changes",
+            detail: `What this chat changed in ${bot.name}'s folder`,
+            icon: GitCompare,
+            keywords: "diff files",
+            run: () => setChangesTarget({ seq: latestChanges.seq, scope: "chat", path: null }),
+          },
+        ]
+      : []),
+    {
+      id: "settings",
+      label: "Bot settings",
+      detail: "Engine, tools, skills and memory",
+      icon: Settings,
+      keywords: "configure",
+      run: () => void navigate({ to: "/bots/$botId/settings", params: { botId } }),
+    },
+    ...APPROVAL_MODES.map((mode) => ({
+      id: `mode-${mode}`,
+      label: APPROVAL_MODE_LOOKS[mode].label,
+      detail: APPROVAL_MODE_LOOKS[mode].hint,
+      icon: APPROVAL_MODE_LOOKS[mode].icon,
+      group: "Approval mode · ⇧Tab",
+      keywords: "mode approval permissions ask",
+      active: approval.mode === mode,
+      run: () => approval.set(mode),
+    })),
+  ]
+
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     submit()
@@ -1161,6 +1231,7 @@ function Conversation({
                   onLongPaste={files.addPastedText}
                   history={history}
                   tags={tags}
+                  actions={slashActions}
                   above={
                     files.items.length > 0 || files.error ? <PendingFiles files={files} /> : null
                   }

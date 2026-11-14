@@ -33,6 +33,7 @@ import {
   Clock01Icon,
   ComputerIcon,
   Copy01Icon,
+  CornerDownLeftIcon,
   CornerDownRightIcon,
   CpuIcon,
   CursorPointer02Icon,
@@ -171,6 +172,7 @@ const GLYPHS = {
   ClipboardList: ClipboardListIcon,
   Clock: Clock01Icon,
   Copy: Copy01Icon,
+  CornerDownLeft: CornerDownLeftIcon,
   CornerDownRight: CornerDownRightIcon,
   Cpu: CpuIcon,
   Download: Download01Icon,
@@ -317,6 +319,7 @@ export const CircleDot = icon("CircleDot")
 export const ClipboardList = icon("ClipboardList")
 export const Clock = icon("Clock")
 export const Copy = icon("Copy")
+export const CornerDownLeft = icon("CornerDownLeft")
 export const CornerDownRight = icon("CornerDownRight")
 export const Cpu = icon("Cpu")
 export const Download = icon("Download")

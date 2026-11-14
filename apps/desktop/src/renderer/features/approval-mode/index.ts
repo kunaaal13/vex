@@ -1,4 +1,4 @@
-export { APPROVAL_MODE_LOOKS, nextApprovalMode } from "./model/approval-modes"
+export { APPROVAL_MODE_LOOKS, APPROVAL_MODES, nextApprovalMode } from "./model/approval-modes"
 
 export { useApprovalMode } from "./model/use-approval-mode"
 
