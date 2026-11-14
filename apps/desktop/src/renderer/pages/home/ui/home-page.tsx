@@ -16,6 +16,7 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import type { SessionUser } from "@/shared/auth/session"
 import { useNow } from "@/shared/hooks/use-now"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
+import { AmbientDots } from "@/shared/ui/effects/ambient-dots"
 import { ArrowRight, LayoutGrid, Plus } from "@/shared/ui/icons"
 
 import { greeting, roleLine } from "../model/greeting"
@@ -114,7 +115,10 @@ export function HomePage({ user }: { user: SessionUser }) {
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col px-4 sm:px-6">
+      {/* The ambient field sits behind everything, masked to fade at the edges. It is decoration:
+          the canvas is aria-hidden and stops its loop when the window is not being looked at. */}
+      <AmbientDots className="pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_75%_65%_at_50%_42%,#000_30%,transparent_78%)]" />
+      <div className="relative mx-auto flex min-h-full w-full max-w-2xl flex-col px-4 sm:px-6">
         {/* Bottom padding lifts the greeting and box a little above the middle. */}
         <section
           aria-label="Ask Vector"
