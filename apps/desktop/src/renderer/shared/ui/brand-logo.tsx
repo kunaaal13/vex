@@ -3,6 +3,14 @@
 
 import { cn } from "cn"
 
+import drive from "@/shared/assets/brands/drive.svg"
+import figma from "@/shared/assets/brands/figma.svg"
+import gemini from "@/shared/assets/brands/gemini.svg"
+import gmail from "@/shared/assets/brands/gmail.svg"
+import googleCalendar from "@/shared/assets/brands/google-calendar.svg"
+import googleSheets from "@/shared/assets/brands/google-sheets.svg"
+import googleSlides from "@/shared/assets/brands/google-slides.svg"
+import slack from "@/shared/assets/brands/slack.svg"
 import { vendorSite } from "@/shared/lib/link-chips"
 import { Cpu, Plug } from "@/shared/ui/icons"
 
@@ -202,12 +210,41 @@ function readableColor(hex: string): string | null {
 }
 
 /** The longest known brand whose key starts `key` ("cloudflaredocs" → cloudflare). */
-function findMark(key: string): Mark | null {
-  const match = Object.entries(MARKS)
-    .filter(([name]) => key.startsWith(name))
-    .toSorted(([a], [b]) => b.length - a.length)[0]
+/**
+ * Full-colour logos (from svgl) for brands a one-colour mark flattens. Each also keeps its mark in
+ * {@link MARKS} for matching.
+ */
+const COLOR_LOGOS = {
+  gmail,
+  googlecalendar: googleCalendar,
+  googledrive: drive,
+  googlesheets: googleSheets,
+  googleslides: googleSlides,
+  slack,
+  figma,
+  gemini,
+} satisfies Partial<Record<keyof typeof MARKS, string>>
 
-  return match?.[1] ?? null
+type MarkName = keyof typeof MARKS
+
+const isMarkName = (name: string): name is MarkName => Object.hasOwn(MARKS, name)
+
+const hasColorLogo = (name: MarkName): name is keyof typeof COLOR_LOGOS =>
+  Object.hasOwn(COLOR_LOGOS, name)
+
+/** The longest mark name `key` starts with, or null. */
+function markNameOf(key: string): MarkName | null {
+  const match = Object.keys(MARKS)
+    .filter((name) => key.startsWith(name))
+    .toSorted((a, b) => b.length - a.length)[0]
+
+  return match && isMarkName(match) ? match : null
+}
+
+function findMark(key: string): Mark | null {
+  const name = markNameOf(key)
+
+  return name ? MARKS[name] : null
 }
 
 function MarkSvg({ mark, className }: { mark: Mark; className?: string }) {
@@ -326,9 +363,20 @@ export function ServiceLogo({
   className?: string
 }) {
   const classes = cn("size-4 shrink-0", className)
-  const mark = findMark(brandKey(name))
+  const markName = markNameOf(brandKey(name))
 
-  if (mark) return <MarkSvg mark={mark} className={classes} />
+  if (markName && hasColorLogo(markName)) {
+    return (
+      <img
+        src={COLOR_LOGOS[markName]}
+        alt=""
+        aria-hidden="true"
+        className={cn(classes, "object-contain")}
+      />
+    )
+  }
+
+  if (markName) return <MarkSvg mark={MARKS[markName]} className={classes} />
 
   if (url) {
     return (
