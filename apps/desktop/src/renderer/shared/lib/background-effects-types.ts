@@ -92,6 +92,26 @@ export function pruneByRevision(map: Map<string, unknown>): void {
 
   for (const key of map.keys()) revisions.add(revisionOf(key))
 
+  // Keys with no `?v=` all read as revision 0, so a map of them has a single revision and the
+  // guard below would never fire. Fall back to insertion order in that case: the oldest entries go
+  // first, which is the same intent.
+  if (revisions.size <= 1) {
+    const excess = map.size - MAX_CACHED_REVISIONS
+
+    if (excess <= 0) return
+
+    let dropped = 0
+
+    for (const key of map.keys()) {
+      if (dropped >= excess) break
+
+      map.delete(key)
+      dropped += 1
+    }
+
+    return
+  }
+
   if (revisions.size <= MAX_CACHED_REVISIONS) return
 
   const keep = new Set([...revisions].toSorted((a, b) => b - a).slice(0, MAX_CACHED_REVISIONS))
