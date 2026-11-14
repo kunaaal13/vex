@@ -1,7 +1,7 @@
 /**
  * Packages the desktop app for this machine's OS and CPU into `release/`:
  *
- * 1. Builds `dist/` (set `KRIYABOT_URL` to bake in the production address).
+ * 1. Builds `dist/` (set `VEX_URL` to bake in the production address).
  * 2. Stages the app (`dist/` plus a minimal package.json; everything else is bundled) and a
  *    runtime folder with the ACP adapters and their native CLIs, installed flat by Bun.
  * 3. Runs electron-builder: the adapters go to `Resources/runtime`, outside the asar, since the

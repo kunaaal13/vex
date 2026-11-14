@@ -1,7 +1,7 @@
 /**
  * Runs the desktop app against the local API: builds the main process and preload, starts the
  * page's Vite dev server (hot reload), makes sure Electron's binary is downloaded (Bun skips its
- * install script), then starts Electron. Start the API (`bun run dev`) first. `KRIYABOT_URL`
+ * install script), then starts Electron. Start the API (`bun run dev`) first. `VEX_URL`
  * points it at another Vex.
  *
  * On macOS it runs a renamed copy of Electron.app ("Vex Dev", with Vex's icon), since the
