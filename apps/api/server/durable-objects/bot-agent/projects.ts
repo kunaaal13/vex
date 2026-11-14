@@ -342,6 +342,17 @@ export async function chatGit(host: BotHost, input: ChatGitInput): Promise<GitRe
 }
 
 /**
+ * After a finished turn in a project chat: one quiet git status, so a branch the bot pushed or a
+ * pull request it opened gets linked to the chat without the user opening the git controls.
+ * Chats outside a project, and any failure (runner offline, no git), are left alone.
+ */
+export async function refreshChatGit(host: BotHost, threadId: number): Promise<void> {
+  if (!chatProjectOf(host.storage, threadId)) return
+
+  await chatGit(host, { threadId, action: { kind: "status" } }).catch(() => undefined)
+}
+
+/**
  * A commit message for what a project chat's folder has not committed yet, from one cheap Workers
  * AI call over the files and the diff; the files named plainly when the call fails.
  */

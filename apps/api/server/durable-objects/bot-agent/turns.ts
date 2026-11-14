@@ -121,7 +121,7 @@ import { kartaSetup } from "./karta"
 import { hitLimit, limitOf, publishLimit } from "./limits"
 import { takeDeskAllow } from "./mcp"
 import { countTurnForReview, promptMemoryOf, settleMemory } from "./memory"
-import { chatBot, chatWorkFolder } from "./projects"
+import { chatBot, chatWorkFolder, refreshChatGit } from "./projects"
 import { drainQueue, watchTurn } from "./queue"
 import { recentPushes, routineOfThread } from "./routines"
 import { secretValues } from "./secrets"
@@ -906,6 +906,9 @@ export async function runTurn(
     host.waitUntil(drainQueue(host, threadId))
 
     if (outcome === "done") host.waitUntil(nameThread(host, threadId))
+
+    // A project chat's branch may now have a pull request; finding it links the chat.
+    if (outcome === "done") host.waitUntil(refreshChatGit(host, threadId))
   }
 }
 
