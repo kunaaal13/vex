@@ -157,7 +157,7 @@ export const CommitmentCheck = z.object({
   botId: z.int(),
   startedAt: z.int(),
   finishedAt: z.int().nullable(),
-  state: z.enum(["running", "finished", "superseded"]),
+  state: z.enum(["running", "finished", "superseded", "skipped"]),
   outcome: CommitmentReport.shape.outcome.nullable(),
   note: z.string().nullable(),
   evidence: z.string().nullable(),

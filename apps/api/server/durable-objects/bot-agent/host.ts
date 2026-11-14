@@ -34,6 +34,8 @@ export interface BotState {
     number,
     { sentAt: number; pending: ScreenFrame; timer: ReturnType<typeof setTimeout> | null }
   >
+  /** When each chat's last `notify_me` push went out, for its rate limit. In memory only. */
+  progressPushes: Map<number, number>
   /** Reasoning text held back per turn so a burst of tiny deltas becomes one log row. */
   reasoning: Map<number, { threadId: number; delta: string }>
 }
@@ -97,5 +99,6 @@ export function initialState(): BotState {
       { sentAt: number; pending: ScreenFrame; timer: ReturnType<typeof setTimeout> | null }
     >(),
     reasoning: new Map<number, { threadId: number; delta: string }>(),
+    progressPushes: new Map<number, number>(),
   }
 }

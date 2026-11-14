@@ -459,6 +459,7 @@ const DELIVERY_OUTCOME = {
   accepted: { label: "Ran", dot: "bg-success" },
   duplicate: { label: "Repeat, ignored", dot: "bg-muted-foreground/50" },
   busy: { label: "Busy, sender told to retry", dot: "bg-warning" },
+  paused: { label: "Skipped: the bot was paused", dot: "bg-muted-foreground/50" },
   unsigned: { label: "Rejected: not signed", dot: "bg-destructive" },
   bad_signature: { label: "Rejected: wrong signature", dot: "bg-destructive" },
 } satisfies Record<WebhookDelivery["outcome"], DeliveryLook>

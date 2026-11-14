@@ -28,11 +28,13 @@ const OUTCOME_LABEL: Record<NonNullable<CommitmentCheck["outcome"]>, string> = {
   failed: "Failed",
 }
 
-/** A check's badge: running, outdated (the commitment changed meanwhile), or its outcome. */
+/** A check's badge: running, outdated (the commitment changed meanwhile), skipped, or its outcome. */
 function checkLabel(check: CommitmentCheck): string {
   if (check.state === "running") return "Running"
 
   if (check.state === "superseded") return "Outdated"
+
+  if (check.state === "skipped") return "Skipped"
 
   return OUTCOME_LABEL[check.outcome ?? "failed"]
 }

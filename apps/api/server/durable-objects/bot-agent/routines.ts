@@ -10,6 +10,7 @@ import {
 } from "@kriyabot/chat/event-store"
 import type { RoutineRow } from "@kriyabot/database/bot-agent"
 import { finalReply } from "@kriyabot/notify/turn-notice"
+import { BOT_PAUSED_NOTE } from "@kriyabot/protocol/hub-socket"
 import {
   type Routine,
   RoutineIdInput,
@@ -68,6 +69,7 @@ import { sha256, socketError } from "./helpers"
 import type { BotHost } from "./host"
 import { botIdOf, pushInbox } from "./inbox"
 import { limitOf, publishLimit } from "./limits"
+import { botPaused } from "./paused"
 import type { BackgroundTurnInput } from "./types"
 
 /** Routines: scheduled prompts in their own chats, watches, and how each run ends. */
@@ -226,6 +228,17 @@ export async function runRoutine(
       at: Date.now(),
       outcome: "skipped",
       note: "Missed while offline",
+    })
+
+    return
+  }
+
+  // The user paused the whole bot: this run is skipped and logged; the schedule carries on.
+  if (await botPaused(host)) {
+    recordRoutineRun(host.storage, row.id, {
+      at: Date.now(),
+      outcome: "skipped",
+      note: BOT_PAUSED_NOTE,
     })
 
     return
@@ -458,6 +471,16 @@ export async function runRoutineAfterLimit(
   const row = routineRow(host.storage, payload.id)
 
   if (!row || row.paused === 1 || openTurnOf(host.storage, row.thread_id)) return
+
+  if (await botPaused(host)) {
+    recordRoutineRun(host.storage, row.id, {
+      at: Date.now(),
+      outcome: "skipped",
+      note: BOT_PAUSED_NOTE,
+    })
+
+    return
+  }
 
   await fireRoutine(host, row, payload.at, routinePrompt(host, row))
 }

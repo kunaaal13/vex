@@ -227,6 +227,9 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     connector TEXT NOT NULL,
     created_at INTEGER NOT NULL
   )`,
+  // 1: the user paused the bot; routines, check-ins, webhooks, checks and other bots' tasks are
+  // skipped (each logged "The bot was paused."), while chats the user starts still run.
+  `ALTER TABLE bots ADD COLUMN paused INTEGER NOT NULL DEFAULT 0`,
 ]
 
 export const BotRow = z.object({
@@ -245,6 +248,7 @@ export const BotRow = z.object({
   pinned: z.int().default(0),
   hidden: z.int().default(0),
   muted: z.int().default(0),
+  paused: z.int().default(0),
   section: z.string().nullable().default(null),
 })
 
@@ -276,6 +280,7 @@ export function toBot(
     pinned: row.pinned !== 0,
     hidden: row.hidden !== 0,
     muted: row.muted !== 0,
+    paused: row.paused !== 0,
     section: row.section,
   }
 }
@@ -431,7 +436,7 @@ export const CommitmentCheckRow = z.object({
   commitment_id: z.string(),
   bot_id: z.int(),
   revision: z.int(),
-  state: z.enum(["running", "finished", "superseded"]),
+  state: z.enum(["running", "finished", "superseded", "skipped"]),
   started_at: z.int(),
   lease_until: z.int(),
   finished_at: z.int().nullable(),

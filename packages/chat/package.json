@@ -27,6 +27,7 @@
     "./call-preview": "./src/call-preview.ts",
     "./changes": "./src/changes.ts",
     "./edge-retry": "./src/edge-retry.ts",
+    "./stall": "./src/stall.ts",
     "./retry": "./src/retry.ts"
   },
   "scripts": {

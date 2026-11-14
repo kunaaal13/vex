@@ -15,6 +15,7 @@ import type { SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
 import { isQuietReply } from "@kriyabot/routines/watch"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { toolLabel } from "@kriyabot/tools/mcp-catalog"
+import { NOTIFY_ME, notifyMeMessage } from "@kriyabot/tools/notify-me"
 import { saveAsSkillPrompt } from "@kriyabot/tools/reply-tools"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
@@ -35,6 +36,7 @@ import {
   PlanCard,
   QuickReplies,
   ShowBlocks,
+  ProgressLine,
   ThinkingBubble,
   ToolChip,
   type ToolDetailLoader,
@@ -286,6 +288,24 @@ interface TimelineEntry {
   call?: ToolCallView
 }
 
+/**
+ * One tool call's timeline entry: a `notify_me` update reads as a progress line, which never folds
+ * into a run; any other call is a chip.
+ */
+function toolEntry(call: ToolCallView, loadDetail: ToolDetailLoader): TimelineEntry {
+  const progress = call.name === NOTIFY_ME.name ? notifyMeMessage(call.input) : null
+
+  if (progress !== null) {
+    return { seq: call.firstSeq, node: <ProgressLine key={`t${call.callId}`} text={progress} /> }
+  }
+
+  return {
+    seq: call.firstSeq,
+    call,
+    node: <ToolChip key={`t${call.callId}`} call={call} loadDetail={loadDetail} />,
+  }
+}
+
 /** Folds runs of two or more neighbouring finished tool calls into one expandable line. */
 function groupToolRuns(
   entries: readonly TimelineEntry[],
@@ -424,11 +444,7 @@ const Timeline = memo(function Timeline({
           />
         ),
     })),
-    ...toolCalls.map((call) => ({
-      seq: call.firstSeq,
-      call,
-      node: <ToolChip key={`t${call.callId}`} call={call} loadDetail={toolDetail} />,
-    })),
+    ...toolCalls.map((call) => toolEntry(call, toolDetail)),
     // Files a bot shared sit right under the call that made them.
     ...toolCalls.flatMap((call) =>
       call.files.length > 0

@@ -49,6 +49,7 @@ import { gatewayCallId, handleGatewayMessage } from "@kriyabot/tools/mcp-gateway
 import { botAuthor } from "@kriyabot/tools/memory-history"
 import { redactSecrets } from "@kriyabot/tools/memory-rules"
 import { MEMORY_FILE_LIMIT } from "@kriyabot/tools/memory-store"
+import { NOTIFY_ME } from "@kriyabot/tools/notify-me"
 import {
   prepareReplies,
   prepareShow,
@@ -67,6 +68,7 @@ import { append } from "./events"
 import { loggedInput, readSkill } from "./helpers"
 import type { BotHost } from "./host"
 import { kartaDeps } from "./karta"
+import { notifyMe } from "./progress"
 import { askUser } from "./questions"
 import { saveRoutine } from "./routines"
 import { listSecretsOutput, requestSecret, runSecretFetch } from "./secrets"
@@ -239,6 +241,8 @@ export async function dispatch(
   }
 
   if (def.name === "message_bot") return askBot(host, turn, call)
+
+  if (def.name === NOTIFY_ME.name) return notifyMe(host, turn, call)
 
   if (def.name === ROUTINE_REPORT_FAILURE.name) {
     // The routine reads the reason from this call when the run ends (`runTurnFacts`).

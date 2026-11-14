@@ -29,6 +29,7 @@ import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
 import { CopyButton } from "@/shared/ui/copy-button"
 import {
   BookOpen,
+  BellRing,
   ChevronRight,
   Circle,
   CircleCheck,
@@ -225,6 +226,21 @@ export const ToolChip = memo(function ToolChip({
     </details>
   )
 })
+
+/** A bot's progress update (`notify_me`): a quiet line between messages, with no details to open. */
+export function ProgressLine({ text }: { text: string }) {
+  return (
+    <p
+      className={cn(
+        INDENT,
+        "flex min-w-0 items-start gap-1.5 py-0.5 text-xs text-muted-foreground",
+      )}
+    >
+      <BellRing className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 break-words">{text}</span>
+    </p>
+  )
+}
 
 /**
  * Several finished calls in a row as one line of what was done ("Read 2 files, ran 3 commands");

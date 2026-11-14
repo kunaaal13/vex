@@ -83,6 +83,7 @@ import { getAgentByName } from "agents"
 
 import { branchNote, compactedOf, compactIfNeeded, nameThread } from "./chats"
 import { SANDBOX_FILES_KEPT, TIMEZONE_KEY } from "./constants"
+import { continueStalled } from "./continuation"
 import { deskAllowed, deskPostedIn, postBotCard } from "./desk"
 import { edgeBlocked } from "./edge-retry"
 import { append, appendEngineEvent, publish, publishThreads } from "./events"
@@ -243,6 +244,9 @@ export async function chatTurn(host: BotHost, threadId: number, turnId: number):
   if (!turnNoticeNeeded({ waiting: delegationsOut(host, turnId), silent: false, capped: false })) {
     return
   }
+
+  // Stopped before the work was done: carried on by itself, and that turn tells the user.
+  if (await continueStalled(host, threadId, turnId)) return
 
   const failed = runTurnFacts(host.storage, turnId).failed
   const final = finalReply(threadMessages(host.storage, threadId), turnId)

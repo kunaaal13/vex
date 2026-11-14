@@ -218,6 +218,26 @@ export function chatNotice(
   }
 }
 
+/**
+ * A progress line a bot posted mid-turn (`notify_me`) while nobody had its chat open. One event per
+ * call; it shares the chat's tag, so the turn's own notice replaces it on screen.
+ */
+export function progressNotice(
+  bot: { id: number; name: string },
+  source: { threadId: number; callId: string },
+  message: string,
+): PushNotice {
+  return {
+    kind: "update",
+    eventId: `progress:${bot.id}:${source.threadId}:${source.callId}`.slice(0, 500),
+    subject: { kind: "chat", botId: bot.id, threadId: source.threadId },
+    title: clip(`${bot.name} · progress`, 300),
+    body: clip(plainText(message), REPLY_NOTICE_CHARS) || "Still working.",
+    url: `/bots/${bot.id}?thread=${source.threadId}`,
+    tag: `chat-${bot.id}-${source.threadId}`,
+  }
+}
+
 /** A room round finished while nobody had the room open: who answered, and the first words. */
 export function roomNotice(
   room: { id: number; name: string },

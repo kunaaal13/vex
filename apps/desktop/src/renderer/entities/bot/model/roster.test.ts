@@ -25,6 +25,7 @@ function bot(id: number, fields: Partial<Bot> = {}): Bot {
     pinned: false,
     hidden: false,
     muted: false,
+    paused: false,
     section: null,
     ...fields,
   }

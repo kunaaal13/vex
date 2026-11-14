@@ -39,6 +39,7 @@ import {
   nextCheckDue,
   editCommitment,
   setCommitmentChecks,
+  skipCheck,
   snoozeCommitment,
 } from "@kriyabot/commitments/check-store"
 import { checkRefusal } from "@kriyabot/commitments/checks"
@@ -127,7 +128,7 @@ import {
   type DeskMessage,
   UpdateDeskCardInput,
 } from "@kriyabot/protocol/desk"
-import { BotId, type Person } from "@kriyabot/protocol/hub-socket"
+import { BOT_PAUSED_NOTE, BotId, type Person } from "@kriyabot/protocol/hub-socket"
 import {
   SetPersonLimitInput,
   type SetupChangedMessage,
@@ -2162,7 +2163,7 @@ export class UserHub extends Agent<Env> {
     const backgroundMcp = patch.backgroundMcp ?? current.backgroundMcp
 
     // Karta keeps its name and look; its role lives in code. It has its own sidebar row, so the
-    // roster controls (pin, hide, mute, section) stay off for it.
+    // roster controls (pin, hide, mute, pause, section) stay off for it.
     const fixed = current.kind === "karta"
 
     this.sql`UPDATE bots SET
@@ -2178,6 +2179,7 @@ export class UserHub extends Agent<Env> {
       pinned = ${!fixed && (patch.pinned ?? current.pinned) ? 1 : 0},
       hidden = ${!fixed && (patch.hidden ?? current.hidden) ? 1 : 0},
       muted = ${!fixed && (patch.muted ?? current.muted) ? 1 : 0},
+      paused = ${!fixed && (patch.paused ?? current.paused) ? 1 : 0},
       section = ${fixed || patch.section === null ? null : (patch.section ?? current.section)}
       WHERE id = ${patch.botId}`
 
@@ -2670,7 +2672,11 @@ export class UserHub extends Agent<Env> {
 
     if (item.status !== "open") throw new Error("Reopen this commitment to check it.")
 
-    if (!this.getBot(item.botId)) throw new Error("The responsible bot was deleted.")
+    const bot = this.getBot(item.botId)
+
+    if (!bot) throw new Error("The responsible bot was deleted.")
+
+    if (bot.paused) throw new Error(`${bot.name} is paused. Resume it to check.`)
 
     claimCheck(this.ctx.storage, item, Date.now())
     this.ctx.waitUntil(this.runCommitmentChecks())
@@ -2714,6 +2720,16 @@ export class UserHub extends Agent<Env> {
       }
 
       this.applyCheck(check.id, report, null)
+
+      return
+    }
+
+    // The user paused the bot: the check is logged as skipped, counts as no failure, and the next
+    // one is planned as usual.
+    if (bot.paused) {
+      const skipped = skipCheck(this.ctx.storage, check.id, BOT_PAUSED_NOTE, Date.now())
+
+      if (skipped) this.broadcastCommitments()
 
       return
     }

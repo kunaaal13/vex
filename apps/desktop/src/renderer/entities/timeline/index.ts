@@ -2,6 +2,7 @@ export {
   ApprovalCardView,
   PlanCard,
   QuickReplies,
+  ProgressLine,
   ThinkingBubble,
   ToolChip,
   type ToolDetailLoader,

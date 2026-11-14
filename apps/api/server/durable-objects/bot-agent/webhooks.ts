@@ -1,5 +1,6 @@
 import { parseBotAgentName } from "@kriyabot/auth/access"
 import { createThread, openTurnOf, renameThread } from "@kriyabot/chat/event-store"
+import { BOT_PAUSED_NOTE } from "@kriyabot/protocol/hub-socket"
 import {
   type CreatedWebhook,
   CreateWebhookInput,
@@ -27,6 +28,7 @@ import { dedupeSince, deliveryKey, webhookPath, webhookPrompt } from "@kriyabot/
 import { publishThreads } from "./events"
 import { randomFence, randomSecret, secretMatches, sha256, socketError } from "./helpers"
 import type { BotHost } from "./host"
+import { botPaused } from "./paused"
 
 /** Webhooks: each has its own chat; a verified delivery becomes a background turn. */
 
@@ -152,6 +154,8 @@ export async function webhookDelivery(
     ? await checkSignature(row.signing_secret, delivery.body, delivery.signature)
     : "valid"
 
+  const paused = await botPaused(host)
+
   // Everything after the awaits runs in one go, so two copies of a delivery cannot both pass.
   const now = Date.now()
 
@@ -172,6 +176,13 @@ export async function webhookDelivery(
 
   if (deliverySeen(host.storage, row.id, key, dedupeSince(key, now))) {
     log("duplicate", "Already ran this delivery")
+
+    return 200
+  }
+
+  // The user paused the whole bot: logged and acknowledged, so the sender does not retry it.
+  if (paused) {
+    log("paused", BOT_PAUSED_NOTE)
 
     return 200
   }

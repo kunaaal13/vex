@@ -46,9 +46,11 @@ import {
   FolderInput,
   FolderPlus,
   MessageSquare,
+  Pause,
   Pencil,
   Pin,
   PinOff,
+  Play,
   Plus,
   Settings2,
   Trash2,
@@ -296,7 +298,7 @@ function FoldGroup({
   )
 }
 
-/** One bot in the roster, with its status dot, pin and mute glyphs, and its context menu. */
+/** One bot in the roster, with its status dot, pause, mute and pin glyphs, and its context menu. */
 function BotRow({ bot, status, actions }: { bot: Bot; status: BotStatus; actions: RosterActions }) {
   const navigate = useNavigate()
 
@@ -319,8 +321,9 @@ function BotRow({ bot, status, actions }: { bot: Bot; status: BotStatus; actions
             <StatusDot status={status} />
           </span>
           <span className="truncate">{bot.name}</span>
-          {bot.muted || bot.pinned ? (
+          {bot.muted || bot.pinned || bot.paused ? (
             <span className="ml-auto flex shrink-0 items-center gap-1 text-muted-foreground">
+              {bot.paused ? <Pause className="size-3" aria-label="Paused" /> : null}
               {bot.muted ? <BellOff className="size-3" aria-label="Notifications muted" /> : null}
               {bot.pinned ? <Pin className="size-3" aria-label="Pinned" /> : null}
             </span>
@@ -370,6 +373,10 @@ function BotRow({ bot, status, actions }: { bot: Bot; status: BotStatus; actions
           <ContextMenuItem onSelect={() => actions.update({ botId: bot.id, muted: !bot.muted })}>
             {bot.muted ? <Bell aria-hidden="true" /> : <BellOff aria-hidden="true" />}
             {bot.muted ? "Unmute notifications" : "Mute notifications"}
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => actions.update({ botId: bot.id, paused: !bot.paused })}>
+            {bot.paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+            {bot.paused ? "Resume bot" : "Pause bot"}
           </ContextMenuItem>
           <ContextMenuItem onSelect={() => actions.update({ botId: bot.id, hidden: !bot.hidden })}>
             {bot.hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}

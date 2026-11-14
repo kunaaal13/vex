@@ -1,4 +1,5 @@
 import {
+  BellRing,
   BookOpen,
   Bot,
   Brain,
@@ -53,6 +54,12 @@ export const BUILTIN_GROUPS: readonly BuiltinGroup[] = [
     name: "Questions",
     detail: "Ask you a question with choices and wait for your answer",
     icon: MessageCircleQuestion,
+  },
+  {
+    actionClass: "progress",
+    name: "Progress updates",
+    detail: "Post a short update during long work; you get a notification when you're away",
+    icon: BellRing,
   },
   {
     actionClass: "memory",

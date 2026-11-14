@@ -5,6 +5,7 @@ import { Link, Outlet, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
 import { type ReactNode, useState } from "react"
 
+import { updateCachedBot } from "@/entities/bot"
 import { RoleField } from "@/features/role-draft"
 import { botQueries } from "@/shared/api/bot-queries"
 import { useHubActions } from "@/shared/api/hub"
@@ -25,6 +26,7 @@ import {
   Cpu,
   LayoutTemplate,
   type IconComponent,
+  Pause,
   Trash2,
   UserRound,
   Webhook as WebhookIcon,
@@ -37,6 +39,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "@/shared/ui/settings-panel"
+import { Switch } from "@/shared/ui/switch"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
 import type { Editing } from "../model/routine-draft"
@@ -216,6 +219,9 @@ export function BotProfilePage({ botId }: { botId: number }) {
         ) : (
           <div className="grid gap-12">
             <ProfileForm key={bot.id} bot={bot} />
+            <SettingsSection title="Background work" className="not-first:mt-0">
+              <PauseCard bot={bot} />
+            </SettingsSection>
             <SettingsSection title="Danger zone" className="not-first:mt-0">
               <DangerZone bot={bot} />
             </SettingsSection>
@@ -401,6 +407,42 @@ function ProfileForm({ bot }: { bot: Bot }) {
         </Button>
       </fieldset>
     </form>
+  )
+}
+
+/**
+ * Pauses or resumes the whole bot: while paused its routines, check-ins, webhooks, commitment
+ * checks and other bots' tasks are skipped (each logged), and chats the user starts still run.
+ */
+function PauseCard({ bot }: { bot: Bot }) {
+  const { userId, actions } = useHubActions()
+
+  const pause = useActionMutation({
+    mutationFn: (paused: boolean) => actions.updateBot({ botId: bot.id, paused }),
+    optimistic: {
+      queryKey: hubQueries.bots(userId).queryKey,
+      update: (bots: Bot[] | undefined, paused) =>
+        updateCachedBot(bots, bot.id, (item) => ({ ...item, paused })),
+    },
+    errorMessage: "Could not update the bot",
+  })
+
+  return (
+    <SettingsCard>
+      <SettingsRow
+        leading={<Pause aria-hidden="true" />}
+        title="Pause bot"
+        description="Skips its routines, check-ins, webhooks, commitment checks and tasks from other bots; each skipped run is logged. Chats you start still work."
+        control={
+          <Switch
+            aria-label="Pause bot"
+            checked={bot.paused}
+            disabled={pause.isPending}
+            onCheckedChange={(checked) => pause.mutate(checked)}
+          />
+        }
+      />
+    </SettingsCard>
   )
 }
 

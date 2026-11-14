@@ -39,9 +39,14 @@ export const Bot = z.object({
   hidden: z.boolean().default(false),
   /** Sends no notifications; its Inbox items still show. */
   muted: z.boolean().default(false),
+  /** Background work (routines, check-ins, webhooks, checks, other bots' tasks) is skipped; chats still run. */
+  paused: z.boolean().default(false),
   /** The sidebar section the user filed it under; null: the main Bots list. */
   section: z.string().nullable().default(null),
 })
+
+/** The note each run a paused bot skips is logged with. */
+export const BOT_PAUSED_NOTE = "The bot was paused."
 
 /** A sidebar section name, as `Bot.section` holds it. */
 export const BotSection = z.string().trim().min(1).max(40)
@@ -83,6 +88,7 @@ export const UpdateBotInput = z.object({
   pinned: z.boolean().optional(),
   hidden: z.boolean().optional(),
   muted: z.boolean().optional(),
+  paused: z.boolean().optional(),
   /** null moves the bot back to the main Bots list. */
   section: BotSection.nullable().optional(),
 })

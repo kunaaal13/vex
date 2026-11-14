@@ -21,7 +21,7 @@ export interface BotRoster {
 /** What the sidebar's context menu changes on a bot. */
 export type RosterPatch = Pick<
   UpdateBotInput,
-  "botId" | "name" | "pinned" | "hidden" | "muted" | "section"
+  "botId" | "name" | "pinned" | "hidden" | "muted" | "paused" | "section"
 >
 
 /** Section names in sidebar order: by name, ignoring case and accents. */
@@ -102,6 +102,7 @@ export function applyRosterPatch(bot: Bot, patch: RosterPatch): Bot {
     pinned: patch.pinned ?? bot.pinned,
     hidden: patch.hidden ?? bot.hidden,
     muted: patch.muted ?? bot.muted,
+    paused: patch.paused ?? bot.paused,
     section: isUndefined(patch.section) ? bot.section : patch.section,
   }
 }

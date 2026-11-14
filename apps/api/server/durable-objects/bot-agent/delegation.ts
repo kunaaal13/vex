@@ -5,6 +5,7 @@ import { BotRequestRow, DelegationRow } from "@kriyabot/database/bot-agent"
 import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
 import { MAX_ATTACHMENTS } from "@kriyabot/protocol/attachments"
 import { BotAnswerInput, BotRequestInput } from "@kriyabot/protocol/delegation"
+import { BOT_PAUSED_NOTE } from "@kriyabot/protocol/hub-socket"
 import { errorMessage } from "@kriyabot/shared/errors"
 import { hasKey, isArray, isString } from "@kriyabot/shared/guards"
 import {
@@ -23,6 +24,7 @@ import { botThread, chatFiles, turnShares } from "./bots"
 import { storedAttachments } from "./chats"
 import { queuedAttachments } from "./helpers"
 import type { BotHost, ScheduledPayloads } from "./host"
+import { botPaused } from "./paused"
 import type { BackgroundTurn, BackgroundTurnInput, TurnTools } from "./types"
 
 /**
@@ -66,6 +68,14 @@ export async function askBot(
     return {
       ok: false,
       output: `No other bot named ${target}. Bots: ${bots.map((bot) => bot.name).join(", ")}`,
+    }
+  }
+
+  // A paused bot takes no work from other bots; the user turned its background work off.
+  if (to.paused) {
+    return {
+      ok: false,
+      output: `${to.name} is paused by the user and takes no tasks until it is resumed. Do it yourself or tell the user.`,
     }
   }
 
@@ -123,6 +133,17 @@ export async function runBotRequest(host: BotHost, payload: { id: string }): Pro
   const request = requestOf(host, payload.id)
 
   if (!request || request.status !== "waiting") return
+
+  // Paused after the task arrived: the asking bot hears so instead of waiting for the deadline.
+  if (await botPaused(host)) {
+    await sendAnswer(host, request, {
+      outcome: "blocked",
+      text: blockedText(BOT_PAUSED_NOTE, "Ask me again once the user resumes me."),
+      files: [],
+    })
+
+    return
+  }
 
   const threadId = botThread(host, request.from_name)
 

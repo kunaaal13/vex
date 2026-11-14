@@ -8,7 +8,7 @@ import type {
   SnoozeCommitmentInput,
 } from "@kriyabot/protocol/commitments"
 
-import { applyCheckReport, CHECK_LEASE_MS, withCheckSettings } from "./checks"
+import { applyCheckReport, CHECK_LEASE_MS, nextCheckAt, withCheckSettings } from "./checks"
 import { editedCommitment } from "./lifecycle"
 import { findCommitment, getCommitment, listCommitments, saveCommitment } from "./store"
 
@@ -167,6 +167,57 @@ export function finishCheck(
       after,
       `bot:${check.bot_id}`,
       `check:${outcome}`,
+      `check:${checkId}`,
+    )
+
+    return { before, after }
+  })
+}
+
+/**
+ * Skips a running check without asking its bot (the user paused the bot): the check is logged as
+ * skipped with `note`, no failure counts, and the next scheduled check is planned from `now`.
+ * Returns the commitment before and after, or null when the check was no longer running.
+ */
+export function skipCheck(
+  storage: DurableObjectStorage,
+  checkId: string,
+  note: string,
+  now: number,
+): { before: Commitment; after: Commitment } | null {
+  return storage.transactionSync(() => {
+    const [row] = storage.sql
+      .exec("SELECT * FROM commitment_checks WHERE id = ?", checkId)
+      .toArray()
+
+    const check = row ? CommitmentCheckRow.parse(row) : null
+
+    if (check?.state !== "running") return null
+
+    storage.sql.exec(
+      "UPDATE commitment_checks SET state = 'skipped', finished_at = ?, note = ? WHERE id = ?",
+      now,
+      note,
+      checkId,
+    )
+
+    const before = findCommitment(storage, check.commitment_id)
+
+    if (!before) return null
+
+    const after: Commitment = {
+      ...before,
+      nextCheckAt: nextCheckAt(before, now),
+      revision: before.revision + 1,
+      updatedAt: now,
+    }
+
+    saveCommitment(
+      storage,
+      before,
+      after,
+      `bot:${check.bot_id}`,
+      "check:skipped",
       `check:${checkId}`,
     )
 

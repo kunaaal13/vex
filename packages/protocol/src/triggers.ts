@@ -4,12 +4,14 @@ import { ThreadId } from "./ids"
 
 /**
  * What happened to one delivery: it ran, was a repeat of one seen lately (200, ignored), came while
- * the chat was busy (409), or had no or a wrong signature on a webhook that requires one (401).
+ * the chat was busy (409), came while the user paused the bot (200, skipped), or had no or a wrong
+ * signature on a webhook that requires one (401).
  */
 export const WebhookDeliveryOutcome = z.enum([
   "accepted",
   "duplicate",
   "busy",
+  "paused",
   "unsigned",
   "bad_signature",
 ])
