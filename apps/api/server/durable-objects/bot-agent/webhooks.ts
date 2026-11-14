@@ -1,36 +1,62 @@
 import { parseBotAgentName } from "@kriyabot/auth/access"
 import { createThread, openTurnOf, renameThread } from "@kriyabot/chat/event-store"
 import { BOT_PAUSED_NOTE } from "@kriyabot/protocol/hub-socket"
+import type { JsonValue } from "@kriyabot/protocol/json"
 import {
   type CreatedWebhook,
   CreateWebhookInput,
+  UpdateWebhookInput,
   type Webhook,
   type WebhookDeliveryOutcome,
   WebhookIdInput,
   WebhookSigningInput,
 } from "@kriyabot/protocol/triggers"
-import { checkSignature, SIGNING_SECRET_PREFIX } from "@kriyabot/triggers/webhook-signature"
+import { isNumber } from "@kriyabot/shared/guards"
+import { itemEvent } from "@kriyabot/triggers/item-events"
+import { filteredOut, pointerValue } from "@kriyabot/triggers/webhook-filters"
+import { deliveryEvent, WEBHOOK_PRESETS } from "@kriyabot/triggers/webhook-presets"
+import {
+  type SignatureCheck,
+  type SignatureScheme,
+  SIGNING_SECRET_PREFIX,
+  verifyDelivery,
+} from "@kriyabot/triggers/webhook-signature"
 import {
   deleteWebhook,
-  deliverySeen,
+  forgetReceipt,
   insertWebhook,
   markWebhookDelivery,
+  receiptSeen,
   recordDelivery,
+  recordReceipt,
   setWebhookSecret,
   setWebhookSigningSecret,
   toWebhook,
+  updateWebhook,
   webhookDeliveries,
+  webhookFilters,
   webhookRow,
   webhookRows,
 } from "@kriyabot/triggers/webhook-store"
-import { dedupeSince, deliveryKey, webhookPath, webhookPrompt } from "@kriyabot/triggers/webhooks"
+import {
+  dedupeSince,
+  DeliveryHeaders,
+  deliveryKey,
+  parsePayload,
+  webhookPath,
+  webhookPrompt,
+} from "@kriyabot/triggers/webhooks"
 
+import { routeItemEvent } from "./chat-links"
 import { publishThreads } from "./events"
 import { randomFence, randomSecret, secretMatches, sha256, socketError } from "./helpers"
 import type { BotHost } from "./host"
 import { botPaused } from "./paused"
 
-/** Webhooks: each has its own chat; a verified delivery becomes a background turn. */
+/**
+ * Webhooks: each has its own chat; a verified delivery becomes a background turn there, or wakes
+ * the chats that follow the pull request or issue it is about.
+ */
 
 export function listWebhooks(host: BotHost): Webhook[] {
   return webhookRows(host.storage).map((row) =>
@@ -38,15 +64,19 @@ export function listWebhooks(host: BotHost): Webhook[] {
   )
 }
 
+/** A signing secret Kriyabot makes. */
+const newSigningSecret = () => `${SIGNING_SECRET_PREFIX}${randomSecret()}`
+
 /**
  * Creates a webhook with its own chat. The URL path, and the signing secret when `signed`, are
- * returned this once; only the URL secret's hash is kept.
+ * returned this once; only the URL secret's hash is kept. A sender that makes its own signing
+ * secret (Linear, Stripe) gets none here: the user pastes the sender's in next.
  */
 export async function createWebhook(
   host: BotHost,
   input: CreateWebhookInput,
 ): Promise<CreatedWebhook> {
-  const { name, instruction, signed } = CreateWebhookInput.parse(input)
+  const { name, instruction, signed, preset, filters } = CreateWebhookInput.parse(input)
   const owner = parseBotAgentName(host.name)
 
   if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
@@ -54,13 +84,22 @@ export async function createWebhook(
   const now = Date.now()
   const threadId = createThread(host.storage, now)
   const secret = randomSecret()
-  const signingSecret = signed ? `${SIGNING_SECRET_PREFIX}${randomSecret()}` : null
+  const makesSecret = signed === true && !WEBHOOK_PRESETS[preset].senderSecret
+  const signingSecret = makesSecret ? newSigningSecret() : null
 
   renameThread(host.storage, threadId, `Webhook · ${name}`)
 
   const id = insertWebhook(
     host.storage,
-    { name, instruction, secretHash: await sha256(secret), signingSecret, threadId },
+    {
+      name,
+      instruction,
+      secretHash: await sha256(secret),
+      signingSecret,
+      threadId,
+      preset,
+      filters,
+    },
     now,
   )
 
@@ -71,6 +110,17 @@ export async function createWebhook(
     path: webhookPath(owner.userId, owner.botId, id, secret),
     signingSecret,
   }
+}
+
+/** Changes a webhook's name, instruction or filters. */
+export function editWebhook(host: BotHost, input: UpdateWebhookInput): Webhook {
+  const { id, ...change } = UpdateWebhookInput.parse(input)
+
+  if (!webhookRow(host.storage, id)) throw socketError("not_found", "No such webhook")
+
+  updateWebhook(host.storage, id, change)
+
+  return webhook(host, id)
 }
 
 /** A new secret: the old URL stops working. Returns the new path, shown once. */
@@ -93,19 +143,28 @@ export async function rotateWebhook(host: BotHost, input: WebhookIdInput): Promi
 }
 
 /**
- * Requires signed deliveries with a new signing secret (returned this once; any earlier one stops
- * working), or stops requiring them.
+ * Requires signed deliveries, or stops requiring them. With `secret` (the sender's own, from
+ * Linear or Stripe) that is the secret, and it is not sent back; without it a new one is made and
+ * returned this once (any earlier one stops working).
  */
 export function setWebhookSigning(host: BotHost, input: WebhookSigningInput): CreatedWebhook {
-  const { id, signed } = WebhookSigningInput.parse(input)
+  const { id, signed, secret } = WebhookSigningInput.parse(input)
+  const row = webhookRow(host.storage, id)
 
-  if (!webhookRow(host.storage, id)) throw socketError("not_found", "No such webhook")
+  if (!row) throw socketError("not_found", "No such webhook")
 
-  const signingSecret = signed ? `${SIGNING_SECRET_PREFIX}${randomSecret()}` : null
+  if (signed && !secret && WEBHOOK_PRESETS[row.preset].senderSecret) {
+    throw socketError(
+      "invalid_input",
+      `Paste the signing secret ${WEBHOOK_PRESETS[row.preset].label} shows for this webhook`,
+    )
+  }
 
-  setWebhookSigningSecret(host.storage, id, signingSecret)
+  const made = signed && !secret ? newSigningSecret() : null
 
-  return { webhook: webhook(host, id), path: null, signingSecret }
+  setWebhookSigningSecret(host.storage, id, signed ? (secret ?? made) : null)
+
+  return { webhook: webhook(host, id), path: null, signingSecret: made }
 }
 
 /** Deletes a webhook and its deliveries log; its chat stays, with past deliveries. */
@@ -126,44 +185,87 @@ export function webhook(host: BotHost, id: number): Webhook {
 /** How a webhook delivery went, as the HTTP status its sender gets. */
 export type WebhookStatus = 200 | 202 | 401 | 404 | 409
 
+/** The header a scheme's signature arrives in, for the log when it is missing. */
+const SIGNATURE_HEADER_NAMES = {
+  hmac: "X-Hub-Signature-256 or X-Kriya-Signature",
+  linear: "Linear-Signature",
+  stripe: "Stripe-Signature",
+} satisfies Record<SignatureScheme, string>
+
+/** When the body says it was sent (Linear's `webhookTimestamp`, ms), or null. */
+function bodyTimestamp(payload: JsonValue): number | null {
+  const value = pointerValue(payload, "/webhookTimestamp")
+
+  return isNumber(value) ? value : null
+}
+
+/**
+ * How the delivery's signature checks out. Without a signing secret any delivery passes, unless
+ * the sender makes its own secret and the user has not pasted it yet (`no_secret`).
+ */
+async function signatureCheck(
+  signingSecret: string | null,
+  preset: { scheme: SignatureScheme; senderSecret: boolean },
+  delivery: { body: ArrayBuffer; headers: DeliveryHeaders; payload: JsonValue },
+): Promise<SignatureCheck | "no_secret"> {
+  if (signingSecret === null) return preset.senderSecret ? "no_secret" : "valid"
+
+  return verifyDelivery({
+    scheme: preset.scheme,
+    secret: signingSecret,
+    body: delivery.body,
+    headers: delivery.headers,
+    now: Date.now(),
+    bodyTimestamp: bodyTimestamp(delivery.payload),
+  })
+}
+
 /**
  * One delivery from `/hooks/...` (DO RPC from the Worker entry, which checked size and method).
- * Answers with an HTTP status: 202 accepted, 200 a repeat of a delivery accepted lately (ignored),
- * 401 no or a wrong signature on a webhook that requires one, 404 unknown or wrong URL secret,
- * 409 while the webhook's chat is still answering the last delivery. Every answer but 404 is logged.
+ * Answers with an HTTP status: 202 accepted (or handed to the chats that follow its item), 200 a
+ * repeat of a delivery taken lately, one the filters left out or one with nothing to act on, 401 no
+ * or a wrong signature on a webhook that requires one, or a signed timestamp outside the replay
+ * window, 404 unknown or wrong URL secret, 409 while the webhook's chat is still answering the
+ * last delivery. Every answer but 404 is logged, never with the body or a secret.
  */
 export async function webhookDelivery(
   host: BotHost,
   hookId: number,
   secret: string,
-  delivery: {
-    body: ArrayBuffer
-    contentType: string | null
-    deliveryId: string | null
-    signature: string | null
-  },
+  delivery: { body: ArrayBuffer; headers: DeliveryHeaders },
 ): Promise<WebhookStatus> {
+  const headers = DeliveryHeaders.parse(delivery.headers)
   const row = webhookRow(host.storage, hookId)
 
   if (!row || !(await secretMatches(secret, row.secret_hash))) return 404
 
+  const preset = WEBHOOK_PRESETS[row.preset]
   const body = new TextDecoder().decode(delivery.body)
-  const key = deliveryKey(delivery.deliveryId, await sha256(body))
+  const key = deliveryKey(headers.deliveryId, await sha256(body))
+  const payload = parsePayload(body, headers.contentType)
 
-  const check = row.signing_secret
-    ? await checkSignature(row.signing_secret, delivery.body, delivery.signature)
-    : "valid"
-
+  const check = await signatureCheck(row.signing_secret, preset, {
+    body: delivery.body,
+    headers,
+    payload,
+  })
   const paused = await botPaused(host)
 
-  // Everything after the awaits runs in one go, so two copies of a delivery cannot both pass.
+  // Everything up to the routing's await runs in one go, so two copies of a delivery cannot both
+  // pass: the receipt is written before the first await.
   const now = Date.now()
 
   const log = (outcome: WebhookDeliveryOutcome, reason: string | null) =>
     recordDelivery(host.storage, { webhookId: row.id, at: now, key, outcome, reason })
 
+  if (check === "no_secret") {
+    log("unsigned", `Paste ${preset.label}'s signing secret on the webhooks card first`)
+
+    return 401
+  }
+
   if (check === "missing") {
-    log("unsigned", "No X-Hub-Signature-256 or X-Kriya-Signature header")
+    log("unsigned", `No ${SIGNATURE_HEADER_NAMES[preset.scheme]} header`)
 
     return 401
   }
@@ -174,7 +276,13 @@ export async function webhookDelivery(
     return 401
   }
 
-  if (deliverySeen(host.storage, row.id, key, dedupeSince(key, now))) {
+  if (check === "stale") {
+    log("stale", "Signed more than 5 minutes away from now: a replay, or the sender's clock is off")
+
+    return 401
+  }
+
+  if (receiptSeen(host.storage, row.id, key, dedupeSince(key, now))) {
     log("duplicate", "Already ran this delivery")
 
     return 200
@@ -187,11 +295,55 @@ export async function webhookDelivery(
     return 200
   }
 
+  const event = deliveryEvent(row.preset, headers, payload)
+
+  // GitHub pings a new webhook once: proof it works, nothing for the bot to do.
+  if (row.preset === "github" && event?.type === "ping") {
+    log("ignored", "GitHub's ping: the webhook is set up")
+
+    return 200
+  }
+
+  const filtered = filteredOut(webhookFilters(row), event, payload)
+
+  if (filtered) {
+    log("ignored", filtered)
+
+    return 200
+  }
+
+  const item = itemEvent(row.preset, event, payload)
+
+  if (item) {
+    recordReceipt(host.storage, row.id, key, now)
+
+    const routing = await routeItemEvent(host, item, key)
+
+    if (routing.matched > 0) {
+      log("linked", routing.reason)
+      markWebhookDelivery(host.storage, row.id, now)
+
+      return 202
+    }
+
+    if (!item.wake) {
+      log("ignored", `${item.ref}: ${item.quiet ?? "nothing to act on"}`.slice(0, 200))
+
+      return 200
+    }
+
+    // No chat follows it: the webhook's own chat takes it, as for any delivery.
+  }
+
   if (openTurnOf(host.storage, row.thread_id)) {
+    // Not run, so the sender's retry must not count as a repeat.
+    forgetReceipt(host.storage, row.id, key)
     log("busy", "The chat was still answering; the sender may retry")
 
     return 409
   }
+
+  recordReceipt(host.storage, row.id, key, now)
 
   const deliveryRowId = log("accepted", null)
 
@@ -199,7 +351,7 @@ export async function webhookDelivery(
   host.waitUntil(
     host.backgroundTurn({
       threadId: row.thread_id,
-      text: webhookPrompt(row, { body, contentType: delivery.contentType }, randomFence()),
+      text: webhookPrompt(row, { body, contentType: headers.contentType }, randomFence()),
       clientId: `hook:${row.id}:${deliveryRowId}`,
       label: row.name,
     }),

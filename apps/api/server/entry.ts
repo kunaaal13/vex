@@ -33,8 +33,7 @@ import {
   FIXED_CLIENT_CALLBACK_PATH,
   parseSignInState,
 } from "@kriyabot/tools/mcp-oauth-clients"
-import { signatureHeader } from "@kriyabot/triggers/webhook-signature"
-import { deliveryId, parseWebhookPath, WEBHOOK_BODY_MAX } from "@kriyabot/triggers/webhooks"
+import { deliveryHeaders, parseWebhookPath, WEBHOOK_BODY_MAX } from "@kriyabot/triggers/webhooks"
 import { getAgentByName, routeAgentRequest } from "agents"
 import { createMcpHandler } from "agents/mcp"
 import { z } from "zod"
@@ -165,7 +164,7 @@ async function mcpSignInCallback(env: Env, url: URL): Promise<Response> {
 }
 
 /**
- * `/hooks/...`: a webhook delivery. The URL is the credential, plus an HMAC signature of the raw
+ * `/hooks/...`: a webhook delivery. The URL is the credential, plus a signature of the raw
  * body when the webhook requires one; the BotAgent checks both.
  */
 async function webhook(request: Request, env: Env, url: URL): Promise<Response> {
@@ -183,15 +182,13 @@ async function webhook(request: Request, env: Env, url: URL): Promise<Response> 
 
   const status = await bot.webhookDelivery(target.hookId, target.secret, {
     body,
-    contentType: request.headers.get("content-type"),
-    deliveryId: deliveryId(request.headers),
-    signature: signatureHeader(request.headers),
+    headers: deliveryHeaders(request.headers),
   })
 
   const text = {
-    200: "Already received",
+    200: "Received; nothing to run",
     202: "Accepted",
-    401: "Missing or invalid signature",
+    401: "Missing, invalid or expired signature",
     404: "Not found",
     409: "Busy with the last delivery; retry shortly",
   } satisfies Record<WebhookStatus, string>

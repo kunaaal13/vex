@@ -50,9 +50,6 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 
 ## Triggers and automation
 
-28. **Webhook presets.** Event triggers for GitHub, Linear and Stripe with their signature headers filled in, so routines start on events. [openbot: `docs/architecture/events.md`] Where: `@kriyabot/triggers`, webhooks card.
-29. **Webhook replay window and filters.** Do with Webhook presets. Sign `timestamp.deliveryId.body`, refuse timestamps over 5 minutes off, keep delivery-id receipts 7 days; optional `eventType` and JSON-Pointer filters, with ignored deliveries logged. [openbot: `webhook-trigger.ts`] Where: `@kriyabot/triggers/webhooks`.
-30. **Wake a chat on PR or issue events.** Link a GitHub PR or Linear issue to a chat as a tag coloured by its health; a finished CI run, a review, a comment from someone with write access or a state change wakes that chat, with loops suppressed. An auto-fix-CI mode waits for idle, caps retries and never merges. Extends Webhook presets. [nuphos: `docs/session-resources.md`; t3code: `PullRequestWatchService.ts`; synara: `pullRequestAutoFix/`]
 31. **Routine extras.** A model per routine; coalescing, backoff and lateness; missed cron runs reported; an ICS feed of runs. [rakazo; nuphos: `trigger-missed-runs.ts`; openbot: `routine-feed-ics.ts`] Where: `@kriyabot/routines`.
 32. **Pipelines.** A fixed chain of up to 10 steps (bot, approval, bot …), optionally on a schedule, with its own page and run history; the first step is a bot, Stop records the run as cancelled. [coworkers: `agents/pipelines.ts`; openbot: "Routine flows"] Where: new `@kriyabot/pipelines`, UserHub.
 33. **Desk feedback loop.** Useful / Not useful with a reason, snooze and dismiss on Desk cards; recent verdicts go into check-in and routine prompts; after 5 "not useful" a tune turn writes rules into memory with an Undo card. [coworkers: `docs/desk-plan.md`, a plan only]

@@ -37,6 +37,7 @@ import { RunnerEngine, type RunnerProject } from "@kriyabot/protocol/runner"
 import { getAgentByName } from "agents"
 import type { z } from "zod"
 
+import { linkFromGit } from "./chat-links"
 import { newChat } from "./chats"
 import { publishThreads } from "./events"
 import { socketError } from "./helpers"
@@ -333,6 +334,9 @@ export async function chatGit(host: BotHost, input: ChatGitInput): Promise<GitRe
     setChatBranch(host.storage, threadId, result.status.branch)
     publishThreads(host)
   }
+
+  // An open pull request for the branch (or one Open PR just made) becomes the chat's tag.
+  await linkFromGit(host, threadId, result).catch(() => undefined)
 
   return result
 }

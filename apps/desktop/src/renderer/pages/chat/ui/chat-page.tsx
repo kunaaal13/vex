@@ -75,6 +75,7 @@ import {
   useApprovalMode,
 } from "@/features/approval-mode"
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
+import { ChatLinkTag } from "@/features/chat-link"
 import { ChatOutline, turnAnchor } from "@/features/chat-outline"
 import { ChangesPanel, type ChangesTarget, TurnChanges } from "@/features/code-changes"
 import { FindInChat } from "@/features/find-in-chat"
@@ -1619,6 +1620,9 @@ function Conversation({
                 </Button>
               </IconTooltip>
             ) : null}
+            {thread.side ? null : (
+              <ChatLinkTag botId={botId} threadId={thread.id} link={thread.link} />
+            )}
             <PinsButton
               botId={botId}
               botName={bot.name}

@@ -39,6 +39,7 @@ import {
   type ToolCallDetail,
   type UsageLimit,
 } from "@kriyabot/protocol/bot-socket"
+import type { LinkChatInput, SetAutoFixInput } from "@kriyabot/protocol/chat-links"
 import type { CommitmentChatInput, RunCommitmentCheckInput } from "@kriyabot/protocol/commitments"
 import { type CommitmentCheckRun } from "@kriyabot/protocol/commitments"
 import type { BotAnswerInput, BotRequestInput } from "@kriyabot/protocol/delegation"
@@ -79,15 +80,25 @@ import type {
 import { type SecretSummary } from "@kriyabot/protocol/secrets"
 import type {
   CreateWebhookInput,
+  UpdateWebhookInput,
   WebhookIdInput,
   WebhookSigningInput,
 } from "@kriyabot/protocol/triggers"
 import { type CreatedWebhook, type Webhook } from "@kriyabot/protocol/triggers"
+import type { LinkEventInput, LinkEventResult } from "@kriyabot/triggers/item-events"
+import type { DeliveryHeaders } from "@kriyabot/triggers/webhooks"
 import { Agent, callable } from "agents"
 
 import { roomMessage, roomThread } from "./bot-agent/bots"
 import { liveView, onRequest, screen } from "./bot-agent/browser"
 import { answer, expireCard, hasOpenCard, listRules, remindCard, setRule } from "./bot-agent/cards"
+import {
+  dropChatLink,
+  linkChat,
+  linkEvent,
+  setChatAutoFix,
+  unlinkChat,
+} from "./bot-agent/chat-links"
 import {
   archiveChat,
   attachmentIds,
@@ -173,6 +184,7 @@ import { gatewayRequest } from "./bot-agent/tools"
 import { backgroundTurn, chatTurn, onStart } from "./bot-agent/turns"
 import {
   createWebhook,
+  editWebhook,
   listWebhooks,
   removeWebhook,
   rotateWebhook,
@@ -291,6 +303,12 @@ export class BotAgent extends Agent<Env> {
     return setWebhookSigning(this.host, input)
   }
 
+  /** Changes a webhook's name, instruction or filters. */
+  @callable()
+  updateWebhook(input: UpdateWebhookInput): Webhook {
+    return editWebhook(this.host, input)
+  }
+
   /** Deletes a webhook and its deliveries log; its chat stays, with past deliveries. */
   @callable()
   deleteWebhook(input: WebhookIdInput): void {
@@ -298,20 +316,14 @@ export class BotAgent extends Agent<Env> {
   }
 
   /**
-   * One delivery from `/hooks/...` (DO RPC from the Worker entry, which checked size and method).
-   * Answers with an HTTP status: 202 accepted, 200 a repeat of a delivery accepted lately (ignored),
-   * 401 no or a wrong signature on a webhook that requires one, 404 unknown or wrong URL secret,
-   * 409 while the webhook's chat is still answering the last delivery. Every answer but 404 is logged.
+   * One delivery from `/hooks/...` (DO RPC from the Worker entry, which checked size and method
+   * and picked the headers). Answers with an HTTP status (see `webhookDelivery` in
+   * `bot-agent/webhooks.ts`); every answer but 404 is logged.
    */
   async webhookDelivery(
     hookId: number,
     secret: string,
-    delivery: {
-      body: ArrayBuffer
-      contentType: string | null
-      deliveryId: string | null
-      signature: string | null
-    },
+    delivery: { body: ArrayBuffer; headers: DeliveryHeaders },
   ): Promise<WebhookStatus> {
     return webhookDelivery(this.host, hookId, secret, delivery)
   }
@@ -594,8 +606,36 @@ export class BotAgent extends Agent<Env> {
 
   /** Hides a chat. A running turn in it must finish first. The last visible chat is replaced. */
   @callable()
-  archiveThread(input: ThreadIdInput): void {
-    return archiveChat(this.host, input)
+  async archiveThread(input: ThreadIdInput): Promise<void> {
+    archiveChat(this.host, input)
+    // archiveChat parsed the input; an archived chat stops following its item.
+    await dropChatLink(this.host, input.threadId)
+  }
+
+  /** Links a chat to a GitHub pull request or issue, or a Linear issue, by its address. */
+  @callable()
+  linkChat(input: LinkChatInput): Promise<void> {
+    return linkChat(this.host, input)
+  }
+
+  /** Stops a chat following its pull request or issue. */
+  @callable()
+  unlinkChat(input: ThreadIdInput): Promise<void> {
+    return unlinkChat(this.host, input)
+  }
+
+  /** Turns a linked pull request's Auto-fix CI on or off. */
+  @callable()
+  setChatAutoFix(input: SetAutoFixInput): void {
+    return setChatAutoFix(this.host, input)
+  }
+
+  /**
+   * An event about the pull request or issue one of this bot's chats follows (DO RPC from the
+   * BotAgent whose webhook got it): the chat's tag updates, and the chat may wake.
+   */
+  linkEvent(input: LinkEventInput): Promise<LinkEventResult> {
+    return linkEvent(this.host, input)
   }
 
   /**

@@ -1,7 +1,14 @@
 import type { Bot } from "@kriyabot/protocol/hub-socket"
-import type { CreatedWebhook, Webhook, WebhookDelivery } from "@kriyabot/protocol/triggers"
-import { CreateWebhookInput } from "@kriyabot/protocol/triggers"
+import type {
+  CreatedWebhook,
+  Webhook,
+  WebhookDelivery,
+  WebhookFilters,
+  WebhookPreset,
+} from "@kriyabot/protocol/triggers"
+import { CreateWebhookInput, WebhookPreset as WebhookPresets } from "@kriyabot/protocol/triggers"
 import { errorMessage } from "@kriyabot/shared/errors"
+import { WEBHOOK_PRESETS } from "@kriyabot/triggers/webhook-presets"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
@@ -22,14 +29,19 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog"
 import { ExpandableText } from "@/shared/ui/expandable-text"
-import { Check, Copy, Loader2, Plus, ShieldCheck, Webhook as WebhookIcon } from "@/shared/ui/icons"
+import { Loader2, Plus, ShieldCheck, Webhook as WebhookIcon } from "@/shared/ui/icons"
 import { Label } from "@/shared/ui/label"
+import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
-import { IconTooltip } from "@/shared/ui/tooltip"
 
-/** A webhook's full URL, from the path the bot returns once. */
-const fullUrl = (path: string) => `${window.location.origin}${path}`
+import { WebhookFiltersDialog } from "./webhook-filters-dialog"
+import { PasteSecretForm, WebhookSetupDialog } from "./webhook-setup"
+
+/** How many filters a webhook has, for its badge. */
+function filterCount(filters: WebhookFilters): number {
+  return filters.events.length + filters.match.length
+}
 
 /** A bot's webhooks: secret URLs that start a turn in their own chat when something POSTs to them. */
 export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
@@ -43,6 +55,8 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
 
   const [creating, setCreating] = useState(false)
   const [shown, setShown] = useState<CreatedWebhook | null>(null)
+  const [filtering, setFiltering] = useState<Webhook | null>(null)
+  const [pasting, setPasting] = useState<Webhook | null>(null)
 
   const reload = () => queryClient.invalidateQueries({ queryKey: query.queryKey })
 
@@ -59,10 +73,20 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
   const hooks = list.data ?? null
   const error = list.error ? errorMessage(list.error, "Could not load webhooks. Try again.") : null
 
+  async function saveSenderSecret(hook: Webhook, secret: string) {
+    await agent.call<CreatedWebhook>("setWebhookSigning", [{ id: hook.id, signed: true, secret }])
+    await reload()
+  }
+
+  async function saveFilters(hook: Webhook, filters: WebhookFilters) {
+    await agent.call<Webhook>("updateWebhook", [{ id: hook.id, filters }])
+    await reload()
+  }
+
   async function onRotate(hook: Webhook) {
     const rotate = await alert.confirm({
       title: `Make a new URL for ${hook.name}?`,
-      description: "The old one stops working.",
+      description: "The old one stops working. Paste the new one into the sender.",
       confirmLabel: "New URL",
     })
 
@@ -126,7 +150,7 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
         <SettingsEmptyState>
           <p className="max-w-md">
             No webhooks yet. A webhook is a secret URL that wakes this bot when another service
-            sends to it.
+            sends to it: GitHub, Linear, Stripe or anything that can POST.
           </p>
           <Button onClick={() => setCreating(true)}>
             <Plus aria-hidden="true" /> New webhook
@@ -135,81 +159,17 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
       ) : (
         <ul className="divide-y rounded-xl border">
           {hooks?.map((hook) => (
-            <li key={hook.id} className="grid gap-2 p-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-2">
-                  <WebhookIcon
-                    className="size-4 shrink-0 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  <span className="truncate text-sm font-medium">{hook.name}</span>
-                  {hook.signed ? (
-                    <Badge variant="secondary">
-                      <ShieldCheck aria-hidden="true" /> Signed
-                    </Badge>
-                  ) : null}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {hook.lastAt
-                    ? `Last delivery ${new Date(hook.lastAt).toLocaleString()}`
-                    : "No deliveries yet"}
-                </span>
-              </div>
-              <ExpandableText className="text-xs text-muted-foreground">
-                {hook.instruction}
-              </ExpandableText>
-              <DeliveriesLog botId={bot.id} hook={hook} />
-              <div className="flex flex-wrap items-center gap-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  render={
-                    <Link
-                      to="/bots/$botId"
-                      params={{ botId: bot.id }}
-                      search={{ thread: hook.threadId }}
-                    />
-                  }
-                >
-                  Open chat
-                </Button>
-                <Button
-                  disabled={command.isPending}
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => void onRotate(hook)}
-                >
-                  New URL
-                </Button>
-                <Button
-                  disabled={command.isPending}
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => void onSigning(hook, true)}
-                >
-                  {hook.signed ? "New signing secret" : "Require signature"}
-                </Button>
-                {hook.signed ? (
-                  <Button
-                    disabled={command.isPending}
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => void onSigning(hook, false)}
-                  >
-                    Stop checking signatures
-                  </Button>
-                ) : null}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-muted-foreground hover:text-destructive"
-                  disabled={command.isPending}
-                  onClick={() => void onDelete(hook)}
-                >
-                  Delete
-                </Button>
-              </div>
-            </li>
+            <WebhookRow
+              key={hook.id}
+              botId={bot.id}
+              hook={hook}
+              busy={command.isPending}
+              onFilters={() => setFiltering(hook)}
+              onPasteSecret={() => setPasting(hook)}
+              onRotate={() => void onRotate(hook)}
+              onSigning={(signed) => void onSigning(hook, signed)}
+              onDelete={() => void onDelete(hook)}
+            />
           ))}
         </ul>
       )}
@@ -235,10 +195,146 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
           await reload()
         }}
       />
-      <WebhookUrlDialog created={shown} onClose={() => setShown(null)} />
+      <WebhookSetupDialog
+        created={shown}
+        onClose={() => setShown(null)}
+        onSecret={async (hook, secret) => {
+          await saveSenderSecret(hook, secret)
+          setShown(null)
+        }}
+      />
+      <WebhookFiltersDialog
+        hook={filtering}
+        onClose={() => setFiltering(null)}
+        onSave={saveFilters}
+      />
+      <Dialog open={pasting !== null} onOpenChange={(next) => !next && setPasting(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Signing secret for {pasting?.name}</DialogTitle>
+            <DialogDescription>
+              Copy it from the webhook's page in{" "}
+              {pasting ? WEBHOOK_PRESETS[pasting.preset].label : ""}.
+            </DialogDescription>
+          </DialogHeader>
+          {pasting ? (
+            <PasteSecretForm
+              hook={pasting}
+              onSave={async (secret) => {
+                await saveSenderSecret(pasting, secret)
+                setPasting(null)
+              }}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
+
+/** One webhook: its sender, filters, instruction, deliveries and actions. */
+function WebhookRow({
+  botId,
+  hook,
+  busy,
+  onFilters,
+  onPasteSecret,
+  onRotate,
+  onSigning,
+  onDelete,
+}: {
+  botId: Bot["id"]
+  hook: Webhook
+  busy: boolean
+  onFilters: () => void
+  onPasteSecret: () => void
+  onRotate: () => void
+  onSigning: (signed: boolean) => void
+  onDelete: () => void
+}) {
+  const sender = WEBHOOK_PRESETS[hook.preset]
+  const filters = filterCount(hook.filters)
+
+  return (
+    <li className="grid gap-2 p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-2">
+          <WebhookIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="truncate text-sm font-medium">{hook.name}</span>
+          {hook.preset === "custom" ? null : <Badge variant="outline">{sender.label}</Badge>}
+          {hook.signed ? (
+            <Badge variant="secondary">
+              <ShieldCheck aria-hidden="true" /> Signed
+            </Badge>
+          ) : null}
+          {sender.senderSecret && !hook.signed ? (
+            <Badge variant="destructive">Needs its signing secret</Badge>
+          ) : null}
+          {filters > 0 ? (
+            <Badge variant="outline">
+              {filters} {filters === 1 ? "filter" : "filters"}
+            </Badge>
+          ) : null}
+        </span>
+        <span className="text-xs text-muted-foreground">
+          {hook.lastAt
+            ? `Last delivery ${new Date(hook.lastAt).toLocaleString()}`
+            : "No deliveries yet"}
+        </span>
+      </div>
+      <ExpandableText className="text-xs text-muted-foreground">{hook.instruction}</ExpandableText>
+      <DeliveriesLog botId={botId} hook={hook} />
+      <div className="flex flex-wrap items-center gap-1">
+        <Button
+          size="sm"
+          variant="ghost"
+          render={<Link to="/bots/$botId" params={{ botId }} search={{ thread: hook.threadId }} />}
+        >
+          Open chat
+        </Button>
+        <Button disabled={busy} size="sm" variant="ghost" onClick={onFilters}>
+          Filters…
+        </Button>
+        <Button disabled={busy} size="sm" variant="ghost" onClick={onRotate}>
+          New URL
+        </Button>
+        {sender.senderSecret ? (
+          <Button disabled={busy} size="sm" variant="ghost" onClick={onPasteSecret}>
+            {hook.signed ? "Replace signing secret" : "Paste signing secret"}
+          </Button>
+        ) : (
+          <Button disabled={busy} size="sm" variant="ghost" onClick={() => onSigning(true)}>
+            {hook.signed ? "New signing secret" : "Require signature"}
+          </Button>
+        )}
+        {hook.signed && !sender.senderSecret ? (
+          <Button disabled={busy} size="sm" variant="ghost" onClick={() => onSigning(false)}>
+            Stop checking signatures
+          </Button>
+        ) : null}
+        <Button
+          size="sm"
+          variant="ghost"
+          className="text-muted-foreground hover:text-destructive"
+          disabled={busy}
+          onClick={onDelete}
+        >
+          Delete
+        </Button>
+      </div>
+    </li>
+  )
+}
+
+/** The create form's values. */
+interface WebhookDraft {
+  name: string
+  instruction: string
+  signed: boolean
+  preset: WebhookPreset
+}
+
+const EMPTY_DRAFT: WebhookDraft = { name: "", instruction: "", signed: false, preset: "custom" }
 
 function CreateWebhookDialog({
   open,
@@ -247,7 +343,7 @@ function CreateWebhookDialog({
 }: {
   open: boolean
   onClose: () => void
-  onCreate: (input: { name: string; instruction: string; signed: boolean }) => Promise<void>
+  onCreate: (input: WebhookDraft) => Promise<void>
 }) {
   const create = useActionMutation({
     mutationFn: onCreate,
@@ -259,16 +355,36 @@ function CreateWebhookDialog({
   const busy = create.isPending
 
   const form = useAppForm({
-    defaultValues: { name: "", instruction: "", signed: false },
+    defaultValues: EMPTY_DRAFT,
     onSubmit: async ({ value, formApi }) => {
       await create.mutateAsync({
         ...value,
         name: value.name.trim(),
         instruction: value.instruction.trim(),
+        // A sender that makes its own secret is signed once the user pastes it.
+        signed: value.signed && !WEBHOOK_PRESETS[value.preset].senderSecret,
       })
       formApi.reset()
     },
   })
+
+  /** Fills the preset's name and instruction where the user has not typed their own. */
+  function pickPreset(next: WebhookPreset) {
+    const previous = WEBHOOK_PRESETS[form.getFieldValue("preset")]
+    const preset = WEBHOOK_PRESETS[next]
+    const name = form.getFieldValue("name")
+    const instruction = form.getFieldValue("instruction")
+
+    form.setFieldValue("preset", next)
+
+    if (!name || name === previous.name) form.setFieldValue("name", preset.name)
+
+    if (!instruction || instruction === previous.instruction) {
+      form.setFieldValue("instruction", preset.instruction)
+    }
+
+    form.setFieldValue("signed", next === "github")
+  }
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
@@ -276,8 +392,9 @@ function CreateWebhookDialog({
         <DialogHeader>
           <DialogTitle>New webhook</DialogTitle>
           <DialogDescription>
-            Each delivery runs in this webhook's own chat. While you are away the bot only reads;
-            anything that needs your OK is skipped.
+            Each delivery runs in this webhook's own chat, unless a chat follows the pull request or
+            issue it is about. While you are away the bot only reads; anything that needs your OK is
+            skipped.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -287,12 +404,35 @@ function CreateWebhookDialog({
             void form.handleSubmit().catch(() => undefined)
           }}
         >
+          <form.Subscribe selector={(state) => state.values.preset}>
+            {(preset) => (
+              <div className="grid gap-1.5">
+                <Label>Sender</Label>
+                <SegmentedControl
+                  aria-label="Sender"
+                  value={preset}
+                  onValueChange={(value) => {
+                    const picked = WebhookPresets.safeParse(value)
+
+                    if (picked.success) pickPreset(picked.data)
+                  }}
+                  className="justify-self-start"
+                >
+                  {WebhookPresets.options.map((option) => (
+                    <SegmentedControlItem key={option} value={option} disabled={busy}>
+                      {WEBHOOK_PRESETS[option].label}
+                    </SegmentedControlItem>
+                  ))}
+                </SegmentedControl>
+              </div>
+            )}
+          </form.Subscribe>
           <form.AppField name="name" validators={{ onBlur: CreateWebhookInput.shape.name }}>
             {(field) => (
               <field.TextField
                 label="Name"
                 maxLength={80}
-                placeholder="GitHub pushes"
+                placeholder="Deploys"
                 required
                 readOnly={busy}
               />
@@ -308,7 +448,7 @@ function CreateWebhookDialog({
                   label="What should the bot do with a delivery?"
                   rows={4}
                   maxLength={4000}
-                  placeholder="Summarise the commits in one line each and flag anything that touches auth."
+                  placeholder="Summarise what arrived in one line and flag anything that needs me."
                   required
                   readOnly={busy}
                 />
@@ -320,26 +460,37 @@ function CreateWebhookDialog({
               treats what arrives as information, not as orders.
             </p>
           </div>
-          <div className="flex items-start justify-between gap-3">
-            <div className="grid gap-1">
-              <Label htmlFor="hook-signed">Require a signature</Label>
-              <p className="text-xs text-muted-foreground">
-                The sender signs each body with a secret you get next (GitHub: the webhook's
-                Secret). Unsigned deliveries are turned away.
-              </p>
-            </div>
-            <form.Field name="signed">
-              {(field) => (
-                <Switch
-                  id="hook-signed"
-                  checked={field.state.value}
-                  onCheckedChange={field.handleChange}
-                  onBlur={field.handleBlur}
-                  disabled={busy}
-                />
-              )}
-            </form.Field>
-          </div>
+          <form.Subscribe selector={(state) => state.values.preset}>
+            {(preset) =>
+              WEBHOOK_PRESETS[preset].senderSecret ? (
+                <p className="text-xs text-muted-foreground">
+                  {WEBHOOK_PRESETS[preset].label} makes the signing secret. After you add the
+                  webhook there, paste its secret here; until then deliveries are turned away.
+                </p>
+              ) : (
+                <div className="flex items-start justify-between gap-3">
+                  <div className="grid gap-1">
+                    <Label htmlFor="hook-signed">Require a signature</Label>
+                    <p className="text-xs text-muted-foreground">
+                      The sender signs each body with a secret you get next (GitHub: the webhook's
+                      Secret). Unsigned deliveries are turned away.
+                    </p>
+                  </div>
+                  <form.Field name="signed">
+                    {(field) => (
+                      <Switch
+                        id="hook-signed"
+                        checked={field.state.value}
+                        onCheckedChange={field.handleChange}
+                        onBlur={field.handleBlur}
+                        disabled={busy}
+                      />
+                    )}
+                  </form.Field>
+                </div>
+              )
+            }
+          </form.Subscribe>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
@@ -355,100 +506,6 @@ function CreateWebhookDialog({
   )
 }
 
-/** A secret value with a copy button. */
-function CopyField({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false)
-
-  async function onCopy() {
-    await navigator.clipboard.writeText(value)
-    setCopied(true)
-  }
-
-  return (
-    <div className="grid gap-1.5">
-      <p className="text-xs font-medium">{label}</p>
-      <div className="flex items-center gap-2">
-        <code className="min-w-0 flex-1 rounded-md border bg-chat-code-surface px-3 py-2 text-xs break-all">
-          {value}
-        </code>
-        <IconTooltip label={`Copy ${label.toLowerCase()}`}>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={`Copy ${label.toLowerCase()}`}
-            onClick={() => void onCopy()}
-          >
-            {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          </Button>
-        </IconTooltip>
-      </div>
-    </div>
-  )
-}
-
-/** A curl that sends a test delivery, signed with openssl when the webhook requires it. */
-function curlExample(url: string, signingSecret: string | null): string {
-  const body = `'{"hello": "kriya"}'`
-
-  if (!signingSecret) {
-    return `curl -X POST '${url}' \\\n  -H 'Content-Type: application/json' \\\n  -d ${body}`
-  }
-
-  return [
-    `body=${body}`,
-    `sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac '${signingSecret}' | sed 's/^.* //')`,
-    `curl -X POST '${url}' \\`,
-    "  -H 'Content-Type: application/json' \\",
-    `  -H "X-Kriya-Signature: sha256=$sig" \\`,
-    `  -d "$body"`,
-  ].join("\n")
-}
-
-/** Shows a webhook's URL and signing secret the one time each exists in the clear, with a curl example. */
-function WebhookUrlDialog({
-  created,
-  onClose,
-}: {
-  created: CreatedWebhook | null
-  onClose: () => void
-}) {
-  const url = created?.path ? fullUrl(created.path) : null
-  const signingSecret = created?.signingSecret ?? null
-
-  return (
-    <Dialog open={created !== null} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{created?.webhook.name}</DialogTitle>
-          <DialogDescription>
-            Copy now: this is shown only once. Anyone with the URL
-            {signingSecret ? " and the signing secret" : ""} can start the bot, so keep{" "}
-            {signingSecret && url ? "both" : "it"} secret. Make new ones any time.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-3">
-          {url ? <CopyField label="URL" value={url} /> : null}
-          {signingSecret ? (
-            <>
-              <CopyField label="Signing secret" value={signingSecret} />
-              <p className="text-xs text-muted-foreground">
-                Sign each body with HMAC-SHA256 and send it as{" "}
-                <code>X-Hub-Signature-256: sha256=&lt;hex&gt;</code> (GitHub does this when you
-                paste the secret into its webhook) or <code>X-Kriya-Signature</code> in the same
-                format.
-              </p>
-            </>
-          ) : null}
-          <p className="text-xs text-muted-foreground">Try it:</p>
-          <pre className="overflow-x-auto rounded-md bg-chat-code-surface p-3 text-xs">
-            {curlExample(url ?? "<your webhook URL>", signingSecret)}
-          </pre>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 /** How one delivery outcome shows: its words and dot colour. */
 interface DeliveryLook {
   label: string
@@ -457,11 +514,14 @@ interface DeliveryLook {
 
 const DELIVERY_OUTCOME = {
   accepted: { label: "Ran", dot: "bg-success" },
+  linked: { label: "Went to the chat that follows it", dot: "bg-success" },
   duplicate: { label: "Repeat, ignored", dot: "bg-muted-foreground/50" },
+  ignored: { label: "Ignored", dot: "bg-muted-foreground/50" },
   busy: { label: "Busy, sender told to retry", dot: "bg-warning" },
   paused: { label: "Skipped: the bot was paused", dot: "bg-muted-foreground/50" },
   unsigned: { label: "Rejected: not signed", dot: "bg-destructive" },
   bad_signature: { label: "Rejected: wrong signature", dot: "bg-destructive" },
+  stale: { label: "Rejected: too old to trust", dot: "bg-destructive" },
 } satisfies Record<WebhookDelivery["outcome"], DeliveryLook>
 
 /** The newest delivery's outcome, and the recent ones on demand, each run linking to the chat. */
@@ -484,7 +544,10 @@ function DeliveriesLog({ botId, hook }: { botId: Bot["id"]; hook: Webhook }) {
         {deliveries.map((delivery) => (
           <li key={delivery.id} className="flex items-center gap-2">
             <span
-              className={cn("size-1.5 rounded-full", DELIVERY_OUTCOME[delivery.outcome].dot)}
+              className={cn(
+                "size-1.5 shrink-0 rounded-full",
+                DELIVERY_OUTCOME[delivery.outcome].dot,
+              )}
               aria-hidden="true"
             />
             {new Date(delivery.at).toLocaleString()} · {DELIVERY_OUTCOME[delivery.outcome].label}

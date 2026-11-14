@@ -1,12 +1,34 @@
 import { WebhookDeliveryRow, WebhookRow } from "@kriyabot/database/bot-agent"
-import type { Webhook, WebhookDeliveryOutcome } from "@kriyabot/protocol/triggers"
+import {
+  type Webhook,
+  type WebhookDeliveryOutcome,
+  WebhookFilters,
+  type WebhookPreset,
+} from "@kriyabot/protocol/triggers"
+import { isUndefined } from "@kriyabot/shared/guards"
 
+import { hasFilters, NO_FILTERS } from "./webhook-filters"
 import { DEDUPE_WINDOW_MS, DELIVERY_LOG_SIZE } from "./webhooks"
 
-/** A BotAgent's webhooks and their delivery logs in its SQLite. */
+/** A BotAgent's webhooks, their delivery logs and their dedupe receipts in its SQLite. */
 
-/** Rows a webhook keeps at most, whatever their age: a flood of repeats cannot grow the table. */
-const DELIVERY_ROWS_MAX = 1000
+/** A webhook's filters; stored ones that no longer parse let everything through. */
+export function webhookFilters(row: WebhookRow): WebhookFilters {
+  if (row.filters === null) return NO_FILTERS
+
+  try {
+    const parsed = WebhookFilters.safeParse(JSON.parse(row.filters))
+
+    return parsed.success ? parsed.data : NO_FILTERS
+  } catch {
+    return NO_FILTERS
+  }
+}
+
+/** Filters as stored: null when there are none. */
+function storedFilters(filters: WebhookFilters | undefined): string | null {
+  return filters && hasFilters(filters) ? JSON.stringify(filters) : null
+}
 
 /** The browser's view of a webhook: never its secrets, only whether it requires signatures. */
 export function toWebhook(row: WebhookRow, deliveries: readonly WebhookDeliveryRow[]): Webhook {
@@ -18,6 +40,8 @@ export function toWebhook(row: WebhookRow, deliveries: readonly WebhookDeliveryR
     createdAt: row.created_at,
     lastAt: row.last_at,
     signed: row.signing_secret !== null,
+    preset: row.preset,
+    filters: webhookFilters(row),
     deliveries: deliveries.map((delivery) => ({
       id: delivery.id,
       at: delivery.at,
@@ -51,23 +75,55 @@ export function insertWebhook(
     secretHash: string
     signingSecret: string | null
     threadId: number
+    preset: WebhookPreset
+    filters: WebhookFilters | undefined
   },
   now: number,
 ): number {
   const [row] = storage.sql
     .exec(
-      `INSERT INTO webhooks (name, instruction, secret_hash, signing_secret, thread_id, created_at)
-        VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO webhooks
+          (name, instruction, secret_hash, signing_secret, thread_id, created_at, preset, filters)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       hook.name,
       hook.instruction,
       hook.secretHash,
       hook.signingSecret,
       hook.threadId,
       now,
+      hook.preset,
+      storedFilters(hook.filters),
     )
     .toArray()
 
   return WebhookRow.pick({ id: true }).parse(row).id
+}
+
+/** Changes a webhook's name, instruction or filters; what is undefined stays. */
+export function updateWebhook(
+  storage: DurableObjectStorage,
+  id: number,
+  change: {
+    name?: string | undefined
+    instruction?: string | undefined
+    filters?: WebhookFilters | undefined
+  },
+): void {
+  if (!isUndefined(change.name)) {
+    storage.sql.exec("UPDATE webhooks SET name = ? WHERE id = ?", change.name, id)
+  }
+
+  if (!isUndefined(change.instruction)) {
+    storage.sql.exec("UPDATE webhooks SET instruction = ? WHERE id = ?", change.instruction, id)
+  }
+
+  if (!isUndefined(change.filters)) {
+    storage.sql.exec(
+      "UPDATE webhooks SET filters = ? WHERE id = ?",
+      storedFilters(change.filters),
+      id,
+    )
+  }
 }
 
 /** A new URL secret (its hash). */
@@ -89,9 +145,10 @@ export function markWebhookDelivery(storage: DurableObjectStorage, id: number, a
   storage.sql.exec("UPDATE webhooks SET last_at = ? WHERE id = ?", at, id)
 }
 
-/** Deletes a webhook and its delivery log. */
+/** Deletes a webhook, its delivery log and its receipts. */
 export function deleteWebhook(storage: DurableObjectStorage, id: number) {
   storage.sql.exec("DELETE FROM webhook_deliveries WHERE webhook_id = ?", id)
+  storage.sql.exec("DELETE FROM webhook_receipts WHERE webhook_id = ?", id)
   storage.sql.exec("DELETE FROM webhooks WHERE id = ?", id)
 }
 
@@ -110,8 +167,8 @@ export function webhookDeliveries(
     .map((row) => WebhookDeliveryRow.parse(row))
 }
 
-/** Whether a delivery with this key was accepted after `since` (see `dedupeSince`). */
-export function deliverySeen(
+/** Whether the webhook took a delivery with this key after `since` (see `dedupeSince`). */
+export function receiptSeen(
   storage: DurableObjectStorage,
   webhookId: number,
   key: string,
@@ -119,21 +176,46 @@ export function deliverySeen(
 ): boolean {
   const [row] = storage.sql
     .exec(
-      `SELECT 1 FROM webhook_deliveries
-        WHERE webhook_id = ? AND delivery_key = ? AND outcome = 'accepted' AND at > ? LIMIT 1`,
+      "SELECT 1 FROM webhook_receipts WHERE webhook_id = ? AND delivery_key = ? AND at > ? LIMIT 1",
       webhookId,
       key,
       since,
     )
     .toArray()
 
-  return row !== undefined
+  return !isUndefined(row)
 }
 
-/**
- * Logs one delivery and returns its row id. Keeps the newest `DELIVERY_LOG_SIZE`, plus accepted
- * ones still inside the dedupe window (they are what repeats are matched against).
- */
+/** Remembers that the webhook took a delivery, and forgets receipts past the dedupe window. */
+export function recordReceipt(
+  storage: DurableObjectStorage,
+  webhookId: number,
+  key: string,
+  at: number,
+): void {
+  storage.sql.exec(
+    "INSERT OR REPLACE INTO webhook_receipts (webhook_id, delivery_key, at) VALUES (?, ?, ?)",
+    webhookId,
+    key,
+    at,
+  )
+  storage.sql.exec(
+    "DELETE FROM webhook_receipts WHERE webhook_id = ? AND at <= ?",
+    webhookId,
+    at - DEDUPE_WINDOW_MS,
+  )
+}
+
+/** Forgets a receipt, so the sender's retry of a delivery that was not run is taken. */
+export function forgetReceipt(storage: DurableObjectStorage, webhookId: number, key: string) {
+  storage.sql.exec(
+    "DELETE FROM webhook_receipts WHERE webhook_id = ? AND delivery_key = ?",
+    webhookId,
+    key,
+  )
+}
+
+/** Logs one delivery and returns its row id; the newest `DELIVERY_LOG_SIZE` are kept. */
 export function recordDelivery(
   storage: DurableObjectStorage,
   delivery: {
@@ -160,19 +242,10 @@ export function recordDelivery(
 
   storage.sql.exec(
     `DELETE FROM webhook_deliveries WHERE webhook_id = ?
-      AND (outcome != 'accepted' OR at <= ?)
       AND id NOT IN (SELECT id FROM webhook_deliveries WHERE webhook_id = ? ORDER BY id DESC LIMIT ?)`,
     delivery.webhookId,
-    delivery.at - DEDUPE_WINDOW_MS,
     delivery.webhookId,
     DELIVERY_LOG_SIZE,
-  )
-  storage.sql.exec(
-    `DELETE FROM webhook_deliveries WHERE webhook_id = ?
-      AND id NOT IN (SELECT id FROM webhook_deliveries WHERE webhook_id = ? ORDER BY id DESC LIMIT ?)`,
-    delivery.webhookId,
-    delivery.webhookId,
-    DELIVERY_ROWS_MAX,
   )
 
   return id

@@ -9,6 +9,7 @@ import {
   pickSites,
   tidyProfile,
 } from "@kriyabot/browser/browser-profile"
+import { dropBotLinkKeys, linkedChats, setChatLinkKeys } from "@kriyabot/chat/chat-link-index"
 import { deskRunText } from "@kriyabot/chat/desk"
 import {
   deleteBotDeskCards,
@@ -127,6 +128,7 @@ import {
 import { onTeam, withoutTeamMember, withTeamMember } from "@kriyabot/projects/project-team"
 import { branchPrefixFor, branchPrefixProblem } from "@kriyabot/projects/worktree-names"
 import { parseBotLook, pickAvatar } from "@kriyabot/protocol/bot-avatars"
+import { ChatLinkKeysInput, type LinkedChat, LinkedChatsInput } from "@kriyabot/protocol/chat-links"
 import {
   BotCommitmentInput,
   ChangeCommitmentInput,
@@ -698,6 +700,20 @@ export class UserHub extends Agent<Env> {
     if (!project || onTeam(project, botId)) return
 
     this.savedTeam(projectId, withTeamMember(project.botIds, botId))
+  }
+
+  /** A chat's link routing keys changed (DO RPC from its BotAgent); none: it follows nothing. */
+  setChatLinkKeys(input: ChatLinkKeysInput): void {
+    const { botId, threadId, keys } = ChatLinkKeysInput.parse(input)
+
+    setChatLinkKeys(this.ctx.storage, { botId, threadId }, keys)
+  }
+
+  /** The chats, of any bot, that follow an item an event names (DO RPC from a webhook's BotAgent). */
+  linkedChats(input: LinkedChatsInput): LinkedChat[] {
+    const { keys } = LinkedChatsInput.parse(input)
+
+    return linkedChats(this.ctx.storage, keys)
   }
 
   /** Saves a project's team and returns the project. */
@@ -2497,6 +2513,7 @@ export class UserHub extends Agent<Env> {
     this.sql`DELETE FROM inbox_threads WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bots WHERE id = ${botId}`
     dropBotFromTeams(this.ctx.storage, botId)
+    dropBotLinkKeys(this.ctx.storage, botId)
     deleteBotDeskCards(this.ctx.storage, botId)
     this.broadcastDesk()
   }

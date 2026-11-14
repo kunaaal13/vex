@@ -6,12 +6,16 @@
 import { untagged } from "@kriyabot/chat/tags"
 import type { JsonValue } from "@kriyabot/protocol/json"
 import { hasOwnKey, isArray, isInteger, isString, isUndefined } from "@kriyabot/shared/guards"
+import { z } from "zod"
 
 /** The largest body a webhook accepts. */
 export const WEBHOOK_BODY_MAX = 64_000
 
-/** A delivery whose sender id was accepted this recently is a repeat: acknowledged with 200 and ignored. */
-export const DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1000
+/**
+ * A delivery whose sender id was taken this recently is a repeat: acknowledged with 200 and
+ * ignored. Seven days, so a replayed delivery is refused long after any timestamp window.
+ */
+export const DEDUPE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 
 /**
  * The same, for a delivery known only by its body's hash. Shorter: it is there to catch a sender's
@@ -29,10 +33,66 @@ const BODY_EXCERPT = 12_000
 const VALUE_MAX = 300
 
 /** Headers senders use to name a delivery, so a retried delivery runs once. */
-const DELIVERY_HEADERS = ["idempotency-key", "x-github-delivery", "x-request-id", "x-delivery-id"]
+const DELIVERY_HEADERS = [
+  "idempotency-key",
+  "x-github-delivery",
+  "linear-delivery",
+  "x-kriya-delivery",
+  "x-request-id",
+  "x-delivery-id",
+]
 
 /** `{{payload}}` or `{{payload.issue.title}}` (array items by index: `{{payload.commits.0.id}}`). */
 const PLACEHOLDERS = /\{\{\s*payload((?:\.[\w-]+)*)\s*\}\}/g
+
+/** One header's value as the Worker passes it on: trimmed, cut short, null when absent. */
+const HeaderValue = z.string().max(500).nullable()
+
+/**
+ * The headers a webhook delivery is judged by, picked by the Worker entry so the BotAgent gets
+ * plain strings: the content type, the sender's delivery id, each signature scheme's headers, and
+ * the event type.
+ */
+export const DeliveryHeaders = z.object({
+  contentType: HeaderValue,
+  deliveryId: HeaderValue,
+  /** `sha256=<hex>`, GitHub's header. */
+  hubSignature: HeaderValue,
+  /** `sha256=<hex>`, Kriyabot's own header for any other sender. */
+  kriyaSignature: HeaderValue,
+  /** Unix seconds; when present, Kriyabot's signature covers `timestamp.deliveryId.body`. */
+  kriyaTimestamp: HeaderValue,
+  /** Linear's hex HMAC of the body. */
+  linearSignature: HeaderValue,
+  /** Stripe's `t=<seconds>,v1=<hex>`. */
+  stripeSignature: HeaderValue,
+  githubEvent: HeaderValue,
+  kriyaEvent: HeaderValue,
+})
+
+export type DeliveryHeaders = z.infer<typeof DeliveryHeaders>
+
+/** One header, trimmed and cut to 500 characters; null when absent or blank. */
+function header(headers: Headers, name: string): string | null {
+  const value = headers.get(name)?.trim()
+
+  return value ? value.slice(0, 500) : null
+}
+
+/** The headers of a request that `DeliveryHeaders` names. */
+export function deliveryHeaders(headers: Headers): DeliveryHeaders {
+  return {
+    contentType: header(headers, "content-type"),
+    deliveryId: deliveryId(headers),
+    hubSignature: header(headers, "x-hub-signature-256"),
+    kriyaSignature: header(headers, "x-kriya-signature"),
+    kriyaTimestamp: header(headers, "x-kriya-timestamp"),
+    linearSignature: header(headers, "linear-signature"),
+    stripeSignature: header(headers, "stripe-signature"),
+    githubEvent: header(headers, "x-github-event"),
+    kriyaEvent: header(headers, "x-kriya-event"),
+  }
+}
 
 /** `/hooks/<userId>/<botId>/<hookId>/<secret>`: the whole URL is the credential. */
 export function webhookPath(userId: string, botId: number, hookId: number, secret: string) {

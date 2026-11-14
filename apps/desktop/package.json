@@ -37,6 +37,7 @@
     "@kriyabot/skills": "workspace:*",
     "@kriyabot/templates": "workspace:*",
     "@kriyabot/tools": "workspace:*",
+    "@kriyabot/triggers": "workspace:*",
     "@lexical/react": "0.41.0",
     "@pierre/diffs": "1.6.2",
     "@pierre/theme": "2.0.0",

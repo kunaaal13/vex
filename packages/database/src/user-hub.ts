@@ -286,6 +286,16 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   // elsewhere and it cannot join projects on other computers. 0: `runner_id` is only where new
   // chats start (@kriyabot/projects/bot-place).
   `ALTER TABLE bots ADD COLUMN runs_only INTEGER NOT NULL DEFAULT 0`,
+  // Which bot's chat follows each pull request, issue or branch (`linkKeys` in
+  // @kriyabot/chat/chat-links), so a webhook event wakes that chat whichever bot got it. An index
+  // only: each BotAgent's `chat_links` is the truth and rewrites its chat's keys.
+  `CREATE TABLE chat_link_keys (
+    key TEXT NOT NULL,
+    bot_id INTEGER NOT NULL,
+    thread_id INTEGER NOT NULL,
+    PRIMARY KEY (key, bot_id, thread_id)
+  )`,
+  `CREATE INDEX chat_link_keys_chat ON chat_link_keys (bot_id, thread_id)`,
 ]
 
 export const BotRow = z.object({

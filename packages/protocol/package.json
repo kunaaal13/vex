@@ -6,6 +6,7 @@
     "./attachments": "./src/attachments.ts",
     "./bot-avatars": "./src/bot-avatars.ts",
     "./bot-socket": "./src/bot-socket.ts",
+    "./chat-links": "./src/chat-links.ts",
     "./commitments": "./src/commitments.ts",
     "./delegation": "./src/delegation.ts",
     "./desk": "./src/desk.ts",

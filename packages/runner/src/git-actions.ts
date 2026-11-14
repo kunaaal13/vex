@@ -8,6 +8,7 @@ import type { GitAction, GitResult, GitStatus } from "@kriyabot/protocol/project
 import { errorMessage } from "@kriyabot/shared/errors"
 
 import { childEnvironment } from "./child-env"
+import { parsePrView, PR_VIEW_FIELDS } from "./pr-view"
 import { currentBranch } from "./project"
 
 const execFileAsync = promisify(execFile)
@@ -155,6 +156,12 @@ export async function gitStatus(exec: Exec, dir: string): Promise<GitStatus> {
     () => false,
   )
 
+  // A branch never pushed has no pull request; asking `gh` costs a network call, so only then.
+  const pullRequest =
+    hasGh && upstream && branch
+      ? await gh(dir, ["pr", "view", "--json", PR_VIEW_FIELDS]).then(parsePrView, () => null)
+      : null
+
   return {
     branch,
     upstream: upstream || null,
@@ -165,6 +172,7 @@ export async function gitStatus(exec: Exec, dir: string): Promise<GitStatus> {
     remote: (await pushRemote(exec, dir)) !== null,
     gh: hasGh,
     branches,
+    pullRequest,
   }
 }
 

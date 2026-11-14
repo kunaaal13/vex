@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { AttachmentRefs } from "./attachments"
+import { ChatLink } from "./chat-links"
 import { CliCommand } from "./engine-event"
 import { DenyReason, EventRecord, MAX_MESSAGE_LENGTH, MAX_REPLY_LENGTH } from "./event-log"
 import { ClientId, Seq, ThreadId, TurnId } from "./ids"
@@ -176,6 +177,8 @@ export const ThreadSummary = z.object({
   project: ChatProject.nullable().default(null),
   /** Where the chat runs when it says so itself; null: where its bot runs. */
   runner: ChatRunner.nullable().default(null),
+  /** The pull request or issue the chat follows; null when none. */
+  link: ChatLink.nullable().default(null),
 })
 
 export type ThreadSummary = z.infer<typeof ThreadSummary>

@@ -177,6 +177,20 @@ export const WorktreeRemoval = z.object({
 
 export type WorktreeRemoval = z.infer<typeof WorktreeRemoval>
 
+/** The pull request `gh` finds for the checked-out branch, with its health. */
+export const GitPullRequest = z.object({
+  number: z.int().positive(),
+  url: z.string(),
+  state: z.enum(["open", "draft", "merged", "closed"]),
+  title: z.string(),
+  headBranch: z.string(),
+  headSha: z.string().nullable(),
+  review: z.enum(["approved", "changes_requested"]).nullable(),
+  ci: z.enum(["pending", "passing", "failing"]).nullable(),
+})
+
+export type GitPullRequest = z.infer<typeof GitPullRequest>
+
 /** A project chat's git state on its runner, for the Changes drawer's git actions. */
 export const GitStatus = z.object({
   /** The checked-out branch; null when detached. */
@@ -195,6 +209,8 @@ export const GitStatus = z.object({
   gh: z.boolean(),
   /** The repository's local branches, for the composer's branch picker; older runners send none. */
   branches: z.array(z.string()).default([]),
+  /** The branch's pull request, when `gh` finds one; older runners send none. */
+  pullRequest: GitPullRequest.nullable().default(null),
 })
 
 export type GitStatus = z.infer<typeof GitStatus>

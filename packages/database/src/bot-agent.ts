@@ -1,4 +1,11 @@
-import { WebhookDeliveryOutcome } from "@kriyabot/protocol/triggers"
+import {
+  ChatLinkKind,
+  CiState,
+  LinkSource,
+  LinkState,
+  ReviewState,
+} from "@kriyabot/protocol/chat-links"
+import { WebhookDeliveryOutcome, WebhookPreset } from "@kriyabot/protocol/triggers"
 import { z } from "zod"
 
 import type { Migrations } from "./durable-migrations"
@@ -348,6 +355,48 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   // fixed after: 'cloud' (the sandbox) or 'runner:<runnerId>'. NULL runs where the bot runs.
   `ALTER TABLE threads ADD COLUMN runs_on TEXT
     CHECK (runs_on IS NULL OR runs_on = 'cloud' OR runs_on LIKE 'runner:_%')`,
+  // A webhook's sender (`WebhookPreset`): its signature scheme and where its event type is read.
+  `ALTER TABLE webhooks ADD COLUMN preset TEXT NOT NULL DEFAULT 'custom'
+    CHECK (preset IN ('custom', 'github', 'linear', 'stripe'))`,
+  // Its filters, JSON `WebhookFilters`; NULL lets every delivery through.
+  `ALTER TABLE webhooks ADD COLUMN filters TEXT`,
+  // Keys of deliveries a webhook took, for dedupe: a sender's id for 7 days, a body hash for an
+  // hour (`dedupeSince`), whatever the log keeps. Seeded from the accepted rows of the log.
+  `CREATE TABLE webhook_receipts (
+    webhook_id INTEGER NOT NULL,
+    delivery_key TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (webhook_id, delivery_key)
+  )`,
+  `INSERT OR REPLACE INTO webhook_receipts (webhook_id, delivery_key, at)
+    SELECT webhook_id, delivery_key, MAX(at) FROM webhook_deliveries
+      WHERE outcome = 'accepted' GROUP BY webhook_id, delivery_key`,
+  // The pull request or issue a chat follows (@kriyabot/chat/chat-link-store): `ref` is
+  // `owner/repo#12` or `ENG-123`; `state`, `ci` (about the head commit `ci_sha`) and `review` are
+  // its health from the sender's events; `source` says whether the user linked it or the chat's
+  // branch had an open pull request. `auto_fix` asks the bot to fix a failed CI run, at most
+  // `fix_attempts` times in a row; `woke_sha` is the head commit whose failure last woke the chat.
+  `CREATE TABLE chat_links (
+    thread_id INTEGER PRIMARY KEY REFERENCES threads(id),
+    kind TEXT NOT NULL CHECK (kind IN ('github_pr', 'github_issue', 'linear_issue')),
+    ref TEXT NOT NULL,
+    url TEXT NOT NULL,
+    branch TEXT,
+    title TEXT,
+    state TEXT NOT NULL DEFAULT 'open'
+      CHECK (state IN ('open', 'draft', 'merged', 'closed', 'done')),
+    ci TEXT CHECK (ci IS NULL OR ci IN ('pending', 'passing', 'failing')),
+    ci_sha TEXT,
+    review TEXT CHECK (review IS NULL OR review IN ('approved', 'changes_requested', 'commented')),
+    source TEXT NOT NULL CHECK (source IN ('user', 'branch')),
+    auto_fix INTEGER NOT NULL DEFAULT 0,
+    fix_attempts INTEGER NOT NULL DEFAULT 0,
+    woke_sha TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  // When an event woke a linked chat, for the hourly cap; rows older than a day are dropped.
+  `CREATE TABLE chat_link_wakes (thread_id INTEGER NOT NULL, at INTEGER NOT NULL)`,
 ]
 
 /** A side chat's row (`side_chats`). */
@@ -481,9 +530,34 @@ export const WebhookRow = z.object({
   created_at: z.int(),
   last_at: z.int().nullable(),
   signing_secret: z.string().nullable().default(null),
+  preset: WebhookPreset.default("custom"),
+  /** JSON `WebhookFilters`; null lets every delivery through. */
+  filters: z.string().nullable().default(null),
 })
 
 export type WebhookRow = z.infer<typeof WebhookRow>
+
+/** A chat's linked pull request or issue (`chat_links`). */
+export const ChatLinkRow = z.object({
+  thread_id: z.int().positive(),
+  kind: ChatLinkKind,
+  ref: z.string(),
+  url: z.string(),
+  branch: z.string().nullable(),
+  title: z.string().nullable(),
+  state: LinkState,
+  ci: CiState.nullable(),
+  ci_sha: z.string().nullable(),
+  review: ReviewState.nullable(),
+  source: LinkSource,
+  auto_fix: z.union([z.literal(0), z.literal(1)]),
+  fix_attempts: z.int().nonnegative(),
+  woke_sha: z.string().nullable(),
+  created_at: z.int(),
+  updated_at: z.int(),
+})
+
+export type ChatLinkRow = z.infer<typeof ChatLinkRow>
 
 /** One row of a webhook's delivery log; `delivery_key` is the sender's id or the body's hash. */
 export const WebhookDeliveryRow = z.object({

@@ -13,6 +13,7 @@ import type { EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
 import { isNumber, isString, isUndefined } from "@kriyabot/shared/guards"
 
 import { type CardChange, cardChangeFor } from "./cards"
+import { chatLinksByThread } from "./chat-link-store"
 import { type MessageChange, messageChangeFor } from "./messages"
 import { toChatMessage, toEventRecord } from "./rows"
 
@@ -523,6 +524,8 @@ const AUTO_TITLE_LENGTH = 60
 
 /** The bot's chats that are not archived, most recently active first. */
 export function listThreads(storage: DurableObjectStorage): ThreadSummary[] {
+  const links = chatLinksByThread(storage)
+
   return storage.sql
     .exec(
       `SELECT t.id, t.title, t.created_at, t.approval_mode, s.parent_thread_id AS side_of, s.forked_seq,
@@ -545,6 +548,7 @@ export function listThreads(storage: DurableObjectStorage): ThreadSummary[] {
         side: isNumber(row.side_of) ? { parentId: row.side_of, forkedSeq: row.forked_seq } : null,
         project: toChatProject(row),
         runner: toChatRunner(row),
+        link: isNumber(row.id) ? (links.get(row.id) ?? null) : null,
       }),
     )
 }
