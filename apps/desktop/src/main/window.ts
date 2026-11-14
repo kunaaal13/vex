@@ -152,7 +152,9 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
       sandbox: true,
       nodeIntegration: false,
       webviewTag: false,
-      spellcheck: true,
+      // Off: macOS autocorrect rides on the spellchecker and rewrites names, commands and code
+      // as they are typed.
+      spellcheck: false,
       additionalArguments: [`${DESKTOP_API_ARG}${options.apiOrigin}`],
     },
   }

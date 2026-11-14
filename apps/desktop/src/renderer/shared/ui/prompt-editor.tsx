@@ -756,7 +756,9 @@ export function PromptEditor({
                 </p>
               }
               onPaste={onPaste}
-              spellCheck
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
               className={cn(
                 "max-h-60 min-w-0 overflow-y-auto overscroll-contain text-md leading-relaxed break-words whitespace-pre-wrap text-foreground outline-none",
                 className,
