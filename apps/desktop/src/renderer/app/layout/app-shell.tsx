@@ -21,6 +21,7 @@ import { useOnChange } from "@/shared/hooks/use-on-change"
 import { useStoredState } from "@/shared/hooks/use-stored-state"
 import { TAB_PAGES } from "@/shared/lib/screen-transition"
 import { useAlert } from "@/shared/ui/alert"
+import { Button } from "@/shared/ui/button"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -201,7 +202,10 @@ export function AppShell({ user }: { user: SessionUser }) {
     errorMessage: "Could not delete room",
   })
 
-  const failure = botList.error ?? roomList.error ?? inbox.error
+  // Only a list that never loaded is worth a banner: a failed refetch keeps the last good data,
+  // and the live socket brings the next change anyway.
+  const failed = [botList, roomList, inbox].find((list) => list.error && list.data === undefined)
+  const failure = failed?.error ?? null
 
   const state = {
     bots: botList.data ?? null,
@@ -466,9 +470,17 @@ export function AppShell({ user }: { user: SessionUser }) {
           </div>
         )}
         {state.error ? (
-          <p className="border-b border-app-surface-divider bg-secondary px-4 py-2 text-xs break-all text-muted-foreground">
-            {state.error}
-          </p>
+          <div
+            role="alert"
+            className="flex items-center gap-3 border-b border-app-surface-divider bg-secondary px-4 py-1.5 text-xs text-muted-foreground"
+          >
+            <p className="min-w-0 flex-1 truncate" title={state.error}>
+              Could not load your bots, rooms or inbox.
+            </p>
+            <Button size="xs" variant="ghost" onClick={() => void failed?.refetch()}>
+              Try again
+            </Button>
+          </div>
         ) : null}
         <div className="flex min-h-0 flex-1 flex-col">
           <Outlet />

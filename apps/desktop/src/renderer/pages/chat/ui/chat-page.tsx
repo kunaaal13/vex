@@ -957,11 +957,15 @@ function Conversation({
                 sendLabel={busy ? "Queue" : "Send"}
                 onStop={busy ? () => void stop() : undefined}
                 onShiftTab={approval.cycle}
+                trailing={
+                  <>
+                    <ContextRing context={context} windowSize={facts?.context ?? null} />
+                    <BotModelPicker bot={bot} />
+                  </>
+                }
                 className={cn((queue.items.length > 0 || limit !== null) && "rounded-t-none")}
               >
-                <BotModelPicker bot={bot} />
                 <ApprovalModePicker mode={approval.mode} onChange={approval.set} />
-                <ContextRing context={context} windowSize={facts?.context ?? null} />
               </Composer>
             </div>
           </form>

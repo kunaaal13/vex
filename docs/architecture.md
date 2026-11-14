@@ -359,7 +359,7 @@ A masked card sends the key to `UserHub.setApiKey(provider, key)`. The hub encry
 
 ### Create a bot
 
-- **Home** (`/`, `pages/home`) is the default screen. A greeting sits over the chat composer (`Composer` in its card layout), wired to Karta's newest chat: sending goes through the same `useBotThread` send and attachment flow as typing in Karta's chat, then opens that chat. Chips under it fill the box. A pill links to the Inbox while something needs the user, and the user's bots (Karta excluded, hidden ones left out) list below with their sidebar status dots, beside links to the gallery and the form.
+- **Home** (`/`, `pages/home`) is the default screen. A greeting sits over the chat composer (`Composer`: always a card, the text over one row of actions: attach and the mode pill left, the model picker, mic and send right), wired to Karta's newest chat: sending goes through the same `useBotThread` send and attachment flow as typing in Karta's chat, then opens that chat. Chips under it fill the box. A pill links to the Inbox while something needs the user, and the user's bots (Karta excluded, hidden ones left out) list below with their sidebar status dots, beside links to the gallery and the form.
 - **New bot** (`/bots/new`, `pages/new-bot`) is a full page: two quicker paths (Karta's chat, the gallery), then a live preview of the bot's empty chat beside the form (face, name, role with "Write it for me"). The sidebar's + next to Bots, the command palette's "New bot" and the gallery's "From scratch" open it.
 
 `UserHub.createBot` inserts the `bots` row, then initializes `BotAgent(userId:botId)`:

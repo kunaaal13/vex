@@ -98,7 +98,7 @@ function ThreadComposer({
     <div className="grid gap-3" {...files.dropProps}>
       <input {...files.inputProps} />
       <Composer
-        card
+        trailing={<BotModelPicker bot={karta} />}
         value={draft}
         onChange={setDraft}
         onSubmit={() => void submit()}
@@ -117,9 +117,7 @@ function ThreadComposer({
         tags={tags}
         above={files.items.length > 0 || files.error ? <PendingFiles files={files} /> : null}
         className="[&_[contenteditable]]:min-h-13 [&_[contenteditable]]:text-sm"
-      >
-        <BotModelPicker bot={karta} />
-      </Composer>
+      />
       {composer.error ? (
         <p className="text-center text-sm text-destructive" role="alert">
           {composer.error}
