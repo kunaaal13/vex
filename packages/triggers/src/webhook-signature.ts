@@ -2,8 +2,8 @@
  * Webhook signatures, pure (Web Crypto only, no I/O): an HMAC-SHA256 made with the webhook's signing
  * secret, in one of three schemes, and a replay window for the schemes that carry a timestamp.
  *
- * - `hmac`: `sha256=<hex>` in `X-Hub-Signature-256` (GitHub) or `X-Kriya-Signature`, over the body;
- *   with an `X-Kriya-Timestamp` header, over `<timestamp>.<delivery id>.<body>` instead.
+ * - `hmac`: `sha256=<hex>` in `X-Hub-Signature-256` (GitHub) or `X-Vex-Signature`, over the body;
+ *   with an `X-Vex-Timestamp` header, over `<timestamp>.<delivery id>.<body>` instead.
  * - `linear`: hex in `Linear-Signature`, over the body; the body's `webhookTimestamp` (ms) is the time.
  * - `stripe`: `t=<seconds>,v1=<hex>[,v1=<hex>]` in `Stripe-Signature`, over `<t>.<body>`.
  */
