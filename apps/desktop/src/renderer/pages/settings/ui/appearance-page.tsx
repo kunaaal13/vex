@@ -1,11 +1,16 @@
-import { DesktopAppIcon } from "@vex/protocol/desktop"
 import { cn } from "cn"
 import { useSyncExternalStore } from "react"
 
 import { useNextPromptSetting } from "@/shared/hooks/use-next-prompt-setting"
 import { useTheme } from "@/shared/hooks/use-theme"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
-import { APP_ICONS, chooseAppIcon, currentAppIcon, subscribeAppIcon } from "@/shared/lib/app-icon"
+import {
+  APP_ICONS,
+  APP_ICON_ORDER,
+  chooseAppIcon,
+  currentAppIcon,
+  subscribeAppIcon,
+} from "@/shared/lib/app-icon"
 import {
   CODE_THEMES,
   chooseCodeTheme,
@@ -177,7 +182,7 @@ function WindowGlassSection() {
   )
 }
 
-const APP_ICON_ITEMS = DesktopAppIcon.options.map((value) => ({
+const APP_ICON_ITEMS = APP_ICON_ORDER.map((value) => ({
   value,
   name: APP_ICONS[value].name,
   image: APP_ICONS[value].image,

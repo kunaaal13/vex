@@ -16,15 +16,27 @@ export interface AppIconLook {
   image: string
 }
 
-/** The icons to choose from, in picker order; their PNGs live in `apps/desktop/build/app-icons`. */
+/**
+ * The icons to choose from; their PNGs live in `apps/desktop/build/app-icons`.
+ *
+ * `mono` leads because it is the default: the product is monochrome, so its icon is too. `noir`
+ * follows as the dark counterpart. The two colour tiles are alternates for anyone who wants the
+ * old orange back.
+ */
 export const APP_ICONS = {
-  default: { name: "Default", image: defaultIcon },
-  daylight: { name: "Daylight", image: daylight },
   mono: { name: "Mono", image: mono },
   noir: { name: "Noir", image: noir },
+  default: { name: "Orange", image: defaultIcon },
+  daylight: { name: "Daylight", image: daylight },
 } satisfies Record<DesktopAppIcon, AppIconLook>
 
-let current: DesktopAppIcon = "default"
+/** Picker order: mono, noir, then the colour alternates. */
+export const APP_ICON_ORDER: readonly DesktopAppIcon[] = ["mono", "noir", "default", "daylight"]
+
+/** The icon shown until the user picks another. */
+export const DEFAULT_APP_ICON: DesktopAppIcon = "mono"
+
+let current: DesktopAppIcon = DEFAULT_APP_ICON
 let asked = false
 
 const listeners = new Set<() => void>()
@@ -33,7 +45,7 @@ const notify = () => {
   for (const listener of listeners) listener()
 }
 
-/** The picked icon; `default` until the app has answered. */
+/** The picked icon; the default until the app has answered. */
 export function currentAppIcon(): DesktopAppIcon {
   return current
 }

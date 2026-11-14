@@ -13,12 +13,12 @@ function prefsFile(): string {
   return join(app.getPath("userData"), "app-icon.json")
 }
 
-/** The picked Dock icon; `default` when nothing is saved or the file cannot be read. */
+/** The picked Dock icon; `mono` when nothing is saved or the file cannot be read. */
 export function savedAppIcon(): DesktopAppIcon {
   try {
     return AppIconPrefs.parse(JSON.parse(readFileSync(prefsFile(), "utf8"))).icon
   } catch {
-    return "default"
+    return "mono"
   }
 }
 
