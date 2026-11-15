@@ -1,0 +1,33 @@
+/* The panel itself is opaque enough that the ambient field never reads through the text. Mixed
+   from the page colour rather than a bare `bg-foreground/3`, which is far too weak on a light
+   surface where the field paints at roughly double strength. This is the same mix the app already
+   uses for faint surfaces under frosted glass. */
+.home-suggestions-panel {
+  background-color: color-mix(in srgb, var(--foreground) 4%, var(--app-content));
+}
+
+/* First run only, so this is the rare tier where an entrance earns its place. The panel settles
+   in behind the composer rather than appearing with it. Movement is dropped under reduced
+   motion; the opacity fade stays, because it aids comprehension. */
+.home-suggestions {
+  animation: home-suggestions-in 320ms var(--ease-emphasized) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-suggestions {
+    animation-name: home-suggestions-fade;
+  }
+}
+
+@keyframes home-suggestions-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes home-suggestions-fade {
+  from {
+    opacity: 0;
+  }
+}
