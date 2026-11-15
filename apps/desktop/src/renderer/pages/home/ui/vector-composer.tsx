@@ -19,9 +19,7 @@ import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
 import { Skeleton } from "@/shared/ui/skeleton"
 
-import { showHomeSuggestions } from "../model/home-suggestions"
 import { vectorThread } from "../model/vector-thread"
-import { HomeSuggestions } from "./home-suggestions"
 
 import "./home-composer.css"
 
@@ -41,12 +39,10 @@ function ThreadComposer({
   userId,
   vector,
   threadId,
-  firstRun,
 }: {
   userId: string
   vector: Bot
   threadId: number
-  firstRun: boolean
 }) {
   const navigate = useNavigate()
   const home = useRef<HTMLDivElement>(null)
@@ -69,13 +65,6 @@ function ThreadComposer({
 
   const { files, draft, setDraft } = composer
   const history = useMemo(() => recallHistory(messages), [messages])
-  const showExamples = showHomeSuggestions({
-    firstRun,
-    messageCount: messages.length,
-    draft,
-    fileCount: files.items.length,
-    hasError: Boolean(error),
-  })
 
   useEffect(() => {
     const root = home.current
@@ -144,11 +133,6 @@ function ThreadComposer({
     })
   }
 
-  function chooseSuggestion(prompt: string) {
-    setDraft(prompt)
-    home.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus()
-  }
-
   return (
     <div ref={home} className="grid gap-4" {...files.dropProps}>
       <input {...files.inputProps} />
@@ -192,21 +176,12 @@ function ThreadComposer({
       {files.dragging ? (
         <p className="text-center text-xs text-muted-foreground">Drop files to attach them</p>
       ) : null}
-      {showExamples ? <HomeSuggestions onPick={chooseSuggestion} /> : null}
     </div>
   )
 }
 
 /** Home's start box, once Vector and its newest chat have loaded. */
-export function VectorComposer({
-  userId,
-  vector,
-  firstRun,
-}: {
-  userId: string
-  vector: Bot
-  firstRun: boolean
-}) {
+export function VectorComposer({ userId, vector }: { userId: string; vector: Bot }) {
   const chats = useBotThreads(vector.id)
   const navigate = useNavigate()
   const [selectedId, setSelectedId] = useState<number | null>(
@@ -247,19 +222,5 @@ export function VectorComposer({
       </div>
     )
 
-  const firstChat =
-    firstRun &&
-    chats.threads.length === 1 &&
-    thread.title === null &&
-    thread.lastAt === thread.createdAt
-
-  return (
-    <ThreadComposer
-      key={thread.id}
-      userId={userId}
-      vector={vector}
-      threadId={thread.id}
-      firstRun={firstChat}
-    />
-  )
+  return <ThreadComposer key={thread.id} userId={userId} vector={vector} threadId={thread.id} />
 }

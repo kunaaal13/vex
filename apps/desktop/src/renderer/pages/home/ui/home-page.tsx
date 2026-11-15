@@ -102,7 +102,6 @@ export function HomePage({ user }: { user: SessionUser }) {
   const needsYou = needsYouCount(inboxItems) + asks
   const yours = homeBots(bots.data ?? [], inboxItems)
   const vector = bots.data?.find((bot) => bot.kind === "vector") ?? null
-  const firstRun = bots.data !== undefined && !bots.data.some((bot) => bot.kind === "bot")
   const hour = new Date(now).getHours()
 
   return (
@@ -140,7 +139,7 @@ export function HomePage({ user }: { user: SessionUser }) {
               </Link>
             </div>
           ) : null}
-          {vector ? <VectorComposer userId={userId} vector={vector} firstRun={firstRun} /> : null}
+          {vector ? <VectorComposer userId={userId} vector={vector} /> : null}
           <BotShortcuts bots={yours} inbox={inboxItems} />
         </section>
       </div>
