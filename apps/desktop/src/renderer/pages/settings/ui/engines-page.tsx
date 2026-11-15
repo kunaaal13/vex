@@ -65,15 +65,11 @@ const POLL_MS = 3000
 export function EnginesPage() {
   return (
     <>
-      <SettingsHeader
-        title="Engines"
-        description="Run bots on your own subscriptions, signed in through each vendor's own login."
-      />
+      <SettingsHeader title="Models & Plans" />
       <SettingsCard>
         {ENGINE_CARDS.map((engine) => (
           <EngineLoginCard key={engine.engineId} engine={engine} />
         ))}
-        <SandboxCard />
       </SettingsCard>
     </>
   )
@@ -165,12 +161,25 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
       leading={<EngineLogo engine={engine.engineId} />}
       title={engine.name}
       description={engine.description}
-      status={<StatusPill signedIn={signedIn} />}
+      status={
+        keys.isPending ? (
+          "Loading…"
+        ) : keys.error ? (
+          <span role="alert">
+            Could not load sign-in status.{" "}
+            <button type="button" className="underline" onClick={() => void keys.refetch()}>
+              Retry
+            </button>
+          </span>
+        ) : (
+          <StatusPill signedIn={signedIn} />
+        )
+      }
       control={
         active ? null : (
           <Button
             variant={signedIn ? "outline" : "default"}
-            disabled={starting}
+            disabled={starting || keys.isPending}
             onClick={() => void onSignIn()}
           >
             {starting ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
@@ -350,7 +359,8 @@ function PasteCodeSteps({
   )
 }
 
-function SandboxCard() {
+/** Check the private environment used for subscription sign-ins. */
+export function SandboxCard() {
   const { actions } = useHubActions()
 
   const [status, setStatus] = useState<SandboxStatus>({ kind: "idle" })
@@ -373,7 +383,7 @@ function SandboxCard() {
     <SettingsRow
       leading={<Box aria-hidden="true" />}
       title="Sandbox"
-      description="Your private container for engine CLIs; it sleeps after 10 idle minutes."
+      description="Checks the private environment used by your subscriptions."
       control={
         <Button variant="outline" disabled={checking} onClick={() => void onCheck()}>
           {checking ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}

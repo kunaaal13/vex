@@ -2,7 +2,6 @@ import { Link, Outlet, useRouteContext, useRouterState } from "@tanstack/react-r
 import { cn } from "cn"
 import { useEffect, useRef } from "react"
 
-import { AskVectorLink } from "@/features/ask-vector"
 import {
   Bell,
   BookOpen,
@@ -43,8 +42,6 @@ export interface SettingsSection {
   adminOnly?: boolean
   /** Listed inside Advanced rather than in the main navigation. */
   advancedOnly?: boolean
-  /** Context passed to Vector when asking for help from this section. */
-  vectorPrompt?: string
 }
 
 /** The nav's groups, in order: what bots run on, what they can use, the app, the workspace. */
@@ -56,25 +53,22 @@ export type SettingsGroup = (typeof SETTINGS_GROUPS)[number]
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     to: "/settings/engines",
-    label: "Engines",
+    label: "Models & Plans",
     icon: Cpu,
     group: "Bots run on",
-    vectorPrompt: "Help me choose what my bots run on",
   },
   {
     to: "/settings/api-keys",
     label: "API keys",
     icon: KeyRound,
     group: "Bots run on",
-    vectorPrompt: "Do I need an API key? Help me decide",
     advancedOnly: true,
   },
   {
     to: "/settings/runners",
-    label: "Runners",
+    label: "Computers",
     icon: Laptop,
     group: "Bots run on",
-    vectorPrompt: "Help me run my bots on this computer",
     advancedOnly: true,
   },
   {
@@ -82,22 +76,19 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: "Projects",
     icon: Folder,
     group: "Bots run on",
-    vectorPrompt: "Help me set up a project for my coding bots",
     advancedOnly: true,
   },
   {
     to: "/settings/mcp",
-    label: "Connectors",
+    label: "Connected apps",
     icon: Plug,
     group: "What bots can use",
-    vectorPrompt: "Help me connect a service to my bots",
   },
   {
     to: "/settings/skills",
     label: "Skills",
     icon: BookOpen,
     group: "What bots can use",
-    vectorPrompt: "Help me write a skill for one of my bots",
     advancedOnly: true,
   },
   {
@@ -105,7 +96,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: "Browser sign-ins",
     icon: Globe,
     group: "What bots can use",
-    vectorPrompt: "How do my bots sign in to websites?",
     advancedOnly: true,
   },
   {
@@ -113,7 +103,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: "Memory",
     icon: Brain,
     group: "What bots can use",
-    vectorPrompt: "What do you know about me?",
   },
   { to: "/settings/appearance", label: "Appearance", icon: Palette, group: "App" },
   { to: "/settings/notifications", label: "Notifications", icon: Bell, group: "App" },
@@ -191,14 +180,13 @@ export function MobileSettingsStrip({ pathname, admin }: { pathname: string; adm
   )
 }
 
-/** Settings frame: the open section, device-wide mode and contextual help. */
+/** Settings frame and navigation for the open section. */
 export function SettingsLayout() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const { user } = useRouteContext({ from: "/_authed" })
 
   const currentPath = pathname.replace(/\/$/, "")
   const section = SETTINGS_SECTIONS.find((item) => item.to === currentPath)
-  const prompt = section?.vectorPrompt ?? `Help me with ${section?.label ?? "my settings"}`
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -208,22 +196,14 @@ export function SettingsLayout() {
             pathname={currentPath}
             admin={user.role === "owner" || user.role === "admin"}
           />
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            {section?.advancedOnly ? (
-              <Link
-                to="/settings/advanced"
-                className="text-md text-muted-foreground hover:text-foreground"
-              >
-                ← Advanced
-              </Link>
-            ) : null}
-            <AskVectorLink
-              prompt={prompt}
-              className="ml-auto text-md text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          {section?.advancedOnly ? (
+            <Link
+              to="/settings/advanced"
+              className="mb-4 inline-flex text-md text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
-              Ask Vector for help
-            </AskVectorLink>
-          </div>
+              ← Advanced
+            </Link>
+          ) : null}
           <Outlet />
         </div>
       </main>
