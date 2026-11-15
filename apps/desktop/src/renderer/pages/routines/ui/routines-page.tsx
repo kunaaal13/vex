@@ -19,6 +19,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu"
+import { MoreHorizontal } from "@/shared/ui/icons"
 import { PageHeader } from "@/shared/ui/page-header"
 import {
   SettingsCard,
@@ -52,6 +59,8 @@ export function RoutinesPage({ userId }: { userId: string }) {
     bots: overview.data ?? null,
     error: overview.error ? errorMessage(overview.error, "Could not load routines.") : null,
   }
+  const visibleBots = state.bots?.filter((bot) => bot.error || (bot.routines?.length ?? 0) > 0)
+  const availableBots = state.bots?.filter((bot) => !bot.error && bot.routines?.length === 0)
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -61,11 +70,14 @@ export function RoutinesPage({ userId }: { userId: string }) {
           description="Scheduled work across your bots. Next runs and results use your local time."
         />
         {state.error ? (
-          <p role="alert" className="mb-6 text-md text-destructive">
+          <div role="alert" className="mb-6 flex items-center gap-2 text-md text-destructive">
             {state.error}
-          </p>
+            <Button variant="outline" size="sm" onClick={() => void overview.refetch()}>
+              Try again
+            </Button>
+          </div>
         ) : null}
-        {state.bots === null ? (
+        {state.bots === null && !state.error ? (
           <output className="text-md text-muted-foreground">Loading bots…</output>
         ) : null}
         {state.bots?.length === 0 ? (
@@ -77,7 +89,7 @@ export function RoutinesPage({ userId }: { userId: string }) {
           </SettingsEmptyState>
         ) : null}
         <div>
-          {state.bots?.map((bot) => (
+          {visibleBots?.map((bot) => (
             <BotRoutines
               key={bot.botId}
               userId={userId}
@@ -86,6 +98,23 @@ export function RoutinesPage({ userId }: { userId: string }) {
             />
           ))}
         </div>
+        {availableBots && availableBots.length > 0 ? (
+          <SettingsSection title="Add a routine">
+            <ul className="flex flex-wrap gap-x-4 gap-y-2">
+              {availableBots.map((bot) => (
+                <li key={bot.botId}>
+                  <Link
+                    to="/bots/$botId/settings/routines"
+                    params={{ botId: bot.botId }}
+                    className="inline-flex min-h-9 items-center text-md underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  >
+                    {bot.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </SettingsSection>
+        ) : null}
       </div>
     </main>
   )
@@ -163,9 +192,6 @@ function BotRoutines({
           </Button>
         </div>
       ) : null}
-      {routines?.length === 0 ? (
-        <SettingsEmptyState>No routines yet. Add one in this bot’s settings.</SettingsEmptyState>
-      ) : null}
       {routines && routines.length > 0 ? (
         <SettingsCard>
           {routines.map((routine) => {
@@ -202,49 +228,57 @@ function BotRoutines({
                   </>
                 }
                 control={
-                  <Badge variant={routine.paused ? "outline" : "secondary"}>
-                    {routine.paused ? "Paused" : "Enabled"}
-                  </Badge>
+                  <>
+                    <Badge variant={routine.paused ? "outline" : "secondary"}>
+                      {routine.paused ? "Paused" : "Enabled"}
+                    </Badge>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Actions for ${routine.name}`}
+                          />
+                        }
+                      >
+                        <MoreHorizontal aria-hidden="true" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-44">
+                        <DropdownMenuItem
+                          disabled={pending !== null}
+                          onSelect={() => act(routine, "run")}
+                        >
+                          Run now
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          disabled={pending !== null}
+                          onSelect={() => {
+                            if (routine.paused) setPreview(routine)
+                            else act(routine, "pause")
+                          }}
+                        >
+                          {routine.paused ? "Enable…" : "Pause"}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => setPreview(routine)}>
+                          Preview schedule
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          render={
+                            <Link
+                              to="/bots/$botId"
+                              params={{ botId: bot.botId }}
+                              search={{ thread: routine.threadId }}
+                            />
+                          }
+                        >
+                          Open output
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </>
                 }
-              >
-                <div className="-ml-2 flex flex-wrap gap-1 pt-2">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={pending !== null}
-                    onClick={() => act(routine, "run")}
-                  >
-                    Run now
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={pending !== null}
-                    onClick={() => {
-                      if (routine.paused) setPreview(routine)
-                      else act(routine, "pause")
-                    }}
-                  >
-                    {routine.paused ? "Enable…" : "Pause"}
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setPreview(routine)}>
-                    Preview schedule
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    render={
-                      <Link
-                        to="/bots/$botId"
-                        params={{ botId: bot.botId }}
-                        search={{ thread: routine.threadId }}
-                      />
-                    }
-                  >
-                    Open output
-                  </Button>
-                </div>
-              </SettingsRow>
+              />
             )
           })}
         </SettingsCard>
