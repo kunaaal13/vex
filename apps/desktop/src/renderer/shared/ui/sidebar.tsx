@@ -506,6 +506,8 @@ function SidebarMenuButton({
     "data-slot": "sidebar-menu-button",
     "data-sidebar": "menu-button",
     "data-size": size,
+    // Row text is hidden in the collapsed rail, so its tooltip also names the control.
+    "aria-label": isString(tooltip) ? tooltip : undefined,
     // Absent rather than "false": Tailwind's `data-active:` matches any value.
     "data-active": isActive || undefined,
     className: cn(sidebarMenuButtonVariants({ variant, size }), className),
