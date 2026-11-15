@@ -854,7 +854,7 @@ function EmptyState({
     <div className="relative grid flex-1 place-items-center overflow-hidden p-8">
       {/* A new chat is the emptiest screen in the app, so it is where the ambient field belongs:
           it gives the space a surface without putting anything in the way. */}
-      <AmbientDots className="pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_70%_60%_at_50%_45%,#000_25%,transparent_75%)]" />
+      <AmbientDots className="pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_70%_60%_at_50%_45%,#000_25%,transparent_75%)] opacity-20" />
       <div className="relative grid w-full max-w-lg justify-items-center gap-3 text-center">
         <BotAvatar avatar={bot.avatar} size={80} />
         <h2 className="font-display text-xl leading-tight font-semibold tracking-[-0.02em]">
