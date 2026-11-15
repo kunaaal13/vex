@@ -16,9 +16,9 @@
 
 @import "tailwindcss";
 @import "tw-animate-css";
-/* Apfel Grotezk, Bitcount and JetBrains Mono are licensed under the SIL OFL 1.1; the notices ship
-   beside the files in shared/assets/fonts/. */
-@import "@fontsource-variable/jetbrains-mono";
+/* Geist and Bitcount are licensed under the SIL OFL 1.1. */
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
 /* Math in chat replies. bun add katex@^0.16.45 (MIT). */
 @import "katex/dist/katex.min.css";
 @import "../../shared/ui/chat-markdown.css";
@@ -28,22 +28,6 @@
  * One variant covers both, so `dark:` utilities and the tokens below always agree
  * (today Vex's tokens follow the OS while `dark:` utilities only follow `.dark`).
  */
-@font-face {
-  font-family: "Apfel Grotezk";
-  src: url("../../shared/assets/fonts/ApfelGrotezk-Regular.woff2") format("woff2");
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Apfel Grotezk";
-  src: url("../../shared/assets/fonts/ApfelGrotezk-Mittel.woff2") format("woff2");
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-}
-
 /*
  * Bitcount, for the dotted display accents (`shared/ui/dotted-text.tsx`). Self-hosted, not from a
  * CDN, and the ranges below are read from the files' own `fvar` table rather than assumed:
@@ -106,12 +90,12 @@
   --app-density-row-gap: 0.5rem;
 
   /* ── Type ────────────────────────────────────────────── */
-  /* The same two-weight face carries the workspace and its headings. */
-  --font-ui-family: "Apfel Grotezk", ui-sans-serif, system-ui, sans-serif;
+  /* The same face carries the workspace and its headings. */
+  --font-ui-family: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono-family:
-    "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", "SFMono-Regular", Consolas,
-    "Liberation Mono", Menlo, monospace;
-  /* Headings, the wordmark and empty-state names use the same family. */
+    "Geist Mono Variable", "SF Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo,
+    monospace;
+  /* Headings and empty-state names use the same family. */
   --font-display-family: var(--font-ui-family);
   /* Dotted display text (shared/ui/dotted-text.tsx): the real Bitcount cuts, self-hosted above.
      The mono fallback only covers the moment before the woff2 arrives. */
