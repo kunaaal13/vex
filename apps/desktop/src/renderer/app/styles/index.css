@@ -28,6 +28,22 @@
  * One variant covers both, so `dark:` utilities and the tokens below always agree
  * (today Vex's tokens follow the OS while `dark:` utilities only follow `.dark`).
  */
+@font-face {
+  font-family: "Geist Serif";
+  src: url("../../shared/assets/fonts/GeistSerif-Regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Pixel Circle";
+  src: url("../../shared/assets/fonts/GeistPixel-Circle.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
 /*
  * Bitcount, for the dotted display accents (`shared/ui/dotted-text.tsx`). Self-hosted, not from a
  * CDN, and the ranges below are read from the files' own `fvar` table rather than assumed:
@@ -373,6 +389,8 @@
   --font-sans: var(--font-ui-family);
   --font-mono: var(--font-mono-family);
   --font-display: var(--font-display-family);
+  --font-serif: "Geist Serif", var(--font-ui-family);
+  --font-pixel: "Geist Pixel Circle", var(--font-ui-family);
 
   /*
    * Type scale. Named for `cn` (the
