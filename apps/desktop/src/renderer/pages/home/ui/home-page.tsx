@@ -1,5 +1,4 @@
-// Home: a calm start screen. A greeting and Vector's composer sit just above the middle, with the
-// user's bots and the ways to build one by hand as a quiet row of pills under it.
+// Home: a greeting, Vector's composer, and useful ways back into the user's bots.
 
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
@@ -7,9 +6,8 @@ import { cardNeedsUser } from "@vex/chat/desk"
 import { botStatus, needsYouCount } from "@vex/chat/inbox"
 import type { Bot } from "@vex/protocol/hub-socket"
 import type { InboxItem } from "@vex/protocol/inbox"
-import { cn } from "cn"
 
-import { botRoster, rosterFace, StatusDot } from "@/entities/bot"
+import { rosterFace, StatusDot } from "@/entities/bot"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import type { SessionUser } from "@/shared/auth/session"
@@ -17,9 +15,10 @@ import { useNow } from "@/shared/hooks/use-now"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { AmbientDots } from "@/shared/ui/effects/ambient-dots"
-import { ArrowRight, LayoutGrid, Plus } from "@/shared/ui/icons"
+import { ArrowRight } from "@/shared/ui/icons"
 
 import { greeting, roleLine } from "../model/greeting"
+import { homeBots } from "../model/home-bots"
 import { ComposerSkeleton, VectorComposer } from "./vector-composer"
 
 /** "3 things need you": a quiet pill to the Inbox, shown only while something waits. */
@@ -43,19 +42,16 @@ function NeedsYou({ count }: { count: number }) {
   )
 }
 
-const PILL =
-  "inline-flex h-8 max-w-56 items-center gap-2 rounded-full border border-border/70 px-3 text-md text-muted-foreground transition-colors outline-none hover:border-foreground/20 hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+const SHORTCUT =
+  "flex min-h-11 w-full min-w-0 items-center gap-4 rounded-lg px-2 text-left text-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 
-/** One of the user's bots as a pill: its face with its status, and its name; the role on hover. */
-function BotPill({ bot, inbox }: { bot: Bot; inbox: readonly InboxItem[] }) {
+/** A bot's face, status and role link back to its chat. */
+function BotShortcut({ bot, inbox }: { bot: Bot; inbox: readonly InboxItem[] }) {
+  const role = roleLine(bot.role)
+
   return (
     <li>
-      <Link
-        to="/bots/$botId"
-        params={{ botId: bot.id }}
-        title={roleLine(bot.role)}
-        className={cn(PILL, "ps-1.5 text-foreground")}
-      >
+      <Link to="/bots/$botId" params={{ botId: bot.id }} title={role} className={SHORTCUT}>
         <span className="relative shrink-0">
           <BotAvatar
             avatar={bot.avatar}
@@ -64,33 +60,29 @@ function BotPill({ bot, inbox }: { bot: Bot; inbox: readonly InboxItem[] }) {
           />
           <StatusDot status={botStatus(inbox, bot.id)} className="ring-app-content" />
         </span>
-        <span className="truncate">{bot.name}</span>
+        <span className="min-w-0 truncate text-foreground">{bot.name}</span>
+        {role ? <span className="hidden min-w-0 truncate sm:inline">{role}</span> : null}
       </Link>
     </li>
   )
 }
 
-/** The user's bots and the two ways to build one by hand, as one quiet row of pills. */
-function BotPills({ bots, inbox }: { bots: readonly Bot[]; inbox: readonly InboxItem[] }) {
+/** Up to three bot shortcuts; the full roster remains available in the sidebar. */
+export function BotShortcuts({
+  bots,
+  inbox,
+}: {
+  bots: readonly Bot[]
+  inbox: readonly InboxItem[]
+}) {
+  if (bots.length === 0) return null
+
   return (
-    <nav aria-label="Your bots" className="grid justify-items-center gap-2.5">
-      {bots.length > 0 ? <h2 className="text-xs text-muted-foreground">Jump back in</h2> : null}
-      <ul className="flex flex-wrap justify-center gap-2">
-        {bots.map((bot) => (
-          <BotPill key={bot.id} bot={bot} inbox={inbox} />
+    <nav aria-label="Your bots" className="mx-auto grid w-fit max-w-full gap-1">
+      <ul className="grid gap-1">
+        {bots.slice(0, 3).map((bot) => (
+          <BotShortcut key={bot.id} bot={bot} inbox={inbox} />
         ))}
-        <li>
-          <Link to="/bots/new" className={cn(PILL, "border-dashed")}>
-            <Plus aria-hidden="true" className="size-3.5" />
-            New bot
-          </Link>
-        </li>
-        <li>
-          <Link to="/bots/gallery" className={cn(PILL, "border-dashed")}>
-            <LayoutGrid aria-hidden="true" className="size-3.5" />
-            Templates
-          </Link>
-        </li>
       </ul>
     </nav>
   )
@@ -108,14 +100,7 @@ export function HomePage({ user }: { user: SessionUser }) {
   const inboxItems = inbox.data ?? []
   const asks = (desk.data ?? []).filter((card) => cardNeedsUser(card, now)).length
   const needsYou = needsYouCount(inboxItems) + asks
-  const roster = botRoster(bots.data ?? [])
-  const candidates = [...roster.main, ...roster.sections.flatMap((s) => s.bots)]
-  const recent = (bot: Bot) =>
-    Math.max(0, ...inboxItems.filter((item) => item.botId === bot.id).map((item) => item.at))
-  const yours = [...roster.pinned, ...candidates.toSorted((a, b) => recent(b) - recent(a))].slice(
-    0,
-    5,
-  )
+  const yours = homeBots(bots.data ?? [], inboxItems)
   const vector = bots.data?.find((bot) => bot.kind === "vector") ?? null
   const firstRun = bots.data !== undefined && !bots.data.some((bot) => bot.kind === "bot")
   const hour = new Date(now).getHours()
@@ -147,15 +132,18 @@ export function HomePage({ user }: { user: SessionUser }) {
           {bots.data === undefined && !bots.isError ? <ComposerSkeleton /> : null}
           {bots.data !== undefined && !vector ? (
             <div className="grid justify-items-center gap-2 text-center text-md text-muted-foreground">
-              <p>Vector is unavailable. Refresh your bots or create one below.</p>
+              <p>Vector is unavailable. Refresh your bots or create a bot.</p>
               <Button variant="outline" onClick={() => void bots.refetch()}>
                 Refresh bots
               </Button>
+              <Link to="/bots/new" className="underline underline-offset-4">
+                Create a bot
+              </Link>
             </div>
           ) : null}
           {vector ? <VectorComposer userId={userId} vector={vector} firstRun={firstRun} /> : null}
           <div className="pt-3">
-            <BotPills bots={yours} inbox={inboxItems} />
+            <BotShortcuts bots={yours} inbox={inboxItems} />
           </div>
         </section>
       </div>
