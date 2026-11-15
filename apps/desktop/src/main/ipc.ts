@@ -1,6 +1,5 @@
 import {
   DESKTOP_CHANNELS,
-  DesktopAppIcon,
   DesktopBadgeInput,
   DesktopFindInput,
   DesktopNotice,
@@ -53,8 +52,6 @@ export function registerIpc(options: {
   updater: AppUpdater
   /** Sets the glass blur behind the main window (macOS). */
   setWindowBlur: (radius: number) => void
-  /** The picked Dock icon, and picking another (macOS). */
-  appIcon: { current: () => DesktopAppIcon; choose: (icon: DesktopAppIcon) => void }
 }): void {
   const { runner, updater, window } = options
 
@@ -89,8 +86,6 @@ export function registerIpc(options: {
   handleInput(DESKTOP_CHANNELS.setWindowBlur, DesktopWindowBlur, ({ radius }) => {
     options.setWindowBlur(radius)
   })
-  handle(DESKTOP_CHANNELS.appIcon, () => options.appIcon.current())
-  handleInput(DESKTOP_CHANNELS.setAppIcon, DesktopAppIcon, (icon) => options.appIcon.choose(icon))
   handle(DESKTOP_CHANNELS.planUsage, () => options.planUsage())
   handle(DESKTOP_CHANNELS.pickFolder, async () => {
     const parent = window()

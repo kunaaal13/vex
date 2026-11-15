@@ -12,7 +12,7 @@ import type { AdapterCommand, AdapterLauncher } from "@vex/runner/adapter"
 import { findAdapterScript, findClaudeBinary, findCodexBinary } from "@vex/runner/adapter"
 import { app, type BrowserWindow, dialog, powerMonitor, session } from "electron"
 
-import { chooseAppIcon, savedAppIcon, showAppIcon } from "./app-icon"
+import { startAppIcon } from "./app-icon"
 import { createAppLog } from "./app-log"
 import { setAppMenu } from "./app-menu"
 import { APP_DISPLAY_NAME } from "./app-name"
@@ -347,11 +347,6 @@ async function start(): Promise<void> {
     log,
   }
 
-  // The bundle's icon is the default one; any other pick goes on before the window shows.
-  const appIcon = savedAppIcon()
-
-  if (appIcon !== "default") showAppIcon(appIcon, log)
-
   handlePageProtocol(protocolOptions)
   signApiRequests(session.defaultSession, protocolOptions)
 
@@ -369,6 +364,8 @@ async function start(): Promise<void> {
     quitting: () => quitPhase !== "running",
   })
 
+  startAppIcon(mainWindow, log)
+
   mainWindow.on("closed", () => {
     mainWindow = null
   })
@@ -381,7 +378,6 @@ async function start(): Promise<void> {
     setWindowBlur: (radius) => {
       if (mainWindow) applyWindowBlur(mainWindow, radius, log)
     },
-    appIcon: { current: savedAppIcon, choose: (icon) => chooseAppIcon(icon, log) },
     updater,
   })
   setAppMenu({ openSettings: () => openPage("/settings"), openRunners: openRunnerSettings })

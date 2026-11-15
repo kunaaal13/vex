@@ -64,11 +64,20 @@ writeFileSync(
 
 await Bun.$`bun install --production --linker hoisted --ignore-scripts`.cwd(runtimeDir)
 
+// Icon Composer assets require Xcode 26; older build machines can still ship the legacy icon.
+const actool =
+  process.platform === "darwin" ? await Bun.$`xcrun actool --version`.quiet().nothrow() : null
+const actoolVersion = actool?.text().match(/<key>short-bundle-version<\/key>\s*<string>(\d+)/)
+const adaptiveIcon = actool?.exitCode === 0 && Number(actoolVersion?.[1] ?? 0) >= 26
+
+if (process.platform === "darwin" && !adaptiveIcon) {
+  console.warn("Xcode 26 or later is needed for the adaptive app icon; using the standard icon.")
+}
+
 const signedMac = {
   category: "public.app-category.productivity",
-  // Made once from icon.png with sips and iconutil; electron-builder's own converter hangs
-  // under Bun.
-  icon: join(root, "build", "icon.icns"),
+  // The layered icon lets macOS choose an appearance; older macOS uses the ICNS fallback.
+  icon: join(root, "build", adaptiveIcon ? "vex.icon" : "icon.icns"),
   target: ["dmg", "zip"],
   hardenedRuntime: true,
   entitlements: join(root, "build", "entitlements.mac.plist"),
@@ -98,8 +107,8 @@ try {
       // (electron-builder would otherwise collect apps/desktop's).
       files: ["**/*", "!node_modules{,/**}"],
       asar: true,
-      // Native addons cannot load from inside the asar (`window-blur.node`, the glass blur).
-      asarUnpack: ["**/*.node"],
+      // Native addons and the Windows hover helper must load from outside the asar.
+      asarUnpack: ["**/*.node", "**/windows/dock-hover-*.exe"],
       npmRebuild: false,
       extraResources: [{ from: join(runtimeDir, "node_modules"), to: "runtime/node_modules" }],
       // `runAsNode` stays on: the runner starts each adapter with this app's binary as Node.
@@ -112,6 +121,7 @@ try {
         onlyLoadAppFromAsar: true,
       },
       mac,
+      win: { icon: join(root, "build", "icon.png"), target: ["nsis"] },
       linux: {
         icon: join(root, "build", "icon.png"),
         target: ["AppImage"],

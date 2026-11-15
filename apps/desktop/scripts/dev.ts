@@ -39,12 +39,33 @@ async function writeIcon(app: string): Promise<void> {
   rmSync(iconset, { recursive: true, force: true })
 }
 
+/** Adds the system-managed icon on macOS when Xcode's asset tool is available. */
+async function writeAdaptiveIcon(app: string): Promise<void> {
+  const resources = join(app, "Contents", "Resources")
+  const plist = join(app, "Contents", "Info.plist")
+  const partialPlist = join(root, ".electron", "icon-info.plist")
+  const icon = join(root, "build", "vex.icon")
+  const result =
+    await Bun.$`xcrun actool ${icon} --compile ${resources} --output-format human-readable-text --app-icon vex --include-all-app-icons --target-device mac --minimum-deployment-target 26.0 --platform macosx --output-partial-info-plist ${partialPlist}`
+      .quiet()
+      .nothrow()
+
+  if (result.exitCode !== 0) {
+    console.warn("Could not build the adaptive dev icon; using the standard icon.")
+
+    return
+  }
+
+  await Bun.$`/usr/libexec/PlistBuddy -c ${"Add :CFBundleIconName string vex"} ${plist}`
+  rmSync(partialPlist, { force: true })
+}
+
 /** The dev bundle's executable, made once per Electron version (an APFS clone, so it is cheap). */
 async function macDevBundle(): Promise<string> {
   const app = join(root, ".electron", "Vex Dev.app")
   const stamp = join(root, ".electron", "version")
   // Bumped when the bundle's setup changes, so existing dev bundles are made again.
-  const version = `${electronVersion}+happy-icon`
+  const version = `${electronVersion}+vex-orb-icon`
   // A renamed bundle (or one deleted by hand) is made again even when the stamp matches.
   const fresh = existsSync(app) && existsSync(stamp) && readFileSync(stamp, "utf8") === version
 
@@ -78,6 +99,7 @@ async function macDevBundle(): Promise<string> {
     }
 
     await writeIcon(app)
+    await writeAdaptiveIcon(app)
     // Editing the bundle breaks Electron's ad-hoc signature; macOS will not start it unsigned.
     await Bun.$`codesign --force --deep --sign - ${app}`.quiet()
     writeFileSync(stamp, version)

@@ -3,8 +3,8 @@
  * package inlined), `preload.cjs` (CommonJS, since sandboxed preloads cannot load ES modules) and
  * `renderer/` (the page, built by Vite). `VEX_URL` at build time becomes the app's default
  * Vex address. `--no-renderer` skips the page (development serves it from Vite). On macOS it also
- * compiles `window-blur.node` (`native/window-blur.m`), the window's adjustable glass blur; without
- * Xcode's tools the app falls back to Apple's vibrancy. The alternate Dock icons
+ * compiles the optional window blur and Dock hover addons; without Xcode's tools the window uses
+ * Apple's vibrancy and the Dock icon remains still. The light and dark orb icons
  * (`build/app-icons`) are copied to `dist/app-icons`.
  */
 import { cpSync, mkdirSync, rmSync } from "node:fs"
@@ -91,8 +91,34 @@ async function buildWindowBlur() {
 
 await buildWindowBlur()
 
-// The Dock icons Settings → Appearance can switch to, loaded by `main/app-icon.ts`.
+/** Builds the optional Dock hover observer for macOS. */
+async function buildDockHover() {
+  if (process.platform !== "darwin") return
+
+  const source = join(root, "native", "dock-hover.m")
+  const output = join(dist, "dock-hover.node")
+  const built =
+    await Bun.$`xcrun clang -x objective-c -fobjc-arc -O2 -Wall -Wextra -Werror -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -bundle -undefined dynamic_lookup -framework AppKit -framework ApplicationServices ${source} -o ${output}`
+      .quiet()
+      .nothrow()
+
+  if (built.exitCode !== 0) {
+    console.warn(`Dock hover addon not built:\n${built.stderr.toString()}`)
+
+    return
+  }
+
+  await Bun.$`codesign --force --sign - ${output}`.quiet().nothrow()
+}
+
+await buildDockHover()
+
+// The light and dark app icons, loaded by `main/app-icon.ts`.
 cpSync(join(root, "build", "app-icons"), join(dist, "app-icons"), { recursive: true })
+
+if (process.platform === "win32") {
+  cpSync(join(root, "build", "windows"), join(dist, "windows"), { recursive: true })
+}
 
 if (!Bun.argv.includes("--no-renderer")) {
   await Bun.$`bunx vite build --logLevel warn`.cwd(root)

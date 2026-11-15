@@ -5,13 +5,6 @@ import { useNextPromptSetting } from "@/shared/hooks/use-next-prompt-setting"
 import { useTheme } from "@/shared/hooks/use-theme"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
 import {
-  APP_ICONS,
-  APP_ICON_ORDER,
-  chooseAppIcon,
-  currentAppIcon,
-  subscribeAppIcon,
-} from "@/shared/lib/app-icon"
-import {
   CODE_THEMES,
   chooseCodeTheme,
   type CodeThemeId,
@@ -180,70 +173,6 @@ function WindowGlassSection() {
   )
 }
 
-const APP_ICON_ITEMS = APP_ICON_ORDER.map((value) => ({
-  value,
-  name: APP_ICONS[value].name,
-  image: APP_ICONS[value].image,
-}))
-
-/** The Dock icon: the happy bot on one of four tiles, like a Mac app's alternate icons. */
-function AppIconSection() {
-  const icon = useSyncExternalStore(subscribeAppIcon, currentAppIcon)
-
-  return (
-    <SettingsSection title="App Icon">
-      <fieldset className="flex flex-wrap gap-3">
-        <legend className="sr-only">App icon</legend>
-        {APP_ICON_ITEMS.map((item) => {
-          const selected = item.value === icon
-
-          return (
-            <label
-              key={item.value}
-              className="relative grid cursor-pointer justify-items-center gap-2"
-            >
-              <input
-                type="radio"
-                name="app-icon"
-                value={item.value}
-                checked={selected}
-                onChange={() => chooseAppIcon(item.value)}
-                className="peer sr-only"
-              />
-              <span
-                className={cn(
-                  "grid size-24 place-items-center rounded-2xl border transition-[border-color,box-shadow] peer-focus-visible:ring-2 peer-focus-visible:ring-ring",
-                  selected
-                    ? "border-primary ring-2 ring-primary/30"
-                    : "border-border hover:border-foreground/25",
-                )}
-              >
-                <img src={item.image} alt="" className="size-16 drop-shadow-sm" draggable={false} />
-              </span>
-              <span
-                className={cn(
-                  "flex items-center gap-1.5 text-md",
-                  selected ? "font-medium text-foreground" : "text-muted-foreground",
-                )}
-              >
-                {selected ? (
-                  <span className="grid size-4 place-items-center rounded-full bg-primary text-primary-foreground">
-                    <Check className="size-2.5" aria-hidden="true" />
-                  </span>
-                ) : null}
-                {item.name}
-              </span>
-            </label>
-          )
-        })}
-      </fieldset>
-      <p className="px-1 pt-1 text-xs text-muted-foreground">
-        Shown in the Dock and the app switcher while Vex runs.
-      </p>
-    </SettingsSection>
-  )
-}
-
 const CODE_THEME_ITEMS = Object.entries(CODE_THEMES).map(([value, theme]) => ({
   value,
   label: theme.name,
@@ -389,7 +318,6 @@ export function AppearancePage() {
         <CodeThemeSection />
         <ComposerSection />
       </details>
-      {desktopBridge()?.platform === "darwin" ? <AppIconSection /> : null}
     </>
   )
 }
