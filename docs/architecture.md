@@ -487,6 +487,8 @@ A masked card sends the key to `UserHub.setApiKey(provider, key)`. The hub encry
 
 `UserHub.createBot` inserts the `bots` row (on Workers AI, with a face picked unlike the others), then wakes `BotAgent(userId:botId)`, whose start runs its migrations and creates thread #1. Rules start empty: each tool's default applies until the user saves one. MCP servers are allowed per bot afterwards (`bot_mcp_servers`).
 
+The profile editor guards unsaved drafts and sends only changed fields with the profile it started from. `UserHub.updateBot` compares each submitted profile field to that snapshot in the same synchronous turn as the update; a conflict keeps the draft and offers the latest profile. Other fields changed elsewhere are preserved.
+
 ### Bot templates
 
 A template is an installable bot as data (`BotTemplate` in `@vex/templates/template-schema`): name, category, tagline, description, creator, avatar, role brief, suggested engine, skills (whole `SKILL.md` text), required MCP servers (curated directory ids), routines (name, prompt, schedule, timezone) and starter prompts. It never carries memory, chats, webhook secrets, keys or tokens.

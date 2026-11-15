@@ -95,6 +95,8 @@ export const UpdateBotInput = z.object({
   name: z.string().trim().min(1).max(40).optional(),
   role: z.string().trim().max(2000).optional(),
   avatar: BotLook.optional(),
+  /** The profile the editor started from; only submitted fields are checked. */
+  expectedProfile: Bot.pick({ name: true, role: true, avatar: true }).optional(),
   engineId: z.string().min(1).optional(),
   model: z.string().trim().min(1).max(200).optional(),
   /** null moves a CLI bot back to the cloud sandbox. */

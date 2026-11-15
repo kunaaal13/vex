@@ -1,7 +1,8 @@
 import { useSelector } from "@tanstack/react-form"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, Outlet, useNavigate } from "@tanstack/react-router"
-import type { Bot } from "@vex/protocol/hub-socket"
+import { sameLook } from "@vex/protocol/bot-avatars"
+import type { Bot, UpdateBotInput } from "@vex/protocol/hub-socket"
 import { CreateBotInput } from "@vex/protocol/hub-socket"
 import { cn } from "cn"
 import { type ReactNode, useState } from "react"
@@ -14,7 +15,7 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useUnsavedChanges } from "@/shared/hooks/use-unsaved-changes"
-import { resetIfUnchanged } from "@/shared/lib/form-reset"
+import { resetIfUnchanged, sameValues } from "@/shared/lib/form-reset"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
@@ -355,27 +356,68 @@ export function BotWebhooksPage({ userId, botId }: { userId: string; botId: numb
 }
 
 function ProfileForm({ bot }: { bot: Bot }) {
-  const { actions } = useHubActions()
+  const { userId, actions, invalidateFor } = useHubActions()
+  const queryClient = useQueryClient()
+  const alert = useAlert()
 
   const save = useActionMutation({
     mutationFn: actions.updateBot,
     successMessage: "Profile saved",
     errorMessage: "Could not save profile",
+    onError: () => invalidateFor("updateBot"),
   })
 
-  const form = useAppForm({
-    defaultValues: { name: bot.name, role: bot.role, avatar: bot.avatar },
-    onSubmit: async ({ value, formApi }) => {
-      const saved = { ...value, name: value.name.trim() }
+  const [pinned, setPinned] = useState<Pick<Bot, "name" | "role" | "avatar"> | null>(null)
+  const latest = { name: bot.name, role: bot.role, avatar: bot.avatar }
+  const basedOn = pinned ?? latest
 
-      await save.mutateAsync({ botId: bot.id, ...saved })
-      resetIfUnchanged(formApi, value, saved)
+  const form = useAppForm({
+    defaultValues: basedOn,
+    listeners: { onChange: () => setPinned((previous) => previous ?? latest) },
+    onSubmit: async ({ value, formApi }) => {
+      const patch: UpdateBotInput = { botId: bot.id, expectedProfile: basedOn }
+
+      if (value.name.trim() !== basedOn.name) patch.name = value.name.trim()
+
+      if (value.role.trim() !== basedOn.role) patch.role = value.role.trim()
+
+      if (!sameLook(value.avatar, basedOn.avatar)) patch.avatar = value.avatar
+
+      const updated = await save.mutateAsync(patch)
+      const saved = { name: updated.name, role: updated.role, avatar: updated.avatar }
+
+      queryClient.setQueryData<Bot[]>(hubQueries.bots(userId).queryKey, (bots) =>
+        updateCachedBot(bots, updated.id, (item) => {
+          const profile = { name: item.name, role: item.role, avatar: item.avatar }
+
+          return sameValues(profile, basedOn) ? { ...item, ...saved } : item
+        }),
+      )
+
+      const reset = resetIfUnchanged(formApi, value, saved)
+
+      setPinned(reset ? null : saved)
     },
   })
 
   const dirty = useSelector(form.store, (state) => !state.isDefaultValue)
+  const stale = pinned !== null && !sameValues(pinned, latest)
 
   useUnsavedChanges(dirty)
+
+  async function loadLatest() {
+    const discard = await alert.confirm({
+      title: "Discard unsaved changes?",
+      description: "Your profile draft will be replaced with the latest version.",
+      confirmLabel: "Discard changes",
+      destructive: true,
+    })
+
+    if (!discard) return
+
+    form.reset(latest)
+    setPinned(null)
+  }
 
   return (
     <form
@@ -385,6 +427,14 @@ function ProfileForm({ bot }: { bot: Bot }) {
       }}
     >
       <fieldset className="grid gap-6" disabled={save.isPending}>
+        {stale ? (
+          <output className="flex flex-wrap items-center gap-2 text-xs text-warning">
+            This profile changed elsewhere. Your draft has not changed.
+            <Button type="button" variant="outline" size="sm" onClick={() => void loadLatest()}>
+              Load latest profile
+            </Button>
+          </output>
+        ) : null}
         <div className="flex justify-center">
           <form.Field name="avatar">
             {(field) => <FaceField value={field.state.value} onChange={field.handleChange} />}

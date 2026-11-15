@@ -125,7 +125,7 @@ import {
 } from "@vex/projects/project-store"
 import { onTeam, withoutTeamMember, withTeamMember } from "@vex/projects/project-team"
 import { branchPrefixFor, branchPrefixProblem } from "@vex/projects/worktree-names"
-import { parseBotLook, pickAvatar } from "@vex/protocol/bot-avatars"
+import { parseBotLook, pickAvatar, sameLook } from "@vex/protocol/bot-avatars"
 import { ChatLinkKeysInput, type LinkedChat, LinkedChatsInput } from "@vex/protocol/chat-links"
 import {
   BotCommitmentInput,
@@ -2453,6 +2453,17 @@ export class UserHub extends Agent<Env> {
     const current = this.getBot(patch.botId)
 
     if (!current) throw new Error("No such bot")
+
+    const expected = patch.expectedProfile
+
+    if (
+      expected &&
+      ((!isUndefined(patch.name) && current.name !== expected.name) ||
+        (!isUndefined(patch.role) && current.role !== expected.role) ||
+        (!isUndefined(patch.avatar) && !sameLook(current.avatar, expected.avatar)))
+    ) {
+      throw new Error("The profile changed since you started editing. Load the latest profile.")
+    }
 
     const engine = patch.engineId ? engineById(patch.engineId) : undefined
 

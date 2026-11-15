@@ -68,7 +68,7 @@ import { reconcileHubMessage } from "./hub-realtime"
  */
 export interface HubActions {
   createBot: (input: CreateBotInput) => Promise<Bot>
-  updateBot: (input: UpdateBotInput) => Promise<void>
+  updateBot: (input: UpdateBotInput) => Promise<Bot>
   /** Does not reconcile: navigate away first, then call `forgetBot`. */
   deleteBot: (botId: number) => Promise<void>
   draftRole: (input: { name: string; notes: string }) => Promise<string>
