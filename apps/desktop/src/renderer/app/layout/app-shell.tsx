@@ -103,6 +103,27 @@ function SidebarGlyph({ className }: { className?: string }) {
   )
 }
 
+/** The dot-grid Vex mark, kept flat like the rest of the navigation chrome. */
+function VexMark() {
+  return (
+    <svg viewBox="0 0 500 500" fill="currentColor" className="size-4 shrink-0" aria-hidden="true">
+      {[0, 104.17, 208.33, 312.5, 416.67].map((y) => (
+        <g key={y}>
+          <rect x="0" y={y} width="83.33" height="83.33" rx="17.36" />
+          <rect x="416.67" y={y} width="83.33" height="83.33" rx="17.36" />
+        </g>
+      ))}
+      {[104.17, 312.5].map((x) => (
+        <g key={x}>
+          <rect x={x} y="0" width="83.33" height="83.33" rx="17.36" />
+          <rect x={x} y="416.67" width="83.33" height="83.33" rx="17.36" />
+        </g>
+      ))}
+      <circle cx="250" cy="250" r="41.67" />
+    </svg>
+  )
+}
+
 /** The small sidebar button: the same size and glyph wherever it sits. */
 function SidebarToggle({ className }: { className?: string }) {
   const { state, toggleSidebar } = useSidebar()
@@ -117,7 +138,7 @@ function SidebarToggle({ className }: { className?: string }) {
             onClick={toggleSidebar}
             aria-label={label}
             className={cn(
-              "grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground",
+              "grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
               className,
             )}
           />
@@ -141,7 +162,15 @@ function SidebarTopBar({ onSearch }: { onSearch: () => void }) {
     return <SidebarToggle className="mx-auto in-data-[desktop=darwin]:hidden" />
 
   return (
-    <div className="flex items-center justify-end gap-0.5 px-1">
+    <div className="flex min-w-0 items-center gap-0.5 px-1">
+      <Link
+        to="/"
+        aria-label="Vex home"
+        className="mr-auto flex min-w-0 items-center gap-2 rounded-md px-1 py-1 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <VexMark />
+        <span className="text-md font-medium tracking-tight">vex</span>
+      </Link>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -149,7 +178,7 @@ function SidebarTopBar({ onSearch }: { onSearch: () => void }) {
               type="button"
               onClick={onSearch}
               aria-label="Search"
-              className="grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+              className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             />
           }
         >

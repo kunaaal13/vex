@@ -1,4 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router"
+import { cn } from "cn"
 
 import { SETTINGS_GROUPS, SETTINGS_SECTIONS } from "@/pages/settings"
 import { ArrowLeft } from "@/shared/ui/icons"
@@ -37,7 +38,7 @@ export function SettingsNav({
           <SidebarMenuItem>
             <SidebarMenuButton
               tooltip="Back to app"
-              className={rowClassName}
+              className={cn(rowClassName, "text-foreground")}
               onClick={() => void navigate({ href: backHref })}
             >
               <ArrowLeft aria-hidden="true" />

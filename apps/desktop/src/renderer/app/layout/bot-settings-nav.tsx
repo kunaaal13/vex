@@ -33,14 +33,14 @@ export function BotSettingsNav({ bot, rowClassName }: { bot: Bot; rowClassName: 
           <SidebarMenuItem>
             <SidebarMenuButton
               tooltip={`Back to ${bot.name}`}
-              className={cn(rowClassName, "h-10 gap-2.5")}
+              className={cn(rowClassName, "gap-2.5 text-foreground")}
               render={
                 <Link to="/bots/$botId" params={{ botId }} aria-label={`Back to ${bot.name}`} />
               }
             >
               <ArrowLeft aria-hidden="true" className="text-muted-foreground" />
               <BotAvatar avatar={bot.avatar} size={22} className="shrink-0" />
-              <span className="truncate font-semibold text-foreground">{bot.name}</span>
+              <span className="truncate font-medium text-foreground">{bot.name}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
