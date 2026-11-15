@@ -366,7 +366,7 @@ Each CLI engine is the unmodified vendor CLI, driven over ACP by the runner (§9
    | `/runner/*`                                 | the runner's own `userId.runnerId.secret`                        |
 
 4. Sign-up is email + password (or Google) and invite-only (`decideSignUp` in `@vex/auth/sign-up-policy`):
-   - The first account on `OWNER_EMAIL` needs no invite and becomes `owner`.
+   - The first account on `OWNER_EMAIL` needs no invite and becomes `owner`. The Vite development server also exposes `/api/dev/sign-in` for the desktop dev button; it uses the same owner and invite policy. Do not publicly expose the dev server while its fixed credentials are usable. Vite builds hard-disable that route, independent of Worker bindings.
    - Everyone else sends `inviteCode` in the `/api/auth/sign-up/email` body. Better Auth's `user.create.before` hook claims the invite atomically, so a code is spent once; an invite locked to an email accepts only that email.
    - New accounts get a `user_roles` row: `owner` or `member`.
    - Owners and admins mint codes with `POST /api/invites` (`{ email? }` → `{ code }`).

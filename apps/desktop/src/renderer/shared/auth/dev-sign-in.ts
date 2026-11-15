@@ -7,8 +7,8 @@
  *
  * It is gated on `import.meta.env.DEV`, which Vite replaces with `false` in a production build and
  * then dead-code-eliminates, so none of this reaches a released app. The server side is gated too
- * (see `DEV_SIGN_IN` in the API): the endpoint refuses unless the Worker is running locally, so a
- * deployed instance cannot be talked into minting an owner.
+ * (see the API Vite config): the endpoint accepts requests only in the Vite dev server, so a
+ * built instance cannot be talked into minting an owner. Do not expose the dev server publicly.
  */
 
 /** The local account the dev sign-in creates. Matches `OWNER_EMAIL` in `apps/api/.dev.vars`. */

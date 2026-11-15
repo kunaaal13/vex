@@ -22,6 +22,13 @@ Theme colors, presets and app icons.
 
 ## Development
 
+Copy `apps/api/.dev.vars.example` to `apps/api/.dev.vars` and fill in its local secrets before
+starting the Worker. The optional **Continue as local dev** button uses the email in
+`apps/desktop/src/renderer/shared/auth/dev-sign-in.ts`; `OWNER_EMAIL` must match it on a fresh local
+database. Otherwise use the normal sign-in flow. The dev sign-in route is enabled only in the Vite
+development server; builds, including production and preview, refuse it. Do not expose the dev
+server publicly or through a tunnel while its fixed local-dev credentials are usable.
+
 ```sh
 bun install
 bun run dev      # API Worker on http://localhost:3000

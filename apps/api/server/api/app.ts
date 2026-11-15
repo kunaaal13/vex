@@ -9,6 +9,9 @@ import { type ApiEnv, noStore, requireUser, versionGate } from "./context"
 import { files } from "./files"
 import { v1 } from "./reads"
 
+/** True only in the Vite development server; all builds replace it with false. */
+declare const __VEX_LOCAL_DEV__: boolean
+
 /** The desktop app's page origin (its `app://` scheme), allowed across origins. */
 export const DESKTOP_ORIGIN = "app://vex"
 
@@ -63,7 +66,9 @@ export const api = new Hono<ApiEnv>()
   //
   // Registered before `requireUser` on purpose: the whole point is that nobody is signed in yet.
   .post("/dev/sign-in", async (c) => {
-    if (c.env.VEX_ENVIRONMENT !== "development") return c.json({ message: "Not found." }, 404)
+    if (typeof __VEX_LOCAL_DEV__ === "undefined" || !__VEX_LOCAL_DEV__) {
+      return c.json({ message: "Not found." }, 404)
+    }
 
     const auth = getAuth(c.env)
     const body = await c.req.json<{ name?: string; email?: string; password?: string }>()
