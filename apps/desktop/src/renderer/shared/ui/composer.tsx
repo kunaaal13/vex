@@ -307,7 +307,7 @@ export function Composer({
       >
         <div
           className={cn(
-            "grid gap-1 rounded-(--composer-radius) border border-surface-border bg-composer-surface/92 p-1.5 backdrop-blur-xl transition-colors focus-within:border-composer-focus-border",
+            "grid gap-1 rounded-(--composer-radius) border border-surface-border bg-composer-surface p-1.5 shadow-(--glass-edge) backdrop-blur-xl transition-colors focus-within:border-composer-focus-border",
             className,
           )}
         >

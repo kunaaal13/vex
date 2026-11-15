@@ -16,10 +16,7 @@
 
 @import "tailwindcss";
 @import "tw-animate-css";
-/* UI font: Geist; display font: Bricolage Grotesque (headings, as TanStack uses it); code font:
-   JetBrains Mono (all SIL OFL 1.1). */
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/bricolage-grotesque/opsz.css";
+/* Apfel Grotezk and JetBrains Mono are licensed under the SIL OFL 1.1. */
 @import "@fontsource-variable/jetbrains-mono";
 /* Math in chat replies. bun add katex@^0.16.45 (MIT). */
 @import "katex/dist/katex.min.css";
@@ -30,6 +27,22 @@
  * One variant covers both, so `dark:` utilities and the tokens below always agree
  * (today Vex's tokens follow the OS while `dark:` utilities only follow `.dark`).
  */
+@font-face {
+  font-family: "Apfel Grotezk";
+  src: url("../../shared/assets/fonts/ApfelGrotezk-Regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Apfel Grotezk";
+  src: url("../../shared/assets/fonts/ApfelGrotezk-Mittel.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+}
+
 @custom-variant dark {
   &:where(.dark, .dark *) {
     @slot;
@@ -65,13 +78,13 @@
   --app-density-row-gap: 0.5rem;
 
   /* ── Type ────────────────────────────────────────────── */
-  /* UI in Geist (the user's choice over the system font); code in JetBrains Mono. */
-  --font-ui-family: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  /* The same two-weight face carries the workspace and its headings. */
+  --font-ui-family: "Apfel Grotezk", ui-sans-serif, system-ui, sans-serif;
   --font-mono-family:
     "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", "SFMono-Regular", Consolas,
     "Liberation Mono", Menlo, monospace;
-  /* Headings, the wordmark and empty-state names; body text stays in Geist. */
-  --font-display-family: "Bricolage Grotesque Variable", var(--font-ui-family);
+  /* Headings, the wordmark and empty-state names use the same family. */
+  --font-display-family: var(--font-ui-family);
   /* Dotted display text (shared/ui/dotted-text.tsx). The Bitcount woff2 files are not vendored
      yet, so both faces fall back to the mono font; they render as plain mono until they are. */
   --font-dotted: "Bitcount Prop Single", var(--font-mono-family);
@@ -160,14 +173,14 @@
 
   /* ── App chrome surfaces ─────────────────────────────── */
   /* Window band behind the rail and the inset block. */
-  --app-shell: #f7f7f7;
+  --app-shell: #eeeeee;
   /* Route body: chat column, settings page. */
   --app-content: #ffffff;
   --app-inset-border: rgb(0 0 0 / 0.1);
   --app-inset-border-hover: rgb(0 0 0 / 0.2);
   /* Internal hairlines (header bottoms, pane splits) sit lighter than --border. */
   --app-surface-divider: color-mix(in srgb, var(--border) 60%, transparent);
-  --sidebar: #ffffff;
+  --sidebar: #f6f6f6;
   --sidebar-foreground: #0d0d0d;
   --sidebar-primary: #0d0d0d;
   --sidebar-primary-foreground: #ffffff;
@@ -178,9 +191,9 @@
   --sidebar-ring: var(--ring);
 
   /* ── Chat surfaces ───────────────────────────────────── */
-  --user-message: rgb(13 13 13 / 0.03);
+  --user-message: #f2f2f2;
   --chat-code-surface: rgb(13 13 13 / 0.03);
-  --composer-surface: color-mix(in oklab, rgb(255 255 255 / 0.96) 90%, transparent);
+  --composer-surface: rgb(247 247 247 / 0.94);
   --composer-focus-border: #ededed;
   /* Raised chrome over the transcript (composer shell, docked panels). */
   --surface-border-strength: 55%;
@@ -281,9 +294,9 @@
     --sidebar-accent-foreground: #fcfcfc;
     --sidebar-selected: rgb(252 252 252 / 0.08);
 
-    --user-message: rgb(252 252 252 / 0.026);
+    --user-message: #202020;
     --chat-code-surface: rgb(252 252 252 / 0.026);
-    --composer-surface: #171717;
+    --composer-surface: rgb(30 30 30 / 0.94);
     --composer-focus-border: #252525;
     --surface-border: color-mix(in srgb, var(--border) var(--surface-border-strength), transparent);
 
