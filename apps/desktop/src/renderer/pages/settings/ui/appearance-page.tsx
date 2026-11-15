@@ -21,14 +21,13 @@ import {
 import { desktopBridge } from "@/shared/lib/desktop"
 import { type Theme, THEME_NAMES, THEMES } from "@/shared/lib/theme"
 import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
-import { Check, Monitor, Moon, Sun } from "@/shared/ui/icons"
+import { Check, ChevronDown, Monitor, Moon, Sun } from "@/shared/ui/icons"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 import { Slider } from "@/shared/ui/slider"
 import { Switch } from "@/shared/ui/switch"
 
-import { BackgroundSection } from "./background-section"
 import { SettingsHeader } from "./settings-layout"
 import { ThemeColorsEditor } from "./theme-colors-editor"
 
@@ -124,7 +123,6 @@ function WindowGlassSection() {
       <SettingsCard>
         <SettingsRow
           title="Background"
-          description="Solid, or translucent with the desktop showing through, blurred"
           control={
             <SegmentedControl
               aria-label="Window background"
@@ -136,48 +134,47 @@ function WindowGlassSection() {
             </SegmentedControl>
           }
         />
-        <SettingsRow
-          title="Sidebar only"
-          description="Keep the page solid; only the sidebar is see-through"
-          control={
-            <Switch
-              aria-label="Sidebar only"
-              checked={glass.sidebarOnly}
-              disabled={!glass.enabled}
-              onCheckedChange={(sidebarOnly) => setGlass({ ...glass, sidebarOnly })}
+        {glass.enabled ? (
+          <>
+            <SettingsRow
+              title="Sidebar only"
+              description="Keep the page solid; only the sidebar is see-through"
+              control={
+                <Switch
+                  aria-label="Sidebar only"
+                  checked={glass.sidebarOnly}
+                  onCheckedChange={(sidebarOnly) => setGlass({ ...glass, sidebarOnly })}
+                />
+              }
             />
-          }
-        />
-        <SettingsRow
-          title="Opacity"
-          description="How solid the window is; lower lets the desktop show through"
-          control={
-            <ValueSlider
-              label="Opacity"
-              value={glass.opacity}
-              min={50}
-              max={100}
-              unit="%"
-              disabled={!glass.enabled}
-              onChange={(opacity) => setGlass({ ...glass, opacity })}
+            <SettingsRow
+              title="Opacity"
+              control={
+                <ValueSlider
+                  label="Opacity"
+                  value={glass.opacity}
+                  min={50}
+                  max={100}
+                  unit="%"
+                  onChange={(opacity) => setGlass({ ...glass, opacity })}
+                />
+              }
             />
-          }
-        />
-        <SettingsRow
-          title="Blur"
-          description="How much the desktop behind the window is blurred"
-          control={
-            <ValueSlider
-              label="Blur"
-              value={glass.blur}
-              min={0}
-              max={64}
-              unit=""
-              disabled={!glass.enabled}
-              onChange={(blur) => setGlass({ ...glass, blur })}
+            <SettingsRow
+              title="Blur"
+              control={
+                <ValueSlider
+                  label="Blur"
+                  value={glass.blur}
+                  min={0}
+                  max={64}
+                  unit=""
+                  onChange={(blur) => setGlass({ ...glass, blur })}
+                />
+              }
             />
-          }
-        />
+          </>
+        ) : null}
       </SettingsCard>
     </SettingsSection>
   )
@@ -332,7 +329,7 @@ export function AppearancePage() {
 
   return (
     <>
-      <SettingsHeader title="Appearance" description="How Vex looks on this device." />
+      <SettingsHeader title="Appearance" />
       <SettingsSection title="Theme">
         <fieldset className="grid grid-cols-3 gap-3">
           <legend className="sr-only">Theme</legend>
@@ -378,15 +375,20 @@ export function AppearancePage() {
             )
           })}
         </fieldset>
-        <p className="px-1 pt-1 text-xs text-muted-foreground">
-          System follows your computer&apos;s light or dark setting.
-        </p>
       </SettingsSection>
-      <CodeThemeSection />
-      <ComposerSection />
-      <BackgroundSection />
-      {desktopBridge()?.platform === "darwin" ? <WindowGlassSection /> : null}
-      <ThemeColorsEditor />
+      <details className="group mt-8">
+        <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-md px-1 text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+          More appearance options
+          <ChevronDown
+            className="size-4 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"
+            aria-hidden="true"
+          />
+        </summary>
+        <ThemeColorsEditor />
+        {desktopBridge()?.platform === "darwin" ? <WindowGlassSection /> : null}
+        <CodeThemeSection />
+        <ComposerSection />
+      </details>
       {desktopBridge()?.platform === "darwin" ? <AppIconSection /> : null}
     </>
   )
