@@ -62,7 +62,7 @@ export function ProjectsPage() {
     <>
       <SettingsHeader
         title="Projects"
-        description="Folders on your computers that Codex and Claude Code bots can work in, in the folder itself or in a git worktree per chat."
+        description="Folders for Codex and Claude Code bots."
         action={
           <Button onClick={() => setAdding(true)}>
             <Plus aria-hidden="true" /> Add project
@@ -76,10 +76,7 @@ export function ProjectsPage() {
           </Delayed>
         ) : null}
         {list?.length === 0 ? (
-          <SettingsEmptyState>
-            No projects yet. Add a folder on a computer that runs your bots, then pick it in a new
-            chat with a Codex or Claude Code bot.
-          </SettingsEmptyState>
+          <SettingsEmptyState>Add a folder for Codex or Claude Code bots.</SettingsEmptyState>
         ) : null}
         {active.length > 0 ? (
           <ul className="divide-y rounded-xl border">
