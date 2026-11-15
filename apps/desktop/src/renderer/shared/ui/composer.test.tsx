@@ -65,6 +65,35 @@ test("send is a single enabled action and returns focus to the editor", async ()
   expect(document.activeElement).toBe(editor)
 })
 
+test("a custom composer layout keeps its editor, attachments and controls usable", async () => {
+  const attach = mock()
+  const view = await renderPage(() => (
+    <TooltipProvider>
+      <Composer
+        className="home-composer"
+        value=""
+        onChange={() => {}}
+        onSubmit={() => {}}
+        label="Message"
+        placeholder="Message"
+        canSend={false}
+        attach={{ onClick: attach, disabled: false, tooltip: "Attach files" }}
+        above={<span>Attached file</span>}
+      />
+    </TooltipProvider>
+  ))
+  const box = view.container.querySelector("[data-composer-box]")
+
+  expect(box?.querySelector('[data-slot="prompt-editor"] [contenteditable="true"]')).toBeTruthy()
+  expect(box?.querySelector('[data-slot="composer-attachments"]')?.textContent).toBe(
+    "Attached file",
+  )
+  expect(box?.querySelector('[data-slot="composer-leading"]')).toBeTruthy()
+  expect(box?.querySelector('[data-slot="composer-trailing"]')).toBeTruthy()
+  fireEvent.click(view.getByRole("button", { name: "Attach files" }))
+  expect(attach).toHaveBeenCalledTimes(1)
+})
+
 test("the send button stays accessible while the decorative ring mounts", async () => {
   function Draft() {
     const [ready, setReady] = useState(false)

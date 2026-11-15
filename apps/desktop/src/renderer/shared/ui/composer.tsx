@@ -349,10 +349,14 @@ export function Composer({
           data-composer-box
           className={cn("composer-box relative z-10 grid w-full gap-1 p-1.5", className)}
         >
-          {hasAbove ? <div className="px-1 pt-0.5">{above}</div> : null}
+          {hasAbove ? (
+            <div data-slot="composer-attachments" className="px-1 pt-0.5">
+              {above}
+            </div>
+          ) : null}
           {editor}
-          <div className="flex items-center gap-1">
-            <div className="flex min-w-0 flex-1 items-center gap-1">
+          <div data-slot="composer-actions" className="flex items-center gap-1">
+            <div data-slot="composer-leading" className="flex min-w-0 flex-1 items-center gap-1">
               {attachButton}
               {voice.error ? (
                 <p
@@ -366,7 +370,7 @@ export function Composer({
                 children
               )}
             </div>
-            <div className="flex shrink-0 items-center gap-1">
+            <div data-slot="composer-trailing" className="flex shrink-0 items-center gap-1">
               {trailing}
               {recording ? voiceActions : sendActions}
             </div>
