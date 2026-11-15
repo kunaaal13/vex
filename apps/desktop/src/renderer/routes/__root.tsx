@@ -10,6 +10,7 @@ import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
 import { errorMessage } from "@vex/shared/errors"
 
 import { useDesktopNavigation } from "@/shared/hooks/use-desktop-navigation"
+import { useThemeSync } from "@/shared/hooks/use-theme-sync"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
 import { Button } from "@/shared/ui/button"
 import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
@@ -73,6 +74,7 @@ function RootLayout() {
   const { queryClient } = Route.useRouteContext()
 
   useDesktopNavigation()
+  useThemeSync()
   // The window's glass (translucent by default) applies from the first page, sign-in included.
   useWindowGlass()
 
