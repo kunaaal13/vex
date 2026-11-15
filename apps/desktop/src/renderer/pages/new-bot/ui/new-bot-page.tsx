@@ -138,14 +138,6 @@ export function NewBotPage() {
             </>
           ) : hasInput && !current ? (
             <span className="text-xs text-muted-foreground">Updating avatar…</span>
-          ) : current && preview?.source === "missing-key" ? (
-            <Link to="/settings/api-keys" className={QUIET_LINK}>
-              Add a TypeSafe key for automatic avatars
-            </Link>
-          ) : current && preview?.source === "unavailable" ? (
-            <span className="text-xs text-muted-foreground">
-              TypeSafe unavailable; using a default avatar
-            </span>
           ) : null}
         </div>
 
@@ -178,17 +170,14 @@ export function NewBotPage() {
           </fieldset>
         </form>
 
-        <p className="text-center text-md text-muted-foreground">
-          Or{" "}
+        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-md">
           <AskVectorLink prompt="" className={QUIET_LINK}>
-            describe it to Vector
-          </AskVectorLink>{" "}
-          and it builds the bot for you, or{" "}
+            Ask Vector to create one
+          </AskVectorLink>
           <Link to="/bots/gallery" className={QUIET_LINK}>
-            start from a template
+            Browse templates
           </Link>
-          .
-        </p>
+        </div>
       </div>
     </main>
   )
