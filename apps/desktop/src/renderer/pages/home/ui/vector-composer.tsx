@@ -3,7 +3,7 @@
 import { useNavigate } from "@tanstack/react-router"
 import { attachmentSupport } from "@vex/attachments/support"
 import type { Bot } from "@vex/protocol/hub-socket"
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 
 import { PendingFiles, useComposer } from "@/features/attachments"
 import { BotModelPicker } from "@/features/model-picker"
@@ -19,15 +19,9 @@ import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
 import { Skeleton } from "@/shared/ui/skeleton"
 
+import { showHomeSuggestions } from "../model/home-suggestions"
 import { vectorThread } from "../model/vector-thread"
-
-/** Jobs people often hand a bot: a short chip label and the request it puts in the box. */
-const SUGGESTIONS = [
-  { label: "Daily Linear summary", prompt: "Summarize my Linear issues every morning" },
-  { label: "Watch a website", prompt: "Watch a website and tell me when it changes" },
-  { label: "Draft email replies", prompt: "Draft replies to my emails" },
-  { label: "Plan my meals", prompt: "Plan my meals for the week and make a shopping list" },
-]
+import { HomeSuggestions } from "./home-suggestions"
 
 /** What the box asks; also its accessible name. */
 const PLACEHOLDER = "What should a bot do for you?"
@@ -35,26 +29,6 @@ const PLACEHOLDER = "What should a bot do for you?"
 /** The box's height while it loads, so the page does not jump when Vector's chat arrives. */
 export function ComposerSkeleton() {
   return <Skeleton className="h-[7.25rem] w-full rounded-(--composer-radius)" />
-}
-
-/** Short ideas under the box; a tap puts the full request in it. */
-function Suggestions({ onPick }: { onPick: (prompt: string) => void }) {
-  return (
-    <ul aria-label="Suggestions" className="flex flex-wrap justify-center gap-2">
-      {SUGGESTIONS.map((idea) => (
-        <li key={idea.label}>
-          <button
-            type="button"
-            title={idea.prompt}
-            onClick={() => onPick(idea.prompt)}
-            className="inline-flex h-8 cursor-pointer items-center rounded-full border border-border/50 px-3 text-md text-muted-foreground transition-colors outline-none hover:border-border hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {idea.label}
-          </button>
-        </li>
-      ))}
-    </ul>
-  )
 }
 
 /**
@@ -73,6 +47,7 @@ function ThreadComposer({
   firstRun: boolean
 }) {
   const navigate = useNavigate()
+  const home = useRef<HTMLDivElement>(null)
   const [advanced] = useAdvancedMode()
   const { messages, send, busy, error, retry } = useBotThread(vector.id, threadId, {
     markSeen: false,
@@ -92,6 +67,13 @@ function ThreadComposer({
 
   const { files, draft, setDraft } = composer
   const history = useMemo(() => recallHistory(messages), [messages])
+  const showExamples = showHomeSuggestions({
+    firstRun,
+    messageCount: messages.length,
+    draft,
+    fileCount: files.items.length,
+    hasError: Boolean(error),
+  })
 
   async function submit() {
     const accepted = await composer.submit()
@@ -105,14 +87,14 @@ function ThreadComposer({
     })
   }
 
+  function chooseSuggestion(prompt: string) {
+    setDraft(prompt)
+    home.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus()
+  }
+
   return (
-    <div className="grid gap-4" {...files.dropProps}>
+    <div ref={home} className="grid gap-4" {...files.dropProps}>
       <input {...files.inputProps} />
-      {firstRun && !draft.trim() ? (
-        <p className="text-center text-md text-muted-foreground">
-          Vector helps you set up bots, rooms and routines.
-        </p>
-      ) : null}
       <Composer
         trailing={advanced ? <BotModelPicker bot={vector} /> : null}
         value={draft}
@@ -152,9 +134,7 @@ function ThreadComposer({
       {files.dragging ? (
         <p className="text-center text-xs text-muted-foreground">Drop files to attach them</p>
       ) : null}
-      {firstRun && messages.length === 0 && !draft.trim() && files.items.length === 0 && !error ? (
-        <Suggestions onPick={setDraft} />
-      ) : null}
+      {showExamples ? <HomeSuggestions onPick={chooseSuggestion} /> : null}
     </div>
   )
 }
