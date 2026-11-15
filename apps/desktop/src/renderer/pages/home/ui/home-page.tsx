@@ -108,16 +108,15 @@ export function HomePage({ user }: { user: SessionUser }) {
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
       <AmbientDots className="pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_75%_65%_at_50%_42%,#000_30%,transparent_78%)]" />
-      <div className="relative mx-auto flex min-h-full w-full max-w-(--app-chat-max-width) flex-col px-4">
+      <div className="relative mx-auto flex min-h-full w-full max-w-[60rem] flex-col px-4 sm:px-8">
         {/* Bottom padding lifts the greeting and box a little above the middle. */}
         <section
           aria-label="Ask Vector"
-          className="grid flex-1 content-center gap-5 pt-12 pb-[max(3rem,10vh)]"
+          className="grid flex-1 content-center gap-7 pt-12 pb-[max(3rem,10vh)]"
         >
           <NeedsYou count={needsYou} />
-          <div className="grid justify-items-center gap-2 text-center">
-            <span className="text-xs font-medium text-muted-foreground">Ask Vector</span>
-            <h1 className="font-display text-[28px] leading-tight font-medium tracking-[-0.02em] text-balance text-foreground">
+          <div className="text-center">
+            <h1 className="font-display text-[30px] leading-tight font-medium tracking-[-0.02em] text-balance text-foreground sm:text-[34px]">
               {greeting(user.name, hour)}
             </h1>
           </div>
@@ -142,9 +141,7 @@ export function HomePage({ user }: { user: SessionUser }) {
             </div>
           ) : null}
           {vector ? <VectorComposer userId={userId} vector={vector} firstRun={firstRun} /> : null}
-          <div className="pt-3">
-            <BotShortcuts bots={yours} inbox={inboxItems} />
-          </div>
+          <BotShortcuts bots={yours} inbox={inboxItems} />
         </section>
       </div>
     </main>
