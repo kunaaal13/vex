@@ -75,12 +75,7 @@ export function RoleField({
           placeholder={placeholder}
           className="min-h-40 rounded-t-[11px] rounded-b-none border-0 bg-transparent px-3.5 py-3 leading-relaxed focus-visible:border-0 dark:bg-transparent"
         />
-        <div className="flex items-center justify-between gap-3 border-t border-border/60 py-1.5 ps-3.5 pe-1.5">
-          <p className="min-w-0 truncate text-xs text-muted-foreground">
-            {mode === "write"
-              ? "Jot a few words; AI can draft the full instructions."
-              : "AI can tighten this up without dropping anything."}
-          </p>
+        <div className="flex items-center justify-end border-t border-border/60 p-1.5">
           <span className="flex shrink-0 items-center gap-0.5">
             {before === null ? null : (
               <Button type="button" variant="ghost" size="xs" disabled={busy} onClick={onUndo}>
