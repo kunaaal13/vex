@@ -10,6 +10,7 @@ import { useDeferredValue } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
+import { Button } from "@/shared/ui/button"
 import { SearchIcon } from "@/shared/ui/icons"
 import {
   InputGroup,
@@ -17,7 +18,7 @@ import {
   InputGroupInput,
   InputGroupText,
 } from "@/shared/ui/input-group"
-import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
+import { PageHeader } from "@/shared/ui/page-header"
 import { SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
 import { Skeleton } from "@/shared/ui/skeleton"
 
@@ -114,10 +115,13 @@ export function BotGalleryPage() {
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div className="mx-auto grid w-full max-w-4xl gap-6 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
         <PageHeader
-          align="center"
           className="mb-2"
           title="Bot gallery"
-          description="Add a ready-made bot, then make it yours in its settings."
+          action={
+            <Button variant="outline" render={<Link to="/bots/new" />}>
+              Create bot
+            </Button>
+          }
         />
 
         <div className="grid gap-3">
@@ -156,14 +160,6 @@ export function BotGalleryPage() {
           <TemplateSection title="From Vex" templates={builtIn} onOpen={setOpen} />
           <TemplateSection title="Shared by people here" templates={published} onOpen={setOpen} />
         </div>
-
-        <p className="text-center text-md text-muted-foreground">
-          Or{" "}
-          <Link to="/bots/new" className={QUIET_LINK}>
-            start from scratch
-          </Link>
-          .
-        </p>
       </div>
 
       <TemplateDialog

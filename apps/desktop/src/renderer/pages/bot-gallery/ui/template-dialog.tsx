@@ -18,7 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
-import { CalendarClock, MessageSquareText, ScrollText } from "@/shared/ui/icons"
+import { CalendarClock, ScrollText } from "@/shared/ui/icons"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 import { StatusChip } from "@/shared/ui/status-chip"
 
@@ -35,7 +35,7 @@ function browserTimezone(): string | undefined {
 function DetailSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <SettingsSection title={title} className="not-first:mt-4">
-      <SettingsCard>{children}</SettingsCard>
+      <div className="divide-y divide-border/60">{children}</div>
     </SettingsSection>
   )
 }
@@ -49,6 +49,7 @@ function TemplateDetails({ template }: { template: TemplateListing }) {
           {template.skillSummaries.map((skill) => (
             <SettingsRow
               key={skill.name}
+              className="px-1 py-3"
               leading={<ScrollText aria-hidden="true" className="text-skill" />}
               title={skill.name}
               description={skill.description}
@@ -62,6 +63,7 @@ function TemplateDetails({ template }: { template: TemplateListing }) {
           {template.servers.map((server) => (
             <SettingsRow
               key={server.id}
+              className="px-1 py-3"
               leading={<ServiceLogo name={server.id} url={server.url} />}
               title={server.title}
               control={
@@ -81,6 +83,7 @@ function TemplateDetails({ template }: { template: TemplateListing }) {
           {template.routines.map((routine) => (
             <SettingsRow
               key={routine.name}
+              className="px-1 py-3"
               leading={<CalendarClock aria-hidden="true" />}
               title={routine.name}
               description={`${describeSchedule(routine.schedule)}, your time. Added paused: turn it on in the bot's settings.`}
@@ -94,7 +97,7 @@ function TemplateDetails({ template }: { template: TemplateListing }) {
           {template.starterPrompts.map((prompt) => (
             <SettingsRow
               key={prompt}
-              leading={<MessageSquareText aria-hidden="true" />}
+              className="px-1 py-3"
               title={<span className="font-normal">{prompt}</span>}
             />
           ))}
@@ -137,7 +140,7 @@ function InstalledNotice({
               title={server.title}
               description={
                 server.auth === "token"
-                  ? "Needs a token: add it in the custom connector form."
+                  ? "Add its token under Connected apps → Advanced → Custom connector."
                   : "Sign in once; then allow it in the bot's Tools settings."
               }
             />

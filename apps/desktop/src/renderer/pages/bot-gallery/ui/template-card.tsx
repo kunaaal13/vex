@@ -49,9 +49,9 @@ export function TemplateCard({
           <span className="truncate text-md text-muted-foreground" title={template.tagline}>
             {template.tagline}
           </span>
-          <span className="truncate text-xs text-muted-foreground/80">
-            {template.category} · by {template.creator}
-          </span>
+          {template.source === "published" ? (
+            <span className="truncate text-xs text-muted-foreground/80">by {template.creator}</span>
+          ) : null}
         </span>
         <ChevronRight
           aria-hidden="true"
