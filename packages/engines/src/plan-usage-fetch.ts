@@ -1,4 +1,5 @@
 import type { PlanUsage } from "@vex/protocol/plan-usage"
+import { z } from "zod"
 
 import {
   claudePlanToken,
@@ -23,12 +24,26 @@ const TIMEOUT_MS = 8000
 /** What a usage read found, before it is stamped with the engine and time. */
 type UsageRead = Pick<PlanUsage, "status" | "plan" | "windows" | "lines">
 
-const failed = (status: "stale" | "error", plan: string | null): UsageRead => ({
+const failed = (status: "signed-out" | "stale" | "error", plan: string | null): UsageRead => ({
   status,
   plan,
   windows: [],
   lines: [],
 })
+
+const CodexApiKeyLogin = z.object({
+  OPENAI_API_KEY: z.string().min(1),
+  tokens: z.null().optional(),
+})
+
+/** A CLI authenticated with an API key has no subscription plan to display. */
+function isCodexApiKeyLogin(auth: string): boolean {
+  try {
+    return CodexApiKeyLogin.safeParse(JSON.parse(auth)).success
+  } catch {
+    return false
+  }
+}
 
 /** A usage endpoint's answer: its JSON, or a refused token (the CLI renews it on its next turn). */
 type Answer = { kind: "body"; body: unknown } | { kind: "stale" }
@@ -76,7 +91,7 @@ export async function readClaudeUsage(credentials: string, now: number): Promise
 export async function readCodexUsage(auth: string, now: number): Promise<UsageRead> {
   const token = codexPlanToken(auth)
 
-  if (!token) return failed("error", null)
+  if (!token) return failed(isCodexApiKeyLogin(auth) ? "signed-out" : "error", null)
 
   try {
     const headers = new Headers({
