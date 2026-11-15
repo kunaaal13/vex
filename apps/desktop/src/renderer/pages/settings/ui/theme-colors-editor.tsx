@@ -24,7 +24,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
-import { Copy, Download, RotateCcw } from "@/shared/ui/icons"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu"
+import { Copy, Download, MoreHorizontal, RotateCcw } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
@@ -138,13 +145,18 @@ function ImportThemeDialog({
           placeholder="codex-theme-v1:{…}"
           aria-label="Theme to import"
           aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "theme-import-error" : undefined}
           className="font-mono text-xs"
           onChange={(event) => {
             setText(event.target.value)
             setError(null)
           }}
         />
-        {error ? <p className="text-xs text-destructive">{error}</p> : null}
+        {error ? (
+          <p id="theme-import-error" role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
@@ -218,7 +230,6 @@ export function ThemeColorsEditor() {
       title="Colors"
       action={
         <>
-          <span className="text-xs text-muted-foreground">Editing</span>
           <SegmentedControl
             value={variant}
             aria-label="Theme to edit"
@@ -229,6 +240,31 @@ export function ThemeColorsEditor() {
             <SegmentedControlItem value="light">Light</SegmentedControlItem>
             <SegmentedControlItem value="dark">Dark</SegmentedControlItem>
           </SegmentedControl>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="icon-sm" aria-label="Theme actions" />}
+            >
+              <MoreHorizontal aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem onSelect={() => void copy()}>
+                <Copy aria-hidden="true" /> Copy theme
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setImporting(true)}>
+                <Download aria-hidden="true" /> Import theme
+              </DropdownMenuItem>
+              {choice.colors ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={() => update(variant, { preset: choice.preset, colors: null })}
+                  >
+                    <RotateCcw aria-hidden="true" /> Reset to preset
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </>
       }
     >
@@ -328,26 +364,6 @@ export function ThemeColorsEditor() {
           />
         ))}
       </SettingsCard>
-      <div className="flex flex-wrap items-center gap-2 px-1 pt-1">
-        <Button variant="outline" size="sm" onClick={() => void copy()}>
-          <Copy aria-hidden="true" />
-          Copy theme
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => setImporting(true)}>
-          <Download aria-hidden="true" />
-          Import theme
-        </Button>
-        {choice.colors ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => update(variant, { preset: choice.preset, colors: null })}
-          >
-            <RotateCcw aria-hidden="true" />
-            Reset to preset
-          </Button>
-        ) : null}
-      </div>
       {offScreen ? (
         <p className="px-1 text-xs text-muted-foreground">
           You are editing the {variant} theme; choose {VARIANT_NAMES[variant]} above to see it.
