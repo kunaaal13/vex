@@ -34,7 +34,11 @@ import { IconTooltip } from "@/shared/ui/tooltip"
 import { ACTIVE_ROW, RAIL } from "./sidebar-rows"
 
 /** Project rows: one line like a bot's, a folder glyph and the name. */
-const ROW = cn("h-8", RAIL, "group-data-[collapsible=icon]:pl-[13px]!")
+const ROW = cn(
+  "h-10 text-[14px]/5",
+  RAIL,
+  "group-data-[collapsible=icon]:pl-[13px]! [&>svg:first-child]:mx-1 group-data-[collapsible=icon]:[&>svg:first-child]:mx-0",
+)
 
 /** A project with an update's pin or archive applied, for the optimistic row. */
 function withChanges(project: Project, input: UpdateProjectInput): Project {

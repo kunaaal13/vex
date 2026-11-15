@@ -49,8 +49,8 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
           >
             {name.slice(0, 1)}
           </span>
-          <span className="min-w-0 flex-1 truncate text-md text-foreground/95">{name}</span>
-          <ChevronsUpDown className="ml-auto size-3.5 text-muted-foreground" aria-hidden="true" />
+          <span className="min-w-0 truncate text-md text-foreground/95">{name}</span>
+          <ChevronsUpDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent
           side={isMobile ? "top" : "right"}
