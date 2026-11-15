@@ -74,7 +74,7 @@ type SectionPath =
   | "/bots/$botId/settings/template"
 
 /** The groups a bot's settings sections are listed under, in order. */
-export const BOT_SETTINGS_GROUPS = ["General", "What it can use", "Automation", "Sharing"] as const
+export const BOT_SETTINGS_GROUPS = ["General", "Automation", "Sharing", "Advanced"] as const
 
 export type BotSettingsGroup = (typeof BOT_SETTINGS_GROUPS)[number]
 
@@ -86,10 +86,7 @@ export const BOT_SETTINGS_SECTIONS: readonly {
   group: BotSettingsGroup
 }[] = [
   { to: "/bots/$botId/settings", label: "Profile", icon: UserRound, group: "General" },
-  { to: "/bots/$botId/settings/engine", label: "Engine", icon: Cpu, group: "General" },
-  { to: "/bots/$botId/settings/tools", label: "Tools", icon: Wrench, group: "What it can use" },
-  { to: "/bots/$botId/settings/skills", label: "Skills", icon: BookOpen, group: "What it can use" },
-  { to: "/bots/$botId/settings/memory", label: "Memory", icon: Brain, group: "What it can use" },
+  { to: "/bots/$botId/settings/memory", label: "Memory", icon: Brain, group: "General" },
   {
     to: "/bots/$botId/settings/routines",
     label: "Routines",
@@ -97,16 +94,19 @@ export const BOT_SETTINGS_SECTIONS: readonly {
     group: "Automation",
   },
   {
-    to: "/bots/$botId/settings/webhooks",
-    label: "Webhooks",
-    icon: WebhookIcon,
-    group: "Automation",
-  },
-  {
     to: "/bots/$botId/settings/template",
     label: "Template",
     icon: LayoutTemplate,
     group: "Sharing",
+  },
+  { to: "/bots/$botId/settings/engine", label: "Engine", icon: Cpu, group: "Advanced" },
+  { to: "/bots/$botId/settings/tools", label: "Tools", icon: Wrench, group: "Advanced" },
+  { to: "/bots/$botId/settings/skills", label: "Skills", icon: BookOpen, group: "Advanced" },
+  {
+    to: "/bots/$botId/settings/webhooks",
+    label: "Webhooks",
+    icon: WebhookIcon,
+    group: "Advanced",
   },
 ]
 
@@ -182,7 +182,7 @@ function Section({
 }: {
   botId: number
   title: string
-  description: ReactNode
+  description?: ReactNode
   action?: ReactNode
   width?: "form" | "list"
   children: (bot: Bot) => ReactNode
@@ -208,12 +208,7 @@ function Section({
 
 export function BotProfilePage({ botId }: { botId: number }) {
   return (
-    <Section
-      botId={botId}
-      title="Profile"
-      description="The bot's name and instructions."
-      width="form"
-    >
+    <Section botId={botId} title="Profile" width="form">
       {(bot) =>
         bot.kind === "vector" ? (
           <SettingsEmptyState>
@@ -240,7 +235,7 @@ export function BotEnginePage({ botId }: { botId: number }) {
     <Section
       botId={botId}
       title="Engine"
-      description="The model that answers. Subscription engines use your own sign-in from Settings."
+      description="Choose the model this bot uses."
       width="form"
     >
       {(bot) => <EnginePicker key={bot.id} bot={bot} />}
@@ -253,7 +248,7 @@ export function BotToolsPage({ userId, botId }: { userId: string; botId: number 
     <Section
       botId={botId}
       title="Tools"
-      description="Which tools the bot may use, and when it must ask you first."
+      description="Control what this bot can use and when it must ask first."
     >
       {(bot) => (
         <div className="grid gap-8">
@@ -308,7 +303,6 @@ export function BotRoutinesPage({ userId, botId }: { userId: string; botId: numb
     <Section
       botId={botId}
       title="Routines"
-      description="Prompts this bot runs on a schedule."
       action={
         hasRoutines ? (
           <NewRoutineActions onNew={(preset) => setEditing({ kind: "new", preset })} />
