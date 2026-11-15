@@ -95,7 +95,7 @@ function ThreadComposer({
   }
 
   return (
-    <div className="grid gap-3" {...files.dropProps}>
+    <div className="grid gap-4" {...files.dropProps}>
       <input {...files.inputProps} />
       <Composer
         trailing={<BotModelPicker bot={vector} />}
@@ -116,7 +116,6 @@ function ThreadComposer({
         history={history}
         tags={tags}
         above={files.items.length > 0 || files.error ? <PendingFiles files={files} /> : null}
-        className="[&_[contenteditable]]:min-h-13 [&_[contenteditable]]:text-sm"
       />
       {composer.error ? (
         <p className="text-center text-sm text-destructive" role="alert">

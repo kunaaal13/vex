@@ -118,18 +118,21 @@ export function HomePage({ user }: { user: SessionUser }) {
       {/* The ambient field sits behind everything, masked to fade at the edges. It is decoration:
           the canvas is aria-hidden and stops its loop when the window is not being looked at. */}
       <AmbientDots className="pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_75%_65%_at_50%_42%,#000_30%,transparent_78%)]" />
-      <div className="relative mx-auto flex min-h-full w-full max-w-2xl flex-col px-4 sm:px-6">
+      <div className="relative mx-auto flex min-h-full w-full max-w-(--app-chat-max-width) flex-col px-4">
         {/* Bottom padding lifts the greeting and box a little above the middle. */}
         <section
           aria-label="Ask Vector"
-          className="grid flex-1 content-center gap-6 pt-12 pb-[max(3rem,10vh)]"
+          className="grid flex-1 content-center gap-5 pt-12 pb-[max(3rem,10vh)]"
         >
           <NeedsYou count={needsYou} />
-          <h1 className="text-center font-display text-[28px] leading-tight font-semibold tracking-[-0.02em] text-balance text-foreground">
-            {greeting(user.name, hour)}
-          </h1>
+          <div className="grid justify-items-center gap-2 text-center">
+            <span className="text-xs font-medium text-muted-foreground">Ask Vector</span>
+            <h1 className="font-display text-[28px] leading-tight font-medium tracking-[-0.02em] text-balance text-foreground">
+              {greeting(user.name, hour)}
+            </h1>
+          </div>
           {vector ? <VectorComposer userId={userId} vector={vector} /> : <ComposerSkeleton />}
-          <div className="pt-6">
+          <div className="pt-3">
             <BotPills bots={yours} inbox={inboxItems} />
           </div>
         </section>
