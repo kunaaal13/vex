@@ -7,7 +7,7 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { RefreshCw } from "@/shared/ui/icons"
-import { SettingsCard, SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
+import { SettingsCard, SettingsEmptyState } from "@/shared/ui/settings-panel"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
 /** What happened to a notification, in words, from its enqueue decision and delivery outcomes. */
@@ -35,52 +35,55 @@ export function NotificationHistoryCard() {
   const records = history.data ?? []
 
   return (
-    <SettingsSection
-      title="Recent"
-      action={
-        <IconTooltip label="Refresh">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Refresh recent notifications"
-            disabled={history.isFetching}
-            onClick={() => void history.refetch()}
-          >
-            <RefreshCw aria-hidden="true" />
-          </Button>
-        </IconTooltip>
-      }
-    >
-      {history.error ? (
-        <p role="alert" className="px-1 text-sm text-destructive">
-          {errorMessage(history.error, "Could not load recent notifications.")}
-        </p>
-      ) : null}
-      {history.data && records.length === 0 ? (
-        <SettingsEmptyState>No notifications yet.</SettingsEmptyState>
-      ) : null}
-      {records.length > 0 ? (
-        <SettingsCard className="max-h-96 overflow-y-auto">
-          <ul className="divide-y divide-border">
-            {records.map((record) => (
-              <li key={record.id} className="flex items-start justify-between gap-3 px-3 py-2.5">
-                <span className="grid min-w-0 gap-0.5">
-                  <span className="truncate text-md font-medium">{record.title}</span>
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {new Date(record.at).toLocaleString()}
+    <details className="mt-6">
+      <summary className="cursor-pointer rounded-md px-1 text-sm font-medium text-foreground outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-ring">
+        Recent notifications
+      </summary>
+      <div className="grid gap-2 pt-2">
+        <div className="flex justify-end">
+          <IconTooltip label="Refresh">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Refresh recent notifications"
+              disabled={history.isFetching}
+              onClick={() => void history.refetch()}
+            >
+              <RefreshCw aria-hidden="true" />
+            </Button>
+          </IconTooltip>
+        </div>
+        {history.error ? (
+          <p role="alert" className="px-1 text-sm text-destructive">
+            {errorMessage(history.error, "Could not load recent notifications.")}
+          </p>
+        ) : null}
+        {history.data && records.length === 0 ? (
+          <SettingsEmptyState>No notifications yet.</SettingsEmptyState>
+        ) : null}
+        {records.length > 0 ? (
+          <SettingsCard className="max-h-96 overflow-y-auto">
+            <ul className="divide-y divide-border">
+              {records.map((record) => (
+                <li key={record.id} className="flex items-start justify-between gap-3 px-3 py-2.5">
+                  <span className="grid min-w-0 gap-0.5">
+                    <span className="truncate text-md font-medium">{record.title}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {new Date(record.at).toLocaleString()}
+                    </span>
                   </span>
-                </span>
-                <Badge variant="secondary">{outcome(record)}</Badge>
-              </li>
-            ))}
-          </ul>
-        </SettingsCard>
-      ) : null}
-      {records.length > 0 ? (
-        <p className="px-1 text-xs text-muted-foreground">
-          Sent means Vex on your computer received it.
-        </p>
-      ) : null}
-    </SettingsSection>
+                  <Badge variant="secondary">{outcome(record)}</Badge>
+                </li>
+              ))}
+            </ul>
+          </SettingsCard>
+        ) : null}
+        {records.length > 0 ? (
+          <p className="px-1 text-xs text-muted-foreground">
+            Sent means Vex on your computer received it.
+          </p>
+        ) : null}
+      </div>
+    </details>
   )
 }

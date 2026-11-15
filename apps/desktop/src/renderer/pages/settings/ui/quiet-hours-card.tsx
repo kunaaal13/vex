@@ -76,7 +76,7 @@ function QuietHoursForm({ settings }: { settings: NotificationSettings }) {
         <form.Field name="on">
           {(field) => (
             <SettingsRow
-              title={<label htmlFor={`${id}-on`}>Hold alerts during quiet hours</label>}
+              title={<label htmlFor={`${id}-on`}>Hold alerts</label>}
               description="Alerts wait until they end and updates are not sent; bots keep working."
               control={
                 <Switch
@@ -141,11 +141,25 @@ function QuietHoursForm({ settings }: { settings: NotificationSettings }) {
             ) : null
           }
         </form.Subscribe>
-        <div className="flex justify-end px-3 py-2.5">
-          <Button type="submit" disabled={busy}>
-            Save quiet hours
-          </Button>
-        </div>
+        <form.Subscribe selector={(state) => state.values}>
+          {(values) => {
+            const saved = settings.quietHours
+            const changed =
+              values.on !== (saved !== null) ||
+              (values.on &&
+                (values.start !== saved?.start ||
+                  values.end !== saved?.end ||
+                  values.timezone.trim() !== settings.timezone))
+
+            return changed ? (
+              <div className="flex justify-end px-3 py-2.5">
+                <Button type="submit" disabled={busy}>
+                  Save
+                </Button>
+              </div>
+            ) : null
+          }}
+        </form.Subscribe>
       </SettingsCard>
     </form>
   )

@@ -3,7 +3,6 @@ import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { Button } from "@/shared/ui/button"
-import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 
 import { NotificationHistoryCard } from "./notification-history-card"
 import { QuietHoursCard } from "./quiet-hours-card"
@@ -38,25 +37,17 @@ export function NotificationsPage() {
     <>
       <SettingsHeader
         title="Notifications"
-        description="Vex tells you on this computer when a bot is waiting for your OK."
+        action={
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => void onTest()}>
+            Send test
+          </Button>
+        }
       />
-      <SettingsSection title="This computer">
-        <SettingsCard>
-          <SettingsRow
-            title="Test notification"
-            description="Check that notifications show up here."
-            control={
-              <Button variant="outline" disabled={busy} onClick={() => void onTest()}>
-                Send a test
-              </Button>
-            }
-          >
-            {message ? (
-              <output className="block pt-2 text-sm text-muted-foreground">{message}</output>
-            ) : null}
-          </SettingsRow>
-        </SettingsCard>
-      </SettingsSection>
+      {message ? (
+        <output aria-live="polite" className="mb-4 block text-sm text-muted-foreground">
+          {message}
+        </output>
+      ) : null}
       <QuietHoursCard />
       <NotificationHistoryCard />
     </>
