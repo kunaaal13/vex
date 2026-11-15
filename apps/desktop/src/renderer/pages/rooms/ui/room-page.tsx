@@ -20,13 +20,7 @@ import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
 import { Delayed } from "@/shared/ui/delayed"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/ui/dialog"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/shared/ui/dialog"
 import { Settings2 } from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
@@ -189,8 +183,7 @@ function RoomChat({
               {room.name}
             </h2>
             <p className="text-sm text-muted-foreground">
-              Every bot here answers in turn. Start a message with @{members[0]?.name ?? "Name"} to
-              ask just one; bots hand over to each other the same way.
+              Bots reply in turn. Use @ to ask one bot.
             </p>
           </div>
         </div>
@@ -235,7 +228,7 @@ function RoomChat({
             onChange={composer.setDraft}
             onSubmit={submit}
             label={`Message ${room.name}`}
-            placeholder={`Message ${room.name}… (@ to ask one bot)`}
+            placeholder={`Message ${room.name}…`}
             canSend={composer.canSend && working === null}
             attach={{
               onClick: files.openPicker,
@@ -384,7 +377,6 @@ function EditRoomDialog({
           <RoomAvatar avatars={members.map((bot) => bot.avatar)} size={40} />
           <div className="grid min-w-0 gap-0.5">
             <DialogTitle>Edit room</DialogTitle>
-            <DialogDescription>Rename it or change which bots are in it.</DialogDescription>
           </div>
         </DialogHeader>
         <RoomForm

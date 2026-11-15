@@ -24,7 +24,7 @@ export function NewRoomPage() {
           align="center"
           className="mb-0"
           title="New room"
-          description="One chat with several bots. They read each other and hand over with @Name."
+          description="Chat with several bots in one place."
         />
         {memberBots.length === 0 ? (
           <SettingsEmptyState>
