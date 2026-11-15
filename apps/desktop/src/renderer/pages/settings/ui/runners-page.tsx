@@ -90,25 +90,24 @@ export function RunnersPage() {
   return (
     <>
       <SettingsHeader
-        title="Runners"
-        description="Run Codex and Claude Code on your own computers, with their logins and files."
+        title="Computers"
+        description="Run bots using your computers' logins and files."
         action={
           <Button disabled={pairingRequest.isPending} onClick={() => pairingRequest.mutate()}>
-            <Plus aria-hidden="true" /> Add runner
+            <Plus aria-hidden="true" /> Add computer
           </Button>
         }
       />
       <div className="grid gap-3">
         <ThisComputerCard runner={desktop.runner} status={desktop.status} />
-        {runners === null ? (
+        {runners === null && !error ? (
           <Delayed>
             <p className="text-sm text-muted-foreground">Loading…</p>
           </Delayed>
         ) : null}
-        {runners?.length === 0 ? (
-          <SettingsEmptyState>
-            No runners yet. Add one to run bots on your computer.
-          </SettingsEmptyState>
+        {runners?.length === 0 &&
+        (!desktop.runner || !desktop.status || desktop.status.runnerId !== null) ? (
+          <SettingsEmptyState>No computers connected.</SettingsEmptyState>
         ) : null}
         {runners && runners.length > 0 ? (
           <ul className="divide-y rounded-xl border">
@@ -218,7 +217,7 @@ function PairDialog({
     >
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Add a runner</DialogTitle>
+          <DialogTitle>Add a computer</DialogTitle>
           <DialogDescription>
             In a terminal at the Vex repo on the computer to add, run these. The token works once,
             for 10 minutes. The runner uses that computer&apos;s Codex and Claude logins.
