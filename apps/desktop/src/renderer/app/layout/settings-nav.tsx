@@ -1,7 +1,7 @@
-import { Link, useNavigate } from "@tanstack/react-router"
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import { cn } from "cn"
 
-import { SETTINGS_GROUPS, SETTINGS_SECTIONS } from "@/pages/settings"
+import { isAdvancedSettingsPath, SETTINGS_GROUPS, SETTINGS_SECTIONS } from "@/pages/settings"
 import { ArrowLeft } from "@/shared/ui/icons"
 import {
   SidebarContent,
@@ -30,6 +30,7 @@ export function SettingsNav({
   admin: boolean
 }) {
   const navigate = useNavigate()
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
 
   return (
     <SidebarContent>
@@ -49,7 +50,8 @@ export function SettingsNav({
       </SidebarGroup>
       {SETTINGS_GROUPS.map((group) => {
         const sections = SETTINGS_SECTIONS.filter(
-          (section) => section.group === group && (admin || !section.adminOnly),
+          (section) =>
+            section.group === group && !section.advancedOnly && (admin || !section.adminOnly),
         )
 
         if (sections.length === 0) return null
@@ -63,6 +65,7 @@ export function SettingsNav({
                   <SidebarMenuButton
                     tooltip={label}
                     className={rowClassName}
+                    isActive={to === "/settings/advanced" && isAdvancedSettingsPath(pathname)}
                     render={<Link to={to} activeProps={ACTIVE_ROW} />}
                   >
                     <Icon aria-hidden="true" />

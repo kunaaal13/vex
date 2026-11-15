@@ -1,5 +1,7 @@
 export { ApiKeysPage } from "./ui/api-keys-page"
 
+export { AdvancedPage } from "./ui/advanced-page"
+
 export { AppearancePage } from "./ui/appearance-page"
 
 export { BrowserSitesPage } from "./ui/browser-sites-page"
@@ -23,6 +25,7 @@ export { SkillsPage } from "./ui/skills/skills-page"
 export {
   SETTINGS_GROUPS,
   SETTINGS_SECTIONS,
+  isAdvancedSettingsPath,
   type SettingsGroup,
   type SettingsSection,
   SettingsLayout,

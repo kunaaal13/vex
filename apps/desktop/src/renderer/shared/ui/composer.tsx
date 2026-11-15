@@ -3,6 +3,8 @@
 import { cn } from "cn"
 import { type ClipboardEvent, type ReactNode, useMemo, useRef } from "react"
 
+import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
+import { useComposerMetal } from "@/shared/hooks/use-composer-metal"
 import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { useLatest } from "@/shared/hooks/use-latest"
@@ -104,6 +106,9 @@ export function Composer({
   trailing?: ReactNode
   className?: string
 }) {
+  const [advanced] = useAdvancedMode()
+  const [metalPreference] = useComposerMetal()
+  const metalEnabled = advanced && metalPreference
   const field = useRef<PromptEditorHandle>(null)
   const card = useRef<HTMLDivElement>(null)
   const mic = useRef<HTMLButtonElement>(null)
@@ -189,37 +194,35 @@ export function Composer({
   )
 
   const attachButton = attach ? (
-    <SilverMetal variant="circle" strength={0.7}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              className="composer-tool"
-              aria-label="Attach files"
-              // aria-disabled (not disabled) keeps it hoverable, so the tooltip can say why.
-              aria-disabled={attach.disabled || undefined}
-              onClick={() => !attach.disabled && attach.onClick()}
-            />
-          }
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            className="composer-tool"
+            aria-label="Attach files"
+            // aria-disabled (not disabled) keeps it hoverable, so the tooltip can say why.
+            aria-disabled={attach.disabled || undefined}
+            onClick={() => !attach.disabled && attach.onClick()}
+          />
+        }
+      >
+        <svg
+          className="size-3.5"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
         >
-          <svg
-            className="size-3.5"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.5}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M5 12h14" />
-            <path d="M12 5v14" />
-          </svg>
-        </TooltipTrigger>
-        <TooltipContent className="max-w-64">{attach.tooltip}</TooltipContent>
-      </Tooltip>
-    </SilverMetal>
+          <path d="M5 12h14" />
+          <path d="M12 5v14" />
+        </svg>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-64">{attach.tooltip}</TooltipContent>
+    </Tooltip>
   ) : null
 
   const voiceActions = (
@@ -329,7 +332,7 @@ export function Composer({
         </IconTooltip>
       ) : (
         <>
-          {canSend ? (
+          {canSend && metalEnabled ? (
             <SilverMetal
               variant="circle"
               strength={0.8}
@@ -346,45 +349,59 @@ export function Composer({
     </>
   )
 
+  const box = (
+    <div
+      data-composer-box
+      className={cn("composer-box relative z-10 grid w-full gap-1 p-1.5", className)}
+    >
+      {hasAbove ? (
+        <div data-slot="composer-attachments" className="px-1 pt-0.5">
+          {above}
+        </div>
+      ) : null}
+      {editor}
+      <div data-slot="composer-actions" className="flex items-center gap-1">
+        <div data-slot="composer-leading" className="flex min-w-0 flex-1 items-center gap-1">
+          {metalEnabled && attachButton ? (
+            <SilverMetal variant="circle" strength={0.7}>
+              {attachButton}
+            </SilverMetal>
+          ) : (
+            attachButton
+          )}
+          {voice.error ? (
+            <p
+              role="alert"
+              className="min-w-0 truncate px-1.5 text-xs text-destructive"
+              title={voice.error}
+            >
+              {voice.error}
+            </p>
+          ) : (
+            children
+          )}
+        </div>
+        <div data-slot="composer-trailing" className="flex shrink-0 items-center gap-1">
+          {trailing}
+          {recording ? voiceActions : sendActions}
+        </div>
+      </div>
+    </div>
+  )
+
   return (
     <div ref={card} className="vex-composer relative">
       <output className="sr-only" aria-live="polite">
         {voice.state === "recording" ? "Recording" : null}
         {voice.state === "transcribing" ? "Transcribing" : null}
       </output>
-      <SilverMetal variant="button" strength={0.75} className="w-full">
-        <div
-          data-composer-box
-          className={cn("composer-box relative z-10 grid w-full gap-1 p-1.5", className)}
-        >
-          {hasAbove ? (
-            <div data-slot="composer-attachments" className="px-1 pt-0.5">
-              {above}
-            </div>
-          ) : null}
-          {editor}
-          <div data-slot="composer-actions" className="flex items-center gap-1">
-            <div data-slot="composer-leading" className="flex min-w-0 flex-1 items-center gap-1">
-              {attachButton}
-              {voice.error ? (
-                <p
-                  role="alert"
-                  className="min-w-0 truncate px-1.5 text-xs text-destructive"
-                  title={voice.error}
-                >
-                  {voice.error}
-                </p>
-              ) : (
-                children
-              )}
-            </div>
-            <div data-slot="composer-trailing" className="flex shrink-0 items-center gap-1">
-              {trailing}
-              {recording ? voiceActions : sendActions}
-            </div>
-          </div>
-        </div>
-      </SilverMetal>
+      {metalEnabled ? (
+        <SilverMetal variant="button" strength={0.75} className="w-full">
+          {box}
+        </SilverMetal>
+      ) : (
+        box
+      )}
     </div>
   )
 }

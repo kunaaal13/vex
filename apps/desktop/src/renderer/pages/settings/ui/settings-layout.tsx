@@ -3,7 +3,6 @@ import { cn } from "cn"
 import { useEffect, useRef } from "react"
 
 import { AskVectorLink } from "@/features/ask-vector"
-import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
 import {
   Bell,
   BookOpen,
@@ -16,10 +15,10 @@ import {
   type IconComponent,
   Palette,
   Plug,
+  Settings,
   Users,
 } from "@/shared/ui/icons"
 import { PageHeader } from "@/shared/ui/page-header"
-import { Switch } from "@/shared/ui/switch"
 
 /** One settings section: its route, nav label and icon. */
 export interface SettingsSection {
@@ -35,12 +34,15 @@ export interface SettingsSection {
     | "/settings/notifications"
     | "/settings/appearance"
     | "/settings/people"
+    | "/settings/advanced"
   label: string
   icon: IconComponent
   /** The nav group it is listed under. */
   group: SettingsGroup
   /** Shown only to the owner and admins. */
   adminOnly?: boolean
+  /** Listed inside Advanced rather than in the main navigation. */
+  advancedOnly?: boolean
   /** Context passed to Vector when asking for help from this section. */
   vectorPrompt?: string
 }
@@ -65,6 +67,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     icon: KeyRound,
     group: "Bots run on",
     vectorPrompt: "Do I need an API key? Help me decide",
+    advancedOnly: true,
   },
   {
     to: "/settings/runners",
@@ -72,6 +75,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     icon: Laptop,
     group: "Bots run on",
     vectorPrompt: "Help me run my bots on this computer",
+    advancedOnly: true,
   },
   {
     to: "/settings/projects",
@@ -79,6 +83,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     icon: Folder,
     group: "Bots run on",
     vectorPrompt: "Help me set up a project for my coding bots",
+    advancedOnly: true,
   },
   {
     to: "/settings/mcp",
@@ -93,6 +98,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     icon: BookOpen,
     group: "What bots can use",
     vectorPrompt: "Help me write a skill for one of my bots",
+    advancedOnly: true,
   },
   {
     to: "/settings/browser",
@@ -100,6 +106,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     icon: Globe,
     group: "What bots can use",
     vectorPrompt: "How do my bots sign in to websites?",
+    advancedOnly: true,
   },
   {
     to: "/settings/memory",
@@ -110,17 +117,28 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   },
   { to: "/settings/appearance", label: "Appearance", icon: Palette, group: "App" },
   { to: "/settings/notifications", label: "Notifications", icon: Bell, group: "App" },
+  { to: "/settings/advanced", label: "Advanced", icon: Settings, group: "App" },
   { to: "/settings/people", label: "People", icon: Users, group: "Workspace", adminOnly: true },
 ]
 
 /** Settings sections available to this user, in their shared navigation order. */
 function settingsSectionsFor(admin: boolean): readonly SettingsSection[] {
-  return SETTINGS_SECTIONS.filter((section) => admin || !section.adminOnly)
+  return SETTINGS_SECTIONS.filter(
+    (section) => !section.advancedOnly && (admin || !section.adminOnly),
+  )
+}
+
+/** Technical settings use the Advanced navigation entry. */
+export function isAdvancedSettingsPath(pathname: string): boolean {
+  return SETTINGS_SECTIONS.some(
+    (section) => section.to === pathname && section.advancedOnly === true,
+  )
 }
 
 /** The sidebar sections as a horizontal route list on phones. */
 export function MobileSettingsStrip({ pathname, admin }: { pathname: string; admin: boolean }) {
   const list = useRef<HTMLElement>(null)
+  const activePath = isAdvancedSettingsPath(pathname) ? "/settings/advanced" : pathname
 
   useEffect(() => {
     const scroller = list.current
@@ -128,7 +146,7 @@ export function MobileSettingsStrip({ pathname, admin }: { pathname: string; adm
     if (!scroller || scroller.scrollWidth <= scroller.clientWidth) return
 
     const active = Array.from(scroller.querySelectorAll<HTMLAnchorElement>("a")).find(
-      (link) => link.getAttribute("href") === pathname,
+      (link) => link.getAttribute("href") === activePath,
     )
 
     if (!active) return
@@ -142,7 +160,7 @@ export function MobileSettingsStrip({ pathname, admin }: { pathname: string; adm
       left: active.offsetLeft - (scroller.clientWidth - active.offsetWidth) / 2,
       behavior: "instant",
     })
-  }, [pathname])
+  }, [activePath])
 
   return (
     <nav
@@ -154,13 +172,13 @@ export function MobileSettingsStrip({ pathname, admin }: { pathname: string; adm
         <Link
           key={to}
           to={to}
-          aria-current={pathname === to ? "page" : undefined}
+          aria-current={activePath === to ? "page" : undefined}
           className="group inline-flex h-11 shrink-0 items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
           <span
             className={cn(
               "inline-flex h-8 items-center rounded-full px-3.5 text-md font-medium whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none",
-              pathname === to
+              activePath === to
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground ring-1 ring-border group-hover:bg-hover group-hover:text-foreground",
             )}
@@ -177,7 +195,6 @@ export function MobileSettingsStrip({ pathname, admin }: { pathname: string; adm
 export function SettingsLayout() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const { user } = useRouteContext({ from: "/_authed" })
-  const [advanced, setAdvanced] = useAdvancedMode()
 
   const currentPath = pathname.replace(/\/$/, "")
   const section = SETTINGS_SECTIONS.find((item) => item.to === currentPath)
@@ -192,16 +209,17 @@ export function SettingsLayout() {
             admin={user.role === "owner" || user.role === "admin"}
           />
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <label
-              htmlFor="advanced-mode"
-              className="flex items-center gap-2 text-md text-muted-foreground"
-            >
-              <Switch id="advanced-mode" checked={advanced} onCheckedChange={setAdvanced} />
-              Advanced mode
-            </label>
+            {section?.advancedOnly ? (
+              <Link
+                to="/settings/advanced"
+                className="text-md text-muted-foreground hover:text-foreground"
+              >
+                ← Advanced
+              </Link>
+            ) : null}
             <AskVectorLink
               prompt={prompt}
-              className="text-md text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              className="ml-auto text-md text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
             >
               Ask Vector for help
             </AskVectorLink>

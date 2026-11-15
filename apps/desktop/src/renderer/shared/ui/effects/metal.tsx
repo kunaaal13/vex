@@ -12,13 +12,12 @@ import {
   useMetalBend,
 } from "metal-fx"
 import { type CSSProperties, type ReactNode, useEffect, useRef, useSyncExternalStore } from "react"
-import { ThinkingOrb, type OrbState } from "thinking-orbs"
 
 import { useTheme } from "@/shared/hooks/use-theme"
 import { shownVariant } from "@/shared/lib/theme"
 
 /**
- * Liquid metal and agent orbs, ported from vex-old-old.
+ * Liquid metal, ported from vex-old-old.
  *
  * The silver preset keeps the old app's subtle red and blue split. Metal marks a primary action;
  * reserve it for one or two elements per view.
@@ -224,37 +223,5 @@ export function SilverMetal({
     >
       {children}
     </MetalFx>
-  )
-}
-
-/**
- * Agent activity orb (thinking-orbs). Dotted, so it matches the pixel `[·]` mark. 20px inline,
- * 64px for hero moments.
- */
-export function AgentOrb({
-  state = "working",
-  size = 20,
-  paused = false,
-  label,
-  className,
-}: {
-  state?: OrbState
-  size?: 20 | 32 | 64
-  paused?: boolean
-  /** Overrides the library's own per-state label; leave unset to get the right one. */
-  label?: string
-  className?: string
-}) {
-  const theme = useMetalTheme()
-
-  return (
-    <ThinkingOrb
-      state={state}
-      size={size}
-      theme={theme}
-      paused={paused}
-      {...(label === undefined ? {} : { "aria-label": label })}
-      {...(className === undefined ? {} : { className })}
-    />
   )
 }
