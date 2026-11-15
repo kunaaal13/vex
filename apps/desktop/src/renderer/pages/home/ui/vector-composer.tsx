@@ -3,7 +3,7 @@
 import { useNavigate } from "@tanstack/react-router"
 import { attachmentSupport } from "@vex/attachments/support"
 import type { Bot } from "@vex/protocol/hub-socket"
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import { PendingFiles, useComposer } from "@/features/attachments"
 import { BotModelPicker } from "@/features/model-picker"
@@ -23,12 +23,14 @@ import { showHomeSuggestions } from "../model/home-suggestions"
 import { vectorThread } from "../model/vector-thread"
 import { HomeSuggestions } from "./home-suggestions"
 
+import "./home-composer.css"
+
 /** What the box asks; also its accessible name. */
 const PLACEHOLDER = "What should a bot do for you?"
 
 /** The box's height while it loads, so the page does not jump when Vector's chat arrives. */
 export function ComposerSkeleton() {
-  return <Skeleton className="h-[7.25rem] w-full rounded-(--composer-radius)" />
+  return <Skeleton className="h-12 w-full rounded-lg" />
 }
 
 /**
@@ -75,6 +77,61 @@ function ThreadComposer({
     hasError: Boolean(error),
   })
 
+  useEffect(() => {
+    const root = home.current
+    const section = root?.closest("section")
+    const viewport = root?.closest("main")
+    const editor = root?.querySelector<HTMLElement>('[contenteditable="true"]')
+
+    if (!root || !section || !viewport || !editor) return undefined
+
+    let frame = 0
+    const measure = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const style = getComputedStyle(section)
+        const children = Array.from(section.children)
+        const occupied = children.reduce(
+          (sum, child) => sum + child.getBoundingClientRect().height,
+          0,
+        )
+        const gaps = Math.max(0, children.length - 1) * (Number.parseFloat(style.rowGap) || 0)
+        const padding =
+          (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0)
+        const available = Math.max(
+          36,
+          viewport.clientHeight - occupied - gaps - padding + editor.getBoundingClientRect().height,
+        )
+
+        root.style.setProperty("--home-editor-space", `${available}px`)
+      })
+    }
+    const sizes = new ResizeObserver(measure)
+    const observe = () => {
+      sizes.disconnect()
+      sizes.observe(viewport)
+      sizes.observe(root)
+
+      for (const child of section.children) sizes.observe(child)
+
+      for (const child of root.querySelectorAll('[data-slot="composer-attachments"]'))
+        sizes.observe(child)
+
+      measure()
+    }
+    const changes = new MutationObserver(observe)
+
+    changes.observe(section, { childList: true, subtree: true })
+    observe()
+
+    return () => {
+      cancelAnimationFrame(frame)
+      changes.disconnect()
+      sizes.disconnect()
+      root.style.removeProperty("--home-editor-space")
+    }
+  }, [])
+
   async function submit() {
     const accepted = await composer.submit()
 
@@ -96,6 +153,7 @@ function ThreadComposer({
     <div ref={home} className="grid gap-4" {...files.dropProps}>
       <input {...files.inputProps} />
       <Composer
+        className="home-composer"
         trailing={advanced ? <BotModelPicker bot={vector} /> : null}
         value={draft}
         onChange={setDraft}

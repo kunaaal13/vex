@@ -1,0 +1,37 @@
+/* Home starts as one compact row; the editor grows before it scrolls. */
+.home-composer {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "attachments attachments attachments"
+    "leading editor trailing";
+  align-items: end;
+  gap: 0;
+}
+
+.home-composer > [data-slot="composer-attachments"] {
+  grid-area: attachments;
+}
+
+.home-composer > [data-slot="prompt-editor"] {
+  grid-area: editor;
+}
+
+.home-composer > [data-slot="composer-actions"] {
+  display: contents;
+}
+
+.home-composer [data-slot="composer-leading"] {
+  grid-area: leading;
+  padding-bottom: 5px;
+}
+
+.home-composer [data-slot="composer-trailing"] {
+  grid-area: trailing;
+  padding-bottom: 5px;
+}
+
+.home-composer [contenteditable="true"] {
+  min-height: 36px;
+  max-height: min(20lh, var(--home-editor-space, 20lh));
+  overflow-y: auto;
+}
