@@ -45,7 +45,7 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
         >
           <span
             aria-hidden="true"
-            className="grid size-6 shrink-0 place-items-center rounded-full bg-brand-mark-to text-2xs font-medium text-white uppercase group-data-[collapsible=icon]:size-8"
+            className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-2xs font-medium text-primary-foreground uppercase group-data-[collapsible=icon]:size-8"
           >
             {name.slice(0, 1)}
           </span>
@@ -61,7 +61,7 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
           <div className="flex items-center gap-3 px-2 pt-1.5 pb-2.5">
             <span
               aria-hidden="true"
-              className="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-b from-brand-mark-from to-brand-mark-to text-sm font-medium text-white uppercase shadow-sm"
+              className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-sm font-medium text-primary-foreground uppercase shadow-sm"
             >
               {name.slice(0, 1)}
             </span>
