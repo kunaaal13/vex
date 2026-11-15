@@ -20,6 +20,32 @@ function parseRgb(value: string, fallback: readonly [number, number, number]) {
   return [Number(match[0]), Number(match[1]), Number(match[2])] as const
 }
 
+/** Parse RGB or hexadecimal colours, retained for existing callers and tests. */
+export function parseColor(value: string, fallback: readonly [number, number, number]) {
+  const text = value.trim()
+
+  if (text.startsWith("#")) {
+    const hex = text.slice(1)
+    const full =
+      hex.length === 3
+        ? hex
+            .split("")
+            .map((digit) => digit + digit)
+            .join("")
+        : hex
+
+    if (full.length !== 6) return fallback
+
+    return [
+      Number.parseInt(full.slice(0, 2), 16),
+      Number.parseInt(full.slice(2, 4), 16),
+      Number.parseInt(full.slice(4, 6), 16),
+    ] as const
+  }
+
+  return parseRgb(text, fallback)
+}
+
 /**
  * The ambient field: a grid of dots breathing in slow radial waves, brightening and leaning
  * toward the cursor when it passes through. Pure decoration.

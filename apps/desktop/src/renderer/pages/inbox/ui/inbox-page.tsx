@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { cardNeedsUser, isShowing } from "@vex/chat/desk"
-import { groupInbox, needsYou } from "@vex/chat/inbox"
 import { snoozePresets } from "@vex/chat/inbox-lifecycle"
 import type { DeskCard } from "@vex/protocol/desk"
 import type { InboxAction, InboxEntry, InboxKind } from "@vex/protocol/inbox"
@@ -47,6 +46,7 @@ import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { ago } from "../model/ago"
 import { wakeTime } from "../model/inbox-actions"
+import { inboxFilterReady, inboxSections, inboxSourceAvailable } from "../model/inbox-sections"
 import { plainText } from "../model/plain-text"
 import { useCardAnswer } from "../model/use-card-answer"
 import { useDeskActions } from "../model/use-desk-actions"
@@ -66,12 +66,24 @@ interface KindLook {
 
 /** Each kind's word, glyph and colour; the badge on the bot's face carries it in the list. */
 const KIND = {
-  card: { label: "Waiting for your OK", icon: ShieldQuestion, badge: "bg-warning text-black" },
-  limit: { label: "Usage limit", icon: Clock, badge: "bg-warning text-black" },
-  routine: { label: "Routine paused", icon: TriangleAlert, badge: "bg-warning text-black" },
-  working: { label: "Working", icon: Loader2, badge: "bg-success text-black" },
-  unread: { label: "New reply", icon: MessageSquareText, badge: "bg-info text-white" },
-  failed: { label: "Failed", icon: CircleAlert, badge: "bg-destructive text-white" },
+  card: {
+    label: "Waiting for your OK",
+    icon: ShieldQuestion,
+    badge: "bg-warning text-warning-foreground",
+  },
+  limit: { label: "Usage limit", icon: Clock, badge: "bg-warning text-warning-foreground" },
+  routine: {
+    label: "Routine paused",
+    icon: TriangleAlert,
+    badge: "bg-warning text-warning-foreground",
+  },
+  working: { label: "Working", icon: Loader2, badge: "bg-success text-success-foreground" },
+  unread: { label: "New reply", icon: MessageSquareText, badge: "bg-info text-info-on-fill" },
+  failed: {
+    label: "Failed",
+    icon: CircleAlert,
+    badge: "bg-destructive text-destructive-foreground",
+  },
 } satisfies Record<InboxKind, KindLook>
 
 /** The list filters: everything, or one group. */
@@ -118,10 +130,15 @@ export function InboxPage() {
   const tasks = cards.filter((card) => cardNeedsUser(card, now))
   const notes = cards.filter((card) => card.actions.length === 0)
   const shown = items.filter((item) => FILTER_KINDS[filter].includes(item.kind))
-  const asks = shown.filter((item) => needsYou(item.kind))
-  const sections = groupInbox(shown.filter((item) => !needsYou(item.kind) || item.pinned))
+  const { asks, sections } = inboxSections(shown)
   const showDesk = filter === "all" || filter === "needs"
   const botOf = (botId: number) => bots.data?.find((bot) => bot.id === botId)
+  const ready = {
+    inbox: inbox.data !== undefined && !inbox.isError,
+    desk: desk.data !== undefined && !desk.isError,
+    commitments: commitments.data !== undefined && !commitments.isError,
+  }
+  const hasError = inbox.isError || desk.isError || commitments.isError
 
   const count = (which: Filter) => {
     const open = (commitments.data ?? []).filter((item) => item.status === "open")
@@ -140,6 +157,11 @@ export function InboxPage() {
   const needCount = count("needs")
   const working = items.filter((item) => item.kind === "working").length
   const replies = items.filter((item) => item.kind === "unread" || item.kind === "failed").length
+  let summary: ReactNode = <Summary needs={needCount} working={working} replies={replies} />
+
+  if (!inboxFilterReady("all", ready)) {
+    summary = hasError ? "Some inbox information could not be loaded." : "Loading inbox…"
+  }
 
   const pending = (item: InboxEntry) =>
     update.isPending &&
@@ -147,7 +169,7 @@ export function InboxPage() {
     update.variables.entry.threadId === item.threadId
 
   const asksShown = showDesk ? tasks.length + asks.length : asks.length
-  const nothing = filter !== "commitments" && count(filter) === 0
+  const nothing = filter !== "commitments" && inboxFilterReady(filter, ready) && count(filter) === 0
 
   useRovingFocus(listRef)
 
@@ -172,17 +194,18 @@ export function InboxPage() {
         <PageHeader
           className="mb-2"
           title="Inbox"
-          description={<Summary needs={needCount} working={working} replies={replies} />}
+          description={summary}
           action={
             <SegmentedControl
               aria-label="Show"
               value={filter}
+              className="h-auto max-w-full flex-wrap rounded-xl"
               onValueChange={(next) => isFilter(next) && setFilter(next)}
             >
               {FILTERS.map((option) => (
-                <SegmentedControlItem key={option} value={option}>
+                <SegmentedControlItem key={option} value={option} className="h-7">
                   {FILTER_LABEL[option]}
-                  {count(option) > 0 ? (
+                  {inboxFilterReady(option, ready) && count(option) > 0 ? (
                     <span className="text-muted-foreground tabular-nums">{count(option)}</span>
                   ) : null}
                 </SegmentedControlItem>
@@ -190,6 +213,30 @@ export function InboxPage() {
             </SegmentedControl>
           }
         />
+        {inbox.isError ? (
+          <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
+            Could not refresh chats.{" "}
+            <Button variant="outline" size="sm" onClick={() => void inbox.refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : null}
+        {desk.isError ? (
+          <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
+            Could not refresh bot updates.{" "}
+            <Button variant="outline" size="sm" onClick={() => void desk.refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : null}
+        {commitments.isError ? (
+          <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
+            Could not refresh tracking.{" "}
+            <Button variant="outline" size="sm" onClick={() => void commitments.refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : null}
         <VectorWelcome />
         {asksShown > 0 ? (
           <section className="grid gap-2.5" aria-label="Needs you">
@@ -264,10 +311,11 @@ export function InboxPage() {
             </ul>
           </section>
         ))}
-        {filter === "all" || filter === "commitments" || filter === "needs" ? (
+        {(filter === "all" || filter === "commitments" || filter === "needs") &&
+        inboxSourceAvailable(commitments.data !== undefined, commitments.isError) ? (
           <Commitments view={filter} />
         ) : null}
-        {nothing ? <AllClear /> : null}
+        {nothing ? <AllClear filter={filter} /> : null}
         <KeyLegend />
       </div>
     </main>
@@ -328,17 +376,22 @@ function SectionTitle({
 }
 
 /** Nothing anywhere: a calm empty state. */
-function AllClear() {
+function AllClear({ filter }: { filter: Filter }) {
+  const message: Record<Filter, string> = {
+    all: "Nothing needs you and no replies are waiting.",
+    needs: "Nothing needs you right now.",
+    working: "No bots are working right now.",
+    replies: "No replies are waiting.",
+    commitments: "No tracking items are open.",
+  }
+
   return (
     <div className="grid place-items-center gap-2 rounded-2xl border border-dashed border-border px-4 py-16 text-center">
       <span className="grid size-10 place-items-center rounded-full bg-success/10">
         <Inbox className="size-5 text-success" aria-hidden="true" />
       </span>
-      <p className="text-md font-medium">All clear</p>
-      <p className="max-w-xs text-sm text-muted-foreground">
-        Nothing needs you and no replies are waiting. Your bots will put things here as they find
-        them.
-      </p>
+      <p className="text-md font-medium">{filter === "all" ? "All clear" : "Nothing here"}</p>
+      <p className="max-w-xs text-sm text-muted-foreground">{message[filter]}</p>
     </div>
   )
 }
@@ -408,7 +461,7 @@ function InboxRow({
           to="/bots/$botId"
           params={{ botId: item.botId }}
           search={{ thread: item.threadId }}
-          className="group flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+          className="group flex items-center gap-3 rounded-lg px-2 py-2 pr-28 transition-colors hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
         >
           <span className="relative shrink-0">
             {bot ? <BotAvatar avatar={bot.avatar} size={32} /> : <span className="block size-8" />}
@@ -427,7 +480,7 @@ function InboxRow({
           </span>
           <span className="grid min-w-0 flex-1 gap-0.5">
             <span className="flex min-w-0 items-baseline gap-2">
-              <span className={cn("truncate text-md", unread ? "font-semibold" : "font-medium")}>
+              <span className={cn("truncate text-md", unread ? "font-medium" : "font-normal")}>
                 {item.threadTitle}
               </span>
               <span className="sr-only">{kind.label}</span>
@@ -437,7 +490,7 @@ function InboxRow({
               {plainText(item.text)}
             </span>
           </span>
-          <span className="flex shrink-0 items-center gap-2 transition-opacity group-focus-within/row:opacity-0 group-hover/row:opacity-0 pointer-coarse:opacity-0">
+          <span className="absolute right-2 flex items-center gap-2 transition-opacity group-focus-within/row:opacity-0 group-hover/row:opacity-0 pointer-coarse:opacity-0">
             {item.pinned ? (
               <Pin className="size-3 text-muted-foreground" aria-label="Pinned" />
             ) : null}

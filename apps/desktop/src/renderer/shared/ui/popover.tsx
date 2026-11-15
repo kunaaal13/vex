@@ -1,13 +1,12 @@
-// Popover on Base UI Popover. Floating surfaces share one frosted material: a thin popover fill over a 2xl backdrop blur, 1px
-// border, rounded-2xl, shadow-xl, and a scale-98 + fade entry.
+// Popover on Base UI Popover. Floating surfaces use the theme's raised fill and a hairline.
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 import { cn } from "cn"
 import type * as React from "react"
 
-/** Shared frosted shell for popovers, menus, selects and tooltips. */
+/** Shared raised shell for popovers, selects and tooltips. */
 const floatingSurfaceClassName =
-  "border border-border bg-overlay-surface text-popover-foreground shadow-xl backdrop-blur-2xl backdrop-saturate-150"
+  "border border-border bg-popover text-popover-foreground shadow-floating"
 
 /** Scale-98 + fade on open and close, driven by Base UI's starting and ending styles. */
 const floatingMotionClassName =
@@ -60,7 +59,7 @@ function PopoverContent({
           className={cn(
             floatingSurfaceClassName,
             floatingMotionClassName,
-            "flex w-72 max-w-(--available-width) flex-col gap-2.5 rounded-2xl p-4 text-md outline-hidden",
+            "flex w-72 max-w-(--available-width) flex-col gap-2.5 rounded-[12px] p-4 text-md outline-hidden",
             className,
           )}
           {...props}
@@ -82,7 +81,7 @@ function PopoverTitle({ className, ...props }: PopoverPrimitive.Title.Props) {
   return (
     <PopoverPrimitive.Title
       data-slot="popover-title"
-      className={cn("text-sm leading-none font-semibold", className)}
+      className={cn("text-sm leading-none font-medium", className)}
       {...props}
     />
   )

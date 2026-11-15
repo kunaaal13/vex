@@ -101,7 +101,7 @@ export function VectorWelcome() {
       <div className="flex items-center gap-3">
         <BotAvatar avatar={vector.avatar} size={44} activity="speaking" />
         <div className="grid gap-0.5">
-          <h2 className="font-display text-md font-semibold">Hi, I'm Vector</h2>
+          <h2 className="font-display text-sm font-medium">Hi, I'm Vector</h2>
           <p className="text-md text-muted-foreground">
             Tell me what you want help with, and I'll set up bots that do it for you.
           </p>

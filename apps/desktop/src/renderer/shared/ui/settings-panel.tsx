@@ -21,7 +21,7 @@ export function SettingsSection({
   return (
     <section className={cn("flex flex-col gap-1.5 not-first:mt-6", className)}>
       <div className="flex min-h-7 items-center justify-between gap-2 px-1">
-        <h2 className="text-md text-muted-foreground">{title}</h2>
+        <h2 className="text-sm font-medium text-foreground">{title}</h2>
         {action ? <div className="flex items-center gap-1.5">{action}</div> : null}
       </div>
       {children}
@@ -34,7 +34,7 @@ export function SettingsCard({ children, className }: { children: ReactNode; cla
   return (
     <div
       className={cn(
-        "divide-y divide-border overflow-hidden rounded-xl border border-border bg-foreground/2",
+        "divide-y divide-border overflow-hidden rounded-[12px] border border-border bg-foreground/2",
         className,
       )}
     >
@@ -65,18 +65,18 @@ export function SettingsRow({
   className?: string
 }) {
   return (
-    <div className={cn("px-3 py-2.5", className)}>
+    <div className={cn("p-4", className)}>
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-1 items-start gap-3">
           {leading ? (
-            <span className="flex h-6 w-8 shrink-0 items-center justify-center text-muted-foreground [&>img]:size-4 [&>svg]:size-4">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-[8px] bg-secondary text-foreground ring-1 ring-border [&>img]:size-4.5 [&>svg]:size-4.5">
               {leading}
             </span>
           ) : null}
           <div className="min-w-0 flex-1 space-y-0.5">
             <h3 className="truncate text-md font-medium text-foreground">{title}</h3>
             {description ? (
-              <ExpandableText className="text-md text-muted-foreground">
+              <ExpandableText className="text-[12.5px] text-muted-foreground">
                 {description}
               </ExpandableText>
             ) : null}

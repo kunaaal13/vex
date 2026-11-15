@@ -52,7 +52,7 @@ export function NewBotPage() {
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div className="mx-auto grid w-full max-w-xl gap-8 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
         <header className="grid justify-items-center gap-1.5 text-center">
-          <h1 className="font-display text-[28px] leading-tight font-semibold tracking-[-0.02em] text-foreground">
+          <h1 className="font-display text-[28px] leading-tight font-medium tracking-[-0.02em] text-foreground">
             New bot
           </h1>
           <p className="text-md text-pretty text-muted-foreground">

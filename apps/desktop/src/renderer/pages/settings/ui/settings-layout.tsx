@@ -1,6 +1,9 @@
-import { Outlet, useRouterState } from "@tanstack/react-router"
+import { Link, Outlet, useRouteContext, useRouterState } from "@tanstack/react-router"
+import { cn } from "cn"
+import { useEffect, useRef } from "react"
 
-import { AskVectorFloat } from "@/features/ask-vector"
+import { AskVectorLink } from "@/features/ask-vector"
+import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
 import {
   Bell,
   BookOpen,
@@ -16,6 +19,7 @@ import {
   Users,
 } from "@/shared/ui/icons"
 import { PageHeader } from "@/shared/ui/page-header"
+import { Switch } from "@/shared/ui/switch"
 
 /** One settings section: its route, nav label and icon. */
 export interface SettingsSection {
@@ -109,21 +113,102 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { to: "/settings/people", label: "People", icon: Users, group: "Workspace", adminOnly: true },
 ]
 
-/** Settings frame: the open section in a centred column, with Vector floating in the corner. */
+/** Settings sections available to this user, in their shared navigation order. */
+function settingsSectionsFor(admin: boolean): readonly SettingsSection[] {
+  return SETTINGS_SECTIONS.filter((section) => admin || !section.adminOnly)
+}
+
+/** The sidebar sections as a horizontal route list on phones. */
+export function MobileSettingsStrip({ pathname, admin }: { pathname: string; admin: boolean }) {
+  const list = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    const scroller = list.current
+
+    if (!scroller || scroller.scrollWidth <= scroller.clientWidth) return
+
+    const active = Array.from(scroller.querySelectorAll<HTMLAnchorElement>("a")).find(
+      (link) => link.getAttribute("href") === pathname,
+    )
+
+    if (!active) return
+
+    const left = active.offsetLeft - scroller.scrollLeft
+    const right = left + active.offsetWidth
+
+    if (left >= 0 && right <= scroller.clientWidth) return
+
+    scroller.scrollTo({
+      left: active.offsetLeft - (scroller.clientWidth - active.offsetWidth) / 2,
+      behavior: "instant",
+    })
+  }, [pathname])
+
+  return (
+    <nav
+      ref={list}
+      aria-label="Settings sections"
+      className="relative -mx-4 mb-5 flex [scrollbar-width:none] items-center gap-1.5 overflow-x-auto px-4 pb-0.5 md:hidden"
+    >
+      {settingsSectionsFor(admin).map(({ to, label }) => (
+        <Link
+          key={to}
+          to={to}
+          aria-current={pathname === to ? "page" : undefined}
+          className="group inline-flex h-11 shrink-0 items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          <span
+            className={cn(
+              "inline-flex h-8 items-center rounded-full px-3.5 text-md font-medium whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none",
+              pathname === to
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground ring-1 ring-border group-hover:bg-hover group-hover:text-foreground",
+            )}
+          >
+            {label}
+          </span>
+        </Link>
+      ))}
+    </nav>
+  )
+}
+
+/** Settings frame: the open section, device-wide mode and contextual help. */
 export function SettingsLayout() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const { user } = useRouteContext({ from: "/_authed" })
+  const [advanced, setAdvanced] = useAdvancedMode()
 
-  const section = SETTINGS_SECTIONS.find((item) => item.to === pathname.replace(/\/$/, ""))
+  const currentPath = pathname.replace(/\/$/, "")
+  const section = SETTINGS_SECTIONS.find((item) => item.to === currentPath)
   const prompt = section?.vectorPrompt ?? `Help me with ${section?.label ?? "my settings"}`
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="mx-auto w-full max-w-(--app-chat-max-width) px-4 pt-10 pb-24 sm:pt-14">
+          <MobileSettingsStrip
+            pathname={currentPath}
+            admin={user.role === "owner" || user.role === "admin"}
+          />
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <label
+              htmlFor="advanced-mode"
+              className="flex items-center gap-2 text-md text-muted-foreground"
+            >
+              <Switch id="advanced-mode" checked={advanced} onCheckedChange={setAdvanced} />
+              Advanced mode
+            </label>
+            <AskVectorLink
+              prompt={prompt}
+              className="text-md text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              Ask Vector for help
+            </AskVectorLink>
+          </div>
           <Outlet />
         </div>
       </main>
-      <AskVectorFloat prompt={prompt} />
     </div>
   )
 }

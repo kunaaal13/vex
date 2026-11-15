@@ -95,6 +95,7 @@ import { useNextPrompt } from "@/shared/api/next-prompt"
 import { useTags } from "@/shared/api/tags"
 import type { SessionUser } from "@/shared/auth/session"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
 import { useDraftStash } from "@/shared/hooks/use-draft-stash"
 import { useJustFinished } from "@/shared/hooks/use-just-finished"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
@@ -138,6 +139,7 @@ import {
 } from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
 import type { SlashAction } from "@/shared/ui/prompt-editor"
 import { SidebarTrigger } from "@/shared/ui/sidebar"
 import { StashChip } from "@/shared/ui/stash-chip"
@@ -169,13 +171,14 @@ function BotMenu({ botId }: { botId: number }) {
         render={
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="sm"
             className="text-muted-foreground"
             aria-label="Bot menu"
           />
         }
       >
         <MoreHorizontal aria-hidden="true" />
+        Bot settings
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
         <DropdownMenuItem render={<Link to="/bots/$botId/settings" params={{ botId }} />}>
@@ -271,7 +274,7 @@ const UserMessage = memo(function UserMessage({
       />
       <div
         className={cn(
-          "relative grid max-w-[80%] min-w-0 gap-1 rounded-(--radius-user-message) rounded-br-md bg-user-message px-3.5 py-2.5 text-md ring-1 ring-border-light",
+          "relative grid max-w-[75%] min-w-0 gap-1 rounded-[12px] border border-border bg-secondary px-3.5 py-2.5 text-[14px]",
           reaction && "mb-2.5",
         )}
       >
@@ -280,7 +283,10 @@ const UserMessage = memo(function UserMessage({
           <Markdown
             variant="user"
             text={message.text}
-            className={cn("[overflow-wrap:anywhere]", long && !open && "line-clamp-6")}
+            className={cn(
+              "text-[14px] leading-5 [overflow-wrap:anywhere]",
+              long && !open && "line-clamp-6",
+            )}
           />
         ) : null}
         {long ? (
@@ -304,7 +310,7 @@ const UserMessage = memo(function UserMessage({
           <Button
             variant="ghost"
             size="icon-xs"
-            className="self-end text-muted-foreground opacity-0 group-hover/user:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+            className="size-7 self-end rounded-lg text-muted-foreground opacity-0 transition-colors duration-150 group-hover/user:opacity-100 hover:bg-hover hover:text-foreground focus-visible:opacity-100 sm:size-7 pointer-coarse:opacity-100"
             aria-label="Edit and resend in a new branch"
             onClick={() => onEdit(message)}
           >
@@ -355,7 +361,9 @@ const BotMessage = memo(function BotMessage({
       <div className="min-w-0 flex-1 pt-1">
         {failure ? (
           <>
-            {failure.reply ? <Markdown text={withoutCliNotices(failure.reply)} /> : null}
+            {failure.reply ? (
+              <Markdown text={withoutCliNotices(failure.reply)} className="text-[13px] leading-5" />
+            ) : null}
             <FailedReplyNote
               failure={failure}
               ranTools={ranTools}
@@ -363,7 +371,11 @@ const BotMessage = memo(function BotMessage({
             />
           </>
         ) : (
-          <Markdown text={text} streaming={message.status === "streaming"} />
+          <Markdown
+            text={text}
+            streaming={message.status === "streaming"}
+            className="text-[13px] leading-5"
+          />
         )}
       </div>
       {message.status === "streaming" ? null : (
@@ -852,12 +864,10 @@ function EmptyState({
 
   return (
     <div className="relative grid flex-1 place-items-center overflow-hidden p-8">
-      {/* A new chat is the emptiest screen in the app, so it is where the ambient field belongs:
-          it gives the space a surface without putting anything in the way. */}
-      <AmbientDots className="pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_70%_60%_at_50%_45%,#000_25%,transparent_75%)] opacity-20" />
+      <AmbientDots className="pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_70%_60%_at_50%_45%,#000_25%,transparent_75%)]" />
       <div className="relative grid w-full max-w-lg justify-items-center gap-3 text-center">
         <BotAvatar avatar={bot.avatar} size={80} />
-        <h2 className="font-display text-xl leading-tight font-semibold tracking-[-0.02em]">
+        <h2 className="font-display text-xl leading-tight font-medium tracking-[-0.02em]">
           {bot.name}
         </h2>
         <p className="line-clamp-2 text-md text-pretty whitespace-pre-line text-muted-foreground">
@@ -1034,6 +1044,7 @@ function Conversation({
   const navigate = useNavigate()
   const facts = useModelFacts(bot.engineId, bot.model)
   const approval = useApprovalMode(botId, thread, chats)
+  const [advanced] = useAdvancedMode()
   const [changesTarget, setChangesTarget] = useState<ChangesTarget | null>(null)
   // The docked side chat: `new` until its first question forks this chat.
   const [side, setSide] = useState<SideOpen | null>(null)
@@ -1505,12 +1516,12 @@ function Conversation({
       keywords: "configure",
       run: () => void navigate({ to: "/bots/$botId/settings", params: { botId } }),
     },
-    ...APPROVAL_MODES.map((mode) => ({
+    ...(advanced || approval.mode !== "ask" ? APPROVAL_MODES : []).map((mode) => ({
       id: `mode-${mode}`,
       label: APPROVAL_MODE_LOOKS[mode].label,
       detail: APPROVAL_MODE_LOOKS[mode].hint,
       icon: APPROVAL_MODE_LOOKS[mode].icon,
-      group: "Approval mode · ⇧Tab",
+      group: "Approval mode · ⌘/Ctrl+⇧M",
       keywords: "mode approval permissions ask",
       active: approval.mode === mode,
       run: () => approval.set(mode),
@@ -1558,11 +1569,13 @@ function Conversation({
               <Link
                 to="/bots/$botId/settings"
                 params={{ botId }}
-                className="flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-secondary"
+                className="flex max-w-[35%] min-w-0 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-secondary"
                 title={`${bot.name}'s settings`}
               >
-                <BotAvatar avatar={bot.avatar} size={24} activity={face} />
-                <h1 className="text-md font-semibold">{bot.name}</h1>
+                <span className="shrink-0">
+                  <BotAvatar avatar={bot.avatar} size={24} activity={face} />
+                </span>
+                <h1 className="truncate text-md font-medium">{bot.name}</h1>
               </Link>
               <span aria-hidden="true" className="text-muted-foreground/40">
                 /
@@ -1571,7 +1584,7 @@ function Conversation({
               {busy ? (
                 <output
                   key={activity}
-                  className="flex min-w-0 animate-in items-center gap-1.5 truncate pl-1 text-2xs text-muted-foreground fade-in"
+                  className="sr-only min-w-0 animate-in items-center gap-1.5 truncate pl-1 text-2xs text-muted-foreground fade-in lg:not-sr-only lg:flex"
                 >
                   <span
                     aria-hidden="true"
@@ -1581,60 +1594,84 @@ function Conversation({
                 </output>
               ) : null}
             </nav>
-            {chatChanged > 0 && latestChanges ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="gap-1.5 text-muted-foreground hover:text-foreground"
-                onClick={() =>
-                  setChangesTarget({ seq: latestChanges.seq, scope: "chat", path: null })
+            <NewChatButton bot={bot} chats={chats} />
+            <Popover>
+              <PopoverTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 gap-1.5 rounded-full border border-border-light bg-secondary px-3 text-[13px] text-muted-foreground transition-colors duration-150 hover:text-foreground aria-expanded:bg-selection aria-expanded:text-foreground sm:h-8"
+                    aria-label="More chat actions"
+                  />
                 }
               >
-                <FileEdit aria-hidden="true" />
-                {chatChanged} changed
-              </Button>
-            ) : null}
-            {thread.side ? (
-              <IconTooltip
-                label="Fold a short note of what you found into the chat it came from"
-                side="bottom"
-              >
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="gap-1.5 text-muted-foreground hover:text-foreground"
-                  disabled={busy || bringBackHere.isPending}
-                  onClick={() => bringBackHere.mutate()}
-                >
-                  <BringBack aria-hidden="true" />
-                  Bring back
-                </Button>
-              </IconTooltip>
-            ) : null}
-            {latestSide && !side ? (
-              <IconTooltip label="Open the latest side chat" side="bottom">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="text-muted-foreground hover:text-foreground"
-                  aria-label="Open the latest side chat"
-                  onClick={() => setSide({ kind: "open", thread: latestSide })}
-                >
-                  <SideChat aria-hidden="true" />
-                </Button>
-              </IconTooltip>
-            ) : null}
-            {thread.side ? null : (
-              <ChatLinkTag botId={botId} threadId={thread.id} link={thread.link} />
-            )}
-            <PinsButton
-              botId={botId}
-              botName={bot.name}
-              chats={chats.threads ?? []}
-              onOpen={openPin}
-            />
-            <NewChatButton bot={bot} chats={chats} />
-            <BotMenu botId={botId} />
+                <MoreHorizontal aria-hidden="true" />
+                <span className="hidden sm:inline">More</span>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-56 gap-1 p-2">
+                {chatChanged > 0 && latestChanges ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="gap-1.5 text-muted-foreground hover:text-foreground"
+                    onClick={() =>
+                      setChangesTarget({ seq: latestChanges.seq, scope: "chat", path: null })
+                    }
+                  >
+                    <FileEdit aria-hidden="true" />
+                    {chatChanged} changed
+                  </Button>
+                ) : null}
+                {thread.side ? (
+                  <IconTooltip
+                    label="Fold a short note of what you found into the chat it came from"
+                    side="bottom"
+                  >
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="gap-1.5 text-muted-foreground hover:text-foreground"
+                      disabled={busy || bringBackHere.isPending}
+                      onClick={() => bringBackHere.mutate()}
+                    >
+                      <BringBack aria-hidden="true" />
+                      Bring back
+                    </Button>
+                  </IconTooltip>
+                ) : null}
+                {latestSide && !side ? (
+                  <IconTooltip label="Open the latest side chat" side="bottom">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="justify-start text-muted-foreground hover:text-foreground"
+                      aria-label="Open the latest side chat"
+                      onClick={() => setSide({ kind: "open", thread: latestSide })}
+                    >
+                      <SideChat aria-hidden="true" />
+                      Open side chat
+                    </Button>
+                  </IconTooltip>
+                ) : null}
+                {thread.side ? null : (
+                  <div className="flex items-center gap-2">
+                    <ChatLinkTag botId={botId} threadId={thread.id} link={thread.link} />
+                    <span className="text-xs text-muted-foreground">
+                      Follow an issue or pull request
+                    </span>
+                  </div>
+                )}
+                <PinsButton
+                  botId={botId}
+                  botName={bot.name}
+                  chats={chats.threads ?? []}
+                  onOpen={openPin}
+                  showLabel
+                />
+                <BotMenu botId={botId} />
+              </PopoverContent>
+            </Popover>
           </header>
           <FindInChat className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20" />
 
@@ -1662,7 +1699,7 @@ function Conversation({
               >
                 <div
                   ref={content}
-                  className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 px-4 py-6"
+                  className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 px-4 py-6 text-[13px] leading-5"
                 >
                   {hasEarlier ? (
                     <Button
@@ -1746,7 +1783,7 @@ function Conversation({
               <div>
                 {/* Where the chat works, over the trays that hang off the composer's top edge,
                     so the composer's own row keeps to mode, model and send. */}
-                {cliBot ? (
+                {cliBot && (advanced || thread.project !== null || thread.runner !== null) ? (
                   <ChatPlaceRow
                     bot={bot}
                     thread={thread}
@@ -1810,15 +1847,19 @@ function Conversation({
                   }
                   sendLabel={busy ? "Queue" : "Send"}
                   onStop={busy ? () => void stop() : undefined}
-                  onShiftTab={approval.cycle}
+                  onCycleApproval={advanced ? approval.cycle : undefined}
                   trailing={
-                    <>
-                      <ContextRing context={context} windowSize={facts?.context ?? null} />
-                      <BotModelPicker bot={bot} />
-                    </>
+                    advanced ? (
+                      <>
+                        <ContextRing context={context} windowSize={facts?.context ?? null} />
+                        <BotModelPicker bot={bot} />
+                      </>
+                    ) : null
                   }
                 >
-                  <ApprovalModePicker mode={approval.mode} onChange={approval.set} />
+                  {advanced || approval.mode !== "ask" ? (
+                    <ApprovalModePicker mode={approval.mode} onChange={approval.set} />
+                  ) : null}
                 </Composer>
               </div>
             </form>

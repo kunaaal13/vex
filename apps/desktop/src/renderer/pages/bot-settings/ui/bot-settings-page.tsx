@@ -142,7 +142,7 @@ export function BotSettingsLayout({ botId }: { botId: number }) {
               </Button>
             </IconTooltip>
             <BotAvatar avatar={bot.avatar} size={28} />
-            <p className="truncate text-md font-semibold">{bot.name}</p>
+            <p className="truncate text-md font-medium">{bot.name}</p>
           </div>
           <ul className="flex gap-0.5 overflow-x-auto">
             {BOT_SETTINGS_SECTIONS.map(({ to, label, icon: Icon }) => (

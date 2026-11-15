@@ -52,7 +52,7 @@ function PersonRow({
   return (
     <SettingsRow
       leading={
-        <span className="grid size-6 place-items-center rounded-full bg-secondary text-2xs font-semibold uppercase">
+        <span className="grid size-6 place-items-center rounded-full bg-secondary text-2xs font-medium uppercase">
           {(person.name || person.email).slice(0, 1)}
         </span>
       }

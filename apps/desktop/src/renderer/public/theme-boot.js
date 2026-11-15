@@ -32,7 +32,9 @@ try {
     theme === "dark" ||
     (theme !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches)
 
-  var saved = JSON.parse(stored("vex-theme-variables") || "null")
+  // Older cached tokens may have removed or differently derived names. The runtime rebuilds this
+  // cache from the saved colour theme on first launch after an upgrade.
+  var saved = JSON.parse(localStorage.getItem("vex-theme-variables-v3") || "null")
   var variables = saved && saved[dark ? "dark" : "light"]
 
   if (variables) {

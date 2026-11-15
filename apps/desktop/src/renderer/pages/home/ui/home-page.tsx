@@ -10,12 +10,12 @@ import type { InboxItem } from "@vex/protocol/inbox"
 import { cn } from "cn"
 
 import { botRoster, rosterFace, StatusDot } from "@/entities/bot"
-import { useVector } from "@/features/ask-vector"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import type { SessionUser } from "@/shared/auth/session"
 import { useNow } from "@/shared/hooks/use-now"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
+import { Button } from "@/shared/ui/button"
 import { AmbientDots } from "@/shared/ui/effects/ambient-dots"
 import { ArrowRight, LayoutGrid, Plus } from "@/shared/ui/icons"
 
@@ -102,7 +102,6 @@ export function HomePage({ user }: { user: SessionUser }) {
   const bots = useQuery(hubQueries.bots(userId))
   const inbox = useQuery(hubQueries.inbox(userId))
   const desk = useQuery(hubQueries.desk(userId))
-  const vector = useVector()
 
   const now = useNow(60_000)
 
@@ -110,14 +109,20 @@ export function HomePage({ user }: { user: SessionUser }) {
   const asks = (desk.data ?? []).filter((card) => cardNeedsUser(card, now)).length
   const needsYou = needsYouCount(inboxItems) + asks
   const roster = botRoster(bots.data ?? [])
-  const yours = [...roster.pinned, ...roster.main, ...roster.sections.flatMap((s) => s.bots)]
+  const candidates = [...roster.main, ...roster.sections.flatMap((s) => s.bots)]
+  const recent = (bot: Bot) =>
+    Math.max(0, ...inboxItems.filter((item) => item.botId === bot.id).map((item) => item.at))
+  const yours = [...roster.pinned, ...candidates.toSorted((a, b) => recent(b) - recent(a))].slice(
+    0,
+    5,
+  )
+  const vector = bots.data?.find((bot) => bot.kind === "vector") ?? null
+  const firstRun = bots.data !== undefined && !bots.data.some((bot) => bot.kind === "bot")
   const hour = new Date(now).getHours()
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {/* The ambient field sits behind everything, masked to fade at the edges. It is decoration:
-          the canvas is aria-hidden and stops its loop when the window is not being looked at. */}
-      <AmbientDots className="pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_75%_65%_at_50%_42%,#000_30%,transparent_78%)] opacity-20" />
+      <AmbientDots className="pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_75%_65%_at_50%_42%,#000_30%,transparent_78%)]" />
       <div className="relative mx-auto flex min-h-full w-full max-w-(--app-chat-max-width) flex-col px-4">
         {/* Bottom padding lifts the greeting and box a little above the middle. */}
         <section
@@ -131,7 +136,24 @@ export function HomePage({ user }: { user: SessionUser }) {
               {greeting(user.name, hour)}
             </h1>
           </div>
-          {vector ? <VectorComposer userId={userId} vector={vector} /> : <ComposerSkeleton />}
+          {bots.data === undefined && bots.isError ? (
+            <div role="alert" className="grid justify-items-center gap-2 text-md text-destructive">
+              <p>Could not load Vector.</p>
+              <Button variant="outline" onClick={() => void bots.refetch()}>
+                Try again
+              </Button>
+            </div>
+          ) : null}
+          {bots.data === undefined && !bots.isError ? <ComposerSkeleton /> : null}
+          {bots.data !== undefined && !vector ? (
+            <div className="grid justify-items-center gap-2 text-center text-md text-muted-foreground">
+              <p>Vector is unavailable. Refresh your bots or create one below.</p>
+              <Button variant="outline" onClick={() => void bots.refetch()}>
+                Refresh bots
+              </Button>
+            </div>
+          ) : null}
+          {vector ? <VectorComposer userId={userId} vector={vector} firstRun={firstRun} /> : null}
           <div className="pt-3">
             <BotPills bots={yours} inbox={inboxItems} />
           </div>

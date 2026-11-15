@@ -89,7 +89,8 @@
 .chat-markdown h5,
 .chat-markdown h6 {
   margin: 1.1em 0 0.35em;
-  font-weight: 600;
+  font-weight: 500;
+  font-synthesis: none;
   line-height: 1.25;
   letter-spacing: -0.01em;
 }

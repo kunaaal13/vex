@@ -41,6 +41,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: ["arrowup", "arrowdown"], label: "Earlier or later prompts (empty composer)" },
       { keys: ["tab", "arrowright"], label: "Take the suggested next prompt (empty composer)" },
       { keys: ["mod+s"], label: "Stash the draft, or bring it back" },
+      { keys: ["mod+shift+m"], label: "Cycle approval mode (Advanced Mode)" },
       { keys: ["mod+shift+v"], label: "Paste a long text as text, not a file" },
       { keys: ["escape"], label: "Stop voice input" },
     ],

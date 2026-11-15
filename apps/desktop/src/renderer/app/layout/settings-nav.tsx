@@ -14,7 +14,7 @@ import {
 
 const ACTIVE_ROW = {
   "data-active": true,
-  className: "bg-sidebar-selected font-medium text-foreground hover:bg-sidebar-selected",
+  className: "font-medium text-foreground",
 }
 
 /** The sidebar while settings is open: a way back to the app, then the sections in their groups. */

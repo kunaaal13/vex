@@ -16,7 +16,7 @@ import {
 
 const ACTIVE_ROW = {
   "data-active": true,
-  className: "bg-sidebar-selected font-medium text-foreground hover:bg-sidebar-selected",
+  className: "font-medium text-foreground",
 }
 
 /**

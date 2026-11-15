@@ -24,7 +24,7 @@ function HoverCardTrigger({
   )
 }
 
-/** The card: the shared frosted surface, beside its trigger. */
+/** The card: the shared raised surface, beside its trigger. */
 function HoverCardContent({
   className,
   side = "right",

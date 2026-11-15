@@ -16,33 +16,15 @@ import { shownVariant } from "@/shared/lib/theme"
 /**
  * Liquid metal and agent orbs, ported from vex-old-old.
  *
- * One accent, and it is silver: metal marks the one action that matters in a view. Never on a
- * second button in the same view, never on text.
+ * The silver preset keeps the old app's subtle red and blue split. Metal marks a primary action;
+ * reserve it for one or two elements per view.
  */
 
 /**
- * The stock silver preset splits the red and blue channels hard (shift 0.6–0.75), which on thin UI
- * rings reads as uneven rainbow fringing along the border. Softening the split to near the preset
- * baseline keeps a whisper of chroma in the metal while the smear goes. metal-fx keeps one shared
- * preset, so this is applied globally per theme; the last ring to render wins, which in practice is
- * the scheme the app is showing.
+ * The app's silver preset softens the stock 0.3 red and blue channel split to 0.25. metal-fx keeps
+ * one shared preset, so this applies globally to the scheme the app is showing.
  */
 const COLD_SILVER_SHIFT = 0.25
-
-/**
- * The stock stripes have hard edges (0.05), so a dark stripe on a thin ring reads as a break in the
- * outline. Softer stripes keep the ring continuous.
- */
-const SILVER_SOFTNESS = 0.4
-
-/**
- * The darkest stripe on a dark surface is black, which reads as a gap in the ring. A graphite floor
- * keeps the whole ring visibly metal.
- */
-const SILVER_FLOOR = "#55565cff"
-
-/** Slow the flow so the metal drifts rather than churns. */
-const SILVER_SPEED = 0.55
 
 /**
  * metal-fx paints its shared frame at 15fps to save power, which reads as stutter on a ring that
@@ -62,24 +44,18 @@ let tunedTheme: "dark" | "light" | null = null
 function tuneSilver(theme: "dark" | "light"): void {
   if (tunedTheme === theme) return
 
+  // Drop an earlier shared override before reading the named preset, including after hot reload.
+  setSharedPresetMode(null)
   setSharedPreset("silver", theme)
 
   const mode = getSharedPreset()
 
   if (!mode) return
 
-  // `setSharedPreset` stops switching the preset body once `setSharedPresetMode` has written one,
-  // so the mode read back here can still carry the previous theme's tuning. Set every value this
-  // module owns explicitly rather than inheriting: `colorBack` in particular is the graphite floor
-  // that only belongs on a dark surface, and leaving it on light puts a dark ring around a pale
-  // face.
   setSharedPresetMode({
     ...mode,
     shiftRed: COLD_SILVER_SHIFT,
     shiftBlue: COLD_SILVER_SHIFT,
-    softness: SILVER_SOFTNESS,
-    speed: SILVER_SPEED,
-    colorBack: theme === "dark" ? SILVER_FLOOR : mode.colorBack,
   })
 
   tunedTheme = theme

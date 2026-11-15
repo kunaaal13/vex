@@ -34,7 +34,7 @@ import { IconTooltip } from "@/shared/ui/tooltip"
 import { ACTIVE_ROW, RAIL } from "./sidebar-rows"
 
 /** Project rows: one line like a bot's, a folder glyph and the name. */
-const ROW = cn("h-8", RAIL)
+const ROW = cn("h-8", RAIL, "group-data-[collapsible=icon]:pl-[13px]!")
 
 /** A project with an update's pin or archive applied, for the optimistic row. */
 function withChanges(project: Project, input: UpdateProjectInput): Project {
@@ -163,6 +163,7 @@ function ProjectRow({
           render={
             <SidebarMenuButton
               tooltip={project.name}
+              isActive={current}
               className={cn(ROW, current ? ACTIVE_ROW.className : null)}
               render={<Link to="/projects/$projectId" params={{ projectId: project.id }} />}
             />

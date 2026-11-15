@@ -18,7 +18,6 @@ import {
   StatusDot,
   updateCachedBot,
 } from "@/entities/bot"
-import { AskVectorLink } from "@/features/ask-vector"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -194,11 +193,13 @@ export function BotRoster({
         <JumpHotkey key={digit} digit={digit} onJump={jump} />
       ))}
       <SidebarGroupLabel>Bots</SidebarGroupLabel>
-      <IconTooltip label="New bot">
-        <SidebarGroupAction render={<Link to="/bots/new" aria-label="New bot" />}>
-          <Plus aria-hidden="true" />
-        </SidebarGroupAction>
-      </IconTooltip>
+      {!empty ? (
+        <IconTooltip label="New bot">
+          <SidebarGroupAction render={<Link to="/bots/new" aria-label="New bot" />}>
+            <Plus aria-hidden="true" />
+          </SidebarGroupAction>
+        </IconTooltip>
+      ) : null}
       <SidebarMenu>
         {bots === null ? (
           <Delayed>
@@ -206,13 +207,19 @@ export function BotRoster({
           </Delayed>
         ) : null}
         {empty ? (
-          <p className="px-2 py-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-            No bots yet.{" "}
-            <AskVectorLink prompt="" className="text-foreground underline underline-offset-4">
-              Ask Vector
-            </AskVectorLink>
-            , or pick one with +.
-          </p>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              tooltip="Create a bot"
+              className={cn(
+                RAIL,
+                "text-muted-foreground hover:text-foreground [&>svg]:size-4 group-data-[collapsible=icon]:pl-3! group-data-[collapsible=icon]:[&>svg]:size-5",
+              )}
+              render={<Link to="/bots/new" aria-label="Create a bot" />}
+            >
+              <Plus aria-hidden="true" />
+              <span>Create a bot</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
         ) : null}
         {[...roster.pinned, ...roster.main].map((bot) => (
           <BotRow key={bot.id} bot={bot} inbox={inbox} actions={rowActions} />

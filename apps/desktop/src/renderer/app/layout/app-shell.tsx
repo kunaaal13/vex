@@ -77,10 +77,13 @@ const SIDEBAR_SIZES: CSSProperties & Record<`--${string}`, string> = {
 }
 
 /** Bot, room and account rows: a 32px face beside two lines of text. */
-const ROW = cn("h-11", RAIL)
+const ROW = cn("h-11", RAIL, "group-data-[collapsible=icon]:pl-1.5!")
 
 /** Icon rows (Inbox, Settings): larger glyphs in the collapsed rail. */
-const ICON_ROW = cn(RAIL, "[&>svg]:size-4 group-data-[collapsible=icon]:[&>svg]:size-5")
+const ICON_ROW = cn(
+  RAIL,
+  "group-data-[collapsible=icon]:h-8! group-data-[collapsible=icon]:pl-3! [&>svg]:size-4 group-data-[collapsible=icon]:[&>svg]:size-5",
+)
 
 /** The sidebar glyph: a rounded frame with its left panel filled. */
 function SidebarGlyph({ className }: { className?: string }) {
@@ -99,27 +102,6 @@ function SidebarGlyph({ className }: { className?: string }) {
         d="M4.5 2.75h2v10.5h-2a2.75 2.75 0 0 1-2.75-2.75v-5A2.75 2.75 0 0 1 4.5 2.75Z"
         fill="currentColor"
       />
-    </svg>
-  )
-}
-
-/** The dot-grid Vex mark, kept flat like the rest of the navigation chrome. */
-function VexMark() {
-  return (
-    <svg viewBox="0 0 500 500" fill="currentColor" className="size-4 shrink-0" aria-hidden="true">
-      {[0, 104.17, 208.33, 312.5, 416.67].map((y) => (
-        <g key={y}>
-          <rect x="0" y={y} width="83.33" height="83.33" rx="17.36" />
-          <rect x="416.67" y={y} width="83.33" height="83.33" rx="17.36" />
-        </g>
-      ))}
-      {[104.17, 312.5].map((x) => (
-        <g key={x}>
-          <rect x={x} y="0" width="83.33" height="83.33" rx="17.36" />
-          <rect x={x} y="416.67" width="83.33" height="83.33" rx="17.36" />
-        </g>
-      ))}
-      <circle cx="250" cy="250" r="41.67" />
     </svg>
   )
 }
@@ -163,14 +145,7 @@ function SidebarTopBar({ onSearch }: { onSearch: () => void }) {
 
   return (
     <div className="flex min-w-0 items-center gap-0.5 px-1">
-      <Link
-        to="/"
-        aria-label="Vex home"
-        className="mr-auto flex min-w-0 items-center gap-2 rounded-md px-1 py-1 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <VexMark />
-        <span className="text-md font-medium tracking-tight">vex</span>
-      </Link>
+      <div className="mr-auto" />
       <Tooltip>
         <TooltipTrigger
           render={
@@ -356,7 +331,7 @@ export function AppShell({ user }: { user: SessionUser }) {
             <SidebarMenuItem>
               <SidebarMenuButton
                 tooltip="Vector: set up anything"
-                className={ICON_ROW}
+                className={cn(ICON_ROW, "group-data-[collapsible=icon]:pl-2!")}
                 render={
                   <Link to="/bots/$botId" params={{ botId: vector.id }} activeProps={ACTIVE_ROW} />
                 }
@@ -470,7 +445,10 @@ export function AppShell({ user }: { user: SessionUser }) {
 
         <SidebarFooter className="border-t border-sidebar-border/60">
           <SidebarMenu className="flex-row items-center gap-1 group-data-[collapsible=icon]:flex-col">
-            <UserMenu user={user} className={ICON_ROW} />
+            <UserMenu
+              user={user}
+              className={cn(ICON_ROW, "group-data-[collapsible=icon]:pl-1.5!")}
+            />
             {inSettings ? null : (
               <SidebarMenuItem className="shrink-0 group-data-[collapsible=icon]:hidden">
                 <Tooltip>

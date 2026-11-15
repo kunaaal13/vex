@@ -6,14 +6,14 @@ import { type BotActivity, BotAvatar } from "@/shared/ui/bot-avatar"
 import { Plus } from "@/shared/ui/icons"
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/shared/ui/sidebar"
 
-/** In the collapsed rail a row keeps only its first child (face, tile or icon), centred. */
+/** Keep the leading icon anchored while the other children fade under the closing edge. */
 export const RAIL =
-  "group-data-[collapsible=icon]:size-11! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! group-data-[collapsible=icon]:[&>:not(:first-child)]:hidden"
+  "group-data-[collapsible=icon]:h-11! group-data-[collapsible=icon]:w-full! group-data-[collapsible=icon]:p-2! [&>:first-child]:shrink-0 [&>:not(:first-child)]:transition-[opacity,visibility] [&>:not(:first-child)]:duration-150 motion-reduce:[&>:not(:first-child)]:transition-none group-data-[collapsible=icon]:[&>:not(:first-child)]:invisible group-data-[collapsible=icon]:[&>:not(:first-child)]:opacity-0"
 
 /** Link props that mark the current page's row. */
 export const ACTIVE_ROW = {
   "data-active": true,
-  className: "bg-sidebar-selected font-medium text-foreground hover:bg-sidebar-selected",
+  className: "font-medium text-foreground",
 }
 
 /** A bot face in a sidebar row: row-sized when open, larger in the collapsed rail. */
@@ -46,7 +46,7 @@ export function NewRow({ to, label }: { to: "/bots/new" | "/rooms/new"; label: s
         tooltip={label}
         className={cn(
           RAIL,
-          "border border-dashed border-border/70 text-muted-foreground hover:text-foreground [&>svg]:size-3.5 group-data-[collapsible=icon]:[&>svg]:size-5",
+          "border border-dashed border-border/70 text-muted-foreground hover:text-foreground [&>svg]:size-3.5 group-data-[collapsible=icon]:pl-3! group-data-[collapsible=icon]:[&>svg]:size-5",
         )}
         render={<Link to={to} />}
       >

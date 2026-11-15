@@ -3,7 +3,7 @@
 import { useNavigate } from "@tanstack/react-router"
 import { attachmentSupport } from "@vex/attachments/support"
 import type { Bot } from "@vex/protocol/hub-socket"
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 
 import { PendingFiles, useComposer } from "@/features/attachments"
 import { BotModelPicker } from "@/features/model-picker"
@@ -11,9 +11,15 @@ import { useBotThread } from "@/shared/api/bot-thread"
 import { useBotThreads } from "@/shared/api/bot-threads"
 import { useModelFacts } from "@/shared/api/model-facts"
 import { useTags } from "@/shared/api/tags"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
+import { useOnChange } from "@/shared/hooks/use-on-change"
 import { recallHistory } from "@/shared/lib/prompt-recall"
+import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
 import { Skeleton } from "@/shared/ui/skeleton"
+
+import { vectorThread } from "../model/vector-thread"
 
 /** Jobs people often hand a bot: a short chip label and the request it puts in the box. */
 const SUGGESTIONS = [
@@ -59,13 +65,18 @@ function ThreadComposer({
   userId,
   vector,
   threadId,
+  firstRun,
 }: {
   userId: string
   vector: Bot
   threadId: number
+  firstRun: boolean
 }) {
   const navigate = useNavigate()
-  const { messages, send, busy } = useBotThread(vector.id, threadId)
+  const [advanced] = useAdvancedMode()
+  const { messages, send, busy, error, retry } = useBotThread(vector.id, threadId, {
+    markSeen: false,
+  })
   const facts = useModelFacts(vector.engineId, vector.model)
   const tags = useTags({ bot: vector })
 
@@ -97,8 +108,13 @@ function ThreadComposer({
   return (
     <div className="grid gap-4" {...files.dropProps}>
       <input {...files.inputProps} />
+      {firstRun && !draft.trim() ? (
+        <p className="text-center text-md text-muted-foreground">
+          Vector helps you set up bots, rooms and routines.
+        </p>
+      ) : null}
       <Composer
-        trailing={<BotModelPicker bot={vector} />}
+        trailing={advanced ? <BotModelPicker bot={vector} /> : null}
         value={draft}
         onChange={setDraft}
         onSubmit={() => void submit()}
@@ -122,21 +138,90 @@ function ThreadComposer({
           {composer.error}
         </p>
       ) : null}
+      {error ? (
+        <div
+          role="alert"
+          className="grid justify-items-center gap-2 text-center text-sm text-destructive"
+        >
+          <p>Could not load Vector's chat: {error}</p>
+          <Button variant="outline" onClick={() => void retry()}>
+            Try again
+          </Button>
+        </div>
+      ) : null}
       {files.dragging ? (
         <p className="text-center text-xs text-muted-foreground">Drop files to attach them</p>
       ) : null}
-      <Suggestions onPick={setDraft} />
+      {firstRun && messages.length === 0 && !draft.trim() && files.items.length === 0 && !error ? (
+        <Suggestions onPick={setDraft} />
+      ) : null}
     </div>
   )
 }
 
 /** Home's start box, once Vector and its newest chat have loaded. */
-export function VectorComposer({ userId, vector }: { userId: string; vector: Bot }) {
+export function VectorComposer({
+  userId,
+  vector,
+  firstRun,
+}: {
+  userId: string
+  vector: Bot
+  firstRun: boolean
+}) {
   const chats = useBotThreads(vector.id)
+  const navigate = useNavigate()
+  const [selectedId, setSelectedId] = useState<number | null>(
+    () => vectorThread(chats.threads ?? [], null)?.id ?? null,
+  )
+  const create = useActionMutation({
+    mutationFn: chats.create,
+    errorMessage: "Could not start a chat with Vector",
+    onSuccess: (thread) =>
+      navigate({ to: "/bots/$botId", params: { botId: vector.id }, search: { thread: thread.id } }),
+  })
 
-  const thread = chats.threads?.[0] ?? null
+  const thread = chats.threads ? vectorThread(chats.threads, selectedId) : null
 
-  if (!thread) return <ComposerSkeleton />
+  useOnChange(chats.threads, (next) => {
+    if (next !== null) setSelectedId((previous) => vectorThread(next, previous)?.id ?? null)
+  })
 
-  return <ThreadComposer userId={userId} vector={vector} threadId={thread.id} />
+  if (chats.threads === null && chats.error)
+    return (
+      <div role="alert" className="grid justify-items-center gap-2 text-md text-destructive">
+        <p>Could not load Vector's chats.</p>
+        <Button variant="outline" onClick={() => void chats.retry()}>
+          Try again
+        </Button>
+      </div>
+    )
+
+  if (chats.threads === null) return <ComposerSkeleton />
+
+  if (!thread)
+    return (
+      <div className="grid justify-items-center gap-2 text-md text-muted-foreground">
+        <p>Start a chat with Vector to ask for help setting up Vex.</p>
+        <Button disabled={create.isPending} onClick={() => create.mutate()}>
+          {create.isPending ? "Starting…" : "Start a chat"}
+        </Button>
+      </div>
+    )
+
+  const firstChat =
+    firstRun &&
+    chats.threads.length === 1 &&
+    thread.title === null &&
+    thread.lastAt === thread.createdAt
+
+  return (
+    <ThreadComposer
+      key={thread.id}
+      userId={userId}
+      vector={vector}
+      threadId={thread.id}
+      firstRun={firstChat}
+    />
+  )
 }

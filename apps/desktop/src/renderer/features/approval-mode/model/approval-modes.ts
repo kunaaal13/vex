@@ -10,7 +10,7 @@ export interface ApprovalModeLook {
   icon: IconComponent
 }
 
-/** The modes in the order Shift+Tab steps through them. */
+/** The modes in the order the approval shortcut steps through them. */
 export const APPROVAL_MODES = ["ask", "edits", "full"] as const satisfies readonly ApprovalMode[]
 
 /** Label, menu hint and icon for each mode. */
@@ -32,7 +32,7 @@ export const APPROVAL_MODE_LOOKS = {
   },
 } satisfies Record<ApprovalMode, ApprovalModeLook>
 
-/** The mode after `mode`, wrapping round: Shift+Tab in the composer. */
+/** The mode after `mode`, wrapping round. */
 export function nextApprovalMode(mode: ApprovalMode): ApprovalMode {
   const index = APPROVAL_MODES.indexOf(mode)
 

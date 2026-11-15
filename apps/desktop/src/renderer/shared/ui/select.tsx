@@ -1,5 +1,5 @@
-// Select on Base UI Select: opaque control-fill trigger with an accent focus ring, frosted popup
-// (rounded-lg in settings, rounded-2xl elsewhere), and compact rounded option rows that highlight
+// Select on Base UI Select: opaque control-fill trigger with an accent focus ring, raised popup
+// and compact rounded option rows that highlight
 // with the hover fill. Vex keeps string values and Radix's `onValueChange(value: string)`.
 
 import { Select as SelectPrimitive } from "@base-ui/react/select"
@@ -63,7 +63,7 @@ function SelectTrigger({
       data-size={size}
       data-variant={variant}
       className={cn(
-        "relative inline-flex w-fit cursor-pointer items-center justify-between gap-2 rounded-md border text-left text-md whitespace-nowrap transition-[color,background-color] outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-64 data-placeholder:text-muted-foreground data-[size=default]:min-h-9 data-[size=default]:px-[calc(--spacing(3)-1px)] data-[size=sm]:min-h-8 data-[size=sm]:gap-1.5 data-[size=sm]:px-[calc(--spacing(2.5)-1px)] sm:data-[size=default]:min-h-8 sm:data-[size=sm]:min-h-7 data-[variant=default]:min-w-36 data-[variant=default]:border-border data-[variant=default]:bg-control data-[variant=default]:text-foreground data-[variant=default]:ring-ring/16 data-[variant=default]:focus-visible:border-ring data-[variant=default]:focus-visible:ring-2 data-[variant=ghost]:border-transparent data-[variant=ghost]:text-text-secondary data-[variant=ghost]:hover:bg-hover data-[variant=ghost]:hover:text-foreground data-[variant=ghost]:focus-visible:ring-1 data-[variant=ghost]:focus-visible:ring-ring/60 aria-invalid:border-destructive/30 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative inline-flex w-fit cursor-pointer items-center justify-between gap-2 rounded-md border text-left text-md whitespace-nowrap transition-[color,background-color] outline-none select-none pointer-coarse:min-h-11! data-disabled:pointer-events-none data-disabled:opacity-64 data-placeholder:text-muted-foreground data-[size=default]:min-h-9 data-[size=default]:px-[calc(--spacing(3)-1px)] data-[size=sm]:min-h-8 data-[size=sm]:gap-1.5 data-[size=sm]:px-[calc(--spacing(2.5)-1px)] sm:data-[size=default]:min-h-7 sm:data-[size=sm]:min-h-7 data-[variant=default]:min-w-36 data-[variant=default]:border-border data-[variant=default]:bg-control data-[variant=default]:text-foreground data-[variant=default]:ring-ring/16 data-[variant=default]:focus-visible:border-ring data-[variant=default]:focus-visible:ring-2 data-[variant=ghost]:border-transparent data-[variant=ghost]:text-text-secondary data-[variant=ghost]:hover:bg-hover data-[variant=ghost]:hover:text-foreground data-[variant=ghost]:focus-visible:ring-1 data-[variant=ghost]:focus-visible:ring-ring/60 aria-invalid:border-destructive/30 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -109,7 +109,7 @@ function SelectContent({
           data-slot="select-content"
           className={cn(
             floatingSurfaceClassName,
-            "relative max-h-[min(var(--available-height),28rem)] min-w-(--anchor-width) origin-(--transform-origin) overflow-hidden rounded-2xl transition-[scale,opacity] duration-150 data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0 data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] data-[side=none]:data-ending-style:transition-none data-[side=none]:data-starting-style:scale-100 data-[side=none]:data-starting-style:opacity-100",
+            "relative max-h-[min(var(--available-height),28rem)] min-w-(--anchor-width) origin-(--transform-origin) overflow-hidden rounded-[12px] transition-[scale,opacity] duration-150 data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0 data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] data-[side=none]:data-ending-style:transition-none data-[side=none]:data-starting-style:scale-100 data-[side=none]:data-starting-style:opacity-100",
             className,
           )}
           {...props}
@@ -145,7 +145,7 @@ function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Prop
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex min-h-6.5 w-full cursor-default items-center gap-2 rounded-[0.625rem] py-0.5 ps-2 pe-8 text-md text-foreground outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-64 data-highlighted:bg-hover [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
+        "relative flex min-h-7 w-full cursor-default items-center gap-2 rounded-[6px] py-0.5 ps-2 pe-8 text-md text-foreground outline-hidden select-none pointer-coarse:min-h-11 data-disabled:pointer-events-none data-disabled:opacity-64 data-highlighted:bg-hover [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
         className,
       )}
       {...props}

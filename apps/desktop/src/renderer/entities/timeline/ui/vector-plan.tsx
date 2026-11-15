@@ -98,7 +98,7 @@ export function VectorBotPlan({ input, settled }: { input: unknown; settled: boo
       <div className="flex items-center gap-3">
         <BotAvatar avatar={avatar} size={40} activity={settled ? "idle" : "thinking"} />
         <div className="grid min-w-0 gap-0.5">
-          <p className="truncate text-md font-semibold">{plan.name}</p>
+          <p className="truncate text-md font-medium">{plan.name}</p>
           <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <EngineLogo engine={engine.engineId} className="size-3.5 shrink-0" />
             <span className="truncate">
@@ -293,7 +293,7 @@ function BotChangePreview({ input }: { input: unknown }) {
     <Frame>
       <div className="flex items-center gap-3">
         <BotAvatar avatar={bot.avatar} size={32} />
-        <p className="truncate text-md font-semibold">{bot.name}</p>
+        <p className="truncate text-md font-medium">{bot.name}</p>
       </div>
       {changed ? (
         <div className="grid gap-1.5">
@@ -451,7 +451,7 @@ function RoomPreview({ action, input }: { action: string; input: unknown }) {
     <Frame>
       <div className="flex items-center gap-3">
         <RoomAvatar avatars={faces} size={32} />
-        <p className="truncate text-md font-semibold">
+        <p className="truncate text-md font-medium">
           {room && name !== room.name ? (
             <>
               <span className="text-muted-foreground line-through">{room.name}</span> → {name}

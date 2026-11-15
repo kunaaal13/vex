@@ -3,14 +3,14 @@ import { cn } from "cn"
 import type { ReactNode } from "react"
 
 import { TAB_PAGES } from "@/shared/lib/screen-transition"
-import { CalendarClock, Inbox, Settings, UsersRound } from "@/shared/ui/icons"
+import { CalendarClock, House, Inbox, Settings, UsersRound } from "@/shared/ui/icons"
 import { useSidebar } from "@/shared/ui/sidebar"
 
 const TAB =
   "relative grid min-w-0 flex-1 justify-items-center gap-0.5 pt-1.5 text-2xs font-medium text-muted-foreground transition-[color,transform] duration-100 active:scale-[0.94] [&_svg]:size-5.5"
 
 /**
- * Phones get a bottom tab bar on top-level pages, like an app: Inbox (with what needs you), Bots
+ * Phones get a bottom tab bar on top-level pages: Home, Inbox (with what needs you), Bots
  * (the bot list, in the sidebar sheet), Routines and Settings. Sits above the home bar.
  */
 export function MobileTabBar({ needsYou }: { needsYou: number }) {
@@ -25,6 +25,7 @@ export function MobileTabBar({ needsYou }: { needsYou: number }) {
       aria-label="Main"
       className="flex shrink-0 border-t border-app-surface-divider bg-app-content/95 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur [view-transition-name:tab-bar] md:hidden"
     >
+      <TabLink to="/" label="Home" icon={<House aria-hidden="true" />} />
       <TabLink to="/inbox" label="Inbox" icon={<Inbox aria-hidden="true" />} badge={needsYou} />
       <button type="button" className={TAB} onClick={() => setOpenMobile(true)}>
         <UsersRound aria-hidden="true" />
@@ -42,19 +43,24 @@ function TabLink({
   icon,
   badge = 0,
 }: {
-  to: "/inbox" | "/routines" | "/settings"
+  to: "/" | "/inbox" | "/routines" | "/settings"
   label: string
   icon: ReactNode
   badge?: number
 }) {
   return (
-    <Link to={to} className={TAB} activeProps={{ className: "text-foreground" }}>
+    <Link
+      to={to}
+      className={TAB}
+      activeOptions={{ exact: to === "/" }}
+      activeProps={{ className: "text-foreground" }}
+    >
       {icon}
       {label}
       {badge > 0 ? (
         <span
           className={cn(
-            "absolute top-0.5 left-1/2 ml-1.5 min-w-4 rounded-full bg-primary px-1 text-center text-3xs leading-4 font-semibold text-primary-foreground tabular-nums",
+            "absolute top-0.5 left-1/2 ml-1.5 min-w-4 rounded-full bg-primary px-1 text-center text-3xs leading-4 font-medium text-primary-foreground tabular-nums",
           )}
         >
           {badge > 99 ? "99+" : badge}

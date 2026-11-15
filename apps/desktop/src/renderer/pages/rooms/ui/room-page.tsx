@@ -169,7 +169,7 @@ function RoomChat({
         <SidebarTrigger className="md:hidden" />
         <RoomAvatar avatars={members.map((bot) => bot.avatar)} size={36} />
         <div className="grid min-w-0 flex-1">
-          <h1 className="truncate text-md font-semibold">{room.name}</h1>
+          <h1 className="truncate text-md font-medium">{room.name}</h1>
           <p className="truncate text-2xs text-muted-foreground">
             {members.map((bot) => bot.name).join(", ") || "No bots"}
             {working ? ` · ${working.name} is answering…` : ""}
@@ -185,7 +185,7 @@ function RoomChat({
       {messages.length === 0 && !working ? (
         <div className="grid flex-1 place-items-center p-8">
           <div className="grid max-w-md justify-items-center gap-3 text-center">
-            <h2 className="font-display text-xl leading-tight font-semibold tracking-[-0.02em]">
+            <h2 className="font-display text-xl leading-tight font-medium tracking-[-0.02em]">
               {room.name}
             </h2>
             <p className="text-sm text-muted-foreground">

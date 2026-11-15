@@ -1,4 +1,4 @@
-// Card in the settings-card look: rounded-xl, 1px border, a 2% ink fill, rows separated by
+// Card in the settings-card look: 12px corners, 1px border, a 2% ink fill, rows separated by
 // hairlines, behind Vex's Card API.
 
 import { cn } from "cn"
@@ -15,7 +15,7 @@ function Card({
       data-slot="card"
       data-size={size}
       className={cn(
-        "group/card flex flex-col gap-(--card-spacing) overflow-hidden rounded-xl border border-border bg-foreground/2 py-(--card-spacing) text-md text-card-foreground [--card-spacing:--spacing(3.5)] has-data-[slot=card-footer]:pb-0 data-[size=sm]:[--card-spacing:--spacing(2.5)] data-[size=sm]:has-data-[slot=card-footer]:pb-0",
+        "group/card flex flex-col gap-(--card-spacing) overflow-hidden rounded-[12px] border border-border bg-foreground/2 py-(--card-spacing) text-md text-card-foreground [--card-spacing:--spacing(3.5)] has-data-[slot=card-footer]:pb-0 data-[size=sm]:[--card-spacing:--spacing(2.5)] data-[size=sm]:has-data-[slot=card-footer]:pb-0",
         className,
       )}
       {...props}

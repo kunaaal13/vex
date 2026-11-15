@@ -135,7 +135,11 @@ function nextReasoning(reasoning: string, record: EventRecord): string {
  * the replay lands, so nothing is missed or applied twice. Tool chips carry previews;
  * `toolDetail` fetches a call's whole input and result.
  */
-export function useBotThread(botId: number, threadId: number) {
+export function useBotThread(
+  botId: number,
+  threadId: number,
+  { markSeen = true }: { markSeen?: boolean } = {},
+) {
   const [view, setView] = useState<ThreadView>(EMPTY)
   const [error, setError] = useState<string | null>(null)
   const [queue, setQueue] = useState<ThreadQueue>({ items: [], paused: false })
@@ -369,10 +373,10 @@ export function useBotThread(botId: number, threadId: number) {
   useEffect(() => {
     const newest = Math.max(view.messages.at(-1)?.lastSeq ?? 0, lastSeq.current)
 
-    if (view.running || newest === 0 || document.visibilityState !== "visible") return
+    if (!markSeen || view.running || newest === 0 || document.visibilityState !== "visible") return
 
     void bot.call("markSeen", [{ threadId, seq: newest }]).catch(() => undefined)
-  }, [bot, threadId, view.messages, view.running])
+  }, [bot, threadId, view.messages, view.running, markSeen])
 
   const stop = useCallback(() => act("stop"), [act])
 

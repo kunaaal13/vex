@@ -170,7 +170,7 @@ function callLabel(call: ToolCallView): string {
 }
 
 const ROW =
-  "group/row flex w-full max-w-full min-w-0 cursor-pointer list-none items-center gap-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden"
+  "group/row flex w-full max-w-full min-w-0 cursor-pointer list-none items-center gap-2 rounded-md border-b border-border-light px-1.5 py-[5px] text-[13px] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
 
 /** The disclosure mark at a row's end: shown on hover or while open. */
 function RowChevron() {
@@ -539,7 +539,7 @@ function ToolApprovalCard({
     <div ref={cardRef} className={nested ? "my-1" : INDENT}>
       <div
         className={cn(
-          "grid max-w-2xl gap-3 rounded-xl border border-border-light bg-foreground/2 p-3",
+          "grid max-w-2xl gap-3 rounded-[10px] border border-border bg-foreground/2 px-3.5 py-3 text-[13px]",
           !open && "opacity-70",
         )}
       >
@@ -725,14 +725,24 @@ export function TurnFooter({
           : null}
       </p>
       {finished && copyText ? (
-        <CopyButton text={copyText} label="Copy reply" className={FOOTER_ACTION} />
+        <CopyButton
+          text={copyText}
+          label="Copy reply"
+          className={cn(
+            FOOTER_ACTION,
+            "size-7 rounded-lg transition-colors duration-150 sm:size-7",
+          )}
+        />
       ) : null}
       {finished && onBranch ? (
         <IconTooltip label="Branch from here: a new chat with everything up to this point">
           <Button
             variant="ghost"
             size="icon-xs"
-            className={FOOTER_ACTION}
+            className={cn(
+              FOOTER_ACTION,
+              "size-7 rounded-lg transition-colors duration-150 sm:size-7",
+            )}
             aria-label="Branch from here"
             onClick={() => onBranch(time.turnId)}
           >

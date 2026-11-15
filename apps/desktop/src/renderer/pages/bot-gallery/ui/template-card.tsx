@@ -41,7 +41,7 @@ export function TemplateCard({
       >
         <TemplateGlyph template={template} />
         <span className="grid min-w-0 flex-1 gap-0.5">
-          <span className="truncate text-sm leading-snug font-semibold text-foreground">
+          <span className="truncate text-sm leading-snug font-medium text-foreground">
             {template.name}
           </span>
           <span className="truncate text-md text-muted-foreground" title={template.tagline}>
