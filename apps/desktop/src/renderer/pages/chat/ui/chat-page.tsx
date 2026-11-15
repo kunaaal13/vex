@@ -51,7 +51,6 @@ import {
   useState,
 } from "react"
 
-import { faceState } from "@/entities/bot"
 import { projectsOfBot, WorksIn } from "@/entities/project"
 import {
   ApprovalCardView,
@@ -97,7 +96,6 @@ import type { SessionUser } from "@/shared/auth/session"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
 import { useDraftStash } from "@/shared/hooks/use-draft-stash"
-import { useJustFinished } from "@/shared/hooks/use-just-finished"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
 import { useLatest } from "@/shared/hooks/use-latest"
 import type { SendMessage } from "@/shared/hooks/use-message-draft"
@@ -1300,7 +1298,7 @@ function Conversation({
   const knownTags = useMemo(() => tagMap(tags), [tags])
 
   // Only the running turn's calls count: a call an interrupted turn left "running" would
-  // otherwise pin the header line and the face to it.
+  // otherwise pin the header line to it.
   const currentTurn = messages.at(-1)?.turnId
   const runningCall = busy
     ? toolCalls.findLast((call) => call.turnId === currentTurn && call.status === "running")
@@ -1316,17 +1314,6 @@ function Conversation({
   const waiting = busy && cards.some((card) => card.state === "open")
   const asking = cards.some((card) => card.state === "open" && card.action === ASK_USER.name)
   const activity = activityLine({ waiting, messages, running: runningCall })
-  const lastReply = messages.findLast((message) => message.role === "assistant")
-  const justFinished = useJustFinished(busy, lastReply?.status === "done")
-  const face = faceState({
-    busy,
-    waiting,
-    runningTool: runningCall?.name ?? null,
-    streaming: messages.at(-1)?.status === "streaming",
-    failed: !busy && lastReply?.status === "error",
-    justFinished,
-    paused: bot.paused,
-  })
 
   const [suggestOn] = useNextPromptSetting()
   const promptPlan = suggestOn
@@ -1573,7 +1560,7 @@ function Conversation({
                 title={`${bot.name}'s settings`}
               >
                 <span className="shrink-0">
-                  <BotAvatar avatar={bot.avatar} size={24} activity={face} />
+                  <BotAvatar avatar={bot.avatar} size={24} />
                 </span>
                 <h1 className="truncate text-md font-medium">{bot.name}</h1>
               </Link>

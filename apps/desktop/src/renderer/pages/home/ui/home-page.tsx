@@ -43,24 +43,31 @@ function NeedsYou({ count }: { count: number }) {
 }
 
 const SHORTCUT =
-  "flex min-h-11 w-full min-w-0 items-center gap-4 rounded-lg px-2 text-left text-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+  "flex min-h-12 w-full min-w-0 items-center gap-3 rounded-lg px-3 text-left text-sm text-foreground/75 transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 
 /** A bot's face, status and role link back to its chat. */
 function BotShortcut({ bot, inbox }: { bot: Bot; inbox: readonly InboxItem[] }) {
   const role = roleLine(bot.role)
+  const activity = rosterFace(inbox, bot.id, bot.paused)
 
   return (
     <li>
-      <Link to="/bots/$botId" params={{ botId: bot.id }} title={role} className={SHORTCUT}>
+      <Link
+        to="/bots/$botId"
+        params={{ botId: bot.id }}
+        title={role ? `${bot.name} — ${role}` : bot.name}
+        className={SHORTCUT}
+      >
         <span className="relative shrink-0">
-          <BotAvatar
-            avatar={bot.avatar}
-            size={20}
-            activity={rosterFace(inbox, bot.id, bot.paused)}
+          <BotAvatar avatar={bot.avatar} size={32} />
+          <StatusDot
+            status={activity === "error" ? "failed" : botStatus(inbox, bot.id)}
+            className="ring-app-content"
           />
-          <StatusDot status={botStatus(inbox, bot.id)} className="ring-app-content" />
         </span>
-        <span className="min-w-0 truncate text-foreground">{bot.name}</span>
+        <span className="max-w-40 shrink-0 truncate text-[15px] font-medium text-foreground">
+          {bot.name}
+        </span>
         {role ? <span className="hidden min-w-0 truncate sm:inline">{role}</span> : null}
       </Link>
     </li>
@@ -78,8 +85,11 @@ export function BotShortcuts({
   if (bots.length === 0) return null
 
   return (
-    <nav aria-label="Your bots" className="mx-auto grid w-fit max-w-full gap-1">
-      <ul className="grid gap-1">
+    <nav
+      aria-label="Your bots"
+      className="mx-auto grid w-fit max-w-full grid-cols-[minmax(0,1fr)] gap-1"
+    >
+      <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
         {bots.slice(0, 3).map((bot) => (
           <BotShortcut key={bot.id} bot={bot} inbox={inbox} />
         ))}

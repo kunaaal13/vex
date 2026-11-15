@@ -89,6 +89,11 @@ export const CreateBotInput = z.object({
 
 export type CreateBotInput = z.infer<typeof CreateBotInput>
 
+export const PreviewBotAvatarInput = CreateBotInput.pick({ name: true, role: true }).extend({
+  name: z.string().trim().max(40),
+})
+export type PreviewBotAvatarInput = z.infer<typeof PreviewBotAvatarInput>
+
 /** Change a bot's look or its brain. `engineId` must be in the engine catalog. */
 export const UpdateBotInput = z.object({
   botId: BotId,
@@ -141,6 +146,7 @@ export const ApiKeyProvider = z.enum([
   "openai",
   "openrouter",
   "google",
+  "typesafe",
   "codex-auth",
   "claude-auth",
 ])

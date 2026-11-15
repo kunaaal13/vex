@@ -70,7 +70,7 @@ import { IconTooltip } from "@/shared/ui/tooltip"
 import { ACTIVE_ROW, RAIL, RailFace } from "./sidebar-rows"
 
 /** A bot row: one line (name only). */
-const BOT_ROW = cn("h-8", RAIL)
+const BOT_ROW = cn("h-10 text-[14px]/5 font-medium text-sidebar-foreground", RAIL)
 
 /** A section or Hidden header: small muted text with a fold chevron; gone in the collapsed rail. */
 const FOLD_ROW =
@@ -212,7 +212,7 @@ export function BotRoster({
               tooltip="Create a bot"
               className={cn(
                 RAIL,
-                "text-muted-foreground hover:text-foreground [&>svg]:size-4 group-data-[collapsible=icon]:pl-3! group-data-[collapsible=icon]:[&>svg]:size-5",
+                "h-10 text-[14px]/5 text-muted-foreground hover:text-foreground group-data-[collapsible=icon]:pl-3! [&>svg]:mx-[5px] [&>svg]:size-4 group-data-[collapsible=icon]:[&>svg]:mx-0 group-data-[collapsible=icon]:[&>svg]:size-5",
               )}
               render={<Link to="/bots/new" aria-label="Create a bot" />}
             >
@@ -309,6 +309,7 @@ function BotRow({
   const navigate = useNavigate()
 
   const status = botStatus(inbox, bot.id)
+  const activity = rosterFace(inbox, bot.id, bot.paused)
 
   return (
     <SidebarMenuItem>
@@ -317,7 +318,7 @@ function BotRow({
           render={
             <SidebarMenuButton
               tooltip={bot.name}
-              className={cn(BOT_ROW, bot.hidden ? "text-muted-foreground" : null)}
+              className={BOT_ROW}
               render={
                 <Link to="/bots/$botId" params={{ botId: bot.id }} activeProps={ACTIVE_ROW} />
               }
@@ -325,12 +326,8 @@ function BotRow({
           }
         >
           <span className="relative shrink-0">
-            <RailFace
-              avatar={bot.avatar}
-              size={18}
-              activity={rosterFace(inbox, bot.id, bot.paused)}
-            />
-            <StatusDot status={status} />
+            <RailFace avatar={bot.avatar} size={26} />
+            <StatusDot status={activity === "error" ? "failed" : status} />
           </span>
           <span className="truncate">{bot.name}</span>
           {bot.muted || bot.pinned || bot.paused ? (

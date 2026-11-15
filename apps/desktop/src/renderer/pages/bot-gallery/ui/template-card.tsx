@@ -19,7 +19,9 @@ export function TemplateGlyph({
       className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[14px] border border-border/60 bg-background"
       style={{ width: size, height: size }}
     >
-      <BotAvatar avatar={template.avatar} size={Math.round(size * 0.8)} />
+      {template.hasAvatarPreview !== false ? (
+        <BotAvatar avatar={template.avatar} size={Math.round(size * 0.8)} />
+      ) : null}
     </span>
   )
 }

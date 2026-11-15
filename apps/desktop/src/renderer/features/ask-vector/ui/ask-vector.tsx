@@ -99,7 +99,7 @@ export function VectorWelcome() {
       className="grid gap-4 rounded-xl border border-border bg-foreground/2 p-5"
     >
       <div className="flex items-center gap-3">
-        <BotAvatar avatar={vector.avatar} size={44} activity="speaking" />
+        <BotAvatar avatar={vector.avatar} size={44} />
         <div className="grid gap-0.5">
           <h2 className="font-display text-sm font-medium">Hi, I'm Vector</h2>
           <p className="text-md text-muted-foreground">

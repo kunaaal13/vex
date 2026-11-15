@@ -81,6 +81,7 @@ import type { LoginPrompt } from "@vex/engines/cli-login"
 import { modelFacts, withFacts } from "@vex/engines/model-facts"
 import { listModels } from "@vex/engines/model-lists"
 import { loadModelsDev } from "@vex/engines/models-dev"
+import { chooseOrb } from "@vex/engines/orb-choice"
 import { readClaudeUsage, readCodexUsage } from "@vex/engines/plan-usage-fetch"
 import { generateRole } from "@vex/engines/role-gen"
 import { cleanRole, rolePrompt } from "@vex/engines/role-prompts"
@@ -125,7 +126,18 @@ import {
 } from "@vex/projects/project-store"
 import { onTeam, withoutTeamMember, withTeamMember } from "@vex/projects/project-team"
 import { branchPrefixFor, branchPrefixProblem } from "@vex/projects/worktree-names"
-import { parseBotLook, pickAvatar, sameLook } from "@vex/protocol/bot-avatars"
+import {
+  ORB_TAKEN_MESSAGE,
+  NO_ORBS_MESSAGE,
+  type BotLook,
+  type OrbLook,
+  VECTOR_ORB,
+  orbIsTaken,
+  parseBotLook,
+  pickOrb,
+  pickTemplateOrb,
+  sameLook,
+} from "@vex/protocol/bot-avatars"
 import { ChatLinkKeysInput, type LinkedChat, LinkedChatsInput } from "@vex/protocol/chat-links"
 import {
   BotCommitmentInput,
@@ -162,6 +174,7 @@ import {
   type Bot,
   ConnectMcpServerInput,
   CreateBotInput,
+  PreviewBotAvatarInput,
   DisconnectMcpServerInput,
   EngineLoginInput,
   SubmitEngineLoginInput,
@@ -2398,13 +2411,70 @@ export class UserHub extends Agent<Env> {
     return plaintext
   }
 
+  private usedBotAvatars(excludeBotId?: number): BotLook[] {
+    return this.sql<{
+      id: number
+      avatar: string
+      kind: string
+    }>`SELECT id, avatar, kind FROM bots`.flatMap((row) =>
+      row.id === excludeBotId
+        ? []
+        : [row.kind === "vector" || row.kind === "karta" ? VECTOR_ORB : parseBotLook(row.avatar)],
+    )
+  }
+
+  @callable()
+  async previewBotAvatar(input: PreviewBotAvatarInput): Promise<{
+    avatar: OrbLook
+    source: "typesafe" | "missing-key" | "unavailable"
+  }> {
+    const { name, role } = PreviewBotAvatarInput.parse(input)
+
+    if (!name && !role) throw new Error("Enter a name or description")
+
+    let choice: Awaited<ReturnType<typeof chooseOrb>> | undefined
+    const apiKey = await this.getApiKey("typesafe")
+    let source: "typesafe" | "missing-key" | "unavailable" = "missing-key"
+
+    if (apiKey) {
+      try {
+        choice = await chooseOrb(apiKey, name, role)
+        source = "typesafe"
+      } catch (cause) {
+        source = "unavailable"
+        const reason =
+          hasKey(cause, "name") && cause.name === "TimeoutError" ? "timed out" : "failed"
+
+        console.warn(`orb selection ${reason}; using a stable fallback`)
+      }
+    }
+
+    const taken = this.usedBotAvatars()
+
+    return {
+      avatar: pickOrb(name, role, taken, choice?.family, choice?.finish, choice?.variant),
+      source,
+    }
+  }
+
   @callable()
   async createBot(input: CreateBotInput): Promise<Bot> {
     const { name, role, model, avatar } = CreateBotInput.parse(input)
-    const taken = this.sql<{ avatar: string }>`SELECT avatar FROM bots`.map((row) =>
-      parseBotLook(row.avatar),
-    )
-    const look = JSON.stringify(avatar ?? pickAvatar(taken))
+
+    if (avatar && "kind" in avatar && avatar.preset === "vector") {
+      throw new Error("That orb is reserved for Vector")
+    }
+
+    let selected = avatar ?? (await this.previewBotAvatar({ name, role })).avatar
+    const taken = this.usedBotAvatars()
+
+    if (orbIsTaken(selected, taken)) {
+      if (avatar) throw new Error(ORB_TAKEN_MESSAGE)
+
+      selected = pickTemplateOrb(name, role, taken, selected)
+    }
+
+    const look = JSON.stringify(selected)
 
     const [row] = BotRow.array().parse(
       this.sql`INSERT INTO bots (name, role, avatar, engine_id, model, created_at)
@@ -2454,6 +2524,18 @@ export class UserHub extends Agent<Env> {
 
     if (!current) throw new Error("No such bot")
 
+    if (patch.avatar && current.kind === "vector") throw new Error("Vector's orb cannot be changed")
+
+    if (patch.avatar && "kind" in patch.avatar && patch.avatar.preset === "vector") {
+      throw new Error("That orb is reserved for Vector")
+    }
+
+    if (patch.avatar && !sameLook(current.avatar, patch.avatar)) {
+      if (orbIsTaken(patch.avatar, this.usedBotAvatars(patch.botId))) {
+        throw new Error(ORB_TAKEN_MESSAGE)
+      }
+    }
+
     const expected = patch.expectedProfile
 
     if (
@@ -2498,7 +2580,7 @@ export class UserHub extends Agent<Env> {
     this.sql`UPDATE bots SET
       name = ${fixed ? current.name : (patch.name ?? current.name)},
       role = ${fixed ? current.role : (patch.role ?? current.role)},
-      avatar = ${JSON.stringify(fixed ? current.avatar : (patch.avatar ?? current.avatar))},
+      avatar = COALESCE(${patch.avatar ? JSON.stringify(patch.avatar) : null}, avatar),
       engine_id = ${engine?.id ?? current.engineId},
       model = ${model},
       runner_id = ${isUndefined(patch.runnerId) ? current.runnerId : patch.runnerId},
@@ -2572,7 +2654,7 @@ export class UserHub extends Agent<Env> {
     const connected = this.connectedServerNames()
     const published = await listPublishedTemplates(this.env.DB)
 
-    return [
+    const listings = [
       ...BUILTIN_TEMPLATES.map((template) =>
         toListing(
           template,
@@ -2582,6 +2664,23 @@ export class UserHub extends Agent<Env> {
       ),
       ...published.map((entry) => this.publishedListing(entry, connected)),
     ]
+    const taken = this.usedBotAvatars()
+
+    return listings.map((listing) => {
+      try {
+        const avatar = pickTemplateOrb(listing.name, listing.role, taken, listing.avatar)
+
+        taken.push(avatar)
+
+        return { ...listing, avatar, hasAvatarPreview: true }
+      } catch (cause) {
+        if (hasKey(cause, "message") && cause.message === NO_ORBS_MESSAGE) {
+          return { ...listing, hasAvatarPreview: false }
+        }
+
+        throw cause
+      }
+    })
   }
 
   /** Whether an engine can run for this user now: no key needed, or its key or sign-in is saved. */
@@ -2632,17 +2731,22 @@ export class UserHub extends Agent<Env> {
    */
   @callable()
   async installTemplate(input: InstallTemplateInput): Promise<InstallTemplateResult> {
-    const { templateId, timezone } = InstallTemplateInput.parse(input)
+    const { templateId, timezone, avatar } = InstallTemplateInput.parse(input)
 
+    const builtin = builtinTemplate(templateId)
     const template: BotTemplate | undefined =
-      builtinTemplate(templateId) ?? (await publishedTemplate(this.env.DB, templateId))?.template
+      builtin ?? (await publishedTemplate(this.env.DB, templateId))?.template
 
     if (!template) throw new Error("That template is no longer available")
+
+    const chosenAvatar =
+      avatar ??
+      pickTemplateOrb(template.name, template.role, this.usedBotAvatars(), template.avatar)
 
     const created = await this.createBot({
       name: template.name,
       role: template.role,
-      avatar: template.avatar,
+      avatar: chosenAvatar,
     })
 
     this.updateBot({

@@ -53,6 +53,12 @@ const PROVIDERS = {
     logo: "google",
     placeholder: "AIza…",
   },
+  typesafe: {
+    label: "TypeSafe",
+    hint: "typesafe.ai → API keys",
+    logo: "typesafe",
+    placeholder: "API key",
+  },
   "claude-auth": {
     label: "Claude login",
     logo: "claude-code",

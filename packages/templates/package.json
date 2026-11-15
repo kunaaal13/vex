@@ -4,7 +4,6 @@
   "type": "module",
   "exports": {
     "./template-schema": "./src/template-schema.ts",
-    "./template-skills": "./src/template-skills.ts",
     "./builtin-templates": "./src/builtin-templates.ts",
     "./template-snapshot": "./src/template-snapshot.ts",
     "./template-store": "./src/template-store.ts"

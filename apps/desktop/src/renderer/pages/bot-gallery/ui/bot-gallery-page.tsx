@@ -106,6 +106,9 @@ export function BotGalleryPage() {
   const shown = filterTemplates(templates ?? [], tab, deferredQuery)
   const builtIn = shown.filter((template) => template.source === "builtin")
   const published = shown.filter((template) => template.source === "published")
+  const tabs = GALLERY_TABS.filter(
+    (name) => name === "All" || templates?.some((item) => item.category === name),
+  )
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -132,7 +135,7 @@ export function BotGalleryPage() {
             />
           </InputGroup>
           <div className="flex flex-wrap gap-2">
-            {GALLERY_TABS.map((name) => (
+            {tabs.map((name) => (
               <TabPill key={name} label={name} active={tab === name} onClick={() => setTab(name)} />
             ))}
           </div>

@@ -1,4 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router"
+import { orbOfLook } from "@vex/protocol/bot-avatars"
 import { describeSchedule } from "@vex/routines/schedule"
 import type { InstallTemplateResult, TemplateListing } from "@vex/templates/template-schema"
 import { type ReactNode } from "react"
@@ -43,16 +44,18 @@ function DetailSection({ title, children }: { title: string; children: ReactNode
 function TemplateDetails({ template }: { template: TemplateListing }) {
   return (
     <div className="grid">
-      <DetailSection title="What it can do">
-        {template.skillSummaries.map((skill) => (
-          <SettingsRow
-            key={skill.name}
-            leading={<ScrollText aria-hidden="true" className="text-skill" />}
-            title={skill.name}
-            description={skill.description}
-          />
-        ))}
-      </DetailSection>
+      {template.skillSummaries.length > 0 ? (
+        <DetailSection title="What it can do">
+          {template.skillSummaries.map((skill) => (
+            <SettingsRow
+              key={skill.name}
+              leading={<ScrollText aria-hidden="true" className="text-skill" />}
+              title={skill.name}
+              description={skill.description}
+            />
+          ))}
+        </DetailSection>
+      ) : null}
 
       {template.servers.length > 0 ? (
         <DetailSection title="Connectors it uses">
@@ -121,7 +124,7 @@ function InstalledNotice({
   return (
     <div className="grid gap-4 overflow-y-auto p-5">
       <DialogHeader className="items-center pe-0 text-center">
-        <BotAvatar avatar={bot.avatar} size={72} activity="speaking" />
+        <BotAvatar avatar={bot.avatar} size={72} />
         <DialogTitle>{bot.name} is ready</DialogTitle>
         <DialogDescription>{summary}</DialogDescription>
       </DialogHeader>
@@ -168,12 +171,20 @@ export function TemplateDialog({
 }) {
   const navigate = useNavigate()
   const alert = useAlert()
-  const { actions } = useHubActions()
+  const { actions, invalidateFor } = useHubActions()
 
   const install = useActionMutation({
-    mutationFn: (target: TemplateListing) => actions.installTemplate(target.id, browserTimezone()),
+    mutationFn: (target: TemplateListing) =>
+      actions.installTemplate(
+        target.id,
+        browserTimezone(),
+        target.hasAvatarPreview === false ? undefined : orbOfLook(target.avatar),
+      ),
     onSuccess: async (installed) => {
       if (installed.missingServers.length === 0) await openBot(installed.bot.id)
+    },
+    onError: () => {
+      void invalidateFor("installTemplate")
     },
     loadingMessage: "Adding bot…",
     successMessage: "Bot added",
@@ -230,11 +241,9 @@ export function TemplateDialog({
         {template && !result ? (
           <>
             <DialogHeader className="shrink-0 flex-row items-center gap-4 border-b border-border-light p-5 pb-4">
-              <BotAvatar
-                avatar={template.avatar}
-                size={64}
-                activity={adding ? "thinking" : "idle"}
-              />
+              {template.hasAvatarPreview !== false ? (
+                <BotAvatar avatar={template.avatar} size={64} />
+              ) : null}
               <div className="grid min-w-0 gap-1">
                 <DialogTitle>{template.name}</DialogTitle>
                 <p className="text-xs text-muted-foreground">

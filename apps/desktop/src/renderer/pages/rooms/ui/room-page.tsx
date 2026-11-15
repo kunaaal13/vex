@@ -333,7 +333,7 @@ const RoomLine = memo(function RoomLine({
 function Typing({ name, bot }: { name: string; bot: Bot | null }) {
   return (
     <output className="flex items-center gap-3" aria-live="polite">
-      {bot ? <BotAvatar avatar={bot.avatar} size={28} activity="thinking" /> : null}
+      {bot ? <BotAvatar avatar={bot.avatar} size={28} /> : null}
       <span className="flex items-center gap-2 text-sm text-muted-foreground">
         <span className="flex gap-1" aria-hidden="true">
           <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.3s]" />

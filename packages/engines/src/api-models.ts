@@ -11,7 +11,7 @@ import type { EngineDeps, EngineRequest } from "./engine"
 
 /** Each provider's own AI SDK model, built with the user's key. Data: add a provider by adding a row. */
 const VENDOR_MODELS: Record<
-  Exclude<ApiKeyProvider, "codex-auth" | "claude-auth">,
+  Exclude<ApiKeyProvider, "codex-auth" | "claude-auth" | "typesafe">,
   (apiKey: string, model: string) => LanguageModelV4
 > = {
   anthropic: (apiKey, model) => createAnthropic({ apiKey })(model),

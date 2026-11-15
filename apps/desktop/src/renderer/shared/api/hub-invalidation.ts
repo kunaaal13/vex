@@ -3,6 +3,7 @@ import type { HubResource } from "./hub-keys"
 /** UserHub RPC methods the browser calls over the account socket. */
 export type HubMethod =
   | "createBot"
+  | "previewBotAvatar"
   | "updateBot"
   | "deleteBot"
   | "draftRole"
@@ -62,9 +63,19 @@ const ENGINE_ACCESS = ["apiKeys", "models", "modelFacts", "planUsage"] as const
  * `done` state only (see `hub.tsx`).
  */
 export const hubInvalidations = {
-  createBot: ["bots"],
-  updateBot: ["bots"],
-  deleteBot: ["bots", "rooms", "projects", "inbox", "commitments", "browserSites", "desk"],
+  createBot: ["bots", "templates"],
+  previewBotAvatar: [],
+  updateBot: ["bots", "templates"],
+  deleteBot: [
+    "bots",
+    "rooms",
+    "projects",
+    "inbox",
+    "commitments",
+    "browserSites",
+    "desk",
+    "templates",
+  ],
   draftRole: [],
   createRoom: ["rooms"],
   updateRoom: ["rooms"],
@@ -105,7 +116,7 @@ export const hubInvalidations = {
   startEngineLogin: [],
   engineLoginStatus: ENGINE_ACCESS,
   submitEngineLogin: ENGINE_ACCESS,
-  installTemplate: ["bots", "skills"],
+  installTemplate: ["bots", "skills", "templates"],
   publishTemplate: ["templates", "publishedTemplate"],
   unpublishTemplate: ["templates", "publishedTemplate"],
   setBrowserSiteBots: ["browserSites"],

@@ -1,4 +1,4 @@
-import { parseBotLook } from "@vex/protocol/bot-avatars"
+import { parseBotLook, VECTOR_ORB } from "@vex/protocol/bot-avatars"
 import { Commitment } from "@vex/protocol/commitments"
 import { EngineChoice, EngineFailureReason } from "@vex/protocol/engine-status"
 import type { Bot, Skill } from "@vex/protocol/hub-socket"
@@ -345,7 +345,7 @@ export function toBot(
     id: row.id,
     name: row.name,
     role: row.role,
-    avatar: parseBotLook(row.avatar),
+    avatar: row.kind === "vector" || row.kind === "karta" ? VECTOR_ORB : parseBotLook(row.avatar),
     engineId: row.engine_id,
     model: row.model,
     createdAt: row.created_at,

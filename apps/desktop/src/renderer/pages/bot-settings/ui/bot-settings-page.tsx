@@ -1,11 +1,10 @@
 import { useSelector } from "@tanstack/react-form"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, Outlet, useNavigate } from "@tanstack/react-router"
-import { sameLook } from "@vex/protocol/bot-avatars"
 import type { Bot, UpdateBotInput } from "@vex/protocol/hub-socket"
 import { CreateBotInput } from "@vex/protocol/hub-socket"
 import { cn } from "cn"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 
 import { updateCachedBot } from "@/entities/bot"
 import { RoleField } from "@/features/role-draft"
@@ -20,7 +19,6 @@ import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
-import { FaceField } from "@/shared/ui/face-field"
 import {
   ArrowLeft,
   BookOpen,
@@ -213,7 +211,7 @@ export function BotProfilePage({ botId }: { botId: number }) {
     <Section
       botId={botId}
       title="Profile"
-      description="How the bot looks and what it is told to be."
+      description="The bot's name and instructions."
       width="form"
     >
       {(bot) =>
@@ -359,13 +357,58 @@ function ProfileForm({ bot }: { bot: Bot }) {
   const { userId, actions, invalidateFor } = useHubActions()
   const queryClient = useQueryClient()
   const alert = useAlert()
+  const navigate = useNavigate()
+  const saveButton = useRef<HTMLButtonElement>(null)
+  const restoreSaveFocus = useRef(false)
+  const countdownDeadline = useRef<number | null>(null)
+  const [countdown, setCountdown] = useState<{
+    deadline: number
+    remaining: number
+    paused: boolean
+  } | null>(null)
+
+  function cancelCountdown() {
+    countdownDeadline.current = null
+    setCountdown(null)
+  }
+
+  const deadline = countdown?.paused ? undefined : countdown?.deadline
+
+  useEffect(() => {
+    if (deadline === undefined) return undefined
+
+    const timer = setInterval(() => {
+      if (countdownDeadline.current !== deadline) return
+
+      const remaining = Math.ceil((deadline - Date.now()) / 1000)
+
+      if (remaining <= 0) {
+        countdownDeadline.current = null
+        setCountdown(null)
+        void navigate({ to: "/bots/$botId", params: { botId: bot.id } })
+      } else {
+        setCountdown((current) =>
+          current && current.remaining !== remaining ? { ...current, remaining } : current,
+        )
+      }
+    }, 100)
+
+    return () => clearInterval(timer)
+  }, [deadline, navigate, bot.id])
 
   const save = useActionMutation({
     mutationFn: actions.updateBot,
-    successMessage: "Profile saved",
     errorMessage: "Could not save profile",
     onError: () => invalidateFor("updateBot"),
   })
+
+  useEffect(() => {
+    if ((!countdown && !save.isError) || save.isPending || !restoreSaveFocus.current) return
+
+    restoreSaveFocus.current = false
+
+    if (document.activeElement === document.body) saveButton.current?.focus()
+  }, [countdown, save.isError, save.isPending])
 
   const [pinned, setPinned] = useState<Pick<Bot, "name" | "role" | "avatar"> | null>(null)
   const latest = { name: bot.name, role: bot.role, avatar: bot.avatar }
@@ -373,15 +416,19 @@ function ProfileForm({ bot }: { bot: Bot }) {
 
   const form = useAppForm({
     defaultValues: basedOn,
-    listeners: { onChange: () => setPinned((previous) => previous ?? latest) },
+    listeners: {
+      onChange: () => {
+        cancelCountdown()
+        setPinned((previous) => previous ?? latest)
+      },
+    },
     onSubmit: async ({ value, formApi }) => {
+      cancelCountdown()
       const patch: UpdateBotInput = { botId: bot.id, expectedProfile: basedOn }
 
       if (value.name.trim() !== basedOn.name) patch.name = value.name.trim()
 
       if (value.role.trim() !== basedOn.role) patch.role = value.role.trim()
-
-      if (!sameLook(value.avatar, basedOn.avatar)) patch.avatar = value.avatar
 
       const updated = await save.mutateAsync(patch)
       const saved = { name: updated.name, role: updated.role, avatar: updated.avatar }
@@ -397,6 +444,13 @@ function ProfileForm({ bot }: { bot: Bot }) {
       const reset = resetIfUnchanged(formApi, value, saved)
 
       setPinned(reset ? null : saved)
+
+      if (reset) {
+        const nextDeadline = Date.now() + 3000
+
+        countdownDeadline.current = nextDeadline
+        setCountdown({ deadline: nextDeadline, remaining: 3, paused: false })
+      }
     },
   })
 
@@ -423,6 +477,7 @@ function ProfileForm({ bot }: { bot: Bot }) {
     <form
       onSubmit={(event) => {
         event.preventDefault()
+        restoreSaveFocus.current = document.activeElement === saveButton.current
         void form.handleSubmit().catch(() => undefined)
       }}
     >
@@ -435,34 +490,84 @@ function ProfileForm({ bot }: { bot: Bot }) {
             </Button>
           </output>
         ) : null}
-        <div className="flex justify-center">
-          <form.Field name="avatar">
-            {(field) => <FaceField value={field.state.value} onChange={field.handleChange} />}
-          </form.Field>
+        <div
+          className="grid gap-6"
+          onFocusCapture={cancelCountdown}
+          onPointerDownCapture={cancelCountdown}
+        >
+          <div className="flex justify-center">
+            <BotAvatar avatar={bot.avatar} size={88} />
+          </div>
+          <form.AppField name="name" validators={{ onBlur: CreateBotInput.shape.name }}>
+            {(field) => <field.TextField label="Name" maxLength={40} required />}
+          </form.AppField>
+          <form.Subscribe selector={(state) => state.values.name}>
+            {(name) => (
+              <form.Field name="role">
+                {(field) => (
+                  <RoleField
+                    botName={name}
+                    id="bot-role"
+                    rows={8}
+                    value={field.state.value}
+                    onChange={field.handleChange}
+                    onBlur={field.handleBlur}
+                    placeholder="What this bot is for and how it should answer."
+                  />
+                )}
+              </form.Field>
+            )}
+          </form.Subscribe>
         </div>
-        <form.AppField name="name" validators={{ onBlur: CreateBotInput.shape.name }}>
-          {(field) => <field.TextField label="Name" maxLength={40} required />}
-        </form.AppField>
-        <form.Subscribe selector={(state) => state.values.name}>
-          {(name) => (
-            <form.Field name="role">
-              {(field) => (
-                <RoleField
-                  botName={name}
-                  id="bot-role"
-                  rows={8}
-                  value={field.state.value}
-                  onChange={field.handleChange}
-                  onBlur={field.handleBlur}
-                  placeholder="What this bot is for and how it should answer."
-                />
-              )}
-            </form.Field>
-          )}
-        </form.Subscribe>
-        <Button type="submit" size="lg" className="w-full" disabled={save.isPending}>
+        <Button
+          ref={saveButton}
+          type="submit"
+          size="lg"
+          className="order-2 w-full"
+          disabled={save.isPending}
+        >
           {save.isPending ? "Saving…" : "Save profile"}
         </Button>
+        {countdown ? (
+          <div
+            className="order-1 flex animate-in flex-wrap items-center justify-between gap-2 duration-200 fade-in slide-in-from-top-1 motion-reduce:animate-none"
+            onFocusCapture={() => {
+              countdownDeadline.current = null
+              setCountdown((current) => (current ? { ...current, paused: true } : null))
+            }}
+          >
+            <p className="text-sm text-muted-foreground" aria-hidden="true">
+              Profile saved
+              {countdown.paused ? null : (
+                <>
+                  {" "}
+                  · Opening chat in <span className="tabular-nums">{countdown.remaining}</span>s
+                </>
+              )}
+            </p>
+            <output className="sr-only">
+              {countdown.paused
+                ? "Profile saved. Choose whether to open chat."
+                : "Profile saved. Opening chat in three seconds."}
+            </output>
+            <div className="flex items-center gap-1">
+              <Button type="button" variant="ghost" size="sm" onClick={cancelCountdown}>
+                Stay
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  cancelCountdown()
+                  void navigate({ to: "/bots/$botId", params: { botId: bot.id } })
+                }}
+              >
+                Open chat
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </fieldset>
     </form>
   )

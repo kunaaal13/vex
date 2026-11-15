@@ -1,7 +1,7 @@
 import { engineById } from "@vex/engines/catalog"
 import type { ThreadSummary } from "@vex/protocol/bot-socket"
 import type { RoleChange } from "@vex/protocol/engine-event"
-import type { Person, Bot, Skill, UpdateBotInput } from "@vex/protocol/hub-socket"
+import type { Person, Bot, CreateBotInput, Skill, UpdateBotInput } from "@vex/protocol/hub-socket"
 import type { JsonValue } from "@vex/protocol/json"
 import type { Routine, SaveRoutineInput } from "@vex/protocol/routines"
 import { errorMessage } from "@vex/shared/errors"
@@ -55,7 +55,7 @@ export interface RoomUpdate {
 export interface VectorDeps {
   /** The user's setup now (Vector left out of `bots`). */
   setup(): Promise<Setup>
-  createBot(input: { name: string; role: string }): Promise<Bot>
+  createBot(input: CreateBotInput): Promise<Bot>
   updateBot(input: UpdateBotInput): Promise<Bot>
   setBotSkills(botId: number, skillIds: number[]): Promise<void>
   setBotServers(botId: number, serverIds: string[]): Promise<void>

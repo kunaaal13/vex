@@ -1,33 +1,51 @@
-// New bot: one calm column. The face on top (click it to pick another), then the name and the role,
-// and a quiet line pointing to the quicker ways: Vector, or a template.
-
 import { useSelector } from "@tanstack/react-form"
-import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { pickAvatar } from "@vex/protocol/bot-avatars"
+import { ORB_TAKEN_MESSAGE, type OrbLook, pickOrb } from "@vex/protocol/bot-avatars"
 import { CreateBotInput } from "@vex/protocol/hub-socket"
+import { errorMessage } from "@vex/shared/errors"
+import { useEffect, useState } from "react"
 
 import { AskVectorLink } from "@/features/ask-vector"
 import { RoleField } from "@/features/role-draft"
 import { useHubActions } from "@/shared/api/hub"
-import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
+import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
-import { FaceField } from "@/shared/ui/face-field"
 
 const QUIET_LINK =
   "text-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:decoration-foreground"
 
-/** Create a bot: its face, a name and what it is for. */
+function draftName(name: string, role: string): string {
+  return (
+    name.trim() ||
+    role
+      .trim()
+      .match(/[\p{L}\p{N}][^.!?\n]*/u)?.[0]
+      ?.slice(0, 40)
+      .trim() ||
+    "New bot"
+  )
+}
+
+/** Create a bot from its name and role. */
 export function NewBotPage() {
   const navigate = useNavigate()
-  const { userId, actions } = useHubActions()
-  const bots = useQuery(hubQueries.bots(userId))
+  const { actions } = useHubActions()
+  const [preview, setPreview] = useState<{
+    input: string
+    avatar: OrbLook
+    source: "typesafe" | "missing-key" | "unavailable"
+  } | null>(null)
+  const [failedInput, setFailedInput] = useState<{ input: string; message: string } | null>(null)
+  const [retry, setRetry] = useState(0)
 
   const create = useActionMutation({
     mutationFn: (value: CreateBotInput) => actions.createBot(CreateBotInput.parse(value)),
     onSuccess: (bot) => navigate({ to: "/bots/$botId", params: { botId: bot.id } }),
+    onError: (error) => {
+      if (error.message.includes(ORB_TAKEN_MESSAGE)) setPreview(null)
+    },
     loadingMessage: "Creating bot…",
     successMessage: "Bot created",
     errorMessage: "Could not create bot",
@@ -37,14 +55,51 @@ export function NewBotPage() {
     defaultValues: {
       name: "",
       role: "",
-      avatar: pickAvatar(bots.data?.map((bot) => bot.avatar) ?? []),
     },
     onSubmit: async ({ value }) => {
-      await create.mutateAsync(value)
+      const input = JSON.stringify([value.name.trim(), value.role.trim()])
+
+      if (preview?.input !== input) return
+
+      await create.mutateAsync({
+        ...value,
+        name: draftName(value.name, value.role),
+        avatar: preview.avatar,
+      })
     },
   })
 
   const name = useSelector(form.store, (state) => state.values.name)
+  const role = useSelector(form.store, (state) => state.values.role)
+  const input = JSON.stringify([name.trim(), role.trim()])
+  const hasInput = Boolean(name.trim() || role.trim())
+  const current = preview?.input === input
+  const failed = failedInput?.input === input
+
+  useEffect(() => {
+    if (!hasInput || current) return
+
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      void actions.previewBotAvatar({ name: name.trim(), role: role.trim() }).then(
+        (result) => {
+          if (!cancelled) {
+            setPreview({ input, ...result })
+            setFailedInput(null)
+          }
+        },
+        (cause: unknown) => {
+          if (!cancelled)
+            setFailedInput({ input, message: errorMessage(cause, "Could not update avatar") })
+        },
+      )
+    }, 800)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [actions, current, hasInput, input, name, role, retry])
 
   const creating = create.isPending
 
@@ -56,9 +111,43 @@ export function NewBotPage() {
             New bot
           </h1>
           <p className="text-md text-pretty text-muted-foreground">
-            A face, a name and what it&apos;s for. You can change all of it later.
+            Name your bot or describe what it does.
           </p>
         </header>
+
+        <div className="grid justify-items-center gap-2" aria-live="polite">
+          <BotAvatar
+            avatar={preview?.avatar ?? pickOrb("", "", [], "solving", "stock")}
+            size={88}
+            className={`transition-opacity duration-200 ${hasInput && !current ? "opacity-50" : "opacity-100"}`}
+          />
+          {hasInput && <span className="text-sm font-medium">{draftName(name, role)}</span>}
+          {failed ? (
+            <>
+              <span className="text-xs text-muted-foreground">{failedInput?.message}</span>
+              <button
+                type="button"
+                className={QUIET_LINK}
+                onClick={() => {
+                  setFailedInput(null)
+                  setRetry((value) => value + 1)
+                }}
+              >
+                Retry avatar
+              </button>
+            </>
+          ) : hasInput && !current ? (
+            <span className="text-xs text-muted-foreground">Updating avatar…</span>
+          ) : current && preview?.source === "missing-key" ? (
+            <Link to="/settings/api-keys" className={QUIET_LINK}>
+              Add a TypeSafe key for automatic avatars
+            </Link>
+          ) : current && preview?.source === "unavailable" ? (
+            <span className="text-xs text-muted-foreground">
+              TypeSafe unavailable; using a default avatar
+            </span>
+          ) : null}
+        </div>
 
         <form
           onSubmit={(event) => {
@@ -67,15 +156,8 @@ export function NewBotPage() {
           }}
         >
           <fieldset className="grid gap-6" disabled={creating}>
-            <div className="flex justify-center">
-              <form.Field name="avatar">
-                {(field) => <FaceField value={field.state.value} onChange={field.handleChange} />}
-              </form.Field>
-            </div>
-            <form.AppField name="name" validators={{ onBlur: CreateBotInput.shape.name }}>
-              {(field) => (
-                <field.TextField label="Name" maxLength={40} placeholder="Scout" required />
-              )}
+            <form.AppField name="name">
+              {(field) => <field.TextField label="Name" maxLength={40} placeholder="Scout" />}
             </form.AppField>
             <form.Field name="role">
               {(field) => (
@@ -90,7 +172,7 @@ export function NewBotPage() {
                 />
               )}
             </form.Field>
-            <Button type="submit" size="lg" className="w-full" disabled={creating}>
+            <Button type="submit" size="lg" className="w-full" disabled={creating || !current}>
               {creating ? "Creating…" : "Create bot"}
             </Button>
           </fieldset>

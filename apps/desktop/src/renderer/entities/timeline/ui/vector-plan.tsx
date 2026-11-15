@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import { engineById } from "@vex/engines/catalog"
-import { pickAvatar } from "@vex/protocol/bot-avatars"
 import { describeSchedule } from "@vex/routines/schedule"
 import { parseSkillMd } from "@vex/skills/skill-md"
 import { planEngine } from "@vex/vector/snapshot"
@@ -63,7 +62,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * Vector's bot_create plan as the bot it will be: face, name, where it runs, role, skills,
+ * Vector's bot_create plan: name, where it runs, role, skills,
  * services, routines and starter prompts. Null when the input is not a bot_create plan.
  */
 export function VectorBotPlan({ input, settled }: { input: unknown; settled: boolean }) {
@@ -78,9 +77,8 @@ export function VectorBotPlan({ input, settled }: { input: unknown; settled: boo
 
   const plan = parsed.data
   const bots = state.bots ?? []
-  // Once created, show the bot as it is; before, the face the hub will pick.
+  // The avatar is chosen when the bot is created, so show it only once it exists.
   const created = settled ? bots.find((bot) => bot.name === plan.name) : undefined
-  const avatar = created?.avatar ?? pickAvatar(bots.map((bot) => bot.avatar))
 
   const engine = created
     ? { engineId: created.engineId, model: created.model }
@@ -96,7 +94,7 @@ export function VectorBotPlan({ input, settled }: { input: unknown; settled: boo
   return (
     <div className="grid gap-3">
       <div className="flex items-center gap-3">
-        <BotAvatar avatar={avatar} size={40} activity={settled ? "idle" : "thinking"} />
+        {created ? <BotAvatar avatar={created.avatar} size={40} /> : null}
         <div className="grid min-w-0 gap-0.5">
           <p className="truncate text-md font-medium">{plan.name}</p>
           <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
