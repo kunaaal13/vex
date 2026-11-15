@@ -173,9 +173,7 @@
 
   /* ── Colour: extras ──────────────────────────────────── */
   --brand: #8a8a8f;
-  /* The identity mark: mono, the default app icon. A light tile with a graphite V, so the mark
-     drawn inside the app matches the icon in the Dock. `--brand-mark-*` is the V; `--brand-mark-tile`
-     is the tile behind it when a surface wants the full lockup. */
+  /* Brand surface colours for light appearance. */
   --brand-mark-from: #55585e;
   --brand-mark-to: #1f2124;
   --brand-mark-tile: #ffffff;
@@ -312,7 +310,7 @@
     --ring: color-mix(in srgb, hsl(240 0% 95%) 45%, transparent);
 
     --brand: #c8c8cc;
-    /* Noir: the dark tile with a light V, the second icon in the picker. */
+    /* Brand surface colours for dark appearance. */
     --brand-mark-from: #f0f0f2;
     --brand-mark-to: #8d9096;
     --brand-mark-tile: #1c1c1e;
