@@ -527,6 +527,7 @@
     @apply bg-app-shell font-sans text-foreground antialiased;
     /* Keeps the font's own tracking instead of tightening it. */
     letter-spacing: normal;
+    font-synthesis-weight: none;
     overscroll-behavior: none;
   }
 
