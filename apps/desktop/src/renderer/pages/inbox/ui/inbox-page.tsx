@@ -30,7 +30,6 @@ import {
   ChevronRight,
   CircleAlert,
   Clock,
-  Inbox,
   Loader2,
   type IconComponent,
   MessageSquareText,
@@ -39,7 +38,6 @@ import {
   ShieldQuestion,
   TriangleAlert,
 } from "@/shared/ui/icons"
-import { Kbd } from "@/shared/ui/kbd"
 import { PageHeader } from "@/shared/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { IconTooltip } from "@/shared/ui/tooltip"
@@ -139,6 +137,11 @@ export function InboxPage() {
     commitments: commitments.data !== undefined && !commitments.isError,
   }
   const hasError = inbox.isError || desk.isError || commitments.isError
+  const failedSources = [
+    inbox.isError ? "chats" : null,
+    desk.isError ? "bot updates" : null,
+    commitments.isError ? "tracking" : null,
+  ].filter((source) => source !== null)
 
   const count = (which: Filter) => {
     const open = (commitments.data ?? []).filter((item) => item.status === "open")
@@ -157,10 +160,13 @@ export function InboxPage() {
   const needCount = count("needs")
   const working = items.filter((item) => item.kind === "working").length
   const replies = items.filter((item) => item.kind === "unread" || item.kind === "failed").length
-  let summary: ReactNode = <Summary needs={needCount} working={working} replies={replies} />
+  let summary: ReactNode =
+    needCount || working || replies ? (
+      <Summary needs={needCount} working={working} replies={replies} />
+    ) : null
 
   if (!inboxFilterReady("all", ready)) {
-    summary = hasError ? "Some inbox information could not be loaded." : "Loading inbox…"
+    summary = hasError ? null : "Loading inbox…"
   }
 
   const pending = (item: InboxEntry) =>
@@ -170,6 +176,10 @@ export function InboxPage() {
 
   const asksShown = showDesk ? tasks.length + asks.length : asks.length
   const nothing = filter !== "commitments" && inboxFilterReady(filter, ready) && count(filter) === 0
+  const showWelcome =
+    filter === "all" &&
+    bots.data?.some((bot) => bot.kind === "vector") &&
+    !bots.data.some((bot) => bot.kind === "bot")
 
   useRovingFocus(listRef)
 
@@ -213,31 +223,25 @@ export function InboxPage() {
             </SegmentedControl>
           }
         />
-        {inbox.isError ? (
+        {hasError ? (
           <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-            Could not refresh chats.{" "}
-            <Button variant="outline" size="sm" onClick={() => void inbox.refetch()}>
+            Could not refresh {failedSources.join(", ")}.
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (inbox.isError) void inbox.refetch()
+
+                if (desk.isError) void desk.refetch()
+
+                if (commitments.isError) void commitments.refetch()
+              }}
+            >
               Try again
             </Button>
           </div>
         ) : null}
-        {desk.isError ? (
-          <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-            Could not refresh bot updates.{" "}
-            <Button variant="outline" size="sm" onClick={() => void desk.refetch()}>
-              Try again
-            </Button>
-          </div>
-        ) : null}
-        {commitments.isError ? (
-          <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-            Could not refresh tracking.{" "}
-            <Button variant="outline" size="sm" onClick={() => void commitments.refetch()}>
-              Try again
-            </Button>
-          </div>
-        ) : null}
-        <VectorWelcome />
+        {showWelcome ? <VectorWelcome /> : null}
         {asksShown > 0 ? (
           <section className="grid gap-2.5" aria-label="Needs you">
             <SectionTitle tone="warning" count={asksShown}>
@@ -315,8 +319,7 @@ export function InboxPage() {
         inboxSourceAvailable(commitments.data !== undefined, commitments.isError) ? (
           <Commitments view={filter} />
         ) : null}
-        {nothing ? <AllClear filter={filter} /> : null}
-        <KeyLegend />
+        {nothing && !showWelcome ? <AllClear filter={filter} /> : null}
       </div>
     </main>
   )
@@ -332,10 +335,6 @@ function Summary({ needs, working, replies }: { needs: number; working: number; 
     working > 0 ? { text: `${working} working`, tone: "text-success" } : null,
     replies > 0 ? { text: `${replies} new`, tone: "font-normal" } : null,
   ].filter((part) => part !== null)
-
-  if (parts.length === 0) {
-    return "You're all caught up."
-  }
 
   return (
     <span className="flex flex-wrap items-center gap-x-2">
@@ -378,45 +377,14 @@ function SectionTitle({
 /** Nothing anywhere: a calm empty state. */
 function AllClear({ filter }: { filter: Filter }) {
   const message: Record<Filter, string> = {
-    all: "Nothing needs you and no replies are waiting.",
+    all: "You’re all caught up.",
     needs: "Nothing needs you right now.",
     working: "No bots are working right now.",
     replies: "No replies are waiting.",
     commitments: "No tracking items are open.",
   }
 
-  return (
-    <div className="grid place-items-center gap-2 rounded-2xl border border-dashed border-border px-4 py-16 text-center">
-      <span className="grid size-10 place-items-center rounded-full bg-success/10">
-        <Inbox className="size-5 text-success" aria-hidden="true" />
-      </span>
-      <p className="text-md font-medium">{filter === "all" ? "All clear" : "Nothing here"}</p>
-      <p className="max-w-xs text-sm text-muted-foreground">{message[filter]}</p>
-    </div>
-  )
-}
-
-/** The page's keys, for desktop. */
-function KeyLegend() {
-  const keys: readonly [string, string][] = [
-    ["J", "next"],
-    ["K", "previous"],
-    ["A", "do it"],
-    ["S", "snooze"],
-    ["X", "dismiss"],
-    ["E", "done"],
-  ]
-
-  return (
-    <p className="hidden flex-wrap items-center justify-center gap-x-4 gap-y-1 pt-2 text-2xs text-muted-foreground sm:flex">
-      {keys.map(([key, label]) => (
-        <span key={key} className="flex items-center gap-1">
-          <Kbd className="h-4 min-w-4 text-2xs">{key}</Kbd>
-          {label}
-        </span>
-      ))}
-    </p>
-  )
+  return <p className="px-2 py-8 text-md text-muted-foreground">{message[filter]}</p>
 }
 
 /** One chat's row; `children` (a waiting card's answer) sits under it, aligned with the text. */

@@ -10,7 +10,6 @@ import { Button } from "@/shared/ui/button"
 import { Dialog } from "@/shared/ui/dialog"
 import { ClipboardList } from "@/shared/ui/icons"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
-import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 
 import { CommitmentChecks } from "./commitment-checks"
 import { CommitmentEditor } from "./commitment-editor"
@@ -52,6 +51,8 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
     void navigate({ search: (previous) => ({ ...previous, closed: value }) })
   }
 
+  if (view !== "commitments" && items.length === 0 && !selected) return null
+
   return (
     <section className="grid gap-2" aria-label="Commitments">
       <div className="flex items-center justify-between gap-2 px-2">
@@ -82,11 +83,11 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
         </output>
       ) : null}
       {list !== null && items.length === 0 ? (
-        <SettingsEmptyState className="py-6">
+        <p className="px-2 py-4 text-md text-muted-foreground">
           {view === "commitments" && closed
             ? "No closed commitments yet."
-            : "Ask a bot to track an outcome. It stays here until resolved or cancelled."}
-        </SettingsEmptyState>
+            : "Ask a bot to track an outcome."}
+        </p>
       ) : null}
       <ul className="grid gap-px">
         {items.map((item) => (
