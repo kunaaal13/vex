@@ -74,7 +74,7 @@ export function SettingsRow({
             </span>
           ) : null}
           <div className="min-w-0 flex-1 space-y-0.5">
-            <h3 className="truncate text-md font-medium text-foreground">{title}</h3>
+            <h3 className="text-md font-medium break-words text-foreground">{title}</h3>
             {description ? (
               <ExpandableText className="text-[12.5px] text-muted-foreground">
                 {description}
@@ -95,8 +95,7 @@ export function SettingsRow({
 }
 
 /**
- * The one "nothing here yet" box: dashed, centred, one short sentence and at most one action
- * (pass it as a child after the text).
+ * A quiet empty state with one short sentence and an optional action.
  */
 export function SettingsEmptyState({
   children,
@@ -108,7 +107,7 @@ export function SettingsEmptyState({
   return (
     <div
       className={cn(
-        "grid justify-items-center gap-4 rounded-xl border border-dashed border-border px-4 py-10 text-center text-md text-pretty text-muted-foreground",
+        "grid justify-items-center gap-3 px-4 py-8 text-center text-md text-pretty text-muted-foreground",
         className,
       )}
     >
