@@ -1,7 +1,7 @@
 // The chat prompt bar.
 
 import { cn } from "cn"
-import { type ClipboardEvent, type ReactNode, useRef } from "react"
+import { type ClipboardEvent, type ReactNode, useMemo, useRef } from "react"
 
 import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { useHotkey } from "@/shared/hooks/use-hotkey"
@@ -106,6 +106,8 @@ export function Composer({
 }) {
   const field = useRef<PromptEditorHandle>(null)
   const card = useRef<HTMLDivElement>(null)
+  const mic = useRef<HTMLButtonElement>(null)
+  const reflectionTargets = useMemo(() => [{ ref: mic, strength: 0.35 }], [])
 
   const draft = useLatest(value)
 
@@ -285,6 +287,7 @@ export function Composer({
     <>
       <IconTooltip label="Record a voice note">
         <button
+          ref={mic}
           type="button"
           className="composer-tool"
           aria-label="Record a voice note"
@@ -327,7 +330,12 @@ export function Composer({
       ) : (
         <>
           {canSend ? (
-            <SilverMetal variant="circle" strength={0.8} className="vex-silver">
+            <SilverMetal
+              variant="circle"
+              strength={0.8}
+              className="vex-silver"
+              reflectionTargets={reflectionTargets}
+            >
               {sendButton}
             </SilverMetal>
           ) : (
@@ -344,7 +352,7 @@ export function Composer({
         {voice.state === "recording" ? "Recording" : null}
         {voice.state === "transcribing" ? "Transcribing" : null}
       </output>
-      <SilverMetal variant="button" strength={0.92} className="w-full">
+      <SilverMetal variant="button" strength={0.75} className="w-full">
         <div
           data-composer-box
           className={cn("composer-box relative z-10 grid w-full gap-1 p-1.5", className)}

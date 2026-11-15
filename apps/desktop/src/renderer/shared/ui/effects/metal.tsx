@@ -1,4 +1,5 @@
 import {
+  BEND,
   getSharedPreset,
   isMetalFxSupported,
   MetalFx,
@@ -6,8 +7,11 @@ import {
   resumeShared,
   setSharedPreset,
   setSharedPresetMode,
+  type MetalFxProps,
+  type MetalFxReflectionTarget,
+  useMetalBend,
 } from "metal-fx"
-import { type CSSProperties, type ReactNode, useEffect, useSyncExternalStore } from "react"
+import { type CSSProperties, type ReactNode, useEffect, useRef, useSyncExternalStore } from "react"
 import { ThinkingOrb, type OrbState } from "thinking-orbs"
 
 import { useTheme } from "@/shared/hooks/use-theme"
@@ -86,6 +90,11 @@ function installFocusSync(): void {
 /** Long enough for the shared renderer to paint a ring's first frame. */
 const FIRST_FRAME_MS = 400
 
+const gentleBend = { ...BEND, strength: 0.45, reach: 24, maxDisp: 5, liquid: 4 }
+const stillBend = { ...gentleBend, enabled: false }
+const getBend = () => gentleBend
+const getStillBend = () => stillBend
+
 /** The theme the page is showing, as metal-fx wants it, kept live under "system". */
 function useMetalTheme(): "dark" | "light" {
   const { theme } = useTheme()
@@ -143,6 +152,7 @@ export function SilverMetal({
   variant = "button",
   strength = 0.7,
   ringCssPx,
+  reflectionTargets,
   className,
   style,
 }: {
@@ -153,12 +163,19 @@ export function SilverMetal({
   /** Ring band width, CSS px. The variant default is 1 for buttons — thin on long edges; ~2px
    *  reads as a real metal band on all four sides. */
   ringCssPx?: number
+  reflectionTargets?: ReadonlyArray<MetalFxReflectionTarget>
   className?: string
   style?: CSSProperties
 }) {
   const theme = useMetalTheme()
   const reduced = useReducedMotion()
   const supported = isMetalFxSupported()
+  const metal = useRef<HTMLDivElement>(null)
+  const reflectionProps: Pick<MetalFxProps, "reflectionTargets"> = {}
+
+  if (reflectionTargets) reflectionProps.reflectionTargets = reflectionTargets
+
+  useMetalBend(metal, reduced || !active ? getStillBend : getBend)
 
   // Runs after MetalFx's own effects, so the shared renderer exists (it is rebuilt when the last
   // ring unmounts, which drops a previous pause).
@@ -190,13 +207,13 @@ export function SilverMetal({
 
   return (
     <MetalFx
+      ref={metal}
       preset="silver"
       variant={variant}
       theme={theme}
       strength={strength}
       paused={!active || reduced}
-      // The halo overlay's catch-light wanders and blinks around the ring — reads as a stray light,
-      // not metal. Shader ring only.
+      {...reflectionProps}
       disableGlow
       // Keep the host's own border and shadow: normalization strips the composer's light-mode edge
       // and leaves a flat white slab.
