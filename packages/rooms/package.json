@@ -6,7 +6,7 @@
     "./room-turns": "./src/room-turns.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit"
+    "typecheck": "bun check"
   },
   "dependencies": {
     "@kriyabot/protocol": "workspace:*"

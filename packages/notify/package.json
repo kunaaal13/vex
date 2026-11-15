@@ -9,7 +9,7 @@
     "./turn-notice": "./src/turn-notice.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "bun check",
     "test": "bun test"
   },
   "dependencies": {

@@ -11,7 +11,7 @@
     "./skill-fetch": "./src/skill-fetch.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "bun check",
     "test": "bun test"
   },
   "dependencies": {

@@ -13,7 +13,7 @@
     "./desktop-handoff": "./src/desktop-handoff.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit"
+    "typecheck": "bun check"
   },
   "dependencies": {
     "@kriyabot/database": "workspace:*",

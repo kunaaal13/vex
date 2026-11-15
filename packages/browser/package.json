@@ -10,7 +10,7 @@
     "./teach-recorder": "./src/teach-recorder.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "bun check",
     "test": "bun test"
   },
   "dependencies": {

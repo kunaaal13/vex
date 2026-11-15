@@ -14,7 +14,7 @@
     "preview": "bun run build && vite preview",
     "deploy": "bun run build && wrangler deploy",
     "cf-typegen": "wrangler types",
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "bun check",
     "db:migrate:local": "wrangler d1 migrations apply kriyabot-core --local",
     "db:migrate:remote": "wrangler d1 migrations apply kriyabot-core --remote",
     "test": "bun test"

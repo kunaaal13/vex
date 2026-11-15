@@ -20,7 +20,7 @@
     "./deliveries": "./src/deliveries.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "bun check",
     "test": "bun test"
   },
   "dependencies": {

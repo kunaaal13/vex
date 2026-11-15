@@ -22,7 +22,7 @@ The UI ships in the desktop app (`apps/desktop`: Electron, the React UI served f
 - **Naming:** folders and files are named after the domain they serve (`auth/`, `durable-objects/`, `access.ts`).
 - **Frontend structure:** Feature-Sliced Design layers, in `apps/desktop/src/renderer`.
 - **Tooling:** use `bun` / `bunx` for every install and script.
-  - Type checking: tsgo (`@typescript/native-preview`).
+  - Type checking: `bun check` in each workspace (`bun run typecheck` from the root); tsgo (`@typescript/native-preview`) remains for the editor.
   - Linting: oxlint, type-aware.
   - Formatting: oxfmt.
   - `bun run check` passes before every commit.

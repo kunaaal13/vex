@@ -6,7 +6,7 @@
     "./sqlite-storage": "./src/sqlite-storage.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit"
+    "typecheck": "bun check"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261106.1",

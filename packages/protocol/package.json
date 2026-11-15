@@ -34,7 +34,7 @@
     "./turn-input": "./src/turn-input.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit"
+    "typecheck": "bun check"
   },
   "dependencies": {
     "@kriyabot/shared": "workspace:*",
