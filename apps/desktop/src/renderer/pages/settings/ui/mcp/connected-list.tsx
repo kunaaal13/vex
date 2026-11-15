@@ -77,11 +77,9 @@ export function ConnectedList({
   if (servers === null) return null
 
   return (
-    <SettingsSection title="Your servers">
+    <SettingsSection title="Connected">
       {servers.length === 0 ? (
-        <SettingsEmptyState>
-          No connectors yet. Pick one from the directory below, or add a custom one.
-        </SettingsEmptyState>
+        <SettingsEmptyState>No apps connected yet.</SettingsEmptyState>
       ) : (
         <CatalogGrid className="items-start gap-3">
           {servers.map((server) => {

@@ -54,15 +54,7 @@ export function McpServersPage() {
 
   return (
     <>
-      <SettingsHeader
-        title="Connectors"
-        description="Connect your apps once, then turn each on for the bots that should use it."
-        action={
-          <Button variant="outline" onClick={() => setDraft({ name: "", url: "" })}>
-            <Plus aria-hidden="true" /> Custom connector
-          </Button>
-        }
-      />
+      <SettingsHeader title="Connected apps" />
       {servers.error ? (
         <p role="alert" className="text-sm text-destructive">
           {errorMessage(servers.error, "Could not load servers.")}
@@ -72,6 +64,14 @@ export function McpServersPage() {
         <ConnectedList servers={servers.data ?? null} onRemove={actions.disconnectMcpServer} />
         <Directory connectedUrls={connectedUrls} busyId={busyId} onPick={onPick} />
       </div>
+      <details className="mt-8 px-1">
+        <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">
+          Advanced
+        </summary>
+        <Button variant="outline" className="mt-3" onClick={() => setDraft({ name: "", url: "" })}>
+          <Plus aria-hidden="true" /> Custom connector
+        </Button>
+      </details>
       <CustomServerDialog
         key={draft ? `${draft.name}:${draft.url}` : "closed"}
         draft={draft}

@@ -57,10 +57,7 @@ export function Directory({
   })
 
   return (
-    <SettingsSection title="Directory" className="not-first:mt-10">
-      <p className="px-1 text-xs text-muted-foreground">
-        Official connectors from their vendors; search also looks in the public MCP Registry.
-      </p>
+    <SettingsSection title="Find apps" className="not-first:mt-10">
       <div className="grid gap-8 pt-2">
         <div className="relative w-full">
           <Search
@@ -69,8 +66,8 @@ export function Directory({
           />
           <Input
             type="search"
-            aria-label="Search connectors"
-            placeholder="Search connectors"
+            aria-label="Search apps"
+            placeholder="Search apps"
             className="pl-8"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -90,7 +87,7 @@ export function Directory({
           </Shelf>
         ))}
         {trimmed && shelves.length === 0 && trimmed.length < 2 ? (
-          <p className="px-1 text-xs text-muted-foreground">No featured connector matches.</p>
+          <p className="px-1 text-xs text-muted-foreground">No featured apps match.</p>
         ) : null}
 
         {trimmed.length >= 2 ? (
@@ -106,9 +103,7 @@ export function Directory({
             </p>
             {searchError ? <p className="text-sm text-destructive">{searchError}</p> : null}
             {results?.length === 0 && !searching ? (
-              <SettingsEmptyState>
-                No remote servers match “{trimmed}”. Try another name, or add a custom connector.
-              </SettingsEmptyState>
+              <SettingsEmptyState>No results for “{trimmed}”. Try another name.</SettingsEmptyState>
             ) : null}
             {results && results.length > 0 ? (
               <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-2">
