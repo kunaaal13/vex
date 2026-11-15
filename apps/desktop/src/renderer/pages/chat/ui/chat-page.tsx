@@ -108,19 +108,10 @@ import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
 import { Delayed } from "@/shared/ui/delayed"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/shared/ui/dropdown-menu"
 import { AmbientDots } from "@/shared/ui/effects/ambient-dots"
 import {
   ArrowUpRight,
-  Brain,
   BringBack,
-  CalendarClock,
-  Cpu,
   FileEdit,
   Folder,
   GitCompare,
@@ -131,9 +122,7 @@ import {
   Pencil,
   Settings,
   SideChat,
-  UserRound,
   Users,
-  Wrench,
 } from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
@@ -160,49 +149,6 @@ import { SecondOpinionStrip } from "./second-opinion-strip"
 import { SideChatPanel, type SideTimeline } from "./side-chat-panel"
 import { ChatSwitcher, NewChatButton } from "./thread-list"
 import { UsageLimitStrip } from "./usage-limit-strip"
-
-/** The chat's "…" menu: the bot's settings pages, one click away. */
-function BotMenu({ botId }: { botId: number }) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-muted-foreground"
-            aria-label="Bot menu"
-          />
-        }
-      >
-        <MoreHorizontal aria-hidden="true" />
-        Bot settings
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
-        <DropdownMenuItem render={<Link to="/bots/$botId/settings" params={{ botId }} />}>
-          <UserRound aria-hidden="true" />
-          Bot settings
-        </DropdownMenuItem>
-        <DropdownMenuItem render={<Link to="/bots/$botId/settings/engine" params={{ botId }} />}>
-          <Cpu aria-hidden="true" />
-          Engine and model
-        </DropdownMenuItem>
-        <DropdownMenuItem render={<Link to="/bots/$botId/settings/tools" params={{ botId }} />}>
-          <Wrench aria-hidden="true" />
-          Tools
-        </DropdownMenuItem>
-        <DropdownMenuItem render={<Link to="/bots/$botId/settings/memory" params={{ botId }} />}>
-          <Brain aria-hidden="true" />
-          Memory
-        </DropdownMenuItem>
-        <DropdownMenuItem render={<Link to="/bots/$botId/settings/routines" params={{ botId }} />}>
-          <CalendarClock aria-hidden="true" />
-          Routines
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
 
 /** Each turn's finished reply text (its bot messages joined), for the footer's copy button. */
 function turnReplyTexts(messages: readonly ChatMessage[]): Map<number, string> {
@@ -837,13 +783,8 @@ function composerHint(name: string, asking: boolean, busy: boolean): string {
   return `Message ${name}…`
 }
 
-/** What Vector's empty chat says about it (its role is instructions, not an introduction). */
-const VECTOR_INTRO =
-  "I set up Vex for you: new bots, routines, skills, rooms and connections. Tell me what you need."
-
 /**
- * A new chat: the bot, what it is for, the projects it works in, and its starter prompts to fill
- * the composer with.
+ * A new chat: the bot, the projects it works in, and starter prompts to fill the composer with.
  */
 function EmptyState({
   bot,
@@ -855,11 +796,6 @@ function EmptyState({
   projects: readonly Project[]
   onPrompt: (text: string) => void
 }) {
-  const intro =
-    bot.kind === "vector"
-      ? VECTOR_INTRO
-      : bot.role || "No role yet. Give it one in the bot's settings."
-
   return (
     <div className="relative grid flex-1 place-items-center overflow-hidden p-8">
       <AmbientDots className="pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_70%_60%_at_50%_45%,#000_25%,transparent_75%)]" />
@@ -868,9 +804,6 @@ function EmptyState({
         <h2 className="font-display text-xl leading-tight font-medium tracking-[-0.02em]">
           {bot.name}
         </h2>
-        <p className="line-clamp-2 text-md text-pretty whitespace-pre-line text-muted-foreground">
-          {intro}
-        </p>
         <WorksIn projects={projects} className="justify-center" />
         {bot.starterPrompts.length > 0 ? (
           <div className="mt-3 grid w-full gap-2">
@@ -893,9 +826,7 @@ function EmptyState({
               </button>
             ))}
           </div>
-        ) : (
-          <p className="text-xs text-muted-foreground">Send a message to start.</p>
-        )}
+        ) : null}
       </div>
     </div>
   )
@@ -1553,17 +1484,12 @@ function Conversation({
                   </span>
                 </>
               ) : null}
-              <Link
-                to="/bots/$botId/settings"
-                params={{ botId }}
-                className="flex max-w-[35%] min-w-0 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-secondary"
-                title={`${bot.name}'s settings`}
-              >
+              <div className="flex max-w-[35%] min-w-0 items-center gap-2 px-1.5 py-1">
                 <span className="shrink-0">
                   <BotAvatar avatar={bot.avatar} size={24} />
                 </span>
                 <h1 className="truncate text-md font-medium">{bot.name}</h1>
-              </Link>
+              </div>
               <span aria-hidden="true" className="text-muted-foreground/40">
                 /
               </span>
@@ -1641,14 +1567,16 @@ function Conversation({
                     </Button>
                   </IconTooltip>
                 ) : null}
-                {thread.side ? null : (
+                {!thread.side && (advanced || thread.link !== null) ? (
                   <div className="flex items-center gap-2">
                     <ChatLinkTag botId={botId} threadId={thread.id} link={thread.link} />
-                    <span className="text-xs text-muted-foreground">
-                      Follow an issue or pull request
-                    </span>
+                    {!thread.link ? (
+                      <span className="text-xs text-muted-foreground">
+                        Follow an issue or pull request
+                      </span>
+                    ) : null}
                   </div>
-                )}
+                ) : null}
                 <PinsButton
                   botId={botId}
                   botName={bot.name}
@@ -1656,7 +1584,15 @@ function Conversation({
                   onOpen={openPin}
                   showLabel
                 />
-                <BotMenu botId={botId} />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="justify-start text-muted-foreground hover:text-foreground"
+                  render={<Link to="/bots/$botId/settings" params={{ botId }} />}
+                >
+                  <Settings aria-hidden="true" />
+                  Bot settings
+                </Button>
               </PopoverContent>
             </Popover>
           </header>
