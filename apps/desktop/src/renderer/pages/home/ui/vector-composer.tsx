@@ -24,7 +24,7 @@ import { vectorThread } from "../model/vector-thread"
 import "./home-composer.css"
 
 /** What the box asks; also its accessible name. */
-const PLACEHOLDER = "What should a bot do for you?"
+const PLACEHOLDER = "Ask Vector anything…"
 
 /** The box's height while it loads, so the page does not jump when Vector's chat arrives. */
 export function ComposerSkeleton() {
