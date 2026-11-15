@@ -9,7 +9,13 @@ import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
-import { Download, Plus, Sparkles } from "@/shared/ui/icons"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu"
+import { Download, Plus } from "@/shared/ui/icons"
 import { SettingsCard, SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
 
 import { SettingsHeader } from "../settings-layout"
@@ -72,14 +78,19 @@ export function SkillsPage() {
       <SettingsSection
         title="Your skills"
         action={
-          <>
-            <Button variant="ghost" size="sm" onClick={() => setImporting(true)}>
-              <Download aria-hidden="true" /> Add skills
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setEditing({ kind: "new" })}>
-              <Plus aria-hidden="true" /> New skill
-            </Button>
-          </>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+              <Plus aria-hidden="true" /> Add skill
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setEditing({ kind: "new" })}>
+                <Plus aria-hidden="true" /> Write a skill
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setImporting(true)}>
+                <Download aria-hidden="true" /> Import skills
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         }
       >
         {failure ? (
@@ -94,8 +105,7 @@ export function SkillsPage() {
         ) : null}
         {skills?.length === 0 ? (
           <SettingsEmptyState>
-            No skills yet. Write one, import one from a GitHub link, or ask a bot to turn a chat
-            into a skill.
+            Add a skill or ask a bot to create one from a chat.
           </SettingsEmptyState>
         ) : null}
         {skills && skills.length > 0 ? (
@@ -113,10 +123,6 @@ export function SkillsPage() {
             ))}
           </SettingsCard>
         ) : null}
-        <p className="flex items-center gap-1.5 px-1 pt-1 text-xs text-muted-foreground">
-          <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
-          Ask any bot to “turn this into a skill”; it drafts one and asks before saving.
-        </p>
       </SettingsSection>
 
       <SkillEditor editing={editing} onClose={() => setEditing(null)} />
