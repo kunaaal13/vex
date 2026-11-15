@@ -24,7 +24,7 @@ export function AuthLayout({
         <div className="grid justify-items-center gap-9">
           <div className="auth-enter [--auth-step:0]">
             <span className="sr-only">Vex</span>
-            <VexLockup className="h-7 w-auto" />
+            <VexLockup />
           </div>
           <header className="auth-enter grid justify-items-center gap-2 text-center [--auth-step:1]">
             <h1 className="font-display text-[2rem] leading-[1.1] font-medium tracking-[-0.025em] text-balance">

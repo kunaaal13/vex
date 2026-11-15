@@ -14,8 +14,8 @@ export function VexMark({ size = 24, className }: { size?: number; className?: s
 export function VexLockup({ className }: { className?: string }) {
   return (
     <span className={cn("inline-flex items-center gap-2", className)} aria-hidden="true">
-      <VexMark size={28} />
-      <svg viewBox="700 0 1700 500" fill="currentColor" className="h-full w-auto">
+      <VexMark size={36} />
+      <svg viewBox="700 0 1700 500" fill="currentColor" className="h-7 w-auto">
         <path d={VEX_WORDMARK_PATH} />
       </svg>
     </span>
