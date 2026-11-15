@@ -125,7 +125,7 @@ export function HomePage({ user }: { user: SessionUser }) {
         >
           <NeedsYou count={needsYou} />
           <div className="text-center">
-            <h1 className="font-display text-[30px] leading-tight font-medium tracking-[-0.02em] text-balance text-foreground sm:text-[34px]">
+            <h1 className="font-serif text-[30px] leading-tight font-normal tracking-[-0.02em] text-balance text-foreground sm:text-[34px]">
               {greeting(user.name, hour)}
             </h1>
           </div>
