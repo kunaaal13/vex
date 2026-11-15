@@ -76,8 +76,8 @@ const SIDEBAR_SIZES: CSSProperties & Record<`--${string}`, string> = {
   "--sidebar-width-icon": "3.75rem",
 }
 
-/** Bot, room and account rows: a 32px face beside two lines of text. */
-const ROW = cn("h-11", RAIL, "group-data-[collapsible=icon]:pl-2!")
+/** Room rows match the bot rows. */
+const ROW = cn("h-10 text-[14px]/5 font-medium text-sidebar-foreground", RAIL)
 
 /** Icon rows (Inbox, Settings): larger glyphs in the collapsed rail. */
 const ICON_ROW = cn(
@@ -365,7 +365,6 @@ export function AppShell({ user }: { user: SessionUser }) {
                 <ContextMenuTrigger
                   render={
                     <SidebarMenuButton
-                      size="lg"
                       tooltip={room.name}
                       className={ROW}
                       render={
@@ -385,14 +384,7 @@ export function AppShell({ user }: { user: SessionUser }) {
                       )}
                     />
                   </span>
-                  <span className="grid min-w-0">
-                    <span className="truncate text-md text-foreground/95">{room.name}</span>
-                    <span className="truncate text-2xs text-muted-foreground">
-                      {room.botIds
-                        .flatMap((id) => state.bots?.find((bot) => bot.id === id)?.name ?? [])
-                        .join(", ")}
-                    </span>
-                  </span>
+                  <span className="truncate">{room.name}</span>
                 </ContextMenuTrigger>
                 <ContextMenuContent className="w-44">
                   <ContextMenuItem
