@@ -801,7 +801,14 @@ function EmptyState({
       <AmbientDots className="pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_70%_60%_at_50%_45%,#000_25%,transparent_75%)]" />
       <div className="relative grid w-full max-w-lg justify-items-center gap-3 text-center">
         <BotAvatar avatar={bot.avatar} size={80} />
-        <h2 className="font-display text-xl leading-tight font-medium tracking-[-0.02em]">
+        <h2
+          className={cn(
+            "leading-tight",
+            bot.kind === "vector"
+              ? "font-pixel text-2xl font-normal"
+              : "font-display text-xl font-medium tracking-[-0.02em]",
+          )}
+        >
           {bot.name}
         </h2>
         <WorksIn projects={projects} className="justify-center" />
