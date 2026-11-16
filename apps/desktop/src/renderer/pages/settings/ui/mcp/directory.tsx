@@ -1,7 +1,7 @@
-import type { McpDirectoryEntry } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { FEATURED_MCP_SERVERS } from "@kriyabot/tools/mcp-directory"
 import { useQuery } from "@tanstack/react-query"
+import type { McpDirectoryEntry } from "@vex/protocol/hub-socket"
+import { errorMessage } from "@vex/shared/errors"
+import { FEATURED_MCP_SERVERS } from "@vex/tools/mcp-directory"
 import { type ReactNode, useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -57,10 +57,7 @@ export function Directory({
   })
 
   return (
-    <SettingsSection title="Directory" className="not-first:mt-10">
-      <p className="px-1 text-xs text-muted-foreground">
-        Official connectors from their vendors; search also looks in the public MCP Registry.
-      </p>
+    <SettingsSection title="Find connectors" className="not-first:mt-10">
       <div className="grid gap-8 pt-2">
         <div className="relative w-full">
           <Search
@@ -106,9 +103,7 @@ export function Directory({
             </p>
             {searchError ? <p className="text-sm text-destructive">{searchError}</p> : null}
             {results?.length === 0 && !searching ? (
-              <SettingsEmptyState>
-                No remote servers match “{trimmed}”. Try another name, or add a custom connector.
-              </SettingsEmptyState>
+              <SettingsEmptyState>No results for “{trimmed}”. Try another name.</SettingsEmptyState>
             ) : null}
             {results && results.length > 0 ? (
               <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-2">

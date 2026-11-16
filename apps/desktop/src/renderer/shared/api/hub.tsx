@@ -1,4 +1,6 @@
-import type { LoginPrompt } from "@kriyabot/engines/cli-login"
+import { useQueryClient } from "@tanstack/react-query"
+import type { LoginPrompt } from "@vex/engines/cli-login"
+import type { OrbLook } from "@vex/protocol/bot-avatars"
 import {
   type ChangeCommitmentInput,
   type CheckCommitmentNowInput,
@@ -6,13 +8,16 @@ import {
   type SetCommitmentChecksInput,
   type EditCommitmentInput,
   type SnoozeCommitmentInput,
-} from "@kriyabot/protocol/commitments"
-import type { ActOnDeskCardInput, UpdateDeskCardInput } from "@kriyabot/protocol/desk"
+} from "@vex/protocol/commitments"
+import type { ActOnDeskCardInput, UpdateDeskCardInput } from "@vex/protocol/desk"
 import type {
   ApiKeySummary,
   Bot,
   ConnectMcpServerInput,
   CreateBotInput,
+  PreviewBotAvatarInput,
+  GreetingContext,
+  GreetingContextInput,
   EngineLoginStatus,
   LoginEngineId,
   McpServerSummary,
@@ -24,14 +29,14 @@ import type {
   InstallSkillsInput,
   SaveSkillInput,
   UpdateBotInput,
-} from "@kriyabot/protocol/hub-socket"
+} from "@vex/protocol/hub-socket"
 import {
   type InboxThreadState,
   type RestoreInboxThreadInput,
   type UpdateInboxThreadInput,
-} from "@kriyabot/protocol/inbox"
-import type { MemoryRevision, RestoreMemoryInput } from "@kriyabot/protocol/memory-history"
-import type { NotificationSettings } from "@kriyabot/protocol/notifications"
+} from "@vex/protocol/inbox"
+import type { MemoryRevision, RestoreMemoryInput } from "@vex/protocol/memory-history"
+import type { NotificationSettings } from "@vex/protocol/notifications"
 import type {
   CreateProjectInput,
   Project,
@@ -39,16 +44,15 @@ import type {
   ProjectTeamInput,
   StartProjectChatInput,
   UpdateProjectInput,
-} from "@kriyabot/protocol/projects"
-import type { CreateRoomInput, Room, UpdateRoomInput } from "@kriyabot/protocol/rooms"
-import { isUndefined } from "@kriyabot/shared/guards"
+} from "@vex/protocol/projects"
+import type { CreateRoomInput, Room, UpdateRoomInput } from "@vex/protocol/rooms"
+import { isUndefined } from "@vex/shared/guards"
 import type {
   InstallTemplateInput,
   InstallTemplateResult,
   PublishTemplateInput,
   TemplateListing,
-} from "@kriyabot/templates/template-schema"
-import { useQueryClient } from "@tanstack/react-query"
+} from "@vex/templates/template-schema"
 import { useAgent } from "agents/react"
 import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, useRef } from "react"
 
@@ -68,7 +72,12 @@ import { reconcileHubMessage } from "./hub-realtime"
  */
 export interface HubActions {
   createBot: (input: CreateBotInput) => Promise<Bot>
-  updateBot: (input: UpdateBotInput) => Promise<void>
+  previewBotAvatar: (input: PreviewBotAvatarInput) => Promise<{
+    avatar: OrbLook
+    source: "typesafe" | "missing-key" | "unavailable"
+  }>
+  greetingContext: (input: GreetingContextInput) => Promise<GreetingContext | null>
+  updateBot: (input: UpdateBotInput) => Promise<Bot>
   /** Does not reconcile: navigate away first, then call `forgetBot`. */
   deleteBot: (botId: number) => Promise<void>
   draftRole: (input: { name: string; notes: string }) => Promise<string>
@@ -114,7 +123,11 @@ export interface HubActions {
   startEngineLogin: (engineId: LoginEngineId) => Promise<LoginPrompt>
   engineLoginStatus: (engineId: LoginEngineId) => Promise<EngineLoginStatus>
   submitEngineLogin: (engineId: LoginEngineId, code: string) => Promise<EngineLoginStatus>
-  installTemplate: (templateId: string, timezone?: string) => Promise<InstallTemplateResult>
+  installTemplate: (
+    templateId: string,
+    timezone?: string,
+    avatar?: OrbLook,
+  ) => Promise<InstallTemplateResult>
   publishTemplate: (input: PublishTemplateInput) => Promise<TemplateListing>
   unpublishTemplate: (templateId: string) => Promise<void>
   setBrowserSiteBots: (site: string, botIds: number[]) => Promise<void>
@@ -307,6 +320,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
 
         return bot
       },
+      previewBotAvatar: (input) => call("previewBotAvatar", [input]),
+      greetingContext: (input) => call("greetingContext", [input]),
       updateBot: (input) => call("updateBot", [input]),
       deleteBot: (botId) => send("deleteBot", [{ botId }]),
       draftRole: (input) => call("draftRole", [input]),
@@ -372,10 +387,12 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       startEngineLogin: (engineId) => call("startEngineLogin", [{ engineId }]),
       engineLoginStatus: (engineId) => engineLogin("engineLoginStatus", [{ engineId }]),
       submitEngineLogin: (engineId, code) => engineLogin("submitEngineLogin", [{ engineId, code }]),
-      installTemplate: async (templateId, timezone) => {
+      installTemplate: async (templateId, timezone, avatar) => {
         const input: InstallTemplateInput = { templateId }
 
         if (!isUndefined(timezone)) input.timezone = timezone
+
+        if (!isUndefined(avatar)) input.avatar = avatar
 
         const result = await call<InstallTemplateResult>("installTemplate", [input])
 

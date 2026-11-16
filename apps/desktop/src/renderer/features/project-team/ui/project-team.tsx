@@ -1,7 +1,7 @@
-import { onlyRunsLabel } from "@kriyabot/projects/bot-place"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import type { Project, ProjectTeamInput } from "@kriyabot/protocol/projects"
 import { useQuery } from "@tanstack/react-query"
+import { onlyRunsLabel } from "@vex/projects/bot-place"
+import type { Bot } from "@vex/protocol/hub-socket"
+import type { Project, ProjectTeamInput } from "@vex/protocol/projects"
 import { useState } from "react"
 
 import { type TeamChoice, teamBots, teamChoice } from "@/entities/project"
@@ -161,7 +161,7 @@ function AddBotRow({
       {member ? (
         <span
           aria-hidden="true"
-          className="grid size-7 shrink-0 place-items-center rounded-full border border-border text-muted-foreground transition-colors group-data-[selected=true]/command-item:border-transparent group-data-[selected=true]/command-item:bg-destructive group-data-[selected=true]/command-item:text-white"
+          className="grid size-7 shrink-0 place-items-center rounded-full border border-border text-muted-foreground transition-colors group-data-[selected=true]/command-item:border-transparent group-data-[selected=true]/command-item:bg-destructive group-data-[selected=true]/command-item:text-destructive-foreground"
         >
           <Minus className="size-3.5 opacity-100!" />
         </span>

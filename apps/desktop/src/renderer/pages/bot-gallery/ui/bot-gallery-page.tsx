@@ -1,15 +1,16 @@
 // The bot gallery: one column with a centred header, the search, quiet category pills, then sections
 // of flat two-column rows and a quiet line pointing to a bot from scratch.
 
-import { errorMessage } from "@kriyabot/shared/errors"
-import type { TemplateListing } from "@kriyabot/templates/template-schema"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
+import { errorMessage } from "@vex/shared/errors"
+import type { TemplateListing } from "@vex/templates/template-schema"
 import { cn } from "cn"
-import { useDeferredValue } from "react"
+import { useDeferredValue, useEffect, useMemo } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
+import { Button } from "@/shared/ui/button"
 import { SearchIcon } from "@/shared/ui/icons"
 import {
   InputGroup,
@@ -17,7 +18,7 @@ import {
   InputGroupInput,
   InputGroupText,
 } from "@/shared/ui/input-group"
-import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
+import { PageHeader } from "@/shared/ui/page-header"
 import { SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
 import { Skeleton } from "@/shared/ui/skeleton"
 
@@ -106,15 +107,30 @@ export function BotGalleryPage() {
   const shown = filterTemplates(templates ?? [], tab, deferredQuery)
   const builtIn = shown.filter((template) => template.source === "builtin")
   const published = shown.filter((template) => template.source === "published")
+  const tabs = useMemo(
+    () =>
+      GALLERY_TABS.filter(
+        (name) => name === "All" || templates?.some((item) => item.category === name),
+      ),
+    [templates],
+  )
+
+  useEffect(() => {
+    if (templates !== null && !tabs.includes(tab))
+      void navigate({ search: (previous) => ({ ...previous, category: "All" }) })
+  }, [navigate, tab, tabs, templates])
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div className="mx-auto grid w-full max-w-4xl gap-6 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
         <PageHeader
-          align="center"
           className="mb-2"
           title="Bot gallery"
-          description="Add a ready-made bot, then make it yours in its settings."
+          action={
+            <Button variant="outline" render={<Link to="/bots/new" />}>
+              Create bot
+            </Button>
+          }
         />
 
         <div className="grid gap-3">
@@ -132,7 +148,7 @@ export function BotGalleryPage() {
             />
           </InputGroup>
           <div className="flex flex-wrap gap-2">
-            {GALLERY_TABS.map((name) => (
+            {tabs.map((name) => (
               <TabPill key={name} label={name} active={tab === name} onClick={() => setTab(name)} />
             ))}
           </div>
@@ -150,17 +166,9 @@ export function BotGalleryPage() {
           {templates !== null && shown.length === 0 ? (
             <SettingsEmptyState>No bots match. Try another word or category.</SettingsEmptyState>
           ) : null}
-          <TemplateSection title="From Kriya" templates={builtIn} onOpen={setOpen} />
+          <TemplateSection title="From Vex" templates={builtIn} onOpen={setOpen} />
           <TemplateSection title="Shared by people here" templates={published} onOpen={setOpen} />
         </div>
-
-        <p className="text-center text-md text-muted-foreground">
-          Or{" "}
-          <Link to="/bots/new" className={QUIET_LINK}>
-            start from scratch
-          </Link>
-          .
-        </p>
       </div>
 
       <TemplateDialog

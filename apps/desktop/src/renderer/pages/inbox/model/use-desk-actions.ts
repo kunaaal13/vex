@@ -1,5 +1,5 @@
-import type { DeskAction, DeskCard, UpdateDeskCardInput } from "@kriyabot/protocol/desk"
 import { useNavigate } from "@tanstack/react-router"
+import type { DeskAction, DeskCard, UpdateDeskCardInput } from "@vex/protocol/desk"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"

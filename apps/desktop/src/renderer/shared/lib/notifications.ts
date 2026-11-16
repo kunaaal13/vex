@@ -1,4 +1,4 @@
-import { NotificationMessage } from "@kriyabot/protocol/notifications"
+import { NotificationMessage } from "@vex/protocol/notifications"
 
 import { desktopBridge } from "./desktop"
 

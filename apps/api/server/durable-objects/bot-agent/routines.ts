@@ -1,5 +1,5 @@
-import { parseBotAgentName } from "@kriyabot/auth/access"
-import { ROUTINE_FAILED_CALL, routineFailureCard } from "@kriyabot/chat/desk"
+import { parseBotAgentName } from "@vex/auth/access"
+import { ROUTINE_FAILED_CALL, routineFailureCard } from "@vex/chat/desk"
 import {
   createThread,
   openTurnOf,
@@ -7,10 +7,10 @@ import {
   renameThread,
   threadMessages,
   turnOfClientId,
-} from "@kriyabot/chat/event-store"
-import type { RoutineRow } from "@kriyabot/database/bot-agent"
-import { finalReply } from "@kriyabot/notify/turn-notice"
-import { BOT_PAUSED_NOTE } from "@kriyabot/protocol/hub-socket"
+} from "@vex/chat/event-store"
+import type { RoutineRow } from "@vex/database/bot-agent"
+import { finalReply } from "@vex/notify/turn-notice"
+import { BOT_PAUSED_NOTE } from "@vex/protocol/hub-socket"
 import {
   type Routine,
   RoutineIdInput,
@@ -18,7 +18,7 @@ import {
   RoutineWatch,
   SaveRoutineInput,
   SetRoutinePausedInput,
-} from "@kriyabot/protocol/routines"
+} from "@vex/protocol/routines"
 import {
   deleteRoutine,
   insertRoutine,
@@ -38,7 +38,7 @@ import {
   setWatchState,
   toRoutine,
   updateRoutine,
-} from "@kriyabot/routines/routine-store"
+} from "@vex/routines/routine-store"
 import {
   isStopReply,
   MAX_FAILURES,
@@ -48,8 +48,8 @@ import {
   pushCapNote,
   runOutcome,
   stopWhenNote,
-} from "@kriyabot/routines/run-rules"
-import { isTimezone, nextRunOutsideQuiet, scheduleError } from "@kriyabot/routines/schedule"
+} from "@vex/routines/run-rules"
+import { isTimezone, nextRunOutsideQuiet, scheduleError } from "@vex/routines/schedule"
 import {
   checkInPrompt,
   isQuietReply,
@@ -57,11 +57,11 @@ import {
   watchPrompt,
   watchSource,
   watchText,
-} from "@kriyabot/routines/watch"
-import { isUndefined } from "@kriyabot/shared/guards"
-import { reportedSection } from "@kriyabot/tools/reported"
-import { recentReported } from "@kriyabot/tools/reported-store"
-import { webFetch } from "@kriyabot/tools/web-fetch"
+} from "@vex/routines/watch"
+import { isUndefined } from "@vex/shared/guards"
+import { reportedSection } from "@vex/tools/reported"
+import { recentReported } from "@vex/tools/reported-store"
+import { webFetch } from "@vex/tools/web-fetch"
 
 import { postBotCard } from "./desk"
 import { publishThreads } from "./events"

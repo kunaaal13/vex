@@ -1,4 +1,4 @@
-import { botAgentName, parseBotAgentName } from "@kriyabot/auth/access"
+import { botAgentName, parseBotAgentName } from "@vex/auth/access"
 import {
   chatLinkOf,
   deleteChatLink,
@@ -9,19 +9,19 @@ import {
   saveLinkHealth,
   setLinkAutoFix,
   toChatLink,
-} from "@kriyabot/chat/chat-link-store"
-import { type HealthUpdate, linkKeys, nextHealth, parseLinkUrl } from "@kriyabot/chat/chat-links"
-import { openTurnOf } from "@kriyabot/chat/event-store"
-import { ThreadIdInput } from "@kriyabot/protocol/bot-socket"
-import { LinkChatInput, SetAutoFixInput } from "@kriyabot/protocol/chat-links"
-import type { GitResult } from "@kriyabot/protocol/projects"
-import { planWake, wakePrompt } from "@kriyabot/triggers/chat-wake"
+} from "@vex/chat/chat-link-store"
+import { type HealthUpdate, linkKeys, nextHealth, parseLinkUrl } from "@vex/chat/chat-links"
+import { openTurnOf } from "@vex/chat/event-store"
+import { ThreadIdInput } from "@vex/protocol/bot-socket"
+import { LinkChatInput, SetAutoFixInput } from "@vex/protocol/chat-links"
+import type { GitResult } from "@vex/protocol/projects"
+import { planWake, wakePrompt } from "@vex/triggers/chat-wake"
 import {
   type ItemEvent,
   LinkEventInput,
   type LinkEventResult,
   parseItemEvent,
-} from "@kriyabot/triggers/item-events"
+} from "@vex/triggers/item-events"
 import { getAgentByName } from "agents"
 
 import { publishThreads } from "./events"

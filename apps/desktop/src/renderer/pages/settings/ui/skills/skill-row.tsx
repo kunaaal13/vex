@@ -1,4 +1,4 @@
-import type { Skill } from "@kriyabot/protocol/hub-socket"
+import type { Skill } from "@vex/protocol/hub-socket"
 
 import { Button } from "@/shared/ui/button"
 import { SkillLogo, skillOrigin } from "@/shared/ui/catalog-card"
@@ -14,11 +14,11 @@ import { SettingsRow } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
 /** Sources the hub stamps on the skills it seeds; older rows still carry the app's old name. */
-const BUNDLED_SOURCES = new Set(["Kriya", "Kriyabot"])
+const BUNDLED_SOURCES = new Set(["Kriya", "Kriyabot", "Vex"])
 
 /** Where a skill came from, as its status line says it. */
 function originLabel(source: string | null): string | null {
-  if (source && BUNDLED_SOURCES.has(source)) return "From Kriya"
+  if (source && BUNDLED_SOURCES.has(source)) return "From Vex"
 
   return skillOrigin(source)
 }

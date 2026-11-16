@@ -1,24 +1,24 @@
-import { parseBotAgentName } from "@kriyabot/auth/access"
-import { isHandoffTool } from "@kriyabot/browser/browser-catalog"
-import { toolCallPreview } from "@kriyabot/chat/call-preview"
-import { describeToolInput } from "@kriyabot/chat/cards"
-import { allowStreak, cardById, deleteRule, rulesOf, saveRule } from "@kriyabot/chat/event-store"
-import type { ToolCallRequest } from "@kriyabot/engines/engine"
-import { describeKartaCall } from "@kriyabot/karta/describe"
-import { isKartaTool } from "@kriyabot/karta/tools"
-import { approvalNotice, questionNotice } from "@kriyabot/notify/push-messages"
-import { AnswerInput, SetRuleInput } from "@kriyabot/protocol/bot-socket"
-import type { CallPreview } from "@kriyabot/protocol/engine-event"
-import type { CardDecision, LogEvent } from "@kriyabot/protocol/event-log"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import { isUndefined } from "@kriyabot/shared/guards"
-import { ASK_USER } from "@kriyabot/tools/ask-user"
-import { toolLabel } from "@kriyabot/tools/mcp-catalog"
-import { REQUEST_SECRET } from "@kriyabot/tools/secrets"
+import { parseBotAgentName } from "@vex/auth/access"
+import { isHandoffTool } from "@vex/browser/browser-catalog"
+import { toolCallPreview } from "@vex/chat/call-preview"
+import { describeToolInput } from "@vex/chat/cards"
+import { allowStreak, cardById, deleteRule, rulesOf, saveRule } from "@vex/chat/event-store"
+import type { ToolCallRequest } from "@vex/engines/engine"
+import { approvalNotice, questionNotice } from "@vex/notify/push-messages"
+import { AnswerInput, SetRuleInput } from "@vex/protocol/bot-socket"
+import type { CallPreview } from "@vex/protocol/engine-event"
+import type { CardDecision, LogEvent } from "@vex/protocol/event-log"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
+import { isUndefined } from "@vex/shared/guards"
+import { ASK_USER } from "@vex/tools/ask-user"
+import { toolLabel } from "@vex/tools/mcp-catalog"
+import { REQUEST_SECRET } from "@vex/tools/secrets"
+import { describeVectorCall } from "@vex/vector/describe"
+import { isVectorTool } from "@vex/vector/tools"
 import { getAgentByName } from "agents"
 
 import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "./constants"
-import { append } from "./events"
+import { append, publicCallId } from "./events"
 import { socketError } from "./helpers"
 import type { BotHost } from "./host"
 import type { TurnTools } from "./types"
@@ -171,29 +171,40 @@ export async function approve(
   def: ToolDef,
   cli?: CliAsk,
 ): Promise<CardAnswer> {
-  const cardId = call.callId
-  const answered = new Promise<CardAnswer>((resolve) =>
-    host.state.waiting.set(cardId, (decision, reason) => resolve({ decision, reason })),
-  )
+  const redactor = host.state.redactions.get(turn.turnId)?.redactor
+
+  if (redactor && redactor.text(def.name) !== def.name)
+    return { decision: "deny", reason: "The tool name could not be shown safely." }
+
+  const cardId = publicCallId(host, turn.turnId, call.callId)
 
   const approval: Extract<LogEvent, { type: "approval" }> = {
     type: "approval",
     cardId,
     action: def.name,
-    detail: describeKartaCall(def.name, call.input) ?? describeToolInput(call.input),
+    detail: describeVectorCall(def.name, call.input) ?? describeToolInput(call.input),
     allowedBefore: allowStreak(host.storage, def.name),
   }
 
-  // Karta's cards draw a preview of the plan from its arguments; others draw the call itself.
-  if (isKartaTool(def.name)) approval.input = call.input
+  // Vector's cards draw a preview of the plan from its arguments; others draw the call itself.
+  if (isVectorTool(def.name)) approval.input = call.input
 
-  const drawn = isKartaTool(def.name) ? null : (cli?.preview ?? toolCallPreview(call.input))
+  const drawn = isVectorTool(def.name) ? null : (cli?.preview ?? toolCallPreview(call.input))
 
   if (drawn) approval.preview = drawn
 
   if (cli?.parentCallId) approval.parentCallId = cli.parentCallId
 
-  append(host, turn.threadId, turn.turnId, approval)
+  const record = append(host, turn.threadId, turn.turnId, approval)
+
+  // Redaction may downgrade the approval to a harmless event. Waiting then leaves a card nobody
+  // can answer, so fail this call instead of hanging on an answer that will never be logged.
+  if (record.event.type !== "approval")
+    return { decision: "deny", reason: "The approval could not be shown safely." }
+
+  const answered = new Promise<CardAnswer>((resolve) =>
+    host.state.waiting.set(cardId, (decision, reason) => resolve({ decision, reason })),
+  )
 
   await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
   await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })

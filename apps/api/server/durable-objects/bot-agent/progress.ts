@@ -1,6 +1,6 @@
-import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
-import { progressNotice } from "@kriyabot/notify/push-messages"
-import { NotifyMeInput, notifyMeOutput, notifyPushAllowed } from "@kriyabot/tools/notify-me"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
+import { progressNotice } from "@vex/notify/push-messages"
+import { NotifyMeInput, notifyMeOutput, notifyPushAllowed } from "@vex/tools/notify-me"
 import { getAgentByName } from "agents"
 
 import type { BotHost } from "./host"

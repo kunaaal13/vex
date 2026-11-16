@@ -3,7 +3,7 @@
  * by, and how a link's health moves when an event or the runner reports.
  */
 
-import type { ChatLinkKind, CiState, LinkState, ReviewState } from "@kriyabot/protocol/chat-links"
+import type { ChatLinkKind, CiState, LinkState, ReviewState } from "@vex/protocol/chat-links"
 
 /** Fix tries in a row (since CI last passed) before Auto-fix CI stops asking. */
 export const MAX_FIX_ATTEMPTS = 3

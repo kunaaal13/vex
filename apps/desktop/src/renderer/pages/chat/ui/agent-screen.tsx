@@ -1,4 +1,4 @@
-import { errorMessage } from "@kriyabot/shared/errors"
+import { errorMessage } from "@vex/shared/errors"
 import { useState } from "react"
 
 import { useAgentScreen } from "@/shared/api/agent-screen"

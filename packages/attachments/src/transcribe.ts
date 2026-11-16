@@ -1,4 +1,4 @@
-import { isString } from "@kriyabot/shared/guards"
+import { isString } from "@vex/shared/guards"
 
 /** Speech to text on Workers AI. Effectful. */
 

@@ -1,4 +1,4 @@
-import { isArray, isObject, isString } from "@kriyabot/shared/guards"
+import { isArray, isObject, isString } from "@vex/shared/guards"
 
 import {
   type ArchiveFile,

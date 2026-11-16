@@ -1,4 +1,4 @@
-import type { ViewAppearance } from "@kriyabot/protocol/html-view"
+import type { ViewAppearance } from "@vex/protocol/html-view"
 import { useSyncExternalStore } from "react"
 
 const DARK_QUERY = "(prefers-color-scheme: dark)"

@@ -1,9 +1,9 @@
-import { botRunsAt, onlyRunsLabel } from "@kriyabot/projects/bot-place"
-import { chatRunnerFor, chatRunnerId } from "@kriyabot/projects/chat-runner"
-import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
+import { botRunsAt, onlyRunsLabel } from "@vex/projects/bot-place"
+import { chatRunnerFor, chatRunnerId } from "@vex/projects/chat-runner"
+import type { ThreadSummary } from "@vex/protocol/bot-socket"
+import type { Bot } from "@vex/protocol/hub-socket"
 import { cn } from "cn"
 import { useState } from "react"
 

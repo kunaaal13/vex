@@ -1,6 +1,6 @@
-import type { CliCommands } from "@kriyabot/protocol/bot-socket"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useQuery } from "@tanstack/react-query"
+import type { CliCommands } from "@vex/protocol/bot-socket"
+import type { Bot } from "@vex/protocol/hub-socket"
 import { useMemo } from "react"
 
 import type { Tag } from "@/shared/ui/tag"
@@ -14,7 +14,7 @@ const NO_TAGS: readonly Tag[] = []
  * What a composer can tag: `bots` (a room's members), plus skills and connected MCP servers. With
  * `bot`, only that bot's skills (its own and global ones) and the servers it may use. With
  * `commands` (a CLI bot's, from `useCliCommands`), its CLI's own slash commands too, except those
- * that are the bot's skills (the CLI lists the skills Kriyabot gives it).
+ * that are the bot's skills (the CLI lists the skills Vex gives it).
  */
 export function useTags({
   bot,

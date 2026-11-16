@@ -1,4 +1,4 @@
-import type { ApprovalMode, ThreadSummary } from "@kriyabot/protocol/bot-socket"
+import type { ApprovalMode, ThreadSummary } from "@vex/protocol/bot-socket"
 import { useCallback } from "react"
 
 import { useBotAccount } from "@/shared/api/bot-connection"
@@ -16,7 +16,7 @@ interface ModeUpdate {
 
 /**
  * One chat's approval mode with a setter that shows the pick at once (a failed save puts the old
- * mode back) and `cycle` for Shift+Tab.
+ * mode back) and `cycle` for the approval shortcut.
  */
 export function useApprovalMode(botId: number, thread: ThreadSummary, chats: BotThreads) {
   const { userId } = useBotAccount()

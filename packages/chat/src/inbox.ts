@@ -1,13 +1,13 @@
-import type { LogEvent } from "@kriyabot/protocol/event-log"
+import type { LogEvent } from "@vex/protocol/event-log"
 import {
   type InboxCard,
   InboxChoices,
   type InboxEntry,
   type InboxItem,
   type InboxKind,
-} from "@kriyabot/protocol/inbox"
-import { isUndefined } from "@kriyabot/shared/guards"
-import { clip } from "@kriyabot/shared/text"
+} from "@vex/protocol/inbox"
+import { isUndefined } from "@vex/shared/guards"
+import { clip } from "@vex/shared/text"
 
 /** Inbox sections in the order the page shows them. Pure. */
 export const INBOX_SECTIONS: readonly { title: string; kinds: readonly InboxKind[] }[] = [

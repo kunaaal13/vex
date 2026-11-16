@@ -4,10 +4,10 @@ import {
   VIEW_METHODS,
   viewLibraryScript,
   viewPackageUrl,
-} from "@kriyabot/protocol/html-view"
+} from "@vex/protocol/html-view"
 
 /**
- * The frame every `render_html` view is shown in: its content security policy, Kriya's colours
+ * The frame every `render_html` view is shown in: its content security policy, Vex's colours
  * and fonts as CSS variables on `:root`, a base sheet that puts the view straight on the chat
  * background and gives plain elements the chat's look, Chart.js defaults to match, and a small
  * script that reports the view's height to the chat, takes light/dark switches from it, and hands
@@ -15,7 +15,7 @@ import {
  * styles come later in the document, so they win over all of it.
  */
 
-/** Colours a view reads, per appearance. `--chart-1` is Kriya's accent. */
+/** Colours a view reads, per appearance. `--chart-1` is Vex's accent. */
 const COLORS = {
   light: {
     "--background": "#ffffff",
@@ -96,10 +96,7 @@ const COLORS = {
 } as const
 
 /** The font packages with the faces the chat uses; their sheets load their own font files. */
-const FONT_PACKAGES = [
-  "@fontsource-variable/geist@5.3.0",
-  "@fontsource-variable/jetbrains-mono@5.3.0",
-]
+const FONT_PACKAGES = ["@fontsource-variable/geist@5.3.0", "@fontsource-variable/geist-mono@5.3.0"]
 
 const FONT_SHEETS = FONT_PACKAGES.map((pkg) => `${viewPackageUrl(pkg)}index.css`)
 
@@ -111,7 +108,7 @@ const FONT_SOURCES = FONT_PACKAGES.map(viewPackageUrl).join(" ")
 export const VIEW_LIBRARY_SCRIPTS = VIEW_LIBRARIES.map(viewLibraryScript)
 
 const SHARED =
-  '--radius:0.625rem;--font-sans:"Geist Variable",ui-sans-serif,system-ui,sans-serif;--font-mono:"JetBrains Mono Variable",ui-monospace,Menlo,monospace;'
+  '--radius:0.625rem;--font-sans:"Geist Variable",ui-sans-serif,system-ui,sans-serif;--font-mono:"Geist Mono Variable",ui-monospace,Menlo,monospace;'
 
 const declarations = (appearance: keyof typeof COLORS) =>
   `color-scheme:${appearance};${Object.entries(COLORS[appearance])
@@ -193,12 +190,15 @@ const method = (name: keyof typeof VIEW_METHODS) => JSON.stringify(VIEW_METHODS[
 const frameScript = (appearance: ViewAppearance) =>
   `(function(){var r=document.documentElement;function set(t){if(t==="light"||t==="dark")r.setAttribute(${JSON.stringify(THEME_ATTRIBUTE)},t)}set(${JSON.stringify(appearance)});${CHART_DEFAULTS};if(window.parent===window)return;r.style.background="transparent";var P=window.parent,send=function(m){m.jsonrpc="2.0";P.postMessage(m,"*")};window.addEventListener("message",function(e){var d=e.data;if(e.source===P&&d&&d.method===${method("context")}&&d.params)set(d.params.theme)});var h=0,n=0,z=function(){var v=Math.ceil(r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height);if(v===h||v<=0)return;h=v;send({method:${method("size")},params:{height:v}})};if(window.ResizeObserver){var o=new ResizeObserver(z);o.observe(r);document.addEventListener("DOMContentLoaded",function(){if(document.body)o.observe(document.body)})}document.addEventListener("DOMContentLoaded",z);window.addEventListener("load",z);document.addEventListener("click",function(e){var l=e.target&&e.target.closest?e.target.closest("a[href]"):null,u;if(!l||!e.isTrusted)return;try{u=new URL(l.getAttribute("href"),document.baseURI)}catch(x){return}if(!/^https?:$/.test(u.protocol))return;e.preventDefault();send({id:"link-"+ ++n,method:${method("openLink")},params:{url:u.href}})},true);document.addEventListener("keydown",function(e){if(e.key==="Escape"&&e.isTrusted&&!e.defaultPrevented)send({method:${method("escape")}})})})();`
 
+/** The frame sheet's id, also used as the load sentinel when previewing a view. */
+export const VIEW_FRAME_STYLE_ID = "vex-frame"
+
 /** The frame's head markup: policy first, so it covers everything after it. */
 const frameMarkup = (appearance: ViewAppearance) =>
   [
     `<meta http-equiv="Content-Security-Policy" content="${VIEW_CSP}">`,
     ...FONT_SHEETS.map((href) => `<link rel="stylesheet" href="${href}">`),
-    `<style id="kriya-frame">${THEME_CSS}</style>`,
+    `<style id="${VIEW_FRAME_STYLE_ID}">${THEME_CSS}</style>`,
     `<script>${frameScript(appearance)}</script>`,
   ].join("")
 
@@ -278,7 +278,7 @@ export function pinLibraryScripts(html: string): string {
 }
 
 /**
- * A view's HTML with Kriya's frame (policy, theme in `appearance`, base sheet, Chart.js defaults,
+ * A view's HTML with Vex's frame (policy, theme in `appearance`, base sheet, Chart.js defaults,
  * height and link script) put at the top of its head, ready to send to the view frame page.
  */
 export function frameView(source: string, appearance: ViewAppearance): string {

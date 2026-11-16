@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import type { InboxItem } from "@kriyabot/protocol/inbox"
+import type { InboxItem } from "@vex/protocol/inbox"
 
 import { faceState, rosterFace, type TurnSnapshot } from "./face-state"
 

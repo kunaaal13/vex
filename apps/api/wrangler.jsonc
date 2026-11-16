@@ -12,9 +12,14 @@
   "observability": { "enabled": true },
   "upload_source_maps": true,
 
+  // Local dev needs Docker to build the sandbox image. Without Docker the whole dev server refuses
+  // to start, even though the UI never touches a container. Set VEX_CONTAINERS=1 to turn them back
+  // on when Docker is running and you are testing CLI engines.
+  "dev": { "enable_containers": false },
+
   "ai": { "binding": "AI", "remote": true },
 
-  // Browser Rendering for the bots' browser tools (@kriyabot/browser).
+  // Browser Rendering for the bots' browser tools (@vex/browser).
   "browser": { "binding": "BROWSER" },
 
   // database_id is omitted on purpose: wrangler provisions the database on first deploy.
@@ -62,6 +67,6 @@
   "vars": {
     "AI_GATEWAY_ID": "default",
   },
-  // Secrets (set with `wrangler secret put`, locally in .dev.vars): OWNER_EMAIL, BETTER_AUTH_SECRET, BETTER_AUTH_URL, MASTER_KEY, GATEWAY_SECRET
+  // Secrets (set with `wrangler secret put`, locally in .dev.vars): OWNER_EMAIL, OWNER_SETUP_CODE, BETTER_AUTH_SECRET, BETTER_AUTH_URL, MASTER_KEY, GATEWAY_SECRET
   // Optional during a MASTER_KEY rotation: MASTER_KEY_PREVIOUS (see packages/vault/README.md)
 }

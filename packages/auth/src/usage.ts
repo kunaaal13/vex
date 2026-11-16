@@ -1,6 +1,6 @@
-import { user } from "@kriyabot/database/d1/auth"
-import { usageMonths, userLimits, userRoles } from "@kriyabot/database/d1/membership"
-import type { Person } from "@kriyabot/protocol/hub-socket"
+import { user } from "@vex/database/d1/auth"
+import { usageMonths, userLimits, userRoles } from "@vex/database/d1/membership"
+import type { Person } from "@vex/protocol/hub-socket"
 import { and, eq, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
@@ -24,7 +24,7 @@ export type TurnRefusal =
 /** What the chat says when a turn is refused: why, and what to do. */
 export function refusalText(refusal: TurnRefusal): string {
   if (refusal.reason === "disabled") {
-    return "Your account is turned off. Ask the owner of this Kriya to turn it back on."
+    return "Your account is turned off. Ask the owner of this Vex to turn it back on."
   }
 
   const resets = new Date(refusal.resetsAt).toLocaleDateString("en", {
@@ -33,7 +33,7 @@ export function refusalText(refusal: TurnRefusal): string {
     timeZone: "UTC",
   })
 
-  return `You have used this month's ${refusal.cap} turns. They reset on ${resets}; ask the owner of this Kriya to raise your limit.`
+  return `You have used this month's ${refusal.cap} turns. They reset on ${resets}; ask the owner of this Vex to raise your limit.`
 }
 
 /**

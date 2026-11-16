@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopRunnerStatus } from "@kriyabot/protocol/desktop"
+import type { DesktopBridge, DesktopRunnerStatus } from "@vex/protocol/desktop"
 
 import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -24,7 +24,7 @@ export function ThisComputerCard({
     successMessage: "This computer can run bots now",
     errorMessage: "Could not set up this computer",
     mutationFn: async () => {
-      if (!runner) throw new Error("Restart Kriya and try again")
+      if (!runner) throw new Error("Restart Vex and try again")
 
       const { pairToken } = await actions.createRunnerPairing()
 
@@ -39,7 +39,7 @@ export function ThisComputerCard({
       <SettingsRow
         leading={<Monitor aria-hidden="true" />}
         title="Run bots on this computer"
-        description="Codex and Claude Code bots use this computer's own logins and files; Kriya then keeps running in the menu bar."
+        description="Codex and Claude Code bots use this computer's own logins and files; Vex then keeps running in the menu bar."
         control={
           <Button disabled={pairing.isPending} onClick={() => pairing.mutate()}>
             Use this computer

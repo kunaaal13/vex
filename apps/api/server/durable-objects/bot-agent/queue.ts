@@ -1,12 +1,12 @@
-import { openCards, openTurnOf } from "@kriyabot/chat/event-store"
+import { openCards, openTurnOf } from "@vex/chat/event-store"
 import {
   QueuedItemInput,
   type ServerMessage,
   ThreadIdInput,
   type ThreadQueue,
   UpdateQueuedInput,
-} from "@kriyabot/protocol/bot-socket"
-import { DELEGATION_CHECK_MS, isStuck } from "@kriyabot/tools/delegation"
+} from "@vex/protocol/bot-socket"
+import { DELEGATION_CHECK_MS, isStuck } from "@vex/tools/delegation"
 
 import { settleCard } from "./cards"
 import { append, startUserTurn } from "./events"

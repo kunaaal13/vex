@@ -6,8 +6,8 @@ import { user } from "./auth"
 const now = sql`(cast(unixepoch('subsecond') * 1000 as integer))`
 
 /**
- * Bot templates users published for everyone on this Kriyabot instance. `template` holds the
- * template's content as JSON (`BotTemplate` in `@kriyabot/templates/template-schema`, parsed on
+ * Bot templates users published for everyone on this Vex instance. `template` holds the
+ * template's content as JSON (`BotTemplate` in `@vex/templates/template-schema`, parsed on
  * read): role, skills' text, MCP directory ids, routines. Never memory, chats, keys or tokens.
  * One row per published bot, so publishing the same bot again updates its row.
  */

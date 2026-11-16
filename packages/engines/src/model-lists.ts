@@ -1,4 +1,4 @@
-import type { ModelInfo } from "@kriyabot/protocol/hub-socket"
+import type { ModelInfo } from "@vex/protocol/hub-socket"
 
 import type { EngineProfile } from "./catalog"
 import {

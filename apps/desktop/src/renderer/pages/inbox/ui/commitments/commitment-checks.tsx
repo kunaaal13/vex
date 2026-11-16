@@ -1,9 +1,9 @@
-import type { Commitment, CommitmentCheck } from "@kriyabot/protocol/commitments"
-import type { RoutineSchedule } from "@kriyabot/protocol/routines"
-import { describeSchedule } from "@kriyabot/routines/schedule"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
+import type { Commitment, CommitmentCheck } from "@vex/protocol/commitments"
+import type { RoutineSchedule } from "@vex/protocol/routines"
+import { describeSchedule } from "@vex/routines/schedule"
+import { errorMessage } from "@vex/shared/errors"
 import { useId } from "react"
 
 import { useHubActions } from "@/shared/api/hub"

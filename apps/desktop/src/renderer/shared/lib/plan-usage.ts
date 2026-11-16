@@ -45,7 +45,7 @@ export interface PlanReading {
   windows: { label: string; usedPercent: number; resetsAt: number | null }[]
   /** Other plan facts: extra usage spend, credit balance. */
   lines: { label: string; value: string }[]
-  /** Where it came from: this computer's login, or the one signed in to Kriya. */
+  /** Where it came from: this computer's login, or the one signed in to Vex. */
   source: "computer" | "cloud" | null
 }
 
@@ -57,7 +57,7 @@ const STATUS_RANK: Record<PlanReading["status"], number> = {
 }
 
 /**
- * One reading per engine from this computer's logins and Kriya's: the one with numbers wins, this
+ * One reading per engine from this computer's logins and Vex's: the one with numbers wins, this
  * computer's on a tie; an engine signed in nowhere is `signed-out`. Pure.
  */
 export function mergePlanReadings(

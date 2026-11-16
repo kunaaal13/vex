@@ -1,12 +1,12 @@
-import { headAttachment } from "@kriyabot/attachments/store"
-import { parseBotAgentName } from "@kriyabot/auth/access"
-import { compactionPrompt, messagesToCompact, shouldCompact } from "@kriyabot/chat/compaction"
+import { headAttachment } from "@vex/attachments/store"
+import { parseBotAgentName } from "@vex/auth/access"
+import { compactionPrompt, messagesToCompact, shouldCompact } from "@vex/chat/compaction"
 import {
   compactionOf,
   failCompaction,
   lastContextTokens,
   saveCompaction,
-} from "@kriyabot/chat/compaction-store"
+} from "@vex/chat/compaction-store"
 import {
   archiveThread,
   branchThread,
@@ -23,23 +23,29 @@ import {
   setResumeCursor,
   threadExists,
   threadMessages,
+  threadMessageTrail,
   threadWindow,
+  threadWindowAfter,
   toolCallRecords,
   turnOfClientId,
-} from "@kriyabot/chat/event-store"
-import { compactRecords, WINDOW_MESSAGES } from "@kriyabot/chat/replay"
-import { toolDetailText } from "@kriyabot/chat/tool-calls"
-import { cleanTitle, titlePrompt } from "@kriyabot/engines/chat-titles"
-import { generateSummary } from "@kriyabot/engines/summary-gen"
-import { generateTitle } from "@kriyabot/engines/title-gen"
-import { copyChatProject } from "@kriyabot/projects/chat-project-store"
-import type { AttachmentRef } from "@kriyabot/protocol/attachments"
+} from "@vex/chat/event-store"
+import type { ChatMessage } from "@vex/chat/messages"
+import { compactRecords, WINDOW_MESSAGES } from "@vex/chat/replay"
+import { toolDetailText } from "@vex/chat/tool-calls"
+import { cleanTitle, titlePrompt } from "@vex/engines/chat-titles"
+import { generateSummary } from "@vex/engines/summary-gen"
+import { generateTitle } from "@vex/engines/title-gen"
+import { copyChatProject } from "@vex/projects/chat-project-store"
+import type { AttachmentRef } from "@vex/protocol/attachments"
 import {
   BranchThreadInput,
   type ChangesPatch,
   ChangesPatchInput,
   HistoryInput,
+  HistoryAfterInput,
+  type HistoryAfterPage,
   type HistoryPage,
+  MessageTrailInput,
   RenameThreadInput,
   SendInput,
   SetApprovalModeInput,
@@ -49,18 +55,18 @@ import {
   type ThreadSummary,
   type ToolCallDetail,
   ToolCallInput,
-} from "@kriyabot/protocol/bot-socket"
-import { routineRows } from "@kriyabot/routines/routine-store"
-import { isTimezone } from "@kriyabot/routines/schedule"
-import { errorMessage } from "@kriyabot/shared/errors"
+} from "@vex/protocol/bot-socket"
+import { routineRows } from "@vex/routines/routine-store"
+import { isTimezone } from "@vex/routines/schedule"
+import { errorMessage } from "@vex/shared/errors"
 
 import { TIMEZONE_KEY } from "./constants"
 import { publishThreads, startUserTurn } from "./events"
 import { queuedAttachments, socketError } from "./helpers"
 import type { BotHost } from "./host"
-import { ensureKartaCheckIn } from "./karta"
 import { answerFromComposer } from "./questions"
 import { publishQueue } from "./queue"
+import { ensureVectorCheckIn } from "./vector"
 
 /** Chats: the list, branching, compaction, replay for the browser, sending and attachments. */
 
@@ -326,6 +332,30 @@ export function history(host: BotHost, input: HistoryInput): HistoryPage {
   }
 }
 
+/** A window of turns after a historical turn. */
+export function historyAfter(host: BotHost, input: HistoryAfterInput): HistoryAfterPage {
+  const { threadId, afterTurn } = HistoryAfterInput.parse(input)
+
+  if (!threadExists(host.storage, threadId)) throw socketError("not_found", "No such thread")
+
+  const slice = threadWindowAfter(host.storage, threadId, afterTurn, WINDOW_MESSAGES)
+
+  return {
+    events: compactRecords(slice.records),
+    throughTurn: slice.throughTurn,
+    hasLater: slice.hasLater,
+  }
+}
+
+/** Short message previews for the conversation rail, including turns outside the loaded window. */
+export function messageTrail(host: BotHost, input: MessageTrailInput): ChatMessage[] {
+  const { threadId, afterSeq } = MessageTrailInput.parse(input)
+
+  if (!threadExists(host.storage, threadId)) throw socketError("not_found", "No such thread")
+
+  return threadMessageTrail(host.storage, threadId, afterSeq)
+}
+
 /** One `changes` event's patches, which replays leave out (the Changes panel loads them). */
 export function changesPatch(host: BotHost, input: ChangesPatchInput): ChangesPatch {
   const { seq } = ChangesPatchInput.parse(input)
@@ -364,7 +394,7 @@ export async function send(host: BotHost, input: SendInput): Promise<{ turnId: n
 
   if (timezone && isTimezone(timezone)) {
     await host.storage.put(TIMEZONE_KEY, timezone)
-    host.waitUntil(ensureKartaCheckIn(host, timezone))
+    host.waitUntil(ensureVectorCheckIn(host, timezone))
   }
 
   // Before any write: awaiting R2 lets other calls in, so the checks below run after it.
@@ -410,7 +440,7 @@ export async function send(host: BotHost, input: SendInput): Promise<{ turnId: n
 }
 
 /**
- * Chats with nothing new since `before` (DO RPC for Karta's tidy-up), leaving out the chats a
+ * Chats with nothing new since `before` (DO RPC for Vector's tidy-up), leaving out the chats a
  * room or a routine writes in, since those must stay.
  */
 export function staleChats(

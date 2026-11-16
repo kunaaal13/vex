@@ -1,6 +1,6 @@
-import type { Person } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
+import type { Person } from "@vex/protocol/hub-socket"
+import { errorMessage } from "@vex/shared/errors"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
@@ -52,7 +52,7 @@ function PersonRow({
   return (
     <SettingsRow
       leading={
-        <span className="grid size-6 place-items-center rounded-full bg-secondary text-2xs font-semibold uppercase">
+        <span className="grid size-6 place-items-center rounded-full bg-secondary text-2xs font-medium uppercase">
           {(person.name || person.email).slice(0, 1)}
         </span>
       }
@@ -98,7 +98,7 @@ function PersonRow({
             </label>
             <Switch
               id={`person-${person.id}-active`}
-              aria-label={`Active: ${person.email} can use Kriya`}
+              aria-label={`Active: ${person.email} can use Vex`}
               checked={!person.disabled}
               disabled={self}
               onCheckedChange={(on) => onChange({ disabled: !on })}
@@ -111,7 +111,7 @@ function PersonRow({
 }
 
 /**
- * The owner's view of everyone on this Kriya: this month's usage, a monthly turn cap each, and a
+ * The owner's view of everyone on this Vex: this month's usage, a monthly turn cap each, and a
  * switch to turn someone off. Owner and admins only (the hub refuses anyone else).
  */
 export function PeoplePage({ userId }: { userId: string }) {
@@ -131,7 +131,7 @@ export function PeoplePage({ userId }: { userId: string }) {
     <>
       <SettingsHeader
         title="People"
-        description="Everyone on this Kriya, what they used this month, and their monthly limits."
+        description="Everyone on this Vex, what they used this month, and their monthly limits."
       />
       <SettingsSection title="Invite someone" className="mb-6">
         <InviteLink />
@@ -141,6 +141,7 @@ export function PeoplePage({ userId }: { userId: string }) {
           {error}
         </p>
       ) : null}
+      {list.isPending ? <p className="mb-3 text-md text-muted-foreground">Loading…</p> : null}
       {people?.length === 0 ? (
         <SettingsEmptyState>No one has signed up yet.</SettingsEmptyState>
       ) : null}

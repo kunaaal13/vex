@@ -25,3 +25,12 @@ dist-ssr/
 .DS_Store
 __unconfig*
 todos.json
+
+# local agent memory (auto-generated)
+.mind/
+CLAUDE.md
+GEMINI.md
+
+# Local review scratch (codex briefs and plans)
+.review/
+.perch/

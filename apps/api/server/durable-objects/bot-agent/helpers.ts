@@ -1,18 +1,18 @@
-import { formatBytes } from "@kriyabot/attachments/kinds"
-import type { ChatMessage } from "@kriyabot/chat/messages"
-import { tagHint } from "@kriyabot/chat/tags"
-import type { AcpBridge } from "@kriyabot/engines/acp-client"
-import type { PermissionAsk } from "@kriyabot/engines/acp-events"
-import type { ToolCallOutcome } from "@kriyabot/engines/engine"
-import { type AttachmentRef, AttachmentRefs } from "@kriyabot/protocol/attachments"
-import type { SocketErrorCode } from "@kriyabot/protocol/bot-socket"
-import { CommitmentReport } from "@kriyabot/protocol/commitments"
-import type { EngineEvent } from "@kriyabot/protocol/engine-event"
-import { HtmlView } from "@kriyabot/protocol/html-view"
-import type { JsonValue } from "@kriyabot/protocol/json"
-import { hasKey, isObject, isString } from "@kriyabot/shared/guards"
-import type { SkillDoc } from "@kriyabot/skills/skill-md"
-import { HTML_PREVIEW, RENDER_HTML } from "@kriyabot/tools/builtin-catalog"
+import { formatBytes } from "@vex/attachments/kinds"
+import type { ChatMessage } from "@vex/chat/messages"
+import { tagHint } from "@vex/chat/tags"
+import type { AcpBridge } from "@vex/engines/acp-client"
+import type { PermissionAsk } from "@vex/engines/acp-events"
+import type { ToolCallOutcome } from "@vex/engines/engine"
+import { type AttachmentRef, AttachmentRefs } from "@vex/protocol/attachments"
+import type { SocketErrorCode } from "@vex/protocol/bot-socket"
+import { CommitmentReport } from "@vex/protocol/commitments"
+import type { EngineEvent } from "@vex/protocol/engine-event"
+import { HtmlView } from "@vex/protocol/html-view"
+import type { JsonValue } from "@vex/protocol/json"
+import { hasKey, isObject, isString } from "@vex/shared/guards"
+import type { SkillDoc } from "@vex/skills/skill-md"
+import { HTML_PREVIEW, RENDER_HTML } from "@vex/tools/builtin-catalog"
 import { RpcTarget } from "cloudflare:workers"
 import { z } from "zod"
 
@@ -59,7 +59,7 @@ export async function sha256(text: string): Promise<string> {
 /** Log events that change what the inbox shows: a turn starting or ending, a card opening or answered. */
 /**
  * The thread with notes after the message being answered: a `[The user tagged …]` line when it
- * tags skills or servers, and `note` (Karta's [Setup]) when given.
+ * tags skills or servers, and `note` (Vector's [Setup]) when given.
  */
 export function withTagHint(
   history: ChatMessage[],

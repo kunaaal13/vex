@@ -1,6 +1,6 @@
-import { RunnerConfig } from "@kriyabot/runner/config"
-import type { RunnerLog } from "@kriyabot/runner/log"
-import { errorMessage } from "@kriyabot/shared/errors"
+import { RunnerConfig } from "@vex/runner/config"
+import type { RunnerLog } from "@vex/runner/log"
+import { errorMessage } from "@vex/shared/errors"
 
 import { clearSecret, readSecret, writeSecret } from "./secure-file"
 

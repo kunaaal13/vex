@@ -1,4 +1,4 @@
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
 
 /** The rule key every browser tool shares ("browser" in a bot's tool rules). */
 export const BROWSER_ACTION_CLASS = "browser"
@@ -92,7 +92,7 @@ export const BROWSER_TOOLS: readonly ToolDef[] = [
   {
     name: "browser_handoff",
     description:
-      "Hand this chat's browser tab to the user so they can do what you cannot: sign in, pass a two-factor check or a CAPTCHA, or confirm something only they should. Opens `url` first when given. Waits until the user says they are done (up to 30 minutes), then returns the page. You never see what they type. Only works while the user is in the chat, not in routines.",
+      "Hand this chat's browser tab to the user so they can do what you cannot: sign in, pass a two-factor check or a CAPTCHA, or confirm something only they should. Opens `url` first when given. Waits until the user says they are done (up to 30 minutes), then returns the page with form field values hidden. Only works while the user is in the chat, not in routines.",
     inputSchema: {
       type: "object",
       properties: {
@@ -113,7 +113,7 @@ export const BROWSER_TOOLS: readonly ToolDef[] = [
   {
     name: "browser_teach",
     description:
-      "Learn a task by watching the user do it once in this chat's browser tab. Opens `url` first when given, hands the tab over, and records the pages they visit, what they click and what they type (passwords and codes hidden). Returns the recording; then write the task down as a skill with skill_save. Only works while the user is in the chat.",
+      "Learn a task by watching the user do it once in this chat's browser tab. Opens `url` first when given, hands the tab over, and records the pages they visit, clicks and field changes without their values. Returns the recording; then write the task down as a skill with skill_save. Only works while the user is in the chat.",
     inputSchema: {
       type: "object",
       properties: {

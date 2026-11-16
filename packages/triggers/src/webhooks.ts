@@ -3,9 +3,9 @@
  * from the payload, the body framed as outside information), and how repeats are told apart.
  */
 
-import { untagged } from "@kriyabot/chat/tags"
-import type { JsonValue } from "@kriyabot/protocol/json"
-import { hasOwnKey, isArray, isInteger, isString, isUndefined } from "@kriyabot/shared/guards"
+import { untagged } from "@vex/chat/tags"
+import type { JsonValue } from "@vex/protocol/json"
+import { hasOwnKey, isArray, isInteger, isString, isUndefined } from "@vex/shared/guards"
 import { z } from "zod"
 
 /** The largest body a webhook accepts. */
@@ -58,16 +58,16 @@ export const DeliveryHeaders = z.object({
   deliveryId: HeaderValue,
   /** `sha256=<hex>`, GitHub's header. */
   hubSignature: HeaderValue,
-  /** `sha256=<hex>`, Kriyabot's own header for any other sender. */
-  kriyaSignature: HeaderValue,
-  /** Unix seconds; when present, Kriyabot's signature covers `timestamp.deliveryId.body`. */
-  kriyaTimestamp: HeaderValue,
+  /** `sha256=<hex>`, Vex's own header for any other sender. */
+  vexSignature: HeaderValue,
+  /** Unix seconds; when present, Vex's signature covers `timestamp.deliveryId.body`. */
+  vexTimestamp: HeaderValue,
   /** Linear's hex HMAC of the body. */
   linearSignature: HeaderValue,
   /** Stripe's `t=<seconds>,v1=<hex>`. */
   stripeSignature: HeaderValue,
   githubEvent: HeaderValue,
-  kriyaEvent: HeaderValue,
+  vexEvent: HeaderValue,
 })
 
 export type DeliveryHeaders = z.infer<typeof DeliveryHeaders>
@@ -79,18 +79,22 @@ function header(headers: Headers, name: string): string | null {
   return value ? value.slice(0, 500) : null
 }
 
-/** The headers of a request that `DeliveryHeaders` names. */
+/**
+ * The headers of a request that `DeliveryHeaders` names. The `X-Vex-*` names are read first and the
+ * `X-Kriya-*` ones they replaced are still accepted: a sender was configured by hand with those
+ * header names, and renaming the app must not turn its deliveries into 401s.
+ */
 export function deliveryHeaders(headers: Headers): DeliveryHeaders {
   return {
     contentType: header(headers, "content-type"),
     deliveryId: deliveryId(headers),
     hubSignature: header(headers, "x-hub-signature-256"),
-    kriyaSignature: header(headers, "x-kriya-signature"),
-    kriyaTimestamp: header(headers, "x-kriya-timestamp"),
+    vexSignature: header(headers, "x-vex-signature") ?? header(headers, "x-kriya-signature"),
+    vexTimestamp: header(headers, "x-vex-timestamp") ?? header(headers, "x-kriya-timestamp"),
     linearSignature: header(headers, "linear-signature"),
     stripeSignature: header(headers, "stripe-signature"),
     githubEvent: header(headers, "x-github-event"),
-    kriyaEvent: header(headers, "x-kriya-event"),
+    vexEvent: header(headers, "x-vex-event") ?? header(headers, "x-kriya-event"),
   }
 }
 
@@ -109,11 +113,15 @@ export function parseWebhookPath(
 
   const [, userId = "", botId = "", hookId = "", secret = ""] = match
 
-  return {
-    userId: decodeURIComponent(userId),
-    botId: Number(botId),
-    hookId: Number(hookId),
-    secret,
+  try {
+    return {
+      userId: decodeURIComponent(userId),
+      botId: Number(botId),
+      hookId: Number(hookId),
+      secret,
+    }
+  } catch {
+    return null
   }
 }
 

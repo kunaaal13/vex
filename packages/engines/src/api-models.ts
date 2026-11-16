@@ -2,7 +2,7 @@ import { createAnthropic } from "@ai-sdk/anthropic"
 import { createGoogleGenerativeAI } from "@ai-sdk/google"
 import { createOpenAI } from "@ai-sdk/openai"
 import type { LanguageModelV4 } from "@ai-sdk/provider"
-import type { ApiKeyProvider } from "@kriyabot/protocol/hub-socket"
+import type { ApiKeyProvider } from "@vex/protocol/hub-socket"
 import { type CloudflareLanguageModelId, createAI } from "agents/models/ai-sdk"
 
 import type { EngineProfile } from "./catalog"
@@ -11,7 +11,7 @@ import type { EngineDeps, EngineRequest } from "./engine"
 
 /** Each provider's own AI SDK model, built with the user's key. Data: add a provider by adding a row. */
 const VENDOR_MODELS: Record<
-  Exclude<ApiKeyProvider, "codex-auth" | "claude-auth">,
+  Exclude<ApiKeyProvider, "codex-auth" | "claude-auth" | "typesafe">,
   (apiKey: string, model: string) => LanguageModelV4
 > = {
   anthropic: (apiKey, model) => createAnthropic({ apiKey })(model),
@@ -63,7 +63,13 @@ export function modelFor(profile: EngineProfile, deps: EngineDeps, request: Mode
   if (!request.apiKey)
     throw new Error(`Add your ${profile.vendor} key in Settings to use this engine`)
 
-  if (profile.keyProvider === "codex-auth" || profile.keyProvider === "claude-auth") {
+  const provider: string = profile.keyProvider
+
+  if (
+    profile.keyProvider === "codex-auth" ||
+    profile.keyProvider === "claude-auth" ||
+    provider === "typesafe"
+  ) {
     throw new Error(`${profile.vendor} runs in the sandbox, not through AI SDK`)
   }
 

@@ -1,8 +1,8 @@
-import type { MemoryRevision, RestoreMemoryInput } from "@kriyabot/protocol/memory-history"
-import { lineDiff } from "@kriyabot/routines/watch"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { type QueryKey, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
+import type { MemoryRevision, RestoreMemoryInput } from "@vex/protocol/memory-history"
+import { lineDiff } from "@vex/routines/watch"
+import { errorMessage } from "@vex/shared/errors"
 import { cn } from "cn"
 import { type ComponentProps, useState } from "react"
 
@@ -19,11 +19,11 @@ import {
 } from "@/shared/ui/dialog"
 import { History, RotateCcw } from "@/shared/ui/icons"
 
-/** Who made a change, in words: "You", "A bot", "Before history", "Kriya". */
+/** Who made a change, in words: "You", "A bot", "Before history", "Vex". */
 const ACTOR = new Map([
   ["user", "You"],
   ["earlier", "Before history"],
-  ["system", "Kriya"],
+  ["system", "Vex"],
 ])
 
 function actorName(actor: string): string {

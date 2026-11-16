@@ -1,5 +1,5 @@
-import { type CardDecision, MAX_REPLY_LENGTH } from "@kriyabot/protocol/event-log"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import { type CardDecision, MAX_REPLY_LENGTH } from "@vex/protocol/event-log"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
 import { z } from "zod"
 
 /** The rule key of `ask_user` ("questions" in a bot's tool rules). */

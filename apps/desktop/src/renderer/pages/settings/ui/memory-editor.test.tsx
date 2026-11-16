@@ -43,7 +43,8 @@ test("a save names the version it replaces and becomes the new baseline", async 
   fireEvent.change(view.editor(), { target: { value: "I like short answers." } })
   expect(view.getByText("Unsaved changes")).toBeTruthy()
   fireEvent.click(view.save())
-  await waitFor(() => expect(view.queryByText("Unsaved changes")).toBeNull())
+  // A failed DOM-node comparison makes Bun format the whole Happy DOM tree on every retry.
+  await waitFor(() => expect(view.queryByText("Unsaved changes") === null).toBe(true))
   expect(write).toHaveBeenCalledWith({ body: "I like short answers.", expectedUpdatedAt: null })
 })
 

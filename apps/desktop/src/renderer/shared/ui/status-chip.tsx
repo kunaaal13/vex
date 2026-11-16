@@ -1,4 +1,4 @@
-// Status dot and chip, plus a tone map for Kriyabot's pipeline states so every surface colours a
+// Status dot and chip, plus a tone map for Vex's pipeline states so every surface colours a
 // status the same way.
 
 import { cva, type VariantProps } from "class-variance-authority"
@@ -13,7 +13,7 @@ const TONE_CLASS: Record<StatusTone, string> = {
   running: "text-info-foreground",
   success: "text-status-success",
   failure: "text-status-failure",
-  warning: "text-warning",
+  warning: "text-warning-text",
   info: "text-info-foreground",
 }
 

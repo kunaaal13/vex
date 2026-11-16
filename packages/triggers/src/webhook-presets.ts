@@ -1,12 +1,12 @@
 /**
- * Webhook presets, pure: for each sender Kriyabot knows (GitHub, Linear, Stripe), its signature
+ * Webhook presets, pure: for each sender Vex knows (GitHub, Linear, Stripe), its signature
  * scheme, where a delivery's event type is read, a starting instruction, and what to set up on the
  * sender's side. `custom` is any other sender.
  */
 
-import type { JsonValue } from "@kriyabot/protocol/json"
-import type { WebhookPreset } from "@kriyabot/protocol/triggers"
-import { hasOwnKey, isString } from "@kriyabot/shared/guards"
+import type { JsonValue } from "@vex/protocol/json"
+import type { WebhookPreset } from "@vex/protocol/triggers"
+import { hasOwnKey, isString } from "@vex/shared/guards"
 
 import type { SignatureScheme } from "./webhook-signature"
 import type { DeliveryHeaders } from "./webhooks"
@@ -20,7 +20,7 @@ export interface PresetInfo {
   /** A starting instruction; the user may change it. */
   instruction: string
   scheme: SignatureScheme
-  /** The sender makes the signing secret, and the user pastes it into Kriyabot (Linear, Stripe). */
+  /** The sender makes the signing secret, and the user pastes it into Vex (Linear, Stripe). */
   senderSecret: boolean
   /** The header or field the event type comes from, for the setup notes. */
   eventSource: string
@@ -37,7 +37,7 @@ export const WEBHOOK_PRESETS = {
     instruction: "",
     scheme: "hmac",
     senderSecret: false,
-    eventSource: "the X-Kriya-Event header, or the body's type field",
+    eventSource: "the X-Vex-Event header, or the body's type field",
     contentType: "application/json",
     events: [],
   },
@@ -116,7 +116,7 @@ export function deliveryEvent(
     github: headers.githubEvent,
     linear: fromBody,
     stripe: fromBody,
-    custom: headers.kriyaEvent ?? fromBody,
+    custom: headers.vexEvent ?? fromBody,
   }[preset]
 
   if (!type) return null

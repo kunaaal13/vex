@@ -5,7 +5,7 @@ import { ChatPage } from "@/pages/chat"
 
 /**
  * `?thread=` picks the chat; without it the most recent one opens. `?ask=` puts text in the
- * composer (Karta's "Ask Karta" links), ready to send. `?at=` scrolls to a message (a pin's seq).
+ * composer (Vector's "Ask Vector" links), ready to send. `?at=` scrolls to a message (a pin's seq).
  */
 const ChatSearch = z.object({
   thread: z.coerce.number().int().positive().optional(),

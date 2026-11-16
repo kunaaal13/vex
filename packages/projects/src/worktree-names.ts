@@ -2,15 +2,21 @@ import { withoutTrailingSlash } from "./project-path"
 
 /**
  * Names for a chat's own git worktree: a slug from the bot and chat, the branch it works on, and
- * its folder inside the project's ignored `.kriya/`. Pure, so the BotAgent names it once when the
+ * its folder inside the project's ignored `.vex/`. Pure, so the BotAgent names it once when the
  * chat binds and the runner checks what it is sent.
  */
 
 /** The branch prefix a project starts with when the user's name gives none. */
-export const DEFAULT_BRANCH_PREFIX = "kriya/"
+export const DEFAULT_BRANCH_PREFIX = "vex/"
 
 /** Where a project's chat worktrees live, relative to the project folder. */
-export const WORKTREES_DIR = ".kriya/worktrees"
+export const WORKTREES_DIR = ".vex/worktrees"
+
+/**
+ * Where worktrees lived before the rename. A chat created then has its folder here, and the
+ * absolute path is stored in its binding, so the old location is still recognised.
+ */
+export const LEGACY_WORKTREES_DIR = ".kriya/worktrees"
 
 /** A worktree slug: lowercase letters, digits and dashes, starting with a letter or digit. */
 export const WORKTREE_SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/
@@ -63,18 +69,28 @@ export function worktreeBranch(prefix: string, slug: string): string {
   return `${prefix}${slug}`
 }
 
-/** The chat's worktree folder (absolute, on the runner), inside the project's `.kriya/`. */
+/** The chat's worktree folder (absolute, on the runner), inside the project's `.vex/`. */
 export function worktreePath(projectPath: string, slug: string): string {
   return `${withoutTrailingSlash(projectPath)}/${WORKTREES_DIR}/${slug}`
 }
 
-/** The slug of a worktree folder made by {@link worktreePath}, or null for any other path. */
+/**
+ * The slug of a worktree folder made by {@link worktreePath}, or null for any other path. A
+ * folder made before the rename, under `.kriya/worktrees`, still answers: the chat's binding
+ * holds that absolute path and must keep resolving.
+ */
 export function worktreeSlugOf(projectPath: string, path: string): string | null {
-  const prefix = `${withoutTrailingSlash(projectPath)}/${WORKTREES_DIR}/`
+  const root = withoutTrailingSlash(projectPath)
 
-  if (!path.startsWith(prefix)) return null
+  for (const dir of [WORKTREES_DIR, LEGACY_WORKTREES_DIR]) {
+    const prefix = `${root}/${dir}/`
 
-  const slug = path.slice(prefix.length)
+    if (!path.startsWith(prefix)) continue
 
-  return WORKTREE_SLUG.test(slug) ? slug : null
+    const slug = path.slice(prefix.length)
+
+    return WORKTREE_SLUG.test(slug) ? slug : null
+  }
+
+  return null
 }

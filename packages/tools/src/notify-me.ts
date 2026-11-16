@@ -1,5 +1,5 @@
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import { isUndefined } from "@kriyabot/shared/guards"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
+import { isUndefined } from "@vex/shared/guards"
 import { z } from "zod"
 
 /** The rule key of `notify_me` ("progress" in a bot's tool rules). */

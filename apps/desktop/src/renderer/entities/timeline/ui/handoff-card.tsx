@@ -1,6 +1,6 @@
-import type { ApprovalCard } from "@kriyabot/chat/cards"
-import type { AnswerInput } from "@kriyabot/protocol/bot-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
+import type { ApprovalCard } from "@vex/chat/cards"
+import type { AnswerInput } from "@vex/protocol/bot-socket"
+import { errorMessage } from "@vex/shared/errors"
 import { cn } from "cn"
 import { useState } from "react"
 
@@ -52,7 +52,7 @@ export function HandoffCardView({
         view.opener = null
         view.location.href = url
       } else {
-        setError("Your browser blocked the new window. Allow pop-ups for Kriya and try again.")
+        setError("Your browser blocked the new window. Allow pop-ups for Vex and try again.")
       }
     } catch (cause) {
       view?.close()

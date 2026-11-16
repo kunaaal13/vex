@@ -1,12 +1,12 @@
-import { DeskCardRow } from "@kriyabot/database/user-hub"
+import { DeskCardRow } from "@vex/database/user-hub"
 import {
   type BotDeskPostInput,
   DeskAction,
   type DeskCard,
   DeskSource,
   DeskStatus,
-} from "@kriyabot/protocol/desk"
-import { isNumber } from "@kriyabot/shared/guards"
+} from "@vex/protocol/desk"
+import { isNumber } from "@vex/shared/guards"
 import { z } from "zod"
 
 import {

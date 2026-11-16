@@ -1,14 +1,13 @@
 import {
   DESKTOP_CHANNELS,
-  DesktopAppIcon,
   DesktopBadgeInput,
   DesktopFindInput,
   DesktopNotice,
   DesktopTheme,
   DesktopWindowBlur,
   PairDesktopRunnerInput,
-} from "@kriyabot/protocol/desktop"
-import type { PlanUsage } from "@kriyabot/protocol/plan-usage"
+} from "@vex/protocol/desktop"
+import type { PlanUsage } from "@vex/protocol/plan-usage"
 import {
   app,
   type BrowserWindow,
@@ -53,8 +52,6 @@ export function registerIpc(options: {
   updater: AppUpdater
   /** Sets the glass blur behind the main window (macOS). */
   setWindowBlur: (radius: number) => void
-  /** The picked Dock icon, and picking another (macOS). */
-  appIcon: { current: () => DesktopAppIcon; choose: (icon: DesktopAppIcon) => void }
 }): void {
   const { runner, updater, window } = options
 
@@ -81,7 +78,9 @@ export function registerIpc(options: {
   }
 
   handleInput(DESKTOP_CHANNELS.setTheme, DesktopTheme, (theme) => {
-    nativeTheme.themeSource = theme
+    // Linux exposes only the overridden native theme. Keep the OS theme available for the icon;
+    // the page applies its selected appearance independently.
+    nativeTheme.themeSource = process.platform === "linux" ? "system" : theme
   })
   handleInput(DESKTOP_CHANNELS.setBadge, DesktopBadgeInput, ({ count }) => {
     app.setBadgeCount(count)
@@ -89,8 +88,6 @@ export function registerIpc(options: {
   handleInput(DESKTOP_CHANNELS.setWindowBlur, DesktopWindowBlur, ({ radius }) => {
     options.setWindowBlur(radius)
   })
-  handle(DESKTOP_CHANNELS.appIcon, () => options.appIcon.current())
-  handleInput(DESKTOP_CHANNELS.setAppIcon, DesktopAppIcon, (icon) => options.appIcon.choose(icon))
   handle(DESKTOP_CHANNELS.planUsage, () => options.planUsage())
   handle(DESKTOP_CHANNELS.pickFolder, async () => {
     const parent = window()

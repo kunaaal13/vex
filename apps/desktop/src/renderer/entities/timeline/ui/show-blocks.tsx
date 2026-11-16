@@ -4,7 +4,7 @@ import type {
   ShowBlocks as ShowBlockList,
   ShowListRow,
   VerdictTone,
-} from "@kriyabot/protocol/reply-blocks"
+} from "@vex/protocol/reply-blocks"
 import { cn } from "cn"
 
 import { occurrenceKeys } from "@/shared/lib/occurrence-keys"
@@ -52,7 +52,7 @@ function StatsBlock({ block }: { block: Extract<ShowBlock, { type: "stats" }> })
           <div key={keys[index]} className="grid gap-0.5 rounded-xl border px-3 py-2">
             <dt className="truncate text-2xs text-muted-foreground">{stat.label}</dt>
             <dd className="flex items-baseline gap-1.5">
-              <span className="text-lg leading-tight font-semibold tabular-nums">{stat.value}</span>
+              <span className="text-lg leading-tight font-medium tabular-nums">{stat.value}</span>
               {stat.delta ? (
                 <span className="text-2xs text-muted-foreground tabular-nums">{stat.delta}</span>
               ) : null}

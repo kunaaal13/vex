@@ -9,8 +9,8 @@ import {
   PROTOCOL_VERSION,
   type ResumeSessionResponse,
 } from "@agentclientprotocol/sdk"
-import type { EngineEvent } from "@kriyabot/protocol/engine-event"
-import { errorMessage } from "@kriyabot/shared/errors"
+import type { EngineEvent } from "@vex/protocol/engine-event"
+import { errorMessage } from "@vex/shared/errors"
 import { z } from "zod"
 
 import {
@@ -131,7 +131,7 @@ export interface AcpTurn {
   transcript: string
   /** The CLI's session id from an earlier turn of this thread, to continue it. */
   resumeCursor: string | null
-  /** MCP servers the CLI gets this turn: Kriyabot's own gateway, with a turn token. */
+  /** MCP servers the CLI gets this turn: Vex's own gateway, with a turn token. */
   mcpServers: McpServer[]
   /** The chat this turn belongs to, so checkpoints diff the chat as a whole; absent: no checkpoints. */
   chat?: string | undefined
@@ -198,8 +198,8 @@ export async function runAcpTurn(
         await bridge.event(event)
     })
     .onRequest("session/request_permission", async ({ params }) => {
-      // The CLI's own approval for a Kriya tool (Codex in read-only mode asks before MCP calls,
-      // untitled): the gateway applies Kriya's rules and card to that call, so this one is allowed.
+      // The CLI's own approval for a Vex tool (Codex in read-only mode asks before MCP calls,
+      // untitled): the gateway applies Vex's rules and card to that call, so this one is allowed.
       if (updates.hidden.has(params.toolCall.toolCallId)) {
         return permissionResponse(params.options, true)
       }
@@ -316,7 +316,7 @@ export async function runAcpTurn(
       const option = modelOption(opened)
 
       // Codex lists `model[level]` ids itself; for a config-option agent (Claude Code) the level
-      // is Kriya's suffix, set through the agent's effort option after the model.
+      // is Vex's suffix, set through the agent's effort option after the model.
       const leveled = option ? LEVELED.exec(turn.model) : null
       const model = leveled?.[1] ?? turn.model
 
@@ -359,6 +359,16 @@ export async function runAcpTurn(
     if (signal?.aborted) cancel()
 
     if (turn.deliveryId && deliveries) await deliveries.markPrompted(turn.deliveryId)
+
+    // A Stop during the recording above cancelled the session; do not start a new prompt.
+    if (signal?.aborted) {
+      return {
+        resumeCursor: sessionId,
+        stopReason: "cancelled",
+        resumed,
+        models: sessionModels(opened),
+      }
+    }
 
     const prompting = context.request("session/prompt", {
       sessionId,
@@ -464,7 +474,7 @@ export type TurnLaunchEnv = { CODEX_CONFIG?: string }
 
 /**
  * Extra environment for the adapter process of one turn. Codex reopens a resumed thread with its
- * configured model before Kriya can switch it, and warns in the reply when that differs from the
+ * configured model before Vex can switch it, and warns in the reply when that differs from the
  * model the thread was recorded with; `CODEX_CONFIG` (JSON, read by codex-acp) starts it on the
  * bot's model and effort instead. Empty for other engines and for the CLI's own default.
  */

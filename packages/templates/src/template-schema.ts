@@ -1,7 +1,7 @@
-import { BotFace } from "@kriyabot/protocol/bot-avatars"
-import { Bot, BotId, McpDirectoryEntry, StarterPrompts } from "@kriyabot/protocol/hub-socket"
-import { RoutineSchedule } from "@kriyabot/protocol/routines"
-import { parseSkillMd } from "@kriyabot/skills/skill-md"
+import { BotFace, OrbLook } from "@vex/protocol/bot-avatars"
+import { Bot, BotId, McpDirectoryEntry, StarterPrompts } from "@vex/protocol/hub-socket"
+import { RoutineSchedule } from "@vex/protocol/routines"
+import { parseSkillMd } from "@vex/skills/skill-md"
 import { z } from "zod"
 
 /**
@@ -57,7 +57,7 @@ export const BotTemplate = z.object({
   /** One line under the name on the card. */
   tagline: z.string().trim().min(1).max(120),
   description: z.string().trim().min(1).max(2000),
-  /** Display name of whoever made it ("Kriyabot" for built-ins). */
+  /** Display name of whoever made it ("Vex" for built-ins). */
   creator: z.string().trim().min(1).max(80),
   avatar: BotFace,
   /** The bot's role brief (also seeds its MEMORY.md, like a hand-made bot). */
@@ -94,6 +94,8 @@ export const TemplateListing = BotTemplate.extend({
   /** For published templates: the bot it was published from, when it is the user's own. */
   sourceBotId: BotId.nullable(),
   updatedAt: z.int().nullable(),
+  /** False when there are no unused patterns left to preview in the gallery. */
+  hasAvatarPreview: z.boolean().optional(),
   /** Each skill's name and description, read from its SKILL.md. */
   skillSummaries: z.array(z.object({ name: z.string(), description: z.string() })),
   servers: z.array(TemplateServer),
@@ -109,6 +111,7 @@ export type TemplateIdInput = z.infer<typeof TemplateIdInput>
 export const InstallTemplateInput = z.object({
   templateId: TemplateId,
   timezone: z.string().min(1).max(64).optional(),
+  avatar: OrbLook.optional(),
 })
 
 export type InstallTemplateInput = z.infer<typeof InstallTemplateInput>

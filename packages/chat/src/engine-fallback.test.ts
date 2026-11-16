@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
-import type { EngineFailure } from "@kriyabot/protocol/engine-status"
-import type { EventRecord } from "@kriyabot/protocol/event-log"
+import type { EngineFailure } from "@vex/protocol/engine-status"
+import type { EventRecord } from "@vex/protocol/event-log"
 
 import {
   cooldownUntil,

@@ -1,4 +1,4 @@
-import { MAX_GUEST_BRIEF, type OpinionPhase } from "@kriyabot/protocol/second-opinion"
+import { MAX_GUEST_BRIEF, type OpinionPhase } from "@vex/protocol/second-opinion"
 
 import type { ChatMessage } from "./messages"
 

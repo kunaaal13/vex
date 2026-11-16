@@ -1,5 +1,5 @@
 {
-  "name": "@kriyabot/test-support",
+  "name": "@vex/test-support",
   "private": true,
   "type": "module",
   "exports": {

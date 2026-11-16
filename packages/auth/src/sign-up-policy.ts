@@ -1,10 +1,12 @@
-import type { Role } from "@kriyabot/database/d1/membership"
+import type { Role } from "@vex/database/d1/membership"
 
 export interface SignUpFacts {
   email: string
   ownerEmail: string
   /** Whether a user already holds the `owner` role. */
   ownerExists: boolean
+  /** A verified identity or an instance setup code proves the first owner. */
+  ownerAuthorized: boolean
   /** The invite named by the sign-up request, or null when none was given or it does not exist. */
   invite: { email: string | null; usedAt: Date | null } | null
 }
@@ -15,11 +17,17 @@ export type SignUpDecision =
 
 const normalize = (email: string) => email.trim().toLowerCase()
 
-/** Invite-only sign-up. The first account on `OWNER_EMAIL` needs no invite and becomes owner. */
+/** Invite-only sign-up. The first owner must also prove control of the address or setup code. */
 export function decideSignUp(facts: SignUpFacts): SignUpDecision {
   const email = normalize(facts.email)
 
   if (email === normalize(facts.ownerEmail) && !facts.ownerExists) {
+    if (!facts.ownerAuthorized)
+      return {
+        allowed: false,
+        reason: "A verified email address or a valid owner setup code is required",
+      }
+
     return { allowed: true, role: "owner", spendsInvite: false }
   }
 

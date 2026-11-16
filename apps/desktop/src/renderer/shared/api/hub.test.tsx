@@ -1,8 +1,8 @@
 import { afterEach, expect, mock, test } from "bun:test"
 
-import { errorMessage } from "@kriyabot/shared/errors"
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query"
 import { act, cleanup, render } from "@testing-library/react"
+import { errorMessage } from "@vex/shared/errors"
 import { type ReactNode, type RefObject, StrictMode } from "react"
 
 import { hubKeys } from "./hub-keys"

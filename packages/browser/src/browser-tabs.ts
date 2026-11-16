@@ -15,7 +15,7 @@ import {
   siteOfUrl,
   sitesIn,
 } from "./browser-profile"
-import { checkUrl, COLLECT_PAGE, formatSnapshot, PageData } from "./page-snapshot"
+import { checkUrl, COLLECT_PAGE, formatSnapshot, PageData, safePageUrl } from "./page-snapshot"
 import {
   MAX_TEACH_EVENTS,
   parseTeachEvent,
@@ -98,7 +98,7 @@ export class BrowserTabs {
 
   /** Opens `url` in the chat's tab (starting a browser if needed) and returns the snapshot. */
   async open(key: string, rawUrl: string): Promise<string> {
-    const checked = checkUrl(rawUrl)
+    const checked = await checkUrl(rawUrl)
 
     if ("error" in checked) throw new Error(checked.error)
 
@@ -125,7 +125,7 @@ export class BrowserTabs {
     const tab = this.existing(key)
     const image = await tab.page.screenshot({ type: "jpeg", quality: 70, fullPage })
 
-    return { image, url: tab.page.url(), title: await tab.page.title() }
+    return { image, url: safePageUrl(tab.page.url()), title: await tab.page.title() }
   }
 
   /** Clicks control `ref` from the last snapshot and returns the page after. */
@@ -210,7 +210,7 @@ export class BrowserTabs {
     }
   }
 
-  /** Ends the chat's handoff from Kriyabot's side (the card's buttons); a no-op without one. */
+  /** Ends the chat's handoff from Vex's side (the card's buttons); a no-op without one. */
   async finishHandoff(key: string, success: boolean): Promise<void> {
     const tab = this.tabs.get(key)
 
@@ -218,7 +218,7 @@ export class BrowserTabs {
 
     const ended: HandoffCompleteRequest = { success }
 
-    if (!success) ended.reason = "The user stopped in Kriyabot"
+    if (!success) ended.reason = "The user stopped in Vex"
 
     await tab.cdp.send("Cloudflare.handoffComplete", ended).catch(() => undefined)
   }
@@ -347,6 +347,14 @@ export class BrowserTabs {
     const page = await browser.newPage()
     const cdp = await page.createCDPSession()
 
+    try {
+      await protectRequests(page)
+    } catch (cause) {
+      await browser.close().catch(() => undefined)
+
+      throw cause
+    }
+
     const tab: Tab = {
       browser,
       page,
@@ -404,6 +412,24 @@ export class BrowserTabs {
 
     tab.timer = setTimeout(() => void this.close(key), IDLE_MS)
   }
+}
+
+/** Checks network requests as well as the first navigation, including redirects and frames. */
+async function protectRequests(page: Page): Promise<void> {
+  page.on("request", (request) => {
+    void (async () => {
+      const url = request.url()
+      const localResource = url.startsWith("data:") || url.startsWith("blob:")
+      const checked = await checkUrl(url)
+      const action =
+        localResource || "url" in checked ? request.continue() : request.abort("blockedbyclient")
+
+      void action.catch(() => undefined)
+    })()
+  })
+
+  await page.setBypassServiceWorker(true)
+  await page.setRequestInterception(true)
 }
 
 /** Puts saved sign-ins into a new tab before its first page; returns the sites it restored. */

@@ -31,14 +31,16 @@ export function PageHeader({
       )}
     >
       <div className={cn("grid min-w-0 flex-1 gap-1.5", centered ? "justify-items-center" : null)}>
-        <h1 className="font-display text-[28px] leading-tight font-semibold tracking-[-0.02em] text-balance text-foreground">
+        <h1 className="font-display text-[28px] leading-tight font-medium tracking-[-0.02em] text-balance text-foreground">
           {title}
         </h1>
         {description ? (
           <p className="max-w-[60ch] text-md text-pretty text-muted-foreground">{description}</p>
         ) : null}
       </div>
-      {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}
+      {action ? (
+        <div className="flex max-w-full min-w-0 items-center gap-2 overflow-x-auto">{action}</div>
+      ) : null}
     </header>
   )
 }

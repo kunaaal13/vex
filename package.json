@@ -1,5 +1,5 @@
 {
-  "name": "kriyabot",
+  "name": "vex",
   "private": true,
   "workspaces": [
     "apps/*",
@@ -7,9 +7,9 @@
   ],
   "type": "module",
   "scripts": {
-    "dev": "bun run --filter @kriyabot/api dev",
+    "dev": "bun run --filter @vex/api dev",
     "build": "bun run --filter '*' build",
-    "deploy": "bun run --filter @kriyabot/api deploy",
+    "deploy": "bun run --filter @vex/api deploy",
     "typecheck": "bun run --filter '*' typecheck",
     "lint": "oxlint --type-aware",
     "lint:fix": "oxlint --type-aware --fix",
@@ -18,7 +18,7 @@
     "check": "bun run fmt:check && bun run lint && bun run typecheck && bun run test",
     "runner": "bun apps/runner/src/main.ts",
     "test": "bun run --filter '*' test",
-    "desktop": "bun run --filter @kriyabot/desktop dev"
+    "desktop": "bun run --filter @vex/desktop dev"
   },
   "devDependencies": {
     "@stylistic/eslint-plugin": "^5.10.0",
@@ -27,5 +27,8 @@
     "oxlint": "^1.91.0",
     "oxlint-tsgolint": "^7.0.2006"
   },
-  "packageManager": "bun@1.4.3"
+  "packageManager": "bun@1.4.3",
+  "patchedDependencies": {
+    "metal-fx@2.0.11": "patches/metal-fx@2.0.11.patch"
+  }
 }

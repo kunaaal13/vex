@@ -1,4 +1,4 @@
-import type { SaveRoutineInput } from "@kriyabot/protocol/routines"
+import type { SaveRoutineInput } from "@vex/protocol/routines"
 
 import {
   Dialog,

@@ -1,5 +1,5 @@
-import { totalStat } from "@kriyabot/chat/changes"
-import type { ChangedFile } from "@kriyabot/protocol/engine-event"
+import { totalStat } from "@vex/chat/changes"
+import type { ChangedFile } from "@vex/protocol/engine-event"
 import { cn } from "cn"
 
 import { Button } from "@/shared/ui/button"

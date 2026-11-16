@@ -1,20 +1,27 @@
-import { ApiKeyProvider } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { useSelector } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
-import { z } from "zod"
+import { ApiKeyProvider } from "@vex/protocol/hub-socket"
+import { errorMessage } from "@vex/shared/errors"
+import { type FormEvent, useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
-import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useSecretMutation } from "@/shared/hooks/use-secret-mutation"
+import { formText } from "@/shared/lib/form-data"
 import { useAlert } from "@/shared/ui/alert"
 import { EngineLogo } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/shared/ui/dialog"
+import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
-import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
+import { SettingsCard, SettingsRow } from "@/shared/ui/settings-panel"
 
 import { SettingsHeader } from "./settings-layout"
 
@@ -53,30 +60,25 @@ const PROVIDERS = {
     logo: "google",
     placeholder: "AIza…",
   },
+  typesafe: {
+    label: "TypeSafe",
+    hint: "typesafe.ai → API keys",
+    logo: "typesafe",
+    placeholder: "API key",
+  },
   "claude-auth": {
     label: "Claude login",
     logo: "claude-code",
-    hint: "Use Engines → Sign in with Claude. Or paste a token from `claude setup-token`.",
+    hint: "Use Models & Plans to sign in, or paste a token from `claude setup-token`.",
     placeholder: "sk-ant-oat01-…",
   },
   "codex-auth": {
     label: "Codex login",
     logo: "codex",
-    hint: "Prefer Engines → Sign in to Codex. Or paste ~/.codex/auth.json from your own machine.",
+    hint: "Use Models & Plans to sign in, or paste ~/.codex/auth.json from your own machine.",
     placeholder: '{ "tokens": … }',
   },
 } satisfies Record<ApiKeyProvider, ProviderInfo>
-
-/** Provider names with their logos, for the provider select's trigger. */
-const PROVIDER_ITEMS = ApiKeyProvider.options.map((id) => ({
-  value: id,
-  label: (
-    <>
-      <EngineLogo engine={PROVIDERS[id].logo} />
-      {PROVIDERS[id].label}
-    </>
-  ),
-}))
 
 /** Login files (a pasted auth.json) have no meaningful tail; keys show their last 4 characters. */
 const LOGIN_PROVIDERS = new Set<ApiKeyProvider>(["codex-auth", "claude-auth"])
@@ -87,19 +89,13 @@ const KEY_LABEL: Partial<Record<ApiKeyProvider, string>> = {
   "claude-auth": "Token",
 }
 
-/** The add-a-key form's fields. */
-interface KeyDraft {
-  provider: ApiKeyProvider
-  key: string
-}
-
-const EMPTY_KEY: KeyDraft = { provider: "anthropic", key: "" }
-
 /** Bring-your-own API keys. Keys are sealed in the hub; only the last 4 characters come back. */
 export function ApiKeysPage() {
   const { userId, actions } = useHubActions()
   const alert = useAlert()
   const keys = useQuery(hubQueries.apiKeys(userId))
+  const [editing, setEditing] = useState<ApiKeyProvider | null>(null)
+  const [keyError, setKeyError] = useState<string | null>(null)
 
   const deletion = useActionMutation({
     mutationFn: actions.removeApiKey,
@@ -115,17 +111,25 @@ export function ApiKeysPage() {
     errorMessage: "Could not save key",
   })
 
-  const form = useAppForm({
-    defaultValues: EMPTY_KEY,
-    onSubmit: async ({ value, formApi }) => {
-      await save.submit(value)
-      formApi.reset({ provider: value.provider, key: "" })
-    },
-  })
+  function openEditor(id: ApiKeyProvider) {
+    setKeyError(null)
+    setEditing(id)
+  }
 
-  const provider = useSelector(form.store, (state) => state.values.provider)
+  async function onSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
 
-  const saving = save.isPending
+    if (!editing) return
+
+    const key = formText(new FormData(event.currentTarget), "key")
+
+    try {
+      await save.submit({ provider: editing, key })
+      setEditing(null)
+    } catch {
+      // The mutation reports the failure and leaves the dialog open for retry.
+    }
+  }
 
   async function onRemove(id: ApiKeyProvider) {
     const remove = await alert.confirm({
@@ -147,9 +151,14 @@ export function ApiKeysPage() {
         description="Optional: add a provider's key to use its models; bots run on Workers AI without one."
       />
       {keys.error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {errorMessage(keys.error, "Could not load API key status.")}
-        </p>
+        <div className="mb-4 flex items-center gap-3">
+          <p role="alert" className="text-sm text-destructive">
+            {errorMessage(keys.error, "Could not load API key status.")}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => void keys.refetch()}>
+            Retry
+          </Button>
+        </div>
       ) : null}
       <SettingsCard>
         {ApiKeyProvider.options.map((id) => {
@@ -161,95 +170,94 @@ export function ApiKeysPage() {
               leading={<EngineLogo engine={PROVIDERS[id].logo} />}
               title={PROVIDERS[id].label}
               status={
-                stored ? (
+                keys.isPending ? (
+                  "Loading…"
+                ) : keys.error ? (
+                  "Unavailable"
+                ) : stored ? (
                   <StoredStatus id={id} last4={stored.last4} addedAt={stored.addedAt} />
                 ) : (
                   "Not set"
                 )
               }
               control={
-                stored ? (
+                <>
                   <Button
-                    variant="ghost"
-                    className="text-muted-foreground hover:text-destructive"
-                    disabled={deletion.isPending}
-                    onClick={() => void onRemove(id)}
+                    variant="outline"
+                    size="sm"
+                    disabled={keys.isPending || Boolean(keys.error) || save.isPending}
+                    onClick={() => openEditor(id)}
                   >
-                    Remove
+                    {stored ? "Replace" : "Add"}
                   </Button>
-                ) : null
+                  {stored ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-muted-foreground hover:text-destructive"
+                      disabled={deletion.isPending}
+                      onClick={() => void onRemove(id)}
+                    >
+                      Remove
+                    </Button>
+                  ) : null}
+                </>
               }
             />
           )
         })}
       </SettingsCard>
 
-      <SettingsSection title="Add a key">
-        <form
-          className="grid gap-4 px-1"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void form.handleSubmit().catch(() => undefined)
-          }}
-        >
-          <div className="grid items-start gap-4 sm:grid-cols-[12rem_1fr]">
-            <form.Field name="provider">
-              {(field) => (
-                <div className="grid gap-2">
-                  <Label htmlFor="provider">Provider</Label>
-                  <Select
-                    value={field.state.value}
-                    disabled={saving}
-                    items={PROVIDER_ITEMS}
-                    onValueChange={(value) => {
-                      const parsed = ApiKeyProvider.safeParse(value)
-
-                      if (parsed.success) field.handleChange(parsed.data)
-                    }}
-                  >
-                    <SelectTrigger id="provider" className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {ApiKeyProvider.options.map((id) => (
-                        <SelectItem key={id} value={id}>
-                          <EngineLogo engine={PROVIDERS[id].logo} />
-                          {PROVIDERS[id].label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-            </form.Field>
-            <div className="grid gap-1.5">
-              <form.AppField
-                name="key"
-                validators={{ onBlur: z.string().min(8, "Enter at least 8 characters.") }}
-              >
-                {(field) => (
-                  <field.TextField
-                    label={KEY_LABEL[provider] ?? "Key"}
-                    type="password"
-                    autoComplete="off"
-                    placeholder={PROVIDERS[provider].placeholder}
-                    aria-describedby="api-key-hint"
-                    minLength={8}
-                    required
-                    readOnly={saving}
-                  />
-                )}
-              </form.AppField>
-              <p id="api-key-hint" className="text-xs text-muted-foreground">
-                {PROVIDERS[provider].hint}
-              </p>
-            </div>
-          </div>
-          <Button type="submit" className="justify-self-end" disabled={saving}>
-            {saving ? "Saving…" : "Save key"}
-          </Button>
-        </form>
-      </SettingsSection>
+      <Dialog
+        open={editing !== null}
+        onOpenChange={(open) => {
+          if (!open && !save.isPending) setEditing(null)
+        }}
+      >
+        {editing ? (
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{PROVIDERS[editing].label}</DialogTitle>
+              <DialogDescription id="api-key-hint">{PROVIDERS[editing].hint}</DialogDescription>
+            </DialogHeader>
+            <form className="grid gap-4" onSubmit={(event) => void onSave(event)}>
+              <div className="grid gap-2">
+                <Label htmlFor="api-key">{KEY_LABEL[editing] ?? "API key"}</Label>
+                <Input
+                  id="api-key"
+                  name="key"
+                  type="password"
+                  autoComplete="off"
+                  placeholder={PROVIDERS[editing].placeholder}
+                  minLength={8}
+                  required
+                  readOnly={save.isPending}
+                  aria-describedby={keyError ? "api-key-hint api-key-error" : "api-key-hint"}
+                  aria-invalid={keyError ? true : undefined}
+                  onChange={() => setKeyError(null)}
+                  onBlur={(event) =>
+                    setKeyError(
+                      event.currentTarget.value.length > 0 && event.currentTarget.value.length < 8
+                        ? "Enter at least 8 characters."
+                        : null,
+                    )
+                  }
+                />
+                {keyError ? (
+                  <p id="api-key-error" role="alert" className="text-xs text-destructive">
+                    {keyError}
+                  </p>
+                ) : null}
+              </div>
+              <DialogFooter>
+                <Button type="submit" disabled={save.isPending}>
+                  {save.isPending ? "Saving…" : "Save"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        ) : null}
+      </Dialog>
     </>
   )
 }

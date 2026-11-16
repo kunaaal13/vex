@@ -13,16 +13,16 @@ import {
   type EngineEvent,
   type FileDiff,
   MAX_DIFF_TEXT,
-} from "@kriyabot/protocol/engine-event"
-import { toJsonValue } from "@kriyabot/protocol/json"
-import type { ToolEffect } from "@kriyabot/protocol/tool-catalog"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isString, isUndefined } from "@kriyabot/shared/guards"
+} from "@vex/protocol/engine-event"
+import { toJsonValue } from "@vex/protocol/json"
+import type { ToolEffect } from "@vex/protocol/tool-catalog"
+import { errorMessage } from "@vex/shared/errors"
+import { hasKey, isString, isUndefined } from "@vex/shared/guards"
 import { z } from "zod"
 
 import { cliScope, relativeTo } from "./cli-scope"
 
-/** Pure translation between ACP and Kriyabot. No I/O. */
+/** Pure translation between ACP and Vex. No I/O. */
 
 /**
  * Notices the CLI prints into its own reply, not the model's words: Codex's "Under-development
@@ -107,13 +107,13 @@ function toolEnd(
 }
 
 /**
- * How each CLI names a call to Kriyabot's own tools (the `kriyabot` MCP server): Codex
+ * How each CLI names a call to Vex's own tools (the `kriyabot` MCP server): Codex
  * `mcp.kriyabot.<tool>`, Claude Code `mcp__kriyabot__<tool>`. The gateway logs and gates those calls
  * itself, so the CLI's chip and permission ask for them would be duplicates.
  */
 const GATEWAY_TOOL_PREFIXES = ["mcp.kriyabot.", "mcp__kriyabot__"]
 
-/** Whether a CLI tool call (by its title) is a call to Kriyabot's own tools through the gateway. */
+/** Whether a CLI tool call (by its title) is a call to Vex's own tools through the gateway. */
 export function isGatewayToolCall(title: string): boolean {
   return GATEWAY_TOOL_PREFIXES.some((prefix) => title.startsWith(prefix))
 }

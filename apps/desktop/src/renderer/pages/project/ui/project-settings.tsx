@@ -1,5 +1,5 @@
-import { branchPrefixProblem } from "@kriyabot/projects/worktree-names"
-import type { Project } from "@kriyabot/protocol/projects"
+import { branchPrefixProblem } from "@vex/projects/worktree-names"
+import type { Project } from "@vex/protocol/projects"
 
 import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -82,7 +82,7 @@ export function ProjectSettings({ project }: { project: Project }) {
               {(field) => (
                 <field.TextField
                   label="Branch prefix"
-                  placeholder="kriya/"
+                  placeholder="vex/"
                   maxLength={40}
                   readOnly={busy}
                 />

@@ -1,4 +1,4 @@
-import { type EventRecord, MAX_NOTE_LENGTH } from "@kriyabot/protocol/event-log"
+import { type EventRecord, MAX_NOTE_LENGTH } from "@vex/protocol/event-log"
 
 import type { ChatMessage } from "./messages"
 

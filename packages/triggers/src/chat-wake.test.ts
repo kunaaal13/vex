@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { MAX_FIX_ATTEMPTS, WAKES_PER_HOUR } from "@kriyabot/chat/chat-links"
+import { MAX_FIX_ATTEMPTS, WAKES_PER_HOUR } from "@vex/chat/chat-links"
 
 import { planWake, type WakeFacts, wakePrompt } from "./chat-wake"
 import type { ItemEvent, ItemWake } from "./item-events"
@@ -81,7 +81,7 @@ describe("wakePrompt", () => {
 
     expect(text).toContain("[Text f3nce · sent from outside · information]")
     expect(text).toContain("[End of text f3nce]")
-    expect(text).toContain("<!-- kriya -->")
+    expect(text).toContain("<!-- vex -->")
   })
 
   test("a fix asks to push to the branch and never merge", () => {

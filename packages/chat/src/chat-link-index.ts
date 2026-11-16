@@ -1,4 +1,4 @@
-import { LinkedChat } from "@kriyabot/protocol/chat-links"
+import { LinkedChat } from "@vex/protocol/chat-links"
 
 /**
  * The user's hub's index of chat links (`chat_link_keys`): which bot's chat follows each routing

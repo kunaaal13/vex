@@ -1,6 +1,7 @@
-import { Outlet, useRouterState } from "@tanstack/react-router"
+import { Link, Outlet, useRouteContext, useRouterState } from "@tanstack/react-router"
+import { cn } from "cn"
+import { useEffect, useRef } from "react"
 
-import { AskKartaFloat } from "@/features/ask-karta"
 import {
   Bell,
   BookOpen,
@@ -13,6 +14,7 @@ import {
   type IconComponent,
   Palette,
   Plug,
+  Settings,
   Users,
 } from "@/shared/ui/icons"
 import { PageHeader } from "@/shared/ui/page-header"
@@ -31,14 +33,15 @@ export interface SettingsSection {
     | "/settings/notifications"
     | "/settings/appearance"
     | "/settings/people"
+    | "/settings/advanced"
   label: string
   icon: IconComponent
   /** The nav group it is listed under. */
   group: SettingsGroup
   /** Shown only to the owner and admins. */
   adminOnly?: boolean
-  /** Context passed to Karta when asking for help from this section. */
-  kartaPrompt?: string
+  /** Listed inside Advanced rather than in the main navigation. */
+  advancedOnly?: boolean
 }
 
 /** The nav's groups, in order: what bots run on, what they can use, the app, the workspace. */
@@ -50,80 +53,160 @@ export type SettingsGroup = (typeof SETTINGS_GROUPS)[number]
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     to: "/settings/engines",
-    label: "Engines",
+    label: "Models & Plans",
     icon: Cpu,
     group: "Bots run on",
-    kartaPrompt: "Help me choose what my bots run on",
   },
   {
     to: "/settings/api-keys",
     label: "API keys",
     icon: KeyRound,
     group: "Bots run on",
-    kartaPrompt: "Do I need an API key? Help me decide",
+    advancedOnly: true,
   },
   {
     to: "/settings/runners",
-    label: "Runners",
+    label: "Computers",
     icon: Laptop,
     group: "Bots run on",
-    kartaPrompt: "Help me run my bots on this computer",
+    advancedOnly: true,
   },
   {
     to: "/settings/projects",
     label: "Projects",
     icon: Folder,
     group: "Bots run on",
-    kartaPrompt: "Help me set up a project for my coding bots",
+    advancedOnly: true,
   },
   {
     to: "/settings/mcp",
-    label: "Connectors",
+    label: "Connected apps",
     icon: Plug,
     group: "What bots can use",
-    kartaPrompt: "Help me connect a service to my bots",
   },
   {
     to: "/settings/skills",
     label: "Skills",
     icon: BookOpen,
     group: "What bots can use",
-    kartaPrompt: "Help me write a skill for one of my bots",
+    advancedOnly: true,
   },
   {
     to: "/settings/browser",
     label: "Browser sign-ins",
     icon: Globe,
     group: "What bots can use",
-    kartaPrompt: "How do my bots sign in to websites?",
+    advancedOnly: true,
   },
   {
     to: "/settings/memory",
     label: "Memory",
     icon: Brain,
     group: "What bots can use",
-    kartaPrompt: "What do you know about me?",
   },
   { to: "/settings/appearance", label: "Appearance", icon: Palette, group: "App" },
   { to: "/settings/notifications", label: "Notifications", icon: Bell, group: "App" },
+  { to: "/settings/advanced", label: "Advanced", icon: Settings, group: "App" },
   { to: "/settings/people", label: "People", icon: Users, group: "Workspace", adminOnly: true },
 ]
 
-/** Settings frame: the open section in a centred column, with Karta floating in the corner. */
+/** Settings sections available to this user, in their shared navigation order. */
+function settingsSectionsFor(admin: boolean): readonly SettingsSection[] {
+  return SETTINGS_SECTIONS.filter(
+    (section) => !section.advancedOnly && (admin || !section.adminOnly),
+  )
+}
+
+/** Technical settings use the Advanced navigation entry. */
+export function isAdvancedSettingsPath(pathname: string): boolean {
+  return SETTINGS_SECTIONS.some(
+    (section) => section.to === pathname && section.advancedOnly === true,
+  )
+}
+
+/** The sidebar sections as a horizontal route list on phones. */
+export function MobileSettingsStrip({ pathname, admin }: { pathname: string; admin: boolean }) {
+  const list = useRef<HTMLElement>(null)
+  const activePath = isAdvancedSettingsPath(pathname) ? "/settings/advanced" : pathname
+
+  useEffect(() => {
+    const scroller = list.current
+
+    if (!scroller || scroller.scrollWidth <= scroller.clientWidth) return
+
+    const active = Array.from(scroller.querySelectorAll<HTMLAnchorElement>("a")).find(
+      (link) => link.getAttribute("href") === activePath,
+    )
+
+    if (!active) return
+
+    const left = active.offsetLeft - scroller.scrollLeft
+    const right = left + active.offsetWidth
+
+    if (left >= 0 && right <= scroller.clientWidth) return
+
+    scroller.scrollTo({
+      left: active.offsetLeft - (scroller.clientWidth - active.offsetWidth) / 2,
+      behavior: "instant",
+    })
+  }, [activePath])
+
+  return (
+    <nav
+      ref={list}
+      aria-label="Settings sections"
+      className="relative -mx-4 mb-5 flex items-center gap-1.5 overflow-x-auto px-4 pb-0.5 md:hidden"
+    >
+      {settingsSectionsFor(admin).map(({ to, label }) => (
+        <Link
+          key={to}
+          to={to}
+          aria-current={activePath === to ? "page" : undefined}
+          className="group inline-flex h-11 shrink-0 items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          <span
+            className={cn(
+              "inline-flex h-8 items-center rounded-full px-3.5 text-md font-medium whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none",
+              activePath === to
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground ring-1 ring-border group-hover:bg-hover group-hover:text-foreground",
+            )}
+          >
+            {label}
+          </span>
+        </Link>
+      ))}
+    </nav>
+  )
+}
+
+/** Settings frame and navigation for the open section. */
 export function SettingsLayout() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const { user } = useRouteContext({ from: "/_authed" })
 
-  const section = SETTINGS_SECTIONS.find((item) => item.to === pathname.replace(/\/$/, ""))
-  const prompt = section?.kartaPrompt ?? `Help me with ${section?.label ?? "my settings"}`
+  const currentPath = pathname.replace(/\/$/, "")
+  const section = SETTINGS_SECTIONS.find((item) => item.to === currentPath)
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl px-4 pt-12 pb-24 sm:px-6 sm:pt-16">
+        <div className="mx-auto w-full max-w-(--app-chat-max-width) px-4 pt-10 pb-24 sm:pt-14">
+          <MobileSettingsStrip
+            pathname={currentPath}
+            admin={user.role === "owner" || user.role === "admin"}
+          />
+          {section?.advancedOnly ? (
+            <Link
+              to="/settings/advanced"
+              className="mb-4 inline-flex text-md text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              ← Advanced
+            </Link>
+          ) : null}
           <Outlet />
         </div>
       </main>
-      <AskKartaFloat prompt={prompt} />
     </div>
   )
 }

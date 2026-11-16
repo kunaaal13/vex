@@ -1,4 +1,4 @@
-import type { ChangeCommitmentInput, Commitment } from "@kriyabot/protocol/commitments"
+import type { ChangeCommitmentInput, Commitment } from "@vex/protocol/commitments"
 
 import { Button } from "@/shared/ui/button"
 import { Check, CircleCheck, Loader2 } from "@/shared/ui/icons"

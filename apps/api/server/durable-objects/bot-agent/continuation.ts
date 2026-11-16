@@ -1,13 +1,8 @@
-import { clientIdOfTurn, openTurnOf, turnOfClientId } from "@kriyabot/chat/event-store"
-import {
-  CONTINUE_PROMPT,
-  nextContinuation,
-  stallReason,
-  type TurnEnding,
-} from "@kriyabot/chat/stall"
-import { PlanEvent } from "@kriyabot/protocol/engine-event"
-import { ASK_USER } from "@kriyabot/tools/ask-user"
-import { REACT } from "@kriyabot/tools/reply-tools"
+import { clientIdOfTurn, openTurnOf, turnOfClientId } from "@vex/chat/event-store"
+import { CONTINUE_PROMPT, nextContinuation, stallReason, type TurnEnding } from "@vex/chat/stall"
+import { PlanEvent } from "@vex/protocol/engine-event"
+import { ASK_USER } from "@vex/tools/ask-user"
+import { REACT } from "@vex/tools/reply-tools"
 
 import { startUserTurn } from "./events"
 import type { BotHost } from "./host"

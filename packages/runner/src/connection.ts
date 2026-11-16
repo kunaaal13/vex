@@ -1,6 +1,6 @@
-import { FromRunner, RUNNER_PING, ToRunner } from "@kriyabot/protocol/runner"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { isString } from "@kriyabot/shared/guards"
+import { FromRunner, RUNNER_PING, ToRunner } from "@vex/protocol/runner"
+import { errorMessage } from "@vex/shared/errors"
+import { isString } from "@vex/shared/guards"
 
 import { retryDelay } from "./backoff"
 import { runnerAuthorization, type RunnerConfig } from "./config"
@@ -159,7 +159,7 @@ export class RunnerConnection {
       this.retryTimer = setTimeout(() => this.connect(), wait)
     }
 
-    const opening = setTimeout(() => retry("Could not reach Kriya"), OPEN_TIMEOUT_MS)
+    const opening = setTimeout(() => retry("Could not reach Vex"), OPEN_TIMEOUT_MS)
 
     const pinger = setInterval(() => {
       if (socket.readyState !== WebSocket.OPEN) return
@@ -168,7 +168,7 @@ export class RunnerConnection {
       const silent = this.welcomed && Date.now() - heardAt > SILENCE_MS
 
       if (silent) {
-        retry("Kriya stopped answering")
+        retry("Vex stopped answering")
 
         return
       }

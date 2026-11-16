@@ -1,5 +1,7 @@
-import type { EventRecord } from "@kriyabot/protocol/event-log"
-import type { JsonValue } from "@kriyabot/protocol/json"
+import { checkpointWireRef } from "@vex/protocol/engine-event"
+import type { EventRecord } from "@vex/protocol/event-log"
+import type { JsonValue } from "@vex/protocol/json"
+import { isUndefined } from "@vex/shared/guards"
 
 import { capText, toolText } from "./tool-calls"
 
@@ -45,8 +47,14 @@ export function forBrowser(record: EventRecord): EventRecord {
   }
 
   // Patches load when the Changes panel opens (`changesPatch`); the files and counts ride along.
-  if (event.type === "changes" && (event.patch || event.chatPatch)) {
-    return { ...record, clipped: true, event: { ...event, patch: "", chatPatch: "" } }
+  if (event.type === "changes") {
+    const change = event.turnRef ? { ...event, turnRef: checkpointWireRef(event.turnRef) } : event
+
+    if (event.patch || event.chatPatch) {
+      return { ...record, clipped: true, event: { ...change, patch: "", chatPatch: "" } }
+    }
+
+    if (change !== event) return { ...record, event: change }
   }
 
   return record
@@ -54,7 +62,8 @@ export function forBrowser(record: EventRecord): EventRecord {
 
 /** Context gauges: the browser keeps only the newest (`nextContext`). */
 const isGauge = (record: EventRecord) =>
-  record.event.type === "context" || record.event.type === "usage"
+  record.event.type === "context" ||
+  (record.event.type === "usage" && !isUndefined(record.event.contextTokens))
 
 /** Text or a user message clears the thinking indicator's reasoning, so earlier reasoning is moot. */
 const clearsReasoning = (record: EventRecord) =>
@@ -77,6 +86,8 @@ export function compactRecords(records: readonly EventRecord[]): EventRecord[] {
     const { event } = record
 
     if (event.type === "reasoning" && index < lastClear) continue
+
+    if (event.type === "usage" && isUndefined(event.contextTokens)) continue
 
     if (isGauge(record) && index !== lastGauge) continue
 

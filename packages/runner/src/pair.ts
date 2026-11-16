@@ -8,7 +8,7 @@ const PairResponse = z
 
 /**
  * Spends a one-time pairing token from Settings → Runners at `POST /runner/pair` and returns the
- * runner's credentials. Throws with Kriya's reason when the token is wrong or expired.
+ * runner's credentials. Throws with Vex's reason when the token is wrong or expired.
  */
 export async function pairRunner(input: {
   url: string
@@ -25,7 +25,7 @@ export async function pairRunner(input: {
 
   const parsed = PairResponse.safeParse(await response.json().catch(() => null))
 
-  if (!parsed.success) throw new Error(`Kriya answered the pairing with HTTP ${response.status}`)
+  if (!parsed.success) throw new Error(`Vex answered the pairing with HTTP ${response.status}`)
 
   const body = parsed.data
 

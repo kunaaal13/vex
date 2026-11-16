@@ -1,4 +1,4 @@
-import type { EngineEvent } from "@kriyabot/protocol/engine-event"
+import type { EngineEvent } from "@vex/protocol/engine-event"
 
 import { streamAiSdk } from "./ai-sdk"
 import type { EngineProfile } from "./catalog"

@@ -1,6 +1,6 @@
-import type { Bot, BrowserSite } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
+import type { Bot, BrowserSite } from "@vex/protocol/hub-socket"
+import { errorMessage } from "@vex/shared/errors"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
@@ -25,9 +25,8 @@ export function BrowserSitesPage() {
   const roster = useQuery(hubQueries.bots(userId))
 
   const sites = list.data ?? null
-  const bots = (roster.data ?? []).filter((bot) => bot.kind === "bot")
-  const failure = list.error ?? roster.error
-  const error = failure ? errorMessage(failure, "Could not load sign-ins. Try again.") : null
+  const bots = roster.data?.filter((bot) => bot.kind === "bot") ?? null
+  const error = list.error ? errorMessage(list.error, "Could not load sign-ins. Try again.") : null
 
   return (
     <>
@@ -46,22 +45,49 @@ export function BrowserSitesPage() {
         {sites && sites.length > 0 ? (
           <ul className="divide-y rounded-xl border">
             {sites.map((site) => (
-              <SiteRow key={site.site} site={site} bots={bots} />
+              <SiteRow key={site.site} site={site} bots={bots} accessLoading={roster.isPending} />
             ))}
           </ul>
         ) : null}
         {error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
+          <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
+            <span>{error}</span>
+            <Button variant="ghost" size="sm" onClick={() => void list.refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : null}
+        {roster.error ? (
+          <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
+            <span>Could not load bot access.</span>
+            <Button variant="ghost" size="sm" onClick={() => void roster.refetch()}>
+              Retry
+            </Button>
+          </div>
         ) : null}
       </div>
     </>
   )
 }
 
+function accessSummary(count: number | null, loading: boolean): string {
+  if (count === null) return loading ? "Loading bot access…" : "Bot access unavailable"
+
+  if (count === 0) return "No bots have access"
+
+  return count === 1 ? "1 bot has access" : `${count} bots have access`
+}
+
 /** One saved site: when it was saved, a switch per bot, and Forget. */
-function SiteRow({ site, bots }: { site: BrowserSite; bots: readonly Bot[] }) {
+function SiteRow({
+  site,
+  bots,
+  accessLoading,
+}: {
+  site: BrowserSite
+  bots: readonly Bot[] | null
+  accessLoading: boolean
+}) {
   const alert = useAlert()
   const { actions } = useHubActions()
 
@@ -78,7 +104,8 @@ function SiteRow({ site, bots }: { site: BrowserSite; bots: readonly Bot[] }) {
   })
 
   const allowed = new Set(site.botIds)
-  const savedBy = bots.find((bot) => bot.id === site.savedByBotId)?.name ?? "a deleted bot"
+  const allowedCount = bots ? bots.filter((bot) => allowed.has(bot.id)).length : null
+  const savedBy = bots?.find((bot) => bot.id === site.savedByBotId)?.name
 
   const toggle = (botId: number, on: boolean) => {
     const next = on ? [...allowed, botId] : [...allowed].filter((id) => id !== botId)
@@ -101,49 +128,64 @@ function SiteRow({ site, bots }: { site: BrowserSite; bots: readonly Bot[] }) {
   }
 
   return (
-    <li className="grid gap-3 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="flex min-w-0 items-center gap-3">
-          <SiteFavicon url={`https://${site.site}`} className="size-4 shrink-0" />
-          <span className="grid min-w-0 gap-0.5">
-            <span className="truncate text-sm font-medium">{site.site}</span>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              Saved by {savedBy} on {new Date(site.savedAt).toLocaleDateString()} · last used{" "}
-              {new Date(site.refreshedAt).toLocaleString()}
+    <li>
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg p-3 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+          <span className="flex min-w-0 items-center gap-3">
+            <SiteFavicon url={`https://${site.site}`} className="size-4 shrink-0" />
+            <span className="grid min-w-0 gap-0.5">
+              <span className="text-sm font-medium break-all">{site.site}</span>
+              <span className="text-xs text-muted-foreground">
+                {accessSummary(allowedCount, accessLoading)}
+              </span>
             </span>
           </span>
-        </span>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={forget.isPending}
-          onClick={() => void onForget()}
-        >
-          Forget
-        </Button>
-      </div>
-      {bots.length > 0 ? (
-        <ul className="grid gap-2 sm:grid-cols-2" aria-label={`Bots signed in to ${site.site}`}>
-          {bots.map((bot) => (
-            <li key={bot.id} className="flex items-center justify-between gap-3 text-sm">
-              <label htmlFor={`site-${site.site}-${bot.id}`} className="truncate">
-                {bot.name}
-              </label>
-              <Switch
-                id={`site-${site.site}-${bot.id}`}
-                checked={allowed.has(bot.id)}
-                disabled={share.isPending}
-                onCheckedChange={(on) => toggle(bot.id, on)}
-              />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Globe className="size-3.5" aria-hidden="true" />
-          No bots yet.
-        </p>
-      )}
+          <span className="shrink-0 text-xs text-muted-foreground group-open:hidden">Manage</span>
+          <span className="hidden shrink-0 text-xs text-muted-foreground group-open:block">
+            Close
+          </span>
+        </summary>
+        <div className="grid gap-3 px-3 pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-muted-foreground tabular-nums">
+              Saved {savedBy ? `by ${savedBy} ` : ""}on{" "}
+              {new Date(site.savedAt).toLocaleDateString()} · last used{" "}
+              {new Date(site.refreshedAt).toLocaleString()}
+            </p>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={forget.isPending}
+              onClick={() => void onForget()}
+            >
+              Forget
+            </Button>
+          </div>
+          {bots && bots.length > 0 ? (
+            <ul className="grid gap-2 sm:grid-cols-2" aria-label={`Bots signed in to ${site.site}`}>
+              {bots.map((bot) => (
+                <li key={bot.id} className="flex items-center justify-between gap-3 text-sm">
+                  <label htmlFor={`site-${site.site}-${bot.id}`} className="truncate">
+                    {bot.name}
+                  </label>
+                  <Switch
+                    id={`site-${site.site}-${bot.id}`}
+                    checked={allowed.has(bot.id)}
+                    disabled={share.isPending}
+                    onCheckedChange={(on) => toggle(bot.id, on)}
+                  />
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {bots && bots.length === 0 ? (
+            <p className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Globe className="size-3.5" aria-hidden="true" />
+              No bots yet.
+            </p>
+          ) : null}
+        </div>
+      </details>
     </li>
   )
 }

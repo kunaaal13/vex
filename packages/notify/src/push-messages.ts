@@ -1,6 +1,6 @@
-import type { Commitment } from "@kriyabot/protocol/commitments"
-import { ThreadId } from "@kriyabot/protocol/ids"
-import { clip as clipText, oneLine, plainText } from "@kriyabot/shared/text"
+import type { Commitment } from "@vex/protocol/commitments"
+import { ThreadId } from "@vex/protocol/ids"
+import { clip as clipText, oneLine, plainText } from "@vex/shared/text"
 import { z } from "zod"
 
 /**
@@ -123,7 +123,7 @@ export function testNotice(id: string = crypto.randomUUID()): PushNotice {
   return {
     eventId: `test:${id}`,
     kind: "test",
-    title: "Kriya notifications are on",
+    title: "Vex notifications are on",
     body: "You will hear from your bots when they need you.",
     url: "/settings/notifications",
     tag: "test",

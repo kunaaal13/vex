@@ -4,9 +4,9 @@ import { dirname, join } from "node:path"
 import { Readable, Writable } from "node:stream"
 import { setTimeout as sleep } from "node:timers/promises"
 
-import type { RunnerEngine } from "@kriyabot/protocol/runner"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { isObject, isOwnKeyOf, isString } from "@kriyabot/shared/guards"
+import type { RunnerEngine } from "@vex/protocol/runner"
+import { errorMessage } from "@vex/shared/errors"
+import { isObject, isOwnKeyOf, isString } from "@vex/shared/guards"
 
 import { childEnvironment } from "./child-env"
 import type { RunnerLog } from "./log"

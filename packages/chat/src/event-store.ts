@@ -5,16 +5,16 @@ import {
   RuleRow,
   type TURN_OUTCOMES,
   TurnRow,
-} from "@kriyabot/database/bot-agent"
-import { toChatProject, toChatRunner } from "@kriyabot/projects/chat-project-store"
-import { ApprovalMode, ThreadSummary } from "@kriyabot/protocol/bot-socket"
-import type { CheckpointRef } from "@kriyabot/protocol/engine-event"
-import type { EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
-import { isNumber, isString, isUndefined } from "@kriyabot/shared/guards"
+} from "@vex/database/bot-agent"
+import { toChatProject, toChatRunner } from "@vex/projects/chat-project-store"
+import { ApprovalMode, ThreadSummary } from "@vex/protocol/bot-socket"
+import type { CheckpointRef } from "@vex/protocol/engine-event"
+import type { EventRecord, LogEvent } from "@vex/protocol/event-log"
+import { isNumber, isString, isUndefined } from "@vex/shared/guards"
 
 import { type CardChange, cardChangeFor } from "./cards"
 import { chatLinksByThread } from "./chat-link-store"
-import { type MessageChange, messageChangeFor } from "./messages"
+import { type MessageChange, messageChangeFor, TRAIL_PAGE_SIZE } from "./messages"
 import { toChatMessage, toEventRecord } from "./rows"
 
 /** A BotAgent's event log and message projection in its SQLite. Every write is one transaction. */
@@ -289,6 +289,47 @@ export function threadWindow(
   return { records, fromTurn, hasEarlier: earlier }
 }
 
+/** A window of whole turns after a historical turn. */
+export function threadWindowAfter(
+  storage: DurableObjectStorage,
+  threadId: number,
+  afterTurn: number,
+  messages: number,
+) {
+  const [edge] = storage.sql
+    .exec<{ turn_id: number }>(
+      `SELECT turn_id FROM messages WHERE thread_id = ? AND turn_id > ?
+       ORDER BY turn_id, first_seq LIMIT 1 OFFSET ?`,
+      threadId,
+      afterTurn,
+      Math.max(0, messages - 1),
+    )
+    .toArray()
+  const records = storage.sql
+    .exec(
+      "SELECT * FROM events WHERE thread_id = ? AND turn_id > ? AND turn_id <= ? ORDER BY seq",
+      threadId,
+      afterTurn,
+      edge?.turn_id ?? Number.MAX_SAFE_INTEGER,
+    )
+    .toArray()
+    .map((row) => toEventRecord(EventRow.parse(row)))
+  const throughTurn = records.reduce(
+    (highest, record) => Math.max(highest, record.turnId),
+    afterTurn,
+  )
+  const hasLater =
+    storage.sql
+      .exec(
+        "SELECT 1 FROM events WHERE thread_id = ? AND turn_id > ? LIMIT 1",
+        threadId,
+        throughTurn,
+      )
+      .toArray().length > 0
+
+  return { records, throughTurn, hasLater }
+}
+
 /** One tool call's `tool_start` and `tool_end` records (either may be missing), by turn and call. */
 /** The `changes` event stored at `seq`, or null when there is none there. */
 export function changesAt(
@@ -380,6 +421,25 @@ export function threadToolEvents(storage: DurableObjectStorage, threadId: number
 export function threadMessages(storage: DurableObjectStorage, threadId: number) {
   return storage.sql
     .exec("SELECT * FROM messages WHERE thread_id = ? ORDER BY first_seq", threadId)
+    .toArray()
+    .map((row) => toChatMessage(MessageRow.parse(row)))
+}
+
+/** Short previews of all chat messages, including those outside the replay window. */
+export function threadMessageTrail(
+  storage: DurableObjectStorage,
+  threadId: number,
+  afterSeq: number,
+) {
+  return storage.sql
+    .exec(
+      `SELECT id, thread_id, turn_id, role, substr(text, 1, 320) AS text, status,
+              first_seq, last_seq, attachments, speaker
+       FROM messages WHERE thread_id = ? AND first_seq > ? ORDER BY first_seq LIMIT ?`,
+      threadId,
+      afterSeq,
+      TRAIL_PAGE_SIZE,
+    )
     .toArray()
     .map((row) => toChatMessage(MessageRow.parse(row)))
 }

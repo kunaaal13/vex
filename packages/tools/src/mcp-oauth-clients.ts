@@ -76,7 +76,7 @@ export const REFRESH_MARGIN_MS = 60_000
 /** Who the user asks to set up each issuer's client, named in the error when it is missing. */
 export const ISSUER_SETUP = {
   google:
-    "Google sign-in isn't set up on this Kriya yet. Add GOOGLE_AGENT_CLIENT_ID and GOOGLE_AGENT_CLIENT_SECRET to the Worker's secrets.",
+    "Google sign-in isn't set up on this Vex yet. Add GOOGLE_AGENT_CLIENT_ID and GOOGLE_AGENT_CLIENT_SECRET to the Worker's secrets.",
 } satisfies Record<OAuthClientIssuer, string>
 
 /** The KV key that maps a fixed-client server id back to its user for the shared callback. */

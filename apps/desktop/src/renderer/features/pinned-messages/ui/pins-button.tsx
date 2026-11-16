@@ -1,4 +1,4 @@
-import type { PinnedMessage, ThreadSummary } from "@kriyabot/protocol/bot-socket"
+import type { PinnedMessage, ThreadSummary } from "@vex/protocol/bot-socket"
 import { useState } from "react"
 
 import { useBotPins } from "@/shared/api/bot-pins"
@@ -17,12 +17,14 @@ export function PinsButton({
   botName,
   chats,
   onOpen,
+  showLabel = false,
 }: {
   botId: number
   botName: string
   /** The bot's chats, for each pin's chat title; pins in archived chats are left out. */
   chats: readonly ThreadSummary[]
   onOpen: (pin: PinnedMessage) => void
+  showLabel?: boolean
 }) {
   const { pins, unpin } = useBotPins(botId)
   const [open, setOpen] = useState(false)
@@ -51,6 +53,7 @@ export function PinsButton({
           }
         >
           <Pin aria-hidden="true" />
+          {showLabel ? "Pinned messages" : null}
           {shown.length}
         </PopoverTrigger>
       </IconTooltip>

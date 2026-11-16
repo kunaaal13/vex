@@ -1,4 +1,4 @@
-import { type AttachmentKind, attachmentKind, formatBytes } from "@kriyabot/attachments/kinds"
+import { type AttachmentKind, attachmentKind, formatBytes } from "@vex/attachments/kinds"
 import { cn } from "cn"
 
 import { Button } from "@/shared/ui/button"

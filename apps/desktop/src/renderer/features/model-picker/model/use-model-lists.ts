@@ -1,7 +1,7 @@
-import { groupModels, type ModelGroup } from "@kriyabot/engines/model-groups"
-import type { ModelInfo } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQueries } from "@tanstack/react-query"
+import { groupModels, type ModelGroup } from "@vex/engines/model-groups"
+import type { ModelInfo } from "@vex/protocol/hub-socket"
+import { errorMessage } from "@vex/shared/errors"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"

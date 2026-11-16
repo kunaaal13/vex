@@ -1,9 +1,10 @@
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import { CreateBotInput } from "@kriyabot/protocol/hub-socket"
-import { useQuery } from "@tanstack/react-query"
+import { useSelector } from "@tanstack/react-form"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, Outlet, useNavigate } from "@tanstack/react-router"
+import type { Bot, UpdateBotInput } from "@vex/protocol/hub-socket"
+import { CreateBotInput } from "@vex/protocol/hub-socket"
 import { cn } from "cn"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 
 import { updateCachedBot } from "@/entities/bot"
 import { RoleField } from "@/features/role-draft"
@@ -12,12 +13,12 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
-import { resetIfUnchanged } from "@/shared/lib/form-reset"
+import { useUnsavedChanges } from "@/shared/hooks/use-unsaved-changes"
+import { resetIfUnchanged, sameValues } from "@/shared/lib/form-reset"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
-import { FaceField } from "@/shared/ui/face-field"
 import {
   ArrowLeft,
   BookOpen,
@@ -73,7 +74,7 @@ type SectionPath =
   | "/bots/$botId/settings/template"
 
 /** The groups a bot's settings sections are listed under, in order. */
-export const BOT_SETTINGS_GROUPS = ["General", "What it can use", "Automation", "Sharing"] as const
+export const BOT_SETTINGS_GROUPS = ["General", "Automation", "Sharing", "Advanced"] as const
 
 export type BotSettingsGroup = (typeof BOT_SETTINGS_GROUPS)[number]
 
@@ -85,10 +86,7 @@ export const BOT_SETTINGS_SECTIONS: readonly {
   group: BotSettingsGroup
 }[] = [
   { to: "/bots/$botId/settings", label: "Profile", icon: UserRound, group: "General" },
-  { to: "/bots/$botId/settings/engine", label: "Engine", icon: Cpu, group: "General" },
-  { to: "/bots/$botId/settings/tools", label: "Tools", icon: Wrench, group: "What it can use" },
-  { to: "/bots/$botId/settings/skills", label: "Skills", icon: BookOpen, group: "What it can use" },
-  { to: "/bots/$botId/settings/memory", label: "Memory", icon: Brain, group: "What it can use" },
+  { to: "/bots/$botId/settings/memory", label: "Memory", icon: Brain, group: "General" },
   {
     to: "/bots/$botId/settings/routines",
     label: "Routines",
@@ -96,16 +94,19 @@ export const BOT_SETTINGS_SECTIONS: readonly {
     group: "Automation",
   },
   {
-    to: "/bots/$botId/settings/webhooks",
-    label: "Webhooks",
-    icon: WebhookIcon,
-    group: "Automation",
-  },
-  {
     to: "/bots/$botId/settings/template",
     label: "Template",
     icon: LayoutTemplate,
     group: "Sharing",
+  },
+  { to: "/bots/$botId/settings/engine", label: "Engine", icon: Cpu, group: "Advanced" },
+  { to: "/bots/$botId/settings/tools", label: "Tools", icon: Wrench, group: "Advanced" },
+  { to: "/bots/$botId/settings/skills", label: "Skills", icon: BookOpen, group: "Advanced" },
+  {
+    to: "/bots/$botId/settings/webhooks",
+    label: "Webhooks",
+    icon: WebhookIcon,
+    group: "Advanced",
   },
 ]
 
@@ -142,7 +143,7 @@ export function BotSettingsLayout({ botId }: { botId: number }) {
               </Button>
             </IconTooltip>
             <BotAvatar avatar={bot.avatar} size={28} />
-            <p className="truncate text-md font-semibold">{bot.name}</p>
+            <p className="truncate text-md font-medium">{bot.name}</p>
           </div>
           <ul className="flex gap-0.5 overflow-x-auto">
             {BOT_SETTINGS_SECTIONS.map(({ to, label, icon: Icon }) => (
@@ -181,7 +182,7 @@ function Section({
 }: {
   botId: number
   title: string
-  description: ReactNode
+  description?: ReactNode
   action?: ReactNode
   width?: "form" | "list"
   children: (bot: Bot) => ReactNode
@@ -207,15 +208,12 @@ function Section({
 
 export function BotProfilePage({ botId }: { botId: number }) {
   return (
-    <Section
-      botId={botId}
-      title="Profile"
-      description="How the bot looks and what it is told to be."
-      width="form"
-    >
+    <Section botId={botId} title="Profile" width="form">
       {(bot) =>
-        bot.kind === "karta" ? (
-          <SettingsEmptyState>Karta's name, look and instructions are built in.</SettingsEmptyState>
+        bot.kind === "vector" ? (
+          <SettingsEmptyState>
+            Vector's name, look and instructions are built in.
+          </SettingsEmptyState>
         ) : (
           <div className="grid gap-12">
             <ProfileForm key={bot.id} bot={bot} />
@@ -237,7 +235,7 @@ export function BotEnginePage({ botId }: { botId: number }) {
     <Section
       botId={botId}
       title="Engine"
-      description="The model that answers. Subscription engines use your own sign-in from Settings."
+      description="Choose the model this bot uses."
       width="form"
     >
       {(bot) => <EnginePicker key={bot.id} bot={bot} />}
@@ -250,7 +248,7 @@ export function BotToolsPage({ userId, botId }: { userId: string; botId: number 
     <Section
       botId={botId}
       title="Tools"
-      description="Which tools the bot may use, and when it must ask you first."
+      description="Control what this bot can use and when it must ask first."
     >
       {(bot) => (
         <div className="grid gap-8">
@@ -305,7 +303,6 @@ export function BotRoutinesPage({ userId, botId }: { userId: string; botId: numb
     <Section
       botId={botId}
       title="Routines"
-      description="Prompts this bot runs on a schedule."
       action={
         hasRoutines ? (
           <NewRoutineActions onNew={(preset) => setEditing({ kind: "new", preset })} />
@@ -324,12 +321,12 @@ export function BotTemplatePage({ botId }: { botId: number }) {
     <Section
       botId={botId}
       title="Template"
-      description="Share a copy of this bot with everyone on this Kriya; its memory, chats, keys and webhooks stay private."
+      description="Share a copy of this bot with everyone on this Vex; its memory, chats, keys and webhooks stay private."
       width="form"
     >
       {(bot) =>
-        bot.kind === "karta" ? (
-          <SettingsEmptyState>Karta is built in, so it can't be shared.</SettingsEmptyState>
+        bot.kind === "vector" ? (
+          <SettingsEmptyState>Vector is built in, so it can't be shared.</SettingsEmptyState>
         ) : (
           <PublishTemplateCard bot={bot} />
         )
@@ -351,60 +348,220 @@ export function BotWebhooksPage({ userId, botId }: { userId: string; botId: numb
 }
 
 function ProfileForm({ bot }: { bot: Bot }) {
-  const { actions } = useHubActions()
+  const { userId, actions, invalidateFor } = useHubActions()
+  const queryClient = useQueryClient()
+  const alert = useAlert()
+  const navigate = useNavigate()
+  const saveButton = useRef<HTMLButtonElement>(null)
+  const restoreSaveFocus = useRef(false)
+  const countdownDeadline = useRef<number | null>(null)
+  const [countdown, setCountdown] = useState<{
+    deadline: number
+    remaining: number
+    paused: boolean
+  } | null>(null)
+
+  function cancelCountdown() {
+    countdownDeadline.current = null
+    setCountdown(null)
+  }
+
+  const deadline = countdown?.paused ? undefined : countdown?.deadline
+
+  useEffect(() => {
+    if (deadline === undefined) return undefined
+
+    const timer = setInterval(() => {
+      if (countdownDeadline.current !== deadline) return
+
+      const remaining = Math.ceil((deadline - Date.now()) / 1000)
+
+      if (remaining <= 0) {
+        countdownDeadline.current = null
+        setCountdown(null)
+        void navigate({ to: "/bots/$botId", params: { botId: bot.id } })
+      } else {
+        setCountdown((current) =>
+          current && current.remaining !== remaining ? { ...current, remaining } : current,
+        )
+      }
+    }, 100)
+
+    return () => clearInterval(timer)
+  }, [deadline, navigate, bot.id])
 
   const save = useActionMutation({
     mutationFn: actions.updateBot,
-    successMessage: "Profile saved",
     errorMessage: "Could not save profile",
+    onError: () => invalidateFor("updateBot"),
   })
+
+  useEffect(() => {
+    if ((!countdown && !save.isError) || save.isPending || !restoreSaveFocus.current) return
+
+    restoreSaveFocus.current = false
+
+    if (document.activeElement === document.body) saveButton.current?.focus()
+  }, [countdown, save.isError, save.isPending])
+
+  const [pinned, setPinned] = useState<Pick<Bot, "name" | "role" | "avatar"> | null>(null)
+  const latest = { name: bot.name, role: bot.role, avatar: bot.avatar }
+  const basedOn = pinned ?? latest
 
   const form = useAppForm({
-    defaultValues: { name: bot.name, role: bot.role, avatar: bot.avatar },
+    defaultValues: basedOn,
+    listeners: {
+      onChange: () => {
+        cancelCountdown()
+        setPinned((previous) => previous ?? latest)
+      },
+    },
     onSubmit: async ({ value, formApi }) => {
-      const saved = { ...value, name: value.name.trim() }
+      cancelCountdown()
+      const patch: UpdateBotInput = { botId: bot.id, expectedProfile: basedOn }
 
-      await save.mutateAsync({ botId: bot.id, ...saved })
-      resetIfUnchanged(formApi, value, saved)
+      if (value.name.trim() !== basedOn.name) patch.name = value.name.trim()
+
+      if (value.role.trim() !== basedOn.role) patch.role = value.role.trim()
+
+      const updated = await save.mutateAsync(patch)
+      const saved = { name: updated.name, role: updated.role, avatar: updated.avatar }
+
+      queryClient.setQueryData<Bot[]>(hubQueries.bots(userId).queryKey, (bots) =>
+        updateCachedBot(bots, updated.id, (item) => {
+          const profile = { name: item.name, role: item.role, avatar: item.avatar }
+
+          return sameValues(profile, basedOn) ? { ...item, ...saved } : item
+        }),
+      )
+
+      const reset = resetIfUnchanged(formApi, value, saved)
+
+      setPinned(reset ? null : saved)
+
+      if (reset) {
+        const nextDeadline = Date.now() + 3000
+
+        countdownDeadline.current = nextDeadline
+        setCountdown({ deadline: nextDeadline, remaining: 3, paused: false })
+      }
     },
   })
+
+  const dirty = useSelector(form.store, (state) => !state.isDefaultValue)
+  const stale = pinned !== null && !sameValues(pinned, latest)
+
+  useUnsavedChanges(dirty)
+
+  async function loadLatest() {
+    const discard = await alert.confirm({
+      title: "Discard unsaved changes?",
+      description: "Your profile draft will be replaced with the latest version.",
+      confirmLabel: "Discard changes",
+      destructive: true,
+    })
+
+    if (!discard) return
+
+    form.reset(latest)
+    setPinned(null)
+  }
 
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault()
+        restoreSaveFocus.current = document.activeElement === saveButton.current
         void form.handleSubmit().catch(() => undefined)
       }}
     >
       <fieldset className="grid gap-6" disabled={save.isPending}>
-        <div className="flex justify-center">
-          <form.Field name="avatar">
-            {(field) => <FaceField value={field.state.value} onChange={field.handleChange} />}
-          </form.Field>
+        {stale ? (
+          <output className="flex flex-wrap items-center gap-2 text-xs text-warning">
+            This profile changed elsewhere. Your draft has not changed.
+            <Button type="button" variant="outline" size="sm" onClick={() => void loadLatest()}>
+              Load latest profile
+            </Button>
+          </output>
+        ) : null}
+        <div
+          className="grid gap-6"
+          onFocusCapture={cancelCountdown}
+          onPointerDownCapture={cancelCountdown}
+        >
+          <div className="flex justify-center">
+            <BotAvatar avatar={bot.avatar} size={88} />
+          </div>
+          <form.AppField name="name" validators={{ onBlur: CreateBotInput.shape.name }}>
+            {(field) => <field.TextField label="Name" maxLength={40} required />}
+          </form.AppField>
+          <form.Subscribe selector={(state) => state.values.name}>
+            {(name) => (
+              <form.Field name="role">
+                {(field) => (
+                  <RoleField
+                    botName={name}
+                    id="bot-role"
+                    rows={8}
+                    value={field.state.value}
+                    onChange={field.handleChange}
+                    onBlur={field.handleBlur}
+                    placeholder="What this bot is for and how it should answer."
+                  />
+                )}
+              </form.Field>
+            )}
+          </form.Subscribe>
         </div>
-        <form.AppField name="name" validators={{ onBlur: CreateBotInput.shape.name }}>
-          {(field) => <field.TextField label="Name" maxLength={40} required />}
-        </form.AppField>
-        <form.Subscribe selector={(state) => state.values.name}>
-          {(name) => (
-            <form.Field name="role">
-              {(field) => (
-                <RoleField
-                  botName={name}
-                  id="bot-role"
-                  rows={8}
-                  value={field.state.value}
-                  onChange={field.handleChange}
-                  onBlur={field.handleBlur}
-                  placeholder="What this bot is for and how it should answer."
-                />
-              )}
-            </form.Field>
-          )}
-        </form.Subscribe>
-        <Button type="submit" size="lg" className="w-full" disabled={save.isPending}>
+        <Button
+          ref={saveButton}
+          type="submit"
+          size="lg"
+          className="order-2 w-full"
+          disabled={save.isPending}
+        >
           {save.isPending ? "Saving…" : "Save profile"}
         </Button>
+        {countdown ? (
+          <div
+            className="order-1 flex animate-in flex-wrap items-center justify-between gap-2 duration-200 fade-in slide-in-from-top-1 motion-reduce:animate-none"
+            onFocusCapture={() => {
+              countdownDeadline.current = null
+              setCountdown((current) => (current ? { ...current, paused: true } : null))
+            }}
+          >
+            <p className="text-sm text-muted-foreground" aria-hidden="true">
+              Profile saved
+              {countdown.paused ? null : (
+                <>
+                  {" "}
+                  · Opening chat in <span className="tabular-nums">{countdown.remaining}</span>s
+                </>
+              )}
+            </p>
+            <output className="sr-only">
+              {countdown.paused
+                ? "Profile saved. Choose whether to open chat."
+                : "Profile saved. Opening chat in three seconds."}
+            </output>
+            <div className="flex items-center gap-1">
+              <Button type="button" variant="ghost" size="sm" onClick={cancelCountdown}>
+                Stay
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  cancelCountdown()
+                  void navigate({ to: "/bots/$botId", params: { botId: bot.id } })
+                }}
+              >
+                Open chat
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </fieldset>
     </form>
   )

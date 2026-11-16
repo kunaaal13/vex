@@ -34,8 +34,15 @@ export const Bot = z.object({
   runsOnly: z.boolean().default(false),
   /** Example first messages the chat offers on an empty thread (set by a template; up to 3). */
   starterPrompts: z.array(z.string()),
-  /** `karta`: the built-in setup bot every user has (fixed name and look, cannot be deleted). */
-  kind: z.enum(["bot", "karta"]),
+  /**
+   * `vector`: the built-in setup bot every user has (fixed name and look, cannot be deleted).
+   * `karta` is the same bot under the name it had before the rename, and is still on the wire
+   * from a desktop or runner built then. It is normalised here, so every reader downstream sees
+   * one value and none of them has to know the old name.
+   */
+  kind: z
+    .enum(["bot", "vector", "karta"])
+    .transform((kind) => (kind === "karta" ? "vector" : kind)),
   /** A cheaper model of the same engine for background work; null: the bot's own model. */
   backgroundModel: z.string().nullable().default(null),
   /**
@@ -82,12 +89,33 @@ export const CreateBotInput = z.object({
 
 export type CreateBotInput = z.infer<typeof CreateBotInput>
 
+export const PreviewBotAvatarInput = CreateBotInput.pick({ name: true, role: true }).extend({
+  name: z.string().trim().max(40),
+})
+export type PreviewBotAvatarInput = z.infer<typeof PreviewBotAvatarInput>
+
+/** The contextual greeting experiment is not active or exposed in settings. */
+export const GREETING_JEV_ENABLED: boolean = false
+
+/** A submitted home request, used only if contextual greetings are enabled. */
+export const GreetingContextInput = z.object({ text: z.string().trim().min(1).max(2000) })
+export type GreetingContextInput = z.infer<typeof GreetingContextInput>
+
+/** A short-lived classification; the request text is not stored with it. */
+export const GreetingContext = z.object({
+  focus: z.enum(["writing", "planning", "research", "other"]),
+  gentle: z.boolean(),
+})
+export type GreetingContext = z.infer<typeof GreetingContext>
+
 /** Change a bot's look or its brain. `engineId` must be in the engine catalog. */
 export const UpdateBotInput = z.object({
   botId: BotId,
   name: z.string().trim().min(1).max(40).optional(),
   role: z.string().trim().max(2000).optional(),
   avatar: BotLook.optional(),
+  /** The profile the editor started from; only submitted fields are checked. */
+  expectedProfile: Bot.pick({ name: true, role: true, avatar: true }).optional(),
   engineId: z.string().min(1).optional(),
   model: z.string().trim().min(1).max(200).optional(),
   /** null moves a CLI bot back to the cloud sandbox. */
@@ -132,6 +160,7 @@ export const ApiKeyProvider = z.enum([
   "openai",
   "openrouter",
   "google",
+  "typesafe",
   "codex-auth",
   "claude-auth",
 ])
@@ -176,7 +205,7 @@ export const ModelPrice = z.discriminatedUnion("kind", [
 export type ModelPrice = z.infer<typeof ModelPrice>
 
 /**
- * Facts about one model on one engine, from models.dev (`@kriyabot/engines/model-facts`). The
+ * Facts about one model on one engine, from models.dev (`@vex/engines/model-facts`). The
  * price comes from the engine's own provider entry, so the same model can differ per engine.
  */
 export const ModelFacts = z.object({
@@ -314,7 +343,7 @@ export const EngineLoginStatus = z.discriminatedUnion("state", [
 
 export type EngineLoginStatus = z.infer<typeof EngineLoginStatus>
 
-/** Engines whose CLI sign-in Kriyabot drives in the sandbox. */
+/** Engines whose CLI sign-in Vex drives in the sandbox. */
 export const LoginEngineId = z.enum(["codex", "claude-code"])
 
 export type LoginEngineId = z.infer<typeof LoginEngineId>
@@ -493,7 +522,7 @@ export const WriteUserMemoryInput = SetUserMemoryInput.extend({
 
 export type WriteUserMemoryInput = z.infer<typeof WriteUserMemoryInput>
 
-/** The hub tells open pages the setup changed elsewhere (Karta made a change): refetch it. */
+/** The hub tells open pages the setup changed elsewhere (Vector made a change): refetch it. */
 export const SetupChangedMessage = z.object({ type: z.literal("setup-changed") })
 
 export type SetupChangedMessage = z.infer<typeof SetupChangedMessage>
@@ -507,7 +536,7 @@ export const SetPersonLimitInput = z.object({
 
 export type SetPersonLimitInput = z.infer<typeof SetPersonLimitInput>
 
-/** One person on the instance, as the People page and Karta's people tools see them. */
+/** One person on the instance, as the People page and Vector's people tools see them. */
 export interface Person {
   id: string
   name: string

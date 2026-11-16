@@ -1,4 +1,4 @@
-import type { AttachmentRef } from "@kriyabot/protocol/attachments"
+import type { AttachmentRef } from "@vex/protocol/attachments"
 
 import { describeAttachment } from "./content"
 import { safeFileName } from "./kinds"

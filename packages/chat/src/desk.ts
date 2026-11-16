@@ -1,5 +1,5 @@
-import type { DeskAction, DeskCard, PostDeskCardInput } from "@kriyabot/protocol/desk"
-import { clip, oneLine, plainText } from "@kriyabot/shared/text"
+import type { DeskAction, DeskCard, PostDeskCardInput } from "@vex/protocol/desk"
+import { clip, oneLine, plainText } from "@vex/shared/text"
 
 /** Cards one bot may post in `DESK_CAP_WINDOW_MS`; past it, `desk_post` asks it to keep the best. */
 export const DESK_DAILY_CAP = 10

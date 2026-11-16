@@ -1,4 +1,4 @@
-import { isString, isUndefined } from "@kriyabot/shared/guards"
+import { isString, isUndefined } from "@vex/shared/guards"
 
 /**
  * Hiding known secret values (API keys, CLI logins, bot secrets, turn tokens) in text before it is
@@ -11,10 +11,10 @@ import { isString, isUndefined } from "@kriyabot/shared/guards"
 export const REDACTED = "[redacted]"
 
 /**
- * Values shorter than this are never matched: they would hide ordinary words. As long as
- * `REDACTED`, so hiding a value never makes a text longer (logged fields have length caps).
+ * Values shorter than this are never matched: they would hide ordinary words. Eight is the
+ * minimum accepted bot secret length.
  */
-export const MIN_SECRET_LENGTH = REDACTED.length
+export const MIN_SECRET_LENGTH = 8
 
 /** Base64 of a string's UTF-8 bytes. */
 function base64(value: string): string {
@@ -37,7 +37,8 @@ export function secretVariants(value: string): string[] {
   const forms = new Set([
     value,
     JSON.stringify(value).slice(1, -1),
-    encodeURIComponent(value),
+    encodeURIComponent(new TextDecoder().decode(new TextEncoder().encode(value))),
+    new URLSearchParams({ v: value }).toString().slice(2),
     encoded,
     encoded.replaceAll("=", ""),
     encoded.replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", ""),
@@ -97,12 +98,27 @@ export class SecretRedactor {
     return this.#forms.length > 0
   }
 
-  /** `text` with every form of every value replaced by `REDACTED`. */
+  /** `text` with every form of every value hidden without expanding its length. */
   text(text: string): string {
     let clean = text
 
     for (const form of this.#forms) {
-      if (clean.includes(form)) clean = clean.replaceAll(form, REDACTED)
+      if (!clean.includes(form)) continue
+
+      const marker = form.length < REDACTED.length ? "[hidden]" : REDACTED
+      const safe = this.#forms.some((secret) => marker.includes(secret)) ? "" : marker
+
+      clean = clean.replaceAll(form, safe)
+    }
+
+    // Replacements can join text into another secret, or match one already processed. Removing
+    // those matches strictly shortens the text, so the pass always finishes.
+    for (;;) {
+      const form = this.#forms.find((secret) => clean.includes(secret))
+
+      if (!form) break
+
+      clean = clean.replaceAll(form, "")
     }
 
     return clean
@@ -127,7 +143,7 @@ export class SecretRedactor {
 
     this.#held.delete(key)
 
-    return held
+    return this.text(held)
   }
 
   /** The length of the longest end of `text` that is the start (not the whole) of some form. */

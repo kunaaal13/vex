@@ -1,6 +1,6 @@
-import type { CallPreview, FileDiff, ToolKind } from "@kriyabot/protocol/engine-event"
-import type { JsonValue } from "@kriyabot/protocol/json"
-import { isObject, isString } from "@kriyabot/shared/guards"
+import type { CallPreview, FileDiff, ToolKind } from "@vex/protocol/engine-event"
+import type { JsonValue } from "@vex/protocol/json"
+import { isObject, isString } from "@vex/shared/guards"
 import { z } from "zod"
 
 /**

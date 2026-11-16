@@ -1,14 +1,15 @@
-import type { AcpBridge, AcpModel, AcpTurnResult } from "@kriyabot/engines/acp-client"
-import type { PermissionAsk } from "@kriyabot/engines/acp-events"
-import { cliScope } from "@kriyabot/engines/cli-scope"
-import type { RestoreResult } from "@kriyabot/protocol/engine-event"
-import { PreviewViewInput, type ViewPreview } from "@kriyabot/protocol/html-view"
+import { isDisabled } from "@vex/auth/usage"
+import type { AcpBridge, AcpModel, AcpTurnResult } from "@vex/engines/acp-client"
+import type { PermissionAsk } from "@vex/engines/acp-events"
+import { cliScope } from "@vex/engines/cli-scope"
+import type { RestoreResult } from "@vex/protocol/engine-event"
+import { PreviewViewInput, type ViewPreview } from "@vex/protocol/html-view"
 import {
   type DirListing,
   type GitResult,
   ListDirsInput,
   type WorktreeRemoval,
-} from "@kriyabot/protocol/projects"
+} from "@vex/protocol/projects"
 import {
   FromRunner,
   MIN_RUNNER_PROTOCOL,
@@ -24,8 +25,8 @@ import {
   type RunnerTurnMessage,
   type SteerOutcome,
   type ToRunner,
-} from "@kriyabot/protocol/runner"
-import { isNull, isString, isUndefined } from "@kriyabot/shared/guards"
+} from "@vex/protocol/runner"
+import { isNull, isString, isUndefined } from "@vex/shared/guards"
 import { DurableObject } from "cloudflare:workers"
 import { z } from "zod"
 
@@ -83,7 +84,7 @@ interface PendingTurn {
 function updateHint(name: string, version: string | null): string {
   const which = version ? `version ${version}` : "an old version"
 
-  return `${name} runs ${which} of the runner, which this Kriya no longer supports. Update it: in the Kriya folder on that computer run git pull && bun install, then restart the runner.`
+  return `${name} runs ${which} of the runner, which this Vex no longer supports. Update it: in the Vex folder on that computer run git pull && bun install, then restart the runner.`
 }
 
 /** How long a steer waits for the runner's answer before the bot falls back to stop-and-rerun. */
@@ -126,7 +127,7 @@ interface PendingRequest {
 
 /** What an outdated runner is told when it lacks a feature, by what it would have done. */
 function tooOld(name: string, doing: string): string {
-  return `${name} is too old to ${doing}. Update it: in the Kriya folder on that computer run git pull && bun install, then restart the runner (the desktop app updates itself).`
+  return `${name} is too old to ${doing}. Update it: in the Vex folder on that computer run git pull && bun install, then restart the runner (the desktop app updates itself).`
 }
 
 async function sha256(text: string): Promise<string> {
@@ -282,6 +283,11 @@ export class RunnerHub extends DurableObject<Env> {
     for (const socket of this.ctx.getWebSockets(runnerId)) socket.close(4001, "Runner removed")
   }
 
+  /** Disconnects paired runners when their account is disabled. */
+  disconnectAccount(): void {
+    for (const socket of this.ctx.getWebSockets()) socket.close(1008, "Account disabled")
+  }
+
   // ── Connection ────────────────────────────────────────────────────────
 
   /** Whether a runner's id and secret match a paired runner: for its plain HTTPS calls. */
@@ -293,30 +299,53 @@ export class RunnerHub extends DurableObject<Env> {
 
   /** `/runner/connect`: a runner's WebSocket, after its secret checks out. */
   override async fetch(request: Request): Promise<Response> {
-    const runnerId = request.headers.get("x-runner-id") ?? ""
-    const secret = request.headers.get("x-runner-secret") ?? ""
-    const row = this.rows().find((candidate) => candidate.id === runnerId)
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const runnerId = request.headers.get("x-runner-id") ?? ""
+      const secret = request.headers.get("x-runner-secret") ?? ""
+      const row = this.rows().find((candidate) => candidate.id === runnerId)
 
-    if (!row || row.token_hash !== (await sha256(secret))) {
-      return new Response("Unknown runner; pair it again", { status: 401 })
-    }
+      if (!row || row.token_hash !== (await sha256(secret))) {
+        return new Response("Unknown runner; pair it again", { status: 401 })
+      }
 
-    if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
-      return new Response("Expected a WebSocket", { status: 426 })
-    }
+      const userId = request.headers.get("x-runner-user")
 
-    // One live connection per runner: a reconnect replaces the old one.
-    for (const socket of this.ctx.getWebSockets(runnerId)) socket.close(4000, "Replaced")
+      if (!userId || (await isDisabled(this.env.DB, userId))) {
+        return new Response("Unauthorized", { status: 401 })
+      }
 
-    const pair = new WebSocketPair()
+      if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+        return new Response("Expected a WebSocket", { status: 426 })
+      }
 
-    this.ctx.acceptWebSocket(pair[1], [runnerId])
-    this.touch(runnerId)
+      // One live connection per runner: a reconnect replaces the old one.
+      for (const socket of this.ctx.getWebSockets(runnerId)) socket.close(4000, "Replaced")
 
-    return new Response(null, { status: 101, webSocket: pair[0] })
+      const pair = new WebSocketPair()
+
+      this.ctx.acceptWebSocket(pair[1], [runnerId])
+      this.touch(runnerId)
+
+      return new Response(null, { status: 101, webSocket: pair[0] })
+    })
   }
 
-  override webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): void {
+  override async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): Promise<void> {
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const userId = this.ctx.id.name
+      const disabled = !userId || (await isDisabled(this.env.DB, userId).catch(() => true))
+
+      if (disabled) {
+        socket.close(1008, "Account unavailable")
+
+        return
+      }
+
+      this.handleMessage(socket, data)
+    })
+  }
+
+  private handleMessage(socket: WebSocket, data: string | ArrayBuffer): void {
     const [runnerId = ""] = this.ctx.getTags(socket)
     let message: FromRunner
 

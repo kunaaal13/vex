@@ -1,4 +1,4 @@
-import type { RunnerTurnMessage } from "@kriyabot/protocol/runner"
+import type { RunnerTurnMessage } from "@vex/protocol/runner"
 
 /** A turn message before it is numbered: the log adds `seq`. */
 export type UnnumberedTurnMessage = RunnerTurnMessage extends infer Message

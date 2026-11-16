@@ -1,5 +1,5 @@
 {
-  "name": "@kriyabot/rooms",
+  "name": "@vex/rooms",
   "private": true,
   "type": "module",
   "exports": {
@@ -9,6 +9,6 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@kriyabot/protocol": "workspace:*"
+    "@vex/protocol": "workspace:*"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "name": "@kriyabot/protocol",
+  "name": "@vex/protocol",
   "private": true,
   "type": "module",
   "exports": {
@@ -37,7 +37,7 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@kriyabot/shared": "workspace:*",
+    "@vex/shared": "workspace:*",
     "zod": "^4.6.7"
   }
 }

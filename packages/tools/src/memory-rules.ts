@@ -1,4 +1,4 @@
-import { isString, isUndefined } from "@kriyabot/shared/guards"
+import { isString, isUndefined } from "@vex/shared/guards"
 
 /**
  * How a bot's memory stays useful: secrets never saved, dated entries that can expire, forgotten

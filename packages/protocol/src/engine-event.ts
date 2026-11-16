@@ -128,7 +128,7 @@ export const ApprovalEvent = z.object({
   cardId: z.string(),
   action: z.string(),
   detail: z.string(),
-  /** The call's arguments, for cards that draw a preview of them (Karta's plans). */
+  /** The call's arguments, for cards that draw a preview of them (Vector's plans). */
   input: JsonValue.optional(),
   /** What the call would do, drawn readably on the card (an email, a command, a diff). */
   preview: CallPreview.optional(),
@@ -196,12 +196,20 @@ export type ChangedFile = z.infer<typeof ChangedFile>
  * A checkpoint the bot's folder can be put back to: a turn's before-capture
  * (`refs/kriya/turns/<chat>/<turn>`) or the capture taken just before the last restore
  * (`refs/kriya/undo`). Only these refs, so a restore never reaches anything else in the repo.
+ *
+ * Both prefixes are accepted for records made by either version. The wire uses `refs/kriya/…`
+ * because older desktops and runners only accept that prefix.
  */
 export const CheckpointRef = z
   .string()
-  .regex(/^refs\/kriya\/(?:turns\/[\w-]+\/\d+|undo)$/, "Not a checkpoint ref")
+  .regex(/^refs\/(?:kriya|vex)\/(?:turns\/[\w-]+\/\d+|undo)$/, "Not a checkpoint ref")
 
 export type CheckpointRef = z.infer<typeof CheckpointRef>
+
+/** The checkpoint name understood by both old and current clients. */
+export function checkpointWireRef(ref: CheckpointRef): CheckpointRef {
+  return ref.replace(/^refs\/vex\//, "refs/kriya/")
+}
 
 /**
  * What a CLI turn changed in the bot's folder, from checkpoints before and after it: the turn's

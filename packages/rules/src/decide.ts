@@ -1,5 +1,5 @@
-import type { ApprovalMode } from "@kriyabot/protocol/bot-socket"
-import type { ToolDef, ToolEffect } from "@kriyabot/protocol/tool-catalog"
+import type { ApprovalMode } from "@vex/protocol/bot-socket"
+import type { ToolDef, ToolEffect } from "@vex/protocol/tool-catalog"
 
 export type RuleMode = "allow" | "ask" | "block"
 
@@ -46,7 +46,7 @@ const CLI_KIND = /^(cli:(?!execute:|delete:)[a-z_]+):/
 
 /**
  * What "Allow for this turn" covers: later calls with the same key run without a card until the
- * turn ends. Kriya's and MCP tools match by tool name; a CLI's own asks by their kind (any file
+ * turn ends. Vex's and MCP tools match by tool name; a CLI's own asks by their kind (any file
  * edit, any read), except commands and deletes, which match only the exact same one.
  */
 export function turnApprovalKey(tool: Pick<ToolDef, "name" | "actionClass">): string {

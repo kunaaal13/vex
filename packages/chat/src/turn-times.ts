@@ -1,4 +1,4 @@
-import type { EventRecord } from "@kriyabot/protocol/event-log"
+import type { EventRecord } from "@vex/protocol/event-log"
 
 /** How long one turn worked: from the user's message to its end, or still running. */
 export interface TurnTime {

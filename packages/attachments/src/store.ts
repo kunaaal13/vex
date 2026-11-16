@@ -2,8 +2,8 @@ import {
   type AttachmentId,
   type AttachmentRef,
   MAX_ATTACHMENT_BYTES,
-} from "@kriyabot/protocol/attachments"
-import { isString } from "@kriyabot/shared/guards"
+} from "@vex/protocol/attachments"
+import { isString } from "@vex/shared/guards"
 
 import { attachmentKind, MAX_NAME_LENGTH } from "./kinds"
 

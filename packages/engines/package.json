@@ -1,5 +1,5 @@
 {
-  "name": "@kriyabot/engines",
+  "name": "@vex/engines",
   "private": true,
   "type": "module",
   "exports": {
@@ -21,6 +21,8 @@
     "./usage-limits": "./src/usage-limits.ts",
     "./role-prompts": "./src/role-prompts.ts",
     "./role-gen": "./src/role-gen.ts",
+    "./orb-choice": "./src/orb-choice.ts",
+    "./greeting-context": "./src/greeting-context.ts",
     "./acp-profiles": "./src/acp-profiles.ts",
     "./model-groups": "./src/model-groups.ts",
     "./model-facts": "./src/model-facts.ts",
@@ -44,9 +46,9 @@
     "@ai-sdk/google": "^4.0.112",
     "@ai-sdk/openai": "^4.0.109",
     "@ai-sdk/provider": "^4.0.36",
-    "@kriyabot/attachments": "workspace:*",
-    "@kriyabot/protocol": "workspace:*",
-    "@kriyabot/shared": "workspace:*",
+    "@vex/attachments": "workspace:*",
+    "@vex/protocol": "workspace:*",
+    "@vex/shared": "workspace:*",
     "agents": "^0.33.0",
     "ai": "^7.0.163",
     "zod": "^4.6.7"

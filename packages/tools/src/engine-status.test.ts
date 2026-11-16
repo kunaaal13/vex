@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import type { EngineStatus } from "@kriyabot/protocol/engine-status"
+import type { EngineStatus } from "@vex/protocol/engine-status"
 
 import { engineStatusText } from "./engine-status"
 
@@ -76,7 +76,7 @@ describe("engineStatusText", () => {
         "The user's engines:",
         "- Workers AI (workers-ai): ready, no key needed",
         "- Claude Code (claude-code): signed in; max plan; 5h: 18% left, resets in 2h 10m; Weekly: 60% left, resets in 3d 4h",
-        "- Codex (codex): not signed in in Kriya",
+        "- Codex (codex): not signed in in Vex",
         "- OpenAI (openai): API key saved; failed at the provider (gpt-5.5); skipped for 30m",
         "",
         "You run on Claude Code (default).",

@@ -1,4 +1,4 @@
-import type { McpDirectoryEntry, McpDirectorySkills } from "@kriyabot/protocol/hub-socket"
+import type { McpDirectoryEntry, McpDirectorySkills } from "@vex/protocol/hub-socket"
 import { z } from "zod"
 
 import { type NativeConnectorId, nativeUrl } from "./native-connectors"
@@ -16,7 +16,7 @@ const cloudflare = (id: string, title: string, description: string): McpDirector
   category: "cloudflare",
 })
 
-/** A connector Kriya implements itself (`native-connectors`), on the Google shelf. */
+/** A connector Vex implements itself (`native-connectors`), on the Google shelf. */
 const native = (id: NativeConnectorId, title: string, description: string): McpDirectoryEntry => ({
   id,
   title,
@@ -69,7 +69,7 @@ function github(
  * Official remote servers from their vendors. On 2026-11-14 each answered `initialize` with an
  * OAuth challenge whose authorization server offers dynamic client registration, PKCE S256 and an
  * issuer matching its metadata URL, or answered openly; GitHub and Jina AI take a token instead.
- * Gmail and Google Calendar are Kriya's own connectors on Google's public APIs (`kriya://`).
+ * Gmail and Google Calendar are Vex's own connectors on Google's public APIs (`kriya://`).
  * Vendor skills were read at the pinned commits on the same day.
  */
 export const FEATURED_MCP_SERVERS: readonly McpDirectoryEntry[] = [

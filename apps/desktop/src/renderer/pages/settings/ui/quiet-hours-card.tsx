@@ -1,6 +1,6 @@
-import type { NotificationSettings } from "@kriyabot/protocol/notifications"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
+import type { NotificationSettings } from "@vex/protocol/notifications"
+import { errorMessage } from "@vex/shared/errors"
 import { useId } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -141,11 +141,25 @@ function QuietHoursForm({ settings }: { settings: NotificationSettings }) {
             ) : null
           }
         </form.Subscribe>
-        <div className="flex justify-end px-3 py-2.5">
-          <Button type="submit" disabled={busy}>
-            Save quiet hours
-          </Button>
-        </div>
+        <form.Subscribe selector={(state) => state.values}>
+          {(values) => {
+            const saved = settings.quietHours
+            const changed =
+              values.on !== (saved !== null) ||
+              (values.on &&
+                (values.start !== saved?.start ||
+                  values.end !== saved?.end ||
+                  values.timezone.trim() !== settings.timezone))
+
+            return changed ? (
+              <div className="flex justify-end px-3 py-2.5">
+                <Button type="submit" disabled={busy}>
+                  Save
+                </Button>
+              </div>
+            ) : null
+          }}
+        </form.Subscribe>
       </SettingsCard>
     </form>
   )

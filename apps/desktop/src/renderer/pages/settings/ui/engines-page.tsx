@@ -1,7 +1,7 @@
-import type { LoginPrompt } from "@kriyabot/engines/cli-login"
-import type { ApiKeyProvider, LoginEngineId } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
+import type { LoginPrompt } from "@vex/engines/cli-login"
+import type { ApiKeyProvider, LoginEngineId } from "@vex/protocol/hub-socket"
+import { errorMessage } from "@vex/shared/errors"
 import { cn } from "cn"
 import { type FormEvent, useState } from "react"
 
@@ -33,7 +33,7 @@ type Login =
   | { kind: "done" }
   | { kind: "failed"; text: string }
 
-/** One subscription engine whose sign-in Kriyabot drives. Data: add an engine by adding a row. */
+/** One subscription engine whose sign-in Vex drives. Data: add an engine by adding a row. */
 interface EngineCard {
   engineId: LoginEngineId
   name: string
@@ -66,14 +66,13 @@ export function EnginesPage() {
   return (
     <>
       <SettingsHeader
-        title="Engines"
+        title="Models & Plans"
         description="Run bots on your own subscriptions, signed in through each vendor's own login."
       />
       <SettingsCard>
         {ENGINE_CARDS.map((engine) => (
           <EngineLoginCard key={engine.engineId} engine={engine} />
         ))}
-        <SandboxCard />
       </SettingsCard>
     </>
   )
@@ -165,12 +164,20 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
       leading={<EngineLogo engine={engine.engineId} />}
       title={engine.name}
       description={engine.description}
-      status={<StatusPill signedIn={signedIn} />}
+      status={
+        keys.isPending ? (
+          "Loading…"
+        ) : keys.isError ? (
+          "Status unknown"
+        ) : (
+          <StatusPill signedIn={signedIn} />
+        )
+      }
       control={
         active ? null : (
           <Button
             variant={signedIn ? "outline" : "default"}
-            disabled={starting}
+            disabled={starting || !keys.isSuccess}
             onClick={() => void onSignIn()}
           >
             {starting ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
@@ -180,9 +187,14 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
       }
     >
       {keys.error ? (
-        <p role="alert" className="pt-2 text-sm text-destructive">
-          {errorMessage(keys.error, "Could not load sign-in status.")}
-        </p>
+        <div className="flex items-center gap-3 pt-2">
+          <p role="alert" className="text-sm text-destructive">
+            {errorMessage(keys.error, "Could not load sign-in status.")}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => void keys.refetch()}>
+            Retry
+          </Button>
+        </div>
       ) : null}
       {showNotes ? (
         <div className="mt-3 grid gap-4">
@@ -350,7 +362,8 @@ function PasteCodeSteps({
   )
 }
 
-function SandboxCard() {
+/** Check the private environment used for subscription sign-ins. */
+export function SandboxCard() {
   const { actions } = useHubActions()
 
   const [status, setStatus] = useState<SandboxStatus>({ kind: "idle" })
@@ -373,7 +386,7 @@ function SandboxCard() {
     <SettingsRow
       leading={<Box aria-hidden="true" />}
       title="Sandbox"
-      description="Your private container for engine CLIs; it sleeps after 10 idle minutes."
+      description="Checks the private environment used by your subscriptions."
       control={
         <Button variant="outline" disabled={checking} onClick={() => void onCheck()}>
           {checking ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}

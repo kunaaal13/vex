@@ -1,4 +1,4 @@
-import type { RoutineOutcome } from "@kriyabot/protocol/routines"
+import type { RoutineOutcome } from "@vex/protocol/routines"
 
 import { isQuietReply } from "./watch"
 

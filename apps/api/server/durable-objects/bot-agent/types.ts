@@ -1,7 +1,7 @@
-import type { ToolCallOutcome } from "@kriyabot/engines/engine"
-import type { AttachmentRef } from "@kriyabot/protocol/attachments"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import type { SkillDoc } from "@kriyabot/skills/skill-md"
+import type { ToolCallOutcome } from "@vex/engines/engine"
+import type { AttachmentRef } from "@vex/protocol/attachments"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
+import type { SkillDoc } from "@vex/skills/skill-md"
 
 /** Shapes the BotAgent's parts pass around: a running turn's tools and a background turn's result. */
 
@@ -44,7 +44,7 @@ export interface TurnTools {
   lastActivity: number
   /** The type of the last event this turn logged, so the Inbox hears when it starts writing. */
   lastEventType: string | null
-  /** Karta only: the [Setup] note added after the message being answered; empty for other bots. */
+  /** Vector only: the [Setup] note added after the message being answered; empty for other bots. */
   setupNote: string
   /** A Desk action's tool: allowed once this turn without a card (the user saw its draft). */
   preApproved: string | null

@@ -1,6 +1,6 @@
 /**
  * The desktop app's page (`src/renderer`): a single-page React app built into `dist/renderer` and
- * served by the main process from `app://kriyabot`. In development the main process passes
+ * served by the main process from `app://vex`. In development the main process passes
  * `app://` requests through to this dev server.
  */
 import { join } from "node:path"
@@ -19,7 +19,7 @@ export default defineConfig({
   root: renderer,
   base: "/",
   resolve: { tsconfigPaths: true, dedupe: ["react", "react-dom"] },
-  // The page runs at app://kriyabot, so hot reload names its socket's host outright.
+  // The page runs at app://vex, so hot reload names its socket's host outright.
   server: {
     port: RENDERER_DEV_PORT,
     strictPort: true,
@@ -39,6 +39,10 @@ export default defineConfig({
       "@lexical/react/LexicalOnChangePlugin",
       "@lexical/react/LexicalPlainTextPlugin",
       "@lexical/react/LexicalTypeaheadMenuPlugin",
+      // The effects layer: all three import React, so finding one mid-session re-bundles and the
+      // page loads two copies of it.
+      "metal-fx",
+      "thinking-orbs",
     ],
   },
   plugins: [

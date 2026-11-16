@@ -2,21 +2,24 @@ import { existsSync, statSync } from "node:fs"
 import { extname, join, normalize, relative } from "node:path"
 import { pathToFileURL } from "node:url"
 
-import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_FRAME_PATH } from "@kriyabot/attachments/view-frame"
-import type { RunnerLog } from "@kriyabot/runner/log"
-import { errorMessage } from "@kriyabot/shared/errors"
+import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_FRAME_PATH } from "@vex/attachments/view-frame"
+import type { RunnerLog } from "@vex/runner/log"
+import { errorMessage } from "@vex/shared/errors"
 import { net, protocol, type Session, session } from "electron"
+import { z } from "zod"
 
 import { pageCsp } from "./csp"
+import { ORIGIN_MIGRATION_PATH } from "./origin-storage"
 import type { SessionToken } from "./session-token"
-import { API_PATH, PAGE_HOST, PAGE_ORIGIN, PAGE_SCHEME } from "./urls"
+import { API_PATH, isPageHost, LEGACY_PAGE_HOST, PAGE_ORIGIN, PAGE_SCHEME } from "./urls"
 
 /** Request headers the API proxy passes on from the page. */
 const FORWARDED_HEADERS = ["Accept", "Accept-Language", "Content-Type", "If-None-Match", "Range"]
+const AUTH_SECRETS = new Set(["token", "sessionToken", "accessToken", "refreshToken", "idToken"])
 
 /** What the protocol handler needs from the app around it. */
 export interface PageProtocolOptions {
-  /** Kriya's API origin: `/api/*` is passed through to it. */
+  /** Vex's API origin: `/api/*` is passed through to it. */
   apiOrigin: string
   /** The built page (`dist/renderer`), when packaged or built. */
   pageDir: string
@@ -93,23 +96,26 @@ async function serveDev(options: PageProtocolOptions, devServer: string, url: UR
 }
 
 /**
- * `/api/*` from the page, passed to Kriya with the session token and the client version. The
+ * `/api/*` from the page, passed to Vex with the session token and the client version. The
  * token a sign-in returns (`set-auth-token`) is kept here and never reaches the page; cookies are
  * neither sent nor kept. Sign-out forgets the token.
  */
 async function proxyApi(options: PageProtocolOptions, request: Request, url: URL) {
   const headers = new Headers()
+  const token = options.token.get()
 
-  // Only what Kriya needs; the page's own Host, cookies and fetch metadata stay behind.
+  // Only what Vex needs; the page's own Host, cookies and fetch metadata stay behind.
   for (const name of FORWARDED_HEADERS) {
     const value = request.headers.get(name)
 
     if (value) headers.set(name, value)
   }
 
+  if (token) headers.set("Authorization", `Bearer ${token}`)
+
   const hasBody = request.method !== "GET" && request.method !== "HEAD"
 
-  // The API session adds the session token, client version and Origin (`signApiRequests`).
+  // The API session adds the client version and Origin (`signApiRequests`).
   const init: RequestInit = {
     method: request.method,
     headers,
@@ -131,13 +137,37 @@ async function proxyApi(options: PageProtocolOptions, request: Request, url: URL
   if (issued) options.token.set(issued)
 
   const signedOut = url.pathname === `${API_PATH}auth/sign-out` && response.ok
+  const authResponse =
+    url.pathname.startsWith(`${API_PATH}auth/`) || url.pathname === `${API_PATH}dev/sign-in`
 
-  if (signedOut || response.status === 401) options.token.clear()
+  if (signedOut || (response.status === 401 && !authResponse)) options.token.clearIf(token)
 
   const out = new Headers(response.headers)
 
   out.delete("set-auth-token")
   out.delete("Set-Cookie")
+
+  // Better Auth also returns session tokens in JSON, including nested session objects.
+  // The renderer only needs the other response fields; one-time handoff uses a separate route.
+  if (authResponse && response.body && out.get("content-type")?.includes("application/json")) {
+    try {
+      const body = z.json().parse(await response.json())
+      const safe = JSON.stringify(body, (key, value: unknown) =>
+        AUTH_SECRETS.has(key) ? undefined : value,
+      )
+
+      out.delete("content-length")
+      out.delete("content-encoding")
+
+      return new Response(safe, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: out,
+      })
+    } catch {
+      return new Response(null, { status: 502 })
+    }
+  }
 
   return new Response(response.body, {
     status: response.status,
@@ -147,17 +177,35 @@ async function proxyApi(options: PageProtocolOptions, request: Request, url: URL
 }
 
 /**
- * Serves `app://kriyabot`: the page (built files, or the dev server in development) and `/api`,
- * proxied to Kriya. The page and its API calls share one origin, so there is no CORS and images
+ * Serves `app://vex`: the page (built files, or the dev server in development) and `/api`,
+ * proxied to Vex. The page and its API calls share one origin, so there is no CORS and images
  * of attachments load with the session.
+ *
+ * The pre-rename host `app://kriyabot` is served too, and only so a hidden document can be opened
+ * there to carry its localStorage across (see `origin-storage.ts`).
  */
 export function handlePageProtocol(options: PageProtocolOptions): void {
   protocol.handle(PAGE_SCHEME, async (request) => {
     const url = new URL(request.url)
 
-    if (url.host !== PAGE_HOST) return new Response("Not found", { status: 404 })
+    // The pre-rename host answers one path only: the hidden document the storage carry-over
+    // reads. It must not serve the app or the API proxy, or a second fully privileged origin
+    // would stay alive for no reason.
+    if (url.host === LEGACY_PAGE_HOST && url.pathname !== ORIGIN_MIGRATION_PATH) {
+      return new Response("Not found", { status: 404 })
+    }
+
+    if (!isPageHost(url.host)) return new Response("Not found", { status: 404 })
 
     // Bot views get their own document and policy, not the app page's (see `VIEW_FRAME_PATH`).
+    // The hidden document `origin-storage.ts` opens at the pre-rename host. It renders nothing:
+    // it exists so that origin's localStorage can be read and carried to the new one.
+    if (url.pathname === ORIGIN_MIGRATION_PATH) {
+      return new Response("<!doctype html><title>Vex</title>", {
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+      })
+    }
+
     if (url.pathname === VIEW_FRAME_PATH) {
       return new Response(VIEW_FRAME_HTML, {
         headers: {
@@ -177,7 +225,7 @@ export function handlePageProtocol(options: PageProtocolOptions): void {
     } catch (cause) {
       options.log.error(`${url.pathname}: ${errorMessage(cause, "request failed")}`)
 
-      return new Response(JSON.stringify({ error: "Kriya could not be reached. Try again." }), {
+      return new Response(JSON.stringify({ error: "Vex could not be reached. Try again." }), {
         status: 502,
         headers: { "Content-Type": "application/json" },
       })
@@ -201,13 +249,17 @@ function signRequests(
   origin: boolean,
 ) {
   target.webRequest.onBeforeSendHeaders({ urls }, (details, callback) => {
-    const token = options.token.get()
-
     const requestHeaders = { ...details.requestHeaders }
 
     requestHeaders["X-Kriyabot-Client"] = options.client
 
-    if (token) requestHeaders["Authorization"] = `Bearer ${token}`
+    // Proxied requests already carry the exact token captured before fetch. Socket requests
+    // have no proxy, so they take the current token here.
+    if (!origin) {
+      const token = options.token.get()
+
+      if (token) requestHeaders["Authorization"] = `Bearer ${token}`
+    }
 
     // Chromium sends no usable Origin from a custom scheme (and `fetch` may not set one), yet
     // Better Auth checks it; every proxied request is the app's own page.
@@ -218,7 +270,7 @@ function signRequests(
 }
 
 /**
- * Signs what goes to Kriya: proxied API calls (through the API session), and the agents sockets'
+ * Signs what goes to Vex: proxied API calls (through the API session), and the agents sockets'
  * handshakes, which go straight from the page (WebSockets cannot pass through the protocol
  * handler).
  */

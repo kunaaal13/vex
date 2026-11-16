@@ -1,5 +1,5 @@
-import type { AttachmentRef } from "@kriyabot/protocol/attachments"
-import { errorMessage } from "@kriyabot/shared/errors"
+import type { AttachmentRef } from "@vex/protocol/attachments"
+import { errorMessage } from "@vex/shared/errors"
 
 import { attachmentNote, attachmentTextBlock, type LoadedAttachment, truncateText } from "./content"
 import { attachmentKind } from "./kinds"

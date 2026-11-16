@@ -1,5 +1,5 @@
-import type { NextPrompt } from "@kriyabot/protocol/bot-socket"
 import { useQuery } from "@tanstack/react-query"
+import type { NextPrompt } from "@vex/protocol/bot-socket"
 
 import { useBotCommands } from "@/shared/hooks/use-bot-commands"
 

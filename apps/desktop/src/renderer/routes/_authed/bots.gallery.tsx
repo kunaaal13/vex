@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 
-import { BotGalleryPage, GallerySearch } from "@/pages/bot-gallery"
+import { BotGalleryPage } from "@/pages/bot-gallery"
+import { GallerySearch } from "@/pages/bot-gallery/search"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { keepReadError } from "@/shared/api/route-reads"
 

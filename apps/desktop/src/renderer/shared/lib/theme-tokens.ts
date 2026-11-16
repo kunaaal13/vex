@@ -37,26 +37,37 @@ export interface VariantTheme {
 /** The colour themes of both variants on this device. */
 export type ThemeColors = Record<ThemeVariant, VariantTheme>
 
-/** Kriyabot's own colours, mirroring the defaults in index.css. */
-const KRIYABOT_COLORS: Record<ThemeVariant, ChromeTheme> = {
+/**
+ * Vex's own colours, mirroring the defaults in index.css.
+ *
+ * One accent, and it is silver. No hue means anything on its own: state is carried by brightness,
+ * shape and words. The neutral ramp sits at hue 240 with zero saturation, so the greys read cool
+ * and metallic rather than muddy. This is the look the design system was built around; the orange
+ * that shipped before it lives on as the `vex-orange` preset.
+ */
+const VEX_COLORS: Record<ThemeVariant, ChromeTheme> = {
   light: {
-    accent: "#c74614",
-    surface: "#ffffff",
-    ink: "#0d0d0d",
+    accent: "#8a8a8f",
+    surface: "#f7f7f7",
+    ink: "#2e2e2e",
     contrast: 0,
-    semanticColors: { diffAdded: "#047a32", diffRemoved: "#e02e2a", skill: "#751ed9" },
+    semanticColors: { diffAdded: "#176a30", diffRemoved: "#b42318", skill: "#a07c10" },
   },
   dark: {
-    accent: "#f2612d",
-    surface: "#111111",
-    ink: "#fcfcfc",
+    accent: "#c8c8cc",
+    surface: "#0a0a0a",
+    ink: "#f2f2f2",
     contrast: 0,
-    semanticColors: { diffAdded: "#00a240", diffRemoved: "#e02e2a", skill: "#b06dff" },
+    semanticColors: { diffAdded: "#3fb950", diffRemoved: "#f2706b", skill: "#e8c547" },
   },
 }
 
-/** Kriyabot's own look; unchanged, the stylesheet's defaults apply as designed. */
-export const DEFAULT_PRESET: ThemePreset = { id: "kriyabot", label: "Kriya", ...KRIYABOT_COLORS }
+/**
+ * Vex's own look; unchanged, the stylesheet's defaults apply as designed. The id stays `kriyabot`:
+ * it is written into every stored theme (`ThemeColors`), so renaming it would drop a user's saved
+ * choice back to the default on the next launch.
+ */
+export const DEFAULT_PRESET: ThemePreset = { id: "kriyabot", label: "Vex", ...VEX_COLORS }
 
 /** Every preset, the default first. */
 export const ALL_PRESETS: readonly ThemePreset[] = [DEFAULT_PRESET, ...THEME_PRESETS]
@@ -75,7 +86,7 @@ export function presetsFor(variant: ThemeVariant): ThemePreset[] {
 export function presetColors(presetId: string, variant: ThemeVariant): ChromeTheme {
   const preset = ALL_PRESETS.find((candidate) => candidate.id === presetId)
 
-  return preset?.[variant] ?? KRIYABOT_COLORS[variant]
+  return preset?.[variant] ?? VEX_COLORS[variant]
 }
 
 /** Whether two colour sets are the same colours. */
@@ -106,7 +117,7 @@ export function variantColors(theme: VariantTheme, variant: ThemeVariant): Chrom
 }
 
 /**
- * The CSS custom properties a variant sets on <html>, or null when it is Kriyabot's own look
+ * The CSS custom properties a variant sets on <html>, or null when it is Vex's own look
  * unchanged (the stylesheet's defaults then apply, exactly as designed).
  */
 export function themeVariables(theme: VariantTheme, variant: ThemeVariant): ThemeVariables | null {
@@ -123,7 +134,7 @@ const SHARE_PREFIX = "codex-theme-v1:"
 export function themeShareString(theme: VariantTheme, variant: ThemeVariant): string {
   const colors = variantColors(theme, variant)
 
-  // Codex knows its own catalog's ids; Kriyabot's default shares as Codex's.
+  // Codex knows its own catalog's ids; Vex's default shares as Codex's.
   const codeThemeId = theme.preset === DEFAULT_PRESET.id ? "codex" : theme.preset
 
   return `${SHARE_PREFIX}${JSON.stringify({
@@ -259,136 +270,159 @@ type Rgb = { red: number; green: number; blue: number }
 
 const BLACK: Rgb = { red: 0, green: 0, blue: 0 }
 const WHITE: Rgb = { red: 255, green: 255, blue: 255 }
+const WARNING: Record<ThemeVariant, string> = { light: "#9a6700", dark: "#d29922" }
 
-/** Warning stays amber in every theme; darker on light so its text keeps its contrast. */
-const WARNING: Record<ThemeVariant, string> = { light: "#a14a04", dark: "#f5b44a" }
+/**
+ * The wash strengths over a theme's own surface, from vex-old-old's `index.css`.
+ *
+ * Vex is one sheet with hairlines, not a stack of tonal planes: the rail and the page are the same
+ * tone, and every state is a wash of the ink over it. These are the reference's own percentages.
+ *
+ *   surface   a raised panel          ink 3%   (solid)
+ *   muted     skeleton bones          ink 6%   (solid)
+ *   hover     every hover row         ink 6%   (wash)
+ *   selected  the current row         ink 9%   (wash)
+ *   selection an active selection     ink 13%  (wash)
+ *   hairline  borders and dividers    ink 18% light · 14% dark
+ *   popover   floating menus          ink 6% over the surface (solid)
+ */
+interface WashStrengths {
+  surface: number
+  muted: number
+  hover: number
+  selected: number
+  selection: number
+  hairline: number
+  popover: number
+}
 
-/** The contrast slider's curve: its value at these points matches the original look. */
-const CONTRAST_BASELINE: Record<ThemeVariant, number> = { light: 45, dark: 60 }
-const SURFACE_UNDER_ALPHA: Record<ThemeVariant, number> = { light: 0.04, dark: 0.16 }
-const SURFACE_UNDER_STEP: Record<ThemeVariant, number> = { light: 0.0012, dark: 0.0015 }
-const PANEL_ALPHA: Record<ThemeVariant, number> = { light: 0.18, dark: 0.03 }
-const PANEL_STEP: Record<ThemeVariant, number> = { light: 0.008, dark: 0.03 }
+const WASH: Record<ThemeVariant, WashStrengths> = {
+  light: {
+    surface: 0.03,
+    muted: 0.06,
+    hover: 0.06,
+    selected: 0.09,
+    selection: 0.13,
+    hairline: 0.18,
+    popover: 0,
+  },
+  dark: {
+    surface: 0.03,
+    muted: 0.06,
+    hover: 0.06,
+    selected: 0.09,
+    selection: 0.13,
+    hairline: 0.14,
+    popover: 0.06,
+  },
+}
+
+/**
+ * How far the contrast slider pushes the washes apart.
+ *
+ * The washes are calibrated at contrast 0 — the value Vex's own preset uses — so the multiplier is
+ * exactly 1 there and the derivation reproduces the stylesheet. The slider widens them from there,
+ * up to 1.5 at 100.
+ */
+function washScale(contrast: number): number {
+  return 1 + contrast / 200
+}
 
 /** The colour tokens a theme sets, by custom property name. */
 export type ThemeVariables = ReturnType<typeof deriveVariables>
 
-/** Every colour token in index.css that a theme sets, from its five colours. */
+/** Derives theme-specific colours; shared semantic hues stay in the stylesheet. */
 export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
-  const contrast = contrastStrength(colors.contrast, variant)
   const surface = parseHex(colors.surface)
   const ink = parseHex(colors.ink)
-  const accent = parseHex(colors.accent)
   const light = variant === "light"
   const { diffAdded, diffRemoved, skill } = colors.semanticColors
 
-  const surfaceUnderMix =
-    SURFACE_UNDER_ALPHA[variant] +
-    (colors.contrast - CONTRAST_BASELINE[variant]) * SURFACE_UNDER_STEP[variant]
+  // The washes, scaled by the contrast slider. Everything is a mix of the ink over the theme's own
+  // surface, which is what keeps a custom theme reading as one sheet rather than a stack of planes.
+  const wash = WASH[variant]
+  const scale = washScale(colors.contrast)
+  const step = (alpha: number) => mix(surface, ink, Math.min(1, Math.max(0, alpha * scale)))
 
-  const surfaceUnder = formatHex(mix(surface, light ? ink : BLACK, surfaceUnderMix))
+  const raised = formatHex(step(wash.surface))
+  const washInk = (alpha: number) => rgba(ink, Math.min(1, alpha * scale))
+  const hover = washInk(wash.hover)
+  const selected = washInk(wash.selected)
 
-  const panel = formatHex(
-    mix(surface, light ? WHITE : ink, PANEL_ALPHA[variant] + contrast * PANEL_STEP[variant]),
-  )
+  // Light popovers are the page itself; dark ones lift a step so they clear the page they open over.
+  const popover = light ? colors.surface : formatHex(step(wash.popover))
 
-  const control = light
-    ? mix(surface, WHITE, 0.09 + contrast * 0.04)
-    : mix(surface, ink, 0.06 + contrast * 0.05)
+  const control = colors.surface
 
-  const elevatedPrimary = light
-    ? mix(surface, WHITE, 0.16 + contrast * 0.12)
-    : mix(surface, ink, 0.08 + contrast * 0.08)
+  const border = washInk(wash.hairline)
+  const textSecondary = rgba(ink, Math.min(1, (light ? 0.78 : 0.62) + colors.contrast * 0.001))
+  const textTertiary = rgba(ink, Math.min(1, (light ? 0.5 : 0.42) + colors.contrast * 0.001))
 
-  // Dark themes brighten accent text and focus rings toward white, so they read on near-black.
-  const focus = mix(accent, WHITE, 0.3 + contrast * 0.15)
-  const accentText = light ? colors.accent : formatRgb(focus)
+  // Skeleton bones sit a step above the surface, so they stay visible on the rail they load in.
+  const muted = formatHex(step(wash.muted))
+  const warning = readableOnSurface(parseHex(WARNING[variant]), surface)
+  const warningTint = mix(surface, warning, 0.16)
+  const warningText = readableOnSurface(warning, warningTint, 4.55)
 
-  const accentTint = light
-    ? formatHex(mix(surface, accent, 0.11 + contrast * 0.04))
-    : formatHex(mix(BLACK, accent, 0.2 + contrast * 0.08))
-
-  const subtle = rgba(ink, light ? 0.03 : 0.04 + contrast * 0.02)
-  const hover = rgba(ink, light ? 0.03 : 0.06 + contrast * 0.03)
-  const hoverStrong = rgba(ink, light ? 0.08 + contrast * 0.04 : 0.05 + contrast * 0.03)
-  const border = rgba(ink, (light ? 0.09 : 0.1) + contrast * 0.04)
-  const textSecondary = rgba(ink, 0.65 + contrast * 0.1)
-  const textTertiary = rgba(ink, light ? 0.45 + contrast * 0.1 : 0.42 + contrast * 0.13)
-
-  const focusBorder = formatHex(
-    mix(
-      parseHex(panel),
-      light ? ink : WHITE,
-      light ? 0.1 + contrast * 0.05 : 0.12 + contrast * 0.06,
-    ),
-  )
+  // Text on a brand tint needs to be darker than the silver used for fills and the logo.
+  const brand = parseHex(colors.accent)
+  const brandTint = mix(surface, brand, 0.12)
+  const brandText = readableOnSurface(brand, brandTint, 4.55)
 
   return {
     "--background": colors.surface,
     "--foreground": colors.ink,
-    "--card": panel,
+    "--card": colors.surface,
     "--card-foreground": colors.ink,
-    "--popover": formatRgb(elevatedPrimary),
+    "--popover": popover,
     "--popover-foreground": colors.ink,
     "--primary": colors.ink,
     "--primary-foreground": colors.surface,
-    "--secondary": subtle,
-    "--secondary-foreground": light
-      ? colors.ink
-      : formatHex(mix(ink, surface, 0.7 + contrast * 0.1)),
-    "--muted": rgba(ink, light ? 0.04 : 0.02 + contrast * 0.02),
+    "--secondary": raised,
+    "--secondary-foreground": colors.ink,
+    "--muted": muted,
     "--muted-foreground": textSecondary,
-    "--accent": hover,
+    "--accent": selected,
     "--accent-foreground": colors.ink,
     "--destructive": diffRemoved,
-    "--destructive-foreground": colors.surface,
+    "--destructive-foreground": onFill(parseHex(diffRemoved)),
     "--border": border,
     "--input": border,
-    "--ring": light ? colors.accent : rgba(focus, 0.7 + contrast * 0.1),
+    "--ring": washInk(light ? 0.55 : 0.45),
     "--brand": colors.accent,
-    "--accent-tint": accentTint,
-    "--link": accentText,
-    "--control": formatRgb(control),
-    "--border-light": rgba(ink, (light ? 0.07 : 0.06) + contrast * 0.02),
-    "--border-heavy": rgba(ink, (light ? 0.09 : 0.16) + contrast * 0.06),
+    "--brand-text": formatHex(brandText),
+    "--accent-tint": muted,
+    "--control": control,
+    "--border-light": washInk(0.14),
+    "--border-heavy": washInk(0.26),
     "--hover": hover,
-    "--hover-strong": hoverStrong,
+    "--hover-strong": washInk(wash.selection),
+    "--selection": washInk(wash.selection),
+    "--selection-hover": washInk(0.2),
+    "--selection-emphasis": washInk(0.26),
     "--text-secondary": textSecondary,
     "--text-tertiary": textTertiary,
     "--success": diffAdded,
-    "--success-foreground": colors.surface,
-    "--warning": WARNING[variant],
-    "--warning-foreground": colors.surface,
-    "--info": colors.accent,
-    "--info-foreground": accentText,
+    "--success-foreground": onFill(parseHex(diffAdded)),
+    "--warning": formatHex(warning),
+    "--warning-text": formatHex(warningText),
+    "--warning-foreground": onFill(warning),
     "--skill": skill,
-    "--app-shell": surfaceUnder,
+    "--app-shell": colors.surface,
     "--app-content": colors.surface,
+    "--app-inset-border-hover": washInk(light ? 0.45 : 0.26),
     "--sidebar": colors.surface,
     "--sidebar-foreground": colors.ink,
     "--sidebar-primary": colors.ink,
     "--sidebar-primary-foreground": colors.surface,
     "--sidebar-accent": hover,
     "--sidebar-accent-foreground": colors.ink,
-    "--sidebar-selected": hoverStrong,
-    "--user-message": subtle,
-    "--chat-code-surface": subtle,
-    "--composer-surface": light
-      ? `color-mix(in oklab, ${rgba(control, 0.96)} 90%, transparent)`
-      : formatRgb(control),
-    "--composer-focus-border": focusBorder,
+    "--sidebar-selected": selected,
+    "--user-message": hover,
+    "--chat-code-surface": hover,
+    "--composer-surface": colors.surface,
+    "--composer-focus-border": washInk(0.26),
   }
-}
-
-/** The contrast slider (0–100) as a mixing strength, on the original curve. */
-function contrastStrength(value: number, variant: ThemeVariant): number {
-  const baseline = CONTRAST_BASELINE[variant]
-  const ratio = baseline / 100
-  const curved = value / 100 + ((value - baseline) / 60) * 0.7
-
-  if (value <= baseline) return curved
-
-  return ratio + (curved - ratio) * 2
 }
 
 function parseHex(value: string): Rgb {
@@ -412,14 +446,54 @@ function mix(from: Rgb, to: Rgb, amount: number): Rgb {
   }
 }
 
+function linearChannel(value: number): number {
+  const srgb = value / 255
+
+  return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4
+}
+
+function luminance(color: Rgb): number {
+  return (
+    linearChannel(color.red) * 0.2126 +
+    linearChannel(color.green) * 0.7152 +
+    linearChannel(color.blue) * 0.0722
+  )
+}
+
+function contrastRatio(a: Rgb, b: Rgb): number {
+  const first = luminance(a)
+  const second = luminance(b)
+
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05)
+}
+
+/** Choose ink by the fill, not by the page behind it. */
+function onFill(fill: Rgb): string {
+  return contrastRatio(fill, BLACK) >= contrastRatio(fill, WHITE) ? "#000000" : "#ffffff"
+}
+
+/** Keep the existing semantic hue where it reads; otherwise move it toward the clearer extreme. */
+function readableOnSurface(color: Rgb, surface: Rgb, minimum = 4.5): Rgb {
+  if (contrastRatio(color, surface) >= minimum) return color
+
+  const target = contrastRatio(BLACK, surface) >= contrastRatio(WHITE, surface) ? BLACK : WHITE
+  let low = 0
+  let high = 1
+
+  for (let step = 0; step < 24; step++) {
+    const middle = (low + high) / 2
+
+    if (contrastRatio(mix(color, target, middle), surface) >= minimum) high = middle
+    else low = middle
+  }
+
+  return mix(color, target, high)
+}
+
 function formatHex(color: Rgb): string {
   const part = (value: number) => value.toString(16).padStart(2, "0")
 
   return `#${part(color.red)}${part(color.green)}${part(color.blue)}`
-}
-
-function formatRgb(color: Rgb): string {
-  return `rgb(${color.red} ${color.green} ${color.blue})`
 }
 
 function rgba(color: Rgb, alpha: number): string {

@@ -1,5 +1,5 @@
-import type { ProjectChat } from "@kriyabot/protocol/projects"
 import { useQuery } from "@tanstack/react-query"
+import type { ProjectChat } from "@vex/protocol/projects"
 
 import { hubQueries } from "@/shared/api/hub-queries"
 

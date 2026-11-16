@@ -1,5 +1,5 @@
-import { REVIEW_LAST_ANSWER } from "@kriyabot/chat/second-opinion"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { REVIEW_LAST_ANSWER } from "@vex/chat/second-opinion"
+import type { Bot } from "@vex/protocol/hub-socket"
 import { useId, useState } from "react"
 
 import { type ModelChoice, ModelPicker, PICKER_ENGINES } from "@/features/model-picker"
@@ -47,7 +47,7 @@ export function SecondOpinionDialog({
 }: {
   open: boolean
   host: Bot
-  /** The user's bots that can be a guest (Karta is not one). */
+  /** The user's bots that can be a guest (Vector is not one). */
   bots: readonly Bot[]
   /** What the composer held when the dialog opened. */
   question: string

@@ -1,7 +1,7 @@
-import type { CallPreview } from "@kriyabot/protocol/engine-event"
-import type { CardDecision, EventRecord } from "@kriyabot/protocol/event-log"
-import type { JsonValue } from "@kriyabot/protocol/json"
-import { isObject, isString, isUndefined } from "@kriyabot/shared/guards"
+import type { CallPreview } from "@vex/protocol/engine-event"
+import type { CardDecision, EventRecord } from "@vex/protocol/event-log"
+import type { JsonValue } from "@vex/protocol/json"
+import { isObject, isString, isUndefined } from "@vex/shared/guards"
 
 export type CardState = "open" | "allowed" | "denied" | "expired"
 
@@ -12,7 +12,7 @@ export interface ApprovalCard {
   turnId: number
   action: string
   detail: string
-  /** The call's arguments when the event carries them (Karta's plan cards). */
+  /** The call's arguments when the event carries them (Vector's plan cards). */
   input?: JsonValue
   /** The call drawn readably (an email, a command, a diff, fields). */
   preview?: CallPreview

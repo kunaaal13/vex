@@ -1,7 +1,7 @@
 // A light along the bottom edge of a host that listens, thinks and speaks. Adapted from the
 // "Handoff Beam" component (Bjork UI) to our conventions and colours.
 
-import { isArray, isFn } from "@kriyabot/shared/guards"
+import { isArray, isFn } from "@vex/shared/guards"
 import { cn } from "cn"
 import { useReducedMotion } from "motion/react"
 import { type ReactNode, useEffect, useRef, useSyncExternalStore } from "react"

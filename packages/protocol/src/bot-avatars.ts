@@ -1,4 +1,4 @@
-import { isString } from "@kriyabot/shared/guards"
+import { isString } from "@vex/shared/guards"
 import { z } from "zod"
 
 /** The four head outlines a bot can have (robot-heads' shapes). */
@@ -10,7 +10,7 @@ export type BotHeadShape = z.infer<typeof BotHeadShape>
 export const HexColor = z.string().regex(/^#[0-9a-f]{6}$/i, "Use a #rrggbb colour")
 
 /** A bot's face: its head shape, shell, trim (ears and antenna collar) and LED colours, and whether its antenna shows. */
-export const BotLook = z.object({
+const LegacyBotLook = z.object({
   shape: BotHeadShape,
   color: HexColor,
   trim: HexColor,
@@ -18,45 +18,168 @@ export const BotLook = z.object({
   antenna: z.boolean(),
 })
 
-export type BotLook = z.infer<typeof BotLook>
+/** A saved orb identity. Vector's reserved preset always has the stock finish. */
+export const OrbLook = z.union([
+  z.object({ kind: z.literal("orb"), preset: z.literal("vector"), finish: z.literal("stock") }),
+  z.object({
+    kind: z.literal("orb"),
+    preset: z
+      .string()
+      .regex(/^(working|searching|solving|listening|connecting|weaving|breathing|shaping)-[1-8]$/),
+    finish: z.enum(["stock", "silver", "gold"]),
+    detail: z.int().min(1).max(3).optional(),
+  }),
+])
 
-/** A named colour swatch in the face editor. */
-export interface ColorSwatch {
-  name: string
-  hex: string
+/** Reads old saved faces as well as orb identities. */
+export const BotLook = z.union([OrbLook, LegacyBotLook])
+
+export type BotLook = z.infer<typeof BotLook>
+export type OrbLook = z.infer<typeof OrbLook>
+
+/** The visible orb for both current and historical identities. */
+export function orbOfLook(avatar: BotLook): OrbLook {
+  if ("kind" in avatar) return avatar
+
+  let hash = 0
+
+  for (const char of `${avatar.shape}${avatar.color}${avatar.trim}${avatar.screen}`) {
+    hash = (Math.imul(hash, 31) + (char.codePointAt(0) ?? 0)) >>> 0
+  }
+
+  const family = OrbFamily.options[hash % OrbFamily.options.length] ?? "working"
+
+  return { kind: "orb", preset: `${family}-${(hash % 4) + 1}`, finish: "stock" }
 }
 
-/** Shell colours the face editor offers before a custom one. */
-export const SHELL_COLORS = [
-  { name: "Cobalt", hex: "#2b49a3" },
-  { name: "Tomato", hex: "#c8372d" },
-  { name: "Tangerine", hex: "#e2762a" },
-  { name: "Mustard", hex: "#e0ad1f" },
-  { name: "Mint", hex: "#2f8f58" },
-  { name: "Teal", hex: "#1f8189" },
-  { name: "Grape", hex: "#6a45b8" },
-  { name: "Bubblegum", hex: "#d9558f" },
-  { name: "Graphite", hex: "#3a3d44" },
-  { name: "Porcelain", hex: "#e6e6ea" },
-] as const satisfies readonly ColorSwatch[]
+/** Vector's fixed upstream composing orb. */
+export const VECTOR_ORB: OrbLook = { kind: "orb", preset: "vector", finish: "stock" }
 
-/** Trim colours (ears and the antenna's collar). */
-export const TRIM_COLORS = [
-  { name: "Steel", hex: "#93a6c8" },
-  { name: "Silver", hex: "#c4c9d2" },
-  { name: "Brass", hex: "#c9a45c" },
-  { name: "Copper", hex: "#c27a52" },
-  { name: "Black", hex: "#2a2c31" },
-] as const satisfies readonly ColorSwatch[]
+/** The upstream orb families available to ordinary bots. */
+export const OrbFamily = z.enum([
+  "working",
+  "searching",
+  "solving",
+  "listening",
+  "connecting",
+  "weaving",
+  "breathing",
+  "shaping",
+])
+export type OrbFamily = z.infer<typeof OrbFamily>
 
-/** LED colours on the screen. */
-export const SCREEN_COLORS = [
-  { name: "White", hex: "#e8f2ff" },
-  { name: "Ice", hex: "#7fe7ff" },
-  { name: "Matrix", hex: "#7dff9a" },
-  { name: "Amber", hex: "#ffc46b" },
-  { name: "Neon", hex: "#ff8fd0" },
-] as const satisfies readonly ColorSwatch[]
+/** The three finishes available on the orb itself. */
+export const OrbFinish = z.enum(["stock", "silver", "gold"])
+export type OrbFinish = z.infer<typeof OrbFinish>
+
+/** Particle and geometry variations within each family. */
+export const OrbVariant = z.enum([
+  "balanced",
+  "bold",
+  "dense",
+  "delicate",
+  "geometry1",
+  "geometry2",
+  "geometry3",
+  "geometry4",
+])
+export type OrbVariant = z.infer<typeof OrbVariant>
+
+/** A normal bot's preset, excluding Vector's reserved orb. */
+export const OrbPreset = z
+  .string()
+  .regex(/^(working|searching|solving|listening|connecting|weaving|breathing|shaping)-[1-8]$/)
+
+export const ORB_TAKEN_MESSAGE = "That avatar was just used. Please try again."
+export const NO_ORBS_MESSAGE =
+  "No unique avatars are available. Remove a bot before adding another."
+
+/** Old saved orbs omit detail; their original appearance is detail zero. */
+function detailOf(orb: OrbLook): number {
+  return "detail" in orb ? (orb.detail ?? 0) : 0
+}
+
+/** Whether this pattern is in use, including a historical face and any finish. */
+export function orbIsTaken(avatar: BotLook, taken: readonly BotLook[]): boolean {
+  const candidate = orbOfLook(avatar)
+
+  return taken.some((look) => {
+    const current = orbOfLook(look)
+
+    return current.preset === candidate.preset && detailOf(current) === detailOf(candidate)
+  })
+}
+
+/** Select a stable variation and prefer one not already used by another bot. */
+export function pickOrb(
+  name: string,
+  role: string,
+  taken: readonly BotLook[],
+  family?: OrbFamily,
+  finish?: OrbFinish,
+  variant?: OrbVariant,
+): OrbLook {
+  let hash = 2166136261
+
+  for (const char of `${name.toLowerCase()}\n${role.toLowerCase()}`) {
+    hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0
+  }
+
+  const chosenFamily = family ?? OrbFamily.options[hash % OrbFamily.options.length] ?? "working"
+  const chosenFinish =
+    finish ?? OrbFinish.options[(hash >>> 5) % OrbFinish.options.length] ?? "stock"
+  const first = variant ? OrbVariant.options.indexOf(variant) : hash % OrbVariant.options.length
+
+  const families = [chosenFamily, ...OrbFamily.options.filter((item) => item !== chosenFamily)]
+  const occupied = new Set(
+    taken.map((look) => {
+      const orb = orbOfLook(look)
+
+      return `${orb.preset}:${detailOf(orb)}`
+    }),
+  )
+
+  for (let detail = 0; detail < 4; detail++) {
+    for (const item of families) {
+      for (let index = 0; index < OrbVariant.options.length; index++) {
+        const preset = `${item}-${((first + index) % OrbVariant.options.length) + 1}`
+
+        if (!occupied.has(`${preset}:${detail}`)) {
+          if (detail === 0) return { kind: "orb", preset, finish: chosenFinish }
+
+          return { kind: "orb", preset, finish: chosenFinish, detail }
+        }
+      }
+    }
+  }
+
+  throw new Error(NO_ORBS_MESSAGE)
+}
+
+/** Prefer a template's visible identity while keeping the same allocation rules as Jev. */
+export function pickTemplateOrb(
+  name: string,
+  role: string,
+  taken: readonly BotLook[],
+  preferred: BotLook,
+): OrbLook {
+  const orb = orbOfLook(preferred)
+
+  if (orb.preset !== "vector" && !orbIsTaken(orb, taken)) return orb
+
+  const [family, variant] = orb.preset.split("-")
+  const parsedFamily = OrbFamily.safeParse(family)
+  const index = Number(variant) - 1
+
+  return pickOrb(
+    name,
+    role,
+    taken,
+    parsedFamily.success ? parsedFamily.data : undefined,
+    orb.finish,
+    OrbVariant.options[index],
+  )
+}
 
 /** One preset look: a head and a shell colour. */
 interface PresetLook {
@@ -65,7 +188,7 @@ interface PresetLook {
 }
 
 /**
- * The preset looks: templates, Karta and new bots start from one. Bots saved before custom faces
+ * The preset looks: templates, Vector and new bots start from one. Bots saved before custom faces
  * stored one of these names, and still read as it.
  */
 export const BOT_AVATAR_LOOKS = {
@@ -88,20 +211,17 @@ export type BotAvatarKind = keyof typeof BOT_AVATAR_LOOKS
 const isKind = (value: unknown): value is BotAvatarKind =>
   isString(value) && Object.hasOwn(BOT_AVATAR_LOOKS, value)
 
-export const BOT_AVATAR_KINDS: readonly BotAvatarKind[] =
-  Object.keys(BOT_AVATAR_LOOKS).filter(isKind)
-
 export const BotAvatarKind = z.custom<BotAvatarKind>(isKind, "Unknown avatar")
 
 /** A preset as a full look: steel trim, white LEDs and no antenna, as presets have always drawn. */
-export function lookOf(kind: BotAvatarKind): BotLook {
+export function lookOf(kind: BotAvatarKind): z.infer<typeof LegacyBotLook> {
   const preset = BOT_AVATAR_LOOKS[kind]
 
   return {
     shape: preset.head,
     color: preset.color,
-    trim: TRIM_COLORS[0].hex,
-    screen: SCREEN_COLORS[0].hex,
+    trim: "#93a6c8",
+    screen: "#e8f2ff",
     antenna: false,
   }
 }
@@ -126,6 +246,16 @@ export function parseBotLook(stored: string): BotLook {
 
 /** Whether two looks would draw the same head. */
 export function sameLook(a: BotLook, b: BotLook): boolean {
+  if ("kind" in a || "kind" in b) {
+    return (
+      "kind" in a &&
+      "kind" in b &&
+      a.preset === b.preset &&
+      a.finish === b.finish &&
+      detailOf(a) === detailOf(b)
+    )
+  }
+
   return (
     a.shape === b.shape &&
     a.color.toLowerCase() === b.color.toLowerCase() &&
@@ -133,14 +263,4 @@ export function sameLook(a: BotLook, b: BotLook): boolean {
     a.screen.toLowerCase() === b.screen.toLowerCase() &&
     a.antenna === b.antenna
   )
-}
-
-/** The first preset no bot wears yet; once all are taken, cycle through them. */
-export function pickAvatar(taken: readonly BotLook[]): BotLook {
-  const kind =
-    BOT_AVATAR_KINDS.find((each) => !taken.some((look) => sameLook(look, lookOf(each)))) ??
-    BOT_AVATAR_KINDS[taken.length % BOT_AVATAR_KINDS.length] ??
-    "blue-rectangle"
-
-  return lookOf(kind)
 }

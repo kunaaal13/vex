@@ -1,4 +1,4 @@
-import type { FoundSkillPreview, SkillPreview } from "@kriyabot/protocol/hub-socket"
+import type { FoundSkillPreview, SkillPreview } from "@vex/protocol/hub-socket"
 import { cn } from "cn"
 import { useState } from "react"
 
@@ -185,7 +185,7 @@ function ReviewSkills({
       <p className="flex gap-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-foreground/85">
         <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden="true" />
         Bots follow the skills you give them, so install only ones you trust. Scripts are kept as
-        files: Kriya never runs them, but a Codex or Claude Code bot may, after asking under its own
+        files: Vex never runs them, but a Codex or Claude Code bot may, after asking under its own
         rules.
       </p>
       <ul className="grid gap-2">

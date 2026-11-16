@@ -1,4 +1,4 @@
-import type { Project, UpdateProjectInput } from "@kriyabot/protocol/projects"
+import type { Project, UpdateProjectInput } from "@vex/protocol/projects"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubKeys } from "@/shared/api/hub-keys"
@@ -69,7 +69,7 @@ export function ProjectMenu({
     const confirmed = await alert.confirm({
       title: `Delete ${project.name}?`,
       description:
-        "Kriya forgets the project; the folder and its files stay on your computer. Its chats keep their history but can no longer send.",
+        "Vex forgets the project; the folder and its files stay on your computer. Its chats keep their history but can no longer send.",
       destructive: true,
       confirmLabel: "Delete",
     })

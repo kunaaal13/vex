@@ -1,5 +1,5 @@
 {
-  "name": "@kriyabot/runner-cli",
+  "name": "@vex/runner-cli",
   "private": true,
   "type": "module",
   "scripts": {
@@ -7,8 +7,8 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@kriyabot/runner": "workspace:*",
-    "@kriyabot/shared": "workspace:*"
+    "@vex/runner": "workspace:*",
+    "@vex/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "^1.3.13"

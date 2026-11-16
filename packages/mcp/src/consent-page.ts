@@ -1,4 +1,4 @@
-import { isOwnKeyOf } from "@kriyabot/shared/guards"
+import { isOwnKeyOf } from "@vex/shared/guards"
 
 /** The OAuth consent page an MCP client sends the user to. Pure: HTML from escaped values. */
 
@@ -42,7 +42,7 @@ export function consentPage(facts: ConsentFacts, handle: string, email: string):
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Connect ${name} to Kriya</title>
+<title>Connect ${name} to Vex</title>
 <style>
   :root { color-scheme: light dark; --bg: #fafafa; --card: #fff; --fg: #18181b; --muted: #71717a; --border: #e4e4e7; --primary: #18181b; --on-primary: #fff; --warn: #b45309; }
   @media (prefers-color-scheme: dark) { :root { --bg: #09090b; --card: #18181b; --fg: #fafafa; --muted: #a1a1aa; --border: #27272a; --primary: #fafafa; --on-primary: #18181b; --warn: #f59e0b; } }
@@ -59,7 +59,7 @@ export function consentPage(facts: ConsentFacts, handle: string, email: string):
   button[value=approve] { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
 </style>
 <main>
-  <h1>Connect ${name} to Kriya?</h1>
+  <h1>Connect ${name} to Vex?</h1>
   <p>${origin} Access goes to <strong>${escape(facts.redirectHost)}</strong>, for ${escape(email)}.</p>
   ${local}
   <form method="post">

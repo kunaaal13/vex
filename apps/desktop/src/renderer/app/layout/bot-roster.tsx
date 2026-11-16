@@ -1,9 +1,9 @@
-import { botStatus } from "@kriyabot/chat/inbox"
-import { type Bot, BotSection, CreateBotInput } from "@kriyabot/protocol/hub-socket"
-import type { InboxItem } from "@kriyabot/protocol/inbox"
 import { Link, useNavigate } from "@tanstack/react-router"
+import { botStatus } from "@vex/chat/inbox"
+import { type Bot, BotSection, CreateBotInput } from "@vex/protocol/hub-socket"
+import type { InboxItem } from "@vex/protocol/inbox"
 import { cn } from "cn"
-import type { ReactNode } from "react"
+import { type ReactNode, useMemo } from "react"
 import { z } from "zod"
 
 import {
@@ -18,7 +18,6 @@ import {
   StatusDot,
   updateCachedBot,
 } from "@/entities/bot"
-import { AskKartaLink } from "@/features/ask-karta"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -71,14 +70,23 @@ import { IconTooltip } from "@/shared/ui/tooltip"
 import { ACTIVE_ROW, RAIL, RailFace } from "./sidebar-rows"
 
 /** A bot row: one line (name only). */
-const BOT_ROW = cn("h-8", RAIL)
+const BOT_ROW = cn("h-10 text-[14px]/5 font-medium text-sidebar-foreground", RAIL)
 
 /** A section or Hidden header: small muted text with a fold chevron; gone in the collapsed rail. */
 const FOLD_ROW =
   "h-7 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden [&>svg]:size-3"
 
-const FOLDED_KEY = "kriyabot-roster-folded"
-const HIDDEN_OPEN_KEY = "kriyabot-roster-hidden-open"
+const FOLDED_KEY = "vex-roster-folded"
+const HIDDEN_OPEN_KEY = "vex-roster-hidden-open"
+const EMPTY_INBOX: readonly InboxItem[] = []
+
+/** Mirrors the screen-reader labels in StatusDot, so a row's name carries its status. */
+const STATUS_LABEL = {
+  waiting: "Waiting on you",
+  working: "Working",
+  unread: "New reply",
+  failed: "Reply failed",
+} as const
 
 /** What a bot row's menu can do; the roster owns the writes. */
 interface RosterActions {
@@ -109,6 +117,18 @@ export function BotRoster({
   const [folded, setFolded] = useStoredState(FOLDED_KEY, z.array(z.string()), [])
   const [hiddenOpen, setHiddenOpen] = useStoredState(HIDDEN_OPEN_KEY, z.boolean(), false)
 
+  const inboxByBot = useMemo(() => {
+    const grouped = new Map<number, InboxItem[]>()
+
+    for (const item of inbox) {
+      const items = grouped.get(item.botId) ?? []
+
+      items.push(item)
+      grouped.set(item.botId, items)
+    }
+
+    return grouped
+  }, [inbox])
   const roster = botRoster(bots ?? [])
   const foldedSet = new Set(folded)
   const jumps = jumpOrder(roster, foldedSet)
@@ -186,7 +206,7 @@ export function BotRoster({
     remove: onDelete,
   }
 
-  const empty = bots !== null && bots.every((bot) => bot.kind === "karta")
+  const empty = bots !== null && bots.every((bot) => bot.kind === "vector")
 
   return (
     <SidebarGroup>
@@ -194,11 +214,13 @@ export function BotRoster({
         <JumpHotkey key={digit} digit={digit} onJump={jump} />
       ))}
       <SidebarGroupLabel>Bots</SidebarGroupLabel>
-      <IconTooltip label="New bot">
-        <SidebarGroupAction render={<Link to="/bots/new" aria-label="New bot" />}>
-          <Plus aria-hidden="true" />
-        </SidebarGroupAction>
-      </IconTooltip>
+      {!empty ? (
+        <IconTooltip label="New bot">
+          <SidebarGroupAction render={<Link to="/bots/new" aria-label="New bot" />}>
+            <Plus aria-hidden="true" />
+          </SidebarGroupAction>
+        </IconTooltip>
+      ) : null}
       <SidebarMenu>
         {bots === null ? (
           <Delayed>
@@ -206,16 +228,27 @@ export function BotRoster({
           </Delayed>
         ) : null}
         {empty ? (
-          <p className="px-2 py-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-            No bots yet.{" "}
-            <AskKartaLink prompt="" className="text-foreground underline underline-offset-4">
-              Ask Karta
-            </AskKartaLink>
-            , or pick one with +.
-          </p>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              tooltip="Create a bot"
+              className={cn(
+                RAIL,
+                "h-10 text-[14px]/5 text-muted-foreground hover:text-foreground group-data-[collapsible=icon]:pl-3! [&>svg]:mx-[5px] [&>svg]:size-4 group-data-[collapsible=icon]:[&>svg]:mx-0 group-data-[collapsible=icon]:[&>svg]:size-5",
+              )}
+              render={<Link to="/bots/new" aria-label="Create a bot" />}
+            >
+              <Plus aria-hidden="true" />
+              <span>Create a bot</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
         ) : null}
         {[...roster.pinned, ...roster.main].map((bot) => (
-          <BotRow key={bot.id} bot={bot} inbox={inbox} actions={rowActions} />
+          <BotRow
+            key={bot.id}
+            bot={bot}
+            inbox={inboxByBot.get(bot.id) ?? EMPTY_INBOX}
+            actions={rowActions}
+          />
         ))}
         {roster.sections.map((section) => (
           <FoldGroup
@@ -226,7 +259,12 @@ export function BotRoster({
             onToggle={() => toggleSection(section.name)}
           >
             {section.bots.map((bot) => (
-              <BotRow key={bot.id} bot={bot} inbox={inbox} actions={rowActions} />
+              <BotRow
+                key={bot.id}
+                bot={bot}
+                inbox={inboxByBot.get(bot.id) ?? EMPTY_INBOX}
+                actions={rowActions}
+              />
             ))}
           </FoldGroup>
         ))}
@@ -238,7 +276,12 @@ export function BotRoster({
             onToggle={() => setHiddenOpen(!hiddenOpen)}
           >
             {roster.hidden.map((bot) => (
-              <BotRow key={bot.id} bot={bot} inbox={inbox} actions={rowActions} />
+              <BotRow
+                key={bot.id}
+                bot={bot}
+                inbox={inboxByBot.get(bot.id) ?? EMPTY_INBOX}
+                actions={rowActions}
+              />
             ))}
           </FoldGroup>
         ) : null}
@@ -302,6 +345,9 @@ function BotRow({
   const navigate = useNavigate()
 
   const status = botStatus(inbox, bot.id)
+  const activity = rosterFace(inbox, bot.id, bot.paused)
+  const dotStatus = activity === "error" ? "failed" : status
+  const label = dotStatus ? `${bot.name}, ${STATUS_LABEL[dotStatus]}` : bot.name
 
   return (
     <SidebarMenuItem>
@@ -310,7 +356,8 @@ function BotRow({
           render={
             <SidebarMenuButton
               tooltip={bot.name}
-              className={cn(BOT_ROW, bot.hidden ? "text-muted-foreground" : null)}
+              aria-label={label}
+              className={BOT_ROW}
               render={
                 <Link to="/bots/$botId" params={{ botId: bot.id }} activeProps={ACTIVE_ROW} />
               }
@@ -318,12 +365,8 @@ function BotRow({
           }
         >
           <span className="relative shrink-0">
-            <RailFace
-              avatar={bot.avatar}
-              size={18}
-              activity={rosterFace(inbox, bot.id, bot.paused)}
-            />
-            <StatusDot status={status} />
+            <RailFace avatar={bot.avatar} size={26} />
+            <StatusDot status={dotStatus} />
           </span>
           <span className="truncate">{bot.name}</span>
           {bot.muted || bot.pinned || bot.paused ? (

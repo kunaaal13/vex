@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { PostDeskCardInput } from "@kriyabot/protocol/desk"
+import { PostDeskCardInput } from "@vex/protocol/desk"
 
 import { type BackgroundEnd, fallbackCard, fallbackCardNeeded, routineFailureCard } from "./desk"
 

@@ -47,6 +47,49 @@ describe("SecretRedactor.text", () => {
     expect(redactor.active).toBe(true)
     expect(redactor.text(KEY)).toBe(REDACTED)
   })
+
+  test("a value inside a marker is not written back through it", () => {
+    const redactor = new SecretRedactor([KEY, "redacted"])
+
+    const clean = redactor.text(`key=${KEY} word=redacted`)
+
+    expect(clean).not.toContain(KEY)
+    expect(clean).not.toContain("redacted")
+  })
+
+  test("a value hidden inside the marker itself is not written back", () => {
+    // "redacted" is MIN_SECRET_LENGTH long and sits inside the [redacted] marker. Its base64 form
+    // is long enough to select that marker, so the guard must drop it, not reintroduce the secret.
+    const value = "redacted"
+
+    expect(new SecretRedactor([value]).text(`b64=${btoa(value)}`)).toBe("b64=")
+  })
+
+  test("a value equal to a whole marker is not written back", () => {
+    const redactor = new SecretRedactor([KEY, "[redacted]"])
+
+    expect(redactor.text(`key=${KEY} marker=[redacted]`)).toBe("key= marker=")
+  })
+
+  test("fragments joined by a replacement are hidden too", () => {
+    const redactor = new SecretRedactor(["[hidden]", "aaaaaaaaaaaa"])
+
+    expect(redactor.text("aaaa[hidden]aaaaaaaa")).toBe("")
+  })
+
+  test("hiding never expands the text", () => {
+    const redactor = new SecretRedactor([KEY, "redacted", "[redacted]", "[hidden]", "aaaaaaaaaaaa"])
+
+    for (const text of [
+      `key=${KEY}`,
+      "word=redacted",
+      "marker=[hidden] and [redacted]",
+      "aaaa[hidden]aaaaaaaa",
+      `short=${KEY.slice(0, 9)}`,
+    ]) {
+      expect(redactor.text(text).length).toBeLessThanOrEqual(text.length)
+    }
+  })
 })
 
 describe("SecretRedactor.stream", () => {

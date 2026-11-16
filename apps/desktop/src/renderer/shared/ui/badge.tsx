@@ -1,4 +1,4 @@
-// Badge: small rounded-sm label with tinted status variants. Kriyabot's variant names keep working;
+// Badge: small rounded-sm label with tinted status variants. Vex's variant names keep working;
 
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
@@ -17,10 +17,10 @@ const badgeVariants = cva(
         ghost: "text-muted-foreground [a&]:hover:bg-hover",
         link: "text-link underline-offset-4 [a&]:hover:underline",
         /** Solid red, for counts that need action. */
-        destructive: "bg-destructive text-white [a&]:hover:bg-destructive/90",
+        destructive: "bg-destructive text-destructive-foreground [a&]:hover:bg-destructive/90",
         error: "bg-destructive/8 text-destructive dark:bg-destructive/16",
         success: "bg-success/8 text-success dark:bg-success/16",
-        warning: "bg-warning/8 text-warning dark:bg-warning/16",
+        warning: "bg-warning/8 text-warning-text dark:bg-warning/16",
         info: "bg-info/8 text-info-foreground dark:bg-info/16",
       },
       size: {

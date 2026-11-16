@@ -1,4 +1,4 @@
-import type { RunnerLog } from "@kriyabot/runner/log"
+import type { RunnerLog } from "@vex/runner/log"
 import { app, type BrowserWindow, dialog } from "electron"
 
 import { recoveryStep } from "./renderer-recovery"
@@ -10,7 +10,7 @@ async function askAfterCrashes(window: BrowserWindow): Promise<"reload" | "quit"
     buttons: ["Reload", "Quit"],
     defaultId: 0,
     cancelId: 0,
-    message: "Kriya keeps closing unexpectedly.",
+    message: "Vex keeps closing unexpectedly.",
     detail: "Reload to try again. Bots running on this computer keep working either way.",
   })
 
@@ -78,7 +78,7 @@ export function watchRenderer(window: BrowserWindow, log: RunnerLog): void {
         buttons: ["Wait", "Reload"],
         defaultId: 0,
         cancelId: 0,
-        message: "Kriya is not responding.",
+        message: "Vex is not responding.",
         detail: "Wait for it to catch up, or reload the window.",
         signal: abort.signal,
       })

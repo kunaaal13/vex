@@ -1,6 +1,6 @@
-import type { Skill } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
+import type { Skill } from "@vex/protocol/hub-socket"
+import { errorMessage } from "@vex/shared/errors"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -9,6 +9,12 @@ import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu"
 import { Download, Plus, Sparkles } from "@/shared/ui/icons"
 import { SettingsCard, SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
 
@@ -72,14 +78,19 @@ export function SkillsPage() {
       <SettingsSection
         title="Your skills"
         action={
-          <>
-            <Button variant="ghost" size="sm" onClick={() => setImporting(true)}>
-              <Download aria-hidden="true" /> Add skills
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setEditing({ kind: "new" })}>
-              <Plus aria-hidden="true" /> New skill
-            </Button>
-          </>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+              <Plus aria-hidden="true" /> Add skill
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setEditing({ kind: "new" })}>
+                <Plus aria-hidden="true" /> Write a skill
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setImporting(true)}>
+                <Download aria-hidden="true" /> Import skills
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         }
       >
         {failure ? (
@@ -94,8 +105,7 @@ export function SkillsPage() {
         ) : null}
         {skills?.length === 0 ? (
           <SettingsEmptyState>
-            No skills yet. Write one, import one from a GitHub link, or ask a bot to turn a chat
-            into a skill.
+            Add a skill or ask a bot to create one from a chat.
           </SettingsEmptyState>
         ) : null}
         {skills && skills.length > 0 ? (

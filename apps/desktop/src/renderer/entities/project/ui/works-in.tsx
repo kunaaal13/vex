@@ -1,5 +1,5 @@
-import type { Project } from "@kriyabot/protocol/projects"
 import { Link } from "@tanstack/react-router"
+import type { Project } from "@vex/protocol/projects"
 import { cn } from "cn"
 
 import { Folder } from "@/shared/ui/icons"

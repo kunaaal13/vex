@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { desktopBridge } from "./desktop"
+import { readWithLegacy } from "./legacy-keys"
 
 /**
  * How see-through the desktop app's window is (macOS): how opaque its surfaces are drawn, and how
@@ -33,12 +34,12 @@ export function glassMode(glass: WindowGlass): "off" | "sidebar" | "full" {
   return glass.sidebarOnly ? "sidebar" : "full"
 }
 
-const STORAGE_KEY = "kriyabot-window-glass"
+const STORAGE_KEY = "vex-window-glass"
 
 /** The saved glass, or the default when none is saved or storage is unavailable. */
 function readGlass(): WindowGlass {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = readWithLegacy(STORAGE_KEY, localStorage)
 
     return raw === null
       ? DEFAULT_WINDOW_GLASS

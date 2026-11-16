@@ -1,5 +1,5 @@
-import type { DesktopBridge, DesktopRunnerStatus } from "@kriyabot/protocol/desktop"
-import { isUndefined } from "@kriyabot/shared/guards"
+import type { DesktopBridge, DesktopRunnerStatus } from "@vex/protocol/desktop"
+import { isUndefined } from "@vex/shared/guards"
 
 declare global {
   interface Window {
@@ -63,7 +63,7 @@ export interface AgentSocketTarget {
 }
 
 /**
- * Kriya's API origin, where other services reach it (webhook URLs): the app's bridge says; the
+ * Vex's API origin, where other services reach it (webhook URLs): the app's bridge says; the
  * page's own origin is the app's, so it is only the fallback outside the app.
  */
 export function apiOrigin(): string {
@@ -76,7 +76,7 @@ export function apiOrigin(): string {
 }
 
 /**
- * Where the agents sockets connect: Kriya's API host, over `wss` unless it is plain `http` (local
+ * Where the agents sockets connect: Vex's API host, over `wss` unless it is plain `http` (local
  * development). The page itself is served from the app's own origin, so it cannot be used here.
  */
 export function agentSocketTarget(): AgentSocketTarget {

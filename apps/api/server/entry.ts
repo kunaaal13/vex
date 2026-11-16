@@ -5,7 +5,7 @@ import {
   OAuthProvider,
   type OAuthProviderOptions,
 } from "@cloudflare/workers-oauth-provider"
-import { getAttachment } from "@kriyabot/attachments/store"
+import { getAttachment } from "@vex/attachments/store"
 import {
   type AgentTarget,
   botAgentName,
@@ -14,26 +14,27 @@ import {
   parseBotAgentName,
   parseRoomAgentName,
   roomAgentName,
-} from "@kriyabot/auth/access"
-import { identify } from "@kriyabot/auth/session"
-import { verifyTurnToken } from "@kriyabot/auth/turn-token"
-import { consentPage } from "@kriyabot/mcp/consent-page"
-import { buildMcpServer, type KriyabotApi, MCP_SCOPES, READ_SCOPE } from "@kriyabot/mcp/mcp-tools"
-import { AttachmentId } from "@kriyabot/protocol/attachments"
-import { hasKey, isArray, isString } from "@kriyabot/shared/guards"
+} from "@vex/auth/access"
+import { identify } from "@vex/auth/session"
+import { verifyTurnToken } from "@vex/auth/turn-token"
+import { isDisabled } from "@vex/auth/usage"
+import { consentPage } from "@vex/mcp/consent-page"
+import { buildMcpServer, type KriyabotApi, MCP_SCOPES, READ_SCOPE } from "@vex/mcp/mcp-tools"
+import { AttachmentId } from "@vex/protocol/attachments"
+import { hasKey, isArray, isString } from "@vex/shared/guards"
 import {
   GATEWAY_KEEPALIVE_MS,
   keepaliveChunk,
   keepaliveFor,
   sseMessage,
   streamFailure,
-} from "@kriyabot/tools/mcp-gateway"
+} from "@vex/tools/mcp-gateway"
 import {
   callbackOwnerKey,
   FIXED_CLIENT_CALLBACK_PATH,
   parseSignInState,
-} from "@kriyabot/tools/mcp-oauth-clients"
-import { deliveryHeaders, parseWebhookPath, WEBHOOK_BODY_MAX } from "@kriyabot/triggers/webhooks"
+} from "@vex/tools/mcp-oauth-clients"
+import { deliveryHeaders, parseWebhookPath, WEBHOOK_BODY_MAX } from "@vex/triggers/webhooks"
 import { getAgentByName, routeAgentRequest } from "agents"
 import { createMcpHandler } from "agents/mcp"
 import { z } from "zod"
@@ -41,6 +42,7 @@ import { z } from "zod"
 import { api } from "./api/app"
 import type { WebhookStatus } from "./durable-objects/bot-agent/webhooks"
 import { pages } from "./pages"
+import { readBody } from "./read-body"
 
 /** `POST /runner/pair`'s body. */
 const PairRunnerRequest = z.object({
@@ -71,6 +73,8 @@ async function runnerAttachment(request: Request, env: Env, id: string): Promise
     : false
 
   if (!valid) return new Response("Unauthorized", { status: 401 })
+
+  if (await isDisabled(env.DB, userId)) return new Response("Unauthorized", { status: 401 })
 
   const attachmentId = AttachmentId.safeParse(id)
 
@@ -105,6 +109,11 @@ async function runner(request: Request, env: Env, url: URL): Promise<Response> {
       return Response.json({ error: "Send a pairing code and a name" }, { status: 400 })
 
     const [userId = "", code = ""] = body.data.pairToken.split(".")
+
+    if (userId && (await isDisabled(env.DB, userId))) {
+      return Response.json({ error: "That pairing code is wrong or expired" }, { status: 401 })
+    }
+
     const paired = userId ? await env.RUNNER_HUB.getByName(userId).pair(code, body.data.name) : null
 
     if (!paired)
@@ -123,6 +132,7 @@ async function runner(request: Request, env: Env, url: URL): Promise<Response> {
 
     forwarded.headers.set("x-runner-id", runnerId)
     forwarded.headers.set("x-runner-secret", secret)
+    forwarded.headers.set("x-runner-user", userId)
 
     return env.RUNNER_HUB.getByName(userId).fetch(forwarded)
   }
@@ -141,7 +151,7 @@ async function mcpSignInCallback(env: Env, url: URL): Promise<Response> {
   const userId = serverId ? await env.OAUTH_KV.get(callbackOwnerKey(serverId)) : null
   const done = new URL("/server-connected", env.BETTER_AUTH_URL)
 
-  if (!state || !userId) {
+  if (!state || !userId || (await isDisabled(env.DB, userId))) {
     done.searchParams.set("error", "expired")
 
     return Response.redirect(done.toString(), 302)
@@ -172,11 +182,17 @@ async function webhook(request: Request, env: Env, url: URL): Promise<Response> 
 
   if (!target) return new Response("Not found", { status: 404 })
 
+  if (await isDisabled(env.DB, target.userId)) return new Response("Not found", { status: 404 })
+
   if (request.method !== "POST") return new Response("Use POST", { status: 405 })
 
-  const body = await request.arrayBuffer()
+  const declared = Number(request.headers.get("Content-Length") ?? "0")
 
-  if (body.byteLength > WEBHOOK_BODY_MAX) return new Response("Body too large", { status: 413 })
+  if (declared > WEBHOOK_BODY_MAX) return new Response("Body too large", { status: 413 })
+
+  const body = await readBody(request.body, WEBHOOK_BODY_MAX)
+
+  if (!body) return new Response("Body too large", { status: 413 })
 
   const bot = await getAgentByName(env.BOT_AGENT, botAgentName(target.userId, target.botId))
 
@@ -203,7 +219,8 @@ async function gateway(request: Request, env: Env): Promise<Response> {
   const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? ""
   const claims = token ? await verifyTurnToken(env.GATEWAY_SECRET, token, Date.now()) : null
 
-  if (!claims) return new Response("Unauthorized", { status: 401 })
+  if (!claims || (await isDisabled(env.DB, claims.userId)))
+    return new Response("Unauthorized", { status: 401 })
 
   const bot = await getAgentByName(env.BOT_AGENT, botAgentName(claims.userId, claims.botId))
   const body = await request.text()
@@ -293,7 +310,7 @@ async function knownAgent(env: Env, userId: string, target: AgentTarget): Promis
   return true
 }
 
-/** Kriyabot's own routes: the gateway, hooks, runners, API, MCP sign-in, agents, then the pages. */
+/** Vex's own routes: the gateway, hooks, runners, API, MCP sign-in, agents, then the pages. */
 const app = {
   async fetch(request, env) {
     const url = new URL(request.url)
@@ -314,6 +331,10 @@ const app = {
 
     if (!target) return pages.fetch(request, env)
 
+    // The app uses the hibernating wire, where every message can be authorized.
+    if (url.searchParams.get("__agents_transport") === "capnweb")
+      return new Response("Unsupported transport", { status: 400 })
+
     const user = await identify(request, env)
 
     if (!user) return new Response("Unauthorized", { status: 401 })
@@ -328,7 +349,7 @@ const app = {
   },
 } satisfies ExportedHandler<Env>
 
-// ── Kriyabot as an MCP server ─────────────────────────────────────────
+// ── Vex as an MCP server ──────────────────────────────────────────────
 
 const OAUTH_AUTHORIZE = "/oauth/authorize"
 
@@ -346,6 +367,9 @@ const mcpApi = {
 
     if (!props.success) return new Response("Unauthorized", { status: 401 })
 
+    if (await isDisabled(env.DB, props.data.userId))
+      return new Response("Unauthorized", { status: 401 })
+
     const scopes =
       hasKey(ctx.auth, "scope") && isArray(ctx.auth.scope) ? ctx.auth.scope.filter(isString) : []
 
@@ -357,7 +381,7 @@ const mcpApi = {
   },
 }
 
-/** The MCP tools' view of one user's Kriyabot: their hub, bots and rooms. */
+/** The MCP tools' view of one user's Vex: their hub, bots and rooms. */
 function kriyabotApi(env: Env, { userId, client }: z.infer<typeof McpProps>): KriyabotApi {
   const hub = () => getAgentByName(env.USER_HUB, userId)
   const bot = (botId: number) => getAgentByName(env.BOT_AGENT, botAgentName(userId, botId))
@@ -426,7 +450,7 @@ const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
 
 /**
- * `/oauth/authorize`: an MCP client asks to connect. The user signs in with their Kriyabot session
+ * `/oauth/authorize`: an MCP client asks to connect. The user signs in with their Vex session
  * (sent to sign-in and back if needed), sees who is asking and where access goes, and allows or
  * denies. Uses the OAuth library's consent helpers, so the form cannot be forged or replayed.
  */

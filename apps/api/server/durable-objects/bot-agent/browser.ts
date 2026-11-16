@@ -1,25 +1,25 @@
-import { parseBotAgentName } from "@kriyabot/auth/access"
-import { BrowserProfile } from "@kriyabot/browser/browser-profile"
+import { parseBotAgentName } from "@vex/auth/access"
+import { BrowserProfile } from "@vex/browser/browser-profile"
 import {
   BrowserTabs,
   type HandoffResult,
   type ProfileStore,
   type ScreenFrame,
-} from "@kriyabot/browser/browser-tabs"
-import { formatRecording } from "@kriyabot/browser/teach-recorder"
-import { cardById } from "@kriyabot/chat/event-store"
-import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
-import { type BrowserScreen, ScreenInput, type ServerMessage } from "@kriyabot/protocol/bot-socket"
-import type { CardDecision } from "@kriyabot/protocol/event-log"
-import type { JsonValue } from "@kriyabot/protocol/json"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isArrayBuffer, isInteger, isString } from "@kriyabot/shared/guards"
+} from "@vex/browser/browser-tabs"
+import { formatRecording } from "@vex/browser/teach-recorder"
+import { cardById } from "@vex/chat/event-store"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
+import { type BrowserScreen, ScreenInput, type ServerMessage } from "@vex/protocol/bot-socket"
+import type { CardDecision } from "@vex/protocol/event-log"
+import type { JsonValue } from "@vex/protocol/json"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
+import { errorMessage } from "@vex/shared/errors"
+import { hasKey, isArrayBuffer, isInteger, isString } from "@vex/shared/guards"
 import { getAgentByName } from "agents"
 
 import { pushCard, settleCard } from "./cards"
 import { HANDOFF_SECONDS, SCREEN_FRAME_MS } from "./constants"
-import { append } from "./events"
+import { append, publicCallId } from "./events"
 import { socketError } from "./helpers"
 import type { BotHost } from "./host"
 import type { TurnTools } from "./types"
@@ -137,6 +137,12 @@ export async function runHandoff(
     }
   }
 
+  const redactor = host.state.redactions.get(turn.turnId)?.redactor
+
+  if (redactor && redactor.text(instructions) !== instructions) {
+    return { ok: false, output: "Cannot safely show these browser instructions." }
+  }
+
   const tabs = tabsOf(host)
   const key = String(turn.threadId)
 
@@ -150,7 +156,14 @@ export async function runHandoff(
   }
 
   const from = await tabs.historyIndex(key).catch(() => 0)
-  const handoff = await handOver(host, turn, call.callId, def.name, instructions, key)
+  const handoff = await handOver(
+    host,
+    turn,
+    publicCallId(host, turn.turnId, call.callId),
+    def.name,
+    instructions,
+    key,
+  )
   const recording = teach ? await tabs.stopRecording(key).catch(() => null) : null
 
   if (handoff.decision === "expired") {
@@ -189,17 +202,29 @@ export async function handOver(
   instructions: string,
   key: string,
 ): Promise<{ decision: CardDecision; reason: string | null }> {
+  const redactor = host.state.redactions.get(turn.turnId)?.redactor
+
+  if (redactor && redactor.text(instructions) !== instructions) {
+    return { decision: "deny", reason: "The instructions could not be shown safely." }
+  }
+
   const tabs = tabsOf(host)
-  const decision = new Promise<CardDecision>((resolve) => host.state.waiting.set(cardId, resolve))
 
   let reason: string | null = null
 
-  append(host, turn.threadId, turn.turnId, {
+  const record = append(host, turn.threadId, turn.turnId, {
     type: "approval",
     cardId,
     action,
     detail: instructions,
   })
+
+  // Redaction may downgrade the approval to a harmless event. Waiting then leaves a card nobody
+  // can answer, so fail here instead of hanging on an answer that will never be logged.
+  if (record.event.type !== "approval")
+    return { decision: "deny", reason: "The handoff could not be shown safely." }
+
+  const decision = new Promise<CardDecision>((resolve) => host.state.waiting.set(cardId, resolve))
 
   await host.schedule(HANDOFF_SECONDS, "expireCard", { cardId })
 

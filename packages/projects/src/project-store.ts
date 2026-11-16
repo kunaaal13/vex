@@ -1,6 +1,6 @@
-import { ProjectRow, toProject } from "@kriyabot/database/user-hub"
-import type { Project, UpdateProjectInput } from "@kriyabot/protocol/projects"
-import { isUndefined } from "@kriyabot/shared/guards"
+import { ProjectRow, toProject } from "@vex/database/user-hub"
+import type { Project, UpdateProjectInput } from "@vex/protocol/projects"
+import { isUndefined } from "@vex/shared/guards"
 
 import { onTeam, withoutTeamMember } from "./project-team"
 

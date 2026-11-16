@@ -1,4 +1,4 @@
-import { CommitmentCheckRow } from "@kriyabot/database/user-hub"
+import { CommitmentCheckRow } from "@vex/database/user-hub"
 import type {
   Commitment,
   CommitmentCheck,
@@ -6,7 +6,7 @@ import type {
   EditCommitmentInput,
   SetCommitmentChecksInput,
   SnoozeCommitmentInput,
-} from "@kriyabot/protocol/commitments"
+} from "@vex/protocol/commitments"
 
 import { applyCheckReport, CHECK_LEASE_MS, nextCheckAt, withCheckSettings } from "./checks"
 import { editedCommitment } from "./lifecycle"

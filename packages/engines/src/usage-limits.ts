@@ -1,4 +1,4 @@
-import { isUndefined } from "@kriyabot/shared/guards"
+import { isUndefined } from "@vex/shared/guards"
 
 /**
  * Plan and rate limits, read from what an engine said when it stopped. Pure.

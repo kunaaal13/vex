@@ -1,5 +1,5 @@
-import type { ChatProject, Project } from "@kriyabot/protocol/projects"
-import type { RunnerProject } from "@kriyabot/protocol/runner"
+import type { ChatProject, Project } from "@vex/protocol/projects"
+import type { RunnerProject } from "@vex/protocol/runner"
 
 import { onTeam } from "./project-team"
 import { worktreeSlugOf } from "./worktree-names"
@@ -95,7 +95,7 @@ export function projectTurn(
   if (!slug || !binding.branch) {
     return {
       kind: "refused",
-      message: "This chat's worktree is not where Kriya made it. Start a new chat in the project.",
+      message: "This chat's worktree is not where Vex made it. Start a new chat in the project.",
     }
   }
 

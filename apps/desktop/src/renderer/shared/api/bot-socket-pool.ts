@@ -1,5 +1,5 @@
-import { ServerMessage } from "@kriyabot/protocol/bot-socket"
-import { hasKey, isString } from "@kriyabot/shared/guards"
+import { ServerMessage } from "@vex/protocol/bot-socket"
+import { hasKey, isString } from "@vex/shared/guards"
 import { AgentClient } from "agents/client"
 
 import { agentSocketTarget } from "@/shared/lib/desktop"

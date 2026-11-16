@@ -1,7 +1,7 @@
-import { isHandoffTool } from "@kriyabot/browser/browser-catalog"
-import { approveLabel } from "@kriyabot/chat/call-preview"
-import { type ApprovalCard, suggestsAlways } from "@kriyabot/chat/cards"
-import type { PlanView } from "@kriyabot/chat/plans"
+import { isHandoffTool } from "@vex/browser/browser-catalog"
+import { approveLabel } from "@vex/chat/call-preview"
+import { type ApprovalCard, suggestsAlways } from "@vex/chat/cards"
+import type { PlanView } from "@vex/chat/plans"
 import {
   type Activity,
   activityOf,
@@ -12,14 +12,14 @@ import {
   subagentWaits,
   summarizeActivity,
   type ToolCallView,
-} from "@kriyabot/chat/tool-calls"
-import { formatDuration, type TurnTime } from "@kriyabot/chat/turn-times"
-import type { AnswerInput, ToolCallDetail } from "@kriyabot/protocol/bot-socket"
-import type { SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { ASK_USER } from "@kriyabot/tools/ask-user"
-import { toolLabel } from "@kriyabot/tools/mcp-catalog"
-import { REQUEST_SECRET } from "@kriyabot/tools/secrets"
+} from "@vex/chat/tool-calls"
+import { formatDuration, type TurnTime } from "@vex/chat/turn-times"
+import type { AnswerInput, ToolCallDetail } from "@vex/protocol/bot-socket"
+import type { SkillSuggestion } from "@vex/protocol/reply-blocks"
+import { errorMessage } from "@vex/shared/errors"
+import { ASK_USER } from "@vex/tools/ask-user"
+import { toolLabel } from "@vex/tools/mcp-catalog"
+import { REQUEST_SECRET } from "@vex/tools/secrets"
 import { cn } from "cn"
 import { memo, type ReactNode, type SyntheticEvent, useRef, useState } from "react"
 
@@ -61,9 +61,9 @@ import { CallPreviewView } from "./call-preview"
 import { keysReachCard } from "./card-keys"
 import { DeniedReason, DenyNoteForm } from "./deny-note"
 import { HandoffCardView } from "./handoff-card"
-import { hasKartaPreview, KartaCardPreview, kartaCardTitle } from "./karta-plan"
 import { QuestionCardView } from "./question-card"
 import { type ProvideSecret, SecretCardView } from "./secret-card"
+import { hasVectorPreview, VectorCardPreview, vectorCardTitle } from "./vector-plan"
 
 /** Timeline items sit under the bot's text, past its 28px avatar and the 12px gap. */
 const INDENT = "ml-10"
@@ -170,7 +170,7 @@ function callLabel(call: ToolCallView): string {
 }
 
 const ROW =
-  "group/row flex w-full max-w-full min-w-0 cursor-pointer list-none items-center gap-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden"
+  "group/row flex w-full max-w-full min-w-0 cursor-pointer list-none items-center gap-2 rounded-md border-b border-border-light px-1.5 py-[5px] text-[13px] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
 
 /** The disclosure mark at a row's end: shown on hover or while open. */
 function RowChevron() {
@@ -468,11 +468,11 @@ function ToolApprovalCard({
 
   const open = card.state === "open"
   const suggestAlways = suggestsAlways(card)
-  const kartaTitle = kartaCardTitle(card.action)
+  const vectorTitle = vectorCardTitle(card.action)
 
   const preview =
-    card.input === undefined || !hasKartaPreview(card.action) ? null : (
-      <KartaCardPreview action={card.action} input={card.input} settled={!open} />
+    card.input === undefined || !hasVectorPreview(card.action) ? null : (
+      <VectorCardPreview action={card.action} input={card.input} settled={!open} />
     )
 
   const decide = (decision: AnswerInput["decision"], reason?: string) => {
@@ -539,14 +539,14 @@ function ToolApprovalCard({
     <div ref={cardRef} className={nested ? "my-1" : INDENT}>
       <div
         className={cn(
-          "grid max-w-2xl gap-3 rounded-xl border border-border-light bg-foreground/2 p-3",
+          "grid max-w-2xl gap-3 rounded-[10px] border border-border bg-foreground/2 px-3.5 py-3 text-[13px]",
           !open && "opacity-70",
         )}
       >
         <p className="flex items-center gap-2 text-sm">
           <ShieldQuestion className="size-4 shrink-0 text-warning" aria-hidden="true" />
-          {kartaTitle ? (
-            <span className="min-w-0 font-medium">{kartaTitle}</span>
+          {vectorTitle ? (
+            <span className="min-w-0 font-medium">{vectorTitle}</span>
           ) : (
             <span className="min-w-0">
               Wants to use <span className="font-medium">{toolLabel(card.action)}</span>
@@ -725,14 +725,24 @@ export function TurnFooter({
           : null}
       </p>
       {finished && copyText ? (
-        <CopyButton text={copyText} label="Copy reply" className={FOOTER_ACTION} />
+        <CopyButton
+          text={copyText}
+          label="Copy reply"
+          className={cn(
+            FOOTER_ACTION,
+            "size-7 rounded-lg transition-colors duration-150 sm:size-7",
+          )}
+        />
       ) : null}
       {finished && onBranch ? (
         <IconTooltip label="Branch from here: a new chat with everything up to this point">
           <Button
             variant="ghost"
             size="icon-xs"
-            className={FOOTER_ACTION}
+            className={cn(
+              FOOTER_ACTION,
+              "size-7 rounded-lg transition-colors duration-150 sm:size-7",
+            )}
             aria-label="Branch from here"
             onClick={() => onBranch(time.turnId)}
           >

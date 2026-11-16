@@ -1,5 +1,5 @@
-import { MemoryRow } from "@kriyabot/database/bot-agent"
-import type { MemoryAuthor } from "@kriyabot/protocol/memory-history"
+import { MemoryRow } from "@vex/database/bot-agent"
+import type { MemoryAuthor } from "@vex/protocol/memory-history"
 
 import { recordMemoryRevision } from "./memory-history"
 

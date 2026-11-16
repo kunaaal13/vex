@@ -4,7 +4,7 @@
  * same stored files, never a path in the sender's folder. Pure.
  */
 
-import type { AttachmentRef } from "@kriyabot/protocol/attachments"
+import type { AttachmentRef } from "@vex/protocol/attachments"
 
 import { formatBytes } from "./kinds"
 

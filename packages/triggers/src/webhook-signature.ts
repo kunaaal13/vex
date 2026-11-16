@@ -2,15 +2,15 @@
  * Webhook signatures, pure (Web Crypto only, no I/O): an HMAC-SHA256 made with the webhook's signing
  * secret, in one of three schemes, and a replay window for the schemes that carry a timestamp.
  *
- * - `hmac`: `sha256=<hex>` in `X-Hub-Signature-256` (GitHub) or `X-Kriya-Signature`, over the body;
- *   with an `X-Kriya-Timestamp` header, over `<timestamp>.<delivery id>.<body>` instead.
+ * - `hmac`: `sha256=<hex>` in `X-Hub-Signature-256` (GitHub) or `X-Vex-Signature`, over the body;
+ *   with an `X-Vex-Timestamp` header, over `<timestamp>.<delivery id>.<body>` instead.
  * - `linear`: hex in `Linear-Signature`, over the body; the body's `webhookTimestamp` (ms) is the time.
  * - `stripe`: `t=<seconds>,v1=<hex>[,v1=<hex>]` in `Stripe-Signature`, over `<t>.<body>`.
  */
 
 import type { DeliveryHeaders } from "./webhooks"
 
-/** Every signing secret Kriyabot makes starts with this, so it is recognisable when pasted somewhere it should not be. */
+/** Every signing secret Vex makes starts with this, so it is recognisable when pasted somewhere it should not be. */
 export const SIGNING_SECRET_PREFIX = "whsec_"
 
 /** How far a signed timestamp may be from now, either way. */
@@ -82,7 +82,7 @@ async function checkHmac(
   headers: DeliveryHeaders,
   now: number,
 ): Promise<SignatureCheck> {
-  const header = headers.hubSignature ?? headers.kriyaSignature
+  const header = headers.hubSignature ?? headers.vexSignature
 
   if (!header) return "missing"
 
@@ -90,13 +90,13 @@ async function checkHmac(
 
   if (!hex) return "invalid"
 
-  if (!headers.kriyaTimestamp) return (await anyMatches(secret, body, [hex])) ? "valid" : "invalid"
+  if (!headers.vexTimestamp) return (await anyMatches(secret, body, [hex])) ? "valid" : "invalid"
 
-  const at = seconds(headers.kriyaTimestamp)
+  const at = seconds(headers.vexTimestamp)
 
   if (at === null) return "invalid"
 
-  const signed = prefixed(`${headers.kriyaTimestamp}.${headers.deliveryId ?? ""}.`, body)
+  const signed = prefixed(`${headers.vexTimestamp}.${headers.deliveryId ?? ""}.`, body)
 
   if (!(await anyMatches(secret, signed, [hex]))) return "invalid"
 

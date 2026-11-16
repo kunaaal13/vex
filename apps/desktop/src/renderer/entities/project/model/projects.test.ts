@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test"
 
-import { lookOf } from "@kriyabot/protocol/bot-avatars"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import type { Project } from "@kriyabot/protocol/projects"
+import { lookOf } from "@vex/protocol/bot-avatars"
+import type { Bot } from "@vex/protocol/hub-socket"
+import type { Project } from "@vex/protocol/projects"
 
 import {
   botFitsProject,

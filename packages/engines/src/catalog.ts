@@ -1,4 +1,4 @@
-import type { ApiKeyProvider } from "@kriyabot/protocol/hub-socket"
+import type { ApiKeyProvider } from "@vex/protocol/hub-socket"
 
 /** Engines as data. Phase 3 moves these rows into UserHub's `engine_profiles` table. */
 export interface EngineProfile {
@@ -9,7 +9,7 @@ export interface EngineProfile {
   /** Who runs the model, for messages: "Anthropic", "Workers AI". */
   vendor: string
   /** Whose API key the engine needs; null runs on the account's Workers AI. */
-  keyProvider: ApiKeyProvider | null
+  keyProvider: Exclude<ApiKeyProvider, "typesafe"> | null
   defaultModel: string
   /** ACP session mode to switch to after opening a session (CLI engines that offer one). */
   acpMode?: string

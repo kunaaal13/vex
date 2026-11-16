@@ -1,5 +1,5 @@
 {
-  "name": "@kriyabot/skills",
+  "name": "@vex/skills",
   "private": true,
   "type": "module",
   "exports": {
@@ -15,7 +15,7 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@kriyabot/shared": "workspace:*"
+    "@vex/shared": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261106.1",

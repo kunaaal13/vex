@@ -17,6 +17,7 @@ import {
   ArrowUpRight01Icon,
   Attachment01Icon,
   BellRingIcon,
+  Bookmark01Icon,
   BookOpen01Icon,
   BotIcon,
   BrainIcon,
@@ -139,7 +140,7 @@ import {
   CloudIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type HugeiconsIconProps, type IconSvgElement } from "@hugeicons/react"
-import { isUndefined } from "@kriyabot/shared/guards"
+import { isUndefined } from "@vex/shared/guards"
 import type * as React from "react"
 
 /** Props an app icon takes: SVG attributes plus Hugeicons' `size` and `strokeWidth`. */
@@ -167,6 +168,7 @@ const GLYPHS = {
   GitCompare: GitCompareIcon,
   AlarmClock: AlarmClockIcon,
   Archive: ArchiveIcon,
+  Bookmark: Bookmark01Icon,
   ArrowDown: ArrowDown02Icon,
   ArrowDownCircle: CircleArrowDown02Icon,
   ArrowLeft: ArrowLeft02Icon,
@@ -324,6 +326,7 @@ export const AlignJustify = icon("AlignJustify")
 export const GitCompare = icon("GitCompare")
 export const AlarmClock = icon("AlarmClock")
 export const Archive = icon("Archive")
+export const Bookmark = icon("Bookmark")
 export const ArrowDown = icon("ArrowDown")
 export const ArrowDownCircle = icon("ArrowDownCircle")
 export const ArrowLeft = icon("ArrowLeft")

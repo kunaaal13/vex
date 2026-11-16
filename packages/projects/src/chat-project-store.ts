@@ -1,5 +1,5 @@
-import { ChatEnvironment, type ChatProject, type ChatRunner } from "@kriyabot/protocol/projects"
-import { isNumber, isString } from "@kriyabot/shared/guards"
+import { ChatEnvironment, type ChatProject, type ChatRunner } from "@vex/protocol/projects"
+import { isNumber, isString } from "@vex/shared/guards"
 import { z } from "zod"
 
 import { parseRunsOn, runsOnColumn } from "./chat-runner"

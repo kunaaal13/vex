@@ -45,12 +45,12 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
         >
           <span
             aria-hidden="true"
-            className="grid size-6 shrink-0 place-items-center rounded-full bg-brand text-2xs font-semibold text-white uppercase group-data-[collapsible=icon]:size-8"
+            className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-2xs font-medium text-primary-foreground uppercase group-data-[collapsible=icon]:size-8"
           >
             {name.slice(0, 1)}
           </span>
-          <span className="min-w-0 flex-1 truncate text-md text-foreground/95">{name}</span>
-          <ChevronsUpDown className="ml-auto size-3.5 text-muted-foreground" aria-hidden="true" />
+          <span className="min-w-0 truncate text-md text-foreground/95">{name}</span>
+          <ChevronsUpDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent
           side={isMobile ? "top" : "right"}
@@ -61,7 +61,7 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
           <div className="flex items-center gap-3 px-2 pt-1.5 pb-2.5">
             <span
               aria-hidden="true"
-              className="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-b from-[#ff7d3f] to-[#dd4a10] text-sm font-semibold text-white uppercase shadow-sm"
+              className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-sm font-medium text-primary-foreground uppercase shadow-sm"
             >
               {name.slice(0, 1)}
             </span>

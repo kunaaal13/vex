@@ -1,5 +1,5 @@
-import type { PlanLine, PlanWindow } from "@kriyabot/protocol/plan-usage"
-import { isNil, isString } from "@kriyabot/shared/guards"
+import type { PlanLine, PlanWindow } from "@vex/protocol/plan-usage"
+import { isNil, isString } from "@vex/shared/guards"
 import { z } from "zod"
 
 /** A plan sign-in's access token, as the usage endpoints take it. */

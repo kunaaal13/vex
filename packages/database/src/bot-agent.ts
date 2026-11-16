@@ -1,11 +1,5 @@
-import {
-  ChatLinkKind,
-  CiState,
-  LinkSource,
-  LinkState,
-  ReviewState,
-} from "@kriyabot/protocol/chat-links"
-import { WebhookDeliveryOutcome, WebhookPreset } from "@kriyabot/protocol/triggers"
+import { ChatLinkKind, CiState, LinkSource, LinkState, ReviewState } from "@vex/protocol/chat-links"
+import { WebhookDeliveryOutcome, WebhookPreset } from "@vex/protocol/triggers"
 import { z } from "zod"
 
 import type { Migrations } from "./durable-migrations"
@@ -178,7 +172,7 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   // A chat opens on its latest turns and pages older ones by turn (`threadWindow`), and an opened
   // tool chip looks up its call within one turn.
   `CREATE INDEX events_thread_turn ON events(thread_id, turn_id)`,
-  // Every change to a memory file, for its history and restore (@kriyabot/tools/memory-history).
+  // Every change to a memory file, for its history and restore (@vex/tools/memory-history).
   MEMORY_REVISIONS_DDL,
   // Commitment checks this bot runs: one chat per commitment, and each check's report by its id.
   `CREATE TABLE commitment_threads (commitment_id TEXT PRIMARY KEY, thread_id INTEGER NOT NULL)`,
@@ -293,7 +287,7 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   )`,
-  // The composer's approval mode for a chat (`ApprovalMode` in `@kriyabot/protocol/bot-socket`).
+  // The composer's approval mode for a chat (`ApprovalMode` in `@vex/protocol/bot-socket`).
   `ALTER TABLE threads ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'ask'
     CHECK (approval_mode IN ('ask', 'edits', 'full'))`,
   // Pinned messages across the bot's chats, by the message's first seq; `excerpt` is its text,
@@ -371,7 +365,7 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   `INSERT OR REPLACE INTO webhook_receipts (webhook_id, delivery_key, at)
     SELECT webhook_id, delivery_key, MAX(at) FROM webhook_deliveries
       WHERE outcome = 'accepted' GROUP BY webhook_id, delivery_key`,
-  // The pull request or issue a chat follows (@kriyabot/chat/chat-link-store): `ref` is
+  // The pull request or issue a chat follows (@vex/chat/chat-link-store): `ref` is
   // `owner/repo#12` or `ENG-123`; `state`, `ci` (about the head commit `ci_sha`) and `review` are
   // its health from the sender's events; `source` says whether the user linked it or the chat's
   // branch had an open pull request. `auto_fix` asks the bot to fix a failed CI run, at most
@@ -433,7 +427,7 @@ export const TurnRow = z.object({
 
 export type TurnRow = z.infer<typeof TurnRow>
 
-/** `payload` is the JSON of a `LogEvent` from `@kriyabot/protocol/event-log`; `client_id` is set on `user_msg` only. */
+/** `payload` is the JSON of a `LogEvent` from `@vex/protocol/event-log`; `client_id` is set on `user_msg` only. */
 export const EventRow = z.object({
   seq: z.int().positive(),
   thread_id: z.int().positive(),
@@ -607,11 +601,11 @@ export const BotRequestRow = z.object({
 
 export type BotRequestRow = z.infer<typeof BotRequestRow>
 
-/** One stored secret, sealed (`@kriyabot/vault/sealing`); writes go through `ctx.storage.sql.exec`. */
+/** One stored secret, sealed (`@vex/vault/sealing`); writes go through `ctx.storage.sql.exec`. */
 export const SecretRow = z.object({
   name: z.string(),
   origin: z.string(),
-  /** JSON `SecretPlacement` (`@kriyabot/protocol/secrets`). */
+  /** JSON `SecretPlacement` (`@vex/protocol/secrets`). */
   placement: z.string(),
   purpose: z.string(),
   ciphertext: z.instanceof(ArrayBuffer),

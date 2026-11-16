@@ -1,13 +1,13 @@
-import type { EngineChoice, EngineStatus } from "@kriyabot/protocol/engine-status"
-import type { PlanWindow } from "@kriyabot/protocol/plan-usage"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import type { EngineChoice, EngineStatus } from "@vex/protocol/engine-status"
+import type { PlanWindow } from "@vex/protocol/plan-usage"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
 
 /** The rule key of `engine_status` ("engines" in a bot's tool rules); a read, so allowed. */
 export const ENGINES_ACTION_CLASS = "engines"
 
 /**
  * Lists the user's engines with whether each is signed in, the room left in its plan windows and
- * any recent failure, so a bot (Karta above all) can pick an engine with room. Runs in the
+ * any recent failure, so a bot (Vector above all) can pick an engine with room. Runs in the
  * BotAgent on the hub's `engineStatus`.
  */
 export const ENGINE_STATUS: ToolDef = {
@@ -65,7 +65,7 @@ function engineLine(status: EngineStatus, now: number): string {
   const parts: string[] = []
 
   if (!status.signedIn) {
-    parts.push(status.kind === "cli" ? "not signed in in Kriya" : "no API key")
+    parts.push(status.kind === "cli" ? "not signed in in Vex" : "no API key")
   } else if (status.engineId === "workers-ai") {
     parts.push("ready, no key needed")
   } else {

@@ -1,12 +1,12 @@
-import type { ApprovalCard } from "@kriyabot/chat/cards"
-import type { AnswerInput } from "@kriyabot/protocol/bot-socket"
+import type { ApprovalCard } from "@vex/chat/cards"
+import type { AnswerInput } from "@vex/protocol/bot-socket"
 import {
   type ProvideSecretInput,
   SECRET_MIN_LENGTH,
   SecretRequest,
   type SecretSummary,
   SecretValue,
-} from "@kriyabot/protocol/secrets"
+} from "@vex/protocol/secrets"
 import { cn } from "cn"
 
 import { useAppForm } from "@/shared/hooks/use-app-form"

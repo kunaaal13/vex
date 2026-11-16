@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import type { ModelFacts } from "@kriyabot/protocol/hub-socket"
+import type { ModelFacts } from "@vex/protocol/hub-socket"
 
 import { effortOptions, splitEffort } from "./effort"
 import { groupModels } from "./model-groups"

@@ -1,7 +1,7 @@
-import type { EventRow, MessageRow } from "@kriyabot/database/bot-agent"
-import { AttachmentRefs } from "@kriyabot/protocol/attachments"
-import { type EventRecord, LogEvent } from "@kriyabot/protocol/event-log"
-import { MessageSpeaker } from "@kriyabot/protocol/second-opinion"
+import type { EventRow, MessageRow } from "@vex/database/bot-agent"
+import { AttachmentRefs } from "@vex/protocol/attachments"
+import { type EventRecord, LogEvent } from "@vex/protocol/event-log"
+import { MessageSpeaker } from "@vex/protocol/second-opinion"
 
 import type { ChatMessage } from "./messages"
 

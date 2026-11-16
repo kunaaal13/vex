@@ -1,5 +1,5 @@
-import type { ModelFacts, ModelInfo, ModelPrice } from "@kriyabot/protocol/hub-socket"
-import { isObject, isUndefined } from "@kriyabot/shared/guards"
+import type { ModelFacts, ModelInfo, ModelPrice } from "@vex/protocol/hub-socket"
+import { isObject, isUndefined } from "@vex/shared/guards"
 import { z } from "zod"
 
 /**
@@ -10,7 +10,7 @@ import { z } from "zod"
 /** Where models.dev publishes its catalog. */
 export const MODELS_DEV_URL = "https://models.dev/api.json"
 
-/** The models.dev providers Kriyabot engines map to; everything else is trimmed away. */
+/** The models.dev providers Vex engines map to; everything else is trimmed away. */
 export const MODELS_DEV_PROVIDERS = [
   "cloudflare-workers-ai",
   "anthropic",
@@ -51,7 +51,7 @@ export const FACT_SOURCES: ReadonlyMap<string, FactSource> = new Map(
   } satisfies Record<string, FactSource>),
 )
 
-/** The subset of one models.dev model entry Kriyabot reads; unknown keys are dropped. */
+/** The subset of one models.dev model entry Vex reads; unknown keys are dropped. */
 export const ModelsDevModel = z.object({
   id: z.string(),
   family: z.string().optional(),

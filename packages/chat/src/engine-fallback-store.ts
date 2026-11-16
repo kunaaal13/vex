@@ -1,5 +1,5 @@
-import { EngineFailureRow } from "@kriyabot/database/user-hub"
-import type { EngineFailure } from "@kriyabot/protocol/engine-status"
+import { EngineFailureRow } from "@vex/database/user-hub"
+import type { EngineFailure } from "@vex/protocol/engine-status"
 
 /** Engines a turn recently failed on, in the UserHub's SQLite (`engine_failures`), for every bot. */
 

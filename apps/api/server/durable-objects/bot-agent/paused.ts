@@ -1,4 +1,4 @@
-import { parseBotAgentName } from "@kriyabot/auth/access"
+import { parseBotAgentName } from "@vex/auth/access"
 import { getAgentByName } from "agents"
 
 import type { BotHost } from "./host"

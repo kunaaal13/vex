@@ -1,8 +1,8 @@
-import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import type { Project, UpdateProjectInput } from "@kriyabot/protocol/projects"
 import { skipToken, useQuery } from "@tanstack/react-query"
 import { Link, useMatch } from "@tanstack/react-router"
+import type { ThreadSummary } from "@vex/protocol/bot-socket"
+import type { Bot } from "@vex/protocol/hub-socket"
+import type { Project, UpdateProjectInput } from "@vex/protocol/projects"
 import { cn } from "cn"
 import { useState } from "react"
 
@@ -34,7 +34,11 @@ import { IconTooltip } from "@/shared/ui/tooltip"
 import { ACTIVE_ROW, RAIL } from "./sidebar-rows"
 
 /** Project rows: one line like a bot's, a folder glyph and the name. */
-const ROW = cn("h-8", RAIL)
+const ROW = cn(
+  "h-10 text-[14px]/5",
+  RAIL,
+  "group-data-[collapsible=icon]:pl-[13px]! [&>svg:first-child]:mx-1 group-data-[collapsible=icon]:[&>svg:first-child]:mx-0",
+)
 
 /** A project with an update's pin or archive applied, for the optimistic row. */
 function withChanges(project: Project, input: UpdateProjectInput): Project {
@@ -163,6 +167,7 @@ function ProjectRow({
           render={
             <SidebarMenuButton
               tooltip={project.name}
+              isActive={current}
               className={cn(ROW, current ? ACTIVE_ROW.className : null)}
               render={<Link to="/projects/$projectId" params={{ projectId: project.id }} />}
             />

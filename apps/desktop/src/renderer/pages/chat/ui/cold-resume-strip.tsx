@@ -1,4 +1,4 @@
-import { formatDuration } from "@kriyabot/chat/turn-times"
+import { formatDuration } from "@vex/chat/turn-times"
 
 import { Button } from "@/shared/ui/button"
 import { History, X } from "@/shared/ui/icons"

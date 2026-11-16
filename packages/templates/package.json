@@ -1,10 +1,9 @@
 {
-  "name": "@kriyabot/templates",
+  "name": "@vex/templates",
   "private": true,
   "type": "module",
   "exports": {
     "./template-schema": "./src/template-schema.ts",
-    "./template-skills": "./src/template-skills.ts",
     "./builtin-templates": "./src/builtin-templates.ts",
     "./template-snapshot": "./src/template-snapshot.ts",
     "./template-store": "./src/template-store.ts"
@@ -13,11 +12,11 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@kriyabot/database": "workspace:*",
-    "@kriyabot/protocol": "workspace:*",
-    "@kriyabot/shared": "workspace:*",
-    "@kriyabot/skills": "workspace:*",
-    "@kriyabot/tools": "workspace:*",
+    "@vex/database": "workspace:*",
+    "@vex/protocol": "workspace:*",
+    "@vex/shared": "workspace:*",
+    "@vex/skills": "workspace:*",
+    "@vex/tools": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "zod": "^4.6.7"
   },

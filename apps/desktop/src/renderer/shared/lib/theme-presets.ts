@@ -1,10 +1,42 @@
-import type { ThemePreset } from "./theme-tokens"
+import type { ChromeTheme, ThemePreset, ThemeVariant } from "./theme-tokens"
+
+/**
+ * The orange Vex shipped before the monochrome switch, kept as a preset so anyone who liked it can
+ * have it back in two clicks. Identical values to the old default.
+ *
+ * It lives here rather than in `theme-tokens.ts` because that file imports this one; putting it
+ * there would make the two modules import each other and the preset table would be built while
+ * this constant was still in its temporal dead zone.
+ */
+const ORANGE_COLORS: Record<ThemeVariant, ChromeTheme> = {
+  light: {
+    accent: "#c74614",
+    surface: "#ffffff",
+    ink: "#0d0d0d",
+    contrast: 0,
+    semanticColors: { diffAdded: "#047a32", diffRemoved: "#e02e2a", skill: "#751ed9" },
+  },
+  dark: {
+    accent: "#f2612d",
+    surface: "#111111",
+    ink: "#fcfcfc",
+    contrast: 0,
+    semanticColors: { diffAdded: "#00a240", diffRemoved: "#e02e2a", skill: "#b06dff" },
+  },
+}
 
 /**
  * Colour presets: well-known editor colour schemes, as the five colours the theme tokens derive
- * from. A preset offers the variants it has; the default (`kriyabot`) lives in `theme-tokens.ts`.
+ * from. A preset offers the variants it has; the default (`kriyabot`, Vex's own look) lives in
+ * `theme-tokens.ts`.
  */
 export const THEME_PRESETS: readonly ThemePreset[] = [
+  {
+    // The orange Vex shipped before the monochrome switch. Kept first so it is easy to find.
+    id: "vex-orange",
+    label: "Vex Orange",
+    ...ORANGE_COLORS,
+  },
   {
     id: "ayu",
     label: "Ayu",

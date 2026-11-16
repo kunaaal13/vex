@@ -1,6 +1,6 @@
 /**
  * Variables the runner never passes to a CLI. Runtime switches of the app around it (Node,
- * Bun, Electron, Kriyabot's own) would change how the CLI and every command it runs behave; vendor
+ * Bun, Electron, Vex's own) would change how the CLI and every command it runs behave; vendor
  * API keys and base URLs would quietly move a subscription CLI onto API billing or another
  * endpoint.
  */
@@ -9,6 +9,9 @@ const DROPPED = [
   /^NODE_PATH$/,
   /^BUN_OPTIONS$/,
   /^ELECTRON_/,
+  /^VEX_/,
+  // Still dropped: a child CLI must never inherit the app's own switches, whatever they are
+  // called on a machine set up before the rename.
   /^KRIYABOT_/,
   /^ANTHROPIC_API_KEY$/,
   /^ANTHROPIC_AUTH_TOKEN$/,

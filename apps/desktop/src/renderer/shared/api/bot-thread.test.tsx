@@ -17,7 +17,7 @@ afterEach(() => {
   for (const pool of pools.splice(0)) pool.close()
 })
 
-function harness() {
+function harness(markSeen = true) {
   const socket = new TestBotSocket()
   const pool = createBotSocketPool("alice", { connect: () => socket })
   const value = { userId: "alice", pool }
@@ -28,7 +28,7 @@ function harness() {
     return <BotConnectionsContext value={value}>{children}</BotConnectionsContext>
   }
 
-  const hook = renderHook(() => useBotThread(1, 1), { wrapper: Wrapper })
+  const hook = renderHook(() => useBotThread(1, 1, { markSeen }), { wrapper: Wrapper })
 
   act(() => socket.open())
 
@@ -40,6 +40,37 @@ function text(seq: number, delta: string) {
 }
 
 const window = { fromTurn: 1, hasEarlier: false }
+
+test("a background subscription does not mark a completed reply seen", async () => {
+  const before = document.visibilityState
+
+  Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true })
+
+  try {
+    const background = harness(false)
+    const visible = harness()
+
+    await act(async () => {
+      for (const { socket } of [background, visible]) {
+        socket.reply("subscribe", {
+          events: [
+            text(1, "Reply"),
+            { seq: 2, threadId: 1, turnId: 1, at: 2, event: { type: "done" } },
+          ],
+          cursor: 2,
+          window,
+        })
+        socket.reply("listQueue", { items: [], paused: false })
+        socket.reply("limitState", null)
+      }
+    })
+    expect(background.result.current.messages[0]?.text).toBe("Reply")
+    expect(background.socket.calls.some((call) => call.method === "markSeen")).toBe(false)
+    expect(visible.socket.calls.some((call) => call.method === "markSeen")).toBe(true)
+  } finally {
+    Object.defineProperty(document, "visibilityState", { value: before, configurable: true })
+  }
+})
 
 test("replay, queue, and limit start together; live events drain before auxiliary reads", async () => {
   const { socket, result } = harness()
@@ -69,7 +100,9 @@ test("auxiliary failure leaves live replay intact and reports a retryable status
     socket.calls.find((call) => call.method === "limitState")!.reject(new Error("unavailable"))
   })
   expect(result.current.messages[0]?.text).toBe("AB")
-  expect(result.current.error).toContain("queue or usage status")
+  expect(result.current.error).toBe(
+    "Chat loaded, but some details could not load. Retry to refresh them.",
+  )
   act(() => socket.emit("message", { type: "events", threadId: 1, events: [text(3, "C")] }))
   expect(result.current.messages[0]?.text).toBe("ABC")
 })

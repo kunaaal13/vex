@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import type { EventRecord } from "@kriyabot/protocol/event-log"
+import type { EventRecord } from "@vex/protocol/event-log"
 
 import type { ApprovalCard } from "./cards"
 import {

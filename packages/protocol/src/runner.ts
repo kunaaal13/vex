@@ -31,7 +31,7 @@ const McpServer = z.object({
 })
 
 /**
- * A worktree chat's own git worktree: the runner makes it at `<project>/.kriya/worktrees/<slug>`
+ * A worktree chat's own git worktree: the runner makes it at `<project>/.vex/worktrees/<slug>`
  * on `branch` before the chat's first turn, then runs `setupCommand` in it.
  */
 export const RunnerWorktree = z.object({
@@ -79,7 +79,7 @@ export const RunnerTurn = z.object({
   /** `text` is one of the CLI's slash commands: it goes alone, with no preamble; absent: false. */
   command: z.boolean().optional(),
   /**
-   * Names this delivery of the user's message (`deliveryIdOf` in `@kriyabot/engines/delivery`): a
+   * Names this delivery of the user's message (`deliveryIdOf` in `@vex/engines/delivery`): a
    * turn handed over again after a restart runs only if its CLI session shows it never arrived.
    * Absent from older hubs.
    */
@@ -90,7 +90,7 @@ export const RunnerTurn = z.object({
       z.object({
         name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
         markdown: z.string(),
-        /** Its other files (references, scripts), relative to its folder; never run by Kriyabot. */
+        /** Its other files (references, scripts), relative to its folder; never run by Vex. */
         files: z.array(z.object({ path: z.string().max(300), content: z.string() })).default([]),
       }),
     )
@@ -106,8 +106,8 @@ export const RunnerTurn = z.object({
         path: z
           .string()
           .regex(
-            /^(?:\.kriya\/)?attachments\/\d+\/[^/\\]+$/,
-            "An attachment path is attachments/<seq>/<name>, under .kriya/ in a project",
+            /^(?:\.(?:kriya|vex)\/)?attachments\/\d+\/[^/\\]+$/,
+            "An attachment path is attachments/<seq>/<name>, under .kriya/ or .vex/ in a project",
           ),
       }),
     )
@@ -176,7 +176,7 @@ export const RunnerCapability = z.enum([
   "git",
 ])
 
-/** How a steer went (`SteerOutcome` in `@kriyabot/engines/acp-client`). */
+/** How a steer went (`SteerOutcome` in `@vex/engines/acp-client`). */
 export const SteerOutcome = z.enum(["injected", "idle", "unsupported", "failed"])
 
 export type SteerOutcome = z.infer<typeof SteerOutcome>
@@ -231,7 +231,7 @@ export const RunnerGitInput = z.object({
 
 export type RunnerGitInput = z.infer<typeof RunnerGitInput>
 
-/** Kriyabot → runner. */
+/** Vex → runner. */
 export const ToRunner = z.discriminatedUnion("type", [
   z.object({ type: z.literal("turn.start"), turnId: z.string(), turn: RunnerTurn }),
   /** Stop a running turn: the runner cancels its prompt; the turn ends with `cancelled`. */
@@ -307,7 +307,7 @@ export type ToRunner = z.infer<typeof ToRunner>
 /** A turn's messages carry `seq`: 1, 2, 3… per turn, so a reconnect replays the gap once. */
 const Seq = z.int().min(1)
 
-/** Runner → Kriyabot. */
+/** Runner → Vex. */
 export const FromRunner = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("hello"),

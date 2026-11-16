@@ -1,4 +1,4 @@
-import { isUndefined } from "@kriyabot/shared/guards"
+import { isUndefined } from "@vex/shared/guards"
 
 /**
  * `SKILL.md` files (Agent Skills format): YAML frontmatter with `name` and `description`, then the
@@ -7,7 +7,7 @@ import { isUndefined } from "@kriyabot/shared/guards"
  */
 
 /**
- * A skill as Kriyabot stores it. `body` is the markdown after the frontmatter; `files` are its other
+ * A skill as Vex stores it. `body` is the markdown after the frontmatter; `files` are its other
  * files (references, scripts), relative to its folder, when it has any.
  */
 export interface SkillDoc {

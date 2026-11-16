@@ -55,14 +55,14 @@ export type ClearEngineFailuresInput = z.infer<typeof ClearEngineFailuresInput>
 
 /**
  * One of the user's engines as bots see it (`engine_status`, the fallback's skip rules): whether
- * it is signed in or has a key in Kriya, its plan windows when a subscription CLI reports them,
+ * it is signed in or has a key in Vex, its plan windows when a subscription CLI reports them,
  * and the failures it is cooling down from.
  */
 export const EngineStatus = z.object({
   engineId: z.string(),
   label: z.string(),
   kind: z.enum(["api", "cli"]),
-  /** A key or sign-in is stored in Kriya (always true for Workers AI). */
+  /** A key or sign-in is stored in Vex (always true for Workers AI). */
   signedIn: z.boolean(),
   /** Subscription CLIs only: the plan reading, at most ten minutes old. */
   plan: PlanUsage.nullable(),

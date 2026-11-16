@@ -1,16 +1,16 @@
-import { deleteOrphanUploads } from "@kriyabot/attachments/cleanup"
-import { botAgentName, roomAgentName } from "@kriyabot/auth/access"
-import { nameOf, roleOf } from "@kriyabot/auth/invites"
-import { listPeople, setLimit } from "@kriyabot/auth/usage"
+import { deleteOrphanUploads } from "@vex/attachments/cleanup"
+import { botAgentName, roomAgentName } from "@vex/auth/access"
+import { nameOf, roleOf } from "@vex/auth/invites"
+import { isDisabled, listPeople, setLimit } from "@vex/auth/usage"
 import {
   BrowserProfile,
   EMPTY_PROFILE,
   mergeProfiles,
   pickSites,
   tidyProfile,
-} from "@kriyabot/browser/browser-profile"
-import { dropBotLinkKeys, linkedChats, setChatLinkKeys } from "@kriyabot/chat/chat-link-index"
-import { deskRunText } from "@kriyabot/chat/desk"
+} from "@vex/browser/browser-profile"
+import { dropBotLinkKeys, linkedChats, setChatLinkKeys } from "@vex/chat/chat-link-index"
+import { deskRunText } from "@vex/chat/desk"
 import {
   deleteBotDeskCards,
   dismissDeskCard,
@@ -22,13 +22,13 @@ import {
   reopenDeskCard,
   setActedTurn,
   snoozeDeskCard,
-} from "@kriyabot/chat/desk-store"
-import { engineCandidates } from "@kriyabot/chat/engine-fallback"
+} from "@vex/chat/desk-store"
+import { engineCandidates } from "@vex/chat/engine-fallback"
 import {
   clearEngineFailures,
   engineFailures,
   noteEngineFailure,
-} from "@kriyabot/chat/engine-fallback-store"
+} from "@vex/chat/engine-fallback-store"
 import {
   applyInboxStates,
   endedWork,
@@ -37,7 +37,7 @@ import {
   WORKING_GRACE_MS,
   withHeldWork,
   wokenThreads,
-} from "@kriyabot/chat/inbox-lifecycle"
+} from "@vex/chat/inbox-lifecycle"
 import {
   checkHistory,
   claimCheck,
@@ -48,9 +48,9 @@ import {
   setCommitmentChecks,
   skipCheck,
   snoozeCommitment,
-} from "@kriyabot/commitments/check-store"
-import { checkRefusal } from "@kriyabot/commitments/checks"
-import { commitmentNoticeCurrent, commitmentNoticeNeeded } from "@kriyabot/commitments/lifecycle"
+} from "@vex/commitments/check-store"
+import { checkRefusal } from "@vex/commitments/checks"
+import { commitmentNoticeCurrent, commitmentNoticeNeeded } from "@vex/commitments/lifecycle"
 import {
   commitmentHistory,
   createCommitment,
@@ -59,8 +59,8 @@ import {
   listCommitments,
   pruneCommitmentCommands,
   updateCommitment,
-} from "@kriyabot/commitments/store"
-import { applyMigrations } from "@kriyabot/database/durable-migrations"
+} from "@vex/commitments/store"
+import { applyMigrations } from "@vex/database/durable-migrations"
 import {
   ApiKeyRow,
   BrowserSiteRow,
@@ -73,19 +73,19 @@ import {
   toInboxThreadState,
   toSkill,
   USER_HUB_MIGRATIONS,
-} from "@kriyabot/database/user-hub"
-import type { AcpModel } from "@kriyabot/engines/acp-client"
-import type { AcpCredentials } from "@kriyabot/engines/acp-profiles"
-import { DEFAULT_ENGINE, ENGINES, type EngineProfile, engineById } from "@kriyabot/engines/catalog"
-import type { LoginPrompt } from "@kriyabot/engines/cli-login"
-import { modelFacts, withFacts } from "@kriyabot/engines/model-facts"
-import { listModels } from "@kriyabot/engines/model-lists"
-import { loadModelsDev } from "@kriyabot/engines/models-dev"
-import { readClaudeUsage, readCodexUsage } from "@kriyabot/engines/plan-usage-fetch"
-import { generateRole } from "@kriyabot/engines/role-gen"
-import { cleanRole, rolePrompt } from "@kriyabot/engines/role-prompts"
-import { KARTA_AVATAR, KARTA_FREE_MODEL, KARTA_NAME, KARTA_STARTERS } from "@kriyabot/karta/role"
-import { usualEngine } from "@kriyabot/karta/snapshot"
+} from "@vex/database/user-hub"
+import type { AcpModel } from "@vex/engines/acp-client"
+import type { AcpCredentials } from "@vex/engines/acp-profiles"
+import { DEFAULT_ENGINE, ENGINES, type EngineProfile, engineById } from "@vex/engines/catalog"
+import type { LoginPrompt } from "@vex/engines/cli-login"
+import { classifyGreetingContext } from "@vex/engines/greeting-context"
+import { modelFacts, withFacts } from "@vex/engines/model-facts"
+import { listModels } from "@vex/engines/model-lists"
+import { loadModelsDev } from "@vex/engines/models-dev"
+import { chooseOrb } from "@vex/engines/orb-choice"
+import { readClaudeUsage, readCodexUsage } from "@vex/engines/plan-usage-fetch"
+import { generateRole } from "@vex/engines/role-gen"
+import { cleanRole, rolePrompt } from "@vex/engines/role-prompts"
 import {
   claimNotices,
   deferNotice,
@@ -96,7 +96,7 @@ import {
   noticeSummary,
   notificationRecords,
   pruneNotices,
-} from "@kriyabot/notify/outbox"
+} from "@vex/notify/outbox"
 import {
   deliveryAction,
   type DeliveryOutcome,
@@ -104,7 +104,7 @@ import {
   drainPlan,
   nextDrainAt,
   parseQuietHours,
-} from "@kriyabot/notify/outbox-policy"
+} from "@vex/notify/outbox-policy"
 import {
   commitmentNotice,
   commitmentNoticeReason,
@@ -112,9 +112,9 @@ import {
   noticeBotId,
   PushNotice,
   testNotice,
-} from "@kriyabot/notify/push-messages"
-import { botRunsAt, placeRefusal } from "@kriyabot/projects/bot-place"
-import { folderName } from "@kriyabot/projects/project-path"
+} from "@vex/notify/push-messages"
+import { botRunsAt, placeRefusal } from "@vex/projects/bot-place"
+import { folderName } from "@vex/projects/project-path"
 import {
   deleteProject,
   insertProject,
@@ -124,11 +124,22 @@ import {
   saveProjectSettings,
   saveProjectTeam,
   updateProject,
-} from "@kriyabot/projects/project-store"
-import { onTeam, withoutTeamMember, withTeamMember } from "@kriyabot/projects/project-team"
-import { branchPrefixFor, branchPrefixProblem } from "@kriyabot/projects/worktree-names"
-import { parseBotLook, pickAvatar } from "@kriyabot/protocol/bot-avatars"
-import { ChatLinkKeysInput, type LinkedChat, LinkedChatsInput } from "@kriyabot/protocol/chat-links"
+} from "@vex/projects/project-store"
+import { onTeam, withoutTeamMember, withTeamMember } from "@vex/projects/project-team"
+import { branchPrefixFor, branchPrefixProblem } from "@vex/projects/worktree-names"
+import {
+  ORB_TAKEN_MESSAGE,
+  NO_ORBS_MESSAGE,
+  type BotLook,
+  type OrbLook,
+  VECTOR_ORB,
+  orbIsTaken,
+  parseBotLook,
+  pickOrb,
+  pickTemplateOrb,
+  sameLook,
+} from "@vex/protocol/bot-avatars"
+import { ChatLinkKeysInput, type LinkedChat, LinkedChatsInput } from "@vex/protocol/chat-links"
 import {
   BotCommitmentInput,
   ChangeCommitmentInput,
@@ -142,20 +153,20 @@ import {
   EditCommitmentInput,
   SetCommitmentChecksInput,
   SnoozeCommitmentInput,
-} from "@kriyabot/protocol/commitments"
+} from "@vex/protocol/commitments"
 import {
   ActOnDeskCardInput,
   BotDeskPostInput,
   type DeskCard,
   type DeskMessage,
   UpdateDeskCardInput,
-} from "@kriyabot/protocol/desk"
+} from "@vex/protocol/desk"
 import {
   ClearEngineFailuresInput,
   type EngineStatus,
   NoteEngineFailureInput,
-} from "@kriyabot/protocol/engine-status"
-import { BOT_PAUSED_NOTE, BotId, type Person } from "@kriyabot/protocol/hub-socket"
+} from "@vex/protocol/engine-status"
+import { BOT_PAUSED_NOTE, BotId, type Person } from "@vex/protocol/hub-socket"
 import {
   SetPersonLimitInput,
   type SetupChangedMessage,
@@ -164,6 +175,10 @@ import {
   type Bot,
   ConnectMcpServerInput,
   CreateBotInput,
+  PreviewBotAvatarInput,
+  GREETING_JEV_ENABLED,
+  type GreetingContext,
+  GreetingContextInput,
   DisconnectMcpServerInput,
   EngineLoginInput,
   SubmitEngineLoginInput,
@@ -199,7 +214,7 @@ import {
   RefreshBrowserSitesInput,
   type BrowserSite,
   UpdateBotInput,
-} from "@kriyabot/protocol/hub-socket"
+} from "@vex/protocol/hub-socket"
 import {
   type InboxEntry,
   type InboxItem,
@@ -207,19 +222,19 @@ import {
   type InboxThreadState,
   RestoreInboxThreadInput,
   UpdateInboxThreadInput,
-} from "@kriyabot/protocol/inbox"
+} from "@vex/protocol/inbox"
 import {
   BotUserMemoryInput,
   type MemoryAuthor,
   type MemoryRevision,
   RestoreMemoryInput,
-} from "@kriyabot/protocol/memory-history"
+} from "@vex/protocol/memory-history"
 import {
   type NotificationMessage,
   type NotificationRecord,
   NotificationSettings,
-} from "@kriyabot/protocol/notifications"
-import type { PlanUsage } from "@kriyabot/protocol/plan-usage"
+} from "@vex/protocol/notifications"
+import type { PlanUsage } from "@vex/protocol/plan-usage"
 import {
   CreateProjectInput,
   type DirListing,
@@ -232,25 +247,25 @@ import {
   ProjectTeamInput,
   StartProjectChatInput,
   UpdateProjectInput,
-} from "@kriyabot/protocol/projects"
+} from "@vex/protocol/projects"
 import {
   CreateRoomInput,
   type Room,
   RoomId,
   RoomIdInput,
   UpdateRoomInput,
-} from "@kriyabot/protocol/rooms"
-import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@kriyabot/protocol/runner"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import { isTimezone } from "@kriyabot/routines/schedule"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isNonEmptyString, isObject, isUndefined } from "@kriyabot/shared/guards"
-import { BUNDLED_SKILLS } from "@kriyabot/skills/bundled-skills"
-import type { FoundSkill } from "@kriyabot/skills/skill-bundle"
-import { fetchSkillBundle } from "@kriyabot/skills/skill-fetch"
-import { parseSkillMd, type SkillDoc, toSkillMd } from "@kriyabot/skills/skill-md"
-import { parseSkillRef } from "@kriyabot/skills/skill-ref"
-import { BUILTIN_TEMPLATES, builtinTemplate } from "@kriyabot/templates/builtin-templates"
+} from "@vex/protocol/rooms"
+import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@vex/protocol/runner"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
+import { isTimezone } from "@vex/routines/schedule"
+import { errorMessage } from "@vex/shared/errors"
+import { hasKey, isNonEmptyString, isObject, isUndefined } from "@vex/shared/guards"
+import { BUNDLED_SKILLS } from "@vex/skills/bundled-skills"
+import type { FoundSkill } from "@vex/skills/skill-bundle"
+import { fetchSkillBundle } from "@vex/skills/skill-fetch"
+import { parseSkillMd, type SkillDoc, toSkillMd } from "@vex/skills/skill-md"
+import { parseSkillRef } from "@vex/skills/skill-ref"
+import { BUILTIN_TEMPLATES, builtinTemplate } from "@vex/templates/builtin-templates"
 import {
   type BotTemplate,
   BotTemplateInput,
@@ -259,13 +274,13 @@ import {
   PublishTemplateInput,
   TemplateIdInput,
   type TemplateListing,
-} from "@kriyabot/templates/template-schema"
+} from "@vex/templates/template-schema"
 import {
   snapshotTemplate,
   templateServers,
   templateSkillDocs,
   toListing,
-} from "@kriyabot/templates/template-snapshot"
+} from "@vex/templates/template-snapshot"
 import {
   creatorName,
   listPublishedTemplates,
@@ -274,14 +289,10 @@ import {
   savePublishedTemplate,
   templateOfBot,
   unpublishTemplate,
-} from "@kriyabot/templates/template-store"
-import { USER_MEMORY_FILE } from "@kriyabot/tools/builtin-catalog"
-import { type McpToolListing, mcpToolDefs } from "@kriyabot/tools/mcp-catalog"
-import {
-  FEATURED_MCP_SERVERS,
-  MCP_REGISTRY_URL,
-  registryEntries,
-} from "@kriyabot/tools/mcp-directory"
+} from "@vex/templates/template-store"
+import { USER_MEMORY_FILE } from "@vex/tools/builtin-catalog"
+import { type McpToolListing, mcpToolDefs } from "@vex/tools/mcp-catalog"
+import { FEATURED_MCP_SERVERS, MCP_REGISTRY_URL, registryEntries } from "@vex/tools/mcp-directory"
 import {
   exchangeCode,
   GrantRefusedError,
@@ -289,7 +300,7 @@ import {
   pkceChallenge,
   randomToken,
   refreshGrant,
-} from "@kriyabot/tools/mcp-fixed-grants"
+} from "@vex/tools/mcp-fixed-grants"
 import {
   authorizationUrl,
   callbackOwnerKey,
@@ -300,25 +311,27 @@ import {
   parseSignInState,
   REFRESH_MARGIN_MS,
   SIGN_IN_WINDOW_MS,
-} from "@kriyabot/tools/mcp-oauth-clients"
-import { SealedMcpOAuthProvider } from "@kriyabot/tools/mcp-oauth-provider"
-import { mcpResultText, type ToolResultText } from "@kriyabot/tools/mcp-results"
+} from "@vex/tools/mcp-oauth-clients"
+import { SealedMcpOAuthProvider } from "@vex/tools/mcp-oauth-provider"
+import { mcpResultText, type ToolResultText } from "@vex/tools/mcp-results"
 import {
   botAuthor,
   memoryRevisions,
   recordMemoryRevision,
   restoreTarget,
   USER_AUTHOR,
-} from "@kriyabot/tools/memory-history"
+} from "@vex/tools/memory-history"
 import {
   NATIVE_CONNECTORS,
   NativeConnectorId,
   nativeConnectorOf,
   nativeUrl,
-} from "@kriyabot/tools/native-connectors"
-import { runNativeTool } from "@kriyabot/tools/native-tools"
-import { openWithAny, seal } from "@kriyabot/vault/sealing"
-import { deriveUserKey } from "@kriyabot/vault/user-key"
+} from "@vex/tools/native-connectors"
+import { runNativeTool } from "@vex/tools/native-tools"
+import { openWithAny, seal } from "@vex/vault/sealing"
+import { deriveUserKey } from "@vex/vault/user-key"
+import { VECTOR_AVATAR, VECTOR_FREE_MODEL, VECTOR_NAME, VECTOR_STARTERS } from "@vex/vector/role"
+import { usualEngine } from "@vex/vector/snapshot"
 import {
   type AddMcpServerOptions,
   Agent,
@@ -374,6 +387,22 @@ function libraryStatus(
   return existing.digest === digest ? "installed" : "changed"
 }
 
+function groupBotValues<Row extends { bot_id: number }, Value>(
+  rows: readonly Row[],
+  value: (row: Row) => Value,
+): Map<number, Value[]> {
+  const grouped = new Map<number, Value[]>()
+
+  for (const row of rows) {
+    const values = grouped.get(row.bot_id) ?? []
+
+    values.push(value(row))
+    grouped.set(row.bot_id, values)
+  }
+
+  return grouped
+}
+
 /** How long a plan usage read is reused. */
 const PLAN_USAGE_TTL_MS = 2 * 60_000
 
@@ -397,13 +426,67 @@ export class UserHub extends Agent<Env> {
   /** Plan usage read lately, so the sidebar's polling never reaches the vendors more than this. */
   private planUsageCache: { at: number; usage: PlanUsage[] } | null = null
 
+  override async fetch(request: Request): Promise<Response> {
+    await this.lifecycle.start()
+
+    return this.ctx.blockConcurrencyWhile(async () => {
+      if (await isDisabled(this.env.DB, this.name))
+        return new Response("Unauthorized", { status: 401 })
+
+      const response = await super.fetch(request)
+
+      if (!(await isDisabled(this.env.DB, this.name))) return response
+
+      for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
+
+      return new Response("Unauthorized", { status: 401 })
+    })
+  }
+
+  override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    await this.lifecycle.start()
+
+    if (await isDisabled(this.env.DB, this.name)) {
+      socket.close(1008, "Account disabled")
+
+      return
+    }
+
+    await this.lifecycle.webSocketMessage(socket, message)
+  }
+
+  /** Closes all open account sockets after the owner disables the account. */
+  async disconnectAccount(): Promise<void> {
+    await this.lifecycle.start()
+
+    for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
+
+    const bots = this.listBots()
+    const rooms = this.listRooms()
+
+    await Promise.all([
+      this.env.RUNNER_HUB.getByName(this.name).disconnectAccount(),
+      ...bots.map(async (bot) => {
+        const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, bot.id))
+
+        await agent.disconnectAccount()
+      }),
+      ...rooms.map(async (room) => {
+        const agent = await getAgentByName(this.env.ROOM_AGENT, roomAgentName(this.name, room.id))
+
+        await agent.disconnectAccount()
+      }),
+    ])
+  }
+
   /** Servers whose vendor skills were already looked at since this hub started. In memory only. */
   private readonly skillsChecked = new Set<string>()
 
   override onStart(): void {
     applyMigrations(this.ctx.storage, USER_HUB_MIGRATIONS)
     this.seedSkills()
-    this.ensureKarta()
+    this.ensureVector()
+    this.assignLegacyOrbs()
     this.ctx.waitUntil(this.resealOld())
     this.ctx.waitUntil(this.scheduleUploadSweep())
     // Also retires the every-minute drain cron older hubs scheduled (see `drainPlan`).
@@ -455,26 +538,51 @@ export class UserHub extends Agent<Env> {
     if (!isUndefined(patch.disabled)) limit.disabled = patch.disabled
 
     await setLimit(this.env.DB, patch.userId, limit)
+
+    if (patch.disabled) {
+      const hub = await getAgentByName(this.env.USER_HUB, patch.userId)
+
+      await hub.disconnectAccount()
+    }
   }
 
-  // ── Karta ─────────────────────────────────────────────────────────────
+  // ── Vector ─────────────────────────────────────────────────────────────
 
   /**
-   * Every user has one Karta, the built-in setup bot. It starts on the engine most of their bots
-   * use, else free Workers AI; its role is code (`KARTA_ROLE`), so the stored one stays empty.
+   * Every user has one Vector, the built-in setup bot. It starts on the engine most of their bots
+   * use, else free Workers AI; its role is code (`VECTOR_ROLE`), so the stored one stays empty.
+   *
+   * `kind` is `'karta'` for every user who existed before the rename and `'vector'` for anyone
+   * created after it. Both are the same bot: matching only the new value would insert a second
+   * setup bot beside the one a user already has, so the lookup takes either.
    */
-  private ensureKarta(): void {
-    const [existing] = this.sql<{ id: number }>`SELECT id FROM bots WHERE kind = 'karta'`
+  private ensureVector(): void {
+    const [existing] = this.sql<{
+      id: number
+    }>`SELECT id FROM bots WHERE kind IN ('karta', 'vector')`
 
-    if (existing) return
+    if (existing) {
+      this.renameVector(existing.id)
+
+      return
+    }
 
     const usual = usualEngine(this.listBots())
     const engineId = usual?.engineId ?? DEFAULT_ENGINE.id
-    const model = usual?.model ?? KARTA_FREE_MODEL
+    const model = usual?.model ?? VECTOR_FREE_MODEL
 
     this.sql`INSERT INTO bots (name, role, avatar, engine_id, model, created_at, starter_prompts, kind)
-      VALUES (${KARTA_NAME}, '', ${KARTA_AVATAR}, ${engineId}, ${model}, ${Date.now()},
-        ${JSON.stringify(KARTA_STARTERS)}, 'karta')`
+      VALUES (${VECTOR_NAME}, '', ${VECTOR_AVATAR}, ${engineId}, ${model}, ${Date.now()},
+        ${JSON.stringify(VECTOR_STARTERS)}, 'vector')`
+  }
+
+  /**
+   * Moves a setup bot created before the rename to its new name, once. Only a bot still called
+   * `Karta` is touched: a user who renamed it themselves keeps what they chose.
+   */
+  private renameVector(botId: number): void {
+    this.sql`UPDATE bots SET name = ${VECTOR_NAME}
+      WHERE id = ${botId} AND name = 'Karta' AND kind = 'karta'`
   }
 
   // ── Uploads ───────────────────────────────────────────────────────────
@@ -892,7 +1000,7 @@ export class UserHub extends Agent<Env> {
       if (seen) continue
 
       this.sql`INSERT OR IGNORE INTO skills (name, description, body, source, global, created_at, updated_at)
-        VALUES (${skill.name}, ${skill.description}, ${skill.body}, ${"Kriya"}, 1, ${now}, ${now})`
+        VALUES (${skill.name}, ${skill.description}, ${skill.body}, ${"Vex"}, 1, ${now}, ${now})`
       this.sql`INSERT INTO seeded_skills (name) VALUES (${skill.name})`
     }
   }
@@ -1328,7 +1436,7 @@ export class UserHub extends Agent<Env> {
 
   /**
    * How much of each subscription CLI's plan is used (Claude Code, Codex), read with the user's
-   * sealed sign-in in Kriya. Kept for {@link PLAN_USAGE_TTL_MS}; engines without a sign-in are
+   * sealed sign-in in Vex. Kept for {@link PLAN_USAGE_TTL_MS}; engines without a sign-in are
    * `signed-out`. Vendor errors never throw: they come back as `error`.
    */
   async planUsage(): Promise<PlanUsage[]> {
@@ -1761,12 +1869,12 @@ export class UserHub extends Agent<Env> {
   }
 
   /** Starts (or restarts) a fixed-client server's sign-in; the server card shows its URL. */
-  private async startGrant(serverId: string): Promise<string> {
+  private async startGrant(serverId: string, expectedNonce?: string | null): Promise<string> {
     const native = this.nativeConnectors().get(serverId)
     const fixed = native ? NATIVE_CONNECTORS[native.connector] : null
     const credentials = fixed ? this.oauthClients()[fixed.issuer] : undefined
 
-    if (!fixed || !credentials) throw new Error("This server doesn't use a Kriya sign-in")
+    if (!fixed || !credentials) throw new Error("This server doesn't use a Vex sign-in")
 
     const nonce = randomToken(16)
     const verifier = randomToken(48)
@@ -1778,6 +1886,20 @@ export class UserHub extends Agent<Env> {
       state: `${nonce}.${serverId}`,
       codeChallenge: await pkceChallenge(verifier),
     })
+
+    if (!isUndefined(expectedNonce)) {
+      if (expectedNonce === null) {
+        this.sql`UPDATE mcp_grants SET nonce = ${nonce}, code_verifier = ${verifier},
+          started_at = ${Date.now()}, auth_url = ${authUrl}
+          WHERE server_id = ${serverId} AND nonce IS NULL AND ciphertext IS NULL`
+      } else {
+        this.sql`UPDATE mcp_grants SET nonce = ${nonce}, code_verifier = ${verifier},
+          started_at = ${Date.now()}, auth_url = ${authUrl}
+          WHERE server_id = ${serverId} AND nonce = ${expectedNonce}`
+      }
+
+      return authUrl
+    }
 
     this.sql`INSERT INTO mcp_grants (server_id, issuer, nonce, code_verifier, started_at, auth_url)
       VALUES (${serverId}, ${fixed.issuer}, ${nonce}, ${verifier}, ${Date.now()}, ${authUrl})
@@ -1812,7 +1934,7 @@ export class UserHub extends Agent<Env> {
     if (input.error || !input.code) throw new Error("Sign-in was cancelled.")
 
     if (Date.now() - (row.started_at ?? 0) > SIGN_IN_WINDOW_MS) {
-      await this.startGrant(parsed.serverId)
+      await this.startGrant(parsed.serverId, parsed.nonce)
 
       throw new Error("This sign-in took too long. Sign in again from Settings → Connectors.")
     }
@@ -1831,23 +1953,26 @@ export class UserHub extends Agent<Env> {
       now: Date.now(),
     })
 
-    await this.saveGrant(parsed.serverId, tokens)
+    await this.saveGrant(parsed.serverId, parsed.nonce, tokens)
   }
 
   /** Seals a server's tokens and clears its pending sign-in. */
-  private async saveGrant(serverId: string, tokens: GrantTokens): Promise<void> {
+  private async saveGrant(serverId: string, nonce: string, tokens: GrantTokens): Promise<void> {
     const sealed = await seal(await this.key(), JSON.stringify(tokens), `mcp_grants:${serverId}`)
 
     // Blobs go through `sql.exec`; the agents SDK's `this.sql` rejects ArrayBuffer.
-    this.ctx.storage.sql.exec(
+    const updated = this.ctx.storage.sql.exec(
       `UPDATE mcp_grants SET nonce = NULL, code_verifier = NULL, started_at = NULL,
         auth_url = NULL, ciphertext = ?, iv = ?, expires_at = ?
-      WHERE server_id = ?`,
+      WHERE server_id = ? AND nonce = ?`,
       sealed.ciphertext,
       sealed.iv,
       tokens.expiresAt,
       serverId,
+      nonce,
     )
+
+    if (updated.rowsWritten === 0) throw new Error("This sign-in link has expired. Connect again.")
   }
 
   /** Grants being refreshed now, so concurrent calls share one refresh. */
@@ -1874,7 +1999,23 @@ export class UserHub extends Agent<Env> {
     )
     const tokens = GrantTokens.parse(JSON.parse(plaintext))
 
-    if (keyIndex > 0) await this.saveGrant(serverId, tokens)
+    let expected = { ciphertext: row.ciphertext, iv: row.iv }
+
+    if (keyIndex > 0) {
+      const sealed = await seal(await this.key(), plaintext, `mcp_grants:${serverId}`)
+      const updated = this.ctx.storage.sql.exec(
+        "UPDATE mcp_grants SET ciphertext = ?, iv = ? WHERE server_id = ? AND ciphertext = ? AND iv = ?",
+        sealed.ciphertext,
+        sealed.iv,
+        serverId,
+        row.ciphertext,
+        row.iv,
+      )
+
+      if (updated.rowsWritten === 0) return this.grantAccessToken(serverId)
+
+      expected = sealed
+    }
 
     if (tokens.expiresAt - REFRESH_MARGIN_MS > Date.now()) return tokens.accessToken
 
@@ -1882,7 +2023,12 @@ export class UserHub extends Agent<Env> {
 
     if (running) return running
 
-    const refresh = this.refreshGrantFor(serverId, OAuthClientIssuer.parse(row.issuer), tokens)
+    const refresh = this.refreshGrantFor(
+      serverId,
+      OAuthClientIssuer.parse(row.issuer),
+      tokens,
+      expected,
+    )
 
     this.grantRefreshes.set(serverId, refresh)
 
@@ -1897,6 +2043,7 @@ export class UserHub extends Agent<Env> {
     serverId: string,
     issuer: OAuthClientIssuer,
     tokens: GrantTokens,
+    expected: Pick<BrowserSiteRow, "ciphertext" | "iv">,
   ): Promise<string | undefined> {
     const credentials = this.oauthClients()[issuer]
 
@@ -1905,16 +2052,40 @@ export class UserHub extends Agent<Env> {
     try {
       const fresh = await refreshGrant({ issuer, credentials, tokens, now: Date.now() })
 
-      await this.saveGrant(serverId, fresh)
+      const sealed = await seal(await this.key(), JSON.stringify(fresh), `mcp_grants:${serverId}`)
+      const updated = this.ctx.storage.sql.exec(
+        `UPDATE mcp_grants SET ciphertext = ?, iv = ?, expires_at = ?
+        WHERE server_id = ? AND ciphertext = ? AND iv = ?`,
+        sealed.ciphertext,
+        sealed.iv,
+        fresh.expiresAt,
+        serverId,
+        expected.ciphertext,
+        expected.iv,
+      )
+
+      if (updated.rowsWritten === 0) return undefined
 
       return fresh.accessToken
     } catch (cause) {
       if (!(cause instanceof GrantRefusedError)) throw cause
 
       // Revoked or expired for good: forget the tokens and ask for a new sign-in.
-      this.sql`UPDATE mcp_grants SET ciphertext = NULL, iv = NULL, expires_at = NULL
-        WHERE server_id = ${serverId}`
-      await this.startGrant(serverId)
+      const updated = this.ctx.storage.sql.exec(
+        `UPDATE mcp_grants SET ciphertext = NULL, iv = NULL, expires_at = NULL
+        WHERE server_id = ? AND ciphertext = ? AND iv = ?`,
+        serverId,
+        expected.ciphertext,
+        expected.iv,
+      )
+
+      if (updated.rowsWritten > 0) {
+        const [row] = this.sql<{
+          nonce: string | null
+        }>`SELECT nonce FROM mcp_grants WHERE server_id = ${serverId}`
+
+        if (!row?.nonce) await this.startGrant(serverId, null)
+      }
 
       return undefined
     }
@@ -2161,7 +2332,19 @@ export class UserHub extends Agent<Env> {
 
     const profile = BrowserProfile.parse(JSON.parse(plaintext))
 
-    if (keyIndex > 0) await this.storeSite(site, profile, null)
+    if (keyIndex > 0) {
+      const sealed = await seal(await this.key(), plaintext, context)
+      const updated = this.ctx.storage.sql.exec(
+        "UPDATE browser_sites SET ciphertext = ?, iv = ? WHERE site = ? AND ciphertext = ? AND iv = ?",
+        sealed.ciphertext,
+        sealed.iv,
+        site,
+        row.ciphertext,
+        row.iv,
+      )
+
+      if (updated.rowsWritten === 0) return this.openSite(site)
+    }
 
     return profile
   }
@@ -2372,24 +2555,176 @@ export class UserHub extends Agent<Env> {
     if (keyIndex > 0) {
       const sealed = await seal(await this.key(), plaintext, context)
 
-      this.ctx.storage.sql.exec(
-        "UPDATE api_keys SET ciphertext = ?, iv = ? WHERE provider = ?",
+      const updated = this.ctx.storage.sql.exec(
+        "UPDATE api_keys SET ciphertext = ?, iv = ? WHERE provider = ? AND ciphertext = ? AND iv = ?",
         sealed.ciphertext,
         sealed.iv,
         provider,
+        row.ciphertext,
+        row.iv,
       )
+
+      if (updated.rowsWritten === 0) return this.getApiKey(provider)
     }
 
     return plaintext
   }
 
+  private assignLegacyOrbs(): void {
+    this.ctx.storage.transactionSync(() => {
+      this.sql`DELETE FROM bot_legacy_orbs WHERE NOT EXISTS (
+        SELECT 1 FROM bots WHERE bots.id = bot_legacy_orbs.bot_id AND bots.avatar = bot_legacy_orbs.source
+      )`
+
+      const rows = this.sql<{
+        id: number
+        name: string
+        role: string
+        avatar: string
+        kind: string
+        assigned: string | null
+      }>`
+        SELECT bots.id, bots.name, bots.role, bots.avatar, bots.kind, bot_legacy_orbs.avatar AS assigned
+        FROM bots LEFT JOIN bot_legacy_orbs ON bot_legacy_orbs.bot_id = bots.id ORDER BY bots.id`
+
+      const taken: BotLook[] = rows.flatMap((row) => {
+        if (row.kind === "vector" || row.kind === "karta") return [VECTOR_ORB]
+
+        if (row.assigned) return [parseBotLook(row.assigned)]
+
+        const look = parseBotLook(row.avatar)
+
+        return "kind" in look ? [look] : []
+      })
+
+      for (const row of rows) {
+        if (row.kind === "vector" || row.kind === "karta" || row.assigned) continue
+
+        const look = parseBotLook(row.avatar)
+
+        if ("kind" in look) continue
+
+        let avatar: OrbLook
+
+        try {
+          avatar = pickTemplateOrb(row.name, row.role, taken, look)
+        } catch (cause) {
+          if (hasKey(cause, "message") && cause.message === NO_ORBS_MESSAGE) {
+            console.warn("No unique orb remains for a legacy bot")
+            continue
+          }
+
+          throw cause
+        }
+
+        this.sql`INSERT INTO bot_legacy_orbs (bot_id, avatar, source) VALUES (${row.id}, ${JSON.stringify(avatar)}, ${row.avatar})`
+        taken.push(avatar)
+      }
+    })
+  }
+
+  private botFromRow(row: BotRow): Bot {
+    const bot = toBot(
+      row,
+      this.serverIdsOf(row.id),
+      this.toolsOffOf(row.id),
+      this.skillIdsOf(row.id),
+    )
+
+    const [assigned] = this.sql<{
+      avatar: string
+    }>`SELECT avatar FROM bot_legacy_orbs WHERE bot_id = ${row.id} AND source = ${row.avatar}`
+
+    return assigned && bot.kind !== "vector"
+      ? { ...bot, avatar: parseBotLook(assigned.avatar) }
+      : bot
+  }
+
+  private usedBotAvatars(excludeBotId?: number): BotLook[] {
+    return this.sql<{
+      id: number
+      avatar: string
+      kind: string
+    }>`SELECT bots.id, COALESCE(bot_legacy_orbs.avatar, bots.avatar) AS avatar, bots.kind
+       FROM bots LEFT JOIN bot_legacy_orbs ON bot_legacy_orbs.bot_id = bots.id AND bot_legacy_orbs.source = bots.avatar`.flatMap(
+      (row) =>
+        row.id === excludeBotId
+          ? []
+          : [row.kind === "vector" || row.kind === "karta" ? VECTOR_ORB : parseBotLook(row.avatar)],
+    )
+  }
+
+  @callable()
+  async greetingContext(input: GreetingContextInput): Promise<GreetingContext | null> {
+    const { text } = GreetingContextInput.parse(input)
+
+    if (!GREETING_JEV_ENABLED) return null
+
+    const key = await this.getApiKey("typesafe")
+
+    if (!key) return null
+
+    try {
+      return await classifyGreetingContext(key, text)
+    } catch {
+      console.warn("Greeting context unavailable")
+
+      return null
+    }
+  }
+
+  @callable()
+  async previewBotAvatar(input: PreviewBotAvatarInput): Promise<{
+    avatar: OrbLook
+    source: "typesafe" | "missing-key" | "unavailable"
+  }> {
+    const { name, role } = PreviewBotAvatarInput.parse(input)
+
+    if (!name && !role) throw new Error("Enter a name or description")
+
+    let choice: Awaited<ReturnType<typeof chooseOrb>> | undefined
+    let source: "typesafe" | "missing-key" | "unavailable" = "missing-key"
+
+    try {
+      const apiKey = await this.getApiKey("typesafe")
+
+      if (apiKey) {
+        choice = await chooseOrb(apiKey, name, role)
+        source = "typesafe"
+      }
+    } catch (cause) {
+      source = "unavailable"
+      const reason = hasKey(cause, "name") && cause.name === "TimeoutError" ? "timed out" : "failed"
+
+      console.warn(`orb selection ${reason}; using a stable fallback`)
+    }
+
+    const taken = this.usedBotAvatars()
+
+    return {
+      avatar: pickOrb(name, role, taken, choice?.family, choice?.finish, choice?.variant),
+      source,
+    }
+  }
+
   @callable()
   async createBot(input: CreateBotInput): Promise<Bot> {
     const { name, role, model, avatar } = CreateBotInput.parse(input)
-    const taken = this.sql<{ avatar: string }>`SELECT avatar FROM bots`.map((row) =>
-      parseBotLook(row.avatar),
-    )
-    const look = JSON.stringify(avatar ?? pickAvatar(taken))
+
+    if (avatar && "kind" in avatar && avatar.preset === "vector") {
+      throw new Error("That orb is reserved for Vector")
+    }
+
+    let selected = avatar ?? (await this.previewBotAvatar({ name, role })).avatar
+    const taken = this.usedBotAvatars()
+
+    if (orbIsTaken(selected, taken)) {
+      if (avatar) throw new Error(ORB_TAKEN_MESSAGE)
+
+      selected = pickTemplateOrb(name, role, taken, selected)
+    }
+
+    const look = JSON.stringify(selected)
 
     const [row] = BotRow.array().parse(
       this.sql`INSERT INTO bots (name, role, avatar, engine_id, model, created_at)
@@ -2424,11 +2759,40 @@ export class UserHub extends Agent<Env> {
 
   @callable()
   listBots(): Bot[] {
-    return BotRow.array()
-      .parse(this.sql`SELECT * FROM bots ORDER BY created_at`)
-      .map((row) =>
-        toBot(row, this.serverIdsOf(row.id), this.toolsOffOf(row.id), this.skillIdsOf(row.id)),
-      )
+    const rows = BotRow.array().parse(this.sql`SELECT * FROM bots ORDER BY created_at`)
+
+    if (!rows.length) return []
+
+    const servers = groupBotValues(
+      this.sql<{ bot_id: number; server_id: string }>`
+        SELECT bot_id, server_id FROM bot_mcp_servers ORDER BY bot_id, server_id`,
+      (row) => row.server_id,
+    )
+    const tools = groupBotValues(
+      this.sql<{ bot_id: number; server_id: string; tool_name: string }>`
+        SELECT bot_id, server_id, tool_name FROM bot_mcp_tools_off ORDER BY bot_id, server_id, tool_name`,
+      (row) => mcpToolKey(row.server_id, row.tool_name),
+    )
+    const skills = groupBotValues(
+      this.sql<{ bot_id: number; skill_id: number }>`
+        SELECT bot_id, skill_id FROM bot_skills ORDER BY bot_id, skill_id`,
+      (row) => row.skill_id,
+    )
+    const assigned = new Map(
+      this.sql<{ bot_id: number; avatar: string; source: string }>`
+        SELECT bot_id, avatar, source FROM bot_legacy_orbs`.map((row) => [row.bot_id, row]),
+    )
+
+    return rows.map((row) => {
+      const bot = toBot(row, servers.get(row.id), tools.get(row.id), skills.get(row.id))
+      const orb = assigned.get(row.id)
+
+      if (orb && orb.source === row.avatar && bot.kind !== "vector") {
+        bot.avatar = parseBotLook(orb.avatar)
+      }
+
+      return bot
+    })
   }
 
   /** Patches a bot. Switching engine without a model resets the model to that engine's default. */
@@ -2438,6 +2802,29 @@ export class UserHub extends Agent<Env> {
     const current = this.getBot(patch.botId)
 
     if (!current) throw new Error("No such bot")
+
+    if (patch.avatar && current.kind === "vector") throw new Error("Vector's orb cannot be changed")
+
+    if (patch.avatar && "kind" in patch.avatar && patch.avatar.preset === "vector") {
+      throw new Error("That orb is reserved for Vector")
+    }
+
+    if (patch.avatar && !sameLook(current.avatar, patch.avatar)) {
+      if (orbIsTaken(patch.avatar, this.usedBotAvatars(patch.botId))) {
+        throw new Error(ORB_TAKEN_MESSAGE)
+      }
+    }
+
+    const expected = patch.expectedProfile
+
+    if (
+      expected &&
+      ((!isUndefined(patch.name) && current.name !== expected.name) ||
+        (!isUndefined(patch.role) && current.role !== expected.role) ||
+        (!isUndefined(patch.avatar) && !sameLook(current.avatar, expected.avatar)))
+    ) {
+      throw new Error("The profile changed since you started editing. Load the latest profile.")
+    }
 
     const engine = patch.engineId ? engineById(patch.engineId) : undefined
 
@@ -2465,14 +2852,19 @@ export class UserHub extends Agent<Env> {
     const main = { engineId: engine?.id ?? current.engineId, model }
     const fallbacks = engineCandidates(main, patch.fallbacks ?? current.fallbacks).slice(1)
 
-    // Karta keeps its name and look; its role lives in code. It has its own sidebar row, so the
+    // Vector keeps its name and look; its role lives in code. It has its own sidebar row, so the
     // roster controls (pin, hide, mute, pause, section) stay off for it.
-    const fixed = current.kind === "karta"
+    const fixed = current.kind === "vector"
+    const changedAvatar =
+      patch.avatar && !sameLook(current.avatar, patch.avatar) ? patch.avatar : undefined
 
-    this.sql`UPDATE bots SET
+    this.ctx.storage.transactionSync(() => {
+      if (changedAvatar) this.sql`DELETE FROM bot_legacy_orbs WHERE bot_id = ${patch.botId}`
+
+      this.sql`UPDATE bots SET
       name = ${fixed ? current.name : (patch.name ?? current.name)},
       role = ${fixed ? current.role : (patch.role ?? current.role)},
-      avatar = ${JSON.stringify(fixed ? current.avatar : (patch.avatar ?? current.avatar))},
+      avatar = COALESCE(${changedAvatar ? JSON.stringify(changedAvatar) : null}, avatar),
       engine_id = ${engine?.id ?? current.engineId},
       model = ${model},
       runner_id = ${isUndefined(patch.runnerId) ? current.runnerId : patch.runnerId},
@@ -2487,6 +2879,7 @@ export class UserHub extends Agent<Env> {
       paused = ${!fixed && (patch.paused ?? current.paused) ? 1 : 0},
       section = ${fixed || patch.section === null ? null : (patch.section ?? current.section)}
       WHERE id = ${patch.botId}`
+    })
 
     const updated = this.getBot(patch.botId)
 
@@ -2499,7 +2892,7 @@ export class UserHub extends Agent<Env> {
   async deleteBot(input: DeleteBotInput): Promise<void> {
     const { botId } = DeleteBotInput.parse(input)
 
-    if (this.getBot(botId)?.kind === "karta") throw new Error("Karta cannot be deleted")
+    if (this.getBot(botId)?.kind === "vector") throw new Error("Vector cannot be deleted")
 
     const bot = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, botId))
 
@@ -2511,6 +2904,7 @@ export class UserHub extends Agent<Env> {
     this.sql`DELETE FROM bot_browser_sites WHERE bot_id = ${botId}`
     this.sql`DELETE FROM room_members WHERE bot_id = ${botId}`
     this.sql`DELETE FROM inbox_threads WHERE bot_id = ${botId}`
+    this.sql`DELETE FROM bot_legacy_orbs WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bots WHERE id = ${botId}`
     dropBotFromTeams(this.ctx.storage, botId)
     dropBotLinkKeys(this.ctx.storage, botId)
@@ -2546,7 +2940,7 @@ export class UserHub extends Agent<Env> {
     const connected = this.connectedServerNames()
     const published = await listPublishedTemplates(this.env.DB)
 
-    return [
+    const listings = [
       ...BUILTIN_TEMPLATES.map((template) =>
         toListing(
           template,
@@ -2556,6 +2950,23 @@ export class UserHub extends Agent<Env> {
       ),
       ...published.map((entry) => this.publishedListing(entry, connected)),
     ]
+    const taken = this.usedBotAvatars()
+
+    return listings.map((listing) => {
+      try {
+        const avatar = pickTemplateOrb(listing.name, listing.role, taken, listing.avatar)
+
+        taken.push(avatar)
+
+        return { ...listing, avatar, hasAvatarPreview: true }
+      } catch (cause) {
+        if (hasKey(cause, "message") && cause.message === NO_ORBS_MESSAGE) {
+          return { ...listing, hasAvatarPreview: false }
+        }
+
+        throw cause
+      }
+    })
   }
 
   /** Whether an engine can run for this user now: no key needed, or its key or sign-in is saved. */
@@ -2583,7 +2994,7 @@ export class UserHub extends Agent<Env> {
     const counts = new Map<string, { count: number; model: string }>()
 
     for (const bot of this.listBots()) {
-      if (bot.id === newBotId || bot.kind === "karta" || !this.engineUsable(bot.engineId)) continue
+      if (bot.id === newBotId || bot.kind === "vector" || !this.engineUsable(bot.engineId)) continue
 
       const entry = counts.get(bot.engineId)
 
@@ -2606,17 +3017,22 @@ export class UserHub extends Agent<Env> {
    */
   @callable()
   async installTemplate(input: InstallTemplateInput): Promise<InstallTemplateResult> {
-    const { templateId, timezone } = InstallTemplateInput.parse(input)
+    const { templateId, timezone, avatar } = InstallTemplateInput.parse(input)
 
+    const builtin = builtinTemplate(templateId)
     const template: BotTemplate | undefined =
-      builtinTemplate(templateId) ?? (await publishedTemplate(this.env.DB, templateId))?.template
+      builtin ?? (await publishedTemplate(this.env.DB, templateId))?.template
 
     if (!template) throw new Error("That template is no longer available")
+
+    const chosenAvatar =
+      avatar ??
+      pickTemplateOrb(template.name, template.role, this.usedBotAvatars(), template.avatar)
 
     const created = await this.createBot({
       name: template.name,
       role: template.role,
-      avatar: template.avatar,
+      avatar: chosenAvatar,
     })
 
     this.updateBot({
@@ -2686,7 +3102,7 @@ export class UserHub extends Agent<Env> {
     const publish = PublishTemplateInput.parse(input)
     const bot = this.getBot(publish.botId)
 
-    if (!bot || bot.kind === "karta") throw new Error("No such bot")
+    if (!bot || bot.kind === "vector") throw new Error("No such bot")
 
     const servers = this.connectorState().servers
 
@@ -3120,7 +3536,7 @@ export class UserHub extends Agent<Env> {
     this.inboxes.set(botId, await agent.inboxItems().catch(() => []))
   }
 
-  /** The setup changed outside the browser (Karta): every open page refetches it. DO RPC only. */
+  /** The setup changed outside the browser (Vector): every open page refetches it. DO RPC only. */
   announceSetupChange(): void {
     const message: SetupChangedMessage = { type: "setup-changed" }
 
@@ -3356,9 +3772,7 @@ export class UserHub extends Agent<Env> {
   getBot(botId: number): Bot | null {
     const [row] = BotRow.array().parse(this.sql`SELECT * FROM bots WHERE id = ${botId}`)
 
-    return row
-      ? toBot(row, this.serverIdsOf(row.id), this.toolsOffOf(row.id), this.skillIdsOf(row.id))
-      : null
+    return row ? this.botFromRow(row) : null
   }
 }
 

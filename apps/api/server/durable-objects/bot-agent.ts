@@ -1,11 +1,15 @@
-import type { BotDiagnostics } from "@kriyabot/karta/snapshot"
-import type { AttachmentRef } from "@kriyabot/protocol/attachments"
+import { parseBotAgentName } from "@vex/auth/access"
+import { isDisabled } from "@vex/auth/usage"
+import type { ChatMessage } from "@vex/chat/messages"
+import type { AttachmentRef } from "@vex/protocol/attachments"
 import type {
   AnswerInput,
   BranchThreadInput,
   DeleteMemoryInput,
   HistoryInput,
+  HistoryAfterInput,
   MemoryPathInput,
+  MessageTrailInput,
   NextPrompt,
   NextPromptInput,
   OpenSideChatInput,
@@ -26,11 +30,12 @@ import type {
   ToolCallInput,
   UpdateQueuedInput,
   WriteMemoryInput,
-} from "@kriyabot/protocol/bot-socket"
+} from "@vex/protocol/bot-socket"
 import {
   type BrowserScreen,
   type CliCommands,
   type HistoryPage,
+  type HistoryAfterPage,
   type MemoryFileSummary,
   type PinnedMessage,
   type ThreadQueue,
@@ -38,18 +43,18 @@ import {
   type ThreadSummary,
   type ToolCallDetail,
   type UsageLimit,
-} from "@kriyabot/protocol/bot-socket"
-import type { LinkChatInput, SetAutoFixInput } from "@kriyabot/protocol/chat-links"
-import type { CommitmentChatInput, RunCommitmentCheckInput } from "@kriyabot/protocol/commitments"
-import { type CommitmentCheckRun } from "@kriyabot/protocol/commitments"
-import type { BotAnswerInput, BotRequestInput } from "@kriyabot/protocol/delegation"
-import type { DeskRunInput } from "@kriyabot/protocol/desk"
-import type { RestoreResult } from "@kriyabot/protocol/engine-event"
-import type { HtmlView } from "@kriyabot/protocol/html-view"
-import type { MarkSeenInput } from "@kriyabot/protocol/inbox"
-import { type InboxItem } from "@kriyabot/protocol/inbox"
-import type { MemoryHistoryInput, RestoreMemoryInput } from "@kriyabot/protocol/memory-history"
-import { type MemoryRevision } from "@kriyabot/protocol/memory-history"
+} from "@vex/protocol/bot-socket"
+import type { LinkChatInput, SetAutoFixInput } from "@vex/protocol/chat-links"
+import type { CommitmentChatInput, RunCommitmentCheckInput } from "@vex/protocol/commitments"
+import { type CommitmentCheckRun } from "@vex/protocol/commitments"
+import type { BotAnswerInput, BotRequestInput } from "@vex/protocol/delegation"
+import type { DeskRunInput } from "@vex/protocol/desk"
+import type { RestoreResult } from "@vex/protocol/engine-event"
+import type { HtmlView } from "@vex/protocol/html-view"
+import type { MarkSeenInput } from "@vex/protocol/inbox"
+import { type InboxItem } from "@vex/protocol/inbox"
+import type { MemoryHistoryInput, RestoreMemoryInput } from "@vex/protocol/memory-history"
+import { type MemoryRevision } from "@vex/protocol/memory-history"
 import type {
   ChatEnvironment,
   ChatGitInput,
@@ -59,34 +64,31 @@ import type {
   SetChatProjectInput,
   SetChatRunnerInput,
   WorktreeRemoval,
-} from "@kriyabot/protocol/projects"
+} from "@vex/protocol/projects"
 import type {
   RoutineIdInput,
   SaveRoutineInput,
   SetRoutinePausedInput,
-} from "@kriyabot/protocol/routines"
-import { type Routine } from "@kriyabot/protocol/routines"
+} from "@vex/protocol/routines"
+import { type Routine } from "@vex/protocol/routines"
 import type {
   GuestOpinion,
   GuestOpinionInput,
   SecondOpinion,
   StartSecondOpinionInput,
-} from "@kriyabot/protocol/second-opinion"
-import type {
-  ProvideSecretInput,
-  ReplaceSecretInput,
-  SecretNameInput,
-} from "@kriyabot/protocol/secrets"
-import { type SecretSummary } from "@kriyabot/protocol/secrets"
+} from "@vex/protocol/second-opinion"
+import type { ProvideSecretInput, ReplaceSecretInput, SecretNameInput } from "@vex/protocol/secrets"
+import { type SecretSummary } from "@vex/protocol/secrets"
 import type {
   CreateWebhookInput,
   UpdateWebhookInput,
   WebhookIdInput,
   WebhookSigningInput,
-} from "@kriyabot/protocol/triggers"
-import { type CreatedWebhook, type Webhook } from "@kriyabot/protocol/triggers"
-import type { LinkEventInput, LinkEventResult } from "@kriyabot/triggers/item-events"
-import type { DeliveryHeaders } from "@kriyabot/triggers/webhooks"
+} from "@vex/protocol/triggers"
+import { type CreatedWebhook, type Webhook } from "@vex/protocol/triggers"
+import type { LinkEventInput, LinkEventResult } from "@vex/triggers/item-events"
+import type { DeliveryHeaders } from "@vex/triggers/webhooks"
+import type { BotDiagnostics } from "@vex/vector/snapshot"
 import { Agent, callable } from "agents"
 
 import { roomMessage, roomThread } from "./bot-agent/bots"
@@ -107,6 +109,8 @@ import {
   chatList,
   chatTranscript,
   history,
+  historyAfter,
+  messageTrail,
   newChat,
   renameChat,
   setChatApprovalMode,
@@ -128,7 +132,6 @@ import {
 import { type EdgeRetryPayload, retryEdgeBlock } from "./bot-agent/edge-retry"
 import { type BotHost, initialState } from "./bot-agent/host"
 import { botInboxItems, markChatSeen } from "./bot-agent/inbox"
-import { diagnostics } from "./bot-agent/karta"
 import { dismissLimit, limitState, resumeAfterLimit, setLimitResume } from "./bot-agent/limits"
 import { commitmentChat, deskRun, mcpMessage, runCommitmentCheck } from "./bot-agent/mcp"
 import {
@@ -156,6 +159,7 @@ import {
   resumeQueue,
   steer,
   stop,
+  stopThread,
   unqueue,
   updateQueued,
 } from "./bot-agent/queue"
@@ -182,6 +186,7 @@ import { deleteSecret, listSecrets, provideSecret, replaceSecret } from "./bot-a
 import { bringBack, expireSideChat, nextPrompt, openSideChat } from "./bot-agent/side-chats"
 import { gatewayRequest } from "./bot-agent/tools"
 import { backgroundTurn, chatTurn, onStart } from "./bot-agent/turns"
+import { diagnostics } from "./bot-agent/vector"
 import {
   createWebhook,
   editWebhook,
@@ -198,6 +203,50 @@ import { cancelOrphanSchedules } from "./schedules"
 export class BotAgent extends Agent<Env> {
   /** What this bot's area modules work with (`bot-agent/host.ts`). */
   private readonly host: BotHost
+
+  override async fetch(request: Request): Promise<Response> {
+    await this.lifecycle.start()
+
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const owner = parseBotAgentName(this.name)
+
+      if (!owner || (await isDisabled(this.env.DB, owner.userId)))
+        return new Response("Unauthorized", { status: 401 })
+
+      const response = await super.fetch(request)
+
+      if (!(await isDisabled(this.env.DB, owner.userId))) return response
+
+      await this.disconnectAccount()
+
+      return new Response("Unauthorized", { status: 401 })
+    })
+  }
+
+  override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    await this.lifecycle.start()
+
+    const owner = parseBotAgentName(this.name)
+
+    if (!owner || (await isDisabled(this.env.DB, owner.userId))) {
+      socket.close(1008, "Account disabled")
+
+      return
+    }
+
+    await this.lifecycle.webSocketMessage(socket, message)
+  }
+
+  /** Closes sockets and stops running turns when the user's account is disabled. */
+  async disconnectAccount(): Promise<void> {
+    for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
+
+    const threads = new Set([...this.host.state.running.values()].map((turn) => turn.threadId))
+
+    await Promise.all(
+      [...threads].map((threadId) => stopThread(this.host, threadId).catch(() => undefined)),
+    )
+  }
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
@@ -654,6 +703,18 @@ export class BotAgent extends Agent<Env> {
     return history(this.host, input)
   }
 
+  /** The turns after a historical turn, about a window's worth. */
+  @callable()
+  historyAfter(input: HistoryAfterInput): HistoryAfterPage {
+    return historyAfter(this.host, input)
+  }
+
+  /** Short previews of all messages in a chat for its navigation rail. */
+  @callable()
+  messageTrail(input: MessageTrailInput): ChatMessage[] {
+    return messageTrail(this.host, input)
+  }
+
   /** One change set's patches, for the Changes panel (replays leave them out). */
   @callable()
   changesPatch(input: ChangesPatchInput): ChangesPatch {
@@ -676,7 +737,7 @@ export class BotAgent extends Agent<Env> {
   }
 
   /**
-   * Chats with nothing new since `before` (DO RPC for Karta's tidy-up), leaving out the chats a
+   * Chats with nothing new since `before` (DO RPC for Vector's tidy-up), leaving out the chats a
    * room or a routine writes in, since those must stay.
    */
   staleChats(before: number): { id: number; title: string; lastAt: number }[] {
@@ -684,7 +745,7 @@ export class BotAgent extends Agent<Env> {
   }
 
   /**
-   * Facts for diagnosing this bot (DO RPC for Karta's `bot_diagnose`): each routine with its last
+   * Facts for diagnosing this bot (DO RPC for Vector's `bot_diagnose`): each routine with its last
    * runs, the latest errors in its chats, and usage limits still in force.
    */
   diagnostics(): BotDiagnostics {
@@ -902,7 +963,7 @@ export class BotAgent extends Agent<Env> {
 
   /**
    * Background memory review: one tool-less Workers AI call reads the chats since the last review
-   * and MEMORY.md, and proposes entries to add, update or forget (`@kriyabot/tools/memory-review`).
+   * and MEMORY.md, and proposes entries to add, update or forget (`@vex/tools/memory-review`).
    * The user's own lines never change. Saved as one revision by "system"; a failed call waits for
    * the next threshold.
    */

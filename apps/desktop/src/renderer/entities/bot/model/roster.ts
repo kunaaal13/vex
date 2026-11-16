@@ -1,5 +1,5 @@
-import type { Bot, UpdateBotInput } from "@kriyabot/protocol/hub-socket"
-import { isUndefined } from "@kriyabot/shared/guards"
+import type { Bot, UpdateBotInput } from "@vex/protocol/hub-socket"
+import { isUndefined } from "@vex/shared/guards"
 
 /** One named sub-group of the sidebar's Bots list. */
 export interface RosterSection {
@@ -29,14 +29,14 @@ function bySectionName(a: string, b: string): number {
   return a.localeCompare(b, undefined, { sensitivity: "base" })
 }
 
-/** Groups the user's bots (Karta excluded) for the sidebar. */
+/** Groups the user's bots (Vector excluded) for the sidebar. */
 export function botRoster(bots: readonly Bot[]): BotRoster {
   const roster: BotRoster = { pinned: [], main: [], sections: [], hidden: [] }
   const sections = new Map<string, Bot[]>()
   const ordered = bots.toSorted((a, b) => a.createdAt - b.createdAt || a.id - b.id)
 
   for (const bot of ordered) {
-    if (bot.kind === "karta") continue
+    if (bot.kind === "vector") continue
 
     if (bot.hidden) {
       roster.hidden.push(bot)

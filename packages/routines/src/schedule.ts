@@ -1,4 +1,4 @@
-import type { QuietHours, RoutineSchedule } from "@kriyabot/protocol/routines"
+import type { QuietHours, RoutineSchedule } from "@vex/protocol/routines"
 
 import { type Cron, cronDayMatches, cronError, parseCron } from "./cron"
 

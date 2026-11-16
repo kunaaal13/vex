@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { McpDirectoryEntry } from "@kriyabot/protocol/hub-socket"
+import { McpDirectoryEntry } from "@vex/protocol/hub-socket"
 
 import { FEATURED_MCP_SERVERS, serverSlug } from "./mcp-directory"
 

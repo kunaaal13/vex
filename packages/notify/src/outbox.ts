@@ -1,4 +1,4 @@
-import { NotificationRecord } from "@kriyabot/protocol/notifications"
+import { NotificationRecord } from "@vex/protocol/notifications"
 
 import {
   DELIVERY_ATTEMPTS,

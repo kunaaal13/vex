@@ -1,6 +1,9 @@
 import { desktopBridge } from "./desktop"
+import { readWithLegacy } from "./legacy-keys"
 import {
+  deriveVariables,
   parseThemeColors,
+  presetColors,
   type ThemeColors,
   type ThemeVariant,
   themeVariables,
@@ -14,14 +17,14 @@ export const THEMES: readonly Theme[] = ["system", "light", "dark"]
 /** Each theme's name as the UI shows it. */
 export const THEME_NAMES: Record<Theme, string> = { system: "System", light: "Light", dark: "Dark" }
 
-const STORAGE_KEY = "kriyabot-theme"
+const STORAGE_KEY = "vex-theme"
 
 const isTheme = (value: unknown): value is Theme => THEMES.some((theme) => theme === value)
 
 /** The saved theme; "system" when none is saved or storage is unavailable. */
 export function readTheme(): Theme {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY)
+    const saved = readWithLegacy(STORAGE_KEY, localStorage)
 
     return isTheme(saved) ? saved : "system"
   } catch {
@@ -39,7 +42,12 @@ export function applyTheme(theme: Theme): void {
   root.classList.toggle("light", theme === "light")
   root.classList.toggle("dark", theme === "dark")
   void desktopBridge()?.setTheme(theme)
-  applyColors(currentColors(), shownVariant(theme))
+  const variant = shownVariant(theme)
+  const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+
+  if (favicon) favicon.href = `/favicon-${variant}.svg`
+
+  applyColors(currentColors(), variant)
 }
 
 /** The variant on screen: the chosen one, or the OS's under "system". */
@@ -49,23 +57,26 @@ export function shownVariant(theme: Theme): ThemeVariant {
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
 }
 
-/** The custom properties the last colour theme set, so the next one clears them first. */
-let appliedVariables: string[] = []
+/** Tokens owned by this theme system, including those written by older boot scripts. */
+const OWNED_VARIABLES = [
+  ...Object.keys(deriveVariables(presetColors("kriyabot", "light"), "light")),
+  "--link",
+  "--info",
+  "--info-foreground",
+]
 
-/** Puts a variant's colour tokens on <html>; Kriyabot's own look leaves the stylesheet's. */
+/** Puts a variant's colour tokens on <html>; Vex's own look leaves the stylesheet's. */
 function applyColors(colors: ThemeColors, variant: ThemeVariant): void {
   const style = document.documentElement.style
   const variables = themeVariables(colors[variant], variant)
 
-  for (const name of appliedVariables) style.removeProperty(name)
+  for (const name of OWNED_VARIABLES) style.removeProperty(name)
 
-  appliedVariables = []
+  cacheVariables(colors)
 
   if (!variables) return
 
   for (const [name, value] of Object.entries(variables)) style.setProperty(name, value)
-
-  appliedVariables = Object.keys(variables)
 }
 
 /** Saves the theme for the next visit; blocked storage keeps it for this visit only. */
@@ -105,10 +116,25 @@ export function chooseTheme(theme: Theme): void {
   for (const listener of listeners) listener()
 }
 
-const COLORS_KEY = "kriyabot-theme-colors"
+const COLORS_KEY = "vex-theme-colors"
 
 /** Each variant's resolved tokens, for `public/theme-boot.js` to apply before the first paint. */
-const VARIABLES_KEY = "kriyabot-theme-variables"
+const VARIABLES_KEY = "vex-theme-variables-v3"
+
+/** Refresh the boot cache on launch too, including when upgrading from an older token set. */
+function cacheVariables(next: ThemeColors): void {
+  try {
+    localStorage.setItem(
+      VARIABLES_KEY,
+      JSON.stringify({
+        light: themeVariables(next.light, "light"),
+        dark: themeVariables(next.dark, "dark"),
+      }),
+    )
+  } catch {
+    // Storage blocked: the colours last this visit only.
+  }
+}
 
 /** The colour themes every part of the page shares; read from storage on first use. */
 let colors: ThemeColors | null = null
@@ -118,7 +144,7 @@ export function currentColors(): ThemeColors {
   if (colors) return colors
 
   try {
-    colors = parseThemeColors(localStorage.getItem(COLORS_KEY))
+    colors = parseThemeColors(readWithLegacy(COLORS_KEY, localStorage))
   } catch {
     colors = parseThemeColors(null)
   }
@@ -132,13 +158,6 @@ export function chooseColors(next: ThemeColors): void {
 
   try {
     localStorage.setItem(COLORS_KEY, JSON.stringify(next))
-    localStorage.setItem(
-      VARIABLES_KEY,
-      JSON.stringify({
-        light: themeVariables(next.light, "light"),
-        dark: themeVariables(next.dark, "dark"),
-      }),
-    )
   } catch {
     // Storage blocked: the colours last this visit only.
   }

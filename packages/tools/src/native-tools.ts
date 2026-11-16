@@ -1,7 +1,7 @@
 // Runs a native connector's tool (`native-connectors`) against the provider's public API with
 // the user's access token. Errors come back as tool results the model can read, never thrown.
 
-import { errorMessage } from "@kriyabot/shared/errors"
+import { errorMessage } from "@vex/shared/errors"
 import { z } from "zod"
 
 import { buildRawEmail, GmailPart, headerOf, plainTextOf } from "./gmail-format"

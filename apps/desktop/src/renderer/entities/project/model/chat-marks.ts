@@ -1,6 +1,6 @@
-import { needsYou } from "@kriyabot/chat/inbox"
-import type { InboxItem } from "@kriyabot/protocol/inbox"
-import type { ProjectChat } from "@kriyabot/protocol/projects"
+import { needsYou } from "@vex/chat/inbox"
+import type { InboxItem } from "@vex/protocol/inbox"
+import type { ProjectChat } from "@vex/protocol/projects"
 
 /** Whether a project chat is writing a reply now, and whether it waits on the user. */
 export interface ChatMarks {

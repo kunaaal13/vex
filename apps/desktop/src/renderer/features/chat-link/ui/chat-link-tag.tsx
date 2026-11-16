@@ -1,4 +1,4 @@
-import type { ChatLink } from "@kriyabot/protocol/chat-links"
+import type { ChatLink } from "@vex/protocol/chat-links"
 import { cn } from "cn"
 import { useState } from "react"
 

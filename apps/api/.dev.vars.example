@@ -1,10 +1,10 @@
 # Copy to .dev.vars for local dev. Generate the secret with: openssl rand -base64 32
-# The instance owner: the first account on this email needs no invite and becomes owner.
+# The instance owner: a verified Google address or the setup code can initialize this account.
 OWNER_EMAIL=
+# For an initial password sign-up, generate a separate random code of at least 32 characters.
+# OWNER_SETUP_CODE=
 BETTER_AUTH_SECRET=
 BETTER_AUTH_URL=http://localhost:3000
-# Optional: a dev tunnel's origin, so you can sign in from a phone (cloudflared tunnel --url http://localhost:3000).
-# BETTER_AUTH_EXTRA_ORIGINS=https://example.trycloudflare.com
 # 32 random bytes, base64. Seals every user secret; rotating it makes stored keys unreadable.
 MASTER_KEY=
 # Signs /gw/mcp turn tokens. Any long random string.

@@ -9,16 +9,16 @@ import {
   runAcpTurn,
   turnLaunchEnv,
   TurnSteer,
-} from "@kriyabot/engines/acp-client"
-import type { PermissionAsk } from "@kriyabot/engines/acp-events"
+} from "@vex/engines/acp-client"
+import type { PermissionAsk } from "@vex/engines/acp-events"
 import {
   beginCheckpoint,
   type Checkpoint,
   type CheckpointPlace,
   finishCheckpoint,
   restoreCheckpoint,
-} from "@kriyabot/engines/checkpoints"
-import type { ViewAppearance, ViewPreview } from "@kriyabot/protocol/html-view"
+} from "@vex/engines/checkpoints"
+import type { ViewAppearance, ViewPreview } from "@vex/protocol/html-view"
 import {
   RUNNER_PROTOCOL,
   RunnerCapability,
@@ -26,8 +26,8 @@ import {
   type RunnerProject,
   type RunnerTurn,
   type ToRunner,
-} from "@kriyabot/protocol/runner"
-import { errorMessage } from "@kriyabot/shared/errors"
+} from "@vex/protocol/runner"
+import { errorMessage } from "@vex/shared/errors"
 
 import { type AdapterLauncher, type RunningAdapter, spawnAdapter, stopAllAdapters } from "./adapter"
 import type { RunnerConfig } from "./config"
@@ -35,7 +35,7 @@ import { RunnerConnection } from "./connection"
 import { fileDeliveryLog } from "./deliveries"
 import { runGitAction } from "./git-actions"
 import { consoleLog, type RunnerLog } from "./log"
-import { excludeKriyaFolder, listDirs, projectFolder } from "./project"
+import { excludeVexFolder, listDirs, projectFolder } from "./project"
 import { TurnLog, type UnnumberedTurnMessage } from "./turn-log"
 import { writeAttachments, writeSkills } from "./workspace"
 import { ensureWorktree, removeWorktree, worktreeFolder } from "./worktree"
@@ -45,7 +45,10 @@ const execFileAsync = promisify(execFile)
 /** Runs `git …` for checkpoints: stdout, or a rejection on a non-zero exit. Patches can be large. */
 async function runGit(argv: string[]): Promise<string> {
   const [command = "git", ...args] = argv
-  const { stdout } = await execFileAsync(command, args, { maxBuffer: 64 * 1024 * 1024 })
+  const { stdout } = await execFileAsync(command, args, {
+    maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+  })
 
   return stdout
 }
@@ -62,7 +65,7 @@ interface LiveTurn {
   cwd: string | null
   log: TurnLog
   stop: AbortController
-  /** Permission asks waiting for Kriyabot's answer (an approval card), by ask id. */
+  /** Permission asks waiting for Vex's answer (an approval card), by ask id. */
   asks: Map<string, (allow: boolean) => void>
   /** Whether the CLI is still working on it (false once it ended, while it waits for the ack). */
   running: boolean
@@ -106,7 +109,7 @@ export interface RunnerHandle {
 }
 
 /**
- * Runs the runner: one kept-alive connection to Kriya, and the turns it hands over. A turn keeps
+ * Runs the runner: one kept-alive connection to Vex, and the turns it hands over. A turn keeps
  * running while the connection is down; its messages wait in its {@link TurnLog} and are replayed
  * once the hub welcomes the next connection.
  */
@@ -162,7 +165,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       },
       message: (message) => onMessage(message),
       removed: () => {
-        log.error("This runner was removed in Kriya. Pair it again to use it.")
+        log.error("This runner was removed in Vex. Pair it again to use it.")
         void stop().then(() => options.onRemoved?.())
       },
       attached: (attached) => {
@@ -482,7 +485,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       log.info(`Turn ${turnId.slice(0, 8)}: ${turn.engineId} in ${cwd}`)
       place = placeOf(turn.folder, cwd, turn.project)
 
-      // A project is the user's own folder: Kriya's files stay in an ignored `.kriya/`, and the
+      // A project is the user's own folder: Vex's files stay in ignored folders, and the
       // bot's skills are not written into it (the CLI still loads the computer's own skills).
       if (turn.project?.worktree) {
         await ensureWorktree(
@@ -494,7 +497,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         )
       }
 
-      if (turn.project) await excludeKriyaFolder(runGit, cwd)
+      if (turn.project) await excludeVexFolder(runGit, cwd)
       else mkdirSync(cwd, { recursive: true })
 
       checkpoint = turn.chat ? await beginCheckpoint(runGit, place, turn.chat, turn.chatTurn) : null

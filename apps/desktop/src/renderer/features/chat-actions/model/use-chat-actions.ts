@@ -1,4 +1,4 @@
-import { errorMessage } from "@kriyabot/shared/errors"
+import { errorMessage } from "@vex/shared/errors"
 
 import { useBotThreads } from "@/shared/api/bot-threads"
 import { useAlert } from "@/shared/ui/alert"

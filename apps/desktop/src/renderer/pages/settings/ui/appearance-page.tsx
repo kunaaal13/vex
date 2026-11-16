@@ -1,11 +1,9 @@
-import { DesktopAppIcon } from "@kriyabot/protocol/desktop"
 import { cn } from "cn"
 import { useSyncExternalStore } from "react"
 
 import { useNextPromptSetting } from "@/shared/hooks/use-next-prompt-setting"
 import { useTheme } from "@/shared/hooks/use-theme"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
-import { APP_ICONS, chooseAppIcon, currentAppIcon, subscribeAppIcon } from "@/shared/lib/app-icon"
 import {
   CODE_THEMES,
   chooseCodeTheme,
@@ -16,7 +14,7 @@ import {
 import { desktopBridge } from "@/shared/lib/desktop"
 import { type Theme, THEME_NAMES, THEMES } from "@/shared/lib/theme"
 import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
-import { Check, Monitor, Moon, Sun } from "@/shared/ui/icons"
+import { Check, ChevronDown, Monitor, Moon, Sun } from "@/shared/ui/icons"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
@@ -118,7 +116,6 @@ function WindowGlassSection() {
       <SettingsCard>
         <SettingsRow
           title="Background"
-          description="Solid, or translucent with the desktop showing through, blurred"
           control={
             <SegmentedControl
               aria-label="Window background"
@@ -130,113 +127,50 @@ function WindowGlassSection() {
             </SegmentedControl>
           }
         />
-        <SettingsRow
-          title="Sidebar only"
-          description="Keep the page solid; only the sidebar is see-through"
-          control={
-            <Switch
-              aria-label="Sidebar only"
-              checked={glass.sidebarOnly}
-              disabled={!glass.enabled}
-              onCheckedChange={(sidebarOnly) => setGlass({ ...glass, sidebarOnly })}
+        {glass.enabled ? (
+          <>
+            <SettingsRow
+              title="Sidebar only"
+              description="Keep the page solid; only the sidebar is see-through"
+              control={
+                <Switch
+                  aria-label="Sidebar only"
+                  checked={glass.sidebarOnly}
+                  onCheckedChange={(sidebarOnly) => setGlass({ ...glass, sidebarOnly })}
+                />
+              }
             />
-          }
-        />
-        <SettingsRow
-          title="Opacity"
-          description="How solid the window is; lower lets the desktop show through"
-          control={
-            <ValueSlider
-              label="Opacity"
-              value={glass.opacity}
-              min={50}
-              max={100}
-              unit="%"
-              disabled={!glass.enabled}
-              onChange={(opacity) => setGlass({ ...glass, opacity })}
+            <SettingsRow
+              title="Opacity"
+              description="How solid the window is; lower lets the desktop show through"
+              control={
+                <ValueSlider
+                  label="Opacity"
+                  value={glass.opacity}
+                  min={50}
+                  max={100}
+                  unit="%"
+                  onChange={(opacity) => setGlass({ ...glass, opacity })}
+                />
+              }
             />
-          }
-        />
-        <SettingsRow
-          title="Blur"
-          description="How much the desktop behind the window is blurred"
-          control={
-            <ValueSlider
-              label="Blur"
-              value={glass.blur}
-              min={0}
-              max={64}
-              unit=""
-              disabled={!glass.enabled}
-              onChange={(blur) => setGlass({ ...glass, blur })}
+            <SettingsRow
+              title="Blur"
+              description="How much the desktop behind the window is blurred"
+              control={
+                <ValueSlider
+                  label="Blur"
+                  value={glass.blur}
+                  min={0}
+                  max={64}
+                  unit=""
+                  onChange={(blur) => setGlass({ ...glass, blur })}
+                />
+              }
             />
-          }
-        />
+          </>
+        ) : null}
       </SettingsCard>
-    </SettingsSection>
-  )
-}
-
-const APP_ICON_ITEMS = DesktopAppIcon.options.map((value) => ({
-  value,
-  name: APP_ICONS[value].name,
-  image: APP_ICONS[value].image,
-}))
-
-/** The Dock icon: the happy bot on one of four tiles, like a Mac app's alternate icons. */
-function AppIconSection() {
-  const icon = useSyncExternalStore(subscribeAppIcon, currentAppIcon)
-
-  return (
-    <SettingsSection title="App Icon">
-      <fieldset className="flex flex-wrap gap-3">
-        <legend className="sr-only">App icon</legend>
-        {APP_ICON_ITEMS.map((item) => {
-          const selected = item.value === icon
-
-          return (
-            <label
-              key={item.value}
-              className="relative grid cursor-pointer justify-items-center gap-2"
-            >
-              <input
-                type="radio"
-                name="app-icon"
-                value={item.value}
-                checked={selected}
-                onChange={() => chooseAppIcon(item.value)}
-                className="peer sr-only"
-              />
-              <span
-                className={cn(
-                  "grid size-24 place-items-center rounded-2xl border transition-[border-color,box-shadow] peer-focus-visible:ring-2 peer-focus-visible:ring-ring",
-                  selected
-                    ? "border-primary ring-2 ring-primary/30"
-                    : "border-border hover:border-foreground/25",
-                )}
-              >
-                <img src={item.image} alt="" className="size-16 drop-shadow-sm" draggable={false} />
-              </span>
-              <span
-                className={cn(
-                  "flex items-center gap-1.5 text-md",
-                  selected ? "font-medium text-foreground" : "text-muted-foreground",
-                )}
-              >
-                {selected ? (
-                  <span className="grid size-4 place-items-center rounded-full bg-primary text-primary-foreground">
-                    <Check className="size-2.5" aria-hidden="true" />
-                  </span>
-                ) : null}
-                {item.name}
-              </span>
-            </label>
-          )
-        })}
-      </fieldset>
-      <p className="px-1 pt-1 text-xs text-muted-foreground">
-        Shown in the Dock and the app switcher while Kriya runs.
-      </p>
     </SettingsSection>
   )
 }
@@ -320,13 +254,13 @@ function ComposerSection() {
   )
 }
 
-/** How Kriya looks on this device: follow the OS, or always light or dark. */
+/** How Vex looks on this device: follow the OS, or always light or dark. */
 export function AppearancePage() {
   const { theme, setTheme } = useTheme()
 
   return (
     <>
-      <SettingsHeader title="Appearance" description="How Kriya looks on this device." />
+      <SettingsHeader title="Appearance" />
       <SettingsSection title="Theme">
         <fieldset className="grid grid-cols-3 gap-3">
           <legend className="sr-only">Theme</legend>
@@ -376,11 +310,19 @@ export function AppearancePage() {
           System follows your computer&apos;s light or dark setting.
         </p>
       </SettingsSection>
-      <CodeThemeSection />
-      <ComposerSection />
-      {desktopBridge()?.platform === "darwin" ? <WindowGlassSection /> : null}
-      <ThemeColorsEditor />
-      {desktopBridge()?.platform === "darwin" ? <AppIconSection /> : null}
+      <details className="group mt-8">
+        <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-md px-1 text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+          More appearance options
+          <ChevronDown
+            className="size-4 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"
+            aria-hidden="true"
+          />
+        </summary>
+        <ThemeColorsEditor />
+        {desktopBridge()?.platform === "darwin" ? <WindowGlassSection /> : null}
+        <CodeThemeSection />
+        <ComposerSection />
+      </details>
     </>
   )
 }

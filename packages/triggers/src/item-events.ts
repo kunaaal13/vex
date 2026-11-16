@@ -9,19 +9,33 @@ import {
   githubItemKey,
   type HealthUpdate,
   linearIssueKey,
-} from "@kriyabot/chat/chat-links"
-import { CiState, LinkState, ReviewState } from "@kriyabot/protocol/chat-links"
-import type { JsonValue } from "@kriyabot/protocol/json"
-import type { WebhookPreset } from "@kriyabot/protocol/triggers"
+} from "@vex/chat/chat-links"
+import { CiState, LinkState, ReviewState } from "@vex/protocol/chat-links"
+import type { JsonValue } from "@vex/protocol/json"
+import type { WebhookPreset } from "@vex/protocol/triggers"
 import { z } from "zod"
 
 import type { DeliveryEvent } from "./webhook-presets"
 
 /**
- * Comments and reviews carrying this were written by a Kriyabot chat (it is told to add it), so they
+ * Comments and reviews carrying this were written by a Vex chat (it is told to add it), so they
  * never wake a chat again.
  */
-export const KRIYA_MARKER = "<!-- kriya -->"
+export const VEX_MARKER = "<!-- vex -->"
+
+/**
+ * The marker this app wrote before it was renamed. Still recognised: a comment a chat left on a
+ * pull request months ago must not start waking that chat again just because the name moved.
+ */
+export const LEGACY_MARKER = "<!-- kriya -->"
+
+/** Every marker a chat's own comment may carry. */
+const MARKERS = [VEX_MARKER, LEGACY_MARKER]
+
+/** Whether `body` carries a marker, so it was written by one of our chats. */
+function isOwnComment(body: string): boolean {
+  return MARKERS.some((marker) => body.includes(marker))
+}
 
 /** Who may wake a chat with a comment or review: people with write access to the repository. */
 const WRITE_ACCESS = new Set(["OWNER", "MEMBER", "COLLABORATOR"])
@@ -147,7 +161,7 @@ function wakingAuthor(comment: {
 
 /** Why a comment from `who` does not wake, or null when it does. */
 function commentQuiet(comment: z.infer<typeof Comment>): string | null {
-  if (comment.body?.includes(KRIYA_MARKER)) return "Written from a Kriyabot chat"
+  if (comment.body && isOwnComment(comment.body)) return "Written from a Vex chat"
 
   if (!wakingAuthor(comment)) return "From someone without write access"
 
@@ -634,8 +648,8 @@ function linearEvent(payload: JsonValue): ItemEvent | null {
   if (action !== "create")
     return { ...base, source: "Linear", wake: null, quiet: `Comment ${action}` }
 
-  if (data.body.includes(KRIYA_MARKER)) {
-    return { ...base, source: "Linear", wake: null, quiet: "Written from a Kriyabot chat" }
+  if (isOwnComment(data.body)) {
+    return { ...base, source: "Linear", wake: null, quiet: "Written from a Vex chat" }
   }
 
   return {
@@ -654,7 +668,7 @@ function linearEvent(payload: JsonValue): ItemEvent | null {
 
 /**
  * The delivery as news about a pull request or issue, or null when it is not one (a push, a
- * Stripe event, an event type Kriyabot does not read).
+ * Stripe event, an event type Vex does not read).
  */
 export function itemEvent(
   preset: WebhookPreset,

@@ -1,10 +1,6 @@
-import {
-  EDGE_CONTINUE_PROMPT,
-  EDGE_RETRY_DELAYS_MS,
-  nextEdgeRetry,
-} from "@kriyabot/chat/edge-retry"
-import { clientIdOfTurn, openTurnOf, turnOfClientId } from "@kriyabot/chat/event-store"
-import { edgeBlockedError, type FailedEngine, userErrorText } from "@kriyabot/chat/user-errors"
+import { EDGE_CONTINUE_PROMPT, EDGE_RETRY_DELAYS_MS, nextEdgeRetry } from "@vex/chat/edge-retry"
+import { clientIdOfTurn, openTurnOf, turnOfClientId } from "@vex/chat/event-store"
+import { edgeBlockedError, type FailedEngine, userErrorText } from "@vex/chat/user-errors"
 
 import { append, startUserTurn } from "./events"
 import type { BotHost } from "./host"

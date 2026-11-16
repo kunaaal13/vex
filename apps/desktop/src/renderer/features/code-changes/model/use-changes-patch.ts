@@ -1,6 +1,6 @@
-import type { ChangesPatch } from "@kriyabot/protocol/bot-socket"
 import { parsePatchFiles } from "@pierre/diffs"
 import { useQuery } from "@tanstack/react-query"
+import type { ChangesPatch } from "@vex/protocol/bot-socket"
 import { useMemo } from "react"
 
 /** Loads one change set's patches; the replay left them out. */

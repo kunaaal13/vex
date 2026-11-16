@@ -1,5 +1,15 @@
-import type { InboxItem } from "@kriyabot/protocol/inbox"
-import type { RobotHeadState } from "robot-heads"
+import type { InboxItem } from "@vex/protocol/inbox"
+
+type BotActivity =
+  | "idle"
+  | "listening"
+  | "searching"
+  | "working"
+  | "speaking"
+  | "thinking"
+  | "error"
+  | "happy"
+  | "sleeping"
 
 /** What a bot's turn is doing right now, as a chat or room sees it. */
 export interface TurnSnapshot {
@@ -26,7 +36,7 @@ const LOOKUP_TOOL = /search|fetch|grep|glob|find|browse|lookup|query/i
  * The face a bot shows for its turn: waiting on you, searching or working with a tool, writing,
  * thinking, a failed reply, a short cheer after a good one, asleep while paused, else idle.
  */
-export function faceState(turn: TurnSnapshot): RobotHeadState {
+export function faceState(turn: TurnSnapshot): BotActivity {
   if (turn.waiting) return "listening"
 
   if (turn.busy && turn.runningTool !== null)
@@ -52,7 +62,7 @@ export function rosterFace(
   items: readonly InboxItem[],
   botId: number,
   paused: boolean,
-): RobotHeadState {
+): BotActivity {
   const mine = items.filter((item) => item.botId === botId)
   const work = mine.find((item) => item.kind === "working")
 

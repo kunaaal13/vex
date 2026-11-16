@@ -59,11 +59,18 @@ export type RoomMessage = z.infer<typeof RoomMessage>
 /** A RoomAgent's live state: the recent log and who is answering now. */
 export const RoomState = z.object({
   messages: z.array(RoomMessage),
+  /** Message ids pinned by the user, including messages outside the live window. */
+  pinned: z.array(z.int().positive()).default([]),
   /** Who is answering, and the chat on its bot the answer is written in (to watch it live). */
   working: z.object({ botId: BotId, name: z.string(), threadId: z.int().positive() }).nullable(),
 })
 
 export type RoomState = z.infer<typeof RoomState>
+
+/** Pin or unpin a room message. */
+export const RoomPinInput = z.object({ id: z.int().positive(), pinned: z.boolean() })
+
+export type RoomPinInput = z.infer<typeof RoomPinInput>
 
 /** A user message: text, files, or both. */
 export const RoomSendInput = z

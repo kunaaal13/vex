@@ -2,9 +2,9 @@ import type {
   Commitment,
   CommitmentReport,
   SetCommitmentChecksInput,
-} from "@kriyabot/protocol/commitments"
-import { cronError, parseCron } from "@kriyabot/routines/cron"
-import { isTimezone, nextRunOutsideQuiet } from "@kriyabot/routines/schedule"
+} from "@vex/protocol/commitments"
+import { cronError, parseCron } from "@vex/routines/cron"
+import { isTimezone, nextRunOutsideQuiet } from "@vex/routines/schedule"
 
 /** Failed checks in a row that pause a commitment's checks until the user resumes them. */
 export const MAX_CHECK_FAILURES = 3

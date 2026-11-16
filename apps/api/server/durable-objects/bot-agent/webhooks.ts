@@ -1,7 +1,7 @@
-import { parseBotAgentName } from "@kriyabot/auth/access"
-import { createThread, openTurnOf, renameThread } from "@kriyabot/chat/event-store"
-import { BOT_PAUSED_NOTE } from "@kriyabot/protocol/hub-socket"
-import type { JsonValue } from "@kriyabot/protocol/json"
+import { parseBotAgentName } from "@vex/auth/access"
+import { createThread, openTurnOf, renameThread } from "@vex/chat/event-store"
+import { BOT_PAUSED_NOTE } from "@vex/protocol/hub-socket"
+import type { JsonValue } from "@vex/protocol/json"
 import {
   type CreatedWebhook,
   CreateWebhookInput,
@@ -10,17 +10,17 @@ import {
   type WebhookDeliveryOutcome,
   WebhookIdInput,
   WebhookSigningInput,
-} from "@kriyabot/protocol/triggers"
-import { isNumber } from "@kriyabot/shared/guards"
-import { itemEvent } from "@kriyabot/triggers/item-events"
-import { filteredOut, pointerValue } from "@kriyabot/triggers/webhook-filters"
-import { deliveryEvent, WEBHOOK_PRESETS } from "@kriyabot/triggers/webhook-presets"
+} from "@vex/protocol/triggers"
+import { isNumber } from "@vex/shared/guards"
+import { itemEvent } from "@vex/triggers/item-events"
+import { filteredOut, pointerValue } from "@vex/triggers/webhook-filters"
+import { deliveryEvent, WEBHOOK_PRESETS } from "@vex/triggers/webhook-presets"
 import {
   type SignatureCheck,
   type SignatureScheme,
   SIGNING_SECRET_PREFIX,
   verifyDelivery,
-} from "@kriyabot/triggers/webhook-signature"
+} from "@vex/triggers/webhook-signature"
 import {
   deleteWebhook,
   forgetReceipt,
@@ -37,7 +37,7 @@ import {
   webhookFilters,
   webhookRow,
   webhookRows,
-} from "@kriyabot/triggers/webhook-store"
+} from "@vex/triggers/webhook-store"
 import {
   dedupeSince,
   DeliveryHeaders,
@@ -45,7 +45,7 @@ import {
   parsePayload,
   webhookPath,
   webhookPrompt,
-} from "@kriyabot/triggers/webhooks"
+} from "@vex/triggers/webhooks"
 
 import { routeItemEvent } from "./chat-links"
 import { publishThreads } from "./events"
@@ -64,7 +64,7 @@ export function listWebhooks(host: BotHost): Webhook[] {
   )
 }
 
-/** A signing secret Kriyabot makes. */
+/** A signing secret Vex makes. */
 const newSigningSecret = () => `${SIGNING_SECRET_PREFIX}${randomSecret()}`
 
 /**
@@ -187,7 +187,7 @@ export type WebhookStatus = 200 | 202 | 401 | 404 | 409
 
 /** The header a scheme's signature arrives in, for the log when it is missing. */
 const SIGNATURE_HEADER_NAMES = {
-  hmac: "X-Hub-Signature-256 or X-Kriya-Signature",
+  hmac: "X-Hub-Signature-256 or X-Vex-Signature",
   linear: "Linear-Signature",
   stripe: "Stripe-Signature",
 } satisfies Record<SignatureScheme, string>

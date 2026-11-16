@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { deepLinkPath, isPageUrl, isSafeExternalUrl, resolveAppUrl } from "./urls"
+import { deepLinkPath, isPageHost, isPageUrl, isSafeExternalUrl, resolveAppUrl } from "./urls"
 
 test("resolveAppUrl prefers --url, then the env, then the baked URL, and keeps only the origin", () => {
   const argv = ["electron", ".", "--url", "https://a.example/inbox"]
@@ -17,10 +17,23 @@ test("resolveAppUrl prefers --url, then the env, then the baked URL, and keeps o
 })
 
 test("isPageUrl matches only the app's own pages", () => {
-  expect(isPageUrl("app://kriyabot/settings")).toBe(true)
-  expect(isPageUrl("app://kriyabot.evil/")).toBe(false)
-  expect(isPageUrl("https://kriyabot/")).toBe(false)
+  expect(isPageUrl("app://vex/settings")).toBe(true)
+  expect(isPageUrl("app://vex.evil/")).toBe(false)
+  expect(isPageUrl("https://vex/")).toBe(false)
   expect(isPageUrl("not a url")).toBe(false)
+  // The pre-rename origin is served for the storage carry-over only, never as a page: treating
+  // it as one would keep a second fully privileged origin alive.
+  expect(isPageUrl("app://kriyabot/settings")).toBe(false)
+  expect(isPageHost("kriyabot")).toBe(true)
+})
+
+test("both link schemes open the app, the new one first", () => {
+  expect(deepLinkPath("vex://invite/abcd1234")).toBe("/sign-up?invite=abcd1234")
+  // Links already sent use the old scheme and must still work.
+  expect(deepLinkPath("kriyabot://invite/abcd1234")).toBe("/sign-up?invite=abcd1234")
+  expect(deepLinkPath("vex://settings/mcp")).toBe("/settings/mcp")
+  expect(deepLinkPath("kriyabot://settings/mcp")).toBe("/settings/mcp")
+  expect(deepLinkPath("https://vex/invite/abcd1234")).toBeNull()
 })
 
 test("isSafeExternalUrl allows only web and mail links", () => {
@@ -39,12 +52,17 @@ test("deepLinkPath opens sign-up for invites, MCP settings after a sign-in, and 
   expect(deepLinkPath("https://invite/abc123")).toBeNull()
 })
 
-test("deepLinkPath finishes a Google sign-in with its token or its reason", () => {
-  expect(deepLinkPath("kriyabot://signed-in?token=abcdefghijklmnop1234")).toBe(
-    "/sign-in?ott=abcdefghijklmnop1234",
+test("deepLinkPath finishes a Google sign-in with its ticket and handoff, or its reason", () => {
+  const ticket = "a".repeat(32)
+  const handoff = "b".repeat(32)
+
+  expect(deepLinkPath(`kriyabot://signed-in?ticket=${ticket}&handoff=${handoff}`)).toBe(
+    `/sign-in?ticket=${ticket}&handoff=${handoff}`,
   )
   expect(deepLinkPath("kriyabot://signed-in?error=no-account")).toBe("/sign-in?google=no-account")
-  expect(deepLinkPath("kriyabot://signed-in?token=short")).toBeNull()
+  expect(deepLinkPath(`kriyabot://signed-in?ticket=${ticket}`)).toBeNull()
+  expect(deepLinkPath(`kriyabot://signed-in?handoff=${handoff}`)).toBeNull()
+  expect(deepLinkPath("kriyabot://signed-in?ticket=short&handoff=short")).toBeNull()
   expect(deepLinkPath("kriyabot://signed-in?error=<script>")).toBeNull()
   expect(deepLinkPath("kriyabot://signed-in")).toBeNull()
 })

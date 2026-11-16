@@ -1,6 +1,6 @@
-import type { RoleChange } from "@kriyabot/protocol/engine-event"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useQuery } from "@tanstack/react-query"
+import type { RoleChange } from "@vex/protocol/engine-event"
+import type { Bot } from "@vex/protocol/hub-socket"
 import { useState } from "react"
 
 import { updateCachedBot } from "@/entities/bot"

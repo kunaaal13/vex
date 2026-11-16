@@ -3,9 +3,9 @@ import type {
   ChangesEvent,
   CheckpointRef,
   RestoreResult,
-} from "@kriyabot/protocol/engine-event"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { isUndefined } from "@kriyabot/shared/guards"
+} from "@vex/protocol/engine-event"
+import { errorMessage } from "@vex/shared/errors"
+import { isUndefined } from "@vex/shared/guards"
 
 /**
  * Checkpoints of a bot's folder around each CLI turn, in a shadow git repository of their own
@@ -27,7 +27,7 @@ export interface CheckpointPlace {
   workTree: string
 }
 
-/** Paths never captured: dependencies, build output, caches, and what Kriyabot writes itself. */
+/** Paths never captured: dependencies, build output, caches, and what Vex writes itself. */
 const EXCLUDES = [
   "node_modules",
   ".venv",
@@ -40,6 +40,7 @@ const EXCLUDES = [
   "target",
   ".DS_Store",
   "attachments",
+  ".vex",
   ".kriya",
   ".claude/skills",
   ".codex/skills",
@@ -50,7 +51,7 @@ const EXCLUDES = [
 export const MAX_PATCH_CHARS = 400_000
 
 /** Fixed identity for checkpoint commits, so no user config is needed. */
-const IDENTITY = ["-c", "user.name=Kriya", "-c", "user.email=kriya@localhost"]
+const IDENTITY = ["-c", "user.name=Vex", "-c", "user.email=vex@localhost"]
 
 const git = (place: CheckpointPlace, args: readonly string[]) => [
   "git",
@@ -65,6 +66,50 @@ const git = (place: CheckpointPlace, args: readonly string[]) => [
 ]
 
 const refName = (chat: string) => chat.replaceAll(/[^\w-]/g, "_")
+
+/**
+ * The legacy name of a `refs/vex/…` checkpoint, or null for other refs.
+ * A shadow repository made by an older build holds its chat bases and turn captures under this
+ * prefix; without the mapping every chat would lose the base of its diff and its revert history.
+ */
+export function legacyRefOf(ref: CheckpointRef): CheckpointRef | null {
+  return ref.startsWith("refs/vex/") ? `refs/kriya/${ref.slice("refs/vex/".length)}` : null
+}
+
+/** The equivalent ref under the other prefix, for checkpoints made by either version. */
+function alternateRefOf(ref: CheckpointRef): CheckpointRef | null {
+  return (
+    legacyRefOf(ref) ??
+    (ref.startsWith("refs/kriya/") ? `refs/vex/${ref.slice("refs/kriya/".length)}` : null)
+  )
+}
+
+/**
+ * Points `ref` at the commit under its alternate name when only that name exists.
+ */
+async function adoptAlternateRef(
+  exec: Exec,
+  place: CheckpointPlace,
+  ref: CheckpointRef,
+): Promise<void> {
+  const alternate = alternateRefOf(ref)
+
+  if (alternate === null) return
+
+  const missing = await exec(git(place, ["rev-parse", "--verify", "--quiet", ref])).then(
+    () => false,
+    () => true,
+  )
+
+  if (!missing) return
+
+  const previous = await exec(git(place, ["rev-parse", "--verify", "--quiet", alternate])).then(
+    (id) => id.trim(),
+    () => null,
+  )
+
+  if (previous !== null) await exec(git(place, ["update-ref", ref, previous]))
+}
 
 /** A ref per chat for its first capture, the base of the chat's whole diff. */
 const chatRef = (chat: string) => `refs/kriya/chats/${refName(chat)}`
@@ -125,6 +170,9 @@ export async function beginCheckpoint(
 
     const before = await capture(exec, place)
     const ref = chatRef(chat)
+
+    // A chat first captured under the other prefix keeps its original base.
+    await adoptAlternateRef(exec, place, ref)
 
     const base = await exec(git(place, ["rev-parse", "--verify", "--quiet", ref])).then(
       (id) => id.trim(),
@@ -289,7 +337,7 @@ export function countStatus(statuses: string, codes: string): number {
 
 /**
  * Puts the bot's folder back to a checkpoint (`ref`): files changed since are written back, files
- * created since are removed, and excluded paths (dependencies, builds, Kriyabot's own) stay as
+ * created since are removed, and excluded paths (dependencies, builds, Vex's own) stay as
  * they are. The folder as it was just before is kept as {@link UNDO_REF}, so restoring that undoes
  * this one. Throws when the checkpoint is gone or git fails.
  */
@@ -298,26 +346,75 @@ export async function restoreCheckpoint(
   place: CheckpointPlace,
   ref: CheckpointRef,
 ): Promise<RestoreResult> {
+  const vexUndo = "refs/vex/undo"
+  const readRef = (name: string) =>
+    exec(git(place, ["rev-parse", "--verify", "--quiet", name])).then(
+      (id) => id.trim(),
+      () => null,
+    )
+  const previousVexUndo = await readRef(vexUndo)
+  const previousUndo = await readRef(UNDO_REF)
+
+  if ((ref === UNDO_REF || ref === vexUndo) && previousVexUndo !== null) {
+    if (previousUndo !== null && previousUndo !== previousVexUndo) {
+      throw new Error("Two different undo checkpoints exist; neither was changed")
+    }
+  }
+
+  const alternate = alternateRefOf(ref)
+
   const target = await exec(
     git(place, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]),
   ).then(
     (id) => id.trim(),
-    () => {
-      throw new Error("That checkpoint is no longer kept")
+    async () => {
+      if (alternate === null) throw new Error("That checkpoint is no longer kept")
+
+      return exec(git(place, ["rev-parse", "--verify", "--quiet", `${alternate}^{commit}`])).then(
+        async (id) => {
+          const target = id.trim()
+
+          // Leave an older runner a usable name after this runner restores a Vex-only turn.
+          if (ref.startsWith("refs/kriya/turns/") && alternate.startsWith("refs/vex/turns/")) {
+            await exec(git(place, ["update-ref", ref, target, ""]))
+          }
+
+          return target
+        },
+        () => {
+          throw new Error("That checkpoint is no longer kept")
+        },
+      )
     },
   )
 
   const current = await capture(exec, place)
 
-  await exec(git(place, ["update-ref", UNDO_REF, current]))
+  await exec(git(place, ["update-ref", UNDO_REF, current, previousUndo ?? ""]))
 
-  const statuses = await exec(
-    git(place, ["diff", "--name-status", "-z", "--no-renames", current, target]),
-  )
+  let statuses: string
 
-  // A two-tree switch from the capture just taken, whose tree the index now holds: git writes the
-  // target's files, removes the capture's extras, and leaves every path outside both trees alone.
-  await exec(git(place, ["read-tree", "-m", "-u", current, target]))
+  try {
+    statuses = await exec(
+      git(place, ["diff", "--name-status", "-z", "--no-renames", current, target]),
+    )
+
+    // A two-tree switch from the capture just taken, whose tree the index now holds: git writes the
+    // target's files, removes the capture's extras, and leaves every path outside both trees alone.
+    await exec(git(place, ["read-tree", "-m", "-u", current, target]))
+  } catch (cause) {
+    const rollback =
+      previousUndo === null
+        ? ["update-ref", "-d", UNDO_REF, current]
+        : ["update-ref", UNDO_REF, previousUndo, current]
+
+    await exec(git(place, rollback))
+
+    throw cause
+  }
+
+  if (previousVexUndo !== null)
+    await exec(git(place, ["update-ref", "-d", vexUndo, previousVexUndo]))
 
   return { restored: countStatus(statuses, "AMT"), removed: countStatus(statuses, "D") }
 }

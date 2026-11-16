@@ -1,6 +1,6 @@
-import * as authSchema from "@kriyabot/database/d1/auth"
-import { invites, userRoles } from "@kriyabot/database/d1/membership"
-import { hasKey, isNonEmptyString, isUndefined } from "@kriyabot/shared/guards"
+import * as authSchema from "@vex/database/d1/auth"
+import { invites, userRoles } from "@vex/database/d1/membership"
+import { hasKey, isNonEmptyString, isUndefined } from "@vex/shared/guards"
 import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { APIError } from "better-auth/api"
@@ -16,6 +16,8 @@ export interface AuthEnv {
   BETTER_AUTH_SECRET: string
   BETTER_AUTH_URL: string
   OWNER_EMAIL: string
+  /** Secret used once to create the first owner with email and password. */
+  OWNER_SETUP_CODE?: string
   /**
    * More origins sign-in accepts, comma-separated: a dev tunnel for testing on a phone
    * (`https://….trycloudflare.com`). Unset in production.
@@ -39,6 +41,7 @@ function socialProviders(env: AuthEnv) {
 export type Auth = ReturnType<typeof createAuth>
 
 const instances = new WeakMap<D1Database, Auth>()
+const devInstances = new WeakMap<D1Database, Auth>()
 
 /** One Better Auth instance per isolate, keyed by the D1 binding. */
 export function getAuth(env: AuthEnv): Auth {
@@ -46,9 +49,22 @@ export function getAuth(env: AuthEnv): Auth {
 
   if (cached) return cached
 
-  const auth = createAuth(env)
+  const auth = createAuth(env, false)
 
   instances.set(env.DB, auth)
+
+  return auth
+}
+
+/** The local-only dev sign-in's auth instance; its caller must gate it out of release builds. */
+export function getDevAuth(env: AuthEnv): Auth {
+  const cached = devInstances.get(env.DB)
+
+  if (cached) return cached
+
+  const auth = createAuth(env, true)
+
+  devInstances.set(env.DB, auth)
 
   return auth
 }
@@ -60,14 +76,38 @@ function inviteCodeOf(body: unknown): string | null {
   return isNonEmptyString(body.inviteCode) ? body.inviteCode.trim() : null
 }
 
-function createAuth(env: AuthEnv) {
+async function setupCodeMatches(
+  actual: string | null,
+  expected: string | undefined,
+): Promise<boolean> {
+  const code = expected?.trim()
+
+  if (!actual || !code || code.length < 32) return false
+
+  const encoder = new TextEncoder()
+  const [left, right] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(actual)),
+    crypto.subtle.digest("SHA-256", encoder.encode(code)),
+  ])
+  const a = new Uint8Array(left)
+  const b = new Uint8Array(right)
+  let difference = 0
+
+  for (let i = 0; i < a.length; i++) difference |= (a[i] ?? 0) ^ (b[i] ?? 0)
+
+  return difference === 0
+}
+
+function createAuth(env: AuthEnv, localBootstrap: boolean) {
   const db = drizzle(env.DB)
 
   return betterAuth({
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
-    // The desktop app's pages run on `app://kriyabot`.
+    // The desktop app's pages run on `app://vex`; `app://kriyabot` is where they ran before the
+    // rename, and an app built then is still signed in from there.
     trustedOrigins: [
+      "app://vex",
       "app://kriyabot",
       ...(env.BETTER_AUTH_EXTRA_ORIGINS ?? "").split(",").flatMap((origin) => {
         const trimmed = origin.trim()
@@ -79,7 +119,7 @@ function createAuth(env: AuthEnv) {
     emailAndPassword: { enabled: true },
     socialProviders: socialProviders(env),
     // Google proves the address, so signing in with it reaches the account already on that email.
-    // Kriya never verifies emails itself (sign-up is invite-only), so the local check is off.
+    // Vex never verifies emails itself (sign-up is invite-only), so the local check is off.
     account: {
       accountLinking: {
         enabled: true,
@@ -115,6 +155,10 @@ function createAuth(env: AuthEnv) {
               email: user.email,
               ownerEmail: env.OWNER_EMAIL,
               ownerExists: !isUndefined(owner),
+              ownerAuthorized:
+                user.emailVerified ||
+                localBootstrap ||
+                (await setupCodeMatches(code, env.OWNER_SETUP_CODE)),
               invite: invite ?? null,
             })
 

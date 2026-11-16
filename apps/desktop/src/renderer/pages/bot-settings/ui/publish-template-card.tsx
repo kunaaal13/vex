@@ -1,12 +1,12 @@
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
+import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
+import type { Bot } from "@vex/protocol/hub-socket"
+import { errorMessage } from "@vex/shared/errors"
 import {
   TEMPLATE_CATEGORIES,
   TemplateCategory,
   type TemplateListing,
-} from "@kriyabot/templates/template-schema"
-import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+} from "@vex/templates/template-schema"
 import { z } from "zod"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -38,7 +38,7 @@ function submitLabel(saving: boolean, published: boolean): string {
 
 /**
  * "Publish as template" for a bot's settings: shares the bot's role, look, engine, its own
- * skills, its directory MCP servers and its routines with everyone on this Kriyabot. Its memory,
+ * skills, its directory MCP servers and its routines with everyone on this Vex. Its memory,
  * chats, webhooks, keys and custom servers stay private. Publishing again updates the template.
  */
 export function PublishTemplateCard({ bot }: { bot: Bot }) {

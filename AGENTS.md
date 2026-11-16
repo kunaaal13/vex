@@ -1,10 +1,10 @@
-# Kriyabot
+# Vex
 
 A personal, multi-user, Grok-Bot-style team of AI bots, deployed on Cloudflare. Bots run on API models (Workers AI, BYO keys) or on each user's own Codex (ChatGPT plan) or Claude Code (Claude plan) subscription via the unmodified vendor CLI. MCP is first-class.
 
 ## Architecture
 
-The UI ships in the desktop app (`apps/desktop`: Electron, the React UI served from `app://kriyabot`, and a built-in local runner). One Worker (`apps/api`) is the backend: a Hono API plus Durable Objects (`UserHub` per user, `BotAgent` per bot, `RoomAgent` per room), D1 for auth, R2 for blobs. Subscription CLIs (Codex, Claude Code) run in a per-user Sandbox container, driven over ACP by the `Sandbox` Durable Object, or on the user's own computer through the runner.
+The UI ships in the desktop app (`apps/desktop`: Electron, the React UI served from `app://vex`, and a built-in local runner). One Worker (`apps/api`) is the backend: a Hono API plus Durable Objects (`UserHub` per user, `BotAgent` per bot, `RoomAgent` per room), D1 for auth, R2 for blobs. Subscription CLIs (Codex, Claude Code) run in a per-user Sandbox container, driven over ACP by the `Sandbox` Durable Object, or on the user's own computer through the runner.
 
 `docs/architecture.md`: read it before adding or changing a DO, table, engine, tool, route, runner message, trigger, auth step or storage path. Update it in the same change when the design moves.
 

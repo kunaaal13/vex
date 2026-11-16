@@ -1,4 +1,4 @@
-import { ApprovalMode } from "@kriyabot/protocol/bot-socket"
+import { ApprovalMode } from "@vex/protocol/bot-socket"
 import { cn } from "cn"
 
 import { Button } from "@/shared/ui/button"
@@ -18,7 +18,7 @@ import { ChevronDown } from "@/shared/ui/icons"
 import { APPROVAL_MODE_LOOKS, APPROVAL_MODES } from "../model/approval-modes"
 
 /**
- * The composer's approval mode pill: Ask first, Accept edits or Don't ask for this chat. Shift+Tab
+ * The composer's approval mode pill: Ask first, Accept edits or Don't ask for this chat. Mod+Shift+M
  * in the composer steps through them too.
  */
 export function ApprovalModePicker({
@@ -39,7 +39,7 @@ export function ApprovalModePicker({
             variant="ghost"
             size="sm"
             aria-label={`Approval mode: ${look.label}`}
-            title={`${look.label} (Shift+Tab to change)`}
+            title={`${look.label} (⌘/Ctrl+Shift+M to change)`}
             className={cn(
               "h-8 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-normal",
               mode === "ask" ? "text-muted-foreground hover:text-foreground" : "text-amber-500",
@@ -80,7 +80,7 @@ export function ApprovalModePicker({
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="flex items-center gap-3 font-normal">
           Routines and other background runs never use this.
-          <DropdownMenuShortcut>⇧Tab</DropdownMenuShortcut>
+          <DropdownMenuShortcut>⌘/Ctrl+⇧M</DropdownMenuShortcut>
         </DropdownMenuLabel>
       </DropdownMenuContent>
     </DropdownMenu>

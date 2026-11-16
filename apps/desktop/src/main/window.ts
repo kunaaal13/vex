@@ -1,5 +1,5 @@
-import { DESKTOP_API_ARG } from "@kriyabot/protocol/desktop"
-import type { RunnerLog } from "@kriyabot/runner/log"
+import { DESKTOP_API_ARG } from "@vex/protocol/desktop"
+import type { RunnerLog } from "@vex/runner/log"
 import {
   app,
   BrowserWindow,
@@ -13,6 +13,7 @@ import {
   type WindowOpenHandlerResponse,
 } from "electron"
 
+import { APP_DISPLAY_NAME } from "./app-name"
 import { attachContextMenu } from "./context-menu"
 import { watchRenderer } from "./renderer-watch"
 import { unreachablePageUrl } from "./unreachable-page"
@@ -20,7 +21,7 @@ import { isPageUrl, isSafeExternalUrl, PAGE_ORIGIN } from "./urls"
 import { applyWindowBlur, DEFAULT_WINDOW_BLUR } from "./window-glass"
 import { restoreWindowState, saveWindowState } from "./window-state"
 
-/** Permissions the page may use, all from Kriya's own origin; everything else is refused. */
+/** Permissions the page may use, all from Vex's own origin; everything else is refused. */
 const ALLOWED_PERMISSIONS = new Set([
   "clipboard-sanitized-write",
   "notifications",
@@ -39,7 +40,7 @@ const TRAFFIC_LIGHTS = { x: 16, y: 15 }
 
 /** What the main window needs from the app around it. */
 export interface MainWindowOptions {
-  /** Kriya's API origin, handed to the preload for the agents sockets. */
+  /** Vex's API origin, handed to the preload for the agents sockets. */
   apiOrigin: string
   preload: string
   log: RunnerLog
@@ -134,7 +135,7 @@ export function restrictPermissions(): void {
   })
 }
 
-/** Opens Kriya's main window: sandboxed, with only the preload's small bridge to the app. */
+/** Opens Vex's main window: sandboxed, with only the preload's small bridge to the app. */
 export function createMainWindow(options: MainWindowOptions): BrowserWindow {
   const { log } = options
   const restored = restoreWindowState()
@@ -144,7 +145,7 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     minWidth: 380,
     minHeight: 520,
     show: false,
-    title: "Kriya",
+    title: APP_DISPLAY_NAME,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#101010" : "#ffffff",
     webPreferences: {
       preload: options.preload,

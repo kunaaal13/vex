@@ -1,4 +1,4 @@
-import { frameView, VIEW_FRAME_PATH } from "@kriyabot/attachments/view-frame"
+import { frameView, VIEW_FRAME_PATH, VIEW_FRAME_STYLE_ID } from "@vex/attachments/view-frame"
 import {
   MAX_PREVIEW_CONSOLE,
   MAX_PREVIEW_LINE,
@@ -8,7 +8,7 @@ import {
   type ViewAppearance,
   VIEW_METHODS,
   type ViewPreview,
-} from "@kriyabot/protocol/html-view"
+} from "@vex/protocol/html-view"
 import { BrowserWindow, type WebContents, type WebFrameMain } from "electron"
 import { z } from "zod"
 
@@ -72,11 +72,11 @@ async function loadedFrame(contents: WebContents): Promise<WebFrameMain> {
   while (Date.now() < deadline) {
     const frame = contents.mainFrame.frames[0]
 
-    // The frame page's own document is complete at once; the view carries Kriya's frame sheet.
+    // The frame page's own document is complete at once; the view carries Vex's frame sheet.
     const state = frame
       ? await read(
           frame,
-          `document.readyState+":"+!!document.getElementById("kriya-frame")`,
+          `document.readyState+":"+!!document.getElementById(${JSON.stringify(VIEW_FRAME_STYLE_ID)})`,
           z.string(),
         )
       : null

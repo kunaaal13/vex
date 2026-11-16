@@ -1,8 +1,8 @@
-import { chatRunnerFor, chatRunnerId } from "@kriyabot/projects/chat-runner"
-import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import type { Project } from "@kriyabot/protocol/projects"
-import { errorMessage } from "@kriyabot/shared/errors"
+import { chatRunnerFor, chatRunnerId } from "@vex/projects/chat-runner"
+import type { ThreadSummary } from "@vex/protocol/bot-socket"
+import type { Bot } from "@vex/protocol/hub-socket"
+import type { Project } from "@vex/protocol/projects"
+import { errorMessage } from "@vex/shared/errors"
 import { useState } from "react"
 
 import { AddProjectDialog } from "@/features/add-project"

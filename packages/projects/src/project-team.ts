@@ -1,4 +1,4 @@
-import type { Project } from "@kriyabot/protocol/projects"
+import type { Project } from "@vex/protocol/projects"
 
 /**
  * A project's team: the bots that work in it (`Project.botIds`). Pure: the UserHub stores the

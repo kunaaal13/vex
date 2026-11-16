@@ -1,12 +1,12 @@
-import { cardNeedsUser } from "@kriyabot/chat/desk"
-import { needsYouCount } from "@kriyabot/chat/inbox"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import type { Room } from "@kriyabot/protocol/rooms"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router"
+import { cardNeedsUser } from "@vex/chat/desk"
+import { needsYouCount } from "@vex/chat/inbox"
+import type { Bot } from "@vex/protocol/hub-socket"
+import type { Room } from "@vex/protocol/rooms"
+import { errorMessage } from "@vex/shared/errors"
 import { cn } from "cn"
-import { type CSSProperties, useState } from "react"
+import { type CSSProperties, useMemo, useState } from "react"
 import { z } from "zod"
 
 import { ShortcutsSheet } from "@/features/shortcuts-sheet"
@@ -63,7 +63,7 @@ import { BotRoster } from "./bot-roster"
 import { BotSettingsNav } from "./bot-settings-nav"
 import { CommandPalette } from "./command-palette"
 import { MobileTabBar } from "./mobile-tab-bar"
-import { PlanUsageRings } from "./plan-usage"
+import { PlanUsage } from "./plan-usage"
 import { ProjectNav } from "./project-nav"
 import { SettingsNav } from "./settings-nav"
 import { ACTIVE_ROW, NewRow, RAIL, RailFace } from "./sidebar-rows"
@@ -76,11 +76,14 @@ const SIDEBAR_SIZES: CSSProperties & Record<`--${string}`, string> = {
   "--sidebar-width-icon": "3.75rem",
 }
 
-/** Bot, room and account rows: a 32px face beside two lines of text. */
-const ROW = cn("h-11", RAIL)
+/** Room rows match the bot rows. */
+const ROW = cn("h-10 text-[14px]/5 font-medium text-sidebar-foreground", RAIL)
 
 /** Icon rows (Inbox, Settings): larger glyphs in the collapsed rail. */
-const ICON_ROW = cn(RAIL, "[&>svg]:size-4 group-data-[collapsible=icon]:[&>svg]:size-5")
+const ICON_ROW = cn(
+  RAIL,
+  "h-10 text-[14px]/5 group-data-[collapsible=icon]:pl-3! [&>svg]:mx-[5px] [&>svg]:size-4 group-data-[collapsible=icon]:[&>svg]:mx-0 group-data-[collapsible=icon]:[&>svg]:size-5",
+)
 
 /** The sidebar glyph: a rounded frame with its left panel filled. */
 function SidebarGlyph({ className }: { className?: string }) {
@@ -117,7 +120,7 @@ function SidebarToggle({ className }: { className?: string }) {
             onClick={toggleSidebar}
             aria-label={label}
             className={cn(
-              "grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground",
+              "grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
               className,
             )}
           />
@@ -141,7 +144,8 @@ function SidebarTopBar({ onSearch }: { onSearch: () => void }) {
     return <SidebarToggle className="mx-auto in-data-[desktop=darwin]:hidden" />
 
   return (
-    <div className="flex items-center justify-end gap-0.5 px-1">
+    <div className="flex min-w-0 items-center gap-0.5 px-1">
+      <div className="mr-auto" />
       <Tooltip>
         <TooltipTrigger
           render={
@@ -149,7 +153,7 @@ function SidebarTopBar({ onSearch }: { onSearch: () => void }) {
               type="button"
               onClick={onSearch}
               aria-label="Search"
-              className="grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+              className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             />
           }
         >
@@ -165,7 +169,7 @@ function SidebarTopBar({ onSearch }: { onSearch: () => void }) {
 /** macOS: the sidebar button in the title bar, right of the traffic lights, open or collapsed. */
 function TitleBarToggle() {
   return (
-    <div className="fixed top-2.5 left-[calc(var(--desktop-traffic-lights-width)+12px)] z-30 hidden [-webkit-app-region:no-drag] in-data-[desktop=darwin]:md:block">
+    <div className="fixed top-2 left-[calc(var(--desktop-traffic-lights-width)+12px)] z-30 hidden [-webkit-app-region:no-drag] in-data-[desktop=darwin]:md:block">
       <SidebarToggle />
     </div>
   )
@@ -214,6 +218,10 @@ export function AppShell({ user }: { user: SessionUser }) {
     inbox: inbox.data ?? [],
     error: failure ? errorMessage(failure, "Could not load navigation.") : null,
   }
+  const botsById = useMemo(
+    () => new Map(botList.data?.map((bot) => [bot.id, bot]) ?? []),
+    [botList.data],
+  )
 
   const inSettings = useLocation({
     select: (location) => location.pathname.startsWith("/settings"),
@@ -278,8 +286,8 @@ export function AppShell({ user }: { user: SessionUser }) {
     deleteRoom.mutate(room.id)
   }
 
-  // Karta has its own row; the Bots list (`BotRoster`) is everything else.
-  const karta = state.bots?.find((bot) => bot.kind === "karta") ?? null
+  // Vector has its own row; the Bots list (`BotRoster`) is everything else.
+  const vector = state.bots?.find((bot) => bot.kind === "vector") ?? null
 
   const appNav = (
     <SidebarContent>
@@ -306,7 +314,7 @@ export function AppShell({ user }: { user: SessionUser }) {
             </SidebarMenuButton>
             {needsYou > 0 ? (
               <SidebarMenuBadge
-                className="bg-warning/16 text-warning"
+                className="bg-warning/16 text-warning-text"
                 aria-label={`${needsYou} need you`}
               >
                 {needsYou}
@@ -323,17 +331,17 @@ export function AppShell({ user }: { user: SessionUser }) {
               <span>Routines</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
-          {karta ? (
+          {vector ? (
             <SidebarMenuItem>
               <SidebarMenuButton
-                tooltip="Karta: set up anything"
-                className={ICON_ROW}
+                tooltip="Vector: set up anything"
+                className={cn(RAIL, "h-10 text-[14px]/5 font-medium text-sidebar-foreground")}
                 render={
-                  <Link to="/bots/$botId" params={{ botId: karta.id }} activeProps={ACTIVE_ROW} />
+                  <Link to="/bots/$botId" params={{ botId: vector.id }} activeProps={ACTIVE_ROW} />
                 }
               >
-                <RailFace avatar={karta.avatar} size={16} />
-                <span>Karta</span>
+                <RailFace avatar={vector.avatar} size={26} />
+                <span>Vector</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           ) : null}
@@ -361,7 +369,6 @@ export function AppShell({ user }: { user: SessionUser }) {
                 <ContextMenuTrigger
                   render={
                     <SidebarMenuButton
-                      size="lg"
                       tooltip={room.name}
                       className={ROW}
                       render={
@@ -374,19 +381,12 @@ export function AppShell({ user }: { user: SessionUser }) {
                     />
                   }
                 >
-                  <RoomAvatar
-                    avatars={room.botIds.flatMap(
-                      (id) => state.bots?.find((bot) => bot.id === id)?.avatar ?? [],
-                    )}
-                  />
-                  <span className="grid min-w-0">
-                    <span className="truncate text-md text-foreground/95">{room.name}</span>
-                    <span className="truncate text-2xs text-muted-foreground">
-                      {room.botIds
-                        .flatMap((id) => state.bots?.find((bot) => bot.id === id)?.name ?? [])
-                        .join(", ")}
-                    </span>
+                  <span className="flex size-[26px] shrink-0 items-center justify-center group-data-[collapsible=icon]:size-7">
+                    <RoomAvatar
+                      avatars={room.botIds.flatMap((id) => botsById.get(id)?.avatar ?? [])}
+                    />
                   </span>
+                  <span className="truncate">{room.name}</span>
                 </ContextMenuTrigger>
                 <ContextMenuContent className="w-44">
                   <ContextMenuItem
@@ -435,34 +435,40 @@ export function AppShell({ user }: { user: SessionUser }) {
           appNav
         )}
 
-        {/* Plan meters sit at the foot of the navigation, above the account row's divider. */}
-        <PlanUsageRings userId={user.id} className="shrink-0 px-2 pb-2" />
         <UpdateReady className="shrink-0 px-2 pb-2" />
 
-        <SidebarFooter className="border-t border-sidebar-border/60">
-          <SidebarMenu className="flex-row items-center gap-1 group-data-[collapsible=icon]:flex-col">
-            <UserMenu user={user} className={ICON_ROW} />
-            {inSettings ? null : (
-              <SidebarMenuItem className="shrink-0 group-data-[collapsible=icon]:hidden">
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Link
-                        to="/settings"
-                        aria-label="Settings"
-                        className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
-                        activeProps={{ className: "bg-sidebar-selected text-foreground" }}
-                      />
-                    }
-                  >
-                    <Settings className="size-4" aria-hidden="true" />
-                  </TooltipTrigger>
-                  <TooltipContent side="top">Settings</TooltipContent>
-                </Tooltip>
-              </SidebarMenuItem>
-            )}
-          </SidebarMenu>
-        </SidebarFooter>
+        <PlanUsage userId={user.id}>
+          {(usageTrigger) => (
+            <SidebarFooter className="border-t border-sidebar-border/60">
+              <SidebarMenu className="flex-row items-center gap-1 group-data-[collapsible=icon]:flex-col">
+                <UserMenu
+                  user={user}
+                  className={cn(ICON_ROW, "w-fit max-w-full group-data-[collapsible=icon]:pl-1.5!")}
+                />
+                <SidebarMenuItem className="shrink-0">{usageTrigger}</SidebarMenuItem>
+                {inSettings ? null : (
+                  <SidebarMenuItem className="shrink-0 group-data-[collapsible=icon]:hidden">
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Link
+                            to="/settings"
+                            aria-label="Settings"
+                            className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                            activeProps={{ className: "bg-sidebar-selected text-foreground" }}
+                          />
+                        }
+                      >
+                        <Settings className="size-4" aria-hidden="true" />
+                      </TooltipTrigger>
+                      <TooltipContent side="top">Settings</TooltipContent>
+                    </Tooltip>
+                  </SidebarMenuItem>
+                )}
+              </SidebarMenu>
+            </SidebarFooter>
+          )}
+        </PlanUsage>
       </Sidebar>
 
       <SidebarInset className="min-h-0 overflow-hidden bg-app-content">
@@ -506,7 +512,7 @@ function hasOwnPhoneBar(pathname: string): boolean {
   )
 }
 
-const SIDEBAR_KEY = "kriyabot-sidebar-collapsed"
+const SIDEBAR_KEY = "vex-sidebar-collapsed"
 
 /**
  * Whether the sidebar was left collapsed. Saved as JSON `true`/`false`; older builds wrote "1"/"0",

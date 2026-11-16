@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test"
 
-import { applyMigrations } from "@kriyabot/database/durable-migrations"
-import { USER_HUB_MIGRATIONS } from "@kriyabot/database/user-hub"
-import { sqliteStorage } from "@kriyabot/test-support/sqlite-storage"
+import { applyMigrations } from "@vex/database/durable-migrations"
+import { USER_HUB_MIGRATIONS } from "@vex/database/user-hub"
+import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import { clearEngineFailures, engineFailures, noteEngineFailure } from "./engine-fallback-store"
 

@@ -1,5 +1,5 @@
 import type { JSONObject } from "@ai-sdk/provider"
-import type { ApiKeyProvider } from "@kriyabot/protocol/hub-socket"
+import type { ApiKeyProvider } from "@vex/protocol/hub-socket"
 
 /**
  * Reasoning effort for API engines. A bot's model may carry a level the picker added

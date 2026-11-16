@@ -1,4 +1,4 @@
-import { hasKey, isFn } from "@kriyabot/shared/guards"
+import { hasKey, isFn } from "@vex/shared/guards"
 
 /** The part of an agent's scheduler that `cancelOrphanSchedules` uses. */
 interface Scheduling {

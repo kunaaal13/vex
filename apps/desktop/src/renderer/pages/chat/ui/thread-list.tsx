@@ -1,7 +1,7 @@
-import type { ThreadSummary } from "@kriyabot/protocol/bot-socket"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
+import type { ThreadSummary } from "@vex/protocol/bot-socket"
+import type { Bot } from "@vex/protocol/hub-socket"
 import { cn } from "cn"
 import { useState } from "react"
 
@@ -44,7 +44,7 @@ function ago(at: number, now: number): string {
 const titleOf = (thread: ThreadSummary) => thread.title ?? "New chat"
 
 /**
- * Chats Kriyabot opens itself, named "<Kind> · <name>": a tag instead of the prefix. A side chat
+ * Chats Vex opens itself, named "<Kind> · <name>": a tag instead of the prefix. A side chat
  * (`/btw`) is tagged too.
  */
 type ChatKind = "MCP" | "Room" | "Routine" | "Side chat"

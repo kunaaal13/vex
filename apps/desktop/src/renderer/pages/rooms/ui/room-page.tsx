@@ -1,33 +1,31 @@
-import { ACCEPT } from "@kriyabot/attachments/kinds"
-import { engineById } from "@kriyabot/engines/catalog"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import type { Room, RoomMessage } from "@kriyabot/protocol/rooms"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { isNull } from "@kriyabot/shared/guards"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { type FormEvent, memo, useMemo, useState } from "react"
+import { ACCEPT } from "@vex/attachments/kinds"
+import type { ChatMessage } from "@vex/chat/messages"
+import { engineById } from "@vex/engines/catalog"
+import type { Bot } from "@vex/protocol/hub-socket"
+import type { Room, RoomMessage } from "@vex/protocol/rooms"
+import { errorMessage } from "@vex/shared/errors"
+import { isNull } from "@vex/shared/guards"
+import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
+import { ChatOutline, turnAnchor } from "@/features/chat-outline"
 import { FindInChat } from "@/features/find-in-chat"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useRoom } from "@/shared/api/room"
 import { useTags } from "@/shared/api/tags"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
 import { Delayed } from "@/shared/ui/delayed"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/ui/dialog"
-import { Settings2 } from "@/shared/ui/icons"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/shared/ui/dialog"
+import { Loader2, Settings2 } from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
 import { RoomAvatar } from "@/shared/ui/room-avatar"
@@ -99,7 +97,7 @@ export function RoomPage({ userId, roomId }: { userId: string; roomId: number })
           </Button>
         </div>
       ) : null}
-      <RoomChat userId={userId} room={room} members={members} bots={bots} />
+      <RoomChat key={room.id} userId={userId} room={room} members={members} bots={bots} />
     </>
   )
 }
@@ -115,14 +113,30 @@ function RoomChat({
   members: Bot[]
   bots: Bot[]
 }) {
-  const { state, send } = useRoom(userId, room.id)
+  const {
+    state,
+    messages,
+    trailMessages,
+    send,
+    loadThrough,
+    history,
+    hasEarlier,
+    loadEarlier,
+    loadNewer,
+    showLatest,
+    loadingEarlier,
+    historyError,
+    trailError,
+    retryTrail,
+    setPinned,
+  } = useRoom(userId, room.id)
   // Members run different models; each reads what its model can and gets a note for the rest.
   const composer = useComposer({ userId, key: `room:${room.id}`, send, accept: ACCEPT })
 
   const [editing, setEditing] = useState(false)
+  const returningToLatest = useRef(false)
 
   const { files } = composer
-  const messages = state?.messages ?? []
   const working = state?.working ?? null
   const workingBot = members.find((bot) => bot.id === working?.botId)
 
@@ -139,12 +153,57 @@ function RoomChat({
 
   const tags = useTags({ bots: memberTags })
 
-  const { scroller, content, atEnd, jump } = useStickToBottom(
+  const { scroller, content, atEnd, jump, release } = useStickToBottom(
     messages.length > 0 || working !== null,
   )
+  const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.id)
+  const outlineMessages = useMemo(() => messages.map(roomOutlineMessage), [messages])
+  const outlineTrail = useMemo(() => trailMessages.map(roomOutlineMessage), [trailMessages])
+  const outlineTimes = useMemo(
+    () =>
+      messages.map((message) => ({
+        turnId: message.id,
+        startedAt: message.at,
+        endedAt: message.at,
+        lastSeq: message.id,
+        failed: message.failed,
+      })),
+    [messages],
+  )
+  const pinned = useMemo(() => new Set(state?.pinned ?? []), [state?.pinned])
+  const pinAction = useActionMutation({
+    mutationFn: ({ id, value }: { id: number; value: boolean }) => setPinned(id, value),
+    errorMessage: "Could not update that pin",
+  })
+  const mutatePin = pinAction.mutate
+  const togglePin = useCallback(
+    (id: number) => mutatePin({ id, value: !pinned.has(id) }),
+    [mutatePin, pinned],
+  )
+
+  useEffect(() => {
+    if (history || !returningToLatest.current) return
+
+    returningToLatest.current = false
+    jump()
+  }, [history, jump])
+
+  function jumpToLatest() {
+    if (!history) {
+      showLatest()
+      jump()
+
+      return
+    }
+
+    returningToLatest.current = true
+    showLatest()
+  }
 
   function submit() {
     if (working) return
+
+    if (history) jumpToLatest()
 
     void composer.submit()
   }
@@ -169,7 +228,7 @@ function RoomChat({
         <SidebarTrigger className="md:hidden" />
         <RoomAvatar avatars={members.map((bot) => bot.avatar)} size={36} />
         <div className="grid min-w-0 flex-1">
-          <h1 className="truncate text-md font-semibold">{room.name}</h1>
+          <h1 className="truncate text-md font-medium">{room.name}</h1>
           <p className="truncate text-2xs text-muted-foreground">
             {members.map((bot) => bot.name).join(", ") || "No bots"}
             {working ? ` · ${working.name} is answering…` : ""}
@@ -182,27 +241,74 @@ function RoomChat({
       </header>
       <FindInChat className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20" />
 
+      {trailError ? (
+        <div role="alert" className="flex items-center gap-2 px-4 text-sm text-destructive">
+          {trailError}
+          <Button variant="ghost" onClick={() => void retryTrail()}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
+      {historyError ? (
+        <div role="alert" className="px-4 text-sm text-destructive">
+          {historyError} Try selecting the message again.
+        </div>
+      ) : null}
+
       {messages.length === 0 && !working ? (
         <div className="grid flex-1 place-items-center p-8">
           <div className="grid max-w-md justify-items-center gap-3 text-center">
-            <h2 className="font-display text-xl leading-tight font-semibold tracking-[-0.02em]">
+            <h2 className="font-display text-xl leading-tight font-medium tracking-[-0.02em]">
               {room.name}
             </h2>
             <p className="text-sm text-muted-foreground">
-              Every bot here answers in turn. Start a message with @{members[0]?.name ?? "Name"} to
-              ask just one; bots hand over to each other the same way.
+              Bots reply in turn. Use @ to ask one bot.
             </p>
           </div>
         </div>
       ) : (
-        <div className="relative flex min-h-0 flex-1 flex-col">
+        <div className="@container relative flex min-h-0 flex-1 flex-col">
           <section ref={scroller} className="relative flex-1 overflow-y-auto" aria-label="Room">
             <div
               ref={content}
-              className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 px-4 py-6"
+              className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 py-6 pr-4 pl-12 @min-[52rem]:pl-4"
             >
+              {hasEarlier ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="justify-self-center text-muted-foreground"
+                  disabled={loadingEarlier}
+                  onClick={() => {
+                    holdScroll()
+                    void loadEarlier()
+                  }}
+                >
+                  {loadingEarlier ? (
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                  ) : null}
+                  {loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
+                </Button>
+              ) : null}
               <RoomHistory messages={messages} members={members} tags={tags} />
-              {working && workingBot && working.threadId ? (
+              {history ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="justify-self-center text-muted-foreground"
+                  disabled={loadingEarlier}
+                  onClick={() => {
+                    release()
+                    void loadNewer()
+                  }}
+                >
+                  {loadingEarlier ? (
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                  ) : null}
+                  {loadingEarlier ? "Loading newer messages…" : "Load newer messages"}
+                </Button>
+              ) : null}
+              {!history && working && workingBot && working.threadId ? (
                 <LiveTurn
                   key={`${working.botId}:${working.threadId}`}
                   bot={workingBot}
@@ -211,12 +317,29 @@ function RoomChat({
                   tags={tags}
                 />
               ) : null}
-              {working && !(workingBot && working.threadId) ? (
+              {!history && working && !(workingBot && working.threadId) ? (
                 <Typing name={working.name} bot={workingBot ?? null} />
               ) : null}
             </div>
           </section>
-          <JumpToLatest visible={!atEnd} onJump={jump} />
+          <ChatOutline
+            marks="messages"
+            messages={outlineMessages}
+            trailMessages={outlineTrail}
+            turnTimes={outlineTimes}
+            scroller={scroller}
+            atEnd={!history && atEnd}
+            loading={loadingEarlier}
+            pinned={pinned}
+            onTogglePin={togglePin}
+            onJump={release}
+            onLoadThrough={loadThrough}
+          />
+          <JumpToLatest
+            visible={history || !atEnd}
+            onJump={jumpToLatest}
+            className={history ? "right-4 left-auto translate-x-0" : undefined}
+          />
         </div>
       )}
 
@@ -235,7 +358,7 @@ function RoomChat({
             onChange={composer.setDraft}
             onSubmit={submit}
             label={`Message ${room.name}`}
-            placeholder={`Message ${room.name}… (@ to ask one bot)`}
+            placeholder={`Message ${room.name}…`}
             canSend={composer.canSend && working === null}
             attach={{
               onClick: files.openPicker,
@@ -259,6 +382,40 @@ function RoomChat({
       />
     </main>
   )
+}
+
+const outlineMessagesByRoomMessage = new WeakMap<RoomMessage, ChatMessage>()
+
+/** Room lines use their stable ids as the rail's message and turn anchors. */
+function roomOutlineMessage(message: RoomMessage): ChatMessage {
+  const cached = outlineMessagesByRoomMessage.get(message)
+  const role = message.botId === null && !message.failed ? "user" : "assistant"
+  const status = message.failed ? "error" : "done"
+
+  if (
+    cached &&
+    cached.turnId === message.id &&
+    cached.role === role &&
+    cached.text === message.text &&
+    cached.status === status &&
+    cached.attachments === message.attachments
+  )
+    return cached
+
+  const result: ChatMessage = {
+    threadId: 1,
+    turnId: message.id,
+    role,
+    text: message.text,
+    status,
+    firstSeq: message.id,
+    lastSeq: message.id,
+    attachments: message.attachments,
+  }
+
+  outlineMessagesByRoomMessage.set(message, result)
+
+  return result
 }
 
 const RoomHistory = memo(function RoomHistory({
@@ -292,12 +449,20 @@ const RoomLine = memo(function RoomLine({
   tags: readonly Tag[]
 }) {
   if (message.failed) {
-    return <p className="ml-10 text-xs text-muted-foreground italic">{message.text}</p>
+    return (
+      <p {...turnAnchor(message.id)} className="ml-10 text-xs text-muted-foreground italic">
+        {message.text}
+      </p>
+    )
   }
 
   if (message.botId === null) {
     return (
-      <div className="flex justify-end [contain-intrinsic-size:auto_6rem] [content-visibility:auto]">
+      <div
+        {...turnAnchor(message.id)}
+        data-room-message-id={message.id}
+        className="flex justify-end [contain-intrinsic-size:auto_6rem] [content-visibility:auto]"
+      >
         <div className="grid max-w-[80%] min-w-0 gap-1 rounded-(--radius-user-message) bg-user-message px-3.5 py-2.5 squircle">
           <MessageAttachments attachments={message.attachments} />
           {message.text ? (
@@ -314,7 +479,11 @@ const RoomLine = memo(function RoomLine({
   }
 
   return (
-    <div className="flex gap-3 [contain-intrinsic-size:auto_6rem] [content-visibility:auto]">
+    <div
+      {...turnAnchor(message.id)}
+      data-room-message-id={message.id}
+      className="flex gap-3 [contain-intrinsic-size:auto_6rem] [content-visibility:auto]"
+    >
       {bot ? (
         <BotAvatar avatar={bot.avatar} size={28} />
       ) : (
@@ -333,7 +502,7 @@ const RoomLine = memo(function RoomLine({
 function Typing({ name, bot }: { name: string; bot: Bot | null }) {
   return (
     <output className="flex items-center gap-3" aria-live="polite">
-      {bot ? <BotAvatar avatar={bot.avatar} size={28} activity="thinking" /> : null}
+      {bot ? <BotAvatar avatar={bot.avatar} size={28} /> : null}
       <span className="flex items-center gap-2 text-sm text-muted-foreground">
         <span className="flex gap-1" aria-hidden="true">
           <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.3s]" />
@@ -384,7 +553,6 @@ function EditRoomDialog({
           <RoomAvatar avatars={members.map((bot) => bot.avatar)} size={40} />
           <div className="grid min-w-0 gap-0.5">
             <DialogTitle>Edit room</DialogTitle>
-            <DialogDescription>Rename it or change which bots are in it.</DialogDescription>
           </div>
         </DialogHeader>
         <RoomForm

@@ -18,7 +18,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
     title: "Anywhere",
     shortcuts: [
-      { keys: ["mod+k"], label: "Search, or ask Karta" },
+      { keys: ["mod+k"], label: "Search, or ask Vector" },
       { keys: ["mod+b"], label: "Show or hide the sidebar" },
       { keys: ["mod+1"], label: "Open the 1st…9th bot (⌘1–⌘9)" },
       { keys: ["mod+/", "?"], label: "Keyboard shortcuts" },
@@ -41,6 +41,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: ["arrowup", "arrowdown"], label: "Earlier or later prompts (empty composer)" },
       { keys: ["tab", "arrowright"], label: "Take the suggested next prompt (empty composer)" },
       { keys: ["mod+s"], label: "Stash the draft, or bring it back" },
+      { keys: ["mod+shift+m"], label: "Cycle approval mode (Advanced Mode)" },
       { keys: ["mod+shift+v"], label: "Paste a long text as text, not a file" },
       { keys: ["escape"], label: "Stop voice input" },
     ],

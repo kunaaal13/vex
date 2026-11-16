@@ -1,6 +1,6 @@
 import { readFile, rename, writeFile } from "node:fs/promises"
 
-import { type DeliveryLog, rememberDelivery } from "@kriyabot/engines/delivery"
+import { type DeliveryLog, rememberDelivery } from "@vex/engines/delivery"
 import { z } from "zod"
 
 const DeliveryIds = z.array(z.string())

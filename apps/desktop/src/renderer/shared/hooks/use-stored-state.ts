@@ -1,10 +1,12 @@
 import { useCallback, useState } from "react"
 import type { z } from "zod"
 
+import { readWithLegacy } from "../lib/legacy-keys"
+
 /** Reads a stored value; anything missing, unreadable or of the wrong shape gives `fallback`. */
 function read<T>(key: string, schema: z.ZodType<T>, fallback: T): T {
   try {
-    const raw = window.localStorage.getItem(key)
+    const raw = readWithLegacy(key, window.localStorage)
 
     return raw === null ? fallback : (schema.safeParse(JSON.parse(raw)).data ?? fallback)
   } catch {

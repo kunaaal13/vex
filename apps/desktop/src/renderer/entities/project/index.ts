@@ -1,4 +1,4 @@
-export { projectsOfBot } from "@kriyabot/projects/project-team"
+export { projectsOfBot } from "@vex/projects/project-team"
 
 export { type ChatMarks, chatMarks } from "./model/chat-marks"
 export {

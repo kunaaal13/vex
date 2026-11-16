@@ -1,18 +1,18 @@
-import { openCards } from "@kriyabot/chat/event-store"
-import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
-import type { CardDecision } from "@kriyabot/protocol/event-log"
-import { toJsonValue } from "@kriyabot/protocol/json"
+import { openCards } from "@vex/chat/event-store"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
+import type { CardDecision } from "@vex/protocol/event-log"
+import { toJsonValue } from "@vex/protocol/json"
 import {
   ASK_USER,
   ASK_USER_BACKGROUND,
   AskUserInput,
   askUserOutput,
   composerAnswer,
-} from "@kriyabot/tools/ask-user"
+} from "@vex/tools/ask-user"
 
 import { pushCard, settleCard } from "./cards"
 import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "./constants"
-import { append } from "./events"
+import { append, publicCallId } from "./events"
 import type { BotHost } from "./host"
 import type { TurnTools } from "./types"
 
@@ -39,18 +39,24 @@ export async function askUser(
 
   if (turn.background) return { ok: false, output: ASK_USER_BACKGROUND }
 
-  const cardId = call.callId
-  const answered = new Promise<QuestionAnswer>((resolve) =>
-    host.state.waiting.set(cardId, (decision, _reason, reply) => resolve({ decision, reply })),
-  )
+  const cardId = publicCallId(host, turn.turnId, call.callId)
 
-  append(host, turn.threadId, turn.turnId, {
+  const record = append(host, turn.threadId, turn.turnId, {
     type: "approval",
     cardId,
     action: ASK_USER.name,
     detail: parsed.data.question,
     input: toJsonValue(parsed.data),
   })
+
+  // Redaction may downgrade the approval to a text event. Waiting then leaves a card nobody can
+  // answer, so fail this call instead of hanging on an answer that will never be logged.
+  if (record.event.type !== "approval")
+    return { ok: false, output: "The question could not be shown safely." }
+
+  const answered = new Promise<QuestionAnswer>((resolve) =>
+    host.state.waiting.set(cardId, (decision, _reason, reply) => resolve({ decision, reply })),
+  )
 
   await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
   await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })

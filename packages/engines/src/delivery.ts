@@ -26,7 +26,7 @@ export const ALREADY_RAN =
 
 /** The failure when nothing can tell whether the prompt ran: safer not to run it twice. */
 export const UNSURE_RAN =
-  "A restart cut this reply off, and Kriya could not tell whether the CLI had already started on it, so it was not run again. Send the message again to run it."
+  "A restart cut this reply off, and Vex could not tell whether the CLI had already started on it, so it was not run again. Send the message again to run it."
 
 /** The delivery id of one CLI turn: unique per user, since turn ids repeat across bots. */
 export function deliveryIdOf(botId: number, turnId: number, clientId: string | null): string {

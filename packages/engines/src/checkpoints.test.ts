@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { errorMessage } from "@kriyabot/shared/errors"
+import { errorMessage } from "@vex/shared/errors"
 
 import {
   beginCheckpoint,
@@ -174,4 +174,52 @@ test("numstat with renames and binaries parses", () => {
     { path: "img.png", status: "added", added: 0, removed: 0, binary: true },
     { path: "new.md", oldPath: "old.md", status: "renamed", added: 0, removed: 0 },
   ])
+})
+
+test("a vex checkpoint keeps its base and revert with legacy wire refs", async () => {
+  const root = mkdtempSync(join(tmpdir(), "kriya-legacy-ref-"))
+  const workTree = join(root, "bot-1")
+  const place = { gitDir: join(root, ".checkpoints", "bot-1.git"), workTree }
+  const read = (path: string) => readFileSync(join(workTree, path), "utf8")
+
+  mkdirSync(workTree, { recursive: true })
+  writeFileSync(join(workTree, "a.txt"), "one\n")
+
+  try {
+    // A capture made while Vex wrote its own prefix.
+    const first = await beginCheckpoint(exec, place, "7", 1)
+
+    if (!first) throw new Error("no checkpoint")
+
+    const vexChat = "refs/vex/chats/7"
+    const vexTurn = "refs/vex/turns/7/1"
+    const legacyTurn = turnRef("7", 1)
+
+    await exec(["git", `--git-dir=${place.gitDir}`, "update-ref", vexChat, first.base])
+    await exec(["git", `--git-dir=${place.gitDir}`, "update-ref", vexTurn, first.before])
+
+    // Only the Vex names remain, as on a runner that has not migrated its refs.
+    await exec(["git", `--git-dir=${place.gitDir}`, "update-ref", "-d", "refs/kriya/chats/7"])
+    await exec(["git", `--git-dir=${place.gitDir}`, "update-ref", "-d", legacyTurn])
+
+    writeFileSync(join(workTree, "a.txt"), "changed\n")
+
+    // The legacy wire ref still restores the Vex-only checkpoint.
+    const restored = await restoreCheckpoint(exec, place, legacyTurn)
+
+    expect(restored.restored).toBe(1)
+    expect(read("a.txt")).toBe("one\n")
+    const alias = await exec(["git", `--git-dir=${place.gitDir}`, "rev-parse", legacyTurn])
+
+    expect(alias.trim()).toBe(first.before)
+
+    // The next turn adopts the Vex base instead of starting a new one.
+    const next = await beginCheckpoint(exec, place, "7", 2)
+
+    if (!next) throw new Error("no checkpoint")
+
+    expect(next.base).toBe(first.base)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

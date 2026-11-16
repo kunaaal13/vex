@@ -1,4 +1,4 @@
-import type { QuickReplies, SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
+import type { QuickReplies, SkillSuggestion } from "@vex/protocol/reply-blocks"
 
 import type { ToolCallView } from "./tool-calls"
 import type { TurnTime } from "./turn-times"

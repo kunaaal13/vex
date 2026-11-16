@@ -1,6 +1,6 @@
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useSelector } from "@tanstack/react-form"
 import { Link, useNavigate } from "@tanstack/react-router"
+import { errorMessage } from "@vex/shared/errors"
 import { useState } from "react"
 import { z } from "zod"
 
@@ -39,8 +39,8 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
       title="Join your team"
       description={
         invite
-          ? "You’re invited to Kriya. Set up your account to meet your bots."
-          : "Kriya is invite-only. Paste the code from your invite link."
+          ? "You’re invited to Vex. Set up your account to meet your bots."
+          : "Vex is invite-only. Paste the code from your invite link."
       }
       footer={
         <>
@@ -104,9 +104,7 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
                 <field.TextField label="Invite code" autoComplete="off" readOnly={pending} />
               )}
             </form.AppField>
-            <p className="text-xs text-muted-foreground">
-              Leave empty only if you are setting up Kriya as its owner.
-            </p>
+            <p className="text-xs text-muted-foreground">Owners can use the setup code.</p>
           </div>
         )}
         {error ? (
@@ -126,6 +124,20 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
             "Create account"
           )}
         </Button>
+        <p className="text-center text-xs text-muted-foreground">
+          <a
+            href="https://tryvex.cc"
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-4"
+          >
+            tryvex.cc
+          </a>
+          {" · "}
+          <a href="mailto:hello@tryvex.cc" className="underline underline-offset-4">
+            Contact
+          </a>
+        </p>
       </form>
     </AuthLayout>
   )

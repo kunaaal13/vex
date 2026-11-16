@@ -23,6 +23,7 @@ import { Route as AuthedProjectsProjectIdRouteImport } from './routes/_authed/pr
 import { Route as AuthedRoomsRoomIdRouteImport } from './routes/_authed/rooms.$roomId'
 import { Route as AuthedRoomsNewRouteImport } from './routes/_authed/rooms.new'
 import { Route as AuthedSettingsIndexRouteImport } from './routes/_authed/settings/index'
+import { Route as AuthedSettingsAdvancedRouteImport } from './routes/_authed/settings/advanced'
 import { Route as AuthedSettingsApiKeysRouteImport } from './routes/_authed/settings/api-keys'
 import { Route as AuthedSettingsAppearanceRouteImport } from './routes/_authed/settings/appearance'
 import { Route as AuthedSettingsBrowserRouteImport } from './routes/_authed/settings/browser'
@@ -112,6 +113,11 @@ const AuthedRoomsNewRoute = AuthedRoomsNewRouteImport.update({
 const AuthedSettingsIndexRoute = AuthedSettingsIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
+const AuthedSettingsAdvancedRoute = AuthedSettingsAdvancedRouteImport.update({
+  id: '/advanced',
+  path: '/advanced',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
 const AuthedSettingsApiKeysRoute = AuthedSettingsApiKeysRouteImport.update({
@@ -243,6 +249,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId': typeof AuthedProjectsProjectIdRoute
   '/rooms/$roomId': typeof AuthedRoomsRoomIdRoute
   '/rooms/new': typeof AuthedRoomsNewRoute
+  '/settings/advanced': typeof AuthedSettingsAdvancedRoute
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/settings/appearance': typeof AuthedSettingsAppearanceRoute
   '/settings/browser': typeof AuthedSettingsBrowserRoute
@@ -277,6 +284,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId': typeof AuthedProjectsProjectIdRoute
   '/rooms/$roomId': typeof AuthedRoomsRoomIdRoute
   '/rooms/new': typeof AuthedRoomsNewRoute
+  '/settings/advanced': typeof AuthedSettingsAdvancedRoute
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/settings/appearance': typeof AuthedSettingsAppearanceRoute
   '/settings/browser': typeof AuthedSettingsBrowserRoute
@@ -314,6 +322,7 @@ export interface FileRoutesById {
   '/_authed/projects/$projectId': typeof AuthedProjectsProjectIdRoute
   '/_authed/rooms/$roomId': typeof AuthedRoomsRoomIdRoute
   '/_authed/rooms/new': typeof AuthedRoomsNewRoute
+  '/_authed/settings/advanced': typeof AuthedSettingsAdvancedRoute
   '/_authed/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/_authed/settings/appearance': typeof AuthedSettingsAppearanceRoute
   '/_authed/settings/browser': typeof AuthedSettingsBrowserRoute
@@ -352,6 +361,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId'
     | '/rooms/$roomId'
     | '/rooms/new'
+    | '/settings/advanced'
     | '/settings/api-keys'
     | '/settings/appearance'
     | '/settings/browser'
@@ -386,6 +396,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId'
     | '/rooms/$roomId'
     | '/rooms/new'
+    | '/settings/advanced'
     | '/settings/api-keys'
     | '/settings/appearance'
     | '/settings/browser'
@@ -422,6 +433,7 @@ export interface FileRouteTypes {
     | '/_authed/projects/$projectId'
     | '/_authed/rooms/$roomId'
     | '/_authed/rooms/new'
+    | '/_authed/settings/advanced'
     | '/_authed/settings/api-keys'
     | '/_authed/settings/appearance'
     | '/_authed/settings/browser'
@@ -550,6 +562,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/settings/'
       preLoaderRoute: typeof AuthedSettingsIndexRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/advanced': {
+      id: '/_authed/settings/advanced'
+      path: '/advanced'
+      fullPath: '/settings/advanced'
+      preLoaderRoute: typeof AuthedSettingsAdvancedRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
     '/_authed/settings/api-keys': {
@@ -703,6 +722,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthedSettingsRouteRouteChildren {
+  AuthedSettingsAdvancedRoute: typeof AuthedSettingsAdvancedRoute
   AuthedSettingsApiKeysRoute: typeof AuthedSettingsApiKeysRoute
   AuthedSettingsAppearanceRoute: typeof AuthedSettingsAppearanceRoute
   AuthedSettingsBrowserRoute: typeof AuthedSettingsBrowserRoute
@@ -718,6 +738,7 @@ interface AuthedSettingsRouteRouteChildren {
 }
 
 const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
+  AuthedSettingsAdvancedRoute: AuthedSettingsAdvancedRoute,
   AuthedSettingsApiKeysRoute: AuthedSettingsApiKeysRoute,
   AuthedSettingsAppearanceRoute: AuthedSettingsAppearanceRoute,
   AuthedSettingsBrowserRoute: AuthedSettingsBrowserRoute,

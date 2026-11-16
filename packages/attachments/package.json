@@ -1,5 +1,5 @@
 {
-  "name": "@kriyabot/attachments",
+  "name": "@vex/attachments",
   "private": true,
   "type": "module",
   "exports": {
@@ -22,8 +22,8 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@kriyabot/protocol": "workspace:*",
-    "@kriyabot/shared": "workspace:*",
+    "@vex/protocol": "workspace:*",
+    "@vex/shared": "workspace:*",
     "acorn": "8.19.0"
   },
   "devDependencies": {

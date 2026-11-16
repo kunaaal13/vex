@@ -1,0 +1,90 @@
+import { Link, useRouteContext } from "@tanstack/react-router"
+
+import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
+import { useComposerMetal } from "@/shared/hooks/use-composer-metal"
+import { ChevronRight } from "@/shared/ui/icons"
+import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
+import { Switch } from "@/shared/ui/switch"
+
+import { SandboxCard } from "./engines-page"
+import { SETTINGS_SECTIONS, SettingsHeader } from "./settings-layout"
+
+const ADVANCED_GROUPS = [
+  { group: "Bots run on", title: "Models and workspaces" },
+  { group: "What bots can use", title: "Bot tools" },
+] as const
+
+/** Device-wide advanced controls and technical settings. */
+export function AdvancedPage() {
+  const [advanced, setAdvanced] = useAdvancedMode()
+  const [metal, setMetal] = useComposerMetal()
+  const { user } = useRouteContext({ from: "/_authed" })
+  const admin = user.role === "owner" || user.role === "admin"
+
+  return (
+    <>
+      <SettingsHeader title="Advanced" />
+      <SettingsSection title="Preferences">
+        <SettingsCard>
+          <SettingsRow
+            title="Advanced mode"
+            description="Show more controls and metallic orb finishes."
+            control={
+              <Switch aria-label="Advanced mode" checked={advanced} onCheckedChange={setAdvanced} />
+            }
+          />
+          <SettingsRow
+            title="Metal composer"
+            description={
+              advanced
+                ? "Add a metal effect to the composer."
+                : "Turn on advanced mode to use this."
+            }
+            control={
+              <Switch
+                aria-label="Metal composer"
+                checked={advanced && metal}
+                disabled={!advanced}
+                onCheckedChange={setMetal}
+              />
+            }
+          />
+        </SettingsCard>
+      </SettingsSection>
+      {ADVANCED_GROUPS.map(({ group, title }) => {
+        const sections = SETTINGS_SECTIONS.filter(
+          (section) =>
+            section.group === group && section.advancedOnly && (admin || !section.adminOnly),
+        )
+
+        if (sections.length === 0) return null
+
+        return (
+          <SettingsSection key={group} title={title}>
+            <SettingsCard>
+              {sections.map(({ to, label, icon: Icon }) => (
+                <Link
+                  key={to}
+                  to={to}
+                  className="flex min-h-14 items-center gap-3 px-4 text-md text-foreground transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+                >
+                  <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1">{label}</span>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-muted-foreground"
+                  />
+                </Link>
+              ))}
+            </SettingsCard>
+          </SettingsSection>
+        )
+      })}
+      <SettingsSection title="Diagnostics">
+        <SettingsCard>
+          <SandboxCard />
+        </SettingsCard>
+      </SettingsSection>
+    </>
+  )
+}

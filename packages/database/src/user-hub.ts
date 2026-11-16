@@ -1,9 +1,9 @@
-import { parseBotLook } from "@kriyabot/protocol/bot-avatars"
-import { Commitment } from "@kriyabot/protocol/commitments"
-import { EngineChoice, EngineFailureReason } from "@kriyabot/protocol/engine-status"
-import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
-import type { InboxThreadState } from "@kriyabot/protocol/inbox"
-import type { Project } from "@kriyabot/protocol/projects"
+import { parseBotLook, VECTOR_ORB } from "@vex/protocol/bot-avatars"
+import { Commitment } from "@vex/protocol/commitments"
+import { EngineChoice, EngineFailureReason } from "@vex/protocol/engine-status"
+import type { Bot, Skill } from "@vex/protocol/hub-socket"
+import type { InboxThreadState } from "@vex/protocol/inbox"
+import type { Project } from "@vex/protocol/projects"
 import { z } from "zod"
 
 import type { Migrations } from "./durable-migrations"
@@ -20,7 +20,7 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     created_at INTEGER NOT NULL
   )`,
   `ALTER TABLE bots ADD COLUMN avatar TEXT NOT NULL DEFAULT 'blue-rectangle'`,
-  // Sealed with the user's derived key; see @kriyabot/vault. AAD is `api_keys:<provider>`.
+  // Sealed with the user's derived key; see @vex/vault. AAD is `api_keys:<provider>`.
   `CREATE TABLE api_keys (
     provider TEXT PRIMARY KEY,
     ciphertext BLOB NOT NULL,
@@ -89,7 +89,8 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   )`,
   // A bot's starter prompts (JSON string[], up to 3): example first messages its empty chat offers.
   `ALTER TABLE bots ADD COLUMN starter_prompts TEXT NOT NULL DEFAULT '[]'`,
-  // 'karta' marks the built-in setup bot (one per user); every other bot is 'bot'.
+  // 'vector' marks the built-in setup bot (one per user); every other bot is 'bot'. Rows created
+  // before it was renamed from Karta still say 'karta', and decode to the same kind.
   `ALTER TABLE bots ADD COLUMN kind TEXT NOT NULL DEFAULT 'bot'`,
   // Saved model lists are refetched once: CLI lists now carry effort levels (model[level]).
   `DELETE FROM model_lists`,
@@ -155,7 +156,7 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `CREATE TABLE bot_browser_sites (
     bot_id INTEGER NOT NULL, site TEXT NOT NULL, PRIMARY KEY (bot_id, site)
   )`,
-  // Desk cards: findings bots post with desk_post (@kriyabot/desk). `sources` and `actions` are
+  // Desk cards: findings bots post with desk_post (@vex/desk). `sources` and `actions` are
   // JSON arrays; `id` is derived from the posting tool call, so a resent call adds nothing.
   `CREATE TABLE desk_cards (
     id TEXT PRIMARY KEY, bot_id INTEGER NOT NULL, thread_id INTEGER NOT NULL,
@@ -166,13 +167,13 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   )`,
   `CREATE INDEX desk_by_status ON desk_cards(status, created_at)`,
   `CREATE INDEX desk_by_bot ON desk_cards(bot_id, created_at)`,
-  // Every change to USER.md, for its history and restore (@kriyabot/tools/memory-history).
+  // Every change to USER.md, for its history and restore (@vex/tools/memory-history).
   MEMORY_REVISIONS_DDL,
   // The user's alert policy (one row): quiet hours as JSON {start, end}, read in `timezone`.
   `CREATE TABLE notification_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1), timezone TEXT NOT NULL, quiet_hours TEXT
   )`,
-  // Commitment checks (@kriyabot/commitments/check-store): one row per check, on the commitment
+  // Commitment checks (@vex/commitments/check-store): one row per check, on the commitment
   // revision it started from. A running check is leased (`lease_until`) so a lost one is retried
   // under the same id; at most one runs per commitment.
   `CREATE TABLE commitment_checks (
@@ -184,7 +185,7 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `CREATE UNIQUE INDEX commitment_check_running ON commitment_checks(commitment_id)
     WHERE state = 'running'`,
   `CREATE INDEX commitment_check_history ON commitment_checks(commitment_id, started_at)`,
-  // Installed skills (@kriyabot/skills/skill-fetch): the commit they were reviewed at and the digest
+  // Installed skills (@vex/skills/skill-fetch): the commit they were reviewed at and the digest
   // of their files; both NULL for skills written or edited here. Their other files (references,
   // scripts) live in skill_files; SKILL.md stays in skills.body.
   `ALTER TABLE skills ADD COLUMN version TEXT`,
@@ -221,7 +222,7 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     iv BLOB,
     expires_at INTEGER
   )`,
-  // Connectors Kriya implements itself (Gmail, Google Calendar), shown beside the SDK's MCP
+  // Connectors Vex implements itself (Gmail, Google Calendar), shown beside the SDK's MCP
   // servers under the same kind of id.
   `CREATE TABLE native_connectors (
     id TEXT PRIMARY KEY,
@@ -236,12 +237,12 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   // the main engine with a limit, missing credits, a refused sign-in or a provider error.
   `ALTER TABLE bots ADD COLUMN fallbacks TEXT NOT NULL DEFAULT '[]'`,
   // Engines a turn recently failed on, skipped by every bot's fallback until `until`
-  // (@kriyabot/chat/engine-fallback-store). `provider` failures hold for `model` only.
+  // (@vex/chat/engine-fallback-store). `provider` failures hold for `model` only.
   `CREATE TABLE engine_failures (
     engine_id TEXT NOT NULL, model TEXT NOT NULL, reason TEXT NOT NULL,
     at INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (engine_id, model)
   )`,
-  // Projects (@kriyabot/projects/project-store): a folder on one of the user's runners that CLI
+  // Projects (@vex/projects/project-store): a folder on one of the user's runners that CLI
   // bots work in. `path` is absolute on that runner; `default_branch` is the branch checked out
   // when it was added (NULL: not a git repository).
   `CREATE TABLE projects (
@@ -261,7 +262,7 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `ALTER TABLE projects ADD COLUMN branch_prefix TEXT NOT NULL DEFAULT 'kriya/'`,
   `ALTER TABLE projects ADD COLUMN bot_ids TEXT`,
   `ALTER TABLE projects ADD COLUMN engine_ids TEXT`,
-  // A project's team is explicit (@kriyabot/projects/project-team): `bot_ids` lists every bot
+  // A project's team is explicit (@vex/projects/project-team): `bot_ids` lists every bot
   // that works there. NULL ("every CLI bot on the runner") becomes the Codex and Claude Code bots
   // on the project's runner now; an explicit list keeps its bots. The engine list folds in: a
   // bot whose engine the project kept out is left out, and the column goes.
@@ -284,10 +285,10 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `ALTER TABLE projects DROP COLUMN engine_ids`,
   // 1: the bot only runs where `runner_id` says (the cloud when NULL): its chats cannot move
   // elsewhere and it cannot join projects on other computers. 0: `runner_id` is only where new
-  // chats start (@kriyabot/projects/bot-place).
+  // chats start (@vex/projects/bot-place).
   `ALTER TABLE bots ADD COLUMN runs_only INTEGER NOT NULL DEFAULT 0`,
   // Which bot's chat follows each pull request, issue or branch (`linkKeys` in
-  // @kriyabot/chat/chat-links), so a webhook event wakes that chat whichever bot got it. An index
+  // @vex/chat/chat-links), so a webhook event wakes that chat whichever bot got it. An index
   // only: each BotAgent's `chat_links` is the truth and rewrites its chat's keys.
   `CREATE TABLE chat_link_keys (
     key TEXT NOT NULL,
@@ -296,6 +297,11 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     PRIMARY KEY (key, bot_id, thread_id)
   )`,
   `CREATE INDEX chat_link_keys_chat ON chat_link_keys (bot_id, thread_id)`,
+  `CREATE TABLE bot_legacy_orbs (
+    bot_id INTEGER PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
+    avatar TEXT NOT NULL,
+    source TEXT NOT NULL
+  )`,
 ]
 
 export const BotRow = z.object({
@@ -344,7 +350,7 @@ export function toBot(
     id: row.id,
     name: row.name,
     role: row.role,
-    avatar: parseBotLook(row.avatar),
+    avatar: row.kind === "vector" || row.kind === "karta" ? VECTOR_ORB : parseBotLook(row.avatar),
     engineId: row.engine_id,
     model: row.model,
     createdAt: row.created_at,
@@ -354,7 +360,10 @@ export function toBot(
     runnerId: row.runner_id,
     runsOnly: row.runs_only !== 0,
     starterPrompts: starterPromptsOf(row.starter_prompts),
-    kind: row.kind === "karta" ? "karta" : "bot",
+    // `karta` is the built-in setup bot's kind from before it was renamed to Vector. Rows written
+    // then still carry it, so it decodes to the same thing: every reader downstream asks for
+    // "vector" and must not see a user's setup bot as an ordinary one.
+    kind: row.kind === "vector" || row.kind === "karta" ? "vector" : "bot",
     backgroundModel: row.background_model,
     backgroundMcp: row.background_mcp !== 0,
     pinned: row.pinned !== 0,
@@ -426,7 +435,9 @@ export const ProjectRow = z.object({
   path: z.string(),
   default_branch: z.string().nullable(),
   setup_command: z.string().nullable(),
-  branch_prefix: z.string().default("kriya/"),
+  // The column is NOT NULL and always written explicitly; this fallback matches the code's default
+  // (`DEFAULT_BRANCH_PREFIX`). A project made before the rename keeps its stored `kriya/`.
+  branch_prefix: z.string().default("vex/"),
   bot_ids: z.string().nullable().default(null),
   pinned: z.int(),
   archived: z.int(),

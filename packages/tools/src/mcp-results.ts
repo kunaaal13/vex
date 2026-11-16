@@ -1,4 +1,4 @@
-import { hasKey, isArray, isObject, isString } from "@kriyabot/shared/guards"
+import { hasKey, isArray, isObject, isString } from "@vex/shared/guards"
 
 /** How much tool output a model sees; the rest is cut with a note. */
 export const RESULT_CHAR_LIMIT = 12_000

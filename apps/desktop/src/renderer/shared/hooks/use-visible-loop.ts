@@ -1,4 +1,4 @@
-import { isNull } from "@kriyabot/shared/guards"
+import { isNull } from "@vex/shared/guards"
 import { type RefObject, useCallback, useEffect, useRef } from "react"
 
 import { useLatest } from "./use-latest"

@@ -3,11 +3,11 @@
  * there (loops and floods held back), and the short framed message the bot reads.
  */
 
-import { MAX_FIX_ATTEMPTS, WAKES_PER_HOUR } from "@kriyabot/chat/chat-links"
-import { untagged } from "@kriyabot/chat/tags"
-import type { LinkState } from "@kriyabot/protocol/chat-links"
+import { MAX_FIX_ATTEMPTS, WAKES_PER_HOUR } from "@vex/chat/chat-links"
+import { untagged } from "@vex/chat/tags"
+import type { LinkState } from "@vex/protocol/chat-links"
 
-import { type ItemEvent, type ItemWake, KRIYA_MARKER } from "./item-events"
+import { type ItemEvent, type ItemWake, LEGACY_MARKER, VEX_MARKER } from "./item-events"
 
 /** What the planner needs to know about the chat and its link. */
 export interface WakeFacts {
@@ -128,7 +128,11 @@ export function wakePrompt(
   if (plan.note) lines.push(plan.note)
 
   lines.push(
-    `If you comment on it, end the comment with \`${KRIYA_MARKER}\` so your comment does not wake this chat again.`,
+    `If you comment on it, end the comment with \`${VEX_MARKER}\` so your comment does not wake this chat again.`,
+    // Both markers while an older backend may still be the one reading the comment: a rollback, or
+    // a second instance on the previous release, recognises only the old one and would wake the
+    // chat on its own comment.
+    `Also include \`${LEGACY_MARKER}\` on the same line, for older readers.`,
   )
 
   return lines.join("\n")

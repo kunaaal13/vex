@@ -37,7 +37,7 @@ export function EffortSlider({
     <div className={cn("px-1 pt-0.5 pb-1", className)}>
       <div className="grid grid-cols-[1.5rem_minmax(0,1fr)_1.5rem] items-center gap-1">
         <span aria-hidden="true" className="size-6" />
-        <span className="truncate text-center text-md font-medium text-brand capitalize">
+        <span className="truncate text-center text-md font-medium text-brand-text capitalize">
           {levels[index]?.label ?? "Effort"}
         </span>
         <button

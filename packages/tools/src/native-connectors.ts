@@ -1,4 +1,4 @@
-// Connectors Kriya implements itself on a provider's public API, for services whose own MCP
+// Connectors Vex implements itself on a provider's public API, for services whose own MCP
 // servers aren't open to everyone (Google's Workspace MCP servers are Developer Preview only).
 // They are addressed as `kriya://<id>` and look like any connected MCP server to the rest of the
 // app: same cards, per-bot switches, rules and approvals. The UserHub runs their sign-in

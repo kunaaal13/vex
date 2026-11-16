@@ -1,8 +1,8 @@
-import type { EngineChoice } from "@kriyabot/protocol/engine-status"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import { RunnerEngine, type RunnerSummary } from "@kriyabot/protocol/runner"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
+import type { EngineChoice } from "@vex/protocol/engine-status"
+import type { Bot } from "@vex/protocol/hub-socket"
+import { RunnerEngine, type RunnerSummary } from "@vex/protocol/runner"
 import { useState } from "react"
 
 import { type ModelChoice, ModelPicker, PICKER_ENGINES } from "@/features/model-picker"

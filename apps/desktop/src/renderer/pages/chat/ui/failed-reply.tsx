@@ -1,5 +1,5 @@
-import type { FailedReply, UserErrorKind } from "@kriyabot/chat/user-errors"
 import { Link } from "@tanstack/react-router"
+import type { FailedReply, UserErrorKind } from "@vex/chat/user-errors"
 
 import { Button } from "@/shared/ui/button"
 import { CircleAlert, Copy, RotateCcw, StepForward } from "@/shared/ui/icons"

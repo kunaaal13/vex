@@ -1,27 +1,30 @@
-import { headAttachment } from "@kriyabot/attachments/store"
-import { botAgentName, parseRoomAgentName } from "@kriyabot/auth/access"
-import { applyMigrations } from "@kriyabot/database/durable-migrations"
-import { ROOM_AGENT_MIGRATIONS } from "@kriyabot/database/room-agent"
-import { roomNotice } from "@kriyabot/notify/push-messages"
-import { type AttachmentRef, AttachmentRefs } from "@kriyabot/protocol/attachments"
-import { HtmlView } from "@kriyabot/protocol/html-view"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
+import { headAttachment } from "@vex/attachments/store"
+import { botAgentName, parseRoomAgentName } from "@vex/auth/access"
+import { isDisabled } from "@vex/auth/usage"
+import { TRAIL_PAGE_SIZE } from "@vex/chat/messages"
+import { MAX_PINS } from "@vex/chat/pins"
+import { applyMigrations } from "@vex/database/durable-migrations"
+import { ROOM_AGENT_MIGRATIONS } from "@vex/database/room-agent"
+import { roomNotice } from "@vex/notify/push-messages"
+import { type AttachmentRef, AttachmentRefs } from "@vex/protocol/attachments"
+import { HtmlView } from "@vex/protocol/html-view"
+import type { Bot } from "@vex/protocol/hub-socket"
 import {
   type Room,
   type RoomMessage,
+  RoomPinInput,
   RoomSendInput,
   type RoomState,
-} from "@kriyabot/protocol/rooms"
+} from "@vex/protocol/rooms"
 import {
   firstSpeakers,
   LIVE_MESSAGES,
   MAX_BOT_TURNS,
   mentionedIn,
-  roomTurnText,
-  unseenAttachments,
+  roomTurn,
   unseenBy,
-} from "@kriyabot/rooms/room-turns"
-import { errorMessage } from "@kriyabot/shared/errors"
+} from "@vex/rooms/room-turns"
+import { errorMessage } from "@vex/shared/errors"
 import { Agent, callable, getAgentByName } from "agents"
 import { z } from "zod"
 
@@ -71,7 +74,47 @@ const toMessage = (row: MessageRow): RoomMessage => ({
  * background turn, and the reply comes back here. Browsers read the live state.
  */
 export class RoomAgent extends Agent<Env, RoomState> {
-  override initialState: RoomState = { messages: [], working: null }
+  override initialState: RoomState = { messages: [], pinned: [], working: null }
+
+  override async fetch(request: Request): Promise<Response> {
+    await this.lifecycle.start()
+
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const owner = parseRoomAgentName(this.name)
+
+      if (!owner || (await isDisabled(this.env.DB, owner.userId)))
+        return new Response("Unauthorized", { status: 401 })
+
+      const response = await super.fetch(request)
+
+      if (!(await isDisabled(this.env.DB, owner.userId))) return response
+
+      this.disconnectAccount()
+
+      return new Response("Unauthorized", { status: 401 })
+    })
+  }
+
+  override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    await this.lifecycle.start()
+
+    const owner = parseRoomAgentName(this.name)
+
+    if (!owner || (await isDisabled(this.env.DB, owner.userId))) {
+      socket.close(1008, "Account disabled")
+
+      return
+    }
+
+    await this.lifecycle.webSocketMessage(socket, message)
+  }
+
+  /** Closes the user's existing sockets when their account is disabled. */
+  disconnectAccount(): void {
+    for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
+  }
+
+  private roundActive = false
 
   override onStart(): void {
     applyMigrations(this.ctx.storage, ROOM_AGENT_MIGRATIONS)
@@ -99,6 +142,59 @@ export class RoomAgent extends Agent<Env, RoomState> {
     return this.log().flatMap((message) => message.attachments.map((ref) => ref.id))
   }
 
+  /** Short previews for the room's conversation rail. */
+  @callable()
+  messageTrail(input: { afterId: number }): RoomMessage[] {
+    const { afterId } = z.object({ afterId: z.int().nonnegative() }).parse(input)
+
+    return MessageRow.array()
+      .parse(this.sql`SELECT id, bot_id, name, substr(text, 1, 320) AS text, at, failed,
+        attachments, NULL AS views FROM messages WHERE id > ${afterId} ORDER BY id LIMIT ${TRAIL_PAGE_SIZE}`)
+      .map(toMessage)
+  }
+
+  /** One page of room messages before the given message. */
+  @callable()
+  history(input: { beforeId: number }): RoomMessage[] {
+    const { beforeId } = z.object({ beforeId: z.int().positive() }).parse(input)
+
+    return MessageRow.array()
+      .parse(
+        this.sql`SELECT * FROM messages WHERE id < ${beforeId} ORDER BY id DESC LIMIT ${LIVE_MESSAGES}`,
+      )
+      .map(toMessage)
+      .toReversed()
+  }
+
+  /** One page of room messages after the given message. */
+  @callable()
+  historyAfter(input: { afterId: number }): RoomMessage[] {
+    const { afterId } = z.object({ afterId: z.int().nonnegative() }).parse(input)
+
+    return MessageRow.array()
+      .parse(
+        this.sql`SELECT * FROM messages WHERE id > ${afterId} ORDER BY id LIMIT ${LIVE_MESSAGES}`,
+      )
+      .map(toMessage)
+  }
+
+  /** Changes a room bookmark and broadcasts it to every open room. */
+  @callable()
+  pinMessage(input: RoomPinInput): void {
+    const { id, pinned } = RoomPinInput.parse(input)
+    const existing = this.state.pinned ?? []
+    const [message] = this.sql`SELECT id FROM messages WHERE id = ${id}`
+
+    if (!message) throw new Error("That message no longer exists")
+
+    if (pinned && !existing.includes(id) && existing.length >= MAX_PINS)
+      throw new Error(`Unpin a message first: a room keeps at most ${MAX_PINS} pins`)
+
+    const next = pinned ? [...new Set([...existing, id])] : existing.filter((item) => item !== id)
+
+    this.setState({ ...this.state, pinned: next })
+  }
+
   /**
    * Posts the user's message and starts the round of replies. A repeated `clientId` is a no-op.
    * Attached files must be in the owner's bucket; their name, type and size come from R2.
@@ -110,20 +206,27 @@ export class RoomAgent extends Agent<Env, RoomState> {
     // Before any check: awaiting R2 lets other calls in, so the checks below run after it.
     const attachments = await this.storedAttachments(claimed)
 
-    if (this.state.working) throw new Error(`${this.state.working.name} is still answering`)
-
     const [seen] = this.sql`SELECT 1 AS seen FROM client_ids WHERE client_id = ${clientId}`
 
     if (seen) return
 
+    if (this.state.working) throw new Error(`${this.state.working.name} is still answering`)
+
+    if (this.roundActive) throw new Error("The room is still answering")
+
     this.sql`INSERT INTO client_ids (client_id) VALUES (${clientId})`
     this.add(null, "User", text, false, attachments)
+    this.roundActive = true
     this.ctx.waitUntil(
-      this.round(text, clientId).catch((cause: unknown) => {
-        console.error("room round failed", cause)
-        this.add(null, "Room", errorMessage(cause, "The bots stopped answering"), true)
-        this.publish(null)
-      }),
+      this.round(text, clientId)
+        .catch((cause: unknown) => {
+          console.error("room round failed", cause)
+          this.add(null, "Room", errorMessage(cause, "The bots stopped answering"), true)
+          this.publish(null)
+        })
+        .finally(() => {
+          this.roundActive = false
+        }),
     )
   }
 
@@ -198,7 +301,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
     const log = this.log()
     const unseen = unseenBy(log, bot.id)
 
-    const turnText = roomTurnText({
+    const turn = roomTurn({
       room: room.name,
       members: members.map((member) => member.name),
       bot: bot.name,
@@ -214,9 +317,9 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
       const reply = await agent.roomMessage(
         { id: room.id, name: room.name },
-        turnText,
+        turn.text,
         `room:${room.id}:${log.at(-1)?.id ?? 0}:${bot.id}`,
-        unseenAttachments(unseen),
+        turn.attachments,
       )
 
       if (reply === null) {
@@ -265,6 +368,6 @@ export class RoomAgent extends Agent<Env, RoomState> {
       .map(toMessage)
       .toReversed()
 
-    this.setState({ messages: recent, working })
+    this.setState({ messages: recent, working, pinned: this.state.pinned ?? [] })
   }
 }

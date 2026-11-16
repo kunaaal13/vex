@@ -1,13 +1,13 @@
-import { recentAttachments } from "@kriyabot/attachments/content"
-import { loadAttachments } from "@kriyabot/attachments/load"
-import { attachmentKey } from "@kriyabot/attachments/store"
-import { attachmentCaps } from "@kriyabot/attachments/support"
-import { threadFiles, workspaceFiles, workspacePrompt } from "@kriyabot/attachments/workspace"
-import { parseBotAgentName } from "@kriyabot/auth/access"
-import { roleOf } from "@kriyabot/auth/invites"
-import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@kriyabot/auth/turn-token"
-import { claimTurn, refusalText } from "@kriyabot/auth/usage"
-import { BROWSER_TOOLS } from "@kriyabot/browser/browser-catalog"
+import { recentAttachments } from "@vex/attachments/content"
+import { loadAttachments } from "@vex/attachments/load"
+import { attachmentKey } from "@vex/attachments/store"
+import { attachmentCaps } from "@vex/attachments/support"
+import { threadFiles, workspaceFiles, workspacePrompt } from "@vex/attachments/workspace"
+import { parseBotAgentName } from "@vex/auth/access"
+import { roleOf } from "@vex/auth/invites"
+import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@vex/auth/turn-token"
+import { claimTurn, isDisabled, refusalText } from "@vex/auth/usage"
+import { BROWSER_TOOLS } from "@vex/browser/browser-catalog"
 import {
   buildContext,
   clockLine,
@@ -18,16 +18,16 @@ import {
   transcriptForCli,
   withChangedInstructions,
   workSteps,
-} from "@kriyabot/chat/context"
-import { FALLBACK_CARD_CALL, fallbackCard, fallbackCardNeeded } from "@kriyabot/chat/desk"
-import { DESK_POST } from "@kriyabot/chat/desk-tools"
+} from "@vex/chat/context"
+import { FALLBACK_CARD_CALL, fallbackCard, fallbackCardNeeded } from "@vex/chat/desk"
+import { DESK_POST } from "@vex/chat/desk-tools"
 import {
   cooldownUntil,
   engineCandidates,
   type EngineReadiness,
   fallbackReason,
   nextEngine,
-} from "@kriyabot/chat/engine-fallback"
+} from "@vex/chat/engine-fallback"
 import {
   backfillThreadTitles,
   clientIdOfTurn,
@@ -44,49 +44,38 @@ import {
   threadMessages,
   threadToolEvents,
   turnOfClientId,
-} from "@kriyabot/chat/event-store"
-import { spokenText } from "@kriyabot/chat/second-opinion"
-import { tagHint } from "@kriyabot/chat/tags"
-import { classifyUserError, isEdgeBlocked, userErrorText } from "@kriyabot/chat/user-errors"
-import { COMMITMENT_REPORT, COMMITMENT_TOOLS } from "@kriyabot/commitments/tools"
-import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
-import { applyMigrations } from "@kriyabot/database/durable-migrations"
-import { GATEWAY_HOST } from "@kriyabot/engines/acp-profiles"
-import { TURN_ATTACHMENTS } from "@kriyabot/engines/attachment-parts"
-import { engineById, type EngineProfile } from "@kriyabot/engines/catalog"
-import { deliveryIdOf } from "@kriyabot/engines/delivery"
-import type { EngineRequest } from "@kriyabot/engines/engine"
-import { modelFacts } from "@kriyabot/engines/model-facts"
-import { loadModelsDev } from "@kriyabot/engines/models-dev"
-import { runEngine } from "@kriyabot/engines/run-engine"
-import { usageLimitIn } from "@kriyabot/engines/usage-limits"
-import { KARTA_ROLE } from "@kriyabot/karta/role"
-import { setupNote } from "@kriyabot/karta/snapshot"
-import { KARTA_ADMIN_TOOLS, KARTA_TOOLS } from "@kriyabot/karta/tools"
-import { backgroundNotice, chatNotice, type PushNotice } from "@kriyabot/notify/push-messages"
-import { finalReply, turnNoticeNeeded } from "@kriyabot/notify/turn-notice"
-import type {
-  EngineChoice,
-  EngineFailure,
-  EngineSwitchReason,
-} from "@kriyabot/protocol/engine-status"
-import {
-  type LogEvent,
-  MAX_MESSAGE_LENGTH,
-  type SwitchedEngine,
-} from "@kriyabot/protocol/event-log"
-import type { ApiKeyProvider, Bot } from "@kriyabot/protocol/hub-socket"
-import { RunnerEngine, type RunnerTurn } from "@kriyabot/protocol/runner"
-import { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import { runTurnFacts } from "@kriyabot/routines/routine-store"
-import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@kriyabot/routines/routine-tools"
-import { pushAllowed } from "@kriyabot/routines/run-rules"
-import { isQuietReply } from "@kriyabot/routines/watch"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { isNonEmptyString, isUndefined } from "@kriyabot/shared/guards"
-import { type SkillDoc, toSkillMd } from "@kriyabot/skills/skill-md"
-import { skillIndex } from "@kriyabot/skills/skill-prompt"
-import { ASK_USER } from "@kriyabot/tools/ask-user"
+} from "@vex/chat/event-store"
+import { spokenText } from "@vex/chat/second-opinion"
+import { tagHint } from "@vex/chat/tags"
+import { classifyUserError, isEdgeBlocked, userErrorText } from "@vex/chat/user-errors"
+import { COMMITMENT_REPORT, COMMITMENT_TOOLS } from "@vex/commitments/tools"
+import { BOT_AGENT_MIGRATIONS } from "@vex/database/bot-agent"
+import { applyMigrations } from "@vex/database/durable-migrations"
+import { GATEWAY_HOST } from "@vex/engines/acp-profiles"
+import { TURN_ATTACHMENTS } from "@vex/engines/attachment-parts"
+import { engineById, type EngineProfile } from "@vex/engines/catalog"
+import { deliveryIdOf } from "@vex/engines/delivery"
+import type { EngineRequest } from "@vex/engines/engine"
+import { modelFacts } from "@vex/engines/model-facts"
+import { loadModelsDev } from "@vex/engines/models-dev"
+import { runEngine } from "@vex/engines/run-engine"
+import { usageLimitIn } from "@vex/engines/usage-limits"
+import { backgroundNotice, chatNotice, type PushNotice } from "@vex/notify/push-messages"
+import { finalReply, turnNoticeNeeded } from "@vex/notify/turn-notice"
+import type { EngineChoice, EngineFailure, EngineSwitchReason } from "@vex/protocol/engine-status"
+import { type LogEvent, MAX_MESSAGE_LENGTH, type SwitchedEngine } from "@vex/protocol/event-log"
+import type { ApiKeyProvider, Bot } from "@vex/protocol/hub-socket"
+import { RunnerEngine, type RunnerTurn } from "@vex/protocol/runner"
+import { ToolDef } from "@vex/protocol/tool-catalog"
+import { runTurnFacts } from "@vex/routines/routine-store"
+import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/routines/routine-tools"
+import { pushAllowed } from "@vex/routines/run-rules"
+import { isQuietReply } from "@vex/routines/watch"
+import { errorMessage } from "@vex/shared/errors"
+import { isNonEmptyString, isUndefined } from "@vex/shared/guards"
+import { type SkillDoc, toSkillMd } from "@vex/skills/skill-md"
+import { skillIndex } from "@vex/skills/skill-prompt"
+import { ASK_USER } from "@vex/tools/ask-user"
 import {
   BOT_HOPS_MAX,
   BUILTIN_TOOLS,
@@ -99,13 +88,16 @@ import {
   SKILL_READ,
   SKILL_SAVE,
   USER_MEMORY_WRITE,
-} from "@kriyabot/tools/builtin-catalog"
-import { GAVE_UP_TEXT, retryText } from "@kriyabot/tools/delegation"
-import { discardStaged } from "@kriyabot/tools/memory-stage"
-import { NOTIFY_ME } from "@kriyabot/tools/notify-me"
-import { PIN_MESSAGE } from "@kriyabot/tools/pin-message"
-import { REACT, SHOW, SKILL_SUGGEST, SUGGEST_REPLIES } from "@kriyabot/tools/reply-tools"
-import { credentialValues, SecretRedactor } from "@kriyabot/vault/redact"
+} from "@vex/tools/builtin-catalog"
+import { GAVE_UP_TEXT, retryText } from "@vex/tools/delegation"
+import { discardStaged } from "@vex/tools/memory-stage"
+import { NOTIFY_ME } from "@vex/tools/notify-me"
+import { PIN_MESSAGE } from "@vex/tools/pin-message"
+import { REACT, SHOW, SKILL_SUGGEST, SUGGEST_REPLIES } from "@vex/tools/reply-tools"
+import { credentialValues, SecretRedactor } from "@vex/vault/redact"
+import { VECTOR_ROLE } from "@vex/vector/role"
+import { setupNote } from "@vex/vector/snapshot"
+import { VECTOR_ADMIN_TOOLS, VECTOR_TOOLS } from "@vex/vector/tools"
 import { getAgentByName } from "agents"
 
 import { branchNote, compactedOf, compactIfNeeded, nameThread } from "./chats"
@@ -117,7 +109,6 @@ import { edgeBlocked } from "./edge-retry"
 import { append, appendEngineEvent, publish, publishThreads } from "./events"
 import { CliBridge, cliTurnKey, isRetryable, sha256, withTagHint } from "./helpers"
 import type { BotHost } from "./host"
-import { kartaSetup } from "./karta"
 import { hitLimit, limitOf, publishLimit } from "./limits"
 import { takeDeskAllow } from "./mcp"
 import { countTurnForReview, promptMemoryOf, settleMemory } from "./memory"
@@ -128,6 +119,7 @@ import { secretValues } from "./secrets"
 import { sideChatContext } from "./side-chats"
 import { cliPermission, runTool } from "./tools"
 import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from "./types"
+import { vectorSetup } from "./vector"
 
 /** Turns: starting a background turn, running an API or CLI engine turn, and start-up. */
 
@@ -403,8 +395,7 @@ export async function runCliTurn(
 
   const project = place.kind === "project" ? place.project : undefined
 
-  // The message's files go into the working folder before the turn; the prompt lists their
-  // paths. In a project they go under its `.kriya/` folder, which git is told to ignore.
+  // Older runners accept `.kriya/` but not `.vex/` on the wire. Both versions ignore it in git.
   const files = workspaceFiles(asked.firstSeq, asked.attachments ?? []).map((file) =>
     project ? { ref: file.ref, path: `.kriya/${file.path}` } : file,
   )
@@ -438,7 +429,7 @@ export async function runCliTurn(
         clock,
       )
 
-  // Kriyabot's own tools (memory, web_fetch, the user's MCP servers) reach the CLI through
+  // Vex's own tools (memory, web_fetch, the user's MCP servers) reach the CLI through
   // /gw/mcp, authorised for this turn only.
   const token = await mintTurnToken(host.env.GATEWAY_SECRET, {
     userId: turn.userId,
@@ -555,9 +546,27 @@ export async function runCliTurn(
     return sent
   }
 
-  const send = async () =>
-    // On the user's own machine: its logins and files, Kriyabot's tools over the public URL.
-    bot.runnerId && runnerEngine.success
+  const send = async () => {
+    // First check before the CLI starts: the sandbox registers its stop key only as it launches,
+    // so a stop or disable during setup must be caught here or the process runs unaborted.
+    if (turn.stop.signal.aborted || (await isDisabled(host.env.DB, turn.userId))) {
+      turn.stop.abort()
+
+      throw new Error("Account disabled")
+    }
+
+    // Re-check just before dispatch: read the signal after the await so a stop or disable during
+    // the check still cancels the CLI instead of letting it run unaborted.
+    const disabled = await isDisabled(host.env.DB, turn.userId)
+
+    if (turn.stop.signal.aborted || disabled) {
+      turn.stop.abort()
+
+      throw new Error("Account disabled")
+    }
+
+    // On the user's own machine: its logins and files, Vex's tools over the public URL.
+    return bot.runnerId && runnerEngine.success
       ? {
           ...(await host.env.RUNNER_HUB.getByName(turn.userId).runTurn(
             bot.runnerId,
@@ -583,6 +592,7 @@ export async function runCliTurn(
           },
           bridge,
         )
+  }
 
   // The Sandbox or RunnerHub restarted mid-turn (a deploy): hand the same delivery over once more.
   // It runs only if the CLI's session shows the prompt never arrived; otherwise it fails saying so.
@@ -615,7 +625,7 @@ type Attempt =
 interface TurnSetup {
   host: BotHost
   turn: TurnTools
-  /** The bot as stored, with Karta's role and the background model applied. */
+  /** The bot as stored, with Vector's role and the background model applied. */
   bot: Bot
   tools: readonly ToolDef[]
   skills: readonly SkillDoc[]
@@ -632,7 +642,7 @@ const shortLabel = (profile: EngineProfile) => profile.label.split(" (")[0] ?? p
  * `background`: nobody is waiting (a routine), so asks become blocks except reads. `hops`: how
  * many bots deep this turn is. The turn runs on the bot's main engine, or on the next of its
  * fallbacks when that one hits a limit, runs out of credits, loses its sign-in or fails at the
- * provider (`@kriyabot/chat/engine-fallback`); each turn starts from the main engine again.
+ * provider (`@vex/chat/engine-fallback`); each turn starts from the main engine again.
  */
 export async function runTurn(
   host: BotHost,
@@ -660,8 +670,8 @@ export async function runTurn(
     const found = await hub.getBot(owner.botId)
     const stored = found ? chatBot(host, threadId, found) : found
 
-    // Karta's role is code, so a change to it reaches every user's Karta.
-    const withRole = stored?.kind === "karta" ? { ...stored, role: KARTA_ROLE } : stored
+    // Vector's role is code, so a change to it reaches every user's Vector.
+    const withRole = stored?.kind === "vector" ? { ...stored, role: VECTOR_ROLE } : stored
 
     // A second opinion this bot gives as a guest: read-only, on the engine and model asked for.
     const guest = background ? host.state.guestTurns.get(threadId) : undefined
@@ -672,12 +682,12 @@ export async function runTurn(
       throw new Error("This bot or its engine no longer exists")
     }
 
-    const karta = bot.kind === "karta"
+    const vector = bot.kind === "vector"
 
-    // Karta's people tools are for the instance's owner and admins only.
-    const role = karta ? await roleOf(host.env.DB, owner.userId) : null
+    // Vector's people tools are for the instance's owner and admins only.
+    const role = vector ? await roleOf(host.env.DB, owner.userId) : null
 
-    const setupNoteText = karta ? setupNote(await kartaSetup(host, owner.userId)) : ""
+    const setupNoteText = vector ? setupNote(await vectorSetup(host, owner.userId)) : ""
     const skills = await hub.skillsForBot(owner.botId)
 
     const others = (await hub.listBots()).filter(
@@ -718,8 +728,8 @@ export async function runTurn(
       PIN_MESSAGE,
       // A reaction answers the user's own message; background turns have nobody to react to.
       ...(background ? [] : [REACT]),
-      ...(karta ? KARTA_TOOLS : []),
-      ...(karta && (role === "owner" || role === "admin") ? KARTA_ADMIN_TOOLS : []),
+      ...(vector ? VECTOR_TOOLS : []),
+      ...(vector && (role === "owner" || role === "admin") ? VECTOR_ADMIN_TOOLS : []),
       ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),
       ...mcpTools,
     ]
@@ -750,14 +760,25 @@ export async function runTurn(
       readOnly: checkId !== null || guesting,
     }
 
+    // Register before starting so a disable during setup can stop this turn. The second read
+    // catches a disable between the first read and registration; once registered, disconnectAccount
+    // sees the turn in state.running and stops it. Either way, an aborted turn never starts.
+    const disabled = await isDisabled(host.env.DB, owner.userId)
+
     host.state.running.set(turnId, turn)
+
+    if (disabled || (await isDisabled(host.env.DB, owner.userId))) {
+      turn.stop.abort()
+
+      throw new Error("Account disabled")
+    }
 
     // What this turn knows that must never reach the log or a browser; each engine's key or
     // login is added as the turn reaches it.
     const redactor = new SecretRedactor([])
 
     redactor.add(await secretValues(host))
-    host.state.redactions.set(turnId, { threadId, redactor })
+    host.state.redactions.set(turnId, { threadId, redactor, ids: new Map() })
 
     const setup: TurnSetup = {
       host,
@@ -1018,6 +1039,14 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
   if (profile.protocol === "acp") {
     // Only this engine's reply counts: an engine before it may have said its own limit.
     const startSeq = lastSeqOf(host.storage, threadId)
+
+    // Cheap gate before CLI setup: a stop or disable while it runs is caught again just before
+    // the dispatch, since the sandbox only registers its stop key as the CLI launches.
+    if (turn.stop.signal.aborted || (await isDisabled(host.env.DB, turn.userId))) {
+      turn.stop.abort()
+
+      throw new Error("Account disabled")
+    }
 
     await runCliTurn(host, turn, bot, profile)
 

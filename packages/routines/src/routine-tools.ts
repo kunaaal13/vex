@@ -1,4 +1,4 @@
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
 
 /**
  * A bot proposes a routine; it is created only when the user allows the card. Runs in the BotAgent

@@ -1,10 +1,10 @@
-import { openTurnOf, turnOfClientId } from "@kriyabot/chat/event-store"
+import { openTurnOf, turnOfClientId } from "@vex/chat/event-store"
 import {
   type ServerMessage,
   SetLimitResumeInput,
   ThreadIdInput,
   type UsageLimit,
-} from "@kriyabot/protocol/bot-socket"
+} from "@vex/protocol/bot-socket"
 
 import { startUserTurn } from "./events"
 import type { BotHost } from "./host"

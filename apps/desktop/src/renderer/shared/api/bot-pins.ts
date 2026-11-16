@@ -1,5 +1,5 @@
-import type { PinnedMessage } from "@kriyabot/protocol/bot-socket"
 import { useQuery } from "@tanstack/react-query"
+import type { PinnedMessage } from "@vex/protocol/bot-socket"
 import { useMemo } from "react"
 
 import { useBotCommands } from "@/shared/hooks/use-bot-commands"

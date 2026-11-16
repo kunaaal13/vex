@@ -1,4 +1,4 @@
-import { hasKey, isString } from "@kriyabot/shared/guards"
+import { hasKey, isString } from "@vex/shared/guards"
 
 /** What an auth call answers: nothing on success, else Better Auth's reason. */
 export interface AuthResult {
@@ -6,7 +6,7 @@ export interface AuthResult {
 }
 
 /**
- * Posts to Better Auth at `/api/auth/*`. The page's own origin: the desktop app passes it to Kriya
+ * Posts to Better Auth at `/api/auth/*`. The page's own origin: the desktop app passes it to Vex
  * and keeps the session token itself, so the page never handles it.
  */
 /** The sign-up request body; `inviteCode` only when one was given. */
@@ -24,7 +24,7 @@ async function postAuth(path: string, body: Record<string, string>): Promise<Aut
   const answer: unknown = await response.json().catch(() => null)
   const message = hasKey(answer, "message") && isString(answer.message) ? answer.message : null
 
-  return { error: { message: message ?? `Kriya answered ${response.status}. Try again.` } }
+  return { error: { message: message ?? `Vex answered ${response.status}. Try again.` } }
 }
 
 /** Signs in with email and password. */
@@ -32,7 +32,7 @@ export function signIn(input: { email: string; password: string }): Promise<Auth
   return postAuth("/sign-in/email", input)
 }
 
-/** Ends the session here and in Kriya. */
+/** Ends the session here and in Vex. */
 export function signOut(): Promise<AuthResult> {
   return postAuth("/sign-out", {})
 }
@@ -62,7 +62,7 @@ export function finishGoogleSignIn(token: string): Promise<AuthResult> {
   return postAuth("/one-time-token/verify", { token })
 }
 
-/** A random nonce for one Google sign-in: the browser carries it, the app polls with it. */
+/** A random nonce binding one Google sign-in to the app that started it. */
 export function newHandoffNonce(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(24))
 
@@ -72,9 +72,23 @@ export function newHandoffNonce(): string {
     .replaceAll("=", "")
 }
 
-/** The one-time token a finished Google sign-in left for `nonce`, once; null while it runs. */
-export async function collectHandoff(nonce: string): Promise<string | null> {
-  const response = await fetch(`/api/desktop/handoff/${encodeURIComponent(nonce)}`)
+/** Hashes the verifier without sending it through the browser. */
+export async function handoffChallenge(verifier: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))
+
+  return btoa(String.fromCodePoint(...new Uint8Array(digest)))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "")
+}
+
+/** Redeems a browser-returned ticket only with the verifier held by this app. */
+export async function collectHandoff(ticket: string, verifier: string): Promise<string | null> {
+  const response = await fetch("/api/desktop/handoff", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ticket, verifier }),
+  })
 
   if (!response.ok) return null
 

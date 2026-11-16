@@ -775,7 +775,7 @@ export function PromptEditor({
 
   return (
     <LexicalComposer key={EDITOR_RELOAD_KEY} initialConfig={initialConfig}>
-      <div className="relative grid min-w-0">
+      <div data-slot="prompt-editor" className="relative grid min-w-0">
         <PlainTextPlugin
           contentEditable={
             <ContentEditable

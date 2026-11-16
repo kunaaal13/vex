@@ -1,6 +1,6 @@
-import { MAX_ATTACHMENT_BYTES } from "@kriyabot/protocol/attachments"
-import type { JsonValue } from "@kriyabot/protocol/json"
-import { isObject, isString } from "@kriyabot/shared/guards"
+import { MAX_ATTACHMENT_BYTES } from "@vex/protocol/attachments"
+import type { JsonValue } from "@vex/protocol/json"
+import { isObject, isString } from "@vex/shared/guards"
 
 import { allowedMime, contentMatches, formatBytes, safeFileName } from "./kinds"
 

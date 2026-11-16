@@ -1,4 +1,4 @@
-import { hasKey } from "@kriyabot/shared/guards"
+import { hasKey } from "@vex/shared/guards"
 
 /**
  * A short tap of the phone's vibration motor, for a button that commits something (send, Allow,

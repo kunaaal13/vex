@@ -1,8 +1,8 @@
-import { CommitmentsMessage } from "@kriyabot/protocol/commitments"
-import { DeskMessage } from "@kriyabot/protocol/desk"
-import { SetupChangedMessage } from "@kriyabot/protocol/hub-socket"
-import { InboxMessage } from "@kriyabot/protocol/inbox"
 import type { QueryClient } from "@tanstack/react-query"
+import { CommitmentsMessage } from "@vex/protocol/commitments"
+import { DeskMessage } from "@vex/protocol/desk"
+import { SetupChangedMessage } from "@vex/protocol/hub-socket"
+import { InboxMessage } from "@vex/protocol/inbox"
 
 import { hubKeys } from "./hub-keys"
 

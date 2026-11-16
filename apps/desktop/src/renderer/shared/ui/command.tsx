@@ -1,4 +1,4 @@
-// Command palette on Kriyabot's cmdk, inside a Base UI dialog. Kriyabot keeps cmdk's built-in fuzzy
+// Command palette on Vex's cmdk, inside a Base UI dialog. Vex keeps cmdk's built-in fuzzy
 // filter. Rounded-2xl squircle shell on the under-surface with a light hairline border, a
 // borderless search row, compact rounded rows that highlight with the hover fill, and capsule
 // shortcuts.

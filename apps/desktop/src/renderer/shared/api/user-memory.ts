@@ -1,8 +1,8 @@
-import type { WriteUserMemoryInput } from "@kriyabot/protocol/hub-socket"
+import type { WriteUserMemoryInput } from "@vex/protocol/hub-socket"
 
 import { api, readJson } from "./api-client"
 
-export type { UserMemory, WriteUserMemoryResult } from "@kriyabot/api/types"
+export type { UserMemory, WriteUserMemoryResult } from "@vex/api/types"
 
 /** Saves USER.md only if it is still the version the editor loaded (`expectedUpdatedAt`). */
 export function writeUserMemory(input: WriteUserMemoryInput) {

@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
-import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
-import { applyMigrations } from "@kriyabot/database/durable-migrations"
-import { AnswerInput } from "@kriyabot/protocol/bot-socket"
-import { type EventRecord, MAX_DENY_REASON_LENGTH } from "@kriyabot/protocol/event-log"
-import { sqliteStorage } from "@kriyabot/test-support/sqlite-storage"
+import { BOT_AGENT_MIGRATIONS } from "@vex/database/bot-agent"
+import { applyMigrations } from "@vex/database/durable-migrations"
+import { AnswerInput } from "@vex/protocol/bot-socket"
+import { type EventRecord, MAX_DENY_REASON_LENGTH } from "@vex/protocol/event-log"
+import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import {
   type ApprovalCard,

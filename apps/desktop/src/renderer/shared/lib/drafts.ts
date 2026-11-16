@@ -1,6 +1,7 @@
-import { isUndefined } from "@kriyabot/shared/guards"
+import { isUndefined } from "@vex/shared/guards"
 
 import { type DraftEntries, parseDrafts, serializeDrafts } from "./draft-entries"
+import { legacyKeyOf, readWithLegacy } from "./legacy-keys"
 
 /** Typing settles this long before the drafts are written to storage. */
 const WRITE_DELAY_MS = 500
@@ -41,7 +42,7 @@ function textStore(prefix: string): TextStore {
 
   function readStored(userId: string): string | null {
     try {
-      return window.localStorage.getItem(storageKey(userId))
+      return readWithLegacy(storageKey(userId), window.localStorage)
     } catch {
       return null
     }
@@ -68,10 +69,18 @@ function textStore(prefix: string): TextStore {
     if (!entries) return
 
     const stored = serializeDrafts(entries, Date.now())
+    const legacy = legacyKeyOf(storageKey(userId))
 
+    // Removing the last draft is a deletion, so the pre-rename key has to go too: a read would
+    // otherwise find it still there and copy the deleted text forward again.
     try {
-      if (stored === null) window.localStorage.removeItem(storageKey(userId))
-      else window.localStorage.setItem(storageKey(userId), stored)
+      if (stored === null) {
+        window.localStorage.removeItem(storageKey(userId))
+
+        if (legacy !== null) window.localStorage.removeItem(legacy)
+      } else {
+        window.localStorage.setItem(storageKey(userId), stored)
+      }
     } catch {
       // Storage blocked or full: the text still lasts for this session.
     }
@@ -119,6 +128,12 @@ function textStore(prefix: string): TextStore {
 
       try {
         window.localStorage.removeItem(storageKey(userId))
+
+        // A draft written before the rename still sits under the old key, and a read would copy it
+        // forward again. Sign-out is a privacy boundary, so both names go.
+        const legacy = legacyKeyOf(storageKey(userId))
+
+        if (legacy !== null) window.localStorage.removeItem(legacy)
       } catch {
         // Storage blocked: nothing was written there either.
       }
@@ -127,10 +142,10 @@ function textStore(prefix: string): TextStore {
 }
 
 /** What each conversation's composer holds. */
-const drafts = textStore("kriyabot-drafts:")
+const drafts = textStore("vex-drafts:")
 
 /** Text set aside with ⌘S, one per conversation, until ⌘S brings it back. */
-const stashes = textStore("kriyabot-stash:")
+const stashes = textStore("vex-stash:")
 
 /** Reads this account's unsent conversation text. */
 export function readDraft(userId: string, key: string): string {

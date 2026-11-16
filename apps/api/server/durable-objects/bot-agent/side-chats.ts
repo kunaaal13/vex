@@ -1,4 +1,4 @@
-import { parseBotAgentName } from "@kriyabot/auth/access"
+import { parseBotAgentName } from "@vex/auth/access"
 import {
   archiveThread,
   lastSeqOf,
@@ -6,13 +6,13 @@ import {
   openTurnOf,
   threadExists,
   threadMessages,
-} from "@kriyabot/chat/event-store"
+} from "@vex/chat/event-store"
 import {
   cleanNextPrompt,
   type NextPromptSource,
   nextPromptPrompt,
   nextPromptSource,
-} from "@kriyabot/chat/next-prompt"
+} from "@vex/chat/next-prompt"
 import {
   createSideChat,
   lastTurnOf,
@@ -21,7 +21,7 @@ import {
   sideChatByRequest,
   sideChatOf,
   turnBefore,
-} from "@kriyabot/chat/side-chat-store"
+} from "@vex/chat/side-chat-store"
 import {
   bringBackPrompt,
   cleanNote,
@@ -32,11 +32,11 @@ import {
   sideChatExpiry,
   sideChatTitle,
   sideMessagesAfter,
-} from "@kriyabot/chat/side-chats"
-import { engineById } from "@kriyabot/engines/catalog"
-import { generateNextPrompt } from "@kriyabot/engines/next-prompt-gen"
-import { workersAiText } from "@kriyabot/engines/summary-gen"
-import { copyChatProject } from "@kriyabot/projects/chat-project-store"
+} from "@vex/chat/side-chats"
+import { engineById } from "@vex/engines/catalog"
+import { generateNextPrompt } from "@vex/engines/next-prompt-gen"
+import { workersAiText } from "@vex/engines/summary-gen"
+import { copyChatProject } from "@vex/projects/chat-project-store"
 import {
   NextPrompt,
   NextPromptInput,
@@ -44,8 +44,8 @@ import {
   type SendInput,
   ThreadIdInput,
   type ThreadSummary,
-} from "@kriyabot/protocol/bot-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
+} from "@vex/protocol/bot-socket"
+import { errorMessage } from "@vex/shared/errors"
 import { getAgentByName } from "agents"
 
 import { send } from "./chats"

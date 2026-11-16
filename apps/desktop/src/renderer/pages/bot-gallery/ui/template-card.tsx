@@ -1,7 +1,7 @@
 // Template cards: a rounded glyph tile, a semibold name over a one-line description, flat rows that
 // take the sidebar hover fill.
 
-import type { TemplateListing } from "@kriyabot/templates/template-schema"
+import type { TemplateListing } from "@vex/templates/template-schema"
 
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { ChevronRight } from "@/shared/ui/icons"
@@ -19,7 +19,9 @@ export function TemplateGlyph({
       className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[14px] border border-border/60 bg-background"
       style={{ width: size, height: size }}
     >
-      <BotAvatar avatar={template.avatar} size={Math.round(size * 0.8)} />
+      {template.hasAvatarPreview !== false ? (
+        <BotAvatar avatar={template.avatar} size={Math.round(size * 0.8)} />
+      ) : null}
     </span>
   )
 }
@@ -41,15 +43,15 @@ export function TemplateCard({
       >
         <TemplateGlyph template={template} />
         <span className="grid min-w-0 flex-1 gap-0.5">
-          <span className="truncate text-sm leading-snug font-semibold text-foreground">
+          <span className="truncate text-sm leading-snug font-medium text-foreground">
             {template.name}
           </span>
           <span className="truncate text-md text-muted-foreground" title={template.tagline}>
             {template.tagline}
           </span>
-          <span className="truncate text-xs text-muted-foreground/80">
-            {template.category} · by {template.creator}
-          </span>
+          {template.source === "published" ? (
+            <span className="truncate text-xs text-muted-foreground/80">by {template.creator}</span>
+          ) : null}
         </span>
         <ChevronRight
           aria-hidden="true"

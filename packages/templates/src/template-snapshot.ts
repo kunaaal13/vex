@@ -1,7 +1,7 @@
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import type { Routine } from "@kriyabot/protocol/routines"
-import { type SkillDoc, parseSkillMd, toSkillMd } from "@kriyabot/skills/skill-md"
-import { FEATURED_MCP_SERVERS } from "@kriyabot/tools/mcp-directory"
+import type { Bot } from "@vex/protocol/hub-socket"
+import type { Routine } from "@vex/protocol/routines"
+import { type SkillDoc, parseSkillMd, toSkillMd } from "@vex/skills/skill-md"
+import { FEATURED_MCP_SERVERS } from "@vex/tools/mcp-directory"
 
 import type {
   BotTemplate,

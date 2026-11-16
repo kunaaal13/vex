@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test"
 
-import { BOT_AGENT_MIGRATIONS } from "@kriyabot/database/bot-agent"
-import { applyMigrations } from "@kriyabot/database/durable-migrations"
-import { sqliteStorage } from "@kriyabot/test-support/sqlite-storage"
+import { BOT_AGENT_MIGRATIONS } from "@vex/database/bot-agent"
+import { applyMigrations } from "@vex/database/durable-migrations"
+import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import { runBuiltin } from "./builtin-tools"
 import { USER_AUTHOR } from "./memory-history"

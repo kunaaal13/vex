@@ -25,7 +25,7 @@ export type WebhookDeliveryOutcome = z.infer<typeof WebhookDeliveryOutcome>
 
 /**
  * Who sends to a webhook: any sender (`custom`), or one of the services whose signature scheme and
- * event names Kriyabot knows.
+ * event names Vex knows.
  */
 export const WebhookPreset = z.enum(["custom", "github", "linear", "stripe"])
 

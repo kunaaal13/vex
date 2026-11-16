@@ -1,8 +1,8 @@
-import type { ChatMessage } from "@kriyabot/chat/messages"
-import type { TurnTime } from "@kriyabot/chat/turn-times"
-import { readUserError } from "@kriyabot/chat/user-errors"
-import { withoutCliNotices } from "@kriyabot/engines/acp-events"
-import { isQuietReply } from "@kriyabot/routines/watch"
+import type { ChatMessage } from "@vex/chat/messages"
+import type { TurnTime } from "@vex/chat/turn-times"
+import { readUserError } from "@vex/chat/user-errors"
+import { withoutCliNotices } from "@vex/engines/acp-events"
+import { isQuietReply } from "@vex/routines/watch"
 
 /** One user message in the outline: what they asked, how the bot began to answer, and when. */
 export interface OutlineTurn {
@@ -13,14 +13,6 @@ export interface OutlineTurn {
   reply: string
   /** When the message's turn started, in ms; null when the turn's timing has not arrived. */
   at: number | null
-}
-
-/** One bar of the outline: a turn, or a run of neighbouring turns when the chat has many. */
-export interface OutlineBar {
-  /** The run's first turn: the bar peeks at it and jumps to it. */
-  turn: OutlineTurn
-  /** Every turn the bar stands for, in order. */
-  seqs: readonly number[]
 }
 
 /** Where a user message sits against the band of the scroller above its reading line. */
@@ -67,6 +59,42 @@ function replyOf(message: ChatMessage): string {
   return snippet(withoutCliNotices(failure.reply)) || "The reply failed."
 }
 
+interface Preview {
+  role: ChatMessage["role"]
+  text: string
+  status: ChatMessage["status"]
+  files: number
+  value: string
+}
+
+const previews = new WeakMap<ChatMessage, Preview>()
+
+function previewOf(message: ChatMessage): string {
+  const files = message.attachments?.length ?? 0
+  const cached = previews.get(message)
+
+  if (
+    cached &&
+    cached.role === message.role &&
+    cached.text === message.text &&
+    cached.status === message.status &&
+    cached.files === files
+  )
+    return cached.value
+
+  const value = message.role === "user" ? askOf(message) : replyOf(message)
+
+  previews.set(message, {
+    role: message.role,
+    text: message.text,
+    status: message.status,
+    files,
+    value,
+  })
+
+  return value
+}
+
 /**
  * The chat's user messages in order, each with the first reply after it. A message steered into a
  * running turn gets the reply written after it, not the one before.
@@ -84,36 +112,31 @@ export function outlineTurns(
     if (message.role === "user") {
       turns.push({
         seq: message.firstSeq,
-        ask: askOf(message),
+        ask: previewOf(message),
         reply: "",
         at: startedAt.get(message.turnId) ?? null,
       })
     } else if (last && !last.reply) {
-      last.reply = replyOf(message)
+      last.reply = previewOf(message)
     }
   }
 
   return turns
 }
 
-/**
- * At most `max` bars for `turns`: one per turn when they fit, else neighbouring turns share a bar,
- * spread evenly so the first and last turn always have one.
- */
-export function condenseTurns(turns: readonly OutlineTurn[], max: number): OutlineBar[] {
-  const count = Math.min(turns.length, Math.max(1, max))
-  const bars: OutlineBar[] = []
+/** Each message as its own mark, for rooms where replies can also be bookmarked. */
+export function outlineMessages(
+  messages: readonly ChatMessage[],
+  turnTimes: readonly TurnTime[],
+): OutlineTurn[] {
+  const startedAt = new Map(turnTimes.map((time) => [time.turnId, time.startedAt]))
 
-  for (let index = 0; index < count; index++) {
-    const start = Math.floor((index * turns.length) / count)
-    const end = Math.floor(((index + 1) * turns.length) / count)
-    const run = turns.slice(start, end)
-    const [first] = run
-
-    if (first) bars.push({ turn: first, seqs: run.map((turn) => turn.seq) })
-  }
-
-  return bars
+  return messages.map((message) => ({
+    seq: message.firstSeq,
+    ask: message.role === "user" ? previewOf(message) : "",
+    reply: message.role === "assistant" ? previewOf(message) : "",
+    at: startedAt.get(message.turnId) ?? null,
+  }))
 }
 
 /** Where an observed message sits: in the observed band, or which side of it. */

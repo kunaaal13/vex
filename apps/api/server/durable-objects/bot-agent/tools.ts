@@ -1,39 +1,33 @@
-import { prepareBotFile } from "@kriyabot/attachments/bot-files"
-import { prepareView, previewReport } from "@kriyabot/attachments/html-view"
-import { formatBytes } from "@kriyabot/attachments/kinds"
-import { putAttachment } from "@kriyabot/attachments/store"
-import { isBrowserTool, isHandoffTool } from "@kriyabot/browser/browser-catalog"
-import { cliCallPreview } from "@kriyabot/chat/call-preview"
-import { denialSteerText, deniedToolOutput } from "@kriyabot/chat/cards"
-import { DESK_POST, parseDeskPost } from "@kriyabot/chat/desk-tools"
-import { approvalModeOf, rulesOf } from "@kriyabot/chat/event-store"
+import { prepareBotFile } from "@vex/attachments/bot-files"
+import { prepareView, previewReport } from "@vex/attachments/html-view"
+import { formatBytes } from "@vex/attachments/kinds"
+import { putAttachment } from "@vex/attachments/store"
+import { isBrowserTool, isHandoffTool } from "@vex/browser/browser-catalog"
+import { cliCallPreview } from "@vex/chat/call-preview"
+import { denialSteerText, deniedToolOutput } from "@vex/chat/cards"
+import { DESK_POST, parseDeskPost } from "@vex/chat/desk-tools"
+import { approvalModeOf, rulesOf } from "@vex/chat/event-store"
 import {
   HistoryReadInput,
   HistorySearchInput,
   readHistory,
   searchHistory,
-} from "@kriyabot/chat/history-search"
-import {
-  COMMITMENT_REPORT,
-  COMMITMENT_TOOLS,
-  commitmentToolCommand,
-} from "@kriyabot/commitments/tools"
-import { EFFECT_OF_KIND, isGatewayToolCall, type PermissionAsk } from "@kriyabot/engines/acp-events"
-import { cliActionClass } from "@kriyabot/engines/cli-scope"
-import type { ToolCallOutcome, ToolCallRequest } from "@kriyabot/engines/engine"
-import { runKartaTool } from "@kriyabot/karta/run"
-import { isKartaTool } from "@kriyabot/karta/tools"
-import { CommitmentReport } from "@kriyabot/protocol/commitments"
-import type { LogEvent } from "@kriyabot/protocol/event-log"
-import { toJsonValue } from "@kriyabot/protocol/json"
-import { SaveRoutineInput } from "@kriyabot/protocol/routines"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
-import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@kriyabot/routines/routine-tools"
-import { BLOCKED_OUTPUT, decide, turnApprovalKey } from "@kriyabot/rules/decide"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { hasKey, isObject, isString, isUndefined } from "@kriyabot/shared/guards"
-import { SKILL_WRITING_GUIDE } from "@kriyabot/skills/bundled-skills"
-import { ASK_USER } from "@kriyabot/tools/ask-user"
+} from "@vex/chat/history-search"
+import { COMMITMENT_REPORT, COMMITMENT_TOOLS, commitmentToolCommand } from "@vex/commitments/tools"
+import { EFFECT_OF_KIND, isGatewayToolCall, type PermissionAsk } from "@vex/engines/acp-events"
+import { cliActionClass } from "@vex/engines/cli-scope"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
+import { CommitmentReport } from "@vex/protocol/commitments"
+import type { LogEvent } from "@vex/protocol/event-log"
+import { toJsonValue } from "@vex/protocol/json"
+import { SaveRoutineInput } from "@vex/protocol/routines"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
+import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/routines/routine-tools"
+import { BLOCKED_OUTPUT, decide, turnApprovalKey } from "@vex/rules/decide"
+import { errorMessage } from "@vex/shared/errors"
+import { hasKey, isObject, isString, isUndefined } from "@vex/shared/guards"
+import { SKILL_WRITING_GUIDE } from "@vex/skills/bundled-skills"
+import { ASK_USER } from "@vex/tools/ask-user"
 import {
   FILE_CREATE,
   HISTORY_READ,
@@ -43,16 +37,16 @@ import {
   SKILL_READ,
   SKILL_SAVE,
   USER_MEMORY_WRITE,
-} from "@kriyabot/tools/builtin-catalog"
-import { runBuiltin } from "@kriyabot/tools/builtin-tools"
-import { ENGINE_STATUS, engineStatusText } from "@kriyabot/tools/engine-status"
-import { callFingerprint, isCycling, isRunaway } from "@kriyabot/tools/loop-guard"
-import { gatewayCallId, handleGatewayMessage } from "@kriyabot/tools/mcp-gateway"
-import { botAuthor } from "@kriyabot/tools/memory-history"
-import { redactSecrets } from "@kriyabot/tools/memory-rules"
-import { MEMORY_FILE_LIMIT } from "@kriyabot/tools/memory-store"
-import { NOTIFY_ME } from "@kriyabot/tools/notify-me"
-import { PIN_MESSAGE } from "@kriyabot/tools/pin-message"
+} from "@vex/tools/builtin-catalog"
+import { runBuiltin } from "@vex/tools/builtin-tools"
+import { ENGINE_STATUS, engineStatusText } from "@vex/tools/engine-status"
+import { callFingerprint, isCycling, isRunaway } from "@vex/tools/loop-guard"
+import { gatewayCallId, handleGatewayMessage } from "@vex/tools/mcp-gateway"
+import { botAuthor } from "@vex/tools/memory-history"
+import { redactSecrets } from "@vex/tools/memory-rules"
+import { MEMORY_FILE_LIMIT } from "@vex/tools/memory-store"
+import { NOTIFY_ME } from "@vex/tools/notify-me"
+import { PIN_MESSAGE } from "@vex/tools/pin-message"
 import {
   prepareReplies,
   prepareShow,
@@ -61,23 +55,25 @@ import {
   SHOW,
   SKILL_SUGGEST,
   SUGGEST_REPLIES,
-} from "@kriyabot/tools/reply-tools"
-import { LIST_SECRETS, REQUEST_SECRET, SECRET_FETCH } from "@kriyabot/tools/secrets"
+} from "@vex/tools/reply-tools"
+import { LIST_SECRETS, REQUEST_SECRET, SECRET_FETCH } from "@vex/tools/secrets"
+import { runVectorTool } from "@vex/vector/run"
+import { isVectorTool } from "@vex/vector/tools"
 import { getAgentByName } from "agents"
 
 import { browserArgs, runBrowserTool, runHandoff } from "./browser"
 import { approve } from "./cards"
 import { askBot } from "./delegation"
-import { append } from "./events"
+import { append, publicCallId } from "./events"
 import { cliTurnKey, loggedInput, readSkill } from "./helpers"
 import type { BotHost } from "./host"
-import { kartaDeps } from "./karta"
 import { pinFromTool, reactToUser } from "./pins"
 import { notifyMe } from "./progress"
 import { askUser } from "./questions"
 import { saveRoutine } from "./routines"
 import { listSecretsOutput, requestSecret, runSecretFetch } from "./secrets"
 import type { TurnTools } from "./types"
+import { vectorDeps } from "./vector"
 
 /** Tool calls: rules and cards, then running each built-in, MCP or gateway call. */
 
@@ -165,13 +161,19 @@ export async function dispatch(
       }
     }
 
+    const redactor = host.state.redactions.get(turn.turnId)?.redactor
+    const cardJson = JSON.stringify(card)
+
+    if (redactor && redactor.text(cardJson) !== cardJson)
+      return { ok: false, output: "Cannot safely show this card." }
+
     const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
 
     return hub.botDeskPost({
       botId: turn.botId,
       threadId: turn.threadId,
       turnId: turn.turnId,
-      callId: call.callId,
+      callId: publicCallId(host, turn.turnId, call.callId),
       card,
     })
   }
@@ -180,6 +182,11 @@ export async function dispatch(
     if (!turn.checkId) return { ok: false, output: "No commitment check is running." }
 
     const report = CommitmentReport.parse(call.input)
+    const redactor = host.state.redactions.get(turn.turnId)?.redactor
+    const reportJson = JSON.stringify(report)
+
+    if (redactor && redactor.text(reportJson) !== reportJson)
+      return { ok: false, output: "Cannot safely save this report." }
 
     host.sql`UPDATE commitment_turns SET report = ${JSON.stringify(report)}
       WHERE check_id = ${turn.checkId} AND report IS NULL`
@@ -189,6 +196,12 @@ export async function dispatch(
 
   if (COMMITMENT_TOOLS.some((tool) => tool.name === def.name)) {
     const command = commitmentToolCommand(def.name, call.input)
+    const redactor = host.state.redactions.get(turn.turnId)?.redactor
+    const commandJson = JSON.stringify(command)
+
+    if (redactor && redactor.text(commandJson) !== commandJson)
+      return { ok: false, output: "Cannot safely save this commitment." }
+
     const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
 
     const output = await hub.botCommitment({
@@ -196,7 +209,7 @@ export async function dispatch(
         botId: turn.botId,
         threadId: turn.threadId,
         turnId: turn.turnId,
-        callId: call.callId,
+        callId: publicCallId(host, turn.turnId, call.callId),
       },
       command,
     })
@@ -288,8 +301,8 @@ export async function dispatch(
     }
   }
 
-  if (isKartaTool(def.name)) {
-    const result = await runKartaTool(kartaDeps(host, turn.userId), def.name, call.input)
+  if (isVectorTool(def.name)) {
+    const result = await runVectorTool(vectorDeps(host, turn.userId), def.name, call.input)
 
     // Open pages show the new or changed bots, rooms and skills without a reload.
     if (def.effect !== "read") {
@@ -469,10 +482,21 @@ export async function runTool(
 
     append(host, threadId, turnId, end)
 
-    return outcome
+    const redactor = host.state.redactions.get(turnId)?.redactor
+
+    return redactor ? { ...outcome, output: redactor.text(outcome.output) } : outcome
   }
 
+  // Before any effect (a handoff, question or secret card included): a stopped turn does nothing.
+  if (turn.stop.signal.aborted)
+    return finish({ ok: false, output: "This turn was stopped and can no longer use tools." })
+
   if (!def) return finish({ ok: false, output: `Unknown tool ${call.name}` })
+
+  const redactor = host.state.redactions.get(turnId)?.redactor
+
+  if (redactor && redactor.text(def.name) !== def.name)
+    return finish({ ok: false, output: "Cannot safely show this tool." })
 
   const fingerprint = callFingerprint(call.name, call.input)
 
@@ -549,6 +573,10 @@ export async function runTool(
       return finish({ ok: false, output: "Nobody approved this call in time" })
   }
 
+  // Stopped by the user, Steer, or a disabled account: no more effects may leave this turn.
+  if (turn.stop.signal.aborted)
+    return finish({ ok: false, output: "This turn was stopped and can no longer use tools." })
+
   try {
     return finish(await dispatch(host, turn, call, def))
   } catch (error) {
@@ -565,7 +593,9 @@ export async function cliPermission(
   turn: TurnTools,
   ask: PermissionAsk,
 ): Promise<boolean> {
-  // Kriyabot's own tools get their rules and card at the gateway; the CLI's ask would be a second card.
+  if (turn.stop.signal.aborted) return false
+
+  // Vex's own tools get their rules and card at the gateway; the CLI's ask would be a second card.
   if (isGatewayToolCall(ask.title)) return true
 
   const def: ToolDef = {

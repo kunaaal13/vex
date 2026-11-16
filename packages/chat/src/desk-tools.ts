@@ -1,6 +1,6 @@
-import { DESK_MAX_ACTIONS, DESK_MAX_SOURCES, PostDeskCardInput } from "@kriyabot/protocol/desk"
-import type { JsonValue } from "@kriyabot/protocol/json"
-import type { ToolDef } from "@kriyabot/protocol/tool-catalog"
+import { DESK_MAX_ACTIONS, DESK_MAX_SOURCES, PostDeskCardInput } from "@vex/protocol/desk"
+import type { JsonValue } from "@vex/protocol/json"
+import type { ToolDef } from "@vex/protocol/tool-catalog"
 
 import { DESK_DAILY_CAP } from "./desk"
 

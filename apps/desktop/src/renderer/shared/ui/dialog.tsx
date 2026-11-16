@@ -1,5 +1,4 @@
-// Dialog on Base UI Dialog: opaque popover fill, rounded-3xl shell, light hairline border, soft
-// lift shadow, 60% black backdrop without blur, and a 200ms scale-98 + fade in and out.
+// Dialog on Base UI Dialog: a raised, hairline-bordered surface and a dimmed backdrop.
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { cn } from "cn"
@@ -34,7 +33,7 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 isolate z-50 bg-black/60 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0",
+        "fixed inset-0 isolate z-50 bg-black/50 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0",
         className,
       )}
       {...props}
@@ -57,7 +56,7 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-3xl border border-border-light bg-popover p-5 text-md text-popover-foreground shadow-dialog transition-[scale,opacity] duration-200 ease-in-out outline-none sm:max-w-lg data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0",
+          "fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-[12px] border border-border-light bg-popover p-5 text-md text-popover-foreground shadow-floating transition-[scale,opacity] duration-200 ease-in-out outline-none sm:max-w-lg data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0",
           className,
         )}
         {...props}
@@ -119,10 +118,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn(
-        "font-display text-lg leading-tight font-semibold tracking-[-0.01em]",
-        className,
-      )}
+      className={cn("font-display text-lg leading-tight font-medium tracking-[-0.01em]", className)}
       {...props}
     />
   )

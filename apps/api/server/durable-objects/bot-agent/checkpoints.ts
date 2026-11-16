@@ -1,11 +1,16 @@
-import { parseBotAgentName } from "@kriyabot/auth/access"
-import { hasOpenTurn, revertRefFrom } from "@kriyabot/chat/event-store"
-import { engineById } from "@kriyabot/engines/catalog"
-import { UNDO_REF } from "@kriyabot/engines/checkpoints"
-import { RevertFilesInput, UndoRevertFilesInput } from "@kriyabot/protocol/bot-socket"
-import type { CheckpointRef, RestoreResult } from "@kriyabot/protocol/engine-event"
-import type { RunnerRestoreInput } from "@kriyabot/protocol/runner"
-import { isUndefined } from "@kriyabot/shared/guards"
+import { parseBotAgentName } from "@vex/auth/access"
+import { hasOpenTurn, revertRefFrom } from "@vex/chat/event-store"
+import { engineById } from "@vex/engines/catalog"
+import { UNDO_REF } from "@vex/engines/checkpoints"
+import { RevertFilesInput, UndoRevertFilesInput } from "@vex/protocol/bot-socket"
+import {
+  checkpointWireRef,
+  type CheckpointRef,
+  type RestoreResult,
+} from "@vex/protocol/engine-event"
+import type { RunnerRestoreInput } from "@vex/protocol/runner"
+import { errorMessage } from "@vex/shared/errors"
+import { isUndefined } from "@vex/shared/guards"
 import { getAgentByName } from "agents"
 
 import { socketError } from "./helpers"
@@ -51,11 +56,28 @@ async function restore(
   if (place.kind === "refused") throw socketError("not_found", place.message)
 
   if (runnerId) {
-    const input: RunnerRestoreInput = { runnerId, folder: `bot-${owner.botId}`, ref }
+    const input: RunnerRestoreInput = {
+      runnerId,
+      folder: `bot-${owner.botId}`,
+      ref: checkpointWireRef(ref),
+    }
 
     if (place.kind === "project") input.project = place.project
 
-    return host.env.RUNNER_HUB.getByName(owner.userId).restoreFiles(input)
+    try {
+      return await host.env.RUNNER_HUB.getByName(owner.userId).restoreFiles(input)
+    } catch (cause) {
+      if (
+        ref.startsWith("refs/vex/") &&
+        errorMessage(cause, "") === "That checkpoint is no longer kept"
+      ) {
+        throw new Error(
+          "That checkpoint could not be found. If your runner is out of date, update and restart it, then try again.",
+        )
+      }
+
+      throw cause
+    }
   }
 
   return host.env.SANDBOX.getByName(owner.userId).restoreFiles({ botId: owner.botId, ref })

@@ -1,42 +1,37 @@
-import { parseBotAgentName } from "@kriyabot/auth/access"
-import { workersAiText } from "@kriyabot/engines/summary-gen"
+import { parseBotAgentName } from "@vex/auth/access"
+import { workersAiText } from "@vex/engines/summary-gen"
 import {
   DeleteMemoryInput,
   type MemoryFileSummary,
   MemoryPathInput,
   WriteMemoryInput,
-} from "@kriyabot/protocol/bot-socket"
+} from "@vex/protocol/bot-socket"
 import {
   MemoryHistoryInput,
   type MemoryRevision,
   RestoreMemoryInput,
-} from "@kriyabot/protocol/memory-history"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { isUndefined } from "@kriyabot/shared/guards"
-import { MEMORY_FILE } from "@kriyabot/tools/builtin-catalog"
-import { commitStagedMemory, saveMemory } from "@kriyabot/tools/builtin-tools"
-import {
-  botAuthor,
-  memoryRevisions,
-  restoreTarget,
-  USER_AUTHOR,
-} from "@kriyabot/tools/memory-history"
+} from "@vex/protocol/memory-history"
+import { errorMessage } from "@vex/shared/errors"
+import { isUndefined } from "@vex/shared/guards"
+import { MEMORY_FILE } from "@vex/tools/builtin-catalog"
+import { commitStagedMemory, saveMemory } from "@vex/tools/builtin-tools"
+import { botAuthor, memoryRevisions, restoreTarget, USER_AUTHOR } from "@vex/tools/memory-history"
 import {
   applyReview,
   parseReview,
   reviewPrompt,
   reviewThreshold,
   userLines,
-} from "@kriyabot/tools/memory-review"
-import { memoryForPrompt } from "@kriyabot/tools/memory-rules"
-import { discardStaged } from "@kriyabot/tools/memory-stage"
+} from "@vex/tools/memory-review"
+import { memoryForPrompt } from "@vex/tools/memory-rules"
+import { discardStaged } from "@vex/tools/memory-stage"
 import {
   deleteMemory,
   isMemoryPath,
   listMemoryFiles,
   readMemory,
   writeMemory,
-} from "@kriyabot/tools/memory-store"
+} from "@vex/tools/memory-store"
 
 import { REVIEW_AUTHOR } from "./constants"
 import { socketError } from "./helpers"
@@ -147,7 +142,7 @@ export function countTurnForReview(host: BotHost): void {
 
 /**
  * Background memory review: one tool-less Workers AI call reads the chats since the last review
- * and MEMORY.md, and proposes entries to add, update or forget (`@kriyabot/tools/memory-review`).
+ * and MEMORY.md, and proposes entries to add, update or forget (`@vex/tools/memory-review`).
  * The user's own lines never change. Saved as one revision by "system"; a failed call waits for
  * the next threshold.
  */

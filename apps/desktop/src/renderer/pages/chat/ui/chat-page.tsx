@@ -1,44 +1,44 @@
-import { attachmentSupport } from "@kriyabot/attachments/support"
-import type { ApprovalCard } from "@kriyabot/chat/cards"
-import { canRevertFrom, type ChangesView } from "@kriyabot/chat/changes"
-import { asksBeforeResuming } from "@kriyabot/chat/cold-cache"
-import type { EngineSwitchView } from "@kriyabot/chat/engine-fallback"
-import type { ChatMessage } from "@kriyabot/chat/messages"
-import { nextPromptPlan, nextPromptText } from "@kriyabot/chat/next-prompt"
-import type { PlanView } from "@kriyabot/chat/plans"
-import { retryPlan, turnRanTools } from "@kriyabot/chat/retry"
-import { type ChatNote, sideQuestion } from "@kriyabot/chat/side-chats"
+import { useQuery } from "@tanstack/react-query"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { attachmentSupport } from "@vex/attachments/support"
+import type { ApprovalCard } from "@vex/chat/cards"
+import { canRevertFrom, type ChangesView } from "@vex/chat/changes"
+import { asksBeforeResuming } from "@vex/chat/cold-cache"
+import type { EngineSwitchView } from "@vex/chat/engine-fallback"
+import type { ChatMessage } from "@vex/chat/messages"
+import { nextPromptPlan, nextPromptText } from "@vex/chat/next-prompt"
+import type { PlanView } from "@vex/chat/plans"
+import { retryPlan, turnRanTools } from "@vex/chat/retry"
+import { type ChatNote, sideQuestion } from "@vex/chat/side-chats"
 import {
   nestSubagentCards,
   nestSubagentSteps,
   reactionsBySeq,
   type ToolCallView,
-} from "@kriyabot/chat/tool-calls"
-import { latestTurnOffers } from "@kriyabot/chat/turn-offers"
-import type { TurnTime } from "@kriyabot/chat/turn-times"
-import { readUserError } from "@kriyabot/chat/user-errors"
-import { withoutCliNotices } from "@kriyabot/engines/acp-events"
-import { engineById } from "@kriyabot/engines/catalog"
-import type { AnswerInput, PinnedMessage, ThreadSummary } from "@kriyabot/protocol/bot-socket"
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import type { Project } from "@kriyabot/protocol/projects"
-import type { SkillSuggestion } from "@kriyabot/protocol/reply-blocks"
-import { isQuietReply } from "@kriyabot/routines/watch"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { isUndefined } from "@kriyabot/shared/guards"
-import { ASK_USER } from "@kriyabot/tools/ask-user"
-import { toolLabel } from "@kriyabot/tools/mcp-catalog"
-import { NOTIFY_ME, notifyMeMessage } from "@kriyabot/tools/notify-me"
-import { PIN_MESSAGE } from "@kriyabot/tools/pin-message"
+} from "@vex/chat/tool-calls"
+import { latestTurnOffers } from "@vex/chat/turn-offers"
+import type { TurnTime } from "@vex/chat/turn-times"
+import { readUserError } from "@vex/chat/user-errors"
+import { withoutCliNotices } from "@vex/engines/acp-events"
+import { engineById } from "@vex/engines/catalog"
+import type { AnswerInput, PinnedMessage, ThreadSummary } from "@vex/protocol/bot-socket"
+import type { Bot } from "@vex/protocol/hub-socket"
+import type { Project } from "@vex/protocol/projects"
+import type { SkillSuggestion } from "@vex/protocol/reply-blocks"
+import { isQuietReply } from "@vex/routines/watch"
+import { errorMessage } from "@vex/shared/errors"
+import { isUndefined } from "@vex/shared/guards"
+import { ASK_USER } from "@vex/tools/ask-user"
+import { toolLabel } from "@vex/tools/mcp-catalog"
+import { NOTIFY_ME, notifyMeMessage } from "@vex/tools/notify-me"
+import { PIN_MESSAGE } from "@vex/tools/pin-message"
 import {
   REACT,
   saveAsSkillPrompt,
   SHOW,
   SKILL_SUGGEST,
   SUGGEST_REPLIES,
-} from "@kriyabot/tools/reply-tools"
-import { useQuery } from "@tanstack/react-query"
-import { Link, useNavigate } from "@tanstack/react-router"
+} from "@vex/tools/reply-tools"
 import { cn } from "cn"
 import {
   type FormEvent,
@@ -51,7 +51,6 @@ import {
   useState,
 } from "react"
 
-import { faceState } from "@/entities/bot"
 import { projectsOfBot, WorksIn } from "@/entities/project"
 import {
   ApprovalCardView,
@@ -95,8 +94,8 @@ import { useNextPrompt } from "@/shared/api/next-prompt"
 import { useTags } from "@/shared/api/tags"
 import type { SessionUser } from "@/shared/auth/session"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
 import { useDraftStash } from "@/shared/hooks/use-draft-stash"
-import { useJustFinished } from "@/shared/hooks/use-just-finished"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
 import { useLatest } from "@/shared/hooks/use-latest"
 import type { SendMessage } from "@/shared/hooks/use-message-draft"
@@ -109,18 +108,10 @@ import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
 import { Delayed } from "@/shared/ui/delayed"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/shared/ui/dropdown-menu"
+import { AmbientDots } from "@/shared/ui/effects/ambient-dots"
 import {
   ArrowUpRight,
-  Brain,
   BringBack,
-  CalendarClock,
-  Cpu,
   FileEdit,
   Folder,
   GitCompare,
@@ -131,12 +122,11 @@ import {
   Pencil,
   Settings,
   SideChat,
-  UserRound,
   Users,
-  Wrench,
 } from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
 import type { SlashAction } from "@/shared/ui/prompt-editor"
 import { SidebarTrigger } from "@/shared/ui/sidebar"
 import { StashChip } from "@/shared/ui/stash-chip"
@@ -159,48 +149,6 @@ import { SecondOpinionStrip } from "./second-opinion-strip"
 import { SideChatPanel, type SideTimeline } from "./side-chat-panel"
 import { ChatSwitcher, NewChatButton } from "./thread-list"
 import { UsageLimitStrip } from "./usage-limit-strip"
-
-/** The chat's "…" menu: the bot's settings pages, one click away. */
-function BotMenu({ botId }: { botId: number }) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground"
-            aria-label="Bot menu"
-          />
-        }
-      >
-        <MoreHorizontal aria-hidden="true" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
-        <DropdownMenuItem render={<Link to="/bots/$botId/settings" params={{ botId }} />}>
-          <UserRound aria-hidden="true" />
-          Bot settings
-        </DropdownMenuItem>
-        <DropdownMenuItem render={<Link to="/bots/$botId/settings/engine" params={{ botId }} />}>
-          <Cpu aria-hidden="true" />
-          Engine and model
-        </DropdownMenuItem>
-        <DropdownMenuItem render={<Link to="/bots/$botId/settings/tools" params={{ botId }} />}>
-          <Wrench aria-hidden="true" />
-          Tools
-        </DropdownMenuItem>
-        <DropdownMenuItem render={<Link to="/bots/$botId/settings/memory" params={{ botId }} />}>
-          <Brain aria-hidden="true" />
-          Memory
-        </DropdownMenuItem>
-        <DropdownMenuItem render={<Link to="/bots/$botId/settings/routines" params={{ botId }} />}>
-          <CalendarClock aria-hidden="true" />
-          Routines
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
 
 /** Each turn's finished reply text (its bot messages joined), for the footer's copy button. */
 function turnReplyTexts(messages: readonly ChatMessage[]): Map<number, string> {
@@ -270,7 +218,7 @@ const UserMessage = memo(function UserMessage({
       />
       <div
         className={cn(
-          "relative grid max-w-[80%] min-w-0 gap-1 rounded-(--radius-user-message) bg-user-message px-3.5 py-2.5 text-md squircle",
+          "relative grid max-w-[75%] min-w-0 gap-1 rounded-[12px] border border-border bg-secondary px-3.5 py-2.5 text-[14px]",
           reaction && "mb-2.5",
         )}
       >
@@ -279,7 +227,10 @@ const UserMessage = memo(function UserMessage({
           <Markdown
             variant="user"
             text={message.text}
-            className={cn("[overflow-wrap:anywhere]", long && !open && "line-clamp-6")}
+            className={cn(
+              "text-[14px] leading-5 [overflow-wrap:anywhere]",
+              long && !open && "line-clamp-6",
+            )}
           />
         ) : null}
         {long ? (
@@ -303,7 +254,7 @@ const UserMessage = memo(function UserMessage({
           <Button
             variant="ghost"
             size="icon-xs"
-            className="self-end text-muted-foreground opacity-0 group-hover/user:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+            className="size-7 self-end rounded-lg text-muted-foreground opacity-0 transition-colors duration-150 group-hover/user:opacity-100 hover:bg-hover hover:text-foreground focus-visible:opacity-100 sm:size-7 pointer-coarse:opacity-100"
             aria-label="Edit and resend in a new branch"
             onClick={() => onEdit(message)}
           >
@@ -354,7 +305,9 @@ const BotMessage = memo(function BotMessage({
       <div className="min-w-0 flex-1 pt-1">
         {failure ? (
           <>
-            {failure.reply ? <Markdown text={withoutCliNotices(failure.reply)} /> : null}
+            {failure.reply ? (
+              <Markdown text={withoutCliNotices(failure.reply)} className="text-[13px] leading-5" />
+            ) : null}
             <FailedReplyNote
               failure={failure}
               ranTools={ranTools}
@@ -362,7 +315,11 @@ const BotMessage = memo(function BotMessage({
             />
           </>
         ) : (
-          <Markdown text={text} streaming={message.status === "streaming"} />
+          <Markdown
+            text={text}
+            streaming={message.status === "streaming"}
+            className="text-[13px] leading-5"
+          />
         )}
       </div>
       {message.status === "streaming" ? null : (
@@ -631,6 +588,11 @@ const Timeline = memo(function Timeline({
     render: (card) => cardView(card, true),
   }
   const reactions = reactionsBySeq(toolCalls)
+  const turnEndSeqs = new Map<number, number>()
+
+  if (changes.length > 0) {
+    for (const time of turnTimes) turnEndSeqs.set(time.turnId, time.lastSeq)
+  }
 
   // A closed second opinion's conclusions end their turn at once: no footer under them.
   const noteTurns = new Set(
@@ -732,7 +694,7 @@ const Timeline = memo(function Timeline({
     ),
     // What a CLI turn changed in the bot's folder, right above its footer.
     ...changes.map((set) => ({
-      seq: (turnTimes.find((time) => time.turnId === set.turnId)?.lastSeq ?? set.seq) + 0.35,
+      seq: (turnEndSeqs.get(set.turnId) ?? set.seq) + 0.35,
       node: (
         <TurnChanges
           key={`d${set.turnId}`}
@@ -826,12 +788,12 @@ function composerHint(name: string, asking: boolean, busy: boolean): string {
   return `Message ${name}…`
 }
 
-/** What Karta's empty chat says about it (its role is instructions, not an introduction). */
-const KARTA_INTRO =
-  "I set up Kriya for you: new bots, routines, skills, rooms and connections. Tell me what you need."
+/** What Vector's empty chat says about it (its role is instructions, not an introduction). */
+const VECTOR_INTRO =
+  "I set up Vex for you: new bots, routines, skills, rooms and connections. Tell me what you need."
 
 /**
- * A new chat: the bot, what it is for, the projects it works in, and its starter prompts to fill
+ * A new chat: the bot, what it is for, the projects it works in, and starter prompts to fill
  * the composer with.
  */
 function EmptyState({
@@ -845,15 +807,23 @@ function EmptyState({
   onPrompt: (text: string) => void
 }) {
   const intro =
-    bot.kind === "karta"
-      ? KARTA_INTRO
+    bot.kind === "vector"
+      ? VECTOR_INTRO
       : bot.role || "No role yet. Give it one in the bot's settings."
 
   return (
-    <div className="grid flex-1 place-items-center p-8">
-      <div className="grid w-full max-w-lg justify-items-center gap-3 text-center">
+    <div className="relative grid flex-1 place-items-center overflow-hidden p-8">
+      <AmbientDots className="pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_70%_60%_at_50%_45%,#000_25%,transparent_75%)]" />
+      <div className="relative grid w-full max-w-lg justify-items-center gap-3 text-center">
         <BotAvatar avatar={bot.avatar} size={80} />
-        <h2 className="font-display text-xl leading-tight font-semibold tracking-[-0.02em]">
+        <h2
+          className={cn(
+            "leading-tight",
+            bot.kind === "vector"
+              ? "font-pixel text-2xl font-normal"
+              : "font-display text-xl font-medium tracking-[-0.02em]",
+          )}
+        >
           {bot.name}
         </h2>
         <p className="line-clamp-2 text-md text-pretty whitespace-pre-line text-muted-foreground">
@@ -900,7 +870,7 @@ export function ChatPage({
   user: SessionUser
   botId: number
   threadId: number | undefined
-  /** Text for the composer, from an "Ask Karta" link. */
+  /** Text for the composer, from an "Ask Vector" link. */
   ask?: string | undefined
   /** A message to scroll to once the chat shows it (a pin's seq). */
   at?: number | undefined
@@ -1015,9 +985,17 @@ function Conversation({
     plans,
     context,
     turnTimes,
+    liveTurnTimes,
     hasEarlier,
+    loading,
     loadingEarlier,
     loadEarlier,
+    loadThrough,
+    loadNewer,
+    history: viewingHistory,
+    cancelHistory,
+    showLatest,
+    trailMessages,
     toolDetail,
     changes,
     switches,
@@ -1025,11 +1003,12 @@ function Conversation({
     revertFiles,
     undoRevertFiles,
     notes,
-  } = useBotThread(botId, thread.id)
+  } = useBotThread(botId, thread.id, { includeTrail: true })
 
   const navigate = useNavigate()
   const facts = useModelFacts(bot.engineId, bot.model)
   const approval = useApprovalMode(botId, thread, chats)
+  const [advanced] = useAdvancedMode()
   const [changesTarget, setChangesTarget] = useState<ChangesTarget | null>(null)
   // The docked side chat: `new` until its first question forks this chat.
   const [side, setSide] = useState<SideOpen | null>(null)
@@ -1279,13 +1258,33 @@ function Conversation({
     [rewindOrAsk],
   )
   const { scroller, content, atEnd, jump, release } = useStickToBottom(messages.length > 0)
+  const returningToLatest = useRef(false)
   // Older pages arrive as whole turns, so the first message moves whenever earlier ones load.
   const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.firstSeq)
+
+  useEffect(() => {
+    if (viewingHistory || !returningToLatest.current) return
+
+    returningToLatest.current = false
+    jump()
+  }, [viewingHistory, jump])
+
+  function jumpToLatest() {
+    if (!viewingHistory) {
+      showLatest()
+      jump()
+
+      return
+    }
+
+    returningToLatest.current = true
+    showLatest()
+  }
 
   const knownTags = useMemo(() => tagMap(tags), [tags])
 
   // Only the running turn's calls count: a call an interrupted turn left "running" would
-  // otherwise pin the header line and the face to it.
+  // otherwise pin the header line to it.
   const currentTurn = messages.at(-1)?.turnId
   const runningCall = busy
     ? toolCalls.findLast((call) => call.turnId === currentTurn && call.status === "running")
@@ -1301,27 +1300,17 @@ function Conversation({
   const waiting = busy && cards.some((card) => card.state === "open")
   const asking = cards.some((card) => card.state === "open" && card.action === ASK_USER.name)
   const activity = activityLine({ waiting, messages, running: runningCall })
-  const lastReply = messages.findLast((message) => message.role === "assistant")
-  const justFinished = useJustFinished(busy, lastReply?.status === "done")
-  const face = faceState({
-    busy,
-    waiting,
-    runningTool: runningCall?.name ?? null,
-    streaming: messages.at(-1)?.status === "streaming",
-    failed: !busy && lastReply?.status === "error",
-    justFinished,
-    paused: bot.paused,
-  })
 
   const [suggestOn] = useNextPromptSetting()
-  const promptPlan = suggestOn
-    ? nextPromptPlan({
-        times: turnTimes,
-        calls: toolCalls,
-        waiting: cards.some((card) => card.state === "open"),
-        busy,
-      })
-    : null
+  const promptPlan =
+    suggestOn && !viewingHistory
+      ? nextPromptPlan({
+          times: turnTimes,
+          calls: toolCalls,
+          waiting: cards.some((card) => card.state === "open"),
+          busy,
+        })
+      : null
   const generated = useNextPrompt(
     botId,
     thread.id,
@@ -1336,25 +1325,111 @@ function Conversation({
       ? (chats.threads?.find((chat) => chat.id === side.thread.id) ?? side.thread)
       : null
 
-  // `?at=` (a pin) scrolls to its message once the chat has loaded, then leaves the URL. A message
-  // older than the loaded window just opens its chat.
+  const attemptedPin = useRef<number | null>(null)
+  const pinRetry = useRef(false)
+  const pinTimer = useRef<number | null>(null)
+  const [pinAttempt, setPinAttempt] = useState(0)
+  const [failedPin, setFailedPin] = useState<number | null>(null)
+
+  useEffect(
+    () => () => {
+      if (pinTimer.current !== null) window.clearTimeout(pinTimer.current)
+    },
+    [],
+  )
+
+  const clearPinTimer = useCallback(() => {
+    if (pinTimer.current !== null) {
+      window.clearTimeout(pinTimer.current)
+      pinTimer.current = null
+    }
+  }, [])
+
+  // A pin may point outside the live window; load its turn before clearing the link.
   useEffect(() => {
-    if (isUndefined(at) || messages.length === 0) return
+    if (isUndefined(at)) {
+      attemptedPin.current = null
+      pinRetry.current = false
+      clearPinTimer()
+
+      return
+    }
+
+    if (attemptedPin.current !== null && attemptedPin.current !== at) {
+      cancelHistory()
+      attemptedPin.current = null
+      pinRetry.current = false
+      clearPinTimer()
+    }
 
     const row = scroller.current?.querySelector(`[${MESSAGE_ATTRIBUTE}="${at}"]`)
 
     if (row) {
+      if (loadingEarlier) cancelHistory()
+
+      attemptedPin.current = null
+      pinRetry.current = false
+      clearPinTimer()
       release()
       row.scrollIntoView({ block: "center" })
+
+      void navigate({
+        to: "/bots/$botId",
+        params: { botId },
+        search: { thread: thread.id },
+        replace: true,
+      })
+
+      return
     }
 
-    void navigate({
-      to: "/bots/$botId",
-      params: { botId },
-      search: { thread: thread.id },
-      replace: true,
+    const target = trailMessages.find((message) => message.firstSeq === at)
+
+    if (!target || loadingEarlier || (attemptedPin.current === at && !pinRetry.current)) return
+
+    const retrying = pinRetry.current
+
+    // Replay or paging may still be running; wait for it to settle before concluding the pin
+    // is missing. The timer is only a fallback in case no state change re-runs this effect.
+    if (retrying && loading) return
+
+    if (retrying) clearPinTimer()
+
+    attemptedPin.current = at
+    pinRetry.current = false
+    setFailedPin(null)
+    release()
+    void loadThrough(target.turnId).then((loaded) => {
+      clearPinTimer()
+
+      if (loaded || attemptedPin.current !== at) return
+
+      if (retrying) {
+        setFailedPin(at)
+
+        return
+      }
+
+      pinRetry.current = true
+      pinTimer.current = window.setTimeout(() => setPinAttempt((value) => value + 1), 3000)
     })
-  }, [at, messages.length, scroller, release, botId, thread.id, navigate])
+  }, [
+    at,
+    failedPin,
+    pinAttempt,
+    messages,
+    trailMessages,
+    loading,
+    loadingEarlier,
+    loadThrough,
+    clearPinTimer,
+    cancelHistory,
+    scroller,
+    release,
+    botId,
+    thread.id,
+    navigate,
+  ])
 
   // `?ask=` filled the composer once; drop it from the URL so a reload does not fill it again.
   useEffect(() => {
@@ -1376,6 +1451,8 @@ function Conversation({
   }
 
   function submit() {
+    if (viewingHistory) jumpToLatest()
+
     const question = files.items.length === 0 ? sideQuestion(draft) : null
 
     // `/btw <question>` asks it in a side chat; a bare `/btw` opens an empty one.
@@ -1388,7 +1465,7 @@ function Conversation({
       return
     }
 
-    const cold = composer.canSend ? coldResumeOf(context, turnTimes, busy, Date.now()) : null
+    const cold = composer.canSend ? coldResumeOf(context, liveTurnTimes, busy, Date.now()) : null
 
     if (cold) {
       setColdAsk(cold)
@@ -1501,12 +1578,12 @@ function Conversation({
       keywords: "configure",
       run: () => void navigate({ to: "/bots/$botId/settings", params: { botId } }),
     },
-    ...APPROVAL_MODES.map((mode) => ({
+    ...(advanced || approval.mode !== "ask" ? APPROVAL_MODES : []).map((mode) => ({
       id: `mode-${mode}`,
       label: APPROVAL_MODE_LOOKS[mode].label,
       detail: APPROVAL_MODE_LOOKS[mode].hint,
       icon: APPROVAL_MODE_LOOKS[mode].icon,
-      group: "Approval mode · ⇧Tab",
+      group: "Approval mode · ⌘/Ctrl+⇧M",
       keywords: "mode approval permissions ask",
       active: approval.mode === mode,
       run: () => approval.set(mode),
@@ -1551,15 +1628,14 @@ function Conversation({
                   </span>
                 </>
               ) : null}
-              <Link
-                to="/bots/$botId/settings"
-                params={{ botId }}
-                className="flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-secondary"
-                title={`${bot.name}'s settings`}
-              >
-                <BotAvatar avatar={bot.avatar} size={24} activity={face} />
-                <h1 className="text-md font-semibold">{bot.name}</h1>
-              </Link>
+              <div className="flex max-w-[35%] min-w-0 items-center gap-2 px-1.5 py-1">
+                <span className="shrink-0">
+                  <BotAvatar avatar={bot.avatar} size={24} />
+                </span>
+                <h1 className="truncate text-md font-medium" title={bot.name}>
+                  {bot.name}
+                </h1>
+              </div>
               <span aria-hidden="true" className="text-muted-foreground/40">
                 /
               </span>
@@ -1577,60 +1653,93 @@ function Conversation({
                 </output>
               ) : null}
             </nav>
-            {chatChanged > 0 && latestChanges ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="gap-1.5 text-muted-foreground hover:text-foreground"
-                onClick={() =>
-                  setChangesTarget({ seq: latestChanges.seq, scope: "chat", path: null })
+            <NewChatButton bot={bot} chats={chats} />
+            <Popover>
+              <PopoverTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 gap-1.5 rounded-full border border-border-light bg-secondary px-3 text-[13px] text-muted-foreground transition-colors duration-150 hover:text-foreground aria-expanded:bg-selection aria-expanded:text-foreground sm:h-8"
+                    aria-label="More chat actions"
+                  />
                 }
               >
-                <FileEdit aria-hidden="true" />
-                {chatChanged} changed
-              </Button>
-            ) : null}
-            {thread.side ? (
-              <IconTooltip
-                label="Fold a short note of what you found into the chat it came from"
-                side="bottom"
-              >
+                <MoreHorizontal aria-hidden="true" />
+                <span className="hidden sm:inline">More</span>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-56 gap-1 p-2">
+                {chatChanged > 0 && latestChanges ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="gap-1.5 text-muted-foreground hover:text-foreground"
+                    onClick={() =>
+                      setChangesTarget({ seq: latestChanges.seq, scope: "chat", path: null })
+                    }
+                  >
+                    <FileEdit aria-hidden="true" />
+                    {chatChanged} changed
+                  </Button>
+                ) : null}
+                {thread.side ? (
+                  <IconTooltip
+                    label="Fold a short note of what you found into the chat it came from"
+                    side="bottom"
+                  >
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="gap-1.5 text-muted-foreground hover:text-foreground"
+                      disabled={busy || bringBackHere.isPending}
+                      onClick={() => bringBackHere.mutate()}
+                    >
+                      <BringBack aria-hidden="true" />
+                      Bring back
+                    </Button>
+                  </IconTooltip>
+                ) : null}
+                {latestSide && !side ? (
+                  <IconTooltip label="Open the latest side chat" side="bottom">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="justify-start text-muted-foreground hover:text-foreground"
+                      onClick={() => setSide({ kind: "open", thread: latestSide })}
+                    >
+                      <SideChat aria-hidden="true" />
+                      Open side chat
+                    </Button>
+                  </IconTooltip>
+                ) : null}
+                {!thread.side && (advanced || thread.link !== null) ? (
+                  <div className="flex items-center gap-2">
+                    <ChatLinkTag botId={botId} threadId={thread.id} link={thread.link} />
+                    {!thread.link ? (
+                      <span className="text-xs text-muted-foreground">
+                        Follow an issue or pull request
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+                <PinsButton
+                  botId={botId}
+                  botName={bot.name}
+                  chats={chats.threads ?? []}
+                  onOpen={openPin}
+                  showLabel
+                />
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="gap-1.5 text-muted-foreground hover:text-foreground"
-                  disabled={busy || bringBackHere.isPending}
-                  onClick={() => bringBackHere.mutate()}
+                  className="justify-start text-muted-foreground hover:text-foreground"
+                  render={<Link to="/bots/$botId/settings" params={{ botId }} />}
                 >
-                  <BringBack aria-hidden="true" />
-                  Bring back
+                  <Settings aria-hidden="true" />
+                  Bot settings
                 </Button>
-              </IconTooltip>
-            ) : null}
-            {latestSide && !side ? (
-              <IconTooltip label="Open the latest side chat" side="bottom">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="text-muted-foreground hover:text-foreground"
-                  aria-label="Open the latest side chat"
-                  onClick={() => setSide({ kind: "open", thread: latestSide })}
-                >
-                  <SideChat aria-hidden="true" />
-                </Button>
-              </IconTooltip>
-            ) : null}
-            {thread.side ? null : (
-              <ChatLinkTag botId={botId} threadId={thread.id} link={thread.link} />
-            )}
-            <PinsButton
-              botId={botId}
-              botName={bot.name}
-              chats={chats.threads ?? []}
-              onOpen={openPin}
-            />
-            <NewChatButton bot={bot} chats={chats} />
-            <BotMenu botId={botId} />
+              </PopoverContent>
+            </Popover>
           </header>
           <FindInChat className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20" />
 
@@ -1650,7 +1759,7 @@ function Conversation({
               onPrompt={setDraft}
             />
           ) : (
-            <div className="relative flex min-h-0 flex-1 flex-col">
+            <div className="@container relative flex min-h-0 flex-1 flex-col">
               <section
                 ref={scroller}
                 className="relative flex-1 overflow-y-auto mask-[linear-gradient(to_bottom,transparent,black_1.5rem)]"
@@ -1658,7 +1767,7 @@ function Conversation({
               >
                 <div
                   ref={content}
-                  className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 px-4 py-6"
+                  className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 py-6 pr-4 pl-12 text-[13px] leading-5 @min-[52rem]:pl-4"
                 >
                   {hasEarlier ? (
                     <Button
@@ -1695,17 +1804,42 @@ function Conversation({
                     onTogglePin={togglePinHere}
                     notes={notes}
                   />
-                  {thinking ? <ThinkingBubble reasoning={reasoning} status={false} /> : null}
+                  {viewingHistory ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="justify-self-center text-muted-foreground"
+                      disabled={loadingEarlier}
+                      onClick={() => {
+                        release()
+                        void loadNewer()
+                      }}
+                    >
+                      {loadingEarlier ? "Loading newer messages…" : "Load newer messages"}
+                    </Button>
+                  ) : null}
+                  {!viewingHistory && thinking ? (
+                    <ThinkingBubble reasoning={reasoning} status={false} />
+                  ) : null}
                 </div>
               </section>
               <ChatOutline
                 messages={messages}
+                trailMessages={trailMessages}
                 turnTimes={turnTimes}
                 scroller={scroller}
-                atEnd={atEnd}
+                atEnd={!viewingHistory && atEnd}
+                loading={loadingEarlier}
+                pinned={pins.pinned}
+                onTogglePin={togglePinHere}
                 onJump={release}
+                onLoadThrough={loadThrough}
               />
-              <JumpToLatest visible={!atEnd} onJump={jump} />
+              <JumpToLatest
+                visible={viewingHistory || !atEnd}
+                onJump={jumpToLatest}
+                className={viewingHistory ? "right-4 left-auto translate-x-0" : undefined}
+              />
               <QuoteSelection
                 container={scroller}
                 onQuote={(text) => {
@@ -1733,6 +1867,21 @@ function Conversation({
                   </Button>
                 </div>
               ) : null}
+              {!isUndefined(at) && failedPin === at ? (
+                <div className="text-sm text-destructive" role="alert">
+                  <p>Could not open this bookmark.</p>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      attemptedPin.current = null
+                      setFailedPin(null)
+                    }}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              ) : null}
               {composer.error ? (
                 <p className="text-sm text-destructive" role="alert">
                   {composer.error}
@@ -1742,7 +1891,7 @@ function Conversation({
               <div>
                 {/* Where the chat works, over the trays that hang off the composer's top edge,
                     so the composer's own row keeps to mode, model and send. */}
-                {cliBot ? (
+                {cliBot && (advanced || thread.project !== null || thread.runner !== null) ? (
                   <ChatPlaceRow
                     bot={bot}
                     thread={thread}
@@ -1806,15 +1955,19 @@ function Conversation({
                   }
                   sendLabel={busy ? "Queue" : "Send"}
                   onStop={busy ? () => void stop() : undefined}
-                  onShiftTab={approval.cycle}
+                  onCycleApproval={advanced ? approval.cycle : undefined}
                   trailing={
-                    <>
-                      <ContextRing context={context} windowSize={facts?.context ?? null} />
-                      <BotModelPicker bot={bot} />
-                    </>
+                    advanced ? (
+                      <>
+                        <ContextRing context={context} windowSize={facts?.context ?? null} />
+                        <BotModelPicker bot={bot} />
+                      </>
+                    ) : null
                   }
                 >
-                  <ApprovalModePicker mode={approval.mode} onChange={approval.set} />
+                  {advanced || approval.mode !== "ask" ? (
+                    <ApprovalModePicker mode={approval.mode} onChange={approval.set} />
+                  ) : null}
                 </Composer>
               </div>
             </form>

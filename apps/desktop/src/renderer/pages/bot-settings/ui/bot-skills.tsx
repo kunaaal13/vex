@@ -1,7 +1,7 @@
-import type { Bot, Skill } from "@kriyabot/protocol/hub-socket"
-import { errorMessage } from "@kriyabot/shared/errors"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
+import type { Bot, Skill } from "@vex/protocol/hub-socket"
+import { errorMessage } from "@vex/shared/errors"
 
 import { updateCachedBot } from "@/entities/bot"
 import { useHubActions } from "@/shared/api/hub"

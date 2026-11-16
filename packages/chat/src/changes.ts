@@ -1,6 +1,6 @@
-import type { ChangedFile } from "@kriyabot/protocol/engine-event"
-import type { EventRecord } from "@kriyabot/protocol/event-log"
-import { isUndefined } from "@kriyabot/shared/guards"
+import type { ChangedFile } from "@vex/protocol/engine-event"
+import type { EventRecord } from "@vex/protocol/event-log"
+import { isUndefined } from "@vex/shared/guards"
 
 /**
  * What each CLI turn changed in the bot's folder, as the chat shows it: the projection of

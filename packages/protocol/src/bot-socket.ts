@@ -101,6 +101,20 @@ export const HistoryPage = ThreadWindow.extend({ events: z.array(EventRecord) })
 
 export type HistoryPage = z.infer<typeof HistoryPage>
 
+/** Load a window of turns after a historical turn. */
+export const HistoryAfterInput = z.object({ threadId: ThreadId, afterTurn: TurnId })
+
+export type HistoryAfterInput = z.infer<typeof HistoryAfterInput>
+
+/** Newer turns of a chat, compacted like a replay. */
+export const HistoryAfterPage = z.object({
+  events: z.array(EventRecord),
+  throughTurn: TurnId,
+  hasLater: z.boolean(),
+})
+
+export type HistoryAfterPage = z.infer<typeof HistoryAfterPage>
+
 /** One tool call's whole input and result, for a chip whose event carried only previews. */
 export const ToolCallInput = z.object({
   threadId: ThreadId,
@@ -246,6 +260,11 @@ export type UndoRevertFilesInput = z.input<typeof UndoRevertFilesInput>
 export const ThreadIdInput = z.object({ threadId: ThreadId })
 
 export type ThreadIdInput = z.infer<typeof ThreadIdInput>
+
+/** A page of message previews after a sequence number. */
+export const MessageTrailInput = ThreadIdInput.extend({ afterSeq: z.int().nonnegative() })
+
+export type MessageTrailInput = z.infer<typeof MessageTrailInput>
 
 /** One memory file as the memory page lists it. */
 export const MemoryFileSummary = z.object({

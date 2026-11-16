@@ -3,9 +3,9 @@
  * a delivery was left out (for its log line).
  */
 
-import type { JsonValue } from "@kriyabot/protocol/json"
-import type { FilterValue, WebhookFilters } from "@kriyabot/protocol/triggers"
-import { hasOwnKey, isArray, isUndefined } from "@kriyabot/shared/guards"
+import type { JsonValue } from "@vex/protocol/json"
+import type { FilterValue, WebhookFilters } from "@vex/protocol/triggers"
+import { hasOwnKey, isArray, isUndefined } from "@vex/shared/guards"
 
 import { type DeliveryEvent, eventLabel } from "./webhook-presets"
 

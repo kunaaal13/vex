@@ -26,7 +26,7 @@ export async function webFetch(rawUrl: string): Promise<string> {
   const response = await fetch(url, {
     headers: {
       Accept: "text/html, text/plain, application/json;q=0.9, */*;q=0.5",
-      "User-Agent": "Kriya",
+      "User-Agent": "Vex",
     },
     redirect: "follow",
     signal: AbortSignal.timeout(20_000),
@@ -75,7 +75,7 @@ async function checkOne(rawUrl: string): Promise<UrlCheck> {
     return { url: rawUrl, status: null, finalUrl: null, error: "only http and https URLs" }
 
   const init = {
-    headers: { "User-Agent": "Kriya" },
+    headers: { "User-Agent": "Vex" },
     redirect: "follow",
     signal: AbortSignal.timeout(10_000),
   } satisfies RequestInit

@@ -9,22 +9,18 @@ import {
   type DesktopFindResult,
   type DesktopRunnerStatus,
   type DesktopUpdate,
-} from "@kriyabot/protocol/desktop"
+} from "@vex/protocol/desktop"
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron"
 
-/** Kriya's API origin, handed over by the main process as a command-line argument. */
+/** Vex's API origin, handed over by the main process as a command-line argument. */
 const apiOrigin =
   process.argv.find((arg) => arg.startsWith(DESKTOP_API_ARG))?.slice(DESKTOP_API_ARG.length) ?? ""
 
 const bridge: DesktopBridge = {
   platform: process.platform,
-  version: process.env.KRIYABOT_DESKTOP_VERSION ?? "",
+  version: process.env.VEX_DESKTOP_VERSION ?? "",
   apiOrigin,
   setTheme: (theme) => ipcRenderer.invoke(DESKTOP_CHANNELS.setTheme, theme),
-  appIcon: {
-    current: () => ipcRenderer.invoke(DESKTOP_CHANNELS.appIcon),
-    set: (icon) => ipcRenderer.invoke(DESKTOP_CHANNELS.setAppIcon, icon),
-  },
   planUsage: () => ipcRenderer.invoke(DESKTOP_CHANNELS.planUsage),
   pickFolder: () => ipcRenderer.invoke(DESKTOP_CHANNELS.pickFolder),
   setBadge: (input) => ipcRenderer.invoke(DESKTOP_CHANNELS.setBadge, { count: input.count }),

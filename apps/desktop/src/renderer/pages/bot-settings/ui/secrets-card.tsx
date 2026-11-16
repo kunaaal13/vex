@@ -1,8 +1,8 @@
-import type { Bot } from "@kriyabot/protocol/hub-socket"
-import { SECRET_MIN_LENGTH, type SecretSummary, SecretValue } from "@kriyabot/protocol/secrets"
-import { errorMessage } from "@kriyabot/shared/errors"
-import { placementText } from "@kriyabot/tools/secrets"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import type { Bot } from "@vex/protocol/hub-socket"
+import { SECRET_MIN_LENGTH, type SecretSummary, SecretValue } from "@vex/protocol/secrets"
+import { errorMessage } from "@vex/shared/errors"
+import { placementText } from "@vex/tools/secrets"
 import { useState } from "react"
 
 import { botQueries } from "@/shared/api/bot-queries"

@@ -1,4 +1,4 @@
-// Tooltip on Base UI: the shared frosted surface at rounded-lg, text-xs, 4px off its trigger,
+// Tooltip on Base UI: the shared raised surface at rounded-lg, text-xs, 4px off its trigger,
 // scale-98 + fade. Wrap the app once in <TooltipProvider>.
 
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"

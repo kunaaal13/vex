@@ -153,6 +153,7 @@ export function isSafeSkillPath(path: string): boolean {
     path.length <= 300 &&
     !path.startsWith("/") &&
     !path.includes("\\") &&
+    !path.includes(":") &&
     path.split("/").every((part) => part !== "" && part !== "." && part !== "..")
   )
 }
