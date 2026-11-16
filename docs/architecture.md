@@ -6,17 +6,17 @@ A map of ownership and code entry points. Read [constraints](constraints.md) for
 
 The Electron app hosts the React renderer and local runner. One Cloudflare Worker serves the Hono API, agent sockets, MCP and browser handoff pages. Domain code lives in `packages/<domain>`; Worker routes and Durable Objects connect it to runtime effects.
 
-| Owner                           | Authoritative responsibility                                                                                             |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| D1                              | Identity, membership, limits, monthly usage and published bot templates                                                  |
-| UserHub — per user              | Bot/project/room rosters, shared configuration and memory, credentials, MCP, skills, commitments, Desk and notifications |
-| BotAgent — `<userId>:<botId>`   | Threads, turns, events/projections, bot memory/secrets, rules, routines, webhooks and chat execution bindings            |
-| RoomAgent — `<userId>:<roomId>` | Room messages and deduplication; member bots execute in their own BotAgents                                              |
-| RunnerHub — per user            | Runner pairing, connections and turn delivery/reconciliation                                                             |
-| Sandbox — per user              | Cloud container and CLI lifecycle                                                                                        |
-| R2                              | User-scoped attachments, bot files and conversion data                                                                   |
-| OAUTH_KV                        | MCP OAuth state, connector callback routing and desktop handoff tickets                                                  |
-| Local filesystem                | User projects, bot workspaces, checkpoints and vendor logins                                                             |
+| Owner                           | Authoritative responsibility                                                                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| D1                              | Identity, membership, limits, monthly usage and published bot templates                                                                                |
+| UserHub — per user              | Bot/project/room rosters, shared configuration and memory, credentials, MCP, skills, commitments, Desk, notifications and the daily Jev preview budget |
+| BotAgent — `<userId>:<botId>`   | Threads, turns, events/projections, bot memory/secrets, rules, routines, webhooks and chat execution bindings                                          |
+| RoomAgent — `<userId>:<roomId>` | Room messages and deduplication; member bots execute in their own BotAgents                                                                            |
+| RunnerHub — per user            | Runner pairing, connections and turn delivery/reconciliation                                                                                           |
+| Sandbox — per user              | Cloud container and CLI lifecycle                                                                                                                      |
+| R2                              | User-scoped attachments, bot files and conversion data                                                                                                 |
+| OAUTH_KV                        | MCP OAuth state, connector callback routing and desktop handoff tickets                                                                                |
+| Local filesystem                | User projects, bot workspaces, checkpoints and vendor logins                                                                                           |
 
 Indexes and executor copies are not new authoritative owners. The bot event log cannot reconstruct an arbitrary local checkout.
 
@@ -36,6 +36,7 @@ The public waitlist is separate from the app backend: `apps/site` builds the sit
 | Background work                                         | [Routines](../packages/routines/README.md), [triggers](../packages/triggers/README.md)                                                                                                                      |
 | Cloud execution or runner/project behavior              | [Sandbox](../apps/api/server/durable-objects/sandbox.ts), [RunnerHub](../apps/api/server/durable-objects/runner-hub.ts), [runner](../packages/runner/README.md), [projects](../packages/projects/README.md) |
 | Cross-process messages                                  | [Protocol](../packages/protocol/README.md)                                                                                                                                                                  |
+| Jev decision calls or key policy                        | [engines](../packages/engines/README.md), [UserHub Jev methods](../apps/api/server/durable-objects/user-hub.ts)                                                                                             |
 | Desktop shell or renderer state                         | [Desktop](../apps/desktop/README.md), [renderer API/state modules](../apps/desktop/src/renderer/shared/api)                                                                                                 |
 
 Update this map when ownership or entry points change. Put behavioral constraints in one place, not another implementation walkthrough here.
