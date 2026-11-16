@@ -395,10 +395,9 @@ export async function runCliTurn(
 
   const project = place.kind === "project" ? place.project : undefined
 
-  // The message's files go into the working folder before the turn; the prompt lists their
-  // paths. In a project they go under its `.vex/` folder, which git is told to ignore.
+  // Older runners accept `.kriya/` but not `.vex/` on the wire. Both versions ignore it in git.
   const files = workspaceFiles(asked.firstSeq, asked.attachments ?? []).map((file) =>
-    project ? { ref: file.ref, path: `.vex/${file.path}` } : file,
+    project ? { ref: file.ref, path: `.kriya/${file.path}` } : file,
   )
 
   const hint = tagHint(asked.text, {
@@ -749,7 +748,7 @@ export async function runTurn(
     const redactor = new SecretRedactor([])
 
     redactor.add(await secretValues(host))
-    host.state.redactions.set(turnId, { threadId, redactor })
+    host.state.redactions.set(turnId, { threadId, redactor, ids: new Map() })
 
     const setup: TurnSetup = {
       host,

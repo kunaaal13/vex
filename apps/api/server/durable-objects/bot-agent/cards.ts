@@ -18,7 +18,7 @@ import { isVectorTool } from "@vex/vector/tools"
 import { getAgentByName } from "agents"
 
 import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "./constants"
-import { append } from "./events"
+import { append, publicCallId } from "./events"
 import { socketError } from "./helpers"
 import type { BotHost } from "./host"
 import type { TurnTools } from "./types"
@@ -171,10 +171,12 @@ export async function approve(
   def: ToolDef,
   cli?: CliAsk,
 ): Promise<CardAnswer> {
-  const cardId = call.callId
-  const answered = new Promise<CardAnswer>((resolve) =>
-    host.state.waiting.set(cardId, (decision, reason) => resolve({ decision, reason })),
-  )
+  const redactor = host.state.redactions.get(turn.turnId)?.redactor
+
+  if (redactor && redactor.text(def.name) !== def.name)
+    return { decision: "deny", reason: "The tool name could not be shown safely." }
+
+  const cardId = publicCallId(host, turn.turnId, call.callId)
 
   const approval: Extract<LogEvent, { type: "approval" }> = {
     type: "approval",
@@ -194,6 +196,10 @@ export async function approve(
   if (cli?.parentCallId) approval.parentCallId = cli.parentCallId
 
   append(host, turn.threadId, turn.turnId, approval)
+
+  const answered = new Promise<CardAnswer>((resolve) =>
+    host.state.waiting.set(cardId, (decision, reason) => resolve({ decision, reason })),
+  )
 
   await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
   await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })

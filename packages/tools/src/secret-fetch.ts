@@ -37,7 +37,7 @@ async function responseText(response: Response, secret: OpenedSecret): Promise<s
   if (type && !/text|json|xml|javascript|x-www-form-urlencoded/.test(type)) {
     await response.body?.cancel()
 
-    return `(not text: ${type})`
+    return `(not text: ${redactSecret(type, secret.value, secret.placement)})`
   }
 
   const body = await response.text()
@@ -65,10 +65,14 @@ export async function secretFetch(
   secret: OpenedSecret,
   fetcher: Fetcher = fetch,
 ): Promise<{ ok: boolean; output: string }> {
+  const hide = (text: string) => redactSecret(text, secret.value, secret.placement)
+
   if (!onOrigin(call.url, secret.origin)) {
     return {
       ok: false,
-      output: `The secret ${secret.name} is only sent to ${secret.origin}. Use a URL on that origin; nothing was sent.`,
+      output: hide(
+        `The secret ${secret.name} is only sent to ${secret.origin}. Use a URL on that origin; nothing was sent.`,
+      ),
     }
   }
 
@@ -99,7 +103,7 @@ export async function secretFetch(
   } catch (cause) {
     const timedOut = isError(cause) && cause.name === "TimeoutError"
 
-    return { ok: false, output: timedOut ? "No answer in 20 s" : "Could not connect" }
+    return { ok: false, output: hide(timedOut ? "No answer in 20 s" : "Could not connect") }
   }
 
   if (response.status >= 300 && response.status < 400) {
@@ -113,12 +117,14 @@ export async function secretFetch(
 
     return {
       ok: false,
-      output: `HTTP ${response.status}: redirected to ${location}. Not followed; call that URL yourself if it is on ${secret.origin}.`,
+      output: hide(
+        `HTTP ${response.status}: redirected to ${location}. Not followed; call that URL yourself if it is on ${secret.origin}.`,
+      ),
     }
   }
 
   return {
     ok: response.ok,
-    output: `HTTP ${response.status}\n\n${await responseText(response, secret)}`,
+    output: hide(`HTTP ${response.status}\n\n${await responseText(response, secret)}`),
   }
 }

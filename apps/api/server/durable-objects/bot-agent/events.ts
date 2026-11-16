@@ -6,7 +6,9 @@ import type { AttachmentRef } from "@vex/protocol/attachments"
 import type { ServerMessage } from "@vex/protocol/bot-socket"
 import type { EngineEvent } from "@vex/protocol/engine-event"
 import { type EventRecord, LogEvent } from "@vex/protocol/event-log"
-import { isUndefined } from "@vex/shared/guards"
+import { JsonValue } from "@vex/protocol/json"
+import { isArray, isNumber, isObject, isString, isUndefined } from "@vex/shared/guards"
+import { REDACTED, type SecretRedactor } from "@vex/vault/redact"
 
 import { ACTIVITY_EVENTS, INBOX_EVENTS, REASONING_FLUSH_MS } from "./constants"
 import type { BotHost } from "./host"
@@ -20,10 +22,19 @@ export function append(
   turnId: number,
   event: LogEvent,
 ): EventRecord {
-  // Text the redactor held back, then merged reasoning, are older than this event.
-  if (event.type !== "text") flushHeldText(host, turnId)
+  const endsText =
+    event.type === "user_msg" || event.type === "tool_start" || event.type === "engine_switch"
 
-  flushReasoning(host, turnId, true)
+  if (event.type === "done") flushHeldText(host, turnId)
+  else if (endsText || event.type === "error") flushHeldText(host, turnId, true)
+
+  const endsReasoning = event.type === "text" || event.type === "user_msg"
+  let reasoningBoundary: "continue" | "mask" | "finish" = "continue"
+
+  if (event.type === "done") reasoningBoundary = "finish"
+  else if (endsReasoning || event.type === "error") reasoningBoundary = "mask"
+
+  flushReasoning(host, turnId, reasoningBoundary)
 
   const record = appendEvent(host.storage, {
     threadId,
@@ -83,8 +94,6 @@ export function appendEngineEvent(
     return
   }
 
-  flushHeldText(host, turnId)
-
   const delta = redactor ? redactor.stream("reasoning", event.delta) : event.delta
   const pending = host.state.reasoning.get(turnId)
 
@@ -102,13 +111,17 @@ export function appendEngineEvent(
 }
 
 /**
- * Writes the turn's merged reasoning. `final` (another event of the turn arrived) also takes the
- * tail the redactor held back; the timer's flush leaves it for the next delta.
+ * Writes the turn's merged reasoning, keeping a possible secret prefix until it is resolved.
  */
-export function flushReasoning(host: BotHost, turnId: number, final = false): void {
+export function flushReasoning(
+  host: BotHost,
+  turnId: number,
+  boundary: "continue" | "mask" | "finish" = "continue",
+): void {
   const pending = host.state.reasoning.get(turnId)
   const redaction = host.state.redactions.get(turnId)
-  const tail = final && redaction ? redaction.redactor.flush("reasoning") : ""
+  const held = boundary !== "continue" && redaction ? redaction.redactor.flush("reasoning") : ""
+  const tail = boundary === "mask" && held && redaction ? redaction.redactor.text(REDACTED) : held
   const threadId = pending?.threadId ?? redaction?.threadId
   const delta = `${pending?.delta ?? ""}${tail}`
 
@@ -126,37 +139,156 @@ export function flushReasoning(host: BotHost, turnId: number, final = false): vo
   publish(host, record)
 }
 
-/** Writes the text the turn's redactor held back, once something else of the turn arrives. */
-function flushHeldText(host: BotHost, turnId: number): void {
+/** Writes held text at the end of a turn, or hides it at a boundary between bubbles. */
+function flushHeldText(host: BotHost, turnId: number, mask = false): void {
   const redaction = host.state.redactions.get(turnId)
   const held = redaction ? redaction.redactor.flush("text") : ""
 
   if (!redaction || held === "") return
 
+  const delta = mask ? redaction.redactor.text(REDACTED) : held
+
+  if (!delta) return
+
   const record = appendEvent(host.storage, {
     threadId: redaction.threadId,
     turnId,
-    event: { type: "text", delta: held },
+    event: { type: "text", delta },
     at: Date.now(),
   })
 
   publish(host, record)
 }
 
-/**
- * The event with every secret its turn knows hidden, in any field. The user's own words (their
- * message, a card's answer) are logged as they wrote them.
- */
+/** Stable opaque ids keep provider-controlled call ids out of the event log and cards. */
+export function publicCallId(host: BotHost, turnId: number, id: string): string {
+  const state = host.state.redactions.get(turnId)
+
+  if (!state) return id
+
+  const previous = state.ids.get(id)
+
+  if (previous) return previous
+
+  let result = crypto.randomUUID()
+
+  while (state.redactor.text(result) !== result || [...state.ids.values()].includes(result)) {
+    result = crypto.randomUUID()
+  }
+
+  state.ids.set(id, result)
+
+  return result
+}
+
+/** Protocol discriminators are public constants; payloads may contain arbitrary keys and values. */
+function redactJson(
+  value: JsonValue,
+  redactor: SecretRedactor,
+  path: string[],
+  payload: boolean,
+): JsonValue {
+  if (isString(value)) {
+    const key = path.at(-1)
+    const fixed =
+      !payload &&
+      (key === "type" ||
+        key === "kind" ||
+        key === "status" ||
+        key === "tone" ||
+        key === "callId" ||
+        key === "cardId" ||
+        key === "parentCallId" ||
+        (key === "action" && path.length === 1) ||
+        (key === "reason" && path.length === 1))
+
+    return fixed ? value : redactor.text(value)
+  }
+
+  if (payload && isNumber(value)) {
+    const encoded = String(value)
+    const clean = redactor.text(encoded)
+
+    return clean === encoded ? value : clean
+  }
+
+  if (isArray(value))
+    return value.map((item) => redactJson(item, redactor, [...path, "*"], payload))
+
+  if (isObject(value))
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        payload ? redactor.text(key) : key,
+        redactJson(
+          JsonValue.parse(item),
+          redactor,
+          [...path, key],
+          payload || (path.length === 0 && (key === "input" || key === "output")),
+        ),
+      ]),
+    )
+
+  return value
+}
+
+/** Hide secrets in values without modifying keys or protocol discriminators. */
 function redacted(host: BotHost, turnId: number, event: LogEvent): LogEvent {
-  const redactor = host.state.redactions.get(turnId)?.redactor
+  const state = host.state.redactions.get(turnId)
 
-  if (!redactor?.active || event.type === "user_msg" || event.type === "answer") return event
+  if (!state || event.type === "user_msg" || event.type === "answer") return event
 
-  // Matched in the JSON text: every string field at once, by the value's JSON-escaped form.
-  const json = JSON.stringify(event)
-  const clean = redactor.text(json)
+  if ("callId" in event) event = { ...event, callId: publicCallId(host, turnId, event.callId) }
 
-  return clean === json ? event : LogEvent.parse(JSON.parse(clean))
+  if (event.type === "question")
+    event = { ...event, cardId: publicCallId(host, turnId, event.cardId) }
+
+  if ("parentCallId" in event && event.parentCallId)
+    event = { ...event, parentCallId: publicCallId(host, turnId, event.parentCallId) }
+
+  if (!state.redactor.active) return event
+
+  if (event.type === "approval" && state.redactor.text(event.action) !== event.action)
+    throw new Error("Cannot safely show this approval")
+
+  if (
+    event.type === "tool_end" &&
+    event.roleChange &&
+    (state.redactor.text(event.roleChange.before) !== event.roleChange.before ||
+      state.redactor.text(event.roleChange.after) !== event.roleChange.after)
+  ) {
+    const { roleChange: _, ...safe } = event
+
+    event = safe
+  }
+
+  if (
+    event.type === "changes" &&
+    event.turnRef &&
+    state.redactor.text(event.turnRef) !== event.turnRef
+  ) {
+    const { turnRef: _, ...safe } = event
+
+    event = safe
+  }
+
+  const json = JsonValue.parse(JSON.parse(JSON.stringify(event)))
+  const clean = redactJson(json, state.redactor, [], false)
+  const parsed = LogEvent.safeParse(clean)
+
+  if (parsed.success) return parsed.data
+
+  if (event.type === "note")
+    return {
+      ...event,
+      text: state.redactor.text(event.text) || "…",
+      from: { ...event.from, title: state.redactor.text(event.from.title) },
+    }
+
+  // Optional structured attachments can fail their format checks after their text is hidden.
+  if (event.type === "tool_end")
+    return { type: event.type, callId: event.callId, ok: event.ok, output: null }
+
+  throw new Error("Could not safely record an event")
 }
 
 export function publish(host: BotHost, record: EventRecord): void {

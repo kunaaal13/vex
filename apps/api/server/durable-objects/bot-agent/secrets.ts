@@ -27,7 +27,7 @@ import { z } from "zod"
 
 import { pushCard, settleCard } from "./cards"
 import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "./constants"
-import { append } from "./events"
+import { append, publicCallId } from "./events"
 import { socketError } from "./helpers"
 import type { BotHost } from "./host"
 import type { TurnTools } from "./types"
@@ -114,6 +114,8 @@ async function storeSecret(
   const row = secretRow(host, request.name)
 
   if (!row) throw new Error("The secret was not saved")
+
+  for (const state of host.state.redactions.values()) state.redactor.add([value])
 
   return toSummary(row)
 }
@@ -249,7 +251,7 @@ async function deskRequest(
     botId: turn.botId,
     threadId: turn.threadId,
     turnId: turn.turnId,
-    callId: call.callId,
+    callId: publicCallId(host, turn.turnId, call.callId),
     card: {
       title: `Needs a key: ${request.name}`,
       why: request.purpose,
@@ -281,8 +283,7 @@ async function askOnCard(
   request: SecretRequest,
   replacing: boolean,
 ): Promise<CardDecision> {
-  const cardId = call.callId
-  const decision = new Promise<CardDecision>((resolve) => host.state.waiting.set(cardId, resolve))
+  const cardId = publicCallId(host, turn.turnId, call.callId)
 
   append(host, turn.threadId, turn.turnId, {
     type: "approval",
@@ -291,6 +292,8 @@ async function askOnCard(
     detail: requestDetail(request, replacing),
     input: request,
   })
+
+  const decision = new Promise<CardDecision>((resolve) => host.state.waiting.set(cardId, resolve))
 
   await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
   await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })
@@ -329,6 +332,17 @@ export async function requestSecret(
       output: `${request.name} is already stored for ${request.origin}. Use secret_fetch with secret "${request.name}".`,
     }
   }
+
+  // The saved card is also the source of the secret's binding when the user answers it. Never
+  // open a card whose binding redaction would change: it could save the value for another origin.
+  const redactor = host.state.redactions.get(turn.turnId)?.redactor
+  const requestJson = JSON.stringify(request)
+
+  if (redactor && redactor.text(requestJson) !== requestJson)
+    return {
+      ok: false,
+      output: "Cannot safely show this secret request. Use a different name or origin.",
+    }
 
   if (turn.background) return deskRequest(host, turn, call, request)
 

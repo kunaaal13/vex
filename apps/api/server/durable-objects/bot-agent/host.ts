@@ -52,6 +52,8 @@ export interface BotState {
 export interface TurnRedaction {
   threadId: number
   redactor: SecretRedactor
+  /** Opaque ids prevent tool or card identifiers from exposing a secret. */
+  ids: Map<string, string>
 }
 
 /** The BotAgent methods its modules schedule by name, each with the payload it takes. */

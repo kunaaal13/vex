@@ -280,7 +280,7 @@ export function secretForms(value: string, placement: SecretPlacement): string[]
 
   const forms = new Set([
     value,
-    encodeURIComponent(value),
+    encodeURIComponent(new TextDecoder().decode(new TextEncoder().encode(value))),
     new URLSearchParams({ v: value }).toString().slice(2),
     JSON.stringify(value).slice(1, -1),
     encoded,
@@ -301,8 +301,25 @@ export function secretForms(value: string, placement: SecretPlacement): string[]
 /** `text` with every form of the secret replaced by `REDACTED`. Pure. */
 export function redactSecret(text: string, value: string, placement: SecretPlacement): string {
   let clean = text
+  const forms = secretForms(value, placement)
 
-  for (const form of secretForms(value, placement)) clean = clean.replaceAll(form, REDACTED)
+  for (const form of forms) {
+    if (!clean.includes(form)) continue
+
+    const marker = form.length < REDACTED.length ? "[hidden]" : REDACTED
+    const safe = marker.length <= form.length && !forms.some((secret) => marker.includes(secret))
+
+    clean = clean.replaceAll(form, safe ? marker : "")
+  }
+
+  // Replacements can join fragments into another secret.
+  for (;;) {
+    const form = forms.find((secret) => clean.includes(secret))
+
+    if (!form) break
+
+    clean = clean.replaceAll(form, "")
+  }
 
   return clean
 }

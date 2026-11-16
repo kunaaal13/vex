@@ -19,7 +19,7 @@ import { getAgentByName } from "agents"
 
 import { pushCard, settleCard } from "./cards"
 import { HANDOFF_SECONDS, SCREEN_FRAME_MS } from "./constants"
-import { append } from "./events"
+import { append, publicCallId } from "./events"
 import { socketError } from "./helpers"
 import type { BotHost } from "./host"
 import type { TurnTools } from "./types"
@@ -137,6 +137,12 @@ export async function runHandoff(
     }
   }
 
+  const redactor = host.state.redactions.get(turn.turnId)?.redactor
+
+  if (redactor && redactor.text(instructions) !== instructions) {
+    return { ok: false, output: "Cannot safely show these browser instructions." }
+  }
+
   const tabs = tabsOf(host)
   const key = String(turn.threadId)
 
@@ -150,7 +156,14 @@ export async function runHandoff(
   }
 
   const from = await tabs.historyIndex(key).catch(() => 0)
-  const handoff = await handOver(host, turn, call.callId, def.name, instructions, key)
+  const handoff = await handOver(
+    host,
+    turn,
+    publicCallId(host, turn.turnId, call.callId),
+    def.name,
+    instructions,
+    key,
+  )
   const recording = teach ? await tabs.stopRecording(key).catch(() => null) : null
 
   if (handoff.decision === "expired") {
@@ -189,8 +202,13 @@ export async function handOver(
   instructions: string,
   key: string,
 ): Promise<{ decision: CardDecision; reason: string | null }> {
+  const redactor = host.state.redactions.get(turn.turnId)?.redactor
+
+  if (redactor && redactor.text(instructions) !== instructions) {
+    return { decision: "deny", reason: "The instructions could not be shown safely." }
+  }
+
   const tabs = tabsOf(host)
-  const decision = new Promise<CardDecision>((resolve) => host.state.waiting.set(cardId, resolve))
 
   let reason: string | null = null
 
@@ -200,6 +218,8 @@ export async function handOver(
     action,
     detail: instructions,
   })
+
+  const decision = new Promise<CardDecision>((resolve) => host.state.waiting.set(cardId, resolve))
 
   await host.schedule(HANDOFF_SECONDS, "expireCard", { cardId })
 

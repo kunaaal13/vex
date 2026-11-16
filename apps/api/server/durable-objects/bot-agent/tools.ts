@@ -64,7 +64,7 @@ import { getAgentByName } from "agents"
 import { browserArgs, runBrowserTool, runHandoff } from "./browser"
 import { approve } from "./cards"
 import { askBot } from "./delegation"
-import { append } from "./events"
+import { append, publicCallId } from "./events"
 import { cliTurnKey, loggedInput, readSkill } from "./helpers"
 import type { BotHost } from "./host"
 import { pinFromTool, reactToUser } from "./pins"
@@ -161,13 +161,19 @@ export async function dispatch(
       }
     }
 
+    const redactor = host.state.redactions.get(turn.turnId)?.redactor
+    const cardJson = JSON.stringify(card)
+
+    if (redactor && redactor.text(cardJson) !== cardJson)
+      return { ok: false, output: "Cannot safely show this card." }
+
     const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
 
     return hub.botDeskPost({
       botId: turn.botId,
       threadId: turn.threadId,
       turnId: turn.turnId,
-      callId: call.callId,
+      callId: publicCallId(host, turn.turnId, call.callId),
       card,
     })
   }
@@ -176,6 +182,11 @@ export async function dispatch(
     if (!turn.checkId) return { ok: false, output: "No commitment check is running." }
 
     const report = CommitmentReport.parse(call.input)
+    const redactor = host.state.redactions.get(turn.turnId)?.redactor
+    const reportJson = JSON.stringify(report)
+
+    if (redactor && redactor.text(reportJson) !== reportJson)
+      return { ok: false, output: "Cannot safely save this report." }
 
     host.sql`UPDATE commitment_turns SET report = ${JSON.stringify(report)}
       WHERE check_id = ${turn.checkId} AND report IS NULL`
@@ -185,6 +196,12 @@ export async function dispatch(
 
   if (COMMITMENT_TOOLS.some((tool) => tool.name === def.name)) {
     const command = commitmentToolCommand(def.name, call.input)
+    const redactor = host.state.redactions.get(turn.turnId)?.redactor
+    const commandJson = JSON.stringify(command)
+
+    if (redactor && redactor.text(commandJson) !== commandJson)
+      return { ok: false, output: "Cannot safely save this commitment." }
+
     const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
 
     const output = await hub.botCommitment({
@@ -192,7 +209,7 @@ export async function dispatch(
         botId: turn.botId,
         threadId: turn.threadId,
         turnId: turn.turnId,
-        callId: call.callId,
+        callId: publicCallId(host, turn.turnId, call.callId),
       },
       command,
     })
@@ -465,10 +482,17 @@ export async function runTool(
 
     append(host, threadId, turnId, end)
 
-    return outcome
+    const redactor = host.state.redactions.get(turnId)?.redactor
+
+    return redactor ? { ...outcome, output: redactor.text(outcome.output) } : outcome
   }
 
   if (!def) return finish({ ok: false, output: `Unknown tool ${call.name}` })
+
+  const redactor = host.state.redactions.get(turnId)?.redactor
+
+  if (redactor && redactor.text(def.name) !== def.name)
+    return finish({ ok: false, output: "Cannot safely show this tool." })
 
   const fingerprint = callFingerprint(call.name, call.input)
 

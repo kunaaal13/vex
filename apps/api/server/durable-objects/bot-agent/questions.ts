@@ -12,7 +12,7 @@ import {
 
 import { pushCard, settleCard } from "./cards"
 import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "./constants"
-import { append } from "./events"
+import { append, publicCallId } from "./events"
 import type { BotHost } from "./host"
 import type { TurnTools } from "./types"
 
@@ -39,10 +39,7 @@ export async function askUser(
 
   if (turn.background) return { ok: false, output: ASK_USER_BACKGROUND }
 
-  const cardId = call.callId
-  const answered = new Promise<QuestionAnswer>((resolve) =>
-    host.state.waiting.set(cardId, (decision, _reason, reply) => resolve({ decision, reply })),
-  )
+  const cardId = publicCallId(host, turn.turnId, call.callId)
 
   append(host, turn.threadId, turn.turnId, {
     type: "approval",
@@ -51,6 +48,10 @@ export async function askUser(
     detail: parsed.data.question,
     input: toJsonValue(parsed.data),
   })
+
+  const answered = new Promise<QuestionAnswer>((resolve) =>
+    host.state.waiting.set(cardId, (decision, _reason, reply) => resolve({ decision, reply })),
+  )
 
   await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
   await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })
