@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
+import { folderName } from "@vex/projects/project-path"
 import type { CreateProjectInput, Project } from "@vex/protocol/projects"
 import type { RunnerSummary } from "@vex/protocol/runner"
 import { errorMessage } from "@vex/shared/errors"
@@ -259,9 +260,7 @@ export function AddProjectDialog({
                 value={name}
                 maxLength={60}
                 placeholder={
-                  folder && !atHome
-                    ? folder.path.split("/").at(-1)
-                    : "Defaults to the folder's name"
+                  folder && !atHome ? folderName(folder.path) : "Defaults to the folder's name"
                 }
                 onChange={(event) => setName(event.target.value)}
               />

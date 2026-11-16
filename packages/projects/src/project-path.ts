@@ -4,19 +4,35 @@
  * user's home.
  */
 
-/** `path` without trailing slashes (the root stays `/`). */
+function isWindowsPath(path: string): boolean {
+  return /^[a-z]:[\\/]/i.test(path) || /^(?:\\\\|\/\/)/.test(path)
+}
+
+function windowsPath(path: string): string {
+  return path.replaceAll("\\", "/")
+}
+
+/** `path` without trailing separators (the root stays a root). */
 export function withoutTrailingSlash(path: string): string {
-  const trimmed = path.replace(/\/+$/, "")
+  if (/^[a-z]:[\\/]+$/i.test(path)) return path.slice(0, 3)
+
+  const trimmed = isWindowsPath(path) ? path.replace(/[\\/]+$/, "") : path.replace(/\/+$/, "")
 
   return trimmed || "/"
 }
 
 /** Whether `child` is strictly inside `parent` (both absolute, without `.` or `..` parts). */
 export function isInsideFolder(child: string, parent: string): boolean {
-  const base = withoutTrailingSlash(parent)
-  const prefix = base === "/" ? "/" : `${base}/`
+  const windows = isWindowsPath(parent)
+  const base = windows
+    ? windowsPath(withoutTrailingSlash(parent)).toLowerCase()
+    : withoutTrailingSlash(parent)
+  const candidate = windows
+    ? windowsPath(withoutTrailingSlash(child)).toLowerCase()
+    : withoutTrailingSlash(child)
+  const prefix = base.endsWith("/") ? base : `${base}/`
 
-  return withoutTrailingSlash(child).startsWith(prefix) && withoutTrailingSlash(child) !== base
+  return candidate.startsWith(prefix) && candidate !== base
 }
 
 /**
@@ -25,17 +41,32 @@ export function isInsideFolder(child: string, parent: string): boolean {
  * the home folder itself.
  */
 export function projectPathProblem(path: string, home: string): string | null {
-  if (!path.startsWith("/")) return "A project folder must be an absolute path."
+  const windows = isWindowsPath(home)
+  const normalized = windows ? windowsPath(path) : path
+  const normalizedHome = windows ? windowsPath(home) : home
+  const absolute = windows
+    ? /^(?:[a-z]:\/|\/\/[^/]+\/[^/]+(?:\/|$))/i.test(normalized)
+    : normalized.startsWith("/")
+
+  if (!absolute) return "A project folder must be an absolute path."
 
   if (path.includes("\0")) return "A project folder path cannot contain a null byte."
 
-  const parts = withoutTrailingSlash(path).split("/").slice(1)
+  const start = windows && normalized.startsWith("//") ? 2 : 1
+  const parts = withoutTrailingSlash(normalized).split("/").slice(start)
 
-  if (parts.some((part) => part === "" || part === "." || part === "..")) {
+  if (
+    parts.some(
+      (part) => part === "" || part === "." || part === ".." || (windows && /[<>:"|?*]/.test(part)),
+    )
+  ) {
     return "A project folder path cannot contain empty, . or .. parts."
   }
 
-  if (withoutTrailingSlash(path) === withoutTrailingSlash(home)) {
+  const target = withoutTrailingSlash(normalized)
+  const base = withoutTrailingSlash(normalizedHome)
+
+  if (windows ? target.toLowerCase() === base.toLowerCase() : target === base) {
     return "Pick a folder inside your home folder, not the home folder itself."
   }
 
@@ -46,5 +77,7 @@ export function projectPathProblem(path: string, home: string): string | null {
 
 /** The folder's last part, as a project's default name. */
 export function folderName(path: string): string {
-  return withoutTrailingSlash(path).split("/").at(-1) || "Project"
+  const name = withoutTrailingSlash(path)
+
+  return (isWindowsPath(path) ? windowsPath(name) : name).split("/").at(-1) || "Project"
 }
