@@ -12,7 +12,7 @@ export class SessionToken {
 
   /** The token, or null when signed out. */
   get(): string | null {
-    this.token ??= readSecret(SESSION)
+    if (this.token === undefined) this.token = readSecret(SESSION)
 
     return this.token
   }
@@ -21,13 +21,20 @@ export class SessionToken {
   set(token: string): void {
     if (token === this.token) return
 
-    this.token = token
     writeSecret(SESSION, token)
+    this.token = token
   }
 
   /** Forgets the token (sign-out). */
   clear(): void {
     this.token = null
     clearSecret(SESSION)
+  }
+
+  /** Forget only the session used by a completed request. */
+  clearIf(token: string | null): void {
+    if (token === null || this.token !== token) return
+
+    this.clear()
   }
 }

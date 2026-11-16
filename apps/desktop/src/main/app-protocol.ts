@@ -6,6 +6,7 @@ import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_FRAME_PATH } from "@vex/attachments/vie
 import type { RunnerLog } from "@vex/runner/log"
 import { errorMessage } from "@vex/shared/errors"
 import { net, protocol, type Session, session } from "electron"
+import { z } from "zod"
 
 import { pageCsp } from "./csp"
 import { ORIGIN_MIGRATION_PATH } from "./origin-storage"
@@ -14,6 +15,7 @@ import { API_PATH, isPageHost, LEGACY_PAGE_HOST, PAGE_ORIGIN, PAGE_SCHEME } from
 
 /** Request headers the API proxy passes on from the page. */
 const FORWARDED_HEADERS = ["Accept", "Accept-Language", "Content-Type", "If-None-Match", "Range"]
+const AUTH_SECRETS = new Set(["token", "sessionToken", "accessToken", "refreshToken", "idToken"])
 
 /** What the protocol handler needs from the app around it. */
 export interface PageProtocolOptions {
@@ -100,6 +102,7 @@ async function serveDev(options: PageProtocolOptions, devServer: string, url: UR
  */
 async function proxyApi(options: PageProtocolOptions, request: Request, url: URL) {
   const headers = new Headers()
+  const token = options.token.get()
 
   // Only what Vex needs; the page's own Host, cookies and fetch metadata stay behind.
   for (const name of FORWARDED_HEADERS) {
@@ -108,9 +111,11 @@ async function proxyApi(options: PageProtocolOptions, request: Request, url: URL
     if (value) headers.set(name, value)
   }
 
+  if (token) headers.set("Authorization", `Bearer ${token}`)
+
   const hasBody = request.method !== "GET" && request.method !== "HEAD"
 
-  // The API session adds the session token, client version and Origin (`signApiRequests`).
+  // The API session adds the client version and Origin (`signApiRequests`).
   const init: RequestInit = {
     method: request.method,
     headers,
@@ -132,13 +137,37 @@ async function proxyApi(options: PageProtocolOptions, request: Request, url: URL
   if (issued) options.token.set(issued)
 
   const signedOut = url.pathname === `${API_PATH}auth/sign-out` && response.ok
+  const authResponse =
+    url.pathname.startsWith(`${API_PATH}auth/`) || url.pathname === `${API_PATH}dev/sign-in`
 
-  if (signedOut || response.status === 401) options.token.clear()
+  if (signedOut || (response.status === 401 && !authResponse)) options.token.clearIf(token)
 
   const out = new Headers(response.headers)
 
   out.delete("set-auth-token")
   out.delete("Set-Cookie")
+
+  // Better Auth also returns session tokens in JSON, including nested session objects.
+  // The renderer only needs the other response fields; one-time handoff uses a separate route.
+  if (authResponse && response.body && out.get("content-type")?.includes("application/json")) {
+    try {
+      const body = z.json().parse(await response.json())
+      const safe = JSON.stringify(body, (key, value: unknown) =>
+        AUTH_SECRETS.has(key) ? undefined : value,
+      )
+
+      out.delete("content-length")
+      out.delete("content-encoding")
+
+      return new Response(safe, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: out,
+      })
+    } catch {
+      return new Response(null, { status: 502 })
+    }
+  }
 
   return new Response(response.body, {
     status: response.status,
@@ -220,13 +249,17 @@ function signRequests(
   origin: boolean,
 ) {
   target.webRequest.onBeforeSendHeaders({ urls }, (details, callback) => {
-    const token = options.token.get()
-
     const requestHeaders = { ...details.requestHeaders }
 
     requestHeaders["X-Kriyabot-Client"] = options.client
 
-    if (token) requestHeaders["Authorization"] = `Bearer ${token}`
+    // Proxied requests already carry the exact token captured before fetch. Socket requests
+    // have no proxy, so they take the current token here.
+    if (!origin) {
+      const token = options.token.get()
+
+      if (token) requestHeaders["Authorization"] = `Bearer ${token}`
+    }
 
     // Chromium sends no usable Origin from a custom scheme (and `fetch` may not set one), yet
     // Better Auth checks it; every proxied request is the app's own page.
