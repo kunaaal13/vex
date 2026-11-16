@@ -15,3 +15,17 @@ Useful commands:
 gh issue list --repo kunaaal13/vex
 gh issue create --repo kunaaal13/vex
 ```
+
+## Wayfinding operations
+
+Used by `/wayfinder`. The map is one issue labelled `wayfinder:map`; its tickets are child issues.
+
+- **Map**: `gh issue create --label wayfinder:map`, with the Notes / Decisions-so-far / Not-yet-specified body from the skill.
+- **Child ticket**: create with `gh issue create --parent <map> ...`, or attach afterwards with `gh issue edit <parent> --add-sub-issue <child>`. Label it `wayfinder:research`, `wayfinder:prototype`, `wayfinder:grilling`, or `wayfinder:task`. Without sub-issues, add `Part of #<map>` to the child body and list the children in the map.
+- **Blocking**: use GitHub's native dependencies. `gh issue edit <child> --add-blocked-by <blocker>` (or `gh issue create --blocked-by <n>,<n> ...`). A ticket is unblocked when all blockers are closed. Where dependencies are unavailable, put `Blocked by: #<n>, #<n>` at the top of the child body.
+- **Count open blockers**: `gh api repos/kunaaal13/vex/issues/<n> --jq .issue_dependencies_summary.blocked_by` (0 means startable). `gh issue view <n> --json blockedBy` includes closed blockers; filter with `--jq '[.blockedBy.nodes[] | select(.state == "OPEN")] | length'`.
+- **Frontier query**: list the map's open children, drop any with an open blocker or an assignee, and take the first in map order.
+- **Claim**: `gh issue edit <n> --add-assignee @me` as the session's first write.
+- **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a gist and link to the map's Decisions-so-far.
+
+The `wayfinder:map` and `wayfinder:<type>` labels were not created on the remote when these skills were vendored. Create them before the first `/wayfinder` run.
