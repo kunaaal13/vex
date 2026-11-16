@@ -80,7 +80,8 @@ describe("formatRecording", () => {
   })
 })
 
-test("the recorder reports through the exposed binding and never reads secret fields", () => {
+test("the recorder reports through the exposed binding and hides every field value", () => {
   expect(RECORDER).toContain(`window.${TEACH_BINDING}(`)
-  expect(RECORDER).toContain('el.type === "password"')
+  expect(RECORDER).toContain('const value = toggle ? String(el.checked) : "[hidden]"')
+  expect(RECORDER).not.toContain(".value")
 })

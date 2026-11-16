@@ -98,7 +98,7 @@ export class BrowserTabs {
 
   /** Opens `url` in the chat's tab (starting a browser if needed) and returns the snapshot. */
   async open(key: string, rawUrl: string): Promise<string> {
-    const checked = checkUrl(rawUrl)
+    const checked = await checkUrl(rawUrl)
 
     if ("error" in checked) throw new Error(checked.error)
 
@@ -417,13 +417,15 @@ export class BrowserTabs {
 /** Checks network requests as well as the first navigation, including redirects and frames. */
 async function protectRequests(page: Page): Promise<void> {
   page.on("request", (request) => {
-    const url = request.url()
-    const localResource = url.startsWith("data:") || url.startsWith("blob:")
-    const checked = checkUrl(url)
-    const action =
-      localResource || "url" in checked ? request.continue() : request.abort("blockedbyclient")
+    void (async () => {
+      const url = request.url()
+      const localResource = url.startsWith("data:") || url.startsWith("blob:")
+      const checked = await checkUrl(url)
+      const action =
+        localResource || "url" in checked ? request.continue() : request.abort("blockedbyclient")
 
-    void action.catch(() => undefined)
+      void action.catch(() => undefined)
+    })()
   })
 
   await page.setBypassServiceWorker(true)

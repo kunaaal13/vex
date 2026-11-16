@@ -17,13 +17,25 @@ export const COLLECT_PAGE = `(() => {
     const style = getComputedStyle(el)
     return box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.display !== "none"
   }
-  const editableValues = [...document.querySelectorAll('[contenteditable]')]
+  const editables = [...document.querySelectorAll('[contenteditable]')]
     .filter((el) => el.isContentEditable && el.innerText)
-    .map((el) => el.innerText)
-  const hideEditableText = (value) => {
-    let text = String(value || "")
-    for (const entered of editableValues) text = text.replaceAll(entered, "[hidden]")
-    return text
+  const normalize = (value) => value.replace(/\\s+/g, " ").trim()
+  const editableValues = editables.map((el) => normalize(el.innerText)).filter(Boolean)
+  const contains = (value, values) => {
+    const normalized = normalize(value)
+    return values.some((editable) => normalized.includes(editable))
+  }
+  // Mask the whole field even for a one-character value. A short value can hide an otherwise useful label.
+  const maskField = (value) => (value && contains(value, editableValues) ? "[hidden]" : value)
+  const readWithoutEditables = (read) => {
+    const saved = editables.map((el) => el.style.display)
+    const priorities = editables.map((el) => el.style.getPropertyPriority("display"))
+    for (const el of editables) el.style.setProperty("display", "none")
+    try {
+      return read()
+    } finally {
+      editables.forEach((el, i) => { el.style.setProperty("display", saved[i] || "", priorities[i] || "") })
+    }
   }
   for (const el of document.querySelectorAll("[data-kb-ref]")) el.removeAttribute("data-kb-ref")
   const controls = []
@@ -34,20 +46,53 @@ export const COLLECT_PAGE = `(() => {
     const tag = el.tagName.toLowerCase()
     const type = (el.getAttribute("type") || "").toLowerCase()
     el.setAttribute("data-kb-ref", String(ref))
-    const label = hideEditableText(el.getAttribute("aria-label") || (el.isContentEditable ? "" : el.innerText) || el.getAttribute("placeholder") || el.getAttribute("title") || el.getAttribute("name") || el.getAttribute("alt") || "").replace(/\\s+/g, " ").trim().slice(0, 80)
+    const label = maskField(readWithoutEditables(() => el.getAttribute("aria-label") || (el.isContentEditable ? "" : el.innerText) || el.getAttribute("placeholder") || el.getAttribute("title") || el.getAttribute("name") || el.getAttribute("alt") || "")).replace(/\\s+/g, " ").trim().slice(0, 80)
     const toggle = type === "checkbox" || type === "radio"
     controls.push({
       ref,
       kind: el.getAttribute("role") || (tag === "a" ? "link" : tag === "input" ? type || "text" : tag),
       label,
       value: null,
-      href: tag === "a" ? el.getAttribute("href") : null,
+      href: tag === "a" ? maskField(el.getAttribute("href")) : null,
       checked: toggle ? el.checked : null,
     })
   }
-  const bodyText = hideEditableText(document.body ? document.body.innerText : "")
-  const text = bodyText.replace(/[ \\t]+\\n/g, "\\n").replace(/\\n{3,}/g, "\\n\\n").trim()
-  return { url: location.href, title: hideEditableText(document.title), text, controls }
+  const bodyText = readWithoutEditables(() => document.body ? document.body.innerText : "")
+  // Map each character of the normalized body to its source line, so a value mirrored across
+  // lines masks every line it touches instead of slipping past a per-line check.
+  const lines = bodyText.split("\\n")
+  let normalized = ""
+  const origin = []
+  let line = 0
+  let pendingSpace = false
+  for (let i = 0; i < bodyText.length; i++) {
+    const ch = bodyText[i]
+    if (ch === "\\n") { line++; pendingSpace = normalized.length > 0; continue }
+    if (/\\s/.test(ch)) { pendingSpace = normalized.length > 0; continue }
+    if (pendingSpace) { normalized += " "; origin.push(-1); pendingSpace = false }
+    normalized += ch
+    origin.push(line)
+  }
+  const masked = lines.map(() => false)
+  for (const value of editableValues) {
+    let from = 0
+    let at
+    while ((at = normalized.indexOf(value, from)) !== -1) {
+      for (let p = at; p < at + value.length; p++) {
+        const source = origin[p]
+        if (source >= 0) masked[source] = true
+      }
+      from = at + 1
+    }
+  }
+  // Mask whole lines only, never part of an ordinary one.
+  const text = lines
+    .map((text, i) => (masked[i] ? "[hidden]" : text))
+    .join("\\n")
+    .replace(/[ \\t]+\\n/g, "\\n")
+    .replace(/\\n{3,}/g, "\\n\\n")
+    .trim()
+  return { url: maskField(location.href), title: maskField(document.title), text, controls }
 })()`
 
 const Control = z.object({
@@ -163,8 +208,89 @@ function privateHost(hostname: string): boolean {
   )
 }
 
+/** An IPv4 or bracketed IPv6 address needs no DNS query; the literal check already ran. */
+function ipLiteral(hostname: string): boolean {
+  const host = hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "")
+
+  if (host.includes(":")) return true
+
+  const parts = host.split(".")
+
+  return parts.length === 4 && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
+}
+
+/** Resolves a hostname to its addresses; overridable so URL checks can be tested offline. */
+type Resolve = (hostname: string) => Promise<readonly string[]>
+
+const DOH_ENDPOINT = "https://cloudflare-dns.com/dns-query"
+/** Only A (1) and AAAA (28) records carry addresses; CNAME records are skipped. */
+const DOH_RECORD_TYPE = { A: 1, AAAA: 28 } as const
+const DOH_BODY = z.object({
+  Answer: z.array(z.object({ type: z.number(), data: z.string() })).default([]),
+})
+
+/** Queries Cloudflare's DNS JSON API over fetch, which works in Workers. */
+async function dohAddresses(
+  hostname: string,
+  type: keyof typeof DOH_RECORD_TYPE,
+): Promise<string[]> {
+  const url = `${DOH_ENDPOINT}?name=${encodeURIComponent(hostname)}&type=${type}`
+  const response = await fetch(url, { headers: { accept: "application/dns-json" } })
+
+  if (!response.ok) throw new Error(`DNS ${type} query failed (${response.status})`)
+
+  const parsed = DOH_BODY.safeParse(await response.json())
+
+  if (!parsed.success) throw new Error(`Malformed DNS ${type} response`)
+
+  const recordType = DOH_RECORD_TYPE[type]
+
+  return parsed.data.Answer.filter((answer) => answer.type === recordType).map(
+    (answer) => answer.data,
+  )
+}
+
+const DNS_TTL_MS = 60_000
+const DNS_CACHE_MAX = 256
+
+const dnsCache = new Map<string, { at: number; addresses: readonly string[] }>()
+
+/** Caches answers briefly so request interception does not re-query DoH for every subresource. */
+const cachedResolve =
+  (resolve: Resolve): Resolve =>
+  async (hostname) => {
+    const hit = dnsCache.get(hostname)
+
+    if (hit && Date.now() - hit.at < DNS_TTL_MS) return hit.addresses
+
+    const addresses = await resolve(hostname)
+    const now = Date.now()
+
+    if (dnsCache.size >= DNS_CACHE_MAX) {
+      const oldest = dnsCache.keys().next().value
+
+      if (oldest !== undefined) dnsCache.delete(oldest)
+    }
+
+    dnsCache.set(hostname, { at: now, addresses })
+
+    return addresses
+  }
+
+const resolveHost: Resolve = cachedResolve(async (hostname) => {
+  const [a, aaaa] = await Promise.all([dohAddresses(hostname, "A"), dohAddresses(hostname, "AAAA")])
+
+  return [...a, ...aaaa]
+})
+
 /** The URL to open, or an error message: http(s) to a public host only. */
-export function checkUrl(raw: string): { url: string } | { error: string } {
+export async function checkUrl(
+  raw: string,
+  resolve: Resolve = resolveHost,
+): Promise<{ url: string } | { error: string }> {
   let url: URL
 
   try {
@@ -178,6 +304,22 @@ export function checkUrl(raw: string): { url: string } | { error: string } {
   }
 
   if (privateHost(url.hostname)) {
+    return { error: "Private and local addresses cannot be opened." }
+  }
+
+  if (ipLiteral(url.hostname)) return { url: url.href }
+
+  let addresses: readonly string[]
+
+  try {
+    addresses = await resolve(url.hostname)
+  } catch {
+    return { error: "The host could not be resolved." }
+  }
+
+  if (addresses.length === 0) return { error: "The host could not be resolved." }
+
+  if (addresses.some((address) => privateHost(address.includes(":") ? `[${address}]` : address))) {
     return { error: "Private and local addresses cannot be opened." }
   }
 
