@@ -1,6 +1,6 @@
 import { useSelector } from "@tanstack/react-form"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ORB_TAKEN_MESSAGE, pickOrb } from "@vex/protocol/bot-avatars"
+import { type AvatarSource, ORB_TAKEN_MESSAGE, pickOrb } from "@vex/protocol/bot-avatars"
 import { CreateBotInput } from "@vex/protocol/hub-socket"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
@@ -29,6 +29,24 @@ function draftName(name: string, role: string): string {
       .trim() ||
     "New bot"
   )
+}
+
+/** Short, honest text for where a previewed avatar came from. */
+export function avatarSourceLabel(source: AvatarSource | undefined): string {
+  switch (source) {
+    case "byok":
+      return "AI pick · your key"
+    case "platform":
+      return "AI pick"
+    case "missing-key":
+      return "Classic pick"
+    case "unavailable":
+      return "Classic pick · AI unavailable"
+    case "no-fit":
+      return "Classic pick · no close style"
+    default:
+      return ""
+  }
 }
 
 /** Create a bot from its name and role. */
@@ -97,6 +115,10 @@ export function NewBotPage() {
     preview.update({ name, role }, composing)
   }, [preview, name, role, composing])
 
+  const placeholder = useMemo(
+    () => (hasInput ? pickOrb(name.trim(), role.trim(), []) : EMPTY_AVATAR),
+    [hasInput, name, role],
+  )
   const creating = create.isPending
 
   return (
@@ -112,7 +134,12 @@ export function NewBotPage() {
         </header>
 
         <div className="grid justify-items-center gap-2">
-          <AvatarPreview avatar={snapshot.avatar ?? EMPTY_AVATAR} />
+          <AvatarPreview avatar={snapshot.avatar ?? placeholder} />
+          <div className="min-h-5 text-center text-xs text-muted-foreground">
+            {snapshot.source && !snapshot.loading && !snapshot.error
+              ? avatarSourceLabel(snapshot.source)
+              : null}
+          </div>
           <span className="h-5 max-w-full truncate text-sm font-medium">
             {hasInput ? draftName(name, role) : "\u00a0"}
           </span>

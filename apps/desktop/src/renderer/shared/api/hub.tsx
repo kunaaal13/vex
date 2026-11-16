@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import type { LoginPrompt } from "@vex/engines/cli-login"
-import type { OrbLook } from "@vex/protocol/bot-avatars"
+import type { AvatarSource, OrbLook } from "@vex/protocol/bot-avatars"
 import {
   type ChangeCommitmentInput,
   type CheckCommitmentNowInput,
@@ -74,7 +74,7 @@ export interface HubActions {
   createBot: (input: CreateBotInput) => Promise<Bot>
   previewBotAvatar: (input: PreviewBotAvatarInput) => Promise<{
     avatar: OrbLook
-    source: "typesafe" | "missing-key" | "unavailable"
+    source: AvatarSource
   }>
   greetingContext: (input: GreetingContextInput) => Promise<GreetingContext | null>
   updateBot: (input: UpdateBotInput) => Promise<Bot>
@@ -127,6 +127,7 @@ export interface HubActions {
     templateId: string,
     timezone?: string,
     avatar?: OrbLook,
+    avatarFinal?: boolean,
   ) => Promise<InstallTemplateResult>
   publishTemplate: (input: PublishTemplateInput) => Promise<TemplateListing>
   unpublishTemplate: (templateId: string) => Promise<void>
@@ -387,12 +388,14 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       startEngineLogin: (engineId) => call("startEngineLogin", [{ engineId }]),
       engineLoginStatus: (engineId) => engineLogin("engineLoginStatus", [{ engineId }]),
       submitEngineLogin: (engineId, code) => engineLogin("submitEngineLogin", [{ engineId, code }]),
-      installTemplate: async (templateId, timezone, avatar) => {
+      installTemplate: async (templateId, timezone, avatar, avatarFinal) => {
         const input: InstallTemplateInput = { templateId }
 
         if (!isUndefined(timezone)) input.timezone = timezone
 
         if (!isUndefined(avatar)) input.avatar = avatar
+
+        if (!isUndefined(avatarFinal)) input.avatarFinal = avatarFinal
 
         const result = await call<InstallTemplateResult>("installTemplate", [input])
 

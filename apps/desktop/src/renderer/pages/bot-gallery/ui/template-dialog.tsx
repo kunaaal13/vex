@@ -182,6 +182,8 @@ export function TemplateDialog({
         target.id,
         browserTimezone(),
         target.hasAvatarPreview === false ? undefined : orbOfLook(target.avatar),
+        // The avatar above is the face the gallery showed; install it unchanged.
+        true,
       ),
     onSuccess: async (installed) => {
       if (installed.missingServers.length === 0) await openBot(installed.bot.id)

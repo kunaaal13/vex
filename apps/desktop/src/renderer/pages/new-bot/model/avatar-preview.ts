@@ -1,4 +1,4 @@
-import type { OrbLook } from "@vex/protocol/bot-avatars"
+import type { AvatarSource, OrbLook } from "@vex/protocol/bot-avatars"
 import { errorMessage } from "@vex/shared/errors"
 
 interface AvatarInput {
@@ -8,11 +8,12 @@ interface AvatarInput {
 
 interface AvatarResult {
   avatar: OrbLook
-  source: "typesafe" | "missing-key" | "unavailable"
+  source: AvatarSource
 }
 
 interface AvatarSnapshot {
   avatar: OrbLook | null
+  source: AvatarSource | null
   error: string | null
   loading: boolean
 }
@@ -46,7 +47,7 @@ export function createAvatarPreview(
   request: (input: AvatarInput) => Promise<AvatarResult>,
   clock: Scheduler = scheduler,
 ) {
-  let snapshot: AvatarSnapshot = { avatar: null, error: null, loading: false }
+  let snapshot: AvatarSnapshot = { avatar: null, source: null, error: null, loading: false }
   const listeners = new Set<() => void>()
   let draft: Draft | null = null
   let active: Draft | null = null
@@ -60,6 +61,7 @@ export function createAvatarPreview(
   function publish(next: AvatarSnapshot) {
     if (
       next.avatar === snapshot.avatar &&
+      next.source === snapshot.source &&
       next.error === snapshot.error &&
       next.loading === snapshot.loading
     )
@@ -83,7 +85,7 @@ export function createAvatarPreview(
       draft.waiters = []
     }
 
-    publish({ ...snapshot, error: null, loading: false })
+    publish({ ...snapshot, source: null, error: null, loading: false })
   }
 
   function select(input: AvatarInput) {
@@ -98,7 +100,7 @@ export function createAvatarPreview(
     if (normalized.name && normalized.role) {
       draft = { input: normalized, key, avatar: null, waiters: [] }
     } else if (!normalized.name && !normalized.role) {
-      publish({ avatar: null, error: null, loading: false })
+      publish({ avatar: null, source: null, error: null, loading: false })
     }
 
     return true
@@ -110,7 +112,7 @@ export function createAvatarPreview(
 
       if (running && draft === target) {
         target.avatar = result.avatar
-        publish({ avatar: result.avatar, error: null, loading: false })
+        publish({ avatar: result.avatar, source: result.source, error: null, loading: false })
 
         for (const waiter of target.waiters) waiter.resolve(result.avatar)
 
@@ -144,7 +146,7 @@ export function createAvatarPreview(
     const target = draft
 
     active = target
-    publish({ ...snapshot, error: null, loading: false })
+    publish({ ...snapshot, source: null, error: null, loading: false })
     cancelLoading = clock.schedule(() => {
       if (running && draft === target && active === target) {
         publish({ ...snapshot, loading: true })
