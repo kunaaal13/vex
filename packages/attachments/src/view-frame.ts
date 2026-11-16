@@ -96,10 +96,7 @@ const COLORS = {
 } as const
 
 /** The font packages with the faces the chat uses; their sheets load their own font files. */
-const FONT_PACKAGES = [
-  "@fontsource-variable/geist@5.3.0",
-  "@fontsource-variable/jetbrains-mono@5.3.0",
-]
+const FONT_PACKAGES = ["@fontsource-variable/geist@5.3.0", "@fontsource-variable/geist-mono@5.3.0"]
 
 const FONT_SHEETS = FONT_PACKAGES.map((pkg) => `${viewPackageUrl(pkg)}index.css`)
 
@@ -111,7 +108,7 @@ const FONT_SOURCES = FONT_PACKAGES.map(viewPackageUrl).join(" ")
 export const VIEW_LIBRARY_SCRIPTS = VIEW_LIBRARIES.map(viewLibraryScript)
 
 const SHARED =
-  '--radius:0.625rem;--font-sans:"Geist Variable",ui-sans-serif,system-ui,sans-serif;--font-mono:"JetBrains Mono Variable",ui-monospace,Menlo,monospace;'
+  '--radius:0.625rem;--font-sans:"Geist Variable",ui-sans-serif,system-ui,sans-serif;--font-mono:"Geist Mono Variable",ui-monospace,Menlo,monospace;'
 
 const declarations = (appearance: keyof typeof COLORS) =>
   `color-scheme:${appearance};${Object.entries(COLORS[appearance])
