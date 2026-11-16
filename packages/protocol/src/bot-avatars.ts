@@ -119,9 +119,20 @@ function tintKeyOf(orb: OrbLook): string {
   return value === undefined || value === "slate" ? "none" : value
 }
 
-/** Full identity key: preset + detail + tint (missing tint is `none`). */
-function identityOf(orb: OrbLook): string {
-  return `${orb.preset}:${detailOf(orb)}:${tintKeyOf(orb)}`
+/** A candidate orb under construction, before it is returned. */
+type MutableOrb = {
+  kind: "orb"
+  preset: string
+  finish: OrbFinish
+  detail?: number
+  tint?: OrbTint
+}
+
+/** Full identity key: preset + detail + tint (missing tint is `none`); tint is dropped when unseen. */
+function identityOf(orb: OrbLook, allowTint = true): string {
+  const base = `${orb.preset}:${detailOf(orb)}`
+
+  return allowTint ? `${base}:${tintKeyOf(orb)}` : base
 }
 
 /** Whether this pattern is in use, including a historical face and any finish. */
@@ -145,6 +156,7 @@ export function pickOrb(
   finish?: OrbFinish,
   variant?: OrbVariant,
   tint?: OrbTint,
+  allowTint = true,
 ): OrbLook {
   let hash = 2166136261
 
@@ -169,29 +181,28 @@ export function pickOrb(
   // With no explicit tint, vary by hash so the no-Jev fallback stays distinct; `slate` is neutral.
   const derivedTint = ORB_TINTS[(hash >>> 5) % ORB_TINTS.length] ?? "slate"
   const preferredTint = tint ? (OrbTint.safeParse(tint).success ? tint : derivedTint) : derivedTint
-  const tints = [preferredTint, ...ORB_TINTS.filter((item) => item !== preferredTint)]
+  // Old clients strip `tint`, so they only have preset+detail to tell orbs apart. Keep one neutral
+  // bucket for them and never emit the field.
+  const tints: readonly (OrbTint | undefined)[] = allowTint
+    ? [preferredTint, ...ORB_TINTS.filter((item) => item !== preferredTint)]
+    : [undefined]
 
   const families = [chosenFamily, ...OrbFamily.options.filter((item) => item !== chosenFamily)]
-  const occupied = new Set(taken.map((look) => identityOf(orbOfLook(look))))
+  const occupied = new Set(taken.map((look) => identityOf(orbOfLook(look), allowTint)))
 
   for (const chosenTint of tints) {
     for (let detail = 0; detail < 4; detail++) {
       for (const item of families) {
         for (let index = 0; index < OrbVariant.options.length; index++) {
           const preset = `${item}-${((first + index) % OrbVariant.options.length) + 1}`
+          const candidate: MutableOrb = { kind: "orb", preset, finish: chosenFinish }
 
-          if (
-            !occupied.has(`${preset}:${detail}:${chosenTint === "slate" ? "none" : chosenTint}`)
-          ) {
-            return {
-              kind: "orb",
-              preset,
-              finish: chosenFinish,
-              ...(detail === 0 ? {} : { detail }),
-              // Always store the tint, including neutral `slate`, so new orbs are told apart
-              // from saved orbs that predate tints. Older clients strip this unknown field.
-              tint: chosenTint,
-            }
+          if (detail !== 0) candidate.detail = detail
+
+          if (allowTint && chosenTint) candidate.tint = chosenTint
+
+          if (!occupied.has(identityOf(candidate, allowTint))) {
+            return candidate
           }
         }
       }

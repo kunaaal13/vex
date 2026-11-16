@@ -88,6 +88,65 @@ test("300 sequential pickOrb calls with a growing taken list produce no duplicat
   expect(keys.size).toBe(300)
 })
 
+test("pickOrb with allowTint false never emits a tint field", () => {
+  for (let i = 0; i < 60; i++) {
+    const orb = pickOrb(`plain-${i}`, "member", [], undefined, undefined, undefined, "jade", false)
+
+    expect("tint" in orb).toBe(false)
+    expect(OrbLook.safeParse(orb).success).toBe(true)
+  }
+})
+
+test("300 sequential picks keep the legacy orbs unique by preset and detail", () => {
+  const taken: OrbLook[] = []
+  const legacyKeys = new Set<string>()
+  let legacyCount = 0
+
+  for (let i = 0; i < 300; i++) {
+    // Only 256 preset+detail slots exist; past that, tinted picks reuse them safely.
+    const allowTint = i >= 256
+    const orb = pickOrb(
+      `legacy-${i}`,
+      "member",
+      taken,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      allowTint,
+    )
+
+    taken.push(orb)
+
+    if (!allowTint) {
+      legacyCount++
+      expect("tint" in orb).toBe(false)
+      const detail = "detail" in orb ? (orb.detail ?? 0) : 0
+      const legacyKey = `${orb.preset}:${detail}`
+
+      expect(legacyKeys.has(legacyKey)).toBe(false)
+      legacyKeys.add(legacyKey)
+    }
+  }
+
+  expect(taken).toHaveLength(300)
+  expect(legacyCount).toBe(256)
+  expect(legacyKeys.size).toBe(256)
+})
+
+test("allowTint true keeps the tinted behaviour unchanged", () => {
+  const omitted = pickOrb("Ada", "member", [], "working", "stock", "balanced", "slate")
+  const explicit = pickOrb("Ada", "member", [], "working", "stock", "balanced", "slate", true)
+
+  expect(explicit).toEqual(omitted)
+  expect(tintOf(explicit)).toBe("slate")
+
+  const jade = pickOrb("Ada", "member", [], "working", "stock", "balanced", "jade", true)
+
+  expect(tintOf(jade)).toBe("jade")
+  expect(OrbLook.safeParse(jade).success).toBe(true)
+})
+
 test("an invalid variant still yields a valid family preset", () => {
   const orb = pickOrb("Ada", "member", [], undefined, undefined, "bogus" as OrbVariant)
 
