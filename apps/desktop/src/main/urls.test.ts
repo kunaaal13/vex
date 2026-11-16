@@ -52,12 +52,17 @@ test("deepLinkPath opens sign-up for invites, MCP settings after a sign-in, and 
   expect(deepLinkPath("https://invite/abc123")).toBeNull()
 })
 
-test("deepLinkPath finishes a Google sign-in with its token or its reason", () => {
-  expect(deepLinkPath("kriyabot://signed-in?token=abcdefghijklmnop1234")).toBe(
-    "/sign-in?ott=abcdefghijklmnop1234",
+test("deepLinkPath finishes a Google sign-in with its ticket and handoff, or its reason", () => {
+  const ticket = "a".repeat(32)
+  const handoff = "b".repeat(32)
+
+  expect(deepLinkPath(`kriyabot://signed-in?ticket=${ticket}&handoff=${handoff}`)).toBe(
+    `/sign-in?ticket=${ticket}&handoff=${handoff}`,
   )
   expect(deepLinkPath("kriyabot://signed-in?error=no-account")).toBe("/sign-in?google=no-account")
-  expect(deepLinkPath("kriyabot://signed-in?token=short")).toBeNull()
+  expect(deepLinkPath(`kriyabot://signed-in?ticket=${ticket}`)).toBeNull()
+  expect(deepLinkPath(`kriyabot://signed-in?handoff=${handoff}`)).toBeNull()
+  expect(deepLinkPath("kriyabot://signed-in?ticket=short&handoff=short")).toBeNull()
   expect(deepLinkPath("kriyabot://signed-in?error=<script>")).toBeNull()
   expect(deepLinkPath("kriyabot://signed-in")).toBeNull()
 })

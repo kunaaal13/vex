@@ -23,10 +23,19 @@ export const MIGRATED_MARKER = "vex-origin-migrated"
  * end the same way: the app starts with whatever it has.
  */
 export async function adoptPreviousOriginStorage(target: Session): Promise<void> {
-  if (await hasMigrated(target)) return
+  const marker = await inHiddenWindow(
+    target,
+    PAGE_ORIGIN,
+    `localStorage.getItem(${JSON.stringify(MIGRATED_MARKER)}) !== null`,
+  )
+
+  // A failed or timed-out read yields null. Only a genuine absent marker (false) means a fresh
+  // profile; adopting on a failed read could restore keys the user deleted. Retry next launch.
+  if (marker !== false) return
 
   const previous = await readOrigin(target, LEGACY_PAGE_ORIGIN)
 
+  // A failed read is not an empty store: leaving the marker unset lets the next launch retry.
   if (previous === null) return
 
   const pairs = Object.entries(previous)
@@ -38,17 +47,6 @@ export async function adoptPreviousOriginStorage(target: Session): Promise<void>
 
   // Mark only after all writes succeed, so a blocked or full store can retry on the next launch.
   await writeOrigin(target, pairs)
-}
-
-/** Whether this profile has already been carried over. */
-async function hasMigrated(target: Session): Promise<boolean> {
-  const value = await inHiddenWindow(
-    target,
-    PAGE_ORIGIN,
-    `localStorage.getItem(${JSON.stringify(MIGRATED_MARKER)})`,
-  )
-
-  return typeof value === "string" && value !== "null"
 }
 
 /** Every key an origin holds, read from a hidden document there; null when it cannot be read. */
@@ -87,26 +85,38 @@ async function writeOrigin(target: Session, pairs: [string, string][]): Promise<
   )
 }
 
-/** Runs `expression` in a hidden window at `origin`; null when the window or the script fails. */
+/** Runs `expression` in a hidden window at `origin`; null when the window or script fails or times out. */
 async function inHiddenWindow(
   target: Session,
   origin: string,
   expression: string,
 ): Promise<unknown> {
   let window: BrowserWindow | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), WINDOW_TIMEOUT_MS)
+  })
 
   try {
-    window = new BrowserWindow({
+    const created = new BrowserWindow({
       show: false,
       webPreferences: { session: target, contextIsolation: true, sandbox: true },
     })
 
-    await window.loadURL(`${origin}${ORIGIN_MIGRATION_PATH}`)
+    window = created
 
-    return await window.webContents.executeJavaScript(expression)
+    const work = (async () => {
+      await created.loadURL(`${origin}${ORIGIN_MIGRATION_PATH}`)
+
+      return created.webContents.executeJavaScript(expression)
+    })()
+
+    return await Promise.race([work, timeout])
   } catch {
     return null
   } finally {
+    clearTimeout(timer)
     window?.destroy()
   }
 }
@@ -119,6 +129,9 @@ async function inHiddenWindow(
 function isCarried(key: string): boolean {
   return ["kriyabot-", "kriyabot:", "vex-", "vex:"].some((prefix) => key.startsWith(prefix))
 }
+
+/** How long the hidden window has to load and run its script before we give up and move on. */
+const WINDOW_TIMEOUT_MS = 2_000
 
 /** The path the hidden window loads. It renders nothing; the handler answers it like any page. */
 export const ORIGIN_MIGRATION_PATH = "/origin-migration"
