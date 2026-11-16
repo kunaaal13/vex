@@ -51,7 +51,7 @@ const VEX_COLORS: Record<ThemeVariant, ChromeTheme> = {
     surface: "#f7f7f7",
     ink: "#2e2e2e",
     contrast: 0,
-    semanticColors: { diffAdded: "#1a7f37", diffRemoved: "#b42318", skill: "#a07c10" },
+    semanticColors: { diffAdded: "#176a30", diffRemoved: "#b42318", skill: "#a07c10" },
   },
   dark: {
     accent: "#c8c8cc",
@@ -361,8 +361,13 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
   // Skeleton bones sit a step above the surface, so they stay visible on the rail they load in.
   const muted = formatHex(step(wash.muted))
   const warning = readableOnSurface(parseHex(WARNING[variant]), surface)
-  const warningTint = mix(surface, warning, light ? 0.08 : 0.16)
+  const warningTint = mix(surface, warning, 0.16)
   const warningText = readableOnSurface(warning, warningTint, 4.55)
+
+  // Text on a brand tint needs to be darker than the silver used for fills and the logo.
+  const brand = parseHex(colors.accent)
+  const brandTint = mix(surface, brand, 0.12)
+  const brandText = readableOnSurface(brand, brandTint, 4.55)
 
   return {
     "--background": colors.surface,
@@ -383,8 +388,9 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
     "--destructive-foreground": onFill(parseHex(diffRemoved)),
     "--border": border,
     "--input": border,
-    "--ring": washInk(0.45),
+    "--ring": washInk(light ? 0.55 : 0.45),
     "--brand": colors.accent,
+    "--brand-text": formatHex(brandText),
     "--accent-tint": muted,
     "--control": control,
     "--border-light": washInk(0.14),

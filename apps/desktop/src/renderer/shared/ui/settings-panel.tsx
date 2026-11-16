@@ -76,7 +76,7 @@ export function SettingsRow({
           <div className="min-w-0 flex-1 space-y-0.5">
             <h3 className="text-md font-medium break-words text-foreground">{title}</h3>
             {description ? (
-              <ExpandableText className="text-[12.5px] text-muted-foreground">
+              <ExpandableText className="text-md text-muted-foreground">
                 {description}
               </ExpandableText>
             ) : null}

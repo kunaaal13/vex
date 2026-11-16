@@ -78,12 +78,12 @@ describe("theme tokens", () => {
     }
 
     expect(light["--warning"]).toBe("#9a6700")
-    expect(light["--warning-text"]).toBe("#906000")
+    expect(light["--warning-text"]).toBe("#875a00")
     expect(dark["--warning"]).toBe("#d29922")
     expect(dark["--warning-text"]).toBe("#d29922")
   })
 
-  test("semantic warning text and solid-fill ink contrast across shipped presets", () => {
+  test("semantic text and solid-fill ink contrast across shipped presets", () => {
     for (const preset of ALL_PRESETS) {
       for (const variant of ["light", "dark"] as const) {
         const colors = preset[variant]
@@ -91,14 +91,12 @@ describe("theme tokens", () => {
         if (!colors) continue
 
         const variables = deriveVariables(colors, variant)
-        const tinted = blend(
-          colors.surface,
-          variables["--warning"],
-          variant === "light" ? 0.08 : 0.16,
-        )
+        const tinted = blend(colors.surface, variables["--warning"], 0.16)
+        const brandTint = blend(colors.surface, variables["--brand"], 0.12)
 
         expect(contrast(variables["--warning"], colors.surface)).toBeGreaterThanOrEqual(4.5)
         expect(contrast(variables["--warning-text"], tinted)).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(variables["--brand-text"], brandTint)).toBeGreaterThanOrEqual(4.5)
         expect(
           contrast(variables["--warning-foreground"], variables["--warning"]),
         ).toBeGreaterThanOrEqual(4.5)

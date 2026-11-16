@@ -168,10 +168,11 @@
   --destructive-foreground: #ffffff;
   --border: color-mix(in srgb, hsl(240 0% 18%) 18%, transparent);
   --input: color-mix(in srgb, hsl(240 0% 18%) 18%, transparent);
-  --ring: color-mix(in srgb, hsl(240 0% 18%) 45%, transparent);
+  --ring: color-mix(in srgb, hsl(240 0% 18%) 55%, transparent);
 
   /* ── Colour: extras ──────────────────────────────────── */
   --brand: #8a8a8f;
+  --brand-text: #69696c;
   /* Brand surface colours for light appearance. */
   --brand-mark-from: #55585e;
   --brand-mark-to: #1f2124;
@@ -198,10 +199,10 @@
   --text-secondary: color-mix(in srgb, hsl(240 0% 18%) 78%, transparent);
   --text-tertiary: color-mix(in srgb, hsl(240 0% 18%) 50%, transparent);
   /* Old-old keeps real semantic hues rather than greys: skill amber, mention sky, headings rose. */
-  --success: #1a7f37;
+  --success: #176a30;
   --success-foreground: #ffffff;
   --warning: #9a6700;
-  --warning-text: #906000;
+  --warning-text: #875a00;
   --warning-foreground: #ffffff;
   --info: hsl(211 92% 40%);
   --info-foreground: hsl(211 92% 40%);
@@ -305,6 +306,7 @@
     --ring: color-mix(in srgb, hsl(240 0% 95%) 45%, transparent);
 
     --brand: #c8c8cc;
+    --brand-text: var(--brand);
     /* Brand surface colours for dark appearance. */
     --brand-mark-from: #f0f0f2;
     --brand-mark-to: #8d9096;
@@ -437,6 +439,7 @@
 
   /* Extras */
   --color-brand: var(--brand);
+  --color-brand-text: var(--brand-text);
   --color-brand-mark-from: var(--brand-mark-from);
   --color-brand-mark-to: var(--brand-mark-to);
   --color-brand-mark-tile: var(--brand-mark-tile);
@@ -793,14 +796,6 @@
       scroll-behavior: auto !important;
     }
   }
-}
-
-* {
-  scrollbar-width: none;
-}
-
-::-webkit-scrollbar {
-  display: none;
 }
 
 /* Browser autofill paints inputs light blue; keep them on the theme's colours (Vex). */

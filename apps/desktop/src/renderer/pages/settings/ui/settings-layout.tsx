@@ -155,7 +155,7 @@ export function MobileSettingsStrip({ pathname, admin }: { pathname: string; adm
     <nav
       ref={list}
       aria-label="Settings sections"
-      className="relative -mx-4 mb-5 flex [scrollbar-width:none] items-center gap-1.5 overflow-x-auto px-4 pb-0.5 md:hidden"
+      className="relative -mx-4 mb-5 flex items-center gap-1.5 overflow-x-auto px-4 pb-0.5 md:hidden"
     >
       {settingsSectionsFor(admin).map(({ to, label }) => (
         <Link

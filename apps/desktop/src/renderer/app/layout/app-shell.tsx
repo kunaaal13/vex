@@ -314,7 +314,7 @@ export function AppShell({ user }: { user: SessionUser }) {
             </SidebarMenuButton>
             {needsYou > 0 ? (
               <SidebarMenuBadge
-                className="bg-warning/16 text-warning"
+                className="bg-warning/16 text-warning-text"
                 aria-label={`${needsYou} need you`}
               >
                 {needsYou}

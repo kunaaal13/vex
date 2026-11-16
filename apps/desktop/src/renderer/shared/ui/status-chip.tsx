@@ -13,7 +13,7 @@ const TONE_CLASS: Record<StatusTone, string> = {
   running: "text-info-foreground",
   success: "text-status-success",
   failure: "text-status-failure",
-  warning: "text-warning",
+  warning: "text-warning-text",
   info: "text-info-foreground",
 }
 

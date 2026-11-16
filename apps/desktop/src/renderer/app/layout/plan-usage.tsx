@@ -313,7 +313,7 @@ export function PlanUsage({
         >
           <section
             aria-label="Plan usage"
-            className="max-h-[min(45vh,360px)] shrink-0 [scrollbar-width:none] overflow-y-auto px-4 pt-2 pb-3"
+            className="max-h-[min(45vh,360px)] shrink-0 overflow-y-auto px-4 pt-2 pb-3"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-medium text-foreground">Plan usage</span>
