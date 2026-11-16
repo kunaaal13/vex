@@ -968,6 +968,11 @@ function Conversation({
     hasEarlier,
     loadingEarlier,
     loadEarlier,
+    loadThrough,
+    loadNewer,
+    history: viewingHistory,
+    showLatest,
+    trailMessages,
     toolDetail,
     changes,
     switches,
@@ -975,7 +980,7 @@ function Conversation({
     revertFiles,
     undoRevertFiles,
     notes,
-  } = useBotThread(botId, thread.id)
+  } = useBotThread(botId, thread.id, { includeTrail: true })
 
   const navigate = useNavigate()
   const facts = useModelFacts(bot.engineId, bot.model)
@@ -1230,8 +1235,28 @@ function Conversation({
     [rewindOrAsk],
   )
   const { scroller, content, atEnd, jump, release } = useStickToBottom(messages.length > 0)
+  const returningToLatest = useRef(false)
   // Older pages arrive as whole turns, so the first message moves whenever earlier ones load.
   const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.firstSeq)
+
+  useEffect(() => {
+    if (viewingHistory || !returningToLatest.current) return
+
+    returningToLatest.current = false
+    jump()
+  }, [viewingHistory, jump])
+
+  function jumpToLatest() {
+    if (!viewingHistory) {
+      showLatest()
+      jump()
+
+      return
+    }
+
+    returningToLatest.current = true
+    showLatest()
+  }
 
   const knownTags = useMemo(() => tagMap(tags), [tags])
 
@@ -1316,6 +1341,8 @@ function Conversation({
   }
 
   function submit() {
+    if (viewingHistory) jumpToLatest()
+
     const question = files.items.length === 0 ? sideQuestion(draft) : null
 
     // `/btw <question>` asks it in a side chat; a bare `/btw` opens an empty one.
@@ -1666,17 +1693,42 @@ function Conversation({
                     onTogglePin={togglePinHere}
                     notes={notes}
                   />
-                  {thinking ? <ThinkingBubble reasoning={reasoning} status={false} /> : null}
+                  {viewingHistory ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="justify-self-center text-muted-foreground"
+                      disabled={loadingEarlier}
+                      onClick={() => {
+                        release()
+                        void loadNewer()
+                      }}
+                    >
+                      Load newer messages
+                    </Button>
+                  ) : null}
+                  {!viewingHistory && thinking ? (
+                    <ThinkingBubble reasoning={reasoning} status={false} />
+                  ) : null}
                 </div>
               </section>
               <ChatOutline
                 messages={messages}
+                trailMessages={trailMessages}
                 turnTimes={turnTimes}
                 scroller={scroller}
-                atEnd={atEnd}
+                atEnd={!viewingHistory && atEnd}
+                loading={loadingEarlier}
+                pinned={pins.pinned}
+                onTogglePin={togglePinHere}
                 onJump={release}
+                onLoadThrough={loadThrough}
               />
-              <JumpToLatest visible={!atEnd} onJump={jump} />
+              <JumpToLatest
+                visible={viewingHistory || !atEnd}
+                onJump={jumpToLatest}
+                className={viewingHistory ? "right-4 left-auto translate-x-0" : undefined}
+              />
               <QuoteSelection
                 container={scroller}
                 onQuote={(text) => {

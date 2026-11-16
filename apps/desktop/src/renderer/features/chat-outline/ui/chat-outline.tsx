@@ -3,15 +3,25 @@ import type { ChatMessage } from "@vex/chat/messages"
 import type { TurnTime } from "@vex/chat/turn-times"
 import { isUndefined } from "@vex/shared/guards"
 import { cn } from "cn"
-import { memo, type RefObject, useCallback, useEffect, useMemo, useState } from "react"
+import {
+  memo,
+  type PointerEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 
+import { useLatest } from "@/shared/hooks/use-latest"
 import { useNow } from "@/shared/hooks/use-now"
+import { Bookmark } from "@/shared/ui/icons"
 import { TooltipContent } from "@/shared/ui/tooltip"
 
 import {
-  condenseTurns,
   currentTurn,
-  type OutlineBar,
+  type OutlineTurn,
   outlineTurns,
   peekTime,
   placeOf,
@@ -21,8 +31,12 @@ import {
 /** The attribute a chat puts on each user message so the outline can find and watch it. */
 const TURN_ATTRIBUTE = "data-turn-seq"
 
-/** Never more bars than this; past it neighbouring turns share a bar, so the column fits. */
-const MAX_BARS = 24
+// Tick spacing and Gaussian sizing are adapted from Synara's MessageTrail (MIT).
+// See public/licenses/synara.txt.
+const TICK_SPACING = 10
+const RAIL_PADDING = 12
+const TICK_OVERSCAN = 4
+const NO_PINS: ReadonlySet<number> = new Set()
 
 /** Room left above a message the outline jumps to, under the scroller's faded top edge. */
 const JUMP_OFFSET_PX = 24
@@ -38,7 +52,7 @@ export function turnAnchor(seq: number) {
   return { [TURN_ATTRIBUTE]: seq }
 }
 
-const peek = TooltipPrimitive.createHandle<OutlineBar>()
+const peek = TooltipPrimitive.createHandle<OutlineTurn>()
 
 function turnElement(scroller: HTMLElement, seq: number): Element | null {
   return scroller.querySelector(`[${TURN_ATTRIBUTE}="${seq}"]`)
@@ -56,77 +70,144 @@ function landingTop(scroller: HTMLElement, target: Element): number {
  * (`content-visibility`) and may change height as the scroll reveals them, so a landing that
  * drifted is corrected once when the scroll ends.
  */
-function jumpToTurn(scroller: HTMLElement, seq: number) {
+function jumpToTurn(scroller: HTMLElement, seq: number): (() => void) | undefined {
   const target = turnElement(scroller, seq)
 
-  if (!target) return
+  if (!target) return undefined
 
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  const top = Math.max(
+    0,
+    Math.min(landingTop(scroller, target), scroller.scrollHeight - scroller.clientHeight),
+  )
 
-  scroller.scrollTo({ top: landingTop(scroller, target), behavior: still ? "instant" : "smooth" })
+  if (Math.abs(top - scroller.scrollTop) <= LAND_SLACK_PX) return undefined
 
-  if (still) return
+  if (still) {
+    scroller.scrollTo({ top, behavior: "instant" })
+
+    return undefined
+  }
+
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
 
   const land = () => {
-    const top = landingTop(scroller, target)
+    cancel()
+    const corrected = landingTop(scroller, target)
 
-    if (Math.abs(top - scroller.scrollTop) > LAND_SLACK_PX) {
-      scroller.scrollTo({ top, behavior: "instant" })
+    if (Math.abs(corrected - scroller.scrollTop) > LAND_SLACK_PX) {
+      scroller.scrollTo({ top: corrected, behavior: "instant" })
     }
   }
 
-  scroller.addEventListener("scrollend", land, { once: true })
+  scroller.addEventListener("scrollend", land, { once: true, signal: controller.signal })
+  scroller.addEventListener("wheel", cancel, {
+    once: true,
+    passive: true,
+    signal: controller.signal,
+  })
+  scroller.addEventListener("touchstart", cancel, {
+    once: true,
+    passive: true,
+    signal: controller.signal,
+  })
+  scroller.addEventListener("pointerdown", cancel, {
+    once: true,
+    passive: true,
+    signal: controller.signal,
+  })
+  scroller.scrollTo({ top, behavior: "smooth" })
+
+  return cancel
 }
 
 /** Whether two renders of a bar would look and peek the same. */
 function sameBar(a: BarProps, b: BarProps): boolean {
-  const { turn, seqs } = a.bar
-  const other = b.bar
+  const turn = a.turn
+  const other = b.turn
 
   return (
     a.active === b.active &&
+    a.pinned === b.pinned &&
+    a.loading === b.loading &&
+    a.tabIndex === b.tabIndex &&
+    a.index === b.index &&
+    a.onFocus === b.onFocus &&
     a.onJump === b.onJump &&
-    turn.seq === other.turn.seq &&
-    turn.ask === other.turn.ask &&
-    turn.reply === other.turn.reply &&
-    turn.at === other.turn.at &&
-    seqs.length === other.seqs.length
+    a.onTogglePin === b.onTogglePin &&
+    turn.seq === other.seq &&
+    turn.ask === other.ask &&
+    turn.reply === other.reply &&
+    turn.at === other.at
   )
 }
 
 interface BarProps {
-  bar: OutlineBar
+  turn: OutlineTurn
   active: boolean
+  pinned: boolean
+  loading: boolean
   onJump: (seq: number) => void
+  tabIndex: number
+  index: number
+  onFocus: (index: number) => void
+  onTogglePin: (seq: number) => void
 }
 
 /**
  * Compared by content, since the turn list is rebuilt per streamed delta: hovering, streaming and
  * scrolling re-render only the bars that changed.
  */
-const OutlineBarButton = memo(function OutlineBarButton({ bar, active, onJump }: BarProps) {
+const OutlineBarButton = memo(function OutlineBarButton({
+  turn,
+  active,
+  pinned,
+  loading,
+  onJump,
+  tabIndex,
+  index,
+  onFocus,
+  onTogglePin,
+}: BarProps) {
   return (
     <TooltipPrimitive.Trigger
       handle={peek}
-      payload={bar}
+      payload={turn}
       delay={80}
       closeDelay={120}
       render={
         <button
           type="button"
-          aria-label={`Jump to: ${bar.turn.ask}`}
-          className="group/bar flex h-2 w-9 items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-          onClick={() => onJump(bar.turn.seq)}
+          aria-label={`Jump to: ${turn.ask}${pinned ? ", bookmarked" : ""}`}
+          aria-current={active ? "true" : undefined}
+          aria-disabled={loading}
+          aria-keyshortcuts="B"
+          data-trail-index={index}
+          tabIndex={tabIndex}
+          style={{ top: RAIL_PADDING + index * TICK_SPACING }}
+          className="group/bar absolute left-0 flex h-2.5 w-9 -translate-y-1/2 items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          onFocus={() => onFocus(index)}
+          onClick={() => {
+            if (!loading) onJump(turn.seq)
+          }}
+          onKeyDown={(event) => {
+            if (event.key.toLowerCase() !== "b" || event.metaKey || event.ctrlKey || event.altKey)
+              return
+
+            event.preventDefault()
+            onTogglePin(turn.seq)
+          }}
         />
       }
     >
       <span
         aria-hidden="true"
         className={cn(
-          "h-0.5 w-7 origin-left rounded-full bg-foreground transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/bar:opacity-60 group-focus-visible/bar:opacity-60 motion-reduce:transition-none",
+          "h-0.5 w-7 origin-left rounded-full bg-foreground transition-[transform,opacity] duration-150 ease-out group-hover/bar:opacity-60 group-focus-visible/bar:opacity-60 motion-reduce:transition-none",
           active
-            ? "[transform:scaleX(1)] opacity-80 group-hover/bar:opacity-90 group-focus-visible/bar:opacity-90"
-            : "[transform:scaleX(0.5714)] opacity-25",
+            ? "[transform:scaleX(0.5)] opacity-80 group-hover/bar:opacity-90 group-focus-visible/bar:opacity-90"
+            : "[transform:scaleX(0.25)] opacity-35",
         )}
       />
     </TooltipPrimitive.Trigger>
@@ -134,31 +215,44 @@ const OutlineBarButton = memo(function OutlineBarButton({ bar, active, onJump }:
 }, sameBar)
 
 /** The peek beside a bar: the user's message, the start of the reply, and when it was sent. */
-function Peek({ bar }: { bar: OutlineBar }) {
+function Peek({
+  turn,
+  pinned,
+  onTogglePin,
+}: {
+  turn: OutlineTurn
+  pinned: boolean
+  onTogglePin: (seq: number) => void
+}) {
   const now = useNow(60_000)
-
-  const { turn, seqs } = bar
-  const more = seqs.length - 1
 
   return (
     <>
       <div className="flex items-start gap-3">
         <p className="line-clamp-2 min-w-0 flex-1 text-foreground">{turn.ask}</p>
-        {turn.at === null ? null : (
-          <time
-            dateTime={new Date(turn.at).toISOString()}
-            className="shrink-0 pt-px text-2xs text-muted-foreground tabular-nums"
-          >
-            {peekTime(turn.at, now)}
-          </time>
-        )}
+        <button
+          type="button"
+          aria-label={pinned ? "Remove bookmark" : "Bookmark message"}
+          aria-pressed={pinned}
+          className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none"
+          onClick={() => onTogglePin(turn.seq)}
+        >
+          <Bookmark
+            aria-hidden="true"
+            className={pinned ? "fill-current text-foreground" : ""}
+            size={16}
+          />
+        </button>
       </div>
       {turn.reply ? <p className="truncate text-muted-foreground">{turn.reply}</p> : null}
-      {more > 0 ? (
-        <p className="text-2xs text-muted-foreground">
-          and {more} more {more === 1 ? "message" : "messages"}
-        </p>
-      ) : null}
+      {turn.at === null ? null : (
+        <time
+          dateTime={new Date(turn.at).toISOString()}
+          className="shrink-0 pt-px text-2xs text-muted-foreground tabular-nums"
+        >
+          {peekTime(turn.at, now)}
+        </time>
+      )}
     </>
   )
 }
@@ -170,26 +264,87 @@ function Peek({ bar }: { bar: OutlineBar }) {
  */
 export function ChatOutline({
   messages,
+  trailMessages,
   turnTimes,
   scroller,
   atEnd,
+  loading = false,
+  pinned = NO_PINS,
+  onTogglePin,
   onJump,
+  onLoadThrough,
 }: {
   messages: readonly ChatMessage[]
+  trailMessages: readonly ChatMessage[]
   turnTimes: readonly TurnTime[]
   /** The chat's scrolling element, holding the user messages marked with `turnAnchor`. */
   scroller: RefObject<HTMLElement | null>
   /** The reader is at the chat's end, where the last turn is the one being read. */
   atEnd: boolean
+  loading?: boolean
+  pinned?: ReadonlySet<number>
+  onTogglePin: (seq: number) => void
   /** Called before a jump, so a pinned-to-the-end chat lets go instead of pulling back down. */
   onJump: () => void
+  onLoadThrough: (turnId: number) => Promise<boolean>
 }) {
   const [current, setCurrent] = useState<number | undefined>(undefined)
+  const pending = useRef<number | null>(null)
+  const cancelJump = useRef<(() => void) | undefined>(undefined)
+  const [keyboardIndex, setKeyboardIndex] = useState<number | null>(null)
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(320)
+  const rail = useRef<HTMLDivElement>(null)
+  const frame = useRef(0)
+  const interacting = useRef(false)
 
-  const turns = useMemo(() => outlineTurns(messages, turnTimes), [messages, turnTimes])
-  const bars = useMemo(() => condenseTurns(turns, MAX_BARS), [turns])
-  // Changes only when a user message arrives or older ones load, not per streamed delta.
-  const order = turns.map((turn) => turn.seq).join(",")
+  const combined = useMemo(() => {
+    const all = new Map(trailMessages.map((message) => [message.firstSeq, message]))
+
+    for (const message of messages) all.set(message.firstSeq, message)
+
+    return [...all.values()].toSorted((a, b) => a.firstSeq - b.firstSeq)
+  }, [messages, trailMessages])
+  const turns = useMemo(() => outlineTurns(combined, turnTimes), [combined, turnTimes])
+  const loadedTurns = useMemo(() => outlineTurns(messages, turnTimes), [messages, turnTimes])
+  const order = loadedTurns.map((turn) => turn.seq).join(",")
+  const turnIds = useMemo(
+    () =>
+      new Map(
+        combined
+          .filter((message) => message.role === "user")
+          .map((message) => [message.firstSeq, message.turnId]),
+      ),
+    [combined],
+  )
+  const jumpState = useLatest({ turnIds, onJump, onLoadThrough })
+  const start = Math.max(0, Math.floor((scrollTop - RAIL_PADDING) / TICK_SPACING) - TICK_OVERSCAN)
+  const end = Math.min(
+    turns.length,
+    Math.ceil((scrollTop + viewportHeight - RAIL_PADDING) / TICK_SPACING) + TICK_OVERSCAN + 1,
+  )
+  const hasTurns = turns.length > 1
+
+  useEffect(() => {
+    const element = rail.current
+
+    if (!element) return undefined
+
+    const observer = new ResizeObserver(() => setViewportHeight(element.clientHeight))
+
+    observer.observe(element)
+    setViewportHeight(element.clientHeight)
+
+    return () => observer.disconnect()
+  }, [hasTurns])
+
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current)
+      cancelJump.current?.()
+    },
+    [],
+  )
 
   useEffect(() => {
     const root = scroller.current
@@ -230,38 +385,187 @@ export function ChatOutline({
     return () => observer.disconnect()
   }, [scroller, order])
 
+  useEffect(() => {
+    const element = scroller.current
+
+    const seq = pending.current
+
+    if (seq === null || !element || !turnElement(element, seq)) return
+
+    cancelJump.current?.()
+    cancelJump.current = jumpToTurn(element, seq)
+    pending.current = null
+  }, [messages, scroller])
+
   const jump = useCallback(
     (seq: number) => {
       const element = scroller.current
+      const { turnIds: ids, onJump: release, onLoadThrough: load } = jumpState.current
+      const turnId = ids.get(seq)
 
-      if (!element) return
+      if (!element || isUndefined(turnId)) return
 
-      onJump()
-      jumpToTurn(element, seq)
+      release()
+      cancelJump.current?.()
+      pending.current = null
+
+      if (turnElement(element, seq)) {
+        cancelJump.current = jumpToTurn(element, seq)
+
+        return
+      }
+
+      pending.current = seq
+      void load(turnId).then((loaded) => {
+        if (!loaded && pending.current === seq) pending.current = null
+      })
     },
-    [scroller, onJump],
+    [scroller, jumpState],
   )
 
-  // A short last turn may never reach the reading line; at the end it is still the one read.
   const reading = atEnd ? turns.at(-1)?.seq : current
+  const readingIndex = Math.max(
+    0,
+    turns.findIndex((turn) => turn.seq === reading),
+  )
+  const focusIndex = keyboardIndex ?? readingIndex
+
+  useEffect(() => {
+    const element = rail.current
+
+    if (!element || interacting.current || element.contains(document.activeElement)) return
+
+    const y = RAIL_PADDING + readingIndex * TICK_SPACING
+
+    if (y < element.scrollTop + RAIL_PADDING) element.scrollTop = Math.max(0, y - RAIL_PADDING)
+    else if (y > element.scrollTop + element.clientHeight - RAIL_PADDING)
+      element.scrollTop = y - element.clientHeight + RAIL_PADDING
+  }, [readingIndex, turns.length])
+
+  function updateTicks(event: PointerEvent<HTMLElement>) {
+    if (event.pointerType === "touch") return
+
+    interacting.current = true
+    const element = event.currentTarget
+    const pointerY = event.clientY - element.getBoundingClientRect().top + element.scrollTop
+
+    cancelAnimationFrame(frame.current)
+    frame.current = requestAnimationFrame(() => {
+      for (const button of element.querySelectorAll<HTMLElement>("[data-trail-index]")) {
+        const index = Number(button.dataset.trailIndex)
+        const distance = RAIL_PADDING + index * TICK_SPACING - pointerY
+        const weight = Math.exp(-(distance * distance) / (2 * (TICK_SPACING * 1.5) ** 2))
+        const mark = button.querySelector<HTMLElement>("span")
+
+        if (mark) mark.style.transform = `scaleX(${0.25 + 0.75 * weight})`
+      }
+    })
+  }
+
+  function resetTicks() {
+    interacting.current = false
+    cancelAnimationFrame(frame.current)
+
+    for (const mark of rail.current?.querySelectorAll<HTMLElement>("[data-trail-index] > span") ??
+      [])
+      mark.style.transform = ""
+  }
+
+  function moveFocus(index: number) {
+    const element = rail.current
+
+    if (!element) return
+
+    const next = Math.max(0, Math.min(turns.length - 1, index))
+    const y = RAIL_PADDING + next * TICK_SPACING
+
+    setKeyboardIndex(next)
+
+    if (y < element.scrollTop + RAIL_PADDING) element.scrollTop = Math.max(0, y - RAIL_PADDING)
+
+    if (y > element.scrollTop + element.clientHeight - RAIL_PADDING)
+      element.scrollTop = y - element.clientHeight + RAIL_PADDING
+
+    setScrollTop(element.scrollTop)
+    requestAnimationFrame(() =>
+      element.querySelector<HTMLElement>(`[data-trail-index="${next}"]`)?.focus(),
+    )
+  }
 
   if (turns.length < 2) return null
 
   return (
     <div className="@container pointer-events-none absolute inset-0">
-      <nav
+      <div
+        ref={rail}
+        role="toolbar"
+        tabIndex={-1}
+        aria-orientation="vertical"
+        aria-busy={loading}
         aria-label="Conversation outline"
-        className="pointer-events-auto absolute top-1/2 left-2 hidden -translate-y-1/2 flex-col @min-[52rem]:flex"
+        className={cn(
+          "pointer-events-auto absolute top-1/2 left-2 hidden w-10 -translate-y-1/2 overflow-x-hidden overflow-y-auto overscroll-contain @min-[52rem]:block",
+          loading && "opacity-60",
+        )}
+        style={{
+          height: RAIL_PADDING * 2 + (turns.length - 1) * TICK_SPACING,
+          maxHeight: "80%",
+        }}
+        onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+        onPointerEnter={() => {
+          interacting.current = true
+        }}
+        onPointerMove={updateTicks}
+        onPointerLeave={resetTicks}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown") {
+            event.preventDefault()
+            moveFocus(focusIndex + 1)
+          }
+
+          if (event.key === "ArrowUp") {
+            event.preventDefault()
+            moveFocus(focusIndex - 1)
+          }
+
+          if (event.key === "Home") {
+            event.preventDefault()
+            moveFocus(0)
+          }
+
+          if (event.key === "End") {
+            event.preventDefault()
+            moveFocus(turns.length - 1)
+          }
+        }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardIndex(null)
+        }}
       >
-        {bars.map((bar) => (
-          <OutlineBarButton
-            key={bar.turn.seq}
-            bar={bar}
-            active={!isUndefined(reading) && bar.seqs.includes(reading)}
-            onJump={jump}
-          />
-        ))}
-      </nav>
+        <div
+          className="relative"
+          style={{ height: RAIL_PADDING * 2 + (turns.length - 1) * TICK_SPACING }}
+        >
+          {turns.slice(start, end).map((turn, offset) => {
+            const index = start + offset
+
+            return (
+              <OutlineBarButton
+                key={turn.seq}
+                turn={turn}
+                active={turn.seq === reading}
+                pinned={pinned.has(turn.seq)}
+                loading={loading}
+                onJump={jump}
+                tabIndex={index === Math.min(Math.max(focusIndex, start), end - 1) ? 0 : -1}
+                index={index}
+                onFocus={setKeyboardIndex}
+                onTogglePin={onTogglePin}
+              />
+            )
+          })}
+        </div>
+      </div>
       <TooltipPrimitive.Root handle={peek}>
         {({ payload }) =>
           payload ? (
@@ -269,9 +573,9 @@ export function ChatOutline({
               side="right"
               align="center"
               sideOffset={10}
-              className="pointer-events-none grid w-64 max-w-none gap-1 rounded-xl p-2.5 text-left text-pretty transition-[opacity,translate] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] data-ending-style:-translate-x-1 data-ending-style:scale-100 data-starting-style:-translate-x-1 data-starting-style:scale-100 motion-reduce:transition-none"
+              className="pointer-events-auto grid w-64 max-w-none gap-1 rounded-xl p-2.5 text-left text-pretty transition-[opacity,translate] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] data-ending-style:-translate-x-1 data-ending-style:scale-100 data-starting-style:-translate-x-1 data-starting-style:scale-100 motion-reduce:transition-none"
             >
-              <Peek bar={payload} />
+              <Peek turn={payload} pinned={pinned.has(payload.seq)} onTogglePin={onTogglePin} />
             </TooltipContent>
           ) : null
         }

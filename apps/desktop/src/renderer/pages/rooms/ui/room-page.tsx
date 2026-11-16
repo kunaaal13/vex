@@ -1,19 +1,23 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { ACCEPT } from "@vex/attachments/kinds"
+import type { ChatMessage } from "@vex/chat/messages"
 import { engineById } from "@vex/engines/catalog"
 import type { Bot } from "@vex/protocol/hub-socket"
 import type { Room, RoomMessage } from "@vex/protocol/rooms"
 import { errorMessage } from "@vex/shared/errors"
 import { isNull } from "@vex/shared/guards"
-import { type FormEvent, memo, useMemo, useState } from "react"
+import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
+import { ChatOutline, turnAnchor } from "@/features/chat-outline"
 import { FindInChat } from "@/features/find-in-chat"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useRoom } from "@/shared/api/room"
 import { useTags } from "@/shared/api/tags"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
@@ -30,6 +34,7 @@ import type { Tag } from "@/shared/ui/tag"
 
 import { LiveTurn } from "./live-turn"
 import { RoomForm } from "./room-form"
+import { RoomPins } from "./room-pins"
 
 /** A room: the shared chat between the user and its bots. */
 export function RoomPage({ userId, roomId }: { userId: string; roomId: number }) {
@@ -93,7 +98,7 @@ export function RoomPage({ userId, roomId }: { userId: string; roomId: number })
           </Button>
         </div>
       ) : null}
-      <RoomChat userId={userId} room={room} members={members} bots={bots} />
+      <RoomChat key={room.id} userId={userId} room={room} members={members} bots={bots} />
     </>
   )
 }
@@ -109,14 +114,31 @@ function RoomChat({
   members: Bot[]
   bots: Bot[]
 }) {
-  const { state, send } = useRoom(userId, room.id)
+  const {
+    state,
+    messages,
+    trailMessages,
+    send,
+    loadThrough,
+    history,
+    hasEarlier,
+    loadEarlier,
+    loadNewer,
+    showLatest,
+    loadingEarlier,
+    historyError,
+    trailError,
+    retryTrail,
+    setPinned,
+  } = useRoom(userId, room.id)
   // Members run different models; each reads what its model can and gets a note for the rest.
   const composer = useComposer({ userId, key: `room:${room.id}`, send, accept: ACCEPT })
 
   const [editing, setEditing] = useState(false)
+  const pendingPin = useRef<number | null>(null)
+  const returningToLatest = useRef(false)
 
   const { files } = composer
-  const messages = state?.messages ?? []
   const working = state?.working ?? null
   const workingBot = members.find((bot) => bot.id === working?.botId)
 
@@ -133,12 +155,89 @@ function RoomChat({
 
   const tags = useTags({ bots: memberTags })
 
-  const { scroller, content, atEnd, jump } = useStickToBottom(
+  const { scroller, content, atEnd, jump, release } = useStickToBottom(
     messages.length > 0 || working !== null,
   )
+  const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.id)
+  const outlineMessages = useMemo(() => messages.map(roomOutlineMessage), [messages])
+  const outlineTrail = useMemo(() => trailMessages.map(roomOutlineMessage), [trailMessages])
+  const outlineTimes = useMemo(
+    () =>
+      messages.map((message) => ({
+        turnId: message.id,
+        startedAt: message.at,
+        endedAt: message.at,
+        lastSeq: message.id,
+        failed: message.failed,
+      })),
+    [messages],
+  )
+  const pinned = useMemo(() => new Set(state?.pinned ?? []), [state?.pinned])
+  const pinMessages = useMemo(() => {
+    const all = new Map(trailMessages.map((message) => [message.id, message]))
+
+    for (const message of messages) all.set(message.id, message)
+
+    return [...all.values()].toSorted((a, b) => a.id - b.id)
+  }, [messages, trailMessages])
+  const pinAction = useActionMutation({
+    mutationFn: ({ id, value }: { id: number; value: boolean }) => setPinned(id, value),
+    errorMessage: "Could not update that pin",
+  })
+  const mutatePin = pinAction.mutate
+  const togglePin = useCallback(
+    (id: number) => mutatePin({ id, value: !pinned.has(id) }),
+    [mutatePin, pinned],
+  )
+
+  useEffect(() => {
+    const id = pendingPin.current
+    const element = scroller.current
+
+    if (id === null || !element || !scrollToRoomMessage(element, id)) return
+
+    pendingPin.current = null
+  }, [messages, scroller])
+
+  useEffect(() => {
+    if (history || !returningToLatest.current) return
+
+    returningToLatest.current = false
+    jump()
+  }, [history, jump])
+
+  function jumpToLatest() {
+    if (!history) {
+      showLatest()
+      jump()
+
+      return
+    }
+
+    returningToLatest.current = true
+    showLatest()
+  }
+
+  function openPin(id: number) {
+    const element = scroller.current
+
+    if (!element) return
+
+    release()
+    pendingPin.current = null
+
+    if (scrollToRoomMessage(element, id)) return
+
+    pendingPin.current = id
+    void loadThrough(id).then((loaded) => {
+      if (!loaded && pendingPin.current === id) pendingPin.current = null
+    })
+  }
 
   function submit() {
     if (working) return
+
+    if (history) jumpToLatest()
 
     void composer.submit()
   }
@@ -169,12 +268,27 @@ function RoomChat({
             {working ? ` · ${working.name} is answering…` : ""}
           </p>
         </div>
+        <RoomPins messages={pinMessages} pinned={pinned} onOpen={openPin} onToggle={togglePin} />
         <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
           <Settings2 aria-hidden="true" />
           <span className="max-sm:sr-only">Edit room</span>
         </Button>
       </header>
       <FindInChat className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20" />
+
+      {trailError ? (
+        <div role="alert" className="px-4 text-sm text-destructive">
+          {trailError}
+          <Button variant="ghost" onClick={() => void retryTrail()}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
+      {historyError ? (
+        <div role="alert" className="px-4 text-sm text-destructive">
+          {historyError} Try selecting the message again.
+        </div>
+      ) : null}
 
       {messages.length === 0 && !working ? (
         <div className="grid flex-1 place-items-center p-8">
@@ -194,8 +308,36 @@ function RoomChat({
               ref={content}
               className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 px-4 py-6"
             >
+              {history && hasEarlier ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="justify-self-center text-muted-foreground"
+                  disabled={loadingEarlier}
+                  onClick={() => {
+                    holdScroll()
+                    void loadEarlier()
+                  }}
+                >
+                  Load earlier messages
+                </Button>
+              ) : null}
               <RoomHistory messages={messages} members={members} tags={tags} />
-              {working && workingBot && working.threadId ? (
+              {history ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="justify-self-center text-muted-foreground"
+                  disabled={loadingEarlier}
+                  onClick={() => {
+                    release()
+                    void loadNewer()
+                  }}
+                >
+                  Load newer messages
+                </Button>
+              ) : null}
+              {!history && working && workingBot && working.threadId ? (
                 <LiveTurn
                   key={`${working.botId}:${working.threadId}`}
                   bot={workingBot}
@@ -204,12 +346,28 @@ function RoomChat({
                   tags={tags}
                 />
               ) : null}
-              {working && !(workingBot && working.threadId) ? (
+              {!history && working && !(workingBot && working.threadId) ? (
                 <Typing name={working.name} bot={workingBot ?? null} />
               ) : null}
             </div>
           </section>
-          <JumpToLatest visible={!atEnd} onJump={jump} />
+          <ChatOutline
+            messages={outlineMessages}
+            trailMessages={outlineTrail}
+            turnTimes={outlineTimes}
+            scroller={scroller}
+            atEnd={!history && atEnd}
+            loading={loadingEarlier}
+            pinned={pinned}
+            onTogglePin={togglePin}
+            onJump={release}
+            onLoadThrough={loadThrough}
+          />
+          <JumpToLatest
+            visible={history || !atEnd}
+            onJump={jumpToLatest}
+            className={history ? "right-4 left-auto translate-x-0" : undefined}
+          />
         </div>
       )}
 
@@ -254,6 +412,38 @@ function RoomChat({
   )
 }
 
+/** Scroll a pinned room message beneath the top edge of the conversation. */
+function scrollToRoomMessage(scroller: HTMLElement, id: number): boolean {
+  const target = scroller.querySelector(`[data-room-message-id="${id}"]`)
+
+  if (!target) return false
+
+  const top =
+    scroller.scrollTop +
+    target.getBoundingClientRect().top -
+    scroller.getBoundingClientRect().top -
+    24
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+  scroller.scrollTo({ top, behavior: still ? "instant" : "smooth" })
+
+  return true
+}
+
+/** Room lines use their stable ids as the rail's message and turn anchors. */
+function roomOutlineMessage(message: RoomMessage): ChatMessage {
+  return {
+    threadId: 1,
+    turnId: message.id,
+    role: message.botId === null && !message.failed ? "user" : "assistant",
+    text: message.text,
+    status: message.failed ? "error" : "done",
+    firstSeq: message.id,
+    lastSeq: message.id,
+    attachments: message.attachments,
+  }
+}
+
 const RoomHistory = memo(function RoomHistory({
   messages,
   members,
@@ -290,7 +480,11 @@ const RoomLine = memo(function RoomLine({
 
   if (message.botId === null) {
     return (
-      <div className="flex justify-end [contain-intrinsic-size:auto_6rem] [content-visibility:auto]">
+      <div
+        {...turnAnchor(message.id)}
+        data-room-message-id={message.id}
+        className="flex justify-end [contain-intrinsic-size:auto_6rem] [content-visibility:auto]"
+      >
         <div className="grid max-w-[80%] min-w-0 gap-1 rounded-(--radius-user-message) bg-user-message px-3.5 py-2.5 squircle">
           <MessageAttachments attachments={message.attachments} />
           {message.text ? (
@@ -307,7 +501,10 @@ const RoomLine = memo(function RoomLine({
   }
 
   return (
-    <div className="flex gap-3 [contain-intrinsic-size:auto_6rem] [content-visibility:auto]">
+    <div
+      data-room-message-id={message.id}
+      className="flex gap-3 [contain-intrinsic-size:auto_6rem] [content-visibility:auto]"
+    >
       {bot ? (
         <BotAvatar avatar={bot.avatar} size={28} />
       ) : (
