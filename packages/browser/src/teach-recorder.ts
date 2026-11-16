@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { safePageUrl } from "./page-snapshot"
+
 /** The page function the recorder reports through (`page.exposeFunction`); survives navigations. */
 export const TEACH_BINDING = "__kriyabotTeach"
 
@@ -11,16 +13,23 @@ const EVENTS_SHOWN = 150
 
 /**
  * Runs in every page of the tab while recording (`evaluateOnNewDocument` plus once in the open
- * page): reports clicks, field changes and form submits through `TEACH_BINDING`. Values of
- * password, one-time code, card and similar fields are never read. A string, so this package needs
- * no DOM types.
+ * page): reports clicks, field changes and form submits through `TEACH_BINDING`. Field values
+ * are not read, since a site may use an unmarked text field for a password or code. A string, so
+ * this package needs no DOM types.
  */
 export const RECORDER = `(() => {
   if (window.__kriyabotTeachOn) return
   window.__kriyabotTeachOn = true
-  const SECRET = /pass|otp|one-time|2fa|mfa|code|cvv|cvc|card|ssn|pin|secret|token/i
   const CLICKABLE = "a,button,input,select,textarea,label,summary,[role=button],[role=link],[role=menuitem],[role=tab],[role=option],[role=checkbox],[role=switch],[onclick]"
-  const text = (value, max) => String(value || "").replace(/\\s+/g, " ").trim().slice(0, max)
+  const text = (value, max) => {
+    let safe = String(value || "")
+    for (const el of document.querySelectorAll('[contenteditable]')) {
+      if (!el.isContentEditable) continue
+      const entered = el.innerText
+      if (entered) safe = safe.replaceAll(entered, "[hidden]")
+    }
+    return safe.replace(/\\s+/g, " ").trim().slice(0, max)
+  }
   const send = (event) => {
     try { window.${TEACH_BINDING}(JSON.stringify({ ...event, url: location.href, at: Date.now() })) } catch {}
   }
@@ -29,7 +38,7 @@ export const RECORDER = `(() => {
     const label = el.labels && el.labels[0] ? el.labels[0].innerText : ""
     return {
       tag: el.tagName.toLowerCase(),
-      text: text(el.innerText, 80) || undefined,
+      text: el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) ? undefined : text(el.innerText, 80) || undefined,
       label: text(el.getAttribute("aria-label") || label || el.getAttribute("title") || el.getAttribute("placeholder"), 80) || undefined,
       name: el.getAttribute("name") || undefined,
       role: el.getAttribute("role") || undefined,
@@ -43,10 +52,8 @@ export const RECORDER = `(() => {
   addEventListener("change", (e) => {
     const el = e.target
     if (!el || !el.tagName) return
-    const hint = [el.type, el.name, el.id, el.autocomplete, el.getAttribute("aria-label")].join(" ")
     const toggle = el.type === "checkbox" || el.type === "radio"
-    const hidden = el.type === "password" || SECRET.test(hint)
-    const value = hidden ? "[hidden]" : toggle ? String(el.checked) : text(el.value, 120)
+    const value = toggle ? String(el.checked) : "[hidden]"
     send({ t: "input", el: describe(el), value })
   }, true)
   addEventListener("submit", (e) => send({ t: "submit", el: describe(e.target) }), true)
@@ -82,22 +89,30 @@ export function parseTeachEvent(json: string): TeachEvent | null {
   }
 }
 
-function elementText(el: TeachEvent["el"]): string {
+function elementText(el: TeachEvent["el"], pageUrl: string): string {
   if (!el) return "something"
 
-  const name = el.label ?? el.text ?? el.name ?? el.href ?? el.role ?? el.tag ?? "something"
+  const name =
+    el.label ??
+    el.text ??
+    el.name ??
+    (el.href && safePageUrl(el.href, pageUrl)) ??
+    el.role ??
+    el.tag ??
+    "something"
 
   return `${el.tag ?? "element"} "${name}"`
 }
 
 function eventLine(event: TeachEvent): string {
-  if (event.t === "page") return `opened ${event.url}${event.title ? ` (${event.title})` : ""}`
+  if (event.t === "page")
+    return `opened ${safePageUrl(event.url)}${event.title ? ` (${event.title})` : ""}`
 
-  if (event.t === "click") return `clicked ${elementText(event.el)}`
+  if (event.t === "click") return `clicked ${elementText(event.el, event.url)}`
 
-  if (event.t === "submit") return `submitted ${elementText(event.el)}`
+  if (event.t === "submit") return `submitted ${elementText(event.el, event.url)}`
 
-  return `set ${elementText(event.el)} to "${event.value ?? ""}"`
+  return `set ${elementText(event.el, event.url)} to "${event.value ?? ""}"`
 }
 
 /** A recording as the text the model reads: the task, the pages, then numbered steps. */
@@ -106,7 +121,7 @@ export function formatRecording(task: string, recording: TeachRecording): string
   const dropped = recording.events.length - events.length
 
   const pages = recording.pages.map(
-    (page) => `- ${page.url}${page.title ? ` (${page.title})` : ""}`,
+    (page) => `- ${safePageUrl(page.url)}${page.title ? ` (${page.title})` : ""}`,
   )
 
   const steps = events.map((event, index) => `${index + 1}. ${eventLine(event)}`)
@@ -127,6 +142,6 @@ export function formatRecording(task: string, recording: TeachRecording): string
     ...(steps.length > 0 ? steps : ["(nothing)"]),
     ...(note ? ["", note] : []),
     "",
-    "Values marked [hidden] were passwords or codes; never ask for them. Now write the task down with skill_save: numbered steps with the URLs, where each control is, what to type or pick (as inputs the user gives each time when they vary), and how to check it worked. Ask the user about any step that is unclear.",
+    "Typed and selected values are hidden. Now write the task down with skill_save: numbered steps with the URLs, where each control is, what to type or pick as inputs, and how to check it worked. Ask the user about any step that is unclear without asking for secrets.",
   ].join("\n")
 }
