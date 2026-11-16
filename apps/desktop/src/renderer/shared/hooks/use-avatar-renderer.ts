@@ -7,12 +7,16 @@ import {
   setSharedPresetMode,
   updateInstance,
 } from "metal-fx"
-import { useLayoutEffect, useMemo, useRef, type RefObject } from "react"
+import { useLayoutEffect, useMemo, type RefObject } from "react"
 import { paintFrame } from "thinking-orbs/engine"
 
+import { createAvatarClock } from "@/shared/lib/avatar-clock"
 import { avatarPixels, avatarProfile, avatarUsesMetal } from "@/shared/lib/avatar-frame"
 import { avatarMotionActive } from "@/shared/lib/avatar-motion"
 import { createAvatarScheduler } from "@/shared/lib/avatar-scheduler"
+
+const clock = createAvatarClock()
+const frameTime = () => document.timeline?.currentTime ?? performance.now()
 
 const scheduler = createAvatarScheduler(
   (frame) => requestAnimationFrame(frame),
@@ -29,13 +33,12 @@ export function useAvatarRenderer(
   advanced: boolean,
   reduced: boolean,
 ) {
-  const clock = useRef(0.6)
   const orb = orbOfLook(avatar)
   const { preset, finish } = orb
   const detail = "detail" in orb ? orb.detail : undefined
   const profile = useMemo(
-    () => avatarProfile({ kind: "orb", preset, finish, detail }, size),
-    [preset, finish, detail, size],
+    () => avatarProfile({ kind: "orb", preset, finish, detail }),
+    [preset, finish, detail],
   )
 
   useLayoutEffect(() => {
@@ -47,7 +50,7 @@ export function useAvatarRenderer(
 
     let visible = false
     let focused = document.hasFocus()
-    let last: number | null = null
+    let stopClock: ((now: number) => void) | undefined
     let unsubscribe: (() => void) | undefined
     let instance: ReturnType<typeof createInstance> | undefined
     let active = false
@@ -57,11 +60,7 @@ export function useAvatarRenderer(
     metal.style.opacity = "0"
     stock.style.opacity = "1"
 
-    const paint = (now: number) => {
-      if (active && last !== null)
-        clock.current += Math.min(0.1, (now - last) / 1000) * profile.speed
-
-      last = active ? now : null
+    const paint = () => {
       const pixels = avatarPixels(size, window.devicePixelRatio || 1)
 
       if (stock.width !== pixels || stock.height !== pixels) {
@@ -73,13 +72,13 @@ export function useAvatarRenderer(
       ctx.clearRect(0, 0, 64, 64)
       paintFrame(
         ctx,
-        profile.frame(reduced ? 0.6 : clock.current),
+        profile.frame(reduced ? 0.6 : 0.6 + clock.read(Number(frameTime())) * profile.speed),
         theme === "dark",
         advanced && profile.finish === "gold" ? { r: 220, g: 168, b: 79 } : undefined,
       )
     }
 
-    paint(performance.now())
+    paint()
 
     if (avatarUsesMetal(size, advanced, profile.finish) && isMetalFxSupported()) {
       try {
@@ -94,7 +93,7 @@ export function useAvatarRenderer(
           paused: true,
           mask: (mask, width, height) => {
             // The material's own frame drives geometry; there is no underlying live RAF.
-            paint(performance.now())
+            paint()
 
             if (profile.finish === "gold") {
               mask.save()
@@ -119,7 +118,13 @@ export function useAvatarRenderer(
 
     function sync() {
       active = avatarMotionActive(visible, focused, document.visibilityState === "visible", reduced)
-      last = null
+
+      if (active && !stopClock) stopClock = clock.start(Number(frameTime()))
+      else if (!active && stopClock) {
+        stopClock(Number(frameTime()))
+        stopClock = undefined
+      }
+
       unsubscribe?.()
       unsubscribe = undefined
 
@@ -144,7 +149,7 @@ export function useAvatarRenderer(
         sync()
       }, 0)
     }
-    const resize = () => paint(performance.now())
+    const resize = () => paint()
 
     observer.observe(stock)
     document.addEventListener("visibilitychange", sync)
@@ -154,6 +159,7 @@ export function useAvatarRenderer(
 
     return () => {
       disposed = true
+      stopClock?.(Number(frameTime()))
       clearTimeout(focusTimer)
       unsubscribe?.()
       observer.disconnect()

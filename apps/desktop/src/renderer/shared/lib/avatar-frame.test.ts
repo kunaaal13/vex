@@ -16,7 +16,7 @@ test("Vector retains the canonical composing geometry at full size", () => {
   const preset = resolvePreset("composing", 64)
   const expected = MODE_FRAMES[preset.mode](64, 0.6, scaleRadii(preset.opts, 1.22))
 
-  expect(avatarProfile(VECTOR_ORB, 64).frame(0.6)).toEqual(expected)
+  expect(avatarProfile(VECTOR_ORB).frame(0.6)).toEqual(expected)
 })
 
 test("every saved family, variant and detail survives all finishes", () => {
@@ -29,7 +29,7 @@ test("every saved family, variant and detail survives all finishes", () => {
           finish: "stock",
           detail,
         }
-        const stock = avatarProfile(look, 64).frame(0.6)
+        const stock = avatarProfile(look).frame(0.6)
 
         expect(stock.dots.length).toBeGreaterThan(0)
 
@@ -42,21 +42,10 @@ test("every saved family, variant and detail survives all finishes", () => {
             detail: detail ?? 0,
             finish,
           })
-          expect(avatarProfile(finished, 64).frame(0.6)).toEqual(stock)
+          expect(avatarProfile(finished).frame(0.6)).toEqual(stock)
         }
       }
     }
-  }
-})
-
-test("small stock avatars reduce samples without selecting another family", () => {
-  for (const family of OrbFamily.options) {
-    const look: OrbLook = { kind: "orb", preset: `${family}-1`, finish: "stock" }
-
-    expect(avatarProfile(look, 20).state).toBe(family)
-    expect(avatarProfile(look, 20).frame(0.6).dots.length).toBeLessThan(
-      avatarProfile(look, 64).frame(0.6).dots.length,
-    )
   }
 })
 
