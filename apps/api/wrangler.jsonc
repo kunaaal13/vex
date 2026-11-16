@@ -1,5 +1,5 @@
 // Wrangler config: https://developers.cloudflare.com/workers/wrangler/configuration/
-// Bindings and secrets are described in docs/architecture.md §15.
+// Architecture and source map: docs/architecture.md; local secrets: .dev.vars.example.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "kriyabot",
@@ -7,7 +7,7 @@
   // CLOUDFLARE_ACCOUNT_ID in apps/api/.env (gitignored).
   "compatibility_date": "2026-11-04",
   "compatibility_flags": ["nodejs_compat"],
-  // Custom entry: routes /agents/* to the Durable Objects, everything else to TanStack Start.
+  // Custom entry: agent sockets and credential-scoped routes, Hono API and server pages.
   "main": "./server/entry.ts",
   "observability": { "enabled": true },
   "upload_source_maps": true,

@@ -8,3 +8,4 @@ Fakes for `bun test`. A dev dependency only: nothing in the Worker, the browser 
 
 - Domain stores take the real `DurableObjectStorage` type, so tests run them unchanged against real SQLite.
 - Foreign keys are on, as in a Durable Object.
+- This tests SQL stores, not the Workers runtime: alarms, RPC across restarts, socket delivery, D1 and R2 still need checks against the actual runtime.

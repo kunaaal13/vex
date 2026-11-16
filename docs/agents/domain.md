@@ -1,12 +1,11 @@
 # Domain docs
 
-Vex already keeps its shared language and its decisions in `design.md`:
+Read when a skill asks for a glossary, ADR, domain model or decision record. Use the existing homes rather than creating parallel documents:
 
-- Domain vocabulary: the `Glossary` section of `design.md`. Terms include BotAgent, UserHub, thread, turn, event, projection, card, rule, routine, and checkpoint.
-- Decisions and one-way doors: the `Decisions and deferred work` section of `design.md`.
-- Runtime contracts and storage paths: `docs/architecture.md`.
-- Small deferred follow-ups: `docs/cross-cuttings.md`.
+- [Root README](../../README.md): product concepts and shared vocabulary needed to understand Vex.
+- [Constraints](../constraints.md): settled technical decisions, hard-to-reverse boundaries and their rationale.
+- [Architecture](../architecture.md): current ownership and source routing, not a second implementation inventory.
+- [Cross-cuttings](../cross-cuttings.md): proposals, unresolved decisions and deferred work. Keep intentions distinct from current behavior.
+- [Interface](../interface.md): product-specific visual, interaction, accessibility, motion and brand decisions; code owns exact tokens and timings.
 
-There is no `GLOSSARY.md` and no `docs/adr/` directory. Skills that mention those paths should read the sections of `design.md` instead. When a term is resolved, update the `Glossary` section in `design.md` in place.
-
-Only create a separate `GLOSSARY.md` or an ADR directory after an explicit decision to move content out of `design.md`. Do not keep the same vocabulary in two places.
+Update the relevant home in place when a term or decision is resolved. Do not create `GLOSSARY.md` or `docs/adr/` unless the user explicitly chooses a new documentation home; keep each meaning in one authoritative place.

@@ -20,4 +20,4 @@ Files users attach to chat messages, files bots share back, and the HTML views b
 
 - Limits: 25 MiB per file, 10 files per message (`@vex/protocol/attachments`); a turn loads the newest 10 attachments, images up to 10 MB, and at most 40 MB of raw bytes.
 - `attachmentSupport` never disables the picker for a known engine: API engines read text, PDFs, spreadsheets and audio as text, so only the types narrow (no images on text-only Workers AI models, no video on any API engine). `reason` is set only for an unknown engine.
-- Design context: `docs/architecture.md` §6 Attachments.
+- Design context: [Secrets and untrusted content](../../docs/constraints.md#secrets-and-untrusted-content).

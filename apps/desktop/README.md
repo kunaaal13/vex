@@ -1,6 +1,6 @@
 # @vex/desktop
 
-The Vex app for macOS and Linux: Vex's UI in a sandboxed window, served by the app itself, with this computer's runner (`@vex/runner`) built into the main process. Bots set to "Runs on: <this computer>" take their Codex and Claude Code turns here, with the computer's own CLI logins. Design: `docs/architecture.md` §9 Desktop app.
+The Vex app for macOS and Linux: Vex's UI in a sandboxed window, served by the app itself, with this computer's runner (`@vex/runner`) built into the main process. Bots set to "Runs on: <this computer>" take their Codex and Claude Code turns here, with the computer's own CLI logins. Architecture: [Runtime and ownership](../../docs/architecture.md#runtime-and-ownership).
 
 ```sh
 bun run dev                        # the API (apps/api), at http://localhost:3000
@@ -47,4 +47,9 @@ Pair from the app: Settings → Runners → **Use this computer**. Pairing turns
 - Releases: built locally for now with `bun run package` here (`scripts/package.ts`), on a machine of each target OS and CPU; there is no release workflow. For a signed, notarized Mac build set electron-builder's `CSC_LINK` (or `CSC_NAME`), `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`; `VEX_PUBLISH=1` (with `GH_TOKEN`) uploads to a draft GitHub release.
 - Upgrade from Kriya: install Vex separately; the new bundle id prevents the old app from updating into it. Turn off Open at Login in Kriya, then quit it before opening Vex so it can move the old data folder. Enable Open at Login in Vex if needed; the old app's setting does not transfer. If both data folders already exist, Vex keeps its own and leaves Kriya's untouched. To recover the old profile instead, quit both apps, move the Vex data folder to a backup location, and open Vex again. On macOS the folders are `~/Library/Application Support/Vex` and `~/Library/Application Support/Kriyabot`; on Linux they are `~/.config/Vex` and `~/.config/Kriyabot`. Do this only if the old profile is the one you want; the two profiles are not merged.
 - Auto-update reads GitHub Releases of `kunaaal13/kriyabot`. A private repo needs a token in the app, so releases must be public, or the feed moved.
-- Renderer tests run with Happy DOM preloaded (`bunfig.toml` → `src/renderer/tests/browser.ts`).
+
+## Verification and build gotchas
+
+- Run React behavior tests from `apps/desktop` so its `bunfig.toml` installs the DOM preload; running the same files from the repository root is not equivalent. Main-process URL, CSP, environment and recovery helpers have unit tests, but sign-in, vendor CLI login, deep links, origin migration and frame CSP need the live desktop/browser/CLI flow.
+- Route changes regenerate committed `src/renderer/routeTree.gen.ts` through the TanStack Router Vite plugin: start the desktop or build it, then include the generated diff.
+- A renderer build does not exercise packaged adapter paths or native addons; test packaged artifacts on matching OS/CPU machines. API deployment, desktop packaging and release publishing are separate actions.

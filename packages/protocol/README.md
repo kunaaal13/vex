@@ -47,4 +47,4 @@ Zod schemas and types for everything that crosses a boundary: engine output, the
 - `SendInput.attachments`, `UserMessageEvent.attachments`, `QueuedMessage.attachments`, `TurnMessage.attachments` and `RunnerTurn.attachments` carry file references only; the bytes are in R2.
 - An engine event's `type` is also its event-log type, so appending to the log adds an envelope and nothing else.
 - Schemas only: no I/O and no runtime dependencies beyond `zod`. Runner messages land here in phase 3.
-- Design context: `docs/architecture.md` §2, §4, §9.
+- Design context: [Events and execution](../../docs/constraints.md#events-and-execution), [Compatibility](../../docs/constraints.md#compatibility).
