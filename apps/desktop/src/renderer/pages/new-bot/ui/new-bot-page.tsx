@@ -1,17 +1,20 @@
 import { useSelector } from "@tanstack/react-form"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ORB_TAKEN_MESSAGE, type OrbLook, pickOrb } from "@vex/protocol/bot-avatars"
+import { ORB_TAKEN_MESSAGE, pickOrb } from "@vex/protocol/bot-avatars"
 import { CreateBotInput } from "@vex/protocol/hub-socket"
-import { errorMessage } from "@vex/shared/errors"
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { AskVectorLink } from "@/features/ask-vector"
 import { RoleField } from "@/features/role-draft"
 import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
-import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
+
+import { createAvatarPreview } from "../model/avatar-preview"
+import { AvatarPreview } from "./avatar-preview"
+
+const EMPTY_AVATAR = pickOrb("", "", [], "solving", "stock")
 
 const QUIET_LINK =
   "text-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:decoration-foreground"
@@ -32,19 +35,29 @@ function draftName(name: string, role: string): string {
 export function NewBotPage() {
   const navigate = useNavigate()
   const { actions } = useHubActions()
-  const [preview, setPreview] = useState<{
-    input: string
-    avatar: OrbLook
-    source: "typesafe" | "missing-key" | "unavailable"
-  } | null>(null)
-  const [failedInput, setFailedInput] = useState<{ input: string; message: string } | null>(null)
-  const [retry, setRetry] = useState(0)
+  const preview = useMemo(
+    () => createAvatarPreview(actions.previewBotAvatar),
+    [actions.previewBotAvatar],
+  )
+  const snapshot = useSyncExternalStore(preview.subscribe, preview.getSnapshot)
+  const [composing, setComposing] = useState(false)
+  const submitting = useRef(false)
 
   const create = useActionMutation({
-    mutationFn: (value: CreateBotInput) => actions.createBot(CreateBotInput.parse(value)),
+    mutationFn: async (value: Pick<CreateBotInput, "name" | "role">) => {
+      const avatar = await preview.flush(value)
+
+      return actions.createBot(
+        CreateBotInput.parse({
+          ...value,
+          name: draftName(value.name, value.role),
+          avatar,
+        }),
+      )
+    },
     onSuccess: (bot) => navigate({ to: "/bots/$botId", params: { botId: bot.id } }),
     onError: (error) => {
-      if (error.message.includes(ORB_TAKEN_MESSAGE)) setPreview(null)
+      if (error.message.includes(ORB_TAKEN_MESSAGE)) preview.retry()
     },
     loadingMessage: "Creating bot…",
     successMessage: "Bot created",
@@ -57,49 +70,32 @@ export function NewBotPage() {
       role: "",
     },
     onSubmit: async ({ value }) => {
-      const input = JSON.stringify([value.name.trim(), value.role.trim()])
+      if (submitting.current || composing || !(value.name.trim() && value.role.trim())) return
 
-      if (preview?.input !== input) return
+      submitting.current = true
 
-      await create.mutateAsync({
-        ...value,
-        name: draftName(value.name, value.role),
-        avatar: preview.avatar,
-      })
+      try {
+        await create.mutateAsync(value)
+      } finally {
+        submitting.current = false
+      }
     },
   })
 
   const name = useSelector(form.store, (state) => state.values.name)
   const role = useSelector(form.store, (state) => state.values.role)
-  const input = JSON.stringify([name.trim(), role.trim()])
   const hasInput = Boolean(name.trim() || role.trim())
-  const current = preview?.input === input
-  const failed = failedInput?.input === input
+  const ready = Boolean(name.trim() && role.trim())
 
   useEffect(() => {
-    if (!hasInput || current) return
+    preview.start()
 
-    let cancelled = false
-    const timer = window.setTimeout(() => {
-      void actions.previewBotAvatar({ name: name.trim(), role: role.trim() }).then(
-        (result) => {
-          if (!cancelled) {
-            setPreview({ input, ...result })
-            setFailedInput(null)
-          }
-        },
-        (cause: unknown) => {
-          if (!cancelled)
-            setFailedInput({ input, message: errorMessage(cause, "Could not update avatar") })
-        },
-      )
-    }, 800)
+    return () => preview.stop()
+  }, [preview])
 
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-    }
-  }, [actions, current, hasInput, input, name, role, retry])
+  useEffect(() => {
+    preview.update({ name, role }, composing)
+  }, [preview, name, role, composing])
 
   const creating = create.isPending
 
@@ -111,35 +107,39 @@ export function NewBotPage() {
             New bot
           </h1>
           <p className="text-md text-pretty text-muted-foreground">
-            Name your bot or describe what it does.
+            Name your bot and describe what it does.
           </p>
         </header>
 
         <div className="grid justify-items-center gap-2">
-          <BotAvatar
-            avatar={preview?.avatar ?? pickOrb("", "", [], "solving", "stock")}
-            size={88}
-            className={`transition-opacity duration-200 ${hasInput && !current ? "opacity-50" : "opacity-100"}`}
-          />
-          {hasInput && <span className="text-sm font-medium">{draftName(name, role)}</span>}
-          <output className="block text-xs text-muted-foreground">
-            {failed ? failedInput?.message : hasInput && !current ? "Updating avatar…" : ""}
-          </output>
-          {failed ? (
-            <button
-              type="button"
-              className={QUIET_LINK}
-              onClick={() => {
-                setFailedInput(null)
-                setRetry((value) => value + 1)
-              }}
-            >
-              Retry avatar
-            </button>
-          ) : null}
+          <AvatarPreview avatar={snapshot.avatar ?? EMPTY_AVATAR} />
+          <span className="h-5 max-w-full truncate text-sm font-medium">
+            {hasInput ? draftName(name, role) : "\u00a0"}
+          </span>
+          <div className="min-h-10 text-center text-xs text-muted-foreground">
+            <output className="block" aria-live="polite">
+              {snapshot.error}
+              {!snapshot.error && snapshot.loading ? "Updating avatar…" : null}
+            </output>
+            {snapshot.error ? (
+              <button
+                type="button"
+                className={QUIET_LINK}
+                disabled={creating}
+                onClick={preview.retry}
+              >
+                Retry avatar
+              </button>
+            ) : null}
+          </div>
         </div>
 
         <form
+          onCompositionStartCapture={() => {
+            preview.update(form.state.values, true)
+            setComposing(true)
+          }}
+          onCompositionEndCapture={() => setComposing(false)}
           onSubmit={(event) => {
             event.preventDefault()
             void form.handleSubmit().catch(() => undefined)
@@ -162,7 +162,12 @@ export function NewBotPage() {
                 />
               )}
             </form.Field>
-            <Button type="submit" size="lg" className="w-full" disabled={creating || !current}>
+            <Button
+              type="submit"
+              size="lg"
+              className="w-full"
+              disabled={creating || !ready || composing}
+            >
               {creating ? "Creating…" : "Create bot"}
             </Button>
           </fieldset>
