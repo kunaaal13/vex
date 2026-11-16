@@ -112,6 +112,8 @@ export const InstallTemplateInput = z.object({
   templateId: TemplateId,
   timezone: z.string().min(1).max(64).optional(),
   avatar: OrbLook.optional(),
+  /** Set by the gallery renderer: install the exact face it showed, without retinting. */
+  avatarFinal: z.boolean().optional(),
 })
 
 export type InstallTemplateInput = z.infer<typeof InstallTemplateInput>

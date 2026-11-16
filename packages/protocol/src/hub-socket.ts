@@ -85,12 +85,16 @@ export const CreateBotInput = z.object({
   role: z.string().trim().max(2000),
   avatar: BotLook.optional(),
   model: z.string().min(1).optional(),
+  /** Set by the gallery renderer: the install must use this exact face and report collisions. */
+  avatarFinal: z.boolean().optional(),
 })
 
 export type CreateBotInput = z.infer<typeof CreateBotInput>
 
 export const PreviewBotAvatarInput = CreateBotInput.pick({ name: true, role: true }).extend({
   name: z.string().trim().max(40),
+  /** Shorter overall Jev budget for a one-off avatar preview. */
+  budgetMs: z.number().int().min(100).max(8000).optional(),
 })
 export type PreviewBotAvatarInput = z.infer<typeof PreviewBotAvatarInput>
 
