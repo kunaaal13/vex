@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#090a0a" />
+    <meta name="description" content="vex is your own team of ai bots. join the waitlist." />
+    <meta name="is-agentic-site-type" content="business" />
+    <link rel="canonical" href="https://tryvex.cc/" />
+    <link rel="alternate" type="text/markdown" href="https://tryvex.cc/index.md" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://tryvex.cc/" />
+    <meta property="og:title" content="vex — your team is waiting" />
+    <meta property="og:description" content="your own team of ai bots. join the waitlist." />
+    <meta property="og:image" content="https://tryvex.cc/og.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="vex — your team is waiting, with a fine dotted orb" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://tryvex.cc/og.png" />
+    <meta name="twitter:image:alt" content="vex — your team is waiting, with a fine dotted orb" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Vex",
+        "description": "Your own team of AI bots. Join the early-access waitlist.",
+        "url": "https://tryvex.cc/",
+        "applicationCategory": "BusinessApplication",
+        "keywords": "AI bots, AI team"
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": "Vex",
+        "url": "https://tryvex.cc/",
+        "logo": "https://tryvex.cc/favicon.svg"
+      }
+    </script>
+    <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
+    <title>Vex</title>
+  </head>
+  <body>
+    <div class="page">
+      <header class="header">
+        <a class="wordmark" href="/" aria-label="vex home"
+          ><img src="/vex-wordmark.svg" alt=""
+        /></a>
+        <span class="header-note">a new kind of team</span>
+      </header>
+      <main class="hero" id="join">
+        <div class="hero-content">
+          <div class="hero-mark" aria-hidden="true">
+            <noscript><img class="orb-fallback" src="/favicon.svg" alt="" /></noscript>
+          </div>
+          <div class="hero-copy t-stagger">
+            <h1 class="t-stagger-line">your team <span>is waiting.</span></h1>
+            <p class="description t-stagger-line t-stagger-line--2">your own team of ai bots.</p>
+          </div>
+          <form class="join" action="/api/waitlist" method="post" data-waitlist>
+            <label class="sr-only" for="email">email address</label>
+            <div class="join-frame" data-metal>
+              <input
+                id="email"
+                name="email"
+                type="email"
+                autocomplete="email"
+                placeholder="your email address"
+                required
+                maxlength="254"
+              />
+              <div class="trap" aria-hidden="true">
+                <label for="hp_note">leave this empty</label
+                ><input id="hp_note" name="hp_note" tabindex="-1" autocomplete="off" />
+              </div>
+              <button class="join-button t-learn" type="submit">
+                <span>join the waitlist</span
+                ><span class="t-learn-chevron" aria-hidden="true"
+                  ><svg width="20" height="20" viewBox="0 0 16 16" fill="none">
+                    <path d="M2.5 8h7.5" stroke="currentColor" stroke-width="1.3" />
+                    <path
+                      class="t-learn-arm t-learn-arm-top"
+                      d="M6 4L10 8"
+                      stroke="currentColor"
+                      stroke-width="1.3"
+                    />
+                    <path
+                      class="t-learn-arm t-learn-arm-bot"
+                      d="M10 8L6 12"
+                      stroke="currentColor"
+                      stroke-width="1.3"
+                    /></svg
+                ></span>
+              </button>
+            </div>
+            <p class="join-status" aria-live="polite" role="status"></p>
+          </form>
+        </div>
+      </main>
+      <footer class="footer"><span>made for what’s next</span></footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
