@@ -34,7 +34,10 @@
     "./turn-budget": "./src/turn-budget.ts",
     "./cli-scope": "./src/cli-scope.ts",
     "./plan-usage": "./src/plan-usage.ts",
-    "./plan-usage-fetch": "./src/plan-usage-fetch.ts"
+    "./plan-usage-fetch": "./src/plan-usage-fetch.ts",
+    "./typesafe-client": "./src/typesafe-client.ts",
+    "./typesafe-key": "./src/typesafe-key.ts",
+    "./jev-questions": "./src/jev-questions.ts"
   },
   "scripts": {
     "typecheck": "bun check",
