@@ -107,7 +107,7 @@ export const RunnerTurn = z.object({
           .string()
           .regex(
             /^(?:\.(?:kriya|vex)\/)?attachments\/\d+\/[^/\\]+$/,
-            "An attachment path is attachments/<seq>/<name>, under .vex/ in a project",
+            "An attachment path is attachments/<seq>/<name>, under .kriya/ or .vex/ in a project",
           ),
       }),
     )
