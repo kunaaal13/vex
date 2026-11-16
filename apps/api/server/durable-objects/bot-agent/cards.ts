@@ -195,7 +195,12 @@ export async function approve(
 
   if (cli?.parentCallId) approval.parentCallId = cli.parentCallId
 
-  append(host, turn.threadId, turn.turnId, approval)
+  const record = append(host, turn.threadId, turn.turnId, approval)
+
+  // Redaction may downgrade the approval to a harmless event. Waiting then leaves a card nobody
+  // can answer, so fail this call instead of hanging on an answer that will never be logged.
+  if (record.event.type !== "approval")
+    return { decision: "deny", reason: "The approval could not be shown safely." }
 
   const answered = new Promise<CardAnswer>((resolve) =>
     host.state.waiting.set(cardId, (decision, reason) => resolve({ decision, reason })),

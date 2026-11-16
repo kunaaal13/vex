@@ -41,13 +41,18 @@ export async function askUser(
 
   const cardId = publicCallId(host, turn.turnId, call.callId)
 
-  append(host, turn.threadId, turn.turnId, {
+  const record = append(host, turn.threadId, turn.turnId, {
     type: "approval",
     cardId,
     action: ASK_USER.name,
     detail: parsed.data.question,
     input: toJsonValue(parsed.data),
   })
+
+  // Redaction may downgrade the approval to a text event. Waiting then leaves a card nobody can
+  // answer, so fail this call instead of hanging on an answer that will never be logged.
+  if (record.event.type !== "approval")
+    return { ok: false, output: "The question could not be shown safely." }
 
   const answered = new Promise<QuestionAnswer>((resolve) =>
     host.state.waiting.set(cardId, (decision, _reason, reply) => resolve({ decision, reply })),

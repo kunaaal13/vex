@@ -39,7 +39,7 @@ export function append(
   const record = appendEvent(host.storage, {
     threadId,
     turnId,
-    event: redacted(host, turnId, event),
+    event: safeLogEvent(host, turnId, event),
     at: Date.now(),
   })
   const running = host.state.running.get(turnId)
@@ -229,6 +229,22 @@ function redactJson(
     )
 
   return value
+}
+
+/**
+ * Redaction is fail-closed: an event whose raw value cannot be made safe must never reach the log.
+ * Keep that one event from ending the turn by recording an empty reasoning delta instead: every
+ * secret form is at least eight characters, so it holds no secret, and no projection draws an
+ * empty reasoning event as a message. No raw value is logged.
+ */
+export function safeLogEvent(host: BotHost, turnId: number, event: LogEvent): LogEvent {
+  try {
+    return redacted(host, turnId, event)
+  } catch {
+    console.warn(`Turn ${turnId}: hid an un-sanitizable ${event.type} event`)
+
+    return { type: "reasoning", delta: "" }
+  }
 }
 
 /** Hide secrets in values without modifying keys or protocol discriminators. */

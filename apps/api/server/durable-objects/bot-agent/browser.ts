@@ -212,12 +212,17 @@ export async function handOver(
 
   let reason: string | null = null
 
-  append(host, turn.threadId, turn.turnId, {
+  const record = append(host, turn.threadId, turn.turnId, {
     type: "approval",
     cardId,
     action,
     detail: instructions,
   })
+
+  // Redaction may downgrade the approval to a harmless event. Waiting then leaves a card nobody
+  // can answer, so fail here instead of hanging on an answer that will never be logged.
+  if (record.event.type !== "approval")
+    return { decision: "deny", reason: "The handoff could not be shown safely." }
 
   const decision = new Promise<CardDecision>((resolve) => host.state.waiting.set(cardId, resolve))
 
