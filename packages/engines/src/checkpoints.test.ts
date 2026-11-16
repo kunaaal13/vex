@@ -176,7 +176,7 @@ test("numstat with renames and binaries parses", () => {
   ])
 })
 
-test("a chat captured before the rename keeps its base and its revert", async () => {
+test("a vex checkpoint keeps its base and revert with legacy wire refs", async () => {
   const root = mkdtempSync(join(tmpdir(), "kriya-legacy-ref-"))
   const workTree = join(root, "bot-1")
   const place = { gitDir: join(root, ".checkpoints", "bot-1.git"), workTree }
@@ -186,30 +186,34 @@ test("a chat captured before the rename keeps its base and its revert", async ()
   writeFileSync(join(workTree, "a.txt"), "one\n")
 
   try {
-    // An older build's capture: the chat's base and a turn ref under the old prefix.
+    // A capture made while Vex wrote its own prefix.
     const first = await beginCheckpoint(exec, place, "7", 1)
 
     if (!first) throw new Error("no checkpoint")
 
-    const legacyChat = "refs/kriya/chats/7"
-    const legacyTurn = "refs/kriya/turns/7/1"
+    const vexChat = "refs/vex/chats/7"
+    const vexTurn = "refs/vex/turns/7/1"
+    const legacyTurn = turnRef("7", 1)
 
-    await exec(["git", `--git-dir=${place.gitDir}`, "update-ref", legacyChat, first.base])
-    await exec(["git", `--git-dir=${place.gitDir}`, "update-ref", legacyTurn, first.before])
+    await exec(["git", `--git-dir=${place.gitDir}`, "update-ref", vexChat, first.base])
+    await exec(["git", `--git-dir=${place.gitDir}`, "update-ref", vexTurn, first.before])
 
-    // The new names are gone, as they would be after an upgrade.
-    await exec(["git", `--git-dir=${place.gitDir}`, "update-ref", "-d", "refs/vex/chats/7"])
-    await exec(["git", `--git-dir=${place.gitDir}`, "update-ref", "-d", turnRef("7", 1)])
+    // Only the Vex names remain, as on a runner that has not migrated its refs.
+    await exec(["git", `--git-dir=${place.gitDir}`, "update-ref", "-d", "refs/kriya/chats/7"])
+    await exec(["git", `--git-dir=${place.gitDir}`, "update-ref", "-d", legacyTurn])
 
     writeFileSync(join(workTree, "a.txt"), "changed\n")
 
-    // The turn captured before the rename still restores.
+    // The legacy wire ref still restores the Vex-only checkpoint.
     const restored = await restoreCheckpoint(exec, place, legacyTurn)
 
     expect(restored.restored).toBe(1)
     expect(read("a.txt")).toBe("one\n")
+    const alias = await exec(["git", `--git-dir=${place.gitDir}`, "rev-parse", legacyTurn])
 
-    // And the next turn adopts the old base instead of starting a new one.
+    expect(alias.trim()).toBe(first.before)
+
+    // The next turn adopts the Vex base instead of starting a new one.
     const next = await beginCheckpoint(exec, place, "7", 2)
 
     if (!next) throw new Error("no checkpoint")
