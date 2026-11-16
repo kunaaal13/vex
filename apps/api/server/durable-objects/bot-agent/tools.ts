@@ -487,6 +487,10 @@ export async function runTool(
     return redactor ? { ...outcome, output: redactor.text(outcome.output) } : outcome
   }
 
+  // Before any effect (a handoff, question or secret card included): a stopped turn does nothing.
+  if (turn.stop.signal.aborted)
+    return finish({ ok: false, output: "This turn was stopped and can no longer use tools." })
+
   if (!def) return finish({ ok: false, output: `Unknown tool ${call.name}` })
 
   const redactor = host.state.redactions.get(turnId)?.redactor
@@ -569,6 +573,10 @@ export async function runTool(
       return finish({ ok: false, output: "Nobody approved this call in time" })
   }
 
+  // Stopped by the user, Steer, or a disabled account: no more effects may leave this turn.
+  if (turn.stop.signal.aborted)
+    return finish({ ok: false, output: "This turn was stopped and can no longer use tools." })
+
   try {
     return finish(await dispatch(host, turn, call, def))
   } catch (error) {
@@ -585,6 +593,8 @@ export async function cliPermission(
   turn: TurnTools,
   ask: PermissionAsk,
 ): Promise<boolean> {
+  if (turn.stop.signal.aborted) return false
+
   // Vex's own tools get their rules and card at the gateway; the CLI's ask would be a second card.
   if (isGatewayToolCall(ask.title)) return true
 

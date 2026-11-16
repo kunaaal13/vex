@@ -6,7 +6,7 @@ import { threadFiles, workspaceFiles, workspacePrompt } from "@vex/attachments/w
 import { parseBotAgentName } from "@vex/auth/access"
 import { roleOf } from "@vex/auth/invites"
 import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@vex/auth/turn-token"
-import { claimTurn, refusalText } from "@vex/auth/usage"
+import { claimTurn, isDisabled, refusalText } from "@vex/auth/usage"
 import { BROWSER_TOOLS } from "@vex/browser/browser-catalog"
 import {
   buildContext,
@@ -546,9 +546,27 @@ export async function runCliTurn(
     return sent
   }
 
-  const send = async () =>
+  const send = async () => {
+    // First check before the CLI starts: the sandbox registers its stop key only as it launches,
+    // so a stop or disable during setup must be caught here or the process runs unaborted.
+    if (turn.stop.signal.aborted || (await isDisabled(host.env.DB, turn.userId))) {
+      turn.stop.abort()
+
+      throw new Error("Account disabled")
+    }
+
+    // Re-check just before dispatch: read the signal after the await so a stop or disable during
+    // the check still cancels the CLI instead of letting it run unaborted.
+    const disabled = await isDisabled(host.env.DB, turn.userId)
+
+    if (turn.stop.signal.aborted || disabled) {
+      turn.stop.abort()
+
+      throw new Error("Account disabled")
+    }
+
     // On the user's own machine: its logins and files, Vex's tools over the public URL.
-    bot.runnerId && runnerEngine.success
+    return bot.runnerId && runnerEngine.success
       ? {
           ...(await host.env.RUNNER_HUB.getByName(turn.userId).runTurn(
             bot.runnerId,
@@ -574,6 +592,7 @@ export async function runCliTurn(
           },
           bridge,
         )
+  }
 
   // The Sandbox or RunnerHub restarted mid-turn (a deploy): hand the same delivery over once more.
   // It runs only if the CLI's session shows the prompt never arrived; otherwise it fails saying so.
@@ -741,7 +760,18 @@ export async function runTurn(
       readOnly: checkId !== null || guesting,
     }
 
+    // Register before starting so a disable during setup can stop this turn. The second read
+    // catches a disable between the first read and registration; once registered, disconnectAccount
+    // sees the turn in state.running and stops it. Either way, an aborted turn never starts.
+    const disabled = await isDisabled(host.env.DB, owner.userId)
+
     host.state.running.set(turnId, turn)
+
+    if (disabled || (await isDisabled(host.env.DB, owner.userId))) {
+      turn.stop.abort()
+
+      throw new Error("Account disabled")
+    }
 
     // What this turn knows that must never reach the log or a browser; each engine's key or
     // login is added as the turn reaches it.
@@ -1009,6 +1039,14 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
   if (profile.protocol === "acp") {
     // Only this engine's reply counts: an engine before it may have said its own limit.
     const startSeq = lastSeqOf(host.storage, threadId)
+
+    // Cheap gate before CLI setup: a stop or disable while it runs is caught again just before
+    // the dispatch, since the sandbox only registers its stop key as the CLI launches.
+    if (turn.stop.signal.aborted || (await isDisabled(host.env.DB, turn.userId))) {
+      turn.stop.abort()
+
+      throw new Error("Account disabled")
+    }
 
     await runCliTurn(host, turn, bot, profile)
 

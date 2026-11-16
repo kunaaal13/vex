@@ -159,6 +159,7 @@ import {
   resumeQueue,
   steer,
   stop,
+  stopThread,
   unqueue,
   updateQueued,
 } from "./bot-agent/queue"
@@ -216,7 +217,7 @@ export class BotAgent extends Agent<Env> {
 
       if (!(await isDisabled(this.env.DB, owner.userId))) return response
 
-      this.disconnectAccount()
+      await this.disconnectAccount()
 
       return new Response("Unauthorized", { status: 401 })
     })
@@ -236,9 +237,15 @@ export class BotAgent extends Agent<Env> {
     await this.lifecycle.webSocketMessage(socket, message)
   }
 
-  /** Closes the user's existing sockets when their account is disabled. */
-  disconnectAccount(): void {
+  /** Closes sockets and stops running turns when the user's account is disabled. */
+  async disconnectAccount(): Promise<void> {
     for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
+
+    const threads = new Set([...this.host.state.running.values()].map((turn) => turn.threadId))
+
+    await Promise.all(
+      [...threads].map((threadId) => stopThread(this.host, threadId).catch(() => undefined)),
+    )
   }
 
   constructor(ctx: DurableObjectState, env: Env) {

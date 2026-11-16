@@ -360,6 +360,16 @@ export async function runAcpTurn(
 
     if (turn.deliveryId && deliveries) await deliveries.markPrompted(turn.deliveryId)
 
+    // A Stop during the recording above cancelled the session; do not start a new prompt.
+    if (signal?.aborted) {
+      return {
+        resumeCursor: sessionId,
+        stopReason: "cancelled",
+        resumed,
+        models: sessionModels(opened),
+      }
+    }
+
     const prompting = context.request("session/prompt", {
       sessionId,
       prompt: [{ type: "text", text }],
