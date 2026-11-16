@@ -40,3 +40,36 @@ The UI ships in the desktop app (`apps/desktop`: Electron, the React UI served f
 - `vercel-composition-patterns`: load before designing a React component's API, a context provider, or a component that is growing boolean props.
 - `vercel-react-best-practices`: load before writing or reviewing React render, effect, memoization, data-fetching or bundle-size code. Apply the React rules; skip the Next.js-only ones (App Router, RSC, `next/*`), since this app runs on TanStack Start.
 - `d1-drizzle-schema`: load before adding or changing a D1 table, column, index or migration in `packages/database/src/d1/`. Schema docs live in `packages/database/README.md`, not a separate `DATABASE_SCHEMA.md`.
+- `code-review`: load before reviewing a branch or PR against a fixed point; runs Standards and Spec as separate axes.
+- `codebase-design`: load before designing a module interface or choosing a seam; the shared deep-module vocabulary.
+- `diagnosing-bugs`: load when a bug or regression resists a first look; build a tight red feedback loop first.
+- `domain-modeling`: load when changing domain language or recording a hard-to-reverse decision; update the Glossary in `design.md`, not a second glossary.
+- `grilling`: load when sharpening an undecided plan or design; one round of questions at a time, each with a recommendation.
+- `implement`: load when building work from a spec or ticket; drive TDD and finish with code review.
+- `improve-codebase-architecture`: load to survey deepening opportunities; the HTML report goes to the OS temp directory.
+- `pr`: load when writing a PR body; Summary, Evidence, Merge Danger.
+- `prototype`: load to answer a design question with throwaway code; keep prototypes off the generated route tree.
+- `research`: load to delegate primary-source reading to a background agent.
+- `retro`: load after a session to improve the agent environment, not the code.
+- `setup-matt-pocock-skills`: load only when changing the issue tracker, triage labels, or domain-doc layout; the config already exists in `docs/agents/`.
+- `setup-ts-deep-modules`: load before wiring dependency-cruiser; vex needs a config adapted to `package.json` exports and co-located tests.
+- `tdd`: load when building a feature or fixing a bug test-first; one red-green slice at a time.
+- `to-spec`: load to turn a settled conversation into a spec and publish it to GitHub Issues.
+- `to-tickets`: load to split a spec into tracer-bullet tickets with blocking edges.
+- `triage`: load to move incoming issues through the triage roles and write agent-ready briefs.
+- `wayfinder`: load only for work too large for one session whose route is still foggy; chart decision tickets, not deliverables.
+- `writing-for-agents`: load when writing or editing a skill or agent-instruction doc; covers context pointers and pruning.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues and PRs on `kunaaal13/kriyabot`; use `gh`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Five state roles and two category roles; `ready-for-agent` is applied by the spec and ticket skills. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Shared language and decisions live in `design.md` (Glossary; Decisions and deferred work), not `GLOSSARY.md` or `docs/adr/`. See `docs/agents/domain.md`.
