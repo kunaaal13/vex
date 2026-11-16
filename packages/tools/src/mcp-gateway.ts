@@ -36,7 +36,7 @@ export async function gatewayCallId(
   return `gw-${hex.join("").slice(0, 32)}`
 }
 
-const SERVER_INFO = { name: "kriyabot", version: "1.0.0" }
+const SERVER_INFO = { name: "vex", version: "1.0.0" }
 
 /** What the gateway answers each method it handles with. */
 type GatewayResult =
@@ -146,7 +146,6 @@ export function keepaliveFor(
     hasKey(message, "id") && (isString(message.id) || isNumber(message.id)) ? message.id : null
 
   const params = isObject(message.params) ? message.params : {}
-  // MCP names the field `_meta`.
   const meta = isObject(params["_meta"]) ? params["_meta"] : {}
   const token = meta.progressToken
 
