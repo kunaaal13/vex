@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 
-import { InboxPage, InboxSearch } from "@/pages/inbox"
+import { InboxPage } from "@/pages/inbox"
+import { InboxSearch } from "@/pages/inbox/search"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { keepReadError } from "@/shared/api/route-reads"
 
