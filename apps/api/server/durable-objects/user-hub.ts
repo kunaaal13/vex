@@ -2868,7 +2868,9 @@ export class UserHub extends Agent<Env> {
 
       if (avatar && (avatarFinal === true || !legacySubmission)) throw new Error(ORB_TAKEN_MESSAGE)
 
-      selected = pickTemplateOrb(name, role, taken, selected)
+      // An old client's untinted preview can only tell orbs apart by preset and detail, so its
+      // reallocation must not introduce a tint it cannot render. Current clients keep the default.
+      selected = pickTemplateOrb(name, role, taken, selected, !legacySubmission)
     }
 
     const look = JSON.stringify(selected)

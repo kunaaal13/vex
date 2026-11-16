@@ -218,6 +218,7 @@ export function pickTemplateOrb(
   role: string,
   taken: readonly BotLook[],
   preferred: BotLook,
+  allowTint = true,
 ): OrbLook {
   const orb = orbOfLook(preferred)
 
@@ -236,6 +237,7 @@ export function pickTemplateOrb(
     orb.finish,
     OrbVariant.options[index],
     preferredTint,
+    allowTint,
   )
 }
 

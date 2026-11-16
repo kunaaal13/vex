@@ -299,3 +299,38 @@ test("pickTemplateOrb passes the preferred tint through when falling back", () =
   expect(tintOf(orb)).toBe("violet")
   expect(key(orb)).not.toBe(key(preferred))
 })
+
+test("pickTemplateOrb with allowTint false reallocates an untinted orb with unique preset/detail", () => {
+  // A tinted preferred orb that is already claimed still forces a reallocation.
+  const tinted: OrbLook = {
+    kind: "orb",
+    preset: "working-3",
+    finish: "silver",
+    detail: 2,
+    tint: "rose",
+  }
+  const first = pickTemplateOrb("Ada", "member", [tinted], tinted, false)
+
+  expect("tint" in first).toBe(false)
+  expect(OrbLook.safeParse(first).success).toBe(true)
+  expect(orbIsTaken(first, [tinted])).toBe(false)
+
+  // Repeated legacy reallocations never reuse a preset+detail slot.
+  const preferred: OrbLook = { kind: "orb", preset: "working-3", finish: "silver" }
+  const taken: BotLook[] = [preferred]
+  const seen = new Set<string>([`${preferred.preset}:0`])
+
+  for (let i = 0; i < 255; i++) {
+    const orb = pickTemplateOrb(`plain-${i}`, "member", taken, preferred, false)
+    const detail = "detail" in orb ? (orb.detail ?? 0) : 0
+    const legacyKey = `${orb.preset}:${detail}`
+
+    expect("tint" in orb).toBe(false)
+    expect(OrbLook.safeParse(orb).success).toBe(true)
+    expect(seen.has(legacyKey)).toBe(false)
+    seen.add(legacyKey)
+    taken.push(orb)
+  }
+
+  expect(seen.size).toBe(256)
+})
