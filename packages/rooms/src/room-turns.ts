@@ -147,8 +147,3 @@ export function roomTurn(input: {
     attachments,
   }
 }
-
-/** What a member bot reads of a room, within the chat message limit. */
-export function roomTurnText(input: Parameters<typeof roomTurn>[0]): string {
-  return roomTurn(input).text
-}
