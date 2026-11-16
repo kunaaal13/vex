@@ -28,3 +28,4 @@ todos.json
 
 # Local review scratch (codex briefs and plans)
 .review/
+.perch/
