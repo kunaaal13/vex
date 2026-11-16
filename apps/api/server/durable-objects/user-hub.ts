@@ -2751,7 +2751,11 @@ export class UserHub extends Agent<Env> {
     avatar: OrbLook
     source: AvatarSource
   }> {
-    const { name, role, budgetMs } = PreviewBotAvatarInput.parse(input)
+    // Old clients omit `supportsTint`: their glyphs have no tint slot, so never pick one for them.
+    // A caller that actually declared the field opts in (new clients, and createBot's internal call).
+    const tintDeclared = Object.hasOwn(input, "supportsTint")
+    const { name, role, budgetMs, supportsTint } = PreviewBotAvatarInput.parse(input)
+    const allowTint = tintDeclared && supportsTint === true
 
     if (!name && !role) throw new Error("Enter a name or description")
 
@@ -2821,6 +2825,7 @@ export class UserHub extends Agent<Env> {
         choice?.finish,
         choice?.variant,
         choice?.tint,
+        allowTint,
       ),
       source,
     }
@@ -2840,7 +2845,13 @@ export class UserHub extends Agent<Env> {
       // A bot created without a submitted face (Vector's path) gets the same AI pick a preview
       // does, on a short budget so the insert never blocks on a slow Jev call. The local
       // fallback already lives inside previewBotAvatar for failures and no-fit answers.
-      const preview = await this.previewBotAvatar({ name, role, budgetMs: 2000 })
+      const preview = await this.previewBotAvatar({
+        name,
+        role,
+        budgetMs: 2000,
+        // Server-internal path: unlike old RPC clients, this call opts into tinted picks.
+        supportsTint: true,
+      })
 
       selected = preview.avatar
     }
