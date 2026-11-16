@@ -124,7 +124,7 @@ describe("avatar preview", () => {
     expect(controller.getSnapshot()).toBe(initial)
     requests[0]?.resolve({ avatar: first, source: "missing-key" })
     await settle()
-    expect(controller.getSnapshot()).toEqual({ avatar: first, error: null, loading: false })
+    expect(controller.getSnapshot()).toEqual({ avatar: first, source: "missing-key", error: null, loading: false })
     expect(notifications).toBe(1)
     unsubscribe()
     controller.update({ name: "", role: "" })
@@ -181,7 +181,7 @@ describe("avatar preview", () => {
     requests[1]?.resolve({ avatar: second, source: "unavailable" })
     await settle()
     advance(300)
-    expect(controller.getSnapshot()).toEqual({ avatar: second, error: null, loading: false })
+    expect(controller.getSnapshot()).toEqual({ avatar: second, source: "unavailable", error: null, loading: false })
   })
 
   test("keeps one request in flight and only starts the latest pending draft", async () => {
@@ -251,7 +251,7 @@ describe("avatar preview", () => {
 
     requests[1]?.reject(new Error("offline"))
     expect(await rejected).toBe("offline")
-    expect(controller.getSnapshot()).toEqual({ avatar: first, error: "offline", loading: false })
+    expect(controller.getSnapshot()).toEqual({ avatar: first, source: null, error: "offline", loading: false })
     controller.retry()
     expect(calls).toHaveLength(3)
     expect(controller.getSnapshot().error).toBeNull()
@@ -281,7 +281,7 @@ describe("avatar preview", () => {
     controller.update(input, true)
     requests[0]?.resolve({ avatar: first, source: "typesafe" })
     await settle()
-    expect(controller.getSnapshot()).toEqual({ avatar: null, error: null, loading: false })
+    expect(controller.getSnapshot()).toEqual({ avatar: null, source: null, error: null, loading: false })
     advance(1000)
     expect(calls).toHaveLength(1)
     controller.update(input, false)
@@ -297,7 +297,7 @@ describe("avatar preview", () => {
     controller.update({ name: " ", role: " " })
     requests[0]?.reject(new Error("stale"))
     await settle()
-    expect(controller.getSnapshot()).toEqual({ avatar: null, error: null, loading: false })
+    expect(controller.getSnapshot()).toEqual({ avatar: null, source: null, error: null, loading: false })
     expect(controller.flush({ name: "", role: "" })).rejects.toThrow("Enter")
   })
 
