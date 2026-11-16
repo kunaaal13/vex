@@ -12,15 +12,23 @@ export function parseAgentPath(pathname: string): AgentTarget | null {
 
   if (prefix !== "agents" || !agent || !instance) return null
 
-  return { agent, instance: decodeURIComponent(instance) }
+  try {
+    return { agent, instance: decodeURIComponent(instance) }
+  } catch {
+    return null
+  }
 }
 
 /** A user reaches only their own hub (`userId`), bots (`userId:botId`) and rooms (`userId:roomId`). */
 export function ownsInstance(userId: string, target: AgentTarget): boolean {
   if (target.agent === "user-hub") return target.instance === userId
 
-  if (target.agent === "bot-agent" || target.agent === "room-agent") {
-    return target.instance.startsWith(`${userId}:`)
+  if (target.agent === "bot-agent") {
+    return parseBotAgentName(target.instance)?.userId === userId
+  }
+
+  if (target.agent === "room-agent") {
+    return parseRoomAgentName(target.instance)?.userId === userId
   }
 
   return false

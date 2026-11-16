@@ -23,7 +23,10 @@ export function decideSignUp(facts: SignUpFacts): SignUpDecision {
 
   if (email === normalize(facts.ownerEmail) && !facts.ownerExists) {
     if (!facts.ownerAuthorized)
-      return { allowed: false, reason: "A valid owner setup code is required" }
+      return {
+        allowed: false,
+        reason: "A verified email address or a valid owner setup code is required",
+      }
 
     return { allowed: true, role: "owner", spendsInvite: false }
   }

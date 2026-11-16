@@ -80,12 +80,14 @@ async function setupCodeMatches(
   actual: string | null,
   expected: string | undefined,
 ): Promise<boolean> {
-  if (!actual || !expected || expected.length < 32) return false
+  const code = expected?.trim()
+
+  if (!actual || !code || code.length < 32) return false
 
   const encoder = new TextEncoder()
   const [left, right] = await Promise.all([
     crypto.subtle.digest("SHA-256", encoder.encode(actual)),
-    crypto.subtle.digest("SHA-256", encoder.encode(expected)),
+    crypto.subtle.digest("SHA-256", encoder.encode(code)),
   ])
   const a = new Uint8Array(left)
   const b = new Uint8Array(right)

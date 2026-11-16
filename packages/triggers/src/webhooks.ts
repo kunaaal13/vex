@@ -113,11 +113,15 @@ export function parseWebhookPath(
 
   const [, userId = "", botId = "", hookId = "", secret = ""] = match
 
-  return {
-    userId: decodeURIComponent(userId),
-    botId: Number(botId),
-    hookId: Number(hookId),
-    secret,
+  try {
+    return {
+      userId: decodeURIComponent(userId),
+      botId: Number(botId),
+      hookId: Number(hookId),
+      secret,
+    }
+  } catch {
+    return null
   }
 }
 
