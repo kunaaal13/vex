@@ -12,6 +12,10 @@ const EMAIL_MAX_LENGTH = 254
 // Permissive on purpose: one @, something on each side, a dot in the domain.
 // Rejecting an odd but valid address costs a signup.
 const EMAIL_PATTERN = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]+$/
+const MARKDOWN_PAGES: Record<string, string> = {
+  "/about": "/about.md",
+  "/privacy": "/privacy.md",
+}
 const HOME_MARKDOWN = `---
 title: Vex
 description: Your own team of AI bots.
@@ -56,6 +60,24 @@ Joining the waitlist is free. Product pricing has not been announced.
 `
 const HOME_LINKS =
   '</index.md>; rel="alternate"; type="text/markdown", </sitemap.xml>; rel="sitemap", </llms.txt>; rel="describedby"; type="text/plain"'
+
+/** Normalizes and validates an email field. An empty result means invalid. */
+export function normalizedEmail(value: unknown): string {
+  const email = typeof value === "string" ? value.trim().toLowerCase() : ""
+
+  return email.length > 0 && email.length <= EMAIL_MAX_LENGTH && EMAIL_PATTERN.test(email)
+    ? email
+    : ""
+}
+
+/** Picks the rate-limit key: the header IP first, then Cloudflare's client IP. */
+export function clientIpFrom(request: Request): string | null {
+  const cfClientIp = request.cf?.clientIp
+
+  return (
+    request.headers.get("cf-connecting-ip") ?? (typeof cfClientIp === "string" ? cfClientIp : null)
+  )
+}
 
 function acceptsMarkdown(request: Request): boolean {
   const accept = request.headers.get("accept") ?? ""
@@ -138,6 +160,10 @@ async function readBody(request: Request): Promise<string> {
   return new TextDecoder().decode(bytes)
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
 async function readFields(request: Request): Promise<Record<string, unknown>> {
   const text = await readBody(request)
 
@@ -148,9 +174,7 @@ async function readFields(request: Request): Promise<Record<string, unknown>> {
   const parsed: unknown = JSON.parse(text)
 
   // null, arrays and bare values have no fields.
-  return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-    ? (parsed as Record<string, unknown>)
-    : {}
+  return isRecord(parsed) ? parsed : {}
 }
 
 async function joinWaitlist(request: Request, env: Env): Promise<Response> {
@@ -165,8 +189,7 @@ async function joinWaitlist(request: Request, env: Env): Promise<Response> {
   // Per visitor IP, so one script cannot flood the list. Households behind
   // one address still get plenty of room. A missing IP must not put everyone
   // in one shared bucket, so skip limiting rather than throttle all visitors.
-  const cfClientIp = (request.cf as { clientIp?: string } | undefined)?.clientIp
-  const clientIp = request.headers.get("cf-connecting-ip") ?? cfClientIp ?? null
+  const clientIp = clientIpFrom(request)
 
   if (clientIp) {
     const { success } = await env.WAITLIST_LIMITER.limit({ key: clientIp })
@@ -196,11 +219,9 @@ async function joinWaitlist(request: Request, env: Env): Promise<Response> {
   if (typeof trap === "string" && trap.trim() !== "")
     return result(request, "You are on the list. See you soon.")
 
-  const email = typeof fields.email === "string" ? fields.email.trim().toLowerCase() : ""
+  const email = normalizedEmail(fields.email)
 
-  if (email.length === 0 || email.length > EMAIL_MAX_LENGTH || !EMAIL_PATTERN.test(email)) {
-    return result(request, "Enter a valid email address.", 400)
-  }
+  if (email === "") return result(request, "Enter a valid email address.", 400)
 
   try {
     const ip = clientIp && clientIp.length <= 64 ? clientIp : null
@@ -238,6 +259,13 @@ export default {
 
     const isRead = request.method === "GET" || request.method === "HEAD"
     const markdown = isRead && acceptsMarkdown(request)
+    const mdPath = MARKDOWN_PAGES[pathname]
+
+    if (mdPath !== undefined && markdown) {
+      const md = await env.ASSETS.fetch(new Request(new URL(mdPath, request.url), request))
+
+      return markdownResponse(request, await md.text())
+    }
 
     if (pathname === "/index.md" && isRead) return markdownResponse(request, HOME_MARKDOWN)
 
@@ -267,7 +295,7 @@ export default {
       )
     }
 
-    if (pathname !== "/" && asset.status !== 404) return asset
+    if (pathname !== "/" && asset.status !== 404 && mdPath === undefined) return asset
 
     const response = new Response(asset.body, asset)
 
