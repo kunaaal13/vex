@@ -1,10 +1,13 @@
+import type { ChatMessage } from "@vex/chat/messages"
 import type { AttachmentRef } from "@vex/protocol/attachments"
 import type {
   AnswerInput,
   BranchThreadInput,
   DeleteMemoryInput,
   HistoryInput,
+  HistoryAfterInput,
   MemoryPathInput,
+  MessageTrailInput,
   NextPrompt,
   NextPromptInput,
   OpenSideChatInput,
@@ -30,6 +33,7 @@ import {
   type BrowserScreen,
   type CliCommands,
   type HistoryPage,
+  type HistoryAfterPage,
   type MemoryFileSummary,
   type PinnedMessage,
   type ThreadQueue,
@@ -103,6 +107,8 @@ import {
   chatList,
   chatTranscript,
   history,
+  historyAfter,
+  messageTrail,
   newChat,
   renameChat,
   setChatApprovalMode,
@@ -648,6 +654,18 @@ export class BotAgent extends Agent<Env> {
   @callable()
   history(input: HistoryInput): HistoryPage {
     return history(this.host, input)
+  }
+
+  /** The turns after a historical turn, about a window's worth. */
+  @callable()
+  historyAfter(input: HistoryAfterInput): HistoryAfterPage {
+    return historyAfter(this.host, input)
+  }
+
+  /** Short previews of all messages in a chat for its navigation rail. */
+  @callable()
+  messageTrail(input: MessageTrailInput): ChatMessage[] {
+    return messageTrail(this.host, input)
   }
 
   /** One change set's patches, for the Changes panel (replays leave them out). */

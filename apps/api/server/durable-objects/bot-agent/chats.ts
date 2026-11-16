@@ -23,10 +23,13 @@ import {
   setResumeCursor,
   threadExists,
   threadMessages,
+  threadMessageTrail,
   threadWindow,
+  threadWindowAfter,
   toolCallRecords,
   turnOfClientId,
 } from "@vex/chat/event-store"
+import type { ChatMessage } from "@vex/chat/messages"
 import { compactRecords, WINDOW_MESSAGES } from "@vex/chat/replay"
 import { toolDetailText } from "@vex/chat/tool-calls"
 import { cleanTitle, titlePrompt } from "@vex/engines/chat-titles"
@@ -39,7 +42,10 @@ import {
   type ChangesPatch,
   ChangesPatchInput,
   HistoryInput,
+  HistoryAfterInput,
+  type HistoryAfterPage,
   type HistoryPage,
+  MessageTrailInput,
   RenameThreadInput,
   SendInput,
   SetApprovalModeInput,
@@ -324,6 +330,30 @@ export function history(host: BotHost, input: HistoryInput): HistoryPage {
     fromTurn: slice.fromTurn,
     hasEarlier: slice.hasEarlier,
   }
+}
+
+/** A window of turns after a historical turn. */
+export function historyAfter(host: BotHost, input: HistoryAfterInput): HistoryAfterPage {
+  const { threadId, afterTurn } = HistoryAfterInput.parse(input)
+
+  if (!threadExists(host.storage, threadId)) throw socketError("not_found", "No such thread")
+
+  const slice = threadWindowAfter(host.storage, threadId, afterTurn, WINDOW_MESSAGES)
+
+  return {
+    events: compactRecords(slice.records),
+    throughTurn: slice.throughTurn,
+    hasLater: slice.hasLater,
+  }
+}
+
+/** Short message previews for the conversation rail, including turns outside the loaded window. */
+export function messageTrail(host: BotHost, input: MessageTrailInput): ChatMessage[] {
+  const { threadId, afterSeq } = MessageTrailInput.parse(input)
+
+  if (!threadExists(host.storage, threadId)) throw socketError("not_found", "No such thread")
+
+  return threadMessageTrail(host.storage, threadId, afterSeq)
 }
 
 /** One `changes` event's patches, which replays leave out (the Changes panel loads them). */

@@ -5,6 +5,9 @@ import { isUndefined } from "@vex/shared/guards"
 
 export type MessageStatus = "streaming" | "done" | "error"
 
+/** Maximum number of previews sent in one conversation rail request. */
+export const TRAIL_PAGE_SIZE = 500
+
 /** A chat bubble: the projection of a run of log events. `firstSeq` is its identity on every side. */
 export interface ChatMessage {
   threadId: number
