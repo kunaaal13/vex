@@ -78,7 +78,9 @@ export function registerIpc(options: {
   }
 
   handleInput(DESKTOP_CHANNELS.setTheme, DesktopTheme, (theme) => {
-    nativeTheme.themeSource = theme
+    // Linux exposes only the overridden native theme. Keep the OS theme available for the icon;
+    // the page applies its selected appearance independently.
+    nativeTheme.themeSource = process.platform === "linux" ? "system" : theme
   })
   handleInput(DESKTOP_CHANNELS.setBadge, DesktopBadgeInput, ({ count }) => {
     app.setBadgeCount(count)
