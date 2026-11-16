@@ -13,7 +13,7 @@
     "./chat-project-store": "./src/chat-project-store.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "bun check",
     "test": "bun test"
   },
   "dependencies": {

@@ -37,7 +37,7 @@
     "./plan-usage-fetch": "./src/plan-usage-fetch.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "bun check",
     "test": "bun test"
   },
   "dependencies": {

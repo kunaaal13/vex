@@ -10,7 +10,7 @@
     "./check-store": "./src/check-store.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "bun check",
     "test": "bun test"
   },
   "dependencies": {

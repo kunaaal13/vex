@@ -9,7 +9,7 @@
     "./template-store": "./src/template-store.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit"
+    "typecheck": "bun check"
   },
   "dependencies": {
     "@vex/database": "workspace:*",

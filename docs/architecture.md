@@ -1019,7 +1019,7 @@ Two files are generated and committed: `apps/api/worker-configuration.d.ts` come
 - Frontend: Electron; Vite; TanStack Router (client-only), Query and Form; React 19; Tailwind v4; shadcn/ui; `agents/react`.
 - API: Hono on Workers, typed client (`hono/client`).
 - Backend: Better Auth, D1, `agents` SDK, `@cloudflare/sandbox`, AI SDK.
-- Tooling: bun, tsgo, oxlint, oxfmt.
+- Tooling: bun (`bun check` for workspace type checking via `bun run typecheck`), tsgo (editor language server), oxlint, oxfmt. Root `bun run check` remains the full quality gate, not a standalone type check.
 - Tests: `bun test` files sit beside the code they test (`src/*.test.ts`) and import through package exports or relative paths within their package. Each package with tests (and `apps/api`, `apps/desktop`) has a `test` script; root `bun run test` runs them all (`bun run --filter '*' test`) and is part of `bun run check`. Store tests run the real store against in-memory SQLite (`@vex/test-support/sqlite-storage`); renderer tests run with `apps/desktop/src/renderer/tests/browser.ts` (Happy DOM) preloaded (`apps/desktop/bunfig.toml`).
 - Requires the **Workers Paid** plan, because Containers need it.
 
