@@ -43,7 +43,6 @@ export default defineConfig({
       // page loads two copies of it.
       "metal-fx",
       "thinking-orbs",
-      "ogl",
     ],
   },
   plugins: [
