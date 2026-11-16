@@ -106,6 +106,24 @@ describe("redacting a secret", () => {
   test("text without the secret is unchanged", () => {
     expect(redactSecret("all clear", VALUE, QUERY)).toBe("all clear")
   })
+
+  test("a value inside the marker is removed instead of written back", () => {
+    const value = "hidden"
+    const encoded = btoa(value)
+
+    expect(redactSecret(`key=${value}`, value, QUERY)).toBe("key=")
+    expect(
+      redactSecret(`b64=${encoded.slice(0, 3)}${value}${encoded.slice(3)}`, value, QUERY),
+    ).toBe("b64=")
+  })
+
+  test("a value hidden inside the marker itself is removed, not written back", () => {
+    // "secret hidden" sits inside the [secret hidden] marker. Its base64 form is long enough to
+    // select that marker, so the guard must drop it, not reintroduce the secret.
+    const value = "secret hidden"
+
+    expect(redactSecret(`b64=${btoa(value)}`, value, QUERY)).toBe("b64=")
+  })
 })
 
 describe("request_secret arguments", () => {
