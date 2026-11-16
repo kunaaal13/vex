@@ -1,7 +1,7 @@
 import { useSelector } from "@tanstack/react-form"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { errorMessage } from "@vex/shared/errors"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { z } from "zod"
 
 import {
@@ -34,6 +34,13 @@ const HANDOFF_WAIT_MS = 10 * 60_000
 const HANDOFF_KEY = "vex-google-handoff"
 const HANDOFF_TIME_KEY = "vex-google-handoff-time"
 const HANDOFF_VERIFIER_KEY = "vex-google-handoff-verifier"
+
+/** Forgets the handoff kept across the browser round-trip. */
+function clearHandoffState(): void {
+  sessionStorage.removeItem(HANDOFF_KEY)
+  sessionStorage.removeItem(HANDOFF_TIME_KEY)
+  sessionStorage.removeItem(HANDOFF_VERIFIER_KEY)
+}
 
 /**
  * Opens Google sign-in in the system browser. The return link must carry the app's nonce.
@@ -68,15 +75,20 @@ export function SignInPage({
   )
   const [finishing, setFinishing] = useState(Boolean(ticket))
   const [handoff, setHandoff] = useState(false)
-  const [proof, setProof] = useState<{ verifier: string; challenge: string } | null>(null)
+  // Retires an in-flight challenge on cancel or timeout so the old one cannot write state.
+  const handoffGeneration = useRef(0)
 
-  useRunOnce(() => {
-    const verifier = newHandoffNonce()
+  useEffect(() => {
+    if (!handoff) return
 
-    void handoffChallenge(verifier)
-      .then((challenge) => setProof({ verifier, challenge }))
-      .catch(() => setError("Google sign-in is unavailable. Try again."))
-  })
+    const timer = setTimeout(() => {
+      handoffGeneration.current++
+      clearHandoffState()
+      setHandoff(false)
+    }, HANDOFF_WAIT_MS)
+
+    return () => clearTimeout(timer)
+  }, [handoff])
 
   /** Trades a one-time token for the session, then opens the app. */
   const finish = async (token: string) => {
@@ -128,9 +140,7 @@ export function SignInPage({
         const token = await collectHandoff(ticket, verifier).catch(() => null)
 
         if (token) {
-          sessionStorage.removeItem(HANDOFF_KEY)
-          sessionStorage.removeItem(HANDOFF_TIME_KEY)
-          sessionStorage.removeItem(HANDOFF_VERIFIER_KEY)
+          clearHandoffState()
           await finish(token)
 
           return
@@ -144,17 +154,37 @@ export function SignInPage({
     })()
   })
 
-  const startGoogle = () => {
-    if (!proof) return
+  const cancelGoogle = () => {
+    handoffGeneration.current++
+    clearHandoffState()
+    setHandoff(false)
+  }
+
+  const startGoogle = async () => {
+    // Guard before the first await so a second click cannot start a second flow and overwrite
+    // this one's nonce and verifier. Cancel and timeout release it through `handoff`.
+    setHandoff(true)
+    const generation = ++handoffGeneration.current
+
+    const verifier = newHandoffNonce()
+    const challenge = await handoffChallenge(verifier).catch(() => null)
+
+    if (generation !== handoffGeneration.current) return
+
+    if (!challenge) {
+      setHandoff(false)
+      setError("Google sign-in is unavailable. Try again.")
+
+      return
+    }
 
     const nonce = newHandoffNonce()
 
     sessionStorage.setItem(HANDOFF_KEY, nonce)
     sessionStorage.setItem(HANDOFF_TIME_KEY, String(Date.now()))
-    sessionStorage.setItem(HANDOFF_VERIFIER_KEY, proof.verifier)
+    sessionStorage.setItem(HANDOFF_VERIFIER_KEY, verifier)
     setError(null)
-    setHandoff(true)
-    openGoogleSignIn(nonce, proof.challenge)
+    openGoogleSignIn(nonce, challenge)
   }
 
   /** A development build's way in: creates and signs in the local owner account. */
@@ -256,12 +286,38 @@ export function SignInPage({
         <Button
           variant="outline"
           size="xl"
-          disabled={pending || finishing || !proof}
-          onClick={startGoogle}
+          disabled={pending || finishing || handoff}
+          onClick={() => void startGoogle()}
         >
           <GoogleMark aria-hidden="true" />
-          {handoff ? "Waiting for Google…" : "Continue with Google"}
+          Continue with Google
         </Button>
+        {handoff ? (
+          <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+            <output>Waiting for Google…</output>
+            <button
+              type="button"
+              className="font-medium text-foreground underline underline-offset-4"
+              onClick={cancelGoogle}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : null}
+        <p className="text-center text-xs text-muted-foreground">
+          <a
+            href="https://tryvex.cc"
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-4"
+          >
+            tryvex.cc
+          </a>
+          {" · "}
+          <a href="mailto:hello@tryvex.cc" className="underline underline-offset-4">
+            Contact
+          </a>
+        </p>
         {/* Development builds only: `isDevBuild()` is a compile-time false in a release, so this
             button and its handler are removed from the shipped bundle. */}
         {isDevBuild() ? (

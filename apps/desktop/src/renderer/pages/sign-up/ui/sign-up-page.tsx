@@ -124,6 +124,20 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
             "Create account"
           )}
         </Button>
+        <p className="text-center text-xs text-muted-foreground">
+          <a
+            href="https://tryvex.cc"
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-4"
+          >
+            tryvex.cc
+          </a>
+          {" · "}
+          <a href="mailto:hello@tryvex.cc" className="underline underline-offset-4">
+            Contact
+          </a>
+        </p>
       </form>
     </AuthLayout>
   )
