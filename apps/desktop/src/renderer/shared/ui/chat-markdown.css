@@ -225,7 +225,6 @@
   overflow-x: auto;
   overflow-y: hidden;
   padding: 0.1rem 0 0.35rem;
-  scrollbar-width: thin;
 }
 
 .chat-markdown .katex-display > .katex {

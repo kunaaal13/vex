@@ -802,43 +802,12 @@
   }
 }
 
-/* Scrollbars float 2px off the track edge. */
+* {
+  scrollbar-width: none;
+}
+
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background-color: rgb(0 0 0 / 0.1);
-  border: 2px solid transparent;
-  background-clip: padding-box;
-  border-radius: 999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background-color: rgb(0 0 0 / 0.18);
-}
-
-:root:where(.dark) ::-webkit-scrollbar-thumb {
-  background-color: rgb(255 255 255 / 0.07);
-}
-
-:root:where(.dark) ::-webkit-scrollbar-thumb:hover {
-  background-color: rgb(255 255 255 / 0.14);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) ::-webkit-scrollbar-thumb {
-    background-color: rgb(255 255 255 / 0.07);
-  }
-
-  :root:not(.light) ::-webkit-scrollbar-thumb:hover {
-    background-color: rgb(255 255 255 / 0.14);
-  }
+  display: none;
 }
 
 /* Browser autofill paints inputs light blue; keep them on the theme's colours (Vex). */
