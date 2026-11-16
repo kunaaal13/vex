@@ -3,6 +3,7 @@ import { expect, test } from "bun:test"
 import {
   AvatarSource,
   BotLook,
+  NO_ORBS_MESSAGE,
   ORB_TINTS,
   OrbLook,
   OrbTint,
@@ -18,15 +19,9 @@ import {
   type OrbTint as OrbTintType,
 } from "@vex/protocol/bot-avatars"
 
-/** Identity key used by the uniqueness assertions below: preset + detail + tint. */
-function key(orb: {
-  preset: string
-  detail?: number | undefined
-  tint?: OrbTintType | undefined
-}): string {
-  const tint = orb.tint === "slate" ? "none" : orb.tint
-
-  return `${orb.preset}:${orb.detail ?? 0}:${tint ?? "none"}`
+/** Identity key used by the uniqueness assertions: preset + detail only (tint is cosmetic). */
+function key(orb: { preset: string; detail?: number | undefined }): string {
+  return `${orb.preset}:${orb.detail ?? 0}`
 }
 
 /** Read a colour tint off an OrbLook union without inventing one. */
@@ -73,78 +68,19 @@ test("a legacy face and an old orb still parse and keep no tint", () => {
   expect("tint" in visible).toBe(false)
 })
 
-test("300 sequential pickOrb calls with a growing taken list produce no duplicates", () => {
+test("200 sequential pickOrb calls with a growing taken list produce no duplicates", () => {
   const taken: OrbLook[] = []
   const keys = new Set<string>()
 
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < 200; i++) {
     const orb = pickOrb(`bot-${i}`, "member", taken)
 
     keys.add(key(orb))
     taken.push(orb)
   }
 
-  expect(taken).toHaveLength(300)
-  expect(keys.size).toBe(300)
-})
-
-test("pickOrb with allowTint false never emits a tint field", () => {
-  for (let i = 0; i < 60; i++) {
-    const orb = pickOrb(`plain-${i}`, "member", [], undefined, undefined, undefined, "jade", false)
-
-    expect("tint" in orb).toBe(false)
-    expect(OrbLook.safeParse(orb).success).toBe(true)
-  }
-})
-
-test("300 sequential picks keep the legacy orbs unique by preset and detail", () => {
-  const taken: OrbLook[] = []
-  const legacyKeys = new Set<string>()
-  let legacyCount = 0
-
-  for (let i = 0; i < 300; i++) {
-    // Only 256 preset+detail slots exist; past that, tinted picks reuse them safely.
-    const allowTint = i >= 256
-    const orb = pickOrb(
-      `legacy-${i}`,
-      "member",
-      taken,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      allowTint,
-    )
-
-    taken.push(orb)
-
-    if (!allowTint) {
-      legacyCount++
-      expect("tint" in orb).toBe(false)
-      const detail = "detail" in orb ? (orb.detail ?? 0) : 0
-      const legacyKey = `${orb.preset}:${detail}`
-
-      expect(legacyKeys.has(legacyKey)).toBe(false)
-      legacyKeys.add(legacyKey)
-    }
-  }
-
-  expect(taken).toHaveLength(300)
-  expect(legacyCount).toBe(256)
-  expect(legacyKeys.size).toBe(256)
-})
-
-test("allowTint true keeps the tinted behaviour unchanged", () => {
-  const omitted = pickOrb("Ada", "member", [], "working", "stock", "balanced", "slate")
-  const explicit = pickOrb("Ada", "member", [], "working", "stock", "balanced", "slate", true)
-
-  expect(explicit).toEqual(omitted)
-  expect(tintOf(explicit)).toBe("slate")
-
-  const jade = pickOrb("Ada", "member", [], "working", "stock", "balanced", "jade", true)
-
-  expect(tintOf(jade)).toBe("jade")
-  expect(OrbLook.safeParse(jade).success).toBe(true)
+  expect(taken).toHaveLength(200)
+  expect(keys.size).toBe(200)
 })
 
 test("an invalid variant still yields a valid family preset", () => {
@@ -228,13 +164,21 @@ test("an old no-tint orb and a new slate orb at the same preset/detail are taken
   expect(sameLook(oldOrb, slateOrb)).toBe(false)
 })
 
+test("two orbs with the same preset and detail are taken even when their tints differ", () => {
+  const azure: OrbLook = { kind: "orb", preset: "working-1", finish: "stock", tint: "azure" }
+  const jade: OrbLook = { kind: "orb", preset: "working-1", finish: "stock", tint: "jade" }
+
+  expect(orbIsTaken(azure, [jade])).toBe(true)
+  expect(orbIsTaken(jade, [azure])).toBe(true)
+})
+
 test("an explicit colour tint is kept when that identity is free", () => {
   const orb = pickOrb("Ada", "member", [], "working", "stock", "balanced", "jade")
 
   expect(tintOf(orb)).toBe("jade")
 })
 
-test("when the preferred tint is fully occupied, pickOrb still returns an unused identity", () => {
+test("pickOrb throws once all 256 preset+detail identities are taken", () => {
   const taken: OrbLook[] = []
 
   for (const family of [
@@ -260,10 +204,8 @@ test("when the preferred tint is fully occupied, pickOrb still returns an unused
     }
   }
 
-  const orb = pickOrb("Late", "member", taken, undefined, undefined, undefined, "amber")
-
-  expect(taken.some((item) => key(item) === key(orb))).toBe(false)
-  expect(orbIsTaken(orb, taken)).toBe(false)
+  expect(taken).toHaveLength(256)
+  expect(() => pickOrb("Late", "member", taken)).toThrow(NO_ORBS_MESSAGE)
 })
 
 test("sameLook treats two orbs differing only by colour tint as different", () => {
@@ -300,35 +242,18 @@ test("pickTemplateOrb passes the preferred tint through when falling back", () =
   expect(key(orb)).not.toBe(key(preferred))
 })
 
-test("pickTemplateOrb with allowTint false reallocates an untinted orb with unique preset/detail", () => {
-  // A tinted preferred orb that is already claimed still forces a reallocation.
-  const tinted: OrbLook = {
-    kind: "orb",
-    preset: "working-3",
-    finish: "silver",
-    detail: 2,
-    tint: "rose",
-  }
-  const first = pickTemplateOrb("Ada", "member", [tinted], tinted, false)
-
-  expect("tint" in first).toBe(false)
-  expect(OrbLook.safeParse(first).success).toBe(true)
-  expect(orbIsTaken(first, [tinted])).toBe(false)
-
-  // Repeated legacy reallocations never reuse a preset+detail slot.
+test("pickTemplateOrb reallocations never reuse a preset+detail slot", () => {
   const preferred: OrbLook = { kind: "orb", preset: "working-3", finish: "silver" }
   const taken: BotLook[] = [preferred]
-  const seen = new Set<string>([`${preferred.preset}:0`])
+  const seen = new Set<string>([key(preferred)])
 
   for (let i = 0; i < 255; i++) {
-    const orb = pickTemplateOrb(`plain-${i}`, "member", taken, preferred, false)
-    const detail = "detail" in orb ? (orb.detail ?? 0) : 0
-    const legacyKey = `${orb.preset}:${detail}`
+    const orb = pickTemplateOrb(`plain-${i}`, "member", taken, preferred)
+    const identity = key(orb)
 
-    expect("tint" in orb).toBe(false)
     expect(OrbLook.safeParse(orb).success).toBe(true)
-    expect(seen.has(legacyKey)).toBe(false)
-    seen.add(legacyKey)
+    expect(seen.has(identity)).toBe(false)
+    seen.add(identity)
     taken.push(orb)
   }
 

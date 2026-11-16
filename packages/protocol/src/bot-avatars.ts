@@ -112,13 +112,6 @@ function detailOf(orb: OrbLook): number {
   return "detail" in orb ? (orb.detail ?? 0) : 0
 }
 
-/** The tint used for identity keys; both a missing tint and `slate` are the neutral `none` bucket. */
-function tintKeyOf(orb: OrbLook): string {
-  const value = "tint" in orb ? orb.tint : undefined
-
-  return value === undefined || value === "slate" ? "none" : value
-}
-
 /** A candidate orb under construction, before it is returned. */
 type MutableOrb = {
   kind: "orb"
@@ -128,11 +121,9 @@ type MutableOrb = {
   tint?: OrbTint
 }
 
-/** Full identity key: preset + detail + tint (missing tint is `none`); tint is dropped when unseen. */
-function identityOf(orb: OrbLook, allowTint = true): string {
-  const base = `${orb.preset}:${detailOf(orb)}`
-
-  return allowTint ? `${base}:${tintKeyOf(orb)}` : base
+/** Identity key: preset + detail only. Tint is cosmetic and never decides whether two orbs match. */
+function identityOf(orb: OrbLook): string {
+  return `${orb.preset}:${detailOf(orb)}`
 }
 
 /** Whether this pattern is in use, including a historical face and any finish. */
@@ -145,8 +136,8 @@ export function orbIsTaken(avatar: BotLook, taken: readonly BotLook[]): boolean 
 /**
  * Select a stable variation and prefer one not already used by another bot.
  *
- * Identity space: 8 families x 8 presets x 4 detail slots x 8 tint buckets = 2048 identities;
- * `none` is the neutral bucket that covers both a missing `tint` and `"slate"`.
+ * Identity space: 8 families x 8 presets x 4 detail slots = 256 identities. Tint is a cosmetic
+ * colour for new clients and never takes part in uniqueness, so old clients see the same picks.
  */
 export function pickOrb(
   name: string,
@@ -156,7 +147,6 @@ export function pickOrb(
   finish?: OrbFinish,
   variant?: OrbVariant,
   tint?: OrbTint,
-  allowTint = true,
 ): OrbLook {
   let hash = 2166136261
 
@@ -178,32 +168,28 @@ export function pickOrb(
     : hashFinish
   const vi = variant ? OrbVariant.options.indexOf(variant) : -1
   const first = vi < 0 ? hash % OrbVariant.options.length : vi
-  // With no explicit tint, vary by hash so the no-Jev fallback stays distinct; `slate` is neutral.
+  // With no explicit tint, vary by hash so new clients still see colour variety; `slate` is neutral.
   const derivedTint = ORB_TINTS[(hash >>> 5) % ORB_TINTS.length] ?? "slate"
   const preferredTint = tint ? (OrbTint.safeParse(tint).success ? tint : derivedTint) : derivedTint
-  // Old clients strip `tint`, so they only have preset+detail to tell orbs apart. Keep one neutral
-  // bucket for them and never emit the field.
-  const tints: readonly (OrbTint | undefined)[] = allowTint
-    ? [preferredTint, ...ORB_TINTS.filter((item) => item !== preferredTint)]
-    : [undefined]
 
   const families = [chosenFamily, ...OrbFamily.options.filter((item) => item !== chosenFamily)]
-  const occupied = new Set(taken.map((look) => identityOf(orbOfLook(look), allowTint)))
+  const occupied = new Set(taken.map((look) => identityOf(orbOfLook(look))))
 
-  for (const chosenTint of tints) {
-    for (let detail = 0; detail < 4; detail++) {
-      for (const item of families) {
-        for (let index = 0; index < OrbVariant.options.length; index++) {
-          const preset = `${item}-${((first + index) % OrbVariant.options.length) + 1}`
-          const candidate: MutableOrb = { kind: "orb", preset, finish: chosenFinish }
+  for (let detail = 0; detail < 4; detail++) {
+    for (const item of families) {
+      for (let index = 0; index < OrbVariant.options.length; index++) {
+        const preset = `${item}-${((first + index) % OrbVariant.options.length) + 1}`
+        const candidate: MutableOrb = {
+          kind: "orb",
+          preset,
+          finish: chosenFinish,
+          tint: preferredTint,
+        }
 
-          if (detail !== 0) candidate.detail = detail
+        if (detail !== 0) candidate.detail = detail
 
-          if (allowTint && chosenTint) candidate.tint = chosenTint
-
-          if (!occupied.has(identityOf(candidate, allowTint))) {
-            return candidate
-          }
+        if (!occupied.has(identityOf(candidate))) {
+          return candidate
         }
       }
     }
@@ -218,7 +204,6 @@ export function pickTemplateOrb(
   role: string,
   taken: readonly BotLook[],
   preferred: BotLook,
-  allowTint = true,
 ): OrbLook {
   const orb = orbOfLook(preferred)
 
@@ -237,7 +222,6 @@ export function pickTemplateOrb(
     orb.finish,
     OrbVariant.options[index],
     preferredTint,
-    allowTint,
   )
 }
 
