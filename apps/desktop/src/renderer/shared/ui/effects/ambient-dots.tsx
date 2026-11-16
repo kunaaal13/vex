@@ -112,6 +112,9 @@ export function AmbientDots({ className }: { className?: string }) {
     let curX = -1e4
     let curY = -1e4
     let curActive = 0
+    let pointerX = 0
+    let pointerY = 0
+    let pointerPending = false
     // Dwell decay: after the cursor settles, the halo fades over ~15s to a faint residual instead
     // of staying lit — reads ambient, not sticky.
     let lastMove = performance.now()
@@ -121,6 +124,19 @@ export function AmbientDots({ className }: { className?: string }) {
       const height = canvas.clientHeight
 
       if (width === 0 || height === 0) return
+
+      if (pointerPending) {
+        pointerPending = false
+
+        const rect = canvas.getBoundingClientRect()
+        const x = pointerX - rect.left
+        const y = pointerY - rect.top
+        const inRange =
+          x > -CURSOR_R && x < rect.width + CURSOR_R && y > -CURSOR_R && y < rect.height + CURSOR_R
+
+        targetX = inRange ? x : -1e4
+        targetY = inRange ? y : -1e4
+      }
 
       // Ease the smoothed cursor toward the target; ~0.35/frame ≈ 80ms settle — quick enough that
       // the halo feels like it tracks, not trails.
@@ -151,19 +167,13 @@ export function AmbientDots({ className }: { className?: string }) {
       if (still.matches || !visible) return
 
       lastMove = performance.now()
-
-      const rect = canvas.getBoundingClientRect()
-      const x = event.clientX - rect.left
-      const y = event.clientY - rect.top
-      // A margin outside the canvas keeps a near-cursor glow as it approaches.
-      const inRange =
-        x > -CURSOR_R && x < rect.width + CURSOR_R && y > -CURSOR_R && y < rect.height + CURSOR_R
-
-      targetX = inRange ? x : -1e4
-      targetY = inRange ? y : -1e4
+      pointerX = event.clientX
+      pointerY = event.clientY
+      pointerPending = true
     }
 
     const onLeave = () => {
+      pointerPending = false
       targetX = -1e4
       targetY = -1e4
     }
@@ -224,6 +234,7 @@ export function AmbientDots({ className }: { className?: string }) {
       // Freeze clean: a halo lit when the surface narrowed would otherwise stay painted forever —
       // drop the cursor and repaint one neutral frame.
       targetX = targetY = curX = curY = -1e4
+      pointerPending = false
       curActive = 0
       paint()
     }

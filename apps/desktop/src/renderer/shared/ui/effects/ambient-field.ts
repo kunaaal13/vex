@@ -64,6 +64,11 @@ export function createField2d(canvas: HTMLCanvasElement): FieldRenderer | null {
 
   if (!ctx) return null
 
+  let cachedWidth = 0
+  let cachedHeight = 0
+  let distances = new Float64Array(0)
+  let diagonal = new Float64Array(0)
+
   return {
     draw(f) {
       if (!fit(canvas, f)) return
@@ -80,23 +85,46 @@ export function createField2d(canvas: HTMLCanvasElement): FieldRenderer | null {
       const cols = Math.ceil(w / PITCH)
       const rows = Math.ceil(h / PITCH)
 
+      if (w !== cachedWidth || h !== cachedHeight) {
+        cachedWidth = w
+        cachedHeight = h
+        distances = new Float64Array(cols * rows)
+        diagonal = new Float64Array(cols + rows - 1)
+
+        for (let gy = 0; gy < rows; gy++) {
+          for (let gx = 0; gx < cols; gx++) {
+            const x = gx * PITCH + PITCH / 2
+            const y = gy * PITCH + PITCH / 2
+
+            distances[gy * cols + gx] = Math.hypot(x - cx, y - cy) / maxDist
+          }
+        }
+      }
+
+      const radialPhase = f.t / 1400
+      const diagonalPhase = f.t / 2300
+
+      for (let i = 0; i < diagonal.length; i++) {
+        diagonal[i] = Math.sin(i / 14 + diagonalPhase) * 0.5
+      }
+
       for (let gy = 0; gy < rows; gy++) {
         for (let gx = 0; gx < cols; gx++) {
           const x = gx * PITCH + PITCH / 2
           const y = gy * PITCH + PITCH / 2
-          const dist = Math.hypot(x - cx, y - cy) / maxDist
+          const dist = distances[gy * cols + gx] ?? 0
 
           // Two overlapping waves: one breathing outward from the centre, one drifting
           // diagonally, so the field never reads as a plain bullseye.
-          const wave =
-            Math.sin(dist * 9 - f.t / 1400) * 0.5 + Math.sin((gx + gy) / 14 + f.t / 2300) * 0.5
+          const wave = Math.sin(dist * 9 - radialPhase) * 0.5 + (diagonal[gx + gy] ?? 0)
 
           // Proximity lift: gaussian-ish falloff around the eased cursor.
           const cdx = x - f.curX
           const cdy = y - f.curY
           const cDist2 = cdx * cdx + cdy * cdy
-          const lift =
-            f.curActive * Math.exp(-cDist2 / (2 * CURSOR_R * CURSOR_R * 0.3)) * CURSOR_LIFT
+          const lift = f.curActive
+            ? f.curActive * Math.exp(-cDist2 / (2 * CURSOR_R * CURSOR_R * 0.3)) * CURSOR_LIFT
+            : 0
 
           const opacity = Math.min(
             1,
@@ -110,7 +138,7 @@ export function createField2d(canvas: HTMLCanvasElement): FieldRenderer | null {
           const size = Math.max(1, DOT * (0.6 + opacity))
           // Lean: pull a few px toward the cursor, scaled by proximity.
           const lean = lift * CURSOR_PULL
-          const invDist = 1 / (Math.sqrt(cDist2) || 1)
+          const invDist = lift ? 1 / (Math.sqrt(cDist2) || 1) : 0
           const px = x - cdx * invDist * lean
           const py = y - cdy * invDist * lean
 
