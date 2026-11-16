@@ -9,7 +9,7 @@ bun run runner [--root ~/vex-workspace]                      # keep it running
 
 Each bot works in `<root>/bot-<id>`, or, in a project chat, in the project's folder (Settings → Projects): the runner checks it is an existing folder inside your home folder, symlinks resolved, and keeps its checkpoints under `<root>/.checkpoints/projects/`, never in your repository. A worktree chat works in `<project>/.vex/worktrees/<chat>` on its own `vex/…` branch (a chat bound before the rename keeps its `.kriya/worktrees` folder and its stored `kriya/` prefix), made (and the project's setup command run) before its first turn. Pairing is saved in `~/.vex/runner.json` (`~/.kriyabot/runner.json` is still read when that is the only one); removing the runner in Settings revokes it.
 
-Files the user attaches to a message are downloaded before the turn to `<root>/bot-<id>/attachments/<seq>/<name>` (from `GET /runner/attachments/<id>`, with the runner's own token), and the prompt lists their paths. In a project they go to `<project>/.vex/attachments/…`, and `.vex/` (and `.kriya/`) is added to the repository's `.git/info/exclude`.
+Files the user attaches to a message are downloaded before the turn to `<root>/bot-<id>/attachments/<seq>/<name>` (from `GET /runner/attachments/<id>`, with the runner's own token), and the prompt lists their paths. In a project they go to `<project>/.kriya/attachments/…` for compatibility with older runners, and `.vex/` and `.kriya/` are added to the repository's `.git/info/exclude`.
 
 ## Run it as a service
 

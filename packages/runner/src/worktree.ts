@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process"
-import { existsSync, rmSync } from "node:fs"
-import { join, relative } from "node:path"
+import { existsSync, lstatSync } from "node:fs"
+import { join, relative, sep } from "node:path"
 
 import type { Exec } from "@vex/engines/checkpoints"
-import { LEGACY_WORKTREES_DIR, WORKTREES_DIR } from "@vex/projects/worktree-names"
+import { LEGACY_WORKTREES_DIR, WORKTREE_SLUG, WORKTREES_DIR } from "@vex/projects/worktree-names"
 import type { EngineEvent } from "@vex/protocol/engine-event"
 import type { RunnerWorktree } from "@vex/protocol/runner"
 import { errorMessage } from "@vex/shared/errors"
@@ -22,6 +22,19 @@ const SETUP_TIMEOUT_MS = 20 * 60_000
 /** The most setup output a tool row keeps: its last characters. */
 const MAX_SETUP_OUTPUT = 20_000
 
+function assertSafeWorktreePath(projectDir: string, dir: string): void {
+  let folder = projectDir
+
+  for (const part of relative(projectDir, dir).split(sep)) {
+    folder = join(folder, part)
+    const entry = lstatSync(folder, { throwIfNoEntry: false })
+
+    if (!entry) break
+
+    if (!entry.isDirectory()) throw new Error("Refused an unsafe worktree folder")
+  }
+}
+
 /**
  * The worktree's folder: `<project>/.vex/worktrees/<slug>`, or the pre-rename
  * `<project>/.kriya/worktrees/<slug>` when that is where this chat's worktree already is.
@@ -31,11 +44,14 @@ const MAX_SETUP_OUTPUT = 20_000
  * already checked out, and fail the turn.
  */
 export function worktreeFolder(projectDir: string, slug: string): string {
+  if (!WORKTREE_SLUG.test(slug)) throw new Error("Refused an unsafe worktree folder")
+
   const legacy = join(projectDir, LEGACY_WORKTREES_DIR, slug)
+  const dir = existsSync(legacy) ? legacy : join(projectDir, WORKTREES_DIR, slug)
 
-  if (existsSync(legacy)) return legacy
+  assertSafeWorktreePath(projectDir, dir)
 
-  return join(projectDir, WORKTREES_DIR, slug)
+  return dir
 }
 
 /** How a setup command ended: whether it exited 0, and the end of what it printed. */
@@ -46,12 +62,16 @@ interface SetupResult {
 
 /** Runs the project's setup command in `dir` with the user's shell environment. Never throws. */
 function runSetup(command: string, dir: string, signal: AbortSignal): Promise<SetupResult> {
+  if (signal.aborted) return Promise.resolve({ ok: false, output: "Setup was cancelled." })
+
   return new Promise((resolve) => {
     let output = ""
+    let stopping = false
 
     const child = spawn(command, {
       cwd: dir,
       shell: true,
+      detached: process.platform !== "win32",
       env: childEnvironment(process.env, {}),
       stdio: ["ignore", "pipe", "pipe"],
     })
@@ -60,14 +80,48 @@ function runSetup(command: string, dir: string, signal: AbortSignal): Promise<Se
       output = (output + chunk.toString("utf8")).slice(-MAX_SETUP_OUTPUT)
     }
 
-    const timer = setTimeout(() => child.kill("SIGTERM"), SETUP_TIMEOUT_MS)
-    const stop = () => child.kill("SIGTERM")
+    const stop = () => {
+      if (stopping) return
+
+      stopping = true
+
+      if (process.platform === "win32" && child.pid) {
+        const taskkill = spawn("taskkill.exe", ["/pid", String(child.pid), "/t", "/f"], {
+          stdio: "ignore",
+          windowsHide: true,
+        })
+
+        taskkill.on("error", () => child.kill("SIGTERM"))
+        taskkill.on("close", (code) => {
+          if (code !== 0) child.kill("SIGTERM")
+        })
+
+        return
+      }
+
+      if (process.platform !== "win32" && child.pid) {
+        try {
+          process.kill(-child.pid, "SIGTERM")
+
+          return
+        } catch {
+          // The process group may already have exited.
+        }
+      }
+
+      child.kill("SIGTERM")
+    }
+    const timer = setTimeout(stop, SETUP_TIMEOUT_MS)
 
     signal.addEventListener("abort", stop, { once: true })
+
+    if (signal.aborted) stop()
+
     child.stdout.on("data", keep)
     child.stderr.on("data", keep)
     child.on("error", (cause) => {
       clearTimeout(timer)
+      signal.removeEventListener("abort", stop)
       resolve({ ok: false, output: errorMessage(cause, "The setup command did not start") })
     })
     child.on("close", (code) => {
@@ -88,11 +142,7 @@ export async function removeWorktree(
   const dir = worktreeFolder(projectDir, worktree.slug)
 
   if (existsSync(dir)) {
-    await exec(["git", "-C", projectDir, "worktree", "remove", "--force", dir]).catch(async () => {
-      // Not a worktree git knows any more: remove the folder and let git forget it.
-      rmSync(dir, { recursive: true, force: true })
-      await exec(["git", "-C", projectDir, "worktree", "prune"]).catch(() => "")
-    })
+    await exec(["git", "-C", projectDir, "worktree", "remove", "--force", dir])
   }
 
   if (branch === "keep") return { branchDeleted: false }
@@ -121,6 +171,7 @@ export async function ensureWorktree(
   event: (event: EngineEvent) => void,
   signal: AbortSignal,
 ): Promise<string> {
+  signal.throwIfAborted()
   const dir = worktreeFolder(projectDir, worktree.slug)
 
   if (existsSync(join(dir, ".git"))) return dir
@@ -149,6 +200,8 @@ export async function ensureWorktree(
   const args = existing ? [target, worktree.branch] : ["-b", worktree.branch, target]
   const callId = `kriya-worktree-${worktree.slug}`
 
+  signal.throwIfAborted()
+
   event({
     type: "tool_start",
     callId,
@@ -169,6 +222,11 @@ export async function ensureWorktree(
     throw new Error(`Could not make this chat's worktree. ${reason}`, { cause })
   }
 
+  if (signal.aborted) {
+    await removeWorktree(exec, projectDir, worktree, existing ? "keep" : "force").catch(() => null)
+    signal.throwIfAborted()
+  }
+
   if (!worktree.setupCommand) return dir
 
   const setupId = `${callId}-setup`
@@ -185,9 +243,15 @@ export async function ensureWorktree(
 
   event({ type: "tool_end", callId: setupId, ok: setup.ok, output: setup.output })
 
-  if (setup.ok) return dir
+  if (setup.ok) {
+    signal.throwIfAborted()
+
+    return dir
+  }
 
   await removeWorktree(exec, projectDir, worktree, existing ? "keep" : "force").catch(() => null)
+
+  signal.throwIfAborted()
 
   throw new Error(
     "The project's setup command failed in the new worktree. Fix it in the project's settings, or try again.",
