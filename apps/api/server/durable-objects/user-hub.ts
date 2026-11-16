@@ -87,6 +87,12 @@ import { readClaudeUsage, readCodexUsage } from "@vex/engines/plan-usage-fetch"
 import { generateRole } from "@vex/engines/role-gen"
 import { cleanRole, rolePrompt } from "@vex/engines/role-prompts"
 import {
+  avatarSourceFor,
+  budgetPermits,
+  previewGate,
+  resolveTypeSafeKey,
+} from "@vex/engines/typesafe-key"
+import {
   claimNotices,
   deferNotice,
   enqueueNotice,
@@ -130,6 +136,7 @@ import { branchPrefixFor, branchPrefixProblem } from "@vex/projects/worktree-nam
 import {
   ORB_TAKEN_MESSAGE,
   NO_ORBS_MESSAGE,
+  type AvatarSource,
   type BotLook,
   type OrbLook,
   VECTOR_ORB,
@@ -259,7 +266,14 @@ import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@vex/protocol/r
 import type { ToolDef } from "@vex/protocol/tool-catalog"
 import { isTimezone } from "@vex/routines/schedule"
 import { errorMessage } from "@vex/shared/errors"
-import { hasKey, isNonEmptyString, isObject, isUndefined } from "@vex/shared/guards"
+import {
+  hasKey,
+  isNonEmptyString,
+  isNumber,
+  isObject,
+  isString,
+  isUndefined,
+} from "@vex/shared/guards"
 import { BUNDLED_SKILLS } from "@vex/skills/bundled-skills"
 import type { FoundSkill } from "@vex/skills/skill-bundle"
 import { fetchSkillBundle } from "@vex/skills/skill-fetch"
@@ -377,6 +391,30 @@ function skillBody(markdown: string): string {
   return parsed.ok ? parsed.skill.body : markdown
 }
 
+/** Forwards a Jev client log line with a tag. The client redacts keys before it calls this. */
+function jevLog(line: string): void {
+  console.warn(`[jev] ${line}`)
+}
+
+/** A short, key-free diagnostic from a caught TypeSafe error: code, status, validation paths only. */
+function jevFailure(cause: unknown): string {
+  const parts: string[] = [
+    `code=${isObject(cause) && isString(cause.code) ? cause.code : "unknown"}`,
+  ]
+
+  if (isObject(cause) && isNumber(cause.status)) parts.push(`status=${cause.status}`)
+
+  // A validation detail embeds the upstream answer values after the paths. Log only the paths:
+  // they name which answer failed without echoing a bot's name, role or any response text.
+  if (isObject(cause) && cause.code === "validation" && isString(cause.detail)) {
+    const paths = /invalid answers at \[([^\]]*)\]/.exec(cause.detail)?.[1]
+
+    if (paths) parts.push(`paths=${paths}`)
+  }
+
+  return parts.join(" ")
+}
+
 /** Whether the library has a found skill: not at all, with the same files, or another version. */
 function libraryStatus(
   existing: Skill | undefined,
@@ -408,6 +446,9 @@ const PLAN_USAGE_TTL_MS = 2 * 60_000
 
 /** How old a plan reading bots may act on (`engine_status`, the fallback's window check). */
 const BOT_PLAN_USAGE_TTL_MS = 10 * 60_000
+
+/** Platform-funded Jev previews, per user per UTC day. */
+const PLATFORM_PREVIEW_LIMIT = 60
 
 /** The outbox's one delivery per notice: the user's open apps, over the hub socket. */
 const APPS_ENDPOINT = "apps"
@@ -2660,66 +2701,161 @@ export class UserHub extends Agent<Env> {
 
     if (!GREETING_JEV_ENABLED) return null
 
-    const key = await this.getApiKey("typesafe")
+    let byok: string | null = null
+
+    try {
+      byok = await this.getApiKey("typesafe")
+    } catch {
+      jevLog("stored TypeSafe key could not be opened")
+
+      return null
+    }
+
+    const platform = hasKey(this.env, "TYPESAFE_API_KEY") ? this.env.TYPESAFE_API_KEY : undefined
+    const { key } = resolveTypeSafeKey(byok, isNonEmptyString(platform) ? platform : undefined)
 
     if (!key) return null
 
     try {
-      return await classifyGreetingContext(key, text)
-    } catch {
-      console.warn("Greeting context unavailable")
+      return await classifyGreetingContext(key, text, jevLog)
+    } catch (cause) {
+      console.warn(`[jev] greeting context unavailable ${jevFailure(cause)}`)
 
       return null
     }
   }
 
+  /**
+   * Spends one platform-funded Jev preview from today's budget, if any is left. The counter lives
+   * in this UserHub (one per user) and is keyed by UTC day; BYOK calls never touch it.
+   */
+  private platformPreviewAllowed(): boolean {
+    const day = new Date().toISOString().slice(0, 10)
+
+    return this.ctx.storage.transactionSync(() => {
+      const [row] = this.sql<{ count: number }>`
+        SELECT count FROM jev_preview_usage WHERE day = ${day}`
+
+      if (!row) this.sql`INSERT INTO jev_preview_usage (day, count) VALUES (${day}, 0)`
+
+      if (!budgetPermits(row?.count ?? 0, PLATFORM_PREVIEW_LIMIT)) return false
+
+      this.sql`UPDATE jev_preview_usage SET count = count + 1 WHERE day = ${day}`
+
+      return true
+    })
+  }
+
   @callable()
   async previewBotAvatar(input: PreviewBotAvatarInput): Promise<{
     avatar: OrbLook
-    source: "typesafe" | "missing-key" | "unavailable"
+    source: AvatarSource
   }> {
-    const { name, role } = PreviewBotAvatarInput.parse(input)
+    const { name, role, budgetMs } = PreviewBotAvatarInput.parse(input)
 
     if (!name && !role) throw new Error("Enter a name or description")
 
-    let choice: Awaited<ReturnType<typeof chooseOrb>> | undefined
-    let source: "typesafe" | "missing-key" | "unavailable" = "missing-key"
+    let byok: string | null = null
+    let byokUnreadable = false
 
     try {
-      const apiKey = await this.getApiKey("typesafe")
-
-      if (apiKey) {
-        choice = await chooseOrb(apiKey, name, role)
-        source = "typesafe"
-      }
-    } catch (cause) {
-      source = "unavailable"
-      const reason = hasKey(cause, "name") && cause.name === "TimeoutError" ? "timed out" : "failed"
-
-      console.warn(`orb selection ${reason}; using a stable fallback`)
+      byok = await this.getApiKey("typesafe")
+    } catch {
+      // A stored key that cannot be opened is an account problem, not a missing key. Do not
+      // silently spend the platform budget or claim there was no key.
+      byokUnreadable = true
     }
 
+    const platform = hasKey(this.env, "TYPESAFE_API_KEY") ? this.env.TYPESAFE_API_KEY : undefined
+    const platformKey = isNonEmptyString(platform) ? platform : undefined
+    // Avatar picks are cheap one-offs: the platform key pays when it exists.
+    let { key, source: resolved } = resolveTypeSafeKey(byok, platformKey, "platform")
+
+    // A platform-funded attempt spends the day's budget, even if Jev returns no fit or fails:
+    // both outcomes still reach the paid API, so there is nothing to give back.
+    const spentPlatform = resolved === "platform"
+    const budgetAllowed = spentPlatform && !byokUnreadable ? this.platformPreviewAllowed() : true
+
+    // The platform budget ran out. An uncapped BYOK key can still fund the call, so re-resolve
+    // with "byok" instead of dropping the preview; that also reports the real payer.
+    if (spentPlatform && !budgetAllowed && byok?.trim()) {
+      const fallback = resolveTypeSafeKey(byok, platformKey, "byok")
+
+      key = fallback.key
+      resolved = fallback.source
+    }
+
+    const { callJev, state: gateState } = previewGate(byokUnreadable, resolved, budgetAllowed)
+
+    if (byokUnreadable) jevLog("stored TypeSafe key could not be opened")
+
+    if (spentPlatform && !budgetAllowed) jevLog("platform preview budget reached")
+
+    let choice: Awaited<ReturnType<typeof chooseOrb>> = null
+    let state: "answered" | "no-fit" | "failed" = gateState
+
+    if (key && callJev) {
+      try {
+        // A caller-supplied budget cannot extend the client default.
+        choice = await chooseOrb(key, name, role, jevLog, Math.min(budgetMs ?? 8000, 8000))
+
+        if (choice === null) {
+          state = "no-fit"
+        }
+      } catch (cause) {
+        state = "failed"
+
+        console.warn(`[jev] orb selection failed ${jevFailure(cause)}; using a stable fallback`)
+      }
+    }
+
+    const source: AvatarSource = avatarSourceFor(resolved, state)
     const taken = this.usedBotAvatars()
 
     return {
-      avatar: pickOrb(name, role, taken, choice?.family, choice?.finish, choice?.variant),
+      avatar: pickOrb(
+        name,
+        role,
+        taken,
+        choice?.family,
+        choice?.finish,
+        choice?.variant,
+        choice?.tint,
+      ),
       source,
     }
   }
 
   @callable()
   async createBot(input: CreateBotInput): Promise<Bot> {
-    const { name, role, model, avatar } = CreateBotInput.parse(input)
+    const { name, role, model, avatar, avatarFinal } = CreateBotInput.parse(input)
 
     if (avatar && "kind" in avatar && avatar.preset === "vector") {
       throw new Error("That orb is reserved for Vector")
     }
 
-    let selected = avatar ?? (await this.previewBotAvatar({ name, role })).avatar
+    let selected = avatar
+
+    if (!selected) {
+      // A bot created without a submitted face (Vector's path) gets the same AI pick a preview
+      // does, on a short budget so the insert never blocks on a slow Jev call. The local
+      // fallback already lives inside previewBotAvatar for failures and no-fit answers.
+      const preview = await this.previewBotAvatar({ name, role, budgetMs: 2000 })
+
+      selected = preview.avatar
+    }
+
+    // Read the roster only after the await: another turn can add a bot while Jev is answering.
+    // A list taken before that wait is stale and would let two bots claim the same face.
     const taken = this.usedBotAvatars()
 
     if (orbIsTaken(selected, taken)) {
-      if (avatar) throw new Error(ORB_TAKEN_MESSAGE)
+      // A final submission is the face the client showed, so a clash is a real collision even when
+      // the orb is untinted (built-in gallery previews are). Old clients omit the flag: their
+      // untinted avatar is a legacy look and gets a fresh legacy-compatible identity instead.
+      const legacySubmission = avatar !== undefined && "kind" in avatar && !("tint" in avatar)
+
+      if (avatar && (avatarFinal === true || !legacySubmission)) throw new Error(ORB_TAKEN_MESSAGE)
 
       selected = pickTemplateOrb(name, role, taken, selected)
     }
@@ -3017,7 +3153,7 @@ export class UserHub extends Agent<Env> {
    */
   @callable()
   async installTemplate(input: InstallTemplateInput): Promise<InstallTemplateResult> {
-    const { templateId, timezone, avatar } = InstallTemplateInput.parse(input)
+    const { templateId, timezone, avatar, avatarFinal } = InstallTemplateInput.parse(input)
 
     const builtin = builtinTemplate(templateId)
     const template: BotTemplate | undefined =
@@ -3025,14 +3161,22 @@ export class UserHub extends Agent<Env> {
 
     if (!template) throw new Error("That template is no longer available")
 
+    // Compute the roster once: both the free-identity check and the fallback pick need the same
+    // view. An explicit `avatarFinal` means the client showed this exact face, so keep it and let
+    // createBot throw ORB_TAKEN_MESSAGE on a real collision. Otherwise a submitted face that is
+    // still free is kept as-is (an old client's untinted preview), and only an absent or taken
+    // submission falls back to the gallery's recompute from the template's original avatar.
+    const taken = this.usedBotAvatars()
     const chosenAvatar =
-      avatar ??
-      pickTemplateOrb(template.name, template.role, this.usedBotAvatars(), template.avatar)
+      avatar && (avatarFinal === true || !orbIsTaken(avatar, taken))
+        ? avatar
+        : pickTemplateOrb(template.name, template.role, taken, template.avatar)
 
     const created = await this.createBot({
       name: template.name,
       role: template.role,
       avatar: chosenAvatar,
+      avatarFinal,
     })
 
     this.updateBot({
