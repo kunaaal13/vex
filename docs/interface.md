@@ -1,0 +1,37 @@
+# Interface decisions
+
+Read before changing Vex's visual language, navigation, chat interactions, accessibility, motion, or brand. See [setup](../README.md), [architecture](architecture.md), [runtime constraints](constraints.md), and [deferred work](cross-cuttings.md). These are product decisions, not a claim that every surface already conforms.
+
+## Surface and theme
+
+- Vex is one cool-grey sheet separated by hairlines, not stacked tonal cards. Sidebar, shell, and content share a page tone; depth stays shallow. Silver expresses identity, while state reads through words, shape, and weight.
+- Body and headings share a voice; code uses monospace. Preserve native font tracking and real weights. Size utilities must be recognized by the class merger or a text-colour class can silently remove the size.
+- Stylesheet defaults and runtime theme derivation must agree; an unchanged default theme uses the stylesheet directly. Derive washes from the chosen surface and ink. Hover fill, accent tint, control fill, and input border have distinct meanings; on-fill ink is not page text.
+- Preserve semantic hues when readable, otherwise move toward a contrasting extreme. Current derivation checks selected colour pairs, not every custom-theme combination; the Contrast slider is not a conformance guarantee.
+- Floating menus need their own near-solid surface because ancestor blur is unreliable. Glass belongs on elements floating over a scene, not scrolling content. Overlays share one surface and motion language.
+- Apply saved themes before first paint. Native icons follow OS appearance; Linux native chrome stays system-themed independently of the page. Preserve platform window conventions and usable sidebar traffic-light space.
+
+## Navigation and conversation
+
+- Keep the app frame durable. Settings replace the sidebar with local navigation and an explicit way back; bot settings return to that chat. On phones, top-level tabs remain the base and chats, rooms, and settings sections push over them; directional route transitions stay phone-specific.
+- Preserve thread, request, and bookmark destinations through links and sign-in. OS links and notifications enter the same history as in-app navigation. Advanced settings stay reachable through Advanced without crowding the primary list.
+- Command search is an alternate path to navigation, current-bot chats, and asking Vector. Pinned, grouped, and hidden bots retain access to their actions. Attention badges count work needing the user, not activity.
+- An all-clear inbox is calm. Delay short loading messages to avoid flashes; long-running work has visible status and elapsed time. Keep stale useful content on refresh failure and keep the conversation usable when auxiliary details fail.
+- Recovery follows the cause: configuration failures lead to settings, transient failures offer retry, and replies whose tools already ran offer continuation rather than repeating side effects. Keep a copyable failure reference.
+- Queue, limit, and resume states sit beside the composer with explicit actions. Offline controls name the computer to start. Approval cards distinguish pending/closed outcomes and allowance scope, with explicit denial and stop choices.
+- A bookmark outside loaded history loads its turn or offers retry. Composer trays wrap at narrow widths; row actions remain discoverable on touch. Advanced Mode changes presentation, not permissions, and keeps nondefault approval and selected execution locations visible.
+
+## Keyboard, touch, and motion
+
+- Focus order is sidebar → header → conversation → outline → trays → composer. The outline uses roving focus; Escape returns to its invoking mark, and sending returns to the editor. A menu claiming an editor key must prevent duplicate handling.
+- Keep focus indicators inside clipped controls when necessary. A stalled GPU effect must never hide focusable controls. Coarse-pointer controls retain 44 CSS-pixel hit areas even when their icons are small; input text must avoid mobile focus zoom.
+- Motion is decorative. Reduced motion makes navigation jumps immediate and stops CSS, GPU, pointer-response, and native-icon loops rather than relying on a CSS-only override.
+- Ambient fields become static on narrow screens or reduced motion, clearing any lit cursor halo. Stop their loop when hidden, offscreen, or unfocused after the halo settles. Preserve the 2D fallback; a failed WebGL attempt may require a fresh canvas.
+- Reserve metal effects for one or two hero elements, pause their shared clock on lost window focus, and allow an initial still frame. Metal composer styling requires its own opt-in as well as Advanced Mode. Ordinary avatars avoid the GPU path; animated ones pause offscreen and under reduced motion.
+- Native icon animation is hover-only. Reduced motion, missing native helpers, or denied Accessibility permission yield a static appearance-aware icon; permission is never required just to use Vex.
+
+## Brand
+
+- The identity is the point-cloud orb, also Vector's face. Reuse canonical geometry rather than drawing approximations. The bare mark has no tile; native app icons add a platform tile.
+- The wordmark is traced outline data: substituting a font silently changes its letterforms. Preserve its canonical paths; decorative lockups do not supply a control's accessible name.
+- App/site orb geometry, appearance-aware ink, favicon, social art, and wordmark should remain coherent despite different delivery formats. This is an intention, not a universal current fact: server pages still contain legacy branding. Native tiled/adaptive icons remain desktop-specific.

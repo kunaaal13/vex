@@ -1,6 +1,6 @@
 # @vex/browser
 
-The bots' browser: a real tab per chat on Cloudflare Browser Rendering (`env.BROWSER`), driven with `@cloudflare/puppeteer`. Design: `docs/architecture.md` §7 Browser.
+The bots' browser: a real tab per chat on Cloudflare Browser Rendering (`env.BROWSER`), driven with `@cloudflare/puppeteer`. Design: [Secrets and untrusted content](../../docs/constraints.md#secrets-and-untrusted-content).
 
 Text snapshots omit form values, and teaching recordings hide entered values. URLs shown to the model omit credentials and replace query values and fragments with `[hidden]`; query parameter names and paths remain visible. Controls still use their original links when clicked. Editable values are masked wherever they appear in a snapshot, including copies mirrored across several lines of page text. Before a page opens, `checkUrl` refuses private literal addresses and resolves public-looking hostnames through DNS-over-HTTPS (Cloudflare's DNS JSON API, A and AAAA records, briefly cached), refusing any host with a private address. The checked address is not pinned for the browser's later connection, so DNS rebinding can still point it at a private address; request interception also does not cover every browser network channel. This is not a network isolation boundary.
 

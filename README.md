@@ -1,6 +1,8 @@
 # Vex
 
-A personal, multi-user team of AI bots, deployed on Cloudflare. Bots run on API models (Workers AI, your own keys) or on your own Codex (ChatGPT plan) or Claude Code (Claude plan) subscription through the unmodified vendor CLI. MCP is first-class.
+A personal team of AI bots in a desktop app, backed by Cloudflare. Each user owns a roster of bots with their own roles, models, memory, tools and routines. Bots run on API models (Workers AI, your own keys) or your Codex or Claude Code subscription through the unmodified vendor CLI. Vector is the setup bot that builds and configures the team through conversation.
+
+A bot keeps its identity across chats and engines. Rooms bring several bots into one conversation; the Inbox collects approvals, findings and commitments. Projects bind chats to folders or worktrees on your runners. Connections and skills are shared with selected bots, while accounts and work remain user-owned.
 
 ## Features
 
@@ -36,4 +38,6 @@ bun run desktop  # desktop app, pointed at the local API
 bun run check    # format, lint, typecheck and tests
 ```
 
-See [`docs/architecture.md`](docs/architecture.md) for how it fits together.
+Local cloud-CLI testing requires Docker and enabling containers in `apps/api/wrangler.jsonc`. After changing Worker bindings, regenerate types with `bun run --filter @vex/api cf-typegen` and commit the generated file. D1 schema migrations and Wrangler Durable Object class migrations are separate deployment steps; check the target account and R2 provisioning before deploying.
+
+See [architecture](docs/architecture.md) for ownership and source entry points, [constraints](docs/constraints.md) for non-obvious boundary rules, and [interface](docs/interface.md) for UI decisions. Desktop testing and packaging notes live in [its README](apps/desktop/README.md).

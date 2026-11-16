@@ -1,6 +1,6 @@
 # @vex/runner
 
-Runs a user's Codex and Claude Code turns on their own computer, with its CLI logins and files, for bots set to "Runs on: <this runner>". This is the terminal front end of `@vex/runner`; the desktop app (`apps/desktop`) runs the same runner without a terminal. Design: `docs/architecture.md` §9 Local runner.
+Runs a user's Codex and Claude Code turns on their own computer, with its CLI logins and files, for bots set to "Runs on: <this runner>". This is the terminal front end of `@vex/runner`; the desktop app (`apps/desktop`) runs the same runner without a terminal. Design: [Local execution constraints](../../docs/constraints.md#desktop-and-local-execution).
 
 ```sh
 bun run runner pair <token> --url https://<vex-host>   # token from Settings → Runners → Add runner
@@ -37,7 +37,7 @@ The service runs this checkout's `src/main.ts` with the Bun and the `PATH` of th
 
 ## Checkpoints
 
-Before and after each turn the runner captures the bot's folder into a shadow git repository, `<root>/.checkpoints/bot-<id>.git` (the folder's own `.git` is never touched), so the chat can show what a turn changed and revert it (`docs/architecture.md` §7 Checkpoints and changes).
+Before and after each turn the runner captures the bot's folder into a shadow git repository, `<root>/.checkpoints/bot-<id>.git` (the folder's own `.git` is never touched), so the chat can show what a turn changed and revert it ([checkpoint constraints](../../docs/constraints.md#desktop-and-local-execution)).
 
 ## Files
 

@@ -19,4 +19,4 @@ Who is making a request, and what they may reach. Email + password (and optional
 - `/gw/mcp` authenticates with a turn token (`Authorization: Bearer …`), not a session: the entry verifies it, then forwards to the BotAgent named in the claims.
 - Routes using it: `apps/desktop/src/renderer/routes/api/auth/$.ts` (Better Auth endpoints), `apps/desktop/src/renderer/routes/api/invites.ts`, and `apps/api/server/entry.ts` (guards `/agents/*`).
 - Better Auth checks `Origin` against `BETTER_AUTH_URL` (plus `BETTER_AUTH_EXTRA_ORIGINS`, comma-separated, for a dev tunnel), so calls from outside the browser need an `Origin` header.
-- Design context: `docs/architecture.md` §5.
+- Design context: [Permissions and identity](../../docs/constraints.md#permissions-and-identity).
