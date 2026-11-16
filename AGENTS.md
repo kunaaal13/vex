@@ -35,29 +35,32 @@ The UI ships in the desktop app (`apps/desktop`: Electron, the React UI served f
 
 ## Skills
 
+Skills marked user-invoked cannot be auto-loaded. Only the user can run them with `/name`; ask the user to do so when the trigger applies.
+
 - `code-conventions`: load before writing or editing code (TypeScript, React, Durable Objects, packages).
 - `feature-sliced-design`: load before placing frontend code (new slice or layer, cross-slice imports, public APIs, assets).
 - `vercel-composition-patterns`: load before designing a React component's API, a context provider, or a component that is growing boolean props.
 - `vercel-react-best-practices`: load before writing or reviewing React render, effect, memoization, data-fetching or bundle-size code. Apply the React rules; skip the Next.js-only ones (App Router, RSC, `next/*`), since this app runs on TanStack Start.
 - `d1-drizzle-schema`: load before adding or changing a D1 table, column, index or migration in `packages/database/src/d1/`. Schema docs live in `packages/database/README.md`, not a separate `DATABASE_SCHEMA.md`.
-- `code-review`: load before reviewing a branch or PR against a fixed point; runs Standards and Spec as separate axes.
+- `typesafe-ai`: load when calling TypeSafe/System One models, writing typed questions or state, or replacing a prompt-and-parse step.
+- `code-review`: load before reviewing a branch or PR against a fixed point; runs Standards and Spec as separate axes. For renderer or UI diffs, also ask the user to run `/interface-review`.
 - `codebase-design`: load before designing a module interface or choosing a seam; the shared deep-module vocabulary.
 - `diagnosing-bugs`: load when a bug or regression resists a first look; build a tight red feedback loop first.
 - `domain-modeling`: load when changing domain language or recording a hard-to-reverse decision; update the Glossary in `design.md`, not a second glossary.
 - `grilling`: load when sharpening an undecided plan or design; one round of questions at a time, each with a recommendation.
-- `implement`: load when building work from a spec or ticket; drive TDD and finish with code review.
-- `improve-codebase-architecture`: load to survey deepening opportunities; the HTML report goes to the OS temp directory.
+- `implement`: user-invoked only (`/implement`); do not auto-load. Ask the user to run it when building work from a spec or ticket.
+- `improve-codebase-architecture`: user-invoked only (`/improve-codebase-architecture`); do not auto-load. Ask the user to run it when surveying deepening opportunities.
 - `pr`: load when writing a PR body; Summary, Evidence, Merge Danger.
 - `prototype`: load to answer a design question with throwaway code; keep prototypes off the generated route tree.
 - `research`: load to delegate primary-source reading to a background agent.
-- `retro`: load after a session to improve the agent environment, not the code.
-- `setup-matt-pocock-skills`: load only when changing the issue tracker, triage labels, or domain-doc layout; the config already exists in `docs/agents/`.
-- `setup-ts-deep-modules`: load before wiring dependency-cruiser; vex needs a config adapted to `package.json` exports and co-located tests.
+- `retro`: user-invoked only (`/retro`); do not auto-load. Ask the user to run it when improving the agent environment after a session.
+- `setup-matt-pocock-skills`: user-invoked only (`/setup-matt-pocock-skills`); do not auto-load. Ask the user to run it when changing the issue tracker, triage labels, or domain-doc layout.
+- `setup-ts-deep-modules`: user-invoked only (`/setup-ts-deep-modules`); do not auto-load. Ask the user to run it when wiring dependency-cruiser. Its template is not drop-in here: it detects bun via `bun.lockb` (vex has `bun.lock`) and enforces depth rules that would mark all of `src/` private. Write rules from the `exports` allowlist in each `package.json` instead.
 - `tdd`: load when building a feature or fixing a bug test-first; one red-green slice at a time.
-- `to-spec`: load to turn a settled conversation into a spec and publish it to GitHub Issues.
-- `to-tickets`: load to split a spec into tracer-bullet tickets with blocking edges.
-- `triage`: load to move incoming issues through the triage roles and write agent-ready briefs.
-- `wayfinder`: load only for work too large for one session whose route is still foggy; chart decision tickets, not deliverables.
+- `to-spec`: user-invoked only (`/to-spec`); do not auto-load. Ask the user to run it when turning a settled conversation into a spec.
+- `to-tickets`: user-invoked only (`/to-tickets`); do not auto-load. Ask the user to run it when splitting a spec into tracer-bullet tickets.
+- `triage`: user-invoked only (`/triage`); do not auto-load. Ask the user to run it when moving incoming issues through triage roles.
+- `wayfinder`: user-invoked only (`/wayfinder`); do not auto-load. Ask the user to run it when planning work too large for one session whose route is still foggy.
 - `writing-for-agents`: load when writing or editing a skill or agent-instruction doc; covers context pointers and pruning.
 - `animate`: load when building a new animation; choose properties, curve, duration and easing explicitly. The curves and timings in `design.md` win.
 - `animate-expo`: reference for React Native and Expo motion. Vex has no Expo surface; use it only for Expo work.
@@ -69,17 +72,17 @@ The UI ships in the desktop app (`apps/desktop`: Electron, the React UI served f
 - `better-typography`: load when setting type scale, wrapping, truncation and font features. Vex's 13px base in `design.md` wins.
 - `better-ui`: load for surface, icon and motion polish with exact values; keep Vex's curves and tokens from `design.md`.
 - `better-writing`: load when writing or reviewing interface copy, errors, empty states and confirmations.
-- `choreograph`: load when several elements animate together; one entrance per container, with deliberate overlap and stagger.
-- `improve-animations`: load to audit renderer motion and produce a prioritized plan.
-- `interface-review`: load to review a diff for interface regressions; hands off the findings to `better-interface`.
+- `choreograph`: load when several elements animate together; one entrance per container. For a single element use `review-animations` or `animation-performance` instead.
+- `improve-animations`: load to audit renderer motion and produce a prioritized plan; it writes `plans/` into the checkout unless run in an isolated worktree.
+- `interface-review`: user-invoked only (`/interface-review`); do not auto-load. Ask the user to run it when reviewing a diff for interface regressions.
 - `mobile-native`: reference for phone-web behavior. Vex is a desktop app; use it only for web surfaces.
-- `review-animations`: load to review an animation or motion diff against a strict craft bar.
+- `review-animations`: user-invoked only (`/review-animations`); do not auto-load. Ask the user to run it when reviewing an animation or motion diff.
 
 ## Agent skills
 
 ### Issue tracker
 
-GitHub Issues and PRs on `kunaaal13/kriyabot`; use `gh`. See `docs/agents/issue-tracker.md`.
+GitHub Issues and PRs on `kunaaal13/vex` (the `origin` URL still redirects through `kriyabot`); use `gh`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
@@ -88,3 +91,8 @@ Five state roles and two category roles; `ready-for-agent` is applied by the spe
 ### Domain docs
 
 Shared language and decisions live in `design.md` (Glossary; Decisions and deferred work), not `GLOSSARY.md` or `docs/adr/`. See `docs/agents/domain.md`.
+Never edit `CLAUDE.md` or `GEMINI.md`; both are auto-generated memory dumps.
+
+### Design and motion authority
+
+`design.md` is the source of truth for Vex's UI and motion values (sections 420-450 and 566-634). Every design skill must follow it over its own defaults: keep the 13px body, Vex token names, `--ease-sheet` and `--ease-emphasized`, the 44px coarse target, and the global reduced-motion rule that collapses all motion to 0.01ms. Do not adopt generic numbers from a skill, and do not create `GLOSSARY.md` or `docs/adr/`.

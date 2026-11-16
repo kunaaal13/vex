@@ -21,4 +21,4 @@ State roles (exactly one per triaged issue):
 
 `to-spec` and `to-tickets` apply `ready-for-agent` directly and do not run the full triage machine.
 
-These labels were not created on the remote when the skills were vendored. Create the seven labels in `kunaaal13/kriyabot` before the first `triage` run.
+Four labels already exist on the remote: `bug`, `enhancement`, `wontfix`, and `ready-for-agent`. The three missing state labels are `needs-triage`, `needs-info`, and `ready-for-human`; create only those in `kunaaal13/vex` before the first `triage` run.

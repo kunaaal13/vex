@@ -1,6 +1,6 @@
 # Issue tracker
 
-Vex tracks issues and pull requests on GitHub in `kunaaal13/kriyabot`, the repository's `origin` remote. Use the `gh` CLI for reads and writes.
+Vex tracks issues and pull requests on GitHub in `kunaaal13/vex`, the repository's canonical name; the `origin` URL still uses the old `kriyabot` name and redirects. Use the `gh` CLI for reads and writes.
 
 - `to-spec` publishes a spec as an issue and applies the `ready-for-agent` label.
 - `to-tickets` publishes one issue per tracer-bullet ticket, in dependency order, with native blocking links where the tracker supports them.
@@ -12,6 +12,6 @@ Local scratch material (briefs, plans, review records) stays under `.review/` or
 Useful commands:
 
 ```sh
-gh issue list --repo kunaaal13/kriyabot
-gh issue create --repo kunaaal13/kriyabot
+gh issue list --repo kunaaal13/vex
+gh issue create --repo kunaaal13/vex
 ```
