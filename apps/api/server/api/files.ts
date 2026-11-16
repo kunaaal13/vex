@@ -14,6 +14,7 @@ import { errorMessage } from "@vex/shared/errors"
 import { Hono } from "hono"
 import { z } from "zod"
 
+import { readBody } from "../read-body"
 import { type ApiEnv, userBot, validate } from "./context"
 
 const TOO_LARGE = "That file is over 25 MB. Attach a smaller one."
@@ -52,9 +53,9 @@ async function fetchIcon(source: string): Promise<Response | null> {
 
   if (!ICON_TYPES.has(type)) return null
 
-  const bytes = await response.arrayBuffer()
+  const bytes = await readBody(response.body, MAX_ICON_BYTES)
 
-  if (bytes.byteLength === 0 || bytes.byteLength > MAX_ICON_BYTES) return null
+  if (!bytes || bytes.byteLength === 0) return null
 
   return new Response(bytes, {
     headers: {
@@ -98,11 +99,11 @@ export const files = new Hono<ApiEnv>()
       )
     }
 
-    const bytes = await c.req.arrayBuffer()
+    const bytes = await readBody(c.req.raw.body, MAX_ATTACHMENT_BYTES)
+
+    if (!bytes) return c.json({ error: TOO_LARGE }, 413)
 
     if (bytes.byteLength === 0) return c.json({ error: `${name} is empty.` }, 400)
-
-    if (bytes.byteLength > MAX_ATTACHMENT_BYTES) return c.json({ error: TOO_LARGE }, 413)
 
     // The client's type is a claim: images, PDFs and text must look like what they say.
     const head = new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 8192))
@@ -155,13 +156,15 @@ export const files = new Hono<ApiEnv>()
   })
   /** Voice notes: a WAV body in, `{ text }` out, by Whisper on Workers AI. Not stored. */
   .post("/transcribe", async (c) => {
-    const bytes = new Uint8Array(await c.req.arrayBuffer())
+    const body = await readBody(c.req.raw.body, MAX_AUDIO_BYTES)
 
-    if (bytes.length === 0) return c.json({ error: "No audio." }, 400)
-
-    if (bytes.length > MAX_AUDIO_BYTES) {
+    if (!body) {
       return c.json({ error: "That recording is too long. Keep it under five minutes." }, 413)
     }
+
+    const bytes = new Uint8Array(body)
+
+    if (bytes.length === 0) return c.json({ error: "No audio." }, 400)
 
     try {
       return c.json({ text: await transcribeAudio(c.env.AI, bytes) })
