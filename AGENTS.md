@@ -48,19 +48,19 @@ Skills marked user-invoked cannot be auto-loaded. Only the user can run them wit
 - `diagnosing-bugs`: load when a bug or regression resists a first look; build a tight red feedback loop first.
 - `domain-modeling`: load when changing domain language or recording a hard-to-reverse decision; update the Glossary in `design.md`, not a second glossary.
 - `grilling`: load when sharpening an undecided plan or design; one round of questions at a time, each with a recommendation.
-- `implement`: user-invoked only (`/implement`); do not auto-load. Ask the user to run it when building work from a spec or ticket.
+- `implement`: user-invoked only (`/implement`); do not auto-load. Ask the user to run it when building work from a spec or ticket. Ask before committing and use the `commit` skill.
 - `improve-codebase-architecture`: user-invoked only (`/improve-codebase-architecture`); do not auto-load. Ask the user to run it when surveying deepening opportunities.
 - `pr`: load when writing a PR body; Summary, Evidence, Merge Danger.
 - `prototype`: load to answer a design question with throwaway code; keep prototypes off the generated route tree.
 - `research`: load to delegate primary-source reading to a background agent.
 - `retro`: user-invoked only (`/retro`); do not auto-load. Ask the user to run it when improving the agent environment after a session.
-- `setup-matt-pocock-skills`: user-invoked only (`/setup-matt-pocock-skills`); do not auto-load. Ask the user to run it when changing the issue tracker, triage labels, or domain-doc layout.
+- `setup-matt-pocock-skills`: user-invoked only (`/setup-matt-pocock-skills`); do not auto-load. Ask the user to run it when changing the issue tracker, triage labels, or domain-doc layout. Never edit `CLAUDE.md` or `GEMINI.md`; these are generated. Use `AGENTS.md` only.
 - `setup-ts-deep-modules`: user-invoked only (`/setup-ts-deep-modules`); do not auto-load. Ask the user to run it when wiring dependency-cruiser. Its template is not drop-in here: it detects bun via `bun.lockb` (vex has `bun.lock`) and enforces depth rules that would mark all of `src/` private. Write rules from the `exports` allowlist in each `package.json` instead.
 - `tdd`: load when building a feature or fixing a bug test-first; one red-green slice at a time.
 - `to-spec`: user-invoked only (`/to-spec`); do not auto-load. Ask the user to run it when turning a settled conversation into a spec.
 - `to-tickets`: user-invoked only (`/to-tickets`); do not auto-load. Ask the user to run it when splitting a spec into tracer-bullet tickets.
 - `triage`: user-invoked only (`/triage`); do not auto-load. Ask the user to run it when moving incoming issues through triage roles.
-- `wayfinder`: user-invoked only (`/wayfinder`); do not auto-load. Ask the user to run it when planning work too large for one session whose route is still foggy.
+- `wayfinder`: user-invoked only (`/wayfinder`); do not auto-load. Ask the user to run it when planning work too large for one session whose route is still foggy. Ask the user before pushing any research branch.
 - `writing-for-agents`: load when writing or editing a skill or agent-instruction doc; covers context pointers and pruning.
 - `animate`: load when building a new animation; choose properties, curve, duration and easing explicitly. The curves and timings in `design.md` win.
 - `animate-expo`: reference for React Native and Expo motion. Vex has no Expo surface; use it only for Expo work.
