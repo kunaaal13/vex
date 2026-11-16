@@ -2751,11 +2751,7 @@ export class UserHub extends Agent<Env> {
     avatar: OrbLook
     source: AvatarSource
   }> {
-    // Old clients omit `supportsTint`: their glyphs have no tint slot, so never pick one for them.
-    // A caller that actually declared the field opts in (new clients, and createBot's internal call).
-    const tintDeclared = Object.hasOwn(input, "supportsTint")
-    const { name, role, budgetMs, supportsTint } = PreviewBotAvatarInput.parse(input)
-    const allowTint = tintDeclared && supportsTint === true
+    const { name, role, budgetMs } = PreviewBotAvatarInput.parse(input)
 
     if (!name && !role) throw new Error("Enter a name or description")
 
@@ -2825,7 +2821,6 @@ export class UserHub extends Agent<Env> {
         choice?.finish,
         choice?.variant,
         choice?.tint,
-        allowTint,
       ),
       source,
     }
@@ -2849,8 +2844,6 @@ export class UserHub extends Agent<Env> {
         name,
         role,
         budgetMs: 2000,
-        // Server-internal path: unlike old RPC clients, this call opts into tinted picks.
-        supportsTint: true,
       })
 
       selected = preview.avatar
@@ -2868,9 +2861,8 @@ export class UserHub extends Agent<Env> {
 
       if (avatar && (avatarFinal === true || !legacySubmission)) throw new Error(ORB_TAKEN_MESSAGE)
 
-      // An old client's untinted preview can only tell orbs apart by preset and detail, so its
-      // reallocation must not introduce a tint it cannot render. Current clients keep the default.
-      selected = pickTemplateOrb(name, role, taken, selected, !legacySubmission)
+      // A clash on a legacy untinted preview still allocates a fresh face from the same space.
+      selected = pickTemplateOrb(name, role, taken, selected)
     }
 
     const look = JSON.stringify(selected)
