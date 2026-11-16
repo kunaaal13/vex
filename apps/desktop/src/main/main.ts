@@ -60,20 +60,21 @@ const DATA_FOLDER = { packaged: "Vex", development: "Vex Dev" } as const
  *
  * Runs before `app.setPath("userData", …)` and before any session or window exists. A folder that
  * already exists under the new name wins: it means the move already happened, or the user has run
- * this build before.
+ * this build before. If the move fails, keep using the old folder and retry on the next launch.
  */
-function adoptPreviousDataFolder(previousName: string, currentName: string): void {
+function adoptPreviousDataFolder(previousName: string, currentName: string): string {
   const appData = app.getPath("appData")
   const current = join(appData, currentName)
   const previous = join(appData, previousName)
 
-  if (existsSync(current) || !existsSync(previous)) return
+  if (existsSync(current) || !existsSync(previous)) return current
 
   try {
     renameSync(previous, current)
+
+    return current
   } catch {
-    // A move that fails (permissions, a second copy running) leaves the old folder in place: the
-    // app starts signed out rather than not starting at all.
+    return previous
   }
 }
 
@@ -85,11 +86,12 @@ function adoptPreviousDataFolder(previousName: string, currentName: string): voi
 // installed app's.
 app.setName(app.isPackaged ? "Kriyabot" : "Kriyabot Dev")
 
-const dataFolder = app.isPackaged ? DATA_FOLDER.packaged : DATA_FOLDER.development
+const dataFolder = adoptPreviousDataFolder(
+  app.isPackaged ? "Kriyabot" : "Kriyabot Dev",
+  app.isPackaged ? DATA_FOLDER.packaged : DATA_FOLDER.development,
+)
 
-adoptPreviousDataFolder(app.isPackaged ? "Kriyabot" : "Kriyabot Dev", dataFolder)
-
-app.setPath("userData", join(app.getPath("appData"), dataFolder))
+app.setPath("userData", dataFolder)
 
 app.setAboutPanelOptions({ applicationName: APP_DISPLAY_NAME })
 
