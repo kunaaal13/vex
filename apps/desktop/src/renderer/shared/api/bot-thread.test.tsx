@@ -100,7 +100,9 @@ test("auxiliary failure leaves live replay intact and reports a retryable status
     socket.calls.find((call) => call.method === "limitState")!.reject(new Error("unavailable"))
   })
   expect(result.current.messages[0]?.text).toBe("AB")
-  expect(result.current.error).toContain("queue or usage status")
+  expect(result.current.error).toBe(
+    "Chat loaded, but some details could not load. Retry to refresh them.",
+  )
   act(() => socket.emit("message", { type: "events", threadId: 1, events: [text(3, "C")] }))
   expect(result.current.messages[0]?.text).toBe("ABC")
 })

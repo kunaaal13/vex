@@ -788,8 +788,13 @@ function composerHint(name: string, asking: boolean, busy: boolean): string {
   return `Message ${name}…`
 }
 
+/** What Vector's empty chat says about it (its role is instructions, not an introduction). */
+const VECTOR_INTRO =
+  "I set up Vex for you: new bots, routines, skills, rooms and connections. Tell me what you need."
+
 /**
- * A new chat: the bot, the projects it works in, and starter prompts to fill the composer with.
+ * A new chat: the bot, what it is for, the projects it works in, and starter prompts to fill
+ * the composer with.
  */
 function EmptyState({
   bot,
@@ -801,6 +806,11 @@ function EmptyState({
   projects: readonly Project[]
   onPrompt: (text: string) => void
 }) {
+  const intro =
+    bot.kind === "vector"
+      ? VECTOR_INTRO
+      : bot.role || "No role yet. Give it one in the bot's settings."
+
   return (
     <div className="relative grid flex-1 place-items-center overflow-hidden p-8">
       <AmbientDots className="pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_70%_60%_at_50%_45%,#000_25%,transparent_75%)]" />
@@ -816,6 +826,9 @@ function EmptyState({
         >
           {bot.name}
         </h2>
+        <p className="line-clamp-2 text-md text-pretty whitespace-pre-line text-muted-foreground">
+          {intro}
+        </p>
         <WorksIn projects={projects} className="justify-center" />
         {bot.starterPrompts.length > 0 ? (
           <div className="mt-3 grid w-full gap-2">
@@ -838,7 +851,9 @@ function EmptyState({
               </button>
             ))}
           </div>
-        ) : null}
+        ) : (
+          <p className="text-xs text-muted-foreground">Send a message to start.</p>
+        )}
       </div>
     </div>
   )
@@ -972,6 +987,7 @@ function Conversation({
     turnTimes,
     liveTurnTimes,
     hasEarlier,
+    loading,
     loadingEarlier,
     loadEarlier,
     loadThrough,
@@ -1310,12 +1326,31 @@ function Conversation({
       : null
 
   const attemptedPin = useRef<number | null>(null)
+  const pinRetry = useRef(false)
+  const pinTimer = useRef<number | null>(null)
+  const [pinAttempt, setPinAttempt] = useState(0)
   const [failedPin, setFailedPin] = useState<number | null>(null)
+
+  useEffect(
+    () => () => {
+      if (pinTimer.current !== null) window.clearTimeout(pinTimer.current)
+    },
+    [],
+  )
+
+  const clearPinTimer = useCallback(() => {
+    if (pinTimer.current !== null) {
+      window.clearTimeout(pinTimer.current)
+      pinTimer.current = null
+    }
+  }, [])
 
   // A pin may point outside the live window; load its turn before clearing the link.
   useEffect(() => {
     if (isUndefined(at)) {
       attemptedPin.current = null
+      pinRetry.current = false
+      clearPinTimer()
 
       return
     }
@@ -1323,6 +1358,8 @@ function Conversation({
     if (attemptedPin.current !== null && attemptedPin.current !== at) {
       cancelHistory()
       attemptedPin.current = null
+      pinRetry.current = false
+      clearPinTimer()
     }
 
     const row = scroller.current?.querySelector(`[${MESSAGE_ATTRIBUTE}="${at}"]`)
@@ -1331,6 +1368,8 @@ function Conversation({
       if (loadingEarlier) cancelHistory()
 
       attemptedPin.current = null
+      pinRetry.current = false
+      clearPinTimer()
       release()
       row.scrollIntoView({ block: "center" })
 
@@ -1346,21 +1385,44 @@ function Conversation({
 
     const target = trailMessages.find((message) => message.firstSeq === at)
 
-    if (!target || loadingEarlier || attemptedPin.current === at) return
+    if (!target || loadingEarlier || (attemptedPin.current === at && !pinRetry.current)) return
+
+    const retrying = pinRetry.current
+
+    // Replay or paging may still be running; wait for it to settle before concluding the pin
+    // is missing. The timer is only a fallback in case no state change re-runs this effect.
+    if (retrying && loading) return
+
+    if (retrying) clearPinTimer()
 
     attemptedPin.current = at
+    pinRetry.current = false
     setFailedPin(null)
     release()
     void loadThrough(target.turnId).then((loaded) => {
-      if (!loaded && attemptedPin.current === at) setFailedPin(at)
+      clearPinTimer()
+
+      if (loaded || attemptedPin.current !== at) return
+
+      if (retrying) {
+        setFailedPin(at)
+
+        return
+      }
+
+      pinRetry.current = true
+      pinTimer.current = window.setTimeout(() => setPinAttempt((value) => value + 1), 3000)
     })
   }, [
     at,
     failedPin,
+    pinAttempt,
     messages,
     trailMessages,
+    loading,
     loadingEarlier,
     loadThrough,
+    clearPinTimer,
     cancelHistory,
     scroller,
     release,
@@ -1570,7 +1632,9 @@ function Conversation({
                 <span className="shrink-0">
                   <BotAvatar avatar={bot.avatar} size={24} />
                 </span>
-                <h1 className="truncate text-md font-medium">{bot.name}</h1>
+                <h1 className="truncate text-md font-medium" title={bot.name}>
+                  {bot.name}
+                </h1>
               </div>
               <span aria-hidden="true" className="text-muted-foreground/40">
                 /
@@ -1579,7 +1643,7 @@ function Conversation({
               {busy ? (
                 <output
                   key={activity}
-                  className="sr-only min-w-0 animate-in items-center gap-1.5 truncate pl-1 text-2xs text-muted-foreground fade-in lg:not-sr-only lg:flex"
+                  className="flex min-w-0 animate-in items-center gap-1.5 truncate pl-1 text-2xs text-muted-foreground fade-in"
                 >
                   <span
                     aria-hidden="true"
@@ -1641,7 +1705,6 @@ function Conversation({
                       variant="ghost"
                       size="sm"
                       className="justify-start text-muted-foreground hover:text-foreground"
-                      aria-label="Open the latest side chat"
                       onClick={() => setSide({ kind: "open", thread: latestSide })}
                     >
                       <SideChat aria-hidden="true" />
@@ -1752,7 +1815,7 @@ function Conversation({
                         void loadNewer()
                       }}
                     >
-                      Load newer messages
+                      {loadingEarlier ? "Loading newer messages…" : "Load newer messages"}
                     </Button>
                   ) : null}
                   {!viewingHistory && thinking ? (

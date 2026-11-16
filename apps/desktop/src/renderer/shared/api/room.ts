@@ -183,7 +183,13 @@ export function useRoom(userId: string, roomId: number) {
       try {
         const page = await room.call<RoomMessage[]>("history", [{ beforeId: messageId + 1 }])
 
-        if (signal.aborted || !page.some((message) => message.id === messageId)) return false
+        if (signal.aborted) return false
+
+        if (!page.some((message) => message.id === messageId)) {
+          setHistoryError("Could not find that message")
+
+          return false
+        }
 
         setHistory(page)
 

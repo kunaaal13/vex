@@ -10,7 +10,7 @@ export const hubQueries = {
     queryOptions({
       queryKey: hubKeys.resource(userId, "bots"),
       queryFn: async ({ signal }) =>
-        Bot.array().parse(await readJson(api.v1.bots.$get({}, { init: { signal } }))),
+        Bot.array().parse(await readJson<unknown>(api.v1.bots.$get({}, { init: { signal } }))),
     }),
   apiKeys: (userId: string) =>
     queryOptions({

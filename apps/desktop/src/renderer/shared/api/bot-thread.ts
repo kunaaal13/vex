@@ -69,6 +69,9 @@ const EMPTY: ThreadView = {
   switches: [],
 }
 
+const EMPTY_QUEUE: ThreadQueue = { items: [], paused: false }
+const EMPTY_WINDOW: ThreadWindow = { fromTurn: 0, hasEarlier: false }
+
 interface HistoryView {
   view: ThreadView
   fromTurn: number
@@ -151,14 +154,17 @@ export function useBotThread(
 ) {
   const [view, setView] = useState<ThreadView>(EMPTY)
   const [error, setError] = useState<string | null>(null)
-  const [queue, setQueue] = useState<ThreadQueue>({ items: [], paused: false })
+  const [queue, setQueue] = useState<ThreadQueue>(EMPTY_QUEUE)
   const [limit, setLimit] = useState<UsageLimit | null>(null)
-  const [paging, setPaging] = useState<ThreadWindow>({ fromTurn: 0, hasEarlier: false })
+  const [paging, setPaging] = useState<ThreadWindow>(EMPTY_WINDOW)
   const [loadingEarlier, setLoadingEarlier] = useState(false)
+  const [ready, setReady] = useState(false)
   const [trailMessages, setTrailMessages] = useState<readonly ChatMessage[]>([])
   const [historyView, setHistoryView] = useState<HistoryView | null>(null)
   const lastSeq = useRef(0)
   const loadingPages = useRef(false)
+  /** Retires in-flight page loads when the thread is swapped under this hook instance. */
+  const pageEpoch = useRef(0)
 
   /** The oldest turn shown; events of older turns (a late answer to an old card) are skipped. */
   const floorTurn = useRef(0)
@@ -226,6 +232,7 @@ export function useBotThread(
       replays.abort()
       historyScope.abort()
       replaying.current = true
+      setReady(false)
     },
   })
 
@@ -234,6 +241,7 @@ export function useBotThread(
     const before = { ...revisions.current }
 
     replaying.current = true
+    setReady(false)
     buffered.current = []
 
     if (gap.current) {
@@ -311,6 +319,8 @@ export function useBotThread(
       ) {
         setError("Chat loaded, but some details could not load. Retry to refresh them.")
       }
+
+      setReady(true)
     } catch (cause) {
       if (signal.aborted) return
 
@@ -320,8 +330,50 @@ export function useBotThread(
       buffered.current = []
       replaying.current = false
       setError(errorMessage(cause, "Could not load the thread"))
+      setReady(true)
     }
   }
+
+  const replayThreadRef = useRef(replayThread)
+
+  useEffect(() => {
+    replayThreadRef.current = replayThread
+  })
+
+  // A `?thread=` swap keeps this instance (ChatPage is keyed by bot id), so retire the old
+  // thread's work and state and replay the new one from the start. The socket is per bot, so
+  // no onOpen fires to do this for us. Declared before the markSeen effect so its reset wins.
+  const prevThread = useRef(threadId)
+
+  useEffect(() => {
+    if (prevThread.current === threadId) return
+
+    prevThread.current = threadId
+
+    replays.abort()
+    historyScope.abort()
+
+    lastSeq.current = 0
+    floorTurn.current = 0
+    loadingPages.current = false
+    pageEpoch.current += 1
+    replaying.current = true
+    setReady(false)
+    buffered.current = []
+    gap.current = false
+    revisions.current = { queue: 0, limit: 0 }
+
+    setView(EMPTY)
+    setError(null)
+    setQueue(EMPTY_QUEUE)
+    setLimit(null)
+    setPaging(EMPTY_WINDOW)
+    setLoadingEarlier(false)
+    setTrailMessages([])
+    setHistoryView(null)
+
+    void replayThreadRef.current()
+  }, [threadId, historyScope, replays])
 
   /**
    * Sends the user's text and any uploaded files (`AttachmentRef`s from `useAttachments`); with
@@ -368,6 +420,8 @@ export function useBotThread(
 
     if (loadingPages.current || !window.hasEarlier || replaying.current) return
 
+    const epoch = pageEpoch.current
+
     loadingPages.current = true
     setLoadingEarlier(true)
     const signal = historyScope.signal()
@@ -377,7 +431,7 @@ export function useBotThread(
         { threadId, beforeTurn: window.fromTurn },
       ])
 
-      if (signal.aborted) return
+      if (signal.aborted || epoch !== pageEpoch.current) return
 
       const older = page.events.reduce(fold, EMPTY)
 
@@ -398,10 +452,13 @@ export function useBotThread(
         setView((current) => prepend(older, current))
       }
     } catch (cause) {
-      if (!signal.aborted) setError(errorMessage(cause, "Could not load earlier messages"))
+      if (!signal.aborted && epoch === pageEpoch.current)
+        setError(errorMessage(cause, "Could not load earlier messages"))
     } finally {
-      loadingPages.current = false
-      setLoadingEarlier(false)
+      if (epoch === pageEpoch.current) {
+        loadingPages.current = false
+        setLoadingEarlier(false)
+      }
     }
   }, [bot, threadId, paging, historyView, historyScope])
 
@@ -420,6 +477,7 @@ export function useBotThread(
 
       if (loadingPages.current || replaying.current) return false
 
+      const epoch = pageEpoch.current
       const signal = historyScope.signal()
 
       loadingPages.current = true
@@ -428,7 +486,9 @@ export function useBotThread(
       try {
         const page = await bot.call<HistoryPage>("history", [{ threadId, beforeTurn: turnId + 1 }])
 
-        if (signal.aborted || !page.events.some((record) => record.turnId === turnId)) return false
+        if (signal.aborted || epoch !== pageEpoch.current) return false
+
+        if (!page.events.some((record) => record.turnId === turnId)) return false
 
         setHistoryView({
           view: page.events.reduce(fold, EMPTY),
@@ -439,12 +499,15 @@ export function useBotThread(
 
         return true
       } catch (cause) {
-        if (!signal.aborted) setError(errorMessage(cause, "Could not load earlier messages"))
+        if (!signal.aborted && epoch === pageEpoch.current)
+          setError(errorMessage(cause, "Could not load earlier messages"))
 
         return false
       } finally {
-        loadingPages.current = false
-        setLoadingEarlier(false)
+        if (epoch === pageEpoch.current) {
+          loadingPages.current = false
+          setLoadingEarlier(false)
+        }
       }
     },
     [bot, threadId, historyView, view, historyScope],
@@ -453,6 +516,7 @@ export function useBotThread(
   const loadNewer = useCallback(async () => {
     if (!historyView || loadingPages.current || replaying.current) return
 
+    const epoch = pageEpoch.current
     const signal = historyScope.signal()
 
     loadingPages.current = true
@@ -463,7 +527,7 @@ export function useBotThread(
         { threadId, afterTurn: historyView.throughTurn },
       ])
 
-      if (signal.aborted) return
+      if (signal.aborted || epoch !== pageEpoch.current) return
 
       const liveFrom = floorTurn.current
       const older = page.events
@@ -480,10 +544,13 @@ export function useBotThread(
           current ? { ...current, view: older, throughTurn: page.throughTurn } : current,
         )
     } catch (cause) {
-      if (!signal.aborted) setError(errorMessage(cause, "Could not load newer messages"))
+      if (!signal.aborted && epoch === pageEpoch.current)
+        setError(errorMessage(cause, "Could not load newer messages"))
     } finally {
-      loadingPages.current = false
-      setLoadingEarlier(false)
+      if (epoch === pageEpoch.current) {
+        loadingPages.current = false
+        setLoadingEarlier(false)
+      }
     }
   }, [bot, threadId, historyView, historyScope])
 
@@ -530,11 +597,19 @@ export function useBotThread(
     [bot],
   )
 
-  // Reading a finished chat marks it seen, so its replies leave the inbox.
+  // Reading a finished chat marks it seen, so its replies leave the inbox. While replaying,
+  // `view` can still be the previous thread's until the switch effect's reset renders.
   useEffect(() => {
     const newest = Math.max(view.messages.at(-1)?.lastSeq ?? 0, lastSeq.current)
 
-    if (!markSeen || view.running || newest === 0 || document.visibilityState !== "visible") return
+    if (
+      !markSeen ||
+      replaying.current ||
+      view.running ||
+      newest === 0 ||
+      document.visibilityState !== "visible"
+    )
+      return
 
     void bot.call("markSeen", [{ threadId, seq: newest }]).catch(() => undefined)
   }, [bot, threadId, view.messages, view.running, markSeen])
@@ -552,6 +627,7 @@ export function useBotThread(
     answer,
     busy: view.running,
     hasEarlier: historyView?.hasEarlier ?? paging.hasEarlier,
+    loading: !ready || loadingEarlier,
     loadingEarlier,
     loadEarlier,
     loadThrough,
