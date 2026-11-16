@@ -6,7 +6,7 @@ import type { Bot } from "@vex/protocol/hub-socket"
 import type { Room } from "@vex/protocol/rooms"
 import { errorMessage } from "@vex/shared/errors"
 import { cn } from "cn"
-import { type CSSProperties, useState } from "react"
+import { type CSSProperties, useMemo, useState } from "react"
 import { z } from "zod"
 
 import { ShortcutsSheet } from "@/features/shortcuts-sheet"
@@ -218,6 +218,10 @@ export function AppShell({ user }: { user: SessionUser }) {
     inbox: inbox.data ?? [],
     error: failure ? errorMessage(failure, "Could not load navigation.") : null,
   }
+  const botsById = useMemo(
+    () => new Map(botList.data?.map((bot) => [bot.id, bot]) ?? []),
+    [botList.data],
+  )
 
   const inSettings = useLocation({
     select: (location) => location.pathname.startsWith("/settings"),
@@ -379,9 +383,7 @@ export function AppShell({ user }: { user: SessionUser }) {
                 >
                   <span className="flex size-[26px] shrink-0 items-center justify-center group-data-[collapsible=icon]:size-7">
                     <RoomAvatar
-                      avatars={room.botIds.flatMap(
-                        (id) => state.bots?.find((bot) => bot.id === id)?.avatar ?? [],
-                      )}
+                      avatars={room.botIds.flatMap((id) => botsById.get(id)?.avatar ?? [])}
                     />
                   </span>
                   <span className="truncate">{room.name}</span>

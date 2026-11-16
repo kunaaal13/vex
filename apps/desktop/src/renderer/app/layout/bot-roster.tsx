@@ -3,7 +3,7 @@ import { botStatus } from "@vex/chat/inbox"
 import { type Bot, BotSection, CreateBotInput } from "@vex/protocol/hub-socket"
 import type { InboxItem } from "@vex/protocol/inbox"
 import { cn } from "cn"
-import type { ReactNode } from "react"
+import { type ReactNode, useMemo } from "react"
 import { z } from "zod"
 
 import {
@@ -78,6 +78,7 @@ const FOLD_ROW =
 
 const FOLDED_KEY = "vex-roster-folded"
 const HIDDEN_OPEN_KEY = "vex-roster-hidden-open"
+const EMPTY_INBOX: readonly InboxItem[] = []
 
 /** What a bot row's menu can do; the roster owns the writes. */
 interface RosterActions {
@@ -108,6 +109,18 @@ export function BotRoster({
   const [folded, setFolded] = useStoredState(FOLDED_KEY, z.array(z.string()), [])
   const [hiddenOpen, setHiddenOpen] = useStoredState(HIDDEN_OPEN_KEY, z.boolean(), false)
 
+  const inboxByBot = useMemo(() => {
+    const grouped = new Map<number, InboxItem[]>()
+
+    for (const item of inbox) {
+      const items = grouped.get(item.botId) ?? []
+
+      items.push(item)
+      grouped.set(item.botId, items)
+    }
+
+    return grouped
+  }, [inbox])
   const roster = botRoster(bots ?? [])
   const foldedSet = new Set(folded)
   const jumps = jumpOrder(roster, foldedSet)
@@ -222,7 +235,12 @@ export function BotRoster({
           </SidebarMenuItem>
         ) : null}
         {[...roster.pinned, ...roster.main].map((bot) => (
-          <BotRow key={bot.id} bot={bot} inbox={inbox} actions={rowActions} />
+          <BotRow
+            key={bot.id}
+            bot={bot}
+            inbox={inboxByBot.get(bot.id) ?? EMPTY_INBOX}
+            actions={rowActions}
+          />
         ))}
         {roster.sections.map((section) => (
           <FoldGroup
@@ -233,7 +251,12 @@ export function BotRoster({
             onToggle={() => toggleSection(section.name)}
           >
             {section.bots.map((bot) => (
-              <BotRow key={bot.id} bot={bot} inbox={inbox} actions={rowActions} />
+              <BotRow
+                key={bot.id}
+                bot={bot}
+                inbox={inboxByBot.get(bot.id) ?? EMPTY_INBOX}
+                actions={rowActions}
+              />
             ))}
           </FoldGroup>
         ))}
@@ -245,7 +268,12 @@ export function BotRoster({
             onToggle={() => setHiddenOpen(!hiddenOpen)}
           >
             {roster.hidden.map((bot) => (
-              <BotRow key={bot.id} bot={bot} inbox={inbox} actions={rowActions} />
+              <BotRow
+                key={bot.id}
+                bot={bot}
+                inbox={inboxByBot.get(bot.id) ?? EMPTY_INBOX}
+                actions={rowActions}
+              />
             ))}
           </FoldGroup>
         ) : null}
