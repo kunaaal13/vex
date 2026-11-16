@@ -6,20 +6,65 @@ import { cardNeedsUser } from "@vex/chat/desk"
 import { botStatus, needsYouCount } from "@vex/chat/inbox"
 import type { Bot } from "@vex/protocol/hub-socket"
 import type { InboxItem } from "@vex/protocol/inbox"
+import { useEffect, useRef, useState } from "react"
+import { z } from "zod"
 
 import { rosterFace, StatusDot } from "@/entities/bot"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import type { SessionUser } from "@/shared/auth/session"
 import { useNow } from "@/shared/hooks/use-now"
+import { useStoredState } from "@/shared/hooks/use-stored-state"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { AmbientDots } from "@/shared/ui/effects/ambient-dots"
 import { ArrowRight } from "@/shared/ui/icons"
 
-import { greeting, roleLine } from "../model/greeting"
+import {
+  chooseGreeting,
+  formatGreeting,
+  greeting,
+  greetingPeriod,
+  roleLine,
+} from "../model/greeting"
+import type { GreetingPeriod } from "../model/greeting"
+import { readGreetingContext } from "../model/greeting-context"
 import { homeBots } from "../model/home-bots"
 import { ComposerSkeleton, VectorComposer } from "./vector-composer"
+
+const greetingHistorySchema = z.array(z.string()).max(12)
+
+function HomeGreeting({
+  name,
+  userId,
+  hour,
+  period,
+}: {
+  name: string
+  userId: string
+  hour: number
+  period: GreetingPeriod
+}) {
+  const [history, setHistory] = useStoredState(
+    `vex:greeting-history:${userId}`,
+    greetingHistorySchema,
+    [],
+  )
+  const initialHistory = useRef(history)
+  const [line] = useState(
+    () => chooseGreeting(period, history, readGreetingContext(userId)) ?? greeting(name, hour),
+  )
+
+  useEffect(() => {
+    setHistory([line, ...initialHistory.current.filter((item) => item !== line)].slice(0, 12))
+  }, [line, setHistory])
+
+  return (
+    <h1 className="font-display text-[30px] leading-tight font-medium tracking-[-0.02em] text-balance break-words text-foreground sm:text-[34px]">
+      {formatGreeting(line, name)}
+    </h1>
+  )
+}
 
 /** "3 things need you": a quiet pill to the Inbox, shown only while something waits. */
 function NeedsYou({ count }: { count: number }) {
@@ -113,6 +158,7 @@ export function HomePage({ user }: { user: SessionUser }) {
   const yours = homeBots(bots.data ?? [], inboxItems)
   const vector = bots.data?.find((bot) => bot.kind === "vector") ?? null
   const hour = new Date(now).getHours()
+  const period = greetingPeriod(hour)
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -124,10 +170,14 @@ export function HomePage({ user }: { user: SessionUser }) {
           className="grid flex-1 content-center gap-7 pt-12 pb-[max(3rem,10vh)]"
         >
           <NeedsYou count={needsYou} />
-          <div className="text-center">
-            <h1 className="font-serif text-[30px] leading-tight font-normal tracking-[-0.02em] text-balance text-foreground sm:text-[34px]">
-              {greeting(user.name, hour)}
-            </h1>
+          <div className="min-w-0 text-center">
+            <HomeGreeting
+              key={`${userId}:${period}`}
+              name={user.name}
+              userId={userId}
+              hour={hour}
+              period={period}
+            />
           </div>
           {bots.data === undefined && bots.isError ? (
             <div role="alert" className="grid justify-items-center gap-2 text-md text-destructive">
