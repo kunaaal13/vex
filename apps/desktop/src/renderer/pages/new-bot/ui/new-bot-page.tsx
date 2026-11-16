@@ -112,7 +112,10 @@ export function NewBotPage() {
         </header>
 
         <div className="grid justify-items-center gap-2">
-          <AvatarPreview avatar={snapshot.avatar ?? EMPTY_AVATAR} />
+          <AvatarPreview
+            avatar={snapshot.avatar ?? EMPTY_AVATAR}
+            pending={snapshot.pending || (hasInput && !ready)}
+          />
           <span className="h-5 max-w-full truncate text-sm font-medium">
             {hasInput ? draftName(name, role) : "\u00a0"}
           </span>
