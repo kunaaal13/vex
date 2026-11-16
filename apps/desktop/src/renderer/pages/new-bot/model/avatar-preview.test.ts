@@ -116,19 +116,49 @@ describe("avatar preview", () => {
     })
 
     controller.update({ name: " Scout ", role: " Research " })
+    const editing = controller.getSnapshot()
+
+    expect(editing).not.toBe(initial)
+    expect(editing.pending).toBe(true)
     advance(499)
     expect(calls).toHaveLength(0)
     controller.update(input)
     advance(1)
     expect(calls).toEqual([input])
-    expect(controller.getSnapshot()).toBe(initial)
+    expect(controller.getSnapshot()).toBe(editing)
     requests[0]?.resolve({ avatar: first, source: "missing-key" })
     await settle()
-    expect(controller.getSnapshot()).toEqual({ avatar: first, error: null, loading: false })
-    expect(notifications).toBe(1)
+    expect(controller.getSnapshot()).toEqual({
+      avatar: first,
+      error: null,
+      loading: false,
+      pending: false,
+    })
+    expect(notifications).toBe(2)
     unsubscribe()
     controller.update({ name: "", role: "" })
-    expect(notifications).toBe(1)
+    expect(notifications).toBe(2)
+  })
+
+  test("editing stays muted across keystrokes, debounce and stale results until the latest settles", async () => {
+    const { controller, requests, advance } = setup()
+    const stages: boolean[] = []
+
+    controller.subscribe(() => stages.push(controller.getSnapshot().pending))
+    controller.update(input)
+    advance(500)
+    controller.update({ ...input, role: "Research papers" })
+    advance(100)
+    controller.update({ ...input, role: "Research papers carefully" })
+    requests[0]?.resolve({ avatar: first, source: "typesafe" })
+    await settle()
+    expect(controller.getSnapshot().pending).toBe(true)
+    expect(stages).toEqual([true])
+    advance(500)
+    requests[1]?.resolve({ avatar: second, source: "typesafe" })
+    await settle()
+    expect(controller.getSnapshot().pending).toBe(false)
+    expect(stages).toEqual([true, false])
   })
 
   test("every meaningful edit restarts the quiet period, including generated roles and Undo", () => {
@@ -181,7 +211,12 @@ describe("avatar preview", () => {
     requests[1]?.resolve({ avatar: second, source: "unavailable" })
     await settle()
     advance(300)
-    expect(controller.getSnapshot()).toEqual({ avatar: second, error: null, loading: false })
+    expect(controller.getSnapshot()).toEqual({
+      avatar: second,
+      error: null,
+      loading: false,
+      pending: false,
+    })
   })
 
   test("keeps one request in flight and only starts the latest pending draft", async () => {
@@ -251,7 +286,12 @@ describe("avatar preview", () => {
 
     requests[1]?.reject(new Error("offline"))
     expect(await rejected).toBe("offline")
-    expect(controller.getSnapshot()).toEqual({ avatar: first, error: "offline", loading: false })
+    expect(controller.getSnapshot()).toEqual({
+      avatar: first,
+      error: "offline",
+      loading: false,
+      pending: false,
+    })
     controller.retry()
     expect(calls).toHaveLength(3)
     expect(controller.getSnapshot().error).toBeNull()
@@ -281,7 +321,12 @@ describe("avatar preview", () => {
     controller.update(input, true)
     requests[0]?.resolve({ avatar: first, source: "typesafe" })
     await settle()
-    expect(controller.getSnapshot()).toEqual({ avatar: null, error: null, loading: false })
+    expect(controller.getSnapshot()).toEqual({
+      avatar: null,
+      error: null,
+      loading: false,
+      pending: true,
+    })
     advance(1000)
     expect(calls).toHaveLength(1)
     controller.update(input, false)
@@ -297,7 +342,12 @@ describe("avatar preview", () => {
     controller.update({ name: " ", role: " " })
     requests[0]?.reject(new Error("stale"))
     await settle()
-    expect(controller.getSnapshot()).toEqual({ avatar: null, error: null, loading: false })
+    expect(controller.getSnapshot()).toEqual({
+      avatar: null,
+      error: null,
+      loading: false,
+      pending: false,
+    })
     expect(controller.flush({ name: "", role: "" })).rejects.toThrow("Enter")
   })
 

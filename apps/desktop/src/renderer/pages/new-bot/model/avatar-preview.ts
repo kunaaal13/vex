@@ -15,6 +15,7 @@ interface AvatarSnapshot {
   avatar: OrbLook | null
   error: string | null
   loading: boolean
+  pending: boolean
 }
 
 interface Scheduler {
@@ -46,7 +47,7 @@ export function createAvatarPreview(
   request: (input: AvatarInput) => Promise<AvatarResult>,
   clock: Scheduler = scheduler,
 ) {
-  let snapshot: AvatarSnapshot = { avatar: null, error: null, loading: false }
+  let snapshot: AvatarSnapshot = { avatar: null, error: null, loading: false, pending: false }
   const listeners = new Set<() => void>()
   let draft: Draft | null = null
   let active: Draft | null = null
@@ -61,7 +62,8 @@ export function createAvatarPreview(
     if (
       next.avatar === snapshot.avatar &&
       next.error === snapshot.error &&
-      next.loading === snapshot.loading
+      next.loading === snapshot.loading &&
+      next.pending === snapshot.pending
     )
       return
 
@@ -70,7 +72,7 @@ export function createAvatarPreview(
     for (const listener of listeners) listener()
   }
 
-  function invalidate() {
+  function invalidate(pending = false) {
     cancelDebounce?.()
     cancelDebounce = null
     cancelLoading?.()
@@ -83,7 +85,7 @@ export function createAvatarPreview(
       draft.waiters = []
     }
 
-    publish({ ...snapshot, error: null, loading: false })
+    publish({ ...snapshot, error: null, loading: false, pending })
   }
 
   function select(input: AvatarInput) {
@@ -92,13 +94,13 @@ export function createAvatarPreview(
 
     if (draft?.key === key) return false
 
-    invalidate()
+    invalidate(Boolean(normalized.name && normalized.role))
     draft = null
 
     if (normalized.name && normalized.role) {
       draft = { input: normalized, key, avatar: null, waiters: [] }
     } else if (!normalized.name && !normalized.role) {
-      publish({ avatar: null, error: null, loading: false })
+      publish({ avatar: null, error: null, loading: false, pending: false })
     }
 
     return true
@@ -110,7 +112,7 @@ export function createAvatarPreview(
 
       if (running && draft === target) {
         target.avatar = result.avatar
-        publish({ avatar: result.avatar, error: null, loading: false })
+        publish({ avatar: result.avatar, error: null, loading: false, pending: false })
 
         for (const waiter of target.waiters) waiter.resolve(result.avatar)
 
@@ -120,7 +122,7 @@ export function createAvatarPreview(
       if (running && draft === target) {
         const message = errorMessage(cause, "Could not update avatar. Try again.")
 
-        publish({ ...snapshot, error: message, loading: false })
+        publish({ ...snapshot, error: message, loading: false, pending: false })
 
         for (const waiter of target.waiters) waiter.reject(new Error(message))
 
@@ -144,7 +146,7 @@ export function createAvatarPreview(
     const target = draft
 
     active = target
-    publish({ ...snapshot, error: null, loading: false })
+    publish({ ...snapshot, error: null, loading: false, pending: true })
     cancelLoading = clock.schedule(() => {
       if (running && draft === target && active === target) {
         publish({ ...snapshot, loading: true })
@@ -158,6 +160,8 @@ export function createAvatarPreview(
     cancelDebounce = null
 
     if (!running || disposed || composing || !draft || draft.avatar || active === draft) return
+
+    publish({ ...snapshot, pending: true })
 
     if (immediate) {
       ready = true
@@ -184,7 +188,7 @@ export function createAvatarPreview(
 
     if (composing) {
       if (!wasComposing) {
-        invalidate()
+        invalidate(Boolean(draft))
 
         if (draft) draft = { ...draft, avatar: null, waiters: [] }
       }
@@ -192,6 +196,7 @@ export function createAvatarPreview(
       cancelDebounce?.()
       cancelDebounce = null
       ready = false
+      publish({ ...snapshot, pending: Boolean(draft) })
 
       return
     }
