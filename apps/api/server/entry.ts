@@ -17,6 +17,7 @@ import {
 } from "@vex/auth/access"
 import { identify } from "@vex/auth/session"
 import { verifyTurnToken } from "@vex/auth/turn-token"
+import { isDisabled } from "@vex/auth/usage"
 import { consentPage } from "@vex/mcp/consent-page"
 import { buildMcpServer, type KriyabotApi, MCP_SCOPES, READ_SCOPE } from "@vex/mcp/mcp-tools"
 import { AttachmentId } from "@vex/protocol/attachments"
@@ -41,6 +42,7 @@ import { z } from "zod"
 import { api } from "./api/app"
 import type { WebhookStatus } from "./durable-objects/bot-agent/webhooks"
 import { pages } from "./pages"
+import { readBody } from "./read-body"
 
 /** `POST /runner/pair`'s body. */
 const PairRunnerRequest = z.object({
@@ -71,6 +73,8 @@ async function runnerAttachment(request: Request, env: Env, id: string): Promise
     : false
 
   if (!valid) return new Response("Unauthorized", { status: 401 })
+
+  if (await isDisabled(env.DB, userId)) return new Response("Unauthorized", { status: 401 })
 
   const attachmentId = AttachmentId.safeParse(id)
 
@@ -105,6 +109,11 @@ async function runner(request: Request, env: Env, url: URL): Promise<Response> {
       return Response.json({ error: "Send a pairing code and a name" }, { status: 400 })
 
     const [userId = "", code = ""] = body.data.pairToken.split(".")
+
+    if (userId && (await isDisabled(env.DB, userId))) {
+      return Response.json({ error: "That pairing code is wrong or expired" }, { status: 401 })
+    }
+
     const paired = userId ? await env.RUNNER_HUB.getByName(userId).pair(code, body.data.name) : null
 
     if (!paired)
@@ -123,6 +132,7 @@ async function runner(request: Request, env: Env, url: URL): Promise<Response> {
 
     forwarded.headers.set("x-runner-id", runnerId)
     forwarded.headers.set("x-runner-secret", secret)
+    forwarded.headers.set("x-runner-user", userId)
 
     return env.RUNNER_HUB.getByName(userId).fetch(forwarded)
   }
@@ -141,7 +151,7 @@ async function mcpSignInCallback(env: Env, url: URL): Promise<Response> {
   const userId = serverId ? await env.OAUTH_KV.get(callbackOwnerKey(serverId)) : null
   const done = new URL("/server-connected", env.BETTER_AUTH_URL)
 
-  if (!state || !userId) {
+  if (!state || !userId || (await isDisabled(env.DB, userId))) {
     done.searchParams.set("error", "expired")
 
     return Response.redirect(done.toString(), 302)
@@ -172,11 +182,17 @@ async function webhook(request: Request, env: Env, url: URL): Promise<Response> 
 
   if (!target) return new Response("Not found", { status: 404 })
 
+  if (await isDisabled(env.DB, target.userId)) return new Response("Not found", { status: 404 })
+
   if (request.method !== "POST") return new Response("Use POST", { status: 405 })
 
-  const body = await request.arrayBuffer()
+  const declared = Number(request.headers.get("Content-Length") ?? "0")
 
-  if (body.byteLength > WEBHOOK_BODY_MAX) return new Response("Body too large", { status: 413 })
+  if (declared > WEBHOOK_BODY_MAX) return new Response("Body too large", { status: 413 })
+
+  const body = await readBody(request.body, WEBHOOK_BODY_MAX)
+
+  if (!body) return new Response("Body too large", { status: 413 })
 
   const bot = await getAgentByName(env.BOT_AGENT, botAgentName(target.userId, target.botId))
 
@@ -203,7 +219,8 @@ async function gateway(request: Request, env: Env): Promise<Response> {
   const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? ""
   const claims = token ? await verifyTurnToken(env.GATEWAY_SECRET, token, Date.now()) : null
 
-  if (!claims) return new Response("Unauthorized", { status: 401 })
+  if (!claims || (await isDisabled(env.DB, claims.userId)))
+    return new Response("Unauthorized", { status: 401 })
 
   const bot = await getAgentByName(env.BOT_AGENT, botAgentName(claims.userId, claims.botId))
   const body = await request.text()
@@ -314,6 +331,10 @@ const app = {
 
     if (!target) return pages.fetch(request, env)
 
+    // The app uses the hibernating wire, where every message can be authorized.
+    if (url.searchParams.get("__agents_transport") === "capnweb")
+      return new Response("Unsupported transport", { status: 400 })
+
     const user = await identify(request, env)
 
     if (!user) return new Response("Unauthorized", { status: 401 })
@@ -345,6 +366,9 @@ const mcpApi = {
     const props = McpProps.safeParse(ctx.props)
 
     if (!props.success) return new Response("Unauthorized", { status: 401 })
+
+    if (await isDisabled(env.DB, props.data.userId))
+      return new Response("Unauthorized", { status: 401 })
 
     const scopes =
       hasKey(ctx.auth, "scope") && isArray(ctx.auth.scope) ? ctx.auth.scope.filter(isString) : []

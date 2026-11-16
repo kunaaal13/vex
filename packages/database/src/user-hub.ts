@@ -297,6 +297,11 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     PRIMARY KEY (key, bot_id, thread_id)
   )`,
   `CREATE INDEX chat_link_keys_chat ON chat_link_keys (bot_id, thread_id)`,
+  `CREATE TABLE bot_legacy_orbs (
+    bot_id INTEGER PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
+    avatar TEXT NOT NULL,
+    source TEXT NOT NULL
+  )`,
 ]
 
 export const BotRow = z.object({

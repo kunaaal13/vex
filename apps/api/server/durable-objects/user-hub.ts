@@ -1,7 +1,7 @@
 import { deleteOrphanUploads } from "@vex/attachments/cleanup"
 import { botAgentName, roomAgentName } from "@vex/auth/access"
 import { nameOf, roleOf } from "@vex/auth/invites"
-import { listPeople, setLimit } from "@vex/auth/usage"
+import { isDisabled, listPeople, setLimit } from "@vex/auth/usage"
 import {
   BrowserProfile,
   EMPTY_PROFILE,
@@ -387,6 +387,22 @@ function libraryStatus(
   return existing.digest === digest ? "installed" : "changed"
 }
 
+function groupBotValues<Row extends { bot_id: number }, Value>(
+  rows: readonly Row[],
+  value: (row: Row) => Value,
+): Map<number, Value[]> {
+  const grouped = new Map<number, Value[]>()
+
+  for (const row of rows) {
+    const values = grouped.get(row.bot_id) ?? []
+
+    values.push(value(row))
+    grouped.set(row.bot_id, values)
+  }
+
+  return grouped
+}
+
 /** How long a plan usage read is reused. */
 const PLAN_USAGE_TTL_MS = 2 * 60_000
 
@@ -410,6 +426,59 @@ export class UserHub extends Agent<Env> {
   /** Plan usage read lately, so the sidebar's polling never reaches the vendors more than this. */
   private planUsageCache: { at: number; usage: PlanUsage[] } | null = null
 
+  override async fetch(request: Request): Promise<Response> {
+    await this.lifecycle.start()
+
+    return this.ctx.blockConcurrencyWhile(async () => {
+      if (await isDisabled(this.env.DB, this.name))
+        return new Response("Unauthorized", { status: 401 })
+
+      const response = await super.fetch(request)
+
+      if (!(await isDisabled(this.env.DB, this.name))) return response
+
+      for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
+
+      return new Response("Unauthorized", { status: 401 })
+    })
+  }
+
+  override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    await this.lifecycle.start()
+
+    if (await isDisabled(this.env.DB, this.name)) {
+      socket.close(1008, "Account disabled")
+
+      return
+    }
+
+    await this.lifecycle.webSocketMessage(socket, message)
+  }
+
+  /** Closes all open account sockets after the owner disables the account. */
+  async disconnectAccount(): Promise<void> {
+    await this.lifecycle.start()
+
+    for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
+
+    const bots = this.listBots()
+    const rooms = this.listRooms()
+
+    await Promise.all([
+      this.env.RUNNER_HUB.getByName(this.name).disconnectAccount(),
+      ...bots.map(async (bot) => {
+        const agent = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, bot.id))
+
+        await agent.disconnectAccount()
+      }),
+      ...rooms.map(async (room) => {
+        const agent = await getAgentByName(this.env.ROOM_AGENT, roomAgentName(this.name, room.id))
+
+        await agent.disconnectAccount()
+      }),
+    ])
+  }
+
   /** Servers whose vendor skills were already looked at since this hub started. In memory only. */
   private readonly skillsChecked = new Set<string>()
 
@@ -417,6 +486,7 @@ export class UserHub extends Agent<Env> {
     applyMigrations(this.ctx.storage, USER_HUB_MIGRATIONS)
     this.seedSkills()
     this.ensureVector()
+    this.assignLegacyOrbs()
     this.ctx.waitUntil(this.resealOld())
     this.ctx.waitUntil(this.scheduleUploadSweep())
     // Also retires the every-minute drain cron older hubs scheduled (see `drainPlan`).
@@ -468,6 +538,12 @@ export class UserHub extends Agent<Env> {
     if (!isUndefined(patch.disabled)) limit.disabled = patch.disabled
 
     await setLimit(this.env.DB, patch.userId, limit)
+
+    if (patch.disabled) {
+      const hub = await getAgentByName(this.env.USER_HUB, patch.userId)
+
+      await hub.disconnectAccount()
+    }
   }
 
   // ── Vector ─────────────────────────────────────────────────────────────
@@ -1793,7 +1869,7 @@ export class UserHub extends Agent<Env> {
   }
 
   /** Starts (or restarts) a fixed-client server's sign-in; the server card shows its URL. */
-  private async startGrant(serverId: string): Promise<string> {
+  private async startGrant(serverId: string, expectedNonce?: string | null): Promise<string> {
     const native = this.nativeConnectors().get(serverId)
     const fixed = native ? NATIVE_CONNECTORS[native.connector] : null
     const credentials = fixed ? this.oauthClients()[fixed.issuer] : undefined
@@ -1810,6 +1886,20 @@ export class UserHub extends Agent<Env> {
       state: `${nonce}.${serverId}`,
       codeChallenge: await pkceChallenge(verifier),
     })
+
+    if (!isUndefined(expectedNonce)) {
+      if (expectedNonce === null) {
+        this.sql`UPDATE mcp_grants SET nonce = ${nonce}, code_verifier = ${verifier},
+          started_at = ${Date.now()}, auth_url = ${authUrl}
+          WHERE server_id = ${serverId} AND nonce IS NULL AND ciphertext IS NULL`
+      } else {
+        this.sql`UPDATE mcp_grants SET nonce = ${nonce}, code_verifier = ${verifier},
+          started_at = ${Date.now()}, auth_url = ${authUrl}
+          WHERE server_id = ${serverId} AND nonce = ${expectedNonce}`
+      }
+
+      return authUrl
+    }
 
     this.sql`INSERT INTO mcp_grants (server_id, issuer, nonce, code_verifier, started_at, auth_url)
       VALUES (${serverId}, ${fixed.issuer}, ${nonce}, ${verifier}, ${Date.now()}, ${authUrl})
@@ -1844,7 +1934,7 @@ export class UserHub extends Agent<Env> {
     if (input.error || !input.code) throw new Error("Sign-in was cancelled.")
 
     if (Date.now() - (row.started_at ?? 0) > SIGN_IN_WINDOW_MS) {
-      await this.startGrant(parsed.serverId)
+      await this.startGrant(parsed.serverId, parsed.nonce)
 
       throw new Error("This sign-in took too long. Sign in again from Settings → Connectors.")
     }
@@ -1863,23 +1953,26 @@ export class UserHub extends Agent<Env> {
       now: Date.now(),
     })
 
-    await this.saveGrant(parsed.serverId, tokens)
+    await this.saveGrant(parsed.serverId, parsed.nonce, tokens)
   }
 
   /** Seals a server's tokens and clears its pending sign-in. */
-  private async saveGrant(serverId: string, tokens: GrantTokens): Promise<void> {
+  private async saveGrant(serverId: string, nonce: string, tokens: GrantTokens): Promise<void> {
     const sealed = await seal(await this.key(), JSON.stringify(tokens), `mcp_grants:${serverId}`)
 
     // Blobs go through `sql.exec`; the agents SDK's `this.sql` rejects ArrayBuffer.
-    this.ctx.storage.sql.exec(
+    const updated = this.ctx.storage.sql.exec(
       `UPDATE mcp_grants SET nonce = NULL, code_verifier = NULL, started_at = NULL,
         auth_url = NULL, ciphertext = ?, iv = ?, expires_at = ?
-      WHERE server_id = ?`,
+      WHERE server_id = ? AND nonce = ?`,
       sealed.ciphertext,
       sealed.iv,
       tokens.expiresAt,
       serverId,
+      nonce,
     )
+
+    if (updated.rowsWritten === 0) throw new Error("This sign-in link has expired. Connect again.")
   }
 
   /** Grants being refreshed now, so concurrent calls share one refresh. */
@@ -1906,7 +1999,23 @@ export class UserHub extends Agent<Env> {
     )
     const tokens = GrantTokens.parse(JSON.parse(plaintext))
 
-    if (keyIndex > 0) await this.saveGrant(serverId, tokens)
+    let expected = { ciphertext: row.ciphertext, iv: row.iv }
+
+    if (keyIndex > 0) {
+      const sealed = await seal(await this.key(), plaintext, `mcp_grants:${serverId}`)
+      const updated = this.ctx.storage.sql.exec(
+        "UPDATE mcp_grants SET ciphertext = ?, iv = ? WHERE server_id = ? AND ciphertext = ? AND iv = ?",
+        sealed.ciphertext,
+        sealed.iv,
+        serverId,
+        row.ciphertext,
+        row.iv,
+      )
+
+      if (updated.rowsWritten === 0) return this.grantAccessToken(serverId)
+
+      expected = sealed
+    }
 
     if (tokens.expiresAt - REFRESH_MARGIN_MS > Date.now()) return tokens.accessToken
 
@@ -1914,7 +2023,12 @@ export class UserHub extends Agent<Env> {
 
     if (running) return running
 
-    const refresh = this.refreshGrantFor(serverId, OAuthClientIssuer.parse(row.issuer), tokens)
+    const refresh = this.refreshGrantFor(
+      serverId,
+      OAuthClientIssuer.parse(row.issuer),
+      tokens,
+      expected,
+    )
 
     this.grantRefreshes.set(serverId, refresh)
 
@@ -1929,6 +2043,7 @@ export class UserHub extends Agent<Env> {
     serverId: string,
     issuer: OAuthClientIssuer,
     tokens: GrantTokens,
+    expected: Pick<BrowserSiteRow, "ciphertext" | "iv">,
   ): Promise<string | undefined> {
     const credentials = this.oauthClients()[issuer]
 
@@ -1937,16 +2052,40 @@ export class UserHub extends Agent<Env> {
     try {
       const fresh = await refreshGrant({ issuer, credentials, tokens, now: Date.now() })
 
-      await this.saveGrant(serverId, fresh)
+      const sealed = await seal(await this.key(), JSON.stringify(fresh), `mcp_grants:${serverId}`)
+      const updated = this.ctx.storage.sql.exec(
+        `UPDATE mcp_grants SET ciphertext = ?, iv = ?, expires_at = ?
+        WHERE server_id = ? AND ciphertext = ? AND iv = ?`,
+        sealed.ciphertext,
+        sealed.iv,
+        fresh.expiresAt,
+        serverId,
+        expected.ciphertext,
+        expected.iv,
+      )
+
+      if (updated.rowsWritten === 0) return undefined
 
       return fresh.accessToken
     } catch (cause) {
       if (!(cause instanceof GrantRefusedError)) throw cause
 
       // Revoked or expired for good: forget the tokens and ask for a new sign-in.
-      this.sql`UPDATE mcp_grants SET ciphertext = NULL, iv = NULL, expires_at = NULL
-        WHERE server_id = ${serverId}`
-      await this.startGrant(serverId)
+      const updated = this.ctx.storage.sql.exec(
+        `UPDATE mcp_grants SET ciphertext = NULL, iv = NULL, expires_at = NULL
+        WHERE server_id = ? AND ciphertext = ? AND iv = ?`,
+        serverId,
+        expected.ciphertext,
+        expected.iv,
+      )
+
+      if (updated.rowsWritten > 0) {
+        const [row] = this.sql<{
+          nonce: string | null
+        }>`SELECT nonce FROM mcp_grants WHERE server_id = ${serverId}`
+
+        if (!row?.nonce) await this.startGrant(serverId, null)
+      }
 
       return undefined
     }
@@ -2193,7 +2332,19 @@ export class UserHub extends Agent<Env> {
 
     const profile = BrowserProfile.parse(JSON.parse(plaintext))
 
-    if (keyIndex > 0) await this.storeSite(site, profile, null)
+    if (keyIndex > 0) {
+      const sealed = await seal(await this.key(), plaintext, context)
+      const updated = this.ctx.storage.sql.exec(
+        "UPDATE browser_sites SET ciphertext = ?, iv = ? WHERE site = ? AND ciphertext = ? AND iv = ?",
+        sealed.ciphertext,
+        sealed.iv,
+        site,
+        row.ciphertext,
+        row.iv,
+      )
+
+      if (updated.rowsWritten === 0) return this.openSite(site)
+    }
 
     return profile
   }
@@ -2404,15 +2555,89 @@ export class UserHub extends Agent<Env> {
     if (keyIndex > 0) {
       const sealed = await seal(await this.key(), plaintext, context)
 
-      this.ctx.storage.sql.exec(
-        "UPDATE api_keys SET ciphertext = ?, iv = ? WHERE provider = ?",
+      const updated = this.ctx.storage.sql.exec(
+        "UPDATE api_keys SET ciphertext = ?, iv = ? WHERE provider = ? AND ciphertext = ? AND iv = ?",
         sealed.ciphertext,
         sealed.iv,
         provider,
+        row.ciphertext,
+        row.iv,
       )
+
+      if (updated.rowsWritten === 0) return this.getApiKey(provider)
     }
 
     return plaintext
+  }
+
+  private assignLegacyOrbs(): void {
+    this.ctx.storage.transactionSync(() => {
+      this.sql`DELETE FROM bot_legacy_orbs WHERE NOT EXISTS (
+        SELECT 1 FROM bots WHERE bots.id = bot_legacy_orbs.bot_id AND bots.avatar = bot_legacy_orbs.source
+      )`
+
+      const rows = this.sql<{
+        id: number
+        name: string
+        role: string
+        avatar: string
+        kind: string
+        assigned: string | null
+      }>`
+        SELECT bots.id, bots.name, bots.role, bots.avatar, bots.kind, bot_legacy_orbs.avatar AS assigned
+        FROM bots LEFT JOIN bot_legacy_orbs ON bot_legacy_orbs.bot_id = bots.id ORDER BY bots.id`
+
+      const taken: BotLook[] = rows.flatMap((row) => {
+        if (row.kind === "vector" || row.kind === "karta") return [VECTOR_ORB]
+
+        if (row.assigned) return [parseBotLook(row.assigned)]
+
+        const look = parseBotLook(row.avatar)
+
+        return "kind" in look ? [look] : []
+      })
+
+      for (const row of rows) {
+        if (row.kind === "vector" || row.kind === "karta" || row.assigned) continue
+
+        const look = parseBotLook(row.avatar)
+
+        if ("kind" in look) continue
+
+        let avatar: OrbLook
+
+        try {
+          avatar = pickTemplateOrb(row.name, row.role, taken, look)
+        } catch (cause) {
+          if (hasKey(cause, "message") && cause.message === NO_ORBS_MESSAGE) {
+            console.warn("No unique orb remains for a legacy bot")
+            continue
+          }
+
+          throw cause
+        }
+
+        this.sql`INSERT INTO bot_legacy_orbs (bot_id, avatar, source) VALUES (${row.id}, ${JSON.stringify(avatar)}, ${row.avatar})`
+        taken.push(avatar)
+      }
+    })
+  }
+
+  private botFromRow(row: BotRow): Bot {
+    const bot = toBot(
+      row,
+      this.serverIdsOf(row.id),
+      this.toolsOffOf(row.id),
+      this.skillIdsOf(row.id),
+    )
+
+    const [assigned] = this.sql<{
+      avatar: string
+    }>`SELECT avatar FROM bot_legacy_orbs WHERE bot_id = ${row.id} AND source = ${row.avatar}`
+
+    return assigned && bot.kind !== "vector"
+      ? { ...bot, avatar: parseBotLook(assigned.avatar) }
+      : bot
   }
 
   private usedBotAvatars(excludeBotId?: number): BotLook[] {
@@ -2420,10 +2645,12 @@ export class UserHub extends Agent<Env> {
       id: number
       avatar: string
       kind: string
-    }>`SELECT id, avatar, kind FROM bots`.flatMap((row) =>
-      row.id === excludeBotId
-        ? []
-        : [row.kind === "vector" || row.kind === "karta" ? VECTOR_ORB : parseBotLook(row.avatar)],
+    }>`SELECT bots.id, COALESCE(bot_legacy_orbs.avatar, bots.avatar) AS avatar, bots.kind
+       FROM bots LEFT JOIN bot_legacy_orbs ON bot_legacy_orbs.bot_id = bots.id AND bot_legacy_orbs.source = bots.avatar`.flatMap(
+      (row) =>
+        row.id === excludeBotId
+          ? []
+          : [row.kind === "vector" || row.kind === "karta" ? VECTOR_ORB : parseBotLook(row.avatar)],
     )
   }
 
@@ -2456,20 +2683,20 @@ export class UserHub extends Agent<Env> {
     if (!name && !role) throw new Error("Enter a name or description")
 
     let choice: Awaited<ReturnType<typeof chooseOrb>> | undefined
-    const apiKey = await this.getApiKey("typesafe")
     let source: "typesafe" | "missing-key" | "unavailable" = "missing-key"
 
-    if (apiKey) {
-      try {
+    try {
+      const apiKey = await this.getApiKey("typesafe")
+
+      if (apiKey) {
         choice = await chooseOrb(apiKey, name, role)
         source = "typesafe"
-      } catch (cause) {
-        source = "unavailable"
-        const reason =
-          hasKey(cause, "name") && cause.name === "TimeoutError" ? "timed out" : "failed"
-
-        console.warn(`orb selection ${reason}; using a stable fallback`)
       }
+    } catch (cause) {
+      source = "unavailable"
+      const reason = hasKey(cause, "name") && cause.name === "TimeoutError" ? "timed out" : "failed"
+
+      console.warn(`orb selection ${reason}; using a stable fallback`)
     }
 
     const taken = this.usedBotAvatars()
@@ -2532,11 +2759,40 @@ export class UserHub extends Agent<Env> {
 
   @callable()
   listBots(): Bot[] {
-    return BotRow.array()
-      .parse(this.sql`SELECT * FROM bots ORDER BY created_at`)
-      .map((row) =>
-        toBot(row, this.serverIdsOf(row.id), this.toolsOffOf(row.id), this.skillIdsOf(row.id)),
-      )
+    const rows = BotRow.array().parse(this.sql`SELECT * FROM bots ORDER BY created_at`)
+
+    if (!rows.length) return []
+
+    const servers = groupBotValues(
+      this.sql<{ bot_id: number; server_id: string }>`
+        SELECT bot_id, server_id FROM bot_mcp_servers ORDER BY bot_id, server_id`,
+      (row) => row.server_id,
+    )
+    const tools = groupBotValues(
+      this.sql<{ bot_id: number; server_id: string; tool_name: string }>`
+        SELECT bot_id, server_id, tool_name FROM bot_mcp_tools_off ORDER BY bot_id, server_id, tool_name`,
+      (row) => mcpToolKey(row.server_id, row.tool_name),
+    )
+    const skills = groupBotValues(
+      this.sql<{ bot_id: number; skill_id: number }>`
+        SELECT bot_id, skill_id FROM bot_skills ORDER BY bot_id, skill_id`,
+      (row) => row.skill_id,
+    )
+    const assigned = new Map(
+      this.sql<{ bot_id: number; avatar: string; source: string }>`
+        SELECT bot_id, avatar, source FROM bot_legacy_orbs`.map((row) => [row.bot_id, row]),
+    )
+
+    return rows.map((row) => {
+      const bot = toBot(row, servers.get(row.id), tools.get(row.id), skills.get(row.id))
+      const orb = assigned.get(row.id)
+
+      if (orb && orb.source === row.avatar && bot.kind !== "vector") {
+        bot.avatar = parseBotLook(orb.avatar)
+      }
+
+      return bot
+    })
   }
 
   /** Patches a bot. Switching engine without a model resets the model to that engine's default. */
@@ -2599,11 +2855,16 @@ export class UserHub extends Agent<Env> {
     // Vector keeps its name and look; its role lives in code. It has its own sidebar row, so the
     // roster controls (pin, hide, mute, pause, section) stay off for it.
     const fixed = current.kind === "vector"
+    const changedAvatar =
+      patch.avatar && !sameLook(current.avatar, patch.avatar) ? patch.avatar : undefined
 
-    this.sql`UPDATE bots SET
+    this.ctx.storage.transactionSync(() => {
+      if (changedAvatar) this.sql`DELETE FROM bot_legacy_orbs WHERE bot_id = ${patch.botId}`
+
+      this.sql`UPDATE bots SET
       name = ${fixed ? current.name : (patch.name ?? current.name)},
       role = ${fixed ? current.role : (patch.role ?? current.role)},
-      avatar = COALESCE(${patch.avatar ? JSON.stringify(patch.avatar) : null}, avatar),
+      avatar = COALESCE(${changedAvatar ? JSON.stringify(changedAvatar) : null}, avatar),
       engine_id = ${engine?.id ?? current.engineId},
       model = ${model},
       runner_id = ${isUndefined(patch.runnerId) ? current.runnerId : patch.runnerId},
@@ -2618,6 +2879,7 @@ export class UserHub extends Agent<Env> {
       paused = ${!fixed && (patch.paused ?? current.paused) ? 1 : 0},
       section = ${fixed || patch.section === null ? null : (patch.section ?? current.section)}
       WHERE id = ${patch.botId}`
+    })
 
     const updated = this.getBot(patch.botId)
 
@@ -2642,6 +2904,7 @@ export class UserHub extends Agent<Env> {
     this.sql`DELETE FROM bot_browser_sites WHERE bot_id = ${botId}`
     this.sql`DELETE FROM room_members WHERE bot_id = ${botId}`
     this.sql`DELETE FROM inbox_threads WHERE bot_id = ${botId}`
+    this.sql`DELETE FROM bot_legacy_orbs WHERE bot_id = ${botId}`
     this.sql`DELETE FROM bots WHERE id = ${botId}`
     dropBotFromTeams(this.ctx.storage, botId)
     dropBotLinkKeys(this.ctx.storage, botId)
@@ -3509,9 +3772,7 @@ export class UserHub extends Agent<Env> {
   getBot(botId: number): Bot | null {
     const [row] = BotRow.array().parse(this.sql`SELECT * FROM bots WHERE id = ${botId}`)
 
-    return row
-      ? toBot(row, this.serverIdsOf(row.id), this.toolsOffOf(row.id), this.skillIdsOf(row.id))
-      : null
+    return row ? this.botFromRow(row) : null
   }
 }
 

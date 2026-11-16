@@ -27,6 +27,7 @@ export const OrbLook = z.union([
       .string()
       .regex(/^(working|searching|solving|listening|connecting|weaving|breathing|shaping)-[1-8]$/),
     finish: z.enum(["stock", "silver", "gold"]),
+    detail: z.int().min(1).max(3).optional(),
   }),
 ])
 
@@ -93,6 +94,11 @@ export const ORB_TAKEN_MESSAGE = "That avatar was just used. Please try again."
 export const NO_ORBS_MESSAGE =
   "No unique avatars are available. Remove a bot before adding another."
 
+/** Old saved orbs omit detail; their original appearance is detail zero. */
+function detailOf(orb: OrbLook): number {
+  return "detail" in orb ? (orb.detail ?? 0) : 0
+}
+
 /** Whether this pattern is in use, including a historical face and any finish. */
 export function orbIsTaken(avatar: BotLook, taken: readonly BotLook[]): boolean {
   const candidate = orbOfLook(avatar)
@@ -100,7 +106,7 @@ export function orbIsTaken(avatar: BotLook, taken: readonly BotLook[]): boolean 
   return taken.some((look) => {
     const current = orbOfLook(look)
 
-    return current.preset === candidate.preset
+    return current.preset === candidate.preset && detailOf(current) === detailOf(candidate)
   })
 }
 
@@ -125,14 +131,24 @@ export function pickOrb(
   const first = variant ? OrbVariant.options.indexOf(variant) : hash % OrbVariant.options.length
 
   const families = [chosenFamily, ...OrbFamily.options.filter((item) => item !== chosenFamily)]
-  const occupied = taken.map(orbOfLook)
+  const occupied = new Set(
+    taken.map((look) => {
+      const orb = orbOfLook(look)
 
-  for (const item of families) {
-    for (let index = 0; index < OrbVariant.options.length; index++) {
-      const preset = `${item}-${((first + index) % OrbVariant.options.length) + 1}`
+      return `${orb.preset}:${detailOf(orb)}`
+    }),
+  )
 
-      if (!occupied.some((look) => look.preset === preset)) {
-        return { kind: "orb", preset, finish: chosenFinish }
+  for (let detail = 0; detail < 4; detail++) {
+    for (const item of families) {
+      for (let index = 0; index < OrbVariant.options.length; index++) {
+        const preset = `${item}-${((first + index) % OrbVariant.options.length) + 1}`
+
+        if (!occupied.has(`${preset}:${detail}`)) {
+          if (detail === 0) return { kind: "orb", preset, finish: chosenFinish }
+
+          return { kind: "orb", preset, finish: chosenFinish, detail }
+        }
       }
     }
   }
@@ -148,6 +164,9 @@ export function pickTemplateOrb(
   preferred: BotLook,
 ): OrbLook {
   const orb = orbOfLook(preferred)
+
+  if (orb.preset !== "vector" && !orbIsTaken(orb, taken)) return orb
+
   const [family, variant] = orb.preset.split("-")
   const parsedFamily = OrbFamily.safeParse(family)
   const index = Number(variant) - 1
@@ -228,7 +247,13 @@ export function parseBotLook(stored: string): BotLook {
 /** Whether two looks would draw the same head. */
 export function sameLook(a: BotLook, b: BotLook): boolean {
   if ("kind" in a || "kind" in b) {
-    return "kind" in a && "kind" in b && a.preset === b.preset && a.finish === b.finish
+    return (
+      "kind" in a &&
+      "kind" in b &&
+      a.preset === b.preset &&
+      a.finish === b.finish &&
+      detailOf(a) === detailOf(b)
+    )
   }
 
   return (

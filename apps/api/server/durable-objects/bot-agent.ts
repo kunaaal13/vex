@@ -1,3 +1,5 @@
+import { parseBotAgentName } from "@vex/auth/access"
+import { isDisabled } from "@vex/auth/usage"
 import type { ChatMessage } from "@vex/chat/messages"
 import type { AttachmentRef } from "@vex/protocol/attachments"
 import type {
@@ -200,6 +202,44 @@ import { cancelOrphanSchedules } from "./schedules"
 export class BotAgent extends Agent<Env> {
   /** What this bot's area modules work with (`bot-agent/host.ts`). */
   private readonly host: BotHost
+
+  override async fetch(request: Request): Promise<Response> {
+    await this.lifecycle.start()
+
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const owner = parseBotAgentName(this.name)
+
+      if (!owner || (await isDisabled(this.env.DB, owner.userId)))
+        return new Response("Unauthorized", { status: 401 })
+
+      const response = await super.fetch(request)
+
+      if (!(await isDisabled(this.env.DB, owner.userId))) return response
+
+      this.disconnectAccount()
+
+      return new Response("Unauthorized", { status: 401 })
+    })
+  }
+
+  override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    await this.lifecycle.start()
+
+    const owner = parseBotAgentName(this.name)
+
+    if (!owner || (await isDisabled(this.env.DB, owner.userId))) {
+      socket.close(1008, "Account disabled")
+
+      return
+    }
+
+    await this.lifecycle.webSocketMessage(socket, message)
+  }
+
+  /** Closes the user's existing sockets when their account is disabled. */
+  disconnectAccount(): void {
+    for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
+  }
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)

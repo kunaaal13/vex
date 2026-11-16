@@ -1,6 +1,6 @@
 import { botAgentName, parseBotAgentName } from "@vex/auth/access"
 import { createInvite, roleOf } from "@vex/auth/invites"
-import { listPeople, setLimit } from "@vex/auth/usage"
+import { listPeople } from "@vex/auth/usage"
 import { ENGINES } from "@vex/engines/catalog"
 import { routineRuns } from "@vex/routines/routine-store"
 import type { InstallTemplateInput } from "@vex/templates/template-schema"
@@ -55,7 +55,14 @@ export function diagnostics(host: BotHost): BotDiagnostics {
  * user's clock). Other bots skip it. The flag keeps a deleted check-in from coming back.
  */
 export async function ensureVectorCheckIn(host: BotHost, timezone: string): Promise<void> {
-  if (await host.storage.get<boolean>(CHECK_IN_KEY)) return
+  const created = await host.storage.get<boolean>(CHECK_IN_KEY)
+
+  if (created) return
+
+  // Keep the flag from before the rename, including when the user deleted the routine.
+  const createdBeforeRename = await host.storage.get<boolean>("karta-check-in")
+
+  if (createdBeforeRename) return
 
   const owner = parseBotAgentName(host.name)
   const hub = owner ? await getAgentByName(host.env.USER_HUB, owner.userId) : null
@@ -212,8 +219,7 @@ export function vectorDeps(host: BotHost, userId: string): VectorDeps {
       return `${host.env.BETTER_AUTH_URL}/sign-up?invite=${code}`
     },
     setLimit: async (personId, patch) => {
-      await requireAdminFor(host, userId)
-      await setLimit(host.env.DB, personId, patch)
+      await (await hub()).setPersonLimit({ userId: personId, ...patch })
     },
     runners: async () =>
       (await (await hub()).listRunners()).map((runner) => ({

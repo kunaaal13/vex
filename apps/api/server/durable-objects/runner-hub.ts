@@ -1,3 +1,4 @@
+import { isDisabled } from "@vex/auth/usage"
 import type { AcpBridge, AcpModel, AcpTurnResult } from "@vex/engines/acp-client"
 import type { PermissionAsk } from "@vex/engines/acp-events"
 import { cliScope } from "@vex/engines/cli-scope"
@@ -282,6 +283,11 @@ export class RunnerHub extends DurableObject<Env> {
     for (const socket of this.ctx.getWebSockets(runnerId)) socket.close(4001, "Runner removed")
   }
 
+  /** Disconnects paired runners when their account is disabled. */
+  disconnectAccount(): void {
+    for (const socket of this.ctx.getWebSockets()) socket.close(1008, "Account disabled")
+  }
+
   // ── Connection ────────────────────────────────────────────────────────
 
   /** Whether a runner's id and secret match a paired runner: for its plain HTTPS calls. */
@@ -293,30 +299,53 @@ export class RunnerHub extends DurableObject<Env> {
 
   /** `/runner/connect`: a runner's WebSocket, after its secret checks out. */
   override async fetch(request: Request): Promise<Response> {
-    const runnerId = request.headers.get("x-runner-id") ?? ""
-    const secret = request.headers.get("x-runner-secret") ?? ""
-    const row = this.rows().find((candidate) => candidate.id === runnerId)
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const runnerId = request.headers.get("x-runner-id") ?? ""
+      const secret = request.headers.get("x-runner-secret") ?? ""
+      const row = this.rows().find((candidate) => candidate.id === runnerId)
 
-    if (!row || row.token_hash !== (await sha256(secret))) {
-      return new Response("Unknown runner; pair it again", { status: 401 })
-    }
+      if (!row || row.token_hash !== (await sha256(secret))) {
+        return new Response("Unknown runner; pair it again", { status: 401 })
+      }
 
-    if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
-      return new Response("Expected a WebSocket", { status: 426 })
-    }
+      const userId = request.headers.get("x-runner-user")
 
-    // One live connection per runner: a reconnect replaces the old one.
-    for (const socket of this.ctx.getWebSockets(runnerId)) socket.close(4000, "Replaced")
+      if (!userId || (await isDisabled(this.env.DB, userId))) {
+        return new Response("Unauthorized", { status: 401 })
+      }
 
-    const pair = new WebSocketPair()
+      if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+        return new Response("Expected a WebSocket", { status: 426 })
+      }
 
-    this.ctx.acceptWebSocket(pair[1], [runnerId])
-    this.touch(runnerId)
+      // One live connection per runner: a reconnect replaces the old one.
+      for (const socket of this.ctx.getWebSockets(runnerId)) socket.close(4000, "Replaced")
 
-    return new Response(null, { status: 101, webSocket: pair[0] })
+      const pair = new WebSocketPair()
+
+      this.ctx.acceptWebSocket(pair[1], [runnerId])
+      this.touch(runnerId)
+
+      return new Response(null, { status: 101, webSocket: pair[0] })
+    })
   }
 
-  override webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): void {
+  override async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): Promise<void> {
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const userId = this.ctx.id.name
+      const disabled = !userId || (await isDisabled(this.env.DB, userId).catch(() => true))
+
+      if (disabled) {
+        socket.close(1008, "Account unavailable")
+
+        return
+      }
+
+      this.handleMessage(socket, data)
+    })
+  }
+
+  private handleMessage(socket: WebSocket, data: string | ArrayBuffer): void {
     const [runnerId = ""] = this.ctx.getTags(socket)
     let message: FromRunner
 
