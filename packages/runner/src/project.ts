@@ -103,7 +103,7 @@ export async function listDirs(exec: Exec, path: string | null): Promise<DirList
 }
 
 /**
- * Keeps `.vex/` (Vex's attachments and worktrees inside a project) out of the repository by
+ * Keeps `.vex/` and `.kriya/` (Vex's worktrees and attachments) out of the repository by
  * listing it in `.git/info/exclude`, the repository's own ignore file that is never committed. A
  * folder that is not a git repository is left as it is.
  */
@@ -119,15 +119,16 @@ export async function excludeVexFolder(exec: Exec, folder: string): Promise<void
   const exclude = join(gitDir, "info", "exclude")
   const current = existsSync(exclude) ? readFileSync(exclude, "utf8") : ""
 
-  if (current.split("\n").some((line) => line.trim() === ".vex/")) return
+  const lines = new Set(current.split("\n").map((line) => line.trim()))
+  const missing = [".vex/", ".kriya/"].filter((entry) => !lines.has(entry))
+
+  if (missing.length === 0) return
 
   mkdirSync(dirname(exclude), { recursive: true })
   // `.kriya/` is where attachments and worktrees went before the rename: a project that already
   // has it keeps it, and both stay out of the repository.
   appendFileSync(
     exclude,
-    `${current && !current.endsWith("\n") ? "\n" : ""}.vex/\n${
-      current.includes(".kriya/") ? "" : ".kriya/\n"
-    }`,
+    `${current && !current.endsWith("\n") ? "\n" : ""}${missing.join("\n")}\n`,
   )
 }
