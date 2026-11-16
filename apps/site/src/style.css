@@ -69,7 +69,8 @@ input {
   height: auto;
 }
 .header-note,
-.footer {
+.footer,
+.privacy-note {
   color: #969692;
   font-size: 12px;
   letter-spacing: 0.01em;
@@ -194,6 +195,13 @@ h1 span {
 .join[data-state="error"] .join-status {
   color: #f2aaa3;
 }
+.privacy-note {
+  margin: 10px 0 0;
+}
+.privacy-note a {
+  color: inherit;
+  text-underline-offset: 2px;
+}
 .trap,
 .sr-only {
   position: absolute;
@@ -281,7 +289,8 @@ h1 span {
     width: 56px;
   }
   .header-note,
-  .footer {
+  .footer,
+  .privacy-note {
     font-size: 11px;
   }
   .hero {
@@ -389,7 +398,8 @@ h1 span {
     filter: invert(1);
   }
   .header-note,
-  .footer {
+  .footer,
+  .privacy-note {
     color: #666;
   }
   h1,
