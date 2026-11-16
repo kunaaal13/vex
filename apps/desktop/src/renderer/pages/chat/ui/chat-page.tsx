@@ -588,6 +588,11 @@ const Timeline = memo(function Timeline({
     render: (card) => cardView(card, true),
   }
   const reactions = reactionsBySeq(toolCalls)
+  const turnEndSeqs = new Map<number, number>()
+
+  if (changes.length > 0) {
+    for (const time of turnTimes) turnEndSeqs.set(time.turnId, time.lastSeq)
+  }
 
   // A closed second opinion's conclusions end their turn at once: no footer under them.
   const noteTurns = new Set(
@@ -689,7 +694,7 @@ const Timeline = memo(function Timeline({
     ),
     // What a CLI turn changed in the bot's folder, right above its footer.
     ...changes.map((set) => ({
-      seq: (turnTimes.find((time) => time.turnId === set.turnId)?.lastSeq ?? set.seq) + 0.35,
+      seq: (turnEndSeqs.get(set.turnId) ?? set.seq) + 0.35,
       node: (
         <TurnChanges
           key={`d${set.turnId}`}
@@ -965,12 +970,14 @@ function Conversation({
     plans,
     context,
     turnTimes,
+    liveTurnTimes,
     hasEarlier,
     loadingEarlier,
     loadEarlier,
     loadThrough,
     loadNewer,
     history: viewingHistory,
+    cancelHistory,
     showLatest,
     trailMessages,
     toolDetail,
@@ -1279,14 +1286,15 @@ function Conversation({
   const activity = activityLine({ waiting, messages, running: runningCall })
 
   const [suggestOn] = useNextPromptSetting()
-  const promptPlan = suggestOn
-    ? nextPromptPlan({
-        times: turnTimes,
-        calls: toolCalls,
-        waiting: cards.some((card) => card.state === "open"),
-        busy,
-      })
-    : null
+  const promptPlan =
+    suggestOn && !viewingHistory
+      ? nextPromptPlan({
+          times: turnTimes,
+          calls: toolCalls,
+          waiting: cards.some((card) => card.state === "open"),
+          busy,
+        })
+      : null
   const generated = useNextPrompt(
     botId,
     thread.id,
@@ -1301,25 +1309,65 @@ function Conversation({
       ? (chats.threads?.find((chat) => chat.id === side.thread.id) ?? side.thread)
       : null
 
-  // `?at=` (a pin) scrolls to its message once the chat has loaded, then leaves the URL. A message
-  // older than the loaded window just opens its chat.
+  const attemptedPin = useRef<number | null>(null)
+  const [failedPin, setFailedPin] = useState<number | null>(null)
+
+  // A pin may point outside the live window; load its turn before clearing the link.
   useEffect(() => {
-    if (isUndefined(at) || messages.length === 0) return
+    if (isUndefined(at)) {
+      attemptedPin.current = null
+
+      return
+    }
+
+    if (attemptedPin.current !== null && attemptedPin.current !== at) {
+      cancelHistory()
+      attemptedPin.current = null
+    }
 
     const row = scroller.current?.querySelector(`[${MESSAGE_ATTRIBUTE}="${at}"]`)
 
     if (row) {
+      if (loadingEarlier) cancelHistory()
+
+      attemptedPin.current = null
       release()
       row.scrollIntoView({ block: "center" })
+
+      void navigate({
+        to: "/bots/$botId",
+        params: { botId },
+        search: { thread: thread.id },
+        replace: true,
+      })
+
+      return
     }
 
-    void navigate({
-      to: "/bots/$botId",
-      params: { botId },
-      search: { thread: thread.id },
-      replace: true,
+    const target = trailMessages.find((message) => message.firstSeq === at)
+
+    if (!target || loadingEarlier || attemptedPin.current === at) return
+
+    attemptedPin.current = at
+    setFailedPin(null)
+    release()
+    void loadThrough(target.turnId).then((loaded) => {
+      if (!loaded && attemptedPin.current === at) setFailedPin(at)
     })
-  }, [at, messages.length, scroller, release, botId, thread.id, navigate])
+  }, [
+    at,
+    failedPin,
+    messages,
+    trailMessages,
+    loadingEarlier,
+    loadThrough,
+    cancelHistory,
+    scroller,
+    release,
+    botId,
+    thread.id,
+    navigate,
+  ])
 
   // `?ask=` filled the composer once; drop it from the URL so a reload does not fill it again.
   useEffect(() => {
@@ -1355,7 +1403,7 @@ function Conversation({
       return
     }
 
-    const cold = composer.canSend ? coldResumeOf(context, turnTimes, busy, Date.now()) : null
+    const cold = composer.canSend ? coldResumeOf(context, liveTurnTimes, busy, Date.now()) : null
 
     if (cold) {
       setColdAsk(cold)
@@ -1648,7 +1696,7 @@ function Conversation({
               onPrompt={setDraft}
             />
           ) : (
-            <div className="relative flex min-h-0 flex-1 flex-col">
+            <div className="@container relative flex min-h-0 flex-1 flex-col">
               <section
                 ref={scroller}
                 className="relative flex-1 overflow-y-auto mask-[linear-gradient(to_bottom,transparent,black_1.5rem)]"
@@ -1656,7 +1704,7 @@ function Conversation({
               >
                 <div
                   ref={content}
-                  className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 px-4 py-6 text-[13px] leading-5"
+                  className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 py-6 pr-4 pl-12 text-[13px] leading-5 @min-[52rem]:pl-4"
                 >
                   {hasEarlier ? (
                     <Button
@@ -1753,6 +1801,21 @@ function Conversation({
                   <p>{error}</p>
                   <Button variant="ghost" onClick={() => void retry()}>
                     Refresh chat status
+                  </Button>
+                </div>
+              ) : null}
+              {!isUndefined(at) && failedPin === at ? (
+                <div className="text-sm text-destructive" role="alert">
+                  <p>Could not open this bookmark.</p>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      attemptedPin.current = null
+                      setFailedPin(null)
+                    }}
+                  >
+                    Retry
                   </Button>
                 </div>
               ) : null}

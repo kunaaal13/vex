@@ -20,6 +20,26 @@ function mergeMessages(
   return [...byId.values()].toSorted((a, b) => a.id - b.id)
 }
 
+/** Room messages are append-only, and the trail is ordered by id. */
+function containsMessage(messages: readonly RoomMessage[], id: number): boolean {
+  let low = 0
+  let high = messages.length - 1
+
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2)
+    const message = messages[middle]
+
+    if (!message) return false
+
+    if (message.id === id) return true
+
+    if (message.id < id) low = middle + 1
+    else high = middle - 1
+  }
+
+  return false
+}
+
 /** One room, live, with older messages loaded only when the rail needs them. */
 export function useRoom(userId: string, roomId: number) {
   const [state, setState] = useState<RoomState | null>(null)
@@ -38,14 +58,47 @@ export function useRoom(userId: string, roomId: number) {
     agent: "room-agent",
     name: `${userId}:${roomId}`,
     onStateUpdate: (next) => {
-      setState(next)
+      const pins = next.pinned ?? []
+
+      setState((current) => {
+        if (
+          current &&
+          current.pinned.length === pins.length &&
+          current.pinned.every((id, index) => id === pins[index])
+        )
+          return { ...next, pinned: current.pinned }
+
+        return { ...next, pinned: pins }
+      })
+      setTrailMessages((current) => {
+        if (next.messages.every((message) => containsMessage(current, message.id))) return current
+
+        const previews = next.messages.map((message) => ({
+          ...message,
+          text: message.text.slice(0, 320),
+          views: [],
+        }))
+
+        return mergeMessages(current, previews)
+      })
       setLiveMessages((current) => {
+        const offset = current.length - next.messages.length
+
+        if (
+          offset >= 0 &&
+          next.messages.every((message, index) => current[offset + index]?.id === message.id)
+        )
+          return current
+
         const latest = current.at(-1)
         const firstLive = next.messages[0]
+        const byId = new Map(current.map((message) => [message.id, message]))
+        const incoming = next.messages.map((message) => byId.get(message.id) ?? message)
 
-        if (latest && firstLive && firstLive.id > latest.id) return next.messages
+        if (latest && firstLive && firstLive.id > latest.id) return incoming
 
-        return mergeMessages(current, next.messages)
+        // An explicitly loaded history stays visible; the normal live window stays bounded.
+        return current.length > next.messages.length ? mergeMessages(current, incoming) : incoming
       })
     },
     onOpen: () => {
@@ -54,6 +107,8 @@ export function useRoom(userId: string, roomId: number) {
     onClose: () => {
       scope.abort()
       historyScope.abort()
+      loading.current = false
+      setLoadingEarlier(false)
     },
   })
 
@@ -75,7 +130,7 @@ export function useRoom(userId: string, roomId: number) {
         afterId = page.at(-1)?.id ?? afterId
       }
 
-      setTrailMessages(trail)
+      setTrailMessages((current) => mergeMessages(trail, current))
       setTrailError(null)
     } catch (cause) {
       if (!signal.aborted) setTrailError(errorMessage(cause, "Could not load the room outline"))
@@ -101,18 +156,23 @@ export function useRoom(userId: string, roomId: number) {
     [room],
   )
 
+  const cancelHistory = useCallback(() => {
+    historyScope.abort()
+    loading.current = false
+    setLoadingEarlier(false)
+  }, [historyScope])
+
   const loadThrough = useCallback(
     async (messageId: number) => {
+      cancelHistory()
+
       if ((history ?? liveMessages).some((message) => message.id === messageId)) return true
 
       if (liveMessages.some((message) => message.id === messageId)) {
-        historyScope.abort()
         setHistory(null)
 
         return true
       }
-
-      if (loading.current) return false
 
       const signal = historyScope.signal()
 
@@ -133,18 +193,21 @@ export function useRoom(userId: string, roomId: number) {
 
         return false
       } finally {
-        loading.current = false
-        setLoadingEarlier(false)
+        if (!signal.aborted) {
+          loading.current = false
+          setLoadingEarlier(false)
+        }
       }
     },
-    [history, liveMessages, room, historyScope],
+    [cancelHistory, history, liveMessages, room, historyScope],
   )
 
   const loadAdjacent = useCallback(
     async (direction: "earlier" | "newer") => {
-      if (!history || loading.current) return
+      if (loading.current || (direction === "newer" && !history)) return
 
-      const edge = direction === "earlier" ? history[0] : history.at(-1)
+      const displayed = history ?? liveMessages
+      const edge = direction === "earlier" ? displayed[0] : displayed.at(-1)
 
       if (!edge) return
 
@@ -162,6 +225,12 @@ export function useRoom(userId: string, roomId: number) {
 
         if (signal.aborted) return
 
+        if (!history) {
+          setLiveMessages((current) => mergeMessages(page, current))
+
+          return
+        }
+
         const merged = mergeMessages(history, page)
         const firstLive = liveMessages[0]
 
@@ -177,8 +246,10 @@ export function useRoom(userId: string, roomId: number) {
       } catch (cause) {
         if (!signal.aborted) setHistoryError(errorMessage(cause, "Could not load messages"))
       } finally {
-        loading.current = false
-        setLoadingEarlier(false)
+        if (!signal.aborted) {
+          loading.current = false
+          setLoadingEarlier(false)
+        }
       }
     },
     [history, liveMessages, room, historyScope],
@@ -188,6 +259,8 @@ export function useRoom(userId: string, roomId: number) {
     () => mergeMessages(trailMessages, liveMessages),
     [trailMessages, liveMessages],
   )
+  const oldest = (history ?? liveMessages)[0]
+  const firstTrail = trailMessages[0]
 
   return {
     state,
@@ -196,11 +269,12 @@ export function useRoom(userId: string, roomId: number) {
     send,
     loadThrough,
     history: history !== null,
-    hasEarlier: !!history?.[0] && !!trailMessages[0] && history[0].id > trailMessages[0].id,
+    hasEarlier: !!oldest && !!firstTrail && oldest.id > firstTrail.id,
     loadEarlier: () => loadAdjacent("earlier"),
     loadNewer: () => loadAdjacent("newer"),
+    cancelHistory,
     showLatest: () => {
-      historyScope.abort()
+      cancelHistory()
       setHistory(null)
     },
     loadingEarlier,

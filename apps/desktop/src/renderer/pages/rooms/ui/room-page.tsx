@@ -34,7 +34,6 @@ import type { Tag } from "@/shared/ui/tag"
 
 import { LiveTurn } from "./live-turn"
 import { RoomForm } from "./room-form"
-import { RoomPins } from "./room-pins"
 
 /** A room: the shared chat between the user and its bots. */
 export function RoomPage({ userId, roomId }: { userId: string; roomId: number }) {
@@ -135,7 +134,6 @@ function RoomChat({
   const composer = useComposer({ userId, key: `room:${room.id}`, send, accept: ACCEPT })
 
   const [editing, setEditing] = useState(false)
-  const pendingPin = useRef<number | null>(null)
   const returningToLatest = useRef(false)
 
   const { files } = composer
@@ -173,13 +171,6 @@ function RoomChat({
     [messages],
   )
   const pinned = useMemo(() => new Set(state?.pinned ?? []), [state?.pinned])
-  const pinMessages = useMemo(() => {
-    const all = new Map(trailMessages.map((message) => [message.id, message]))
-
-    for (const message of messages) all.set(message.id, message)
-
-    return [...all.values()].toSorted((a, b) => a.id - b.id)
-  }, [messages, trailMessages])
   const pinAction = useActionMutation({
     mutationFn: ({ id, value }: { id: number; value: boolean }) => setPinned(id, value),
     errorMessage: "Could not update that pin",
@@ -189,15 +180,6 @@ function RoomChat({
     (id: number) => mutatePin({ id, value: !pinned.has(id) }),
     [mutatePin, pinned],
   )
-
-  useEffect(() => {
-    const id = pendingPin.current
-    const element = scroller.current
-
-    if (id === null || !element || !scrollToRoomMessage(element, id)) return
-
-    pendingPin.current = null
-  }, [messages, scroller])
 
   useEffect(() => {
     if (history || !returningToLatest.current) return
@@ -216,22 +198,6 @@ function RoomChat({
 
     returningToLatest.current = true
     showLatest()
-  }
-
-  function openPin(id: number) {
-    const element = scroller.current
-
-    if (!element) return
-
-    release()
-    pendingPin.current = null
-
-    if (scrollToRoomMessage(element, id)) return
-
-    pendingPin.current = id
-    void loadThrough(id).then((loaded) => {
-      if (!loaded && pendingPin.current === id) pendingPin.current = null
-    })
   }
 
   function submit() {
@@ -268,7 +234,6 @@ function RoomChat({
             {working ? ` · ${working.name} is answering…` : ""}
           </p>
         </div>
-        <RoomPins messages={pinMessages} pinned={pinned} onOpen={openPin} onToggle={togglePin} />
         <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
           <Settings2 aria-hidden="true" />
           <span className="max-sm:sr-only">Edit room</span>
@@ -302,13 +267,13 @@ function RoomChat({
           </div>
         </div>
       ) : (
-        <div className="relative flex min-h-0 flex-1 flex-col">
+        <div className="@container relative flex min-h-0 flex-1 flex-col">
           <section ref={scroller} className="relative flex-1 overflow-y-auto" aria-label="Room">
             <div
               ref={content}
-              className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 px-4 py-6"
+              className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 py-6 pr-4 pl-12 @min-[52rem]:pl-4"
             >
-              {history && hasEarlier ? (
+              {hasEarlier ? (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -352,6 +317,7 @@ function RoomChat({
             </div>
           </section>
           <ChatOutline
+            marks="messages"
             messages={outlineMessages}
             trailMessages={outlineTrail}
             turnTimes={outlineTimes}
@@ -412,36 +378,38 @@ function RoomChat({
   )
 }
 
-/** Scroll a pinned room message beneath the top edge of the conversation. */
-function scrollToRoomMessage(scroller: HTMLElement, id: number): boolean {
-  const target = scroller.querySelector(`[data-room-message-id="${id}"]`)
-
-  if (!target) return false
-
-  const top =
-    scroller.scrollTop +
-    target.getBoundingClientRect().top -
-    scroller.getBoundingClientRect().top -
-    24
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-
-  scroller.scrollTo({ top, behavior: still ? "instant" : "smooth" })
-
-  return true
-}
+const outlineMessagesByRoomMessage = new WeakMap<RoomMessage, ChatMessage>()
 
 /** Room lines use their stable ids as the rail's message and turn anchors. */
 function roomOutlineMessage(message: RoomMessage): ChatMessage {
-  return {
+  const cached = outlineMessagesByRoomMessage.get(message)
+  const role = message.botId === null && !message.failed ? "user" : "assistant"
+  const status = message.failed ? "error" : "done"
+
+  if (
+    cached &&
+    cached.turnId === message.id &&
+    cached.role === role &&
+    cached.text === message.text &&
+    cached.status === status &&
+    cached.attachments === message.attachments
+  )
+    return cached
+
+  const result: ChatMessage = {
     threadId: 1,
     turnId: message.id,
-    role: message.botId === null && !message.failed ? "user" : "assistant",
+    role,
     text: message.text,
-    status: message.failed ? "error" : "done",
+    status,
     firstSeq: message.id,
     lastSeq: message.id,
     attachments: message.attachments,
   }
+
+  outlineMessagesByRoomMessage.set(message, result)
+
+  return result
 }
 
 const RoomHistory = memo(function RoomHistory({
@@ -475,7 +443,11 @@ const RoomLine = memo(function RoomLine({
   tags: readonly Tag[]
 }) {
   if (message.failed) {
-    return <p className="ml-10 text-xs text-muted-foreground italic">{message.text}</p>
+    return (
+      <p {...turnAnchor(message.id)} className="ml-10 text-xs text-muted-foreground italic">
+        {message.text}
+      </p>
+    )
   }
 
   if (message.botId === null) {
@@ -502,6 +474,7 @@ const RoomLine = memo(function RoomLine({
 
   return (
     <div
+      {...turnAnchor(message.id)}
       data-room-message-id={message.id}
       className="flex gap-3 [contain-intrinsic-size:auto_6rem] [content-visibility:auto]"
     >

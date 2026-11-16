@@ -27,6 +27,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { useAbortable } from "@/shared/hooks/use-abortable"
 import { useBotStream } from "@/shared/hooks/use-bot-stream"
+import { mergeChatMessages } from "@/shared/lib/merge-chat-messages"
 
 /** Everything the chat shows, folded from the same events the server stores. */
 export interface ThreadView {
@@ -258,6 +259,12 @@ export function useBotThread(
         trail.push(...page)
         count = page.length
         afterSeq = page.at(-1)?.firstSeq ?? afterSeq
+
+        if (count === TRAIL_PAGE_SIZE) {
+          const loaded = trail.slice()
+
+          setTrailMessages((current) => (current.length >= loaded.length ? current : loaded))
+        }
       }
 
       return trail
@@ -480,13 +487,10 @@ export function useBotThread(
     }
   }, [bot, threadId, historyView, historyScope])
 
-  const outlineMessages = useMemo(() => {
-    const all = new Map(trailMessages.map((message) => [message.firstSeq, message]))
-
-    for (const message of view.messages) all.set(message.firstSeq, message)
-
-    return [...all.values()].toSorted((a, b) => a.firstSeq - b.firstSeq)
-  }, [trailMessages, view.messages])
+  const outlineMessages = useMemo(
+    () => mergeChatMessages(trailMessages, view.messages),
+    [trailMessages, view.messages],
+  )
 
   /** A tool call's whole input and result, for a chip that opens with only previews. */
   const toolDetail = useCallback(
@@ -541,6 +545,7 @@ export function useBotThread(
     ...(historyView?.view ?? view),
     reasoning: view.reasoning,
     context: view.context,
+    liveTurnTimes: view.turnTimes,
     error,
     retry: replayThread,
     send,
@@ -552,6 +557,7 @@ export function useBotThread(
     loadThrough,
     loadNewer,
     history: historyView !== null,
+    cancelHistory: historyScope.abort,
     showLatest: () => {
       historyScope.abort()
       setHistoryView(null)

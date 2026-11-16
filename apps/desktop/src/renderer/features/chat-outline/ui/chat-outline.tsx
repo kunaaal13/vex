@@ -1,4 +1,4 @@
-import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
+import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 import type { ChatMessage } from "@vex/chat/messages"
 import type { TurnTime } from "@vex/chat/turn-times"
 import { isUndefined } from "@vex/shared/guards"
@@ -15,25 +15,29 @@ import {
 } from "react"
 
 import { useLatest } from "@/shared/hooks/use-latest"
+import { useMediaQuery } from "@/shared/hooks/use-media-query"
 import { useNow } from "@/shared/hooks/use-now"
+import { mergeChatMessages } from "@/shared/lib/merge-chat-messages"
 import { Bookmark } from "@/shared/ui/icons"
-import { TooltipContent } from "@/shared/ui/tooltip"
+import { PopoverContent } from "@/shared/ui/popover"
 
 import {
   currentTurn,
   type OutlineTurn,
+  outlineMessages,
   outlineTurns,
   peekTime,
   placeOf,
   type TurnPlace,
 } from "../model/outline"
 
-/** The attribute a chat puts on each user message so the outline can find and watch it. */
+/** The attribute a chat puts on each outlined message so the rail can find and watch it. */
 const TURN_ATTRIBUTE = "data-turn-seq"
 
 // Tick spacing and Gaussian sizing are adapted from Synara's MessageTrail (MIT).
 // See public/licenses/synara.txt.
 const TICK_SPACING = 10
+const TOUCH_TICK_SPACING = 24
 const RAIL_PADDING = 12
 const TICK_OVERSCAN = 4
 const NO_PINS: ReadonlySet<number> = new Set()
@@ -47,12 +51,12 @@ const READING_LINE_MARGIN = "0px 0px -65% 0px"
 /** A corrected landing smaller than this is left alone. */
 const LAND_SLACK_PX = 4
 
-/** Spread on a user message's root element so the outline can jump to it and see it. */
+/** Spread on an outlined message's root element so the rail can jump to and watch it. */
 export function turnAnchor(seq: number) {
   return { [TURN_ATTRIBUTE]: seq }
 }
 
-const peek = TooltipPrimitive.createHandle<OutlineTurn>()
+const peek = PopoverPrimitive.createHandle<OutlineTurn>()
 
 function turnElement(scroller: HTMLElement, seq: number): Element | null {
   return scroller.querySelector(`[${TURN_ATTRIBUTE}="${seq}"]`)
@@ -130,9 +134,11 @@ function sameBar(a: BarProps, b: BarProps): boolean {
   return (
     a.active === b.active &&
     a.pinned === b.pinned &&
+    a.showPinMark === b.showPinMark &&
     a.loading === b.loading &&
     a.tabIndex === b.tabIndex &&
     a.index === b.index &&
+    a.spacing === b.spacing &&
     a.onFocus === b.onFocus &&
     a.onJump === b.onJump &&
     a.onTogglePin === b.onTogglePin &&
@@ -147,11 +153,13 @@ interface BarProps {
   turn: OutlineTurn
   active: boolean
   pinned: boolean
+  showPinMark: boolean
   loading: boolean
   onJump: (seq: number) => void
   tabIndex: number
   index: number
-  onFocus: (index: number) => void
+  spacing: number
+  onFocus: (index: number, seq: number, keyboard: boolean) => void
   onTogglePin: (seq: number) => void
 }
 
@@ -163,17 +171,21 @@ const OutlineBarButton = memo(function OutlineBarButton({
   turn,
   active,
   pinned,
+  showPinMark,
   loading,
   onJump,
   tabIndex,
   index,
+  spacing,
   onFocus,
   onTogglePin,
 }: BarProps) {
   return (
-    <TooltipPrimitive.Trigger
+    <PopoverPrimitive.Trigger
       handle={peek}
       payload={turn}
+      id={`conversation-mark-${turn.seq}`}
+      openOnHover
       delay={80}
       closeDelay={120}
       render={
@@ -185,9 +197,11 @@ const OutlineBarButton = memo(function OutlineBarButton({
           aria-keyshortcuts="B"
           data-trail-index={index}
           tabIndex={tabIndex}
-          style={{ top: RAIL_PADDING + index * TICK_SPACING }}
-          className="group/bar absolute left-0 flex h-2.5 w-9 -translate-y-1/2 items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-          onFocus={() => onFocus(index)}
+          style={{ top: RAIL_PADDING + index * spacing }}
+          className="group/bar absolute left-0 flex h-2.5 w-9 -translate-y-1/2 items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:h-6"
+          onFocus={(event) =>
+            onFocus(index, turn.seq, event.currentTarget.matches(":focus-visible"))
+          }
           onClick={() => {
             if (!loading) onJump(turn.seq)
           }}
@@ -210,7 +224,10 @@ const OutlineBarButton = memo(function OutlineBarButton({
             : "[transform:scaleX(0.25)] opacity-35",
         )}
       />
-    </TooltipPrimitive.Trigger>
+      {pinned && showPinMark ? (
+        <span aria-hidden="true" className="absolute left-8 size-1 rounded-full bg-foreground/80" />
+      ) : null}
+    </PopoverPrimitive.Trigger>
   )
 }, sameBar)
 
@@ -258,9 +275,8 @@ function Peek({
 }
 
 /**
- * A slim column of bars in the chat's left gutter, one per user message: the one being read stands
- * out, hovering one peeks at it, clicking scrolls to it. Hidden when the chat is too narrow for a
- * gutter or has fewer than two messages from the user.
+ * A slim column of bars in the chat's left gutter: the one being read stands out, hovering or
+ * focusing one peeks at it, and clicking scrolls to it.
  */
 export function ChatOutline({
   messages,
@@ -273,11 +289,12 @@ export function ChatOutline({
   onTogglePin,
   onJump,
   onLoadThrough,
+  marks = "turns",
 }: {
   messages: readonly ChatMessage[]
   trailMessages: readonly ChatMessage[]
   turnTimes: readonly TurnTime[]
-  /** The chat's scrolling element, holding the user messages marked with `turnAnchor`. */
+  /** The scrolling element, holding outlined messages marked with `turnAnchor`. */
   scroller: RefObject<HTMLElement | null>
   /** The reader is at the chat's end, where the last turn is the one being read. */
   atEnd: boolean
@@ -287,6 +304,8 @@ export function ChatOutline({
   /** Called before a jump, so a pinned-to-the-end chat lets go instead of pulling back down. */
   onJump: () => void
   onLoadThrough: (turnId: number) => Promise<boolean>
+  /** Rooms can mark every message; bot chats mark user turns. */
+  marks?: "turns" | "messages"
 }) {
   const [current, setCurrent] = useState<number | undefined>(undefined)
   const pending = useRef<number | null>(null)
@@ -297,33 +316,59 @@ export function ChatOutline({
   const rail = useRef<HTMLDivElement>(null)
   const frame = useRef(0)
   const interacting = useRef(false)
+  const restoringFocus = useRef(false)
+  const touch = useMediaQuery("(pointer: coarse)")
+  const spacing = touch ? TOUCH_TICK_SPACING : TICK_SPACING
 
-  const combined = useMemo(() => {
-    const all = new Map(trailMessages.map((message) => [message.firstSeq, message]))
-
-    for (const message of messages) all.set(message.firstSeq, message)
-
-    return [...all.values()].toSorted((a, b) => a.firstSeq - b.firstSeq)
-  }, [messages, trailMessages])
-  const turns = useMemo(() => outlineTurns(combined, turnTimes), [combined, turnTimes])
-  const loadedTurns = useMemo(() => outlineTurns(messages, turnTimes), [messages, turnTimes])
-  const order = loadedTurns.map((turn) => turn.seq).join(",")
+  const combined = useMemo(
+    () => mergeChatMessages(trailMessages, messages),
+    [messages, trailMessages],
+  )
+  const turns = useMemo(
+    () =>
+      marks === "messages"
+        ? outlineMessages(combined, turnTimes)
+        : outlineTurns(combined, turnTimes),
+    [combined, turnTimes, marks],
+  )
+  const order = useMemo(
+    () =>
+      messages
+        .flatMap((message) =>
+          marks === "messages" || message.role === "user" ? [message.firstSeq] : [],
+        )
+        .join(","),
+    [messages, marks],
+  )
   const turnIds = useMemo(
     () =>
       new Map(
-        combined
-          .filter((message) => message.role === "user")
-          .map((message) => [message.firstSeq, message.turnId]),
+        combined.flatMap((message) =>
+          marks === "messages" || message.role === "user"
+            ? [[message.firstSeq, message.turnId] as const]
+            : [],
+        ),
       ),
-    [combined],
+    [combined, marks],
   )
   const jumpState = useLatest({ turnIds, onJump, onLoadThrough })
-  const start = Math.max(0, Math.floor((scrollTop - RAIL_PADDING) / TICK_SPACING) - TICK_OVERSCAN)
+  const focusMark = useCallback((index: number, seq: number, keyboard: boolean) => {
+    setKeyboardIndex(index)
+
+    if (restoringFocus.current) {
+      restoringFocus.current = false
+
+      return
+    }
+
+    if (keyboard) peek.open(`conversation-mark-${seq}`)
+  }, [])
+  const start = Math.max(0, Math.floor((scrollTop - RAIL_PADDING) / spacing) - TICK_OVERSCAN)
   const end = Math.min(
     turns.length,
-    Math.ceil((scrollTop + viewportHeight - RAIL_PADDING) / TICK_SPACING) + TICK_OVERSCAN + 1,
+    Math.ceil((scrollTop + viewportHeight - RAIL_PADDING) / spacing) + TICK_OVERSCAN + 1,
   )
-  const hasTurns = turns.length > 1
+  const hasTurns = turns.length > 0
 
   useEffect(() => {
     const element = rail.current
@@ -373,8 +418,16 @@ export function ChatOutline({
       { root, rootMargin: READING_LINE_MARGIN },
     )
 
+    const elements = new Map<number, Element>()
+
+    for (const element of root.querySelectorAll(`[${TURN_ATTRIBUTE}]`)) {
+      const seq = Number(element.getAttribute(TURN_ATTRIBUTE))
+
+      if (!elements.has(seq)) elements.set(seq, element)
+    }
+
     for (const seq of seqs) {
-      const element = turnElement(root, seq)
+      const element = elements.get(seq)
 
       if (element) {
         seqOf.set(element, seq)
@@ -435,12 +488,12 @@ export function ChatOutline({
 
     if (!element || interacting.current || element.contains(document.activeElement)) return
 
-    const y = RAIL_PADDING + readingIndex * TICK_SPACING
+    const y = RAIL_PADDING + readingIndex * spacing
 
     if (y < element.scrollTop + RAIL_PADDING) element.scrollTop = Math.max(0, y - RAIL_PADDING)
     else if (y > element.scrollTop + element.clientHeight - RAIL_PADDING)
       element.scrollTop = y - element.clientHeight + RAIL_PADDING
-  }, [readingIndex, turns.length])
+  }, [readingIndex, spacing, turns.length])
 
   function updateTicks(event: PointerEvent<HTMLElement>) {
     if (event.pointerType === "touch") return
@@ -453,8 +506,8 @@ export function ChatOutline({
     frame.current = requestAnimationFrame(() => {
       for (const button of element.querySelectorAll<HTMLElement>("[data-trail-index]")) {
         const index = Number(button.dataset.trailIndex)
-        const distance = RAIL_PADDING + index * TICK_SPACING - pointerY
-        const weight = Math.exp(-(distance * distance) / (2 * (TICK_SPACING * 1.5) ** 2))
+        const distance = RAIL_PADDING + index * spacing - pointerY
+        const weight = Math.exp(-(distance * distance) / (2 * (spacing * 1.5) ** 2))
         const mark = button.querySelector<HTMLElement>("span")
 
         if (mark) mark.style.transform = `scaleX(${0.25 + 0.75 * weight})`
@@ -477,7 +530,7 @@ export function ChatOutline({
     if (!element) return
 
     const next = Math.max(0, Math.min(turns.length - 1, index))
-    const y = RAIL_PADDING + next * TICK_SPACING
+    const y = RAIL_PADDING + next * spacing
 
     setKeyboardIndex(next)
 
@@ -492,7 +545,7 @@ export function ChatOutline({
     )
   }
 
-  if (turns.length < 2) return null
+  if (turns.length === 0) return null
 
   return (
     <div className="@container pointer-events-none absolute inset-0">
@@ -504,11 +557,11 @@ export function ChatOutline({
         aria-busy={loading}
         aria-label="Conversation outline"
         className={cn(
-          "pointer-events-auto absolute top-1/2 left-2 hidden w-10 -translate-y-1/2 overflow-x-hidden overflow-y-auto overscroll-contain @min-[52rem]:block",
+          "pointer-events-auto absolute top-1/2 left-2 block w-10 -translate-y-1/2 overflow-x-hidden overflow-y-auto overscroll-contain",
           loading && "opacity-60",
         )}
         style={{
-          height: RAIL_PADDING * 2 + (turns.length - 1) * TICK_SPACING,
+          height: RAIL_PADDING * 2 + (turns.length - 1) * spacing,
           maxHeight: "80%",
         }}
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
@@ -544,7 +597,7 @@ export function ChatOutline({
       >
         <div
           className="relative"
-          style={{ height: RAIL_PADDING * 2 + (turns.length - 1) * TICK_SPACING }}
+          style={{ height: RAIL_PADDING * 2 + (turns.length - 1) * spacing }}
         >
           {turns.slice(start, end).map((turn, offset) => {
             const index = start + offset
@@ -555,31 +608,44 @@ export function ChatOutline({
                 turn={turn}
                 active={turn.seq === reading}
                 pinned={pinned.has(turn.seq)}
+                showPinMark={marks === "messages"}
                 loading={loading}
                 onJump={jump}
                 tabIndex={index === Math.min(Math.max(focusIndex, start), end - 1) ? 0 : -1}
                 index={index}
-                onFocus={setKeyboardIndex}
+                spacing={spacing}
+                onFocus={focusMark}
                 onTogglePin={onTogglePin}
               />
             )
           })}
         </div>
       </div>
-      <TooltipPrimitive.Root handle={peek}>
+      <PopoverPrimitive.Root
+        handle={peek}
+        onOpenChange={(open, details) => {
+          if (open || details.reason !== "escape-key") return
+
+          const preview = document.querySelector('[aria-label="Message preview"]')
+
+          restoringFocus.current = preview?.contains(document.activeElement) ?? false
+        }}
+      >
         {({ payload }) =>
           payload ? (
-            <TooltipContent
+            <PopoverContent
               side="right"
               align="center"
               sideOffset={10}
-              className="pointer-events-auto grid w-64 max-w-none gap-1 rounded-xl p-2.5 text-left text-pretty transition-[opacity,translate] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] data-ending-style:-translate-x-1 data-ending-style:scale-100 data-starting-style:-translate-x-1 data-starting-style:scale-100 motion-reduce:transition-none"
+              initialFocus={false}
+              aria-label="Message preview"
+              className="pointer-events-auto grid w-64 gap-1 rounded-xl p-2.5 text-left text-xs text-pretty transition-[opacity,translate] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] data-ending-style:-translate-x-1 data-ending-style:scale-100 data-starting-style:-translate-x-1 data-starting-style:scale-100 motion-reduce:transition-none"
             >
               <Peek turn={payload} pinned={pinned.has(payload.seq)} onTogglePin={onTogglePin} />
-            </TooltipContent>
+            </PopoverContent>
           ) : null
         }
-      </TooltipPrimitive.Root>
+      </PopoverPrimitive.Root>
     </div>
   )
 }

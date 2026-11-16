@@ -2,15 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import type { ChatMessage } from "@vex/chat/messages"
 
-import {
-  condenseTurns,
-  currentTurn,
-  type OutlineTurn,
-  outlineTurns,
-  peekTime,
-  placeOf,
-  snippet,
-} from "./outline"
+import { currentTurn, outlineTurns, peekTime, placeOf, snippet } from "./outline"
 
 function message(
   role: ChatMessage["role"],
@@ -29,10 +21,6 @@ function message(
     lastSeq: firstSeq,
     ...extra,
   }
-}
-
-function turn(seq: number): OutlineTurn {
-  return { seq, ask: `ask ${seq}`, reply: "", at: null }
 }
 
 describe("snippet", () => {
@@ -99,24 +87,6 @@ describe("outlineTurns", () => {
 
     expect(turns.map((one) => one.ask)).toEqual(["2 files", "Again"])
     expect(turns[1]?.reply).toBe("The reply failed.")
-  })
-})
-
-describe("condenseTurns", () => {
-  test("keeps one bar per turn when they fit", () => {
-    const bars = condenseTurns([turn(1), turn(2), turn(3)], 24)
-
-    expect(bars.map((bar) => bar.seqs)).toEqual([[1], [2], [3]])
-  })
-
-  test("spreads many turns over at most `max` bars, first and last included", () => {
-    const turns = Array.from({ length: 50 }, (_, index) => turn(index + 1))
-    const bars = condenseTurns(turns, 24)
-
-    expect(bars).toHaveLength(24)
-    expect(bars[0]?.turn.seq).toBe(1)
-    expect(bars.at(-1)?.seqs.at(-1)).toBe(50)
-    expect(bars.flatMap((bar) => bar.seqs)).toEqual(turns.map((one) => one.seq))
   })
 })
 
