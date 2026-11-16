@@ -16,7 +16,7 @@
 
 @import "tailwindcss";
 @import "tw-animate-css";
-/* Geist and Bitcount are licensed under the SIL OFL 1.1. */
+/* Geist and Bitcount licenses ship in public/licenses. */
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 /* Math in chat replies. bun add katex@^0.16.45 (MIT). */
@@ -45,15 +45,14 @@
 }
 
 /*
- * Bitcount, for the dotted display accents (`shared/ui/dotted-text.tsx`). Self-hosted, not from a
- * CDN, and the ranges below are read from the files' own `fvar` table rather than assumed:
+ * Bitcount, self-hosted for dotted display accents. The ranges below are read from the files'
+ * own `fvar` table:
  *
  *   wght 100–900 (default 400) · ELSH 0–100 · ELXP 0–100 · CRSV 0–1 (default 0.5)
  *
- * There is no `slnt` axis in these cuts, so nothing should try to set one. `CRSV` defaults to 0.5
- * (a half-cursive cut) and the lockup is upright, so `DottedText` pins it to 0.
+ * There is no `slnt` axis in these cuts. `CRSV` defaults to 0.5 (a half-cursive cut).
  *
- * Licensed under the SIL OFL 1.1; the notice ships beside the files as OFL-bitcount.txt.
+ * Licensed under the SIL OFL 1.1; the notice ships in public/licenses/OFL-bitcount.txt.
  */
 @font-face {
   font-family: "Bitcount Prop Single";
@@ -113,7 +112,7 @@
     monospace;
   /* Headings and empty-state names use the same family. */
   --font-display-family: var(--font-ui-family);
-  /* Dotted display text (shared/ui/dotted-text.tsx): the real Bitcount cuts, self-hosted above.
+  /* Dotted display text: the Bitcount cuts, self-hosted above.
      The mono fallback only covers the moment before the woff2 arrives. */
   --font-dotted: "Bitcount Prop Single", var(--font-mono-family);
   --font-dotted-fixed: "Bitcount Single", var(--font-mono-family);
@@ -259,10 +258,6 @@
   --overlay-surface: color-mix(in srgb, var(--popover) 88%, transparent);
 
   /* ── Dot matrix ──────────────────────────────────────── */
-  /* Figures are lit silver (a gradient, like the logo's dots); labels take the text colour
-     around them. Read by DottedText and the dot-matrix generator. */
-  --dot-top: #3f3f46;
-  --dot-bottom: #09090b;
   --dot-ink: color-mix(in srgb, var(--foreground) 55%, transparent);
 
   /* ── Glass ───────────────────────────────────────────── */
@@ -366,8 +361,6 @@
     --composer-focus-border: color-mix(in srgb, hsl(240 0% 95%) 26%, transparent);
     --surface-border: color-mix(in srgb, var(--border) var(--surface-border-strength), transparent);
 
-    --dot-top: #fafafa;
-    --dot-bottom: #9a9aa3;
     --dot-ink: color-mix(in srgb, var(--foreground) 55%, transparent);
 
     --glass-fill: linear-gradient(
