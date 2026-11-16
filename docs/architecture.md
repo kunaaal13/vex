@@ -126,7 +126,7 @@ CREATE TABLE room_members (room_id INT, bot_id INT, position INT, PRIMARY KEY(ro
 -- Projects (§9 Projects): a folder on one of the user's runners that CLI bots work in.
 CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT, runner_id TEXT, path TEXT,  -- absolute, on the runner
   default_branch TEXT,  -- checked out when added; NULL: not a git repository
-  setup_command TEXT, branch_prefix TEXT DEFAULT 'vex/', bot_ids TEXT,  -- JSON: the team
+  setup_command TEXT, branch_prefix TEXT DEFAULT 'kriya/', bot_ids TEXT,  -- JSON: the team; 'kriya/' is the legacy default, writers set it explicitly
   pinned INT DEFAULT 0, archived INT DEFAULT 0, created_at INT, UNIQUE(runner_id, path));
 CREATE TABLE inbox_threads (bot_id INT, thread_id INT, pinned_at INT, snoozed_at INT, snoozed_until INT,
   done_at INT, PRIMARY KEY(bot_id, thread_id));  -- §Inbox Lifecycle
@@ -580,8 +580,8 @@ The gateway runs `decide()` on Vex and MCP tools whatever the CLI mode.
 
 Every bot has browser tools (`@vex/browser`), built-ins that run in the BotAgent on Browser Rendering (`env.BROWSER`):
 
-- One tab per chat, kept in the BotAgent's memory and closed after 5 idle minutes or on a restart. HTTP(S) requests to known private literal addresses are blocked, including intercepted redirects and subresources. Remote DNS resolution and channels outside request interception are not a complete private-network boundary.
-- Each call returns the page as text plus its controls numbered `[n]` (marked `data-kb-ref` in the page); `browser_click` and `browser_type` take that number. Snapshots omit form-control values and mask editable text. Model-facing URLs hide userinfo, query values and fragments; controls still open their original links. A site can still display sensitive data in ordinary page content, URL paths or screenshots.
+- One tab per chat, kept in the BotAgent's memory and closed after 5 idle minutes or on a restart. HTTP(S) requests to known private literal addresses are blocked, including intercepted redirects and subresources. `checkUrl` resolves public-looking hostnames through DNS-over-HTTPS (Cloudflare's DNS JSON API, A and AAAA records, briefly cached) and refuses any host whose answers include a private address; the injectable resolver keeps this testable offline. The checked address is not pinned for the browser's later connection, so DNS rebinding can still reach a private address, and channels outside request interception are not covered. This is not a complete private-network boundary.
+- Each call returns the page as text plus its controls numbered `[n]` (marked `data-kb-ref` in the page); `browser_click` and `browser_type` take that number. Snapshots omit form-control values and mask editable text, including copies mirrored across several lines of page text. Model-facing URLs hide userinfo, query values and fragments; controls still open their original links. A site can still display sensitive data in ordinary page content, URL paths or screenshots.
 - `browser_open`, `browser_snapshot` and `browser_screenshot` are reads. `browser_click` and `browser_type` are writes, so they ask by default and are blocked in background turns. They share the rule key `browser`.
 - Screenshots are JPEGs in the BotAgent's `screenshots` table (newest 50), served by its `onRequest` at `/agents/bot-agent/<userId>:<botId>/screenshots/<id>.jpg` behind the usual owner check. The tool hands the model a Markdown image to put in its reply.
 - CLI engines reach the same tools through `/gw/mcp`.
