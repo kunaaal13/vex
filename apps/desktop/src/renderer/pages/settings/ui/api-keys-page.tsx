@@ -62,7 +62,7 @@ const PROVIDERS = {
   },
   typesafe: {
     label: "TypeSafe",
-    hint: "typesafe.ai → API keys",
+    hint: "Optional · avatar picks work without it",
     logo: "typesafe",
     placeholder: "API key",
   },
