@@ -59,6 +59,21 @@ The UI ships in the desktop app (`apps/desktop`: Electron, the React UI served f
 - `triage`: load to move incoming issues through the triage roles and write agent-ready briefs.
 - `wayfinder`: load only for work too large for one session whose route is still foggy; chart decision tickets, not deliverables.
 - `writing-for-agents`: load when writing or editing a skill or agent-instruction doc; covers context pointers and pruning.
+- `animate`: load when building a new animation; choose properties, curve, duration and easing explicitly. The curves and timings in `design.md` win.
+- `animate-expo`: reference for React Native and Expo motion. Vex has no Expo surface; use it only for Expo work.
+- `animation-performance`: load when motion drops frames or misses a frame budget; diagnose compositor versus main-thread work before changing values.
+- `better-accessibility`: load when checking accessibility against WCAG criteria. `design.md` Accessibility stays authoritative for Vex's build rules.
+- `better-colors`: load when building or checking a color token system; use Vex's semantic variables, not the skill's token names.
+- `better-interface`: load for a ranked whole-interface review across accessibility, layout, writing, typography, color and UI polish; routes to the six `better-*` skills.
+- `better-layout`: load when reviewing grouping, alignment, reading order, responsive structure and logical properties.
+- `better-typography`: load when setting type scale, wrapping, truncation and font features. Vex's 13px base in `design.md` wins.
+- `better-ui`: load for surface, icon and motion polish with exact values; keep Vex's curves and tokens from `design.md`.
+- `better-writing`: load when writing or reviewing interface copy, errors, empty states and confirmations.
+- `choreograph`: load when several elements animate together; one entrance per container, with deliberate overlap and stagger.
+- `improve-animations`: load to audit renderer motion and produce a prioritized plan.
+- `interface-review`: load to review a diff for interface regressions; hands off the findings to `better-interface`.
+- `mobile-native`: reference for phone-web behavior. Vex is a desktop app; use it only for web surfaces.
+- `review-animations`: load to review an animation or motion diff against a strict craft bar.
 
 ## Agent skills
 
