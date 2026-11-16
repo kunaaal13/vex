@@ -9,9 +9,12 @@ export interface Env {
 
 const MAX_BODY_BYTES = 2048
 const EMAIL_MAX_LENGTH = 254
-// Permissive on purpose: one @, something on each side, a dot in the domain.
-// Rejecting an odd but valid address costs a signup.
-const EMAIL_PATTERN = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]+$/
+// One @, a local part, and at least two domain labels separated by dots.
+// Each domain label is alphanumeric, may hold inner hyphens, but cannot start
+// or end with one. That rejects a@b..com and a@-example.com without turning
+// away ordinary addresses such as user+tag@sub.example.com.
+const DOMAIN_LABEL = "[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+const EMAIL_PATTERN = new RegExp(`^[^\\s@]{1,64}@${DOMAIN_LABEL}(?:\\.${DOMAIN_LABEL})+$`)
 const MARKDOWN_PAGES: Record<string, string> = {
   "/about": "/about.md",
   "/privacy": "/privacy.md",
