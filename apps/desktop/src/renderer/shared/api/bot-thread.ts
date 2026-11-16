@@ -1,7 +1,7 @@
 import { type ApprovalCard, reduceCards } from "@vex/chat/cards"
 import { type ChangesView, reduceChanges } from "@vex/chat/changes"
 import { type EngineSwitchView, reduceEngineSwitches } from "@vex/chat/engine-fallback"
-import { type ChatMessage, reduce } from "@vex/chat/messages"
+import { type ChatMessage, reduce, TRAIL_PAGE_SIZE } from "@vex/chat/messages"
 import { type PlanView, reducePlans } from "@vex/chat/plans"
 import { type ChatNote, reduceNotes } from "@vex/chat/side-chats"
 import { reduceToolCalls, type ToolCallView } from "@vex/chat/tool-calls"
@@ -11,6 +11,7 @@ import {
   type AnswerInput,
   type ChangesPatch,
   type HistoryPage,
+  type HistoryAfterPage,
   type SendInput,
   type ThreadQueue,
   type ThreadReplay,
@@ -22,7 +23,7 @@ import type { RestoreResult } from "@vex/protocol/engine-event"
 import type { EventRecord } from "@vex/protocol/event-log"
 import { errorMessage } from "@vex/shared/errors"
 import { isUndefined } from "@vex/shared/guards"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { useAbortable } from "@/shared/hooks/use-abortable"
 import { useBotStream } from "@/shared/hooks/use-bot-stream"
@@ -65,6 +66,13 @@ const EMPTY: ThreadView = {
   changes: [],
   notes: [],
   switches: [],
+}
+
+interface HistoryView {
+  view: ThreadView
+  fromTurn: number
+  throughTurn: number
+  hasEarlier: boolean
 }
 
 /**
@@ -138,7 +146,7 @@ function nextReasoning(reasoning: string, record: EventRecord): string {
 export function useBotThread(
   botId: number,
   threadId: number,
-  { markSeen = true }: { markSeen?: boolean } = {},
+  { markSeen = true, includeTrail = false }: { markSeen?: boolean; includeTrail?: boolean } = {},
 ) {
   const [view, setView] = useState<ThreadView>(EMPTY)
   const [error, setError] = useState<string | null>(null)
@@ -146,7 +154,10 @@ export function useBotThread(
   const [limit, setLimit] = useState<UsageLimit | null>(null)
   const [paging, setPaging] = useState<ThreadWindow>({ fromTurn: 0, hasEarlier: false })
   const [loadingEarlier, setLoadingEarlier] = useState(false)
+  const [trailMessages, setTrailMessages] = useState<readonly ChatMessage[]>([])
+  const [historyView, setHistoryView] = useState<HistoryView | null>(null)
   const lastSeq = useRef(0)
+  const loadingPages = useRef(false)
 
   /** The oldest turn shown; events of older turns (a late answer to an old card) are skipped. */
   const floorTurn = useRef(0)
@@ -169,10 +180,20 @@ export function useBotThread(
     if (fresh.length === 0) return
 
     setView((current) => fresh.reduce(fold, current))
+    setHistoryView((current) => {
+      if (!current) return current
+
+      const inWindow = fresh.filter(
+        (record) => record.turnId >= current.fromTurn && record.turnId <= current.throughTurn,
+      )
+
+      return inWindow.length ? { ...current, view: inWindow.reduce(fold, current.view) } : current
+    })
   }, [])
 
   /** One replay per connection; a reconnect or unmount retires the one in flight. */
   const replays = useAbortable()
+  const historyScope = useAbortable()
 
   const revisions = useRef({ queue: 0, limit: 0 })
 
@@ -202,6 +223,7 @@ export function useBotThread(
     },
     onClose: () => {
       replays.abort()
+      historyScope.abort()
       replaying.current = true
     },
   })
@@ -223,9 +245,28 @@ export function useBotThread(
     // Independent reads start together; auxiliary failures cannot discard live events.
     const replay = bot.call<ThreadReplay>("subscribe", [{ threadId, fromSeq: lastSeq.current }])
 
+    async function readTrail() {
+      const trail: ChatMessage[] = []
+      let afterSeq = 0
+      let count = TRAIL_PAGE_SIZE
+
+      while (count === TRAIL_PAGE_SIZE) {
+        const page = await bot.call<ChatMessage[]>("messageTrail", [{ threadId, afterSeq }])
+
+        if (signal.aborted) return null
+
+        trail.push(...page)
+        count = page.length
+        afterSeq = page.at(-1)?.firstSeq ?? afterSeq
+      }
+
+      return trail
+    }
+
     const auxiliary = Promise.allSettled([
       bot.call<ThreadQueue>("listQueue", [{ threadId }]),
       bot.call<UsageLimit | null>("limitState", [{ threadId }]),
+      includeTrail ? readTrail() : Promise.resolve(null),
     ])
 
     try {
@@ -244,7 +285,7 @@ export function useBotThread(
       replaying.current = false
       setError(null)
 
-      const [queued, limited] = await auxiliary
+      const [queued, limited, trail] = await auxiliary
 
       if (signal.aborted) return
 
@@ -254,8 +295,14 @@ export function useBotThread(
       if (limited.status === "fulfilled" && revisions.current.limit === before.limit)
         setLimit(limited.value)
 
-      if (queued.status === "rejected" || limited.status === "rejected") {
-        setError("Chat loaded, but queue or usage status could not load. Retry to refresh it.")
+      if (trail.status === "fulfilled" && trail.value) setTrailMessages(trail.value)
+
+      if (
+        queued.status === "rejected" ||
+        limited.status === "rejected" ||
+        trail.status === "rejected"
+      ) {
+        setError("Chat loaded, but some details could not load. Retry to refresh them.")
       }
     } catch (cause) {
       if (signal.aborted) return
@@ -310,26 +357,136 @@ export function useBotThread(
 
   /** Folds the turns before the oldest one shown in front of them; one page at a time. */
   const loadEarlier = useCallback(async () => {
-    if (loadingEarlier || !paging.hasEarlier || replaying.current) return
+    const window = historyView ?? paging
 
+    if (loadingPages.current || !window.hasEarlier || replaying.current) return
+
+    loadingPages.current = true
     setLoadingEarlier(true)
+    const signal = historyScope.signal()
 
     try {
       const page = await bot.call<HistoryPage>("history", [
-        { threadId, beforeTurn: paging.fromTurn },
+        { threadId, beforeTurn: window.fromTurn },
       ])
+
+      if (signal.aborted) return
 
       const older = page.events.reduce(fold, EMPTY)
 
-      floorTurn.current = page.fromTurn
-      setPaging({ fromTurn: page.fromTurn, hasEarlier: page.hasEarlier })
-      setView((current) => prepend(older, current))
+      if (historyView) {
+        setHistoryView((current) =>
+          current
+            ? {
+                ...current,
+                fromTurn: page.fromTurn,
+                hasEarlier: page.hasEarlier,
+                view: prepend(older, current.view),
+              }
+            : current,
+        )
+      } else {
+        floorTurn.current = page.fromTurn
+        setPaging({ fromTurn: page.fromTurn, hasEarlier: page.hasEarlier })
+        setView((current) => prepend(older, current))
+      }
     } catch (cause) {
-      setError(errorMessage(cause, "Could not load earlier messages"))
+      if (!signal.aborted) setError(errorMessage(cause, "Could not load earlier messages"))
     } finally {
+      loadingPages.current = false
       setLoadingEarlier(false)
     }
-  }, [bot, threadId, paging, loadingEarlier])
+  }, [bot, threadId, paging, historyView, historyScope])
+
+  /** Loads the pages needed to reach an older turn selected from the conversation rail. */
+  const loadThrough = useCallback(
+    async (turnId: number) => {
+      if ((historyView?.view ?? view).messages.some((message) => message.turnId === turnId))
+        return true
+
+      if (view.messages.some((message) => message.turnId === turnId)) {
+        historyScope.abort()
+        setHistoryView(null)
+
+        return true
+      }
+
+      if (loadingPages.current || replaying.current) return false
+
+      const signal = historyScope.signal()
+
+      loadingPages.current = true
+      setLoadingEarlier(true)
+
+      try {
+        const page = await bot.call<HistoryPage>("history", [{ threadId, beforeTurn: turnId + 1 }])
+
+        if (signal.aborted || !page.events.some((record) => record.turnId === turnId)) return false
+
+        setHistoryView({
+          view: page.events.reduce(fold, EMPTY),
+          fromTurn: page.fromTurn,
+          throughTurn: turnId,
+          hasEarlier: page.hasEarlier,
+        })
+
+        return true
+      } catch (cause) {
+        if (!signal.aborted) setError(errorMessage(cause, "Could not load earlier messages"))
+
+        return false
+      } finally {
+        loadingPages.current = false
+        setLoadingEarlier(false)
+      }
+    },
+    [bot, threadId, historyView, view, historyScope],
+  )
+
+  const loadNewer = useCallback(async () => {
+    if (!historyView || loadingPages.current || replaying.current) return
+
+    const signal = historyScope.signal()
+
+    loadingPages.current = true
+    setLoadingEarlier(true)
+
+    try {
+      const page = await bot.call<HistoryAfterPage>("historyAfter", [
+        { threadId, afterTurn: historyView.throughTurn },
+      ])
+
+      if (signal.aborted) return
+
+      const liveFrom = floorTurn.current
+      const older = page.events
+        .filter((record) => record.turnId < liveFrom)
+        .reduce(fold, historyView.view)
+
+      if (!page.hasLater || page.throughTurn >= liveFrom) {
+        floorTurn.current = historyView.fromTurn
+        setPaging({ fromTurn: historyView.fromTurn, hasEarlier: historyView.hasEarlier })
+        setView((current) => prepend(older, current))
+        setHistoryView(null)
+      } else
+        setHistoryView((current) =>
+          current ? { ...current, view: older, throughTurn: page.throughTurn } : current,
+        )
+    } catch (cause) {
+      if (!signal.aborted) setError(errorMessage(cause, "Could not load newer messages"))
+    } finally {
+      loadingPages.current = false
+      setLoadingEarlier(false)
+    }
+  }, [bot, threadId, historyView, historyScope])
+
+  const outlineMessages = useMemo(() => {
+    const all = new Map(trailMessages.map((message) => [message.firstSeq, message]))
+
+    for (const message of view.messages) all.set(message.firstSeq, message)
+
+    return [...all.values()].toSorted((a, b) => a.firstSeq - b.firstSeq)
+  }, [trailMessages, view.messages])
 
   /** A tool call's whole input and result, for a chip that opens with only previews. */
   const toolDetail = useCallback(
@@ -381,15 +538,25 @@ export function useBotThread(
   const stop = useCallback(() => act("stop"), [act])
 
   return {
-    ...view,
+    ...(historyView?.view ?? view),
+    reasoning: view.reasoning,
+    context: view.context,
     error,
     retry: replayThread,
     send,
     answer,
     busy: view.running,
-    hasEarlier: paging.hasEarlier,
+    hasEarlier: historyView?.hasEarlier ?? paging.hasEarlier,
     loadingEarlier,
     loadEarlier,
+    loadThrough,
+    loadNewer,
+    history: historyView !== null,
+    showLatest: () => {
+      historyScope.abort()
+      setHistoryView(null)
+    },
+    trailMessages: outlineMessages,
     toolDetail,
     changesPatch,
     revertFiles,
