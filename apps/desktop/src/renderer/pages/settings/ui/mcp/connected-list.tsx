@@ -79,7 +79,7 @@ export function ConnectedList({
   return (
     <SettingsSection title="Connected">
       {servers.length === 0 ? (
-        <SettingsEmptyState>No apps connected yet.</SettingsEmptyState>
+        <SettingsEmptyState>No connectors connected yet.</SettingsEmptyState>
       ) : (
         <CatalogGrid className="items-start gap-3">
           {servers.map((server) => {

@@ -57,7 +57,7 @@ export function BrowserSitesPage() {
             </Button>
           </div>
         ) : null}
-        {sites && sites.length > 0 && roster.error ? (
+        {roster.error ? (
           <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
             <span>Could not load bot access.</span>
             <Button variant="ghost" size="sm" onClick={() => void roster.refetch()}>

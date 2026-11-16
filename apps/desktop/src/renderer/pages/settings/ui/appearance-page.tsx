@@ -142,6 +142,7 @@ function WindowGlassSection() {
             />
             <SettingsRow
               title="Opacity"
+              description="How solid the window is; lower lets the desktop show through"
               control={
                 <ValueSlider
                   label="Opacity"
@@ -155,6 +156,7 @@ function WindowGlassSection() {
             />
             <SettingsRow
               title="Blur"
+              description="How much the desktop behind the window is blurred"
               control={
                 <ValueSlider
                   label="Blur"
@@ -304,6 +306,9 @@ export function AppearancePage() {
             )
           })}
         </fieldset>
+        <p className="px-1 pt-1 text-xs text-muted-foreground">
+          System follows your computer&apos;s light or dark setting.
+        </p>
       </SettingsSection>
       <details className="group mt-8">
         <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-md px-1 text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">

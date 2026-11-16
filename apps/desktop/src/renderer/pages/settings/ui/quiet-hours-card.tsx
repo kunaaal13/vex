@@ -76,7 +76,7 @@ function QuietHoursForm({ settings }: { settings: NotificationSettings }) {
         <form.Field name="on">
           {(field) => (
             <SettingsRow
-              title={<label htmlFor={`${id}-on`}>Hold alerts</label>}
+              title={<label htmlFor={`${id}-on`}>Hold alerts during quiet hours</label>}
               description="Alerts wait until they end and updates are not sent; bots keep working."
               control={
                 <Switch

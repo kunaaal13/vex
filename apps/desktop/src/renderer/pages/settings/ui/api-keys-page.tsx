@@ -95,6 +95,7 @@ export function ApiKeysPage() {
   const alert = useAlert()
   const keys = useQuery(hubQueries.apiKeys(userId))
   const [editing, setEditing] = useState<ApiKeyProvider | null>(null)
+  const [keyError, setKeyError] = useState<string | null>(null)
 
   const deletion = useActionMutation({
     mutationFn: actions.removeApiKey,
@@ -109,6 +110,11 @@ export function ApiKeysPage() {
     successMessage: "Key saved",
     errorMessage: "Could not save key",
   })
+
+  function openEditor(id: ApiKeyProvider) {
+    setKeyError(null)
+    setEditing(id)
+  }
 
   async function onSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -140,7 +146,10 @@ export function ApiKeysPage() {
 
   return (
     <>
-      <SettingsHeader title="API keys" />
+      <SettingsHeader
+        title="API keys"
+        description="Optional: add a provider's key to use its models; bots run on Workers AI without one."
+      />
       {keys.error ? (
         <div className="mb-4 flex items-center gap-3">
           <p role="alert" className="text-sm text-destructive">
@@ -177,7 +186,7 @@ export function ApiKeysPage() {
                     variant="outline"
                     size="sm"
                     disabled={keys.isPending || Boolean(keys.error) || save.isPending}
-                    onClick={() => setEditing(id)}
+                    onClick={() => openEditor(id)}
                   >
                     {stored ? "Replace" : "Add"}
                   </Button>
@@ -209,7 +218,7 @@ export function ApiKeysPage() {
           <DialogContent>
             <DialogHeader>
               <DialogTitle>{PROVIDERS[editing].label}</DialogTitle>
-              <DialogDescription>{PROVIDERS[editing].hint}</DialogDescription>
+              <DialogDescription id="api-key-hint">{PROVIDERS[editing].hint}</DialogDescription>
             </DialogHeader>
             <form className="grid gap-4" onSubmit={(event) => void onSave(event)}>
               <div className="grid gap-2">
@@ -223,7 +232,22 @@ export function ApiKeysPage() {
                   minLength={8}
                   required
                   readOnly={save.isPending}
+                  aria-describedby={keyError ? "api-key-hint api-key-error" : "api-key-hint"}
+                  aria-invalid={keyError ? true : undefined}
+                  onChange={() => setKeyError(null)}
+                  onBlur={(event) =>
+                    setKeyError(
+                      event.currentTarget.value.length > 0 && event.currentTarget.value.length < 8
+                        ? "Enter at least 8 characters."
+                        : null,
+                    )
+                  }
                 />
+                {keyError ? (
+                  <p id="api-key-error" role="alert" className="text-xs text-destructive">
+                    {keyError}
+                  </p>
+                ) : null}
               </div>
               <DialogFooter>
                 <Button type="submit" disabled={save.isPending}>

@@ -60,6 +60,7 @@ export function McpServersPage() {
           {errorMessage(servers.error, "Could not load servers.")}
         </p>
       ) : null}
+      {servers.isPending ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
       <div>
         <ConnectedList servers={servers.data ?? null} onRemove={actions.disconnectMcpServer} />
         <Directory connectedUrls={connectedUrls} busyId={busyId} onPick={onPick} />

@@ -65,7 +65,10 @@ const POLL_MS = 3000
 export function EnginesPage() {
   return (
     <>
-      <SettingsHeader title="Models & Plans" />
+      <SettingsHeader
+        title="Models & Plans"
+        description="Run bots on your own subscriptions, signed in through each vendor's own login."
+      />
       <SettingsCard>
         {ENGINE_CARDS.map((engine) => (
           <EngineLoginCard key={engine.engineId} engine={engine} />
@@ -164,13 +167,8 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
       status={
         keys.isPending ? (
           "Loading…"
-        ) : keys.error ? (
-          <span role="alert">
-            Could not load sign-in status.{" "}
-            <button type="button" className="underline" onClick={() => void keys.refetch()}>
-              Retry
-            </button>
-          </span>
+        ) : keys.isError ? (
+          "Status unknown"
         ) : (
           <StatusPill signedIn={signedIn} />
         )
@@ -179,7 +177,7 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
         active ? null : (
           <Button
             variant={signedIn ? "outline" : "default"}
-            disabled={starting || keys.isPending}
+            disabled={starting || !keys.isSuccess}
             onClick={() => void onSignIn()}
           >
             {starting ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
@@ -189,9 +187,14 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
       }
     >
       {keys.error ? (
-        <p role="alert" className="pt-2 text-sm text-destructive">
-          {errorMessage(keys.error, "Could not load sign-in status.")}
-        </p>
+        <div className="flex items-center gap-3 pt-2">
+          <p role="alert" className="text-sm text-destructive">
+            {errorMessage(keys.error, "Could not load sign-in status.")}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => void keys.refetch()}>
+            Retry
+          </Button>
+        </div>
       ) : null}
       {showNotes ? (
         <div className="mt-3 grid gap-4">

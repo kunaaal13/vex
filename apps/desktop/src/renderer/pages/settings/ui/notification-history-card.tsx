@@ -36,7 +36,7 @@ export function NotificationHistoryCard() {
 
   return (
     <details className="mt-6">
-      <summary className="cursor-pointer rounded-md px-1 text-sm font-medium text-foreground outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-ring">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center rounded-md px-1 text-sm font-medium text-foreground outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-ring">
         Recent notifications
       </summary>
       <div className="grid gap-2 pt-2">

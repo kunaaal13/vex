@@ -43,11 +43,12 @@ export function NotificationsPage() {
           </Button>
         }
       />
-      {message ? (
-        <output aria-live="polite" className="mb-4 block text-sm text-muted-foreground">
-          {message}
-        </output>
-      ) : null}
+      <output
+        aria-live="polite"
+        className={`block text-sm text-muted-foreground${message ? " mb-4" : ""}`}
+      >
+        {message}
+      </output>
       <QuietHoursCard />
       <NotificationHistoryCard />
     </>

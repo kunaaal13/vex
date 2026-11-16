@@ -15,7 +15,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
-import { Download, Plus } from "@/shared/ui/icons"
+import { Download, Plus, Sparkles } from "@/shared/ui/icons"
 import { SettingsCard, SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
 
 import { SettingsHeader } from "../settings-layout"
@@ -123,6 +123,10 @@ export function SkillsPage() {
             ))}
           </SettingsCard>
         ) : null}
+        <p className="flex items-center gap-1.5 px-1 pt-1 text-xs text-muted-foreground">
+          <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
+          Ask any bot to “turn this into a skill”; it drafts one and asks before saving.
+        </p>
       </SettingsSection>
 
       <SkillEditor editing={editing} onClose={() => setEditing(null)} />

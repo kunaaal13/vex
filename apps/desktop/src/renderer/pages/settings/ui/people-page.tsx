@@ -141,6 +141,7 @@ export function PeoplePage({ userId }: { userId: string }) {
           {error}
         </p>
       ) : null}
+      {list.isPending ? <p className="mb-3 text-md text-muted-foreground">Loading…</p> : null}
       {people?.length === 0 ? (
         <SettingsEmptyState>No one has signed up yet.</SettingsEmptyState>
       ) : null}
