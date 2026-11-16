@@ -226,11 +226,17 @@ function findInlineMathClosingDollar(value: string, index: number): number {
 function protectLiteralDollarsInMarkdownLinks(value: string): string {
   let result = ""
   let cursor = 0
+  let copied = 0
+
+  const replace = (end: number, text: string) => {
+    result += value.slice(copied, cursor) + text
+    cursor = end
+    copied = end
+  }
 
   while (cursor < value.length) {
     if (value[cursor] === "\\" && value[cursor + 1] === "$") {
-      result += ESCAPED_DOLLAR_PLACEHOLDER
-      cursor += 2
+      replace(cursor + 2, ESCAPED_DOLLAR_PLACEHOLDER)
       continue
     }
 
@@ -240,8 +246,11 @@ function protectLiteralDollarsInMarkdownLinks(value: string): string {
     const linkEnd = findInlineMarkdownLinkEnd(value, cursor)
 
     if (linkEnd !== -1) {
-      result += value.slice(cursor, linkEnd).replaceAll("$", LITERAL_DOLLAR_PLACEHOLDER)
-      cursor = linkEnd
+      const link = value.slice(cursor, linkEnd)
+
+      if (link.includes("$")) replace(linkEnd, link.replaceAll("$", LITERAL_DOLLAR_PLACEHOLDER))
+      else cursor = linkEnd
+
       continue
     }
 
@@ -249,45 +258,43 @@ function protectLiteralDollarsInMarkdownLinks(value: string): string {
       const closingIndex = value.indexOf("$$", cursor + 2)
 
       if (closingIndex === -1) {
-        result += `${LITERAL_DOLLAR_PLACEHOLDER}${LITERAL_DOLLAR_PLACEHOLDER}`
-        cursor += 2
+        replace(cursor + 2, `${LITERAL_DOLLAR_PLACEHOLDER}${LITERAL_DOLLAR_PLACEHOLDER}`)
         continue
       }
 
-      result += value.slice(cursor, closingIndex + 2)
       cursor = closingIndex + 2
       continue
     }
 
     if (value[cursor] === "$") {
       if (!canOpenInlineMath(value, cursor)) {
-        result += LITERAL_DOLLAR_PLACEHOLDER
-        cursor += 1
+        replace(cursor + 1, LITERAL_DOLLAR_PLACEHOLDER)
         continue
       }
 
       const closingIndex = findInlineMathClosingDollar(value, cursor + 1)
 
       if (closingIndex === -1) {
-        result += LITERAL_DOLLAR_PLACEHOLDER
-        cursor += 1
+        replace(cursor + 1, LITERAL_DOLLAR_PLACEHOLDER)
         continue
       }
 
       const content = value.slice(cursor + 1, closingIndex)
 
-      result += looksLikeInlineMath(content)
-        ? `$${content}$`
-        : `${LITERAL_DOLLAR_PLACEHOLDER}${content}${LITERAL_DOLLAR_PLACEHOLDER}`
-      cursor = closingIndex + 1
+      if (looksLikeInlineMath(content)) cursor = closingIndex + 1
+      else
+        replace(
+          closingIndex + 1,
+          `${LITERAL_DOLLAR_PLACEHOLDER}${content}${LITERAL_DOLLAR_PLACEHOLDER}`,
+        )
+
       continue
     }
 
-    result += value[cursor]
     cursor += 1
   }
 
-  return result
+  return result + value.slice(copied)
 }
 
 function findMarkdownBracketEnd(value: string, startIndex: number): number {
@@ -362,6 +369,8 @@ function findInlineMarkdownLinkEnd(value: string, index: number): number {
 
 /** Marks every dollar that is not a math delimiter, leaving code spans and fences alone. */
 export function protectLiteralMarkdownDollars(value: string): string {
+  if (!value.includes("$")) return value
+
   let result = ""
   let cursor = 0
 
