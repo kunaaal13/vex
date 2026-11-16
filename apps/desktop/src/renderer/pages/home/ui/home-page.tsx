@@ -127,13 +127,18 @@ export function BotShortcuts({
   bots: readonly Bot[]
   inbox: readonly InboxItem[]
 }) {
-  if (bots.length === 0) return null
+  if (bots.length === 0) {
+    return (
+      <p className="mx-auto text-center text-xs text-muted-foreground">Add a bot to see it here.</p>
+    )
+  }
 
   return (
     <nav
       aria-label="Your bots"
       className="mx-auto grid w-fit max-w-full grid-cols-[minmax(0,1fr)] gap-1"
     >
+      <h2 className="px-2 text-xs text-muted-foreground">Jump back in</h2>
       <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
         {bots.slice(0, 3).map((bot) => (
           <BotShortcut key={bot.id} bot={bot} inbox={inbox} />
@@ -155,7 +160,7 @@ export function HomePage({ user }: { user: SessionUser }) {
   const inboxItems = inbox.data ?? []
   const asks = (desk.data ?? []).filter((card) => cardNeedsUser(card, now)).length
   const needsYou = needsYouCount(inboxItems) + asks
-  const yours = homeBots(bots.data ?? [], inboxItems)
+  const yours = bots.data ? homeBots(bots.data, inboxItems) : null
   const vector = bots.data?.find((bot) => bot.kind === "vector") ?? null
   const hour = new Date(now).getHours()
   const period = greetingPeriod(hour)
@@ -200,7 +205,7 @@ export function HomePage({ user }: { user: SessionUser }) {
             </div>
           ) : null}
           {vector ? <VectorComposer userId={userId} vector={vector} /> : null}
-          <BotShortcuts bots={yours} inbox={inboxItems} />
+          {yours ? <BotShortcuts bots={yours} inbox={inboxItems} /> : null}
         </section>
       </div>
     </main>

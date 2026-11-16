@@ -133,8 +133,8 @@ export function outlineMessages(
 
   return messages.map((message) => ({
     seq: message.firstSeq,
-    ask: previewOf(message) || askOf(message),
-    reply: "",
+    ask: message.role === "user" ? previewOf(message) : "",
+    reply: message.role === "assistant" ? previewOf(message) : "",
     at: startedAt.get(message.turnId) ?? null,
   }))
 }

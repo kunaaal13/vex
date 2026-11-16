@@ -80,6 +80,14 @@ const FOLDED_KEY = "vex-roster-folded"
 const HIDDEN_OPEN_KEY = "vex-roster-hidden-open"
 const EMPTY_INBOX: readonly InboxItem[] = []
 
+/** Mirrors the screen-reader labels in StatusDot, so a row's name carries its status. */
+const STATUS_LABEL = {
+  waiting: "Waiting on you",
+  working: "Working",
+  unread: "New reply",
+  failed: "Reply failed",
+} as const
+
 /** What a bot row's menu can do; the roster owns the writes. */
 interface RosterActions {
   sections: readonly string[]
@@ -338,6 +346,8 @@ function BotRow({
 
   const status = botStatus(inbox, bot.id)
   const activity = rosterFace(inbox, bot.id, bot.paused)
+  const dotStatus = activity === "error" ? "failed" : status
+  const label = dotStatus ? `${bot.name}, ${STATUS_LABEL[dotStatus]}` : bot.name
 
   return (
     <SidebarMenuItem>
@@ -346,6 +356,7 @@ function BotRow({
           render={
             <SidebarMenuButton
               tooltip={bot.name}
+              aria-label={label}
               className={BOT_ROW}
               render={
                 <Link to="/bots/$botId" params={{ botId: bot.id }} activeProps={ACTIVE_ROW} />
@@ -355,7 +366,7 @@ function BotRow({
         >
           <span className="relative shrink-0">
             <RailFace avatar={bot.avatar} size={26} />
-            <StatusDot status={activity === "error" ? "failed" : status} />
+            <StatusDot status={dotStatus} />
           </span>
           <span className="truncate">{bot.name}</span>
           {bot.muted || bot.pinned || bot.paused ? (

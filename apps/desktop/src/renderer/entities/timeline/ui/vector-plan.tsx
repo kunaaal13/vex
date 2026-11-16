@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { engineById } from "@vex/engines/catalog"
+import { pickOrb } from "@vex/protocol/bot-avatars"
 import { describeSchedule } from "@vex/routines/schedule"
 import { parseSkillMd } from "@vex/skills/skill-md"
 import { planEngine } from "@vex/vector/snapshot"
@@ -14,7 +15,7 @@ import { parseModelName } from "@/shared/lib/parse-model-name"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { EngineLogo } from "@/shared/ui/brand-logo"
 import { ExpandableText } from "@/shared/ui/expandable-text"
-import { ArrowRight, CalendarClock, MessageSquareText } from "@/shared/ui/icons"
+import { ArrowRight, CalendarClock, Loader2, MessageSquareText } from "@/shared/ui/icons"
 import { RoomAvatar } from "@/shared/ui/room-avatar"
 import { TagPill } from "@/shared/ui/tag"
 
@@ -77,8 +78,15 @@ export function VectorBotPlan({ input, settled }: { input: unknown; settled: boo
 
   const plan = parsed.data
   const bots = state.bots ?? []
-  // The avatar is chosen when the bot is created, so show it only once it exists.
   const created = settled ? bots.find((bot) => bot.name === plan.name) : undefined
+  // Before the bot exists, show the face Vector will pick and a clear pending cue.
+  const avatar =
+    created?.avatar ??
+    pickOrb(
+      plan.name,
+      plan.role,
+      bots.map((bot) => bot.avatar),
+    )
 
   const engine = created
     ? { engineId: created.engineId, model: created.model }
@@ -94,7 +102,7 @@ export function VectorBotPlan({ input, settled }: { input: unknown; settled: boo
   return (
     <div className="grid gap-3">
       <div className="flex items-center gap-3">
-        {created ? <BotAvatar avatar={created.avatar} size={40} /> : null}
+        <BotAvatar avatar={avatar} size={40} />
         <div className="grid min-w-0 gap-0.5">
           <p className="truncate text-md font-medium">{plan.name}</p>
           <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -103,6 +111,12 @@ export function VectorBotPlan({ input, settled }: { input: unknown; settled: boo
               {engineName} · {modelLabel(engine.model)}
             </span>
           </p>
+          {!settled ? (
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+              Creating…
+            </p>
+          ) : null}
         </div>
       </div>
 

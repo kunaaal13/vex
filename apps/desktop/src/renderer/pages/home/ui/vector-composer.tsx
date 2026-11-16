@@ -26,12 +26,40 @@ import { vectorThread } from "../model/vector-thread"
 
 import "./home-composer.css"
 
+/** Jobs people often hand Vector: a short chip label and the request it puts in the box. */
+const SUGGESTIONS = [
+  { label: "Daily Linear summary", prompt: "Summarize my Linear issues every morning" },
+  { label: "Watch a website", prompt: "Watch a website and tell me when it changes" },
+  { label: "Draft email replies", prompt: "Draft replies to my emails" },
+  { label: "Plan my meals", prompt: "Plan my meals for the week and make a shopping list" },
+]
+
 /** What the box asks; also its accessible name. */
 const PLACEHOLDER = "Ask Vector anything…"
 
 /** The box's height while it loads, so the page does not jump when Vector's chat arrives. */
 export function ComposerSkeleton() {
   return <Skeleton className="h-12 w-full rounded-lg" />
+}
+
+/** Short ideas under the box; a tap puts the full request in it. */
+function Suggestions({ onPick }: { onPick: (prompt: string) => void }) {
+  return (
+    <ul aria-label="Suggestions" className="flex flex-wrap justify-center gap-2">
+      {SUGGESTIONS.map((idea) => (
+        <li key={idea.label}>
+          <button
+            type="button"
+            title={idea.prompt}
+            onClick={() => onPick(idea.prompt)}
+            className="inline-flex h-8 cursor-pointer items-center rounded-full border border-border/50 px-3 text-md text-muted-foreground transition-colors outline-none hover:border-border hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {idea.label}
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 /**
@@ -69,6 +97,9 @@ function ThreadComposer({
 
   const { files, draft, setDraft } = composer
   const history = useMemo(() => recallHistory(messages), [messages])
+  const alertMessage = [error ? "Could not load Vector's chat." : null, composer.error]
+    .filter(Boolean)
+    .join(" ")
 
   useEffect(() => {
     const root = home.current
@@ -142,6 +173,9 @@ function ThreadComposer({
 
   return (
     <div ref={home} className="grid gap-4" {...files.dropProps}>
+      <div role="alert" className="sr-only">
+        {alertMessage}
+      </div>
       <input {...files.inputProps} />
       <Composer
         className="home-composer"
@@ -165,16 +199,11 @@ function ThreadComposer({
         above={files.items.length > 0 || files.error ? <PendingFiles files={files} /> : null}
       />
       {composer.error ? (
-        <p className="text-center text-sm text-destructive" role="alert">
-          {composer.error}
-        </p>
+        <p className="text-center text-sm text-destructive">{composer.error}</p>
       ) : null}
       {error ? (
-        <div
-          role="alert"
-          className="grid justify-items-center gap-2 text-center text-sm text-destructive"
-        >
-          <p>Could not load Vector's chat: {error}</p>
+        <div className="grid justify-items-center gap-2 text-center text-sm text-destructive">
+          <p>Could not load Vector's chat.</p>
           <Button variant="outline" onClick={() => void retry()}>
             Try again
           </Button>
@@ -183,6 +212,7 @@ function ThreadComposer({
       {files.dragging ? (
         <p className="text-center text-xs text-muted-foreground">Drop files to attach them</p>
       ) : null}
+      <Suggestions onPick={setDraft} />
     </div>
   )
 }
@@ -207,27 +237,33 @@ export function VectorComposer({ userId, vector }: { userId: string; vector: Bot
     if (next !== null) setSelectedId((previous) => vectorThread(next, previous)?.id ?? null)
   })
 
-  if (chats.threads === null && chats.error)
-    return (
-      <div role="alert" className="grid justify-items-center gap-2 text-md text-destructive">
-        <p>Could not load Vector's chats.</p>
-        <Button variant="outline" onClick={() => void chats.retry()}>
-          Try again
-        </Button>
+  const chatsAlertMessage =
+    chats.threads === null && chats.error ? "Could not load Vector's chats." : ""
+
+  return (
+    <>
+      <div role="alert" className="sr-only">
+        {chatsAlertMessage}
       </div>
-    )
-
-  if (chats.threads === null) return <ComposerSkeleton />
-
-  if (!thread)
-    return (
-      <div className="grid justify-items-center gap-2 text-md text-muted-foreground">
-        <p>Start a chat with Vector to ask for help setting up Vex.</p>
-        <Button disabled={create.isPending} onClick={() => create.mutate()}>
-          {create.isPending ? "Starting…" : "Start a chat"}
-        </Button>
-      </div>
-    )
-
-  return <ThreadComposer key={thread.id} userId={userId} vector={vector} threadId={thread.id} />
+      {chats.threads === null && chats.error ? (
+        <div className="grid justify-items-center gap-2 text-md text-destructive">
+          <p>Could not load Vector's chats.</p>
+          <Button variant="outline" onClick={() => void chats.retry()}>
+            Try again
+          </Button>
+        </div>
+      ) : chats.threads === null ? (
+        <ComposerSkeleton />
+      ) : !thread ? (
+        <div className="grid justify-items-center gap-2 text-md text-muted-foreground">
+          <p>Start a chat with Vector to ask for help setting up Vex.</p>
+          <Button disabled={create.isPending} onClick={() => create.mutate()}>
+            {create.isPending ? "Starting…" : "Start a chat"}
+          </Button>
+        </div>
+      ) : (
+        <ThreadComposer key={thread.id} userId={userId} vector={vector} threadId={thread.id} />
+      )}
+    </>
+  )
 }

@@ -86,7 +86,7 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
         <p className="px-2 py-4 text-md text-muted-foreground">
           {view === "commitments" && closed
             ? "No closed commitments yet."
-            : "Ask a bot to track an outcome."}
+            : "Ask a bot to track an outcome. It stays here until resolved or cancelled."}
         </p>
       ) : null}
       <ul className="grid gap-px">

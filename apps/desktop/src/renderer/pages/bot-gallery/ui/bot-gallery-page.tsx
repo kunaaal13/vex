@@ -6,7 +6,7 @@ import { getRouteApi, Link } from "@tanstack/react-router"
 import { errorMessage } from "@vex/shared/errors"
 import type { TemplateListing } from "@vex/templates/template-schema"
 import { cn } from "cn"
-import { useDeferredValue } from "react"
+import { useDeferredValue, useEffect, useMemo } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
@@ -107,9 +107,18 @@ export function BotGalleryPage() {
   const shown = filterTemplates(templates ?? [], tab, deferredQuery)
   const builtIn = shown.filter((template) => template.source === "builtin")
   const published = shown.filter((template) => template.source === "published")
-  const tabs = GALLERY_TABS.filter(
-    (name) => name === "All" || templates?.some((item) => item.category === name),
+  const tabs = useMemo(
+    () =>
+      GALLERY_TABS.filter(
+        (name) => name === "All" || templates?.some((item) => item.category === name),
+      ),
+    [templates],
   )
+
+  useEffect(() => {
+    if (templates !== null && !tabs.includes(tab))
+      void navigate({ search: (previous) => ({ ...previous, category: "All" }) })
+  }, [navigate, tab, tabs, templates])
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">

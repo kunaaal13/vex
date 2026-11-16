@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import type { ChatMessage } from "@vex/chat/messages"
 
-import { currentTurn, outlineTurns, peekTime, placeOf, snippet } from "./outline"
+import { currentTurn, outlineMessages, outlineTurns, peekTime, placeOf, snippet } from "./outline"
 
 function message(
   role: ChatMessage["role"],
@@ -87,6 +87,67 @@ describe("outlineTurns", () => {
 
     expect(turns.map((one) => one.ask)).toEqual(["2 files", "Again"])
     expect(turns[1]?.reply).toBe("The reply failed.")
+  })
+})
+
+describe("outlineMessages", () => {
+  test("puts each message in its role's slot with its turn's start", () => {
+    const turns = outlineMessages(
+      [
+        message("user", 1, 1, "Find flights"),
+        message("assistant", 2, 1, "Looking now."),
+        message("assistant", 5, 1, "NOTHING"),
+      ],
+      [{ turnId: 1, startedAt: 1000, endedAt: 2000, lastSeq: 6, failed: false }],
+    )
+
+    expect(turns).toEqual([
+      { seq: 1, ask: "Find flights", reply: "", at: 1000 },
+      { seq: 2, ask: "", reply: "Looking now.", at: 1000 },
+      { seq: 5, ask: "", reply: "Checked in: nothing to report.", at: 1000 },
+    ])
+  })
+
+  test("names an attachment-only user message, and leaves an empty reply empty", () => {
+    const file = { id: "a", name: "a.png", mime: "image/png", size: 1 }
+    const turns = outlineMessages(
+      [message("user", 1, 1, "", { attachments: [file] }), message("assistant", 2, 1, "")],
+      [],
+    )
+
+    expect(turns).toEqual([
+      { seq: 1, ask: "1 file", reply: "", at: null },
+      { seq: 2, ask: "", reply: "", at: null },
+    ])
+  })
+})
+
+describe("previewOf cache", () => {
+  test("recomputes a streamed reply when the message text changes", () => {
+    const bot = message("assistant", 2, 1, "Working")
+    const reply = () => outlineTurns([message("user", 1, 1, "Go"), bot], [])[0]?.reply
+
+    expect(reply()).toBe("Working")
+    bot.text = "Done"
+    expect(reply()).toBe("Done")
+  })
+
+  test("recomputes a user preview when attachments arrive", () => {
+    const user = message("user", 1, 1, "")
+    const ask = () => outlineTurns([user], [])[0]?.ask
+
+    expect(ask()).toBe("Empty message")
+    user.attachments = [{ id: "a", name: "a.png", mime: "image/png", size: 1 }]
+    expect(ask()).toBe("1 file")
+  })
+
+  test("recomputes a reply when a quiet reply becomes a failure", () => {
+    const bot = message("assistant", 2, 1, "NOTHING")
+    const reply = () => outlineTurns([message("user", 1, 1, "Go"), bot], [])[0]?.reply
+
+    expect(reply()).toBe("Checked in: nothing to report.")
+    bot.status = "error"
+    expect(reply()).toBe("NOTHING")
   })
 })
 

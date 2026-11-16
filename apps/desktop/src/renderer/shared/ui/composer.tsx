@@ -44,6 +44,10 @@ import { IconTooltip, Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
  * DEALINGS IN THE SOFTWARE.
  */
 
+// Coarse pointers get a 44px hit area, centred on the 26px visual control.
+const touchTarget =
+  "relative pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2"
+
 /**
  * The prompt bar under a chat: a growing text field over one row of actions (attach and the
  * caller's `children` on the left; `trailing`, voice and send on the right). Enter sends, Shift+Enter breaks
@@ -199,7 +203,7 @@ export function Composer({
         render={
           <button
             type="button"
-            className="composer-tool"
+            className={cn(touchTarget, "composer-tool")}
             aria-label="Attach files"
             // aria-disabled (not disabled) keeps it hoverable, so the tooltip can say why.
             aria-disabled={attach.disabled || undefined}
@@ -230,7 +234,7 @@ export function Composer({
       <IconTooltip label="Discard (Esc)">
         <button
           type="button"
-          className="composer-tool"
+          className={cn(touchTarget, "composer-tool")}
           aria-label="Discard voice note"
           disabled={transcribing}
           onClick={discard}
@@ -241,7 +245,7 @@ export function Composer({
       <IconTooltip label="Stop and transcribe">
         <button
           type="button"
-          className="composer-tool composer-tool-active"
+          className={cn(touchTarget, "composer-tool composer-tool-active")}
           aria-label={transcribing ? "Transcribing" : "Stop and transcribe"}
           disabled={transcribing}
           onClick={voice.stop}
@@ -260,7 +264,11 @@ export function Composer({
     <IconTooltip label={sendLabel}>
       <button
         type="button"
-        className={cn("composer-send", canSend ? "composer-send-armed" : "composer-primary")}
+        className={cn(
+          touchTarget,
+          "composer-send",
+          canSend ? "composer-send-armed" : "composer-primary",
+        )}
         aria-label={sendLabel}
         disabled={!canSend}
         onClick={() => {
@@ -292,7 +300,7 @@ export function Composer({
         <button
           ref={mic}
           type="button"
-          className="composer-tool"
+          className={cn(touchTarget, "composer-tool")}
           aria-label="Record a voice note"
           disabled={voice.state === "starting"}
           onClick={() => {
@@ -311,7 +319,7 @@ export function Composer({
         <IconTooltip label="Stop the reply (Esc)">
           <button
             type="button"
-            className="composer-stop"
+            className={cn(touchTarget, "composer-stop")}
             aria-label="Stop the reply"
             onClick={() => {
               haptic()
@@ -361,7 +369,10 @@ export function Composer({
       ) : null}
       {editor}
       <div data-slot="composer-actions" className="flex items-center gap-1">
-        <div data-slot="composer-leading" className="flex min-w-0 flex-1 items-center gap-1">
+        <div
+          data-slot="composer-leading"
+          className="flex min-w-0 flex-1 items-center gap-1 pointer-coarse:gap-[18px]"
+        >
           {metalEnabled && attachButton ? (
             <SilverMetal variant="circle" strength={0.7}>
               {attachButton}
@@ -381,7 +392,10 @@ export function Composer({
             children
           )}
         </div>
-        <div data-slot="composer-trailing" className="flex shrink-0 items-center gap-1">
+        <div
+          data-slot="composer-trailing"
+          className="flex shrink-0 items-center gap-1 pointer-coarse:gap-[18px]"
+        >
           {trailing}
           {recording ? voiceActions : sendActions}
         </div>

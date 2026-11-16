@@ -115,29 +115,27 @@ export function NewBotPage() {
           </p>
         </header>
 
-        <div className="grid justify-items-center gap-2" aria-live="polite">
+        <div className="grid justify-items-center gap-2">
           <BotAvatar
             avatar={preview?.avatar ?? pickOrb("", "", [], "solving", "stock")}
             size={88}
             className={`transition-opacity duration-200 ${hasInput && !current ? "opacity-50" : "opacity-100"}`}
           />
           {hasInput && <span className="text-sm font-medium">{draftName(name, role)}</span>}
+          <output className="block text-xs text-muted-foreground">
+            {failed ? failedInput?.message : hasInput && !current ? "Updating avatar…" : ""}
+          </output>
           {failed ? (
-            <>
-              <span className="text-xs text-muted-foreground">{failedInput?.message}</span>
-              <button
-                type="button"
-                className={QUIET_LINK}
-                onClick={() => {
-                  setFailedInput(null)
-                  setRetry((value) => value + 1)
-                }}
-              >
-                Retry avatar
-              </button>
-            </>
-          ) : hasInput && !current ? (
-            <span className="text-xs text-muted-foreground">Updating avatar…</span>
+            <button
+              type="button"
+              className={QUIET_LINK}
+              onClick={() => {
+                setFailedInput(null)
+                setRetry((value) => value + 1)
+              }}
+            >
+              Retry avatar
+            </button>
           ) : null}
         </div>
 

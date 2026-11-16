@@ -25,7 +25,7 @@ import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
 import { Delayed } from "@/shared/ui/delayed"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/shared/ui/dialog"
-import { Settings2 } from "@/shared/ui/icons"
+import { Loader2, Settings2 } from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
 import { RoomAvatar } from "@/shared/ui/room-avatar"
@@ -242,7 +242,7 @@ function RoomChat({
       <FindInChat className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20" />
 
       {trailError ? (
-        <div role="alert" className="px-4 text-sm text-destructive">
+        <div role="alert" className="flex items-center gap-2 px-4 text-sm text-destructive">
           {trailError}
           <Button variant="ghost" onClick={() => void retryTrail()}>
             Retry
@@ -284,7 +284,10 @@ function RoomChat({
                     void loadEarlier()
                   }}
                 >
-                  Load earlier messages
+                  {loadingEarlier ? (
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                  ) : null}
+                  {loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
                 </Button>
               ) : null}
               <RoomHistory messages={messages} members={members} tags={tags} />
@@ -299,7 +302,10 @@ function RoomChat({
                     void loadNewer()
                   }}
                 >
-                  Load newer messages
+                  {loadingEarlier ? (
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                  ) : null}
+                  {loadingEarlier ? "Loading newer messages…" : "Load newer messages"}
                 </Button>
               ) : null}
               {!history && working && workingBot && working.threadId ? (

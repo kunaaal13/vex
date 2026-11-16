@@ -141,7 +141,11 @@ export function InboxPage() {
     inbox.isError ? "chats" : null,
     desk.isError ? "bot updates" : null,
     commitments.isError ? "tracking" : null,
-  ].filter((source) => source !== null)
+  ].filter((source): source is string => source !== null)
+  const failedText =
+    failedSources.length > 1
+      ? `${failedSources.slice(0, -1).join(", ")} and ${failedSources.at(-1) ?? ""}`
+      : (failedSources[0] ?? "")
 
   const count = (which: Filter) => {
     const open = (commitments.data ?? []).filter((item) => item.status === "open")
@@ -213,7 +217,7 @@ export function InboxPage() {
               onValueChange={(next) => isFilter(next) && setFilter(next)}
             >
               {FILTERS.map((option) => (
-                <SegmentedControlItem key={option} value={option} className="h-7">
+                <SegmentedControlItem key={option} value={option}>
                   {FILTER_LABEL[option]}
                   {inboxFilterReady(option, ready) && count(option) > 0 ? (
                     <span className="text-muted-foreground tabular-nums">{count(option)}</span>
@@ -223,24 +227,29 @@ export function InboxPage() {
             </SegmentedControl>
           }
         />
-        {hasError ? (
-          <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-            Could not refresh {failedSources.join(", ")}.
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                if (inbox.isError) void inbox.refetch()
+        <div
+          role="alert"
+          className={cn("flex items-center gap-2 text-sm text-destructive", !hasError && "sr-only")}
+        >
+          {hasError ? (
+            <>
+              Could not refresh {failedText}.
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (inbox.isError) void inbox.refetch()
 
-                if (desk.isError) void desk.refetch()
+                  if (desk.isError) void desk.refetch()
 
-                if (commitments.isError) void commitments.refetch()
-              }}
-            >
-              Try again
-            </Button>
-          </div>
-        ) : null}
+                  if (commitments.isError) void commitments.refetch()
+                }}
+              >
+                Try again
+              </Button>
+            </>
+          ) : null}
+        </div>
         {showWelcome ? <VectorWelcome /> : null}
         {asksShown > 0 ? (
           <section className="grid gap-2.5" aria-label="Needs you">
@@ -377,11 +386,11 @@ function SectionTitle({
 /** Nothing anywhere: a calm empty state. */
 function AllClear({ filter }: { filter: Filter }) {
   const message: Record<Filter, string> = {
-    all: "You’re all caught up.",
-    needs: "Nothing needs you right now.",
-    working: "No bots are working right now.",
-    replies: "No replies are waiting.",
-    commitments: "No tracking items are open.",
+    all: "You’re all caught up. Your bots will put things here as they find them.",
+    needs: "Nothing needs you right now. Your bots will put things here when they need you.",
+    working: "No bots are working right now. Working bots will show up here.",
+    replies: "No replies are waiting. New replies will show up here.",
+    commitments: "No tracking items are open. Outcomes you ask a bot to track show up here.",
   }
 
   return <p className="px-2 py-8 text-md text-muted-foreground">{message[filter]}</p>

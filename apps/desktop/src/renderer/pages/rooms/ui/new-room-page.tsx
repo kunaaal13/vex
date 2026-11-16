@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
+import { Button } from "@/shared/ui/button"
 import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
 import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 
@@ -26,7 +27,16 @@ export function NewRoomPage() {
           title="New room"
           description="Chat with several bots in one place."
         />
-        {memberBots.length === 0 ? (
+        {bots.data === undefined && bots.isError ? (
+          <div role="alert" className="grid justify-items-center gap-2 text-md text-destructive">
+            <p>Could not load bots.</p>
+            <Button variant="outline" onClick={() => void bots.refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : bots.data === undefined ? (
+          <p className="text-center text-md text-muted-foreground">Loading bots…</p>
+        ) : memberBots.length === 0 ? (
           <SettingsEmptyState>
             <p>
               A room needs at least one bot.{" "}

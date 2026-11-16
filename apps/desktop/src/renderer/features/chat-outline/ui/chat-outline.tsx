@@ -15,7 +15,6 @@ import {
 } from "react"
 
 import { useLatest } from "@/shared/hooks/use-latest"
-import { useMediaQuery } from "@/shared/hooks/use-media-query"
 import { useNow } from "@/shared/hooks/use-now"
 import { mergeChatMessages } from "@/shared/lib/merge-chat-messages"
 import { Bookmark } from "@/shared/ui/icons"
@@ -36,8 +35,7 @@ const TURN_ATTRIBUTE = "data-turn-seq"
 
 // Tick spacing and Gaussian sizing are adapted from Synara's MessageTrail (MIT).
 // See public/licenses/synara.txt.
-const TICK_SPACING = 10
-const TOUCH_TICK_SPACING = 24
+const TICK_SPACING = 24
 const RAIL_PADDING = 12
 const TICK_OVERSCAN = 4
 const NO_PINS: ReadonlySet<number> = new Set()
@@ -191,14 +189,14 @@ const OutlineBarButton = memo(function OutlineBarButton({
       render={
         <button
           type="button"
-          aria-label={`Jump to: ${turn.ask}${pinned ? ", bookmarked" : ""}`}
+          aria-label={`Jump to: ${turn.ask || turn.reply}${pinned ? ", bookmarked" : ""}`}
           aria-current={active ? "true" : undefined}
           aria-disabled={loading}
           aria-keyshortcuts="B"
           data-trail-index={index}
           tabIndex={tabIndex}
           style={{ top: RAIL_PADDING + index * spacing }}
-          className="group/bar absolute left-0 flex h-2.5 w-9 -translate-y-1/2 items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:h-6"
+          className="group/bar absolute left-0 flex h-6 w-9 -translate-y-1/2 items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onFocus={(event) =>
             onFocus(index, turn.seq, event.currentTarget.matches(":focus-visible"))
           }
@@ -206,7 +204,13 @@ const OutlineBarButton = memo(function OutlineBarButton({
             if (!loading) onJump(turn.seq)
           }}
           onKeyDown={(event) => {
-            if (event.key.toLowerCase() !== "b" || event.metaKey || event.ctrlKey || event.altKey)
+            if (
+              loading ||
+              event.key.toLowerCase() !== "b" ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.altKey
+            )
               return
 
             event.preventDefault()
@@ -317,8 +321,7 @@ export function ChatOutline({
   const frame = useRef(0)
   const interacting = useRef(false)
   const restoringFocus = useRef(false)
-  const touch = useMediaQuery("(pointer: coarse)")
-  const spacing = touch ? TOUCH_TICK_SPACING : TICK_SPACING
+  const spacing = TICK_SPACING
 
   const combined = useMemo(
     () => mergeChatMessages(trailMessages, messages),
@@ -496,7 +499,11 @@ export function ChatOutline({
   }, [readingIndex, spacing, turns.length])
 
   function updateTicks(event: PointerEvent<HTMLElement>) {
-    if (event.pointerType === "touch") return
+    if (
+      event.pointerType === "touch" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return
 
     interacting.current = true
     const element = event.currentTarget
