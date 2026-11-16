@@ -75,7 +75,6 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 
 ## Large
 
-47. **Mobile and approvals from the phone.** First step: Approve / Deny actions on our push (`POST /api/cards/answer` exists), then a PWA over the same API. [t3code, nuphos, rakazo]
 48. **Chat platform bridges.** Slack, Discord and Telegram through one seam (an adapter for sending, a transport for receiving, one DO per linked workspace); inbound text is untrusted; only the person who started a turn can press its buttons; routine results can post there too. [openbot: `src/backend/messaging/`; rakazo: `docs/messaging-apps.md`; nuphos: `session-pickup.ts`] Where: new `@vex/messaging`.
 49. **Voice.** Replies read aloud per bot, realtime calls, and `call_user`. [rakazo: `docs/voice-and-calls.md`]
 50. **Meetings.** Join and leave through Recall.ai; speech arrives as messages; the bot can type in the meeting chat. [nuphos: `lib/meetings/recall.ts`]
