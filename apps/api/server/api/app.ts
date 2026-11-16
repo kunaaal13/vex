@@ -90,9 +90,18 @@ export const api = new Hono<ApiEnv>()
     }
 
     const auth = getDevAuth(c.env)
-    const body = await c.req.json<{ name?: string; email?: string; password?: string }>()
-    const email = body.email?.trim().toLowerCase()
-    const password = body.password
+    const input = z
+      .object({
+        name: z.string().optional(),
+        email: z.string().optional(),
+        password: z.string().optional(),
+      })
+      .safeParse(await c.req.json().catch(() => null))
+
+    if (!input.success) return c.json({ message: "Invalid request body." }, 400)
+
+    const email = input.data.email?.trim().toLowerCase()
+    const password = input.data.password
 
     if (!email || !password) return c.json({ message: "Email and password are required." }, 400)
 
@@ -106,7 +115,7 @@ export const api = new Hono<ApiEnv>()
 
     // No account yet: create the owner. `decideSignUp` allows this only for `OWNER_EMAIL`.
     const created = await auth.api.signUpEmail({
-      body: { email, password, name: body.name?.trim() || "Local Dev" },
+      body: { email, password, name: input.data.name?.trim() || "Local Dev" },
       asResponse: true,
     })
 

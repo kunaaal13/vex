@@ -1,5 +1,6 @@
 import { botAgentName } from "@vex/auth/access"
 import { roleOf } from "@vex/auth/invites"
+import { BOT_AVATAR_LOOKS, BotAvatarKind, lookOf, type BotLook } from "@vex/protocol/bot-avatars"
 import { RuleMode } from "@vex/protocol/bot-socket"
 import { ModelFacts, SearchMcpDirectoryInput, WriteUserMemoryInput } from "@vex/protocol/hub-socket"
 import type { NotificationSettings } from "@vex/protocol/notifications"
@@ -46,6 +47,25 @@ export type WriteUserMemoryResult =
   | { status: "conflict"; memory: UserMemory }
 
 /**
+ * Old desktops draw the five-field face, not orbs. Map an orb onto a stable preset face so those
+ * fields stay defined; a saved legacy face already has them and passes through.
+ */
+export function legacyAvatar(avatar: BotLook): ReturnType<typeof lookOf> {
+  if ("shape" in avatar) return avatar
+
+  let hash = 0
+
+  for (const char of avatar.preset) {
+    hash = (Math.imul(hash, 31) + (char.codePointAt(0) ?? 0)) >>> 0
+  }
+
+  const presets = Object.keys(BOT_AVATAR_LOOKS)
+  const preset = BotAvatarKind.safeParse(presets[hash % presets.length])
+
+  return lookOf(preset.success ? preset.data : "blue-rectangle")
+}
+
+/**
  * `/api/v1`: the signed-in user's reads (and the one revision-checked write the editor needs).
  * Live changes still arrive over the hub, bot and room sockets; these fill the query cache.
  */
@@ -59,10 +79,14 @@ export const v1 = new Hono<ApiEnv>()
   .get("/bots", async (c) => {
     const bots = await (await userHub(c.env, c.get("user"))).listBots()
 
-    // Older desktop builds recognise the built-in assistant by its former wire kind.
+    // Older desktops know the assistant by its former wire kind and draw faces, not orbs.
     if (c.req.header("Origin") === "app://kriyabot") {
       return c.json(
-        bots.map((bot) => ({ ...bot, kind: bot.kind === "vector" ? "karta" : bot.kind })),
+        bots.map((bot) => ({
+          ...bot,
+          kind: bot.kind === "vector" ? "karta" : bot.kind,
+          avatar: legacyAvatar(bot.avatar),
+        })),
       )
     }
 
@@ -85,9 +109,21 @@ export const v1 = new Hono<ApiEnv>()
   .get("/browser-sites", async (c) =>
     c.json(await (await userHub(c.env, c.get("user"))).listBrowserSites()),
   )
-  .get("/templates", async (c) =>
-    c.json(await (await userHub(c.env, c.get("user"))).listTemplates()),
-  )
+  .get("/templates", async (c) => {
+    const templates = await (await userHub(c.env, c.get("user"))).listTemplates()
+
+    // Older desktops draw faces, not orbs.
+    if (c.req.header("Origin") === "app://kriyabot") {
+      return c.json(
+        templates.map((template) => ({
+          ...template,
+          avatar: legacyAvatar(template.avatar),
+        })),
+      )
+    }
+
+    return c.json(templates)
+  })
   .get("/mcp-servers", async (c) =>
     c.json(await (await userHub(c.env, c.get("user"))).listMcpServers()),
   )
