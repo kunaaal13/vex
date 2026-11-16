@@ -321,7 +321,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
 
         return bot
       },
-      previewBotAvatar: (input) => call("previewBotAvatar", [input]),
+      previewBotAvatar: (input) => call("previewBotAvatar", [{ ...input, supportsTint: true }]),
       greetingContext: (input) => call("greetingContext", [input]),
       updateBot: (input) => call("updateBot", [input]),
       deleteBot: (botId) => send("deleteBot", [{ botId }]),

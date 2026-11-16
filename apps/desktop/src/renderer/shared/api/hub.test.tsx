@@ -16,6 +16,7 @@ interface TransportOptions {
 /** Every hub call these tests answer resolves with `null`. */
 interface PendingCall {
   method: string
+  args: unknown[]
   resolve: (value: null) => void
 }
 
@@ -44,9 +45,9 @@ const socket: FakeHubSocket = {
 
 const transport = {
   ready: Promise.resolve(),
-  call: (method: string) =>
+  call: (method: string, args: unknown[]) =>
     new Promise((resolve) => {
-      socket.calls.push({ method, resolve })
+      socket.calls.push({ method, args, resolve })
     }),
 }
 
@@ -136,6 +137,21 @@ test("a command resolves after its write and invalidates only its resources", as
   expect(client.getQueryState(skills)?.isInvalidated).toBe(false)
 
   for (const unsubscribe of stop) unsubscribe()
+})
+
+test("previewBotAvatar declares tint support on every RPC", async () => {
+  const client = newClient()
+  const { hub } = mount(client, "alice")
+  const preview = hub.current?.actions.previewBotAvatar({ name: "Ada", role: "helper" })
+
+  await act(async () => {})
+
+  const call = socket.calls.find((entry) => entry.method === "previewBotAvatar")
+
+  expect(call?.args[0]).toEqual({ name: "Ada", role: "helper", supportsTint: true })
+
+  await socket.reply("previewBotAvatar", null)
+  await preview
 })
 
 test("deleteBot leaves caches alone until forgetBot drops the bot and refreshes the roster", async () => {
