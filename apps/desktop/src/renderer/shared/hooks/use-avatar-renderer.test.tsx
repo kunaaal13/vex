@@ -25,6 +25,7 @@ test("stock lifecycle retains its canvas, shares a frame, and stops on visibilit
   const observers = new Set<(entries: { isIntersecting: boolean }[]) => void>()
   let sequence = 0
   let draws = 0
+  let dots: number[][] = []
   let focused = true
 
   document.hasFocus = () => focused
@@ -58,22 +59,23 @@ test("stock lifecycle retains its canvas, shares a frame, and stops on visibilit
       setTransform: noop,
       clearRect: () => {
         draws++
+        dots = []
       },
       beginPath: noop,
-      arc: noop,
+      arc: (...args: number[]) => dots.push(args),
       fill: noop,
     }),
   })
   const { rerender, unmount } = renderHook(
-    ({ reduced, advanced }) =>
-      useAvatarRenderer(stock, metal, { ...VECTOR_ORB }, 28, "dark", advanced, reduced),
-    { initialProps: { reduced: false, advanced: false } },
+    ({ reduced, advanced, size }) =>
+      useAvatarRenderer(stock, metal, { ...VECTOR_ORB }, size, "dark", advanced, reduced),
+    { initialProps: { reduced: false, advanced: false, size: 28 } },
   )
 
   expect(draws).toBe(1)
   expect(stock.current.width).toBe(Math.round(28 * window.devicePixelRatio))
   expect(frames.size).toBe(1)
-  rerender({ reduced: false, advanced: false })
+  rerender({ reduced: false, advanced: false, size: 28 })
   expect(draws).toBe(1)
   await act(async () => {
     for (const observer of observers) observer([{ isIntersecting: false }])
@@ -98,9 +100,19 @@ test("stock lifecycle retains its canvas, shares a frame, and stops on visibilit
   focused = true
   await act(async () => window.dispatchEvent(new window.Event("focus")))
   expect(frames.size).toBe(1)
-  rerender({ reduced: true, advanced: true })
+  rerender({ reduced: true, advanced: true, size: 28 })
   expect(frames.size).toBe(0)
   expect(stock.current.width).toBe(Math.round(28 * window.devicePixelRatio))
+  const canonical = dots
+
+  expect(canonical.length).toBeGreaterThan(0)
+
+  for (const size of [16, 20, 40, 64, 88, 160]) {
+    rerender({ reduced: true, advanced: false, size })
+    expect(dots).toEqual(canonical)
+    expect(stock.current.width).toBe(Math.round(size * window.devicePixelRatio))
+  }
+
   unmount()
   expect(frames.size).toBe(0)
   expect(observers.size).toBe(0)

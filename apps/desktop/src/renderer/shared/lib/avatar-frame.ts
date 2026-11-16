@@ -123,20 +123,16 @@ export function avatarLook(avatar: BotLook): {
   }
 }
 
-/** Resolve saved geometry at its canonical size, with fewer samples on small surfaces. */
-export function avatarProfile(avatar: BotLook, size: number) {
+/** Resolve saved geometry independently of display size. */
+export function avatarProfile(avatar: BotLook) {
   const look = avatarLook(avatar)
   const preset = resolvePreset(look.state, 64)
   const settings = VARIANTS[look.variant % VARIANTS.length] ?? VARIANTS[0]
-  const density = Math.min(1, Math.max(0.25, size / 64))
   const identity = geometry(look.state, look.variant, look.detail)
   const opts = {
-    ...scaleRadii(scaleCounts(preset.opts, settings.dots * density), settings.dotSize * 1.22),
+    ...scaleRadii(scaleCounts(preset.opts, settings.dots), settings.dotSize * 1.22),
     ...identity,
   }
-
-  // Preserve structural rings, turns and nodes; only thin samples along custom rings.
-  if (identity.lonDensity) opts.lonDensity = Math.max(4, Math.round(identity.lonDensity * density))
 
   return {
     ...look,
