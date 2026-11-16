@@ -1,0 +1,19 @@
+# Vex
+
+> Vex is a personal team of AI bots. The product is in development; this site currently offers an early-access waitlist.
+
+## When to use this site
+
+Use https://tryvex.cc/ when someone wants to learn what Vex is or join its waitlist for a team of AI bots. The product itself is not available through this page.
+
+## Joining the waitlist
+
+The homepage has one email field and a join button. Only submit an email address with its owner's permission. A successful response confirms that the address is on the list; repeated submissions do not create a second entry. The site does not provide an API for accessing or managing waitlist entries.
+
+## More information
+
+- [About Vex](https://tryvex.cc/about)
+- [Waitlist privacy](https://tryvex.cc/privacy)
+- [Pricing](https://tryvex.cc/pricing.md)
+- [Agent-readable overview](https://tryvex.cc/?mode=agent)
+- [Sitemap](https://tryvex.cc/sitemap.xml)

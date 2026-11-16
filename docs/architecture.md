@@ -34,6 +34,14 @@ Worker `kriyabot`  (Hono API + custom server entry; a few server pages)
 | RunnerHub      | paired runners and their live sockets                                                                                                                                                                                   | files, CLI logins                                |
 | R2             | files (uploads, bot files, cached conversions), under `u/<userId>/…`                                                                                                                                                    | anything queried                                 |
 
+### Waitlist site
+
+`apps/site` is a separate waitlist site, built with Vite and served by Worker `vex-site` on `tryvex.cc/*` and `www.tryvex.cc/*`. The `ASSETS` binding serves `dist`; the Worker runs first for `/`, `/api/*`, `/about` and `/privacy`. The last two run first so pages can negotiate Markdown from a `text/markdown` `Accept` header.
+
+- `POST /api/waitlist` accepts requests with no `Origin`; when `Origin` is present it must match this site's origin. The per-IP rate limit runs before the body is read or validated: 10 per 60 s via Cloudflare `WAITLIST_LIMITER`, keyed on the client IP; requests with no client IP skip limiting. It then checks the 2 KiB body cap, the hidden honeypot (`hp_note`) and the email, and dedupes with `INSERT OR IGNORE` into D1 `vex-waitlist`: table `waitlist` (`email` primary key, `created_at`, `ip_address`). Migrations live in `apps/site/migrations`.
+- `llms.txt` and `?mode=agent` serve agent-facing information; pages negotiate Markdown from a `text/markdown` `Accept` header.
+- Worker `vex-retired` 302-redirects `app.tryvex.cc` to the site for GET and HEAD requests; it returns 410 for all other methods and on `api.tryvex.cc`.
+
 ## 2. Data-oriented core
 
 The schema is the source of truth. Code transforms rows into rows.
