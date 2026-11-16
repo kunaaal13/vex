@@ -1,6 +1,14 @@
 import { isMetalFxSupported, MetalFx } from "metal-fx"
 import { createRoot } from "react-dom/client"
 
+const FRAME_MS = 1000 / 60 - 2
+
+declare global {
+  var vexMetalFrameMs: number | undefined
+}
+
+globalThis.vexMetalFrameMs = FRAME_MS
+
 /** Adds the app's metal ring to the existing form without replacing its controls. */
 export function startMetal() {
   const host = document.querySelector<HTMLElement>("[data-metal]")
