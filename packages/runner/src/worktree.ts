@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
-import { existsSync, lstatSync } from "node:fs"
-import { join, relative, sep } from "node:path"
+import { existsSync, lstatSync, realpathSync, rmSync } from "node:fs"
+import { join, relative, resolve, sep } from "node:path"
 
 import type { Exec } from "@vex/engines/checkpoints"
 import { LEGACY_WORKTREES_DIR, WORKTREE_SLUG, WORKTREES_DIR } from "@vex/projects/worktree-names"
@@ -18,6 +18,9 @@ import { excludeVexFolder } from "./project"
 
 /** How long a project's setup command may run before it counts as failed. */
 const SETUP_TIMEOUT_MS = 20 * 60_000
+
+/** How long a setup command gets to exit after SIGTERM before it is force-killed. */
+const FORCE_KILL_GRACE_MS = 2_000
 
 /** The most setup output a tool row keeps: its last characters. */
 const MAX_SETUP_OUTPUT = 20_000
@@ -66,7 +69,8 @@ function runSetup(command: string, dir: string, signal: AbortSignal): Promise<Se
 
   return new Promise((resolve) => {
     let output = ""
-    let stopping = false
+    let stopReason: "cancelled" | "timed out" | undefined
+    let forceKill: ReturnType<typeof setTimeout> | undefined
 
     const child = spawn(command, {
       cwd: dir,
@@ -80,20 +84,21 @@ function runSetup(command: string, dir: string, signal: AbortSignal): Promise<Se
       output = (output + chunk.toString("utf8")).slice(-MAX_SETUP_OUTPUT)
     }
 
-    const stop = () => {
-      if (stopping) return
-
-      stopping = true
-
+    /** Sends a signal to the setup command's whole process tree. */
+    const killTree = (signal: "SIGTERM" | "SIGKILL") => {
       if (process.platform === "win32" && child.pid) {
-        const taskkill = spawn("taskkill.exe", ["/pid", String(child.pid), "/t", "/f"], {
+        const args = ["/pid", String(child.pid), "/t"]
+
+        if (signal === "SIGKILL") args.push("/f")
+
+        const taskkill = spawn("taskkill.exe", args, {
           stdio: "ignore",
           windowsHide: true,
         })
 
-        taskkill.on("error", () => child.kill("SIGTERM"))
+        taskkill.on("error", () => child.kill(signal))
         taskkill.on("close", (code) => {
-          if (code !== 0) child.kill("SIGTERM")
+          if (code !== 0) child.kill(signal)
         })
 
         return
@@ -101,7 +106,7 @@ function runSetup(command: string, dir: string, signal: AbortSignal): Promise<Se
 
       if (process.platform !== "win32" && child.pid) {
         try {
-          process.kill(-child.pid, "SIGTERM")
+          process.kill(-child.pid, signal)
 
           return
         } catch {
@@ -109,24 +114,52 @@ function runSetup(command: string, dir: string, signal: AbortSignal): Promise<Se
         }
       }
 
-      child.kill("SIGTERM")
+      child.kill(signal)
     }
-    const timer = setTimeout(stop, SETUP_TIMEOUT_MS)
 
-    signal.addEventListener("abort", stop, { once: true })
+    const stop = (reason: "cancelled" | "timed out") => {
+      if (stopReason) return
 
-    if (signal.aborted) stop()
+      stopReason = reason
+      killTree("SIGTERM")
+      forceKill = setTimeout(() => killTree("SIGKILL"), FORCE_KILL_GRACE_MS)
+    }
+    const onAbort = () => stop("cancelled")
+    const timer = setTimeout(() => stop("timed out"), SETUP_TIMEOUT_MS)
+
+    signal.addEventListener("abort", onAbort, { once: true })
+
+    if (signal.aborted) onAbort()
 
     child.stdout.on("data", keep)
     child.stderr.on("data", keep)
-    child.on("error", (cause) => {
+
+    const cleanup = (keepForceKill = false) => {
       clearTimeout(timer)
-      signal.removeEventListener("abort", stop)
+
+      if (forceKill && !keepForceKill) clearTimeout(forceKill)
+
+      signal.removeEventListener("abort", onAbort)
+    }
+
+    child.on("error", (cause) => {
+      cleanup()
       resolve({ ok: false, output: errorMessage(cause, "The setup command did not start") })
     })
     child.on("close", (code) => {
-      clearTimeout(timer)
-      signal.removeEventListener("abort", stop)
+      if (stopReason) {
+        // The parent may have exited on SIGTERM while descendants ignored it. Leave the pending
+        // force-kill to end the whole group, and settle now instead of waiting for that escalation.
+        cleanup(true)
+        resolve({
+          ok: false,
+          output: stopReason === "cancelled" ? "Setup was cancelled." : "Setup timed out.",
+        })
+
+        return
+      }
+
+      cleanup()
       resolve({ ok: code === 0, output: output || `Exited with code ${code ?? "unknown"}` })
     })
   })
@@ -142,7 +175,41 @@ export async function removeWorktree(
   const dir = worktreeFolder(projectDir, worktree.slug)
 
   if (existsSync(dir)) {
-    await exec(["git", "-C", projectDir, "worktree", "remove", "--force", dir])
+    await exec(["git", "-C", projectDir, "worktree", "remove", "--force", dir]).catch(
+      async (cause) => {
+        const listed = await exec([
+          "git",
+          "-C",
+          projectDir,
+          "worktree",
+          "list",
+          "--porcelain",
+          "-z",
+        ]).catch(() => null)
+
+        if (listed === null) throw cause
+
+        // -z leaves paths unquoted and NUL-terminates each field; a `worktree <path>` field opens an entry.
+        const registered = listed
+          .split("\0")
+          .flatMap((field) =>
+            field.startsWith("worktree ") ? [resolve(field.slice("worktree ".length))] : [],
+          )
+
+        // The folder may still be registered even when its branch was switched or detached.
+        // git reports canonical paths, so resolve the folder's real path before comparing.
+        if (registered.includes(resolve(realpathSync(dir)))) throw cause
+
+        // Git no longer knows this folder: remove the leftover, then let git forget it.
+        assertSafeWorktreePath(projectDir, dir)
+        const entry = lstatSync(dir, { throwIfNoEntry: false })
+
+        if (!entry?.isDirectory()) throw new Error("Refused an unsafe worktree folder")
+
+        rmSync(dir, { recursive: true, force: true })
+        await exec(["git", "-C", projectDir, "worktree", "prune"]).catch(() => "")
+      },
+    )
   }
 
   if (branch === "keep") return { branchDeleted: false }

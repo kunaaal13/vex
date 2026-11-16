@@ -235,8 +235,12 @@ async function push(exec: Exec, dir: string): Promise<string> {
 
   if (!branch) throw new Error("No branch is checked out here, so there is nothing to push.")
 
-  // The runner disables terminal prompts for git on every platform.
-  await exec(inDir(dir, ["push", "--set-upstream", remote, "HEAD"]))
+  // No terminal to type a password into: fail at once instead of waiting for one.
+  await exec([
+    "env",
+    "GIT_TERMINAL_PROMPT=0",
+    ...inDir(dir, ["push", "--set-upstream", remote, "HEAD"]),
+  ])
 
   return `Pushed ${branch} to ${remote}.`
 }
