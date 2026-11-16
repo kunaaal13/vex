@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite build && wrangler dev --local",
     "test": "bun test",
-    "typecheck": "tsgo --noEmit && tsgo --noEmit -p worker",
+    "typecheck": "bun check && bun check -p worker",
     "db:migrate:local": "wrangler d1 migrations apply vex-waitlist --local"
   },
   "dependencies": {
