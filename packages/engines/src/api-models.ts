@@ -63,7 +63,13 @@ export function modelFor(profile: EngineProfile, deps: EngineDeps, request: Mode
   if (!request.apiKey)
     throw new Error(`Add your ${profile.vendor} key in Settings to use this engine`)
 
-  if (profile.keyProvider === "codex-auth" || profile.keyProvider === "claude-auth") {
+  const provider: string = profile.keyProvider
+
+  if (
+    profile.keyProvider === "codex-auth" ||
+    profile.keyProvider === "claude-auth" ||
+    provider === "typesafe"
+  ) {
     throw new Error(`${profile.vendor} runs in the sandbox, not through AI SDK`)
   }
 
