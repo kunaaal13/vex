@@ -22,6 +22,7 @@
     "./role-prompts": "./src/role-prompts.ts",
     "./role-gen": "./src/role-gen.ts",
     "./orb-choice": "./src/orb-choice.ts",
+    "./greeting-context": "./src/greeting-context.ts",
     "./acp-profiles": "./src/acp-profiles.ts",
     "./model-groups": "./src/model-groups.ts",
     "./model-facts": "./src/model-facts.ts",

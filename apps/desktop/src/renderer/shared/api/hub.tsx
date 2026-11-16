@@ -16,6 +16,8 @@ import type {
   ConnectMcpServerInput,
   CreateBotInput,
   PreviewBotAvatarInput,
+  GreetingContext,
+  GreetingContextInput,
   EngineLoginStatus,
   LoginEngineId,
   McpServerSummary,
@@ -74,6 +76,7 @@ export interface HubActions {
     avatar: OrbLook
     source: "typesafe" | "missing-key" | "unavailable"
   }>
+  greetingContext: (input: GreetingContextInput) => Promise<GreetingContext | null>
   updateBot: (input: UpdateBotInput) => Promise<Bot>
   /** Does not reconcile: navigate away first, then call `forgetBot`. */
   deleteBot: (botId: number) => Promise<void>
@@ -318,6 +321,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
         return bot
       },
       previewBotAvatar: (input) => call("previewBotAvatar", [input]),
+      greetingContext: (input) => call("greetingContext", [input]),
       updateBot: (input) => call("updateBot", [input]),
       deleteBot: (botId) => send("deleteBot", [{ botId }]),
       draftRole: (input) => call("draftRole", [input]),

@@ -2,6 +2,8 @@
 
 `@vex/engines/orb-choice` asks TypeSafe Jev directly for a bot's orb family, particle variation and finish.
 
+`@vex/engines/greeting-context` classifies a submitted request for the disabled contextual greeting experiment.
+
 The engines a bot can run on, the models each offers, and the driver that runs a turn. CLI engines (Codex) run in the user's sandbox over ACP.
 
 | Import                          | Contents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Kind               |

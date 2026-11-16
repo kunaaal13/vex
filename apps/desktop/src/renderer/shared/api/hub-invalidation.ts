@@ -4,6 +4,7 @@ import type { HubResource } from "./hub-keys"
 export type HubMethod =
   | "createBot"
   | "previewBotAvatar"
+  | "greetingContext"
   | "updateBot"
   | "deleteBot"
   | "draftRole"
@@ -65,6 +66,7 @@ const ENGINE_ACCESS = ["apiKeys", "models", "modelFacts", "planUsage"] as const
 export const hubInvalidations = {
   createBot: ["bots", "templates"],
   previewBotAvatar: [],
+  greetingContext: [],
   updateBot: ["bots", "templates"],
   deleteBot: [
     "bots",

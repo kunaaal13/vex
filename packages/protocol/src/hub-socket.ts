@@ -94,6 +94,20 @@ export const PreviewBotAvatarInput = CreateBotInput.pick({ name: true, role: tru
 })
 export type PreviewBotAvatarInput = z.infer<typeof PreviewBotAvatarInput>
 
+/** The contextual greeting experiment is not active or exposed in settings. */
+export const GREETING_JEV_ENABLED: boolean = false
+
+/** A submitted home request, used only if contextual greetings are enabled. */
+export const GreetingContextInput = z.object({ text: z.string().trim().min(1).max(2000) })
+export type GreetingContextInput = z.infer<typeof GreetingContextInput>
+
+/** A short-lived classification; the request text is not stored with it. */
+export const GreetingContext = z.object({
+  focus: z.enum(["writing", "planning", "research", "other"]),
+  gentle: z.boolean(),
+})
+export type GreetingContext = z.infer<typeof GreetingContext>
+
 /** Change a bot's look or its brain. `engineId` must be in the engine catalog. */
 export const UpdateBotInput = z.object({
   botId: BotId,

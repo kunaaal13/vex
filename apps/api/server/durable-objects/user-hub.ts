@@ -78,6 +78,7 @@ import type { AcpModel } from "@vex/engines/acp-client"
 import type { AcpCredentials } from "@vex/engines/acp-profiles"
 import { DEFAULT_ENGINE, ENGINES, type EngineProfile, engineById } from "@vex/engines/catalog"
 import type { LoginPrompt } from "@vex/engines/cli-login"
+import { classifyGreetingContext } from "@vex/engines/greeting-context"
 import { modelFacts, withFacts } from "@vex/engines/model-facts"
 import { listModels } from "@vex/engines/model-lists"
 import { loadModelsDev } from "@vex/engines/models-dev"
@@ -175,6 +176,9 @@ import {
   ConnectMcpServerInput,
   CreateBotInput,
   PreviewBotAvatarInput,
+  GREETING_JEV_ENABLED,
+  type GreetingContext,
+  GreetingContextInput,
   DisconnectMcpServerInput,
   EngineLoginInput,
   SubmitEngineLoginInput,
@@ -2421,6 +2425,25 @@ export class UserHub extends Agent<Env> {
         ? []
         : [row.kind === "vector" || row.kind === "karta" ? VECTOR_ORB : parseBotLook(row.avatar)],
     )
+  }
+
+  @callable()
+  async greetingContext(input: GreetingContextInput): Promise<GreetingContext | null> {
+    const { text } = GreetingContextInput.parse(input)
+
+    if (!GREETING_JEV_ENABLED) return null
+
+    const key = await this.getApiKey("typesafe")
+
+    if (!key) return null
+
+    try {
+      return await classifyGreetingContext(key, text)
+    } catch {
+      console.warn("Greeting context unavailable")
+
+      return null
+    }
   }
 
   @callable()

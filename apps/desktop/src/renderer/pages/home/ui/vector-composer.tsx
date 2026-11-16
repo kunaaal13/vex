@@ -2,6 +2,7 @@
 
 import { useNavigate } from "@tanstack/react-router"
 import { attachmentSupport } from "@vex/attachments/support"
+import { GREETING_JEV_ENABLED } from "@vex/protocol/hub-socket"
 import type { Bot } from "@vex/protocol/hub-socket"
 import { useEffect, useMemo, useRef, useState } from "react"
 
@@ -9,6 +10,7 @@ import { PendingFiles, useComposer } from "@/features/attachments"
 import { BotModelPicker } from "@/features/model-picker"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { useBotThreads } from "@/shared/api/bot-threads"
+import { useHubActions } from "@/shared/api/hub"
 import { useModelFacts } from "@/shared/api/model-facts"
 import { useTags } from "@/shared/api/tags"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -19,6 +21,7 @@ import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
 import { Skeleton } from "@/shared/ui/skeleton"
 
+import { captureGreetingContext } from "../model/greeting-context"
 import { vectorThread } from "../model/vector-thread"
 
 import "./home-composer.css"
@@ -45,6 +48,7 @@ function ThreadComposer({
   threadId: number
 }) {
   const navigate = useNavigate()
+  const { actions } = useHubActions()
   const home = useRef<HTMLDivElement>(null)
   const [advanced] = useAdvancedMode()
   const { messages, send, busy, error, retry } = useBotThread(vector.id, threadId, {
@@ -122,9 +126,12 @@ function ThreadComposer({
   }, [])
 
   async function submit() {
+    const message = draft.trim()
     const accepted = await composer.submit()
 
     if (!accepted) return
+
+    if (GREETING_JEV_ENABLED) void captureGreetingContext(userId, message, actions.greetingContext)
 
     await navigate({
       to: "/bots/$botId",
