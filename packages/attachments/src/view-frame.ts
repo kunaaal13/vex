@@ -190,12 +190,15 @@ const method = (name: keyof typeof VIEW_METHODS) => JSON.stringify(VIEW_METHODS[
 const frameScript = (appearance: ViewAppearance) =>
   `(function(){var r=document.documentElement;function set(t){if(t==="light"||t==="dark")r.setAttribute(${JSON.stringify(THEME_ATTRIBUTE)},t)}set(${JSON.stringify(appearance)});${CHART_DEFAULTS};if(window.parent===window)return;r.style.background="transparent";var P=window.parent,send=function(m){m.jsonrpc="2.0";P.postMessage(m,"*")};window.addEventListener("message",function(e){var d=e.data;if(e.source===P&&d&&d.method===${method("context")}&&d.params)set(d.params.theme)});var h=0,n=0,z=function(){var v=Math.ceil(r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height);if(v===h||v<=0)return;h=v;send({method:${method("size")},params:{height:v}})};if(window.ResizeObserver){var o=new ResizeObserver(z);o.observe(r);document.addEventListener("DOMContentLoaded",function(){if(document.body)o.observe(document.body)})}document.addEventListener("DOMContentLoaded",z);window.addEventListener("load",z);document.addEventListener("click",function(e){var l=e.target&&e.target.closest?e.target.closest("a[href]"):null,u;if(!l||!e.isTrusted)return;try{u=new URL(l.getAttribute("href"),document.baseURI)}catch(x){return}if(!/^https?:$/.test(u.protocol))return;e.preventDefault();send({id:"link-"+ ++n,method:${method("openLink")},params:{url:u.href}})},true);document.addEventListener("keydown",function(e){if(e.key==="Escape"&&e.isTrusted&&!e.defaultPrevented)send({method:${method("escape")}})})})();`
 
+/** The frame sheet's id, also used as the load sentinel when previewing a view. */
+export const VIEW_FRAME_STYLE_ID = "vex-frame"
+
 /** The frame's head markup: policy first, so it covers everything after it. */
 const frameMarkup = (appearance: ViewAppearance) =>
   [
     `<meta http-equiv="Content-Security-Policy" content="${VIEW_CSP}">`,
     ...FONT_SHEETS.map((href) => `<link rel="stylesheet" href="${href}">`),
-    `<style id="kriya-frame">${THEME_CSS}</style>`,
+    `<style id="${VIEW_FRAME_STYLE_ID}">${THEME_CSS}</style>`,
     `<script>${frameScript(appearance)}</script>`,
   ].join("")
 

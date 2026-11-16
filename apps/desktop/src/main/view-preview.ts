@@ -1,4 +1,4 @@
-import { frameView, VIEW_FRAME_PATH } from "@vex/attachments/view-frame"
+import { frameView, VIEW_FRAME_PATH, VIEW_FRAME_STYLE_ID } from "@vex/attachments/view-frame"
 import {
   MAX_PREVIEW_CONSOLE,
   MAX_PREVIEW_LINE,
@@ -76,7 +76,7 @@ async function loadedFrame(contents: WebContents): Promise<WebFrameMain> {
     const state = frame
       ? await read(
           frame,
-          `document.readyState+":"+!!document.getElementById("kriya-frame")`,
+          `document.readyState+":"+!!document.getElementById(${JSON.stringify(VIEW_FRAME_STYLE_ID)})`,
           z.string(),
         )
       : null
