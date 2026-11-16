@@ -3,74 +3,12 @@ import { describe, expect, it } from "bun:test"
 import { OrbFamily, orbOfLook, VECTOR_ORB, type BotLook } from "@vex/protocol/bot-avatars"
 
 import {
-  GEOMETRY,
-  geometry,
   LEGACY_GEOMETRY,
   legacyGeometry,
   LEGACY_VARIANTS,
   orbVisualFor,
   TINT_COLORS,
-  VARIANTS,
 } from "./orb-visual"
-
-describe("orb geometry space", () => {
-  it("has twelve pairwise-distinct geometry entries for every family", () => {
-    expect(OrbFamily.options.length).toBe(8)
-
-    for (const family of OrbFamily.options) {
-      const entries = GEOMETRY[family]
-
-      expect(entries).toBeDefined()
-      expect(entries.length).toBe(12)
-
-      const seen = new Set(entries.map((entry) => JSON.stringify(entry)))
-
-      expect(seen.size).toBe(12)
-    }
-  })
-
-  it("maps every variant and detail to geometry and spans over 100 visual signatures", () => {
-    const signatures = new Set<string>()
-
-    for (const family of OrbFamily.options) {
-      for (let variant = 0; variant < 8; variant++) {
-        for (let detail = 0; detail < 6; detail++) {
-          const options = geometry(family, variant, detail)
-
-          expect(Object.keys(options).length).toBeGreaterThan(0)
-
-          const settings = VARIANTS[variant % VARIANTS.length]
-
-          expect(settings).toBeDefined()
-          signatures.add(JSON.stringify(settings) + JSON.stringify(options))
-        }
-      }
-    }
-
-    expect(signatures.size).toBeGreaterThan(100)
-  })
-
-  it("returns no geometry for the composing state", () => {
-    expect(geometry("composing", 0, 0)).toEqual({})
-  })
-
-  it("gives every listening geometry at least two rings", () => {
-    for (const entry of GEOMETRY.listening) {
-      expect(entry.rings).toBeGreaterThanOrEqual(2)
-    }
-  })
-
-  it("caps every breathing band multiplier at seven", () => {
-    for (const entry of GEOMETRY.breathing) {
-      expect(entry.bandMul).toBeLessThanOrEqual(7)
-    }
-  })
-
-  it("keeps eight distinct variant settings", () => {
-    expect(VARIANTS.length).toBe(8)
-    expect(new Set(VARIANTS.map((entry) => JSON.stringify(entry))).size).toBe(8)
-  })
-})
 
 describe("legacy geometry", () => {
   it("keeps the original four variants and seven-entry tables", () => {
@@ -118,6 +56,7 @@ describe("orbVisualFor", () => {
     expect(visual.finish).toBe("stock")
     expect(visual.tint).toBeUndefined()
     expect(visual.settings).toEqual({ dots: 1, dotSize: 1 })
+    expect(visual.options).toEqual({})
   })
 
   it("renders a legacy face with the original settings and no geometry", () => {
@@ -151,14 +90,18 @@ describe("orbVisualFor", () => {
     expect(visual.options).toEqual({ turns: 2 })
   })
 
-  it("renders a tinted orb with the expanded settings and geometry", () => {
+  it("renders a tinted orb with the same legacy settings and geometry, plus its tint", () => {
+    const untinted: BotLook = { kind: "orb", preset: "weaving-6", finish: "stock" }
     const tinted: BotLook = { kind: "orb", preset: "weaving-6", finish: "stock", tint: "azure" }
 
+    const plain = orbVisualFor(untinted)
     const visual = orbVisualFor(tinted)
 
     expect(visual.tint).toBe("azure")
-    expect(visual.settings).toEqual(VARIANTS[5])
-    expect(visual.options).toEqual({ turns: 6 })
+    expect(visual.settings).toEqual(plain.settings)
+    expect(visual.settings).toEqual({ dots: 0.7, dotSize: 1.25 })
+    expect(visual.options).toEqual(plain.options)
+    expect(visual.options).toEqual({ turns: 2 })
   })
 
   it("renders a saved orb with detail but no tint at the exact original geometry", () => {
@@ -172,26 +115,25 @@ describe("orbVisualFor", () => {
     expect(visual.options).toEqual({ turns: 6 })
   })
 
-  it("drops the dead dots multiplier for geometry-overriding families", () => {
-    const tinted: BotLook = { kind: "orb", preset: "listening-6", finish: "stock", tint: "azure" }
+  it("gives tinted and untinted orbs the same geometry at every preset and detail", () => {
+    for (const family of OrbFamily.options) {
+      for (const number of [1, 2, 5, 8]) {
+        for (const detail of [0, 1, 2, 3]) {
+          const base = {
+            kind: "orb" as const,
+            preset: `${family}-${number}`,
+            finish: "stock" as const,
+          }
 
-    const visual = orbVisualFor(tinted)
+          const colored = orbVisualFor({ ...base, detail, tint: "violet" })
+          const untinted = orbVisualFor({ ...base, detail })
 
-    expect(visual.settings).toEqual({ dots: 1, dotSize: VARIANTS[5].dotSize })
-    expect(visual.options).toEqual({ rings: 5, lonDensity: 12 })
-  })
-
-  it("keeps the dots multiplier where the engine reads it", () => {
-    for (const family of ["working", "searching", "solving", "listening", "connecting"] as const) {
-      const tinted: BotLook = { kind: "orb", preset: `${family}-6`, finish: "stock", tint: "azure" }
-
-      expect(orbVisualFor(tinted).settings.dots).toBe(1)
-    }
-
-    for (const family of ["weaving", "breathing", "shaping"] as const) {
-      const tinted: BotLook = { kind: "orb", preset: `${family}-6`, finish: "stock", tint: "azure" }
-
-      expect(orbVisualFor(tinted).settings.dots).toBe(VARIANTS[5]?.dots)
+          expect(colored.tint).toBe("violet")
+          expect(colored.detail).toBe(detail)
+          expect(colored.settings).toEqual(untinted.settings)
+          expect(colored.options).toEqual(untinted.options)
+        }
+      }
     }
   })
 })
