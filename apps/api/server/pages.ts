@@ -2,9 +2,11 @@ import { getAuth } from "@vex/auth/better-auth"
 import {
   HANDOFF_COOKIE,
   HANDOFF_COOKIE_SECONDS,
+  HANDOFF_CHALLENGE_COOKIE,
   HANDOFF_TOKEN_SECONDS,
   handoffKey,
   isHandoffNonce,
+  newHandoffSecret,
 } from "@vex/auth/desktop-handoff"
 import { hasKey, isString, isUndefined } from "@vex/shared/guards"
 import { Hono } from "hono"
@@ -74,6 +76,8 @@ ${body}
     status,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
       "Content-Security-Policy":
         "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
       "X-Frame-Options": "DENY",
@@ -179,6 +183,17 @@ ${legacyLink(MCP_SETTINGS_LINK)}`,
   // "Continue with Google" in the desktop app opens this in the system browser: Better Auth's
   // state cookie must live in the browser that comes back from Google.
   .get("/desktop/google", async (c) => {
+    const handoff = c.req.query("handoff")
+    const challenge = c.req.query("challenge")
+
+    if (!isHandoffNonce(handoff) || !challenge || !/^[A-Za-z0-9_-]{43}$/.test(challenge)) {
+      return page(
+        "Update Vex",
+        `<h1>Update Vex</h1><p>Update the app to continue with Google.</p><a class="button" href="${DOWNLOAD_URL}">Download Vex</a>`,
+        400,
+      )
+    }
+
     const response = await getAuth(c.env).api.signInSocial({
       body: {
         provider: "google",
@@ -202,10 +217,16 @@ ${legacyLink(MCP_SETTINGS_LINK)}`,
     for (const cookie of response.headers.getSetCookie()) headers.append("Set-Cookie", cookie)
 
     // The app's nonce rides along in this browser, so the finished sign-in can find the app.
-    const handoff = c.req.query("handoff")
-
     if (isHandoffNonce(handoff)) {
       setCookie(c, HANDOFF_COOKIE, handoff, {
+        path: "/desktop",
+        httpOnly: true,
+        sameSite: "Lax",
+        secure: new URL(c.req.url).protocol === "https:",
+        maxAge: HANDOFF_COOKIE_SECONDS,
+      })
+
+      setCookie(c, HANDOFF_CHALLENGE_COOKIE, challenge, {
         path: "/desktop",
         httpOnly: true,
         sameSite: "Lax",
@@ -235,6 +256,15 @@ ${legacyLink(MCP_SETTINGS_LINK)}`,
       )
     }
 
+    const handoff = getCookie(c, HANDOFF_COOKIE)
+    const challenge = getCookie(c, HANDOFF_CHALLENGE_COOKIE)
+
+    if (!isHandoffNonce(handoff) || !challenge || !/^[A-Za-z0-9_-]{43}$/.test(challenge)) {
+      return backToApp("Sign-in didn't finish", "Go back to Vex and try again.", {
+        error: "failed",
+      })
+    }
+
     const issued = await getAuth(c.env)
       .api.generateOneTimeToken({ headers: c.req.raw.headers })
       .catch(() => null)
@@ -245,18 +275,21 @@ ${legacyLink(MCP_SETTINGS_LINK)}`,
       })
     }
 
-    // The app is polling for this nonce; the deep link below is the fallback.
-    const handoff = getCookie(c, HANDOFF_COOKIE)
+    deleteCookie(c, HANDOFF_COOKIE, { path: "/desktop" })
+    deleteCookie(c, HANDOFF_CHALLENGE_COOKIE, { path: "/desktop" })
+    const ticket = newHandoffSecret()
 
-    if (isHandoffNonce(handoff)) {
-      await c.env.OAUTH_KV.put(handoffKey(handoff), issued.token, {
+    await c.env.OAUTH_KV.put(
+      handoffKey(ticket),
+      JSON.stringify({ token: issued.token, challenge }),
+      {
         expirationTtl: HANDOFF_TOKEN_SECONDS,
-      })
-      deleteCookie(c, HANDOFF_COOKIE, { path: "/desktop" })
-    }
+      },
+    )
 
     const done = backToApp("Signed in", "You're signed in to Vex. You can close this tab.", {
-      token: issued.token,
+      ticket,
+      handoff,
     })
 
     for (const cookie of c.res.headers.getSetCookie()) done.headers.append("Set-Cookie", cookie)

@@ -62,7 +62,7 @@ export function finishGoogleSignIn(token: string): Promise<AuthResult> {
   return postAuth("/one-time-token/verify", { token })
 }
 
-/** A random nonce for one Google sign-in: the browser carries it, the app polls with it. */
+/** A random nonce binding one Google sign-in to the app that started it. */
 export function newHandoffNonce(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(24))
 
@@ -72,9 +72,23 @@ export function newHandoffNonce(): string {
     .replaceAll("=", "")
 }
 
-/** The one-time token a finished Google sign-in left for `nonce`, once; null while it runs. */
-export async function collectHandoff(nonce: string): Promise<string | null> {
-  const response = await fetch(`/api/desktop/handoff/${encodeURIComponent(nonce)}`)
+/** Hashes the verifier without sending it through the browser. */
+export async function handoffChallenge(verifier: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))
+
+  return btoa(String.fromCodePoint(...new Uint8Array(digest)))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "")
+}
+
+/** Redeems a browser-returned ticket only with the verifier held by this app. */
+export async function collectHandoff(ticket: string, verifier: string): Promise<string | null> {
+  const response = await fetch("/api/desktop/handoff", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ticket, verifier }),
+  })
 
   if (!response.ok) return null
 

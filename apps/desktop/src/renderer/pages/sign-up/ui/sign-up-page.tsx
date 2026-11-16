@@ -104,9 +104,7 @@ export function SignUpPage({ invite }: { invite: string | undefined }) {
                 <field.TextField label="Invite code" autoComplete="off" readOnly={pending} />
               )}
             </form.AppField>
-            <p className="text-xs text-muted-foreground">
-              Leave empty only if you are setting up Vex as its owner.
-            </p>
+            <p className="text-xs text-muted-foreground">Owners can use the setup code.</p>
           </div>
         )}
         {error ? (

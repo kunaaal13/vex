@@ -1,9 +1,15 @@
-import { getAuth } from "@vex/auth/better-auth"
-import { handoffKey, isHandoffNonce } from "@vex/auth/desktop-handoff"
+import { getAuth, getDevAuth } from "@vex/auth/better-auth"
+import {
+  handoffChallenge,
+  handoffKey,
+  isHandoffNonce,
+  sameHandoffChallenge,
+} from "@vex/auth/desktop-handoff"
 import { Hono } from "hono"
 import { cors } from "hono/cors"
 import { csrf } from "hono/csrf"
 import { HTTPException } from "hono/http-exception"
+import { z } from "zod"
 
 import { type ApiEnv, noStore, requireUser, versionGate } from "./context"
 import { files } from "./files"
@@ -47,18 +53,31 @@ export const api = new Hono<ApiEnv>()
   .use(versionGate)
   .use(noStore)
   .on(["GET", "POST"], "/auth/*", (c) => getAuth(c.env).handler(c.req.raw))
-  // The desktop app polls here while Google sign-in runs in the browser; the nonce it chose is the
-  // credential, and the one-time token is handed out once.
-  .get("/desktop/handoff/:nonce", async (c) => {
-    const nonce = c.req.param("nonce")
+  .post("/desktop/handoff", async (c) => {
+    const input = z
+      .object({ ticket: z.string(), verifier: z.string() })
+      .safeParse(await c.req.json().catch(() => null))
 
-    if (!isHandoffNonce(nonce)) return c.json({ token: null }, 400)
+    if (
+      !input.success ||
+      !isHandoffNonce(input.data.ticket) ||
+      !isHandoffNonce(input.data.verifier)
+    ) {
+      return c.json({ token: null }, 400)
+    }
 
-    const token = await c.env.OAUTH_KV.get(handoffKey(nonce))
+    const stored = await c.env.OAUTH_KV.get(handoffKey(input.data.ticket), "json")
+    const record = z.object({ token: z.string(), challenge: z.string() }).safeParse(stored)
 
-    if (token) await c.env.OAUTH_KV.delete(handoffKey(nonce))
+    if (!record.success) return c.json({ token: null }, 404)
 
-    return c.json({ token })
+    const challenge = await handoffChallenge(input.data.verifier)
+
+    if (!sameHandoffChallenge(record.data.challenge, challenge)) {
+      return c.json({ token: null }, 404)
+    }
+
+    return c.json({ token: record.data.token })
   })
   // Local development only: creates and signs in the owner account so a fresh checkout has a way
   // in. Refused unless the Worker is running locally, and the page's button that calls it is
@@ -70,7 +89,7 @@ export const api = new Hono<ApiEnv>()
       return c.json({ message: "Not found." }, 404)
     }
 
-    const auth = getAuth(c.env)
+    const auth = getDevAuth(c.env)
     const body = await c.req.json<{ name?: string; email?: string; password?: string }>()
     const email = body.email?.trim().toLowerCase()
     const password = body.password

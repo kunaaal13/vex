@@ -104,14 +104,20 @@ export function deepLinkPath(link: string): string | null {
 const GOOGLE_ERRORS = new Set(["no-account", "failed", "unavailable"])
 
 /**
- * Sign-in finishing a Google sign-in: with the one-time token to trade for a session, or with
+ * Sign-in finishing a Google sign-in: with a ticket to redeem, or with
  * the reason it failed. Anything else is ignored.
  */
 function signedInPath(params: URLSearchParams): string | null {
-  const token = params.get("token")
+  const ticket = params.get("ticket")
+  const handoff = params.get("handoff")
 
-  if (token && /^[A-Za-z0-9_-]{16,128}$/.test(token)) {
-    return `/sign-in?ott=${encodeURIComponent(token)}`
+  if (
+    ticket &&
+    handoff &&
+    /^[A-Za-z0-9_-]{32,64}$/.test(ticket) &&
+    /^[A-Za-z0-9_-]{32,64}$/.test(handoff)
+  ) {
+    return `/sign-in?ticket=${encodeURIComponent(ticket)}&handoff=${encodeURIComponent(handoff)}`
   }
 
   const error = params.get("error")
