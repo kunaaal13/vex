@@ -1,12 +1,20 @@
 import { headAttachment } from "@vex/attachments/store"
 import { botAgentName, parseRoomAgentName } from "@vex/auth/access"
+import { TRAIL_PAGE_SIZE } from "@vex/chat/messages"
+import { MAX_PINS } from "@vex/chat/pins"
 import { applyMigrations } from "@vex/database/durable-migrations"
 import { ROOM_AGENT_MIGRATIONS } from "@vex/database/room-agent"
 import { roomNotice } from "@vex/notify/push-messages"
 import { type AttachmentRef, AttachmentRefs } from "@vex/protocol/attachments"
 import { HtmlView } from "@vex/protocol/html-view"
 import type { Bot } from "@vex/protocol/hub-socket"
-import { type Room, type RoomMessage, RoomSendInput, type RoomState } from "@vex/protocol/rooms"
+import {
+  type Room,
+  type RoomMessage,
+  RoomPinInput,
+  RoomSendInput,
+  type RoomState,
+} from "@vex/protocol/rooms"
 import {
   firstSpeakers,
   LIVE_MESSAGES,
@@ -66,7 +74,7 @@ const toMessage = (row: MessageRow): RoomMessage => ({
  * background turn, and the reply comes back here. Browsers read the live state.
  */
 export class RoomAgent extends Agent<Env, RoomState> {
-  override initialState: RoomState = { messages: [], working: null }
+  override initialState: RoomState = { messages: [], pinned: [], working: null }
 
   override onStart(): void {
     applyMigrations(this.ctx.storage, ROOM_AGENT_MIGRATIONS)
@@ -92,6 +100,59 @@ export class RoomAgent extends Agent<Env, RoomState> {
   /** Every file id this room's messages refer to (DO RPC for the UserHub's upload sweep). */
   attachmentIds(): string[] {
     return this.log().flatMap((message) => message.attachments.map((ref) => ref.id))
+  }
+
+  /** Short previews for the room's conversation rail. */
+  @callable()
+  messageTrail(input: { afterId: number }): RoomMessage[] {
+    const { afterId } = z.object({ afterId: z.int().nonnegative() }).parse(input)
+
+    return MessageRow.array()
+      .parse(this.sql`SELECT id, bot_id, name, substr(text, 1, 320) AS text, at, failed,
+        attachments, NULL AS views FROM messages WHERE id > ${afterId} ORDER BY id LIMIT ${TRAIL_PAGE_SIZE}`)
+      .map(toMessage)
+  }
+
+  /** One page of room messages before the given message. */
+  @callable()
+  history(input: { beforeId: number }): RoomMessage[] {
+    const { beforeId } = z.object({ beforeId: z.int().positive() }).parse(input)
+
+    return MessageRow.array()
+      .parse(
+        this.sql`SELECT * FROM messages WHERE id < ${beforeId} ORDER BY id DESC LIMIT ${LIVE_MESSAGES}`,
+      )
+      .map(toMessage)
+      .toReversed()
+  }
+
+  /** One page of room messages after the given message. */
+  @callable()
+  historyAfter(input: { afterId: number }): RoomMessage[] {
+    const { afterId } = z.object({ afterId: z.int().nonnegative() }).parse(input)
+
+    return MessageRow.array()
+      .parse(
+        this.sql`SELECT * FROM messages WHERE id > ${afterId} ORDER BY id LIMIT ${LIVE_MESSAGES}`,
+      )
+      .map(toMessage)
+  }
+
+  /** Changes a room bookmark and broadcasts it to every open room. */
+  @callable()
+  pinMessage(input: RoomPinInput): void {
+    const { id, pinned } = RoomPinInput.parse(input)
+    const existing = this.state.pinned ?? []
+    const [message] = this.sql`SELECT id FROM messages WHERE id = ${id}`
+
+    if (!message) throw new Error("That message no longer exists")
+
+    if (pinned && !existing.includes(id) && existing.length >= MAX_PINS)
+      throw new Error(`Unpin a message first: a room keeps at most ${MAX_PINS} pins`)
+
+    const next = pinned ? [...new Set([...existing, id])] : existing.filter((item) => item !== id)
+
+    this.setState({ ...this.state, pinned: next })
   }
 
   /**
@@ -260,6 +321,6 @@ export class RoomAgent extends Agent<Env, RoomState> {
       .map(toMessage)
       .toReversed()
 
-    this.setState({ messages: recent, working })
+    this.setState({ messages: recent, working, pinned: this.state.pinned ?? [] })
   }
 }
