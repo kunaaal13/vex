@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process"
-import { readFile } from "node:fs/promises"
-import { join } from "node:path"
+import { constants } from "node:fs"
+import { lstat, open, realpath } from "node:fs/promises"
+import { isAbsolute, join, relative, sep } from "node:path"
 import { promisify } from "node:util"
 
 import type { Exec } from "@vex/engines/checkpoints"
@@ -63,6 +64,7 @@ export function newFilePatch(path: string, text: string): string {
 
 /** The biggest new file whose text goes into the status patch. */
 const MAX_NEW_FILE = 20_000
+const MAX_NEW_FILE_BYTES = MAX_NEW_FILE * 4
 
 /** New files' text as added-line diffs, within `budget` characters; binary and large files skipped. */
 async function untrackedPatch(
@@ -72,11 +74,59 @@ async function untrackedPatch(
 ): Promise<string> {
   const parts: string[] = []
   let left = budget
+  const root = await realpath(dir)
 
   for (const path of paths) {
     if (left <= 0) break
 
-    const text = await readFile(join(dir, path), "utf8").catch(() => null)
+    const file = join(dir, path)
+    const entry = await lstat(file).catch(() => null)
+
+    if (!entry?.isFile() || entry.nlink !== 1 || entry.size > MAX_NEW_FILE_BYTES) continue
+
+    const resolved = await realpath(file).catch(() => null)
+
+    if (!resolved) continue
+
+    const inside = relative(root, resolved)
+
+    if (!inside || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) continue
+
+    const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+    const handle = await open(file, flags).catch(() => null)
+
+    if (!handle) continue
+
+    let text: string | null = null
+
+    try {
+      const opened = await handle.stat()
+
+      if (
+        opened.isFile() &&
+        opened.nlink === 1 &&
+        opened.dev === entry.dev &&
+        opened.ino === entry.ino &&
+        opened.size <= MAX_NEW_FILE_BYTES
+      ) {
+        const bytes = Buffer.alloc(MAX_NEW_FILE_BYTES + 1)
+        let bytesRead = 0
+
+        while (bytesRead < bytes.length) {
+          const read = await handle.read(bytes, bytesRead, bytes.length - bytesRead, bytesRead)
+
+          if (read.bytesRead === 0) break
+
+          bytesRead += read.bytesRead
+        }
+
+        if (bytesRead <= MAX_NEW_FILE_BYTES) text = bytes.subarray(0, bytesRead).toString("utf8")
+      }
+    } catch {
+      // A file can disappear or become unreadable while git status runs.
+    } finally {
+      await handle.close()
+    }
 
     if (text === null || text.length > MAX_NEW_FILE || text.includes("\0")) continue
 
@@ -185,12 +235,8 @@ async function push(exec: Exec, dir: string): Promise<string> {
 
   if (!branch) throw new Error("No branch is checked out here, so there is nothing to push.")
 
-  // No terminal to type a password into: fail at once instead of waiting for one.
-  await exec([
-    "env",
-    "GIT_TERMINAL_PROMPT=0",
-    ...inDir(dir, ["push", "--set-upstream", remote, "HEAD"]),
-  ])
+  // The runner disables terminal prompts for git on every platform.
+  await exec(inDir(dir, ["push", "--set-upstream", remote, "HEAD"]))
 
   return `Pushed ${branch} to ${remote}.`
 }

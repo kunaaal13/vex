@@ -45,7 +45,10 @@ const execFileAsync = promisify(execFile)
 /** Runs `git …` for checkpoints: stdout, or a rejection on a non-zero exit. Patches can be large. */
 async function runGit(argv: string[]): Promise<string> {
   const [command = "git", ...args] = argv
-  const { stdout } = await execFileAsync(command, args, { maxBuffer: 64 * 1024 * 1024 })
+  const { stdout } = await execFileAsync(command, args, {
+    maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+  })
 
   return stdout
 }
@@ -482,7 +485,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       log.info(`Turn ${turnId.slice(0, 8)}: ${turn.engineId} in ${cwd}`)
       place = placeOf(turn.folder, cwd, turn.project)
 
-      // A project is the user's own folder: Vex's files stay in an ignored `.vex/`, and the
+      // A project is the user's own folder: Vex's files stay in ignored folders, and the
       // bot's skills are not written into it (the CLI still loads the computer's own skills).
       if (turn.project?.worktree) {
         await ensureWorktree(
