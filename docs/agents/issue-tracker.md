@@ -25,7 +25,7 @@ Used by `/wayfinder`. The map is one issue labelled `wayfinder:map`; its tickets
 - **Blocking**: use GitHub's native dependencies. `gh issue edit <child> --add-blocked-by <blocker>` (or `gh issue create --blocked-by <n>,<n> ...`). A ticket is unblocked when all blockers are closed. Where dependencies are unavailable, put `Blocked by: #<n>, #<n>` at the top of the child body.
 - **Count open blockers**: `gh api repos/kunaaal13/vex/issues/<n> --jq .issue_dependencies_summary.blocked_by` (0 means startable). `gh issue view <n> --json blockedBy` includes closed blockers; filter with `--jq '[.blockedBy.nodes[] | select(.state == "OPEN")] | length'`.
 - **Frontier query**: list the map's open children, drop any with an open blocker or an assignee, and take the first in map order.
-- **Claim**: `gh issue edit <n> --add-assignee @me` as the session's first write.
+- **Claim**: `gh issue edit <n> --add-assignee @me` as the session's first write, then post `CLAIM <session-id>` as a comment. Claims are cooperative, not exclusive: two sessions using the same GitHub account can both write the same assignee, so the second write is indistinguishable. Before acting on any claim, re-read the issue with `gh issue view <n> --json assignees,comments` and confirm the latest `CLAIM` comment is yours. If it is not, abandon the ticket. Strict exclusivity needs distinct bot accounts per session or an external lock.
 - **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a gist and link to the map's Decisions-so-far.
 
 The `wayfinder:map` and `wayfinder:<type>` labels were not created on the remote when these skills were vendored. Create them before the first `/wayfinder` run.
