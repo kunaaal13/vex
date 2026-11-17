@@ -16,6 +16,7 @@ import {
   API_PATH,
   devServerUrl,
   isPageHost,
+  LAUNCH_TAG_HEADER,
   LEGACY_PAGE_HOST,
   PAGE_ORIGIN,
   PAGE_SCHEME,
@@ -32,6 +33,8 @@ export interface PageProtocolOptions {
   pageDir: string
   /** The Vite dev server, in development: everything but `/api` comes from it. */
   devServer: string | null
+  /** The value that dev server tags its responses with, so only this launch's server is trusted. */
+  devTag: string | null
   token: SessionToken
   /** `X-Kriyabot-Client`, so the API can turn away an app too old for it. */
   client: string
@@ -119,13 +122,25 @@ async function serveDev(
   request: Request,
   url: URL,
 ) {
+  const { devTag } = options
   const response = await net.fetch(devServerUrl(devServer, url.pathname, url.search), {
     redirect: "error",
   })
 
+  // Only the server this launch started knows its tag. Whoever took the port after Vite let it go
+  // cannot pass its own page off as the app's, which the window would load with the app's origin.
+  if (devTag && response.headers.get(LAUNCH_TAG_HEADER) !== devTag) {
+    options.log.error(`${url.pathname}: ${devServer} is not this launch's dev server`)
+
+    if (!wantsPage(request, url)) return new Response(null, { status: 502 })
+
+    return unreachablePage(`The page did not load: another server is answering on ${devServer}.`)
+  }
+
   if (response.headers.get("Content-Type")?.includes("text/html")) {
     const headers = new Headers(response.headers)
 
+    headers.delete(LAUNCH_TAG_HEADER)
     headers.set("Content-Security-Policy", pageCsp({ apiOrigin: options.apiOrigin, devServer }))
 
     return new Response(response.body, { status: response.status, headers })

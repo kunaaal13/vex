@@ -186,9 +186,12 @@ function announceAddress(source: ReadableStream<Uint8Array>, expected: string): 
 const PORT = await freePort(PREFERRED_PORT)
 const EXPECTED = `http://${HOST}:${PORT}`
 
+/** This launch's own value, so the app only takes its page from the dev server started here. */
+const LAUNCH_TAG = crypto.randomUUID()
+
 const vite = Bun.spawn(["bunx", "vite", "dev"], {
   cwd: root,
-  env: { ...Bun.env, VEX_RENDERER_PORT: String(PORT) },
+  env: { ...Bun.env, VEX_RENDERER_PORT: String(PORT), VEX_LAUNCH_TAG: LAUNCH_TAG },
   stdio: ["ignore", "pipe", "inherit"],
 })
 
@@ -239,6 +242,7 @@ const child = Bun.spawn([electron, root, ...Bun.argv.slice(2)], {
     ...Bun.env,
     VEX_URL: Bun.env.VEX_URL ?? Bun.env.KRIYABOT_URL ?? "http://localhost:3000",
     VEX_RENDERER_URL: RENDERER_URL,
+    VEX_LAUNCH_TAG: LAUNCH_TAG,
   },
   stdio: ["inherit", "inherit", "inherit"],
 })

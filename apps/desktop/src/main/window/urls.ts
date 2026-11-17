@@ -25,6 +25,12 @@ export function isPageHost(host: string): boolean {
 export const API_PATH = "/api/"
 
 /**
+ * The header this launch's dev server tags its responses with. The app takes its page from that
+ * server only, so whoever answers on the port after Vite lets it go cannot take the app's origin.
+ */
+export const LAUNCH_TAG_HEADER = "x-vex-launch"
+
+/**
  * Vex's API origin, from `--url <origin>`, `KRIYABOT_URL`, or the URL baked in at build time, in
  * that order. Always an origin, with no path or trailing slash.
  */
