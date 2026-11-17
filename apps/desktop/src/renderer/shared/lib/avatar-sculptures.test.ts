@@ -50,15 +50,24 @@ test("every identity actually animates and closes its twelve-second loop without
   }
 })
 
+/** Frames are hashed at nine decimals: raw doubles carry last-bit libm differences between macOS and Linux. */
+const quantize = (value: number) => Number(value.toFixed(9))
+
 test("approved Bloom and Signal retain their exact animation frames", () => {
   const approved = {
-    signal: "6dfa62406e1edd37a918699709bbe2b3e3590e131b27726cc4c57f2c704032cb",
-    bloom: "0d4f55f502fcabf846c70ff0a77dba85c782f9b7bc28621ba3f6ae6fc54ac5e6",
+    signal: "04701ae16e25648786ba14e3e7a5998d65a9cfcb1dc79368df30a97bc656e91a",
+    bloom: "36ffd19c59f936a1add6fe99571ed5e8cfba8e56a090185dce30a773f66e29d0",
   }
 
   for (const design of OrbSculpture.options) {
     const frames = [0, 1, 3, 6, 9, 12].map((time) => sculptureFrame(design, time))
-    const digest = createHash("sha256").update(JSON.stringify(frames)).digest("hex")
+    const digest = createHash("sha256")
+      .update(
+        JSON.stringify(frames, (_key, value) =>
+          typeof value === "number" ? quantize(value) : value,
+        ),
+      )
+      .digest("hex")
 
     expect(digest).toBe(approved[design])
   }
