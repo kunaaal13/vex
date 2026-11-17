@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto"
 import { join } from "node:path"
 
 import tailwindcss from "@tailwindcss/vite"
@@ -6,7 +7,7 @@ import { isInteger } from "@vex/core/utils/guards"
 import viteReact from "@vitejs/plugin-react"
 import { defineConfig, type Plugin } from "vite"
 
-import { LAUNCH_TAG_HEADER } from "./src/main/window/urls"
+import { LAUNCH_CHALLENGE_HEADER, LAUNCH_PROOF_HEADER } from "./src/main/window/urls"
 
 const renderer = join(import.meta.dirname, "src/renderer")
 
@@ -18,19 +19,28 @@ const requested = Number(process.env["VEX_RENDERER_PORT"])
 const port = isInteger(requested) && requested > 0 && requested <= 65_535 ? requested : 5173
 
 /**
- * Tags every response with the value this launch was given, so the app can tell its own dev server
- * from a stranger that answers on the same port later. A server run by hand is untagged.
+ * Answers each request that carries a challenge with the launch key's proof, so the app can tell
+ * its own dev server from a server that takes the port later. The key itself never leaves this
+ * process, and a proof is only good for the challenge that asked for it.
  */
-const tag = process.env["VEX_LAUNCH_TAG"]
+const key = process.env["VEX_LAUNCH_KEY"]
 
-function launchTag(): Plugin {
+function launchProof(): Plugin {
   return {
-    name: "vex-launch-tag",
+    name: "vex-launch-proof",
     configureServer(server) {
-      if (!tag) return
+      if (!key) return
 
-      server.middlewares.use((_request, response, next) => {
-        response.setHeader(LAUNCH_TAG_HEADER, tag)
+      server.middlewares.use((request, response, next) => {
+        const challenge = request.headers[LAUNCH_CHALLENGE_HEADER]
+        const asked = Array.isArray(challenge) ? challenge[0] : challenge
+
+        if (asked)
+          response.setHeader(
+            LAUNCH_PROOF_HEADER,
+            createHmac("sha256", key).update(asked).digest("hex"),
+          )
+
         next()
       })
     },
@@ -71,7 +81,7 @@ export default defineConfig({
     ],
   },
   plugins: [
-    launchTag(),
+    launchProof(),
     tanstackRouter({
       target: "react",
       autoCodeSplitting: true,

@@ -24,11 +24,9 @@ export function isPageHost(host: string): boolean {
 /** Requests under this path go to Vex's API (with the session); the rest is the page. */
 export const API_PATH = "/api/"
 
-/**
- * The header this launch's dev server tags its responses with. The app takes its page from that
- * server only, so whoever answers on the port after Vite lets it go cannot take the app's origin.
- */
-export const LAUNCH_TAG_HEADER = "x-vex-launch"
+/** The challenge the app sends its dev server, and the proof the server answers it with. */
+export const LAUNCH_CHALLENGE_HEADER = "x-vex-challenge"
+export const LAUNCH_PROOF_HEADER = "x-vex-proof"
 
 /**
  * Vex's API origin, from `--url <origin>`, `KRIYABOT_URL`, or the URL baked in at build time, in
