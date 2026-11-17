@@ -12,10 +12,21 @@ function git(args: string[]) {
   return { ok: result.success, out: result.stdout?.toString().trim() ?? "" }
 }
 
-if (process.argv.includes("--help")) {
+if (process.argv.includes("--check")) {
+  const repo = git(["rev-parse", "--git-dir"])
+  const current = repo.ok ? git(["config", "--get", "core.hooksPath"]).out : ""
+
+  if (current !== HOOKS_PATH) {
+    process.stderr.write(
+      `verify: no pre-push gate in this checkout (core.hooksPath is ${current || "unset"}), so a red push would go out unguarded. Run \`bun run hooks\` once, then verify again.\n`,
+    )
+    process.exit(1)
+  }
+} else if (process.argv.includes("--help")) {
   process.stdout.write(
     [
       "Installs the tracked pre-push gate by setting core.hooksPath to .githooks.",
+      "`--check` exits 1 when this checkout has no gate, which is what bun run verify asks first.",
       "One install covers every worktree of this checkout. Run `bun run hooks` once per clone;",
       "Bun does not run the root prepare script. Bypass one push with VEX_SKIP_HOOKS=1.",
       "",
