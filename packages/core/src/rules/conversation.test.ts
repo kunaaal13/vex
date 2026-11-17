@@ -2,7 +2,11 @@ import { describe, expect, it } from "bun:test"
 
 import type { PendingConsent } from "@vex/core/protocol/permissions"
 
-import { conversationalCommit, resolveConversationalMessage } from "./conversation"
+import {
+  conversationalCommit,
+  deterministicResolveConversation,
+  resolveConversationalMessage,
+} from "./conversation"
 
 const SAMPLE_CONSENT: PendingConsent = {
   id: "pc-1",
@@ -123,5 +127,43 @@ describe("resolveConversationalMessage", () => {
     expect(
       conversationalCommit({ pendingAction: "approve", openConsents: 0, openProposals: 0 }),
     ).toBe("none")
+  })
+  it("reads a bare yes against a waiting rule, and never reads a mixed reply as approval", () => {
+    const consent: PendingConsent = {
+      id: "c1",
+      threadId: 1,
+      turnId: 1,
+      toolName: "gmail__send_email",
+      actionClass: "mcp:gmail",
+      category: "external_communication",
+      summary: "Send email to alice@example.com",
+      detail: "Subject: Hi",
+      argsHash: "h1",
+      status: "pending",
+      createdAt: 1,
+      expiresAt: 10_000,
+      settledAt: null,
+    }
+    const base = { botName: "Maya", availableBotNames: ["Maya"], pendingConsents: [consent] }
+
+    expect(deterministicResolveConversation({ ...base, userMessage: "yes" }).pendingAction).toBe(
+      "approve",
+    )
+    expect(
+      deterministicResolveConversation({
+        ...base,
+        userMessage: "yes, but do not send it without asking me first",
+      }).pendingAction,
+    ).not.toBe("approve")
+
+    expect(
+      deterministicResolveConversation({
+        botName: "Maya",
+        availableBotNames: ["Maya"],
+        pendingConsents: [],
+        pendingRulePolicy: "You can always email my accountant",
+        userMessage: "yes",
+      }).pendingAction,
+    ).toBe("approve")
   })
 })
