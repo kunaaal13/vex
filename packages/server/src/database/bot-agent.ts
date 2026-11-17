@@ -435,8 +435,16 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX permission_audits_thread ON permission_audits (thread_id, created_at)`,
-  // A standing allow a reply proposed, waiting for the owner to accept it (see
-  // `pending_rule_proposals`). A model may propose a rule; only the owner creates one.
+  // Consents saved before a grant covered the executor's own fields carry a hash no new proposal
+  // matches, so retrying would leave a second open row and block the conversation's approval.
+  `UPDATE pending_consents SET status = 'expired', settled_at = 0
+    WHERE status IN ('pending', 'approved')`,
+  // What allowed each verdict, so a person reading the history sees a rule or their own words
+  // rather than "a model thought it was fine".
+  `ALTER TABLE permission_audits ADD COLUMN basis TEXT`,
+  // A standing allow a reply proposed, waiting for the owner to accept it. Appended after every
+  // earlier entry: a migration is its position in this list, so inserting above would re-run
+  // another version on an object that already applied it.
   `CREATE TABLE pending_rule_proposals (
     id TEXT PRIMARY KEY,
     thread_id INTEGER NOT NULL REFERENCES threads(id),
@@ -449,13 +457,6 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   )`,
   `CREATE INDEX pending_rule_proposals_thread
      ON pending_rule_proposals (thread_id, status, created_at)`,
-  // Consents saved before a grant covered the executor's own fields carry a hash no new proposal
-  // matches, so retrying would leave a second open row and block the conversation's approval.
-  `UPDATE pending_consents SET status = 'expired', settled_at = 0
-    WHERE status IN ('pending', 'approved')`,
-  // What allowed each verdict, so a person reading the history sees a rule or their own words
-  // rather than "a model thought it was fine".
-  `ALTER TABLE permission_audits ADD COLUMN basis TEXT`,
 ]
 
 /** A side chat's row (`side_chats`). */
