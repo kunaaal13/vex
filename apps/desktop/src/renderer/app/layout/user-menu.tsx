@@ -1,4 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router"
+import { toast } from "sonner"
 
 import { signOut } from "@/shared/auth/auth-client"
 import type { SessionUser } from "@/shared/auth/session"
@@ -28,7 +29,15 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
   const name = user.name.trim() || user.email
 
   async function onSignOut() {
-    await signOut()
+    const result = await signOut()
+
+    // A request that never reached Vex leaves the device signed in, so say so and stay put.
+    if (result.error) {
+      toast.error(result.error.message)
+
+      return
+    }
+
     await navigate({ to: "/sign-in" })
   }
 
