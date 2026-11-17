@@ -42,12 +42,7 @@ export function applyTheme(theme: Theme): void {
   root.classList.toggle("light", theme === "light")
   root.classList.toggle("dark", theme === "dark")
   void desktopBridge()?.setTheme(theme)
-  const variant = shownVariant(theme)
-  const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
-
-  if (favicon) favicon.href = `/favicon-${variant}.svg`
-
-  applyColors(currentColors(), variant)
+  applyColors(currentColors(), shownVariant(theme))
 }
 
 /** The variant on screen: the chosen one, or the OS's under "system". */
