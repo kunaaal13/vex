@@ -126,4 +126,19 @@ describe("classifyToolCall", () => {
       expect(out.isInternalHousekeeping).toBe(false)
     }
   })
+  it("checks every URL an input carries, not just a singular url field", () => {
+    const def = makeTool({ name: "url_check", origin: { kind: "builtin" } })
+    const out = classifyToolCall(def, {
+      urls: ["https://example.com/a", "http://169.254.169.254/latest/meta-data"],
+    })
+
+    expect(out.untrustedRiskFlags).toContain("local_or_metadata_url")
+  })
+
+  it("finds a credential path past the old summary limit", () => {
+    const def = makeTool({ name: "run_command", origin: { kind: "builtin" }, effect: "write" })
+    const out = classifyToolCall(def, { command: `echo ${"x".repeat(2500)} > ~/.ssh/id_rsa` })
+
+    expect(out.untrustedRiskFlags).toContain("sensitive_credential_path")
+  })
 })

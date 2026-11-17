@@ -90,6 +90,15 @@ export async function argsHash(toolName: string, input: JsonValue): Promise<stri
   return sha256Hex(`${toolName}\n${canonicalJson(input)}`)
 }
 
+/**
+ * The payload a grant is bound to: the call's own arguments plus the executor-supplied fields that
+ * change what actually runs (a CLI's kind, its scope or files, a browser target). A CLI's raw input
+ * can be empty, so the arguments alone would not name the action. Pure.
+ */
+export function proposalInput(input: JsonValue, binding?: JsonValue): JsonValue {
+  return binding === undefined ? input : { input, binding }
+}
+
 const INTERNAL_READ_TOOLS = new Set(["memory_read", "history_read", "skill_read", "was_reported"])
 
 /** True when output from this tool originates from external or untrusted content. Pure. */

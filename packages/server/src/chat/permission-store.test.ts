@@ -9,6 +9,7 @@ import {
   consumePendingConsent,
   deleteStandingPermission,
   expireStaleConsents,
+  legacyBlockedActionClasses,
   openPendingConsents,
   pendingConsentsOf,
   recentPermissionAudits,
@@ -108,6 +109,21 @@ describe("standing_permissions store", () => {
   })
 })
 
+describe("legacy per-class rules", () => {
+  test("reads only the blocked action classes, so old Never rules keep blocking", () => {
+    const { storage } = setupBotAgent()
+
+    storage.sql.exec(
+      "INSERT INTO rules (action_class, mode, updated_at) VALUES ('mcp:gmail', 'block', 100)",
+    )
+    storage.sql.exec(
+      "INSERT INTO rules (action_class, mode, updated_at) VALUES ('memory', 'allow', 100)",
+    )
+
+    expect([...legacyBlockedActionClasses(storage)]).toEqual(["mcp:gmail"])
+  })
+})
+
 describe("pending_consents and permission_audits stores", () => {
   test("tracks proposal-bound lifecycle, expiry, consumption, and audits", () => {
     const { storage, threadId } = setupBotAgent()
@@ -189,6 +205,31 @@ describe("pending_consents and permission_audits stores", () => {
     expect(audits[0]?.verdict).toBe("allow")
   })
 
+  test("a claim on an expired approval loses, so a stale grant cannot run", () => {
+    const { storage, threadId } = setupBotAgent()
+    const now = 10_000
+
+    const consent = savePendingConsent(storage, {
+      threadId,
+      turnId: 2,
+      toolName: "gmail__send_email",
+      actionClass: "mcp:gmail",
+      category: "external_communication",
+      summary: "Send email to alice@example.com",
+      detail: "Subject: Hi",
+      argsHash: "hash-abc",
+      argsJson: "{}",
+      now,
+      ttlMs: 1_000,
+    })
+
+    settlePendingConsentsWithArgs(storage, { threadId, status: "approved", now: now + 100 })
+
+    expect(consumePendingConsent(storage, consent.id, now + 2_000)).toBe(false)
+    expect(consumePendingConsent(storage, consent.id, now + 200)).toBe(true)
+    expect(consumePendingConsent(storage, consent.id, now + 200)).toBe(false)
+  })
+
   test("approves only the named consent instead of every open proposal", () => {
     const { storage, threadId } = setupBotAgent()
     const now = 1_000_000
@@ -247,6 +288,27 @@ describe("pending_consents and permission_audits stores", () => {
         source: "settings",
       }).category,
     ).toBe("destructive_or_irreversible")
+  })
+
+  test("toggling a rule keeps the matcher it was compiled from", () => {
+    const storage = setupUserHub()
+    const saved = saveStandingPermission(storage, {
+      scope: "team",
+      botId: null,
+      effect: "deny",
+      policy: "Never email alice@example.com",
+      category: "general",
+      source: "settings",
+    })
+
+    const off = updateStandingPermission(storage, { id: saved.id, enabled: false })
+
+    expect(off?.enabled).toBe(false)
+    expect(off?.targetGlob).toBe("alice@example.com")
+
+    const on = updateStandingPermission(storage, { id: saved.id, enabled: true })
+
+    expect(on?.targetGlob).toBe("alice@example.com")
   })
 
   test("editing a policy drops a target it no longer mentions", () => {

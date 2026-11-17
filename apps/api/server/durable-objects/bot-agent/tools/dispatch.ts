@@ -570,7 +570,22 @@ export async function runTool(
         botId: turn.botId,
       })
 
-      if (blocked) return { ok: false, output: `Blocked: ${blocked.reason}` }
+      if (blocked) {
+        const descriptor = classifyToolCall(def, call.input)
+
+        recordPermissionAudit(host.storage, {
+          threadId: turn.threadId,
+          turnId: turn.turnId,
+          toolName: def.name,
+          category: descriptor.category,
+          summary: descriptor.summary,
+          verdict: "hard_block",
+          reason: blocked.reason,
+          reviewer: "invariant",
+        })
+
+        return { ok: false, output: `Blocked: ${blocked.reason}` }
+      }
 
       const descriptor = classifyToolCall(def, call.input)
 
@@ -652,7 +667,12 @@ export async function runTool(
     try {
       const dispatched = await dispatch(host, turn, call, def)
 
-      recordTurnObservation(turn, def, dispatched.output)
+      // Reviewer context reads this, so a secret the chat masks must be masked here too.
+      recordTurnObservation(
+        turn,
+        def,
+        redactor ? redactor.text(dispatched.output) : dispatched.output,
+      )
 
       return dispatched
     } finally {
@@ -704,6 +724,11 @@ export async function cliPermission(
       def,
       input: inputJson,
       cli: { kind: ask.kind, scope: ask.scope },
+      binding: {
+        kind: ask.kind,
+        scope: ask.scope,
+        files: ask.diffs.map((diff) => diff.path),
+      },
     })
 
     if (evaluation.verdict === "allow") return true

@@ -74,6 +74,9 @@ const READ_SAFE_TOOLS = new Set([
   "browser_screenshot",
 ])
 
+/** Tools whose arguments carry a URL that will be fetched or opened. */
+const URL_TOOL_NAMES = new Set(["web_fetch", "browser_open", "secret_fetch", "url_check"])
+
 const FINANCIAL_WORDS = new Set([
   "buy",
   "purchase",
@@ -255,6 +258,20 @@ function sourceOf(def: ToolDef, cli?: CliClassificationHint): ActionSource {
   return "builtin"
 }
 
+/** Every string value an input carries, at any depth up to a sane nesting limit. Pure. */
+function stringValues(input: JsonValue, depth = 0): string[] {
+  if (depth > 4) return []
+
+  if (isString(input)) return [input]
+
+  if (isArray(input)) return input.flatMap((item) => stringValues(item, depth + 1))
+
+  if (isObject(input))
+    return Object.values(input).flatMap((value) => stringValues(value, depth + 1))
+
+  return []
+}
+
 function stringField(input: JsonValue, keys: readonly string[]): string | null {
   if (!isObject(input)) return null
 
@@ -396,7 +413,9 @@ function detectRiskFlags(
   cli?: CliClassificationHint,
 ): string[] {
   const flags: string[] = []
-  const text = clip(isString(input) ? input : JSON.stringify(input ?? {}), 2000).toLowerCase()
+  // Everything the call carries, not a clipped prefix: a credential path or a shell command past
+  // the summary limit is still what runs.
+  const text = (isString(input) ? input : JSON.stringify(input ?? {})).toLowerCase()
 
   if (/\b(?:rm\s+-rf|rm\s+-fr|mkfs|dd\s+if=|shutdown|reboot)\b/.test(text)) {
     flags.push("destructive_shell_command")
@@ -415,18 +434,13 @@ function detectRiskFlags(
     flags.push("sensitive_credential_path")
   }
 
-  if (
-    toolName === "web_fetch" ||
-    toolName === "browser_open" ||
-    toolName === "secret_fetch" ||
-    toolName === "url_check"
-  ) {
-    const url = stringField(input, ["url"])
+  if (URL_TOOL_NAMES.has(toolName)) {
+    // Every URL the call carries, at any depth: `url_check` reads `urls[]`, not `url`.
+    for (const candidate of stringValues(input)) {
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(candidate)) continue
 
-    if (url && /^(?:javascript|data|file):/i.test(url)) flags.push("unsafe_url_scheme")
-
-    if (url && isPrivateOrMetadataUrl(url)) {
-      flags.push("local_or_metadata_url")
+      if (/^(?:javascript|data|file):/i.test(candidate)) flags.push("unsafe_url_scheme")
+      else if (isPrivateOrMetadataUrl(candidate)) flags.push("local_or_metadata_url")
     }
   }
 
