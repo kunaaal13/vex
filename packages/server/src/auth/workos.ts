@@ -100,6 +100,16 @@ export function workosClient(env: WorkosEnv): WorkOS {
   return client
 }
 
+/**
+ * The verified access-token claims. A token that does not verify is null, a refusal; a provider
+ * failure while fetching its keys is a retry, never a refusal.
+ */
+async function verifiedClaims(client: WorkOS, accessToken: string) {
+  return client.userManagement.verifyAccessToken(accessToken).catch(() => {
+    throw new WorkosUnavailable()
+  })
+}
+
 /** Whether WorkOS has an accepted invitation for this address that is not for an organization. */
 async function hasAcceptedInvitation(env: WorkosEnv, email: string): Promise<boolean> {
   const invitations = await workosClient(env).userManagement.listInvitations({ email })
@@ -212,7 +222,7 @@ export async function startWorkosSession(
 
   if (!response) return null
 
-  const claims = await client.userManagement.verifyAccessToken(response.accessToken)
+  const claims = await verifiedClaims(client, response.accessToken)
 
   if (
     !response.sealedSession ||
@@ -344,7 +354,7 @@ async function refreshSession(env: WorkosEnv, current: Current) {
 
   if (!result.sealedSession || !result.session) throw new WorkosUnavailable()
 
-  const claims = await client.userManagement.verifyAccessToken(result.session.accessToken)
+  const claims = await verifiedClaims(client, result.session.accessToken)
 
   if (!claims || claims.sub !== current.workosUserId || claims.sid !== session.workosSessionId) {
     throw new WorkosUnavailable()
