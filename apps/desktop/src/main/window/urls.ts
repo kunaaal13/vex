@@ -41,6 +41,25 @@ export function resolveAppUrl(input: {
 }
 
 /**
+ * The dev server `VEX_RENDERER_URL` names: an http origin on loopback with an explicit port, which
+ * is all `scripts/dev.ts` sets. Anything else is null, so a stray value cannot point the window,
+ * or the page's policy, at another host.
+ */
+export function resolveDevServerUrl(raw: string | undefined): string | null {
+  if (!raw || !URL.canParse(raw)) return null
+
+  const url = new URL(raw)
+
+  if (url.protocol !== "http:") return null
+
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return null
+
+  if (!url.port || url.username || url.password) return null
+
+  return url.origin
+}
+
+/**
  * Whether `url` is one of the app's own pages (`app://vex/…`). Compared by scheme and host:
  * Node's URL gives a non-web scheme the origin `"null"`.
  */

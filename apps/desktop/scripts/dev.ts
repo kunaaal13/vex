@@ -119,25 +119,28 @@ await Bun.$`bun ${join(import.meta.dir, "build.ts")} --no-renderer`
 /** The port the page's dev server prefers; `vite.config.ts` defaults to the same one. */
 const PREFERRED_PORT = 5173
 
-/** Whether nothing is listening on `port` at `host`, so the dev server could take it. */
+/** How long Vite gets to print the address it bound before the launch gives up. */
+const START_MS = 30_000
+
+/** Whether nothing is listening on `port` at `host`. A host without that address has nothing. */
 function canBind(port: number, host: string): Promise<boolean> {
   return new Promise((resolve) => {
     const probe = createServer()
 
-    probe.once("error", () => resolve(false))
+    probe.once("error", (cause: NodeJS.ErrnoException) => resolve(cause.code === "EADDRNOTAVAIL"))
     probe.once("listening", () => probe.close(() => resolve(true)))
     probe.listen(port, host)
   })
 }
 
-/** Whether nothing is listening on `port` at localhost over IPv4 or IPv6, which is where it looks. */
+/** Whether nothing is listening on `port` at localhost over IPv4 or IPv6, which is where Vite looks. */
 async function isFree(port: number): Promise<boolean> {
   const families = await Promise.all([canBind(port, "127.0.0.1"), canBind(port, "::1")])
 
   return families.every(Boolean)
 }
 
-/** A port the page's dev server can have to itself. */
+/** A port the page's dev server can try. Vite confirms the one it actually binds. */
 async function freePort(preferred: number): Promise<number> {
   for (let port = preferred; port < preferred + 20; port += 1) {
     const free = await isFree(port)
@@ -148,57 +151,77 @@ async function freePort(preferred: number): Promise<number> {
   throw new Error(`No port between ${preferred} and ${preferred + 19} is free for the dev server.`)
 }
 
-/** Whether Vite is serving the page itself, rather than something else answering on its port. */
-async function servingPage(rendererUrl: string): Promise<boolean> {
-  const response = await fetch(rendererUrl).catch(() => null)
-  const type = response?.headers.get("Content-Type") ?? ""
+/**
+ * Vite's output, straight to this terminal, with the first address it prints reported once. The
+ * address comes from Vite itself rather than from a probe, so the app is pointed at a server that
+ * is certainly ours.
+ */
+function announceAddress(source: ReadableStream<Uint8Array>): Promise<string> {
+  const decoder = new TextDecoder()
+  let printed = ""
 
-  return type.includes("text/html")
+  return new Promise((resolve) => {
+    void (async () => {
+      for await (const chunk of source) {
+        process.stdout.write(chunk)
+        printed += decoder.decode(chunk, { stream: true })
+
+        const found = /Local:\s+(http:\/\/\S+)/.exec(Bun.stripANSI(printed))?.[1]
+
+        if (found) resolve(new URL(found).origin)
+      }
+    })()
+  })
 }
 
-/**
- * The page's dev server. Its port is picked per launch rather than fixed, so a second worktree, a
- * second thread or a leftover server can never answer the app in its place: the window shows
- * whatever is on that port, so a foreign answer is drawn in it as the page.
- */
 const PORT = await freePort(PREFERRED_PORT)
-const RENDERER_URL = `http://localhost:${PORT}`
 
 const vite = Bun.spawn(["bunx", "vite", "dev"], {
   cwd: root,
   env: { ...Bun.env, VEX_RENDERER_PORT: String(PORT) },
-  stdio: ["ignore", "inherit", "inherit"],
+  stdio: ["ignore", "pipe", "inherit"],
 })
 
 process.on("exit", () => vite.kill())
 
-let ready = false
+let stopped = false
 
-// Only our own page arriving counts, in case the port is taken between the probe and the bind.
-for (let attempt = 0; attempt < 100; attempt += 1) {
-  if (vite.exitCode !== null) break
+void vite.exited.then(() => {
+  stopped = true
+})
 
-  ready = await servingPage(RENDERER_URL)
+const bound = await Promise.race([
+  announceAddress(vite.stdout),
+  Bun.sleep(START_MS).then(() => null),
+  vite.exited.then(() => null),
+])
 
-  if (ready) break
-
-  await Bun.sleep(200)
-}
-
-if (!ready) {
+if (!bound) {
   vite.kill()
 
   console.error(
-    `The page's dev server stopped before it served a page at ${RENDERER_URL}. Vite's output above says why.`,
+    stopped
+      ? `The page's dev server stopped before it served a page. Vite's output above says why.`
+      : `The page's dev server printed no address within ${START_MS / 1000} seconds. Vite's output above says why.`,
   )
 
   process.exit(1)
 }
 
+const RENDERER_URL = bound
+
 const electron =
   process.platform === "darwin"
     ? await macDevBundle()
     : join(electronDir, "dist", readFileSync(join(electronDir, "path.txt"), "utf8").trim())
+
+if (stopped) {
+  console.error(
+    `The page's dev server stopped before the app could open. Vite's output above says why.`,
+  )
+
+  process.exit(1)
+}
 
 const child = Bun.spawn([electron, root, ...Bun.argv.slice(2)], {
   cwd: root,

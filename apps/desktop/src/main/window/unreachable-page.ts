@@ -1,7 +1,7 @@
-/** What the failure page says: where retrying goes, and what actually went wrong. */
+import { PAGE_ORIGIN } from "./urls"
+
+/** What the failure page says: what actually went wrong. */
 export interface UnreachablePage {
-  /** The address the "Try again" link loads. */
-  retryUrl: string
   /** What failed, in one line under the heading. */
   detail: string
 }
@@ -15,7 +15,7 @@ export function unreachablePageUrl(page: UnreachablePage): string {
 }
 
 /** The same page as a document, for a request the protocol handler has to answer with a page. */
-export function unreachablePageHtml({ retryUrl, detail }: UnreachablePage): string {
+export function unreachablePageHtml({ detail }: UnreachablePage): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -40,7 +40,7 @@ a:active{transform:scale(.97)}
 <svg width="64" height="64" viewBox="0 0 256 256" aria-hidden="true"><defs><linearGradient id="k" gradientUnits="userSpaceOnUse" x1="38.4" y1="256" x2="192" y2="0"><stop stop-color="#c74614"/><stop offset=".5" stop-color="#f2612d"/><stop offset="1" stop-color="#f58056"/></linearGradient></defs><path fill="url(#k)" fill-rule="evenodd" d="M48 98C40 66 54 34 78 30C100 26 114 44 116 62C126 36 152 24 174 34C196 44 202 68 198 94L218 78C232 68 244 86 232 102L204 134C202 156 194 172 182 184L194 204.78C202 218 184 226 172 216L152 196H106L88 216C78 228 58 218 66 204L76 184C56 170 44 150 44 128C26 132 14 118 18 102C22 90 36 90 48 98ZM92 98A16 16 0 1 0 92 130A16 16 0 1 0 92 98ZM152 94A16 16 0 1 0 152 126A16 16 0 1 0 152 94Z"/></svg>
 <h1>Can't open Vex</h1>
 <p>${escapeText(detail)}</p>
-<a href="${escapeText(retryUrl)}">Try again</a>
+<a href="${PAGE_ORIGIN}/">Try again</a>
 </main>
 </body>
 </html>`
