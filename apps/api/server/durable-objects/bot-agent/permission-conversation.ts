@@ -69,10 +69,10 @@ export async function resolveConversationalPermissions(
     reply,
     askedTurnId: lastAssistantTurnId,
     consents: openConsents,
-    proposals: openProposals.map((row) => ({ id: row.id, turnId: row.turnId })),
+    proposals: openProposals,
   })
-  const askedConsent = openConsents.find((row) => row.id === target.consentId)
-  const askedProposal = openProposals.find((row) => row.id === target.proposalId)
+  const askedConsent = target.consent
+  const askedProposal = target.proposal
   const acceptingRule = reply === "approve" && askedProposal !== undefined
 
   // A bare yes with nothing it can be about, or a reply that is not a clear yes or no: name what
@@ -93,7 +93,7 @@ export async function resolveConversationalPermissions(
   }
 
   if (acceptingRule) {
-    const proposal = openProposals[0]
+    const proposal = askedProposal
 
     if (proposal && owner) {
       const hub = await getAgentByName(host.env.USER_HUB, owner.userId)

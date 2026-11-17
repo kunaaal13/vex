@@ -162,21 +162,25 @@ export function readBareConfirmation(text: string): "approve" | "reject" | "none
  * previous message asked about, so a reply can never accept something it was not asked about, and
  * nothing here reads a model's opinion of the reply.
  */
-export function replyTarget(input: {
+export function replyTarget<C extends { turnId: number }, P extends { turnId: number }>(input: {
   reply: "approve" | "reject" | "none"
   askedTurnId: number | undefined
-  consents: readonly { id: string; turnId: number }[]
-  proposals: readonly { id: string; turnId: number }[]
-}): { consentId?: string; proposalId?: string } {
+  consents: readonly C[]
+  proposals: readonly P[]
+}): { consent?: C | undefined; proposal?: P | undefined } {
   if (input.reply === "none" || input.askedTurnId === undefined) return {}
 
-  const consent = input.consents.find((row) => row.turnId === input.askedTurnId)
-  const proposal = input.proposals.find((row) => row.turnId === input.askedTurnId)
+  // The reply binds to the one request the assistant's message displayed, never to its turn's
+  // whole set. Two candidates in that turn (two consents, or a consent and a rule proposal) make
+  // the reply ambiguous, so nothing is committed and the caller asks again.
+  const consents = input.consents.filter((row) => row.turnId === input.askedTurnId)
+  const proposals = input.proposals.filter((row) => row.turnId === input.askedTurnId)
 
-  return {
-    ...(consent ? { consentId: consent.id } : {}),
-    ...(proposal ? { proposalId: proposal.id } : {}),
-  }
+  if (consents.length + proposals.length !== 1) return {}
+
+  if (consents.length === 1) return { consent: consents[0] }
+
+  return { proposal: proposals[0] }
 }
 
 /** Deterministic fallback for clear short replies and explicit rule sentences. */

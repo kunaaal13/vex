@@ -599,20 +599,25 @@ export function consumePendingConsent(
 }
 
 /** Appends a plain-English audit row describing a bot permission decision. */
+interface PermissionAuditFields {
+  threadId: number
+  turnId: number
+  toolName: string
+  category: ActionCategory
+  summary: string
+  reason: string
+  reviewer: PermissionReviewer
+  createdAt?: number
+}
+
+/** An audited allow has to carry its basis, exactly like the evaluation it came from. */
+export type PermissionAuditInput =
+  | (PermissionAuditFields & { verdict: "allow"; basis: PermissionBasis })
+  | (PermissionAuditFields & { verdict: Exclude<PermissionVerdict, "allow">; basis?: undefined })
+
 export function recordPermissionAudit(
   storage: DurableObjectStorage,
-  opts: {
-    threadId: number
-    turnId: number
-    toolName: string
-    category: ActionCategory
-    summary: string
-    verdict: PermissionVerdict
-    reason: string
-    reviewer: PermissionReviewer
-    basis?: PermissionBasis | undefined
-    createdAt?: number
-  },
+  opts: PermissionAuditInput,
 ): PermissionAudit {
   const id = crypto.randomUUID()
   const createdAt = opts.createdAt ?? Date.now()
@@ -631,7 +636,7 @@ export function recordPermissionAudit(
     opts.verdict,
     opts.reason,
     opts.reviewer,
-    opts.basis ? canonicalJson(opts.basis) : null,
+    opts.verdict === "allow" ? canonicalJson(opts.basis) : null,
     createdAt,
   )
 
@@ -645,7 +650,7 @@ export function recordPermissionAudit(
     verdict: opts.verdict,
     reason: opts.reason,
     reviewer: opts.reviewer,
-    basis: opts.basis ?? null,
+    basis: opts.verdict === "allow" ? opts.basis : null,
     createdAt,
   }
 }
