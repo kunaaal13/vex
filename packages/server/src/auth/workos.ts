@@ -427,13 +427,18 @@ export async function signOutWorkos(request: Request, env: WorkosEnv) {
 
   await revokeWorkosSessions(env, row.workosSessionId)
 
-  await workosClient(env)
-    .userManagement.revokeSession({ sessionId: row.workosSessionId })
-    .catch(() => {
-      console.error("workos sign-out: local session ended, provider revocation failed")
-    })
+  await revokeAtProvider(env, row.workosSessionId)
 
   return { userId: row.userId }
+}
+
+/** Revoke a session at WorkOS, or say so and carry on: the local credential is already gone. */
+async function revokeAtProvider(env: WorkosEnv, sessionId: string) {
+  try {
+    await workosClient(env).userManagement.revokeSession({ sessionId })
+  } catch {
+    console.error("workos sign-out: local session ended, provider revocation failed")
+  }
 }
 
 /** Drop local credentials after sign-out or a signed WorkOS revocation event. */
