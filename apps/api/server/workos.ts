@@ -59,13 +59,10 @@ export interface SignInPages {
 async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: DesktopHandoff) {
   try {
     const client = workosClient(c.env)
-    const invitation = z.string().min(1).max(1024).safeParse(c.req.query("invitation_token"))
     const options: Parameters<typeof client.userManagement.getAuthorizationUrlWithPKCE>[0] = {
       provider: "authkit",
       redirectUri: new URL(CALLBACK_PATH, c.env.VEX_ORIGIN).href,
     }
-
-    if (invitation.success) options.invitationToken = invitation.data
 
     if (desktop) options.prompt = "login"
 
