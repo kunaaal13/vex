@@ -204,6 +204,31 @@ describe("theme tokens", () => {
     expect(withColors("nord", { ...nord, contrast: 10 }, "dark").colors).not.toBeNull()
   })
 
+  test("two looks never share a surface within a perceptible distance", () => {
+    // A picker of ten tiles has to read as ten choices. Measured in OKLab, where 0.01 is about the
+    // smallest difference a flat field shows, so 0.015 for light surfaces and 0.01 for dark ones
+    // keeps every pair apart, and the four light looks that started as the same cream stay apart.
+    for (const variant of ["light", "dark"] as const) {
+      const minimum = variant === "light" ? 0.015 : 0.01
+      const surfaces = ALL_PRESETS.map((preset) => ({
+        id: preset.id,
+        lab: oklab(preset[variant]!.surface),
+      }))
+
+      for (const [index, left] of surfaces.entries()) {
+        for (const right of surfaces.slice(index + 1)) {
+          const gap = Math.hypot(
+            left.lab[0] - right.lab[0],
+            left.lab[1] - right.lab[1],
+            left.lab[2] - right.lab[2],
+          )
+
+          expect(`${left.id} ${right.id} ${gap >= minimum}`).toBe(`${left.id} ${right.id} true`)
+        }
+      }
+    }
+  })
+
   test("presets are distinct looks, each with a code theme to match", () => {
     expect(new Set(ALL_PRESETS.map((preset) => preset.id)).size).toBe(ALL_PRESETS.length)
     expect(presetsFor("light").length).toBe(ALL_PRESETS.length)
@@ -273,6 +298,24 @@ test("stored colours fall back per variant when unreadable", () => {
     DEFAULT_THEME_COLORS,
   )
 })
+
+/** A colour in OKLab, where a Euclidean distance of 0.01 is about the perceptual floor. */
+function oklab(value: string): [number, number, number] {
+  const [red, green, blue] = channels(value).map((channel) => {
+    const scaled = channel / 255
+
+    return scaled <= 0.04045 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4
+  }) as [number, number, number]
+  const light = Math.cbrt(0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue)
+  const mid = Math.cbrt(0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue)
+  const short = Math.cbrt(0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue)
+
+  return [
+    0.2104542553 * light + 0.793617785 * mid - 0.0040720468 * short,
+    1.9779984951 * light - 2.428592205 * mid + 0.4505937099 * short,
+    0.0259040371 * light + 0.7827717662 * mid - 0.808675766 * short,
+  ]
+}
 
 /** One token's value, or a failure that names it. */
 function token(variables: Record<string, string>, name: string): string {
