@@ -6,8 +6,10 @@ Read before changing Vex's visual language, navigation, chat interactions, acces
 
 - Vex is one cool-grey sheet separated by hairlines, not stacked tonal cards. Sidebar, shell, and content share a page tone; depth stays shallow. Silver expresses identity, while state reads through words, shape, and weight.
 - Body and headings share a voice; code uses monospace. Preserve native font tracking and real weights. Size utilities must be recognized by the class merger or a text-colour class can silently remove the size.
-- Stylesheet defaults and runtime theme derivation must agree; an unchanged default theme uses the stylesheet directly. Derive washes from the chosen surface and ink. Hover fill, accent tint, control fill, and input border have distinct meanings; on-fill ink is not page text.
-- Preserve semantic hues when readable, otherwise move toward a contrasting extreme. Current derivation checks selected colour pairs, not every custom-theme combination; the Contrast slider is not a conformance guarantee.
+- Stylesheet defaults and runtime theme derivation must agree; an unchanged default theme uses the stylesheet directly, and a test holds the two to the same values. Derive washes from the chosen surface and ink. Hover fill, control fill, and input border have distinct meanings; on-fill ink is not page text. Surfaces are solid colours so content keeps an opaque backdrop over the ambient texture; states stay washes.
+- Text has two levels, primary and secondary, and both clear AA on every fill they can land on. A control's own edge and the focus ring clear 3:1; dividers stay hairlines.
+- A look is one click: each preset carries both variants plus a matching code theme, and choosing it sets all three. Texture is a separate axis from light and dark (plain, dot grid, dithered), drawn in the theme's own ink and faded out before it reaches text.
+- Preserve semantic hues when readable, otherwise move toward a contrasting extreme. Current derivation checks the shipped presets in both variants, not every custom-theme combination; the Contrast slider is not a conformance guarantee.
 - Floating menus need their own near-solid surface because ancestor blur is unreliable. Glass belongs on elements floating over a scene, not scrolling content. Overlays share one surface and motion language.
 - Apply saved themes before first paint. Native icons follow OS appearance; Linux native chrome stays system-themed independently of the page. Preserve platform window conventions and usable sidebar traffic-light space.
 

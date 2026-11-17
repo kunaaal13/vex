@@ -16,7 +16,7 @@ export function TemplateGlyph({
 }) {
   return (
     <span
-      className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[14px] border border-border/60 bg-background"
+      className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-background"
       style={{ width: size, height: size }}
     >
       {template.hasAvatarPreview !== false ? (

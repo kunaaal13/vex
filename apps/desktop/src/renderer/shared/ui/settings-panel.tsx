@@ -34,7 +34,7 @@ export function SettingsCard({ children, className }: { children: ReactNode; cla
   return (
     <div
       className={cn(
-        "divide-y divide-border overflow-hidden rounded-[12px] border border-border bg-card",
+        "divide-y divide-border overflow-hidden rounded-lg border border-border bg-card",
         className,
       )}
     >
@@ -69,7 +69,7 @@ export function SettingsRow({
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-1 items-start gap-3">
           {leading ? (
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-[8px] bg-secondary text-foreground ring-1 ring-border [&>img]:size-4.5 [&>svg]:size-4.5">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-secondary text-foreground ring-1 ring-border [&>img]:size-4.5 [&>svg]:size-4.5">
               {leading}
             </span>
           ) : null}

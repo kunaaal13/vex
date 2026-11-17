@@ -174,7 +174,7 @@ function DirectoryRow({
       title={`${entry.description || entry.title} · ${auth}${skillNote}`}
       className="group flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait"
     >
-      <LogoTile className="size-9 rounded-[10px]">
+      <LogoTile className="size-9 rounded-lg">
         <ServiceLogo name={entry.title} url={entry.url} />
       </LogoTile>
       <span className="min-w-0 flex-1">
