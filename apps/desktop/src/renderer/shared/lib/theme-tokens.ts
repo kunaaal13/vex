@@ -386,7 +386,8 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
 
   // Every surface a body-size label can sit on. Text is measured against all of them.
   const textFills = [surface, parseHex(raised), parseHex(muted), parseHex(popover)]
-  const textSecondary = readableWash(surface, ink, strengths.text, 4.5, textFills)
+  // A little over AA, so a rounded hex value cannot land a hair under it.
+  const textSecondary = readableWash(surface, ink, strengths.text, 4.55, textFills)
 
   /** A semantic hue, kept where it reads and moved toward a clear extreme where it does not. It
    *  reads on the page, on a raised card, and on the tint of its own badge. */
