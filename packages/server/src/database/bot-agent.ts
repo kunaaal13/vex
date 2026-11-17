@@ -435,6 +435,20 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX permission_audits_thread ON permission_audits (thread_id, created_at)`,
+  // A standing allow a reply proposed, waiting for the owner to accept it (see
+  // `pending_rule_proposals`). A model may propose a rule; only the owner creates one.
+  `CREATE TABLE pending_rule_proposals (
+    id TEXT PRIMARY KEY,
+    thread_id INTEGER NOT NULL REFERENCES threads(id),
+    bot_id INTEGER NOT NULL,
+    draft TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'declined', 'expired')),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    settled_at INTEGER
+  )`,
+  `CREATE INDEX pending_rule_proposals_thread
+     ON pending_rule_proposals (thread_id, status, created_at)`,
   // Consents saved before a grant covered the executor's own fields carry a hash no new proposal
   // matches, so retrying would leave a second open row and block the conversation's approval.
   `UPDATE pending_consents SET status = 'expired', settled_at = 0
@@ -718,6 +732,20 @@ export const PendingConsentRow = z.object({
 })
 
 export type PendingConsentRow = z.infer<typeof PendingConsentRow>
+
+/** One row of `pending_rule_proposals`: a standing allow waiting for the owner to accept it. */
+export const PendingRuleProposalRow = z.object({
+  id: z.string(),
+  thread_id: z.int().positive(),
+  bot_id: z.int().positive(),
+  draft: z.string(),
+  status: z.enum(["pending", "accepted", "declined", "expired"]),
+  created_at: z.int(),
+  expires_at: z.int(),
+  settled_at: z.int().nullable(),
+})
+
+export type PendingRuleProposalRow = z.infer<typeof PendingRuleProposalRow>
 
 /** One row of `permission_audits`: why a tool or CLI action was allowed, asked, or blocked. */
 export const PermissionAuditRow = z.object({

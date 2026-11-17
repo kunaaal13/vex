@@ -11,13 +11,16 @@ import {
   expireStaleConsents,
   legacyBlockedActionClasses,
   openPendingConsents,
+  openRuleProposals,
   pendingConsentsOf,
   recentPermissionAudits,
   recordPermissionAudit,
   revokeMatchingStandingAllow,
   savePendingConsent,
+  saveRuleProposal,
   saveStandingPermission,
   settlePendingConsentsWithArgs,
+  settleRuleProposal,
   standingPermissionsOf,
   updateStandingPermission,
 } from "./permission-store"
@@ -106,6 +109,69 @@ describe("standing_permissions store", () => {
     expect(revoked[0]?.enabled).toBe(false)
     expect(deleteStandingPermission(storage, teamRule.id)).toBe(true)
     expect(standingPermissionsOf(storage).length).toBe(1)
+  })
+})
+
+describe("pending rule proposals", () => {
+  test("a newer proposal replaces the older one, and acceptance settles exactly once", () => {
+    const { storage, threadId } = setupBotAgent()
+    const now = 5_000
+    const draft = {
+      action: "grant" as const,
+      effect: "allow" as const,
+      scope: "team" as const,
+      botName: null,
+      policy: "You can always email my accountant",
+      category: "external_communication" as const,
+    }
+
+    const first = saveRuleProposal(storage, { threadId, botId: 1, draft, now, ttlMs: 1_000 })
+
+    expect(openRuleProposals(storage, threadId, now + 10).length).toBe(1)
+
+    const second = saveRuleProposal(storage, {
+      threadId,
+      botId: 1,
+      draft,
+      now: now + 20,
+      ttlMs: 1_000,
+    })
+    const open = openRuleProposals(storage, threadId, now + 30)
+
+    expect(open.map((row) => row.id)).toEqual([second.id])
+    expect(settleRuleProposal(storage, { id: first.id, status: "accepted", now: now + 40 })).toBe(
+      false,
+    )
+    expect(settleRuleProposal(storage, { id: second.id, status: "accepted", now: now + 40 })).toBe(
+      true,
+    )
+    expect(settleRuleProposal(storage, { id: second.id, status: "accepted", now: now + 50 })).toBe(
+      false,
+    )
+    expect(openRuleProposals(storage, threadId, now + 60).length).toBe(0)
+  })
+
+  test("a proposal nobody accepted expires instead of waiting forever", () => {
+    const { storage, threadId } = setupBotAgent()
+    const now = 7_000
+
+    saveRuleProposal(storage, {
+      threadId,
+      botId: 1,
+      now,
+      ttlMs: 100,
+      draft: {
+        action: "grant",
+        effect: "allow",
+        scope: "bot",
+        botName: "Maya",
+        policy: "You can always post to the team channel",
+        category: "external_communication",
+      },
+    })
+
+    expect(openRuleProposals(storage, threadId, now + 50).length).toBe(1)
+    expect(openRuleProposals(storage, threadId, now + 200).length).toBe(0)
   })
 })
 

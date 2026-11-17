@@ -753,6 +753,7 @@ export async function runTurn(
             botName: bot.name,
             availableBotNames: [bot, ...others].map((entry) => entry.name),
             threadId,
+            turnId,
             userMessage: trustedPrompt,
             standingPermissions,
           }).catch(() => ({ note: "", standingChanged: false }))
