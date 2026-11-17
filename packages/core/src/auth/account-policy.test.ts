@@ -6,6 +6,7 @@ const facts = (overrides: Partial<AccountFacts> = {}): AccountFacts => ({
   emailVerified: true,
   linkedUserId: null,
   unclaimedUserId: null,
+  claimedUserId: null,
   externalId: null,
   ownerExists: true,
   ownerEmail: false,
@@ -40,6 +41,13 @@ describe("decideAccount", () => {
     })
 
     expect(decideAccount(facts({ unclaimedUserId: "user-2", invited: true }))).toEqual({
+      action: "refuse",
+      reason: "claimed-email",
+    })
+  })
+
+  test("an address another identity already claimed is refused, never inserted over", () => {
+    expect(decideAccount(facts({ claimedUserId: "user-5", invited: true }))).toEqual({
       action: "refuse",
       reason: "claimed-email",
     })

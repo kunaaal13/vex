@@ -8,6 +8,8 @@ export interface AccountFacts {
   linkedUserId: string | null
   /** A Vex user on the same address that no WorkOS identity has claimed yet. */
   unclaimedUserId: string | null
+  /** A Vex user on the same address already linked to a different WorkOS identity. */
+  claimedUserId: string | null
   /** The WorkOS external id, set at import to the Vex user id the identity came from. */
   externalId: string | null
   /** Whether Vex has an owner yet. */
@@ -45,6 +47,8 @@ export function decideAccount(facts: AccountFacts): AccountDecision {
       ? { action: "link", userId: facts.unclaimedUserId }
       : { action: "refuse", reason: "claimed-email" }
   }
+
+  if (facts.claimedUserId) return { action: "refuse", reason: "claimed-email" }
 
   // An imported identity whose local record is gone must not get an empty account.
   if (facts.externalId) return { action: "refuse", reason: "missing-local-user" }

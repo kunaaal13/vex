@@ -110,14 +110,23 @@ async function verifiedClaims(client: WorkOS, accessToken: string) {
   })
 }
 
-/** Whether WorkOS has an accepted invitation for this address that is not for an organization. */
-async function hasAcceptedInvitation(env: WorkosEnv, email: string): Promise<boolean> {
-  const invitations = await workosClient(env).userManagement.listInvitations({ email })
+/**
+ * Whether this identity accepted an application-wide invitation for its own address. The accepted
+ * user id is checked, not the address, so a different identity cannot ride someone else's invite.
+ */
+async function hasAcceptedInvitation(env: WorkosEnv, profile: User): Promise<boolean> {
+  const email = profile.email.trim().toLowerCase()
+  const invitations = await workosClient(env)
+    .userManagement.listInvitations({ email, limit: 100 })
+    .catch(() => {
+      throw new WorkosUnavailable()
+    })
 
   return invitations.data.some(
     (invite) =>
       invite.state === "accepted" &&
       !invite.organizationId &&
+      invite.acceptedUserId === profile.id &&
       invite.email.trim().toLowerCase() === email,
   )
 }
@@ -143,6 +152,7 @@ async function accountFor(env: WorkosEnv, profile: User): Promise<string | null>
     emailVerified: profile.emailVerified,
     linkedUserId: linked?.id ?? null,
     unclaimedUserId: unclaimed && !unclaimed.workosUserId ? unclaimed.id : null,
+    claimedUserId: unclaimed?.workosUserId ? unclaimed.id : null,
     externalId: profile.externalId ?? null,
     ownerExists: Boolean(owner),
     ownerEmail: email === env.OWNER_EMAIL.trim().toLowerCase(),
@@ -153,7 +163,7 @@ async function accountFor(env: WorkosEnv, profile: User): Promise<string | null>
     !facts.unclaimedUserId &&
     !facts.externalId &&
     !(facts.ownerEmail && !facts.ownerExists)
-  const invited = checksInvite && (await hasAcceptedInvitation(env, email))
+  const invited = checksInvite && (await hasAcceptedInvitation(env, profile))
   const decision = decideAccount({ ...facts, invited })
 
   if (decision.action === "use") return decision.userId
