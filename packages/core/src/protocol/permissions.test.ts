@@ -1,0 +1,123 @@
+import { describe, expect, test } from "bun:test"
+
+import {
+  compileStandingRule,
+  globMatchesText,
+  globToRegExp,
+  inferActionCategory,
+  standingRuleCovers,
+} from "./permissions"
+
+describe("inferActionCategory", () => {
+  test("reads the category a rule is about from its own words", () => {
+    expect(inferActionCategory("Never buy anything without asking")).toBe("financial_or_commitment")
+    expect(inferActionCategory("never delete my notes")).toBe("destructive_or_irreversible")
+    expect(inferActionCategory("Always send emails to my team")).toBe("external_communication")
+    expect(inferActionCategory("you may publish to the blog")).toBe("publishing_or_sharing")
+    expect(inferActionCategory("edit files in the project")).toBe("local_work")
+    expect(inferActionCategory("use the browser freely")).toBe("browser_interaction")
+    expect(inferActionCategory("run any terminal command")).toBe("system_or_credentials")
+    expect(inferActionCategory("be nice")).toBe("general")
+  })
+})
+
+describe("compileStandingRule", () => {
+  test("keeps the address a rule names, lowered", () => {
+    const compiled = compileStandingRule("Never email Alice@Example.com again")
+
+    expect(compiled.category).toBe("external_communication")
+    expect(compiled.targetGlob).toBe("alice@example.com")
+  })
+
+  test("reads a URL, a domain or a path, and drops the tilde so the glob matches both forms", () => {
+    expect(compileStandingRule("never fetch https://evil.example.com/x").targetGlob).toBe(
+      "https://evil.example.com/x",
+    )
+    expect(compileStandingRule("do not touch billing.example.com").targetGlob).toBe(
+      "billing.example.com",
+    )
+    expect(compileStandingRule("never delete ~/Projects/keep").targetGlob).toBe("/projects/keep")
+  })
+
+  test("a rule with no structure stays prose so the reviewers read it", () => {
+    const compiled = compileStandingRule("Never delete files")
+
+    expect(compiled.targetGlob).toBeNull()
+    expect(
+      standingRuleCovers(
+        compiled,
+        "delete_file",
+        { path: "notes.md" },
+        "destructive_or_irreversible",
+      ),
+    ).toBe(false)
+  })
+})
+
+describe("standingRuleCovers", () => {
+  const rule = compileStandingRule("never email alice@example.com")
+
+  test("matches the named target anywhere in the arguments, ignoring case", () => {
+    expect(
+      standingRuleCovers(
+        rule,
+        "gmail__send_email",
+        { to: "Alice@Example.com" },
+        "external_communication",
+      ),
+    ).toBe(true)
+  })
+
+  test("does not match a different target, a different category, or a matching tool name", () => {
+    expect(
+      standingRuleCovers(
+        rule,
+        "gmail__send_email",
+        { to: "bob@example.com" },
+        "external_communication",
+      ),
+    ).toBe(false)
+    expect(standingRuleCovers(rule, "read_file", { path: "alice@example.com" }, "read_only")).toBe(
+      false,
+    )
+  })
+
+  test("a tool pattern must match the tool name it was written for", () => {
+    const scoped = { ...rule, toolPattern: "gmail__*" }
+
+    expect(
+      standingRuleCovers(
+        scoped,
+        "gmail__send_email",
+        { to: "alice@example.com" },
+        "external_communication",
+      ),
+    ).toBe(true)
+    expect(
+      standingRuleCovers(
+        scoped,
+        "slack__post",
+        { to: "alice@example.com" },
+        "external_communication",
+      ),
+    ).toBe(false)
+  })
+
+  test("general covers any category, a named one only its own", () => {
+    const general = { ...rule, category: "general" as const }
+
+    expect(
+      standingRuleCovers(general, "gmail__send_email", { to: "alice@example.com" }, "read_only"),
+    ).toBe(true)
+  })
+})
+
+describe("globToRegExp", () => {
+  test("anchors the whole string, with * and ? wildcards and no regex surprises", () => {
+    expect(globToRegExp("gmail__*").test("gmail__send")).toBe(true)
+    expect(globToRegExp("gmail__*").test("slack__gmail")).toBe(false)
+    expect(globToRegExp("a.c").test("abc")).toBe(false)
+    expect(globToRegExp("a?c").test("abc")).toBe(true)
+    expect(globMatchesText("example.com", "MAIL TO Example.com now")).toBe(true)
+  })
+})
