@@ -113,13 +113,16 @@ describe("standing_permissions store", () => {
 })
 
 describe("migration ledger", () => {
+  /** The entries this branch adds; an object that predates them has applied the rest. */
+  const ADDED_ENTRIES = 4
+
   test("an object that already applied the earlier entries upgrades without losing rows", () => {
     const { storage, close } = sqliteStorage()
 
     cleanup.push(close)
 
     // The state an existing Durable Object is in: every entry but the newest ones, with data.
-    applyMigrations(storage, BOT_AGENT_MIGRATIONS.slice(0, -3))
+    applyMigrations(storage, BOT_AGENT_MIGRATIONS.slice(0, -ADDED_ENTRIES))
 
     const threadId = createThread(storage, 100)
 
@@ -151,7 +154,7 @@ describe("migration ledger", () => {
   })
 
   test("the entries that add permission objects stay at the end of the list", () => {
-    const tail = BOT_AGENT_MIGRATIONS.slice(-3).join("\n")
+    const tail = BOT_AGENT_MIGRATIONS.slice(-ADDED_ENTRIES).join("\n")
 
     // A Ledger entry is its position, so an object that already applied the rest re-runs only
     // these: anything inserted above them shifts a version that object has already run.
@@ -173,12 +176,20 @@ describe("pending rule proposals", () => {
       category: "external_communication" as const,
     }
 
-    const first = saveRuleProposal(storage, { threadId, botId: 1, draft, now, ttlMs: 1_000 })
+    const first = saveRuleProposal(storage, {
+      threadId,
+      turnId: 1,
+      botId: 1,
+      draft,
+      now,
+      ttlMs: 1_000,
+    })
 
     expect(openRuleProposals(storage, threadId, now + 10).length).toBe(1)
 
     const second = saveRuleProposal(storage, {
       threadId,
+      turnId: 2,
       botId: 1,
       draft,
       now: now + 20,
@@ -205,6 +216,7 @@ describe("pending rule proposals", () => {
 
     saveRuleProposal(storage, {
       threadId,
+      turnId: 1,
       botId: 1,
       now,
       ttlMs: 100,

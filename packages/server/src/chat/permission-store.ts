@@ -65,6 +65,7 @@ function toRuleProposal(row: PendingRuleProposalRow): PendingRuleProposal {
   return {
     id: row.id,
     threadId: row.thread_id,
+    turnId: row.turn_id,
     botId: row.bot_id,
     draft: StandingRuleDraft.parse(JSON.parse(row.draft)),
     createdAt: row.created_at,
@@ -420,6 +421,7 @@ export function saveRuleProposal(
   storage: DurableObjectStorage,
   opts: {
     threadId: number
+    turnId: number
     botId: number
     draft: StandingRuleDraft
     now?: number
@@ -440,10 +442,11 @@ export function saveRuleProposal(
 
   storage.sql.exec(
     `INSERT INTO pending_rule_proposals (
-      id, thread_id, bot_id, draft, status, created_at, expires_at, settled_at
-    ) VALUES (?, ?, ?, ?, 'pending', ?, ?, NULL)`,
+      id, thread_id, turn_id, bot_id, draft, status, created_at, expires_at, settled_at
+    ) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, NULL)`,
     id,
     opts.threadId,
+    opts.turnId,
     opts.botId,
     canonicalJson(opts.draft),
     now,
@@ -453,6 +456,7 @@ export function saveRuleProposal(
   return {
     id,
     threadId: opts.threadId,
+    turnId: opts.turnId,
     botId: opts.botId,
     draft: opts.draft,
     createdAt: now,
@@ -476,7 +480,7 @@ export function openRuleProposals(
 
   const rows = storage.sql
     .exec(
-      `SELECT id, thread_id, bot_id, draft, status, created_at, expires_at, settled_at
+      `SELECT id, thread_id, turn_id, bot_id, draft, status, created_at, expires_at, settled_at
          FROM pending_rule_proposals
          WHERE thread_id = ? AND status = 'pending'
          ORDER BY created_at DESC`,

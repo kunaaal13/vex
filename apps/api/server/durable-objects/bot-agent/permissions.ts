@@ -405,13 +405,16 @@ export async function evaluateActionPermission(
   }
 
   const cached = turn.turnRuleAllows.get(cacheKey)
+  // Reuse only a decision that recorded why it was allowed: an allow without a basis is not a
+  // decision this gate can stand behind a second time.
   const canReuseStandingAllow =
     cached?.observations === observationCount &&
+    cached.basis !== undefined &&
     preDescriptor.risk !== "critical" &&
     preDescriptor.untrustedRiskFlags.length === 0 &&
     !hasActiveDenyRule(turn.standingPermissions, turn.botId)
 
-  if (canReuseStandingAllow) {
+  if (canReuseStandingAllow && cached?.basis) {
     const hash = proposalHash
     const reason = `Allowed by standing permission already verified this turn (${preDescriptor.summary.toLowerCase()}).`
 
@@ -424,14 +427,14 @@ export async function evaluateActionPermission(
       verdict: "allow",
       reason,
       reviewer: "standing-rule",
-      basis: cached?.basis,
+      basis: cached.basis,
     })
 
     return {
       verdict: "allow",
       descriptor: preDescriptor,
       argsHash: hash,
-      basis: cached?.basis,
+      basis: cached.basis,
       reason,
       reviewer: "standing-rule",
       auto200m2: null,
@@ -453,11 +456,17 @@ export async function evaluateActionPermission(
       ? host.env.TYPESAFE_API_KEY.trim()
       : undefined
 
-  const cloudReviewers = createCloudGuardianReviewers({
-    engineDeps: { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID },
-    byokTypeSafeKey: turn.byokTypeSafeKey,
-    platformTypeSafeKey: platformTypeSafe,
-  })
+  // No binding and no key means no cloud reviewer, not a broken one. A reviewer that is there and
+  // answers nothing is a failure, and that asks.
+  const hasCloudReviewer =
+    hasKey(host.env, "AI") || Boolean(platformTypeSafe) || Boolean(turn.byokTypeSafeKey)
+  const cloudReviewers = hasCloudReviewer
+    ? createCloudGuardianReviewers({
+        engineDeps: { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID },
+        byokTypeSafeKey: turn.byokTypeSafeKey,
+        platformTypeSafeKey: platformTypeSafe,
+      })
+    : undefined
 
   const autoReviewers: NonNullable<EvaluatePermissionInput["autoReviewers"]> = {}
 
@@ -475,8 +484,9 @@ export async function evaluateActionPermission(
     input: opts.input,
     context,
     autoReviewers,
-    cloudReviewers,
   }
+
+  if (cloudReviewers) evalInput.cloudReviewers = cloudReviewers
 
   if (opts.cli) evalInput.cli = opts.cli
 
@@ -495,6 +505,7 @@ export async function evaluateActionPermission(
     settled = {
       ...evaluation,
       verdict: turn.background ? "hard_block" : "ask",
+      basis: undefined,
       consumedConsentId: undefined,
       reason: turn.background
         ? "That approval is no longer available, so this background run stopped instead of asking."
@@ -511,6 +522,7 @@ export async function evaluateActionPermission(
     verdict: settled.verdict,
     reason: settled.reason,
     reviewer: settled.reviewer,
+    ...(settled.verdict === "allow" ? { basis: settled.basis } : {}),
   })
 
   if (
