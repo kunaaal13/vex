@@ -13,7 +13,8 @@
     "./desktop-handoff": "./src/desktop-handoff.ts"
   },
   "scripts": {
-    "typecheck": "bun check"
+    "typecheck": "bun check",
+    "test": "bun test src"
   },
   "dependencies": {
     "@vex/database": "workspace:*",
@@ -23,6 +24,7 @@
     "drizzle-orm": "^0.45.4"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261106.1"
+    "@cloudflare/workers-types": "^5.20261106.1",
+    "miniflare": "5.20261110.0-beta"
   }
 }

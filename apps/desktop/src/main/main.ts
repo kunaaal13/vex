@@ -21,6 +21,7 @@ import { registerIpc } from "./ipc"
 import { showNotice } from "./notifications"
 import { adoptPreviousOriginStorage } from "./origin-storage"
 import { LocalPlanUsage } from "./plan-usage-local"
+import { confirmQuit } from "./quit-confirmation"
 import { asksOnQuit, stopAskingOnQuit } from "./quit-prompt"
 import { RunnerHost } from "./runner-host"
 import { SessionToken } from "./session-token"
@@ -221,48 +222,8 @@ function openRunnerSettings(): void {
   openPage("/settings/runners")
 }
 
-/** A quit that never asks: a terminal's Ctrl-C, a shutdown, or restarting into an update. */
+/** A quit that never asks: a terminal's Ctrl-C or a system shutdown. */
 let quitWithoutAsking = false
-
-/**
- * Whether to really quit. With bots working on this computer it always warns (their turns would
- * fail); otherwise it asks `Quit ${APP_DISPLAY_NAME}?` unless the user ticked "Don't ask again".
- */
-async function confirmQuit(): Promise<boolean> {
-  if (quitWithoutAsking || updater.restarting()) return true
-
-  const turns = runner.status().activeTurns
-
-  if (turns === 0) {
-    if (!asksOnQuit()) return true
-
-    const answer = await dialog.showMessageBox({
-      type: "question",
-      buttons: ["Quit", "Cancel"],
-      defaultId: 0,
-      cancelId: 1,
-      message: `Quit ${APP_DISPLAY_NAME}?`,
-      detail:
-        "Your bots stop running on this computer and you won't get notifications until you open Vex again.",
-      checkboxLabel: "Don't ask again",
-    })
-
-    if (answer.response === 0 && answer.checkboxChecked) stopAskingOnQuit()
-
-    return answer.response === 0
-  }
-
-  const answer = await dialog.showMessageBox({
-    type: "warning",
-    buttons: ["Quit", "Keep running"],
-    defaultId: 1,
-    cancelId: 1,
-    message: `${turns === 1 ? "A bot is" : `${turns} bots are`} working on this computer.`,
-    detail: "Quitting stops their turns. Keep Vex running to let them finish.",
-  })
-
-  return answer.response === 0
-}
 
 const primary = app.requestSingleInstanceLock()
 
@@ -315,7 +276,15 @@ if (!primary) {
     quitPhase = "stopping"
 
     void (async () => {
-      const quit = await confirmQuit()
+      const quit = await confirmQuit({
+        withoutAsking: quitWithoutAsking,
+        restarting: updater.restarting(),
+        activeTurns: runner.status().activeTurns,
+        displayName: APP_DISPLAY_NAME,
+        asksOnQuit,
+        stopAskingOnQuit,
+        showMessageBox: (options) => dialog.showMessageBox(options),
+      })
 
       if (!quit) {
         quitPhase = "running"

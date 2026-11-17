@@ -130,7 +130,7 @@ try {
       // `vex://invite/<code>` links from invite pages open the app. `kriyabot://` stays declared:
       // invite links and Google sign-in callbacks already sent use it, and the app still answers.
       protocols: [{ name: "Vex", schemes: ["vex", "kriyabot"] }],
-      publish: { provider: "github", owner: "kunaaal13", repo: "kriyabot" },
+      publish: { provider: "github", owner: "kunaaal13", repo: "vex" },
     },
     // CI sets VEX_PUBLISH=1 to upload to a draft GitHub release (needs GH_TOKEN).
     publish: (Bun.env.VEX_PUBLISH ?? Bun.env.KRIYABOT_PUBLISH) === "1" ? "always" : "never",

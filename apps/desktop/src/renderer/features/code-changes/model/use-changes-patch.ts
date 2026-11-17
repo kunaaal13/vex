@@ -3,6 +3,9 @@ import { useQuery } from "@tanstack/react-query"
 import type { ChangesPatch } from "@vex/protocol/bot-socket"
 import { useMemo } from "react"
 
+import { useBotAccount } from "@/shared/api/bot-connection"
+import { botKeys } from "@/shared/api/bot-keys"
+
 /** Loads one change set's patches; the replay left them out. */
 export type ChangesPatchLoader = (seq: number) => Promise<ChangesPatch>
 
@@ -19,8 +22,9 @@ export function useChangesPatch(
   scope: ChangesScope,
   load: ChangesPatchLoader,
 ) {
+  const { userId } = useBotAccount()
   const query = useQuery({
-    queryKey: ["changes-patch", botId, seq],
+    queryKey: botKeys.changesPatch(userId, botId, seq),
     queryFn: () => load(seq ?? 0),
     enabled: seq !== null,
     staleTime: Infinity,
