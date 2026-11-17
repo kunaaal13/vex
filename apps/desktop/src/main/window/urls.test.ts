@@ -7,6 +7,7 @@ import {
   isSafeExternalUrl,
   resolveAppUrl,
   resolveDevServerUrl,
+  devServerUrl,
 } from "./urls"
 
 test("resolveAppUrl prefers --url, then the env, then the baked URL, and keeps only the origin", () => {
@@ -83,4 +84,17 @@ test("resolveDevServerUrl keeps only a loopback http origin with an explicit por
   expect(resolveDevServerUrl("file:///etc/passwd")).toBe(null)
   expect(resolveDevServerUrl("not a url")).toBe(null)
   expect(resolveDevServerUrl(undefined)).toBe(null)
+})
+
+test("devServerUrl keeps a request on the dev server's own origin", () => {
+  expect(devServerUrl("http://127.0.0.1:5174", "/@vite/client", "")).toBe(
+    "http://127.0.0.1:5174/@vite/client",
+  )
+  expect(devServerUrl("http://127.0.0.1:5174", "/settings/mcp", "?tab=servers")).toBe(
+    "http://127.0.0.1:5174/settings/mcp?tab=servers",
+  )
+  // Resolved against the base, a path like this would name another host and take the request there.
+  expect(devServerUrl("http://127.0.0.1:5174", "//evil.example/x", "")).toBe(
+    "http://127.0.0.1:5174//evil.example/x",
+  )
 })

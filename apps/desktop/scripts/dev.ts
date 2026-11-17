@@ -122,22 +122,18 @@ const PREFERRED_PORT = 5173
 /** How long Vite gets to print the address it bound before the launch gives up. */
 const START_MS = 30_000
 
-/** Whether nothing is listening on `port` at `host`. A host without that address has nothing. */
-function canBind(port: number, host: string): Promise<boolean> {
+/** The address the dev server binds, and the one the app and its policy are pointed at. */
+const HOST = "127.0.0.1"
+
+/** Whether nothing is listening on `port` at the address the dev server would bind. */
+function isFree(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const probe = createServer()
 
-    probe.once("error", (cause: NodeJS.ErrnoException) => resolve(cause.code === "EADDRNOTAVAIL"))
+    probe.once("error", () => resolve(false))
     probe.once("listening", () => probe.close(() => resolve(true)))
-    probe.listen(port, host)
+    probe.listen(port, HOST)
   })
-}
-
-/** Whether nothing is listening on `port` at localhost over IPv4 or IPv6, which is where Vite looks. */
-async function isFree(port: number): Promise<boolean> {
-  const families = await Promise.all([canBind(port, "127.0.0.1"), canBind(port, "::1")])
-
-  return families.every(Boolean)
 }
 
 /** A port the page's dev server can try. Vite confirms the one it actually binds. */
@@ -151,30 +147,44 @@ async function freePort(preferred: number): Promise<number> {
   throw new Error(`No port between ${preferred} and ${preferred + 19} is free for the dev server.`)
 }
 
+/** The dev server address a line of Vite's banner names, if it names one at all. */
+function printedAddress(line: string): string | null {
+  const found = /Local:\s+(http:\/\/\S+)/.exec(Bun.stripANSI(line))?.[1]
+
+  if (!found || !URL.canParse(found)) return null
+
+  return new URL(found).origin
+}
+
 /**
- * Vite's output, straight to this terminal, with the first address it prints reported once. The
- * address comes from Vite itself rather than from a probe, so the app is pointed at a server that
- * is certainly ours.
+ * The address Vite prints once it has bound, reported once that line names the port it was given,
+ * while its output keeps reaching this terminal. Read from whole lines only: a chunk can end in
+ * the middle of the port, and half a URL parses as a different one.
  */
-function announceAddress(source: ReadableStream<Uint8Array>): Promise<string> {
+function announceAddress(source: ReadableStream<Uint8Array>, expected: string): Promise<string> {
   const decoder = new TextDecoder()
-  let printed = ""
 
   return new Promise((resolve) => {
     void (async () => {
+      let pending = ""
+
       for await (const chunk of source) {
         process.stdout.write(chunk)
-        printed += decoder.decode(chunk, { stream: true })
 
-        const found = /Local:\s+(http:\/\/\S+)/.exec(Bun.stripANSI(printed))?.[1]
+        const lines = (pending + decoder.decode(chunk, { stream: true })).split("\n")
 
-        if (found) resolve(new URL(found).origin)
+        pending = lines.pop() ?? ""
+
+        for (const line of lines) {
+          if (printedAddress(line) === expected) resolve(expected)
+        }
       }
     })()
   })
 }
 
 const PORT = await freePort(PREFERRED_PORT)
+const EXPECTED = `http://${HOST}:${PORT}`
 
 const vite = Bun.spawn(["bunx", "vite", "dev"], {
   cwd: root,
@@ -191,7 +201,7 @@ void vite.exited.then(() => {
 })
 
 const bound = await Promise.race([
-  announceAddress(vite.stdout),
+  announceAddress(vite.stdout, EXPECTED),
   Bun.sleep(START_MS).then(() => null),
   vite.exited.then(() => null),
 ])

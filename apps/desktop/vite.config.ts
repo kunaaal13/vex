@@ -21,16 +21,20 @@ const renderer = join(import.meta.dirname, "src/renderer")
 const requested = Number(process.env["VEX_RENDERER_PORT"])
 const port = isInteger(requested) && requested > 0 && requested <= 65_535 ? requested : 5173
 
+/** The address it binds, as a literal: a host name could be resolved to another one by Chromium. */
+const host = "127.0.0.1"
+
 export default defineConfig({
   root: renderer,
   base: "/",
   resolve: { tsconfigPaths: true, dedupe: ["react", "react-dom"] },
-  // Both from one value: a socket on a port of its own leaves Vite listening twice, and a
-  // socket-only listener answers every page request with 426 "Upgrade Required".
+  // The socket takes the server's own address and port: one of its own would leave Vite
+  // listening twice, and that socket-only listener answers every page request with 426.
   server: {
+    host,
     port,
     strictPort: true,
-    hmr: { protocol: "ws", host: "localhost", port },
+    ws: { protocol: "ws", host, port },
   },
   build: { outDir: join(import.meta.dirname, "dist/renderer"), emptyOutDir: true },
   // Bundled up front: found mid-session, Vite re-bundles and the page loads two copies of React.
