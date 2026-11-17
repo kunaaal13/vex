@@ -1,4 +1,3 @@
-import { errorMessage } from "@vex/core/shared/errors"
 import { SIGN_IN_STATE_SECONDS, isHandoffNonce } from "@vex/server/auth/desktop-handoff"
 import {
   WORKOS_SESSION_COOKIE,
@@ -113,7 +112,8 @@ async function startSession(
   } catch (error) {
     if (error instanceof WorkosUnavailable) return { token: null, unavailable: true }
 
-    console.error("workos sign-in failed", errorMessage(error, "unknown error"))
+    // The class alone: a driver error carries bound values, and one of them is a sealed session.
+    console.error("workos sign-in failed", error instanceof Error ? error.name : typeof error)
 
     return { token: null, unavailable: false }
   }

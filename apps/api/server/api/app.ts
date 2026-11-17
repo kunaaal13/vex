@@ -102,7 +102,9 @@ export const api = new Hono<ApiEnv>()
 
     if (error instanceof HTTPException) return c.json({ error: error.message }, error.status)
 
-    console.error("api error", error)
+    // The class alone: a D1 driver error carries the statement's bound values, and one of them
+    // can be a sealed session.
+    console.error("api error", error instanceof Error ? error.name : typeof error)
 
     return c.json({ error: "Something went wrong. Try again." }, 500)
   })
