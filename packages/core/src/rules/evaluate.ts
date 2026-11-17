@@ -2,6 +2,7 @@ import { standingRuleCovers } from "@vex/core/protocol/permissions"
 import type {
   GuardianJudgment,
   PendingConsent,
+  PermissionBasis,
   PermissionReviewer,
   PermissionVerdict,
   StandingPermission,
@@ -15,6 +16,7 @@ import {
   applicableStandingRules,
   argsHash,
   proposalInput,
+  sha256Hex,
   type PermissionEvalContext,
 } from "./context"
 import {
@@ -52,6 +54,8 @@ export interface PermissionEvaluation {
   verdict: PermissionVerdict
   descriptor: ActionDescriptor
   argsHash: string
+  /** What allowed it, when the verdict is an allow: a basis the server can verify. */
+  basis?: PermissionBasis | undefined
   reason: string
   alternative?: string | undefined
   reviewer: PermissionReviewer
@@ -409,6 +413,7 @@ export async function evaluatePermission(
     return {
       ...base,
       verdict: "allow",
+      basis: { kind: "classifier", reason: "internal assistant helper" },
       reason: "Internal assistant helper.",
       reviewer: "invariant",
     }
@@ -443,6 +448,7 @@ export async function evaluatePermission(
     return {
       ...base,
       verdict: "allow",
+      basis: { kind: "consent", consentId: approvedConsent.id },
       reason: `Confirmed by user (${approvedConsent.summary}).`,
       reviewer: "consent",
       consumedConsentId: approvedConsent.id,
@@ -464,6 +470,7 @@ export async function evaluatePermission(
     return {
       ...base,
       verdict: "allow",
+      basis: { kind: "standing-rule", ruleId: allowRule.id, policy: allowRule.policy },
       reason: `A saved Always rule allows this: "${allowRule.policy}".`,
       reviewer: "standing-rule",
     }
@@ -498,7 +505,7 @@ export async function evaluatePermission(
     cloud: cloudOutcome,
   })
 
-  return {
+  const reviewed = {
     ...base,
     verdict: decision.verdict,
     reason: decision.reason,
@@ -507,4 +514,76 @@ export async function evaluatePermission(
     auto200m2: autoOutcome,
     cloudJudgment: cloudOutcome?.status === "ok" ? cloudOutcome.judgment : null,
   }
+
+  if (decision.verdict !== "allow") return reviewed
+
+  // Stage 5: an allow names a basis the server can check. A model that thought this was fine is
+  // not one, so without a rule, an owner-set class, a consent or the owner's own words, ask.
+  const basis = await allowBasis({
+    def: opts.def,
+    descriptor,
+    context: opts.context,
+    judgment: cloudOutcome?.status === "ok" ? cloudOutcome.judgment : null,
+    applicableRules,
+  })
+
+  if (basis) return { ...reviewed, basis }
+
+  return {
+    ...reviewed,
+    verdict: opts.context.background ? "hard_block" : "ask",
+    reason: opts.context.background
+      ? "A review thought this was fine, but nothing you saved covers it, so this run stopped."
+      : "A review thought this was fine, but nothing you saved covers it, so I need your confirmation.",
+    reviewer: "fail-closed",
+  }
+}
+
+/**
+ * The citable reason an allow stands on, or null when there is none. Every kind here is something
+ * the server holds and a person can inspect: a saved rule by id, an owner-set class mode, a claimed
+ * consent, the owner's own instruction, or the classifier's own risk assessment.
+ */
+async function allowBasis(opts: {
+  def: ToolDef
+  descriptor: ActionDescriptor
+  context: PermissionEvalContext
+  judgment: GuardianJudgment | null
+  applicableRules: readonly StandingPermission[]
+}): Promise<PermissionBasis | null> {
+  if (opts.judgment?.matchesStandingAllow) {
+    // The reviewer read the prose; the server checks a rule of the owner's actually exists and
+    // cites it, preferring one written for this kind of action. No row, no allow.
+    const allows = opts.applicableRules.filter((rule) => rule.effect === "allow")
+    const rule = allows.find((entry) => entry.category === opts.descriptor.category) ?? allows.at(0)
+
+    if (!rule) return null
+
+    return { kind: "standing-rule", ruleId: rule.id, policy: rule.policy }
+  }
+
+  if (opts.context.ownerAllowedClasses?.includes(opts.def.actionClass)) {
+    return { kind: "action-class", actionClass: opts.def.actionClass }
+  }
+
+  if (opts.judgment?.userAskedForThis) {
+    const instruction = opts.context.trustedUserMessages.at(-1)?.trim() ?? ""
+
+    if (!instruction) return null
+
+    return {
+      kind: "owner-instruction",
+      instructionHash: await sha256Hex(instruction),
+      excerpt: instruction.slice(0, 160),
+    }
+  }
+
+  if (opts.descriptor.risk === "safe" && opts.descriptor.untrustedRiskFlags.length === 0) {
+    return {
+      kind: "classifier",
+      reason: `${opts.descriptor.category.replaceAll("_", " ")}, no risk flags`,
+    }
+  }
+
+  return null
 }

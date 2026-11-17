@@ -22,6 +22,8 @@ export interface PermissionEvalContext {
   untrustedObservations: readonly string[]
   history: readonly HistoryObservation[]
   standingPermissions: readonly StandingPermission[]
+  /** Action classes the owner turned on with the older per-class rule mode, until migrated. */
+  ownerAllowedClasses?: readonly string[]
   pendingConsents: readonly PendingConsent[]
   denialsThisTurn: number
 }
