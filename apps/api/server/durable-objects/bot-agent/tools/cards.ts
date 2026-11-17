@@ -1,31 +1,20 @@
 import { parseBotAgentName } from "@vex/core/auth/access"
 import { isHandoffTool } from "@vex/core/browser/browser-catalog"
-import { toolCallPreview } from "@vex/core/chat/call-preview"
-import { describeToolInput } from "@vex/core/chat/cards"
 import type { CardDecision, LogEvent } from "@vex/core/chat/events"
 import { toolLabel } from "@vex/core/connectors/mcp/catalog"
-import type { ToolCallRequest } from "@vex/core/engines/engine"
-import type { CallPreview } from "@vex/core/engines/events"
 import { approvalNotice, questionNotice } from "@vex/core/notify/push-messages"
 import { socketError } from "@vex/core/protocol/socket-error"
-import { AnswerInput, SetRuleInput } from "@vex/core/rules/schema"
+import { AnswerInput } from "@vex/core/rules/schema"
 import { ASK_USER } from "@vex/core/tools/ask-user"
-import type { ToolDef } from "@vex/core/tools/schema"
 import { REQUEST_SECRET } from "@vex/core/tools/secrets"
 import { isUndefined } from "@vex/core/utils/guards"
-import { describeVectorCall } from "@vex/core/vector/describe"
-import { isVectorTool } from "@vex/core/vector/tools"
-import { allowStreak, cardById } from "@vex/server/chat/card-queries"
-import { deleteRule, rulesOf, saveRule } from "@vex/server/rules/store"
+import { cardById } from "@vex/server/chat/card-queries"
 import { getAgentByName } from "agents"
 
-import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "../constants"
-import { append, publicCallId } from "../conversation/events"
+import { append } from "../conversation/events"
 import type { BotHost } from "../host"
-import type { TurnTools } from "../types"
-import { waitForCard } from "./card-wait"
 
-/** Approval cards: opening one for a call, answers, reminders, expiry and saved rules. */
+/** Approval cards: answers, reminders and expiry for question, secret and handoff cards. */
 
 /**
  * Settles an open approval card. `always` also saves an allow rule for the tool's action class;
@@ -51,18 +40,6 @@ export function answer(host: BotHost, input: AnswerInput): void {
   }
 
   settleCard(host, cardId, decision, decision === "deny" ? reason : undefined)
-}
-
-/** Saved rules, as `{ actionClass: mode }`. */
-export function listRules(host: BotHost): Record<string, "allow" | "ask" | "block"> {
-  return Object.fromEntries(rulesOf(host.storage))
-}
-
-export function setRule(host: BotHost, input: SetRuleInput): void {
-  const { actionClass, mode } = SetRuleInput.parse(input)
-
-  if (mode === null) deleteRule(host.storage, actionClass)
-  else saveRule(host.storage, actionClass, mode, Date.now())
 }
 
 /** Scheduled when a card opens; closes it as `expired` if nobody answered. */
@@ -146,83 +123,4 @@ export function settleCard(
 
   host.state.waiting.get(cardId)?.(decision, reason, reply)
   host.state.waiting.delete(cardId)
-}
-
-/** How the user settled a card a call waited on; `reason` only on a denial with words. */
-export interface CardAnswer {
-  decision: CardDecision
-  reason: string | undefined
-}
-
-/** What a CLI's own ask adds to its card. */
-export interface CliAsk {
-  /** The call drawn readably (a command or a diff). */
-  preview: CallPreview | null
-  /** The CLI subagent call whose step asks, so the card shows inside that subagent's row. */
-  parentCallId: string | null
-}
-
-/**
- * Opens an approval card for a call and waits for its answer. A CLI's ask brings its own preview
- * (`cli`); without one, the call is drawn from the arguments (an email, fields).
- */
-export async function approve(
-  host: BotHost,
-  turn: TurnTools,
-  call: ToolCallRequest,
-  def: ToolDef,
-  cli?: CliAsk,
-): Promise<CardAnswer> {
-  const redactor = host.state.redactions.get(turn.turnId)?.redactor
-
-  if (redactor && redactor.text(def.name) !== def.name)
-    return { decision: "deny", reason: "The tool name could not be shown safely." }
-
-  const cardId = publicCallId(host, turn.turnId, call.callId)
-
-  const approval: Extract<LogEvent, { type: "approval" }> = {
-    type: "approval",
-    cardId,
-    action: def.name,
-    detail: describeVectorCall(def.name, call.input) ?? describeToolInput(call.input),
-    allowedBefore: allowStreak(host.storage, def.name),
-  }
-
-  // Vector's cards draw a preview of the plan from its arguments; others draw the call itself.
-  if (isVectorTool(def.name)) approval.input = call.input
-
-  const drawn = isVectorTool(def.name) ? null : (cli?.preview ?? toolCallPreview(call.input))
-
-  if (drawn) approval.preview = drawn
-
-  if (cli?.parentCallId) approval.parentCallId = cli.parentCallId
-
-  const record = append(host, turn.threadId, turn.turnId, approval)
-
-  // Redaction may downgrade the approval to a harmless event. Waiting then leaves a card nobody
-  // can answer, so fail this call instead of hanging on an answer that will never be logged.
-  if (record.event.type !== "approval")
-    return { decision: "deny", reason: "The approval could not be shown safely." }
-
-  const decided = await waitForCard<CardAnswer>({
-    register: (resolve) => {
-      host.state.waiting.set(cardId, (decision, reason) => resolve({ decision, reason }))
-    },
-    schedule: async () => {
-      await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
-      await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })
-
-      if ([...host.getConnections()].length === 0) {
-        host.waitUntil(pushCard(host, turn.userId, cardId, def.name, false))
-      }
-    },
-    expire: () => settleCard(host, cardId, "expired"),
-    remove: () => {
-      host.state.waiting.delete(cardId)
-    },
-  })
-
-  if (decided.decision === "always") saveRule(host.storage, def.actionClass, "allow", Date.now())
-
-  return decided
 }

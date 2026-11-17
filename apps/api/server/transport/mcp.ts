@@ -88,7 +88,7 @@ function kriyabotApi(env: Env, { userId, client }: z.infer<typeof McpProps>): Kr
       ).mcpMessage({
         threadId: chatId,
         text,
-        clientId: crypto.randomUUID(),
+        clientId: `mcp:${crypto.randomUUID()}`,
         client,
       })
 

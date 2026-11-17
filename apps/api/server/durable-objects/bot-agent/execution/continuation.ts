@@ -8,6 +8,7 @@ import { PlanEvent } from "@vex/core/engines/events"
 import { ASK_USER } from "@vex/core/tools/ask-user"
 import { REACT } from "@vex/core/tools/reply-tools"
 import { clientIdOfTurn, turnOfClientId } from "@vex/server/chat/history-store"
+import { openPendingConsents } from "@vex/server/chat/permission-store"
 import { openTurnOf } from "@vex/server/chat/thread-store"
 
 import { startUserTurn } from "../conversation/events"
@@ -77,6 +78,9 @@ export async function continueStalled(
     openTurnOf(host.storage, threadId)
   )
     return false
+
+  // Awaiting conversational confirmation from the user: never auto-continue past their ask.
+  if (openPendingConsents(host.storage, threadId).length > 0) return false
 
   const [latest] = host.sql<{ id: number | null }>`
     SELECT MAX(id) AS id FROM turns WHERE thread_id = ${threadId}`
