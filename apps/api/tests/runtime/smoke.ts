@@ -5,7 +5,7 @@ import { z } from "zod"
 import { checkNormalSend } from "./normal-send"
 import { checkRecovery } from "./recovery"
 import { callSocket, type RuntimeSocket } from "./socket"
-import { FIXTURE, seedOwnerSession, startWorker } from "./worker-harness"
+import { FIXTURE, seedOwnerSession, startWorker, tokenHash } from "./worker-harness"
 
 const directory = process.env.VEX_RUNTIME_DIRECTORY
 
@@ -173,6 +173,32 @@ try {
     .bind(identity.id)
     .run()
   await checkNormalSend(mf, botName, headers.Authorization)
+
+  // A revocation must stop a session that is already running, not only the next one.
+  await db.prepare("DELETE FROM workos_sessions WHERE user_id = ?").bind(identity.id).run()
+
+  const closedWith = new Promise<number>((resolve) =>
+    reopenedSocket.addEventListener("close", (event) => resolve((event as CloseEvent).code)),
+  )
+
+  reopenedSocket.send(
+    JSON.stringify({ type: "rpc", id: "revoked-session", method: "listBots", args: [] }),
+  )
+
+  assert.equal(await closedWith, 1008)
+  console.log("PASS a revoked credential closes a socket that was already running")
+
+  await db
+    .prepare(
+      "INSERT INTO workos_sessions (token_hash, user_id, workos_session_id, sealed_session, access_expires_at, expires_at) VALUES (?, ?, 'session_smoke', 'sealed_smoke', ?, ?)",
+    )
+    .bind(
+      await tokenHash(FIXTURE.token),
+      identity.id,
+      Date.now() + 60 * 60 * 1000,
+      Date.now() + 7 * 24 * 60 * 60 * 1000,
+    )
+    .run()
 
   await db.prepare("UPDATE user_limits SET disabled = 1 WHERE user_id = ?").bind(identity.id).run()
 

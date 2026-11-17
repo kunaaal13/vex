@@ -14,7 +14,7 @@ export const FIXTURE = {
 } as const
 
 /** Hashes a bearer token the way the Worker does, so a seeded session answers to it. */
-async function tokenHash(token: string): Promise<string> {
+export async function tokenHash(token: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))
 
   return Buffer.from(digest).toString("base64url")

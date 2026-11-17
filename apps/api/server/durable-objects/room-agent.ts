@@ -22,13 +22,13 @@ import {
 } from "@vex/core/rooms/schema"
 import { errorMessage } from "@vex/core/utils/errors"
 import { headAttachment } from "@vex/server/attachments/store"
+import { accountSessionLive } from "@vex/server/auth/workos"
 import { ROOM_AGENT_MIGRATIONS } from "@vex/server/database/room-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { Agent, callable, getAgentByName } from "agents"
 import { z } from "zod"
 
-import { SessionGuard } from "../transport/session-guard"
 import { cancelOrphanSchedules } from "./schedules"
 
 const MessageRow = z.object({
@@ -77,12 +77,6 @@ const toMessage = (row: MessageRow): RoomMessage => ({
 export class RoomAgent extends Agent<Env, RoomState> {
   override initialState: RoomState = { messages: [], pinned: [], working: null }
 
-  /** Rechecks that the owner still holds a live credential on each socket message. */
-  private readonly sessionGuard = new SessionGuard(
-    this.env,
-    () => parseRoomAgentName(this.name)?.userId ?? null,
-  )
-
   override async fetch(request: Request): Promise<Response> {
     await this.lifecycle.start()
 
@@ -113,7 +107,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
       return
     }
 
-    if (!(await this.sessionGuard.alive())) {
+    if (!(await accountSessionLive(this.env, owner.userId))) {
       socket.close(1008, "Session ended")
 
       return
