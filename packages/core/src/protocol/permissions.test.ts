@@ -49,6 +49,7 @@ describe("compileStandingRule", () => {
         "delete_file",
         { path: "notes.md" },
         "destructive_or_irreversible",
+        "deny",
       ),
     ).toBe(false)
   })
@@ -64,6 +65,7 @@ describe("standingRuleCovers", () => {
         "gmail__send_email",
         { to: "Alice@Example.com" },
         "external_communication",
+        "deny",
       ),
     ).toBe(true)
   })
@@ -75,11 +77,12 @@ describe("standingRuleCovers", () => {
         "gmail__send_email",
         { to: "bob@example.com" },
         "external_communication",
+        "deny",
       ),
     ).toBe(false)
-    expect(standingRuleCovers(rule, "read_file", { path: "alice@example.com" }, "read_only")).toBe(
-      false,
-    )
+    expect(
+      standingRuleCovers(rule, "read_file", { path: "alice@example.com" }, "read_only", "deny"),
+    ).toBe(false)
   })
 
   test("a tool pattern must match the tool name it was written for", () => {
@@ -91,6 +94,7 @@ describe("standingRuleCovers", () => {
         "gmail__send_email",
         { to: "alice@example.com" },
         "external_communication",
+        "deny",
       ),
     ).toBe(true)
     expect(
@@ -99,15 +103,47 @@ describe("standingRuleCovers", () => {
         "slack__post",
         { to: "alice@example.com" },
         "external_communication",
+        "deny",
       ),
     ).toBe(false)
+  })
+
+  test("a targeted allow covers every destination, a targeted deny fires on any", () => {
+    const single = {
+      category: "external_communication" as const,
+      toolPattern: "gmail__send*",
+      targetGlob: "alice@example.com",
+    }
+    const both = { to: "alice@example.com, bob@example.com" }
+
+    expect(
+      standingRuleCovers(single, "gmail__send_email", both, "external_communication", "allow"),
+    ).toBe(false)
+    expect(
+      standingRuleCovers(single, "gmail__send_email", both, "external_communication", "deny"),
+    ).toBe(true)
+    expect(
+      standingRuleCovers(
+        single,
+        "gmail__send_email",
+        { to: "alice@example.com" },
+        "external_communication",
+        "allow",
+      ),
+    ).toBe(true)
   })
 
   test("general covers any category, a named one only its own", () => {
     const general = { ...rule, category: "general" as const }
 
     expect(
-      standingRuleCovers(general, "gmail__send_email", { to: "alice@example.com" }, "read_only"),
+      standingRuleCovers(
+        general,
+        "gmail__send_email",
+        { to: "alice@example.com" },
+        "read_only",
+        "deny",
+      ),
     ).toBe(true)
   })
 })
@@ -135,6 +171,7 @@ describe("globToRegExp", () => {
         "gmail__send",
         email,
         "external_communication",
+        "deny",
       ),
     ).toBe(false)
     expect(
@@ -143,6 +180,7 @@ describe("globToRegExp", () => {
         "gmail__send",
         { to: "ALICE@example.com", body: "" },
         "external_communication",
+        "deny",
       ),
     ).toBe(true)
     expect(
@@ -151,13 +189,20 @@ describe("globToRegExp", () => {
         "gmail__send",
         { to: "Alice <alice@example.com>" },
         "external_communication",
+        "deny",
       ),
     ).toBe(true)
 
     const repoTool = { repo: "acme/web", path: "src/index.ts" }
 
     expect(
-      standingRuleCovers(deny("acme/web", "local_work"), "git_push", repoTool, "local_work"),
+      standingRuleCovers(
+        deny("acme/web", "local_work"),
+        "git_push",
+        repoTool,
+        "local_work",
+        "deny",
+      ),
     ).toBe(true)
     expect(
       standingRuleCovers(
@@ -165,6 +210,7 @@ describe("globToRegExp", () => {
         "git_push",
         { repo: "acme/web-admin" },
         "local_work",
+        "deny",
       ),
     ).toBe(false)
     expect(
@@ -173,6 +219,7 @@ describe("globToRegExp", () => {
         "file_write",
         { path: "src/index.ts" },
         "local_work",
+        "deny",
       ),
     ).toBe(true)
     expect(
@@ -181,6 +228,7 @@ describe("globToRegExp", () => {
         "file_write",
         { path: "src/index.tsx", note: "src/index.ts" },
         "local_work",
+        "deny",
       ),
     ).toBe(false)
   })

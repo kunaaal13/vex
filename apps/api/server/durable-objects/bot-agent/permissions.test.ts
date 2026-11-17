@@ -84,6 +84,7 @@ function makeHostAndTurn(): { host: Pick<BotHost, "name" | "storage">; turn: Tur
     denialsThisTurn: 0,
     runnerCanGuard: false,
     byokTypeSafeKey: null,
+    reviewerLookupFailed: false,
     askedConsent: false,
     evalLock: Promise.resolve(),
     pendingReads: new Set(),
