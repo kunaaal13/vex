@@ -40,4 +40,8 @@ bun run check    # format, lint, typecheck and tests
 
 Local cloud-CLI testing requires Docker and enabling containers in `apps/api/wrangler.jsonc`. After changing Worker bindings, regenerate types with `bun run --filter @vex/api cf-typegen` and commit the generated file. D1 schema migrations and Wrangler Durable Object class migrations are separate deployment steps; check the target account and R2 provisioning before deploying.
 
+Avatar selection and contextual greetings use the optional `TYPESAFE_API_KEY` Worker secret. Set it locally in `.dev.vars`; for production run `bunx wrangler secret put TYPESAFE_API_KEY` from `apps/api` against the intended account. Never put the key in Wrangler `vars`. Missing platform credentials use an existing TypeSafe BYOK key, otherwise local fallbacks remain available. TypeSafe BYOK configuration is shown only in Advanced Mode.
+
+Contextual greetings are enabled through `GREETING_JEV_ENABLED` in `@vex/protocol/hub-socket`, not a UI setting. They send only an accepted home request (up to 2,000 characters, not attachments or chat history) to TypeSafe. The desktop keeps only its category and gentle-tone flag for up to six hours and clears them on sign-out. Automated checks cover policy and privacy behavior, not the model's greeting quality.
+
 See [architecture](docs/architecture.md) for ownership and source entry points, [constraints](docs/constraints.md) for non-obvious boundary rules, and [interface](docs/interface.md) for UI decisions. Desktop testing and packaging notes live in [its README](apps/desktop/README.md).

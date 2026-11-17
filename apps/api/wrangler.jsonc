@@ -15,7 +15,7 @@
   // Local dev needs Docker to build the sandbox image. Without Docker the whole dev server refuses
   // to start, even though the UI never touches a container. Set VEX_CONTAINERS=1 to turn them back
   // on when Docker is running and you are testing CLI engines.
-  "dev": { "enable_containers": false },
+  "dev": { "enable_containers": true },
 
   "ai": { "binding": "AI", "remote": true },
 

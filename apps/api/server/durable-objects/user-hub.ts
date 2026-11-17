@@ -86,10 +86,11 @@ import { chooseOrb } from "@vex/engines/orb-choice"
 import { readClaudeUsage, readCodexUsage } from "@vex/engines/plan-usage-fetch"
 import { generateRole } from "@vex/engines/role-gen"
 import { cleanRole, rolePrompt } from "@vex/engines/role-prompts"
+import { takeTypeSafeUtility, TypeSafeBudget } from "@vex/engines/typesafe-budget"
 import {
   avatarSourceFor,
-  budgetPermits,
-  previewGate,
+  type ResolvedTypeSafeKey,
+  type TypeSafeKeySource,
   resolveTypeSafeKey,
 } from "@vex/engines/typesafe-key"
 import {
@@ -444,9 +445,6 @@ const PLAN_USAGE_TTL_MS = 2 * 60_000
 
 /** How old a plan reading bots may act on (`engine_status`, the fallback's window check). */
 const BOT_PLAN_USAGE_TTL_MS = 10 * 60_000
-
-/** Platform-funded Jev previews, per user per UTC day. */
-const PLATFORM_PREVIEW_LIMIT = 60
 
 /** The outbox's one delivery per notice: the user's open apps, over the hub socket. */
 const APPS_ENDPOINT = "apps"
@@ -2693,55 +2691,51 @@ export class UserHub extends Agent<Env> {
     )
   }
 
+  private async typeSafeUtilityKey(): Promise<ResolvedTypeSafeKey> {
+    const secret = hasKey(this.env, "TYPESAFE_API_KEY") ? this.env.TYPESAFE_API_KEY : null
+    const platform = isNonEmptyString(secret) ? secret : null
+
+    // A configured platform key avoids opening the user's sealed credentials altogether.
+    if (platform?.trim()) return resolveTypeSafeKey(null, platform)
+
+    return resolveTypeSafeKey(await this.getApiKey("typesafe"), null)
+  }
+
+  private async admitTypeSafeUtility(utility: "avatar" | "greeting"): Promise<boolean> {
+    const key = `typesafe-budget:${utility}`
+
+    return this.ctx.storage.transaction(async (storage) => {
+      const stored = await storage.get<TypeSafeBudget>(key)
+      const previous = stored ? TypeSafeBudget.parse(stored) : null
+      const result = takeTypeSafeUtility(previous, Date.now())
+
+      await storage.put(key, result.budget)
+
+      return result.allowed
+    })
+  }
+
   @callable()
   async greetingContext(input: GreetingContextInput): Promise<GreetingContext | null> {
     const { text } = GreetingContextInput.parse(input)
 
     if (!GREETING_JEV_ENABLED) return null
 
-    let byok: string | null = null
-
     try {
-      byok = await this.getApiKey("typesafe")
-    } catch {
-      jevLog("stored TypeSafe key could not be opened")
+      const { key } = await this.typeSafeUtilityKey()
 
-      return null
-    }
+      if (!key) return null
 
-    const platform = hasKey(this.env, "TYPESAFE_API_KEY") ? this.env.TYPESAFE_API_KEY : undefined
-    const { key } = resolveTypeSafeKey(byok, isNonEmptyString(platform) ? platform : undefined)
+      const admitted = await this.admitTypeSafeUtility("greeting")
 
-    if (!key) return null
+      if (!admitted) return null
 
-    try {
       return await classifyGreetingContext(key, text, jevLog)
     } catch (cause) {
       console.warn(`[jev] greeting context unavailable ${jevFailure(cause)}`)
 
       return null
     }
-  }
-
-  /**
-   * Spends one platform-funded Jev preview from today's budget, if any is left. The counter lives
-   * in this UserHub (one per user) and is keyed by UTC day; BYOK calls never touch it.
-   */
-  private platformPreviewAllowed(): boolean {
-    const day = new Date().toISOString().slice(0, 10)
-
-    return this.ctx.storage.transactionSync(() => {
-      const [row] = this.sql<{ count: number }>`
-        SELECT count FROM jev_preview_usage WHERE day = ${day}`
-
-      if (!row) this.sql`INSERT INTO jev_preview_usage (day, count) VALUES (${day}, 0)`
-
-      if (!budgetPermits(row?.count ?? 0, PLATFORM_PREVIEW_LIMIT)) return false
-
-      this.sql`UPDATE jev_preview_usage SET count = count + 1 WHERE day = ${day}`
-
-      return true
-    })
   }
 
   @callable()
@@ -2753,48 +2747,37 @@ export class UserHub extends Agent<Env> {
 
     if (!name && !role) throw new Error("Enter a name or description")
 
-    const platform = hasKey(this.env, "TYPESAFE_API_KEY") ? this.env.TYPESAFE_API_KEY : undefined
-    const platformKey = isNonEmptyString(platform) ? platform.trim() : ""
-    // Spend the platform slot before the first attempt, including failures and no-fit answers.
-    const budgetAllowed = platformKey ? this.platformPreviewAllowed() : true
-    let byok: string | null = null
-    let byokUnreadable = false
-
-    if (!platformKey || !budgetAllowed) {
-      try {
-        byok = await this.getApiKey("typesafe")
-      } catch {
-        byokUnreadable = true
-      }
-    }
-
-    const { key, source: resolved } = resolveTypeSafeKey(
-      byok,
-      platformKey,
-      budgetAllowed ? "platform" : "byok",
-    )
-    const { callJev, state: gateState } = previewGate(byokUnreadable, resolved, budgetAllowed)
-
-    if (byokUnreadable) jevLog("stored TypeSafe key could not be opened")
-
-    if (!budgetAllowed) jevLog("platform preview budget reached")
-
+    let resolved: TypeSafeKeySource = "missing"
     let choice: Awaited<ReturnType<typeof chooseOrb>> = null
-    let state: "answered" | "no-fit" | "failed" = gateState
+    let state: "answered" | "no-fit" | "failed" = "answered"
 
-    if (key && callJev) {
-      try {
-        // A caller-supplied budget cannot extend the client default.
-        choice = await chooseOrb(key, name, role, jevLog, Math.min(budgetMs ?? 8000, 8000))
+    try {
+      const funding = await this.typeSafeUtilityKey()
 
-        if (choice === null) {
-          state = "no-fit"
+      resolved = funding.source
+
+      if (funding.key) {
+        const admitted = await this.admitTypeSafeUtility("avatar")
+
+        if (admitted) {
+          // A caller-supplied budget cannot extend the client default.
+          choice = await chooseOrb(
+            funding.key,
+            name,
+            role,
+            jevLog,
+            Math.min(budgetMs ?? 8000, 8000),
+          )
+
+          if (choice === null) state = "no-fit"
+        } else {
+          state = "failed"
+          jevLog("avatar burst allowance exhausted")
         }
-      } catch (cause) {
-        state = "failed"
-
-        console.warn(`[jev] orb selection failed ${jevFailure(cause)}; using a stable fallback`)
       }
+    } catch (cause) {
+      state = "failed"
+      console.warn(`[jev] orb selection failed ${jevFailure(cause)}; using a stable fallback`)
     }
 
     const source: AvatarSource = avatarSourceFor(resolved, state)

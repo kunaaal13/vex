@@ -96,8 +96,8 @@ export const PreviewBotAvatarInput = CreateBotInput.pick({ name: true, role: tru
 })
 export type PreviewBotAvatarInput = z.infer<typeof PreviewBotAvatarInput>
 
-/** The contextual greeting experiment is not active or exposed in settings. */
-export const GREETING_JEV_ENABLED: boolean = false
+/** Code-level release gate for platform-funded contextual greetings. */
+export const GREETING_JEV_ENABLED: boolean = true
 
 /** A submitted home request, used only if contextual greetings are enabled. */
 export const GreetingContextInput = z.object({ text: z.string().trim().min(1).max(2000) })

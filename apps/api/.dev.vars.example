@@ -19,5 +19,5 @@ GATEWAY_SECRET=
 # "Use this client for an AI-powered agent"; redirect URI: <BETTER_AUTH_URL>/connectors/oauth/callback.
 # GOOGLE_AGENT_CLIENT_ID=
 # GOOGLE_AGENT_CLIENT_SECRET=
-# Optional: fund Jev avatar picks from the platform budget first, then use the user key.
+# Optional: platform-funded avatar selection and contextual greetings. Never put this in vars.
 # TYPESAFE_API_KEY=

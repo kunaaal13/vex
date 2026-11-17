@@ -16,7 +16,6 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 3. **Codex subagent steps.** Codex's `spawnAgent` shows as a subagent row with no steps: its steps need the ACP `subagents` client capability (native child sessions). Where: `@vex/engines/acp-client`, `acp-events`.
 4. **Projects: what is left.** The setup command's output reaches the chat when it ends, not as it runs (tool events carry no partial output); a project chat gets none of the bot's Vex skills (writing them would touch the user's repository; the CLI still loads the computer's own); the add-project browser cannot make a folder or show hidden ones; a worktree is never removed on its own (only when its chat is deleted and the user says so), and nothing lists worktrees whose chats are gone. Where: `@vex/runner/worktree`, `workspace`, `features/add-project`.
 5. **Bot self-edit notice.** "Updated its instructions" covers Vector's `bot_update` only; if ordinary bots get a tool to edit their own role, record before and after the same way. Where: `@vex/vector`, timeline.
-6. **Contextual greetings.** The Jev classifier is implemented but hard-disabled by `GREETING_JEV_ENABLED`; enable it only after privacy review of sending a Home request to TypeSafe and a quality pass on the 0.6 gentle threshold, and expose a setting. Where: `@vex/engines/greeting-context`, `pages/home`, `UserHub.greetingContext`.
 
 ## Engines and sandbox (check on the next deploy)
 

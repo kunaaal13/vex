@@ -9,7 +9,7 @@ The Electron app hosts the React renderer and local runner. One Cloudflare Worke
 | Owner                           | Authoritative responsibility                                                                                                                           |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | D1                              | Identity, membership, limits, monthly usage and published bot templates                                                                                |
-| UserHub — per user              | Bot/project/room rosters, shared configuration and memory, credentials, MCP, skills, commitments, Desk, notifications and the daily Jev preview budget |
+| UserHub — per user              | Bot/project/room rosters, shared configuration and memory, credentials, MCP, skills, commitments, Desk, notifications and Jev utility burst allowances |
 | BotAgent — `<userId>:<botId>`   | Threads, turns, events/projections, bot memory/secrets, rules, routines, webhooks and chat execution bindings                                          |
 | RoomAgent — `<userId>:<roomId>` | Room messages and deduplication; member bots execute in their own BotAgents                                                                            |
 | RunnerHub — per user            | Runner pairing, connections and turn delivery/reconciliation                                                                                           |
@@ -17,6 +17,8 @@ The Electron app hosts the React renderer and local runner. One Cloudflare Worke
 | R2                              | User-scoped attachments, bot files and conversion data                                                                                                 |
 | OAUTH_KV                        | MCP OAuth state, connector callback routing and desktop handoff tickets                                                                                |
 | Local filesystem                | User projects, bot workspaces, checkpoints and vendor logins                                                                                           |
+
+UserHub owns per-account utility abuse budgets. The desktop's `features/contextual-greetings` owns short-lived greeting classifications and session cleanup. The shared [TypeSafe funding policy](../packages/engines/src/typesafe-key.ts) keeps bounded utilities platform-first and high-volume work on BYOK; the [engines README](../packages/engines/README.md) documents its exports.
 
 Indexes and executor copies are not new authoritative owners. The bot event log cannot reconstruct an arbitrary local checkout.
 
