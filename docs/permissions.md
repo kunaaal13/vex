@@ -136,3 +136,7 @@ The two independent reviews of the first cut named these open, and they are the 
 - `web-fetch.ts` and the browser follow redirects without rechecking the destination, so URL
   policy is checked on the proposal and not at the sink.
 - The denial cap runs after paid inference, and no provider call carries a shared deadline.
+- A conversational turn can commit a permission change: `conversation.ts` reads the owner's reply
+  and `permission-conversation.ts` saves a standing allow or approves a consent from that reading.
+  Model output may propose either, but committing it should take an explicit confirmation of the
+  exact effect, scope and target. That is a change to the chat flow, not to the gate.
