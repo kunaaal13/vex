@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test"
+import { afterAll, afterEach, beforeEach, expect, jest, mock, test } from "bun:test"
 
 import { act, cleanup, fireEvent } from "@testing-library/react"
 
@@ -74,6 +74,7 @@ afterEach(() => {
   cleanup()
   mock.restore()
   Reflect.deleteProperty(window, "kriyabotDesktop")
+  Reflect.deleteProperty(globalThis, "sessionStorage")
 })
 
 test("the screen offers one action, says who can join, and carries no marketing links", async () => {
