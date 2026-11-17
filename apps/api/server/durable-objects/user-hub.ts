@@ -89,6 +89,14 @@ import {
   StartProjectChatInput,
   UpdateProjectInput,
 } from "@vex/core/projects/schema"
+import {
+  AddStandingPermissionInput,
+  DeleteStandingPermissionInput,
+  type PermissionsChangedMessage,
+  type StandingPermission,
+  StandingRuleDraft,
+  UpdateStandingPermissionInput,
+} from "@vex/core/protocol/permissions"
 import { RunnerIdInput, type RunnerSummary } from "@vex/core/protocol/runner"
 import {
   CreateRoomInput,
@@ -126,6 +134,13 @@ import {
 } from "@vex/core/vault/key-schema"
 import type { AcpModel } from "@vex/engines/acp-client"
 import { accountSessionLive } from "@vex/server/auth/workos"
+import {
+  deleteStandingPermission,
+  revokeMatchingStandingAllow,
+  saveStandingPermission,
+  standingPermissionsOf,
+  updateStandingPermission,
+} from "@vex/server/chat/permission-store"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
@@ -1352,5 +1367,110 @@ export class UserHub extends Agent<Env> {
   /** For the bot's own BotAgent over DO RPC; browsers use `listBots`. */
   getBot(botId: number): Bot | null {
     return this.bots.getBot(botId)
+  }
+
+  private broadcastPermissionsChanged(): void {
+    const message: PermissionsChangedMessage = { type: "permissions-changed" }
+
+    this.broadcast(JSON.stringify(message))
+  }
+
+  /** Plain-English standing permissions saved by the user for the whole team or one bot. */
+  @callable()
+  listStandingPermissions(): StandingPermission[] {
+    return standingPermissionsOf(this.ctx.storage)
+  }
+
+  /** Adds a team-wide (the default) or bot-specific standing permission and refreshes open tabs. */
+  @callable()
+  addStandingPermission(input: AddStandingPermissionInput): StandingPermission {
+    const saved = saveStandingPermission(this.ctx.storage, AddStandingPermissionInput.parse(input))
+
+    this.broadcastPermissionsChanged()
+
+    return saved
+  }
+
+  /** Toggles, rewords, or flips the effect of an existing standing permission. */
+  @callable()
+  updateStandingPermission(input: UpdateStandingPermissionInput): StandingPermission {
+    const updated = updateStandingPermission(
+      this.ctx.storage,
+      UpdateStandingPermissionInput.parse(input),
+    )
+
+    if (!updated) throw new Error("No such standing permission")
+
+    this.broadcastPermissionsChanged()
+
+    return updated
+  }
+
+  /** Deletes a standing permission permanently. */
+  @callable()
+  deleteStandingPermission(input: DeleteStandingPermissionInput): void {
+    const { id } = DeleteStandingPermissionInput.parse(input)
+
+    if (deleteStandingPermission(this.ctx.storage, id)) {
+      this.broadcastPermissionsChanged()
+    }
+  }
+
+  /** Enabled standing rules that apply to one bot (team-wide plus its own), over DO RPC. */
+  standingPermissionsForBot(botId: number): StandingPermission[] {
+    return standingPermissionsOf(this.ctx.storage, BotId.parse(botId))
+  }
+
+  /** Applies a standing rule grant or revocation parsed from a chat message, over DO RPC. */
+  applyStandingRuleDraft(input: { botId: number; draft: StandingRuleDraft }): {
+    saved: StandingPermission | null
+    revoked: StandingPermission[]
+    note: string
+  } {
+    const botId = BotId.parse(input.botId)
+    const draft = StandingRuleDraft.parse(input.draft)
+    const bots = this.listBots()
+
+    const namedTarget = draft.botName
+      ? bots.find((candidate) => candidate.name.toLowerCase() === draft.botName?.toLowerCase())
+      : undefined
+    const targetBotId = draft.scope === "bot" ? (namedTarget?.id ?? botId) : null
+    const scope = targetBotId === null ? "team" : "bot"
+
+    if (draft.action === "revoke") {
+      const revoked = revokeMatchingStandingAllow(this.ctx.storage, {
+        botId: targetBotId ?? botId,
+        category: draft.category,
+      })
+
+      if (revoked.length > 0) this.broadcastPermissionsChanged()
+
+      const note =
+        revoked.length > 0
+          ? `[Standing permission updated: turned off ${revoked.length} auto-allow rule(s) matching ${draft.category.replaceAll("_", " ")}. Acknowledge briefly.]`
+          : "[No matching auto-allow rule was active to remove.]"
+
+      return { saved: null, revoked, note }
+    }
+
+    const saved = saveStandingPermission(this.ctx.storage, {
+      scope,
+      botId: targetBotId,
+      effect: draft.effect,
+      policy: draft.policy,
+      category: draft.category,
+      source: "conversation",
+    })
+
+    this.broadcastPermissionsChanged()
+
+    const who = scope === "team" ? "everyone on the team" : (namedTarget?.name ?? "this assistant")
+    const kindLabel = draft.effect === "deny" ? "never allow" : "allow"
+
+    return {
+      saved,
+      revoked: [],
+      note: `[Standing permission saved for ${who} (${kindLabel}): "${saved.policy}". Acknowledge this briefly in your reply.]`,
+    }
   }
 }

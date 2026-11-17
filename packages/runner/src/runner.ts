@@ -104,6 +104,11 @@ export interface RunnerOptions {
    * Only the desktop app has one; without it the runner does not offer `preview`.
    */
   preview?: (html: string, appearance: ViewAppearance) => Promise<ViewPreview>
+  /**
+   * Local `ProCreations/auto-200m-2` classifier for evaluating proposed tool calls before
+   * execution; without it the runner does not advertise the `guard` capability.
+   */
+  guard?: (prompt: string) => Promise<{ pDeny: number }>
 }
 
 /** A started runner. */
@@ -146,9 +151,13 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         engines: RunnerEngine.options.filter((engine) => launch(engine)),
         version: options.version,
         protocol: RUNNER_PROTOCOL,
-        capabilities: RunnerCapability.options.filter(
-          (capability) => capability !== "preview" || options.preview,
-        ),
+        capabilities: RunnerCapability.options.filter((capability) => {
+          if (capability === "preview") return Boolean(options.preview)
+
+          if (capability === "guard") return Boolean(options.guard)
+
+          return true
+        }),
         turns: [...turns.values()].map((turn) => ({
           turnId: turn.log.turnId,
           seq: turn.log.lastSeq,
@@ -270,6 +279,11 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         break
       }
 
+      case "guard.review": {
+        void reviewGuard(message.requestId, message.prompt)
+        break
+      }
+
       case "worktree.remove": {
         void answerWorktreeRemove(message)
         break
@@ -296,6 +310,29 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
   }
 
   /** Checks a bot's view with the app's previewer and answers with what it saw, or why it could not. */
+  /** Scores one formatted prompt with the local `auto-200m-2` model, failing closed on error. */
+  async function reviewGuard(requestId: string, prompt: string): Promise<void> {
+    if (!options.guard) {
+      connection.send({
+        type: "guard.reviewed",
+        requestId,
+        error: "This runner cannot run auto-200m-2",
+      })
+
+      return
+    }
+
+    try {
+      const verdict = await options.guard(prompt)
+
+      connection.send({ type: "guard.reviewed", requestId, pDeny: verdict.pDeny })
+    } catch (cause) {
+      const error = errorMessage(cause, "Local auto-200m-2 guard failed").slice(0, 500)
+
+      connection.send({ type: "guard.reviewed", requestId, error })
+    }
+  }
+
   async function previewView(
     requestId: string,
     html: string,

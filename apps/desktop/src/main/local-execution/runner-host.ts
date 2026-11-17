@@ -4,6 +4,8 @@ import { hostname } from "node:os"
 import type { DesktopRunnerStatus } from "@vex/core/protocol/desktop"
 import type { AdapterLauncher } from "@vex/runner/adapter"
 import type { RunnerConfig } from "@vex/runner/config"
+import { createGuard } from "@vex/runner/guard"
+import { createHttpGuardRuntime } from "@vex/runner/guard-http"
 import type { RunnerLog } from "@vex/runner/log"
 import { pairRunner } from "@vex/runner/pair"
 import { type RunnerHandle, type RunnerStatus, startRunner } from "@vex/runner/runner"
@@ -131,7 +133,8 @@ export class RunnerHost {
 
   private run(config: RunnerConfig): void {
     this.config = config
-    this.runner = startRunner({
+
+    const options: Parameters<typeof startRunner>[0] = {
       config,
       root: this.options.root,
       version: this.options.version,
@@ -150,7 +153,21 @@ export class RunnerHost {
         this.notice = REMOVED_NOTICE
         this.report()
       },
-    })
+    }
+
+    const autoGuardUrl = process.env.VEX_AUTO_GUARD_URL?.trim()
+
+    if (autoGuardUrl) {
+      const runtime = createHttpGuardRuntime({
+        url: autoGuardUrl,
+        token: process.env.VEX_AUTO_GUARD_TOKEN?.trim(),
+      })
+      const guard = createGuard(runtime, { timeoutMs: 3_000 })
+
+      options.guard = (prompt) => guard.review(prompt)
+    }
+
+    this.runner = startRunner(options)
     this.report()
   }
 

@@ -214,6 +214,16 @@ export class RunnerHub extends DurableObject<Env> {
     return this.requests.canPreview()
   }
 
+  /** Whether an online runner can score a proposed action locally with `auto-200m-2`. */
+  canGuard(): boolean {
+    return this.requests.canGuard()
+  }
+
+  /** Scores one formatted `auto-200m-2` prompt on the runner that can, failing closed on timeout. */
+  reviewWithGuard(prompt: string): Promise<{ ok: boolean; pDeny?: number; error?: string }> {
+    return this.requests.reviewWithGuard(prompt)
+  }
+
   /**
    * Loads a bot's view in a hidden window of the user's desktop app and returns how it laid out
    * and what it logged. Rejects when no desktop app is online or it does not answer in time.

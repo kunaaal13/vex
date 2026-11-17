@@ -4,8 +4,8 @@ import { SearchMcpDirectoryInput } from "@vex/core/connectors/mcp/schema"
 import { ModelFacts } from "@vex/core/engines/models-schema"
 import { WriteUserMemoryInput } from "@vex/core/memory/schema"
 import type { NotificationSettings } from "@vex/core/notify/schema"
+import { ListPermissionAuditsInput, StandingPermission } from "@vex/core/protocol/permissions"
 import type { Routine } from "@vex/core/routines/schema"
-import { RuleMode } from "@vex/core/rules/schema"
 import { TemplateListing } from "@vex/core/templates/template-schema"
 import { SecretSummary } from "@vex/core/vault/schema"
 import { roleOf } from "@vex/server/auth/accounts"
@@ -14,8 +14,6 @@ import { Hono } from "hono"
 import { z } from "zod"
 
 import { type ApiEnv, userBot, userHub, validate } from "./context"
-
-const Rules = z.record(z.string(), RuleMode)
 
 /** A bot id in the path. */
 const BotParam = z.object({ botId: z.coerce.number().int().positive() })
@@ -254,11 +252,16 @@ export const v1 = new Hono<ApiEnv>()
     // Parsing copies the RPC result into plain objects.
     return c.json(SecretSummary.array().parse(await bot.listSecrets()))
   })
-  .get("/bots/:botId/rules", validate("param", BotParam), async (c) => {
-    const bot = await userBot(c.env, c.get("user"), c.req.valid("param").botId)
+  .get("/permissions", async (c) => {
+    const rules = await (await userHub(c.env, c.get("user"))).listStandingPermissions()
 
-    // Parsing copies the RPC result into a plain object.
-    return c.json(Rules.parse(await bot.listRules()))
+    return c.json(StandingPermission.array().parse(rules))
+  })
+  .get("/bots/:botId/permission-audits", validate("param", BotParam), async (c) => {
+    const bot = await userBot(c.env, c.get("user"), c.req.valid("param").botId)
+    const audits = await bot.listPermissionAudits(ListPermissionAuditsInput.parse({}))
+
+    return c.json(audits)
   })
   .get("/bots/:botId/template", validate("param", BotParam), async (c) => {
     const { botId } = c.req.valid("param")

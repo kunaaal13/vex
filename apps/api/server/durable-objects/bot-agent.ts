@@ -65,13 +65,14 @@ import type {
   SetChatRunnerInput,
   WorktreeRemoval,
 } from "@vex/core/projects/schema"
+import type { ListPermissionAuditsInput, PermissionAudit } from "@vex/core/protocol/permissions"
 import type {
   RoutineIdInput,
   SaveRoutineInput,
   SetRoutinePausedInput,
 } from "@vex/core/routines/schema"
 import { type Routine } from "@vex/core/routines/schema"
-import type { AnswerInput, SetApprovalModeInput, SetRuleInput } from "@vex/core/rules/schema"
+import type { AnswerInput, SetApprovalModeInput } from "@vex/core/rules/schema"
 import type { LinkEventInput, LinkEventResult } from "@vex/core/triggers/item-events"
 import type {
   CreateWebhookInput,
@@ -194,15 +195,9 @@ import {
   reviewMemory,
   writeMemoryFile,
 } from "./bot-agent/memory"
+import { listBotPermissionAudits } from "./bot-agent/permissions"
 import { liveView, onRequest, screen } from "./bot-agent/tools/browser"
-import {
-  answer,
-  expireCard,
-  hasOpenCard,
-  listRules,
-  remindCard,
-  setRule,
-} from "./bot-agent/tools/cards"
+import { answer, expireCard, hasOpenCard, remindCard } from "./bot-agent/tools/cards"
 import { gatewayRequest } from "./bot-agent/tools/dispatch"
 import { deleteSecret, listSecrets, provideSecret, replaceSecret } from "./bot-agent/tools/secrets"
 import { diagnostics } from "./bot-agent/vector"
@@ -948,15 +943,10 @@ export class BotAgent extends Agent<Env> {
     return deleteSecret(this.host, input)
   }
 
-  /** Saved rules, as `{ actionClass: mode }`. */
+  /** Recent plain-English permission audits, for the bot's settings history. */
   @callable()
-  listRules(): Record<string, "allow" | "ask" | "block"> {
-    return listRules(this.host)
-  }
-
-  @callable()
-  setRule(input: SetRuleInput): void {
-    return setRule(this.host, input)
+  listPermissionAudits(input: ListPermissionAuditsInput): PermissionAudit[] {
+    return listBotPermissionAudits(this.host, input)
   }
 
   /** Scheduled when a card opens; closes it as `expired` if nobody answered. */
