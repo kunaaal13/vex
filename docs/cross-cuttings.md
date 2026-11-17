@@ -30,8 +30,8 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 
 ## Approvals and safety
 
-13. **Approval rules with conditions.** Allow under conditions (a recipient domain, an amount, a repo) beside the one mode per action class. Where: `@vex/core/rules/decide`, `rules` table.
-14. **Auto-approval by a model.** A model checks each action against what the owner asked for; off-task or irreversible actions still ask; memory saves after reading outside content are judged separately; Preview dry-runs a rule. Extends Approval rules with conditions and the approval mode. [rakazo: `auto-review.ts`, `docs/approvals.md`]
+13. **Guard inference hosts.** `@vex/runner/guard` defines one contract and only the HTTP runtime exists: the points a reviewer saves today come from a sidecar URL the desktop runner host reads. An in-process ONNX session (int8 on CPU, FP16 on GPU) is one more `GuardRuntime` once a model revision is pinned, and the 0.2/0.65 bands need calibration per deployment before either is trusted. Where: `packages/runner/src/guard.ts`, runner host, sandbox image.
+14. **Conditional standing rules.** A rule can name a target (email, domain, URL, path) and a category, and those two match without a model. An amount or a repo has no structured form yet, so such a rule reaches the reviewers as prose. Where: `@vex/core/protocol/permissions`, `standing_permissions`.
 15. **Read-only consultations.** A consulted bot gets no web fetch, MCP or memory writes and cannot consult further. [busy: `docs/consultations.md`] Where: `message_bot`.
 16. **Vault fill for browser forms.** Logins, TOTP codes, cards and addresses go from a card straight into page fields; the model never sees them, capture is blocked during entry and fields are cleared after submit; `request_vault_item` asks for a missing one. [busy: `tools/request_form.ts`; openbot: `browser-card-fill.ts`] Where: `packages/server/src/browser`, `packages/server/src/vault`.
 

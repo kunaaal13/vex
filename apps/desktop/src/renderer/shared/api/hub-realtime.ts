@@ -3,6 +3,7 @@ import { CommitmentsMessage } from "@vex/core/commitments/schema"
 import { DeskMessage } from "@vex/core/desk/schema"
 import { InboxMessage } from "@vex/core/inbox/schema"
 import { SetupChangedMessage } from "@vex/core/protocol/hub-socket"
+import { PermissionsChangedMessage } from "@vex/core/protocol/permissions"
 
 import { hubKeys } from "./hub-keys"
 
@@ -39,6 +40,14 @@ export function reconcileHubMessage(queryClient: QueryClient, userId: string, da
 
     void queryClient.cancelQueries({ queryKey })
     queryClient.setQueryData(queryKey, desk.data.cards)
+
+    return
+  }
+
+  if (PermissionsChangedMessage.safeParse(data).success) {
+    void queryClient.invalidateQueries({
+      queryKey: hubKeys.resource(userId, "standingPermissions"),
+    })
 
     return
   }

@@ -89,4 +89,20 @@ describe("hub cache ownership", () => {
     expect(cache.getQueryData(alice)).toBeUndefined()
     expect(cache.getQueryData(bob)).toEqual(["bob"])
   })
+
+  test("permissions-changed marks only standingPermissions stale for that account", () => {
+    const cache = client()
+    const alicePermissions = hubKeys.resource("alice", "standingPermissions")
+    const aliceSkills = hubKeys.resource("alice", "skills")
+    const bobPermissions = hubKeys.resource("bob", "standingPermissions")
+
+    cache.setQueryData(alicePermissions, [])
+    cache.setQueryData(aliceSkills, [])
+    cache.setQueryData(bobPermissions, [])
+    reconcileHubMessage(cache, "alice", { type: "permissions-changed" })
+
+    expect(cache.getQueryState(alicePermissions)?.isInvalidated).toBe(true)
+    expect(cache.getQueryState(aliceSkills)?.isInvalidated).toBe(false)
+    expect(cache.getQueryState(bobPermissions)?.isInvalidated).toBe(false)
+  })
 })

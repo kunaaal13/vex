@@ -15,6 +15,7 @@ import {
   Palette,
   Plug,
   Settings,
+  ShieldCheck,
   Users,
 } from "@/shared/ui/icons"
 import { PageHeader } from "@/shared/ui/page-header"
@@ -27,6 +28,7 @@ export interface SettingsSection {
     | "/settings/projects"
     | "/settings/api-keys"
     | "/settings/mcp"
+    | "/settings/permissions"
     | "/settings/browser"
     | "/settings/skills"
     | "/settings/memory"
@@ -82,6 +84,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     to: "/settings/mcp",
     label: "Connected apps",
     icon: Plug,
+    group: "What bots can use",
+  },
+  {
+    to: "/settings/permissions",
+    label: "Permissions",
+    icon: ShieldCheck,
     group: "What bots can use",
   },
   {

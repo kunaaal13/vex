@@ -55,6 +55,9 @@ export type HubMethod =
   | "actOnDeskCard"
   | "updateDeskCard"
   | "setNotificationSettings"
+  | "addStandingPermission"
+  | "updateStandingPermission"
+  | "deleteStandingPermission"
 
 const ENGINE_ACCESS = ["apiKeys", "models", "modelFacts", "planUsage"] as const
 
@@ -126,6 +129,9 @@ export const hubInvalidations = {
   actOnDeskCard: ["desk"],
   updateDeskCard: ["desk"],
   setNotificationSettings: ["notificationSettings", "notificationHistory"],
+  addStandingPermission: ["standingPermissions"],
+  updateStandingPermission: ["standingPermissions"],
+  deleteStandingPermission: ["standingPermissions"],
 } as const satisfies Record<HubMethod, readonly HubResource[]>
 
 /**
@@ -160,4 +166,5 @@ export const hubResyncOnReconnect = {
   notificationHistory: true,
   // Polled on its own; a reconnect does not need the vendors asked again.
   planUsage: false,
+  standingPermissions: true,
 } as const satisfies Record<HubResource, boolean>

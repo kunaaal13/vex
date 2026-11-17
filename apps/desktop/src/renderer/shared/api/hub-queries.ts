@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query"
 import { Bot } from "@vex/core/bots/schema"
+import { StandingPermission } from "@vex/core/protocol/permissions"
 
 import { api, readJson } from "./api-client"
 import { hubKeys } from "./hub-keys"
@@ -170,5 +171,13 @@ export const hubQueries = {
       queryFn: ({ signal }) =>
         readJson(api.v1["model-facts"].$get({ query: { engineId, model } }, { init: { signal } })),
       staleTime: 600_000,
+    }),
+  standingPermissions: (userId: string) =>
+    queryOptions({
+      queryKey: hubKeys.resource(userId, "standingPermissions"),
+      queryFn: async ({ signal }) =>
+        StandingPermission.array().parse(
+          await readJson<unknown>(api.v1.permissions.$get({}, { init: { signal } })),
+        ),
     }),
 }
