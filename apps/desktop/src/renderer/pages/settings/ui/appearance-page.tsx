@@ -26,8 +26,10 @@ import {
   ALL_PRESETS,
   deriveVariables,
   type ChromeTheme,
-  presetColors,
+  isLookEdited,
+  lookColors,
   type ThemeVariant,
+  variantColors,
   withPreset,
 } from "@/shared/lib/theme-tokens"
 import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
@@ -93,9 +95,9 @@ function ThemeSection({ theme, setTheme }: { theme: Theme; setTheme: (theme: The
   const { colors } = useThemeColors()
   const shown = useAppearance()
 
-  /** One variant's window, in the look that is already chosen. */
+  /** One variant's window, in the look that is already chosen and the colours it shows. */
   const preview = (variant: ThemeVariant) => (
-    <LookPreview colors={presetColors(colors[variant].preset, variant)} variant={variant} />
+    <LookPreview colors={variantColors(colors[variant], variant)} variant={variant} />
   )
 
   return (
@@ -179,7 +181,7 @@ function StyleSection() {
         {ALL_PRESETS.map((preset) => {
           const selected = isChosen(colors, preset.id)
           const shownChoice = colors[shown]
-          const edited = shownChoice.colors !== null || Boolean(shownChoice.custom?.[preset.id])
+          const edited = isLookEdited(shownChoice, preset.id)
 
           return (
             <label key={preset.id} className="relative grid cursor-pointer gap-2">
@@ -200,7 +202,7 @@ function StyleSection() {
                 )}
               >
                 <LookPreview
-                  colors={presetColors(preset.id, shown)}
+                  colors={lookColors(shownChoice, preset.id, shown)}
                   variant={shown}
                   texture={texture}
                 />
