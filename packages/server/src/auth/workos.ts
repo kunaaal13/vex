@@ -397,7 +397,11 @@ export async function identify(request: Request, env: WorkosEnv): Promise<Identi
   return { id: active.id, email: active.email, name: active.name }
 }
 
-/** End the WorkOS session and every Vex credential issued from it, and say where to send them. */
+/**
+ * End the session here and, best effort, at WorkOS. The local credential goes first so a provider
+ * outage cannot keep a signed-out device signed in; if the revocation call fails, the WorkOS
+ * session is left to expire on its own and nothing here can resurrect it.
+ */
 export async function signOutWorkos(request: Request, env: WorkosEnv) {
   const tokenHash = await tokenHashOf(request)
 
@@ -411,17 +415,15 @@ export async function signOutWorkos(request: Request, env: WorkosEnv) {
 
   if (!row) return null
 
-  const client = workosClient(env).userManagement
-
-  await client.revokeSession({ sessionId: row.workosSessionId }).catch(() => {
-    throw new WorkosUnavailable()
-  })
   await revokeWorkosSessions(env, row.workosSessionId)
 
-  return {
-    logoutUrl: client.getLogoutUrl({ sessionId: row.workosSessionId }),
-    userId: row.userId,
-  }
+  await workosClient(env)
+    .userManagement.revokeSession({ sessionId: row.workosSessionId })
+    .catch(() => {
+      console.error("workos sign-out: local session ended, provider revocation failed")
+    })
+
+  return { userId: row.userId }
 }
 
 /** Drop local credentials after sign-out or a signed WorkOS revocation event. */

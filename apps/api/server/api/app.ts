@@ -65,7 +65,7 @@ export const api = new Hono<ApiEnv>()
       secure: new URL(c.env.VEX_ORIGIN).protocol === "https:",
     })
 
-    return c.json({ logoutUrl: signedOut?.logoutUrl ?? null })
+    return c.json({ signedOut: Boolean(signedOut) })
   })
   // The desktop app trades the ticket a browser sign-in handed back for its own credential.
   .post("/desktop/handoff", async (c) => {
