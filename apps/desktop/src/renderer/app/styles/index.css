@@ -868,11 +868,6 @@ html:active-view-transition-type(tab) {
     background-color: color-mix(in srgb, var(--app-content) 72%, transparent);
   }
 
-  /* The dither scene already separates the page from the sidebar. Use less of the second tint. */
-  &[data-glass="full"] [data-slot="sidebar-inset"]:has(.ambient-texture-scene) {
-    background-color: color-mix(in srgb, var(--app-content) 30%, transparent);
-  }
-
   &[data-glass="sidebar"] [data-slot="sidebar-wrapper"] {
     background-color: color-mix(in srgb, var(--app-shell) var(--window-opacity), transparent);
   }
