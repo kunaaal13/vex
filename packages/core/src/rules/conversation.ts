@@ -107,6 +107,26 @@ function isRoutineWorkSchedule(text: string): boolean {
   )
 }
 
+/**
+ * What a reply is allowed to commit. One thing, and only one: a single open consent, or a single
+ * proposed rule the owner is accepting. Two of anything is not a grant, it is a question.
+ */
+export function conversationalCommit(input: {
+  pendingAction: ConversationalResolution["pendingAction"]
+  openConsents: number
+  openProposals: number
+}): "consent" | "rule" | "none" | "ask" {
+  if (input.pendingAction !== "approve") return "none"
+
+  if (input.openConsents === 0 && input.openProposals === 1) return "rule"
+
+  if (input.openConsents === 1 && input.openProposals === 0) return "consent"
+
+  if (input.openConsents > 0 || input.openProposals > 0) return "ask"
+
+  return "none"
+}
+
 /** Deterministic fallback for clear short replies and explicit rule sentences. */
 export function deterministicResolveConversation(opts: {
   userMessage: string

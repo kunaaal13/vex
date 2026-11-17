@@ -1,10 +1,15 @@
 import { parseBotAgentName } from "@vex/core/auth/access"
 import type { StandingPermission } from "@vex/core/protocol/permissions"
-import { resolveConversationalMessage } from "@vex/core/rules/conversation"
+import { sha256Hex } from "@vex/core/rules/context"
+import { conversationalCommit, resolveConversationalMessage } from "@vex/core/rules/conversation"
 import { createConversationClassifier } from "@vex/engines/permission-review"
 import {
   openPendingConsents,
+  openRuleProposals,
+  recordPermissionAudit,
+  saveRuleProposal,
   settlePendingConsentsWithArgs,
+  settleRuleProposal,
 } from "@vex/server/chat/permission-store"
 import { getAgentByName } from "agents"
 
@@ -21,6 +26,7 @@ export async function resolveConversationalPermissions(
     botName: string
     availableBotNames: readonly string[]
     threadId: number
+    turnId: number
     userMessage: string
     standingPermissions: readonly StandingPermission[]
   },
@@ -29,6 +35,7 @@ export async function resolveConversationalPermissions(
   standingChanged: boolean
 }> {
   const openConsents = openPendingConsents(host.storage, opts.threadId)
+  const openProposals = openRuleProposals(host.storage, opts.threadId)
   const classifier = createConversationClassifier({
     engineDeps: { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID },
   })
@@ -43,6 +50,67 @@ export async function resolveConversationalPermissions(
 
   const notes: string[] = []
   let standingChanged = false
+
+  // A reply may accept a rule a previous turn proposed, but only when exactly one thing is
+  // waiting: one open consent for this chat, or one proposed rule. Anything else asks again.
+  const owner = parseBotAgentName(host.name)
+  const commit = conversationalCommit({
+    pendingAction: resolution.pendingAction,
+    openConsents: openConsents.length,
+    openProposals: openProposals.length,
+  })
+  const acceptingRule = commit === "rule"
+
+  if (commit === "ask") {
+    const waiting = [
+      ...(openConsents.length > 0 ? [`${openConsents.length} action(s)`] : []),
+      ...(openProposals.length > 0 ? [`${openProposals.length} rule(s)`] : []),
+    ].join(" and ")
+
+    notes.push(
+      `[More than one thing is waiting on the owner (${waiting}). Do not approve or save any of it silently: name each in one line and ask which single one they mean.]`,
+    )
+  }
+
+  if (acceptingRule) {
+    const proposal = openProposals[0]
+
+    if (
+      proposal &&
+      owner &&
+      settleRuleProposal(host.storage, {
+        id: proposal.id,
+        status: "accepted",
+      })
+    ) {
+      const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+      const applied = await hub.applyStandingRuleDraft({
+        botId: opts.botId,
+        draft: proposal.draft,
+      })
+
+      standingChanged = Boolean(applied.saved || applied.revoked.length > 0)
+      notes.push(applied.note)
+
+      recordPermissionAudit(host.storage, {
+        threadId: opts.threadId,
+        turnId: opts.turnId,
+        toolName: "standing-rule",
+        category: proposal.draft.category,
+        summary: `Rule the owner accepted: "${proposal.draft.policy}"`,
+        verdict: "allow",
+        reason: "Saved after the owner accepted the rule this chat proposed.",
+        reviewer: "consent",
+        basis: {
+          kind: "owner-instruction",
+          instructionHash: await sha256Hex(opts.userMessage),
+          excerpt: opts.userMessage.slice(0, 160),
+        },
+      })
+    }
+
+    return { note: notes.join("\n"), standingChanged }
+  }
 
   if (openConsents.length > 0 && resolution.pendingAction !== "none") {
     if (resolution.pendingAction === "approve") {
@@ -84,9 +152,23 @@ export async function resolveConversationalPermissions(
     }
   }
 
-  if (resolution.standingRule) {
-    const owner = parseBotAgentName(host.name)
+  if (
+    resolution.standingRule &&
+    resolution.standingRule.effect === "allow" &&
+    resolution.standingRule.action === "grant"
+  ) {
+    // A model may propose a rule. Only the owner's acceptance creates one, so this is a proposal
+    // with a deadline, and the assistant asks in the owner's own words.
+    const proposal = saveRuleProposal(host.storage, {
+      threadId: opts.threadId,
+      botId: opts.botId,
+      draft: resolution.standingRule,
+    })
 
+    notes.push(
+      `[This is a proposed rule, not a saved one. Show it to the owner in their own words and ask once whether to save it: "${proposal.draft.policy}"${proposal.draft.scope === "bot" ? ` for ${proposal.draft.botName ?? opts.botName}` : " for every assistant"}. Do not act as if it is saved, and do not use it as permission until they accept.]`,
+    )
+  } else if (resolution.standingRule) {
     if (owner) {
       const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
       const applied = await hub.applyStandingRuleDraft({
