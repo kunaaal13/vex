@@ -1,5 +1,5 @@
-import type { JsonValue } from "@vex/core/protocol/json"
-import { isObject } from "@vex/core/shared/guards"
+import { isObject } from "@vex/core/utils/guards"
+import type { JsonValue } from "@vex/core/utils/json"
 
 /** How many identical calls one turn may make before the guard blocks the next. */
 export const REPEAT_LIMIT = 5

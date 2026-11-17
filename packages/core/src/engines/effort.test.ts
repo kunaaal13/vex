@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import type { ModelFacts } from "@vex/core/protocol/hub-socket"
+import type { ModelFacts } from "@vex/core/engines/models-schema"
 
 import { effortOptions, splitEffort } from "./effort"
 import { groupModels } from "./model-groups"

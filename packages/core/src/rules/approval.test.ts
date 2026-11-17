@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import type { ToolDef } from "../protocol/tool-catalog"
+import type { ToolDef } from "../tools/schema"
 import { approvalDisposition, type ApprovalContext, type ApprovalDisposition } from "./approval"
 import type { RuleMode } from "./decide"
 

@@ -3,8 +3,8 @@ import { existsSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
+import type { ViewAppearance, ViewPreview } from "@vex/core/attachments/html-view-schema"
 import type { PermissionAsk } from "@vex/core/engines/acp-events"
-import type { ViewAppearance, ViewPreview } from "@vex/core/protocol/html-view"
 import {
   RUNNER_PROTOCOL,
   RunnerCapability,
@@ -13,7 +13,7 @@ import {
   type RunnerTurn,
   type ToRunner,
 } from "@vex/core/protocol/runner"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import {
   type AcpBridge,
   listAcpModels,
@@ -29,16 +29,21 @@ import {
   restoreCheckpoint,
 } from "@vex/engines/checkpoints"
 
-import { type AdapterLauncher, type RunningAdapter, spawnAdapter, stopAllAdapters } from "./adapter"
 import type { RunnerConfig } from "./config"
-import { RunnerConnection } from "./connection"
-import { fileDeliveryLog } from "./deliveries"
-import { runGitAction } from "./git-actions"
+import { RunnerConnection } from "./delivery/connection"
+import { fileDeliveryLog } from "./delivery/deliveries"
+import { TurnLog, type UnnumberedTurnMessage } from "./delivery/turn-log"
 import { consoleLog, type RunnerLog } from "./log"
-import { excludeVexFolder, listDirs, projectFolder } from "./project"
-import { TurnLog, type UnnumberedTurnMessage } from "./turn-log"
+import {
+  type AdapterLauncher,
+  type RunningAdapter,
+  spawnAdapter,
+  stopAllAdapters,
+} from "./processes/adapter"
+import { runGitAction } from "./projects/git-actions"
+import { excludeVexFolder, listDirs, projectFolder } from "./projects/project"
+import { ensureWorktree, removeWorktree, worktreeFolder } from "./projects/worktree"
 import { writeAttachments, writeSkills } from "./workspace"
-import { ensureWorktree, removeWorktree, worktreeFolder } from "./worktree"
 
 const execFileAsync = promisify(execFile)
 

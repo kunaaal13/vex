@@ -1,4 +1,4 @@
-import { type EventRecord, MAX_NOTE_LENGTH } from "@vex/core/protocol/event-log"
+import { type EventRecord, MAX_NOTE_LENGTH } from "@vex/core/chat/events"
 
 import type { ChatMessage } from "./messages"
 

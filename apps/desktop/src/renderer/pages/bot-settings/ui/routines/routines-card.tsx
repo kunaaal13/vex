@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import type { Bot } from "@vex/core/protocol/hub-socket"
-import type { Routine, SaveRoutineInput } from "@vex/core/protocol/routines"
+import type { Bot } from "@vex/core/bots/schema"
 import { describeSchedule } from "@vex/core/routines/schedule"
+import type { Routine, SaveRoutineInput } from "@vex/core/routines/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { cn } from "cn"
 

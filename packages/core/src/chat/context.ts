@@ -1,12 +1,12 @@
-import type { EventRecord } from "@vex/core/protocol/event-log"
-import type { JsonValue } from "@vex/core/protocol/json"
-import { isString } from "@vex/core/shared/guards"
+import type { EventRecord } from "@vex/core/chat/events"
+import { isString } from "@vex/core/utils/guards"
+import type { JsonValue } from "@vex/core/utils/json"
 
-import type { TurnInput, TurnMessage } from "../protocol/turn-input"
 import { describeToolInput } from "./cards"
 import { summarySection } from "./compaction"
 import type { ChatMessage } from "./messages"
 import { speakerLabel, spokenText } from "./second-opinion"
+import type { TurnInput, TurnMessage } from "./turn-input"
 
 /** The bot fields a prompt needs. */
 export interface BotPersona {

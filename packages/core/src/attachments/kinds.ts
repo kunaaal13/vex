@@ -1,4 +1,4 @@
-import { isOwnKeyOf } from "@vex/core/shared/guards"
+import { isOwnKeyOf } from "@vex/core/utils/guards"
 
 /**
  * Which files Vex accepts and how each is handled. Pure and browser-safe: the upload route,

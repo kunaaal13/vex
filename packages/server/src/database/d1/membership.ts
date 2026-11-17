@@ -1,4 +1,4 @@
-import { ROLES } from "@vex/core/protocol/roles"
+import { ROLES } from "@vex/core/auth/roles"
 import { sql } from "drizzle-orm"
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core"
 

@@ -1,4 +1,4 @@
-import type { EventRecord } from "@vex/core/protocol/event-log"
+import type { EventRecord } from "@vex/core/chat/events"
 
 /** One turn's plan as the chat shows it: where it first appeared, and its latest entries. */
 export interface PlanView {

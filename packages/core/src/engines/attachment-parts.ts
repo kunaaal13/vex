@@ -1,7 +1,7 @@
 import { attachmentNote, type LoadedAttachment } from "@vex/core/attachments/content"
 import type { FilePart, ImagePart, ModelMessage, TextPart } from "ai"
 
-import type { TurnInput } from "../protocol/turn-input"
+import type { TurnInput } from "../chat/turn-input"
 
 /** Turning a turn's attached files into AI SDK message parts. Pure. */
 

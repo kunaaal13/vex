@@ -11,7 +11,7 @@ import {
   statusAfter,
 } from "@vex/core/notify/outbox-policy"
 import { NOTICE_TTL, type PushNotice } from "@vex/core/notify/push-messages"
-import { NotificationRecord } from "@vex/core/protocol/notifications"
+import { NotificationRecord } from "@vex/core/notify/schema"
 
 /**
  * Store an event once, before sending anything. Presence suppression and quiet hours are recorded

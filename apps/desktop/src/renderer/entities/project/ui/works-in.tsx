@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import type { Project } from "@vex/core/protocol/projects"
+import type { Project } from "@vex/core/projects/schema"
 import { cn } from "cn"
 
 import { Folder } from "@/shared/ui/icons"

@@ -1,0 +1,120 @@
+import { roomAgentName } from "@vex/core/auth/access"
+import type { CreateRoomInput, RoomIdInput, UpdateRoomInput } from "@vex/core/rooms/schema"
+import { type Room } from "@vex/core/rooms/schema"
+import { RoomRow } from "@vex/server/database/user-hub"
+import { getAgentByName } from "agents"
+import type { Agent } from "agents"
+
+/** Capabilities used by the rooms workflows; SQL and storage must share the hub database. */
+export interface UserHubRoomsDependencies {
+  sql: Agent<Env>["sql"]
+  env: Pick<Env, "ROOM_AGENT">
+  userId: string
+}
+
+/** Owns the user hub’s rooms workflows without depending on its transport facade. */
+export class UserHubRooms {
+  constructor(private readonly dependencies: UserHubRoomsDependencies) {}
+
+  listRooms(): Room[] {
+    return RoomRow.array()
+      .parse(this.dependencies.sql`SELECT * FROM rooms ORDER BY created_at`)
+      .map((row) => this.toRoom(row))
+  }
+
+  createRoom(input: CreateRoomInput): Room {
+    const { name, botIds } = input
+
+    const [row] = RoomRow.array().parse(
+      this.dependencies
+        .sql`INSERT INTO rooms (name, created_at) VALUES (${name}, ${Date.now()}) RETURNING *`,
+    )
+
+    if (!row) throw new Error("Room insert returned no row")
+
+    this.setMembers(row.id, botIds)
+
+    return this.toRoom(row)
+  }
+
+  updateRoom(input: UpdateRoomInput): Room {
+    const { roomId, name, botIds } = input
+
+    if (!this.getRoom(roomId)) throw new Error("No such room")
+
+    if (name) this.dependencies.sql`UPDATE rooms SET name = ${name} WHERE id = ${roomId}`
+
+    if (botIds) this.setMembers(roomId, botIds)
+
+    const room = this.getRoom(roomId)
+
+    if (!room) throw new Error("No such room")
+
+    return room
+  }
+
+  /** Deletes the room and its log. The members' "Room · …" chats stay with each bot. */
+  async deleteRoom(input: RoomIdInput): Promise<void> {
+    const { roomId } = input
+    const room = await getAgentByName(
+      this.dependencies.env.ROOM_AGENT,
+      roomAgentName(this.dependencies.userId, roomId),
+    )
+
+    await room.destroy()
+
+    this.dependencies.sql`DELETE FROM room_members WHERE room_id = ${roomId}`
+    this.dependencies.sql`DELETE FROM rooms WHERE id = ${roomId}`
+  }
+
+  /**
+   * Whether this user has the room, over DO RPC. The Worker asks before reaching a RoomAgent by
+   * name, so an unknown or deleted room id never wakes an empty object that writes storage.
+   */
+  hasRoom(input: number): boolean {
+    const roomId = input
+
+    return (
+      this.dependencies.sql<{ id: number }>`SELECT id FROM rooms WHERE id = ${roomId}`.length > 0
+    )
+  }
+
+  /** For the room's RoomAgent over DO RPC. */
+  getRoom(roomId: number): Room | null {
+    const [row] = RoomRow.array().parse(
+      this.dependencies.sql`SELECT * FROM rooms WHERE id = ${roomId}`,
+    )
+
+    return row ? this.toRoom(row) : null
+  }
+
+  /** Replaces a room's members, in the given order; ids that are not this user's bots are dropped. */
+  private setMembers(roomId: number, botIds: readonly number[]): void {
+    const owned = new Set(
+      this.dependencies.sql<{ id: number }>`SELECT id FROM bots WHERE kind = 'bot'`.map(
+        (row) => row.id,
+      ),
+    )
+
+    this.dependencies.sql`DELETE FROM room_members WHERE room_id = ${roomId}`
+
+    for (const [position, botId] of [...new Set(botIds)].entries()) {
+      if (owned.has(botId)) {
+        this.dependencies.sql`INSERT INTO room_members (room_id, bot_id, position)
+          VALUES (${roomId}, ${botId}, ${position})`
+      }
+    }
+  }
+
+  private toRoom(row: RoomRow): Room {
+    const members = this.dependencies.sql<{ bot_id: number }>`
+      SELECT bot_id FROM room_members WHERE room_id = ${row.id} ORDER BY position`
+
+    return {
+      id: row.id,
+      name: row.name,
+      botIds: members.map((member) => member.bot_id),
+      createdAt: row.created_at,
+    }
+  }
+}

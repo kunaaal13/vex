@@ -1,6 +1,6 @@
-import type { EngineChoice, EngineStatus } from "@vex/core/protocol/engine-status"
-import type { PlanWindow } from "@vex/core/protocol/plan-usage"
-import type { ToolDef } from "@vex/core/protocol/tool-catalog"
+import type { PlanWindow } from "@vex/core/engines/plan-usage-schema"
+import type { EngineChoice, EngineStatus } from "@vex/core/engines/status"
+import type { ToolDef } from "@vex/core/tools/schema"
 
 /** The rule key of `engine_status` ("engines" in a bot's tool rules); a read, so allowed. */
 export const ENGINES_ACTION_CLASS = "engines"

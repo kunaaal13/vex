@@ -6,9 +6,9 @@ import {
   RoutineRun,
   RoutineSchedule,
   RoutineWatch,
-} from "@vex/core/protocol/routines"
+} from "@vex/core/routines/schema"
 import { BLOCKED_OUTPUT } from "@vex/core/rules/decide"
-import { isString } from "@vex/core/shared/guards"
+import { isString } from "@vex/core/utils/guards"
 import { RoutineRow } from "@vex/server/database/bot-agent"
 
 /** A BotAgent's routines in its SQLite. */

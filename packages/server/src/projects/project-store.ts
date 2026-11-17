@@ -1,6 +1,6 @@
 import { onTeam, withoutTeamMember } from "@vex/core/projects/project-team"
-import type { Project, UpdateProjectInput } from "@vex/core/protocol/projects"
-import { isUndefined } from "@vex/core/shared/guards"
+import type { Project, UpdateProjectInput } from "@vex/core/projects/schema"
+import { isUndefined } from "@vex/core/utils/guards"
 import { ProjectRow, toProject } from "@vex/server/database/user-hub"
 
 /** The user's projects in the UserHub's SQLite (`projects`). */

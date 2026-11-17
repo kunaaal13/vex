@@ -1,4 +1,4 @@
-import type { WriteUserMemoryInput } from "@vex/core/protocol/hub-socket"
+import type { WriteUserMemoryInput } from "@vex/core/memory/schema"
 
 import { api, readJson } from "./api-client"
 

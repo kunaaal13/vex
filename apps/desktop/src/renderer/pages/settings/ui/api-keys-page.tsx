@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
-import { ApiKeyProvider } from "@vex/core/protocol/hub-socket"
 import { errorMessage } from "@vex/core/shared/errors"
+import { ApiKeyProvider } from "@vex/core/vault/key-schema"
 import { type FormEvent, useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"

@@ -1,8 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query"
-import { CommitmentsMessage } from "@vex/core/protocol/commitments"
-import { DeskMessage } from "@vex/core/protocol/desk"
+import { CommitmentsMessage } from "@vex/core/commitments/schema"
+import { DeskMessage } from "@vex/core/desk/schema"
+import { InboxMessage } from "@vex/core/inbox/schema"
 import { SetupChangedMessage } from "@vex/core/protocol/hub-socket"
-import { InboxMessage } from "@vex/core/protocol/inbox"
 
 import { hubKeys } from "./hub-keys"
 

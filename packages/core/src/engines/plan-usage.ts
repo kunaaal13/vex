@@ -1,5 +1,5 @@
-import type { PlanLine, PlanWindow } from "@vex/core/protocol/plan-usage"
-import { isNil, isString } from "@vex/core/shared/guards"
+import type { PlanLine, PlanWindow } from "@vex/core/engines/plan-usage-schema"
+import { isNil, isString } from "@vex/core/utils/guards"
 import { z } from "zod"
 
 /** A plan sign-in's access token, as the usage endpoints take it. */

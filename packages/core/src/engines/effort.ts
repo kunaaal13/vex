@@ -1,5 +1,5 @@
 import type { JSONObject } from "@ai-sdk/provider"
-import type { ApiKeyProvider } from "@vex/core/protocol/hub-socket"
+import type { ApiKeyProvider } from "@vex/core/vault/key-schema"
 
 /**
  * Reasoning effort for API engines. A bot's model may carry a level the picker added

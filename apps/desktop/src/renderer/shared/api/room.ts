@@ -1,6 +1,6 @@
+import type { AttachmentRef } from "@vex/core/attachments/schema"
 import { TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
-import type { AttachmentRef } from "@vex/core/protocol/attachments"
-import type { RoomMessage, RoomState } from "@vex/core/protocol/rooms"
+import type { RoomMessage, RoomState } from "@vex/core/rooms/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 

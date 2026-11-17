@@ -1,4 +1,4 @@
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 
 /**
  * `SKILL.md` files (Agent Skills format): YAML frontmatter with `name` and `description`, then the

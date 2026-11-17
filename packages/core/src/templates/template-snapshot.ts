@@ -1,7 +1,7 @@
-import type { Bot } from "@vex/core/protocol/hub-socket"
-import type { Routine } from "@vex/core/protocol/routines"
+import type { Bot } from "@vex/core/bots/schema"
+import { FEATURED_MCP_SERVERS } from "@vex/core/connectors/mcp/directory"
+import type { Routine } from "@vex/core/routines/schema"
 import { type SkillDoc, parseSkillMd, toSkillMd } from "@vex/core/skills/skill-md"
-import { FEATURED_MCP_SERVERS } from "@vex/core/tools/mcp-directory"
 
 import type {
   BotTemplate,

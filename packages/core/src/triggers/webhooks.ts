@@ -4,8 +4,8 @@
  */
 
 import { untagged } from "@vex/core/chat/tags"
-import type { JsonValue } from "@vex/core/protocol/json"
-import { hasOwnKey, isArray, isInteger, isString, isUndefined } from "@vex/core/shared/guards"
+import { hasOwnKey, isArray, isInteger, isString, isUndefined } from "@vex/core/utils/guards"
+import type { JsonValue } from "@vex/core/utils/json"
 import { z } from "zod"
 
 /** The largest body a webhook accepts. */

@@ -3,8 +3,8 @@ import {
   type AttachmentId,
   type AttachmentRef,
   MAX_ATTACHMENT_BYTES,
-} from "@vex/core/protocol/attachments"
-import { isString } from "@vex/core/shared/guards"
+} from "@vex/core/attachments/schema"
+import { isString } from "@vex/core/utils/guards"
 
 /** Attachments in R2 (the `BLOBS` bucket), under the owner's prefix. Effectful. */
 

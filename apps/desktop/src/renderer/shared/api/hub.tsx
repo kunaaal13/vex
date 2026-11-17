@@ -1,6 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query"
-import type { LoginPrompt } from "@vex/core/engines/cli-login"
-import type { AvatarSource, OrbLook } from "@vex/core/protocol/bot-avatars"
+import type { AvatarSource, OrbLook } from "@vex/core/bots/avatars"
+import type {
+  Bot,
+  CreateBotInput,
+  PreviewBotAvatarInput,
+  UpdateBotInput,
+} from "@vex/core/bots/schema"
 import {
   type ChangeCommitmentInput,
   type CheckCommitmentNowInput,
@@ -8,35 +13,23 @@ import {
   type SetCommitmentChecksInput,
   type EditCommitmentInput,
   type SnoozeCommitmentInput,
-} from "@vex/core/protocol/commitments"
-import type { ActOnDeskCardInput, UpdateDeskCardInput } from "@vex/core/protocol/desk"
+} from "@vex/core/commitments/schema"
 import type {
-  ApiKeySummary,
-  Bot,
   ConnectMcpServerInput,
-  CreateBotInput,
-  PreviewBotAvatarInput,
-  GreetingContext,
-  GreetingContextInput,
-  EngineLoginStatus,
-  LoginEngineId,
   McpServerSummary,
-  SetApiKeyInput,
   SetBotToolInput,
-  SetPersonLimitInput,
-  Skill,
-  SkillPreview,
-  InstallSkillsInput,
-  SaveSkillInput,
-  UpdateBotInput,
-} from "@vex/core/protocol/hub-socket"
+} from "@vex/core/connectors/mcp/schema"
+import type { ActOnDeskCardInput, UpdateDeskCardInput } from "@vex/core/desk/schema"
+import type { LoginPrompt } from "@vex/core/engines/cli-login"
+import type { EngineLoginStatus, LoginEngineId } from "@vex/core/engines/login-schema"
 import {
   type InboxThreadState,
   type RestoreInboxThreadInput,
   type UpdateInboxThreadInput,
-} from "@vex/core/protocol/inbox"
-import type { MemoryRevision, RestoreMemoryInput } from "@vex/core/protocol/memory-history"
-import type { NotificationSettings } from "@vex/core/protocol/notifications"
+} from "@vex/core/inbox/schema"
+import type { GreetingContext, GreetingContextInput } from "@vex/core/jev/greeting-schema"
+import type { MemoryRevision, RestoreMemoryInput } from "@vex/core/memory/history-schema"
+import type { NotificationSettings } from "@vex/core/notify/schema"
 import type {
   CreateProjectInput,
   Project,
@@ -44,15 +37,23 @@ import type {
   ProjectTeamInput,
   StartProjectChatInput,
   UpdateProjectInput,
-} from "@vex/core/protocol/projects"
-import type { CreateRoomInput, Room, UpdateRoomInput } from "@vex/core/protocol/rooms"
+} from "@vex/core/projects/schema"
+import type { CreateRoomInput, Room, UpdateRoomInput } from "@vex/core/rooms/schema"
 import { isUndefined } from "@vex/core/shared/guards"
+import type {
+  Skill,
+  SkillPreview,
+  InstallSkillsInput,
+  SaveSkillInput,
+} from "@vex/core/skills/schema"
 import type {
   InstallTemplateInput,
   InstallTemplateResult,
   PublishTemplateInput,
   TemplateListing,
 } from "@vex/core/templates/template-schema"
+import type { SetPersonLimitInput } from "@vex/core/usage/schema"
+import type { ApiKeySummary, SetApiKeyInput } from "@vex/core/vault/key-schema"
 import { useAgent } from "agents/react"
 import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, useRef } from "react"
 

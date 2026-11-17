@@ -4,9 +4,9 @@
  * sender's side. `custom` is any other sender.
  */
 
-import type { JsonValue } from "@vex/core/protocol/json"
-import type { WebhookPreset } from "@vex/core/protocol/triggers"
-import { hasOwnKey, isString } from "@vex/core/shared/guards"
+import type { WebhookPreset } from "@vex/core/triggers/schema"
+import { hasOwnKey, isString } from "@vex/core/utils/guards"
+import type { JsonValue } from "@vex/core/utils/json"
 
 import type { DeliveryHeaders } from "./webhooks"
 

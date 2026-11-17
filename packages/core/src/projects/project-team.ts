@@ -1,4 +1,4 @@
-import type { Project } from "@vex/core/protocol/projects"
+import type { Project } from "@vex/core/projects/schema"
 
 /**
  * A project's team: the bots that work in it (`Project.botIds`). Pure: the UserHub stores the

@@ -1,5 +1,5 @@
 import { useSelector } from "@tanstack/react-form"
-import type { Skill } from "@vex/core/protocol/hub-socket"
+import type { Skill } from "@vex/core/skills/schema"
 import { toSkillMd } from "@vex/core/skills/skill-md"
 
 import { useHubActions } from "@/shared/api/hub"

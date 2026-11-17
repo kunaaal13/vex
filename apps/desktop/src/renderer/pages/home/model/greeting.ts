@@ -1,4 +1,4 @@
-import type { GreetingContext } from "@vex/core/protocol/hub-socket"
+import type { GreetingContext } from "@vex/core/jev/greeting-schema"
 
 /** The part of the day a greeting names. */
 export type DayPart = "morning" | "afternoon" | "evening"

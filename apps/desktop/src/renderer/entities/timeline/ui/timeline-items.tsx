@@ -1,7 +1,9 @@
 import { isHandoffTool } from "@vex/core/browser/browser-catalog"
 import { approveLabel } from "@vex/core/chat/call-preview"
 import { type ApprovalCard, suggestsAlways } from "@vex/core/chat/cards"
+import type { ToolCallDetail } from "@vex/core/chat/history-schema"
 import type { PlanView } from "@vex/core/chat/plans"
+import type { SkillSuggestion } from "@vex/core/chat/reply-blocks"
 import {
   type Activity,
   activityOf,
@@ -14,11 +16,10 @@ import {
   type ToolCallView,
 } from "@vex/core/chat/tool-calls"
 import { formatDuration, type TurnTime } from "@vex/core/chat/turn-times"
-import type { AnswerInput, ToolCallDetail } from "@vex/core/protocol/bot-socket"
-import type { SkillSuggestion } from "@vex/core/protocol/reply-blocks"
+import { toolLabel } from "@vex/core/connectors/mcp/catalog"
+import type { AnswerInput } from "@vex/core/rules/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { ASK_USER } from "@vex/core/tools/ask-user"
-import { toolLabel } from "@vex/core/tools/mcp-catalog"
 import { REQUEST_SECRET } from "@vex/core/tools/secrets"
 import { cn } from "cn"
 import { memo, type ReactNode, type SyntheticEvent, useRef, useState } from "react"

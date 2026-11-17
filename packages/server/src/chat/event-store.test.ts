@@ -1,19 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
+import type { EventRecord } from "@vex/core/chat/events"
 import { TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
-import type { EventRecord } from "@vex/core/protocol/event-log"
+import { appendEvent } from "@vex/server/chat/event-store"
+import { threadMessageTrail, threadWindowAfter } from "@vex/server/chat/history-store"
+import { createThread, endTurn, startTurn } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
-import { applyMigrations } from "@vex/server/database/durable-migrations"
+import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
-
-import {
-  appendEvent,
-  createThread,
-  endTurn,
-  startTurn,
-  threadMessageTrail,
-  threadWindowAfter,
-} from "./event-store"
 
 type Storage = Parameters<typeof threadMessageTrail>[0]
 

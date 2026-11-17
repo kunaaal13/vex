@@ -1,17 +1,17 @@
 import type { LoadedAttachment } from "@vex/core/attachments/content"
-import type { AttachmentRef } from "@vex/core/protocol/attachments"
-import type { EngineEvent, RoleChange } from "@vex/core/protocol/engine-event"
-import type { HtmlView } from "@vex/core/protocol/html-view"
-import type { JsonValue } from "@vex/core/protocol/json"
+import type { HtmlView } from "@vex/core/attachments/html-view-schema"
+import type { AttachmentRef } from "@vex/core/attachments/schema"
 import type {
   QuickReplies,
   Reaction,
   ShowBlocks,
   SkillSuggestion,
-} from "@vex/core/protocol/reply-blocks"
-import type { ToolDef } from "@vex/core/protocol/tool-catalog"
+} from "@vex/core/chat/reply-blocks"
+import type { EngineEvent, RoleChange } from "@vex/core/engines/events"
+import type { ToolDef } from "@vex/core/tools/schema"
+import type { JsonValue } from "@vex/core/utils/json"
 
-import type { TurnInput } from "../protocol/turn-input"
+import type { TurnInput } from "../chat/turn-input"
 
 /** One tool call as the engine hands it over; the caller logs, gates and runs it. */
 export interface ToolCallRequest {

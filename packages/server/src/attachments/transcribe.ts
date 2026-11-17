@@ -1,4 +1,4 @@
-import { isString } from "@vex/core/shared/guards"
+import { isString } from "@vex/core/utils/guards"
 
 /** Speech to text on Workers AI. Effectful. */
 

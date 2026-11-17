@@ -1,19 +1,15 @@
+import type { Bot, CreateBotInput, UpdateBotInput } from "@vex/core/bots/schema"
+import type { ThreadSummary } from "@vex/core/chat/schema"
+import { FEATURED_MCP_SERVERS } from "@vex/core/connectors/mcp/directory"
 import { engineById } from "@vex/core/engines/catalog"
-import type { ThreadSummary } from "@vex/core/protocol/bot-socket"
-import type { RoleChange } from "@vex/core/protocol/engine-event"
-import type {
-  Person,
-  Bot,
-  CreateBotInput,
-  Skill,
-  UpdateBotInput,
-} from "@vex/core/protocol/hub-socket"
-import type { JsonValue } from "@vex/core/protocol/json"
-import type { Routine, SaveRoutineInput } from "@vex/core/protocol/routines"
-import { errorMessage } from "@vex/core/shared/errors"
-import { isString } from "@vex/core/shared/guards"
+import type { RoleChange } from "@vex/core/engines/events"
+import type { Routine, SaveRoutineInput } from "@vex/core/routines/schema"
+import type { Skill } from "@vex/core/skills/schema"
 import type { InstallTemplateResult, TemplateListing } from "@vex/core/templates/template-schema"
-import { FEATURED_MCP_SERVERS } from "@vex/core/tools/mcp-directory"
+import type { Person } from "@vex/core/usage/schema"
+import { errorMessage } from "@vex/core/utils/errors"
+import { isString } from "@vex/core/utils/guards"
+import type { JsonValue } from "@vex/core/utils/json"
 import { roleChangeOf } from "@vex/core/vector/role-change"
 import {
   type BotDiagnostics,

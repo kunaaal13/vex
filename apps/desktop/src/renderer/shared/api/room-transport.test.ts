@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import type { RoomState } from "@vex/core/protocol/rooms"
+import type { RoomState } from "@vex/core/rooms/schema"
 import { serve } from "bun"
 import { z } from "zod"
 

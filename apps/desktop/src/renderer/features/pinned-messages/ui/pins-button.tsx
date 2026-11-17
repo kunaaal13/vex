@@ -1,4 +1,4 @@
-import type { PinnedMessage, ThreadSummary } from "@vex/core/protocol/bot-socket"
+import type { PinnedMessage, ThreadSummary } from "@vex/core/chat/schema"
 import { useState } from "react"
 
 import { useBotPins } from "@/shared/api/bot-pins"

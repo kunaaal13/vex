@@ -1,4 +1,4 @@
-import type { OrbLook } from "@vex/core/protocol/bot-avatars"
+import type { OrbLook } from "@vex/core/bots/avatars"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 
 import { BotAvatar } from "@/shared/ui/bot-avatar"

@@ -1,5 +1,5 @@
 import type { ChatMessage } from "@vex/core/chat/messages"
-import type { MessageSpeaker } from "@vex/core/protocol/second-opinion"
+import type { MessageSpeaker } from "@vex/core/chat/second-opinion-schema"
 import { memo } from "react"
 
 import { BotAvatar } from "@/shared/ui/bot-avatar"

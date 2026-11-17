@@ -1,4 +1,4 @@
-import type { BotStatus } from "@vex/core/chat/inbox"
+import type { BotStatus } from "@vex/core/inbox/inbox"
 import { cn } from "cn"
 
 import {

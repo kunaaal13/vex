@@ -5,9 +5,9 @@ import {
   truncateText,
 } from "@vex/core/attachments/content"
 import { attachmentKind } from "@vex/core/attachments/kinds"
+import type { AttachmentRef } from "@vex/core/attachments/schema"
 import type { AttachmentCaps } from "@vex/core/attachments/support"
-import type { AttachmentRef } from "@vex/core/protocol/attachments"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 
 import { getAttachment, markdownKey, transcriptKey } from "./store"
 import { transcribeAudio } from "./transcribe"

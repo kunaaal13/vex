@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
-import type { Bot, BrowserSite } from "@vex/core/protocol/hub-socket"
+import type { Bot } from "@vex/core/bots/schema"
+import type { BrowserSite } from "@vex/core/browser/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 
 import { useHubActions } from "@/shared/api/hub"

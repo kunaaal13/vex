@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 
 import { act, cleanup, renderHook } from "@testing-library/react"
-import type { RoomMessage, RoomState } from "@vex/core/protocol/rooms"
+import type { RoomMessage, RoomState } from "@vex/core/rooms/schema"
 import { isUndefined } from "@vex/core/shared/guards"
 import { StrictMode } from "react"
 

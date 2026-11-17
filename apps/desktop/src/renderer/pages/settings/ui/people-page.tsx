@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
-import type { Person } from "@vex/core/protocol/hub-socket"
 import { errorMessage } from "@vex/core/shared/errors"
+import type { Person } from "@vex/core/usage/schema"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"

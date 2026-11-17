@@ -1,5 +1,5 @@
 import type { LinkHealth, ParsedLink } from "@vex/core/chat/chat-links"
-import type { ChatLink, LinkSource } from "@vex/core/protocol/chat-links"
+import type { ChatLink, LinkSource } from "@vex/core/chat/links-schema"
 import { ChatLinkRow } from "@vex/server/database/bot-agent"
 
 /** A BotAgent's chat links (`chat_links`) and their wake log (`chat_link_wakes`) in its SQLite. */

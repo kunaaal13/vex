@@ -1,5 +1,5 @@
-import type { ModelFacts } from "@vex/core/protocol/hub-socket"
-import { isOwnKeyOf } from "@vex/core/shared/guards"
+import type { ModelFacts } from "@vex/core/engines/models-schema"
+import { isOwnKeyOf } from "@vex/core/utils/guards"
 
 import { ATTACHMENT_TYPES, type AttachmentKind } from "./kinds"
 

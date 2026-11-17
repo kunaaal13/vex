@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
+import { Commitment } from "@vex/core/commitments/schema"
 import {
   deliveryAction,
   deliveryTiming,
@@ -15,9 +16,8 @@ import {
   commitmentNotice,
   testNotice,
 } from "@vex/core/notify/push-messages"
-import { Commitment } from "@vex/core/protocol/commitments"
-import { applyMigrations } from "@vex/server/database/durable-migrations"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
+import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import {

@@ -1,5 +1,5 @@
+import type { Bot } from "@vex/core/bots/schema"
 import { REVIEW_LAST_ANSWER } from "@vex/core/chat/second-opinion"
-import type { Bot } from "@vex/core/protocol/hub-socket"
 import { useId, useState } from "react"
 
 import { type ModelChoice, ModelPicker, PICKER_ENGINES } from "@/features/model-picker"

@@ -1,4 +1,4 @@
-import { hasKey, isString, isUndefined } from "@vex/core/shared/guards"
+import { hasKey, isString, isUndefined } from "@vex/core/utils/guards"
 import { getAuth } from "@vex/server/auth/better-auth"
 import {
   HANDOFF_COOKIE,

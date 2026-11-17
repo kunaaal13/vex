@@ -1,7 +1,8 @@
 import type { ChatNote } from "@vex/core/chat/side-chats"
+import { branchThread } from "@vex/server/chat/event-store"
+import { lastSeqOf } from "@vex/server/chat/history-store"
 import { EventRow, SideChatRow } from "@vex/server/database/bot-agent"
 
-import { branchThread, lastSeqOf } from "./event-store"
 import { toEventRecord } from "./rows"
 
 /** A BotAgent's side chats (`side_chats`) and the notes they brought back, in its SQLite. */

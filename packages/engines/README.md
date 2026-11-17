@@ -2,6 +2,8 @@
 
 Provider and ACP execution shared by cloud orchestration and the local runner. Pure engine metadata, request/tool contracts, ACP translation and funding decisions live in `@vex/core/engines/*`; they do not import these execution modules.
 
+Source folders follow execution seams: `api/` holds provider drivers and model catalogs, `acp/` holds portable CLI execution, checkpoints and subscription usage, `jev/` holds TypeSafe utilities, and `generation/` holds model-backed text generation. Public subpath names stay independent of these internal folders.
+
 ## Public entry points
 
 | Subpath                                                   | Responsibility                                                                          |
@@ -18,7 +20,7 @@ The exact public allowlist is in [package.json](package.json). Provider drivers,
 
 ## Funding and ownership
 
-Core funding policy selects platform-first bounded utilities and BYOK-only high-volume work. UserHub owns per-account admission; [server Jev workflows](../server/src/engines/jev-utilities.ts) coordinate key selection, allowance claims and fallback. Keep model request construction here, and persisted quotas and credentials with their authoritative owner.
+Core funding policy selects platform-first bounded utilities and BYOK-only high-volume work. UserHub owns per-account admission; [server Jev workflows](../server/src/jev/utilities.ts) coordinate key selection, allowance claims and fallback. Keep model request construction here, and persisted quotas and credentials with their authoritative owner.
 
 [Runtime constraints](../../docs/constraints.md) govern CLI credentials, cancellation and delivery. [Deferred runtime work](../../docs/cross-cuttings.md#engines-and-sandbox-check-on-the-next-deploy) records hosted sandbox limits; module relocation does not resolve them.
 

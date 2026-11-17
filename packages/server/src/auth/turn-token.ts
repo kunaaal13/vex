@@ -1,4 +1,4 @@
-import { isInteger, isNumber, isObject, isString, isUndefined } from "@vex/core/shared/guards"
+import { isInteger, isNumber, isObject, isString, isUndefined } from "@vex/core/utils/guards"
 
 /** Who a gateway call acts for: one running turn of one bot. */
 export interface TurnClaims {

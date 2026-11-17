@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import type { ConnectMcpServerInput, McpDirectoryEntry } from "@vex/core/protocol/hub-socket"
+import type { ConnectMcpServerInput, McpDirectoryEntry } from "@vex/core/connectors/mcp/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { useState } from "react"
 

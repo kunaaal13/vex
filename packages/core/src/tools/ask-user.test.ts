@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { MAX_REPLY_LENGTH } from "@vex/core/protocol/event-log"
+import { MAX_REPLY_LENGTH } from "@vex/core/chat/events"
 
 import {
   ASK_USER,

@@ -1,4 +1,4 @@
-import type { Bot } from "@vex/core/protocol/hub-socket"
+import type { Bot } from "@vex/core/bots/schema"
 import { RunnerEngine } from "@vex/core/protocol/runner"
 
 import { updateCachedBot } from "@/entities/bot"

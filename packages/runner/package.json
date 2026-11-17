@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./adapter": "./src/adapter.ts",
+    "./adapter": "./src/processes/adapter.ts",
     "./config": "./src/config.ts",
     "./log": "./src/log.ts",
     "./pair": "./src/pair.ts",

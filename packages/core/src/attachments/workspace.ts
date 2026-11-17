@@ -1,4 +1,4 @@
-import type { AttachmentRef } from "@vex/core/protocol/attachments"
+import type { AttachmentRef } from "@vex/core/attachments/schema"
 
 import { describeAttachment } from "./content"
 import { safeFileName } from "./kinds"

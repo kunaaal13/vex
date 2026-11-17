@@ -1,5 +1,5 @@
-import type { ApprovalMode } from "@vex/core/protocol/bot-socket"
-import type { ToolDef, ToolEffect } from "@vex/core/protocol/tool-catalog"
+import type { ApprovalMode } from "@vex/core/rules/schema"
+import type { ToolDef, ToolEffect } from "@vex/core/tools/schema"
 
 export type RuleMode = "allow" | "ask" | "block"
 

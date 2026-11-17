@@ -1,4 +1,4 @@
-import type { AttachmentRef } from "@vex/core/protocol/attachments"
+import type { AttachmentRef } from "@vex/core/attachments/schema"
 
 import { formatBytes } from "./kinds"
 

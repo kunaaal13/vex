@@ -1,4 +1,4 @@
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 
 /**
  * Plan and rate limits, read from what an engine said when it stopped. Pure.

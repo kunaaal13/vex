@@ -1,4 +1,4 @@
-import type { ChatProject, Project } from "@vex/core/protocol/projects"
+import type { ChatProject, Project } from "@vex/core/projects/schema"
 import type { RunnerProject } from "@vex/core/protocol/runner"
 
 import { onTeam } from "./project-team"

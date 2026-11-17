@@ -1,17 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
+import { appendEvent, branchThread } from "@vex/server/chat/event-store"
+import { threadMessages } from "@vex/server/chat/history-store"
+import { createThread, endTurn, startTurn } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
-import { applyMigrations } from "@vex/server/database/durable-migrations"
+import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
-
-import {
-  appendEvent,
-  branchThread,
-  createThread,
-  endTurn,
-  startTurn,
-  threadMessages,
-} from "./event-store"
 
 const cleanup: (() => void)[] = []
 

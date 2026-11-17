@@ -1,4 +1,4 @@
-import type { CallPreview } from "@vex/core/protocol/engine-event"
+import type { CallPreview } from "@vex/core/engines/events"
 
 import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
 

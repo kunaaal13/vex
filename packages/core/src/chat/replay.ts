@@ -1,7 +1,7 @@
-import { checkpointWireRef } from "@vex/core/protocol/engine-event"
-import type { EventRecord } from "@vex/core/protocol/event-log"
-import type { JsonValue } from "@vex/core/protocol/json"
-import { isUndefined } from "@vex/core/shared/guards"
+import type { EventRecord } from "@vex/core/chat/events"
+import { checkpointWireRef } from "@vex/core/engines/events"
+import { isUndefined } from "@vex/core/utils/guards"
+import type { JsonValue } from "@vex/core/utils/json"
 
 import { capText, toolText } from "./tool-calls"
 

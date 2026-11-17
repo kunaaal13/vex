@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import type { ChatProject, Project } from "@vex/core/protocol/projects"
+import type { ChatProject, Project } from "@vex/core/projects/schema"
 
 import { projectAllows, projectPlaceRefusal, projectRefusal, projectTurn } from "./project-turn"
 

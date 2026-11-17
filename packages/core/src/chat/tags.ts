@@ -1,3 +1,5 @@
+import type { ChatMessage } from "@vex/core/chat/messages"
+
 /**
  * Tags a user writes in a message: `/skill-name` for a skill, `#server` for an MCP server (the
  * composer inserts them as pills). Pure: shared by the BotAgent and the browser.
@@ -65,4 +67,22 @@ export function tagHint(
   ]
 
   return parts.length > 0 ? `[The user tagged ${parts.join(" and ")}.]` : ""
+}
+
+/**
+ * The thread with notes after the message being answered: a `[The user tagged …]` line when it
+ * tags skills or servers, and `note` (Vector's [Setup]) when given.
+ */
+export function withTagHint(
+  history: ChatMessage[],
+  known: { skills: readonly string[]; servers: readonly string[] },
+  note = "",
+): ChatMessage[] {
+  const last = history.findLastIndex((message) => message.role === "user")
+  const asked = history[last]
+  const hint = asked ? [tagHint(asked.text, known), note].filter(Boolean).join("\n\n") : ""
+
+  if (!asked || !hint) return history
+
+  return history.with(last, { ...asked, text: [asked.text, hint].filter(Boolean).join("\n\n") })
 }

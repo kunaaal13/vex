@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
 import { checkTurnPrompt, FAILURES_PAUSED, MAX_CHECK_FAILURES } from "@vex/core/commitments/checks"
-import type { CommitmentActor } from "@vex/core/protocol/commitments"
-import { applyMigrations } from "@vex/server/database/durable-migrations"
+import type { CommitmentActor } from "@vex/core/commitments/schema"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
+import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import {

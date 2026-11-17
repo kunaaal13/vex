@@ -1,5 +1,5 @@
-import type { JsonValue } from "@vex/core/protocol/json"
 import { describeSchedule } from "@vex/core/routines/schedule"
+import type { JsonValue } from "@vex/core/utils/json"
 
 import { engineName } from "./snapshot"
 import {

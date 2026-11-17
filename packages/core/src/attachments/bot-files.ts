@@ -1,6 +1,6 @@
-import { MAX_ATTACHMENT_BYTES } from "@vex/core/protocol/attachments"
-import type { JsonValue } from "@vex/core/protocol/json"
-import { isObject, isString } from "@vex/core/shared/guards"
+import { MAX_ATTACHMENT_BYTES } from "@vex/core/attachments/schema"
+import { isObject, isString } from "@vex/core/utils/guards"
+import type { JsonValue } from "@vex/core/utils/json"
 
 import { allowedMime, contentMatches, formatBytes, safeFileName } from "./kinds"
 

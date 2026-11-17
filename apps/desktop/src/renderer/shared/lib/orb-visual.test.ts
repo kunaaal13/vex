@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test"
 
-import { OrbFamily, orbOfLook, VECTOR_ORB, type BotLook } from "@vex/core/protocol/bot-avatars"
+import { OrbFamily, orbOfLook, VECTOR_ORB, type BotLook } from "@vex/core/bots/avatars"
 
 import {
   LEGACY_GEOMETRY,

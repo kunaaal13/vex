@@ -1,4 +1,4 @@
-import { MAX_GUEST_BRIEF, type OpinionPhase } from "@vex/core/protocol/second-opinion"
+import { MAX_GUEST_BRIEF, type OpinionPhase } from "@vex/core/chat/second-opinion-schema"
 
 import type { ChatMessage } from "./messages"
 

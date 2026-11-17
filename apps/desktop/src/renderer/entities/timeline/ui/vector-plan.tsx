@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
+import { pickOrb } from "@vex/core/bots/avatars"
 import { engineById } from "@vex/core/engines/catalog"
-import { pickOrb } from "@vex/core/protocol/bot-avatars"
 import { describeSchedule } from "@vex/core/routines/schedule"
 import { parseSkillMd } from "@vex/core/skills/skill-md"
 import { planEngine } from "@vex/core/vector/snapshot"

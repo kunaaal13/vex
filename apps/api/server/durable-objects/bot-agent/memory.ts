@@ -1,45 +1,40 @@
 import { parseBotAgentName } from "@vex/core/auth/access"
 import {
-  DeleteMemoryInput,
-  type MemoryFileSummary,
-  MemoryPathInput,
-  WriteMemoryInput,
-} from "@vex/core/protocol/bot-socket"
-import {
   MemoryHistoryInput,
   type MemoryRevision,
   RestoreMemoryInput,
-} from "@vex/core/protocol/memory-history"
-import { errorMessage } from "@vex/core/shared/errors"
-import { isUndefined } from "@vex/core/shared/guards"
-import { MEMORY_FILE } from "@vex/core/tools/builtin-catalog"
+} from "@vex/core/memory/history-schema"
 import {
   applyReview,
   parseReview,
   reviewPrompt,
   reviewThreshold,
   userLines,
-} from "@vex/core/tools/memory-review"
-import { memoryForPrompt } from "@vex/core/tools/memory-rules"
-import { workersAiText } from "@vex/engines/summary-gen"
-import { commitStagedMemory, saveMemory } from "@vex/server/tools/memory-commit"
+} from "@vex/core/memory/review"
+import { memoryForPrompt } from "@vex/core/memory/rules"
 import {
-  botAuthor,
-  memoryRevisions,
-  restoreTarget,
-  USER_AUTHOR,
-} from "@vex/server/tools/memory-history"
-import { discardStaged } from "@vex/server/tools/memory-stage"
+  DeleteMemoryInput,
+  type MemoryFileSummary,
+  MemoryPathInput,
+  WriteMemoryInput,
+} from "@vex/core/memory/schema"
+import { socketError } from "@vex/core/protocol/socket-error"
+import { MEMORY_FILE } from "@vex/core/tools/builtin-catalog"
+import { errorMessage } from "@vex/core/utils/errors"
+import { isUndefined } from "@vex/core/utils/guards"
+import { workersAiText } from "@vex/engines/summary-gen"
+import { commitStagedMemory, saveMemory } from "@vex/server/memory/commit"
+import { botAuthor, memoryRevisions, restoreTarget, USER_AUTHOR } from "@vex/server/memory/history"
+import { discardStaged } from "@vex/server/memory/stage"
 import {
   deleteMemory,
   isMemoryPath,
   listMemoryFiles,
   readMemory,
   writeMemory,
-} from "@vex/server/tools/memory-store"
+} from "@vex/server/memory/store"
 
 import { REVIEW_AUTHOR } from "./constants"
-import { socketError } from "./helpers"
 import type { BotHost } from "./host"
 
 /** The bot's memory files: the memory page, staged writes per turn, and the background review. */

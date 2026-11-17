@@ -1,4 +1,4 @@
-import type { ChatLink } from "@vex/core/protocol/chat-links"
+import type { ChatLink } from "@vex/core/chat/links-schema"
 import { cn } from "cn"
 import { useState } from "react"
 

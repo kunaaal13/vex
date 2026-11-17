@@ -1,4 +1,4 @@
-import type { ToolDef } from "../protocol/tool-catalog"
+import type { ToolDef } from "../tools/schema"
 import { decide, type DecideContext, type RuleMode, turnApprovalKey } from "./decide"
 
 /** Turn-local grants and restrictions applied after saved rules and composer mode. */

@@ -3,7 +3,7 @@ import {
   RoomState,
   type RoomPinInput,
   type RoomSendInput,
-} from "@vex/core/protocol/rooms"
+} from "@vex/core/rooms/schema"
 import { AgentClient } from "agents/client"
 
 import { agentSocketTarget, type AgentSocketTarget } from "@/shared/lib/desktop"

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import type { NotificationRecord } from "@vex/core/protocol/notifications"
+import type { NotificationRecord } from "@vex/core/notify/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 
 import { useHubActions } from "@/shared/api/hub"

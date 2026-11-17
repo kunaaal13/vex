@@ -1,4 +1,4 @@
-import { RESULT_CHAR_LIMIT } from "@vex/core/tools/mcp-results"
+import { RESULT_CHAR_LIMIT } from "@vex/core/connectors/mcp/results"
 
 /** HTML → readable text: drops scripts, styles and tags, keeps line structure. Crude but dependency-free. Pure. */
 export function htmlToText(html: string): string {

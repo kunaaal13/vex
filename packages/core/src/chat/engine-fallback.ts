@@ -1,11 +1,11 @@
+import type { EngineSwitchEvent, EventRecord } from "@vex/core/chat/events"
+import type { PlanWindow } from "@vex/core/engines/plan-usage-schema"
 import type {
   EngineChoice,
   EngineFailure,
   EngineFailureReason,
   EngineSwitchReason,
-} from "@vex/core/protocol/engine-status"
-import type { EngineSwitchEvent, EventRecord } from "@vex/core/protocol/event-log"
-import type { PlanWindow } from "@vex/core/protocol/plan-usage"
+} from "@vex/core/engines/status"
 
 import type { UserErrorKind } from "./user-errors"
 

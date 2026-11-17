@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
 import { type LinkHealth, linkKeys, nextHealth, parseLinkUrl } from "@vex/core/chat/chat-links"
+import { createThread, listThreads } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
-import { applyMigrations } from "@vex/server/database/durable-migrations"
+import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import {
@@ -13,7 +14,6 @@ import {
   saveChatLink,
   saveLinkHealth,
 } from "./chat-link-store"
-import { createThread, listThreads } from "./event-store"
 
 const cleanup: (() => void)[] = []
 

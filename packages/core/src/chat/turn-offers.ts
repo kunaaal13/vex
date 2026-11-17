@@ -1,4 +1,4 @@
-import type { QuickReplies, SkillSuggestion } from "@vex/core/protocol/reply-blocks"
+import type { QuickReplies, SkillSuggestion } from "@vex/core/chat/reply-blocks"
 
 import type { ToolCallView } from "./tool-calls"
 import type { TurnTime } from "./turn-times"

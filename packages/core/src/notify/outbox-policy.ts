@@ -1,7 +1,7 @@
-import type { NotificationSettings } from "@vex/core/protocol/notifications"
-import { QuietHours } from "@vex/core/protocol/routines"
+import type { NotificationSettings } from "@vex/core/notify/schema"
 import { afterQuiet } from "@vex/core/routines/schedule"
-import { isDefined } from "@vex/core/shared/guards"
+import { QuietHours } from "@vex/core/routines/schema"
+import { isDefined } from "@vex/core/utils/guards"
 
 import { PushNotice, type NoticeKind } from "./push-messages"
 

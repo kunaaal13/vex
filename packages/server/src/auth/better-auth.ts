@@ -1,5 +1,5 @@
 import { decideSignUp } from "@vex/core/auth/sign-up-policy"
-import { hasKey, isNonEmptyString, isUndefined } from "@vex/core/shared/guards"
+import { hasKey, isNonEmptyString, isUndefined } from "@vex/core/utils/guards"
 import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { APIError } from "better-auth/api"

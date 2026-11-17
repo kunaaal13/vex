@@ -1,4 +1,4 @@
-import type { QuietHours, RoutineSchedule } from "@vex/core/protocol/routines"
+import type { QuietHours, RoutineSchedule } from "@vex/core/routines/schema"
 
 import { type Cron, cronDayMatches, cronError, parseCron } from "./cron"
 

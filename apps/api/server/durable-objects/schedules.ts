@@ -1,4 +1,4 @@
-import { hasKey, isFn } from "@vex/core/shared/guards"
+import { hasKey, isFn } from "@vex/core/utils/guards"
 
 /** The part of an agent's scheduler that `cancelOrphanSchedules` uses. */
 interface Scheduling {

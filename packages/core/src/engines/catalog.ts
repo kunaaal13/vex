@@ -1,4 +1,4 @@
-import type { ApiKeyProvider } from "@vex/core/protocol/hub-socket"
+import type { ApiKeyProvider } from "@vex/core/vault/key-schema"
 
 /** Engines as data. Phase 3 moves these rows into UserHub's `engine_profiles` table. */
 export interface EngineProfile {

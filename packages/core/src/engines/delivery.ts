@@ -90,3 +90,11 @@ export function promptInHistory(prompts: readonly string[], text: string): boole
 
   return prompts.slice(-PROMPTS_CHECKED).some((prompt) => normalized(prompt).includes(wanted))
 }
+
+/**
+ * Names a CLI turn where it runs (the user's Sandbox or RunnerHub, shared by all their bots), for
+ * Stop and Steer: turn ids repeat across bots, so the bot's id comes first.
+ */
+export function cliTurnKey(botId: number, turnId: number): string {
+  return `${botId}:${turnId}`
+}

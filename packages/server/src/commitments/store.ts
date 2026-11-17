@@ -12,9 +12,9 @@ import {
   type ChangeCommitmentInput,
   type CommitmentActor,
   type ProposeCommitmentInput,
-} from "@vex/core/protocol/commitments"
-import { errorMessage } from "@vex/core/shared/errors"
-import { isUndefined } from "@vex/core/shared/guards"
+} from "@vex/core/commitments/schema"
+import { errorMessage } from "@vex/core/utils/errors"
+import { isUndefined } from "@vex/core/utils/guards"
 import {
   CommitmentCommandRow,
   CommitmentEventRow,

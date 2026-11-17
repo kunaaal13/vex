@@ -1,5 +1,5 @@
 import type { ApprovalCard } from "@vex/core/chat/cards"
-import type { AnswerInput } from "@vex/core/protocol/bot-socket"
+import type { AnswerInput } from "@vex/core/rules/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { cn } from "cn"
 import { useState } from "react"

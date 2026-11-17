@@ -1,6 +1,6 @@
-import { type AttachmentRef, MAX_ATTACHMENTS } from "@vex/core/protocol/attachments"
-import { MAX_MESSAGE_LENGTH } from "@vex/core/protocol/event-log"
-import type { RoomMessage } from "@vex/core/protocol/rooms"
+import { type AttachmentRef, MAX_ATTACHMENTS } from "@vex/core/attachments/schema"
+import { MAX_MESSAGE_LENGTH } from "@vex/core/chat/events"
+import type { RoomMessage } from "@vex/core/rooms/schema"
 
 /** Bot replies one user message may set off, hand-offs included, so two bots never loop. */
 export const MAX_BOT_TURNS = 6

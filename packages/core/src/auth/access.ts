@@ -1,4 +1,4 @@
-import { isInteger } from "@vex/core/shared/guards"
+import { isInteger } from "@vex/core/utils/guards"
 
 /** A request aimed at one Durable Object instance: `/agents/<agent>/<instance>/...`. */
 export interface AgentTarget {

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import type { Project } from "@vex/core/protocol/projects"
+import type { Project } from "@vex/core/projects/schema"
 
 import { onTeam, projectsOfBot, withoutTeamMember, withTeamMember } from "./project-team"
 

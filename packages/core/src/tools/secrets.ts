@@ -1,12 +1,12 @@
-import type { JsonValue } from "@vex/core/protocol/json"
+import type { ToolDef } from "@vex/core/tools/schema"
+import { hasKey, isObject, isString } from "@vex/core/utils/guards"
+import type { JsonValue } from "@vex/core/utils/json"
 import {
   SECRET_PLACEHOLDER,
   type SecretPlacement,
   SecretRequest,
   type SecretSummary,
-} from "@vex/core/protocol/secrets"
-import type { ToolDef } from "@vex/core/protocol/tool-catalog"
-import { hasKey, isObject, isString } from "@vex/core/shared/guards"
+} from "@vex/core/vault/schema"
 
 /** The rule key of the secret tools ("secrets" in a bot's tool rules). */
 export const SECRETS_ACTION_CLASS = "secrets"

@@ -4,7 +4,7 @@ import {
   VIEW_METHODS,
   viewLibraryScript,
   viewPackageUrl,
-} from "@vex/core/protocol/html-view"
+} from "@vex/core/attachments/html-view-schema"
 
 /**
  * The frame every `render_html` view is shown in: its content security policy, Vex's colours

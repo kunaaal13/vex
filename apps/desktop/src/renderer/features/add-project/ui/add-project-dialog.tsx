@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { folderName } from "@vex/core/projects/project-path"
-import type { CreateProjectInput, Project } from "@vex/core/protocol/projects"
+import type { CreateProjectInput, Project } from "@vex/core/projects/schema"
 import type { RunnerSummary } from "@vex/core/protocol/runner"
 import { errorMessage } from "@vex/core/shared/errors"
 import { cn } from "cn"

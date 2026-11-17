@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import type { EventRecord } from "@vex/core/protocol/event-log"
+import type { EventRecord } from "@vex/core/chat/events"
 
 import {
   CLI_HANDOFF_BUDGET,

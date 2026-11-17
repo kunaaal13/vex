@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import type { Commitment, CommitmentCheck } from "@vex/core/protocol/commitments"
-import type { RoutineSchedule } from "@vex/core/protocol/routines"
+import type { Commitment, CommitmentCheck } from "@vex/core/commitments/schema"
 import { describeSchedule } from "@vex/core/routines/schedule"
+import type { RoutineSchedule } from "@vex/core/routines/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { useId } from "react"
 

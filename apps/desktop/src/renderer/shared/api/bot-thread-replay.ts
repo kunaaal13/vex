@@ -1,4 +1,4 @@
-import type { EventRecord } from "@vex/core/protocol/event-log"
+import type { EventRecord } from "@vex/core/chat/events"
 
 /** Transport replay state; view projection, pagination, and async retirement stay with the hook. */
 export interface ThreadReplayState {

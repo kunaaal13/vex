@@ -1,8 +1,8 @@
 import { z } from "zod"
 
-import { AttachmentId } from "./attachments"
-import { CheckpointRef, EngineEvent, FileDiff, RestoreResult } from "./engine-event"
-import { ViewAppearance, ViewPreview } from "./html-view"
+import { ViewAppearance, ViewPreview } from "../attachments/html-view-schema"
+import { AttachmentId } from "../attachments/schema"
+import { CheckpointRef, EngineEvent, FileDiff, RestoreResult } from "../engines/events"
 import {
   DirListing,
   GitAction,
@@ -10,7 +10,7 @@ import {
   ProjectId,
   ProjectPath,
   WorktreeRemoval,
-} from "./projects"
+} from "../projects/schema"
 
 /**
  * The local runner: a small program on the user's own machine that runs CLI engine turns there

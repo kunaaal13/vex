@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
-import { lookOf } from "@vex/core/protocol/bot-avatars"
-import { MAX_GUEST_BRIEF, type MessageSpeaker } from "@vex/core/protocol/second-opinion"
+import { lookOf } from "@vex/core/bots/avatars"
+import { MAX_GUEST_BRIEF, type MessageSpeaker } from "@vex/core/chat/second-opinion-schema"
 
 import { transcriptForCli } from "./context"
 import type { ChatMessage } from "./messages"

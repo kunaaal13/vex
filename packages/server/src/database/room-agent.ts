@@ -1,4 +1,4 @@
-import type { Migrations } from "./durable-migrations"
+import type { Migrations } from "../lib/sqlite/migrations"
 
 /**
  * RoomAgent SQLite (one per room). The first two entries are `IF NOT EXISTS` because rooms

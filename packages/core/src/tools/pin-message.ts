@@ -1,4 +1,4 @@
-import type { ToolDef } from "@vex/core/protocol/tool-catalog"
+import type { ToolDef } from "@vex/core/tools/schema"
 import { z } from "zod"
 
 /** The rule key of `pin_message` ("pins" in a bot's tool rules). */

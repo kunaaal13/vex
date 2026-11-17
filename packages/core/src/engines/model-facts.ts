@@ -1,5 +1,5 @@
-import type { ModelFacts, ModelInfo, ModelPrice } from "@vex/core/protocol/hub-socket"
-import { isObject, isUndefined } from "@vex/core/shared/guards"
+import type { ModelFacts, ModelInfo, ModelPrice } from "@vex/core/engines/models-schema"
+import { isObject, isUndefined } from "@vex/core/utils/guards"
 import { z } from "zod"
 
 /**

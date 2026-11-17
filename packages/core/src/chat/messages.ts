@@ -1,7 +1,7 @@
-import type { AttachmentRef } from "@vex/core/protocol/attachments"
-import type { EventRecord } from "@vex/core/protocol/event-log"
-import type { MessageSpeaker } from "@vex/core/protocol/second-opinion"
-import { isUndefined } from "@vex/core/shared/guards"
+import type { AttachmentRef } from "@vex/core/attachments/schema"
+import type { EventRecord } from "@vex/core/chat/events"
+import type { MessageSpeaker } from "@vex/core/chat/second-opinion-schema"
+import { isUndefined } from "@vex/core/utils/guards"
 
 export type MessageStatus = "streaming" | "done" | "error"
 

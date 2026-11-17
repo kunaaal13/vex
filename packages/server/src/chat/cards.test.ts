@@ -8,13 +8,12 @@ import {
   SUGGEST_ALWAYS_AFTER,
   suggestsAlways,
 } from "@vex/core/chat/cards"
-import { AnswerInput } from "@vex/core/protocol/bot-socket"
-import { type EventRecord, MAX_DENY_REASON_LENGTH } from "@vex/core/protocol/event-log"
+import { type EventRecord, MAX_DENY_REASON_LENGTH } from "@vex/core/chat/events"
+import { AnswerInput } from "@vex/core/rules/schema"
+import { allowStreak } from "@vex/server/chat/card-queries"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
-import { applyMigrations } from "@vex/server/database/durable-migrations"
+import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
-
-import { allowStreak } from "./event-store"
 
 const cleanup: (() => void)[] = []
 

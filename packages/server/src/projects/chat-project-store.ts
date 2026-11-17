@@ -1,6 +1,6 @@
 import { parseRunsOn, runsOnColumn } from "@vex/core/projects/chat-runner"
-import { ChatEnvironment, type ChatProject, type ChatRunner } from "@vex/core/protocol/projects"
-import { isNumber, isString } from "@vex/core/shared/guards"
+import { ChatEnvironment, type ChatProject, type ChatRunner } from "@vex/core/projects/schema"
+import { isNumber, isString } from "@vex/core/utils/guards"
 import { z } from "zod"
 
 /** A chat's project, on its BotAgent's `threads` row (`project_id`, `environment`, …). */

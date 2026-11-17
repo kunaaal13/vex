@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { hostname } from "node:os"
 import { dirname, resolve as resolvePath } from "node:path"
 
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { scriptLauncher } from "@vex/runner/adapter"
 import { pairRunner } from "@vex/runner/pair"
 import { startRunner } from "@vex/runner/runner"

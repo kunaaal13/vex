@@ -1,4 +1,4 @@
-import type { Role } from "@vex/core/protocol/roles"
+import type { Role } from "@vex/core/auth/roles"
 
 import { api } from "@/shared/api/api-client"
 

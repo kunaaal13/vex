@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 
-import { applyMigrations } from "@vex/server/database/durable-migrations"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
+import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import { clearEngineFailures, engineFailures, noteEngineFailure } from "./engine-fallback-store"

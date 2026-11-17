@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 
 import { act, cleanup, renderHook } from "@testing-library/react"
-import { pickOrb, VECTOR_ORB } from "@vex/core/protocol/bot-avatars"
+import { pickOrb, VECTOR_ORB } from "@vex/core/bots/avatars"
 
 import { sculptureFrame } from "../lib/avatar-sculptures"
 import { useAvatarRenderer } from "./use-avatar-renderer"

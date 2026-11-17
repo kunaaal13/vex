@@ -1,4 +1,4 @@
-import type { Role } from "@vex/core/protocol/roles"
+import type { Role } from "@vex/core/auth/roles"
 
 export interface SignUpFacts {
   email: string

@@ -1,5 +1,5 @@
-import { VIEW_LIBRARIES, viewLibraryScript } from "@vex/core/protocol/html-view"
-import type { ToolDef } from "@vex/core/protocol/tool-catalog"
+import { VIEW_LIBRARIES, viewLibraryScript } from "@vex/core/attachments/html-view-schema"
+import type { ToolDef } from "@vex/core/tools/schema"
 
 import { ASK_USER } from "./ask-user"
 import { ENGINE_STATUS } from "./engine-status"
@@ -7,7 +7,7 @@ import { NOTIFY_ME } from "./notify-me"
 import { SECRET_TOOLS } from "./secrets"
 
 /** The bot's main notes file; read into every prompt. */
-export const MEMORY_FILE = "MEMORY.md"
+export { MEMORY_FILE } from "../memory/files"
 
 /** Built-in tools every bot has, as data rows. They run inside the BotAgent. */
 export const BUILTIN_TOOLS: readonly ToolDef[] = [
@@ -244,7 +244,7 @@ export const SKILL_SAVE: ToolDef = {
 }
 
 /** The shared file every bot reads about the user. */
-export const USER_MEMORY_FILE = "USER.md"
+export { USER_MEMORY_FILE } from "../memory/files"
 
 /**
  * Rewrites USER.md, which every one of the user's bots reads: lasting facts about the user (name,

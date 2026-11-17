@@ -1,5 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/server"
-import type { InboxItem } from "@vex/core/protocol/inbox"
+import type { InboxItem } from "@vex/core/inbox/schema"
 import { z } from "zod"
 
 /**

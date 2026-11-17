@@ -1,12 +1,13 @@
-import { parseBotLook, VECTOR_ORB } from "@vex/core/protocol/bot-avatars"
-import { Commitment } from "@vex/core/protocol/commitments"
-import { EngineChoice, EngineFailureReason } from "@vex/core/protocol/engine-status"
-import type { Bot, Skill } from "@vex/core/protocol/hub-socket"
-import type { InboxThreadState } from "@vex/core/protocol/inbox"
-import type { Project } from "@vex/core/protocol/projects"
+import { parseBotLook, VECTOR_ORB } from "@vex/core/bots/avatars"
+import type { Bot } from "@vex/core/bots/schema"
+import { Commitment } from "@vex/core/commitments/schema"
+import { EngineChoice, EngineFailureReason } from "@vex/core/engines/status"
+import type { InboxThreadState } from "@vex/core/inbox/schema"
+import type { Project } from "@vex/core/projects/schema"
+import type { Skill } from "@vex/core/skills/schema"
 import { z } from "zod"
 
-import type { Migrations } from "./durable-migrations"
+import type { Migrations } from "../lib/sqlite/migrations"
 import { MEMORY_REVISIONS_DDL } from "./memory-revisions"
 
 /** UserHub SQLite (one per user). Append-only; see `applyMigrations`. */

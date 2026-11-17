@@ -1,26 +1,26 @@
+import type { AttachmentRef } from "@vex/core/attachments/schema"
 import { type ApprovalCard, reduceCards } from "@vex/core/chat/cards"
 import { type ChangesView, reduceChanges } from "@vex/core/chat/changes"
 import { type EngineSwitchView, reduceEngineSwitches } from "@vex/core/chat/engine-fallback"
-import { type ChatMessage, reduce, TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
-import { type PlanView, reducePlans } from "@vex/core/chat/plans"
-import { type ChatNote, reduceNotes } from "@vex/core/chat/side-chats"
-import { reduceToolCalls, type ToolCallView } from "@vex/core/chat/tool-calls"
-import { reduceTurnTimes, type TurnTime } from "@vex/core/chat/turn-times"
-import type { AttachmentRef } from "@vex/core/protocol/attachments"
+import type { EventRecord } from "@vex/core/chat/events"
 import {
-  type AnswerInput,
   type ChangesPatch,
   type HistoryPage,
   type HistoryAfterPage,
-  type SendInput,
-  type ThreadQueue,
   type ThreadReplay,
   type ThreadWindow,
   type ToolCallDetail,
-  type UsageLimit,
-} from "@vex/core/protocol/bot-socket"
-import type { RestoreResult } from "@vex/core/protocol/engine-event"
-import type { EventRecord } from "@vex/core/protocol/event-log"
+} from "@vex/core/chat/history-schema"
+import { type ChatMessage, reduce, TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
+import { type PlanView, reducePlans } from "@vex/core/chat/plans"
+import { type ThreadQueue } from "@vex/core/chat/queue-schema"
+import { type SendInput } from "@vex/core/chat/schema"
+import { type ChatNote, reduceNotes } from "@vex/core/chat/side-chats"
+import { reduceToolCalls, type ToolCallView } from "@vex/core/chat/tool-calls"
+import { reduceTurnTimes, type TurnTime } from "@vex/core/chat/turn-times"
+import type { RestoreResult } from "@vex/core/engines/events"
+import { type UsageLimit } from "@vex/core/engines/limit-schema"
+import { type AnswerInput } from "@vex/core/rules/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { isUndefined } from "@vex/core/shared/guards"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"

@@ -13,11 +13,11 @@ import {
   type EngineEvent,
   type FileDiff,
   MAX_DIFF_TEXT,
-} from "@vex/core/protocol/engine-event"
-import { toJsonValue } from "@vex/core/protocol/json"
-import type { ToolEffect } from "@vex/core/protocol/tool-catalog"
-import { errorMessage } from "@vex/core/shared/errors"
-import { hasKey, isString, isUndefined } from "@vex/core/shared/guards"
+} from "@vex/core/engines/events"
+import type { ToolEffect } from "@vex/core/tools/schema"
+import { errorMessage } from "@vex/core/utils/errors"
+import { hasKey, isString, isUndefined } from "@vex/core/utils/guards"
+import { toJsonValue } from "@vex/core/utils/json"
 import { z } from "zod"
 
 import { cliScope, relativeTo } from "./cli-scope"

@@ -1,6 +1,6 @@
-import type { ChangedFile } from "@vex/core/protocol/engine-event"
-import type { EventRecord } from "@vex/core/protocol/event-log"
-import { isUndefined } from "@vex/core/shared/guards"
+import type { EventRecord } from "@vex/core/chat/events"
+import type { ChangedFile } from "@vex/core/engines/events"
+import { isUndefined } from "@vex/core/utils/guards"
 
 /**
  * What each CLI turn changed in the bot's folder, as the chat shows it: the projection of

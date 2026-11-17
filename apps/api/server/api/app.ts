@@ -12,8 +12,12 @@ import { HTTPException } from "hono/http-exception"
 import { z } from "zod"
 
 import { type ApiEnv, noStore, requireUser, versionGate } from "./context"
-import { files } from "./files"
 import { v1 } from "./reads"
+import { attachments } from "./routes/attachments"
+import { icons } from "./routes/icons"
+import { invites } from "./routes/invites"
+import { notificationAnswers } from "./routes/notification-answers"
+import { voice } from "./routes/voice"
 
 /** True only in the Vite development server; all builds replace it with false. */
 declare const __VEX_LOCAL_DEV__: boolean
@@ -123,7 +127,11 @@ export const api = new Hono<ApiEnv>()
   })
   // Everything after Better Auth's own routes needs a signed-in user.
   .use(requireUser)
-  .route("/", files)
+  .route("/", attachments)
+  .route("/", voice)
+  .route("/", icons)
+  .route("/", invites)
+  .route("/", notificationAnswers)
   .route("/v1", v1)
   .onError((error, c) => {
     if (error instanceof HTTPException) return c.json({ error: error.message }, error.status)

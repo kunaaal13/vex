@@ -1,4 +1,4 @@
-import type { ToolDef } from "@vex/core/protocol/tool-catalog"
+import type { ToolDef } from "@vex/core/tools/schema"
 
 /**
  * A bot proposes a routine; it is created only when the user allows the card. Runs in the BotAgent

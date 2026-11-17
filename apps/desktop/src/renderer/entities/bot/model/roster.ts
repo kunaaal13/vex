@@ -1,4 +1,4 @@
-import type { Bot, UpdateBotInput } from "@vex/core/protocol/hub-socket"
+import type { Bot, UpdateBotInput } from "@vex/core/bots/schema"
 import { isUndefined } from "@vex/core/shared/guards"
 
 /** One named sub-group of the sidebar's Bots list. */

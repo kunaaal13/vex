@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 
-import type { ChangedFile } from "@vex/core/protocol/engine-event"
-import type { EventRecord, LogEvent } from "@vex/core/protocol/event-log"
+import type { EventRecord, LogEvent } from "@vex/core/chat/events"
+import type { ChangedFile } from "@vex/core/engines/events"
 
 import { type ChangesView, reduceChanges } from "./changes"
 import { type ChatMessage, reduce as reduceMessages } from "./messages"

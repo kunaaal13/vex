@@ -1,0 +1,214 @@
+import type { DeleteBotInput } from "@vex/core/bots/schema"
+import {
+  BrowserProfile,
+  EMPTY_PROFILE,
+  mergeProfiles,
+  pickSites,
+  tidyProfile,
+} from "@vex/core/browser/browser-profile"
+import type {
+  SetBrowserSiteBotsInput,
+  ForgetBrowserSiteInput,
+  SaveBrowserSitesInput,
+  RefreshBrowserSitesInput,
+} from "@vex/core/browser/schema"
+import { type BrowserSite } from "@vex/core/browser/schema"
+import { BrowserSiteRow } from "@vex/server/database/user-hub"
+import { openWithAny, seal } from "@vex/server/vault/sealing"
+import { type Agent } from "agents"
+
+/** Capabilities used by the browser workflows. */
+export interface HubBrowserDependencies {
+  sql: Agent<Env>["sql"]
+  storage: Pick<DurableObjectStorage, "sql" | "transactionSync">
+  key(): Promise<CryptoKey>
+  openingKeys(): Promise<CryptoKey[]>
+}
+
+/** Owns this user's browser workflows and their local state. */
+export class HubBrowser {
+  constructor(private readonly deps: HubBrowserDependencies) {}
+
+  /** Saved browser sign-ins and the bots allowed each; never their cookies. */
+  listBrowserSites(): BrowserSite[] {
+    const rows = this.deps.sql<{
+      site: string
+      saved_at: number
+      refreshed_at: number
+      saved_by_bot: number
+    }>`SELECT site, saved_at, refreshed_at, saved_by_bot FROM browser_sites ORDER BY site`
+
+    const grants = this.deps.sql<{
+      bot_id: number
+      site: string
+    }>`SELECT bot_id, site FROM bot_browser_sites`
+
+    return rows.map((row) => ({
+      site: row.site,
+      savedAt: row.saved_at,
+      refreshedAt: row.refreshed_at,
+      savedByBotId: row.saved_by_bot,
+      botIds: grants.flatMap((grant) => (grant.site === row.site ? [grant.bot_id] : [])),
+    }))
+  }
+
+  /** Which bots' tabs start signed in to a saved site. */
+  setBrowserSiteBots(input: SetBrowserSiteBotsInput): void {
+    const { site, botIds } = input
+    const known = new Set(this.deps.sql<{ id: number }>`SELECT id FROM bots`.map((bot) => bot.id))
+
+    if (this.deps.sql`SELECT 1 FROM browser_sites WHERE site = ${site}`.length === 0) {
+      throw new Error(`No saved sign-in for ${site}`)
+    }
+
+    this.deps.storage.transactionSync(() => {
+      this.deps.sql`DELETE FROM bot_browser_sites WHERE site = ${site}`
+
+      for (const botId of new Set(botIds)) {
+        if (known.has(botId))
+          this.deps.sql`INSERT INTO bot_browser_sites (bot_id, site) VALUES (${botId}, ${site})`
+      }
+    })
+  }
+
+  /** Deletes a saved sign-in; tabs already open keep it until they close. */
+  forgetBrowserSite(input: ForgetBrowserSiteInput): void {
+    const { site } = input
+
+    this.deps.storage.transactionSync(() => {
+      this.deps.sql`DELETE FROM bot_browser_sites WHERE site = ${site}`
+      this.deps.sql`DELETE FROM browser_sites WHERE site = ${site}`
+    })
+  }
+
+  /**
+   * DO RPC from a BotAgent after the user finished a handoff: saves the tab's sign-in for each
+   * site it went through and gives those sites to the bot. Returns the sites saved.
+   */
+  async saveBrowserSites(input: SaveBrowserSitesInput): Promise<string[]> {
+    const { botId, sites, profile } = input
+    const captured = BrowserProfile.parse(JSON.parse(profile))
+    const saved: string[] = []
+
+    for (const site of sites) {
+      const part = pickSites(captured, new Set([site]))
+
+      if (part.cookies.length === 0 && Object.keys(part.storage).length === 0) continue
+
+      const old = (await this.openSite(site)) ?? EMPTY_PROFILE
+
+      await this.storeSite(site, mergeProfiles(old, part), botId)
+      this.deps
+        .sql`INSERT OR IGNORE INTO bot_browser_sites (bot_id, site) VALUES (${botId}, ${site})`
+      saved.push(site)
+    }
+
+    return saved
+  }
+
+  /** DO RPC from a BotAgent whose tab is closing: keeps the sites it was given up to date. */
+  async refreshBrowserSites(input: RefreshBrowserSitesInput): Promise<void> {
+    const { botId, profile } = input
+    const current = BrowserProfile.parse(JSON.parse(profile))
+
+    for (const site of this.botSites(botId)) {
+      const part = pickSites(current, new Set([site]))
+
+      if (part.cookies.length === 0) continue
+
+      const old = await this.openSite(site)
+
+      if (old) await this.storeSite(site, mergeProfiles(old, part), null)
+    }
+  }
+
+  /** DO RPC from a BotAgent opening a tab: the sign-ins it may use (BrowserProfile JSON), or null. */
+  async browserProfile(input: DeleteBotInput): Promise<string | null> {
+    const { botId } = input
+    const profiles: BrowserProfile[] = []
+
+    for (const site of this.botSites(botId)) {
+      const profile = await this.openSite(site).catch(() => null)
+
+      if (profile) profiles.push(profile)
+    }
+
+    if (profiles.length === 0) return null
+
+    return JSON.stringify(tidyProfile(mergeProfiles(...profiles), Date.now()))
+  }
+
+  botSites(botId: number): string[] {
+    return this.deps.sql<{
+      site: string
+    }>`SELECT site FROM bot_browser_sites WHERE bot_id = ${botId}`.map((row) => row.site)
+  }
+
+  /** A saved site's profile, or null; re-sealed with the new key during a rotation. */
+  async openSite(site: string): Promise<BrowserProfile | null> {
+    const [row] = BrowserSiteRow.array().parse(
+      this.deps.sql`SELECT * FROM browser_sites WHERE site = ${site}`,
+    )
+
+    if (!row) return null
+
+    const context = `browser_sites:${site}`
+
+    const { plaintext, keyIndex } = await openWithAny(
+      await this.deps.openingKeys(),
+      { ciphertext: row.ciphertext, iv: row.iv },
+      context,
+    )
+
+    const profile = BrowserProfile.parse(JSON.parse(plaintext))
+
+    if (keyIndex > 0) {
+      const sealed = await seal(await this.deps.key(), plaintext, context)
+      const updated = this.deps.storage.sql.exec(
+        "UPDATE browser_sites SET ciphertext = ?, iv = ? WHERE site = ? AND ciphertext = ? AND iv = ?",
+        sealed.ciphertext,
+        sealed.iv,
+        site,
+        row.ciphertext,
+        row.iv,
+      )
+
+      if (updated.rowsWritten === 0) return this.openSite(site)
+    }
+
+    return profile
+  }
+
+  /** Seals and writes a site's profile; `savedBy` marks a new sign-in, null only a refresh. */
+  private async storeSite(site: string, profile: BrowserProfile, savedBy: number | null) {
+    const now = Date.now()
+    const tidy = tidyProfile(profile, now)
+    const sealed = await seal(await this.deps.key(), JSON.stringify(tidy), `browser_sites:${site}`)
+
+    if (savedBy === null) {
+      this.deps.storage.sql.exec(
+        "UPDATE browser_sites SET ciphertext = ?, iv = ?, refreshed_at = ? WHERE site = ?",
+        sealed.ciphertext,
+        sealed.iv,
+        now,
+        site,
+      )
+
+      return
+    }
+
+    this.deps.storage.sql.exec(
+      `INSERT INTO browser_sites (site, ciphertext, iv, saved_by_bot, saved_at, refreshed_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT (site) DO UPDATE SET ciphertext = excluded.ciphertext, iv = excluded.iv,
+          saved_by_bot = excluded.saved_by_bot, saved_at = excluded.saved_at,
+          refreshed_at = excluded.refreshed_at`,
+      site,
+      sealed.ciphertext,
+      sealed.iv,
+      savedBy,
+      now,
+      now,
+    )
+  }
+}

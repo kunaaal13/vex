@@ -1,7 +1,7 @@
-import type { SecretPlacement } from "@vex/core/protocol/secrets"
-import { isError } from "@vex/core/shared/guards"
-import { RESULT_CHAR_LIMIT } from "@vex/core/tools/mcp-results"
+import { RESULT_CHAR_LIMIT } from "@vex/core/connectors/mcp/results"
 import { injectSecret, onOrigin, redactSecret, type SecretFetchCall } from "@vex/core/tools/secrets"
+import { isError } from "@vex/core/utils/guards"
+import type { SecretPlacement } from "@vex/core/vault/schema"
 
 import { htmlToText } from "./web-fetch"
 

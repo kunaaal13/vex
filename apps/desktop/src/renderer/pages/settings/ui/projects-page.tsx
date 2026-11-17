@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import type { Project } from "@vex/core/protocol/projects"
+import type { Project } from "@vex/core/projects/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { useState } from "react"
 

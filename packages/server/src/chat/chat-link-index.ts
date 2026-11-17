@@ -1,4 +1,4 @@
-import { LinkedChat } from "@vex/core/protocol/chat-links"
+import { LinkedChat } from "@vex/core/chat/links-schema"
 
 /**
  * The user's hub's index of chat links (`chat_link_keys`): which bot's chat follows each routing

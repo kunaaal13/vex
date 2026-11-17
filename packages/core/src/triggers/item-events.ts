@@ -10,9 +10,9 @@ import {
   type HealthUpdate,
   linearIssueKey,
 } from "@vex/core/chat/chat-links"
-import { CiState, LinkState, ReviewState } from "@vex/core/protocol/chat-links"
-import type { JsonValue } from "@vex/core/protocol/json"
-import type { WebhookPreset } from "@vex/core/protocol/triggers"
+import { CiState, LinkState, ReviewState } from "@vex/core/chat/links-schema"
+import type { WebhookPreset } from "@vex/core/triggers/schema"
+import type { JsonValue } from "@vex/core/utils/json"
 import { z } from "zod"
 
 import type { DeliveryEvent } from "./webhook-presets"

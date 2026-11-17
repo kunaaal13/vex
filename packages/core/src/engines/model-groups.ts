@@ -1,5 +1,5 @@
-import type { ModelFacts, ModelInfo } from "@vex/core/protocol/hub-socket"
-import { isUndefined } from "@vex/core/shared/guards"
+import type { ModelFacts, ModelInfo } from "@vex/core/engines/models-schema"
+import { isUndefined } from "@vex/core/utils/guards"
 
 /** One model a picker shows, with its reasoning levels when the provider lists them separately. */
 export interface ModelGroup {

@@ -1,5 +1,5 @@
-import { groupInbox, needsYou } from "@vex/core/chat/inbox"
-import type { InboxEntry } from "@vex/core/protocol/inbox"
+import { groupInbox, needsYou } from "@vex/core/inbox/inbox"
+import type { InboxEntry } from "@vex/core/inbox/schema"
 
 /** Split attention items from the other groups, so pinned attention items appear only once. */
 export function inboxSections(items: readonly InboxEntry[]) {

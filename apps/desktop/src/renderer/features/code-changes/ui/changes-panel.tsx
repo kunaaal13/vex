@@ -1,6 +1,6 @@
 import { FileTree, useFileTree } from "@pierre/trees/react"
 import { type ChangesView, totalStat } from "@vex/core/chat/changes"
-import type { ChangedFile } from "@vex/core/protocol/engine-event"
+import type { ChangedFile } from "@vex/core/engines/events"
 import { cn } from "cn"
 import { type PointerEvent, type ReactNode, useRef, useState } from "react"
 import { z } from "zod"

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { orbIsTaken, pickOrb, pickTemplateOrb } from "@vex/core/protocol/bot-avatars"
+import { orbIsTaken, pickOrb, pickTemplateOrb } from "@vex/core/bots/avatars"
 
 import { BUILTIN_TEMPLATES } from "./builtin-templates"
 

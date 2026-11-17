@@ -1,17 +1,10 @@
+import { HtmlView } from "@vex/core/attachments/html-view-schema"
+import { type AttachmentRef, AttachmentRefs } from "@vex/core/attachments/schema"
 import { botAgentName, parseRoomAgentName } from "@vex/core/auth/access"
+import type { Bot } from "@vex/core/bots/schema"
 import { TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
 import { MAX_PINS } from "@vex/core/chat/pins"
 import { roomNotice } from "@vex/core/notify/push-messages"
-import { type AttachmentRef, AttachmentRefs } from "@vex/core/protocol/attachments"
-import { HtmlView } from "@vex/core/protocol/html-view"
-import type { Bot } from "@vex/core/protocol/hub-socket"
-import {
-  type Room,
-  type RoomMessage,
-  RoomPinInput,
-  RoomSendInput,
-  type RoomState,
-} from "@vex/core/protocol/rooms"
 import {
   firstSpeakers,
   LIVE_MESSAGES,
@@ -20,11 +13,18 @@ import {
   roomTurn,
   unseenBy,
 } from "@vex/core/rooms/room-turns"
-import { errorMessage } from "@vex/core/shared/errors"
+import {
+  type Room,
+  type RoomMessage,
+  RoomPinInput,
+  RoomSendInput,
+  type RoomState,
+} from "@vex/core/rooms/schema"
+import { errorMessage } from "@vex/core/utils/errors"
 import { headAttachment } from "@vex/server/attachments/store"
-import { isDisabled } from "@vex/server/auth/usage"
-import { applyMigrations } from "@vex/server/database/durable-migrations"
 import { ROOM_AGENT_MIGRATIONS } from "@vex/server/database/room-agent"
+import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
+import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { Agent, callable, getAgentByName } from "agents"
 import { z } from "zod"
 

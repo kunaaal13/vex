@@ -2,9 +2,9 @@ import {
   ChangeCommitmentInput,
   ProposeCommitmentInput,
   type BotCommitmentInput,
-} from "@vex/core/protocol/commitments"
-import type { JsonValue } from "@vex/core/protocol/json"
-import type { ToolDef } from "@vex/core/protocol/tool-catalog"
+} from "@vex/core/commitments/schema"
+import type { ToolDef } from "@vex/core/tools/schema"
+import type { JsonValue } from "@vex/core/utils/json"
 
 import { RECENT_CLOSED_LIMIT } from "./lifecycle"
 

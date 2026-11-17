@@ -1,7 +1,7 @@
-import type { CallPreview } from "@vex/core/protocol/engine-event"
-import type { CardDecision, EventRecord } from "@vex/core/protocol/event-log"
-import type { JsonValue } from "@vex/core/protocol/json"
-import { isObject, isString, isUndefined } from "@vex/core/shared/guards"
+import type { CardDecision, EventRecord } from "@vex/core/chat/events"
+import type { CallPreview } from "@vex/core/engines/events"
+import { isObject, isString, isUndefined } from "@vex/core/utils/guards"
+import type { JsonValue } from "@vex/core/utils/json"
 
 export type CardState = "open" | "allowed" | "denied" | "expired"
 

@@ -1,7 +1,7 @@
+import type { AttachmentRef } from "@vex/core/attachments/schema"
 import type { ToolCallOutcome } from "@vex/core/engines/engine"
-import type { AttachmentRef } from "@vex/core/protocol/attachments"
-import type { ToolDef } from "@vex/core/protocol/tool-catalog"
 import type { SkillDoc } from "@vex/core/skills/skill-md"
+import type { ToolDef } from "@vex/core/tools/schema"
 
 /** Shapes the BotAgent's parts pass around: a running turn's tools and a background turn's result. */
 

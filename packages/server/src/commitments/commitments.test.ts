@@ -7,10 +7,10 @@ import {
   HISTORY_LIMIT,
   RECENT_CLOSED_LIMIT,
 } from "@vex/core/commitments/lifecycle"
+import { Commitment, type CommitmentActor } from "@vex/core/commitments/schema"
 import { commitmentToolCommand } from "@vex/core/commitments/tools"
-import { Commitment, type CommitmentActor } from "@vex/core/protocol/commitments"
-import { applyMigrations } from "@vex/server/database/durable-migrations"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
+import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import {

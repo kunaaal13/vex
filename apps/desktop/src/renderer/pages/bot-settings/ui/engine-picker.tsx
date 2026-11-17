@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import type { EngineChoice } from "@vex/core/protocol/engine-status"
-import type { Bot } from "@vex/core/protocol/hub-socket"
+import type { Bot } from "@vex/core/bots/schema"
+import type { EngineChoice } from "@vex/core/engines/status"
 import { RunnerEngine, type RunnerSummary } from "@vex/core/protocol/runner"
 import { useState } from "react"
 

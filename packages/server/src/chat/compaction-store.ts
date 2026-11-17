@@ -3,7 +3,7 @@
  * message seq it covers, the context size at that time and failures in a row.
  */
 
-import { isNumber } from "@vex/core/shared/guards"
+import { isNumber } from "@vex/core/utils/guards"
 
 export interface ThreadCompaction {
   summary: string | null

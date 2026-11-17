@@ -1,5 +1,5 @@
 import type { ToolKind } from "@agentclientprotocol/sdk"
-import { isString } from "@vex/core/shared/guards"
+import { isString } from "@vex/core/utils/guards"
 import { z } from "zod"
 
 /** Scopes longer than this are kept as a hash, so the rule key fits `SetRuleInput` (100). */

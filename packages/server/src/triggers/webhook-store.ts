@@ -3,10 +3,10 @@ import {
   type WebhookDeliveryOutcome,
   WebhookFilters,
   type WebhookPreset,
-} from "@vex/core/protocol/triggers"
-import { isUndefined } from "@vex/core/shared/guards"
+} from "@vex/core/triggers/schema"
 import { hasFilters, NO_FILTERS } from "@vex/core/triggers/webhook-filters"
 import { DEDUPE_WINDOW_MS, DELIVERY_LOG_SIZE } from "@vex/core/triggers/webhooks"
+import { isUndefined } from "@vex/core/utils/guards"
 import { WebhookDeliveryRow, WebhookRow } from "@vex/server/database/bot-agent"
 
 /** A BotAgent's webhooks, their delivery logs and their dedupe receipts in its SQLite. */

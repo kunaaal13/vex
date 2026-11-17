@@ -1,4 +1,4 @@
-import { pickOrb } from "@vex/core/protocol/bot-avatars"
+import { pickOrb } from "@vex/core/bots/avatars"
 
 import { BotTemplate } from "./template-schema"
 

@@ -1,4 +1,4 @@
-import type { Webhook, WebhookFilters } from "@vex/core/protocol/triggers"
+import type { Webhook, WebhookFilters } from "@vex/core/triggers/schema"
 import { WEBHOOK_PRESETS } from "@vex/core/triggers/webhook-presets"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"

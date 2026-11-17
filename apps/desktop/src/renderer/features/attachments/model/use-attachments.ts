@@ -1,9 +1,5 @@
 import { ACCEPT, allowedMime, attachmentKind, formatBytes } from "@vex/core/attachments/kinds"
-import {
-  AttachmentRef,
-  MAX_ATTACHMENT_BYTES,
-  MAX_ATTACHMENTS,
-} from "@vex/core/protocol/attachments"
+import { AttachmentRef, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from "@vex/core/attachments/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { isDefined } from "@vex/core/shared/guards"
 import {

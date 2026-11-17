@@ -1,6 +1,6 @@
 import type { ApprovalCard } from "@vex/core/chat/cards"
-import type { AnswerInput } from "@vex/core/protocol/bot-socket"
-import { MAX_REPLY_LENGTH } from "@vex/core/protocol/event-log"
+import { MAX_REPLY_LENGTH } from "@vex/core/chat/events"
+import type { AnswerInput } from "@vex/core/rules/schema"
 import { AskUserInput } from "@vex/core/tools/ask-user"
 import { cn } from "cn"
 import { useRef, useState } from "react"

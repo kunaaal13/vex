@@ -1,6 +1,6 @@
+import type { Bot } from "@vex/core/bots/schema"
 import type { ApprovalCard } from "@vex/core/chat/cards"
 import { nestSubagentCards, nestSubagentSteps } from "@vex/core/chat/tool-calls"
-import type { Bot } from "@vex/core/protocol/hub-socket"
 
 import { ApprovalCardView, SubagentRun, ThinkingBubble, ToolChip } from "@/entities/timeline"
 import { HtmlViews, MessageAttachments } from "@/features/attachments"

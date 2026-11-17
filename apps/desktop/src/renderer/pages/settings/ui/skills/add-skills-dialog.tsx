@@ -1,4 +1,4 @@
-import type { FoundSkillPreview, SkillPreview } from "@vex/core/protocol/hub-socket"
+import type { FoundSkillPreview, SkillPreview } from "@vex/core/skills/schema"
 import { cn } from "cn"
 import { useState } from "react"
 

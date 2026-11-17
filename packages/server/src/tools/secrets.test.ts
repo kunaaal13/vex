@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test"
 
-import type { SecretPlacement } from "@vex/core/protocol/secrets"
 import {
   injectSecret,
   onOrigin,
@@ -10,6 +9,7 @@ import {
   redactSecret,
   secretOrigin,
 } from "@vex/core/tools/secrets"
+import type { SecretPlacement } from "@vex/core/vault/schema"
 
 import { secretFetch } from "./secret-fetch"
 

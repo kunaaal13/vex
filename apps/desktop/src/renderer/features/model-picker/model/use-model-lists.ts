@@ -1,6 +1,6 @@
 import { useQueries } from "@tanstack/react-query"
 import { groupModels, type ModelGroup } from "@vex/core/engines/model-groups"
-import type { ModelInfo } from "@vex/core/protocol/hub-socket"
+import type { ModelInfo } from "@vex/core/engines/models-schema"
 import { errorMessage } from "@vex/core/shared/errors"
 
 import { useHubActions } from "@/shared/api/hub"

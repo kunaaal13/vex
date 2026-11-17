@@ -2,7 +2,7 @@ import type {
   Commitment,
   CommitmentReport,
   SetCommitmentChecksInput,
-} from "@vex/core/protocol/commitments"
+} from "@vex/core/commitments/schema"
 import { cronError, parseCron } from "@vex/core/routines/cron"
 import { isTimezone, nextRunOutsideQuiet } from "@vex/core/routines/schedule"
 

@@ -1,6 +1,6 @@
-import type { JsonValue } from "@vex/core/protocol/json"
-import { RoutineSchedule } from "@vex/core/protocol/routines"
-import type { ToolDef } from "@vex/core/protocol/tool-catalog"
+import { RoutineSchedule } from "@vex/core/routines/schema"
+import type { ToolDef } from "@vex/core/tools/schema"
+import type { JsonValue } from "@vex/core/utils/json"
 import { z } from "zod"
 
 /**

@@ -1,4 +1,4 @@
-import type { ApprovalMode } from "@vex/core/protocol/bot-socket"
+import type { ApprovalMode } from "@vex/core/rules/schema"
 
 import { type IconComponent, PencilLine, ShieldAlert, ShieldQuestion } from "@/shared/ui/icons"
 

@@ -1,4 +1,4 @@
-import type { AvatarSource, OrbLook } from "@vex/core/protocol/bot-avatars"
+import type { AvatarSource, OrbLook } from "@vex/core/bots/avatars"
 import { errorMessage } from "@vex/core/shared/errors"
 
 interface AvatarInput {

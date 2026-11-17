@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { runInNewContext } from "node:vm"
 
-import { VIEW_CDN, VIEW_METHODS } from "@vex/core/protocol/html-view"
+import { VIEW_CDN, VIEW_METHODS } from "@vex/core/attachments/html-view-schema"
 
 import { prepareView } from "./html-view"
 import {

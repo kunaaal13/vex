@@ -2,11 +2,11 @@ import { afterEach, expect, test } from "bun:test"
 
 import { reportedSection } from "@vex/core/tools/reported"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
-import { applyMigrations } from "@vex/server/database/durable-migrations"
+import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
+import { USER_AUTHOR } from "../memory/history"
 import { runBuiltin } from "./builtin-tools"
-import { USER_AUTHOR } from "./memory-history"
 import { findReported, markReported, recentReported, REPORTED_LIMIT } from "./reported-store"
 
 const cleanup: (() => void)[] = []

@@ -1,4 +1,4 @@
-import type { ModelInfo } from "@vex/core/protocol/hub-socket"
+import type { ModelInfo } from "@vex/core/engines/models-schema"
 import { z } from "zod"
 
 /** Pure parsers: each provider's "list models" response → the chat models a bot can use. */

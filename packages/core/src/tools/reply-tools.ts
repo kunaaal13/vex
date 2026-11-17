@@ -1,4 +1,3 @@
-import type { JsonValue } from "@vex/core/protocol/json"
 import {
   MAX_LIST_ROWS,
   MAX_QUICK_REPLIES,
@@ -9,9 +8,10 @@ import {
   Reaction,
   ShowBlocks,
   SkillSuggestion,
-} from "@vex/core/protocol/reply-blocks"
-import type { ToolDef } from "@vex/core/protocol/tool-catalog"
-import { hasKey } from "@vex/core/shared/guards"
+} from "@vex/core/chat/reply-blocks"
+import type { ToolDef } from "@vex/core/tools/schema"
+import { hasKey } from "@vex/core/utils/guards"
+import type { JsonValue } from "@vex/core/utils/json"
 import type { z } from "zod"
 
 /**

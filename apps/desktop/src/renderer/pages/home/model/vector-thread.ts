@@ -1,4 +1,4 @@
-import type { ThreadSummary } from "@vex/core/protocol/bot-socket"
+import type { ThreadSummary } from "@vex/core/chat/schema"
 
 /** Keep the selected main chat while it exists; never select a side chat for the Home composer. */
 export function vectorThread(

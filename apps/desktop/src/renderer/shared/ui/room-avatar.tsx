@@ -1,4 +1,4 @@
-import type { BotLook } from "@vex/core/protocol/bot-avatars"
+import type { BotLook } from "@vex/core/bots/avatars"
 import { cn } from "cn"
 
 import { UsersRound } from "@/shared/ui/icons"

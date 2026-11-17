@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import type { Bot } from "@vex/core/protocol/hub-socket"
+import type { Bot } from "@vex/core/bots/schema"
 import { cn } from "cn"
 
 import { BOT_SETTINGS_GROUPS, BOT_SETTINGS_SECTIONS } from "@/pages/bot-settings"

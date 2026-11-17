@@ -1,0 +1,309 @@
+import type { PreviewViewInput, ViewPreview } from "@vex/core/attachments/html-view-schema"
+import type { RestoreResult } from "@vex/core/engines/events"
+import type {
+  DirListing,
+  GitResult,
+  ListDirsInput,
+  WorktreeRemoval,
+} from "@vex/core/projects/schema"
+import type {
+  FromRunner,
+  RunnerCapability,
+  RunnerEngine,
+  RunnerGitInput,
+  RunnerRestoreInput,
+  RunnerWorktreeRemoveInput,
+  ToRunner,
+} from "@vex/core/protocol/runner"
+import { isNull } from "@vex/core/utils/guards"
+import type { AcpModel } from "@vex/engines/acp-client"
+import type { z } from "zod"
+
+import { type RunnerRegistry, tooOld } from "./registry"
+
+interface PendingModels {
+  resolve: (models: AcpModel[]) => void
+  reject: (error: Error) => void
+}
+
+interface PendingRestore {
+  resolve: (result: RestoreResult) => void
+  reject: (error: Error) => void
+}
+
+/** How long a restore waits for the runner's answer. */
+const RESTORE_ANSWER_MS = 60_000
+
+interface PendingPreview {
+  resolve: (preview: ViewPreview) => void
+  reject: (error: Error) => void
+}
+
+/** How long a desktop app has to load and measure a view. */
+const PREVIEW_ANSWER_MS = 30_000
+
+/** How long a folder listing waits for the runner's answer. */
+const LIST_ANSWER_MS = 15_000
+
+/** How long a git action (a push, a pull request) waits for the runner's answer. */
+const GIT_ANSWER_MS = 120_000
+
+/** A runner's answer to one of the hub's requests (folder listings, git actions). */
+type RunnerAnswer = Extract<FromRunner, { type: "dirs.listed" | "worktree.removed" | "git.result" }>
+
+interface PendingRequest {
+  resolve: (answer: RunnerAnswer) => void
+  reject: (error: Error) => void
+}
+
+/** Correlates non-turn requests with runner replies and enforces capability and timeout policy. */
+export class RunnerRequests {
+  private readonly modelRequests = new Map<string, PendingModels>()
+  /** Restores sent to a runner, waiting for its `files.restored`, by request id. */
+  private readonly restoreRequests = new Map<string, PendingRestore>()
+  /** Views sent to a desktop app to check, waiting for its `view.previewed`, by request id. */
+  private readonly previewRequests = new Map<string, PendingPreview>()
+  /** Other requests sent to a runner (folder listings), waiting for its answer, by request id. */
+  private readonly requests = new Map<string, PendingRequest>()
+
+  constructor(
+    private readonly registry: Pick<RunnerRegistry, "rows" | "capable" | "listRunners">,
+    private readonly online: (runnerId: string) => boolean,
+    private readonly send: (runnerId: string, message: ToRunner) => void,
+  ) {}
+
+  /** Settles pending requests from parsed runner replies. */
+  handle(message: FromRunner): void {
+    switch (message.type) {
+      case "models.result": {
+        const request = this.modelRequests.get(message.requestId)
+
+        this.modelRequests.delete(message.requestId)
+
+        if (message.error) request?.reject(new Error(message.error))
+        else request?.resolve(message.models)
+
+        break
+      }
+
+      case "files.restored": {
+        const request = this.restoreRequests.get(message.requestId)
+
+        this.restoreRequests.delete(message.requestId)
+
+        if (message.result) request?.resolve(message.result)
+        else request?.reject(new Error(message.error ?? "The runner could not restore the files"))
+
+        break
+      }
+
+      case "view.previewed": {
+        const request = this.previewRequests.get(message.requestId)
+
+        this.previewRequests.delete(message.requestId)
+
+        if (message.preview) request?.resolve(message.preview)
+        else request?.reject(new Error(message.error ?? "The desktop app could not check the view"))
+
+        break
+      }
+
+      case "dirs.listed":
+      case "worktree.removed":
+      case "git.result": {
+        this.requests.get(message.requestId)?.resolve(message)
+        this.requests.delete(message.requestId)
+        break
+      }
+    }
+  }
+
+  /** The models an engine offers on a runner, asked of its CLI there. */
+  listModels(runnerId: string, engineId: RunnerEngine): Promise<AcpModel[]> {
+    const requestId = crypto.randomUUID()
+
+    return new Promise<AcpModel[]>((resolve, reject) => {
+      this.modelRequests.set(requestId, { resolve, reject })
+      this.send(runnerId, { type: "models.list", requestId, engineId })
+      setTimeout(() => {
+        if (this.modelRequests.delete(requestId)) reject(new Error("The runner did not answer"))
+      }, 30_000)
+    })
+  }
+
+  /**
+   * Puts a bot's folder on a runner back to a checkpoint (DO RPC from the bot's BotAgent, which
+   * refuses while a turn runs). Rejects when the runner is offline, too old, or cannot do it.
+   */
+  restoreFiles(input: RunnerRestoreInput): Promise<RestoreResult> {
+    const { runnerId, folder, ref, project } = input
+    const row = this.registry.rows().find((candidate) => candidate.id === runnerId)
+    const name = row?.name ?? "This bot's runner"
+
+    if (!this.online(runnerId)) {
+      return Promise.reject(new Error(`${name} is offline. Start it with: bun run runner`))
+    }
+
+    if (!this.registry.capable(runnerId, "restore")) {
+      return Promise.reject(new Error(tooOld(name, "revert files")))
+    }
+
+    if (project && !this.registry.capable(runnerId, "projects")) {
+      return Promise.reject(new Error(tooOld(name, "revert files in projects")))
+    }
+
+    const requestId = crypto.randomUUID()
+
+    const message: Extract<ToRunner, { type: "files.restore" }> = {
+      type: "files.restore",
+      requestId,
+      folder,
+      ref,
+    }
+
+    if (project) message.project = project
+
+    return new Promise<RestoreResult>((resolve, reject) => {
+      this.restoreRequests.set(requestId, { resolve, reject })
+      this.send(runnerId, message)
+      setTimeout(() => {
+        if (this.restoreRequests.delete(requestId)) reject(new Error("The runner did not answer"))
+      }, RESTORE_ANSWER_MS)
+    })
+  }
+
+  /** An online desktop app that can check views before they are shown, if any. */
+  private previewer(): string | null {
+    return (
+      this.registry
+        .listRunners()
+        .find((runner) => runner.online && this.registry.capable(runner.id, "preview"))?.id ?? null
+    )
+  }
+
+  /** Whether a desktop app is online to check views (`html_preview` is offered only then). */
+  canPreview(): boolean {
+    return !isNull(this.previewer())
+  }
+
+  /**
+   * Loads a bot's view in a hidden window of the user's desktop app and returns how it laid out
+   * and what it logged. Rejects when no desktop app is online or it does not answer in time.
+   */
+  previewView(input: PreviewViewInput): Promise<ViewPreview> {
+    const { html, appearance } = input
+    const runnerId = this.previewer()
+
+    if (isNull(runnerId)) return Promise.reject(new Error("No desktop app is open to check views"))
+
+    const requestId = crypto.randomUUID()
+
+    return new Promise<ViewPreview>((resolve, reject) => {
+      this.previewRequests.set(requestId, { resolve, reject })
+      this.send(runnerId, { type: "view.preview", requestId, html, appearance })
+      setTimeout(() => {
+        if (this.previewRequests.delete(requestId)) {
+          reject(new Error("The desktop app did not finish checking the view in time"))
+        }
+      }, PREVIEW_ANSWER_MS)
+    })
+  }
+
+  /**
+   * A folder on a runner and its child folders (DO RPC from the UserHub), for adding a project:
+   * the home folder when no path is given. The runner refuses anything outside the home.
+   */
+  async listDirs(input: z.output<typeof ListDirsInput>): Promise<DirListing> {
+    const { runnerId, path } = input
+
+    const answer = await this.request(runnerId, "projects", "browse its folders", (requestId) => ({
+      type: "dirs.list",
+      requestId,
+      path,
+    }))
+
+    if (answer.type !== "dirs.listed" || !answer.listing) {
+      throw new Error(answer.error ?? "The runner could not list that folder")
+    }
+
+    return answer.listing
+  }
+
+  /**
+   * Removes a worktree chat's worktree on its runner (DO RPC from the chat's BotAgent), and its
+   * branch when asked and git calls it merged. The runner refuses while a turn works in it.
+   */
+  async removeWorktree(input: RunnerWorktreeRemoveInput): Promise<WorktreeRemoval> {
+    const { runnerId, project, deleteBranch } = input
+
+    const answer = await this.request(
+      runnerId,
+      "worktrees",
+      "remove worktrees",
+      (requestId) => ({ type: "worktree.remove", requestId, project, deleteBranch }),
+      RESTORE_ANSWER_MS,
+    )
+
+    if (answer.type !== "worktree.removed" || !answer.removed) {
+      throw new Error(answer.error ?? "The runner could not remove the worktree")
+    }
+
+    return answer.removed
+  }
+
+  /**
+   * Runs one git action the user clicked in a project chat's folder on its runner (DO RPC from the
+   * chat's BotAgent): status, commit, push or a pull request.
+   */
+  async runGit(input: RunnerGitInput): Promise<GitResult> {
+    const { runnerId, project, action } = input
+
+    const answer = await this.request(
+      runnerId,
+      "git",
+      "run git actions",
+      (requestId) => ({ type: "git.run", requestId, project, action }),
+      GIT_ANSWER_MS,
+    )
+
+    if (answer.type !== "git.result" || !answer.result) {
+      throw new Error(answer.error ?? "The runner could not run that git action")
+    }
+
+    return answer.result
+  }
+
+  /**
+   * Sends a runner one request and waits for its answer. Rejects when the runner is offline, lacks
+   * `capability` (named in `doing` for the update hint), or does not answer in `ms`.
+   */
+  private request(
+    runnerId: string,
+    capability: RunnerCapability,
+    doing: string,
+    message: (requestId: string) => ToRunner,
+    ms = LIST_ANSWER_MS,
+  ): Promise<RunnerAnswer> {
+    const row = this.registry.rows().find((candidate) => candidate.id === runnerId)
+    const name = row?.name ?? "This runner"
+
+    if (!row) return Promise.reject(new Error("That runner was removed"))
+
+    if (!this.online(runnerId)) {
+      return Promise.reject(new Error(`${name} is offline. Start it with: bun run runner`))
+    }
+
+    if (!this.registry.capable(runnerId, capability))
+      return Promise.reject(new Error(tooOld(name, doing)))
+
+    const requestId = crypto.randomUUID()
+
+    return new Promise<RunnerAnswer>((resolve, reject) => {
+      this.requests.set(requestId, { resolve, reject })
+      this.send(runnerId, message(requestId))
+      setTimeout(() => {
+        if (this.requests.delete(requestId)) reject(new Error(`${name} did not answer`))
+      }, ms)
+    })
+  }
+}

@@ -1,4 +1,4 @@
-import { orbOfLook, type BotLook, type OrbFinish } from "@vex/core/protocol/bot-avatars"
+import { orbOfLook, type BotLook, type OrbFinish } from "@vex/core/bots/avatars"
 import { scaleCounts, scaleRadii } from "thinking-orbs"
 import { MODE_FRAMES, resolvePreset } from "thinking-orbs/engine"
 

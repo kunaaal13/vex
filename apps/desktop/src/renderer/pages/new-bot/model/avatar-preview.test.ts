@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import type { OrbLook } from "@vex/core/protocol/bot-avatars"
+import type { OrbLook } from "@vex/core/bots/avatars"
 
 import { createAvatarPreview } from "./avatar-preview"
 

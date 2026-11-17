@@ -1,5 +1,5 @@
 import { totalStat } from "@vex/core/chat/changes"
-import type { ChangedFile } from "@vex/core/protocol/engine-event"
+import type { ChangedFile } from "@vex/core/engines/events"
 import { cn } from "cn"
 
 import { Button } from "@/shared/ui/button"

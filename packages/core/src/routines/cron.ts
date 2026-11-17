@@ -7,7 +7,7 @@
  * like 0. When both day fields are restricted a day matching either runs, as in Vixie cron.
  */
 
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 
 /** The values each field allows, in the order they appear. */
 const FIELDS = [

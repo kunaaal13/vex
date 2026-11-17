@@ -1,6 +1,7 @@
-import { BotFace, OrbLook } from "@vex/core/protocol/bot-avatars"
-import { Bot, BotId, McpDirectoryEntry, StarterPrompts } from "@vex/core/protocol/hub-socket"
-import { RoutineSchedule } from "@vex/core/protocol/routines"
+import { BotFace, OrbLook } from "@vex/core/bots/avatars"
+import { Bot, BotId, StarterPrompts } from "@vex/core/bots/schema"
+import { McpDirectoryEntry } from "@vex/core/connectors/mcp/schema"
+import { RoutineSchedule } from "@vex/core/routines/schema"
 import { parseSkillMd } from "@vex/core/skills/skill-md"
 import { z } from "zod"
 

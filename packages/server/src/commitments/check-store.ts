@@ -12,7 +12,7 @@ import type {
   EditCommitmentInput,
   SetCommitmentChecksInput,
   SnoozeCommitmentInput,
-} from "@vex/core/protocol/commitments"
+} from "@vex/core/commitments/schema"
 import { CommitmentCheckRow } from "@vex/server/database/user-hub"
 
 import { findCommitment, getCommitment, listCommitments, saveCommitment } from "./store"

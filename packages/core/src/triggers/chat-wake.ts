@@ -4,8 +4,8 @@
  */
 
 import { MAX_FIX_ATTEMPTS, WAKES_PER_HOUR } from "@vex/core/chat/chat-links"
+import type { LinkState } from "@vex/core/chat/links-schema"
 import { untagged } from "@vex/core/chat/tags"
-import type { LinkState } from "@vex/core/protocol/chat-links"
 
 import { type ItemEvent, type ItemWake, LEGACY_MARKER, VEX_MARKER } from "./item-events"
 

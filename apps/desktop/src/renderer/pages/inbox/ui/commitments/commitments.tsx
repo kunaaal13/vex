@@ -1,9 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
-import type { Commitment } from "@vex/core/protocol/commitments"
+import type { Commitment } from "@vex/core/commitments/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 
-import { CommitmentRow, needsUser, useCommitments } from "@/entities/commitment"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Button } from "@/shared/ui/button"
@@ -11,9 +10,12 @@ import { Dialog } from "@/shared/ui/dialog"
 import { ClipboardList } from "@/shared/ui/icons"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 
+import { needsUser } from "../../model/commitment-labels"
+import { useCommitments } from "../../model/use-commitments"
 import { CommitmentChecks } from "./commitment-checks"
 import { CommitmentEditor } from "./commitment-editor"
 import { CommitmentHistory } from "./commitment-history"
+import { CommitmentRow } from "./commitment-row"
 import { CommitmentScope } from "./commitment-scope"
 import { CommitmentSnooze } from "./commitment-snooze"
 

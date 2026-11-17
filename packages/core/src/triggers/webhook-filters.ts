@@ -3,9 +3,9 @@
  * a delivery was left out (for its log line).
  */
 
-import type { JsonValue } from "@vex/core/protocol/json"
-import type { FilterValue, WebhookFilters } from "@vex/core/protocol/triggers"
-import { hasOwnKey, isArray, isUndefined } from "@vex/core/shared/guards"
+import type { FilterValue, WebhookFilters } from "@vex/core/triggers/schema"
+import { hasOwnKey, isArray, isUndefined } from "@vex/core/utils/guards"
+import type { JsonValue } from "@vex/core/utils/json"
 
 import { type DeliveryEvent, eventLabel } from "./webhook-presets"
 

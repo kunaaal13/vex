@@ -1,6 +1,6 @@
-import type { CallPreview, FileDiff, ToolKind } from "@vex/core/protocol/engine-event"
-import type { JsonValue } from "@vex/core/protocol/json"
-import { isObject, isString } from "@vex/core/shared/guards"
+import type { CallPreview, FileDiff, ToolKind } from "@vex/core/engines/events"
+import { isObject, isString } from "@vex/core/utils/guards"
+import type { JsonValue } from "@vex/core/utils/json"
 import { z } from "zod"
 
 /**

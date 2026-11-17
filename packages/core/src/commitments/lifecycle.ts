@@ -3,7 +3,7 @@ import type {
   Commitment,
   CommitmentField,
   EditCommitmentInput,
-} from "@vex/core/protocol/commitments"
+} from "@vex/core/commitments/schema"
 
 import { nextCheckAt, resolvedBy } from "./checks"
 

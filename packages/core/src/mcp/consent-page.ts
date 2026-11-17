@@ -1,4 +1,4 @@
-import { isOwnKeyOf } from "@vex/core/shared/guards"
+import { isOwnKeyOf } from "@vex/core/utils/guards"
 
 /** The OAuth consent page an MCP client sends the user to. Pure: HTML from escaped values. */
 

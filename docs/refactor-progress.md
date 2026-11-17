@@ -11,7 +11,7 @@ Starting commit: `887827e` (2026-11-17). The worktree was clean. `bun run check`
 - Preserve D1/DO ownership, persisted identities, protocol compatibility and security semantics.
 - Dependency review is manual by user decision. No dependency-cruiser or replacement analyzer.
 - GitHub CI is excluded by user decision. Verification runs locally.
-- No refactor commits, pushes, deployments or storage migrations have been performed.
+- Initial consolidation was committed as `3543823`. The subsequent internal-structure work remains uncommitted. Nothing has been pushed or deployed, and storage migrations are unchanged.
 
 ## Phase results
 
@@ -79,3 +79,49 @@ Known limits:
 - If durable turn closure fails, the queue remains paused and the error propagates. Repair/restart reconciliation of the persisted open turn is not implemented by the new cleanup seam.
 
 Do not treat this refactor as production-runtime sign-off until those integration checks are performed.
+
+## Internal structure phase
+
+Approved after `3543823`; implementation and local integration verification are complete. This phase remains uncommitted.
+
+- Move memory, Desk, Inbox, connectors, Jev, usage and domain schemas to their actual owners inside the existing packages.
+- Split chat persistence by responsibility while preserving event/projection write atomicity and existing branch semantics.
+- Extract UserHub workflows; group BotAgent modules; separate RunnerHub and Sandbox runtime responsibilities behind their existing RPC facades.
+- Group Worker transport and HTTP routes without changing authentication, routing or protocol behavior.
+- Organize engines, runner and Electron main by runtime responsibilities, keeping small CLI/preload/site areas shallow.
+- Colocate single-page frontend code with its FSD page while retaining shared transport/cache infrastructure.
+- Updated imports, explicit exports and source documentation. Removed transitional package aliases and schema/store forwarding exports after migrating consumers.
+
+After this phase is complete, suggest the next pass, including reusable library and utility organization, and wait for user approval before implementing it. Audit actual shared helpers first; retain domain behavior with its owner rather than creating empty or catch-all folders.
+
+### Structure verification (2026-11-17)
+
+- `VEX_TEST_RUNTIME_INSTALL=1 bun run check` — exit 0; 1116 tests passed, including the isolated frozen runtime installation. Existing lint warnings remain.
+- `bun run build` — exit 0; existing desktop chunk-size warnings remain.
+- `bun install --frozen-lockfile` — exit 0; no dependency changes.
+- `git diff --check` — exit 0.
+- Manual inventory: five packages, 254 public subpaths; all explicit workspace imports, export targets and local documentation links resolve. No public method names were added or removed from UserHub, BotAgent, RunnerHub or Sandbox.
+- Independent Standards and Spec reviews have no remaining actionable findings in the inspected changes. The Spec documentation finding was fixed and rechecked.
+
+Logs: `/tmp/vex-structure-final-check.log` and `/tmp/vex-structure-final-build.log`. These checks do not replace the live Worker, authenticated vendor ACP and packaged Electron verification listed above.
+
+## Backend libraries and utilities
+
+Approved after the structure phase; the user explicitly deferred frontend changes.
+
+- Moved domain-independent core helpers to `src/utils`; backend consumers use explicit `utils/*` subpaths.
+- Kept `shared/guards` and `shared/errors` export aliases because desktop/site callers still use them. They resolve to the same implementations, covered by identity tests. Removed the unused `shared/json` alias; text helpers remain internal.
+- Consolidated identical BotAgent/RunnerHub UTF-8 text hashing in `utils/hash`. Skill byte hashing, random credential generation and secret comparison retain their distinct contracts.
+- Moved the shared Durable Object migration runner to `server/src/lib/sqlite/migrations`. Schema histories and SQL are unchanged. Tests cover order, ledger updates, idempotence and atomic rollback/retry.
+- Added utility contract tests without changing existing JSON conversion semantics; circular in-memory objects accepted by its schema are not guaranteed to stringify.
+- Snapshot comparison verified all 665 pre-existing desktop/site files unchanged during this pass, with no added/deleted files in those trees. Frontend library organization remains deferred.
+
+Verification (2026-11-17):
+
+- `VEX_TEST_RUNTIME_INSTALL=1 bun run check` — exit 0; 1131 tests passed.
+- `bun run build` — exit 0; existing desktop bundle-size warnings remain.
+- `bun install --frozen-lockfile` and `git diff --check` — exit 0.
+- Focused utility/migration tests, backend typechecks and lint passed before aggregate verification.
+- Five packages remain; explicit workspace imports and export targets resolve.
+
+Logs: `/tmp/vex-utilities-final-check.log` and `/tmp/vex-utilities-final-build.log`. This pass and the prior structure changes remain uncommitted; no push or deployment was performed.

@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import type { PlanUsage } from "./plan-usage"
+import type { PlanUsage } from "../engines/plan-usage-schema"
 
 /**
  * The desktop app (`apps/desktop`): an Electron window around the web app that also runs this

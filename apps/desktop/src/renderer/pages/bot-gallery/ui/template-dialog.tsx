@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { orbOfLook } from "@vex/core/protocol/bot-avatars"
+import { orbOfLook } from "@vex/core/bots/avatars"
 import { describeSchedule } from "@vex/core/routines/schedule"
 import type { InstallTemplateResult, TemplateListing } from "@vex/core/templates/template-schema"
 import { type ReactNode } from "react"

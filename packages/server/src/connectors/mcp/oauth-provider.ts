@@ -1,0 +1,101 @@
+// The UserHub's MCP OAuth provider: the agents SDK's Durable Object provider, with the tokens it
+// stores sealed with the user's key like every other secret.
+
+import type { OAuthClientInformationContext, StoredOAuthTokens } from "@modelcontextprotocol/client"
+import { isObject } from "@vex/core/utils/guards"
+import { openWithAny, type Sealed, seal } from "@vex/server/vault/sealing"
+import { DurableObjectOAuthClientProvider } from "agents"
+import { z } from "zod"
+
+/** What the provider needs from its hub. */
+export interface McpOAuthDeps {
+  /** Keys that may open a sealed token, current first. */
+  keys: () => Promise<CryptoKey[]>
+}
+
+/** Tokens as the SDK stores them, parsed back out of the seal. */
+const StoredTokens = z.object({
+  access_token: z.string(),
+  id_token: z.string().optional(),
+  token_type: z.string(),
+  expires_in: z.number().optional(),
+  scope: z.string().optional(),
+  refresh_token: z.string().optional(),
+  issuer: z.string().optional(),
+})
+
+/** Tokens sealed in DO storage. Older hubs stored them in the clear, which `tokens()` still reads. */
+interface SealedTokens extends Sealed {
+  sealed: 1
+}
+
+function isSealedTokens(value: unknown): value is SealedTokens {
+  return isObject(value) && value.sealed === 1
+}
+
+/** The MCP OAuth provider for one user's hub: the SDK's flow, tokens sealed under `mcp_tokens:<serverId>`. */
+export class SealedMcpOAuthProvider extends DurableObjectOAuthClientProvider {
+  private readonly deps: McpOAuthDeps
+
+  constructor(
+    storage: DurableObjectStorage,
+    clientName: string,
+    redirectUrl: string,
+    deps: McpOAuthDeps,
+  ) {
+    super(storage, clientName, redirectUrl)
+    this.deps = deps
+  }
+
+  override async tokens(
+    context?: OAuthClientInformationContext,
+  ): Promise<StoredOAuthTokens | undefined> {
+    const stored: unknown = await super.tokens(context)
+
+    if (!isSealedTokens(stored)) return stored ? StoredTokens.parse(stored) : undefined
+
+    const { plaintext, keyIndex } = await openWithAny(
+      await this.deps.keys(),
+      stored,
+      this.tokenContext(),
+    )
+    const tokens = StoredTokens.parse(JSON.parse(plaintext))
+
+    if (keyIndex > 0) await this.writeTokens(tokens)
+
+    return tokens
+  }
+
+  override async saveTokens(
+    tokens: StoredOAuthTokens,
+    context?: OAuthClientInformationContext,
+  ): Promise<void> {
+    const next = StoredTokens.parse(tokens)
+
+    // Some servers answer a refresh without a new refresh token: keep the one that still works.
+    if (!next.refresh_token) {
+      const previous = await this.tokens(context).catch(() => undefined)
+
+      if (previous?.refresh_token) next.refresh_token = previous.refresh_token
+    }
+
+    await this.writeTokens(next)
+    await this.storage.delete(this.discoveryStateKey())
+  }
+
+  /** The associated data a server's sealed tokens are bound to. */
+  private tokenContext(): string {
+    return `mcp_tokens:${this.serverId}`
+  }
+
+  private async writeTokens(tokens: z.infer<typeof StoredTokens>): Promise<void> {
+    const [key] = await this.deps.keys()
+
+    if (!key) throw new Error("No key to seal MCP tokens with")
+
+    const sealed = await seal(key, JSON.stringify(tokens), this.tokenContext())
+    const value: SealedTokens = { sealed: 1, ...sealed }
+
+    await this.storage.put(this.tokenKey(this.clientId), value)
+  }
+}

@@ -1,4 +1,4 @@
-import type { CreatedWebhook, Webhook, WebhookPreset } from "@vex/core/protocol/triggers"
+import type { CreatedWebhook, Webhook, WebhookPreset } from "@vex/core/triggers/schema"
 import { WEBHOOK_PRESETS } from "@vex/core/triggers/webhook-presets"
 import { useState } from "react"
 

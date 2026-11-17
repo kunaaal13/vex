@@ -1,8 +1,8 @@
 import { skipToken, useQuery } from "@tanstack/react-query"
 import { Link, useMatch } from "@tanstack/react-router"
-import type { ThreadSummary } from "@vex/core/protocol/bot-socket"
-import type { Bot } from "@vex/core/protocol/hub-socket"
-import type { Project, UpdateProjectInput } from "@vex/core/protocol/projects"
+import type { Bot } from "@vex/core/bots/schema"
+import type { ThreadSummary } from "@vex/core/chat/schema"
+import type { Project, UpdateProjectInput } from "@vex/core/projects/schema"
 import { cn } from "cn"
 import { useState } from "react"
 

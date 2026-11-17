@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useParams, useRouteContext } from "@tanstack/react-router"
-import type { Bot } from "@vex/core/protocol/hub-socket"
+import type { Bot } from "@vex/core/bots/schema"
 import { useRef, useState } from "react"
 
 import { SETTINGS_SECTIONS } from "@/pages/settings"

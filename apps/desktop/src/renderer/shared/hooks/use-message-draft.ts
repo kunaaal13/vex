@@ -1,4 +1,4 @@
-import type { AttachmentRef } from "@vex/core/protocol/attachments"
+import type { AttachmentRef } from "@vex/core/attachments/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { useCallback, useRef, useState } from "react"
 

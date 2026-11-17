@@ -5,8 +5,8 @@ import {
   isEdgeBlocked,
   type UserError,
 } from "@vex/core/chat/user-errors"
+import type { EngineFailureReason } from "@vex/core/engines/status"
 import { usageLimitIn } from "@vex/core/engines/usage-limits"
-import type { EngineFailureReason } from "@vex/core/protocol/engine-status"
 
 type FailurePresentation =
   | { kind: "limit"; limit: NonNullable<ReturnType<typeof usageLimitIn>> }

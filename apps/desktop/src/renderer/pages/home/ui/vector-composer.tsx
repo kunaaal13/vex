@@ -2,7 +2,7 @@
 
 import { useNavigate } from "@tanstack/react-router"
 import { attachmentSupport } from "@vex/core/attachments/support"
-import type { Bot } from "@vex/core/protocol/hub-socket"
+import type { Bot } from "@vex/core/bots/schema"
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { PendingFiles, useComposer } from "@/features/attachments"

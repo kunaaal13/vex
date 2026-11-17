@@ -1,4 +1,4 @@
-import type { BotAvatarKind } from "@vex/core/protocol/bot-avatars"
+import type { BotAvatarKind } from "@vex/core/bots/avatars"
 
 /** Vector's fixed name: the user cannot rename it. */
 export const VECTOR_NAME = "Vector"

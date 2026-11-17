@@ -1,4 +1,4 @@
-import type { EventRecord } from "@vex/core/protocol/event-log"
+import type { EventRecord } from "@vex/core/chat/events"
 
 /** How long one turn worked: from the user's message to its end, or still running. */
 export interface TurnTime {

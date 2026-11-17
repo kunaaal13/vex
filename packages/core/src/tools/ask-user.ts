@@ -1,5 +1,5 @@
-import { type CardDecision, MAX_REPLY_LENGTH } from "@vex/core/protocol/event-log"
-import type { ToolDef } from "@vex/core/protocol/tool-catalog"
+import { type CardDecision, MAX_REPLY_LENGTH } from "@vex/core/chat/events"
+import type { ToolDef } from "@vex/core/tools/schema"
 import { z } from "zod"
 
 /** The rule key of `ask_user` ("questions" in a bot's tool rules). */

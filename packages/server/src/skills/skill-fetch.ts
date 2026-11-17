@@ -1,4 +1,3 @@
-import { isArray, isObject, isString } from "@vex/core/shared/guards"
 import {
   type ArchiveFile,
   findSkills,
@@ -16,6 +15,7 @@ import {
   SkillSourceError,
   skillSource,
 } from "@vex/core/skills/skill-ref"
+import { isArray, isObject, isString } from "@vex/core/utils/guards"
 
 /** Largest archive read, after decompressing. */
 const MAX_ARCHIVE_BYTES = 48 * 1024 * 1024

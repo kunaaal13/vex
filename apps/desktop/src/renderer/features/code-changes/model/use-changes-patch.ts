@@ -1,6 +1,6 @@
 import { parsePatchFiles } from "@pierre/diffs"
 import { useQuery } from "@tanstack/react-query"
-import type { ChangesPatch } from "@vex/core/protocol/bot-socket"
+import type { ChangesPatch } from "@vex/core/chat/history-schema"
 import { useMemo } from "react"
 
 import { useBotAccount } from "@/shared/api/bot-connection"

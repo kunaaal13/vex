@@ -1,5 +1,5 @@
 import { MAX_PINS, pinExcerpt } from "@vex/core/chat/pins"
-import type { PinAuthor, PinnedMessage } from "@vex/core/protocol/bot-socket"
+import type { PinAuthor, PinnedMessage } from "@vex/core/chat/schema"
 import { MessageRow, PinRow } from "@vex/server/database/bot-agent"
 
 /** A bot's pinned messages in its SQLite (`pins`), across all its chats. */

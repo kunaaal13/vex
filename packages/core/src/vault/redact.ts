@@ -1,4 +1,4 @@
-import { isString, isUndefined } from "@vex/core/shared/guards"
+import { isString, isUndefined } from "@vex/core/utils/guards"
 
 /**
  * Hiding known secret values (API keys, CLI logins, bot secrets, turn tokens) in text before it is

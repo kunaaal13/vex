@@ -1,4 +1,4 @@
-import type { RoutineOutcome } from "@vex/core/protocol/routines"
+import type { RoutineOutcome } from "@vex/core/routines/schema"
 
 import { isQuietReply } from "./watch"
 

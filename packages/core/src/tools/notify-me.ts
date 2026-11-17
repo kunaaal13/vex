@@ -1,5 +1,5 @@
-import type { ToolDef } from "@vex/core/protocol/tool-catalog"
-import { isUndefined } from "@vex/core/shared/guards"
+import type { ToolDef } from "@vex/core/tools/schema"
+import { isUndefined } from "@vex/core/utils/guards"
 import { z } from "zod"
 
 /** The rule key of `notify_me` ("progress" in a bot's tool rules). */

@@ -1,6 +1,6 @@
+import type { Bot } from "@vex/core/bots/schema"
 import { engineById } from "@vex/core/engines/catalog"
-import type { Bot } from "@vex/core/protocol/hub-socket"
-import { CreateRoomInput } from "@vex/core/protocol/rooms"
+import { CreateRoomInput } from "@vex/core/rooms/schema"
 import { type ReactNode } from "react"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"

@@ -1,4 +1,4 @@
-import { isString } from "@vex/core/shared/guards"
+import { isString } from "@vex/core/utils/guards"
 import { z } from "zod"
 
 /** Matches one search returns, newest first. */

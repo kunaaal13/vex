@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
-import type { McpDirectoryEntry } from "@vex/core/protocol/hub-socket"
+import { FEATURED_MCP_SERVERS } from "@vex/core/connectors/mcp/directory"
+import type { McpDirectoryEntry } from "@vex/core/connectors/mcp/schema"
 import { errorMessage } from "@vex/core/shared/errors"
-import { FEATURED_MCP_SERVERS } from "@vex/core/tools/mcp-directory"
 import { type ReactNode, useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"

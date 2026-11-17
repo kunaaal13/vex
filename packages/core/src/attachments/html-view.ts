@@ -3,10 +3,10 @@ import {
   MAX_VIEW_BYTES,
   MAX_VIEW_TITLE,
   type ViewPreview,
-} from "@vex/core/protocol/html-view"
-import type { JsonValue } from "@vex/core/protocol/json"
-import { errorMessage } from "@vex/core/shared/errors"
-import { isObject, isString } from "@vex/core/shared/guards"
+} from "@vex/core/attachments/html-view-schema"
+import { errorMessage } from "@vex/core/utils/errors"
+import { isObject, isString } from "@vex/core/utils/guards"
+import type { JsonValue } from "@vex/core/utils/json"
 import { parse } from "acorn"
 
 import { formatBytes } from "./kinds"

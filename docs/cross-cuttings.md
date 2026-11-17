@@ -8,7 +8,7 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 
 2. **Reactions in rooms.** Rooms do not show reactions; the bot cannot unpin. Where: RoomAgent, `pages/rooms`.
 3. **Codex subagent steps.** Codex's `spawnAgent` shows as a subagent row with no steps: its steps need the ACP `subagents` client capability (native child sessions). Where: `@vex/engines/acp-client`, `acp-events`.
-4. **Projects: what is left.** The setup command's output reaches the chat when it ends, not as it runs (tool events carry no partial output); a project chat gets none of the bot's Vex skills (writing them would touch the user's repository; the CLI still loads the computer's own); the add-project browser cannot make a folder or show hidden ones; a worktree is never removed on its own (only when its chat is deleted and the user says so), and nothing lists worktrees whose chats are gone. Where: `packages/runner/src/worktree.ts` (internal), `workspace`, `features/add-project`.
+4. **Projects: what is left.** The setup command's output reaches the chat when it ends, not as it runs (tool events carry no partial output); a project chat gets none of the bot's Vex skills (writing them would touch the user's repository; the CLI still loads the computer's own); the add-project browser cannot make a folder or show hidden ones; a worktree is never removed on its own (only when its chat is deleted and the user says so), and nothing lists worktrees whose chats are gone. Where: `packages/runner/src/projects/worktree.ts` (internal), `workspace`, `features/add-project`.
 5. **Bot self-edit notice.** "Updated its instructions" covers Vector's `bot_update` only; if ordinary bots get a tool to edit their own role, record before and after the same way. Where: `packages/server/src/vector`, timeline.
 
 ## Engines and sandbox (check on the next deploy)
@@ -56,8 +56,8 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 
 ## Tools, browser and connectors
 
-34. **`connect_app`.** The bot offers a card to connect a directory server; the turn waits until the user connects or declines, and the result lists the new tools. [coworkers: `connect_app`] Where: `@vex/core/tools/mcp-directory`, cards.
-35. **More connectors.** A Composio or Executor entry in the MCP directory for apps without an official server. Where: `@vex/core/tools/mcp-directory`.
+34. **`connect_app`.** The bot offers a card to connect a directory server; the turn waits until the user connects or declines, and the result lists the new tools. [coworkers: `connect_app`] Where: `@vex/core/connectors/mcp/directory`, cards.
+35. **More connectors.** A Composio or Executor entry in the MCP directory for apps without an official server. Where: `@vex/core/connectors/mcp/directory`.
 36. **Media tools.** `generate_image`; `read_video` (metadata, frames, transcript). [rakazo; openbot: `video-reader.ts`]
 37. **Browser tool robustness.** Repair Playwright-style arguments; detect bot checks; reject cookie banners; wait for skeletons to settle; `fill_fields`, `select_option`, `wait_for`; page `alert` / `confirm` go to the bot through `handle_dialog`; optionally `run_script` in a QuickJS sandbox. [openbot: `browser-tool-input.ts`, `browser-challenge.ts`, `browser-consent.ts`] Where: `packages/server/src/browser`.
 38. **More web tools.** `browser_extract` against a schema, `browser_links`, `browser_scrape`, `browser_pdf`, and a background `browser_crawl` that wakes the bot with pages saved as files. [coworkers: `agents/web-tools.ts`] Where: `packages/server/src/browser`.

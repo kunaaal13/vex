@@ -1,7 +1,7 @@
+import { AttachmentRefs } from "@vex/core/attachments/schema"
+import { type EventRecord, LogEvent } from "@vex/core/chat/events"
 import type { ChatMessage } from "@vex/core/chat/messages"
-import { AttachmentRefs } from "@vex/core/protocol/attachments"
-import { type EventRecord, LogEvent } from "@vex/core/protocol/event-log"
-import { MessageSpeaker } from "@vex/core/protocol/second-opinion"
+import { MessageSpeaker } from "@vex/core/chat/second-opinion-schema"
 import type { EventRow, MessageRow } from "@vex/server/database/bot-agent"
 
 /** BotAgent rows → the shapes the rest of the app speaks. Pure. */

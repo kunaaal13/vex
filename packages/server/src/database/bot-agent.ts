@@ -4,11 +4,11 @@ import {
   LinkSource,
   LinkState,
   ReviewState,
-} from "@vex/core/protocol/chat-links"
-import { WebhookDeliveryOutcome, WebhookPreset } from "@vex/core/protocol/triggers"
+} from "@vex/core/chat/links-schema"
+import { WebhookDeliveryOutcome, WebhookPreset } from "@vex/core/triggers/schema"
 import { z } from "zod"
 
-import type { Migrations } from "./durable-migrations"
+import type { Migrations } from "../lib/sqlite/migrations"
 import { MEMORY_REVISIONS_DDL } from "./memory-revisions"
 
 /**

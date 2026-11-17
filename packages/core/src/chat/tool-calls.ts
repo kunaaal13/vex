@@ -1,15 +1,15 @@
-import type { AttachmentRef } from "@vex/core/protocol/attachments"
-import type { FileDiff, RoleChange, ToolKind } from "@vex/core/protocol/engine-event"
-import type { EventRecord } from "@vex/core/protocol/event-log"
-import type { HtmlView } from "@vex/core/protocol/html-view"
-import type { JsonValue } from "@vex/core/protocol/json"
+import type { HtmlView } from "@vex/core/attachments/html-view-schema"
+import type { AttachmentRef } from "@vex/core/attachments/schema"
+import type { EventRecord } from "@vex/core/chat/events"
 import type {
   QuickReplies,
   Reaction,
   ShowBlocks,
   SkillSuggestion,
-} from "@vex/core/protocol/reply-blocks"
-import { isString } from "@vex/core/shared/guards"
+} from "@vex/core/chat/reply-blocks"
+import type { FileDiff, RoleChange, ToolKind } from "@vex/core/engines/events"
+import { isString } from "@vex/core/utils/guards"
+import type { JsonValue } from "@vex/core/utils/json"
 
 import type { ApprovalCard } from "./cards"
 import { formatDuration } from "./turn-times"

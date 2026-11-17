@@ -1,8 +1,8 @@
-import type { Commitment } from "@vex/core/protocol/commitments"
+import type { Commitment } from "@vex/core/commitments/schema"
 import { z } from "zod"
 
-import { ThreadId } from "../protocol/ids"
-import { clip as clipText, oneLine, plainText } from "../shared/text"
+import { ThreadId } from "../chat/ids"
+import { clip as clipText, oneLine, plainText } from "../utils/text"
 
 /**
  * What a notice is about. `needs-you`: a bot waits on the user (kept a day by the push service).

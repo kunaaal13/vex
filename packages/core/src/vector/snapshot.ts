@@ -1,8 +1,9 @@
+import type { Bot } from "@vex/core/bots/schema"
 import { DEFAULT_ENGINE, engineById } from "@vex/core/engines/catalog"
-import type { Bot, Skill } from "@vex/core/protocol/hub-socket"
-import type { Room } from "@vex/core/protocol/rooms"
-import type { Routine, RoutineRun } from "@vex/core/protocol/routines"
+import type { Room } from "@vex/core/rooms/schema"
 import { describeSchedule } from "@vex/core/routines/schedule"
+import type { Routine, RoutineRun } from "@vex/core/routines/schema"
+import type { Skill } from "@vex/core/skills/schema"
 
 /** Everything Vector's notes are built from, gathered once per turn. Pure: no I/O here. */
 export interface Setup {

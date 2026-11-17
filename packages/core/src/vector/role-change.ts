@@ -1,5 +1,5 @@
-import type { RoleChange } from "@vex/core/protocol/engine-event"
-import type { Bot } from "@vex/core/protocol/hub-socket"
+import type { Bot } from "@vex/core/bots/schema"
+import type { RoleChange } from "@vex/core/engines/events"
 
 /**
  * The role change a `bot_update` makes, for the chat's "Updated its instructions" line: the bot

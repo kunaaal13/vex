@@ -1,4 +1,4 @@
-import type { EngineFailure } from "@vex/core/protocol/engine-status"
+import type { EngineFailure } from "@vex/core/engines/status"
 import { EngineFailureRow } from "@vex/server/database/user-hub"
 
 /** Engines a turn recently failed on, in the UserHub's SQLite (`engine_failures`), for every bot. */

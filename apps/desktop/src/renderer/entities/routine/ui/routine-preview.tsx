@@ -1,5 +1,5 @@
-import type { QuietHours, RoutineSchedule } from "@vex/core/protocol/routines"
 import { upcomingRuns } from "@vex/core/routines/schedule"
+import type { QuietHours, RoutineSchedule } from "@vex/core/routines/schema"
 
 import { useNow } from "@/shared/hooks/use-now"
 

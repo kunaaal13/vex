@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
+import { MAX_NOTE_LENGTH } from "@vex/core/chat/events"
 import type { ChatMessage } from "@vex/core/chat/messages"
 import {
   bringBackPrompt,
@@ -16,19 +17,13 @@ import {
   sideQuestion,
 } from "@vex/core/chat/side-chats"
 import { reduceTurnTimes } from "@vex/core/chat/turn-times"
-import { MAX_NOTE_LENGTH } from "@vex/core/protocol/event-log"
+import { appendEvent } from "@vex/server/chat/event-store"
+import { threadMessages } from "@vex/server/chat/history-store"
+import { createThread, endTurn, listThreads, startTurn } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
-import { applyMigrations } from "@vex/server/database/durable-migrations"
+import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
-import {
-  appendEvent,
-  createThread,
-  endTurn,
-  listThreads,
-  startTurn,
-  threadMessages,
-} from "./event-store"
 import { createSideChat, notesOf, sideChatOf, turnBefore } from "./side-chat-store"
 
 const cleanup: (() => void)[] = []
