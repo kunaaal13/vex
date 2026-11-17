@@ -18,6 +18,8 @@ let collectResult: "complete" | null
 
 const open = mock((_url: string, _target: string) => null as unknown as Window)
 const browserOpen = window.open
+const browserBridge = Object.getOwnPropertyDescriptor(window, "kriyabotDesktop")
+const browserSessionStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage")
 
 void mock.module("@/shared/auth/auth-client", () => ({
   collectHandoff: async () => collectResult,
@@ -33,6 +35,12 @@ void mock.module("@/shared/auth/auth-client", () => ({
 }))
 
 const { SignInPage } = await import("./sign-in-page")
+
+/** Puts a property back exactly as it was, including when it was not there at all. */
+function restore(target: object, key: string, descriptor: PropertyDescriptor | undefined) {
+  if (descriptor) Object.defineProperty(target, key, descriptor)
+  else Reflect.deleteProperty(target, key)
+}
 
 type View = Awaited<ReturnType<typeof renderPage>>
 
@@ -75,9 +83,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   mock.restore()
-  Reflect.deleteProperty(window, "kriyabotDesktop")
-  Reflect.deleteProperty(globalThis, "sessionStorage")
   Object.defineProperty(window, "open", { configurable: true, value: browserOpen })
+  restore(window, "kriyabotDesktop", browserBridge)
+  restore(globalThis, "sessionStorage", browserSessionStorage)
 })
 
 test("the screen offers one action, says who can join, and carries no marketing links", async () => {
