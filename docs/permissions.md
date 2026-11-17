@@ -92,5 +92,25 @@ Audits and settled consents are append-only today. There is no retention job.
 - No pending-ask notification or reminder.
 - Cloud Codex runs `danger-full-access` with its own approval policy, so its commands can bypass
   this gate (`packages/core/src/engines/acp-profiles.ts`).
-- No retention or redaction for consent arguments before they reach reviewers.
+- Consent arguments are stored as written and shown in the audit row; the reviewer path redacts
+  tool output, the stored args do not yet.
 - Thresholds and latency are unmeasured against real traffic.
+
+The two independent reviews of the first cut named these open, and they are the next work:
+
+- A reviewer judgment can still allow. `evaluate.ts` allows on `matchesStandingAllow` with no
+  verified enabled rule behind it, so a model can authorize. Requiring a server-verified rule
+  turns the reviewers into a veto, which is a product decision, not a patch.
+- A grant is bound to the tool's own arguments plus the CLI kind, scope and files. An ACP path
+  carried outside `rawInput` (`engines/cli-scope.ts`) and a browser reference that resolves
+  against the live tab are not in that envelope yet, and neither is re-verified at the boundary.
+- `acp-client.ts` approves display-hidden call IDs before the gate runs, so an ask the adapter
+  chooses not to show never reaches it.
+- Trusted intent is still inferred from text (`extractTrustedUserText`), not from an origin the
+  server recorded at ingress, so MCP text stored as a user message can be read as the owner's
+  words.
+- A connector's own read hint drives the read-only boundary (`connectors/mcp/catalog.ts`) even
+  when the classifier sees a mutation.
+- `web-fetch.ts` and the browser follow redirects without rechecking the destination, so URL
+  policy is checked on the proposal and not at the sink.
+- The denial cap runs after paid inference, and no provider call carries a shared deadline.
