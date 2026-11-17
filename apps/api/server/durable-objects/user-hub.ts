@@ -130,6 +130,7 @@ import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { Agent, type AgentMcpOAuthProvider, callable, getAgentByName } from "agents"
 
+import { SessionGuard } from "../transport/session-guard"
 import { cancelOrphanSchedules } from "./schedules"
 import { HubAccount } from "./user-hub/account"
 import { UserHubBots } from "./user-hub/bots"
@@ -378,6 +379,8 @@ export class UserHub extends Agent<Env> {
     }))
   }
 
+  private readonly sessionGuard = new SessionGuard(this.env, () => this.name)
+
   private memoryInstance: UserHubMemory | undefined
   private get memory(): UserHubMemory {
     return (this.memoryInstance ??= new UserHubMemory({
@@ -409,6 +412,12 @@ export class UserHub extends Agent<Env> {
 
     if (await isDisabled(this.env.DB, this.name)) {
       socket.close(1008, "Account disabled")
+
+      return
+    }
+
+    if (!(await this.sessionGuard.alive())) {
+      socket.close(1008, "Session ended")
 
       return
     }

@@ -446,6 +446,26 @@ export async function revokeWorkosUserSessions(env: WorkosEnv, userId: string): 
   await drizzle(env.DB).delete(workosSessions).where(eq(workosSessions.userId, userId))
 }
 
+/**
+ * Whether the account still holds a live credential. An open socket rechecks this, so a session
+ * that expired or was revoked cannot keep reading or writing.
+ */
+export async function accountSessionLive(env: WorkosEnv, userId: string): Promise<boolean> {
+  const live = await drizzle(env.DB)
+    .select({ tokenHash: workosSessions.tokenHash })
+    .from(workosSessions)
+    .where(
+      and(
+        eq(workosSessions.userId, userId),
+        gt(workosSessions.expiresAt, Date.now()),
+        isNull(workosSessions.redeemBy),
+      ),
+    )
+    .get()
+
+  return Boolean(live)
+}
+
 /** The Vex user a signed WorkOS event refers to, or null when this environment never linked it. */
 export async function vexUserIdForWorkos(env: WorkosEnv, workosUserId: string) {
   const match = await drizzle(env.DB)

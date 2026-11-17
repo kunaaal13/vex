@@ -28,6 +28,7 @@ import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { Agent, callable, getAgentByName } from "agents"
 import { z } from "zod"
 
+import { SessionGuard } from "../transport/session-guard"
 import { cancelOrphanSchedules } from "./schedules"
 
 const MessageRow = z.object({
@@ -76,6 +77,12 @@ const toMessage = (row: MessageRow): RoomMessage => ({
 export class RoomAgent extends Agent<Env, RoomState> {
   override initialState: RoomState = { messages: [], pinned: [], working: null }
 
+  /** Rechecks that the owner still holds a live credential on each socket message. */
+  private readonly sessionGuard = new SessionGuard(
+    this.env,
+    () => parseRoomAgentName(this.name)?.userId ?? null,
+  )
+
   override async fetch(request: Request): Promise<Response> {
     await this.lifecycle.start()
 
@@ -102,6 +109,12 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
     if (!owner || (await isDisabled(this.env.DB, owner.userId))) {
       socket.close(1008, "Account disabled")
+
+      return
+    }
+
+    if (!(await this.sessionGuard.alive())) {
+      socket.close(1008, "Session ended")
 
       return
     }

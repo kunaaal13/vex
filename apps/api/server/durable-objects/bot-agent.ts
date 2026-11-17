@@ -91,6 +91,7 @@ import type { BotDiagnostics } from "@vex/core/vector/snapshot"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { Agent, callable } from "agents"
 
+import { SessionGuard } from "../transport/session-guard"
 import { commitmentChat, runCommitmentCheck } from "./bot-agent/automation/commitments"
 import {
   listRoutines,
@@ -222,6 +223,12 @@ export class BotAgent extends Agent<Env> {
   /** What this bot's area modules work with (`bot-agent/host.ts`). */
   private readonly host: BotHost
 
+  /** Rechecks that the owner still holds a live credential on each socket message. */
+  private readonly sessionGuard = new SessionGuard(
+    this.env,
+    () => parseBotAgentName(this.name)?.userId ?? null,
+  )
+
   override async fetch(request: Request): Promise<Response> {
     await this.lifecycle.start()
 
@@ -248,6 +255,12 @@ export class BotAgent extends Agent<Env> {
 
     if (!owner || (await isDisabled(this.env.DB, owner.userId))) {
       socket.close(1008, "Account disabled")
+
+      return
+    }
+
+    if (!(await this.sessionGuard.alive())) {
+      socket.close(1008, "Session ended")
 
       return
     }
