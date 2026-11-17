@@ -1,4 +1,15 @@
-import { botAgentName, parseBotAgentName } from "@vex/auth/access"
+import { botAgentName, parseBotAgentName } from "@vex/core/auth/access"
+import { type HealthUpdate, linkKeys, nextHealth, parseLinkUrl } from "@vex/core/chat/chat-links"
+import { ThreadIdInput } from "@vex/core/protocol/bot-socket"
+import { LinkChatInput, SetAutoFixInput } from "@vex/core/protocol/chat-links"
+import type { GitResult } from "@vex/core/protocol/projects"
+import { planWake, wakePrompt } from "@vex/core/triggers/chat-wake"
+import {
+  type ItemEvent,
+  LinkEventInput,
+  type LinkEventResult,
+  parseItemEvent,
+} from "@vex/core/triggers/item-events"
 import {
   chatLinkOf,
   deleteChatLink,
@@ -9,19 +20,8 @@ import {
   saveLinkHealth,
   setLinkAutoFix,
   toChatLink,
-} from "@vex/chat/chat-link-store"
-import { type HealthUpdate, linkKeys, nextHealth, parseLinkUrl } from "@vex/chat/chat-links"
-import { openTurnOf } from "@vex/chat/event-store"
-import { ThreadIdInput } from "@vex/protocol/bot-socket"
-import { LinkChatInput, SetAutoFixInput } from "@vex/protocol/chat-links"
-import type { GitResult } from "@vex/protocol/projects"
-import { planWake, wakePrompt } from "@vex/triggers/chat-wake"
-import {
-  type ItemEvent,
-  LinkEventInput,
-  type LinkEventResult,
-  parseItemEvent,
-} from "@vex/triggers/item-events"
+} from "@vex/server/chat/chat-link-store"
+import { openTurnOf } from "@vex/server/chat/event-store"
 import { getAgentByName } from "agents"
 
 import { publishThreads } from "./events"

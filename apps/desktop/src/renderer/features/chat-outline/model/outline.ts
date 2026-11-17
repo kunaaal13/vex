@@ -1,8 +1,8 @@
-import type { ChatMessage } from "@vex/chat/messages"
-import type { TurnTime } from "@vex/chat/turn-times"
-import { readUserError } from "@vex/chat/user-errors"
-import { withoutCliNotices } from "@vex/engines/acp-events"
-import { isQuietReply } from "@vex/routines/watch"
+import type { ChatMessage } from "@vex/core/chat/messages"
+import type { TurnTime } from "@vex/core/chat/turn-times"
+import { readUserError } from "@vex/core/chat/user-errors"
+import { withoutCliNotices } from "@vex/core/engines/acp-events"
+import { isQuietReply } from "@vex/core/routines/watch"
 
 /** One user message in the outline: what they asked, how the bot began to answer, and when. */
 export interface OutlineTurn {

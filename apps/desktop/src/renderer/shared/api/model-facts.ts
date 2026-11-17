@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import type { ModelFacts } from "@vex/protocol/hub-socket"
+import type { ModelFacts } from "@vex/core/protocol/hub-socket"
 
 import { useHubActions } from "./hub"
 import { hubQueries } from "./hub-queries"

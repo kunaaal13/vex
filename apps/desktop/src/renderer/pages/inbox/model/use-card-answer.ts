@@ -1,6 +1,6 @@
-import { withoutCard } from "@vex/chat/inbox"
-import type { AnswerInput } from "@vex/protocol/bot-socket"
-import type { InboxEntry } from "@vex/protocol/inbox"
+import { withoutCard } from "@vex/core/chat/inbox"
+import type { AnswerInput } from "@vex/core/protocol/bot-socket"
+import type { InboxEntry } from "@vex/core/protocol/inbox"
 
 import { useBotAccount } from "@/shared/api/bot-connection"
 import { useHubActions } from "@/shared/api/hub"

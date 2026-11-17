@@ -2,10 +2,10 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { cardNeedsUser } from "@vex/chat/desk"
-import { botStatus, needsYouCount } from "@vex/chat/inbox"
-import type { Bot } from "@vex/protocol/hub-socket"
-import type { InboxItem } from "@vex/protocol/inbox"
+import { cardNeedsUser } from "@vex/core/chat/desk"
+import { botStatus, needsYouCount } from "@vex/core/chat/inbox"
+import type { Bot } from "@vex/core/protocol/hub-socket"
+import type { InboxItem } from "@vex/core/protocol/inbox"
 import { useEffect, useRef, useState } from "react"
 import { z } from "zod"
 

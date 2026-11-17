@@ -1,8 +1,8 @@
-import { parseBotAgentName } from "@vex/auth/access"
-import { inboxItems, markSeen } from "@vex/chat/inbox-store"
-import { type InboxItem, MarkSeenInput } from "@vex/protocol/inbox"
-import { ASK_USER } from "@vex/tools/ask-user"
-import { toolLabel } from "@vex/tools/mcp-catalog"
+import { parseBotAgentName } from "@vex/core/auth/access"
+import { type InboxItem, MarkSeenInput } from "@vex/core/protocol/inbox"
+import { ASK_USER } from "@vex/core/tools/ask-user"
+import { toolLabel } from "@vex/core/tools/mcp-catalog"
+import { inboxItems, markSeen } from "@vex/server/chat/inbox-store"
 import { getAgentByName } from "agents"
 
 import { INBOX_PUSH_MS } from "./constants"

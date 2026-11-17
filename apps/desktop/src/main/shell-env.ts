@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process"
 import { userInfo } from "node:os"
 
+import { errorMessage } from "@vex/core/shared/errors"
 import type { RunnerLog } from "@vex/runner/log"
-import { errorMessage } from "@vex/shared/errors"
 
 import { mergePath, parseShellEnv, shellEnvCommand } from "./shell-env-output"
 

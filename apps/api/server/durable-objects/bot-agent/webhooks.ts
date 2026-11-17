@@ -1,7 +1,6 @@
-import { parseBotAgentName } from "@vex/auth/access"
-import { createThread, openTurnOf, renameThread } from "@vex/chat/event-store"
-import { BOT_PAUSED_NOTE } from "@vex/protocol/hub-socket"
-import type { JsonValue } from "@vex/protocol/json"
+import { parseBotAgentName } from "@vex/core/auth/access"
+import { BOT_PAUSED_NOTE } from "@vex/core/protocol/hub-socket"
+import type { JsonValue } from "@vex/core/protocol/json"
 import {
   type CreatedWebhook,
   CreateWebhookInput,
@@ -10,17 +9,29 @@ import {
   type WebhookDeliveryOutcome,
   WebhookIdInput,
   WebhookSigningInput,
-} from "@vex/protocol/triggers"
-import { isNumber } from "@vex/shared/guards"
-import { itemEvent } from "@vex/triggers/item-events"
-import { filteredOut, pointerValue } from "@vex/triggers/webhook-filters"
-import { deliveryEvent, WEBHOOK_PRESETS } from "@vex/triggers/webhook-presets"
+} from "@vex/core/protocol/triggers"
+import { isNumber } from "@vex/core/shared/guards"
+import { itemEvent } from "@vex/core/triggers/item-events"
+import { filteredOut, pointerValue } from "@vex/core/triggers/webhook-filters"
+import {
+  deliveryEvent,
+  type SignatureScheme,
+  WEBHOOK_PRESETS,
+} from "@vex/core/triggers/webhook-presets"
+import {
+  dedupeSince,
+  DeliveryHeaders,
+  deliveryKey,
+  parsePayload,
+  webhookPath,
+  webhookPrompt,
+} from "@vex/core/triggers/webhooks"
+import { createThread, openTurnOf, renameThread } from "@vex/server/chat/event-store"
 import {
   type SignatureCheck,
-  type SignatureScheme,
   SIGNING_SECRET_PREFIX,
   verifyDelivery,
-} from "@vex/triggers/webhook-signature"
+} from "@vex/server/triggers/webhook-signature"
 import {
   deleteWebhook,
   forgetReceipt,
@@ -37,15 +48,7 @@ import {
   webhookFilters,
   webhookRow,
   webhookRows,
-} from "@vex/triggers/webhook-store"
-import {
-  dedupeSince,
-  DeliveryHeaders,
-  deliveryKey,
-  parsePayload,
-  webhookPath,
-  webhookPrompt,
-} from "@vex/triggers/webhooks"
+} from "@vex/server/triggers/webhook-store"
 
 import { routeItemEvent } from "./chat-links"
 import { publishThreads } from "./events"

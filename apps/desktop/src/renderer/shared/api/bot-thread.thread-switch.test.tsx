@@ -17,7 +17,7 @@ afterEach(() => {
   for (const pool of pools.splice(0)) pool.close()
 })
 
-function harness() {
+function harness(includeTrail = false) {
   const socket = new TestBotSocket()
   const pool = createBotSocketPool("alice", { connect: () => socket })
   const value = { userId: "alice", pool }
@@ -28,10 +28,13 @@ function harness() {
     return <BotConnectionsContext value={value}>{children}</BotConnectionsContext>
   }
 
-  const hook = renderHook(({ threadId }: { threadId: number }) => useBotThread(1, threadId), {
-    initialProps: { threadId: 1 },
-    wrapper: Wrapper,
-  })
+  const hook = renderHook(
+    ({ threadId }: { threadId: number }) => useBotThread(1, threadId, { includeTrail }),
+    {
+      initialProps: { threadId: 1 },
+      wrapper: Wrapper,
+    },
+  )
 
   act(() => socket.open())
 
@@ -115,4 +118,38 @@ test("a stale replay from the previous thread cannot populate the new thread", a
     socket.reply("limitState", null)
   })
   expect(result.current.messages.map((message) => message.text)).toEqual(["FRESH"])
+})
+
+test("an old outline failure cannot change the new thread's readiness or error", async () => {
+  const { socket, result, rerender } = harness(true)
+
+  await act(async () => {
+    socket.reply("subscribe", {
+      events: [text(1, 10, "OLD")],
+      cursor: 10,
+      window: replayWindow,
+    })
+    socket.reply("listQueue", { items: [], paused: false })
+    socket.reply("limitState", null)
+  })
+  expect(result.current.loading).toBe(false)
+  const oldTrail = socket.calls.find((call) => call.method === "messageTrail")!
+
+  act(() => rerender({ threadId: 2 }))
+  expect(result.current.loading).toBe(true)
+  await act(async () => oldTrail.reject(new Error("Old outline failed")))
+  expect(result.current.loading).toBe(true)
+  expect(result.current.error).toBeNull()
+  await act(async () => {
+    socket.reply("subscribe", {
+      events: [text(2, 1, "NEW")],
+      cursor: 1,
+      window: replayWindow,
+    })
+    socket.reply("listQueue", { items: [], paused: false })
+    socket.reply("limitState", null)
+  })
+  expect(result.current.loading).toBe(false)
+  expect(result.current.messages[0]?.text).toBe("NEW")
+  expect(result.current.error).toBeNull()
 })

@@ -1,7 +1,6 @@
-import { parseBotAgentName } from "@vex/auth/access"
-import { isDisabled } from "@vex/auth/usage"
-import type { ChatMessage } from "@vex/chat/messages"
-import type { AttachmentRef } from "@vex/protocol/attachments"
+import { parseBotAgentName } from "@vex/core/auth/access"
+import type { ChatMessage } from "@vex/core/chat/messages"
+import type { AttachmentRef } from "@vex/core/protocol/attachments"
 import type {
   AnswerInput,
   BranchThreadInput,
@@ -30,7 +29,7 @@ import type {
   ToolCallInput,
   UpdateQueuedInput,
   WriteMemoryInput,
-} from "@vex/protocol/bot-socket"
+} from "@vex/core/protocol/bot-socket"
 import {
   type BrowserScreen,
   type CliCommands,
@@ -43,18 +42,18 @@ import {
   type ThreadSummary,
   type ToolCallDetail,
   type UsageLimit,
-} from "@vex/protocol/bot-socket"
-import type { LinkChatInput, SetAutoFixInput } from "@vex/protocol/chat-links"
-import type { CommitmentChatInput, RunCommitmentCheckInput } from "@vex/protocol/commitments"
-import { type CommitmentCheckRun } from "@vex/protocol/commitments"
-import type { BotAnswerInput, BotRequestInput } from "@vex/protocol/delegation"
-import type { DeskRunInput } from "@vex/protocol/desk"
-import type { RestoreResult } from "@vex/protocol/engine-event"
-import type { HtmlView } from "@vex/protocol/html-view"
-import type { MarkSeenInput } from "@vex/protocol/inbox"
-import { type InboxItem } from "@vex/protocol/inbox"
-import type { MemoryHistoryInput, RestoreMemoryInput } from "@vex/protocol/memory-history"
-import { type MemoryRevision } from "@vex/protocol/memory-history"
+} from "@vex/core/protocol/bot-socket"
+import type { LinkChatInput, SetAutoFixInput } from "@vex/core/protocol/chat-links"
+import type { CommitmentChatInput, RunCommitmentCheckInput } from "@vex/core/protocol/commitments"
+import { type CommitmentCheckRun } from "@vex/core/protocol/commitments"
+import type { BotAnswerInput, BotRequestInput } from "@vex/core/protocol/delegation"
+import type { DeskRunInput } from "@vex/core/protocol/desk"
+import type { RestoreResult } from "@vex/core/protocol/engine-event"
+import type { HtmlView } from "@vex/core/protocol/html-view"
+import type { MarkSeenInput } from "@vex/core/protocol/inbox"
+import { type InboxItem } from "@vex/core/protocol/inbox"
+import type { MemoryHistoryInput, RestoreMemoryInput } from "@vex/core/protocol/memory-history"
+import { type MemoryRevision } from "@vex/core/protocol/memory-history"
 import type {
   ChatEnvironment,
   ChatGitInput,
@@ -64,31 +63,36 @@ import type {
   SetChatProjectInput,
   SetChatRunnerInput,
   WorktreeRemoval,
-} from "@vex/protocol/projects"
+} from "@vex/core/protocol/projects"
 import type {
   RoutineIdInput,
   SaveRoutineInput,
   SetRoutinePausedInput,
-} from "@vex/protocol/routines"
-import { type Routine } from "@vex/protocol/routines"
+} from "@vex/core/protocol/routines"
+import { type Routine } from "@vex/core/protocol/routines"
 import type {
   GuestOpinion,
   GuestOpinionInput,
   SecondOpinion,
   StartSecondOpinionInput,
-} from "@vex/protocol/second-opinion"
-import type { ProvideSecretInput, ReplaceSecretInput, SecretNameInput } from "@vex/protocol/secrets"
-import { type SecretSummary } from "@vex/protocol/secrets"
+} from "@vex/core/protocol/second-opinion"
+import type {
+  ProvideSecretInput,
+  ReplaceSecretInput,
+  SecretNameInput,
+} from "@vex/core/protocol/secrets"
+import { type SecretSummary } from "@vex/core/protocol/secrets"
 import type {
   CreateWebhookInput,
   UpdateWebhookInput,
   WebhookIdInput,
   WebhookSigningInput,
-} from "@vex/protocol/triggers"
-import { type CreatedWebhook, type Webhook } from "@vex/protocol/triggers"
-import type { LinkEventInput, LinkEventResult } from "@vex/triggers/item-events"
-import type { DeliveryHeaders } from "@vex/triggers/webhooks"
-import type { BotDiagnostics } from "@vex/vector/snapshot"
+} from "@vex/core/protocol/triggers"
+import { type CreatedWebhook, type Webhook } from "@vex/core/protocol/triggers"
+import type { LinkEventInput, LinkEventResult } from "@vex/core/triggers/item-events"
+import type { DeliveryHeaders } from "@vex/core/triggers/webhooks"
+import type { BotDiagnostics } from "@vex/core/vector/snapshot"
+import { isDisabled } from "@vex/server/auth/usage"
 import { Agent, callable } from "agents"
 
 import { roomMessage, roomThread } from "./bot-agent/bots"
@@ -963,7 +967,7 @@ export class BotAgent extends Agent<Env> {
 
   /**
    * Background memory review: one tool-less Workers AI call reads the chats since the last review
-   * and MEMORY.md, and proposes entries to add, update or forget (`@vex/tools/memory-review`).
+   * and MEMORY.md, and proposes entries to add, update or forget (`@vex/core/tools/memory-review`).
    * The user's own lines never change. Saved as one revision by "system"; a failed call waits for
    * the next threshold.
    */

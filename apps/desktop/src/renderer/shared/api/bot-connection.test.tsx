@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, test } from "bun:test"
+import { afterEach, expect, test } from "bun:test"
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, render } from "@testing-library/react"
@@ -6,18 +6,17 @@ import { StrictMode, useEffect } from "react"
 
 import { TestBotSocket } from "@/tests/bot-socket"
 
+import { BotConnectionProvider, useBotAccount } from "./bot-connection"
+
 const sockets: TestBotSocket[] = []
 
-void mock.module("agents/client", () => ({
-  AgentClient: class extends TestBotSocket {
-    constructor() {
-      super()
-      sockets.push(this)
-    }
-  },
-}))
+function connectBot() {
+  const socket = new TestBotSocket()
 
-const { BotConnectionProvider, useBotAccount } = await import("./bot-connection")
+  sockets.push(socket)
+
+  return socket
+}
 
 /** Leases bot 1's socket for as long as it is mounted, like a chat view. */
 function Watcher() {
@@ -41,7 +40,7 @@ test("StrictMode's double mount keeps the pool alive; a real unmount closes it",
   const view = render(
     <StrictMode>
       <QueryClientProvider client={client}>
-        <BotConnectionProvider userId="alice">
+        <BotConnectionProvider userId="alice" connect={connectBot}>
           <Watcher />
         </BotConnectionProvider>
       </QueryClientProvider>

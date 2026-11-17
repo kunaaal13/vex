@@ -1,27 +1,10 @@
-import { parseBotAgentName } from "@vex/auth/access"
-import {
-  archiveThread,
-  lastSeqOf,
-  listThreads,
-  openTurnOf,
-  threadExists,
-  threadMessages,
-} from "@vex/chat/event-store"
+import { parseBotAgentName } from "@vex/core/auth/access"
 import {
   cleanNextPrompt,
   type NextPromptSource,
   nextPromptPrompt,
   nextPromptSource,
-} from "@vex/chat/next-prompt"
-import {
-  createSideChat,
-  lastTurnOf,
-  markBroughtBack,
-  notesOf,
-  sideChatByRequest,
-  sideChatOf,
-  turnBefore,
-} from "@vex/chat/side-chat-store"
+} from "@vex/core/chat/next-prompt"
 import {
   bringBackPrompt,
   cleanNote,
@@ -32,11 +15,8 @@ import {
   sideChatExpiry,
   sideChatTitle,
   sideMessagesAfter,
-} from "@vex/chat/side-chats"
-import { engineById } from "@vex/engines/catalog"
-import { generateNextPrompt } from "@vex/engines/next-prompt-gen"
-import { workersAiText } from "@vex/engines/summary-gen"
-import { copyChatProject } from "@vex/projects/chat-project-store"
+} from "@vex/core/chat/side-chats"
+import { engineById } from "@vex/core/engines/catalog"
 import {
   NextPrompt,
   NextPromptInput,
@@ -44,8 +24,28 @@ import {
   type SendInput,
   ThreadIdInput,
   type ThreadSummary,
-} from "@vex/protocol/bot-socket"
-import { errorMessage } from "@vex/shared/errors"
+} from "@vex/core/protocol/bot-socket"
+import { errorMessage } from "@vex/core/shared/errors"
+import { generateNextPrompt } from "@vex/engines/next-prompt-gen"
+import { workersAiText } from "@vex/engines/summary-gen"
+import {
+  archiveThread,
+  lastSeqOf,
+  listThreads,
+  openTurnOf,
+  threadExists,
+  threadMessages,
+} from "@vex/server/chat/event-store"
+import {
+  createSideChat,
+  lastTurnOf,
+  markBroughtBack,
+  notesOf,
+  sideChatByRequest,
+  sideChatOf,
+  turnBefore,
+} from "@vex/server/chat/side-chat-store"
+import { copyChatProject } from "@vex/server/projects/chat-project-store"
 import { getAgentByName } from "agents"
 
 import { send } from "./chats"

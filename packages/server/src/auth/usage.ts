@@ -1,0 +1,196 @@
+import type { Person } from "@vex/core/protocol/hub-socket"
+import { and, eq, sql } from "drizzle-orm"
+import { drizzle } from "drizzle-orm/d1"
+
+import { user } from "../database/d1/auth"
+import { usageMonths, userLimits, userRoles } from "../database/d1/membership"
+
+/** Per-user monthly usage and the owner's limits, in D1. Effectful. */
+
+/** A calendar month in UTC, `YYYY-MM`: usage resets when it changes. */
+export const monthOf = (now: number) => new Date(now).toISOString().slice(0, 7)
+
+/** When the month of `now` ends (UTC), for "resets on …". */
+export function monthEnd(now: number): number {
+  const date = new Date(now)
+
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1)
+}
+
+/** Why a turn may not start: the user is turned off, or used this month's turns. */
+export type TurnRefusal =
+  | { reason: "disabled" }
+  | { reason: "cap"; cap: number; used: number; resetsAt: number }
+
+/** What the chat says when a turn is refused: why, and what to do. */
+export function refusalText(refusal: TurnRefusal): string {
+  if (refusal.reason === "disabled") {
+    return "Your account is turned off. Ask the owner of this Vex to turn it back on."
+  }
+
+  const resets = new Date(refusal.resetsAt).toLocaleDateString("en", {
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  })
+
+  return `You have used this month's ${refusal.cap} turns. They reset on ${resets}; ask the owner of this Vex to raise your limit.`
+}
+
+/**
+ * Counts one turn for the user this month, unless they are turned off or at their cap; then it
+ * counts nothing and says why.
+ */
+export async function claimTurn(
+  db: D1Database,
+  userId: string,
+  now: number,
+): Promise<TurnRefusal | null> {
+  const month = monthOf(now)
+  // D1 serializes the conditional write; the batch keeps the refusal snapshot with it.
+  const [claim, snapshot] = await db.batch<{
+    disabled: number
+    cap: number | null
+    used: number
+  }>([
+    db
+      .prepare(`
+      INSERT INTO usage_months (user_id, month, turns)
+      SELECT ?1, ?2, 1
+      WHERE NOT EXISTS (
+        SELECT 1 FROM user_limits
+        WHERE user_id = ?1 AND (
+          disabled != 0 OR turns_per_month <= COALESCE(
+            (SELECT turns FROM usage_months WHERE user_id = ?1 AND month = ?2), 0
+          )
+        )
+      )
+      ON CONFLICT (user_id, month) DO UPDATE SET turns = usage_months.turns + 1
+    `)
+      .bind(userId, month),
+    db
+      .prepare(`
+      SELECT COALESCE(l.disabled, 0) AS disabled, l.turns_per_month AS cap,
+        COALESCE(u.turns, 0) AS used
+      FROM (SELECT ?1 AS user_id) AS account
+      LEFT JOIN user_limits AS l ON l.user_id = account.user_id
+      LEFT JOIN usage_months AS u ON u.user_id = account.user_id AND u.month = ?2
+    `)
+      .bind(userId, month),
+  ])
+
+  if (!claim || !snapshot) throw new Error("Monthly turn admission returned no result")
+
+  if (claim.meta.changes > 0) return null
+
+  const status = snapshot.results[0]
+
+  if (!status) throw new Error("Monthly turn admission returned no status")
+
+  if (status.disabled) return { reason: "disabled" }
+
+  if (status.cap !== null) {
+    return { reason: "cap", cap: status.cap, used: status.used, resetsAt: monthEnd(now) }
+  }
+
+  throw new Error("Monthly turn admission failed")
+}
+
+/** Adds a turn's tokens to the user's month. */
+export async function addTokens(
+  db: D1Database,
+  userId: string,
+  now: number,
+  tokens: { input: number; output: number },
+): Promise<void> {
+  await drizzle(db)
+    .insert(usageMonths)
+    .values({
+      userId,
+      month: monthOf(now),
+      inputTokens: tokens.input,
+      outputTokens: tokens.output,
+    })
+    .onConflictDoUpdate({
+      target: [usageMonths.userId, usageMonths.month],
+      set: {
+        inputTokens: sql`${usageMonths.inputTokens} + ${tokens.input}`,
+        outputTokens: sql`${usageMonths.outputTokens} + ${tokens.output}`,
+      },
+    })
+}
+
+/** Whether the owner turned this user off. */
+export async function isDisabled(db: D1Database, userId: string): Promise<boolean> {
+  const [row] = await drizzle(db)
+    .select({ disabled: userLimits.disabled })
+    .from(userLimits)
+    .where(eq(userLimits.userId, userId))
+    .limit(1)
+
+  return row?.disabled ?? false
+}
+
+/** Everyone on the instance with this month's usage and their limits, oldest account first. */
+export async function listPeople(db: D1Database, now: number): Promise<Person[]> {
+  const rows = await drizzle(db)
+    .select({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      createdAt: user.createdAt,
+      role: userRoles.role,
+      turnsPerMonth: userLimits.turnsPerMonth,
+      disabled: userLimits.disabled,
+      turns: usageMonths.turns,
+      inputTokens: usageMonths.inputTokens,
+      outputTokens: usageMonths.outputTokens,
+    })
+    .from(user)
+    .leftJoin(userRoles, eq(userRoles.userId, user.id))
+    .leftJoin(userLimits, eq(userLimits.userId, user.id))
+    .leftJoin(
+      usageMonths,
+      and(eq(usageMonths.userId, user.id), eq(usageMonths.month, monthOf(now))),
+    )
+    .orderBy(user.createdAt)
+
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    createdAt: row.createdAt.getTime(),
+    turnsPerMonth: row.turnsPerMonth,
+    disabled: row.disabled ?? false,
+    turns: row.turns ?? 0,
+    inputTokens: row.inputTokens ?? 0,
+    outputTokens: row.outputTokens ?? 0,
+  }))
+}
+
+/** Sets a user's monthly turn cap (null = none) or turns them off or on. */
+export async function setLimit(
+  db: D1Database,
+  userId: string,
+  patch: { turnsPerMonth?: number | null; disabled?: boolean },
+): Promise<void> {
+  // Only the fields the patch names change on an existing row.
+  const set: Partial<typeof userLimits.$inferInsert> = {}
+
+  if (patch.turnsPerMonth !== undefined) set.turnsPerMonth = patch.turnsPerMonth
+
+  if (patch.disabled !== undefined) set.disabled = patch.disabled
+
+  await drizzle(db)
+    .insert(userLimits)
+    .values({
+      userId,
+      turnsPerMonth: patch.turnsPerMonth ?? null,
+      disabled: patch.disabled ?? false,
+    })
+    .onConflictDoUpdate({
+      target: userLimits.userId,
+      set,
+    })
+}

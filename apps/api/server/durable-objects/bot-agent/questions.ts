@@ -1,15 +1,16 @@
-import { openCards } from "@vex/chat/event-store"
-import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
-import type { CardDecision } from "@vex/protocol/event-log"
-import { toJsonValue } from "@vex/protocol/json"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/core/engines/engine"
+import type { CardDecision } from "@vex/core/protocol/event-log"
+import { toJsonValue } from "@vex/core/protocol/json"
 import {
   ASK_USER,
   ASK_USER_BACKGROUND,
   AskUserInput,
   askUserOutput,
   composerAnswer,
-} from "@vex/tools/ask-user"
+} from "@vex/core/tools/ask-user"
+import { openCards } from "@vex/server/chat/event-store"
 
+import { waitForCard } from "./card-wait"
 import { pushCard, settleCard } from "./cards"
 import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "./constants"
 import { append, publicCallId } from "./events"
@@ -54,19 +55,25 @@ export async function askUser(
   if (record.event.type !== "approval")
     return { ok: false, output: "The question could not be shown safely." }
 
-  const answered = new Promise<QuestionAnswer>((resolve) =>
-    host.state.waiting.set(cardId, (decision, _reason, reply) => resolve({ decision, reply })),
-  )
+  const { decision, reply } = await waitForCard<QuestionAnswer>({
+    register: (resolve) => {
+      host.state.waiting.set(cardId, (answer, _reason, text) =>
+        resolve({ decision: answer, reply: text }),
+      )
+    },
+    schedule: async () => {
+      await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
+      await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })
 
-  await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
-  await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })
-
-  // Nobody is looking at this bot right now: tell the user's apps.
-  if ([...host.getConnections()].length === 0) {
-    host.waitUntil(pushCard(host, turn.userId, cardId, ASK_USER.name, false))
-  }
-
-  const { decision, reply } = await answered
+      if ([...host.getConnections()].length === 0) {
+        host.waitUntil(pushCard(host, turn.userId, cardId, ASK_USER.name, false))
+      }
+    },
+    expire: () => settleCard(host, cardId, "expired"),
+    remove: () => {
+      host.state.waiting.delete(cardId)
+    },
+  })
 
   return { ok: decision === "allow", output: askUserOutput(decision, reply) }
 }

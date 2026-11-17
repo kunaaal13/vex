@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import type { Bot } from "@vex/protocol/hub-socket"
-import { SECRET_MIN_LENGTH, type SecretSummary, SecretValue } from "@vex/protocol/secrets"
-import { errorMessage } from "@vex/shared/errors"
-import { placementText } from "@vex/tools/secrets"
+import type { Bot } from "@vex/core/protocol/hub-socket"
+import { SECRET_MIN_LENGTH, type SecretSummary, SecretValue } from "@vex/core/protocol/secrets"
+import { errorMessage } from "@vex/core/shared/errors"
+import { placementText } from "@vex/core/tools/secrets"
 import { useState } from "react"
 
 import { botQueries } from "@/shared/api/bot-queries"

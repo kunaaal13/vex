@@ -1,37 +1,26 @@
-import { expect, mock, test } from "bun:test"
+import { expect, test } from "bun:test"
 
-import { messageChangeFor } from "@vex/chat/messages"
-import type { EventRecord } from "@vex/protocol/event-log"
-import { REDACTED, SecretRedactor } from "@vex/vault/redact"
+import { messageChangeFor } from "@vex/core/chat/messages"
+import type { EventRecord } from "@vex/core/protocol/event-log"
+import { REDACTED, SecretRedactor } from "@vex/core/vault/redact"
 
-import { type BotHost, initialState } from "./host"
+import { publicCallId, safeLogEvent } from "./event-redaction"
+import type { TurnRedaction } from "./host"
 
-// The import chain reaches `agents`, which needs the Workers runtime; stub it before loading.
-await mock.module("agents", () => ({
-  getAgentByName: async () => ({ setBotInbox: async () => {} }),
-  DurableObjectOAuthClientProvider: class {},
-}))
-
-const { safeLogEvent } = await import("./events")
-
-/** A host with one turn whose redactor hides `secrets`. */
-function hostWithRedactor(...secrets: string[]): BotHost {
-  const state = initialState()
-
-  state.redactions.set(1, {
+/** One turn's redaction state, without Worker or storage capabilities. */
+function turnRedaction(...secrets: string[]): TurnRedaction {
+  return {
     threadId: 7,
     redactor: new SecretRedactor(secrets),
     ids: new Map(),
-  })
-
-  return { state } as unknown as BotHost
+  }
 }
 
 test("an un-sanitizable approval is recorded as empty reasoning, not thrown", () => {
   const secret = "sk_live_0123456789"
-  const host = hostWithRedactor(secret)
+  const redaction = turnRedaction(secret)
 
-  const safe = safeLogEvent(host, 1, {
+  const safe = safeLogEvent(redaction, 1, {
     type: "approval",
     cardId: "card-1",
     action: `Run ${secret}`,
@@ -43,9 +32,9 @@ test("an un-sanitizable approval is recorded as empty reasoning, not thrown", ()
 })
 
 test("an un-sanitizable event never echoes a secret equal to the redaction marker", () => {
-  const host = hostWithRedactor(REDACTED)
+  const redaction = turnRedaction(REDACTED)
 
-  const safe = safeLogEvent(host, 1, {
+  const safe = safeLogEvent(redaction, 1, {
     type: "approval",
     cardId: "card-1",
     action: `Run ${REDACTED}`,
@@ -57,8 +46,8 @@ test("an un-sanitizable event never echoes a secret equal to the redaction marke
 })
 
 test("the hidden-event placeholder opens no assistant message", () => {
-  const host = hostWithRedactor("sk_live_0123456789")
-  const safe = safeLogEvent(host, 1, {
+  const redaction = turnRedaction("sk_live_0123456789")
+  const safe = safeLogEvent(redaction, 1, {
     type: "approval",
     cardId: "card-1",
     action: "Run sk_live_0123456789",
@@ -71,9 +60,9 @@ test("the hidden-event placeholder opens no assistant message", () => {
 
 test("a sanitizable approval keeps fail-closed redaction", () => {
   const secret = "sk_live_0123456789"
-  const host = hostWithRedactor(secret)
+  const redaction = turnRedaction(secret)
 
-  const safe = safeLogEvent(host, 1, {
+  const safe = safeLogEvent(redaction, 1, {
     type: "approval",
     cardId: "card-1",
     action: "Deploy",
@@ -83,4 +72,42 @@ test("a sanitizable approval keeps fail-closed redaction", () => {
   expect(safe.type).toBe("approval")
 
   if (safe.type === "approval") expect(safe.detail).not.toContain(secret)
+})
+
+test("public call ids stay stable across cards and their logged tool events", () => {
+  const secret = "sk_live_0123456789"
+  const redaction = turnRedaction(secret)
+  const callId = publicCallId(redaction, secret)
+  const event = safeLogEvent(redaction, 1, {
+    type: "tool_start",
+    callId: secret,
+    name: "read_file",
+    input: { path: secret },
+  })
+
+  expect(publicCallId(redaction, secret)).toBe(callId)
+  expect(event).toEqual({
+    type: "tool_start",
+    callId,
+    name: "read_file",
+    input: { path: REDACTED },
+  })
+  expect(JSON.stringify(event)).not.toContain(secret)
+})
+
+test("user messages and answers remain as written", () => {
+  const secret = "sk_live_0123456789"
+  const redaction = turnRedaction(secret)
+  const message = { type: "user_msg", text: secret, clientId: "user-1" } as const
+  const answer = { type: "answer", cardId: "card-1", decision: "allow", reply: secret } as const
+
+  expect(safeLogEvent(redaction, 1, message)).toEqual(message)
+  expect(safeLogEvent(redaction, 1, answer)).toEqual(answer)
+})
+
+test("events outside a redacted turn preserve their identifiers and values", () => {
+  const event = { type: "tool_end", callId: "provider-call", ok: true, output: "result" } as const
+
+  expect(publicCallId(undefined, "provider-call")).toBe("provider-call")
+  expect(safeLogEvent(undefined, 1, event)).toEqual(event)
 })

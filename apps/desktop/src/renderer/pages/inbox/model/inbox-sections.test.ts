@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import type { InboxEntry } from "@vex/protocol/inbox"
+import type { InboxEntry } from "@vex/core/protocol/inbox"
 
 import { inboxFilterReady, inboxSections, inboxSourceAvailable } from "./inbox-sections"
 

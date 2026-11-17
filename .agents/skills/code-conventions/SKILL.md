@@ -39,8 +39,8 @@ Fix the code until `bun run check` passes. Lint rules and generated files stay a
 
 ## Shared helpers
 
-- **Type checks:** a small local type or presence check goes through `@vex/shared/guards` (`isString`, `isNumber`, `isInteger`, `isObject`, `hasKey`, `isArray`, `isUndefined`, `isArrayBuffer`, …) in place of `typeof`, `Array.isArray`, `Number.isInteger`, `instanceof` and `=== undefined`. A guard missing there gets added there. Data from outside is parsed with a schema instead (see Types and evidence).
-- **Caught errors:** turn a caught value into text with `errorMessage(cause, fallback)` from `@vex/shared/errors`.
+- **Type checks:** a small local type or presence check goes through `@vex/core/shared/guards` (`isString`, `isNumber`, `isInteger`, `isObject`, `hasKey`, `isArray`, `isUndefined`, `isArrayBuffer`, …) in place of `typeof`, `Array.isArray`, `Number.isInteger`, `instanceof` and `=== undefined`. A guard missing there gets added there. Data from outside is parsed with a schema instead (see Types and evidence).
+- **Caught errors:** turn a caught value into text with `errorMessage(cause, fallback)` from `@vex/core/shared/errors`.
 
 ## Types and evidence
 
@@ -60,7 +60,7 @@ Types state what the code knows. Don't widen a value the code knows, and don't a
 - **Type assertions:**
   - Every `as` other than `as const` is preceded by a `// SAFETY:` comment naming the invariant that makes it true (`// SAFETY: parseUserId validated the id before branding it.`). If you can't write that sentence, parse instead.
   - Never chain assertions (`x as unknown as T`, `x as object as T`).
-- **`typeof`** appears only inside the type predicates in `@vex/shared/guards`, and in existence probes (`typeof window === "undefined"`). Everywhere else, use a guard or a schema.
+- **`typeof`** appears only inside the type predicates in `@vex/core/shared/guards`, and in existence probes (`typeof window === "undefined"`). Everywhere else, use a guard or a schema.
 - **No `Reflect.get` or `Reflect.apply`.** Use typed property access and plain calls; if the key or function comes from outside, parse it.
 - **No `shape` in names.** Name a type or value after what it is (`UserRow`, `BotSummary`), not `UserShape`. Reading `schema.shape` from zod is fine.
 

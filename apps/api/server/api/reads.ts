@@ -1,12 +1,21 @@
-import { botAgentName } from "@vex/auth/access"
-import { roleOf } from "@vex/auth/invites"
-import { BOT_AVATAR_LOOKS, BotAvatarKind, lookOf, type BotLook } from "@vex/protocol/bot-avatars"
-import { RuleMode } from "@vex/protocol/bot-socket"
-import { ModelFacts, SearchMcpDirectoryInput, WriteUserMemoryInput } from "@vex/protocol/hub-socket"
-import type { NotificationSettings } from "@vex/protocol/notifications"
-import type { Routine } from "@vex/protocol/routines"
-import { SecretSummary } from "@vex/protocol/secrets"
-import { TemplateListing } from "@vex/templates/template-schema"
+import { botAgentName } from "@vex/core/auth/access"
+import {
+  BOT_AVATAR_LOOKS,
+  BotAvatarKind,
+  lookOf,
+  type BotLook,
+} from "@vex/core/protocol/bot-avatars"
+import { RuleMode } from "@vex/core/protocol/bot-socket"
+import {
+  ModelFacts,
+  SearchMcpDirectoryInput,
+  WriteUserMemoryInput,
+} from "@vex/core/protocol/hub-socket"
+import type { NotificationSettings } from "@vex/core/protocol/notifications"
+import type { Routine } from "@vex/core/protocol/routines"
+import { SecretSummary } from "@vex/core/protocol/secrets"
+import { TemplateListing } from "@vex/core/templates/template-schema"
+import { roleOf } from "@vex/server/auth/invites"
 import { getAgentByName } from "agents"
 import { Hono } from "hono"
 import { z } from "zod"

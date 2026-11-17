@@ -5,7 +5,6 @@ import {
   OAuthProvider,
   type OAuthProviderOptions,
 } from "@cloudflare/workers-oauth-provider"
-import { getAttachment } from "@vex/attachments/store"
 import {
   type AgentTarget,
   botAgentName,
@@ -14,27 +13,28 @@ import {
   parseBotAgentName,
   parseRoomAgentName,
   roomAgentName,
-} from "@vex/auth/access"
-import { identify } from "@vex/auth/session"
-import { verifyTurnToken } from "@vex/auth/turn-token"
-import { isDisabled } from "@vex/auth/usage"
-import { consentPage } from "@vex/mcp/consent-page"
-import { buildMcpServer, type KriyabotApi, MCP_SCOPES, READ_SCOPE } from "@vex/mcp/mcp-tools"
-import { AttachmentId } from "@vex/protocol/attachments"
-import { hasKey, isArray, isString } from "@vex/shared/guards"
+} from "@vex/core/auth/access"
+import { consentPage } from "@vex/core/mcp/consent-page"
+import { AttachmentId } from "@vex/core/protocol/attachments"
+import { hasKey, isArray, isString } from "@vex/core/shared/guards"
+import {
+  callbackOwnerKey,
+  FIXED_CLIENT_CALLBACK_PATH,
+  parseSignInState,
+} from "@vex/core/tools/mcp-oauth-clients"
+import { deliveryHeaders, parseWebhookPath, WEBHOOK_BODY_MAX } from "@vex/core/triggers/webhooks"
+import { getAttachment } from "@vex/server/attachments/store"
+import { identify } from "@vex/server/auth/session"
+import { verifyTurnToken } from "@vex/server/auth/turn-token"
+import { isDisabled } from "@vex/server/auth/usage"
+import { buildMcpServer, type KriyabotApi, MCP_SCOPES, READ_SCOPE } from "@vex/server/mcp/mcp-tools"
 import {
   GATEWAY_KEEPALIVE_MS,
   keepaliveChunk,
   keepaliveFor,
   sseMessage,
   streamFailure,
-} from "@vex/tools/mcp-gateway"
-import {
-  callbackOwnerKey,
-  FIXED_CLIENT_CALLBACK_PATH,
-  parseSignInState,
-} from "@vex/tools/mcp-oauth-clients"
-import { deliveryHeaders, parseWebhookPath, WEBHOOK_BODY_MAX } from "@vex/triggers/webhooks"
+} from "@vex/server/tools/mcp-gateway"
 import { getAgentByName, routeAgentRequest } from "agents"
 import { createMcpHandler } from "agents/mcp"
 import { z } from "zod"

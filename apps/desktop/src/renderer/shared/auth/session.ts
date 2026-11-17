@@ -1,4 +1,4 @@
-import type { Role } from "@vex/database/d1/membership"
+import type { Role } from "@vex/core/protocol/roles"
 
 import { api } from "@/shared/api/api-client"
 

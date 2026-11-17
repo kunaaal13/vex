@@ -1,20 +1,20 @@
-import { parseBotAgentName } from "@vex/auth/access"
-import { BrowserProfile } from "@vex/browser/browser-profile"
+import { parseBotAgentName } from "@vex/core/auth/access"
+import { BrowserProfile } from "@vex/core/browser/browser-profile"
+import { formatRecording } from "@vex/core/browser/teach-recorder"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/core/engines/engine"
+import { type BrowserScreen, ScreenInput, type ServerMessage } from "@vex/core/protocol/bot-socket"
+import type { CardDecision } from "@vex/core/protocol/event-log"
+import type { JsonValue } from "@vex/core/protocol/json"
+import type { ToolDef } from "@vex/core/protocol/tool-catalog"
+import { errorMessage } from "@vex/core/shared/errors"
+import { hasKey, isArrayBuffer, isInteger, isString } from "@vex/core/shared/guards"
 import {
   BrowserTabs,
   type HandoffResult,
   type ProfileStore,
   type ScreenFrame,
-} from "@vex/browser/browser-tabs"
-import { formatRecording } from "@vex/browser/teach-recorder"
-import { cardById } from "@vex/chat/event-store"
-import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
-import { type BrowserScreen, ScreenInput, type ServerMessage } from "@vex/protocol/bot-socket"
-import type { CardDecision } from "@vex/protocol/event-log"
-import type { JsonValue } from "@vex/protocol/json"
-import type { ToolDef } from "@vex/protocol/tool-catalog"
-import { errorMessage } from "@vex/shared/errors"
-import { hasKey, isArrayBuffer, isInteger, isString } from "@vex/shared/guards"
+} from "@vex/server/browser/browser-tabs"
+import { cardById } from "@vex/server/chat/event-store"
 import { getAgentByName } from "agents"
 
 import { pushCard, settleCard } from "./cards"

@@ -1,8 +1,9 @@
-import type { EngineEvent } from "@vex/protocol/engine-event"
+import type { EngineProfile } from "@vex/core/engines/catalog"
+import type { EngineRequest, EngineStream } from "@vex/core/engines/engine"
+import type { EngineEvent } from "@vex/core/protocol/engine-event"
 
 import { streamAiSdk } from "./ai-sdk"
-import type { EngineProfile } from "./catalog"
-import type { EngineDeps, EngineRequest, EngineStream } from "./engine"
+import type { EngineDeps } from "./engine-deps"
 
 async function* unavailable(message: string): AsyncGenerator<EngineEvent> {
   yield { type: "error", message }

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import type { BrowserScreen } from "@vex/protocol/bot-socket"
+import type { BrowserScreen } from "@vex/core/protocol/bot-socket"
 
 import { useBotStream } from "@/shared/hooks/use-bot-stream"
 

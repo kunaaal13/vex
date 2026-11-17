@@ -1,5 +1,5 @@
-import { INLINE_TYPES } from "@vex/attachments/kinds"
-import type { AttachmentRef } from "@vex/protocol/attachments"
+import { INLINE_TYPES } from "@vex/core/attachments/kinds"
+import type { AttachmentRef } from "@vex/core/protocol/attachments"
 import { cn } from "cn"
 
 import { ZoomableImage } from "@/shared/ui/image-viewer"

@@ -1,4 +1,4 @@
-import { DESKTOP_API_ARG } from "@vex/protocol/desktop"
+import { DESKTOP_API_ARG } from "@vex/core/protocol/desktop"
 import type { RunnerLog } from "@vex/runner/log"
 import {
   app,

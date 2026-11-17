@@ -1,5 +1,5 @@
-import type { ThreadSummary } from "@vex/protocol/bot-socket"
-import type { ChatRunner } from "@vex/protocol/projects"
+import type { ThreadSummary } from "@vex/core/protocol/bot-socket"
+import type { ChatRunner } from "@vex/core/protocol/projects"
 import { useCallback } from "react"
 
 import { useBotAccount } from "@/shared/api/bot-connection"

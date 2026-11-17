@@ -6,8 +6,8 @@ import {
   DesktopTheme,
   DesktopWindowBlur,
   PairDesktopRunnerInput,
-} from "@vex/protocol/desktop"
-import type { PlanUsage } from "@vex/protocol/plan-usage"
+} from "@vex/core/protocol/desktop"
+import type { PlanUsage } from "@vex/core/protocol/plan-usage"
 import {
   app,
   type BrowserWindow,

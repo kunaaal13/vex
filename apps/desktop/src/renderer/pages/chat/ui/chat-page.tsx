@@ -1,44 +1,44 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { attachmentSupport } from "@vex/attachments/support"
-import type { ApprovalCard } from "@vex/chat/cards"
-import { canRevertFrom, type ChangesView } from "@vex/chat/changes"
-import { asksBeforeResuming } from "@vex/chat/cold-cache"
-import type { EngineSwitchView } from "@vex/chat/engine-fallback"
-import type { ChatMessage } from "@vex/chat/messages"
-import { nextPromptPlan, nextPromptText } from "@vex/chat/next-prompt"
-import type { PlanView } from "@vex/chat/plans"
-import { retryPlan, turnRanTools } from "@vex/chat/retry"
-import { type ChatNote, sideQuestion } from "@vex/chat/side-chats"
+import { attachmentSupport } from "@vex/core/attachments/support"
+import type { ApprovalCard } from "@vex/core/chat/cards"
+import { canRevertFrom, type ChangesView } from "@vex/core/chat/changes"
+import { asksBeforeResuming } from "@vex/core/chat/cold-cache"
+import type { EngineSwitchView } from "@vex/core/chat/engine-fallback"
+import type { ChatMessage } from "@vex/core/chat/messages"
+import { nextPromptPlan, nextPromptText } from "@vex/core/chat/next-prompt"
+import type { PlanView } from "@vex/core/chat/plans"
+import { retryPlan, turnRanTools } from "@vex/core/chat/retry"
+import { type ChatNote, sideQuestion } from "@vex/core/chat/side-chats"
 import {
   nestSubagentCards,
   nestSubagentSteps,
   reactionsBySeq,
   type ToolCallView,
-} from "@vex/chat/tool-calls"
-import { latestTurnOffers } from "@vex/chat/turn-offers"
-import type { TurnTime } from "@vex/chat/turn-times"
-import { readUserError } from "@vex/chat/user-errors"
-import { withoutCliNotices } from "@vex/engines/acp-events"
-import { engineById } from "@vex/engines/catalog"
-import type { AnswerInput, PinnedMessage, ThreadSummary } from "@vex/protocol/bot-socket"
-import type { Bot } from "@vex/protocol/hub-socket"
-import type { Project } from "@vex/protocol/projects"
-import type { SkillSuggestion } from "@vex/protocol/reply-blocks"
-import { isQuietReply } from "@vex/routines/watch"
-import { errorMessage } from "@vex/shared/errors"
-import { isUndefined } from "@vex/shared/guards"
-import { ASK_USER } from "@vex/tools/ask-user"
-import { toolLabel } from "@vex/tools/mcp-catalog"
-import { NOTIFY_ME, notifyMeMessage } from "@vex/tools/notify-me"
-import { PIN_MESSAGE } from "@vex/tools/pin-message"
+} from "@vex/core/chat/tool-calls"
+import { latestTurnOffers } from "@vex/core/chat/turn-offers"
+import type { TurnTime } from "@vex/core/chat/turn-times"
+import { readUserError } from "@vex/core/chat/user-errors"
+import { withoutCliNotices } from "@vex/core/engines/acp-events"
+import { engineById } from "@vex/core/engines/catalog"
+import type { AnswerInput, PinnedMessage, ThreadSummary } from "@vex/core/protocol/bot-socket"
+import type { Bot } from "@vex/core/protocol/hub-socket"
+import type { Project } from "@vex/core/protocol/projects"
+import type { SkillSuggestion } from "@vex/core/protocol/reply-blocks"
+import { isQuietReply } from "@vex/core/routines/watch"
+import { errorMessage } from "@vex/core/shared/errors"
+import { isUndefined } from "@vex/core/shared/guards"
+import { ASK_USER } from "@vex/core/tools/ask-user"
+import { toolLabel } from "@vex/core/tools/mcp-catalog"
+import { NOTIFY_ME, notifyMeMessage } from "@vex/core/tools/notify-me"
+import { PIN_MESSAGE } from "@vex/core/tools/pin-message"
 import {
   REACT,
   saveAsSkillPrompt,
   SHOW,
   SKILL_SUGGEST,
   SUGGEST_REPLIES,
-} from "@vex/tools/reply-tools"
+} from "@vex/core/tools/reply-tools"
 import { cn } from "cn"
 import {
   type FormEvent,
@@ -134,6 +134,8 @@ import { TagsContext, tagMap } from "@/shared/ui/tag"
 import { toast } from "@/shared/ui/toast"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
+import { createChatDrafts } from "../model/chat-branching"
+import { droppedFrom, revertBeforeRewind, type Rewind } from "../model/chat-rewind"
 import { useSecondOpinion } from "../model/second-opinion"
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ChatPlaceRow } from "./chat-place-row"
@@ -142,7 +144,7 @@ import { ContextRing } from "./context-ring"
 import { FailedReplyNote } from "./failed-reply"
 import { QueuePanel } from "./queue-panel"
 import { QuoteSelection } from "./quote-selection"
-import { droppedFrom, RevertFilesDialog, type Rewind } from "./revert-files-dialog"
+import { RevertFilesDialog } from "./revert-files-dialog"
 import { SecondOpinionDialog } from "./second-opinion-dialog"
 import { ConclusionsMessage, GuestMessage } from "./second-opinion-messages"
 import { SecondOpinionStrip } from "./second-opinion-strip"
@@ -1132,14 +1134,15 @@ function Conversation({
     errorMessage: "Could not branch this chat",
   })
 
-  // The first turn has nothing before it to branch from: a new chat is the same cut.
+  const chatDrafts = createChatDrafts({
+    create: chats.create,
+    branch: (throughTurnId) => chats.branch(thread.id, throughTurnId),
+    saveDraft: (destinationId, text) => saveDraft(user.id, `bot:${botId}:${destinationId}`, text),
+  })
   const editInBranch = useActionMutation({
     mutationFn: (message: ChatMessage) =>
-      message.turnId === latestMessages.current[0]?.turnId && !hasEarlier
-        ? chats.create()
-        : chats.branch(thread.id, message.turnId - 1),
-    onSuccess: (branch, message) => {
-      saveDraft(user.id, `bot:${botId}:${branch.id}`, message.text)
+      chatDrafts.edit(message, latestMessages.current[0]?.turnId, hasEarlier),
+    onSuccess: (branch) => {
       void navigate({ to: "/bots/$botId", params: { botId }, search: { thread: branch.id } })
     },
     successMessage: "Edit your message in this branch, then send it",
@@ -1148,13 +1151,7 @@ function Conversation({
 
   // "Start fresh": the draft moves to a new chat, ready to send there.
   const startFresh = useActionMutation({
-    mutationFn: async (text: string) => {
-      const fresh = await chats.create()
-
-      saveDraft(user.id, `bot:${botId}:${fresh.id}`, text)
-
-      return fresh
-    },
+    mutationFn: (text: string) => chatDrafts.startFresh(text),
     onSuccess: (fresh) => {
       setDraft("")
       void navigate({ to: "/bots/$botId", params: { botId }, search: { thread: fresh.id } })
@@ -1223,12 +1220,13 @@ function Conversation({
 
   // The folder comes back first; a failed revert leaves the chat where it is.
   const revertThenRewind = useActionMutation({
-    mutationFn: async (next: Rewind) => {
-      await revertFiles(droppedFrom(next))
-
-      return next
-    },
-    onSuccess: (next) => rewindNow(next),
+    mutationFn: (next: Rewind) =>
+      revertBeforeRewind(next, {
+        revertFiles: async (fromTurnId) => {
+          await revertFiles(fromTurnId)
+        },
+        rewind: rewindNow,
+      }),
     loadingMessage: "Reverting files…",
     successMessage: "Files reverted",
     successAction: () => ({ label: "Undo", onClick: undoRevert }),

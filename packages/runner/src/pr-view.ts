@@ -3,7 +3,7 @@
  * decision, and the checks rolled up into one CI state).
  */
 
-import type { GitPullRequest } from "@vex/protocol/projects"
+import type { GitPullRequest } from "@vex/core/protocol/projects"
 import { z } from "zod"
 
 /** The fields asked of `gh pr view`. */

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { ThreadSummary } from "@vex/protocol/bot-socket"
+import { ThreadSummary } from "@vex/core/protocol/bot-socket"
 
 import { vectorThread } from "./vector-thread"
 

@@ -1,6 +1,6 @@
 import { redirect } from "@tanstack/react-router"
 import type { ApiType } from "@vex/api/types"
-import { hasKey, isString } from "@vex/shared/guards"
+import { hasKey, isString } from "@vex/core/shared/guards"
 import { hc } from "hono/client"
 
 /** The typed client for Vex's `/api` (same origin; the session cookie rides along). */

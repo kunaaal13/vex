@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
-import { cardNeedsUser, isShowing } from "@vex/chat/desk"
-import { snoozePresets } from "@vex/chat/inbox-lifecycle"
-import type { DeskCard } from "@vex/protocol/desk"
-import type { InboxAction, InboxEntry, InboxKind } from "@vex/protocol/inbox"
+import { cardNeedsUser, isShowing } from "@vex/core/chat/desk"
+import { snoozePresets } from "@vex/core/chat/inbox-lifecycle"
+import type { DeskCard } from "@vex/core/protocol/desk"
+import type { InboxAction, InboxEntry, InboxKind } from "@vex/core/protocol/inbox"
 import { cn } from "cn"
 import { type ReactNode, useRef } from "react"
 

@@ -1,8 +1,8 @@
+import { WORKERS_AI } from "@vex/core/engines/catalog"
 import { generateText } from "ai"
 
 import { modelFor } from "./api-models"
-import { WORKERS_AI } from "./catalog"
-import type { EngineDeps } from "./engine"
+import type { EngineDeps } from "./engine-deps"
 
 /** Writing a bot's role needs more care than a chat title: a larger Workers AI model, still no key. */
 export const ROLE_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"

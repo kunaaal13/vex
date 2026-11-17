@@ -1,6 +1,6 @@
-import { createThread, listThreads, renameThread, threadExists } from "@vex/chat/event-store"
-import type { AttachmentRef } from "@vex/protocol/attachments"
-import type { HtmlView } from "@vex/protocol/html-view"
+import type { AttachmentRef } from "@vex/core/protocol/attachments"
+import type { HtmlView } from "@vex/core/protocol/html-view"
+import { createThread, listThreads, renameThread, threadExists } from "@vex/server/chat/event-store"
 
 import { storedAttachments } from "./chats"
 import { publishThreads } from "./events"

@@ -1,7 +1,7 @@
 // Template cards: a rounded glyph tile, a semibold name over a one-line description, flat rows that
 // take the sidebar hover fill.
 
-import type { TemplateListing } from "@vex/templates/template-schema"
+import type { TemplateListing } from "@vex/core/templates/template-schema"
 
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { ChevronRight } from "@/shared/ui/icons"

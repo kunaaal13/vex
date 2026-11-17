@@ -1,37 +1,42 @@
-import { parseBotAgentName } from "@vex/auth/access"
-import { workersAiText } from "@vex/engines/summary-gen"
+import { parseBotAgentName } from "@vex/core/auth/access"
 import {
   DeleteMemoryInput,
   type MemoryFileSummary,
   MemoryPathInput,
   WriteMemoryInput,
-} from "@vex/protocol/bot-socket"
+} from "@vex/core/protocol/bot-socket"
 import {
   MemoryHistoryInput,
   type MemoryRevision,
   RestoreMemoryInput,
-} from "@vex/protocol/memory-history"
-import { errorMessage } from "@vex/shared/errors"
-import { isUndefined } from "@vex/shared/guards"
-import { MEMORY_FILE } from "@vex/tools/builtin-catalog"
-import { commitStagedMemory, saveMemory } from "@vex/tools/builtin-tools"
-import { botAuthor, memoryRevisions, restoreTarget, USER_AUTHOR } from "@vex/tools/memory-history"
+} from "@vex/core/protocol/memory-history"
+import { errorMessage } from "@vex/core/shared/errors"
+import { isUndefined } from "@vex/core/shared/guards"
+import { MEMORY_FILE } from "@vex/core/tools/builtin-catalog"
 import {
   applyReview,
   parseReview,
   reviewPrompt,
   reviewThreshold,
   userLines,
-} from "@vex/tools/memory-review"
-import { memoryForPrompt } from "@vex/tools/memory-rules"
-import { discardStaged } from "@vex/tools/memory-stage"
+} from "@vex/core/tools/memory-review"
+import { memoryForPrompt } from "@vex/core/tools/memory-rules"
+import { workersAiText } from "@vex/engines/summary-gen"
+import { commitStagedMemory, saveMemory } from "@vex/server/tools/memory-commit"
+import {
+  botAuthor,
+  memoryRevisions,
+  restoreTarget,
+  USER_AUTHOR,
+} from "@vex/server/tools/memory-history"
+import { discardStaged } from "@vex/server/tools/memory-stage"
 import {
   deleteMemory,
   isMemoryPath,
   listMemoryFiles,
   readMemory,
   writeMemory,
-} from "@vex/tools/memory-store"
+} from "@vex/server/tools/memory-store"
 
 import { REVIEW_AUTHOR } from "./constants"
 import { socketError } from "./helpers"
@@ -142,7 +147,7 @@ export function countTurnForReview(host: BotHost): void {
 
 /**
  * Background memory review: one tool-less Workers AI call reads the chats since the last review
- * and MEMORY.md, and proposes entries to add, update or forget (`@vex/tools/memory-review`).
+ * and MEMORY.md, and proposes entries to add, update or forget (`@vex/core/tools/memory-review`).
  * The user's own lines never change. Saved as one revision by "system"; a failed call waits for
  * the next threshold.
  */

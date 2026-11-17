@@ -4,9 +4,9 @@ import { lstat, open, realpath } from "node:fs/promises"
 import { isAbsolute, join, relative, sep } from "node:path"
 import { promisify } from "node:util"
 
+import type { GitAction, GitResult, GitStatus } from "@vex/core/protocol/projects"
+import { errorMessage } from "@vex/core/shared/errors"
 import type { Exec } from "@vex/engines/checkpoints"
-import type { GitAction, GitResult, GitStatus } from "@vex/protocol/projects"
-import { errorMessage } from "@vex/shared/errors"
 
 import { childEnvironment } from "./child-env"
 import { parsePrView, PR_VIEW_FIELDS } from "./pr-view"

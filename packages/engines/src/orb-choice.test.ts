@@ -1,6 +1,7 @@
 import { afterEach, expect, mock, test } from "bun:test"
 
-import { ORB_ANSWER_KEYS } from "./jev-questions"
+import { ORB_ANSWER_KEYS } from "@vex/core/engines/jev-questions"
+
 import { chooseOrb } from "./orb-choice"
 import { TypeSafeError } from "./typesafe-client"
 

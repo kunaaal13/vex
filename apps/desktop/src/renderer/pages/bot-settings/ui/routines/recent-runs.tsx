@@ -1,4 +1,4 @@
-import type { RoutineRun } from "@vex/protocol/routines"
+import type { RoutineRun } from "@vex/core/protocol/routines"
 import { cn } from "cn"
 
 /** How one run outcome shows: its words and dot colour. */

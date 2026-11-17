@@ -1,15 +1,13 @@
-import { isDisabled } from "@vex/auth/usage"
-import type { AcpBridge, AcpModel, AcpTurnResult } from "@vex/engines/acp-client"
-import type { PermissionAsk } from "@vex/engines/acp-events"
-import { cliScope } from "@vex/engines/cli-scope"
-import type { RestoreResult } from "@vex/protocol/engine-event"
-import { PreviewViewInput, type ViewPreview } from "@vex/protocol/html-view"
+import type { PermissionAsk } from "@vex/core/engines/acp-events"
+import { cliScope } from "@vex/core/engines/cli-scope"
+import type { RestoreResult } from "@vex/core/protocol/engine-event"
+import { PreviewViewInput, type ViewPreview } from "@vex/core/protocol/html-view"
 import {
   type DirListing,
   type GitResult,
   ListDirsInput,
   type WorktreeRemoval,
-} from "@vex/protocol/projects"
+} from "@vex/core/protocol/projects"
 import {
   FromRunner,
   MIN_RUNNER_PROTOCOL,
@@ -25,8 +23,10 @@ import {
   type RunnerTurnMessage,
   type SteerOutcome,
   type ToRunner,
-} from "@vex/protocol/runner"
-import { isNull, isString, isUndefined } from "@vex/shared/guards"
+} from "@vex/core/protocol/runner"
+import { isNull, isString, isUndefined } from "@vex/core/shared/guards"
+import type { AcpBridge, AcpModel, AcpTurnResult } from "@vex/engines/acp-client"
+import { isDisabled } from "@vex/server/auth/usage"
 import { DurableObject } from "cloudflare:workers"
 import { z } from "zod"
 

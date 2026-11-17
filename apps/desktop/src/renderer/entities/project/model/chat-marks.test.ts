@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import type { InboxItem } from "@vex/protocol/inbox"
+import type { InboxItem } from "@vex/core/protocol/inbox"
 
 import { chatMarks } from "./chat-marks"
 

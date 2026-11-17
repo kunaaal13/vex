@@ -2,7 +2,11 @@ import { useQueryClient } from "@tanstack/react-query"
 import { createContext, type ReactNode, use, useEffect, useRef, useState } from "react"
 
 import { reconcileBotMessage, refreshBotSnapshots } from "./bot-realtime"
-import { type BotSocketPool, createBotSocketPool } from "./bot-socket-pool"
+import {
+  type BotSocketPool,
+  type BotSocketPoolOptions,
+  createBotSocketPool,
+} from "./bot-socket-pool"
 
 /** The signed-in account and its bot sockets. */
 export interface BotAccount {
@@ -17,15 +21,19 @@ export const BotConnectionsContext = createContext<BotAccount | null>(null)
 export function BotConnectionProvider({
   userId,
   children,
+  connect,
 }: {
   userId: string
   children: ReactNode
+  /** Optional connector for this account's pool; production uses the SDK transport. */
+  connect?: BotSocketPoolOptions["connect"]
 }) {
   const client = useQueryClient()
 
   const [value] = useState<BotAccount>(() => ({
     userId,
     pool: createBotSocketPool(userId, {
+      ...(connect && { connect }),
       onOpen: (botId, first) => refreshBotSnapshots(client, userId, botId, first),
       onMessage: (botId, message) => reconcileBotMessage(client, userId, botId, message),
     }),

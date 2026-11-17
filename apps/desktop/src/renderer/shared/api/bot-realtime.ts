@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query"
-import type { ServerMessage } from "@vex/protocol/bot-socket"
+import type { ServerMessage } from "@vex/core/protocol/bot-socket"
 
 import { botKeys } from "./bot-keys"
 

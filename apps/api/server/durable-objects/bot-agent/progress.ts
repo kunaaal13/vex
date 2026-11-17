@@ -1,6 +1,6 @@
-import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
-import { progressNotice } from "@vex/notify/push-messages"
-import { NotifyMeInput, notifyMeOutput, notifyPushAllowed } from "@vex/tools/notify-me"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/core/engines/engine"
+import { progressNotice } from "@vex/core/notify/push-messages"
+import { NotifyMeInput, notifyMeOutput, notifyPushAllowed } from "@vex/core/tools/notify-me"
 import { getAgentByName } from "agents"
 
 import type { BotHost } from "./host"

@@ -6,7 +6,7 @@ import type {
   RoutineSchedule,
   RoutineWatch,
   SaveRoutineInput,
-} from "@vex/protocol/routines"
+} from "@vex/core/protocol/routines"
 
 /** A new routine's starting values: blank, or the check-in preset. */
 export interface Preset {

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test"
 
-import { lookOf } from "@vex/protocol/bot-avatars"
-import type { Bot } from "@vex/protocol/hub-socket"
-import type { Project } from "@vex/protocol/projects"
+import { lookOf } from "@vex/core/protocol/bot-avatars"
+import type { Bot } from "@vex/core/protocol/hub-socket"
+import type { Project } from "@vex/core/protocol/projects"
 
 import {
   botFitsProject,

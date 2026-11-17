@@ -4,13 +4,13 @@ import {
   contentMatches,
   INLINE_TYPES,
   safeFileName,
-} from "@vex/attachments/kinds"
-import { getAttachment, putAttachment } from "@vex/attachments/store"
-import { transcribeAudio } from "@vex/attachments/transcribe"
-import { createInvite } from "@vex/auth/invites"
-import { AttachmentId, MAX_ATTACHMENT_BYTES } from "@vex/protocol/attachments"
-import { BotId } from "@vex/protocol/hub-socket"
-import { errorMessage } from "@vex/shared/errors"
+} from "@vex/core/attachments/kinds"
+import { AttachmentId, MAX_ATTACHMENT_BYTES } from "@vex/core/protocol/attachments"
+import { BotId } from "@vex/core/protocol/hub-socket"
+import { errorMessage } from "@vex/core/shared/errors"
+import { getAttachment, putAttachment } from "@vex/server/attachments/store"
+import { transcribeAudio } from "@vex/server/attachments/transcribe"
+import { createInvite } from "@vex/server/auth/invites"
 import { Hono } from "hono"
 import { z } from "zod"
 

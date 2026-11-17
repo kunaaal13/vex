@@ -1,4 +1,4 @@
-import type { BotLook } from "@vex/protocol/bot-avatars"
+import type { BotLook } from "@vex/core/protocol/bot-avatars"
 import { useMemo, useRef, type CSSProperties } from "react"
 
 import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"

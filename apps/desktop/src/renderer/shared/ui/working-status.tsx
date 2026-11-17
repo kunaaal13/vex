@@ -1,7 +1,7 @@
 // What a bot shows while it works: a 3×3 grid of dots with a soft wave rolling across it
 // diagonally, a shimmering word that changes now and then, and (when the start is known) a timer.
 
-import { formatDuration } from "@vex/chat/turn-times"
+import { formatDuration } from "@vex/core/chat/turn-times"
 import { cn } from "cn"
 import { useState } from "react"
 

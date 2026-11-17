@@ -1,7 +1,8 @@
 import { afterEach, expect, mock, test } from "bun:test"
 
+import { GREETING_ANSWER_KEYS } from "@vex/core/engines/jev-questions"
+
 import { classifyGreetingContext } from "./greeting-context"
-import { GREETING_ANSWER_KEYS } from "./jev-questions"
 import { TypeSafeError } from "./typesafe-client"
 
 const KEY = "sk-live-1234567890abcdef"

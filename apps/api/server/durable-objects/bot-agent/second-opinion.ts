@@ -1,14 +1,5 @@
-import { botAgentName, parseBotAgentName } from "@vex/auth/access"
-import { transcriptForCli, workSteps } from "@vex/chat/context"
-import {
-  appendEvent,
-  endTurn,
-  openTurnOf,
-  startTurn,
-  threadMessages,
-  threadToolEvents,
-  turnOfClientId,
-} from "@vex/chat/event-store"
+import { botAgentName, parseBotAgentName } from "@vex/core/auth/access"
+import { transcriptForCli, workSteps } from "@vex/core/chat/context"
 import {
   canContinue,
   conclusionsPrompt,
@@ -20,13 +11,11 @@ import {
   OPENING,
   type OpinionEvent,
   type OpinionState,
-} from "@vex/chat/second-opinion"
-import { SecondOpinionRow } from "@vex/database/bot-agent"
-import { engineById } from "@vex/engines/catalog"
-import { workersAiText } from "@vex/engines/summary-gen"
-import { ThreadIdInput, type ServerMessage } from "@vex/protocol/bot-socket"
-import { type LogEvent, MAX_MESSAGE_LENGTH } from "@vex/protocol/event-log"
-import type { Bot } from "@vex/protocol/hub-socket"
+} from "@vex/core/chat/second-opinion"
+import { engineById } from "@vex/core/engines/catalog"
+import { ThreadIdInput, type ServerMessage } from "@vex/core/protocol/bot-socket"
+import { type LogEvent, MAX_MESSAGE_LENGTH } from "@vex/core/protocol/event-log"
+import type { Bot } from "@vex/core/protocol/hub-socket"
 import {
   type GuestOpinion,
   GuestOpinionInput,
@@ -34,9 +23,20 @@ import {
   OpinionGuest,
   type SecondOpinion,
   StartSecondOpinionInput,
-} from "@vex/protocol/second-opinion"
-import { errorMessage } from "@vex/shared/errors"
-import { isString } from "@vex/shared/guards"
+} from "@vex/core/protocol/second-opinion"
+import { errorMessage } from "@vex/core/shared/errors"
+import { isString } from "@vex/core/shared/guards"
+import { workersAiText } from "@vex/engines/summary-gen"
+import {
+  appendEvent,
+  endTurn,
+  openTurnOf,
+  startTurn,
+  threadMessages,
+  threadToolEvents,
+  turnOfClientId,
+} from "@vex/server/chat/event-store"
+import { SecondOpinionRow } from "@vex/server/database/bot-agent"
 import { getAgentByName } from "agents"
 
 import { namedThread } from "./bots"

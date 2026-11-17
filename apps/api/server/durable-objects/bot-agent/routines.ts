@@ -1,16 +1,7 @@
-import { parseBotAgentName } from "@vex/auth/access"
-import { ROUTINE_FAILED_CALL, routineFailureCard } from "@vex/chat/desk"
-import {
-  createThread,
-  openTurnOf,
-  recentActivity,
-  renameThread,
-  threadMessages,
-  turnOfClientId,
-} from "@vex/chat/event-store"
-import type { RoutineRow } from "@vex/database/bot-agent"
-import { finalReply } from "@vex/notify/turn-notice"
-import { BOT_PAUSED_NOTE } from "@vex/protocol/hub-socket"
+import { parseBotAgentName } from "@vex/core/auth/access"
+import { ROUTINE_FAILED_CALL, routineFailureCard } from "@vex/core/chat/desk"
+import { finalReply } from "@vex/core/notify/turn-notice"
+import { BOT_PAUSED_NOTE } from "@vex/core/protocol/hub-socket"
 import {
   type Routine,
   RoutineIdInput,
@@ -18,7 +9,37 @@ import {
   RoutineWatch,
   SaveRoutineInput,
   SetRoutinePausedInput,
-} from "@vex/protocol/routines"
+} from "@vex/core/protocol/routines"
+import {
+  isStopReply,
+  MAX_FAILURES,
+  MISFIRE_GRACE_MS,
+  ONCE_DONE,
+  PUSH_WINDOW_MS,
+  pushCapNote,
+  runOutcome,
+  stopWhenNote,
+} from "@vex/core/routines/run-rules"
+import { isTimezone, nextRunOutsideQuiet, scheduleError } from "@vex/core/routines/schedule"
+import {
+  checkInPrompt,
+  isQuietReply,
+  lineDiff,
+  watchPrompt,
+  watchSource,
+  watchText,
+} from "@vex/core/routines/watch"
+import { isUndefined } from "@vex/core/shared/guards"
+import { reportedSection } from "@vex/core/tools/reported"
+import {
+  createThread,
+  openTurnOf,
+  recentActivity,
+  renameThread,
+  threadMessages,
+  turnOfClientId,
+} from "@vex/server/chat/event-store"
+import type { RoutineRow } from "@vex/server/database/bot-agent"
 import {
   deleteRoutine,
   insertRoutine,
@@ -38,30 +59,9 @@ import {
   setWatchState,
   toRoutine,
   updateRoutine,
-} from "@vex/routines/routine-store"
-import {
-  isStopReply,
-  MAX_FAILURES,
-  MISFIRE_GRACE_MS,
-  ONCE_DONE,
-  PUSH_WINDOW_MS,
-  pushCapNote,
-  runOutcome,
-  stopWhenNote,
-} from "@vex/routines/run-rules"
-import { isTimezone, nextRunOutsideQuiet, scheduleError } from "@vex/routines/schedule"
-import {
-  checkInPrompt,
-  isQuietReply,
-  lineDiff,
-  watchPrompt,
-  watchSource,
-  watchText,
-} from "@vex/routines/watch"
-import { isUndefined } from "@vex/shared/guards"
-import { reportedSection } from "@vex/tools/reported"
-import { recentReported } from "@vex/tools/reported-store"
-import { webFetch } from "@vex/tools/web-fetch"
+} from "@vex/server/routines/routine-store"
+import { recentReported } from "@vex/server/tools/reported-store"
+import { webFetch } from "@vex/server/tools/web-fetch"
 
 import { postBotCard } from "./desk"
 import { publishThreads } from "./events"

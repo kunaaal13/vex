@@ -1,4 +1,4 @@
-import type { ChatMessage } from "@vex/chat/messages"
+import type { ChatMessage } from "@vex/core/chat/messages"
 
 /** Merges ordered messages, preferring full messages over previews with the same sequence. */
 export function mergeChatMessages(

@@ -1,13 +1,11 @@
-import { pickHandoverFiles } from "@vex/attachments/handover"
-import { botAgentName, parseBotAgentName } from "@vex/auth/access"
-import { openTurnOf, threadExists } from "@vex/chat/event-store"
-import { BotRequestRow, DelegationRow } from "@vex/database/bot-agent"
-import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
-import { MAX_ATTACHMENTS } from "@vex/protocol/attachments"
-import { BotAnswerInput, BotRequestInput } from "@vex/protocol/delegation"
-import { BOT_PAUSED_NOTE } from "@vex/protocol/hub-socket"
-import { errorMessage } from "@vex/shared/errors"
-import { hasKey, isArray, isString } from "@vex/shared/guards"
+import { pickHandoverFiles } from "@vex/core/attachments/handover"
+import { botAgentName, parseBotAgentName } from "@vex/core/auth/access"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/core/engines/engine"
+import { MAX_ATTACHMENTS } from "@vex/core/protocol/attachments"
+import { BotAnswerInput, BotRequestInput } from "@vex/core/protocol/delegation"
+import { BOT_PAUSED_NOTE } from "@vex/core/protocol/hub-socket"
+import { errorMessage } from "@vex/core/shared/errors"
+import { hasKey, isArray, isString } from "@vex/core/shared/guards"
 import {
   answersMessage,
   blockedText,
@@ -17,7 +15,9 @@ import {
   GAVE_UP_TEXT,
   requestText,
   sentText,
-} from "@vex/tools/delegation"
+} from "@vex/core/tools/delegation"
+import { openTurnOf, threadExists } from "@vex/server/chat/event-store"
+import { BotRequestRow, DelegationRow } from "@vex/server/database/bot-agent"
 import { getAgentByName } from "agents"
 
 import { botThread, chatFiles, turnShares } from "./bots"

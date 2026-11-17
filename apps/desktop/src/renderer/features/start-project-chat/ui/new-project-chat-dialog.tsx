@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { ChatEnvironment, type Project } from "@vex/protocol/projects"
+import { ChatEnvironment, type Project } from "@vex/core/protocol/projects"
 import { type FormEvent, useState } from "react"
 
 import { botFitsProject, teamBots } from "@/entities/project"

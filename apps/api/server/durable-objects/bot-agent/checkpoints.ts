@@ -1,16 +1,16 @@
-import { parseBotAgentName } from "@vex/auth/access"
-import { hasOpenTurn, revertRefFrom } from "@vex/chat/event-store"
-import { engineById } from "@vex/engines/catalog"
-import { UNDO_REF } from "@vex/engines/checkpoints"
-import { RevertFilesInput, UndoRevertFilesInput } from "@vex/protocol/bot-socket"
+import { parseBotAgentName } from "@vex/core/auth/access"
+import { engineById } from "@vex/core/engines/catalog"
+import { RevertFilesInput, UndoRevertFilesInput } from "@vex/core/protocol/bot-socket"
 import {
   checkpointWireRef,
   type CheckpointRef,
   type RestoreResult,
-} from "@vex/protocol/engine-event"
-import type { RunnerRestoreInput } from "@vex/protocol/runner"
-import { errorMessage } from "@vex/shared/errors"
-import { isUndefined } from "@vex/shared/guards"
+} from "@vex/core/protocol/engine-event"
+import type { RunnerRestoreInput } from "@vex/core/protocol/runner"
+import { errorMessage } from "@vex/core/shared/errors"
+import { isUndefined } from "@vex/core/shared/guards"
+import { UNDO_REF } from "@vex/engines/checkpoints"
+import { hasOpenTurn, revertRefFrom } from "@vex/server/chat/event-store"
 import { getAgentByName } from "agents"
 
 import { socketError } from "./helpers"

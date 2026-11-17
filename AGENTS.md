@@ -12,7 +12,7 @@
 ## Repository rules
 
 - Use `bun` / `bunx` for installs and scripts. `bun run check` must pass before a commit. Use Conventional Commits.
-- Keep domain logic in `packages/<domain>`, with one subpath export per file. Keep `apps/api/server/` to the Worker entry, thin API routes and Durable Object orchestration.
+- Keep pure domain logic in `packages/core/src/<domain>` and server effects in `packages/server/src/<domain>`. Engines and runner own execution adapters. Expose only needed files through explicit subpath exports. Keep `apps/api/server/` to the Worker entry, thin API routes and Durable Object orchestration.
 - Separate pure logic from effects: a pure file imports nothing that performs I/O. Name files and folders after their domain.
 - Update a package's `README.md` in the same change that adds, removes or renames a subpath export.
 - Never edit `CLAUDE.md` or `GEMINI.md`; both are generated. Edit `AGENTS.md` for agent instructions.
@@ -21,10 +21,10 @@
 
 Before writing or editing documentation, including `AGENTS.md` and skills, load `writing-for-agents`.
 
-| Before                                                                              | Load                                                                          |
-| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Writing or editing code                                                             | `code-conventions`                                                            |
-| Placing frontend code, changing slice imports or public APIs                        | `feature-sliced-design`                                                       |
-| Designing React component APIs, context providers or growing boolean props          | `vercel-composition-patterns`                                                 |
-| Writing or reviewing React rendering, effects, memoization, fetching or bundle size | `vercel-react-best-practices` (React rules only; skip Next.js-specific rules) |
-| Changing D1 tables, columns, indexes or migrations                                  | `d1-drizzle-schema` (schema docs belong in `packages/database/README.md`)     |
+| Before                                                                              | Load                                                                           |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Writing or editing code                                                             | `code-conventions`                                                             |
+| Placing frontend code, changing slice imports or public APIs                        | `feature-sliced-design`                                                        |
+| Designing React component APIs, context providers or growing boolean props          | `vercel-composition-patterns`                                                  |
+| Writing or reviewing React rendering, effects, memoization, fetching or bundle size | `vercel-react-best-practices` (React rules only; skip Next.js-specific rules)  |
+| Changing D1 tables, columns, indexes or migrations                                  | `d1-drizzle-schema` (schema docs belong in `packages/server/docs/database.md`) |

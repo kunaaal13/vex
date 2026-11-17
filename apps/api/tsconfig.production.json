@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["server/**/*.ts"],
+  "exclude": ["node_modules", "dist", ".wrangler", "server/**/*.test.ts"],
+  "compilerOptions": {
+    "types": ["./worker-configuration.d.ts"]
+  }
+}

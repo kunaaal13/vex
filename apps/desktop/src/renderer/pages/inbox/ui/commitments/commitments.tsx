@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
-import type { Commitment } from "@vex/protocol/commitments"
-import { errorMessage } from "@vex/shared/errors"
+import type { Commitment } from "@vex/core/protocol/commitments"
+import { errorMessage } from "@vex/core/shared/errors"
 
 import { CommitmentRow, needsUser, useCommitments } from "@/entities/commitment"
 import { useHubActions } from "@/shared/api/hub"

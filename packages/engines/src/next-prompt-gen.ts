@@ -1,8 +1,8 @@
+import type { EngineProfile } from "@vex/core/engines/catalog"
 import { generateText } from "ai"
 
 import { modelFor } from "./api-models"
-import type { EngineProfile } from "./catalog"
-import type { EngineDeps } from "./engine"
+import type { EngineDeps } from "./engine-deps"
 import { workersAiText } from "./summary-gen"
 
 /**

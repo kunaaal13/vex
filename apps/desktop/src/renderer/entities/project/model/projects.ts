@@ -1,9 +1,9 @@
-import { engineById } from "@vex/engines/catalog"
-import { botRunsAt } from "@vex/projects/bot-place"
-import { onTeam } from "@vex/projects/project-team"
-import type { Bot } from "@vex/protocol/hub-socket"
-import type { ChatProject, Project } from "@vex/protocol/projects"
-import type { RunnerSummary } from "@vex/protocol/runner"
+import { engineById } from "@vex/core/engines/catalog"
+import { botRunsAt } from "@vex/core/projects/bot-place"
+import { onTeam } from "@vex/core/projects/project-team"
+import type { Bot } from "@vex/core/protocol/hub-socket"
+import type { ChatProject, Project } from "@vex/core/protocol/projects"
+import type { RunnerSummary } from "@vex/core/protocol/runner"
 
 /** Whether a runner is new enough to work in projects (its `projects` capability). */
 export function runnerTakesProjects(runner: Pick<RunnerSummary, "capabilities">): boolean {

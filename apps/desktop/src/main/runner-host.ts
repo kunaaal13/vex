@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { hostname } from "node:os"
 
-import type { DesktopRunnerStatus } from "@vex/protocol/desktop"
+import type { DesktopRunnerStatus } from "@vex/core/protocol/desktop"
 import type { AdapterLauncher } from "@vex/runner/adapter"
 import type { RunnerConfig } from "@vex/runner/config"
 import type { RunnerLog } from "@vex/runner/log"

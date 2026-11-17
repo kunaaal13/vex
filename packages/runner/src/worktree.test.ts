@@ -5,8 +5,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
-import type { EngineEvent } from "@vex/protocol/engine-event"
-import { errorMessage } from "@vex/shared/errors"
+import type { EngineEvent } from "@vex/core/protocol/engine-event"
+import { errorMessage } from "@vex/core/shared/errors"
 
 import { ensureWorktree, removeWorktree, worktreeFolder } from "./worktree"
 

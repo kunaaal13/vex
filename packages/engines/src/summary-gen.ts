@@ -1,8 +1,8 @@
+import { WORKERS_AI } from "@vex/core/engines/catalog"
 import { generateText } from "ai"
 
 import { modelFor } from "./api-models"
-import { WORKERS_AI } from "./catalog"
-import type { EngineDeps } from "./engine"
+import type { EngineDeps } from "./engine-deps"
 
 /**
  * Chat summaries for context compaction come from the default Workers AI model: no user key

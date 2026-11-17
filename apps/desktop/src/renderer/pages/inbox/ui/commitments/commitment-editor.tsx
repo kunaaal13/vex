@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router"
-import type { ChangeCommitmentInput, Commitment } from "@vex/protocol/commitments"
-import type { Bot } from "@vex/protocol/hub-socket"
+import type { ChangeCommitmentInput, Commitment } from "@vex/core/protocol/commitments"
+import type { Bot } from "@vex/core/protocol/hub-socket"
 import { type ReactNode, useState } from "react"
 
 import { Button } from "@/shared/ui/button"

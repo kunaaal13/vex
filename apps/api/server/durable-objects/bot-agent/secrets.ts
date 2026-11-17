@@ -1,8 +1,6 @@
-import { parseBotAgentName } from "@vex/auth/access"
-import { cardById } from "@vex/chat/event-store"
-import { SecretRow } from "@vex/database/bot-agent"
-import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
-import type { CardDecision } from "@vex/protocol/event-log"
+import { parseBotAgentName } from "@vex/core/auth/access"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/core/engines/engine"
+import type { CardDecision } from "@vex/core/protocol/event-log"
 import {
   ProvideSecretInput,
   ReplaceSecretInput,
@@ -10,18 +8,20 @@ import {
   SecretPlacement,
   SecretRequest,
   type SecretSummary,
-} from "@vex/protocol/secrets"
-import { hasKey, isNonEmptyString } from "@vex/shared/guards"
-import { secretFetch } from "@vex/tools/secret-fetch"
+} from "@vex/core/protocol/secrets"
+import { hasKey, isNonEmptyString } from "@vex/core/shared/guards"
 import {
   formatSecretList,
   parseSecretFetch,
   parseSecretRequest,
   placementText,
   REQUEST_SECRET,
-} from "@vex/tools/secrets"
-import { openWithAny, seal } from "@vex/vault/sealing"
-import { deriveUserKey } from "@vex/vault/user-key"
+} from "@vex/core/tools/secrets"
+import { cardById } from "@vex/server/chat/event-store"
+import { SecretRow } from "@vex/server/database/bot-agent"
+import { secretFetch } from "@vex/server/tools/secret-fetch"
+import { openWithAny, seal } from "@vex/server/vault/sealing"
+import { deriveUserKey } from "@vex/server/vault/user-key"
 import { getAgentByName } from "agents"
 import { z } from "zod"
 

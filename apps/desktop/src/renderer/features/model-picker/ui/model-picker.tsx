@@ -2,7 +2,7 @@
 // left, a searchable model list on the right with a check on the one in use, and an effort row for
 // models that list reasoning levels.
 
-import { locateModel, modelIdFor } from "@vex/engines/model-groups"
+import { locateModel, modelIdFor } from "@vex/core/engines/model-groups"
 import { cn } from "cn"
 import { useState } from "react"
 

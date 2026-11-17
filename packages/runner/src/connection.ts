@@ -1,6 +1,6 @@
-import { FromRunner, RUNNER_PING, ToRunner } from "@vex/protocol/runner"
-import { errorMessage } from "@vex/shared/errors"
-import { isString } from "@vex/shared/guards"
+import { FromRunner, RUNNER_PING, ToRunner } from "@vex/core/protocol/runner"
+import { errorMessage } from "@vex/core/shared/errors"
+import { hasKey, isFn, isString } from "@vex/core/shared/guards"
 
 import { retryDelay } from "./backoff"
 import { runnerAuthorization, type RunnerConfig } from "./config"
@@ -42,13 +42,18 @@ export interface ConnectionHandlers {
  * Drops a socket at once. Bun's `terminate` does not wait on a peer that may be gone; Node's
  * WebSocket has only `close`, which is the best it can do.
  */
-function dropSocket(socket: WebSocket): void {
+function dropSocket(socket: Pick<WebSocket, "close">): void {
   try {
-    socket.terminate()
+    if (hasKey(socket, "terminate") && isFn(socket.terminate)) {
+      socket.terminate()
+
+      return
+    }
   } catch {
-    // Node: no `terminate`.
-    socket.close()
+    // If termination fails, still attempt the portable close handshake.
   }
+
+  socket.close()
 }
 
 /**

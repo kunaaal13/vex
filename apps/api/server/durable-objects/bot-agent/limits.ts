@@ -1,10 +1,10 @@
-import { openTurnOf, turnOfClientId } from "@vex/chat/event-store"
 import {
   type ServerMessage,
   SetLimitResumeInput,
   ThreadIdInput,
   type UsageLimit,
-} from "@vex/protocol/bot-socket"
+} from "@vex/core/protocol/bot-socket"
+import { openTurnOf, turnOfClientId } from "@vex/server/chat/event-store"
 
 import { startUserTurn } from "./events"
 import type { BotHost } from "./host"

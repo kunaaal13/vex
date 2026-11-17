@@ -1,4 +1,4 @@
-import type { UsageLimit } from "@vex/protocol/bot-socket"
+import type { UsageLimit } from "@vex/core/protocol/bot-socket"
 import { useId } from "react"
 
 import { useNow } from "@/shared/hooks/use-now"

@@ -2,12 +2,13 @@ import { createAnthropic } from "@ai-sdk/anthropic"
 import { createGoogleGenerativeAI } from "@ai-sdk/google"
 import { createOpenAI } from "@ai-sdk/openai"
 import type { LanguageModelV4 } from "@ai-sdk/provider"
-import type { ApiKeyProvider } from "@vex/protocol/hub-socket"
+import type { EngineProfile } from "@vex/core/engines/catalog"
+import { splitEffort } from "@vex/core/engines/effort"
+import type { EngineRequest } from "@vex/core/engines/engine"
+import type { ApiKeyProvider } from "@vex/core/protocol/hub-socket"
 import { type CloudflareLanguageModelId, createAI } from "agents/models/ai-sdk"
 
-import type { EngineProfile } from "./catalog"
-import { splitEffort } from "./effort"
-import type { EngineDeps, EngineRequest } from "./engine"
+import type { EngineDeps } from "./engine-deps"
 
 /** Each provider's own AI SDK model, built with the user's key. Data: add a provider by adding a row. */
 const VENDOR_MODELS: Record<

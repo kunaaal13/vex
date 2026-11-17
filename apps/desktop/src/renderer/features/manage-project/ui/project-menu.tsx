@@ -1,4 +1,4 @@
-import type { Project, UpdateProjectInput } from "@vex/protocol/projects"
+import type { Project, UpdateProjectInput } from "@vex/core/protocol/projects"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubKeys } from "@/shared/api/hub-keys"

@@ -12,10 +12,10 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { hostname } from "node:os"
 import { dirname, resolve as resolvePath } from "node:path"
 
+import { errorMessage } from "@vex/core/shared/errors"
 import { scriptLauncher } from "@vex/runner/adapter"
 import { pairRunner } from "@vex/runner/pair"
 import { startRunner } from "@vex/runner/runner"
-import { errorMessage } from "@vex/shared/errors"
 
 import { CONFIG_FILE, DEFAULT_ROOT, LEGACY_DEFAULT_ROOT, flag, readConfig } from "./config"
 import { installService, uninstallService } from "./service"

@@ -1,7 +1,7 @@
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
-import type { ChatMessage } from "@vex/chat/messages"
-import type { TurnTime } from "@vex/chat/turn-times"
-import { isUndefined } from "@vex/shared/guards"
+import type { ChatMessage } from "@vex/core/chat/messages"
+import type { TurnTime } from "@vex/core/chat/turn-times"
+import { isUndefined } from "@vex/core/shared/guards"
 import { cn } from "cn"
 import {
   memo,

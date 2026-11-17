@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopRunnerStatus } from "@vex/protocol/desktop"
+import type { DesktopBridge, DesktopRunnerStatus } from "@vex/core/protocol/desktop"
 import { useSyncExternalStore } from "react"
 
 import { desktopBridge, desktopRunnerSnapshot, subscribeDesktopRunner } from "@/shared/lib/desktop"

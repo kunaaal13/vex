@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
-import { onlyRunsLabel } from "@vex/projects/bot-place"
-import type { Bot } from "@vex/protocol/hub-socket"
-import type { Project, ProjectTeamInput } from "@vex/protocol/projects"
+import { onlyRunsLabel } from "@vex/core/projects/bot-place"
+import type { Bot } from "@vex/core/protocol/hub-socket"
+import type { Project, ProjectTeamInput } from "@vex/core/protocol/projects"
 import { useState } from "react"
 
 import { type TeamChoice, teamBots, teamChoice } from "@/entities/project"

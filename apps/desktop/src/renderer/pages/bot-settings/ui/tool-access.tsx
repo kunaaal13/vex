@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { RuleMode } from "@vex/protocol/bot-socket"
-import { type Bot, mcpToolKey, type SetBotToolInput } from "@vex/protocol/hub-socket"
-import { errorMessage } from "@vex/shared/errors"
+import { RuleMode } from "@vex/core/protocol/bot-socket"
+import { type Bot, mcpToolKey, type SetBotToolInput } from "@vex/core/protocol/hub-socket"
+import { errorMessage } from "@vex/core/shared/errors"
 import { cn } from "cn"
 import { useState } from "react"
 

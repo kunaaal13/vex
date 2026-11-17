@@ -1,8 +1,8 @@
-import { chatRunnerFor, chatRunnerId } from "@vex/projects/chat-runner"
-import type { ThreadSummary } from "@vex/protocol/bot-socket"
-import type { Bot } from "@vex/protocol/hub-socket"
-import type { Project } from "@vex/protocol/projects"
-import { errorMessage } from "@vex/shared/errors"
+import { chatRunnerFor, chatRunnerId } from "@vex/core/projects/chat-runner"
+import type { ThreadSummary } from "@vex/core/protocol/bot-socket"
+import type { Bot } from "@vex/core/protocol/hub-socket"
+import type { Project } from "@vex/core/protocol/projects"
+import { errorMessage } from "@vex/core/shared/errors"
 import { useState } from "react"
 
 import { AddProjectDialog } from "@/features/add-project"

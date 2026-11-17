@@ -1,4 +1,4 @@
-import { MODELS_DEV_URL, ModelsDevTable, trimModelsDev } from "./model-facts"
+import { MODELS_DEV_URL, ModelsDevTable, trimModelsDev } from "@vex/core/engines/model-facts"
 
 /**
  * Effectful: fetches models.dev and keeps the trimmed catalog for a day. Two layers: this

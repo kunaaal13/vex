@@ -1,12 +1,40 @@
-import { headAttachment } from "@vex/attachments/store"
-import { parseBotAgentName } from "@vex/auth/access"
-import { compactionPrompt, messagesToCompact, shouldCompact } from "@vex/chat/compaction"
+import { parseBotAgentName } from "@vex/core/auth/access"
+import { compactionPrompt, messagesToCompact, shouldCompact } from "@vex/core/chat/compaction"
+import type { ChatMessage } from "@vex/core/chat/messages"
+import { compactRecords, WINDOW_MESSAGES } from "@vex/core/chat/replay"
+import { toolDetailText } from "@vex/core/chat/tool-calls"
+import { cleanTitle, titlePrompt } from "@vex/core/engines/chat-titles"
+import type { AttachmentRef } from "@vex/core/protocol/attachments"
+import {
+  BranchThreadInput,
+  type ChangesPatch,
+  ChangesPatchInput,
+  HistoryInput,
+  HistoryAfterInput,
+  type HistoryAfterPage,
+  type HistoryPage,
+  MessageTrailInput,
+  RenameThreadInput,
+  SendInput,
+  SetApprovalModeInput,
+  SubscribeInput,
+  ThreadIdInput,
+  type ThreadReplay,
+  type ThreadSummary,
+  type ToolCallDetail,
+  ToolCallInput,
+} from "@vex/core/protocol/bot-socket"
+import { isTimezone } from "@vex/core/routines/schedule"
+import { errorMessage } from "@vex/core/shared/errors"
+import { generateSummary } from "@vex/engines/summary-gen"
+import { generateTitle } from "@vex/engines/title-gen"
+import { headAttachment } from "@vex/server/attachments/store"
 import {
   compactionOf,
   failCompaction,
   lastContextTokens,
   saveCompaction,
-} from "@vex/chat/compaction-store"
+} from "@vex/server/chat/compaction-store"
 import {
   archiveThread,
   branchThread,
@@ -28,37 +56,9 @@ import {
   threadWindowAfter,
   toolCallRecords,
   turnOfClientId,
-} from "@vex/chat/event-store"
-import type { ChatMessage } from "@vex/chat/messages"
-import { compactRecords, WINDOW_MESSAGES } from "@vex/chat/replay"
-import { toolDetailText } from "@vex/chat/tool-calls"
-import { cleanTitle, titlePrompt } from "@vex/engines/chat-titles"
-import { generateSummary } from "@vex/engines/summary-gen"
-import { generateTitle } from "@vex/engines/title-gen"
-import { copyChatProject } from "@vex/projects/chat-project-store"
-import type { AttachmentRef } from "@vex/protocol/attachments"
-import {
-  BranchThreadInput,
-  type ChangesPatch,
-  ChangesPatchInput,
-  HistoryInput,
-  HistoryAfterInput,
-  type HistoryAfterPage,
-  type HistoryPage,
-  MessageTrailInput,
-  RenameThreadInput,
-  SendInput,
-  SetApprovalModeInput,
-  SubscribeInput,
-  ThreadIdInput,
-  type ThreadReplay,
-  type ThreadSummary,
-  type ToolCallDetail,
-  ToolCallInput,
-} from "@vex/protocol/bot-socket"
-import { routineRows } from "@vex/routines/routine-store"
-import { isTimezone } from "@vex/routines/schedule"
-import { errorMessage } from "@vex/shared/errors"
+} from "@vex/server/chat/event-store"
+import { copyChatProject } from "@vex/server/projects/chat-project-store"
+import { routineRows } from "@vex/server/routines/routine-store"
 
 import { TIMEZONE_KEY } from "./constants"
 import { publishThreads, startUserTurn } from "./events"

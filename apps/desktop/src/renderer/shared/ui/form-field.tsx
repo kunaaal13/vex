@@ -1,5 +1,5 @@
 import { useSelector } from "@tanstack/react-form"
-import { hasKey, isString } from "@vex/shared/guards"
+import { hasKey, isString } from "@vex/core/shared/guards"
 import { type ComponentProps, type ReactNode, useId } from "react"
 
 import { useFieldContext } from "@/shared/hooks/form-context"

@@ -1,6 +1,6 @@
 import { useSelector } from "@tanstack/react-form"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { errorMessage } from "@vex/shared/errors"
+import { errorMessage } from "@vex/core/shared/errors"
 import { useEffect, useRef, useState } from "react"
 import { z } from "zod"
 

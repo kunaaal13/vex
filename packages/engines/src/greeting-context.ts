@@ -1,7 +1,7 @@
-import { GreetingContext } from "@vex/protocol/hub-socket"
+import { greetingQuestions } from "@vex/core/engines/jev-questions"
+import { GreetingContext } from "@vex/core/protocol/hub-socket"
 import { z } from "zod"
 
-import { greetingQuestions } from "./jev-questions"
 import { systemOne } from "./typesafe-client"
 
 const Answer = z.object({

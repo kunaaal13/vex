@@ -1,4 +1,4 @@
-import { frameView, VIEW_FRAME_PATH, VIEW_FRAME_STYLE_ID } from "@vex/attachments/view-frame"
+import { frameView, VIEW_FRAME_PATH, VIEW_FRAME_STYLE_ID } from "@vex/core/attachments/view-frame"
 import {
   MAX_PREVIEW_CONSOLE,
   MAX_PREVIEW_LINE,
@@ -8,7 +8,7 @@ import {
   type ViewAppearance,
   VIEW_METHODS,
   type ViewPreview,
-} from "@vex/protocol/html-view"
+} from "@vex/core/protocol/html-view"
 import { BrowserWindow, type WebContents, type WebFrameMain } from "electron"
 import { z } from "zod"
 

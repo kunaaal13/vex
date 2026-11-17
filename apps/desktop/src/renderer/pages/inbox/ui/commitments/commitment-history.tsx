@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { errorMessage } from "@vex/shared/errors"
+import { errorMessage } from "@vex/core/shared/errors"
 
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Badge } from "@/shared/ui/badge"

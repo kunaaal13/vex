@@ -1,4 +1,4 @@
-import type { Commitment } from "@vex/protocol/commitments"
+import type { Commitment } from "@vex/core/protocol/commitments"
 
 /** Who an open commitment waits on, as its row says it. */
 export const WAITING_LABEL: Record<Commitment["waitingOn"], string> = {

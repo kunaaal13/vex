@@ -1,6 +1,6 @@
-import type { RoutineSchedule } from "@vex/protocol/routines"
-import { cronError } from "@vex/routines/cron"
-import { describeSchedule } from "@vex/routines/schedule"
+import type { RoutineSchedule } from "@vex/core/protocol/routines"
+import { cronError } from "@vex/core/routines/cron"
+import { describeSchedule } from "@vex/core/routines/schedule"
 import { cn } from "cn"
 import { useId } from "react"
 

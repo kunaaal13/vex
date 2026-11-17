@@ -1,5 +1,3 @@
-import type { ChatMessage } from "@vex/chat/messages"
-
 import { Button } from "@/shared/ui/button"
 import {
   Dialog,
@@ -10,13 +8,7 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog"
 
-/** A branch or an edit that drops turns which changed the bot's files. */
-export type Rewind = { kind: "edit"; message: ChatMessage } | { kind: "branch"; turnId: number }
-
-/** The first turn a rewind drops: an edit drops its own turn, a branch the ones after it. */
-export function droppedFrom(rewind: Rewind): number {
-  return rewind.kind === "edit" ? rewind.message.turnId : rewind.turnId + 1
-}
+import type { Rewind } from "../model/chat-rewind"
 
 interface RevertFilesDialogProps {
   /** The rewind waiting on the answer; null keeps the dialog closed. */

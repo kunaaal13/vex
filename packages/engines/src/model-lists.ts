@@ -1,13 +1,12 @@
-import type { ModelInfo } from "@vex/protocol/hub-socket"
-
-import type { EngineProfile } from "./catalog"
+import type { EngineProfile } from "@vex/core/engines/catalog"
 import {
   anthropicModels,
   googleModels,
   openAiModels,
   openRouterModels,
   workersAiModels,
-} from "./model-catalogs"
+} from "@vex/core/engines/model-catalogs"
+import type { ModelInfo } from "@vex/core/protocol/hub-socket"
 
 /** GETs a provider's JSON and hands it to `parse`; throws a readable error on a refused key. */
 async function getJson<T>(

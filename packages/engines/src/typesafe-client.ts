@@ -1,12 +1,7 @@
-import type { JsonValue } from "@vex/protocol/json"
-import { hasKey } from "@vex/shared/guards"
+import type { TypeSafeQuestion } from "@vex/core/engines/typesafe-question"
+import type { JsonValue } from "@vex/core/protocol/json"
+import { hasKey } from "@vex/core/shared/guards"
 import type { z } from "zod"
-
-/** The three question shapes TypeSafe Jev accepts. */
-export type TypeSafeQuestion =
-  | { type: "choice"; instructions: string; criteria: Record<string, string> }
-  | { type: "noul"; instructions: string; criteria?: Record<string, string> }
-  | { type: "score"; instructions: string; criteria: string[] }
 
 export type TypeSafeErrorCode = "http" | "network" | "timeout" | "validation" | "bad-key"
 

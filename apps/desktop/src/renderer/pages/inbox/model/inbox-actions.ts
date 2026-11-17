@@ -1,4 +1,4 @@
-import type { InboxAction, InboxEntry } from "@vex/protocol/inbox"
+import type { InboxAction, InboxEntry } from "@vex/core/protocol/inbox"
 
 /** One row action: what the user did to which chat's inbox entry. */
 export interface InboxChange {

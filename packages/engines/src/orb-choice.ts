@@ -1,7 +1,7 @@
-import { OrbFamily, OrbFinish, OrbTint, OrbVariant } from "@vex/protocol/bot-avatars"
+import { orbQuestions } from "@vex/core/engines/jev-questions"
+import { OrbFamily, OrbFinish, OrbTint, OrbVariant } from "@vex/core/protocol/bot-avatars"
 import { z } from "zod"
 
-import { orbQuestions } from "./jev-questions"
 import { systemOne } from "./typesafe-client"
 
 /** The four orb traits Jev picks from a bot's name and role. */

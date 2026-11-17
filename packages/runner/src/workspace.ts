@@ -11,7 +11,7 @@ import {
 } from "node:fs"
 import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path"
 
-import type { RunnerEngine, RunnerTurn } from "@vex/protocol/runner"
+import type { RunnerEngine, RunnerTurn } from "@vex/core/protocol/runner"
 
 import { runnerAuthorization, type RunnerConfig } from "./config"
 

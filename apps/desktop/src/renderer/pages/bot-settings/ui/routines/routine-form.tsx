@@ -1,4 +1,4 @@
-import { SaveRoutineInput } from "@vex/protocol/routines"
+import { SaveRoutineInput } from "@vex/core/protocol/routines"
 import { cn } from "cn"
 
 import { RoutinePreview } from "@/entities/routine"

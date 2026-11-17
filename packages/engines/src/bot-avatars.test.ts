@@ -18,7 +18,7 @@ import {
   type OrbFamily,
   type OrbFinish,
   type OrbTint as OrbTintType,
-} from "@vex/protocol/bot-avatars"
+} from "@vex/core/protocol/bot-avatars"
 
 /** Identity key used by the uniqueness assertions: preset + detail only (tint is cosmetic). */
 function key(orb: { preset: string; detail?: number | undefined }): string {

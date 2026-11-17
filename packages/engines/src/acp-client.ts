@@ -9,10 +9,6 @@ import {
   PROTOCOL_VERSION,
   type ResumeSessionResponse,
 } from "@agentclientprotocol/sdk"
-import type { EngineEvent } from "@vex/protocol/engine-event"
-import { errorMessage } from "@vex/shared/errors"
-import { z } from "zod"
-
 import {
   eventsFromUpdate,
   isSessionGone,
@@ -20,14 +16,18 @@ import {
   permissionAsk,
   permissionResponse,
   updateState,
-} from "./acp-events"
+} from "@vex/core/engines/acp-events"
 import {
   ALREADY_RAN,
   type DeliveryLog,
   promptInHistory,
   ReplayedPrompts,
   UNSURE_RAN,
-} from "./delivery"
+} from "@vex/core/engines/delivery"
+import type { EngineEvent } from "@vex/core/protocol/engine-event"
+import { errorMessage } from "@vex/core/shared/errors"
+import { isDefined } from "@vex/core/shared/guards"
+import { z } from "zod"
 
 /** How long reopening a chat's session (`session/load` or `session/resume`) may take. */
 export const SESSION_OPEN_TIMEOUT_MS = 90_000
@@ -56,7 +56,7 @@ async function within<T>(work: Promise<T>, ms: number, message: string): Promise
   try {
     return await Promise.race([work, late])
   } finally {
-    clearTimeout(timer)
+    if (isDefined(timer)) clearTimeout(timer)
   }
 }
 

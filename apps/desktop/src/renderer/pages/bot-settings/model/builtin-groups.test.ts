@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
 
-import { BROWSER_TOOLS } from "@vex/browser/browser-catalog"
-import { COMMITMENT_TOOLS } from "@vex/commitments/tools"
-import { ROUTINE_PROPOSE } from "@vex/routines/routine-tools"
+import { BROWSER_TOOLS } from "@vex/core/browser/browser-catalog"
+import { COMMITMENT_TOOLS } from "@vex/core/commitments/tools"
+import { ROUTINE_PROPOSE } from "@vex/core/routines/routine-tools"
 import {
   BUILTIN_TOOLS,
   FILE_CREATE,
@@ -11,9 +11,9 @@ import {
   SKILL_READ,
   SKILL_SAVE,
   USER_MEMORY_WRITE,
-} from "@vex/tools/builtin-catalog"
-import { PIN_MESSAGE } from "@vex/tools/pin-message"
-import { REACT, SHOW, SKILL_SUGGEST, SUGGEST_REPLIES } from "@vex/tools/reply-tools"
+} from "@vex/core/tools/builtin-catalog"
+import { PIN_MESSAGE } from "@vex/core/tools/pin-message"
+import { REACT, SHOW, SKILL_SUGGEST, SUGGEST_REPLIES } from "@vex/core/tools/reply-tools"
 
 import { BUILTIN_GROUPS } from "./builtin-groups"
 

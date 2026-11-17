@@ -1,7 +1,12 @@
 import type { JSONSchema7 } from "@ai-sdk/provider"
-import type { EngineEvent, UsageEvent } from "@vex/protocol/engine-event"
-import { toJsonValue } from "@vex/protocol/json"
-import { isError, isString } from "@vex/shared/guards"
+import { modelMessages } from "@vex/core/engines/attachment-parts"
+import type { EngineProfile } from "@vex/core/engines/catalog"
+import { effortOptions, splitEffort } from "@vex/core/engines/effort"
+import { type EngineRequest, MAX_STEPS } from "@vex/core/engines/engine"
+import { turnBudget } from "@vex/core/engines/turn-budget"
+import type { EngineEvent, UsageEvent } from "@vex/core/protocol/engine-event"
+import { toJsonValue } from "@vex/core/protocol/json"
+import { isError, isString } from "@vex/core/shared/guards"
 import {
   dynamicTool,
   isStepCount,
@@ -13,11 +18,7 @@ import {
 import type { z } from "zod"
 
 import { languageModelFor } from "./api-models"
-import { modelMessages } from "./attachment-parts"
-import type { EngineProfile } from "./catalog"
-import { effortOptions, splitEffort } from "./effort"
-import { type EngineDeps, type EngineRequest, MAX_STEPS } from "./engine"
-import { turnBudget } from "./turn-budget"
+import type { EngineDeps } from "./engine-deps"
 
 function messageOf(cause: unknown): string {
   if (isError(cause)) return cause.message

@@ -1,10 +1,10 @@
-import { getAuth, getDevAuth } from "@vex/auth/better-auth"
+import { getAuth, getDevAuth } from "@vex/server/auth/better-auth"
 import {
   handoffChallenge,
   handoffKey,
   isHandoffNonce,
   sameHandoffChallenge,
-} from "@vex/auth/desktop-handoff"
+} from "@vex/server/auth/desktop-handoff"
 import { Hono } from "hono"
 import { cors } from "hono/cors"
 import { csrf } from "hono/csrf"

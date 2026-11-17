@@ -1,4 +1,4 @@
-import { frameView, VIEW_FRAME_PATH, viewFileName } from "@vex/attachments/view-frame"
+import { frameView, VIEW_FRAME_PATH, viewFileName } from "@vex/core/attachments/view-frame"
 import {
   type HtmlView,
   type ViewAppearance,
@@ -7,7 +7,7 @@ import {
   type ViewResultMessage,
   type ViewThemeMessage,
   VIEW_METHODS,
-} from "@vex/protocol/html-view"
+} from "@vex/core/protocol/html-view"
 import { cn } from "cn"
 import { type CSSProperties, type ReactElement, useEffect, useRef, useState } from "react"
 

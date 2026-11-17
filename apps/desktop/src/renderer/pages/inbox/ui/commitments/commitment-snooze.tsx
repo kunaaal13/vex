@@ -1,5 +1,5 @@
-import { snoozePresets } from "@vex/chat/inbox-lifecycle"
-import type { Commitment } from "@vex/protocol/commitments"
+import { snoozePresets } from "@vex/core/chat/inbox-lifecycle"
+import type { Commitment } from "@vex/core/protocol/commitments"
 
 import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"

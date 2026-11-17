@@ -1,7 +1,7 @@
 import { join } from "node:path"
 
+import { errorMessage } from "@vex/core/shared/errors"
 import type { RunnerLog } from "@vex/runner/log"
-import { errorMessage } from "@vex/shared/errors"
 import type { BrowserWindow } from "electron"
 
 /** Apple's own frosted material: the fallback when the adjustable blur is unavailable. */

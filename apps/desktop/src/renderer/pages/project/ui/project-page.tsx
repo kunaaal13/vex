@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import type { Bot } from "@vex/protocol/hub-socket"
-import type { ProjectChat } from "@vex/protocol/projects"
-import { errorMessage } from "@vex/shared/errors"
+import type { Bot } from "@vex/core/protocol/hub-socket"
+import type { ProjectChat } from "@vex/core/protocol/projects"
+import { errorMessage } from "@vex/core/shared/errors"
 import { useState } from "react"
 
 import { useProjectChats } from "@/entities/project"

@@ -1,4 +1,4 @@
-import type { DirEntry, Project } from "@vex/protocol/projects"
+import type { DirEntry, Project } from "@vex/core/protocol/projects"
 
 /**
  * The home folders on a runner that can still become projects: those not already added there

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import type { ChatProject } from "@vex/protocol/projects"
+import type { ChatProject } from "@vex/core/protocol/projects"
 import { cn } from "cn"
 import { useState } from "react"
 

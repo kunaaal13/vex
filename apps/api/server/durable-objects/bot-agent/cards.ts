@@ -1,22 +1,23 @@
-import { parseBotAgentName } from "@vex/auth/access"
-import { isHandoffTool } from "@vex/browser/browser-catalog"
-import { toolCallPreview } from "@vex/chat/call-preview"
-import { describeToolInput } from "@vex/chat/cards"
-import { allowStreak, cardById, deleteRule, rulesOf, saveRule } from "@vex/chat/event-store"
-import type { ToolCallRequest } from "@vex/engines/engine"
-import { approvalNotice, questionNotice } from "@vex/notify/push-messages"
-import { AnswerInput, SetRuleInput } from "@vex/protocol/bot-socket"
-import type { CallPreview } from "@vex/protocol/engine-event"
-import type { CardDecision, LogEvent } from "@vex/protocol/event-log"
-import type { ToolDef } from "@vex/protocol/tool-catalog"
-import { isUndefined } from "@vex/shared/guards"
-import { ASK_USER } from "@vex/tools/ask-user"
-import { toolLabel } from "@vex/tools/mcp-catalog"
-import { REQUEST_SECRET } from "@vex/tools/secrets"
-import { describeVectorCall } from "@vex/vector/describe"
-import { isVectorTool } from "@vex/vector/tools"
+import { parseBotAgentName } from "@vex/core/auth/access"
+import { isHandoffTool } from "@vex/core/browser/browser-catalog"
+import { toolCallPreview } from "@vex/core/chat/call-preview"
+import { describeToolInput } from "@vex/core/chat/cards"
+import type { ToolCallRequest } from "@vex/core/engines/engine"
+import { approvalNotice, questionNotice } from "@vex/core/notify/push-messages"
+import { AnswerInput, SetRuleInput } from "@vex/core/protocol/bot-socket"
+import type { CallPreview } from "@vex/core/protocol/engine-event"
+import type { CardDecision, LogEvent } from "@vex/core/protocol/event-log"
+import type { ToolDef } from "@vex/core/protocol/tool-catalog"
+import { isUndefined } from "@vex/core/shared/guards"
+import { ASK_USER } from "@vex/core/tools/ask-user"
+import { toolLabel } from "@vex/core/tools/mcp-catalog"
+import { REQUEST_SECRET } from "@vex/core/tools/secrets"
+import { describeVectorCall } from "@vex/core/vector/describe"
+import { isVectorTool } from "@vex/core/vector/tools"
+import { allowStreak, cardById, deleteRule, rulesOf, saveRule } from "@vex/server/chat/event-store"
 import { getAgentByName } from "agents"
 
+import { waitForCard } from "./card-wait"
 import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "./constants"
 import { append, publicCallId } from "./events"
 import { socketError } from "./helpers"
@@ -202,19 +203,23 @@ export async function approve(
   if (record.event.type !== "approval")
     return { decision: "deny", reason: "The approval could not be shown safely." }
 
-  const answered = new Promise<CardAnswer>((resolve) =>
-    host.state.waiting.set(cardId, (decision, reason) => resolve({ decision, reason })),
-  )
+  const decided = await waitForCard<CardAnswer>({
+    register: (resolve) => {
+      host.state.waiting.set(cardId, (decision, reason) => resolve({ decision, reason }))
+    },
+    schedule: async () => {
+      await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
+      await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })
 
-  await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
-  await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })
-
-  // Nobody is looking at this bot right now: tell the user's browsers.
-  if ([...host.getConnections()].length === 0) {
-    host.waitUntil(pushCard(host, turn.userId, cardId, def.name, false))
-  }
-
-  const decided = await answered
+      if ([...host.getConnections()].length === 0) {
+        host.waitUntil(pushCard(host, turn.userId, cardId, def.name, false))
+      }
+    },
+    expire: () => settleCard(host, cardId, "expired"),
+    remove: () => {
+      host.state.waiting.delete(cardId)
+    },
+  })
 
   if (decided.decision === "always") saveRule(host.storage, def.actionClass, "allow", Date.now())
 

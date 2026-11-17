@@ -1,4 +1,4 @@
-import { isUndefined } from "@vex/shared/guards"
+import { isUndefined } from "@vex/core/shared/guards"
 
 import { type SendMessage, useMessageDraft } from "@/shared/hooks/use-message-draft"
 

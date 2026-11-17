@@ -1,0 +1,190 @@
+import { afterEach, describe, expect, test } from "bun:test"
+
+import { TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
+import type { EventRecord } from "@vex/core/protocol/event-log"
+import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
+import { applyMigrations } from "@vex/server/database/durable-migrations"
+import { sqliteStorage } from "@vex/test-support/sqlite-storage"
+
+import {
+  appendEvent,
+  createThread,
+  endTurn,
+  startTurn,
+  threadMessageTrail,
+  threadWindowAfter,
+} from "./event-store"
+
+type Storage = Parameters<typeof threadMessageTrail>[0]
+
+const cleanup: (() => void)[] = []
+
+afterEach(() => {
+  for (const close of cleanup.splice(0)) close()
+})
+
+/** A thread with `count` finished turns; each turn has a user message, a reply and a done. */
+function turns(count: number) {
+  const { storage, close } = sqliteStorage()
+
+  cleanup.push(close)
+  applyMigrations(storage, BOT_AGENT_MIGRATIONS)
+
+  const threadId = createThread(storage, 0)
+  const ids: number[] = []
+
+  for (let index = 0; index < count; index++) {
+    const turnId = startTurn(storage, threadId, index * 10)
+    const at = index * 10 + 1
+
+    ids.push(turnId)
+    appendEvent(storage, {
+      threadId,
+      turnId,
+      at,
+      event: { type: "user_msg", text: `q${index}`, clientId: `c${index}` },
+    })
+    appendEvent(storage, { threadId, turnId, at, event: { type: "text", delta: `a${index}` } })
+    appendEvent(storage, { threadId, turnId, at, event: { type: "done" } })
+    endTurn(storage, turnId, "done", index * 10 + 2)
+  }
+
+  return { storage, threadId, ids }
+}
+
+/** Each event as `turn:type`, to assert whole turns and their order. */
+const shape = (records: readonly EventRecord[]) =>
+  records.map((record) => `${record.turnId}:${record.event.type}`)
+
+describe("threadWindowAfter", () => {
+  test("takes every turn after the cursor when the window is larger than the chat", () => {
+    const { storage, threadId, ids } = turns(4)
+    const slice = threadWindowAfter(storage, threadId, ids[0] ?? 0, 100)
+
+    expect(shape(slice.records)).toEqual([
+      "2:user_msg",
+      "2:text",
+      "2:done",
+      "3:user_msg",
+      "3:text",
+      "3:done",
+      "4:user_msg",
+      "4:text",
+      "4:done",
+    ])
+    expect(slice.throughTurn).toBe(ids[3] ?? 0)
+    expect(slice.hasLater).toBe(false)
+  })
+
+  test("stops at the whole turn holding the Nth message, with later turns still ahead", () => {
+    const { storage, threadId, ids } = turns(4)
+    // Two messages per turn: the 3rd after turn 1 is turn 3's user message.
+    const slice = threadWindowAfter(storage, threadId, ids[0] ?? 0, 3)
+
+    expect(shape(slice.records)).toEqual([
+      "2:user_msg",
+      "2:text",
+      "2:done",
+      "3:user_msg",
+      "3:text",
+      "3:done",
+    ])
+    expect(slice.throughTurn).toBe(ids[2] ?? 0)
+    expect(slice.hasLater).toBe(true)
+  })
+
+  test("a window of one message still brings that message's whole turn", () => {
+    const { storage, threadId, ids } = turns(3)
+    const slice = threadWindowAfter(storage, threadId, ids[0] ?? 0, 1)
+
+    expect(shape(slice.records)).toEqual(["2:user_msg", "2:text", "2:done"])
+    expect(slice.throughTurn).toBe(ids[1] ?? 0)
+    expect(slice.hasLater).toBe(true)
+  })
+
+  test("is empty at the newest turn", () => {
+    const { storage, threadId, ids } = turns(3)
+    const slice = threadWindowAfter(storage, threadId, ids[2] ?? 0, 10)
+
+    expect(slice.records).toEqual([])
+    expect(slice.throughTurn).toBe(ids[2] ?? 0)
+    expect(slice.hasLater).toBe(false)
+  })
+})
+
+/** Messages inserted directly, so seqs and text lengths are exact. */
+function trailSetup() {
+  const { storage, close } = sqliteStorage()
+
+  cleanup.push(close)
+  applyMigrations(storage, BOT_AGENT_MIGRATIONS)
+  storage.sql.exec("INSERT INTO threads (id, title, created_at) VALUES (1, 'A', 0)")
+  storage.sql.exec("INSERT INTO threads (id, title, created_at) VALUES (2, 'B', 0)")
+  storage.sql.exec("INSERT INTO turns (id, thread_id, started_at) VALUES (1, 1, 0)")
+  storage.sql.exec("INSERT INTO turns (id, thread_id, started_at) VALUES (2, 1, 10)")
+  storage.sql.exec("INSERT INTO turns (id, thread_id, started_at) VALUES (3, 2, 20)")
+
+  return storage
+}
+
+function message(
+  storage: Storage,
+  input: { id: number; seq: number; text: string; threadId?: number; turnId?: number },
+) {
+  storage.sql.exec(
+    `INSERT INTO messages (id, thread_id, turn_id, role, text, status, first_seq, last_seq)
+      VALUES (?, ?, ?, 'user', ?, 'done', ?, ?)`,
+    input.id,
+    input.threadId ?? 1,
+    input.turnId ?? 1,
+    input.text,
+    input.seq,
+    input.seq,
+  )
+}
+
+describe("threadMessageTrail", () => {
+  test("returns the thread's messages after a seq, oldest first", () => {
+    const storage = trailSetup()
+
+    for (let index = 0; index < 5; index++) {
+      message(storage, { id: index + 1, seq: index + 1, text: `m${index}` })
+    }
+
+    message(storage, { id: 6, seq: 6, text: "other thread", threadId: 2, turnId: 3 })
+
+    expect(threadMessageTrail(storage, 1, 0).map((m) => m.firstSeq)).toEqual([1, 2, 3, 4, 5])
+    expect(threadMessageTrail(storage, 1, 2).map((m) => m.text)).toEqual(["m2", "m3", "m4"])
+    expect(threadMessageTrail(storage, 2, 0).map((m) => m.text)).toEqual(["other thread"])
+  })
+
+  test("cuts a long preview to 320 characters", () => {
+    const storage = trailSetup()
+    const text = "x".repeat(400)
+
+    message(storage, { id: 1, seq: 1, text })
+
+    expect(threadMessageTrail(storage, 1, 0)[0]?.text).toBe("x".repeat(320))
+  })
+
+  test("paginates at TRAIL_PAGE_SIZE", () => {
+    const storage = trailSetup()
+    const total = TRAIL_PAGE_SIZE + 3
+
+    for (let index = 0; index < total; index++) {
+      message(storage, { id: index + 1, seq: index + 1, text: `m${index}` })
+    }
+
+    const first = threadMessageTrail(storage, 1, 0)
+
+    expect(first).toHaveLength(TRAIL_PAGE_SIZE)
+    expect(first[0]?.firstSeq).toBe(1)
+    expect(first.at(-1)?.firstSeq).toBe(TRAIL_PAGE_SIZE)
+
+    expect(threadMessageTrail(storage, 1, TRAIL_PAGE_SIZE).map((m) => m.firstSeq)).toEqual([
+      TRAIL_PAGE_SIZE + 1,
+      TRAIL_PAGE_SIZE + 2,
+      TRAIL_PAGE_SIZE + 3,
+    ])
+  })
+})

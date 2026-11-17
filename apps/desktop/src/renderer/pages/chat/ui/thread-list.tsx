@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import type { ThreadSummary } from "@vex/protocol/bot-socket"
-import type { Bot } from "@vex/protocol/hub-socket"
+import type { ThreadSummary } from "@vex/core/protocol/bot-socket"
+import type { Bot } from "@vex/core/protocol/hub-socket"
 import { cn } from "cn"
 import { useState } from "react"
 

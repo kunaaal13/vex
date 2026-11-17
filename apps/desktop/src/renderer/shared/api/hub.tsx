@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
-import type { LoginPrompt } from "@vex/engines/cli-login"
-import type { AvatarSource, OrbLook } from "@vex/protocol/bot-avatars"
+import type { LoginPrompt } from "@vex/core/engines/cli-login"
+import type { AvatarSource, OrbLook } from "@vex/core/protocol/bot-avatars"
 import {
   type ChangeCommitmentInput,
   type CheckCommitmentNowInput,
@@ -8,8 +8,8 @@ import {
   type SetCommitmentChecksInput,
   type EditCommitmentInput,
   type SnoozeCommitmentInput,
-} from "@vex/protocol/commitments"
-import type { ActOnDeskCardInput, UpdateDeskCardInput } from "@vex/protocol/desk"
+} from "@vex/core/protocol/commitments"
+import type { ActOnDeskCardInput, UpdateDeskCardInput } from "@vex/core/protocol/desk"
 import type {
   ApiKeySummary,
   Bot,
@@ -29,14 +29,14 @@ import type {
   InstallSkillsInput,
   SaveSkillInput,
   UpdateBotInput,
-} from "@vex/protocol/hub-socket"
+} from "@vex/core/protocol/hub-socket"
 import {
   type InboxThreadState,
   type RestoreInboxThreadInput,
   type UpdateInboxThreadInput,
-} from "@vex/protocol/inbox"
-import type { MemoryRevision, RestoreMemoryInput } from "@vex/protocol/memory-history"
-import type { NotificationSettings } from "@vex/protocol/notifications"
+} from "@vex/core/protocol/inbox"
+import type { MemoryRevision, RestoreMemoryInput } from "@vex/core/protocol/memory-history"
+import type { NotificationSettings } from "@vex/core/protocol/notifications"
 import type {
   CreateProjectInput,
   Project,
@@ -44,15 +44,15 @@ import type {
   ProjectTeamInput,
   StartProjectChatInput,
   UpdateProjectInput,
-} from "@vex/protocol/projects"
-import type { CreateRoomInput, Room, UpdateRoomInput } from "@vex/protocol/rooms"
-import { isUndefined } from "@vex/shared/guards"
+} from "@vex/core/protocol/projects"
+import type { CreateRoomInput, Room, UpdateRoomInput } from "@vex/core/protocol/rooms"
+import { isUndefined } from "@vex/core/shared/guards"
 import type {
   InstallTemplateInput,
   InstallTemplateResult,
   PublishTemplateInput,
   TemplateListing,
-} from "@vex/templates/template-schema"
+} from "@vex/core/templates/template-schema"
 import { useAgent } from "agents/react"
 import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, useRef } from "react"
 

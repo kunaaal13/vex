@@ -1,5 +1,5 @@
-import { ENGINES } from "@vex/engines/catalog"
-import { type EngineChoice, MAX_FALLBACKS } from "@vex/protocol/engine-status"
+import { ENGINES } from "@vex/core/engines/catalog"
+import { type EngineChoice, MAX_FALLBACKS } from "@vex/core/protocol/engine-status"
 
 import { ModelPicker, PICKER_ENGINES } from "@/features/model-picker"
 import { Button } from "@/shared/ui/button"

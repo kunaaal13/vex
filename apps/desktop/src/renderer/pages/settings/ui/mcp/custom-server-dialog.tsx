@@ -1,4 +1,4 @@
-import { ConnectMcpServerInput } from "@vex/protocol/hub-socket"
+import { ConnectMcpServerInput } from "@vex/core/protocol/hub-socket"
 import type { z } from "zod"
 
 import { useAppForm } from "@/shared/hooks/use-app-form"

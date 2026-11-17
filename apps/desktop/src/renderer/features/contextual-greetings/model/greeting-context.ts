@@ -2,7 +2,7 @@ import {
   GREETING_JEV_ENABLED,
   GreetingContext,
   GreetingContextInput,
-} from "@vex/protocol/hub-socket"
+} from "@vex/core/protocol/hub-socket"
 import { z } from "zod"
 
 const MAX_AGE = 6 * 60 * 60 * 1000

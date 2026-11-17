@@ -1,5 +1,5 @@
-import { errorMessage } from "@vex/shared/errors"
-import { isNull } from "@vex/shared/guards"
+import { errorMessage } from "@vex/core/shared/errors"
+import { isNull } from "@vex/core/shared/guards"
 import { useEffect, useEffectEvent } from "react"
 
 /**

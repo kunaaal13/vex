@@ -2,11 +2,15 @@ import { spawn } from "node:child_process"
 import { existsSync, lstatSync, realpathSync, rmSync } from "node:fs"
 import { join, relative, resolve, sep } from "node:path"
 
+import {
+  LEGACY_WORKTREES_DIR,
+  WORKTREE_SLUG,
+  WORKTREES_DIR,
+} from "@vex/core/projects/worktree-names"
+import type { EngineEvent } from "@vex/core/protocol/engine-event"
+import type { RunnerWorktree } from "@vex/core/protocol/runner"
+import { errorMessage } from "@vex/core/shared/errors"
 import type { Exec } from "@vex/engines/checkpoints"
-import { LEGACY_WORKTREES_DIR, WORKTREE_SLUG, WORKTREES_DIR } from "@vex/projects/worktree-names"
-import type { EngineEvent } from "@vex/protocol/engine-event"
-import type { RunnerWorktree } from "@vex/protocol/runner"
-import { errorMessage } from "@vex/shared/errors"
 
 import { childEnvironment } from "./child-env"
 import { excludeVexFolder } from "./project"

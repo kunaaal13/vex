@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
-import { engineById } from "@vex/engines/catalog"
-import type { CliCommands } from "@vex/protocol/bot-socket"
-import type { Bot } from "@vex/protocol/hub-socket"
+import { engineById } from "@vex/core/engines/catalog"
+import type { CliCommands } from "@vex/core/protocol/bot-socket"
+import type { Bot } from "@vex/core/protocol/hub-socket"
 
 import { useBotCommands } from "@/shared/hooks/use-bot-commands"
 

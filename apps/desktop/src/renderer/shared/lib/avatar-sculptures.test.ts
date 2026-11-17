@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 
-import { OrbSculpture } from "@vex/protocol/bot-avatars"
+import { OrbSculpture } from "@vex/core/protocol/bot-avatars"
 
 import { sculptureFrame, SCULPTURE_CYCLE_SECONDS } from "./avatar-sculptures"
 

@@ -1,7 +1,7 @@
-import type { BrowserTabs } from "@vex/browser/browser-tabs"
-import { type ScreenFrame } from "@vex/browser/browser-tabs"
-import type { CardDecision } from "@vex/protocol/event-log"
-import type { SecretRedactor } from "@vex/vault/redact"
+import type { CardDecision } from "@vex/core/protocol/event-log"
+import type { SecretRedactor } from "@vex/core/vault/redact"
+import type { BrowserTabs } from "@vex/server/browser/browser-tabs"
+import { type ScreenFrame } from "@vex/server/browser/browser-tabs"
 import type { Agent } from "agents"
 
 import type { EdgeRetryPayload } from "./edge-retry"

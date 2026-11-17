@@ -10,21 +10,20 @@
  *
  * `bun run package -- --dir` makes only the unpacked app. Build each platform and CPU on a matching machine: Bun installs only this machine's CLI binaries.
  */
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { build, type MacConfiguration } from "electron-builder"
 import { z } from "zod"
 
+import { installDesktopRuntime } from "./runtime"
+
 const root = join(import.meta.dir, "..")
 
 const manifest = z
-  .object({ version: z.string(), dependencies: z.record(z.string(), z.string()) })
+  .object({ version: z.string() })
   .parse(await Bun.file(join(root, "package.json")).json())
-
-/** The packages installed into `Resources/runtime`: the adapters, at the app's pinned versions. */
-const RUNTIME_PACKAGES = ["@agentclientprotocol/claude-agent-acp", "@agentclientprotocol/codex-acp"]
 
 if (!(Bun.env.VEX_URL ?? Bun.env.KRIYABOT_URL)) {
   console.warn("VEX_URL is not set: the app will open http://localhost:3000 by default.")
@@ -37,63 +36,52 @@ const stage = mkdtempSync(join(tmpdir(), "vex-desktop-"))
 const appDir = join(stage, "app")
 const runtimeDir = join(stage, "runtime")
 
-cpSync(join(root, "dist"), appDir, { recursive: true, filter: (path) => !path.endsWith(".map") })
-
-writeFileSync(
-  join(appDir, "package.json"),
-  JSON.stringify({
-    name: "vex",
-    productName: "Vex",
-    version: manifest.version,
-    description: "Vex desktop",
-    main: "main.js",
-    type: "module",
-  }),
-)
-
-const runtimeDependencies = Object.fromEntries(
-  RUNTIME_PACKAGES.map((name) => [name, manifest.dependencies[name] ?? "latest"]),
-)
-
-mkdirSync(runtimeDir, { recursive: true })
-
-writeFileSync(
-  join(runtimeDir, "package.json"),
-  JSON.stringify({ name: "vex-runtime", private: true, dependencies: runtimeDependencies }),
-)
-
-await Bun.$`bun install --production --linker hoisted --ignore-scripts`.cwd(runtimeDir)
-
-// Icon Composer assets require Xcode 26; older build machines can still ship the legacy icon.
-const actool =
-  process.platform === "darwin" ? await Bun.$`xcrun actool --version`.quiet().nothrow() : null
-const actoolVersion = actool?.text().match(/<key>short-bundle-version<\/key>\s*<string>(\d+)/)
-const adaptiveIcon = actool?.exitCode === 0 && Number(actoolVersion?.[1] ?? 0) >= 26
-
-if (process.platform === "darwin" && !adaptiveIcon) {
-  console.warn("Xcode 26 or later is needed for the adaptive app icon; using the standard icon.")
-}
-
-const signedMac = {
-  category: "public.app-category.productivity",
-  // The layered icon lets macOS choose an appearance; older macOS uses the ICNS fallback.
-  icon: join(root, "build", adaptiveIcon ? "vex.icon" : "icon.icns"),
-  target: ["dmg", "zip"],
-  hardenedRuntime: true,
-  entitlements: join(root, "build", "entitlements.mac.plist"),
-  entitlementsInherit: join(root, "build", "entitlements.mac.plist"),
-  notarize: Boolean(Bun.env.APPLE_TEAM_ID),
-  extendInfo: {
-    NSMicrophoneUsageDescription: "Vex uses the microphone for voice messages.",
-  },
-} satisfies MacConfiguration
-
-// Without a Developer ID, sign ad hoc: the fuses edit the binary, and macOS kills an
-// arm64 app whose signature no longer matches.
-const mac: MacConfiguration =
-  Bun.env.CSC_LINK || Bun.env.CSC_NAME ? signedMac : { ...signedMac, identity: "-" }
-
 try {
+  cpSync(join(root, "dist"), appDir, { recursive: true, filter: (path) => !path.endsWith(".map") })
+
+  writeFileSync(
+    join(appDir, "package.json"),
+    JSON.stringify({
+      name: "vex",
+      productName: "Vex",
+      version: manifest.version,
+      description: "Vex desktop",
+      main: "main.js",
+      type: "module",
+    }),
+  )
+
+  await installDesktopRuntime(root, runtimeDir)
+
+  // Icon Composer assets require Xcode 26; older build machines can still ship the legacy icon.
+  const actool =
+    process.platform === "darwin" ? await Bun.$`xcrun actool --version`.quiet().nothrow() : null
+  const actoolVersion = actool?.text().match(/<key>short-bundle-version<\/key>\s*<string>(\d+)/)
+  const adaptiveIcon = actool?.exitCode === 0 && Number(actoolVersion?.[1] ?? 0) >= 26
+
+  if (process.platform === "darwin" && !adaptiveIcon) {
+    console.warn("Xcode 26 or later is needed for the adaptive app icon; using the standard icon.")
+  }
+
+  const signedMac = {
+    category: "public.app-category.productivity",
+    // The layered icon lets macOS choose an appearance; older macOS uses the ICNS fallback.
+    icon: join(root, "build", adaptiveIcon ? "vex.icon" : "icon.icns"),
+    target: ["dmg", "zip"],
+    hardenedRuntime: true,
+    entitlements: join(root, "build", "entitlements.mac.plist"),
+    entitlementsInherit: join(root, "build", "entitlements.mac.plist"),
+    notarize: Boolean(Bun.env.APPLE_TEAM_ID),
+    extendInfo: {
+      NSMicrophoneUsageDescription: "Vex uses the microphone for voice messages.",
+    },
+  } satisfies MacConfiguration
+
+  // Without a Developer ID, sign ad hoc: the fuses edit the binary, and macOS kills an
+  // arm64 app whose signature no longer matches.
+  const mac: MacConfiguration =
+    Bun.env.CSC_LINK || Bun.env.CSC_NAME ? signedMac : { ...signedMac, identity: "-" }
+
   await build({
     config: {
       appId: "dev.vex.desktop",

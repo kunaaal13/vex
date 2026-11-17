@@ -1,34 +1,13 @@
-import { deleteOrphanUploads } from "@vex/attachments/cleanup"
-import { botAgentName, roomAgentName } from "@vex/auth/access"
-import { nameOf, roleOf } from "@vex/auth/invites"
-import { isDisabled, listPeople, setLimit } from "@vex/auth/usage"
+import { botAgentName, roomAgentName } from "@vex/core/auth/access"
 import {
   BrowserProfile,
   EMPTY_PROFILE,
   mergeProfiles,
   pickSites,
   tidyProfile,
-} from "@vex/browser/browser-profile"
-import { dropBotLinkKeys, linkedChats, setChatLinkKeys } from "@vex/chat/chat-link-index"
-import { deskRunText } from "@vex/chat/desk"
-import {
-  deleteBotDeskCards,
-  dismissDeskCard,
-  getDeskCard,
-  listDeskCards,
-  markActed,
-  nextSnoozeEnd,
-  postDeskCard,
-  reopenDeskCard,
-  setActedTurn,
-  snoozeDeskCard,
-} from "@vex/chat/desk-store"
-import { engineCandidates } from "@vex/chat/engine-fallback"
-import {
-  clearEngineFailures,
-  engineFailures,
-  noteEngineFailure,
-} from "@vex/chat/engine-fallback-store"
+} from "@vex/core/browser/browser-profile"
+import { deskRunText } from "@vex/core/chat/desk"
+import { engineCandidates } from "@vex/core/chat/engine-fallback"
 import {
   applyInboxStates,
   endedWork,
@@ -37,73 +16,14 @@ import {
   WORKING_GRACE_MS,
   withHeldWork,
   wokenThreads,
-} from "@vex/chat/inbox-lifecycle"
-import {
-  checkHistory,
-  claimCheck,
-  dueChecks,
-  finishCheck,
-  nextCheckDue,
-  editCommitment,
-  setCommitmentChecks,
-  skipCheck,
-  snoozeCommitment,
-} from "@vex/commitments/check-store"
-import { checkRefusal } from "@vex/commitments/checks"
-import { commitmentNoticeCurrent, commitmentNoticeNeeded } from "@vex/commitments/lifecycle"
-import {
-  commitmentHistory,
-  createCommitment,
-  findCommitment,
-  getCommitment,
-  listCommitments,
-  pruneCommitmentCommands,
-  updateCommitment,
-} from "@vex/commitments/store"
-import { applyMigrations } from "@vex/database/durable-migrations"
-import {
-  ApiKeyRow,
-  BrowserSiteRow,
-  type CommitmentCheckRow,
-  BotRow,
-  InboxThreadRow,
-  RoomRow,
-  SkillRow,
-  toBot,
-  toInboxThreadState,
-  toSkill,
-  USER_HUB_MIGRATIONS,
-} from "@vex/database/user-hub"
-import type { AcpModel } from "@vex/engines/acp-client"
-import type { AcpCredentials } from "@vex/engines/acp-profiles"
-import { DEFAULT_ENGINE, ENGINES, type EngineProfile, engineById } from "@vex/engines/catalog"
-import type { LoginPrompt } from "@vex/engines/cli-login"
-import { classifyGreetingContext } from "@vex/engines/greeting-context"
-import { modelFacts, withFacts } from "@vex/engines/model-facts"
-import { listModels } from "@vex/engines/model-lists"
-import { loadModelsDev } from "@vex/engines/models-dev"
-import { chooseOrb } from "@vex/engines/orb-choice"
-import { readClaudeUsage, readCodexUsage } from "@vex/engines/plan-usage-fetch"
-import { generateRole } from "@vex/engines/role-gen"
-import { cleanRole, rolePrompt } from "@vex/engines/role-prompts"
-import { takeTypeSafeUtility, TypeSafeBudget } from "@vex/engines/typesafe-budget"
-import {
-  avatarSourceFor,
-  type ResolvedTypeSafeKey,
-  type TypeSafeKeySource,
-  resolveTypeSafeKey,
-} from "@vex/engines/typesafe-key"
-import {
-  claimNotices,
-  deferNotice,
-  enqueueNotice,
-  finishNotice,
-  nextNoticeDue,
-  type NoticeDelivery,
-  noticeSummary,
-  notificationRecords,
-  pruneNotices,
-} from "@vex/notify/outbox"
+} from "@vex/core/chat/inbox-lifecycle"
+import { checkRefusal } from "@vex/core/commitments/checks"
+import { commitmentNoticeCurrent, commitmentNoticeNeeded } from "@vex/core/commitments/lifecycle"
+import type { AcpCredentials } from "@vex/core/engines/acp-profiles"
+import { DEFAULT_ENGINE, ENGINES, type EngineProfile, engineById } from "@vex/core/engines/catalog"
+import type { LoginPrompt } from "@vex/core/engines/cli-login"
+import { modelFacts, withFacts } from "@vex/core/engines/model-facts"
+import { cleanRole, rolePrompt } from "@vex/core/engines/role-prompts"
 import {
   deliveryAction,
   type DeliveryOutcome,
@@ -111,7 +31,7 @@ import {
   drainPlan,
   nextDrainAt,
   parseQuietHours,
-} from "@vex/notify/outbox-policy"
+} from "@vex/core/notify/outbox-policy"
 import {
   commitmentNotice,
   commitmentNoticeReason,
@@ -119,21 +39,11 @@ import {
   noticeBotId,
   PushNotice,
   testNotice,
-} from "@vex/notify/push-messages"
-import { botRunsAt, placeRefusal } from "@vex/projects/bot-place"
-import { folderName } from "@vex/projects/project-path"
-import {
-  deleteProject,
-  insertProject,
-  listProjects,
-  projectById,
-  dropBotFromTeams,
-  saveProjectSettings,
-  saveProjectTeam,
-  updateProject,
-} from "@vex/projects/project-store"
-import { onTeam, withoutTeamMember, withTeamMember } from "@vex/projects/project-team"
-import { branchPrefixFor, branchPrefixProblem } from "@vex/projects/worktree-names"
+} from "@vex/core/notify/push-messages"
+import { botRunsAt, placeRefusal } from "@vex/core/projects/bot-place"
+import { folderName } from "@vex/core/projects/project-path"
+import { onTeam, withoutTeamMember, withTeamMember } from "@vex/core/projects/project-team"
+import { branchPrefixFor, branchPrefixProblem } from "@vex/core/projects/worktree-names"
 import {
   ORB_TAKEN_MESSAGE,
   NO_ORBS_MESSAGE,
@@ -143,11 +53,10 @@ import {
   VECTOR_ORB,
   orbIsTaken,
   parseBotLook,
-  pickOrb,
   pickTemplateOrb,
   sameLook,
-} from "@vex/protocol/bot-avatars"
-import { ChatLinkKeysInput, type LinkedChat, LinkedChatsInput } from "@vex/protocol/chat-links"
+} from "@vex/core/protocol/bot-avatars"
+import { ChatLinkKeysInput, type LinkedChat, LinkedChatsInput } from "@vex/core/protocol/chat-links"
 import {
   BotCommitmentInput,
   ChangeCommitmentInput,
@@ -161,20 +70,20 @@ import {
   EditCommitmentInput,
   SetCommitmentChecksInput,
   SnoozeCommitmentInput,
-} from "@vex/protocol/commitments"
+} from "@vex/core/protocol/commitments"
 import {
   ActOnDeskCardInput,
   BotDeskPostInput,
   type DeskCard,
   type DeskMessage,
   UpdateDeskCardInput,
-} from "@vex/protocol/desk"
+} from "@vex/core/protocol/desk"
 import {
   ClearEngineFailuresInput,
   type EngineStatus,
   NoteEngineFailureInput,
-} from "@vex/protocol/engine-status"
-import { BOT_PAUSED_NOTE, BotId, type Person } from "@vex/protocol/hub-socket"
+} from "@vex/core/protocol/engine-status"
+import { BOT_PAUSED_NOTE, BotId, type Person } from "@vex/core/protocol/hub-socket"
 import {
   SetPersonLimitInput,
   type SetupChangedMessage,
@@ -222,7 +131,7 @@ import {
   RefreshBrowserSitesInput,
   type BrowserSite,
   UpdateBotInput,
-} from "@vex/protocol/hub-socket"
+} from "@vex/core/protocol/hub-socket"
 import {
   type InboxEntry,
   type InboxItem,
@@ -230,19 +139,19 @@ import {
   type InboxThreadState,
   RestoreInboxThreadInput,
   UpdateInboxThreadInput,
-} from "@vex/protocol/inbox"
+} from "@vex/core/protocol/inbox"
 import {
   BotUserMemoryInput,
   type MemoryAuthor,
   type MemoryRevision,
   RestoreMemoryInput,
-} from "@vex/protocol/memory-history"
+} from "@vex/core/protocol/memory-history"
 import {
   type NotificationMessage,
   type NotificationRecord,
   NotificationSettings,
-} from "@vex/protocol/notifications"
-import type { PlanUsage } from "@vex/protocol/plan-usage"
+} from "@vex/core/protocol/notifications"
+import type { PlanUsage } from "@vex/core/protocol/plan-usage"
 import {
   CreateProjectInput,
   type DirListing,
@@ -255,32 +164,24 @@ import {
   ProjectTeamInput,
   StartProjectChatInput,
   UpdateProjectInput,
-} from "@vex/protocol/projects"
+} from "@vex/core/protocol/projects"
 import {
   CreateRoomInput,
   type Room,
   RoomId,
   RoomIdInput,
   UpdateRoomInput,
-} from "@vex/protocol/rooms"
-import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@vex/protocol/runner"
-import type { ToolDef } from "@vex/protocol/tool-catalog"
-import { isTimezone } from "@vex/routines/schedule"
-import { errorMessage } from "@vex/shared/errors"
-import {
-  hasKey,
-  isNonEmptyString,
-  isNumber,
-  isObject,
-  isString,
-  isUndefined,
-} from "@vex/shared/guards"
-import { BUNDLED_SKILLS } from "@vex/skills/bundled-skills"
-import type { FoundSkill } from "@vex/skills/skill-bundle"
-import { fetchSkillBundle } from "@vex/skills/skill-fetch"
-import { parseSkillMd, type SkillDoc, toSkillMd } from "@vex/skills/skill-md"
-import { parseSkillRef } from "@vex/skills/skill-ref"
-import { BUILTIN_TEMPLATES, builtinTemplate } from "@vex/templates/builtin-templates"
+} from "@vex/core/protocol/rooms"
+import { RunnerEngine, RunnerIdInput, type RunnerSummary } from "@vex/core/protocol/runner"
+import type { ToolDef } from "@vex/core/protocol/tool-catalog"
+import { isTimezone } from "@vex/core/routines/schedule"
+import { errorMessage } from "@vex/core/shared/errors"
+import { hasKey, isNonEmptyString, isObject, isUndefined } from "@vex/core/shared/guards"
+import { BUNDLED_SKILLS } from "@vex/core/skills/bundled-skills"
+import type { FoundSkill } from "@vex/core/skills/skill-bundle"
+import { parseSkillMd, type SkillDoc, toSkillMd } from "@vex/core/skills/skill-md"
+import { parseSkillRef } from "@vex/core/skills/skill-ref"
+import { BUILTIN_TEMPLATES, builtinTemplate } from "@vex/core/templates/builtin-templates"
 import {
   type BotTemplate,
   BotTemplateInput,
@@ -289,33 +190,20 @@ import {
   PublishTemplateInput,
   TemplateIdInput,
   type TemplateListing,
-} from "@vex/templates/template-schema"
+} from "@vex/core/templates/template-schema"
 import {
   snapshotTemplate,
   templateServers,
   templateSkillDocs,
   toListing,
-} from "@vex/templates/template-snapshot"
+} from "@vex/core/templates/template-snapshot"
+import { USER_MEMORY_FILE } from "@vex/core/tools/builtin-catalog"
+import { type McpToolListing, mcpToolDefs } from "@vex/core/tools/mcp-catalog"
 import {
-  creatorName,
-  listPublishedTemplates,
-  type PublishedTemplate,
-  publishedTemplate,
-  savePublishedTemplate,
-  templateOfBot,
-  unpublishTemplate,
-} from "@vex/templates/template-store"
-import { USER_MEMORY_FILE } from "@vex/tools/builtin-catalog"
-import { type McpToolListing, mcpToolDefs } from "@vex/tools/mcp-catalog"
-import { FEATURED_MCP_SERVERS, MCP_REGISTRY_URL, registryEntries } from "@vex/tools/mcp-directory"
-import {
-  exchangeCode,
-  GrantRefusedError,
-  GrantTokens,
-  pkceChallenge,
-  randomToken,
-  refreshGrant,
-} from "@vex/tools/mcp-fixed-grants"
+  FEATURED_MCP_SERVERS,
+  MCP_REGISTRY_URL,
+  registryEntries,
+} from "@vex/core/tools/mcp-directory"
 import {
   authorizationUrl,
   callbackOwnerKey,
@@ -326,27 +214,135 @@ import {
   parseSignInState,
   REFRESH_MARGIN_MS,
   SIGN_IN_WINDOW_MS,
-} from "@vex/tools/mcp-oauth-clients"
-import { SealedMcpOAuthProvider } from "@vex/tools/mcp-oauth-provider"
-import { mcpResultText, type ToolResultText } from "@vex/tools/mcp-results"
+} from "@vex/core/tools/mcp-oauth-clients"
+import { mcpResultText, type ToolResultText } from "@vex/core/tools/mcp-results"
+import {
+  NATIVE_CONNECTORS,
+  NativeConnectorId,
+  nativeConnectorOf,
+  nativeUrl,
+} from "@vex/core/tools/native-connectors"
+import {
+  VECTOR_AVATAR,
+  VECTOR_FREE_MODEL,
+  VECTOR_NAME,
+  VECTOR_STARTERS,
+} from "@vex/core/vector/role"
+import { usualEngine } from "@vex/core/vector/snapshot"
+import type { AcpModel } from "@vex/engines/acp-client"
+import { classifyGreetingContext } from "@vex/engines/greeting-context"
+import { listModels } from "@vex/engines/model-lists"
+import { loadModelsDev } from "@vex/engines/models-dev"
+import { chooseOrb } from "@vex/engines/orb-choice"
+import { readClaudeUsage, readCodexUsage } from "@vex/engines/plan-usage-fetch"
+import { generateRole } from "@vex/engines/role-gen"
+import { deleteOrphanUploads } from "@vex/server/attachments/cleanup"
+import { nameOf, roleOf } from "@vex/server/auth/invites"
+import { isDisabled, listPeople, setLimit } from "@vex/server/auth/usage"
+import { dropBotLinkKeys, linkedChats, setChatLinkKeys } from "@vex/server/chat/chat-link-index"
+import {
+  deleteBotDeskCards,
+  dismissDeskCard,
+  getDeskCard,
+  listDeskCards,
+  markActed,
+  nextSnoozeEnd,
+  postDeskCard,
+  reopenDeskCard,
+  setActedTurn,
+  snoozeDeskCard,
+} from "@vex/server/chat/desk-store"
+import {
+  clearEngineFailures,
+  engineFailures,
+  noteEngineFailure,
+} from "@vex/server/chat/engine-fallback-store"
+import {
+  checkHistory,
+  claimCheck,
+  dueChecks,
+  finishCheck,
+  nextCheckDue,
+  editCommitment,
+  setCommitmentChecks,
+  skipCheck,
+  snoozeCommitment,
+} from "@vex/server/commitments/check-store"
+import {
+  commitmentHistory,
+  createCommitment,
+  findCommitment,
+  getCommitment,
+  listCommitments,
+  pruneCommitmentCommands,
+  updateCommitment,
+} from "@vex/server/commitments/store"
+import { applyMigrations } from "@vex/server/database/durable-migrations"
+import {
+  ApiKeyRow,
+  BrowserSiteRow,
+  type CommitmentCheckRow,
+  BotRow,
+  InboxThreadRow,
+  RoomRow,
+  SkillRow,
+  toBot,
+  toInboxThreadState,
+  toSkill,
+  USER_HUB_MIGRATIONS,
+} from "@vex/server/database/user-hub"
+import { JevUtilities } from "@vex/server/engines/jev-utilities"
+import { claimUtilityAllowance } from "@vex/server/engines/utility-budget"
+import {
+  claimNotices,
+  deferNotice,
+  enqueueNotice,
+  finishNotice,
+  nextNoticeDue,
+  type NoticeDelivery,
+  noticeSummary,
+  notificationRecords,
+  pruneNotices,
+} from "@vex/server/notify/outbox"
+import {
+  deleteProject,
+  insertProject,
+  listProjects,
+  projectById,
+  dropBotFromTeams,
+  saveProjectSettings,
+  saveProjectTeam,
+  updateProject,
+} from "@vex/server/projects/project-store"
+import { fetchSkillBundle } from "@vex/server/skills/skill-fetch"
+import {
+  creatorName,
+  listPublishedTemplates,
+  type PublishedTemplate,
+  publishedTemplate,
+  savePublishedTemplate,
+  templateOfBot,
+  unpublishTemplate,
+} from "@vex/server/templates/template-store"
+import {
+  exchangeCode,
+  GrantRefusedError,
+  GrantTokens,
+  pkceChallenge,
+  randomToken,
+  refreshGrant,
+} from "@vex/server/tools/mcp-fixed-grants"
+import { SealedMcpOAuthProvider } from "@vex/server/tools/mcp-oauth-provider"
 import {
   botAuthor,
   memoryRevisions,
   recordMemoryRevision,
   restoreTarget,
   USER_AUTHOR,
-} from "@vex/tools/memory-history"
-import {
-  NATIVE_CONNECTORS,
-  NativeConnectorId,
-  nativeConnectorOf,
-  nativeUrl,
-} from "@vex/tools/native-connectors"
-import { runNativeTool } from "@vex/tools/native-tools"
-import { openWithAny, seal } from "@vex/vault/sealing"
-import { deriveUserKey } from "@vex/vault/user-key"
-import { VECTOR_AVATAR, VECTOR_FREE_MODEL, VECTOR_NAME, VECTOR_STARTERS } from "@vex/vector/role"
-import { usualEngine } from "@vex/vector/snapshot"
+} from "@vex/server/tools/memory-history"
+import { runNativeTool } from "@vex/server/tools/native-tools"
+import { openWithAny, seal } from "@vex/server/vault/sealing"
+import { deriveUserKey } from "@vex/server/vault/user-key"
 import {
   type AddMcpServerOptions,
   Agent,
@@ -390,28 +386,6 @@ function skillBody(markdown: string): string {
   const parsed = parseSkillMd(markdown)
 
   return parsed.ok ? parsed.skill.body : markdown
-}
-
-/** Forwards Jev diagnostics without key material. */
-function jevLog(line: string): void {
-  console.warn(`[jev] ${line}`)
-}
-
-/** A short, key-free diagnostic from a caught TypeSafe error: code, status, validation paths only. */
-function jevFailure(cause: unknown): string {
-  const parts: string[] = [
-    `code=${isObject(cause) && isString(cause.code) ? cause.code : "unknown"}`,
-  ]
-
-  if (isObject(cause) && isNumber(cause.status)) parts.push(`status=${cause.status}`)
-
-  if (isObject(cause) && cause.code === "validation" && isString(cause.detail)) {
-    const paths = /invalid answers at \[([^\]]*)\]/.exec(cause.detail)?.[1]
-
-    if (paths) parts.push(`paths=${paths}`)
-  }
-
-  return parts.join(" ")
 }
 
 /** Whether the library has a found skill: not at all, with the same files, or another version. */
@@ -1251,7 +1225,7 @@ export class UserHub extends Agent<Env> {
   /** Sends the test notice to this user's open apps and waits; reports whether it went out. */
   @callable()
   async testPush(): Promise<{ sent: number; total: number }> {
-    const notice = testNotice()
+    const notice = testNotice(crypto.randomUUID())
 
     this.queueNotice(notice)
     await this.drainNotifications()
@@ -2691,27 +2665,18 @@ export class UserHub extends Agent<Env> {
     )
   }
 
-  private async typeSafeUtilityKey(): Promise<ResolvedTypeSafeKey> {
+  private jevUtilities(): JevUtilities {
     const secret = hasKey(this.env, "TYPESAFE_API_KEY") ? this.env.TYPESAFE_API_KEY : null
-    const platform = isNonEmptyString(secret) ? secret : null
 
-    // A configured platform key avoids opening the user's sealed credentials altogether.
-    if (platform?.trim()) return resolveTypeSafeKey(null, platform)
-
-    return resolveTypeSafeKey(await this.getApiKey("typesafe"), null)
-  }
-
-  private async admitTypeSafeUtility(utility: "avatar" | "greeting"): Promise<boolean> {
-    const key = `typesafe-budget:${utility}`
-
-    return this.ctx.storage.transaction(async (storage) => {
-      const stored = await storage.get<TypeSafeBudget>(key)
-      const previous = stored ? TypeSafeBudget.parse(stored) : null
-      const result = takeTypeSafeUtility(previous, Date.now())
-
-      await storage.put(key, result.budget)
-
-      return result.allowed
+    return new JevUtilities({
+      platformKey: isNonEmptyString(secret) ? secret : null,
+      greetingEnabled: GREETING_JEV_ENABLED,
+      openUserKey: () => this.getApiKey("typesafe"),
+      claimAllowance: (utility) => claimUtilityAllowance(this.ctx.storage, utility),
+      classifyGreeting: classifyGreetingContext,
+      chooseOrb,
+      usedAvatars: () => this.usedBotAvatars(),
+      log: (line) => console.warn(line),
     })
   }
 
@@ -2719,23 +2684,7 @@ export class UserHub extends Agent<Env> {
   async greetingContext(input: GreetingContextInput): Promise<GreetingContext | null> {
     const { text } = GreetingContextInput.parse(input)
 
-    if (!GREETING_JEV_ENABLED) return null
-
-    try {
-      const { key } = await this.typeSafeUtilityKey()
-
-      if (!key) return null
-
-      const admitted = await this.admitTypeSafeUtility("greeting")
-
-      if (!admitted) return null
-
-      return await classifyGreetingContext(key, text, jevLog)
-    } catch (cause) {
-      console.warn(`[jev] greeting context unavailable ${jevFailure(cause)}`)
-
-      return null
-    }
+    return this.jevUtilities().classifyGreeting(text)
   }
 
   @callable()
@@ -2743,58 +2692,9 @@ export class UserHub extends Agent<Env> {
     avatar: OrbLook
     source: AvatarSource
   }> {
-    const { name, role, budgetMs } = PreviewBotAvatarInput.parse(input)
+    const parsed = PreviewBotAvatarInput.parse(input)
 
-    if (!name && !role) throw new Error("Enter a name or description")
-
-    let resolved: TypeSafeKeySource = "missing"
-    let choice: Awaited<ReturnType<typeof chooseOrb>> = null
-    let state: "answered" | "no-fit" | "failed" = "answered"
-
-    try {
-      const funding = await this.typeSafeUtilityKey()
-
-      resolved = funding.source
-
-      if (funding.key) {
-        const admitted = await this.admitTypeSafeUtility("avatar")
-
-        if (admitted) {
-          // A caller-supplied budget cannot extend the client default.
-          choice = await chooseOrb(
-            funding.key,
-            name,
-            role,
-            jevLog,
-            Math.min(budgetMs ?? 8000, 8000),
-          )
-
-          if (choice === null) state = "no-fit"
-        } else {
-          state = "failed"
-          jevLog("avatar burst allowance exhausted")
-        }
-      }
-    } catch (cause) {
-      state = "failed"
-      console.warn(`[jev] orb selection failed ${jevFailure(cause)}; using a stable fallback`)
-    }
-
-    const source: AvatarSource = avatarSourceFor(resolved, state)
-    const taken = this.usedBotAvatars()
-
-    return {
-      avatar: pickOrb(
-        name,
-        role,
-        taken,
-        choice?.family,
-        choice?.finish,
-        choice?.variant,
-        choice?.tint,
-      ),
-      source,
-    }
+    return this.jevUtilities().previewAvatar(parsed)
   }
 
   @callable()

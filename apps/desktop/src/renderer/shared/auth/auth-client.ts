@@ -1,4 +1,4 @@
-import { hasKey, isString } from "@vex/shared/guards"
+import { hasKey, isString } from "@vex/core/shared/guards"
 
 /** What an auth call answers: nothing on success, else Better Auth's reason. */
 export interface AuthResult {

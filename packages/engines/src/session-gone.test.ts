@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { isSessionGone } from "./acp-events"
+import { isSessionGone } from "@vex/core/engines/acp-events"
 
 test("isSessionGone is true only when the CLI no longer has the session", () => {
   expect(isSessionGone({ code: -32002, message: "Resource not found" })).toBe(true)

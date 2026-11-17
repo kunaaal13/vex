@@ -1,4 +1,4 @@
-import { ENGINES, type EngineProfile } from "@vex/engines/catalog"
+import { ENGINES, type EngineProfile } from "@vex/core/engines/catalog"
 
 import type { ModelPickerEngine } from "../ui/model-picker"
 

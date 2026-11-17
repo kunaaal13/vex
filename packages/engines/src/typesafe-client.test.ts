@@ -1,13 +1,9 @@
 import { afterEach, expect, mock, test } from "bun:test"
 
+import type { TypeSafeQuestion } from "@vex/core/engines/typesafe-question"
 import { z } from "zod"
 
-import {
-  systemOne,
-  TypeSafeError,
-  type SystemOneOptions,
-  type TypeSafeQuestion,
-} from "./typesafe-client"
+import { systemOne, TypeSafeError, type SystemOneOptions } from "./typesafe-client"
 
 const KEY = "sk-live-1234567890abcdef"
 

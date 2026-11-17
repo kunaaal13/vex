@@ -1,15 +1,15 @@
-import { threadMessages } from "@vex/chat/event-store"
-import { listPins, pinMessage, unpinMessage } from "@vex/chat/pin-store"
-import { MAX_PINS, pinTarget } from "@vex/chat/pins"
-import type { ToolCallOutcome, ToolCallRequest } from "@vex/engines/engine"
+import { MAX_PINS, pinTarget } from "@vex/core/chat/pins"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/core/engines/engine"
 import {
   PinInput,
   type PinAuthor,
   type PinnedMessage,
   type ServerMessage,
-} from "@vex/protocol/bot-socket"
-import { PinMessageInput } from "@vex/tools/pin-message"
-import { prepareReaction } from "@vex/tools/reply-tools"
+} from "@vex/core/protocol/bot-socket"
+import { PinMessageInput } from "@vex/core/tools/pin-message"
+import { prepareReaction } from "@vex/core/tools/reply-tools"
+import { threadMessages } from "@vex/server/chat/event-store"
+import { listPins, pinMessage, unpinMessage } from "@vex/server/chat/pin-store"
 
 import { socketError } from "./helpers"
 import type { BotHost } from "./host"

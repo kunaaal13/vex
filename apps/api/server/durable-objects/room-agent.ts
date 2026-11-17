@@ -1,21 +1,17 @@
-import { headAttachment } from "@vex/attachments/store"
-import { botAgentName, parseRoomAgentName } from "@vex/auth/access"
-import { isDisabled } from "@vex/auth/usage"
-import { TRAIL_PAGE_SIZE } from "@vex/chat/messages"
-import { MAX_PINS } from "@vex/chat/pins"
-import { applyMigrations } from "@vex/database/durable-migrations"
-import { ROOM_AGENT_MIGRATIONS } from "@vex/database/room-agent"
-import { roomNotice } from "@vex/notify/push-messages"
-import { type AttachmentRef, AttachmentRefs } from "@vex/protocol/attachments"
-import { HtmlView } from "@vex/protocol/html-view"
-import type { Bot } from "@vex/protocol/hub-socket"
+import { botAgentName, parseRoomAgentName } from "@vex/core/auth/access"
+import { TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
+import { MAX_PINS } from "@vex/core/chat/pins"
+import { roomNotice } from "@vex/core/notify/push-messages"
+import { type AttachmentRef, AttachmentRefs } from "@vex/core/protocol/attachments"
+import { HtmlView } from "@vex/core/protocol/html-view"
+import type { Bot } from "@vex/core/protocol/hub-socket"
 import {
   type Room,
   type RoomMessage,
   RoomPinInput,
   RoomSendInput,
   type RoomState,
-} from "@vex/protocol/rooms"
+} from "@vex/core/protocol/rooms"
 import {
   firstSpeakers,
   LIVE_MESSAGES,
@@ -23,8 +19,12 @@ import {
   mentionedIn,
   roomTurn,
   unseenBy,
-} from "@vex/rooms/room-turns"
-import { errorMessage } from "@vex/shared/errors"
+} from "@vex/core/rooms/room-turns"
+import { errorMessage } from "@vex/core/shared/errors"
+import { headAttachment } from "@vex/server/attachments/store"
+import { isDisabled } from "@vex/server/auth/usage"
+import { applyMigrations } from "@vex/server/database/durable-migrations"
+import { ROOM_AGENT_MIGRATIONS } from "@vex/server/database/room-agent"
 import { Agent, callable, getAgentByName } from "agents"
 import { z } from "zod"
 

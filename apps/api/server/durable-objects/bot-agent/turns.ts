@@ -1,13 +1,9 @@
-import { recentAttachments } from "@vex/attachments/content"
-import { loadAttachments } from "@vex/attachments/load"
-import { attachmentKey } from "@vex/attachments/store"
-import { attachmentCaps } from "@vex/attachments/support"
-import { threadFiles, workspaceFiles, workspacePrompt } from "@vex/attachments/workspace"
-import { parseBotAgentName } from "@vex/auth/access"
-import { roleOf } from "@vex/auth/invites"
-import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@vex/auth/turn-token"
-import { claimTurn, isDisabled, refusalText } from "@vex/auth/usage"
-import { BROWSER_TOOLS } from "@vex/browser/browser-catalog"
+import { recentAttachments } from "@vex/core/attachments/content"
+import { attachmentCaps } from "@vex/core/attachments/support"
+import { threadFiles, workspaceFiles, workspacePrompt } from "@vex/core/attachments/workspace"
+import { parseBotAgentName } from "@vex/core/auth/access"
+import { BROWSER_TOOLS } from "@vex/core/browser/browser-catalog"
+import { classifyAttemptFailure, type AttemptFailure } from "@vex/core/chat/attempt-failure"
 import {
   buildContext,
   clockLine,
@@ -18,16 +14,76 @@ import {
   transcriptForCli,
   withChangedInstructions,
   workSteps,
-} from "@vex/chat/context"
-import { FALLBACK_CARD_CALL, fallbackCard, fallbackCardNeeded } from "@vex/chat/desk"
-import { DESK_POST } from "@vex/chat/desk-tools"
+} from "@vex/core/chat/context"
+import { FALLBACK_CARD_CALL, fallbackCard, fallbackCardNeeded } from "@vex/core/chat/desk"
+import { DESK_POST } from "@vex/core/chat/desk-tools"
 import {
   cooldownUntil,
   engineCandidates,
   type EngineReadiness,
-  fallbackReason,
   nextEngine,
-} from "@vex/chat/engine-fallback"
+} from "@vex/core/chat/engine-fallback"
+import { spokenText } from "@vex/core/chat/second-opinion"
+import { tagHint } from "@vex/core/chat/tags"
+import { isEdgeBlocked, userErrorText } from "@vex/core/chat/user-errors"
+import { COMMITMENT_REPORT, COMMITMENT_TOOLS } from "@vex/core/commitments/tools"
+import { GATEWAY_HOST } from "@vex/core/engines/acp-profiles"
+import { TURN_ATTACHMENTS } from "@vex/core/engines/attachment-parts"
+import { engineById, type EngineProfile } from "@vex/core/engines/catalog"
+import { deliveryIdOf } from "@vex/core/engines/delivery"
+import type { EngineRequest } from "@vex/core/engines/engine"
+import { modelFacts } from "@vex/core/engines/model-facts"
+import { backgroundNotice, chatNotice, type PushNotice } from "@vex/core/notify/push-messages"
+import { finalReply, turnNoticeNeeded } from "@vex/core/notify/turn-notice"
+import type {
+  EngineChoice,
+  EngineFailure,
+  EngineSwitchReason,
+} from "@vex/core/protocol/engine-status"
+import {
+  type LogEvent,
+  MAX_MESSAGE_LENGTH,
+  type SwitchedEngine,
+} from "@vex/core/protocol/event-log"
+import type { ApiKeyProvider, Bot } from "@vex/core/protocol/hub-socket"
+import { RunnerEngine, type RunnerTurn } from "@vex/core/protocol/runner"
+import { ToolDef } from "@vex/core/protocol/tool-catalog"
+import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/core/routines/routine-tools"
+import { pushAllowed } from "@vex/core/routines/run-rules"
+import { isQuietReply } from "@vex/core/routines/watch"
+import { errorMessage } from "@vex/core/shared/errors"
+import { isNonEmptyString, isUndefined } from "@vex/core/shared/guards"
+import { type SkillDoc, toSkillMd } from "@vex/core/skills/skill-md"
+import { skillIndex } from "@vex/core/skills/skill-prompt"
+import { ASK_USER } from "@vex/core/tools/ask-user"
+import {
+  BOT_HOPS_MAX,
+  BUILTIN_TOOLS,
+  FILE_CREATE,
+  HISTORY_READ,
+  HISTORY_SEARCH,
+  messageBotTool,
+  HTML_PREVIEW,
+  RENDER_HTML,
+  SKILL_READ,
+  SKILL_SAVE,
+  USER_MEMORY_WRITE,
+} from "@vex/core/tools/builtin-catalog"
+import { GAVE_UP_TEXT, retryText } from "@vex/core/tools/delegation"
+import { NOTIFY_ME } from "@vex/core/tools/notify-me"
+import { PIN_MESSAGE } from "@vex/core/tools/pin-message"
+import { REACT, SHOW, SKILL_SUGGEST, SUGGEST_REPLIES } from "@vex/core/tools/reply-tools"
+import { credentialValues, SecretRedactor } from "@vex/core/vault/redact"
+import { VECTOR_ROLE } from "@vex/core/vector/role"
+import { setupNote } from "@vex/core/vector/snapshot"
+import { VECTOR_ADMIN_TOOLS, VECTOR_TOOLS } from "@vex/core/vector/tools"
+import { loadModelsDev } from "@vex/engines/models-dev"
+import { runEngine } from "@vex/engines/run-engine"
+import { loadAttachments } from "@vex/server/attachments/load"
+import { attachmentKey } from "@vex/server/attachments/store"
+import { roleOf } from "@vex/server/auth/invites"
+import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@vex/server/auth/turn-token"
+import { claimTurn, isDisabled, refusalText } from "@vex/server/auth/usage"
 import {
   backfillThreadTitles,
   clientIdOfTurn,
@@ -44,60 +100,11 @@ import {
   threadMessages,
   threadToolEvents,
   turnOfClientId,
-} from "@vex/chat/event-store"
-import { spokenText } from "@vex/chat/second-opinion"
-import { tagHint } from "@vex/chat/tags"
-import { classifyUserError, isEdgeBlocked, userErrorText } from "@vex/chat/user-errors"
-import { COMMITMENT_REPORT, COMMITMENT_TOOLS } from "@vex/commitments/tools"
-import { BOT_AGENT_MIGRATIONS } from "@vex/database/bot-agent"
-import { applyMigrations } from "@vex/database/durable-migrations"
-import { GATEWAY_HOST } from "@vex/engines/acp-profiles"
-import { TURN_ATTACHMENTS } from "@vex/engines/attachment-parts"
-import { engineById, type EngineProfile } from "@vex/engines/catalog"
-import { deliveryIdOf } from "@vex/engines/delivery"
-import type { EngineRequest } from "@vex/engines/engine"
-import { modelFacts } from "@vex/engines/model-facts"
-import { loadModelsDev } from "@vex/engines/models-dev"
-import { runEngine } from "@vex/engines/run-engine"
-import { usageLimitIn } from "@vex/engines/usage-limits"
-import { backgroundNotice, chatNotice, type PushNotice } from "@vex/notify/push-messages"
-import { finalReply, turnNoticeNeeded } from "@vex/notify/turn-notice"
-import type { EngineChoice, EngineFailure, EngineSwitchReason } from "@vex/protocol/engine-status"
-import { type LogEvent, MAX_MESSAGE_LENGTH, type SwitchedEngine } from "@vex/protocol/event-log"
-import type { ApiKeyProvider, Bot } from "@vex/protocol/hub-socket"
-import { RunnerEngine, type RunnerTurn } from "@vex/protocol/runner"
-import { ToolDef } from "@vex/protocol/tool-catalog"
-import { runTurnFacts } from "@vex/routines/routine-store"
-import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/routines/routine-tools"
-import { pushAllowed } from "@vex/routines/run-rules"
-import { isQuietReply } from "@vex/routines/watch"
-import { errorMessage } from "@vex/shared/errors"
-import { isNonEmptyString, isUndefined } from "@vex/shared/guards"
-import { type SkillDoc, toSkillMd } from "@vex/skills/skill-md"
-import { skillIndex } from "@vex/skills/skill-prompt"
-import { ASK_USER } from "@vex/tools/ask-user"
-import {
-  BOT_HOPS_MAX,
-  BUILTIN_TOOLS,
-  FILE_CREATE,
-  HISTORY_READ,
-  HISTORY_SEARCH,
-  messageBotTool,
-  HTML_PREVIEW,
-  RENDER_HTML,
-  SKILL_READ,
-  SKILL_SAVE,
-  USER_MEMORY_WRITE,
-} from "@vex/tools/builtin-catalog"
-import { GAVE_UP_TEXT, retryText } from "@vex/tools/delegation"
-import { discardStaged } from "@vex/tools/memory-stage"
-import { NOTIFY_ME } from "@vex/tools/notify-me"
-import { PIN_MESSAGE } from "@vex/tools/pin-message"
-import { REACT, SHOW, SKILL_SUGGEST, SUGGEST_REPLIES } from "@vex/tools/reply-tools"
-import { credentialValues, SecretRedactor } from "@vex/vault/redact"
-import { VECTOR_ROLE } from "@vex/vector/role"
-import { setupNote } from "@vex/vector/snapshot"
-import { VECTOR_ADMIN_TOOLS, VECTOR_TOOLS } from "@vex/vector/tools"
+} from "@vex/server/chat/event-store"
+import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
+import { applyMigrations } from "@vex/server/database/durable-migrations"
+import { runTurnFacts } from "@vex/server/routines/routine-store"
+import { discardStaged } from "@vex/server/tools/memory-stage"
 import { getAgentByName } from "agents"
 
 import { branchNote, compactedOf, compactIfNeeded, nameThread } from "./chats"
@@ -118,6 +125,7 @@ import { recentPushes, routineOfThread } from "./routines"
 import { secretValues } from "./secrets"
 import { sideChatContext } from "./side-chats"
 import { cliPermission, runTool } from "./tools"
+import { finalizeTurn } from "./turn-finalization"
 import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from "./types"
 import { vectorSetup } from "./vector"
 
@@ -616,10 +624,10 @@ type Attempt =
   /** It finished, well or not, and its outcome is the turn's. */
   | { kind: "ended"; outcome: "done" | "error" }
   /**
-   * It failed in a way a fallback may take over (`raw` is what the engine said). `settle` logs
+   * It failed in a way a fallback may take over. `settle` logs
    * the failure as before when no other engine takes the turn.
    */
-  | { kind: "failed"; raw: string; settle: () => Promise<"done" | "error"> }
+  | { kind: "failed"; failure: AttemptFailure; settle: () => Promise<"done" | "error"> }
 
 /** What every engine's go at one turn shares. */
 interface TurnSetup {
@@ -642,7 +650,7 @@ const shortLabel = (profile: EngineProfile) => profile.label.split(" (")[0] ?? p
  * `background`: nobody is waiting (a routine), so asks become blocks except reads. `hops`: how
  * many bots deep this turn is. The turn runs on the bot's main engine, or on the next of its
  * fallbacks when that one hits a limit, runs out of credits, loses its sign-in or fails at the
- * provider (`@vex/chat/engine-fallback`); each turn starts from the main engine again.
+ * provider (`@vex/core/chat/engine-fallback`); each turn starts from the main engine again.
  */
 export async function runTurn(
   host: BotHost,
@@ -832,7 +840,11 @@ export async function runTurn(
       const attempt = await runOn(setup, { ...bot, ...choice }, profile).catch(
         (cause: unknown): Attempt => ({
           kind: "failed",
-          raw: errorMessage(cause, "The reply failed"),
+          failure: classifyAttemptFailure(
+            errorMessage(cause, "The reply failed"),
+            { label: engineLabel, subscription },
+            Date.now(),
+          ),
           settle: () => Promise.reject(cause),
         }),
       )
@@ -852,8 +864,7 @@ export async function runTurn(
 
       const next = await fallBack(host, turn, {
         choice,
-        profile,
-        raw: attempt.raw,
+        failure: attempt.failure,
         candidates,
         tried,
         failures,
@@ -878,9 +889,15 @@ export async function runTurn(
     }
 
     const raw = errorMessage(error, "The reply failed")
-    const limit = usageLimitIn(raw, Date.now())
+    const { presentation } = classifyAttemptFailure(
+      raw,
+      { label: engineLabel, subscription },
+      Date.now(),
+    )
 
-    if (limit) {
+    if (presentation.kind === "limit") {
+      const { limit } = presentation
+
       await hitLimit(host, threadId, engineLabel, limit)
       append(host, threadId, turnId, {
         type: "error",
@@ -890,7 +907,7 @@ export async function runTurn(
       return
     }
 
-    if (isEdgeBlocked(raw)) {
+    if (presentation.kind === "edge") {
       await edgeBlocked(
         host,
         { threadId, turnId, background },
@@ -900,20 +917,28 @@ export async function runTurn(
       return
     }
 
-    const failure = classifyUserError(raw, { label: engineLabel, subscription })
-
-    append(host, threadId, turnId, { type: "error", message: userErrorText(failure) })
+    append(host, threadId, turnId, { type: "error", message: userErrorText(presentation.error) })
   } finally {
     const stopped = host.state.running.get(turnId)?.stop.signal.aborted ?? false
 
-    settleMemory(host, threadId, turnId, outcome === "done" && !stopped)
-
-    // Every so many finished chat turns, a cheap call tidies memory in the background.
-    if (outcome === "done" && !stopped && !background) countTurnForReview(host)
-
-    host.state.running.delete(turnId)
-    host.state.redactions.delete(turnId)
-    endTurn(host.storage, turnId, outcome, Date.now())
+    outcome = finalizeTurn(outcome, outcome === "done" && !stopped && !background, {
+      settleMemory: () => settleMemory(host, threadId, turnId, outcome === "done" && !stopped),
+      reviewMemory: () => countTurnForReview(host),
+      pause: () => {
+        host.state.pausedQueues.add(threadId)
+      },
+      reportFailure: () => {
+        append(host, threadId, turnId, {
+          type: "error",
+          message: "Could not finish saving this turn. Please try again.",
+        })
+      },
+      release: () => {
+        host.state.running.delete(turnId)
+        host.state.redactions.delete(turnId)
+      },
+      end: (status) => endTurn(host.storage, turnId, status, Date.now()),
+    })
 
     // A failed turn holds the queue until the user resumes it; otherwise the next message runs.
     if (outcome !== "done") host.state.pausedQueues.add(threadId)
@@ -936,8 +961,7 @@ export async function runTurn(
 /** What `fallBack` decides from: the engine that just failed, how, and the turn's candidates. */
 interface FailedAttempt {
   choice: EngineChoice
-  profile: EngineProfile
-  raw: string
+  failure: AttemptFailure
   candidates: readonly EngineChoice[]
   tried: readonly EngineChoice[]
   failures: EngineFailure[]
@@ -954,18 +978,14 @@ async function fallBack(
   turn: TurnTools,
   failed: FailedAttempt,
 ): Promise<EngineChoice | null> {
-  const { choice, profile, raw } = failed
+  const { choice, failure: classified } = failed
 
   // Stopped by the user, or the vendor's edge (retried on its own): no other engine takes over.
-  if (turn.stop.signal.aborted || isEdgeBlocked(raw)) return null
+  if (turn.stop.signal.aborted || !classified.fallback) return null
 
   const now = Date.now()
-  const limit = usageLimitIn(raw, now)
-  const label = shortLabel(profile)
-  const kind = classifyUserError(raw, { label, subscription: profile.kind === "cli" }).kind
-  const reason = fallbackReason(raw, kind, limit !== null)
-
-  if (!reason) return null
+  const limit = classified.presentation.kind === "limit" ? classified.presentation.limit : null
+  const reason = classified.fallback
 
   const failure: EngineFailure = {
     engineId: choice.engineId,
@@ -1059,13 +1079,21 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
       )
       .join("\n")
 
-    const limit =
-      reply.length < 400 && /usage limit/i.test(reply) ? usageLimitIn(reply, Date.now()) : null
+    const failure =
+      reply.length < 400 && /usage limit/i.test(reply)
+        ? classifyAttemptFailure(
+            reply,
+            { label: shortLabel(profile), subscription: true },
+            Date.now(),
+          )
+        : null
 
-    if (limit) {
+    if (failure?.presentation.kind === "limit") {
+      const { limit } = failure.presentation
+
       return {
         kind: "failed",
-        raw: reply,
+        failure,
         settle: async () => {
           append(host, threadId, turnId, { type: "done" })
           await hitLimit(host, threadId, shortLabel(profile), limit)
@@ -1163,7 +1191,11 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     if (event.type === "error") {
       return {
         kind: "failed",
-        raw: event.message,
+        failure: classifyAttemptFailure(
+          event.message,
+          { label: shortLabel(profile), subscription: profile.kind === "cli" },
+          Date.now(),
+        ),
         settle: async () => {
           appendEngineEvent(host, threadId, turnId, event)
 

@@ -1,19 +1,19 @@
-import { parseBotAgentName } from "@vex/auth/access"
+import { parseBotAgentName } from "@vex/core/auth/access"
+import { checkTurnPrompt } from "@vex/core/commitments/checks"
+import {
+  CommitmentChatInput,
+  type CommitmentCheckRun,
+  RunCommitmentCheckInput,
+} from "@vex/core/protocol/commitments"
+import { DeskRunInput } from "@vex/core/protocol/desk"
+import { isUndefined } from "@vex/core/shared/guards"
 import {
   createThread,
   listThreads,
   renameThread,
   threadMessages,
   turnOfClientId,
-} from "@vex/chat/event-store"
-import { checkTurnPrompt } from "@vex/commitments/checks"
-import {
-  CommitmentChatInput,
-  type CommitmentCheckRun,
-  RunCommitmentCheckInput,
-} from "@vex/protocol/commitments"
-import { DeskRunInput } from "@vex/protocol/desk"
-import { isUndefined } from "@vex/shared/guards"
+} from "@vex/server/chat/event-store"
 
 import { send } from "./chats"
 import { MCP_WAIT_MS } from "./constants"

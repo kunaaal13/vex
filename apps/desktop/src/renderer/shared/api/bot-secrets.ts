@@ -1,4 +1,8 @@
-import type { ProvideSecretInput, ReplaceSecretInput, SecretSummary } from "@vex/protocol/secrets"
+import type {
+  ProvideSecretInput,
+  ReplaceSecretInput,
+  SecretSummary,
+} from "@vex/core/protocol/secrets"
 import { useMemo } from "react"
 
 import { useBotCommands } from "@/shared/hooks/use-bot-commands"

@@ -1,4 +1,4 @@
-import { NotificationMessage } from "@vex/protocol/notifications"
+import { NotificationMessage } from "@vex/core/protocol/notifications"
 
 import { desktopBridge } from "./desktop"
 

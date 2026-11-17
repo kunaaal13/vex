@@ -1,4 +1,5 @@
-import { getAuth } from "@vex/auth/better-auth"
+import { hasKey, isString, isUndefined } from "@vex/core/shared/guards"
+import { getAuth } from "@vex/server/auth/better-auth"
 import {
   HANDOFF_COOKIE,
   HANDOFF_COOKIE_SECONDS,
@@ -7,8 +8,7 @@ import {
   handoffKey,
   isHandoffNonce,
   newHandoffSecret,
-} from "@vex/auth/desktop-handoff"
-import { hasKey, isString, isUndefined } from "@vex/shared/guards"
+} from "@vex/server/auth/desktop-handoff"
 import { Hono } from "hono"
 import { deleteCookie, getCookie, setCookie } from "hono/cookie"
 import { z } from "zod"

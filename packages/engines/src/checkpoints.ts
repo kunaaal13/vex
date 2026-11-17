@@ -3,9 +3,9 @@ import type {
   ChangesEvent,
   CheckpointRef,
   RestoreResult,
-} from "@vex/protocol/engine-event"
-import { errorMessage } from "@vex/shared/errors"
-import { isUndefined } from "@vex/shared/guards"
+} from "@vex/core/protocol/engine-event"
+import { errorMessage } from "@vex/core/shared/errors"
+import { isUndefined } from "@vex/core/shared/guards"
 
 /**
  * Checkpoints of a bot's folder around each CLI turn, in a shadow git repository of their own

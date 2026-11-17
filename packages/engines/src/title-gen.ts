@@ -1,8 +1,8 @@
+import { WORKERS_AI } from "@vex/core/engines/catalog"
 import { generateText } from "ai"
 
 import { modelFor } from "./api-models"
-import { WORKERS_AI } from "./catalog"
-import type { EngineDeps } from "./engine"
+import type { EngineDeps } from "./engine-deps"
 
 /** Every bot's chats are named by this one small Workers AI model: cheap, and no user key needed. */
 export const TITLE_MODEL = "@cf/meta/llama-3.2-1b-instruct"

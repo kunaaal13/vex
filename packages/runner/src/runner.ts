@@ -3,22 +3,8 @@ import { existsSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
-import {
-  type AcpBridge,
-  listAcpModels,
-  runAcpTurn,
-  turnLaunchEnv,
-  TurnSteer,
-} from "@vex/engines/acp-client"
-import type { PermissionAsk } from "@vex/engines/acp-events"
-import {
-  beginCheckpoint,
-  type Checkpoint,
-  type CheckpointPlace,
-  finishCheckpoint,
-  restoreCheckpoint,
-} from "@vex/engines/checkpoints"
-import type { ViewAppearance, ViewPreview } from "@vex/protocol/html-view"
+import type { PermissionAsk } from "@vex/core/engines/acp-events"
+import type { ViewAppearance, ViewPreview } from "@vex/core/protocol/html-view"
 import {
   RUNNER_PROTOCOL,
   RunnerCapability,
@@ -26,8 +12,22 @@ import {
   type RunnerProject,
   type RunnerTurn,
   type ToRunner,
-} from "@vex/protocol/runner"
-import { errorMessage } from "@vex/shared/errors"
+} from "@vex/core/protocol/runner"
+import { errorMessage } from "@vex/core/shared/errors"
+import {
+  type AcpBridge,
+  listAcpModels,
+  runAcpTurn,
+  turnLaunchEnv,
+  TurnSteer,
+} from "@vex/engines/acp-client"
+import {
+  beginCheckpoint,
+  type Checkpoint,
+  type CheckpointPlace,
+  finishCheckpoint,
+  restoreCheckpoint,
+} from "@vex/engines/checkpoints"
 
 import { type AdapterLauncher, type RunningAdapter, spawnAdapter, stopAllAdapters } from "./adapter"
 import type { RunnerConfig } from "./config"

@@ -1,4 +1,4 @@
-import type { InboxItem } from "@vex/protocol/inbox"
+import type { InboxItem } from "@vex/core/protocol/inbox"
 
 type BotActivity =
   | "idle"

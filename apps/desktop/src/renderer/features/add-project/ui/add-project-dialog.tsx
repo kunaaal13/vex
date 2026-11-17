@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
-import { folderName } from "@vex/projects/project-path"
-import type { CreateProjectInput, Project } from "@vex/protocol/projects"
-import type { RunnerSummary } from "@vex/protocol/runner"
-import { errorMessage } from "@vex/shared/errors"
+import { folderName } from "@vex/core/projects/project-path"
+import type { CreateProjectInput, Project } from "@vex/core/protocol/projects"
+import type { RunnerSummary } from "@vex/core/protocol/runner"
+import { errorMessage } from "@vex/core/shared/errors"
 import { cn } from "cn"
 import { type FormEvent, useState } from "react"
 
