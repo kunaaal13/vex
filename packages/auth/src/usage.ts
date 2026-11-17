@@ -45,32 +45,54 @@ export async function claimTurn(
   userId: string,
   now: number,
 ): Promise<TurnRefusal | null> {
-  const orm = drizzle(db)
   const month = monthOf(now)
-  const [limit] = await orm.select().from(userLimits).where(eq(userLimits.userId, userId)).limit(1)
+  // D1 serializes the conditional write; the batch keeps the refusal snapshot with it.
+  const [claim, snapshot] = await db.batch<{
+    disabled: number
+    cap: number | null
+    used: number
+  }>([
+    db
+      .prepare(`
+      INSERT INTO usage_months (user_id, month, turns)
+      SELECT ?1, ?2, 1
+      WHERE NOT EXISTS (
+        SELECT 1 FROM user_limits
+        WHERE user_id = ?1 AND (
+          disabled != 0 OR turns_per_month <= COALESCE(
+            (SELECT turns FROM usage_months WHERE user_id = ?1 AND month = ?2), 0
+          )
+        )
+      )
+      ON CONFLICT (user_id, month) DO UPDATE SET turns = usage_months.turns + 1
+    `)
+      .bind(userId, month),
+    db
+      .prepare(`
+      SELECT COALESCE(l.disabled, 0) AS disabled, l.turns_per_month AS cap,
+        COALESCE(u.turns, 0) AS used
+      FROM (SELECT ?1 AS user_id) AS account
+      LEFT JOIN user_limits AS l ON l.user_id = account.user_id
+      LEFT JOIN usage_months AS u ON u.user_id = account.user_id AND u.month = ?2
+    `)
+      .bind(userId, month),
+  ])
 
-  if (limit?.disabled) return { reason: "disabled" }
+  if (!claim || !snapshot) throw new Error("Monthly turn admission returned no result")
 
-  const [usage] = await orm
-    .select({ turns: usageMonths.turns })
-    .from(usageMonths)
-    .where(and(eq(usageMonths.userId, userId), eq(usageMonths.month, month)))
-    .limit(1)
+  if (claim.meta.changes > 0) return null
 
-  const used = usage?.turns ?? 0
-  const cap = limit?.turnsPerMonth ?? null
+  const status = snapshot.results[0]
 
-  if (cap !== null && used >= cap) return { reason: "cap", cap, used, resetsAt: monthEnd(now) }
+  if (!status) throw new Error("Monthly turn admission returned no status")
 
-  await orm
-    .insert(usageMonths)
-    .values({ userId, month, turns: 1 })
-    .onConflictDoUpdate({
-      target: [usageMonths.userId, usageMonths.month],
-      set: { turns: sql`${usageMonths.turns} + 1` },
-    })
+  if (status.disabled) return { reason: "disabled" }
 
-  return null
+  if (status.cap !== null) {
+    return { reason: "cap", cap: status.cap, used: status.used, resetsAt: monthEnd(now) }
+  }
+
+  throw new Error("Monthly turn admission failed")
 }
 
 /** Adds a turn's tokens to the user's month. */

@@ -23,7 +23,7 @@ export interface AppUpdater {
   onReady: (listener: (update: DesktopUpdate) => void) => void
   /** Starts the app's usual quit, which asks first while bots work, marked to install the update. */
   restart: () => void
-  /** Whether the quit under way is the user's Restart into the update (so it needn't ask). */
+  /** Whether this quit restarts into the update, skipping only the idle quit prompt. */
   restarting: () => boolean
   /** The quit was called off (the user kept bots running): a later quit no longer relaunches. */
   cancelRestart: () => void

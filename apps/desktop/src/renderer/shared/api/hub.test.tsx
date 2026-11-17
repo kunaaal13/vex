@@ -5,6 +5,7 @@ import { act, cleanup, render } from "@testing-library/react"
 import { errorMessage } from "@vex/shared/errors"
 import { type ReactNode, type RefObject, StrictMode } from "react"
 
+import { botKeys } from "./bot-keys"
 import { hubKeys } from "./hub-keys"
 
 interface TransportOptions {
@@ -145,6 +146,8 @@ test("deleteBot leaves caches alone until forgetBot drops the bot and refreshes 
 
   client.setQueryData(bots, [{ id: 7 }])
   client.setQueryData(routines, [])
+  client.setQueryData(botKeys.changesPatch("alice", 7, 42), { patch: "private", chatPatch: "" })
+  client.setQueryData(botKeys.changesPatch("alice", 8, 42), { patch: "other", chatPatch: "" })
 
   const { hub } = mount(client, "alice")
   const removal = hub.current?.actions.deleteBot(7)
@@ -158,6 +161,11 @@ test("deleteBot leaves caches alone until forgetBot drops the bot and refreshes 
   await act(async () => hub.current?.forgetBot(7))
 
   expect(client.getQueryData(routines)).toBeUndefined()
+  expect(client.getQueryData(botKeys.changesPatch("alice", 7, 42))).toBeUndefined()
+  expect(client.getQueryData(botKeys.changesPatch("alice", 8, 42))).toEqual({
+    patch: "other",
+    chatPatch: "",
+  })
   expect(client.getQueryState(bots)?.isInvalidated).toBe(true)
 })
 

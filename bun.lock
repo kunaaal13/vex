@@ -184,6 +184,7 @@
       },
       "devDependencies": {
         "@cloudflare/workers-types": "^5.20261106.1",
+        "miniflare": "5.20261110.0-beta",
       },
     },
     "packages/browser": {

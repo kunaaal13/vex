@@ -4,12 +4,6 @@ Deferred work, grouped by area, smallest first within each group. Delete complet
 
 Ideas from other projects cite their source as `[repo: path]` so the details can be looked up when an entry is picked up. Repos: `fayazara/coworkers`, `nightly-labs/openbot`, `pingdotgg/t3code`, `Emanuele-web04/synara`, `nuphos/nuphos`, `elie222/rakazo`, `MatiSolina/busy`, and xAI's Grok Bot. Not pursued: shopping, Spaces and team multiplayer, spending limits, cross-owner agent connections, a full Linux desktop per bot.
 
-## Architecture audit follow-ups
-
-- **Account-scoped change patches.** `useChangesPatch` caches `['changes-patch', botId, seq]` without a user id and with infinite stale time. `discardAccountCache` and `forgetBot` remove account/bot-prefixed keys, so this cache escapes teardown and can collide across accounts. Move patches under the account/bot key family and test account switching with matching bot/sequence ids. Where: `features/code-changes/model/use-changes-patch.ts`, `shared/api/account-cache.ts`, `shared/api/hub.tsx` in the desktop renderer. Source-confirmed; account-switch reproduction not run.
-- **Update restart during local work.** `updater.restart` sets `restarting` before quitting; `confirmQuit` then returns before checking active turns. Decide whether to warn or defer update installation, and test the active-turn path. Where: desktop `main/updater.ts`, `main/main.ts`. Source-confirmed; packaged update flow not run.
-- **Atomic monthly turn cap.** `claimTurn` reads usage and checks the cap before a separate increment, so concurrent bots can pass the same remaining allowance. Enforce admission atomically and test concurrent claims. Where: `packages/auth/src/usage.ts`. Source-confirmed separation; concurrent D1 reproduction not run.
-
 ## Follow-ups from shipped work
 
 2. **Reactions in rooms.** Rooms do not show reactions; the bot cannot unpin. Where: RoomAgent, `pages/rooms`.
