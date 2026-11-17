@@ -4,6 +4,13 @@ import { Commitment } from "@vex/core/commitments/schema"
 import { EngineChoice, EngineFailureReason } from "@vex/core/engines/status"
 import type { InboxThreadState } from "@vex/core/inbox/schema"
 import type { Project } from "@vex/core/projects/schema"
+import {
+  ActionCategory,
+  PermissionEffect,
+  PermissionScope,
+  type StandingPermission,
+  StandingPermissionSource,
+} from "@vex/core/protocol/permissions"
 import type { Skill } from "@vex/core/skills/schema"
 import { z } from "zod"
 
@@ -305,6 +312,23 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   )`,
   // Daily cap on platform-funded Jev avatar previews, keyed by UTC date (YYYY-MM-DD).
   `CREATE TABLE jev_preview_usage (day TEXT PRIMARY KEY, count INTEGER NOT NULL)`,
+  // Conversational standing permissions (team-wide by default, or scoped to one bot). The pattern
+  // columns are the structured matcher a Never rule needs to block without a model call.
+  `CREATE TABLE standing_permissions (
+    id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL CHECK (scope IN ('team', 'bot')),
+    bot_id INTEGER REFERENCES bots(id) ON DELETE CASCADE,
+    effect TEXT NOT NULL CHECK (effect IN ('allow', 'deny')),
+    policy TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'general',
+    tool_pattern TEXT,
+    target_glob TEXT,
+    source TEXT NOT NULL CHECK (source IN ('conversation', 'settings')),
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX standing_permissions_scope ON standing_permissions (scope, bot_id, enabled)`,
 ]
 
 export const BotRow = z.object({
@@ -604,3 +628,39 @@ export const CommitmentCheckRow = z.object({
 })
 
 export type CommitmentCheckRow = z.infer<typeof CommitmentCheckRow>
+
+/** One row of `standing_permissions`: a plain-English team or bot rule. */
+export const StandingPermissionRow = z.object({
+  id: z.string(),
+  scope: PermissionScope,
+  bot_id: z.int().positive().nullable(),
+  effect: PermissionEffect,
+  policy: z.string(),
+  category: ActionCategory,
+  tool_pattern: z.string().nullable(),
+  target_glob: z.string().nullable(),
+  source: StandingPermissionSource,
+  enabled: z.union([z.literal(0), z.literal(1)]),
+  created_at: z.int(),
+  updated_at: z.int(),
+})
+
+export type StandingPermissionRow = z.infer<typeof StandingPermissionRow>
+
+/** Converts a SQLite `standing_permissions` row to its camelCase protocol form. */
+export function toStandingPermission(row: StandingPermissionRow): StandingPermission {
+  return {
+    id: row.id,
+    scope: row.scope,
+    botId: row.bot_id,
+    effect: row.effect,
+    policy: row.policy,
+    category: row.category,
+    toolPattern: row.tool_pattern,
+    targetGlob: row.target_glob,
+    source: row.source,
+    enabled: row.enabled === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}

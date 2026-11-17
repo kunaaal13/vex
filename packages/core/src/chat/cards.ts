@@ -16,8 +16,6 @@ export interface ApprovalCard {
   input?: JsonValue
   /** The call drawn readably (an email, a command, a diff, fields). */
   preview?: CallPreview
-  /** Times in a row the user allowed this tool before; see `suggestsAlways`. */
-  allowedBefore?: number
   /** The CLI subagent call whose step asked; the chat shows the card inside its row. */
   parentCallId?: string
   state: CardState
@@ -49,14 +47,6 @@ const STATE_FOR: Readonly<Record<CardDecision, Exclude<CardState, "open">>> = {
   expired: "expired",
 }
 
-/** After this many approvals in a row of one tool, its card suggests Always allow. */
-export const SUGGEST_ALWAYS_AFTER = 3
-
-/** Whether an open card should offer Always allow first: the user keeps allowing this tool. */
-export function suggestsAlways(card: ApprovalCard): boolean {
-  return card.state === "open" && (card.allowedBefore ?? 0) >= SUGGEST_ALWAYS_AFTER
-}
-
 /** The single card projection rule, shared by the BotAgent's `cards` table and the browser. */
 export function cardChangeFor(record: EventRecord): CardChange {
   const { event, seq, threadId, turnId } = record
@@ -76,8 +66,6 @@ export function cardChangeFor(record: EventRecord): CardChange {
     if (!isUndefined(event.input)) card.input = event.input
 
     if (!isUndefined(event.preview)) card.preview = event.preview
-
-    if (!isUndefined(event.allowedBefore)) card.allowedBefore = event.allowedBefore
 
     if (!isUndefined(event.parentCallId)) card.parentCallId = event.parentCallId
 
@@ -121,23 +109,6 @@ export function reduceCards(
   if (!isUndefined(change.reply)) closed.reply = change.reply
 
   return cards.with(index, closed)
-}
-
-/** What the model reads as the result of a call the user denied, with their words when given. */
-export function deniedToolOutput(reason: string | undefined): string {
-  if (isUndefined(reason)) {
-    return "The user declined this tool for now. Do not call it again this turn; answer without it."
-  }
-
-  return `The user declined this tool and said: "${reason}". Do not call it again this turn; take what they said into account and answer without it.`
-}
-
-/**
- * The message a CLI agent gets right after its own permission ask was denied with a reason: ACP's
- * permission answer has no room for words, so they follow as the user's own steering message.
- */
-export function denialSteerText(title: string, reason: string): string {
-  return `I denied "${title}". My reason: ${reason}`
 }
 
 /** One argument's value on a card: text as is, anything else as JSON. */

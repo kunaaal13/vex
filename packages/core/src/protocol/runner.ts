@@ -174,6 +174,8 @@ export const RunnerCapability = z.enum([
   "worktrees",
   /** Takes `git.run`: status, commit, push and pull requests in a project chat's folder. */
   "git",
+  /** Takes `guard.review`: scores a proposed tool call with a local auto-200m-2 model. */
+  "guard",
 ])
 
 /** How a steer went (`SteerOutcome` in `@vex/engines/acp-client`). */
@@ -266,6 +268,12 @@ export const ToRunner = z.discriminatedUnion("type", [
     requestId: z.string(),
     html: z.string(),
     appearance: ViewAppearance,
+  }),
+  /** Score a proposed tool call locally with `auto-200m-2`; only to runners with `guard`. */
+  z.object({
+    type: z.literal("guard.review"),
+    requestId: z.string(),
+    prompt: z.string().max(200_000),
   }),
   /**
    * Remove a chat's worktree (`project.worktree`), and its branch when `deleteBranch` and git calls
@@ -364,6 +372,13 @@ export const FromRunner = z.discriminatedUnion("type", [
     type: z.literal("view.previewed"),
     requestId: z.string(),
     preview: ViewPreview.optional(),
+    error: z.string().max(500).optional(),
+  }),
+  /** The answer to `guard.review`: the denial probability, or why it could not score. */
+  z.object({
+    type: z.literal("guard.reviewed"),
+    requestId: z.string(),
+    pDeny: z.number().min(0).max(1).optional(),
     error: z.string().max(500).optional(),
   }),
   /** The answer to `dirs.list`: the listing, or why there is none. */

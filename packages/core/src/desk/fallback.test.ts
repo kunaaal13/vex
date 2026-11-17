@@ -11,7 +11,6 @@ const ran: BackgroundEnd = {
   posted: false,
   waiting: false,
   interactive: false,
-  deskAllowed: true,
 }
 
 describe("fallbackCardNeeded", () => {
@@ -19,9 +18,8 @@ describe("fallbackCardNeeded", () => {
     expect(fallbackCardNeeded(ran)).toBe(true)
   })
 
-  test("not when the bot posted a card, or its rules keep it off the Desk", () => {
+  test("not when the bot posted a card itself", () => {
     expect(fallbackCardNeeded({ ...ran, posted: true })).toBe(false)
-    expect(fallbackCardNeeded({ ...ran, deskAllowed: false })).toBe(false)
   })
 
   test("not for silent, empty, failed, waiting or in-chat runs", () => {
