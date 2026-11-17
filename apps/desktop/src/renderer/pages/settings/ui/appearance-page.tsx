@@ -17,6 +17,7 @@ import {
   chooseCodeTheme,
   type CodeThemeId,
   currentCodeTheme,
+  DEFAULT_CODE_THEME,
   subscribeCodeTheme,
 } from "@/shared/lib/code-theme"
 import { desktopBridge } from "@/shared/lib/desktop"
@@ -27,6 +28,7 @@ import {
   type ChromeTheme,
   presetColors,
   type ThemeVariant,
+  withPreset,
 } from "@/shared/lib/theme-tokens"
 import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
 import { TextureSample } from "@/shared/ui/effects/ambient-background"
@@ -164,12 +166,10 @@ function StyleSection() {
   const shown = useAppearance()
   const [texture, setTexture] = useBackgroundStyle()
 
+  /** One click: both variants take the look, keep the edits they had for it, and code follows. */
   function choose(id: string) {
-    setColors({ light: { preset: id, colors: null }, dark: { preset: id, colors: null } })
-
-    const code = ALL_PRESETS.find((preset) => preset.id === id)?.code
-
-    if (code) chooseCodeTheme(code)
+    setColors({ light: withPreset(colors.light, id), dark: withPreset(colors.dark, id) })
+    chooseCodeTheme(ALL_PRESETS.find((preset) => preset.id === id)?.code ?? DEFAULT_CODE_THEME)
   }
 
   return (
@@ -178,7 +178,8 @@ function StyleSection() {
         <legend className="sr-only">Look</legend>
         {ALL_PRESETS.map((preset) => {
           const selected = isChosen(colors, preset.id)
-          const edited = selected && Boolean(colors[shown].colors)
+          const shownChoice = colors[shown]
+          const edited = shownChoice.colors !== null || Boolean(shownChoice.custom?.[preset.id])
 
           return (
             <label key={preset.id} className="relative grid cursor-pointer gap-2">

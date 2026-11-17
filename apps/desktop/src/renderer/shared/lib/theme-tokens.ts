@@ -32,10 +32,15 @@ export interface ThemePreset {
   code?: CodeThemeId
 }
 
-/** One variant's choice: a preset, and the colours when the user changed them (null: as the preset). */
+/**
+ * One variant's choice: a look, the colours when the user changed them (null: as the look), and the
+ * edits parked for the looks they are not showing, so choosing another look and coming back keeps
+ * them.
+ */
 export interface VariantTheme {
   preset: string
   colors: ChromeTheme | null
+  custom: Record<string, ChromeTheme>
 }
 
 /** The colour themes of both variants on this device. */
@@ -71,14 +76,19 @@ const VEX_COLORS: Record<ThemeVariant, ChromeTheme> = {
  * it is written into every stored theme (`ThemeColors`), so renaming it would drop a user's saved
  * choice back to the default on the next launch.
  */
-export const DEFAULT_PRESET: ThemePreset = { id: "kriyabot", label: "Vex", ...VEX_COLORS }
+export const DEFAULT_PRESET: ThemePreset = {
+  id: "kriyabot",
+  label: "Vex",
+  ...VEX_COLORS,
+  code: "pierre",
+}
 
 /** Every preset, the default first. */
 export const ALL_PRESETS: readonly ThemePreset[] = [DEFAULT_PRESET, ...THEME_PRESETS]
 
 export const DEFAULT_THEME_COLORS: ThemeColors = {
-  light: { preset: DEFAULT_PRESET.id, colors: null },
-  dark: { preset: DEFAULT_PRESET.id, colors: null },
+  light: { preset: DEFAULT_PRESET.id, colors: null, custom: {} },
+  dark: { preset: DEFAULT_PRESET.id, colors: null, custom: {} },
 }
 
 /** The presets that have this variant. */
@@ -112,7 +122,21 @@ export function withColors(
   colors: ChromeTheme,
   variant: ThemeVariant,
 ): VariantTheme {
-  return { preset, colors: sameColors(colors, presetColors(preset, variant)) ? null : colors }
+  return {
+    preset,
+    colors: sameColors(colors, presetColors(preset, variant)) ? null : colors,
+    custom: {},
+  }
+}
+
+/** One variant showing `preset`, with the edit it already had for that look, if any. */
+export function withPreset(theme: VariantTheme, preset: string): VariantTheme {
+  const custom = { ...theme.custom }
+
+  if (theme.colors) custom[theme.preset] = theme.colors
+  else delete custom[theme.preset]
+
+  return { preset, colors: custom[preset] ?? null, custom }
 }
 
 /** The colours a variant shows: the user's, or its preset's. */
@@ -182,7 +206,7 @@ export function parseThemeShareString(
 
   return {
     variant: variant.data,
-    theme: { preset: preset?.id ?? DEFAULT_PRESET.id, colors: colors.data },
+    theme: { preset: preset?.id ?? DEFAULT_PRESET.id, colors: colors.data, custom: {} },
   }
 }
 
@@ -203,8 +227,19 @@ function variantTheme(stored: StoredVariantTheme | null, variant: ThemeVariant):
 
   const known = presetsFor(variant).some((preset) => preset.id === stored.preset)
   const preset = known ? stored.preset : DEFAULT_PRESET.id
+  const colors = stored.colors ? stored.colors : null
 
-  return stored.colors ? withColors(preset, stored.colors, variant) : { preset, colors: null }
+  return { preset, colors, custom: knownEdits(stored.custom, variant) }
+}
+
+/** The parked edits for looks this variant has, ignoring the rest. */
+function knownEdits(
+  custom: Record<string, ChromeTheme>,
+  variant: ThemeVariant,
+): Record<string, ChromeTheme> {
+  const known = presetsFor(variant).map((preset) => preset.id)
+
+  return Object.fromEntries(Object.entries(custom).filter(([id]) => known.includes(id)))
 }
 
 const HEX = /^#[0-9a-f]{6}$/i
@@ -241,6 +276,7 @@ const JsonText = z.string().transform((text, context) => {
 const StoredVariantTheme = z.object({
   preset: z.string(),
   colors: StoredChromeTheme.nullable().catch(null),
+  custom: z.record(z.string(), StoredChromeTheme).catch({}),
 })
 
 type StoredVariantTheme = z.infer<typeof StoredVariantTheme>
