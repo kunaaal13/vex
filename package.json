@@ -16,9 +16,12 @@
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "check": "bun run fmt:check && bun run lint && bun run typecheck && bun run test",
+    "verify": "bun run check && bun run build",
     "runner": "bun apps/runner/src/main.ts",
     "test": "bun run --filter '*' --sequential test",
-    "desktop": "bun run --filter @vex/desktop dev"
+    "desktop": "bun run --filter @vex/desktop dev",
+    "prepare": "bun scripts/install-hooks.ts",
+    "hooks": "bun scripts/install-hooks.ts"
   },
   "devDependencies": {
     "@stylistic/eslint-plugin": "^5.10.0",
