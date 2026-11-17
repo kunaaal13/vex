@@ -40,6 +40,10 @@ export interface TurnTools {
   untrustedObservations: string[]
   /** Active standing permissions for the user's team and this bot, read at turn start. */
   standingPermissions: readonly StandingPermission[]
+  /** The standing rules could not be read, so anything that changes state is refused. */
+  policyUnavailable: boolean
+  /** Action classes an older saved rule blocks; enforced until those rows are migrated. */
+  legacyDenied: Set<string>
   /** Recoverable denials issued this turn, capped by `MAX_DENIALS_PER_TURN`. */
   denialsThisTurn: number
   /** Whether a paired local runner advertises the `guard` capability. */

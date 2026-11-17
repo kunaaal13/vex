@@ -11,7 +11,12 @@ import type { JsonValue } from "@vex/core/utils/json"
 
 import { reviewWithAuto200m2, type Auto200m2Outcome, type Auto200m2Reviewers } from "./auto-200m-2"
 import { classifyToolCall, type ActionDescriptor, type CliClassificationHint } from "./classify"
-import { applicableStandingRules, argsHash, type PermissionEvalContext } from "./context"
+import {
+  applicableStandingRules,
+  argsHash,
+  proposalInput,
+  type PermissionEvalContext,
+} from "./context"
 import {
   runCloudGuardian,
   type CloudGuardianOutcome,
@@ -34,6 +39,8 @@ export interface EvaluatePermissionInput {
   def: ToolDef
   input: JsonValue
   cli?: CliClassificationHint
+  /** Executor-supplied effect fields (CLI kind and scope, files) folded into the grant hash. */
+  binding?: JsonValue
   context: PermissionEvalContext
   autoReviewers?: Auto200m2Reviewers
   cloudReviewers?: CloudGuardianReviewers
@@ -387,7 +394,7 @@ export async function evaluatePermission(
 ): Promise<PermissionEvaluation> {
   const now = opts.now ?? Date.now()
   const descriptor = classifyToolCall(opts.def, opts.input, opts.cli)
-  const hash = await argsHash(opts.def.name, opts.input)
+  const hash = await argsHash(opts.def.name, proposalInput(opts.input, opts.binding))
   const base = { descriptor, argsHash: hash, auto200m2: null, cloudJudgment: null } as const
 
   // Stage 0: hard invariants first, so no later shortcut (housekeeping or consent) can bypass them.

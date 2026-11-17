@@ -40,6 +40,7 @@ import { modelFacts } from "@vex/core/engines/model-facts"
 import type { EngineChoice, EngineFailure, EngineSwitchReason } from "@vex/core/engines/status"
 import { backgroundNotice, chatNotice, type PushNotice } from "@vex/core/notify/push-messages"
 import { finalReply, turnNoticeNeeded } from "@vex/core/notify/turn-notice"
+import type { StandingPermission } from "@vex/core/protocol/permissions"
 import { RunnerEngine, type RunnerTurn } from "@vex/core/protocol/runner"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/core/routines/routine-tools"
 import { pushAllowed } from "@vex/core/routines/run-rules"
@@ -88,6 +89,7 @@ import {
   threadToolEvents,
   turnOfClientId,
 } from "@vex/server/chat/history-store"
+import { legacyBlockedActionClasses } from "@vex/server/chat/permission-store"
 import { backfillThreadTitles, endTurn, openTurnOf, startTurn } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import {
@@ -707,15 +709,25 @@ export async function runTurn(
       : []
 
     // Runner capabilities, the user's TypeSafe key and standing rules are independent reads, so
-    // they go out together rather than adding their latencies up before the turn can start.
+    // they go out together rather than adding their latencies up before the turn can start. A rule
+    // read that fails is not an empty policy: the turn keeps the flag and refuses state changes.
+    const loadStanding = async (): Promise<{ rules: StandingPermission[]; ok: boolean }> => {
+      try {
+        return { rules: await hub.standingPermissionsForBot(owner.botId), ok: true }
+      } catch {
+        return { rules: [], ok: false }
+      }
+    }
+
     const runners = host.env.RUNNER_HUB.getByName(owner.userId)
     const [preview, runnerCanGuard, byokTypeSafeKey, initialStanding] = await Promise.all([
       runners.canPreview(),
       runners.canGuard().catch(() => false),
       hub.getApiKey("typesafe").catch(() => null),
-      hub.standingPermissionsForBot(owner.botId).catch(() => []),
+      loadStanding(),
     ])
-    let standingPermissions = initialStanding
+    let standingPermissions = initialStanding.rules
+    let policyUnavailable = !initialStanding.ok
     let trustedPrompt = ""
     let permissionNote = ""
 
@@ -745,9 +757,10 @@ export async function runTurn(
           permissionNote = resolved.note
 
           if (resolved.standingChanged) {
-            standingPermissions = await hub
-              .standingPermissionsForBot(owner.botId)
-              .catch(() => standingPermissions)
+            const refreshed = await loadStanding()
+
+            standingPermissions = refreshed.rules
+            policyUnavailable = !refreshed.ok
           }
         }
       }
@@ -799,6 +812,8 @@ export async function runTurn(
       trustedPrompt,
       untrustedObservations: [],
       standingPermissions,
+      policyUnavailable,
+      legacyDenied: legacyBlockedActionClasses(host.storage),
       denialsThisTurn: 0,
       runnerCanGuard,
       byokTypeSafeKey,

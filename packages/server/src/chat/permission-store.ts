@@ -162,11 +162,20 @@ export function updateStandingPermission(
   const nextEffect = input.effect ?? current.effect
   const recompiled = input.policy === undefined ? null : compileStandingRule(nextPolicy)
   const nextCategory = recompiled?.category ?? current.category
-  // `null` clears a pattern; `undefined` keeps it. Recompiling only fills what is missing.
+  // An explicit value wins, `null` clears a matcher, and an update that supplies no policy keeps
+  // the stored matcher: toggling a rule must not quietly widen a targeted Never.
   const nextToolPattern =
-    input.toolPattern !== undefined ? input.toolPattern : (recompiled?.toolPattern ?? null)
+    input.toolPattern !== undefined
+      ? input.toolPattern
+      : recompiled
+        ? recompiled.toolPattern
+        : current.tool_pattern
   const nextTargetGlob =
-    input.targetGlob !== undefined ? input.targetGlob : (recompiled?.targetGlob ?? null)
+    input.targetGlob !== undefined
+      ? input.targetGlob
+      : recompiled
+        ? recompiled.targetGlob
+        : current.target_glob
 
   storage.sql.exec(
     `UPDATE standing_permissions
@@ -434,17 +443,33 @@ export function settlePendingConsentsWithArgs(
   return updated
 }
 
-/** Marks one approved consent as consumed so it cannot be replayed twice. */
+/**
+ * Action classes the owner's retired per-class rules still block. Those rows are never written
+ * again, but a saved Never must keep blocking until the rows are migrated, so the gate reads them.
+ */
+export function legacyBlockedActionClasses(storage: DurableObjectStorage): Set<string> {
+  const rows = storage.sql
+    .exec<{ action_class: string }>("SELECT action_class FROM rules WHERE mode = 'block'")
+    .toArray()
+
+  return new Set(rows.map((row) => row.action_class))
+}
+
+/** Marks one approved consent as consumed so it cannot be replayed twice. Reports whether it won. */
 export function consumePendingConsent(
   storage: DurableObjectStorage,
   id: string,
   now = Date.now(),
-): void {
-  storage.sql.exec(
-    "UPDATE pending_consents SET status = 'consumed', settled_at = ? WHERE id = ? AND status = 'approved'",
+): boolean {
+  const cursor = storage.sql.exec(
+    `UPDATE pending_consents SET status = 'consumed', settled_at = ?
+      WHERE id = ? AND status = 'approved' AND expires_at > ?`,
     now,
     id,
+    now,
   )
+
+  return (cursor.rowsWritten ?? 0) > 0
 }
 
 /** Appends a plain-English audit row describing a bot permission decision. */

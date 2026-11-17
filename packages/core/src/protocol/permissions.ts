@@ -146,6 +146,8 @@ export const PermissionReviewer = z.enum([
   "workers-ai",
   "composite",
   "desk",
+  "legacy-rule",
+  "policy-unavailable",
   "fail-closed",
 ])
 
