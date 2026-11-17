@@ -113,8 +113,12 @@ export function chooseTheme(theme: Theme): void {
 
 const COLORS_KEY = "vex-theme-colors"
 
-/** Each variant's resolved tokens, for `public/theme-boot.js` to apply before the first paint. */
-const VARIABLES_KEY = "vex-theme-variables-v3"
+/**
+ * Each variant's resolved tokens, for `public/theme-boot.js` to apply before the first paint. The
+ * version in the name is the token set it was written for, so a cache from an older set is ignored
+ * rather than painted: it would carry names this build no longer sets or reads.
+ */
+const VARIABLES_KEY = "vex-theme-variables-v4"
 
 /** Refresh the boot cache on launch too, including when upgrading from an older token set. */
 function cacheVariables(next: ThemeColors): void {
