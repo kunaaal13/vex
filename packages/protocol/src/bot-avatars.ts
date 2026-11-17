@@ -9,6 +9,18 @@ export type BotHeadShape = z.infer<typeof BotHeadShape>
 /** A `#rrggbb` colour. */
 export const HexColor = z.string().regex(/^#[0-9a-f]{6}$/i, "Use a #rrggbb colour")
 
+/**
+ * The colour family of an orb. `slate` is the neutral default: an identity saved without a tint
+ * keeps rendering exactly as it always did.
+ */
+export const OrbTint = z.enum(["slate", "azure", "teal", "jade", "amber", "rose", "violet", "lime"])
+export type OrbTint = z.infer<typeof OrbTint>
+export const ORB_TINTS = OrbTint.options
+
+/** Where a bot's avatar came from. */
+export const AvatarSource = z.enum(["byok", "platform", "missing-key", "unavailable", "no-fit"])
+export type AvatarSource = z.infer<typeof AvatarSource>
+
 /** A bot's face: its head shape, shell, trim (ears and antenna collar) and LED colours, and whether its antenna shows. */
 const LegacyBotLook = z.object({
   shape: BotHeadShape,
@@ -27,7 +39,8 @@ export const OrbLook = z.union([
       .string()
       .regex(/^(working|searching|solving|listening|connecting|weaving|breathing|shaping)-[1-8]$/),
     finish: z.enum(["stock", "silver", "gold"]),
-    detail: z.int().min(1).max(3).optional(),
+    detail: z.int().min(1).max(3).optional().catch(undefined),
+    tint: OrbTint.optional().catch("slate"),
   }),
 ])
 
@@ -37,7 +50,7 @@ export const BotLook = z.union([OrbLook, LegacyBotLook])
 export type BotLook = z.infer<typeof BotLook>
 export type OrbLook = z.infer<typeof OrbLook>
 
-/** The visible orb for both current and historical identities. */
+/** The visible orb for both current and historical identities. Never invents a tint. */
 export function orbOfLook(avatar: BotLook): OrbLook {
   if ("kind" in avatar) return avatar
 
@@ -99,18 +112,33 @@ function detailOf(orb: OrbLook): number {
   return "detail" in orb ? (orb.detail ?? 0) : 0
 }
 
-/** Whether this pattern is in use, including a historical face and any finish. */
-export function orbIsTaken(avatar: BotLook, taken: readonly BotLook[]): boolean {
-  const candidate = orbOfLook(avatar)
-
-  return taken.some((look) => {
-    const current = orbOfLook(look)
-
-    return current.preset === candidate.preset && detailOf(current) === detailOf(candidate)
-  })
+/** A candidate orb under construction, before it is returned. */
+type MutableOrb = {
+  kind: "orb"
+  preset: string
+  finish: OrbFinish
+  detail?: number
+  tint?: OrbTint
 }
 
-/** Select a stable variation and prefer one not already used by another bot. */
+/** Identity key: preset + detail only. Tint is cosmetic and never decides whether two orbs match. */
+function identityOf(orb: OrbLook): string {
+  return `${orb.preset}:${detailOf(orb)}`
+}
+
+/** Whether this pattern is in use, including a historical face and any finish. */
+export function orbIsTaken(avatar: BotLook, taken: readonly BotLook[]): boolean {
+  const key = identityOf(orbOfLook(avatar))
+
+  return taken.some((look) => identityOf(orbOfLook(look)) === key)
+}
+
+/**
+ * Select a stable variation and prefer one not already used by another bot.
+ *
+ * Identity space: 8 families x 8 presets x 4 detail slots = 256 identities. Tint is a cosmetic
+ * colour for new clients and never takes part in uniqueness, so old clients see the same picks.
+ */
 export function pickOrb(
   name: string,
   role: string,
@@ -118,6 +146,7 @@ export function pickOrb(
   family?: OrbFamily,
   finish?: OrbFinish,
   variant?: OrbVariant,
+  tint?: OrbTint,
 ): OrbLook {
   let hash = 2166136261
 
@@ -125,29 +154,42 @@ export function pickOrb(
     hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0
   }
 
-  const chosenFamily = family ?? OrbFamily.options[hash % OrbFamily.options.length] ?? "working"
-  const chosenFinish =
-    finish ?? OrbFinish.options[(hash >>> 5) % OrbFinish.options.length] ?? "stock"
-  const first = variant ? OrbVariant.options.indexOf(variant) : hash % OrbVariant.options.length
+  const hashFamily = OrbFamily.options[hash % OrbFamily.options.length] ?? "working"
+  const hashFinish = OrbFinish.options[(hash >>> 5) % OrbFinish.options.length] ?? "stock"
+  const chosenFamily = family
+    ? OrbFamily.safeParse(family).success
+      ? family
+      : hashFamily
+    : hashFamily
+  const chosenFinish = finish
+    ? OrbFinish.safeParse(finish).success
+      ? finish
+      : hashFinish
+    : hashFinish
+  const vi = variant ? OrbVariant.options.indexOf(variant) : -1
+  const first = vi < 0 ? hash % OrbVariant.options.length : vi
+  // With no explicit tint, vary by hash so new clients still see colour variety; `slate` is neutral.
+  const derivedTint = ORB_TINTS[(hash >>> 5) % ORB_TINTS.length] ?? "slate"
+  const preferredTint = tint ? (OrbTint.safeParse(tint).success ? tint : derivedTint) : derivedTint
 
   const families = [chosenFamily, ...OrbFamily.options.filter((item) => item !== chosenFamily)]
-  const occupied = new Set(
-    taken.map((look) => {
-      const orb = orbOfLook(look)
-
-      return `${orb.preset}:${detailOf(orb)}`
-    }),
-  )
+  const occupied = new Set(taken.map((look) => identityOf(orbOfLook(look))))
 
   for (let detail = 0; detail < 4; detail++) {
     for (const item of families) {
       for (let index = 0; index < OrbVariant.options.length; index++) {
         const preset = `${item}-${((first + index) % OrbVariant.options.length) + 1}`
+        const candidate: MutableOrb = {
+          kind: "orb",
+          preset,
+          finish: chosenFinish,
+          tint: preferredTint,
+        }
 
-        if (!occupied.has(`${preset}:${detail}`)) {
-          if (detail === 0) return { kind: "orb", preset, finish: chosenFinish }
+        if (detail !== 0) candidate.detail = detail
 
-          return { kind: "orb", preset, finish: chosenFinish, detail }
+        if (!occupied.has(identityOf(candidate))) {
+          return candidate
         }
       }
     }
@@ -170,6 +212,7 @@ export function pickTemplateOrb(
   const [family, variant] = orb.preset.split("-")
   const parsedFamily = OrbFamily.safeParse(family)
   const index = Number(variant) - 1
+  const preferredTint = "tint" in orb ? (orb.tint ?? "slate") : "slate"
 
   return pickOrb(
     name,
@@ -178,6 +221,7 @@ export function pickTemplateOrb(
     parsedFamily.success ? parsedFamily.data : undefined,
     orb.finish,
     OrbVariant.options[index],
+    preferredTint,
   )
 }
 
@@ -252,7 +296,8 @@ export function sameLook(a: BotLook, b: BotLook): boolean {
       "kind" in b &&
       a.preset === b.preset &&
       a.finish === b.finish &&
-      detailOf(a) === detailOf(b)
+      detailOf(a) === detailOf(b) &&
+      ("tint" in a ? a.tint : undefined) === ("tint" in b ? b.tint : undefined)
     )
   }
 

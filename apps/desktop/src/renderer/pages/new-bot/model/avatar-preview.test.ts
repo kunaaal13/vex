@@ -57,7 +57,7 @@ function setup() {
 function deferred() {
   return Promise.withResolvers<{
     avatar: OrbLook
-    source: "typesafe" | "missing-key" | "unavailable"
+    source: "byok" | "missing-key" | "unavailable"
   }>()
 }
 
@@ -100,7 +100,7 @@ describe("avatar preview", () => {
     controller.update(input)
     advance(500)
     controller.update({ ...input, name: "" })
-    requests[0]?.resolve({ avatar: first, source: "typesafe" })
+    requests[0]?.resolve({ avatar: first, source: "byok" })
     await settle()
     advance(1000)
     expect(calls).toHaveLength(1)
@@ -130,6 +130,7 @@ describe("avatar preview", () => {
     await settle()
     expect(controller.getSnapshot()).toEqual({
       avatar: first,
+      source: "missing-key",
       error: null,
       loading: false,
       pending: false,
@@ -150,12 +151,12 @@ describe("avatar preview", () => {
     controller.update({ ...input, role: "Research papers" })
     advance(100)
     controller.update({ ...input, role: "Research papers carefully" })
-    requests[0]?.resolve({ avatar: first, source: "typesafe" })
+    requests[0]?.resolve({ avatar: first, source: "byok" })
     await settle()
     expect(controller.getSnapshot().pending).toBe(true)
     expect(stages).toEqual([true])
     advance(500)
-    requests[1]?.resolve({ avatar: second, source: "typesafe" })
+    requests[1]?.resolve({ avatar: second, source: "byok" })
     await settle()
     expect(controller.getSnapshot().pending).toBe(false)
     expect(stages).toEqual([true, false])
@@ -186,7 +187,7 @@ describe("avatar preview", () => {
     advance(500)
     controller.update({ ...input, name: "Latest" })
     advance(100)
-    requests[0]?.resolve({ avatar: first, source: "typesafe" })
+    requests[0]?.resolve({ avatar: first, source: "byok" })
     await settle()
     advance(399)
     expect(calls).toHaveLength(1)
@@ -203,7 +204,7 @@ describe("avatar preview", () => {
     expect(controller.getSnapshot().loading).toBe(false)
     advance(1)
     expect(controller.getSnapshot().loading).toBe(true)
-    requests[0]?.resolve({ avatar: first, source: "typesafe" })
+    requests[0]?.resolve({ avatar: first, source: "byok" })
     await settle()
     expect(controller.getSnapshot().loading).toBe(false)
     controller.update({ ...input, name: "Other" })
@@ -213,6 +214,7 @@ describe("avatar preview", () => {
     advance(300)
     expect(controller.getSnapshot()).toEqual({
       avatar: second,
+      source: "unavailable",
       error: null,
       loading: false,
       pending: false,
@@ -229,11 +231,11 @@ describe("avatar preview", () => {
     controller.update({ ...input, name: "Latest" })
     advance(500)
     expect(calls).toHaveLength(1)
-    requests[0]?.resolve({ avatar: first, source: "typesafe" })
+    requests[0]?.resolve({ avatar: first, source: "byok" })
     await settle()
     expect(controller.getSnapshot().avatar).toBeNull()
     expect(calls.map((call) => call.name)).toEqual(["Scout", "Latest"])
-    requests[1]?.resolve({ avatar: second, source: "typesafe" })
+    requests[1]?.resolve({ avatar: second, source: "byok" })
     await settle()
     expect(controller.getSnapshot().avatar).toBe(second)
   })
@@ -246,7 +248,7 @@ describe("avatar preview", () => {
     const two = controller.flush(input)
 
     expect(calls).toHaveLength(1)
-    requests[0]?.resolve({ avatar: first, source: "typesafe" })
+    requests[0]?.resolve({ avatar: first, source: "byok" })
     expect(await one).toBe(first)
     expect(await two).toBe(first)
     expect(await controller.flush(input)).toBe(first)
@@ -262,24 +264,24 @@ describe("avatar preview", () => {
     expect(await rejected).toBe("Avatar draft changed")
     const latest = controller.flush({ ...input, name: "New" })
 
-    requests[0]?.resolve({ avatar: first, source: "typesafe" })
+    requests[0]?.resolve({ avatar: first, source: "byok" })
     await settle()
-    requests[1]?.resolve({ avatar: second, source: "typesafe" })
+    requests[1]?.resolve({ avatar: second, source: "byok" })
     await latest
     controller.retry()
     expect(calls).toHaveLength(3)
     expect(controller.getSnapshot().avatar).toBe(second)
     const retry = controller.flush({ ...input, name: "New" })
 
-    requests[2]?.resolve({ avatar: first, source: "typesafe" })
+    requests[2]?.resolve({ avatar: first, source: "byok" })
     expect(await retry).toBe(first)
   })
 
-  test("retains last avatar on failures and retries immediately", async () => {
+  test("clears a stale avatar on failure and retries immediately", async () => {
     const { controller, requests, calls } = setup()
     const original = controller.flush(input)
 
-    requests[0]?.resolve({ avatar: first, source: "typesafe" })
+    requests[0]?.resolve({ avatar: first, source: "byok" })
     await original
     const failing = controller.flush({ ...input, name: "Other" })
     const rejected = failing.catch((cause: Error) => cause.message)
@@ -287,7 +289,8 @@ describe("avatar preview", () => {
     requests[1]?.reject(new Error("offline"))
     expect(await rejected).toBe("offline")
     expect(controller.getSnapshot()).toEqual({
-      avatar: first,
+      avatar: null,
+      source: null,
       error: "offline",
       loading: false,
       pending: false,
@@ -319,10 +322,11 @@ describe("avatar preview", () => {
     advance(800)
     expect(controller.getSnapshot().loading).toBe(true)
     controller.update(input, true)
-    requests[0]?.resolve({ avatar: first, source: "typesafe" })
+    requests[0]?.resolve({ avatar: first, source: "byok" })
     await settle()
     expect(controller.getSnapshot()).toEqual({
       avatar: null,
+      source: null,
       error: null,
       loading: false,
       pending: true,
@@ -344,6 +348,7 @@ describe("avatar preview", () => {
     await settle()
     expect(controller.getSnapshot()).toEqual({
       avatar: null,
+      source: null,
       error: null,
       loading: false,
       pending: false,
@@ -361,7 +366,7 @@ describe("avatar preview", () => {
     expect(timers.size).toBe(0)
     controller.start()
     controller.update({ ...input, name: "New" })
-    requests[0]?.resolve({ avatar: first, source: "typesafe" })
+    requests[0]?.resolve({ avatar: first, source: "byok" })
     await settle()
     advance(1000)
     expect(calls).toHaveLength(1)
@@ -378,11 +383,11 @@ describe("avatar preview", () => {
     controller.start()
     advance(500)
     expect(calls).toHaveLength(1)
-    requests[0]?.resolve({ avatar: first, source: "typesafe" })
+    requests[0]?.resolve({ avatar: first, source: "byok" })
     await settle()
     expect(controller.getSnapshot().avatar).toBeNull()
     expect(calls).toHaveLength(2)
-    requests[1]?.resolve({ avatar: second, source: "typesafe" })
+    requests[1]?.resolve({ avatar: second, source: "byok" })
     await settle()
     expect(controller.getSnapshot().avatar).toBe(second)
   })

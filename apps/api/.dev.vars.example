@@ -7,6 +7,8 @@ BETTER_AUTH_SECRET=
 BETTER_AUTH_URL=http://localhost:3000
 # 32 random bytes, base64. Seals every user secret; rotating it makes stored keys unreadable.
 MASTER_KEY=
+# Optional during a MASTER_KEY rotation: the old key, so stored secrets stay readable.
+# MASTER_KEY_PREVIOUS=
 # Signs /gw/mcp turn tokens. Any long random string.
 GATEWAY_SECRET=
 # Optional: "Sign in with Google". A Google OAuth web client; redirect URI:
@@ -17,3 +19,5 @@ GATEWAY_SECRET=
 # "Use this client for an AI-powered agent"; redirect URI: <BETTER_AUTH_URL>/connectors/oauth/callback.
 # GOOGLE_AGENT_CLIENT_ID=
 # GOOGLE_AGENT_CLIENT_SECRET=
+# Optional: fund Jev avatar picks from the platform budget first, then use the user key.
+# TYPESAFE_API_KEY=

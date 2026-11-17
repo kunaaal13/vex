@@ -14,7 +14,9 @@ import { createAvatarClock } from "@/shared/lib/avatar-clock"
 import { avatarPixels, avatarProfile, avatarUsesMetal } from "@/shared/lib/avatar-frame"
 import { avatarMotionActive } from "@/shared/lib/avatar-motion"
 import { createAvatarScheduler } from "@/shared/lib/avatar-scheduler"
+import { TINT_COLORS } from "@/shared/lib/orb-visual"
 
+const GOLD = { r: 220, g: 168, b: 79 }
 const clock = createAvatarClock()
 const frameTime = () => document.timeline?.currentTime ?? performance.now()
 
@@ -36,6 +38,8 @@ export function useAvatarRenderer(
   const orb = orbOfLook(avatar)
   const { preset, finish } = orb
   const detail = "detail" in orb ? orb.detail : undefined
+  const tint = "tint" in orb ? orb.tint : undefined
+  const tintColor = tint && preset !== "vector" ? TINT_COLORS[tint] : undefined
   const profile = useMemo(
     () => avatarProfile({ kind: "orb", preset, finish, detail }),
     [preset, finish, detail],
@@ -60,6 +64,26 @@ export function useAvatarRenderer(
     metal.style.opacity = "0"
     stock.style.opacity = "1"
 
+    const gold = advanced && profile.finish === "gold"
+    let color = gold ? GOLD : undefined
+
+    if (tintColor) {
+      const hex = Number.parseInt(tintColor.slice(1), 16)
+      const tint = { r: (hex >> 16) & 255, g: (hex >> 8) & 255, b: hex & 255 }
+
+      // Small avatars and GPU fallbacks use the same tint mix as the metal mask.
+      color = gold
+        ? {
+            r: Math.round(tint.r * 0.6 + GOLD.r * 0.4),
+            g: Math.round(tint.g * 0.6 + GOLD.g * 0.4),
+            b: Math.round(tint.b * 0.6 + GOLD.b * 0.4),
+          }
+        : tint
+    }
+
+    const maskOpacity = gold ? 0.72 : 0.35
+    const maskColor = color ? `rgb(${color.r} ${color.g} ${color.b})` : null
+
     const paint = () => {
       const pixels = avatarPixels(size, window.devicePixelRatio || 1)
 
@@ -74,7 +98,7 @@ export function useAvatarRenderer(
         ctx,
         profile.frame(reduced ? 0.6 : 0.6 + clock.read(Number(frameTime())) * profile.speed),
         theme === "dark",
-        advanced && profile.finish === "gold" ? { r: 220, g: 168, b: 79 } : undefined,
+        color,
       )
     }
 
@@ -95,10 +119,11 @@ export function useAvatarRenderer(
             // The material's own frame drives geometry; there is no underlying live RAF.
             paint()
 
-            if (profile.finish === "gold") {
+            if (maskColor) {
               mask.save()
-              mask.globalCompositeOperation = "color"
-              mask.fillStyle = "#dca84f"
+              mask.globalCompositeOperation = tintColor ? "source-atop" : "color"
+              mask.globalAlpha = tintColor ? maskOpacity : 1
+              mask.fillStyle = maskColor
               mask.fillRect(0, 0, width, height)
               mask.restore()
             }
@@ -170,5 +195,5 @@ export function useAvatarRenderer(
 
       if (instance) destroyInstance(instance)
     }
-  }, [stockRef, metalRef, profile, size, theme, advanced, reduced])
+  }, [stockRef, metalRef, profile, size, theme, advanced, reduced, tintColor])
 }

@@ -68,5 +68,6 @@
     "AI_GATEWAY_ID": "default",
   },
   // Secrets (set with `wrangler secret put`, locally in .dev.vars): OWNER_EMAIL, OWNER_SETUP_CODE, BETTER_AUTH_SECRET, BETTER_AUTH_URL, MASTER_KEY, GATEWAY_SECRET
+  // Optional: TYPESAFE_API_KEY (funds Jev avatar picks before falling back to the user key)
   // Optional during a MASTER_KEY rotation: MASTER_KEY_PREVIOUS (see packages/vault/README.md)
 }

@@ -302,6 +302,8 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     avatar TEXT NOT NULL,
     source TEXT NOT NULL
   )`,
+  // Daily cap on platform-funded Jev avatar previews, keyed by UTC date (YYYY-MM-DD).
+  `CREATE TABLE jev_preview_usage (day TEXT PRIMARY KEY, count INTEGER NOT NULL)`,
 ]
 
 export const BotRow = z.object({

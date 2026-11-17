@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import type { LoginPrompt } from "@vex/engines/cli-login"
-import type { OrbLook } from "@vex/protocol/bot-avatars"
+import type { AvatarSource, OrbLook } from "@vex/protocol/bot-avatars"
 import {
   type ChangeCommitmentInput,
   type CheckCommitmentNowInput,
@@ -74,7 +74,7 @@ export interface HubActions {
   createBot: (input: CreateBotInput) => Promise<Bot>
   previewBotAvatar: (input: PreviewBotAvatarInput) => Promise<{
     avatar: OrbLook
-    source: "typesafe" | "missing-key" | "unavailable"
+    source: AvatarSource
   }>
   greetingContext: (input: GreetingContextInput) => Promise<GreetingContext | null>
   updateBot: (input: UpdateBotInput) => Promise<Bot>

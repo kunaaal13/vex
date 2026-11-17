@@ -91,6 +91,8 @@ export type CreateBotInput = z.infer<typeof CreateBotInput>
 
 export const PreviewBotAvatarInput = CreateBotInput.pick({ name: true, role: true }).extend({
   name: z.string().trim().max(40),
+  /** Shorter overall Jev budget for a one-off avatar preview. */
+  budgetMs: z.number().int().min(100).max(8000).optional(),
 })
 export type PreviewBotAvatarInput = z.infer<typeof PreviewBotAvatarInput>
 
