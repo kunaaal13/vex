@@ -1,15 +1,29 @@
+import { z } from "zod"
+
 /** What an auth call answers: nothing on success, else the reason. */
 export interface AuthResult {
   error: { message: string } | null
 }
 
-/** Ends the session here and in Vex, which also revokes it at WorkOS. */
+/** What the API reports after ending a session: whether a credential was actually removed. */
+const SignOutResponse = z.object({ signedOut: z.boolean() })
+
+/**
+ * Ends the session here and in Vex, which also revokes it at WorkOS. Nothing counts as signed out
+ * unless Vex answered and named a credential it removed.
+ */
 export async function signOut(): Promise<AuthResult> {
   const response = await fetch("/api/auth/sign-out", { method: "POST" })
 
-  if (response.ok) return { error: null }
+  if (!response.ok) return { error: { message: `Vex answered ${response.status}. Try again.` } }
 
-  return { error: { message: `Vex answered ${response.status}. Try again.` } }
+  const body = SignOutResponse.safeParse(await response.json().catch(() => null))
+
+  if (!body.success) return { error: { message: "Vex answered without ending the session." } }
+
+  if (!body.data.signedOut) return { error: { message: "That session had already ended." } }
+
+  return { error: null }
 }
 
 /** A random nonce binding one browser sign-in to the app that started it. */

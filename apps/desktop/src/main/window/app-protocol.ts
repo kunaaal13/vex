@@ -6,6 +6,7 @@ import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_FRAME_PATH } from "@vex/core/attachment
 import { errorMessage } from "@vex/core/shared/errors"
 import type { RunnerLog } from "@vex/runner/log"
 import { net, protocol, type Session, session } from "electron"
+import { z } from "zod"
 
 import type { SessionToken } from "../credentials/session-token"
 import { pageCsp } from "./csp"
@@ -136,13 +137,18 @@ async function proxyApi(options: PageProtocolOptions, request: Request, url: URL
 
   // A 401 anywhere but the sign-in calls themselves means the credential is gone.
   const signingIn = url.pathname === `${API_PATH}desktop/handoff`
+  const ended =
+    url.pathname === `${API_PATH}auth/sign-out` &&
+    response.ok &&
+    (await response
+      .clone()
+      .json()
+      .then(
+        (body) => z.object({ signedOut: z.boolean() }).safeParse(body).data?.signedOut,
+        () => false,
+      ))
 
-  if (
-    (url.pathname === `${API_PATH}auth/sign-out` && response.ok) ||
-    (response.status === 401 && !signingIn)
-  ) {
-    options.token.clearIf(token)
-  }
+  if (ended || (response.status === 401 && !signingIn)) options.token.clearIf(token)
 
   const out = new Headers(response.headers)
 
