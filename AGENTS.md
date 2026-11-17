@@ -4,6 +4,7 @@
 
 - **Ownership and wiring:** use [docs/architecture.md](docs/architecture.md) to locate the affected owner and source. Update the map when ownership or entry points change.
 - **Runtime, security, desktop or compatibility:** read the relevant section of [docs/constraints.md](docs/constraints.md) before changing these boundaries.
+- **Permissions, consent or approval:** read [docs/permissions.md](docs/permissions.md) before changing the gate, rules, reviewers or their UI.
 - **UI:** read [docs/interface.md](docs/interface.md) before changing layout, interaction, theme, motion or brand. Its decisions override skill defaults; code owns exact tokens and timings.
 - **Deferred work:** check [docs/cross-cuttings.md](docs/cross-cuttings.md) for the area you touch; remove completed entries. App/package READMEs hold local setup and test gotchas.
 - **Skills beyond the required table:** before planning, domain/module design, review, debugging, testing strategy, model integration, research, PRs/specs/tickets, UI polish or agent/workflow changes, read [skill triggers and invocation rules](docs/agents/skills.md). User-invoked skills require the user to run `/name`; ask rather than auto-loading them.

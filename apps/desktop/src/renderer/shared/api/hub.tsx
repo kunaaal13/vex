@@ -38,6 +38,12 @@ import type {
   StartProjectChatInput,
   UpdateProjectInput,
 } from "@vex/core/projects/schema"
+import type {
+  AddStandingPermissionInput,
+  DeleteStandingPermissionInput,
+  StandingPermission,
+  UpdateStandingPermissionInput,
+} from "@vex/core/protocol/permissions"
 import type { CreateRoomInput, Room, UpdateRoomInput } from "@vex/core/rooms/schema"
 import { isUndefined } from "@vex/core/shared/guards"
 import type {
@@ -138,6 +144,9 @@ export interface HubActions {
   ) => Promise<{ botId: number; threadId: number; turnId: number | null }>
   updateDeskCard: (input: UpdateDeskCardInput) => Promise<void>
   setNotificationSettings: (input: NotificationSettings) => Promise<void>
+  addStandingPermission: (input: AddStandingPermissionInput) => Promise<StandingPermission>
+  updateStandingPermission: (input: UpdateStandingPermissionInput) => Promise<StandingPermission>
+  deleteStandingPermission: (input: DeleteStandingPermissionInput) => Promise<void>
 }
 
 /** What `HubProvider` shares: account identity, commands and cache reconciliation helpers. */
@@ -385,6 +394,9 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       actOnDeskCard: (input) => call("actOnDeskCard", [input]),
       updateDeskCard: (input) => call("updateDeskCard", [input]),
       setNotificationSettings: (input) => call("setNotificationSettings", [input]),
+      addStandingPermission: (input) => call("addStandingPermission", [input]),
+      updateStandingPermission: (input) => call("updateStandingPermission", [input]),
+      deleteStandingPermission: (input) => call("deleteStandingPermission", [input]),
       startEngineLogin: (engineId) => call("startEngineLogin", [{ engineId }]),
       engineLoginStatus: (engineId) => engineLogin("engineLoginStatus", [{ engineId }]),
       submitEngineLogin: (engineId, code) => engineLogin("submitEngineLogin", [{ engineId, code }]),

@@ -32,6 +32,7 @@ import { Route as AuthedSettingsMcpRouteImport } from './routes/_authed/settings
 import { Route as AuthedSettingsMemoryRouteImport } from './routes/_authed/settings/memory'
 import { Route as AuthedSettingsNotificationsRouteImport } from './routes/_authed/settings/notifications'
 import { Route as AuthedSettingsPeopleRouteImport } from './routes/_authed/settings/people'
+import { Route as AuthedSettingsPermissionsRouteImport } from './routes/_authed/settings/permissions'
 import { Route as AuthedSettingsProjectsRouteImport } from './routes/_authed/settings/projects'
 import { Route as AuthedSettingsRunnersRouteImport } from './routes/_authed/settings/runners'
 import { Route as AuthedSettingsSkillsRouteImport } from './routes/_authed/settings/skills'
@@ -162,6 +163,12 @@ const AuthedSettingsPeopleRoute = AuthedSettingsPeopleRouteImport.update({
   path: '/people',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
+const AuthedSettingsPermissionsRoute =
+  AuthedSettingsPermissionsRouteImport.update({
+    id: '/permissions',
+    path: '/permissions',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
 const AuthedSettingsProjectsRoute = AuthedSettingsProjectsRouteImport.update({
   id: '/projects',
   path: '/projects',
@@ -258,6 +265,7 @@ export interface FileRoutesByFullPath {
   '/settings/memory': typeof AuthedSettingsMemoryRoute
   '/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/settings/people': typeof AuthedSettingsPeopleRoute
+  '/settings/permissions': typeof AuthedSettingsPermissionsRoute
   '/settings/projects': typeof AuthedSettingsProjectsRoute
   '/settings/runners': typeof AuthedSettingsRunnersRoute
   '/settings/skills': typeof AuthedSettingsSkillsRoute
@@ -293,6 +301,7 @@ export interface FileRoutesByTo {
   '/settings/memory': typeof AuthedSettingsMemoryRoute
   '/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/settings/people': typeof AuthedSettingsPeopleRoute
+  '/settings/permissions': typeof AuthedSettingsPermissionsRoute
   '/settings/projects': typeof AuthedSettingsProjectsRoute
   '/settings/runners': typeof AuthedSettingsRunnersRoute
   '/settings/skills': typeof AuthedSettingsSkillsRoute
@@ -331,6 +340,7 @@ export interface FileRoutesById {
   '/_authed/settings/memory': typeof AuthedSettingsMemoryRoute
   '/_authed/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/_authed/settings/people': typeof AuthedSettingsPeopleRoute
+  '/_authed/settings/permissions': typeof AuthedSettingsPermissionsRoute
   '/_authed/settings/projects': typeof AuthedSettingsProjectsRoute
   '/_authed/settings/runners': typeof AuthedSettingsRunnersRoute
   '/_authed/settings/skills': typeof AuthedSettingsSkillsRoute
@@ -370,6 +380,7 @@ export interface FileRouteTypes {
     | '/settings/memory'
     | '/settings/notifications'
     | '/settings/people'
+    | '/settings/permissions'
     | '/settings/projects'
     | '/settings/runners'
     | '/settings/skills'
@@ -405,6 +416,7 @@ export interface FileRouteTypes {
     | '/settings/memory'
     | '/settings/notifications'
     | '/settings/people'
+    | '/settings/permissions'
     | '/settings/projects'
     | '/settings/runners'
     | '/settings/skills'
@@ -442,6 +454,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/memory'
     | '/_authed/settings/notifications'
     | '/_authed/settings/people'
+    | '/_authed/settings/permissions'
     | '/_authed/settings/projects'
     | '/_authed/settings/runners'
     | '/_authed/settings/skills'
@@ -627,6 +640,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsPeopleRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/permissions': {
+      id: '/_authed/settings/permissions'
+      path: '/permissions'
+      fullPath: '/settings/permissions'
+      preLoaderRoute: typeof AuthedSettingsPermissionsRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/projects': {
       id: '/_authed/settings/projects'
       path: '/projects'
@@ -731,6 +751,7 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsMemoryRoute: typeof AuthedSettingsMemoryRoute
   AuthedSettingsNotificationsRoute: typeof AuthedSettingsNotificationsRoute
   AuthedSettingsPeopleRoute: typeof AuthedSettingsPeopleRoute
+  AuthedSettingsPermissionsRoute: typeof AuthedSettingsPermissionsRoute
   AuthedSettingsProjectsRoute: typeof AuthedSettingsProjectsRoute
   AuthedSettingsRunnersRoute: typeof AuthedSettingsRunnersRoute
   AuthedSettingsSkillsRoute: typeof AuthedSettingsSkillsRoute
@@ -747,6 +768,7 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsMemoryRoute: AuthedSettingsMemoryRoute,
   AuthedSettingsNotificationsRoute: AuthedSettingsNotificationsRoute,
   AuthedSettingsPeopleRoute: AuthedSettingsPeopleRoute,
+  AuthedSettingsPermissionsRoute: AuthedSettingsPermissionsRoute,
   AuthedSettingsProjectsRoute: AuthedSettingsProjectsRoute,
   AuthedSettingsRunnersRoute: AuthedSettingsRunnersRoute,
   AuthedSettingsSkillsRoute: AuthedSettingsSkillsRoute,

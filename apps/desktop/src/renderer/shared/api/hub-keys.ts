@@ -25,6 +25,7 @@ export const HUB_RESOURCES = [
   "notificationSettings",
   "notificationHistory",
   "planUsage",
+  "standingPermissions",
 ] as const
 
 /** One account-level cache resource. */

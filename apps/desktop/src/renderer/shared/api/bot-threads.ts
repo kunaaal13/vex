@@ -5,7 +5,6 @@ import type {
   SetChatRunnerInput,
   WorktreeRemoval,
 } from "@vex/core/projects/schema"
-import type { ApprovalMode } from "@vex/core/rules/schema"
 import { useCallback } from "react"
 
 import { useBotStream } from "@/shared/hooks/use-bot-stream"
@@ -67,14 +66,6 @@ export function useBotThreads(botId: number) {
     [bot],
   )
 
-  /** The composer's approval mode for one chat; the chat list broadcast carries it back. */
-  const setApprovalMode = useCallback(
-    async (threadId: number, mode: ApprovalMode) => {
-      await bot.call("setApprovalMode", [{ threadId, mode }])
-    },
-    [bot],
-  )
-
   /** Binds a chat without messages to a project (null: the bot's folder, its Home); the list carries it back. */
   const setProject = useCallback(
     async (input: SetChatProjectInput) => {
@@ -115,7 +106,6 @@ export function useBotThreads(botId: number) {
     openSide,
     bringBack,
     archive,
-    setApprovalMode,
     setProject,
     setRunner,
     removeWorktree,
