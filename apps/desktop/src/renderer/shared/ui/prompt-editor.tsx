@@ -579,14 +579,14 @@ function SlashRow({
         event.preventDefault()
         onPick()
       }}
-      className="group/row flex h-10 w-full min-w-0 cursor-default items-center gap-3 rounded-xl px-2 text-left text-sm transition-colors duration-75 data-highlighted:bg-foreground/6"
+      className="group/row flex h-10 w-full min-w-0 cursor-default items-center gap-3 rounded-xl px-2 text-left text-sm transition-colors duration-75 data-highlighted:bg-hover"
     >
-      <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-foreground/5 text-muted-foreground ring-1 ring-foreground/5 transition-colors group-data-highlighted/row:bg-background group-data-highlighted/row:text-foreground [&_img]:size-4 [&_svg]:size-4">
+      <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-hover text-muted-foreground ring-1 ring-border transition-colors group-data-highlighted/row:bg-background group-data-highlighted/row:text-foreground [&_img]:size-4 [&_svg]:size-4">
         <SlashIcon item={item} />
       </span>
       <span className="flex min-w-0 flex-1 items-baseline gap-2.5">
         <span className="shrink-0 font-medium text-foreground">
-          {prefix ? <span className="text-muted-foreground/60">{prefix}</span> : null}
+          {prefix ? <span className="text-muted-foreground">{prefix}</span> : null}
           {name}
         </span>
         {detail ? (
@@ -787,7 +787,7 @@ export function PromptEditor({
                 // letter.
                 <p
                   className={cn(
-                    "pointer-events-none absolute inset-x-0 top-0 flex items-baseline gap-2 text-md leading-relaxed text-muted-foreground/72",
+                    "pointer-events-none absolute inset-x-0 top-0 flex items-baseline gap-2 text-md leading-relaxed text-muted-foreground",
                     className,
                   )}
                 >

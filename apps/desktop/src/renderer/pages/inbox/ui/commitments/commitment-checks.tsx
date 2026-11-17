@@ -281,7 +281,7 @@ function CheckHistory({
               </Link>
             ) : null}
           </span>
-          {check.note ? <span className="text-foreground/85">{check.note}</span> : null}
+          {check.note ? <span className="text-foreground">{check.note}</span> : null}
           {check.evidence ? (
             <span className="text-muted-foreground">Evidence: {check.evidence}</span>
           ) : null}

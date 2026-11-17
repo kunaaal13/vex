@@ -44,7 +44,7 @@ function Preview({ value }: { value: string }) {
   return (
     <div className="grid gap-4">
       {fields.length > 0 ? (
-        <dl className="grid gap-1.5 rounded-lg border border-border bg-foreground/3 px-3.5 py-3 text-xs">
+        <dl className="grid gap-1.5 rounded-lg border border-border bg-card px-3.5 py-3 text-xs">
           {fields.map(([key, text]) => (
             <div key={key} className="grid grid-cols-[6rem_minmax(0,1fr)] gap-3">
               <dt className="text-muted-foreground capitalize">{key}</dt>
@@ -90,7 +90,7 @@ export function MarkdownEditor({
   return (
     <div
       className={cn(
-        "flex flex-col overflow-hidden rounded-xl border border-border bg-foreground/2",
+        "flex flex-col overflow-hidden rounded-xl border border-border bg-card",
         className,
       )}
     >
@@ -119,7 +119,7 @@ export function MarkdownEditor({
           onChange={(event) => onChange(event.target.value)}
           placeholder={placeholder}
           spellCheck={false}
-          className="min-h-80 flex-1 resize-none bg-transparent px-4 py-3 font-mono text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60"
+          className="min-h-80 flex-1 resize-none bg-transparent px-4 py-3 font-mono text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground"
         />
       ) : (
         <div className="min-h-80 flex-1 px-5 py-4">

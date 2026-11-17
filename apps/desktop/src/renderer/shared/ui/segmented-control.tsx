@@ -38,7 +38,7 @@ function SegmentedControlItem({ className, ...props }: TogglePrimitive.Props & {
     <TogglePrimitive
       data-slot="segmented-control-item"
       className={cn(
-        "inline-flex h-full cursor-pointer items-center justify-center gap-1.5 rounded-[6px] px-3 text-xs font-medium whitespace-nowrap text-text-secondary transition-colors outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/60 pointer-coarse:min-w-11 disabled:pointer-events-none disabled:opacity-64 data-pressed:bg-popover data-pressed:text-foreground data-pressed:shadow-xs/5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+        "inline-flex h-full cursor-pointer items-center justify-center gap-1.5 rounded-[6px] px-3 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/60 pointer-coarse:min-w-11 disabled:pointer-events-none disabled:opacity-64 data-pressed:bg-popover data-pressed:text-foreground data-pressed:shadow-xs/5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
         className,
       )}
       {...props}

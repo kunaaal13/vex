@@ -155,7 +155,7 @@ function DiffFileHeader({
       className={cn(
         "flex h-9 w-full min-w-0 items-center gap-2 bg-app-content px-3 text-left font-sans text-xs",
         !collapsed && "border-b border-border-light",
-        onToggle && "cursor-pointer hover:bg-foreground/3",
+        onToggle && "cursor-pointer hover:bg-hover",
       )}
       title={renamed ? `${renamed} → ${path}` : path}
       onClick={onToggle}
@@ -171,7 +171,7 @@ function DiffFileHeader({
       ) : null}
       <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       {renamed ? (
-        <span className="shrink-0 text-muted-foreground/70 line-through">
+        <span className="shrink-0 text-muted-foreground line-through">
           {renamed.slice(renamed.lastIndexOf("/") + 1)}
         </span>
       ) : null}
@@ -179,7 +179,7 @@ function DiffFileHeader({
         {at < 0 ? path : path.slice(at + 1)}
       </span>
       {at < 0 ? null : (
-        <span className="min-w-0 truncate text-muted-foreground/70">{path.slice(0, at)}</span>
+        <span className="min-w-0 truncate text-muted-foreground">{path.slice(0, at)}</span>
       )}
       <span className="flex-1" />
       {fileDiff.type === "new" ? <span className="text-3xs text-muted-foreground">new</span> : null}

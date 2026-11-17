@@ -109,7 +109,7 @@ export function Slider({
           if (!disabled && event.button === 0) setPressed(true)
         }}
       >
-        <SliderPrimitive.Track className="relative h-(--slider-track) w-full overflow-visible rounded-full bg-foreground/14">
+        <SliderPrimitive.Track className="relative h-(--slider-track) w-full overflow-visible rounded-full bg-track">
           {/* At the minimum the fill hides under the thumb, but anti-aliasing leaves a sliver. */}
           <SliderPrimitive.Indicator
             className={cn(
@@ -129,7 +129,7 @@ export function Slider({
                   key={mark}
                   className={cn(
                     "absolute top-1/2 size-(--slider-mark) -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors duration-180 motion-reduce:transition-none",
-                    mark <= percent + Number.EPSILON ? "bg-white/55" : "bg-foreground/28",
+                    mark <= percent + Number.EPSILON ? "bg-background/55" : "bg-selection-emphasis",
                   )}
                   style={{ left: `${mark}%` }}
                 />
@@ -147,7 +147,7 @@ export function Slider({
             {/* Press feedback scales this inner disc: Base UI measures the Thumb to place it. */}
             <span
               aria-hidden="true"
-              className="block size-full rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.12),0_0_0_0.5px_rgba(0,0,0,0.05)] transition-[scale,box-shadow] duration-150 ease-out group-data-pressed/slider:scale-105 group-data-pressed/slider:shadow-[0_2px_5px_rgba(0,0,0,0.14),0_0_0_0.5px_rgba(0,0,0,0.05)] motion-reduce:transition-none"
+              className="block size-full rounded-full bg-background shadow-control transition-[scale,box-shadow] duration-150 ease-out group-data-pressed/slider:scale-105 motion-reduce:transition-none"
             />
           </SliderPrimitive.Thumb>
         </SliderPrimitive.Track>

@@ -145,7 +145,7 @@ function UsageDetails({ reading, now }: { reading: PlanReading; now: number }) {
                 {remainingOf(window)}% left
               </span>
             </div>
-            <div className="h-1 overflow-hidden rounded-full bg-foreground/15">
+            <div className="h-1 overflow-hidden rounded-full bg-track">
               <div
                 className={cn(
                   "h-full rounded-full",

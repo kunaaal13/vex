@@ -108,7 +108,7 @@ export function DeskTask({
         {primary ? (
           <Button {...{ [ROVING_ITEM]: "" }} size="sm" disabled={busy} onClick={() => run(primary)}>
             {primary.label}
-            <Kbd className="ml-0.5 h-4 min-w-4 bg-primary-foreground/15 text-2xs text-primary-foreground/80">
+            <Kbd className="ml-0.5 h-4 min-w-4 bg-primary-foreground/15 text-2xs text-primary-foreground">
               A
             </Kbd>
           </Button>
@@ -189,7 +189,7 @@ export function DeskNote({
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="truncate text-md font-medium">{card.title}</span>
           <span className="truncate text-xs text-muted-foreground">
-            <span className="text-foreground/80">{bot?.name ?? "A bot"}</span> · {card.why}
+            <span className="text-foreground">{bot?.name ?? "A bot"}</span> · {card.why}
           </span>
         </span>
         <span className="relative flex shrink-0 items-center gap-1">
@@ -252,7 +252,7 @@ function CardHeader({
       {bot ? <BotAvatar avatar={bot.avatar} size={32} /> : <span className="block size-8" />}
       <div className="grid min-w-0 flex-1 gap-1">
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground/85">{bot?.name ?? "A bot"}</span>
+          <span className="font-medium text-foreground">{bot?.name ?? "A bot"}</span>
           <span aria-hidden="true">·</span>
           <time dateTime={new Date(card.createdAt).toISOString()} className="tabular-nums">
             {ago(card.createdAt, now)}
@@ -282,7 +282,7 @@ function CardHeader({
 function CardBody({ card }: { card: DeskCard }) {
   return (
     <>
-      <Markdown text={card.found} className="text-sm text-foreground/90" />
+      <Markdown text={card.found} className="text-sm text-foreground" />
       {card.sources.length > 0 ? (
         <ul className="relative flex flex-wrap gap-1.5" aria-label="Sources">
           {card.sources.map((source) => (
@@ -319,7 +319,7 @@ function Draft({ action }: { action: DeskAction }) {
       <div className="relative">
         <pre
           className={cn(
-            "font-sans text-sm leading-relaxed whitespace-pre-wrap text-foreground/90",
+            "font-sans text-sm leading-relaxed whitespace-pre-wrap text-foreground",
             long && !expanded
               ? "max-h-[5.5rem] overflow-hidden [mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
               : "",

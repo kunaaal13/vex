@@ -209,7 +209,7 @@ function ViewFullScreen({
         </DialogDescription>
         {/* On macOS the window's traffic lights sit over this bar's left end, so the title starts
             after them; the bar drags the window like the app's own header rows. */}
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3 text-text-secondary [-webkit-app-region:drag] in-data-[desktop=darwin]:pl-[calc(var(--desktop-traffic-lights-width)+12px)] [&_button]:[-webkit-app-region:no-drag]">
+        <div className="text-muted-foreground flex h-12 shrink-0 items-center gap-2 border-b px-3 [-webkit-app-region:drag] in-data-[desktop=darwin]:pl-[calc(var(--desktop-traffic-lights-width)+12px)] [&_button]:[-webkit-app-region:no-drag]">
           <DialogTitle className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
             {view.title}
           </DialogTitle>

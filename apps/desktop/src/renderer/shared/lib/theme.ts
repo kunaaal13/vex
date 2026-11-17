@@ -57,13 +57,8 @@ export function shownVariant(theme: Theme): ThemeVariant {
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
 }
 
-/** Tokens owned by this theme system, including those written by older boot scripts. */
-const OWNED_VARIABLES = [
-  ...Object.keys(deriveVariables(presetColors("kriyabot", "light"), "light")),
-  "--link",
-  "--info",
-  "--info-foreground",
-]
+/** Every token this theme system writes, so a theme change can clear the ones it does not. */
+const OWNED_VARIABLES = Object.keys(deriveVariables(presetColors("kriyabot", "light"), "light"))
 
 /** Puts a variant's colour tokens on <html>; Vex's own look leaves the stylesheet's. */
 function applyColors(colors: ThemeColors, variant: ThemeVariant): void {

@@ -182,7 +182,7 @@ function ReviewSkills({
           {pinned}
         </DialogDescription>
       </DialogHeader>
-      <p className="flex gap-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-foreground/85">
+      <p className="flex gap-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-foreground">
         <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden="true" />
         Bots follow the skills you give them, so install only ones you trust. Scripts are kept as
         files: Vex never runs them, but a Codex or Claude Code bot may, after asking under its own
