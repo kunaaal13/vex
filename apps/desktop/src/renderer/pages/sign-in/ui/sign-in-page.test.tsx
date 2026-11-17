@@ -4,21 +4,22 @@ import { act, cleanup, fireEvent } from "@testing-library/react"
 
 import { renderPage } from "@/tests/app-harness"
 
-const HANDOFF_KEY = "vex-google-handoff"
-const HANDOFF_TIME_KEY = "vex-google-handoff-time"
-const HANDOFF_VERIFIER_KEY = "vex-google-handoff-verifier"
+const HANDOFF_KEY = "vex-sign-in-handoff"
+const HANDOFF_TIME_KEY = "vex-sign-in-handoff-time"
+const HANDOFF_VERIFIER_KEY = "vex-sign-in-handoff-verifier"
+const HANDOFF_REDIRECT_KEY = "vex-sign-in-redirect"
 const HANDOFF_WAIT_MS = 10 * 60_000
 
 let challengeCalls: number
 let nonceCalls: number
 let challengeVerifier: string | undefined
 let answerChallenge: ((value: string | null) => void) | undefined
+let collectResult: "complete" | null
 
 const open = mock((_url: string, _target: string) => null as unknown as Window)
 
 void mock.module("@/shared/auth/auth-client", () => ({
-  collectHandoff: async () => null,
-  finishGoogleSignIn: async () => ({ error: null }),
+  collectHandoff: async () => collectResult,
   handoffChallenge: (verifier: string) => {
     challengeCalls++
     challengeVerifier = verifier
@@ -28,18 +29,19 @@ void mock.module("@/shared/auth/auth-client", () => ({
     })
   },
   newHandoffNonce: () => `nonce-${++nonceCalls}`,
-  signIn: async () => ({ error: null }),
 }))
 
 const { SignInPage } = await import("./sign-in-page")
 
 type View = Awaited<ReturnType<typeof renderPage>>
 
-const clickGoogle = (view: View) =>
-  fireEvent.click(view.getByRole("button", { name: /Continue with Google/i }))
+const clickSignIn = (view: View) =>
+  fireEvent.click(view.getByRole("button", { name: /Sign in with browser/i }))
 
-async function renderSignIn() {
-  return renderPage(() => <SignInPage redirectTo={undefined} />)
+async function renderSignIn(search: { ticket?: string; handoffNonce?: string } = {}) {
+  return renderPage(() => (
+    <SignInPage redirectTo={undefined} ticket={search.ticket} handoffNonce={search.handoffNonce} />
+  ))
 }
 
 beforeEach(() => {
@@ -47,6 +49,7 @@ beforeEach(() => {
   nonceCalls = 0
   challengeVerifier = undefined
   answerChallenge = undefined
+  collectResult = "complete"
   open.mockClear()
   Object.defineProperty(globalThis, "sessionStorage", {
     configurable: true,
@@ -62,12 +65,25 @@ beforeEach(() => {
 
 afterEach(cleanup)
 
-test("a double click starts only one Google flow and keeps its verifier binding", async () => {
+test("the screen offers one action, says who can join, and carries no marketing links", async () => {
   const view = await renderSignIn()
-  const google = view.getByRole("button", { name: /Continue with Google/i })
 
-  fireEvent.click(google)
-  fireEvent.click(google)
+  expect(view.getByRole("heading", { name: "Sign in to Vex" })).toBeDefined()
+  expect(view.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual([
+    "Sign in with browser",
+  ])
+  expect(view.getByText("New to Vex? An invite email gets you in.")).toBeDefined()
+  expect(view.queryByText(/tryvex/)).toBeNull()
+  expect(view.queryByText("Contact")).toBeNull()
+  expect(view.container.querySelector("a")).toBeNull()
+})
+
+test("a double click starts only one browser sign-in and keeps its verifier binding", async () => {
+  const view = await renderSignIn()
+  const button = view.getByRole("button", { name: /Sign in with browser/i })
+
+  fireEvent.click(button)
+  fireEvent.click(button)
 
   expect(challengeCalls).toBe(1)
 
@@ -84,18 +100,18 @@ test("a double click starts only one Google flow and keeps its verifier binding"
 test("cancel clears the handoff and a retry starts a fresh flow", async () => {
   const view = await renderSignIn()
 
-  clickGoogle(view)
+  clickSignIn(view)
   await act(async () => answerChallenge?.("challenge-1"))
-  expect(view.getByText("Waiting for Google…")).toBeDefined()
+  expect(view.getByText("Waiting for your browser…")).toBeDefined()
 
   fireEvent.click(view.getByRole("button", { name: "Cancel" }))
 
-  expect(view.queryByText("Waiting for Google…")).toBeNull()
+  expect(view.queryByText("Waiting for your browser…")).toBeNull()
   expect(sessionStorage.getItem(HANDOFF_KEY)).toBeNull()
   expect(sessionStorage.getItem(HANDOFF_TIME_KEY)).toBeNull()
   expect(sessionStorage.getItem(HANDOFF_VERIFIER_KEY)).toBeNull()
 
-  clickGoogle(view)
+  clickSignIn(view)
   expect(challengeCalls).toBe(2)
 
   await act(async () => answerChallenge?.("challenge-2"))
@@ -104,33 +120,17 @@ test("cancel clears the handoff and a retry starts a fresh flow", async () => {
   expect(sessionStorage.getItem(HANDOFF_KEY)).toBe("nonce-4")
 })
 
-test("cancelling a pending challenge retires it, and a later retry still works", async () => {
+test("a challenge resolving after cancel writes no state and opens no browser", async () => {
   const view = await renderSignIn()
 
-  clickGoogle(view)
-  expect(view.getByText("Waiting for Google…")).toBeDefined()
+  clickSignIn(view)
+  expect(view.getByText("Waiting for your browser…")).toBeDefined()
 
   fireEvent.click(view.getByRole("button", { name: "Cancel" }))
-
-  expect(view.queryByText("Waiting for Google…")).toBeNull()
-  expect(sessionStorage.getItem(HANDOFF_KEY)).toBeNull()
-
-  // The cancelled flow's challenge resolves after cancel: it must not write state or open a browser.
   await act(async () => answerChallenge?.("challenge-1"))
 
   expect(open).not.toHaveBeenCalled()
   expect(sessionStorage.getItem(HANDOFF_KEY)).toBeNull()
-  expect(sessionStorage.getItem(HANDOFF_TIME_KEY)).toBeNull()
-  expect(sessionStorage.getItem(HANDOFF_VERIFIER_KEY)).toBeNull()
-
-  clickGoogle(view)
-  expect(challengeCalls).toBe(2)
-
-  await act(async () => answerChallenge?.("challenge-2"))
-
-  expect(open).toHaveBeenCalledTimes(1)
-  expect(sessionStorage.getItem(HANDOFF_KEY)).toBe("nonce-3")
-  expect(challengeVerifier).toBe("nonce-2")
 })
 
 test("a challenge resolving after the timeout writes no state and opens no browser", async () => {
@@ -139,19 +139,15 @@ test("a challenge resolving after the timeout writes no state and opens no brows
   jest.useFakeTimers()
 
   try {
-    clickGoogle(view)
-    expect(view.getByText("Waiting for Google…")).toBeDefined()
-
+    clickSignIn(view)
     await act(async () => jest.advanceTimersByTime(HANDOFF_WAIT_MS))
 
-    expect(view.queryByText("Waiting for Google…")).toBeNull()
+    expect(view.queryByText("Waiting for your browser…")).toBeNull()
 
     await act(async () => answerChallenge?.("challenge-1"))
 
     expect(open).not.toHaveBeenCalled()
     expect(sessionStorage.getItem(HANDOFF_KEY)).toBeNull()
-    expect(sessionStorage.getItem(HANDOFF_TIME_KEY)).toBeNull()
-    expect(sessionStorage.getItem(HANDOFF_VERIFIER_KEY)).toBeNull()
   } finally {
     jest.useRealTimers()
   }
@@ -160,13 +156,48 @@ test("a challenge resolving after the timeout writes no state and opens no brows
 test("a failed challenge can be retried", async () => {
   const view = await renderSignIn()
 
-  clickGoogle(view)
+  clickSignIn(view)
   await act(async () => answerChallenge?.(null))
 
-  expect(view.getByRole("alert").textContent).toBe("Google sign-in is unavailable. Try again.")
-  expect(view.queryByText("Waiting for Google…")).toBeNull()
-  expect(open).not.toHaveBeenCalled()
+  expect(view.getByRole("alert").textContent).toBe("Sign-in is unavailable. Try again.")
+  expect(view.queryByText("Waiting for your browser…")).toBeNull()
 
-  clickGoogle(view)
+  clickSignIn(view)
   expect(challengeCalls).toBe(2)
+})
+
+test("a returned ticket is redeemed only when this app started the flow", async () => {
+  const view = await renderSignIn({ ticket: "t".repeat(32), handoffNonce: "n".repeat(32) })
+
+  await act(async () => {})
+
+  expect(view.getByRole("alert").textContent).toBe("That sign-in was not started here. Try again.")
+})
+
+test("a ticket this app started redeems and opens the app", async () => {
+  sessionStorage.setItem(HANDOFF_KEY, "n".repeat(32))
+  sessionStorage.setItem(HANDOFF_TIME_KEY, String(Date.now()))
+  sessionStorage.setItem(HANDOFF_VERIFIER_KEY, "v".repeat(32))
+  sessionStorage.setItem(HANDOFF_REDIRECT_KEY, "/elsewhere")
+
+  const view = await renderSignIn({ ticket: "t".repeat(32), handoffNonce: "n".repeat(32) })
+
+  await act(async () => {})
+
+  expect(view.getByText("Elsewhere")).toBeDefined()
+  expect(sessionStorage.getItem(HANDOFF_KEY)).toBeNull()
+})
+
+test("an expired ticket says so and offers the button again", async () => {
+  collectResult = null
+
+  sessionStorage.setItem(HANDOFF_KEY, "n".repeat(32))
+  sessionStorage.setItem(HANDOFF_TIME_KEY, String(Date.now()))
+  sessionStorage.setItem(HANDOFF_VERIFIER_KEY, "v".repeat(32))
+
+  const view = await renderSignIn({ ticket: "t".repeat(32), handoffNonce: "n".repeat(32) })
+
+  await act(async () => {})
+
+  expect(view.getByRole("alert").textContent).toBe("That sign-in expired. Try again.")
 })

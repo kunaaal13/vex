@@ -6,7 +6,6 @@ import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_FRAME_PATH } from "@vex/core/attachment
 import { errorMessage } from "@vex/core/shared/errors"
 import type { RunnerLog } from "@vex/runner/log"
 import { net, protocol, type Session, session } from "electron"
-import { z } from "zod"
 
 import type { SessionToken } from "../credentials/session-token"
 import { pageCsp } from "./csp"
@@ -15,7 +14,6 @@ import { API_PATH, isPageHost, LEGACY_PAGE_HOST, PAGE_ORIGIN, PAGE_SCHEME } from
 
 /** Request headers the API proxy passes on from the page. */
 const FORWARDED_HEADERS = ["Accept", "Accept-Language", "Content-Type", "If-None-Match", "Range"]
-const AUTH_SECRETS = new Set(["token", "sessionToken", "accessToken", "refreshToken", "idToken"])
 
 /** What the protocol handler needs from the app around it. */
 export interface PageProtocolOptions {
@@ -136,38 +134,20 @@ async function proxyApi(options: PageProtocolOptions, request: Request, url: URL
 
   if (issued) options.token.set(issued)
 
-  const signedOut = url.pathname === `${API_PATH}auth/sign-out` && response.ok
-  const authResponse =
-    url.pathname.startsWith(`${API_PATH}auth/`) || url.pathname === `${API_PATH}dev/sign-in`
+  // A 401 anywhere but the sign-in calls themselves means the credential is gone.
+  const signingIn = url.pathname === `${API_PATH}desktop/handoff`
 
-  if (signedOut || (response.status === 401 && !authResponse)) options.token.clearIf(token)
+  if (
+    (url.pathname === `${API_PATH}auth/sign-out` && response.ok) ||
+    (response.status === 401 && !signingIn)
+  ) {
+    options.token.clearIf(token)
+  }
 
   const out = new Headers(response.headers)
 
   out.delete("set-auth-token")
   out.delete("Set-Cookie")
-
-  // Better Auth also returns session tokens in JSON, including nested session objects.
-  // The renderer only needs the other response fields; one-time handoff uses a separate route.
-  if (authResponse && response.body && out.get("content-type")?.includes("application/json")) {
-    try {
-      const body = z.json().parse(await response.json())
-      const safe = JSON.stringify(body, (key, value: unknown) =>
-        AUTH_SECRETS.has(key) ? undefined : value,
-      )
-
-      out.delete("content-length")
-      out.delete("content-encoding")
-
-      return new Response(safe, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: out,
-      })
-    } catch {
-      return new Response(null, { status: 502 })
-    }
-  }
 
   return new Response(response.body, {
     status: response.status,

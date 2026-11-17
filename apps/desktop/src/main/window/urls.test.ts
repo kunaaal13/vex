@@ -28,12 +28,10 @@ test("isPageUrl matches only the app's own pages", () => {
 })
 
 test("both link schemes open the app, the new one first", () => {
-  expect(deepLinkPath("vex://invite/abcd1234")).toBe("/sign-up?invite=abcd1234")
-  // Links already sent use the old scheme and must still work.
-  expect(deepLinkPath("kriyabot://invite/abcd1234")).toBe("/sign-up?invite=abcd1234")
   expect(deepLinkPath("vex://settings/mcp")).toBe("/settings/mcp")
+  // Links already sent use the old scheme and must still work.
   expect(deepLinkPath("kriyabot://settings/mcp")).toBe("/settings/mcp")
-  expect(deepLinkPath("https://vex/invite/abcd1234")).toBeNull()
+  expect(deepLinkPath("https://vex/settings/mcp")).toBeNull()
 })
 
 test("isSafeExternalUrl allows only web and mail links", () => {
@@ -43,23 +41,21 @@ test("isSafeExternalUrl allows only web and mail links", () => {
   expect(isSafeExternalUrl("javascript:alert(1)")).toBe(false)
 })
 
-test("deepLinkPath opens sign-up for invites, MCP settings after a sign-in, and ignores the rest", () => {
-  expect(deepLinkPath("kriyabot://invite/abc123")).toBe("/sign-up?invite=abc123")
+test("deepLinkPath opens MCP settings after a sign-in and ignores the rest", () => {
   expect(deepLinkPath("kriyabot://settings/mcp")).toBe("/settings/mcp")
   expect(deepLinkPath("kriyabot://settings/runners")).toBeNull()
-  expect(deepLinkPath("kriyabot://invite/a/b")).toBeNull()
   expect(deepLinkPath("kriyabot://settings")).toBeNull()
-  expect(deepLinkPath("https://invite/abc123")).toBeNull()
+  expect(deepLinkPath("kriyabot://invite/abc123")).toBeNull()
 })
 
-test("deepLinkPath finishes a Google sign-in with its ticket and handoff, or its reason", () => {
+test("deepLinkPath finishes a browser sign-in only with its ticket and handoff", () => {
   const ticket = "a".repeat(32)
   const handoff = "b".repeat(32)
 
   expect(deepLinkPath(`kriyabot://signed-in?ticket=${ticket}&handoff=${handoff}`)).toBe(
     `/sign-in?ticket=${ticket}&handoff=${handoff}`,
   )
-  expect(deepLinkPath("kriyabot://signed-in?error=no-account")).toBe("/sign-in?google=no-account")
+  expect(deepLinkPath("kriyabot://signed-in?error=no-account")).toBeNull()
   expect(deepLinkPath(`kriyabot://signed-in?ticket=${ticket}`)).toBeNull()
   expect(deepLinkPath(`kriyabot://signed-in?handoff=${handoff}`)).toBeNull()
   expect(deepLinkPath("kriyabot://signed-in?ticket=short&handoff=short")).toBeNull()

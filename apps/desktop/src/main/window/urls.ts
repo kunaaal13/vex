@@ -80,9 +80,8 @@ export function isAppLink(link: string): boolean {
 
 /**
  * The page a `vex://` or `kriyabot://` link opens, or null for a link the app does not know:
- * `vex://invite/<code>` opens sign-up with the code filled in, and `vex://settings/mcp` (after an
- * MCP server sign-in) opens Settings → Connectors, and `vex://signed-in?token=…` (after Google
- * sign-in in the browser) opens sign-in to finish.
+ * `vex://settings/mcp` (after an MCP server sign-in) opens Settings → Connectors, and
+ * `vex://signed-in?ticket=…` (after sign-in in the browser) opens sign-in to finish.
  */
 export function deepLinkPath(link: string): string | null {
   if (!URL.canParse(link)) return null
@@ -93,20 +92,10 @@ export function deepLinkPath(link: string): string | null {
 
   if (url.host === "settings" && url.pathname === "/mcp") return "/settings/mcp"
 
-  if (url.host === "signed-in") return signedInPath(url.searchParams)
-
-  const invite = /^\/?([A-Za-z0-9_-]{4,64})$/.exec(url.host === "invite" ? url.pathname : "")?.[1]
-
-  return invite ? `/sign-up?invite=${encodeURIComponent(invite)}` : null
+  return url.host === "signed-in" ? signedInPath(url.searchParams) : null
 }
 
-/** Why a Google sign-in in the browser came back without a token. */
-const GOOGLE_ERRORS = new Set(["no-account", "failed", "unavailable"])
-
-/**
- * Sign-in finishing a Google sign-in: with a ticket to redeem, or with
- * the reason it failed. Anything else is ignored.
- */
+/** Sign-in finishing a browser sign-in: with a ticket to redeem, or nothing it should act on. */
 function signedInPath(params: URLSearchParams): string | null {
   const ticket = params.get("ticket")
   const handoff = params.get("handoff")
@@ -120,7 +109,5 @@ function signedInPath(params: URLSearchParams): string | null {
     return `/sign-in?ticket=${encodeURIComponent(ticket)}&handoff=${encodeURIComponent(handoff)}`
   }
 
-  const error = params.get("error")
-
-  return error && GOOGLE_ERRORS.has(error) ? `/sign-in?google=${error}` : null
+  return null
 }
