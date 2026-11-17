@@ -21,6 +21,7 @@
     "./chat/event-store": "./src/chat/event-store.ts",
     "./chat/history-search": "./src/chat/history-search.ts",
     "./chat/history-store": "./src/chat/history-store.ts",
+    "./chat/permission-store": "./src/chat/permission-store.ts",
     "./chat/pin-store": "./src/chat/pin-store.ts",
     "./chat/side-chat-store": "./src/chat/side-chat-store.ts",
     "./chat/thread-store": "./src/chat/thread-store.ts",

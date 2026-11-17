@@ -1,0 +1,526 @@
+import {
+  AddStandingPermissionInput,
+  type ActionCategory,
+  compileStandingRule,
+  type PendingConsent,
+  type PermissionAudit,
+  type PermissionReviewer,
+  type PermissionVerdict,
+  type StandingPermission,
+  UpdateStandingPermissionInput,
+} from "@vex/core/protocol/permissions"
+import { PendingConsentRow, PermissionAuditRow } from "@vex/server/database/bot-agent"
+import { StandingPermissionRow, toStandingPermission } from "@vex/server/database/user-hub"
+
+/** Default window (30 minutes) during which a conversational confirmation remains valid. */
+export const DEFAULT_CONSENT_TTL_MS = 30 * 60 * 1000
+
+const MAX_AUDITS_KEPT_READ = 100
+
+/** Converts a SQLite `pending_consents` row to the camelCase protocol shape. */
+export function toPendingConsent(row: PendingConsentRow): PendingConsent {
+  return {
+    id: row.id,
+    threadId: row.thread_id,
+    turnId: row.turn_id,
+    toolName: row.tool_name,
+    actionClass: row.action_class,
+    category: row.category,
+    summary: row.summary,
+    detail: row.detail,
+    argsHash: row.args_hash,
+    status: row.status,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    settledAt: row.settled_at,
+  }
+}
+
+/** Converts a SQLite `permission_audits` row to the camelCase protocol shape. */
+export function toPermissionAudit(row: PermissionAuditRow): PermissionAudit {
+  return {
+    id: row.id,
+    threadId: row.thread_id,
+    turnId: row.turn_id,
+    toolName: row.tool_name,
+    category: row.category,
+    summary: row.summary,
+    verdict: row.verdict,
+    reason: row.reason,
+    reviewer: row.reviewer,
+    createdAt: row.created_at,
+  }
+}
+
+function parseRows<T>(
+  raw: readonly Record<string, SqlStorageValue>[],
+  parse: (row: unknown) => T,
+): T[] {
+  const out: T[] = []
+
+  for (const row of raw) {
+    out.push(parse(row))
+  }
+
+  return out
+}
+
+/** Lists standing permissions in UserHub (all rules, or team + one bot when `botId` is passed). */
+export function standingPermissionsOf(
+  storage: DurableObjectStorage,
+  botId?: number,
+): StandingPermission[] {
+  const rows =
+    botId === undefined
+      ? storage.sql
+          .exec(
+            `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source, enabled, created_at, updated_at
+               FROM standing_permissions
+               ORDER BY CASE WHEN scope = 'team' THEN 0 ELSE 1 END, updated_at DESC`,
+          )
+          .toArray()
+      : storage.sql
+          .exec(
+            `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source, enabled, created_at, updated_at
+               FROM standing_permissions
+               WHERE scope = 'team' OR bot_id = ?
+               ORDER BY CASE WHEN effect = 'deny' THEN 0 ELSE 1 END, updated_at DESC`,
+            botId,
+          )
+          .toArray()
+
+  return parseRows(rows, (row) => toStandingPermission(StandingPermissionRow.parse(row)))
+}
+
+/** Saves a new team-wide or bot-specific standing permission into UserHub SQLite. */
+export function saveStandingPermission(
+  storage: DurableObjectStorage,
+  rawInput: AddStandingPermissionInput,
+  now = Date.now(),
+): StandingPermission {
+  const input = AddStandingPermissionInput.parse(rawInput)
+  const compiled = compileStandingRule(input.policy)
+  const id = crypto.randomUUID()
+  const category = input.category === "general" ? compiled.category : input.category
+  const toolPattern = input.toolPattern ?? compiled.toolPattern
+  const targetGlob = input.targetGlob ?? compiled.targetGlob
+
+  storage.sql.exec(
+    `INSERT INTO standing_permissions (
+      id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source, enabled,
+      created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+    id,
+    input.scope,
+    input.botId,
+    input.effect,
+    input.policy,
+    category,
+    toolPattern,
+    targetGlob,
+    input.source,
+    now,
+    now,
+  )
+
+  return {
+    id,
+    scope: input.scope,
+    botId: input.botId,
+    effect: input.effect,
+    policy: input.policy,
+    category,
+    toolPattern,
+    targetGlob,
+    source: input.source,
+    enabled: true,
+    createdAt: now,
+    updatedAt: now,
+  }
+}
+
+/** Updates an existing standing permission's enabled toggle, wording, or effect. */
+export function updateStandingPermission(
+  storage: DurableObjectStorage,
+  rawInput: UpdateStandingPermissionInput,
+  now = Date.now(),
+): StandingPermission | null {
+  const input = UpdateStandingPermissionInput.parse(rawInput)
+  const [existingRaw] = storage.sql
+    .exec(
+      `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source, enabled, created_at, updated_at
+         FROM standing_permissions WHERE id = ?`,
+      input.id,
+    )
+    .toArray()
+
+  if (!existingRaw) return null
+
+  const current = StandingPermissionRow.parse(existingRaw)
+  const nextEnabled = input.enabled === undefined ? current.enabled : input.enabled ? 1 : 0
+  const nextPolicy = input.policy ?? current.policy
+  const nextEffect = input.effect ?? current.effect
+  const recompiled = input.policy === undefined ? null : compileStandingRule(nextPolicy)
+  const nextCategory = recompiled?.category ?? current.category
+  // `null` clears a pattern; `undefined` keeps it. Recompiling only fills what is missing.
+  const nextToolPattern =
+    input.toolPattern !== undefined ? input.toolPattern : (recompiled?.toolPattern ?? null)
+  const nextTargetGlob =
+    input.targetGlob !== undefined ? input.targetGlob : (recompiled?.targetGlob ?? null)
+
+  storage.sql.exec(
+    `UPDATE standing_permissions
+       SET enabled = ?, policy = ?, effect = ?, category = ?, tool_pattern = ?, target_glob = ?,
+           updated_at = ?
+       WHERE id = ?`,
+    nextEnabled,
+    nextPolicy,
+    nextEffect,
+    nextCategory,
+    nextToolPattern,
+    nextTargetGlob,
+    now,
+    input.id,
+  )
+
+  return toStandingPermission({
+    ...current,
+    enabled: nextEnabled,
+    policy: nextPolicy,
+    effect: nextEffect,
+    category: nextCategory,
+    tool_pattern: nextToolPattern,
+    target_glob: nextTargetGlob,
+    updated_at: now,
+  })
+}
+
+/** Deletes a standing permission row by id, returning true when a row was removed. */
+export function deleteStandingPermission(storage: DurableObjectStorage, id: string): boolean {
+  const cursor = storage.sql.exec("DELETE FROM standing_permissions WHERE id = ?", id)
+
+  return cursor.rowsWritten > 0
+}
+
+/** Disables matching enabled `allow` rules when a user revokes permission conversationally. */
+export function revokeMatchingStandingAllow(
+  storage: DurableObjectStorage,
+  opts: { botId: number; category: ActionCategory; now?: number },
+): StandingPermission[] {
+  const now = opts.now ?? Date.now()
+  const rows = storage.sql
+    .exec(
+      `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source,
+              enabled, created_at, updated_at
+         FROM standing_permissions
+         WHERE enabled = 1 AND effect = 'allow' AND category = ? AND (scope = 'team' OR bot_id = ?)`,
+      opts.category,
+      opts.botId,
+    )
+    .toArray()
+
+  const disabled: StandingPermission[] = []
+
+  for (const raw of rows) {
+    const row = StandingPermissionRow.parse(raw)
+
+    storage.sql.exec(
+      "UPDATE standing_permissions SET enabled = 0, updated_at = ? WHERE id = ?",
+      now,
+      row.id,
+    )
+    disabled.push(toStandingPermission({ ...row, enabled: 0, updated_at: now }))
+  }
+
+  return disabled
+}
+
+/** Marks any expired pending or approved consents as `expired` across a BotAgent. */
+export function expireStaleConsents(storage: DurableObjectStorage, now = Date.now()): number {
+  const cursor = storage.sql.exec(
+    `UPDATE pending_consents
+       SET status = 'expired', settled_at = ?
+       WHERE status IN ('pending', 'approved') AND expires_at <= ?`,
+    now,
+    now,
+  )
+
+  return cursor.rowsWritten
+}
+
+/** Returns non-expired `pending` and `approved` consents for one chat thread. */
+export function pendingConsentsOf(
+  storage: DurableObjectStorage,
+  threadId: number,
+  now = Date.now(),
+): PendingConsent[] {
+  expireStaleConsents(storage, now)
+
+  const rows = storage.sql
+    .exec(
+      `SELECT id, thread_id, turn_id, tool_name, action_class, category, summary, detail,
+              args_hash, args_json, status, created_at, expires_at, settled_at
+         FROM pending_consents
+         WHERE thread_id = ? AND status IN ('pending', 'approved') AND expires_at > ?
+         ORDER BY created_at DESC`,
+      threadId,
+      now,
+    )
+    .toArray()
+
+  return parseRows(rows, (row) => toPendingConsent(PendingConsentRow.parse(row)))
+}
+
+/** Returns only waiting `pending` proposals in one chat thread. */
+export function openPendingConsents(
+  storage: DurableObjectStorage,
+  threadId: number,
+  now = Date.now(),
+): PendingConsent[] {
+  expireStaleConsents(storage, now)
+
+  const rows = storage.sql
+    .exec(
+      `SELECT id, thread_id, turn_id, tool_name, action_class, category, summary, detail,
+              args_hash, args_json, status, created_at, expires_at, settled_at
+         FROM pending_consents
+         WHERE thread_id = ? AND status = 'pending' AND expires_at > ?
+         ORDER BY created_at DESC`,
+      threadId,
+      now,
+    )
+    .toArray()
+
+  return parseRows(rows, (row) => toPendingConsent(PendingConsentRow.parse(row)))
+}
+
+/** Saves (or refreshes if identical `tool_name` + `args_hash`) a proposal-bound pending consent. */
+export function savePendingConsent(
+  storage: DurableObjectStorage,
+  opts: {
+    threadId: number
+    turnId: number
+    toolName: string
+    actionClass: string
+    category: ActionCategory
+    summary: string
+    detail: string
+    argsHash: string
+    argsJson: string
+    now?: number
+    ttlMs?: number
+  },
+): PendingConsent {
+  const now = opts.now ?? Date.now()
+  const expiresAt = now + (opts.ttlMs ?? DEFAULT_CONSENT_TTL_MS)
+  const [existingRaw] = storage.sql
+    .exec(
+      `SELECT id, thread_id, turn_id, tool_name, action_class, category, summary, detail,
+              args_hash, args_json, status, created_at, expires_at, settled_at
+         FROM pending_consents
+         WHERE thread_id = ? AND tool_name = ? AND args_hash = ? AND status = 'pending' AND expires_at > ?
+         LIMIT 1`,
+      opts.threadId,
+      opts.toolName,
+      opts.argsHash,
+      now,
+    )
+    .toArray()
+
+  if (existingRaw) {
+    const existing = PendingConsentRow.parse(existingRaw)
+
+    storage.sql.exec(
+      "UPDATE pending_consents SET turn_id = ?, expires_at = ? WHERE id = ?",
+      opts.turnId,
+      expiresAt,
+      existing.id,
+    )
+
+    return toPendingConsent({
+      ...existing,
+      turn_id: opts.turnId,
+      expires_at: expiresAt,
+    })
+  }
+
+  const id = crypto.randomUUID()
+
+  storage.sql.exec(
+    `INSERT INTO pending_consents (
+      id, thread_id, turn_id, tool_name, action_class, category, summary, detail,
+      args_hash, args_json, status, created_at, expires_at, settled_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, NULL)`,
+    id,
+    opts.threadId,
+    opts.turnId,
+    opts.toolName,
+    opts.actionClass,
+    opts.category,
+    opts.summary,
+    opts.detail,
+    opts.argsHash,
+    opts.argsJson,
+    now,
+    expiresAt,
+  )
+
+  return {
+    id,
+    threadId: opts.threadId,
+    turnId: opts.turnId,
+    toolName: opts.toolName,
+    actionClass: opts.actionClass,
+    category: opts.category,
+    summary: opts.summary,
+    detail: opts.detail,
+    argsHash: opts.argsHash,
+    status: "pending",
+    createdAt: now,
+    expiresAt,
+    settledAt: null,
+  }
+}
+
+/** Settled proposal record pairing the consent summary with its exact original JSON arguments. */
+export interface SettledConsentRecord {
+  consent: PendingConsent
+  argsJson: string
+}
+
+/** Transitions open consents for a thread and returns both protocol records and original arguments. */
+export function settlePendingConsentsWithArgs(
+  storage: DurableObjectStorage,
+  opts: {
+    threadId: number
+    status: "approved" | "rejected" | "expired"
+    /** When set, only this consent changes; a single "yes" never approves a whole thread. */
+    consentId?: string | undefined
+    now?: number
+  },
+): SettledConsentRecord[] {
+  const now = opts.now ?? Date.now()
+  const targetStatuses = opts.status === "approved" ? "'pending'" : "'pending', 'approved'"
+  const rows = storage.sql
+    .exec(
+      `SELECT id, thread_id, turn_id, tool_name, action_class, category, summary, detail,
+              args_hash, args_json, status, created_at, expires_at, settled_at
+         FROM pending_consents
+         WHERE thread_id = ? AND status IN (${targetStatuses}) AND expires_at > ?`,
+      opts.threadId,
+      now,
+    )
+    .toArray()
+
+  const updated: SettledConsentRecord[] = []
+
+  for (const raw of rows) {
+    const row = PendingConsentRow.parse(raw)
+
+    if (opts.consentId !== undefined && row.id !== opts.consentId) continue
+
+    storage.sql.exec(
+      "UPDATE pending_consents SET status = ?, settled_at = ? WHERE id = ?",
+      opts.status,
+      now,
+      row.id,
+    )
+    updated.push({
+      consent: toPendingConsent({ ...row, status: opts.status, settled_at: now }),
+      argsJson: row.args_json,
+    })
+  }
+
+  return updated
+}
+
+/** Marks one approved consent as consumed so it cannot be replayed twice. */
+export function consumePendingConsent(
+  storage: DurableObjectStorage,
+  id: string,
+  now = Date.now(),
+): void {
+  storage.sql.exec(
+    "UPDATE pending_consents SET status = 'consumed', settled_at = ? WHERE id = ? AND status = 'approved'",
+    now,
+    id,
+  )
+}
+
+/** Appends a plain-English audit row describing a bot permission decision. */
+export function recordPermissionAudit(
+  storage: DurableObjectStorage,
+  opts: {
+    threadId: number
+    turnId: number
+    toolName: string
+    category: ActionCategory
+    summary: string
+    verdict: PermissionVerdict
+    reason: string
+    reviewer: PermissionReviewer
+    createdAt?: number
+  },
+): PermissionAudit {
+  const id = crypto.randomUUID()
+  const createdAt = opts.createdAt ?? Date.now()
+
+  storage.sql.exec(
+    `INSERT INTO permission_audits (
+      id, thread_id, turn_id, tool_name, category, summary, verdict, reason, reviewer, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id,
+    opts.threadId,
+    opts.turnId,
+    opts.toolName,
+    opts.category,
+    opts.summary,
+    opts.verdict,
+    opts.reason,
+    opts.reviewer,
+    createdAt,
+  )
+
+  return {
+    id,
+    threadId: opts.threadId,
+    turnId: opts.turnId,
+    toolName: opts.toolName,
+    category: opts.category,
+    summary: opts.summary,
+    verdict: opts.verdict,
+    reason: opts.reason,
+    reviewer: opts.reviewer,
+    createdAt,
+  }
+}
+
+/** Lists recent plain-English permission audits for one bot (optionally filtered to one chat). */
+export function recentPermissionAudits(
+  storage: DurableObjectStorage,
+  opts?: { threadId?: number | undefined; limit?: number | undefined },
+): PermissionAudit[] {
+  const limit = Math.max(1, Math.min(opts?.limit ?? 30, MAX_AUDITS_KEPT_READ))
+  const rows =
+    opts?.threadId === undefined
+      ? storage.sql
+          .exec(
+            `SELECT id, thread_id, turn_id, tool_name, category, summary, verdict, reason, reviewer, created_at
+               FROM permission_audits
+               ORDER BY created_at DESC LIMIT ?`,
+            limit,
+          )
+          .toArray()
+      : storage.sql
+          .exec(
+            `SELECT id, thread_id, turn_id, tool_name, category, summary, verdict, reason, reviewer, created_at
+               FROM permission_audits
+               WHERE thread_id = ?
+               ORDER BY created_at DESC LIMIT ?`,
+            opts.threadId,
+            limit,
+          )
+          .toArray()
+
+  return parseRows(rows, (row) => toPermissionAudit(PermissionAuditRow.parse(row)))
+}

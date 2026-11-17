@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
-import { BLOCKED_OUTPUT } from "@vex/core/rules/decide"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
@@ -75,13 +74,17 @@ describe("runTurnFacts", () => {
     })
   })
 
-  test("only a rules-blocked call counts as blocked, not any failed call", () => {
+  test("only a permission block counts as blocked, not any failed call", () => {
     const storage = setup()
 
     addTurn(storage, 1, "done")
     addToolEnd(storage, 1, false, "Network error")
     expect(runTurnFacts(storage, 1).blocked).toBe(false)
-    addToolEnd(storage, 1, false, BLOCKED_OUTPUT)
+    storage.sql.exec(
+      `INSERT INTO permission_audits (
+        id, thread_id, turn_id, tool_name, category, summary, verdict, reason, reviewer, created_at
+      ) VALUES ('pa-1', 1, 1, 'slack__post', 'external_communication', 'Post to Slack', 'hard_block', 'Blocked', 'standing-rule', 10)`,
+    )
     expect(runTurnFacts(storage, 1).blocked).toBe(true)
   })
 
@@ -105,7 +108,11 @@ describe("runTurnFacts", () => {
     const storage = setup()
 
     addTurn(storage, 1, "error")
-    addToolEnd(storage, 1, false, BLOCKED_OUTPUT)
+    storage.sql.exec(
+      `INSERT INTO permission_audits (
+        id, thread_id, turn_id, tool_name, category, summary, verdict, reason, reviewer, created_at
+      ) VALUES ('pa-2', 1, 1, 'slack__post', 'external_communication', 'Post to Slack', 'hard_block', 'Blocked', 'standing-rule', 10)`,
+    )
     addTurn(storage, 2, "done")
     expect(runTurnFacts(storage, 2)).toEqual({
       failed: false,

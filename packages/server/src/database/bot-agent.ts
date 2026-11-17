@@ -5,6 +5,12 @@ import {
   LinkState,
   ReviewState,
 } from "@vex/core/chat/links-schema"
+import {
+  ActionCategory,
+  PendingConsentStatus,
+  PermissionReviewer,
+  PermissionVerdict,
+} from "@vex/core/protocol/permissions"
 import { WebhookDeliveryOutcome, WebhookPreset } from "@vex/core/triggers/schema"
 import { z } from "zod"
 
@@ -397,6 +403,38 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   )`,
   // When an event woke a linked chat, for the hourly cap; rows older than a day are dropped.
   `CREATE TABLE chat_link_wakes (thread_id INTEGER NOT NULL, at INTEGER NOT NULL)`,
+  // Proposal-bound conversational consents (`args_hash` binds confirmation to exact call details).
+  `CREATE TABLE pending_consents (
+    id TEXT PRIMARY KEY,
+    thread_id INTEGER NOT NULL REFERENCES threads(id),
+    turn_id INTEGER NOT NULL,
+    tool_name TEXT NOT NULL,
+    action_class TEXT NOT NULL,
+    category TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    args_hash TEXT NOT NULL,
+    args_json TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'consumed', 'rejected', 'expired')),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    settled_at INTEGER
+  )`,
+  `CREATE INDEX pending_consents_thread ON pending_consents (thread_id, status, created_at)`,
+  // Plain-English permission evaluation history for transparency and debugging.
+  `CREATE TABLE permission_audits (
+    id TEXT PRIMARY KEY,
+    thread_id INTEGER NOT NULL REFERENCES threads(id),
+    turn_id INTEGER NOT NULL,
+    tool_name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    verdict TEXT NOT NULL CHECK (verdict IN ('allow', 'ask', 'deny_with_alternative', 'hard_block')),
+    reason TEXT NOT NULL,
+    reviewer TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX permission_audits_thread ON permission_audits (thread_id, created_at)`,
 ]
 
 /** A side chat's row (`side_chats`). */
@@ -653,3 +691,39 @@ export const SecondOpinionRow = z.object({
 })
 
 export type SecondOpinionRow = z.infer<typeof SecondOpinionRow>
+
+/** One row of `pending_consents`: a proposed action waiting for conversational confirmation. */
+export const PendingConsentRow = z.object({
+  id: z.string(),
+  thread_id: z.int().positive(),
+  turn_id: z.int().positive(),
+  tool_name: z.string(),
+  action_class: z.string(),
+  category: ActionCategory,
+  summary: z.string(),
+  detail: z.string(),
+  args_hash: z.string(),
+  args_json: z.string(),
+  status: PendingConsentStatus,
+  created_at: z.int(),
+  expires_at: z.int(),
+  settled_at: z.int().nullable(),
+})
+
+export type PendingConsentRow = z.infer<typeof PendingConsentRow>
+
+/** One row of `permission_audits`: why a tool or CLI action was allowed, asked, or blocked. */
+export const PermissionAuditRow = z.object({
+  id: z.string(),
+  thread_id: z.int().positive(),
+  turn_id: z.int().positive(),
+  tool_name: z.string(),
+  category: ActionCategory,
+  summary: z.string(),
+  verdict: PermissionVerdict,
+  reason: z.string(),
+  reviewer: PermissionReviewer,
+  created_at: z.int(),
+})
+
+export type PermissionAuditRow = z.infer<typeof PermissionAuditRow>
