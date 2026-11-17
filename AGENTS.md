@@ -13,6 +13,7 @@
 ## Repository rules
 
 - Use `bun` / `bunx` for installs and scripts. `bun run check` must pass before a commit. Use Conventional Commits.
+- Run `bun run hooks` once per clone. It installs the tracked pre-push gate (`bun run verify`) for every worktree of the checkout, and Bun does not run the root `prepare` script, so pushes stay ungated until you do.
 - Keep pure domain logic in `packages/core/src/<domain>` and server effects in `packages/server/src/<domain>`. Engines and runner own execution adapters. Expose only needed files through explicit subpath exports. Keep `apps/api/server/` to the Worker entry, thin API routes and Durable Object orchestration.
 - Separate pure logic from effects: a pure file imports nothing that performs I/O. Name files and folders after their domain.
 - Update a package's `README.md` in the same change that adds, removes or renames a subpath export.
