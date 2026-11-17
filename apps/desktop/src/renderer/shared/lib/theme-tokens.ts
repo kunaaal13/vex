@@ -145,6 +145,30 @@ export function variantColors(theme: VariantTheme, variant: ThemeVariant): Chrom
 }
 
 /**
+ * The colours a variant shows for one look in the picker: its own edit when it is showing that
+ * look, the edit parked for it otherwise, and the look's own colours when there is neither. A
+ * preview reads this, so a tile shows the colours its look would apply.
+ */
+export function lookColors(
+  theme: VariantTheme,
+  preset: string,
+  variant: ThemeVariant,
+): ChromeTheme {
+  return lookEdit(theme, preset) ?? presetColors(preset, variant)
+}
+
+/** Whether this variant's colours for one look are the user's rather than the look's own. */
+export function isLookEdited(theme: VariantTheme, preset: string): boolean {
+  return lookEdit(theme, preset) !== null
+}
+
+function lookEdit(theme: VariantTheme, preset: string): ChromeTheme | null {
+  if (theme.preset === preset) return theme.colors
+
+  return theme.custom[preset] ?? null
+}
+
+/**
  * The CSS custom properties a variant sets on <html>, or null when it is Vex's own look
  * unchanged (the stylesheet's defaults then apply, exactly as designed).
  */

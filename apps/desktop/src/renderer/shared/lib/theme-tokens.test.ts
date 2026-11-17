@@ -6,6 +6,8 @@ import {
   DEFAULT_PRESET,
   DEFAULT_THEME_COLORS,
   deriveVariables,
+  isLookEdited,
+  lookColors,
   parseThemeColors,
   parseThemeShareString,
   presetColors,
@@ -231,6 +233,37 @@ describe("theme tokens", () => {
     const moved = withPreset(edited, "gruvbox")
 
     expect(variantColors(moved, "light")).toEqual(presetColors("gruvbox", "light"))
+  })
+
+  test("one edit marks one look in one variant, and its tile previews it", () => {
+    const edited = withColors(
+      "kriyabot",
+      { ...presetColors("kriyabot", "light"), contrast: 40 },
+      "light",
+    )
+
+    for (const preset of ALL_PRESETS) {
+      const expected = preset.id === "kriyabot"
+
+      expect(`${preset.id} ${isLookEdited(edited, preset.id)}`).toBe(`${preset.id} ${expected}`)
+    }
+
+    expect(lookColors(edited, DEFAULT_PRESET.id, "light").contrast).toBe(40)
+    expect(lookColors(edited, "nord", "light")).toEqual(presetColors("nord", "light"))
+  })
+
+  test("a parked edit still marks and previews its own look after another is chosen", () => {
+    const edited = withColors(
+      "kriyabot",
+      { ...presetColors("kriyabot", "light"), contrast: 40 },
+      "light",
+    )
+    const moved = withPreset(edited, "nord")
+
+    expect(isLookEdited(moved, "nord")).toBe(false)
+    expect(isLookEdited(moved, "kriyabot")).toBe(true)
+    expect(lookColors(moved, "kriyabot", "light").contrast).toBe(40)
+    expect(lookColors(moved, "nord", "light")).toEqual(presetColors("nord", "light"))
   })
 
   test("two looks never share a surface within a perceptible distance", () => {
