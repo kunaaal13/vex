@@ -44,6 +44,8 @@ export interface TurnTools {
   policyUnavailable: boolean
   /** Action classes an older saved rule blocks; enforced until those rows are migrated. */
   legacyDenied: Set<string>
+  /** Action classes an older saved rule allows; a citable basis, not a pre-gate shortcut. */
+  legacyAllowed: string[]
   /** Recoverable denials issued this turn, capped by `MAX_DENIALS_PER_TURN`. */
   denialsThisTurn: number
   /** Whether a paired local runner advertises the `guard` capability. */

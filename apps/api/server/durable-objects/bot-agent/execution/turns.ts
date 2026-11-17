@@ -89,7 +89,10 @@ import {
   threadToolEvents,
   turnOfClientId,
 } from "@vex/server/chat/history-store"
-import { legacyBlockedActionClasses } from "@vex/server/chat/permission-store"
+import {
+  legacyAllowedActionClasses,
+  legacyBlockedActionClasses,
+} from "@vex/server/chat/permission-store"
 import { backfillThreadTitles, endTurn, openTurnOf, startTurn } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import {
@@ -814,6 +817,7 @@ export async function runTurn(
       standingPermissions,
       policyUnavailable,
       legacyDenied: legacyBlockedActionClasses(host.storage),
+      legacyAllowed: legacyAllowedActionClasses(host.storage),
       denialsThisTurn: 0,
       runnerCanGuard,
       byokTypeSafeKey,

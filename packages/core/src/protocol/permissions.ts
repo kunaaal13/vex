@@ -153,6 +153,25 @@ export const PermissionReviewer = z.enum([
 
 export type PermissionReviewer = z.infer<typeof PermissionReviewer>
 
+/**
+ * Why an action was allowed, in terms the server can check on its own. A model verdict is not a
+ * basis: it may veto or ask, but an allow has to name a rule, an owner-set class mode, a claimed
+ * consent, or the owner's own instruction.
+ */
+export const PermissionBasis = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("standing-rule"), ruleId: z.string(), policy: z.string() }),
+  z.object({ kind: z.literal("action-class"), actionClass: z.string() }),
+  z.object({ kind: z.literal("consent"), consentId: z.string() }),
+  z.object({
+    kind: z.literal("owner-instruction"),
+    instructionHash: z.string(),
+    excerpt: z.string(),
+  }),
+  z.object({ kind: z.literal("classifier"), reason: z.string() }),
+])
+
+export type PermissionBasis = z.infer<typeof PermissionBasis>
+
 /** Plain-English audit record of a permission decision made for a bot action. */
 export const PermissionAudit = z.object({
   id: z.string(),
@@ -164,6 +183,8 @@ export const PermissionAudit = z.object({
   verdict: PermissionVerdict,
   reason: z.string(),
   reviewer: PermissionReviewer,
+  /** What allowed it, when the verdict was an allow. Null for an ask, a deny or a block. */
+  basis: PermissionBasis.nullable(),
   createdAt: z.int().nonnegative(),
 })
 

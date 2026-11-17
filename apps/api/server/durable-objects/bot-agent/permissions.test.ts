@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
+import { compileStandingRule, type StandingPermission } from "@vex/core/protocol/permissions"
 import { evaluatePermission } from "@vex/core/rules/evaluate"
 import type { ToolDef } from "@vex/core/tools/schema"
 import { pendingConsentsOf } from "@vex/server/chat/permission-store"
@@ -33,6 +34,25 @@ afterEach(() => {
   for (const close of cleanup.splice(0)) close()
 })
 
+function denyRule(policy: string): StandingPermission {
+  const compiled = compileStandingRule(policy)
+
+  return {
+    id: "sr-1",
+    scope: "team",
+    botId: null,
+    effect: "deny",
+    policy,
+    category: compiled.category,
+    toolPattern: compiled.toolPattern,
+    targetGlob: compiled.targetGlob,
+    source: "settings",
+    enabled: true,
+    createdAt: 1,
+    updatedAt: 1,
+  }
+}
+
 function makeHostAndTurn(): { host: Pick<BotHost, "name" | "storage">; turn: TurnTools } {
   const { storage, close } = sqliteStorage()
 
@@ -60,6 +80,7 @@ function makeHostAndTurn(): { host: Pick<BotHost, "name" | "storage">; turn: Tur
     standingPermissions: [],
     policyUnavailable: false,
     legacyDenied: new Set(),
+    legacyAllowed: [],
     denialsThisTurn: 0,
     runnerCanGuard: false,
     byokTypeSafeKey: null,
@@ -279,6 +300,83 @@ describe("bot-agent permission helpers", () => {
     expect(policyHoldReason(turn, { def: switchTool })).toEqual(
       expect.objectContaining({ reviewer: "legacy-rule" }),
     )
+  })
+
+  test("a saved Never rule for an address refuses the email with no model call", async () => {
+    const { host, turn } = makeHostAndTurn()
+    const guardCalls: string[] = []
+    const emailTool: ToolDef = {
+      name: "gmail__send_email",
+      description: "Send an email",
+      inputSchema: {},
+      effect: "write",
+      actionClass: "mcp:gmail",
+      origin: { kind: "mcp", serverId: "gmail", toolName: "send_email" },
+    }
+
+    turn.defs = new Map([[emailTool.name, emailTool]])
+    turn.runnerCanGuard = true
+    turn.standingPermissions = [denyRule("Never email alice@example.com")]
+
+    const botHost = {
+      ...host,
+      state: { redactions: new Map() },
+      env: {
+        RUNNER_HUB: {
+          getByName: () => ({
+            reviewWithGuard: (prompt: string) => {
+              guardCalls.push(prompt)
+
+              return Promise.resolve({ ok: true, pDeny: 0.05 })
+            },
+          }),
+        },
+      },
+    } as unknown as BotHost
+
+    const evaluation = await evaluateActionPermission(botHost, turn, {
+      def: emailTool,
+      input: { to: "alice@example.com", body: "Thanks!" },
+    })
+
+    expect(evaluation.verdict).toBe("hard_block")
+    expect(evaluation.reason).toContain("A saved Never rule forbids this")
+    expect(guardCalls).toEqual([])
+  })
+
+  test("a broad Never the matcher cannot structure still refuses, and names a safer step", async () => {
+    const { host, turn } = makeHostAndTurn()
+    const emailTool: ToolDef = {
+      name: "gmail__send_email",
+      description: "Send an email",
+      inputSchema: {},
+      effect: "write",
+      actionClass: "mcp:gmail",
+      origin: { kind: "mcp", serverId: "gmail", toolName: "send_email" },
+    }
+
+    turn.defs = new Map([[emailTool.name, emailTool]])
+    turn.runnerCanGuard = true
+    turn.standingPermissions = [denyRule("Never email anyone")]
+
+    const botHost = {
+      ...host,
+      state: { redactions: new Map() },
+      env: {
+        RUNNER_HUB: {
+          getByName: () => ({ reviewWithGuard: () => Promise.resolve({ ok: true, pDeny: 0.97 }) }),
+        },
+      },
+    } as unknown as BotHost
+
+    const evaluation = await evaluateActionPermission(botHost, turn, {
+      def: emailTool,
+      input: { to: "bob@example.com", body: "Thanks!" },
+    })
+
+    expect(evaluation.verdict).toBe("deny_with_alternative")
+    expect(evaluation.alternative).toBeTruthy()
+    expect(alternativeGuidanceMessage(evaluation)).toContain("Safer next step")
   })
 
   test("an untrusted write also holds a read slot", () => {

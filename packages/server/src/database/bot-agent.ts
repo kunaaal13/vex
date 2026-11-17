@@ -439,6 +439,9 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   // matches, so retrying would leave a second open row and block the conversation's approval.
   `UPDATE pending_consents SET status = 'expired', settled_at = 0
     WHERE status IN ('pending', 'approved')`,
+  // What allowed each verdict, so a person reading the history sees a rule or their own words
+  // rather than "a model thought it was fine".
+  `ALTER TABLE permission_audits ADD COLUMN basis TEXT`,
 ]
 
 /** A side chat's row (`side_chats`). */
@@ -727,6 +730,7 @@ export const PermissionAuditRow = z.object({
   verdict: PermissionVerdict,
   reason: z.string(),
   reviewer: PermissionReviewer,
+  basis: z.string().nullable(),
   created_at: z.int(),
 })
 

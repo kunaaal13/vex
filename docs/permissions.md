@@ -31,10 +31,32 @@ Order is the safety property. Do not reorder without changing these notes.
    pattern, no risk flags, and no untrusted observation in this turn.
 8. **Reviewers**, only for what is left: `auto-200m-2` (local, may veto) in parallel with Cloud
    Guardian (Jev, then Workers AI). Errors, timeouts and disagreement never approve.
-9. **Verdict**: `allow`, `ask` (proposal-bound consent in chat), `deny_with_alternative`
-   (capped by `MAX_DENIALS_PER_TURN`), or `hard_block`.
+9. **A basis** (`allowBasis`): an allow has to name why, in terms the server holds. A model
+   verdict is not one.
+10. **Verdict**: `allow`, `ask` (proposal-bound consent in chat), `deny_with_alternative`
+    (capped by `MAX_DENIALS_PER_TURN`), or `hard_block`.
 
 Background turns never ask: an ask becomes `deny_with_alternative` or `hard_block`.
+
+## Why an allow was allowed
+
+A reviewer may veto or ask. It may not grant: "the model thought it was fine" is not a record
+anyone can inspect, so an allow must cite one of these, and none of them come from a model:
+
+- `standing-rule`: an enabled rule of the owner's, by `ruleId` and its prose. The reviewer reads
+  which rule covers the action; the server checks that a rule of the owner's exists and cites it,
+  preferring one written for this kind of action. No row, no allow.
+- `action-class`: a per-class allow the owner set with the older rule mode (read from the `rules`
+  table until those rows are migrated).
+- `consent`: the proposal-bound approval, by `consentId`.
+- `owner-instruction`: the owner's own words this turn, hashed and quoted. The audit row names the
+  message it came from.
+- `classifier`: the classifier's own assessment of a safe, flag-free call, which the server
+  computed and can re-derive.
+
+The basis is stored on the audit row (`permission_audits.basis`) and shown with it, so the history
+reads "Allowed by your rule \"...\"" rather than a verdict with no author. A reviewed allow with
+no citable basis becomes an `ask` in chat and a `hard_block` in a background run.
 
 ## Standing rules
 
@@ -98,9 +120,6 @@ Audits and settled consents are append-only today. There is no retention job.
 
 The two independent reviews of the first cut named these open, and they are the next work:
 
-- A reviewer judgment can still allow. `evaluate.ts` allows on `matchesStandingAllow` with no
-  verified enabled rule behind it, so a model can authorize. Requiring a server-verified rule
-  turns the reviewers into a veto, which is a product decision, not a patch.
 - A grant is bound to the tool's own arguments plus the CLI kind, scope and files, and an agent
   reports at most eight files (`engines/acp-events.ts`), so two patches to the same reported files
   can share one hash. An ACP path carried outside `rawInput` (`engines/cli-scope.ts`) and a browser
