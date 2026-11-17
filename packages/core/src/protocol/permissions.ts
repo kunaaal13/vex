@@ -360,11 +360,19 @@ const TARGET_FIELDS: Partial<Record<ActionCategory, readonly string[]>> = {
 
 const ALL_TARGET_FIELDS = [...new Set(Object.values(TARGET_FIELDS).flat())]
 
+/** One destination per entry, so a comma list is covered for every address it names. */
+function destinations(value: string): string[] {
+  return value
+    .split(/[,;]+/u)
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+}
+
 function authoritativeTargets(category: ActionCategory, input: unknown): string[] {
   const fields = TARGET_FIELDS[category] ?? ALL_TARGET_FIELDS
   const values = isObject(input) ? fields.flatMap((field) => stringTargets(input[field])) : []
 
-  return values.length > 0 ? values : []
+  return values.flatMap(destinations)
 }
 
 /**
@@ -374,21 +382,13 @@ function authoritativeTargets(category: ActionCategory, input: unknown): string[
  */
 function targetMatches(glob: string, value: string): boolean {
   const pattern = globToRegExp(glob)
+  const address = /<([^>]+)>/u.exec(value)?.[1]?.trim()
 
-  for (const part of value
-    .split(/[,;]+/u)
-    .map((entry) => entry.trim())
-    .filter(Boolean)) {
-    const address = /<([^>]+)>/u.exec(part)?.[1]?.trim()
+  if (pattern.test(value)) return true
 
-    if (pattern.test(part)) return true
+  if (address && pattern.test(address)) return true
 
-    if (address && pattern.test(address)) return true
-
-    if (!glob.includes("@") && pattern.test((address ?? part).split("@").at(-1) ?? "")) return true
-  }
-
-  return false
+  return !glob.includes("@") && pattern.test((address ?? value).split("@").at(-1) ?? "")
 }
 
 function stringTargets(value: unknown, depth = 0): string[] {
@@ -451,19 +451,21 @@ export function standingRuleCovers(
   toolName: string,
   input: unknown,
   category: ActionCategory,
+  mode: "allow" | "deny",
 ): boolean {
   if (rule.category !== "general" && rule.category !== category) return false
 
   if (rule.toolPattern && !globToRegExp(rule.toolPattern).test(toolName)) return false
 
   if (rule.targetGlob) {
-    if (
-      !authoritativeTargets(rule.category, input).some((target) =>
-        targetMatches(rule.targetGlob ?? "", target),
-      )
-    ) {
-      return false
-    }
+    const targets = authoritativeTargets(rule.category, input)
+    const covers = (target: string) => targetMatches(rule.targetGlob ?? "", target)
+
+    // An allow has to cover every destination the call reaches, so a rule saved for one recipient
+    // never carries a call that also addresses someone else. A deny fires on any of them.
+    if (targets.length === 0) return false
+
+    if (mode === "allow" ? !targets.every(covers) : !targets.some(covers)) return false
   }
 
   // A rule with no pattern at all is prose only: the model reads it, not this function. That keeps

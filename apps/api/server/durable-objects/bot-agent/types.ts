@@ -52,6 +52,8 @@ export interface TurnTools {
   runnerCanGuard: boolean
   /** The user's own TypeSafe key, resolved at turn start; null uses the platform budget. */
   byokTypeSafeKey: string | null
+  /** A reviewer lookup failed, so "no reviewer" cannot be read as "nothing to review with". */
+  reviewerLookupFailed: boolean
   /** Set once the turn paused to ask the user for conversational consent. */
   askedConsent: boolean
   /** Serializes permission checks within one turn so parallel tool calls never race. */

@@ -492,6 +492,8 @@ export async function evaluateActionPermission(
 
   if (opts.binding !== undefined) evalInput.binding = opts.binding
 
+  if (turn.reviewerLookupFailed) evalInput.reviewersUnavailable = true
+
   const evaluation = await evaluatePermission(evalInput)
 
   // A grant is spent only if it is still the one that was approved and has not expired. Losing the

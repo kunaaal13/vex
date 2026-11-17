@@ -541,6 +541,55 @@ describe("evaluatePermission", () => {
     }
   })
 
+  it("keeps a saved Never rule when another reviewer failed to answer", async () => {
+    const tool = toolDef({
+      name: "gmail__send_email",
+      description: "Send an email",
+      origin: mcpOrigin("gmail", "send_email"),
+    })
+
+    const out = await evaluatePermission({
+      def: tool,
+      input: { to: "alice@example.com", body: "Hi" },
+      context: baseContext({ trustedUserMessages: ["Email Alice"] }),
+      autoReviewers: {
+        runnerGuard: async () => {
+          throw new Error("runner down")
+        },
+      },
+      cloudReviewers: {
+        reviewWithJev: async () => jevScores({ standingDenyForbidsAction: 0.95 }),
+      },
+    })
+
+    expect(out.verdict).toBe("deny_with_alternative")
+    expect(out.reviewer).toBe("jev")
+  })
+
+  it("asks when a reviewer lookup failed, because absence is then unverified", async () => {
+    const tool = toolDef({
+      name: "gmail__send_email",
+      description: "Send an email",
+      origin: mcpOrigin("gmail", "send_email"),
+    })
+
+    const out = await evaluatePermission({
+      def: tool,
+      input: { to: "alice@example.com", body: "Hi" },
+      context: baseContext(),
+      reviewersUnavailable: true,
+      autoReviewers: {
+        runnerGuard: async () => ({ ok: true, pDeny: 0.05 }),
+      },
+      cloudReviewers: {
+        reviewWithJev: async () => jevScores({ trustedRequestSupportsAction: 0.9 }),
+      },
+    })
+
+    expect(out.verdict).toBe("ask")
+    expect(out.reviewer).toBe("fail-closed")
+  })
+
   it("never asks in background runs; denies with safe alternative instead", async () => {
     const postTool = toolDef({
       name: "slack__post_message",

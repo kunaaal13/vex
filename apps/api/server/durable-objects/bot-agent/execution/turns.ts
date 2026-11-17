@@ -723,10 +723,16 @@ export async function runTurn(
     }
 
     const runners = host.env.RUNNER_HUB.getByName(owner.userId)
-    const [preview, runnerCanGuard, byokTypeSafeKey, initialStanding] = await Promise.all([
+    const [preview, guardLookup, byokLookup, initialStanding] = await Promise.all([
       runners.canPreview(),
-      runners.canGuard().catch(() => false),
-      hub.getApiKey("typesafe").catch(() => null),
+      runners
+        .canGuard()
+        .then((canGuard) => ({ ok: true, canGuard }))
+        .catch(() => ({ ok: false, canGuard: false })),
+      hub
+        .getApiKey("typesafe")
+        .then((key) => ({ ok: true, key }))
+        .catch(() => ({ ok: false, key: null })),
       loadStanding(),
     ])
     let standingPermissions = initialStanding.rules
@@ -820,8 +826,9 @@ export async function runTurn(
       legacyDenied: legacyBlockedActionClasses(host.storage),
       legacyAllowed: legacyAllowedActionClasses(host.storage),
       denialsThisTurn: 0,
-      runnerCanGuard,
-      byokTypeSafeKey,
+      runnerCanGuard: guardLookup.canGuard,
+      byokTypeSafeKey: byokLookup.key,
+      reviewerLookupFailed: !guardLookup.ok || !byokLookup.ok,
       askedConsent: false,
       evalLock: Promise.resolve(),
       pendingReads: new Set(),
