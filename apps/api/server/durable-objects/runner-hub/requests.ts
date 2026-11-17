@@ -42,11 +42,18 @@ interface PendingPreview {
 /** How long a desktop app has to load and measure a view. */
 const PREVIEW_ANSWER_MS = 30_000
 
+/** How long a local runner has to evaluate one proposed action with auto-200m-2. */
+const GUARD_ANSWER_MS = 3_000
+
 /** How long a folder listing waits for the runner's answer. */
 const LIST_ANSWER_MS = 15_000
 
 /** How long a git action (a push, a pull request) waits for the runner's answer. */
 const GIT_ANSWER_MS = 120_000
+
+interface PendingGuard {
+  resolve: (result: { ok: boolean; pDeny?: number; error?: string }) => void
+}
 
 /** A runner's answer to one of the hub's requests (folder listings, git actions). */
 type RunnerAnswer = Extract<FromRunner, { type: "dirs.listed" | "worktree.removed" | "git.result" }>
@@ -63,6 +70,8 @@ export class RunnerRequests {
   private readonly restoreRequests = new Map<string, PendingRestore>()
   /** Views sent to a desktop app to check, waiting for its `view.previewed`, by request id. */
   private readonly previewRequests = new Map<string, PendingPreview>()
+  /** Local auto-200m-2 permission reviews waiting for `guard.reviewed`, by request id. */
+  private readonly guardRequests = new Map<string, PendingGuard>()
   /** Other requests sent to a runner (folder listings), waiting for its answer, by request id. */
   private readonly requests = new Map<string, PendingRequest>()
 
@@ -104,6 +113,20 @@ export class RunnerRequests {
 
         if (message.preview) request?.resolve(message.preview)
         else request?.reject(new Error(message.error ?? "The desktop app could not check the view"))
+
+        break
+      }
+
+      case "guard.reviewed": {
+        const request = this.guardRequests.get(message.requestId)
+
+        this.guardRequests.delete(message.requestId)
+
+        if (message.pDeny !== undefined) {
+          request?.resolve({ ok: true, pDeny: message.pDeny })
+        } else {
+          request?.resolve({ ok: false, error: message.error ?? "Runner guard returned no score" })
+        }
 
         break
       }
@@ -184,6 +207,47 @@ export class RunnerRequests {
   /** Whether a desktop app is online to check views (`html_preview` is offered only then). */
   canPreview(): boolean {
     return !isNull(this.previewer())
+  }
+
+  /** An online runner that can score proposed actions locally, if any. */
+  private guardRunner(): string | null {
+    return (
+      this.registry
+        .listRunners()
+        .find((runner) => runner.online && this.registry.capable(runner.id, "guard"))?.id ?? null
+    )
+  }
+
+  /** Whether an online runner advertises the local `guard` capability. */
+  canGuard(): boolean {
+    return !isNull(this.guardRunner())
+  }
+
+  /**
+   * Scores one formatted prompt on the runner that can, failing closed: an offline or slow runner
+   * reads as no signal, never as an approval.
+   */
+  reviewWithGuard(prompt: string): Promise<{ ok: boolean; pDeny?: number; error?: string }> {
+    const runnerId = this.guardRunner()
+
+    if (isNull(runnerId)) {
+      return Promise.resolve({ ok: false, error: "No online runner with auto-200m-2 guard" })
+    }
+
+    const requestId = crypto.randomUUID()
+
+    return new Promise<{ ok: boolean; pDeny?: number; error?: string }>((resolve) => {
+      this.guardRequests.set(requestId, { resolve })
+      this.send(runnerId, { type: "guard.review", requestId, prompt })
+      setTimeout(() => {
+        const pending = this.guardRequests.get(requestId)
+
+        if (pending) {
+          this.guardRequests.delete(requestId)
+          pending.resolve({ ok: false, error: "The runner did not answer in time" })
+        }
+      }, GUARD_ANSWER_MS)
+    })
   }
 
   /**

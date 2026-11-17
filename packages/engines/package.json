@@ -10,6 +10,7 @@
     "./models-dev": "./src/api/models-dev.ts",
     "./next-prompt-gen": "./src/generation/next-prompt-gen.ts",
     "./orb-choice": "./src/jev/orb-choice.ts",
+    "./permission-review": "./src/jev/permission-review.ts",
     "./plan-usage-fetch": "./src/acp/plan-usage-fetch.ts",
     "./role-gen": "./src/generation/role-gen.ts",
     "./run-engine": "./src/api/run-engine.ts",

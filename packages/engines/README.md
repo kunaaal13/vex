@@ -6,15 +6,16 @@ Source folders follow execution seams: `api/` holds provider drivers and model c
 
 ## Public entry points
 
-| Subpath                                                   | Responsibility                                                                          |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `acp-client`                                              | ACP sessions, permission callbacks, streaming, cancellation and delivery reconciliation |
-| `checkpoints`                                             | Git checkpoint operations through the host's injected executor                          |
-| `run-engine`                                              | Provider dispatch for API engines                                                       |
-| `model-lists`, `models-dev`                               | Live model catalog acquisition and caching                                              |
-| `plan-usage-fetch`                                        | Vendor usage inspection without independent credential refresh                          |
-| `orb-choice`, `greeting-context`                          | Bounded Jev avatar and contextual-greeting operations                                   |
-| `role-gen`, `next-prompt-gen`, `title-gen`, `summary-gen` | Model-backed generation operations                                                      |
+| Subpath                                                   | Responsibility                                                                                             |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `acp-client`                                              | ACP sessions, permission callbacks, streaming, cancellation and delivery reconciliation                    |
+| `checkpoints`                                             | Git checkpoint operations through the host's injected executor                                             |
+| `run-engine`                                              | Provider dispatch for API engines                                                                          |
+| `model-lists`, `models-dev`                               | Live model catalog acquisition and caching                                                                 |
+| `permission-review`                                       | Permission review: TypeSafe Jev Noul questions, Workers AI text fallback and the conversational classifier |
+| `plan-usage-fetch`                                        | Vendor usage inspection without independent credential refresh                                             |
+| `orb-choice`, `greeting-context`                          | Bounded Jev avatar and contextual-greeting operations                                                      |
+| `role-gen`, `next-prompt-gen`, `title-gen`, `summary-gen` | Model-backed generation operations                                                                         |
 
 The exact public allowlist is in [package.json](package.json). Provider drivers, SDK construction and Worker binding types are internal. There is no root barrel; consuming a portable ACP module must not pull in a Worker provider driver.
 

@@ -107,9 +107,11 @@ import { SANDBOX_FILES_KEPT, TIMEZONE_KEY } from "../constants"
 import { branchNote, compactedOf, compactIfNeeded, nameThread } from "../conversation/chats"
 import { append, appendEngineEvent, publish, publishThreads } from "../conversation/events"
 import { sideChatContext } from "../conversation/side-chats"
-import { deskAllowed, deskPostedIn, postBotCard } from "../desk"
+import { deskPostedIn, postBotCard } from "../desk"
 import type { BotHost } from "../host"
 import { countTurnForReview, promptMemoryOf, settleMemory } from "../memory"
+import { resolveConversationalPermissions } from "../permission-conversation"
+import { extractTrustedUserText, isSyntheticTurnClientId } from "../permissions"
 import { cliPermission, runTool } from "../tools/dispatch"
 import { secretValues } from "../tools/secrets"
 import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from "../types"
@@ -288,7 +290,6 @@ async function settleBackgroundTurn(
     posted: deskPostedIn(host, turnId),
     waiting,
     interactive,
-    deskAllowed: deskAllowed(host),
   })
 
   if (cardNeeded) {
@@ -435,7 +436,13 @@ export async function runCliTurn(
   const text = command
     ? asked.text.trim()
     : withClock(
-        [workspacePrompt(spokenText(asked), files), hint, side.fresh, turn.setupNote]
+        [
+          workspacePrompt(spokenText(asked), files),
+          hint,
+          side.fresh,
+          turn.setupNote,
+          turn.permissionNote,
+        ]
           .filter(Boolean)
           .join("\n\n"),
         clock,
@@ -699,8 +706,52 @@ export async function runTurn(
       ? ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId)))
       : []
 
-    // Views are checked in the user's desktop app; without one open, the bot renders directly.
-    const preview = await host.env.RUNNER_HUB.getByName(owner.userId).canPreview()
+    // Runner capabilities, the user's TypeSafe key and standing rules are independent reads, so
+    // they go out together rather than adding their latencies up before the turn can start.
+    const runners = host.env.RUNNER_HUB.getByName(owner.userId)
+    const [preview, runnerCanGuard, byokTypeSafeKey, initialStanding] = await Promise.all([
+      runners.canPreview(),
+      runners.canGuard().catch(() => false),
+      hub.getApiKey("typesafe").catch(() => null),
+      hub.standingPermissionsForBot(owner.botId).catch(() => []),
+    ])
+    let standingPermissions = initialStanding
+    let trustedPrompt = ""
+    let permissionNote = ""
+
+    const turnClientId = clientIdOfTurn(host.storage, turnId)
+    const isHumanTrigger = !background && !isSyntheticTurnClientId(turnClientId)
+
+    if (isHumanTrigger) {
+      const latestUser = threadMessages(host.storage, threadId).findLast(
+        (message) => message.role === "user",
+      )
+
+      if (latestUser) {
+        const extracted = extractTrustedUserText(latestUser, background)
+
+        trustedPrompt = extracted.trusted ?? ""
+
+        if (trustedPrompt) {
+          const resolved = await resolveConversationalPermissions(host, {
+            botId: owner.botId,
+            botName: bot.name,
+            availableBotNames: [bot, ...others].map((entry) => entry.name),
+            threadId,
+            userMessage: trustedPrompt,
+            standingPermissions,
+          }).catch(() => ({ note: "", standingChanged: false }))
+
+          permissionNote = resolved.note
+
+          if (resolved.standingChanged) {
+            standingPermissions = await hub
+              .standingPermissionsForBot(owner.botId)
+              .catch(() => standingPermissions)
+          }
+        }
+      }
+    }
 
     const offered = [
       ...BUILTIN_TOOLS,
@@ -736,6 +787,7 @@ export async function runTurn(
       threadId,
       turnId,
       botId: owner.botId,
+      botName: bot.name,
       userId: owner.userId,
       defs: new Map(tools.map((def) => [def.name, def])),
       skills: new Map(skills.map((skill) => [skill.name, skill])),
@@ -744,7 +796,17 @@ export async function runTurn(
       background,
       calls: [],
       declined: new Set(),
-      allowedThisTurn: new Set(),
+      trustedPrompt,
+      untrustedObservations: [],
+      standingPermissions,
+      denialsThisTurn: 0,
+      runnerCanGuard,
+      byokTypeSafeKey,
+      askedConsent: false,
+      evalLock: Promise.resolve(),
+      pendingReads: new Set(),
+      turnRuleAllows: new Map(),
+      permissionNote,
       gatewayCalls: new Map(),
       stop: new AbortController(),
       cli: null,
@@ -1092,7 +1154,7 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     skills: skillIndex(setup.skills),
     compacted,
     timezone: (await host.storage.get<string>(TIMEZONE_KEY)) ?? null,
-    notes: [side.brief, side.notes].filter(Boolean).join("\n"),
+    notes: [side.brief, side.notes, turn.permissionNote].filter(Boolean).join("\n"),
   })
 
   if (!input) throw new Error("Nothing to answer in this thread")

@@ -1,6 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["server/**/*.ts", "vite.config.ts", "tests/runtime/**/*.ts"],
+  "include": ["server/**/*.ts", "server/**/*.d.ts", "vite.config.ts", "tests/runtime/**/*.ts"],
   "exclude": ["node_modules", "dist", ".wrangler"],
   "compilerOptions": {
     "lib": ["ES2023", "DOM", "DOM.Iterable"],

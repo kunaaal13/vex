@@ -1,8 +1,6 @@
 import { parseBotAgentName } from "@vex/core/auth/access"
 import type { PostDeskCardInput } from "@vex/core/desk/schema"
 import { DESK_POST } from "@vex/core/desk/tools"
-import { decide } from "@vex/core/rules/decide"
-import { rulesOf } from "@vex/server/rules/store"
 import { getAgentByName } from "agents"
 
 import type { BotHost } from "./host"
@@ -16,11 +14,6 @@ export function deskPostedIn(host: BotHost, turnId: number): boolean {
         AND json_extract(payload, '$.name') = ${DESK_POST.name}) AS posted`
 
   return row?.posted === 1
-}
-
-/** Whether this bot's rules let `desk_post` run in a background turn. */
-export function deskAllowed(host: BotHost): boolean {
-  return decide(rulesOf(host.storage), DESK_POST, { background: true }) === "allow"
 }
 
 /**
