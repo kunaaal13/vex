@@ -14,6 +14,7 @@ import {
   themeVariables,
   variantColors,
   withColors,
+  withPreset,
 } from "./theme-tokens"
 
 describe("theme tokens", () => {
@@ -23,7 +24,7 @@ describe("theme tokens", () => {
   })
 
   test("a preset sets every colour token from its five colours", () => {
-    const variables = themeVariables({ preset: "nord", colors: null }, "dark")
+    const variables = themeVariables({ preset: "nord", colors: null, custom: {} }, "dark")
 
     expect(variables?.["--background"]).toBe(presetColors("nord", "dark").surface)
     expect(variables?.["--brand"]).toBe(presetColors("nord", "dark").accent)
@@ -129,7 +130,7 @@ describe("theme tokens", () => {
     for (const preset of ALL_PRESETS) {
       for (const variant of ["light", "dark"] as const) {
         const variables = tokens(
-          variantColors({ preset: preset.id, colors: null }, variant),
+          variantColors({ preset: preset.id, colors: null, custom: {} }, variant),
           variant,
         )
         const surface = channels(token(variables, "--background"))
@@ -200,8 +201,36 @@ describe("theme tokens", () => {
   test("colours edited back to the preset's count as unchanged", () => {
     const nord = presetColors("nord", "dark")
 
-    expect(withColors("nord", { ...nord }, "dark")).toEqual({ preset: "nord", colors: null })
+    expect(withColors("nord", { ...nord }, "dark")).toEqual({
+      preset: "nord",
+      colors: null,
+      custom: {},
+    })
     expect(withColors("nord", { ...nord, contrast: 10 }, "dark").colors).not.toBeNull()
+  })
+
+  test("an edit follows its look: switching away and back keeps it", () => {
+    const edited = withColors("nord", { ...presetColors("nord", "light"), contrast: 40 }, "light")
+
+    expect(edited.colors?.contrast).toBe(40)
+
+    const moved = withPreset(edited, "gruvbox")
+
+    expect(moved.preset).toBe("gruvbox")
+    expect(moved.colors).toBeNull()
+    expect(moved.custom.nord?.contrast).toBe(40)
+
+    const back = withPreset(moved, "nord")
+
+    expect(back.colors?.contrast).toBe(40)
+    expect(back.custom.gruvbox).toBeUndefined()
+  })
+
+  test("an edit parked under one look never shows under another", () => {
+    const edited = withColors("nord", { ...presetColors("nord", "light"), contrast: 40 }, "light")
+    const moved = withPreset(edited, "gruvbox")
+
+    expect(variantColors(moved, "light")).toEqual(presetColors("gruvbox", "light"))
   })
 
   test("two looks never share a surface within a perceptible distance", () => {
@@ -235,8 +264,6 @@ describe("theme tokens", () => {
     expect(presetsFor("dark").length).toBe(ALL_PRESETS.length)
 
     for (const preset of ALL_PRESETS) {
-      if (preset.id === DEFAULT_PRESET.id) continue
-
       expect(`${preset.id} ${Boolean(preset.code)}`).toBe(`${preset.id} true`)
     }
   })
@@ -247,6 +274,7 @@ describe("share strings", () => {
     const theme = {
       preset: "gruvbox",
       colors: { ...presetColors("gruvbox", "light"), contrast: 30 },
+      custom: {},
     }
 
     const parsed = parseThemeShareString(themeShareString(theme, "light"))
@@ -280,6 +308,7 @@ describe("share strings", () => {
           contrast: 40,
           semanticColors: { diffAdded: "#4cb782", diffRemoved: "#eb5757", skill: "#bb87fc" },
         },
+        custom: {},
       },
     })
   })
@@ -294,9 +323,9 @@ describe("share strings", () => {
 
 test("stored colours fall back per variant when unreadable", () => {
   expect(parseThemeColors("not json")).toEqual(DEFAULT_THEME_COLORS)
-  expect(parseThemeColors(JSON.stringify({ light: { preset: "monokai", colors: null } }))).toEqual(
-    DEFAULT_THEME_COLORS,
-  )
+  expect(
+    parseThemeColors(JSON.stringify({ light: { preset: "monokai", colors: null, custom: {} } })),
+  ).toEqual(DEFAULT_THEME_COLORS)
 })
 
 /** A colour in OKLab, where a Euclidean distance of 0.01 is about the perceptual floor. */

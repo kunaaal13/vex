@@ -174,8 +174,19 @@ export function ThemeColorsEditor() {
     setColors({ ...colors, [variantToSet]: next })
   }
 
+  /** An edit stays with the look it was made under, so another look does not lose it. */
   function edit(patch: Partial<ChromeTheme>) {
-    update(variant, withColors(choice.preset, { ...shown, ...patch }, variant))
+    update(variant, {
+      ...withColors(choice.preset, { ...shown, ...patch }, variant),
+      custom: choice.custom,
+    })
+  }
+
+  function reset() {
+    const custom = { ...choice.custom }
+
+    delete custom[choice.preset]
+    update(variant, { preset: choice.preset, colors: null, custom })
   }
 
   function editSemantic(key: SemanticKey, value: string) {
@@ -193,7 +204,7 @@ export function ThemeColorsEditor() {
   }
 
   function imported(importedVariant: ThemeVariant, next: VariantTheme) {
-    update(importedVariant, next)
+    update(importedVariant, { ...next, custom: colors[importedVariant].custom })
     setVariant(importedVariant)
     toast.success(`${VARIANT_NAMES[importedVariant]} theme imported`)
   }
@@ -229,9 +240,7 @@ export function ThemeColorsEditor() {
               {choice.colors ? (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onSelect={() => update(variant, { preset: choice.preset, colors: null })}
-                  >
+                  <DropdownMenuItem onSelect={reset}>
                     <RotateCcw aria-hidden="true" /> Reset to preset
                   </DropdownMenuItem>
                 </>
