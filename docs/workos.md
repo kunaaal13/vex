@@ -40,8 +40,8 @@ The published Worker (`vex-api`) stores `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `W
 1. Back up D1 first: `0004_drop-better-auth.sql` drops tables and D1 has no undo. Keep the export until sign-in has been checked for every account you care about.
 2. Apply `0003_workos.sql` (adds `workos_user_id` and `workos_sessions`) and `0005_workos-revocations.sql` (adds `workos_revocations`). Both are additive, so they can go out with the old app still serving.
 3. In the target WorkOS environment, import each account with its email, name, verification state, and its Vex `user.id` as the WorkOS `external_id`. That external id is the only thing that links an imported identity to its existing Vex rows; if a WorkOS account already exists for the email, review the match before setting it.
-4. Sign in as one imported account on the new Worker and check that it lands on the same Vex account before dropping anything.
-5. Only then apply `0004_drop-better-auth.sql` (drops `session`, `account`, `verification` and `invites`). After it runs the old password credentials are gone.
+4. Deploy the new Worker and desktop release behind the same host, and sign in as one imported account. Check that it reaches the same Vex `user.id` with the same bots, attachments and role, that the desktop restarts signed in, and that MCP consent works. The old Worker and its password credentials still serve during this step, so a failure here is a rollback of the deploy, not a data loss.
+5. Only then apply `0004_drop-better-auth.sql` (drops `session`, `account`, `verification` and `invites`). After it runs the old password credentials are gone and there is no way back except the export from step 1.
 6. Outstanding Vex invite codes will not survive `0004`. Send WorkOS invitations for anyone still waiting to join before cutover.
 7. Passwords do not move. Imported people either import a supported password hash into AuthKit or verify their email and reset through AuthKit's own mail.
 8. Everyone signs in again. Check desktop sign-in and restart, browser sign-in for MCP consent, an invited member joining, sign-out, and a session revoked from the WorkOS dashboard.
