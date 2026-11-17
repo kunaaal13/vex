@@ -25,3 +25,16 @@ Internal folders group `projects/` (placement, worktrees and Git), `delivery/` (
 - The host decides how adapters start (`launch`): the CLI runs each adapter's script with its `node` shebang; the desktop app runs it with its own binary as Node (`ELECTRON_RUN_AS_NODE=1`).
 - No `Bun.*` APIs: child processes, streams and the socket use Node's, which Bun also provides.
 - Tests require `node` on `PATH`. `bun test src/processes/adapter-node.test.ts` bundles the shared launcher for Node, runs it without Bun globals, exchanges bytes with a small Node child through web streams, and verifies stdin-close shutdown without SIGTERM. It needs no vendor login or network; it does not verify vendor ACP behavior, RunnerHub reconnect/reconciliation, forced termination under Node, or Electron packaging. The existing Bun adapter tests cover termination escalation separately.
+
+## Optional installed-adapter startup smoke
+
+From the repository root, run the actual installed adapters under an explicit runtime:
+
+```sh
+bun run --cwd packages/runner test:acp-startup --runtime "$(command -v node)" --from "$PWD/packages/runner"
+bun run --cwd packages/runner test:acp-startup --runtime "$PWD/apps/desktop/release/mac-arm64/Vex.app/Contents/MacOS/Vex" --from "$PWD/apps/desktop/release/mac-arm64/Vex.app/Contents/Resources/runtime"
+```
+
+The second command requires an unpacked desktop build; adjust the artifact path for your architecture. This local-only harness requires macOS `sandbox-exec` and refuses to launch adapters without verified file-read and network denial. It uses isolated temporary home/config directories, an allowlisted environment, blocked Mach services (including keychain access), and the real runner launcher and ACP SDK. Only `initialize` is sent; permission requests are denied, and no login, session creation or prompt is requested. Adapter processes are stopped before temporary files are removed.
+
+Success means both adapters negotiated ACP under that runtime. It does not establish live vendor execution, desktop UI behavior, signed distribution, or authentication. Electron can print a `task_name_for_pid` denial under the isolation policy even when the handshake passes.

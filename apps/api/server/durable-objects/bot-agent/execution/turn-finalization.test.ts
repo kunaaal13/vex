@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 
+import { initialState } from "../host"
 import { finalizeTurn } from "./turn-finalization"
 
 test("failed memory settlement closes the turn as failed and releases runtime state", () => {
@@ -9,6 +10,8 @@ test("failed memory settlement closes the turn as failed and releases runtime st
   let reviewed = false
 
   const outcome = finalizeTurn("done", true, {
+    retainClosure: () => {},
+    publishPaused: () => {},
     settleMemory: () => {
       throw new Error("storage unavailable")
     },
@@ -43,6 +46,8 @@ test("failed reporting still pauses and closes the turn, then permits caller con
   let continued = false
 
   const outcome = finalizeTurn("done", true, {
+    retainClosure: () => {},
+    publishPaused: () => {},
     settleMemory: () => {
       throw new Error("storage unavailable")
     },
@@ -75,6 +80,8 @@ test("clean settlement preserves the successful turn outcome", () => {
   let reviewed = false
   let ended = ""
   const outcome = finalizeTurn("done", true, {
+    retainClosure: () => {},
+    publishPaused: () => {},
     settleMemory: () => {},
     reviewMemory: () => {
       reviewed = true
@@ -99,6 +106,8 @@ test("durable closure failure pauses and releases the turn without success conti
 
   expect(() => {
     finalizeTurn("done", false, {
+      retainClosure: () => {},
+      publishPaused: () => {},
       settleMemory: () => {},
       reviewMemory: () => {},
       pause: () => {
@@ -119,4 +128,70 @@ test("durable closure failure pauses and releases the turn without success conti
     released: true,
     continued: false,
   })
+})
+
+test("failed durable closure retains the settled outcome for explicit recovery", () => {
+  const state = initialState()
+  const cause = new Error("close failed")
+  let released = false
+
+  expect(() =>
+    finalizeTurn("done", false, {
+      publishPaused: () => {},
+      settleMemory: () => {
+        throw new Error("memory failed")
+      },
+      reviewMemory: () => {},
+      pause: () => {
+        state.pausedQueues.add(1)
+      },
+      reportFailure: () => {},
+      release: () => {
+        released = true
+      },
+      end: () => {
+        throw cause
+      },
+      retainClosure: (outcome) => {
+        state.pendingClosures.set(1, { turnId: 2, outcome, endedAt: 123 })
+      },
+    }),
+  ).toThrow(cause)
+  expect({ receipt: state.pendingClosures?.get(1), released }).toEqual({
+    receipt: { turnId: 2, outcome: "error", endedAt: 123 },
+    released: true,
+  })
+})
+
+test("failed pause publication cannot replace the durable persistence cause", () => {
+  const cause = new Error("private database error")
+  let released = false
+  let retained = false
+  let observed: unknown
+
+  try {
+    finalizeTurn("done", false, {
+      settleMemory: () => {},
+      reviewMemory: () => {},
+      pause: () => {},
+      reportFailure: () => {},
+      release: () => {
+        released = true
+      },
+      end: () => {
+        throw cause
+      },
+      retainClosure: () => {
+        retained = true
+      },
+      publishPaused: () => {
+        throw new Error("broadcast unavailable")
+      },
+    })
+  } catch (error) {
+    observed = error
+  }
+
+  expect(observed).toBe(cause)
+  expect({ released, retained }).toEqual({ released: true, retained: true })
 })

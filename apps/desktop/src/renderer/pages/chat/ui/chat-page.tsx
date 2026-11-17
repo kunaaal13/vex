@@ -137,6 +137,7 @@ import { useCliCommands } from "../api/cli-commands"
 import { useNextPrompt } from "../api/next-prompt"
 import { createChatDrafts } from "../model/chat-branching"
 import { droppedFrom, revertBeforeRewind, type Rewind } from "../model/chat-rewind"
+import { groupToolRuns, type TimelineEntry, turnReplyTexts } from "../model/chat-timeline"
 import { useSecondOpinion } from "../model/second-opinion"
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ChatPlaceRow } from "./chat-place-row"
@@ -152,25 +153,6 @@ import { SecondOpinionStrip } from "./second-opinion-strip"
 import { SideChatPanel, type SideTimeline } from "./side-chat-panel"
 import { ChatSwitcher, NewChatButton } from "./thread-list"
 import { UsageLimitStrip } from "./usage-limit-strip"
-
-/** Each turn's finished reply text (its bot messages joined), for the footer's copy button. */
-function turnReplyTexts(messages: readonly ChatMessage[]): Map<number, string> {
-  const texts = new Map<number, string>()
-
-  for (const message of messages) {
-    if (message.role !== "assistant" || message.status !== "done") continue
-
-    const text = withoutCliNotices(message.text).trim()
-
-    if (!text || isQuietReply(text)) continue
-
-    const before = texts.get(message.turnId)
-
-    texts.set(message.turnId, before ? `${before}\n\n${text}` : text)
-  }
-
-  return texts
-}
 
 /** Marks a message's row with its seq, so a pin can scroll to it. */
 const MESSAGE_ATTRIBUTE = "data-message-seq"
@@ -349,13 +331,6 @@ function speakerRow(message: ChatMessage): ReactNode {
   )
 }
 
-interface TimelineEntry {
-  seq: number
-  node: ReactNode
-  /** Set on tool calls, so neighbouring finished ones can fold into one line. */
-  call?: ToolCallView
-}
-
 /** Tools whose result shows elsewhere (blocks, reply buttons, the skill offer, a badge, a question card, a pin). */
 const REPLY_TOOLS = new Set([
   SHOW.name,
@@ -403,7 +378,7 @@ function toolEntry(
   steps: ReadonlyMap<string, readonly ToolCallView[]>,
   loadDetail: ToolDetailLoader,
   subagentCards: SubagentCards,
-): TimelineEntry[] {
+): TimelineEntry<ReactNode>[] {
   if (call.status !== "failed" && REPLY_TOOLS.has(call.name)) return []
 
   const progress = call.name === NOTIFY_ME.name ? notifyMeMessage(call.input) : null
@@ -430,56 +405,7 @@ function toolEntry(
     ]
   }
 
-  return [
-    {
-      seq: call.firstSeq,
-      call,
-      node: <ToolChip key={`t${call.callId}`} call={call} loadDetail={loadDetail} />,
-    },
-  ]
-}
-
-/** Folds runs of two or more neighbouring finished tool calls into one expandable line. */
-function groupToolRuns(
-  entries: readonly TimelineEntry[],
-  loadDetail: ToolDetailLoader,
-): TimelineEntry[] {
-  const out: TimelineEntry[] = []
-  let run: ToolCallView[] = []
-  let runSeq = 0
-
-  const flush = () => {
-    const [only] = run
-
-    if (run.length > 1) {
-      out.push({
-        seq: runSeq,
-        node: <ToolRun key={`r${runSeq}`} calls={run} loadDetail={loadDetail} />,
-      })
-    } else if (only) {
-      out.push({
-        seq: runSeq,
-        node: <ToolChip key={`t${only.callId}`} call={only} loadDetail={loadDetail} />,
-      })
-    }
-
-    run = []
-  }
-
-  for (const entry of entries) {
-    if (entry.call && entry.call.status !== "running") {
-      if (run.length === 0) runSeq = entry.seq
-
-      run.push(entry.call)
-    } else {
-      flush()
-      out.push(entry)
-    }
-  }
-
-  flush()
-
-  return out
+  return [{ seq: call.firstSeq, call }]
 }
 
 /**
@@ -604,7 +530,7 @@ const Timeline = memo(function Timeline({
     ),
   )
 
-  const entries: TimelineEntry[] = [
+  const entries: TimelineEntry<ReactNode>[] = [
     ...messages.map((message) => ({
       seq: message.firstSeq,
       node:
@@ -755,10 +681,15 @@ const Timeline = memo(function Timeline({
     },
   ]
 
-  return groupToolRuns(
-    entries.toSorted((a, b) => a.seq - b.seq),
-    toolDetail,
-  ).map((entry) => entry.node)
+  return groupToolRuns(entries).map((entry) => {
+    if ("calls" in entry)
+      return <ToolRun key={`r${entry.seq}`} calls={entry.calls} loadDetail={toolDetail} />
+
+    if ("call" in entry)
+      return <ToolChip key={`t${entry.call.callId}`} call={entry.call} loadDetail={toolDetail} />
+
+    return entry.node
+  })
 })
 
 /** The bot's newest action, for the header: waiting, the tool it is using, writing or thinking. */

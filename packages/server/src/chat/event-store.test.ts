@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 
 import type { EventRecord } from "@vex/core/chat/events"
 import { TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
-import { appendEvent } from "@vex/server/chat/event-store"
+import { appendEvent, interruptOpenTurns } from "@vex/server/chat/event-store"
 import { threadMessageTrail, threadWindowAfter } from "@vex/server/chat/history-store"
 import { createThread, endTurn, startTurn } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
@@ -49,6 +49,24 @@ function turns(count: number) {
 /** Each event as `turn:type`, to assert whole turns and their order. */
 const shape = (records: readonly EventRecord[]) =>
   records.map((record) => `${record.turnId}:${record.event.type}`)
+
+test("retrying interrupted turn closure publishes a single interruption in history", () => {
+  const { storage, threadId } = turns(0)
+  const turnId = startTurn(storage, threadId, 1)
+
+  appendEvent(storage, { threadId, turnId, at: 2, event: { type: "text", delta: "Partial" } })
+  storage.sql.exec(
+    "CREATE TRIGGER reject_close BEFORE UPDATE OF ended_at ON turns BEGIN SELECT RAISE(FAIL, 'closure failed'); END",
+  )
+  expect(() => interruptOpenTurns(storage, 3)).toThrow("closure failed")
+  storage.sql.exec("DROP TRIGGER reject_close")
+  interruptOpenTurns(storage, 4)
+  expect(interruptOpenTurns(storage, 5)).toEqual([])
+  expect(threadWindowAfter(storage, threadId, 0, 10).records.map((r) => r.event.type)).toEqual([
+    "text",
+    "error",
+  ])
+})
 
 describe("threadWindowAfter", () => {
   test("takes every turn after the cursor when the window is larger than the chat", () => {

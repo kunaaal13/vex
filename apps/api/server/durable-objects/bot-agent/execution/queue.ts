@@ -1,7 +1,6 @@
-import { QueuedItemInput, type ThreadQueue, UpdateQueuedInput } from "@vex/core/chat/queue-schema"
+import { QueuedItemInput, UpdateQueuedInput } from "@vex/core/chat/queue-schema"
 import { ThreadIdInput } from "@vex/core/chat/schema"
 import { cliTurnKey } from "@vex/core/engines/delivery"
-import { type ServerMessage } from "@vex/core/protocol/bot-socket"
 import { socketError } from "@vex/core/protocol/socket-error"
 import { DELEGATION_CHECK_MS, isStuck } from "@vex/core/tools/delegation"
 import { queuedAttachments } from "@vex/server/chat/attachment-cells"
@@ -11,15 +10,9 @@ import { openTurnOf } from "@vex/server/chat/thread-store"
 import { append, startUserTurn } from "../conversation/events"
 import type { BotHost } from "../host"
 import { settleCard } from "../tools/cards"
+import { publishQueue } from "./queue-state"
 
 /** Each chat's queue of waiting messages, Stop and Steer, and the watch on delegated turns. */
-
-/** The thread's queued messages, and whether the queue waits for the user. */
-export function listQueue(host: BotHost, input: ThreadIdInput): ThreadQueue {
-  const { threadId } = ThreadIdInput.parse(input)
-
-  return queueOf(host, threadId)
-}
 
 /** Stops the running turn; queued messages wait until the user resumes or steers. */
 export async function stop(host: BotHost, input: ThreadIdInput): Promise<void> {
@@ -44,6 +37,14 @@ export async function steer(host: BotHost, input: QueuedItemInput): Promise<void
   host.sql`UPDATE queued SET position =
     COALESCE((SELECT MIN(position) FROM queued WHERE thread_id = ${threadId}), 0) - 1
     WHERE id = ${id} AND thread_id = ${threadId}`
+
+  // Steering may await the runner while finalization fails. Only explicit resume closes it.
+  if (host.state.pendingClosures.has(threadId)) {
+    publishQueue(host, threadId)
+
+    return
+  }
+
   host.state.pausedQueues.delete(threadId)
   publishQueue(host, threadId)
 
@@ -113,15 +114,6 @@ export function updateQueued(host: BotHost, input: UpdateQueuedInput): void {
   publishQueue(host, threadId)
 }
 
-/** Lets a paused queue run again. */
-export async function resumeQueue(host: BotHost, input: ThreadIdInput): Promise<void> {
-  const { threadId } = ThreadIdInput.parse(input)
-
-  host.state.pausedQueues.delete(threadId)
-  publishQueue(host, threadId)
-  await drainQueue(host, threadId)
-}
-
 /**
  * Runs a delegated turn, checking every minute that it still makes progress. A turn quiet for
  * `DELEGATION_SILENCE_MS` with no card waiting on the user is stopped. Resolves true when it was.
@@ -176,7 +168,12 @@ export async function stopThread(host: BotHost, threadId: number): Promise<void>
 
 /** Starts the next queued message when the thread is free and the queue is not paused. */
 export async function drainQueue(host: BotHost, threadId: number): Promise<void> {
-  if (host.state.pausedQueues.has(threadId) || openTurnOf(host.storage, threadId)) return
+  if (
+    host.state.pendingClosures.has(threadId) ||
+    host.state.pausedQueues.has(threadId) ||
+    openTurnOf(host.storage, threadId)
+  )
+    return
 
   const [next] = host.sql<{
     id: number
@@ -198,22 +195,4 @@ export async function drainQueue(host: BotHost, threadId: number): Promise<void>
     threadId,
     startUserTurn(host, threadId, next.text, next.client_id, attachments),
   )
-}
-
-export function queueOf(host: BotHost, threadId: number): ThreadQueue {
-  const items = host.sql<{ id: number; text: string; attachments: string | null }>`
-    SELECT id, text, attachments FROM queued WHERE thread_id = ${threadId}
-    ORDER BY position, id`.map((item) => ({
-    id: item.id,
-    text: item.text,
-    attachments: queuedAttachments(item.attachments),
-  }))
-
-  return { items, paused: host.state.pausedQueues.has(threadId) && items.length > 0 }
-}
-
-export function publishQueue(host: BotHost, threadId: number): void {
-  const message: ServerMessage = { type: "queue", threadId, ...queueOf(host, threadId) }
-
-  host.broadcast(JSON.stringify(message))
 }

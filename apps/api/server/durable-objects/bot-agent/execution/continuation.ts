@@ -71,7 +71,12 @@ export async function continueStalled(
   turnId: number,
 ): Promise<boolean> {
   // Stop and failed turns hold the queue; a queued message already started the next turn.
-  if (host.state.pausedQueues.has(threadId) || openTurnOf(host.storage, threadId)) return false
+  if (
+    host.state.pendingClosures.has(threadId) ||
+    host.state.pausedQueues.has(threadId) ||
+    openTurnOf(host.storage, threadId)
+  )
+    return false
 
   const [latest] = host.sql<{ id: number | null }>`
     SELECT MAX(id) AS id FROM turns WHERE thread_id = ${threadId}`

@@ -174,14 +174,13 @@ import {
 } from "./bot-agent/execution/limits"
 import {
   drainQueue,
-  listQueue,
-  resumeQueue,
   steer,
   stop,
   stopThread,
   unqueue,
   updateQueued,
 } from "./bot-agent/execution/queue"
+import { listQueue, resumeQueue } from "./bot-agent/execution/queue-state"
 import { backgroundTurn, chatTurn, onStart } from "./bot-agent/execution/turns"
 import { type BotHost, initialState } from "./bot-agent/host"
 import { mcpMessage } from "./bot-agent/mcp"

@@ -11,7 +11,8 @@
   },
   "scripts": {
     "typecheck": "bun check -p tsconfig.production.json && bun check",
-    "test": "bun test"
+    "test": "bun test",
+    "test:acp-startup": "bun scripts/acp-startup-smoke.ts"
   },
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.107.0",
@@ -21,6 +22,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@agentclientprotocol/sdk": "2.4.0",
     "@types/bun": "^1.3.13",
     "@types/node": "^26.6.6"
   }

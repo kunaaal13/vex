@@ -26,7 +26,7 @@ import { openTurnOf } from "@vex/server/chat/thread-store"
 import { getAgentByName } from "agents"
 
 import { randomFence } from "../crypto"
-import { publishQueue } from "../execution/queue"
+import { publishQueue } from "../execution/queue-state"
 import type { BotHost } from "../host"
 import { botPaused } from "../paused"
 import { publishThreads } from "./events"

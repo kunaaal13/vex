@@ -49,6 +49,44 @@ Pair from the app: Settings → Runners → **Use this computer**. Pairing turns
 - Upgrade from Kriya: install Vex separately; the new bundle id prevents the old app from updating into it. Turn off Open at Login in Kriya, then quit it before opening Vex so it can move the old data folder. Enable Open at Login in Vex if needed; the old app's setting does not transfer. If both data folders already exist, Vex keeps its own and leaves Kriya's untouched. To recover the old profile instead, quit both apps, move the Vex data folder to a backup location, and open Vex again. On macOS the folders are `~/Library/Application Support/Vex` and `~/Library/Application Support/Kriyabot`; on Linux they are `~/.config/Vex` and `~/.config/Kriyabot`. Do this only if the old profile is the one you want; the two profiles are not merged.
 - Publishing and auto-update target GitHub Releases of `kunaaal13/vex`. This repository is private: before distributing auto-updating builds, make the release repository public or configure a separate public feed. `GH_TOKEN` authorizes publishing only; never bundle it into the app. Changing the feed does not change the internal `Kriyabot` name, bundle id or profile migration.
 
+## Offline release checklist
+
+1. **Identify the candidate.** Use an already-built artifact for the host OS/CPU; record the source revision from the build record, version, architecture and artifact checksum. An old `release/` directory does not establish which checkout was built. From the repository root, inspect an unpacked Mac candidate without opening it:
+
+   ```sh
+   app="$PWD/apps/desktop/release/mac-arm64/Vex.app" # adjust for the candidate
+   file "$app/Contents/MacOS/Vex"
+   /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist"
+   shasum -a 256 "$app/Contents/Resources/app.asar"
+   codesign -dv "$app"
+   codesign --verify --deep --strict "$app"
+   ```
+
+   Require the expected architecture/version and a successful signature check. The asar hash identifies the app payload, **not** the external adapter runtime or the downloadable installer. An ad-hoc signature can pass local verification; it is not Developer ID or notarization evidence.
+
+2. **Exercise both adapter paths.** Run both [sandboxed ACP startup commands](../../packages/runner/README.md#optional-installed-adapter-startup-smoke), pointing the Electron command at the candidate executable and its own `Resources/runtime`. Require exit 0 and a successful `initialize` for **each** of Codex and Claude Code under **each** runtime. Never substitute checkout adapters for missing packaged ones. Then run the [unpaired CLI check](../runner/README.md#offline-release-check-unpaired-cli). Record failures or missing prerequisites as such; the ACP harness requires macOS.
+
+3. **Check the actual window separately.** Use a disposable graphical VM on the matching platform with network disconnected, empty keychain/profile and no vendor logins. Launch the candidate normally (not `ELECTRON_RUN_AS_NODE`); require a visible, responsive signed-out or offline screen, no crash/reload loop, and full process exit on Quit. Discard the VM. If unavailable, mark GUI startup untested: changing `HOME` or `--user-data-dir` alone does not isolate OS protocol registration, keychain or login settings.
+
+4. **Keep release gates separate.** Repeat on each shipped OS/CPU and test the actual distribution files (DMG/ZIP or AppImage). Track Developer ID/Gatekeeper and notarization, update discovery/install, profile migration, deep links, account pairing, vendor login and live turns separately. Neither a handshake nor opening a window verifies those flows. This checklist does not publish, install a runner service or deploy the API.
+
+**Phase 4 local result (2026-11-17):** Existing unpacked macOS arm64 Vex 0.1.0 (`app.asar` SHA-256 `91849d8af7272b189a29201ef7ee8789aaf4858f3febad448398c8dca2ce51ff`); source revision not established. Strict signature verification passed (ad hoc). On macOS 27.2.1 both runtimes reported Node 24.22.2; Codex ACP 2.6.0 and Claude Agent ACP 0.107.0 each negotiated protocol 1 with file-read and network denial verified. The harness initially could not resolve its worker SDK; for this existing install the two commands passed with `NODE_PATH="$(printf '%s' "$PWD"/node_modules/.bun/@agentclientprotocol+sdk@2.4.0+*/node_modules)"` exported from the repository root (one cached match, corresponding to the runner's dev dependency). The unpaired checkout CLI exited 1 with its expected hint, without creating a pairing or workspace. No GUI launch in the host account, installer, other platform, or live release gate was tested.
+
+## Staging sign-off (authorized operator only)
+
+Pending; the offline checks above did not access staging. Use the identified packaged candidate, a disposable profile, a staging-only account and scratch threads.
+
+1. **Sign in and pair.** Point the packaged app at staging, sign in and select **Settings → Runners → Use this computer**. Open a test thread, quit fully and relaunch. Require the same session, runner online without re-pairing, and the same thread and history on reopening.
+2. **Recover the socket.** With that thread open in the app, interrupt its connection to the staging Worker under the approved procedure. Require the app to reconnect and show a new test message exactly once without signing in again. Record separately whether the Durable Object actually restarted; disconnecting a client alone does not prove that.
+3. **Compare execution.** Use separate local-runner and hosted threads with the same approval policy and a harmless Vex tool action configured to ask. Record each column independently:
+
+   | Check        | Local runner                                                                                      | Hosted sandbox                                                         |
+   | ------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+   | Approval     | No effect before approval; allow once and verify one effect.                                      | Repeat with the same Vex tool; verify one effect only after approval.  |
+   | Cancellation | Start a fresh turn, press Stop while active; verify it ends and produces no further tool effects. | Repeat; verify the hosted turn also ends with no further tool effects. |
+
+4. **Decide GO or HOLD.** [Hosted Codex native tools can bypass approval cards](../../docs/cross-cuttings.md#engines-and-sandbox-check-on-the-next-deploy); a hosted Vex tool pass does not cover native commands. Record candidate, staging revision, test thread IDs, results and decision owner. Hold for failed or unrun checks, or if native approval enforcement is required. Otherwise sign off only with explicit release-owner acceptance of that limitation.
+
 ## Verification and build gotchas
 
 - Run React behavior tests from `apps/desktop` so its `bunfig.toml` installs the DOM preload; running the same files from the repository root is not equivalent. Main-process URL, CSP, environment and recovery helpers have unit tests, but sign-in, vendor CLI login, deep links, origin migration and frame CSP need the live desktop/browser/CLI flow.

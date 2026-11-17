@@ -58,7 +58,12 @@ export async function edgeBlocked(
 export async function retryEdgeBlock(host: BotHost, payload: EdgeRetryPayload): Promise<void> {
   const { threadId, turnId, clientId } = payload
 
-  if (openTurnOf(host.storage, threadId) || turnOfClientId(host.storage, clientId) !== null) return
+  if (
+    host.state.pendingClosures.has(threadId) ||
+    openTurnOf(host.storage, threadId) ||
+    turnOfClientId(host.storage, clientId) !== null
+  )
+    return
 
   const [latest] = host.sql<{ id: number | null }>`
     SELECT MAX(id) AS id FROM turns WHERE thread_id = ${threadId}`

@@ -26,7 +26,7 @@ import { type LogEvent, MAX_MESSAGE_LENGTH, type SwitchedEngine } from "@vex/cor
 import { spokenText } from "@vex/core/chat/second-opinion"
 import { tagHint } from "@vex/core/chat/tags"
 import { withTagHint } from "@vex/core/chat/tags"
-import { isEdgeBlocked, userErrorText } from "@vex/core/chat/user-errors"
+import { userErrorText } from "@vex/core/chat/user-errors"
 import { COMMITMENT_REPORT, COMMITMENT_TOOLS } from "@vex/core/commitments/tools"
 import { FALLBACK_CARD_CALL, fallbackCard, fallbackCardNeeded } from "@vex/core/desk/desk"
 import { DESK_POST } from "@vex/core/desk/tools"
@@ -115,6 +115,7 @@ import { secretValues } from "../tools/secrets"
 import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from "../types"
 import { vectorSetup } from "../vector"
 import { chatBot, chatWorkFolder, refreshChatGit } from "../workspace/projects"
+import { apiAttempt, cliAttempt, checkCliDispatch, runAttempts, type Attempt } from "./attempt"
 import { CliBridge, isRetryable } from "./cli-bridge"
 import { cliCommandsOf, saveCliCommands } from "./commands"
 import { continueStalled } from "./continuation"
@@ -122,6 +123,7 @@ import { takeDeskAllow } from "./desk-actions"
 import { edgeBlocked } from "./edge-retry"
 import { hitLimit, limitOf, publishLimit } from "./limits"
 import { drainQueue, watchTurn } from "./queue"
+import { publishQueue } from "./queue-state"
 import { finalizeTurn } from "./turn-finalization"
 
 /** Turns: starting a background turn, running an API or CLI engine turn, and start-up. */
@@ -141,6 +143,12 @@ export function onStart(host: BotHost): void {
       cardId: card.id,
       decision: "expired",
     })
+  }
+
+  // No executor survives this owner's restart to drain its waiting messages. Keep Resume visible
+  // even on a later eviction, after the original turn has already been marked interrupted.
+  for (const row of host.sql<{ thread_id: number }>`SELECT DISTINCT thread_id FROM queued`) {
+    host.state.pausedQueues.add(row.thread_id)
   }
 
   const interrupted = interruptOpenTurns(host.storage, Date.now())
@@ -196,7 +204,8 @@ export async function backgroundTurn(
 
   if (turnOfClientId(host.storage, clientId) !== null) return { status: "duplicate" }
 
-  if (openTurnOf(host.storage, threadId)) return { status: "busy" }
+  if (host.state.pendingClosures.has(threadId) || openTurnOf(host.storage, threadId))
+    return { status: "busy" }
 
   const turnId = startTurn(host.storage, threadId, Date.now())
 
@@ -560,13 +569,7 @@ export async function runCliTurn(
 
     // Re-check just before dispatch: read the signal after the await so a stop or disable during
     // the check still cancels the CLI instead of letting it run unaborted.
-    const disabled = await isDisabled(host.env.DB, turn.userId)
-
-    if (turn.stop.signal.aborted || disabled) {
-      turn.stop.abort()
-
-      throw new Error("Account disabled")
-    }
+    await checkCliDispatch(turn.stop, () => isDisabled(host.env.DB, turn.userId))
 
     // On the user's own machine: its logins and files, Vex's tools over the public URL.
     return bot.runnerId && runnerEngine.success
@@ -613,16 +616,6 @@ export async function runCliTurn(
   setPersonaHash(host.storage, turn.threadId, delivered)
   await hub.noteCliModels(profile.id, result.models)
 }
-
-/** How one engine's go at a turn ended. */
-type Attempt =
-  /** It finished, well or not, and its outcome is the turn's. */
-  | { kind: "ended"; outcome: "done" | "error" }
-  /**
-   * It failed in a way a fallback may take over. `settle` logs
-   * the failure as before when no other engine takes the turn.
-   */
-  | { kind: "failed"; failure: AttemptFailure; settle: () => Promise<"done" | "error"> }
 
 /** What every engine's go at one turn shares. */
 interface TurnSetup {
@@ -816,64 +809,49 @@ export async function runTurn(
     const failures = statuses.flatMap((status) => status.failures)
     const tried: EngineChoice[] = []
     const picked = nextEngine({ candidates, tried, failures, readiness, now: Date.now() })
-    let choice = picked?.choice ?? main
+    const first = picked?.choice ?? main
     const [passed] = picked?.passed ?? []
 
     // The main engine was passed over before it ran: the chat says why, as for a failure.
-    if (passed) logSwitch(host, threadId, turnId, passed.choice, choice, passed.reason)
+    if (passed) logSwitch(host, threadId, turnId, passed.choice, first, passed.reason)
 
-    for (;;) {
-      const profile = engineById(choice.engineId)
+    outcome = await runAttempts(
+      first,
+      async (choice) => {
+        const profile = engineById(choice.engineId)
 
-      if (!profile) throw new Error("This bot or its engine no longer exists")
+        if (!profile) throw new Error("This bot or its engine no longer exists")
 
-      engineLabel = shortLabel(profile)
-      subscription = profile.kind === "cli"
-      tried.push(choice)
+        engineLabel = shortLabel(profile)
+        subscription = profile.kind === "cli"
+        tried.push(choice)
 
-      // A thrown failure waits for the fallback too; if it stands, it is thrown again below.
-      const attempt = await runOn(setup, { ...bot, ...choice }, profile).catch(
-        (cause: unknown): Attempt => ({
-          kind: "failed",
-          failure: classifyAttemptFailure(
-            errorMessage(cause, "The reply failed"),
-            { label: engineLabel, subscription },
-            Date.now(),
-          ),
-          settle: () => Promise.reject(cause),
-        }),
-      )
+        // A thrown failure waits for the fallback too; if it stands, it is thrown again below.
+        const attempt = await runOn(setup, { ...bot, ...choice }, profile).catch(
+          (cause: unknown): Attempt => ({
+            kind: "failed",
+            failure: classifyAttemptFailure(
+              errorMessage(cause, "The reply failed"),
+              { label: engineLabel, subscription },
+              Date.now(),
+            ),
+            settle: () => Promise.reject(cause),
+          }),
+        )
 
-      if (attempt.kind === "ended") {
-        outcome = attempt.outcome
-
-        // It got through: an engine that failed lately is good again for every bot.
-        const recovered = failures.some((failure) => failure.engineId === profile.id)
-
-        if (outcome === "done" && recovered) {
+        if (
+          attempt.kind === "ended" &&
+          attempt.outcome === "done" &&
+          failures.some((failure) => failure.engineId === profile.id)
+        ) {
           host.waitUntil(hub.clearEngineFailures({ engineId: profile.id }).catch(() => undefined))
         }
 
-        return
-      }
-
-      const next = await fallBack(host, turn, {
-        choice,
-        failure: attempt.failure,
-        candidates,
-        tried,
-        failures,
-        readiness,
-      })
-
-      if (!next) {
-        outcome = await attempt.settle()
-
-        return
-      }
-
-      choice = next
-    }
+        return attempt
+      },
+      (choice, failure) =>
+        fallBack(host, turn, { choice, failure, candidates, tried, failures, readiness }),
+    )
   } catch (error) {
     // Stopped by the user: what was written so far stands as the reply.
     if (host.state.running.get(turnId)?.stop.signal.aborted) {
@@ -916,6 +894,8 @@ export async function runTurn(
   } finally {
     const stopped = host.state.running.get(turnId)?.stop.signal.aborted ?? false
 
+    const endedAt = Date.now()
+
     outcome = finalizeTurn(outcome, outcome === "done" && !stopped && !background, {
       settleMemory: () => settleMemory(host, threadId, turnId, outcome === "done" && !stopped),
       reviewMemory: () => countTurnForReview(host),
@@ -932,7 +912,11 @@ export async function runTurn(
         host.state.running.delete(turnId)
         host.state.redactions.delete(turnId)
       },
-      end: (status) => endTurn(host.storage, turnId, status, Date.now()),
+      end: (status) => endTurn(host.storage, turnId, status, endedAt),
+      retainClosure: (status) => {
+        host.state.pendingClosures.set(threadId, { turnId, outcome: status, endedAt })
+      },
+      publishPaused: () => publishQueue(host, threadId),
     })
 
     // A failed turn holds the queue until the user resumes it; otherwise the next message runs.
@@ -1074,45 +1058,14 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
       )
       .join("\n")
 
-    const failure =
-      reply.length < 400 && /usage limit/i.test(reply)
-        ? classifyAttemptFailure(
-            reply,
-            { label: shortLabel(profile), subscription: true },
-            Date.now(),
-          )
-        : null
+    const label = shortLabel(profile)
 
-    if (failure?.presentation.kind === "limit") {
-      const { limit } = failure.presentation
-
-      return {
-        kind: "failed",
-        failure,
-        settle: async () => {
-          append(host, threadId, turnId, { type: "done" })
-          await hitLimit(host, threadId, shortLabel(profile), limit)
-
-          return "error"
-        },
-      }
-    }
-
-    append(host, threadId, turnId, { type: "done" })
-
-    // The CLI may end the turn with the edge's 403 page as its whole reply.
-    if (reply.length < 600 && isEdgeBlocked(reply)) {
-      await edgeBlocked(
-        host,
-        { threadId, turnId, background },
-        { label: shortLabel(profile), subscription: true },
-        false,
-      )
-
-      return { kind: "ended", outcome: "error" }
-    }
-
-    return { kind: "ended", outcome: "done" }
+    return cliAttempt(reply, label, {
+      done: () => append(host, threadId, turnId, { type: "done" }),
+      limit: (limit) => hitLimit(host, threadId, label, limit),
+      edge: () =>
+        edgeBlocked(host, { threadId, turnId, background }, { label, subscription: true }, false),
+    })
   }
 
   const messages = threadMessages(host.storage, threadId)
@@ -1181,33 +1134,12 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
 
   const stream = runEngine(profile, { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID }, request)
 
-  for await (const event of stream) {
-    // A failure is held back until the fallback has had its say; the user sees it only if it stands.
-    if (event.type === "error") {
-      return {
-        kind: "failed",
-        failure: classifyAttemptFailure(
-          event.message,
-          { label: shortLabel(profile), subscription: profile.kind === "cli" },
-          Date.now(),
-        ),
-        settle: async () => {
-          appendEngineEvent(host, threadId, turnId, event)
-
-          return "error"
-        },
-      }
-    }
-
-    appendEngineEvent(host, threadId, turnId, event)
-
-    if (event.type === "done") return { kind: "ended", outcome: "done" }
-  }
-
-  append(host, threadId, turnId, {
-    type: "error",
-    message: "The engine stopped without finishing",
-  })
-
-  return { kind: "ended", outcome: "error" }
+  return apiAttempt(
+    stream,
+    { label: shortLabel(profile), subscription: profile.kind === "cli" },
+    {
+      append: (event) => appendEngineEvent(host, threadId, turnId, event),
+      unfinished: (message) => append(host, threadId, turnId, { type: "error", message }),
+    },
+  )
 }

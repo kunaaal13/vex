@@ -67,7 +67,7 @@ import { copyChatProject } from "@vex/server/projects/chat-project-store"
 import { routineRows } from "@vex/server/routines/routine-store"
 
 import { TIMEZONE_KEY } from "../constants"
-import { publishQueue } from "../execution/queue"
+import { publishQueue } from "../execution/queue-state"
 import type { BotHost } from "../host"
 import { answerFromComposer } from "../tools/questions"
 import { ensureVectorCheckIn } from "../vector"
@@ -411,6 +411,11 @@ export async function send(host: BotHost, input: SendInput): Promise<{ turnId: n
 
   if (!threadExists(host.storage, threadId)) throw socketError("not_found", "No such thread")
 
+  // A queued send has a client ID but no event yet, even after its predecessor was interrupted.
+  const [queued] = host.sql`SELECT 1 FROM queued WHERE client_id = ${clientId} LIMIT 1`
+
+  if (queued) return { turnId: null }
+
   const answered = answerFromComposer(host, {
     threadId,
     text,
@@ -420,7 +425,7 @@ export async function send(host: BotHost, input: SendInput): Promise<{ turnId: n
 
   if (answered !== null) return { turnId: answered }
 
-  if (openTurnOf(host.storage, threadId)) {
+  if (host.state.pendingClosures.has(threadId) || openTurnOf(host.storage, threadId)) {
     const files = attachments.length > 0 ? JSON.stringify(attachments) : null
 
     host.sql`INSERT OR IGNORE INTO queued (thread_id, text, client_id, position, created_at, attachments)

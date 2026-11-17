@@ -142,18 +142,20 @@ export function interruptOpenTurns(storage: DurableObjectStorage, now: number): 
     .toArray()
     .map((row) => TurnRow.parse(row))
 
-  return open.map((turn) => {
-    const record = appendEvent(storage, {
-      threadId: turn.thread_id,
-      turnId: turn.id,
-      event: { type: "error", message: "The reply was interrupted. Send your message again." },
-      at: now,
-    })
+  return open.map((turn) =>
+    storage.transactionSync(() => {
+      const record = appendEvent(storage, {
+        threadId: turn.thread_id,
+        turnId: turn.id,
+        event: { type: "error", message: "The reply was interrupted. Send your message again." },
+        at: now,
+      })
 
-    endTurn(storage, turn.id, "interrupted", now)
+      endTurn(storage, turn.id, "interrupted", now)
 
-    return record
-  })
+      return record
+    }),
+  )
 }
 
 /** Card events stay with the chat they were answered in; a branch carries the conversation only. */

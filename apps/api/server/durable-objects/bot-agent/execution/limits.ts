@@ -65,6 +65,10 @@ export async function resumeAfterLimit(
 
   host.sql`DELETE FROM usage_limits WHERE thread_id = ${threadId}`
   publishLimit(host, threadId)
+
+  // The limit lifted, but only explicit resume may retry a failed durable closure.
+  if (host.state.pendingClosures.has(threadId)) return
+
   host.state.pausedQueues.delete(threadId)
 
   if (!limit.autoResume || openTurnOf(host.storage, threadId)) {

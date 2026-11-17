@@ -11,7 +11,7 @@ Starting commit: `887827e` (2026-11-17). The worktree was clean. `bun run check`
 - Preserve D1/DO ownership, persisted identities, protocol compatibility and security semantics.
 - Dependency review is manual by user decision. No dependency-cruiser or replacement analyzer.
 - GitHub CI is excluded by user decision. Verification runs locally.
-- Initial consolidation was committed as `3543823`. The subsequent internal-structure work remains uncommitted. Nothing has been pushed or deployed, and storage migrations are unchanged.
+- Initial consolidation was committed as `3543823`; internal structure and backend utilities were committed as `9e260d6`. Nothing has been pushed or deployed, and storage migrations are unchanged.
 
 ## Phase results
 
@@ -82,7 +82,7 @@ Do not treat this refactor as production-runtime sign-off until those integratio
 
 ## Internal structure phase
 
-Approved after `3543823`; implementation and local integration verification are complete. This phase remains uncommitted.
+Approved after `3543823`; implemented and verified, then committed with backend utilities as `9e260d6`.
 
 - Move memory, Desk, Inbox, connectors, Jev, usage and domain schemas to their actual owners inside the existing packages.
 - Split chat persistence by responsibility while preserving event/projection write atomicity and existing branch semantics.
@@ -124,4 +124,26 @@ Verification (2026-11-17):
 - Focused utility/migration tests, backend typechecks and lint passed before aggregate verification.
 - Five packages remain; explicit workspace imports and export targets resolve.
 
-Logs: `/tmp/vex-utilities-final-check.log` and `/tmp/vex-utilities-final-build.log`. This pass and the prior structure changes remain uncommitted; no push or deployment was performed.
+Logs: `/tmp/vex-utilities-final-check.log` and `/tmp/vex-utilities-final-build.log`. This pass and the prior structure changes were committed as `9e260d6`; no push or deployment was performed.
+
+## Local runtime and recovery pass
+
+Approved after `9e260d6`, with frontend work deferred and verification explicitly local-only.
+
+- Shared Workers AI generation now has one private implementation; existing public generation functions retain their models, purposes, token budgets and whitespace behavior.
+- Failed BotAgent closure retains the exact turn/outcome/time for explicit queue resume. Recovery retries only durable closure, not engine or memory effects. Pending closure blocks direct/background admission, steering and automatic retries. Restart still uses the existing open-turn interruption path.
+- Added opt-in real Worker auth/storage/WebSocket/eviction checks with synthetic credentials and denied outbound requests. These exercise UserHub eviction, not BotAgent fault recovery across eviction or production hibernation.
+- Added installed-adapter ACP startup checks under Node and packaged Electron with isolated homes, denied filesystem/network access and initialize-only requests. Review fixes narrowed runtime file grants and added signal-driven process cleanup.
+- Retained separate runner setup and adapter shutdown implementations: Windows tree termination and POSIX graceful adapter shutdown have distinct policies; their common signal call does not justify another abstraction.
+
+Verification (2026-11-17):
+
+- `bun test packages/engines/src packages/runner/src` — exit 0; 74 passed.
+- `bun run --filter @vex/engines --filter @vex/runner typecheck` — exit 0.
+- Runner startup commands documented in `packages/runner/README.md` — exit 0 for both Node and unpacked Electron, with both installed adapters negotiating ACP. Electron task-inspection warnings are expected under the sandbox.
+- Local unpacked desktop packaging and `codesign --verify --deep --strict apps/desktop/release/mac-arm64/Vex.app` passed. This is not desktop UI, IPC or distribution sign-off.
+- Before overlapping edits: 22 BotAgent tests and eight Worker runtime groups passed, with zero outbound Worker requests or background errors. Scoped lint/format/type checks passed.
+
+A concurrent coding session then changed BotAgent execution, the runtime socket helper and frontend files. The user chose to keep both sessions running. Those changes were preserved; final whole-checkout/API verification is deferred until overlapping writes settle. This pass made no frontend source edits, live vendor calls, deployments, commits or pushes.
+
+Logs: `/tmp/vex-runtime-final-packages-tests.log`, `/tmp/vex-runtime-final-packages-types.log`, `/tmp/vex-acp-startup-node.log`, `/tmp/vex-acp-startup-electron.log`, `/tmp/vex-packaged-runtime-build.log`.

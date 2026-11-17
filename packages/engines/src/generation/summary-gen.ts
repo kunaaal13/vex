@@ -1,8 +1,7 @@
 import { WORKERS_AI } from "@vex/core/engines/catalog"
-import { generateText } from "ai"
 
-import { modelFor } from "../api/api-models"
 import type { EngineDeps } from "../api/engine-deps"
+import { generateWorkersAiText } from "./workers-ai"
 
 /**
  * Chat summaries for context compaction come from the default Workers AI model: no user key
@@ -16,12 +15,9 @@ export async function workersAiText(
   prompt: string,
   options: { purpose: string; maxOutputTokens: number },
 ): Promise<string> {
-  const { text } = await generateText({
-    model: modelFor(WORKERS_AI, deps, {
-      model: SUMMARY_MODEL,
-      metadata: { purpose: options.purpose },
-    }),
-    prompt,
+  const text = await generateWorkersAiText(deps, prompt, {
+    model: SUMMARY_MODEL,
+    purpose: options.purpose,
     maxOutputTokens: options.maxOutputTokens,
   })
 
