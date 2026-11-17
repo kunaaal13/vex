@@ -404,8 +404,6 @@ function jevFailure(cause: unknown): string {
 
   if (isObject(cause) && isNumber(cause.status)) parts.push(`status=${cause.status}`)
 
-  // A validation detail embeds the upstream answer values after the paths. Log only the paths:
-  // they name which answer failed without echoing a bot's name, role or any response text.
   if (isObject(cause) && cause.code === "validation" && isString(cause.detail)) {
     const paths = /invalid answers at \[([^\]]*)\]/.exec(cause.detail)?.[1]
 

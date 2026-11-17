@@ -1,3 +1,5 @@
+import type { JsonValue } from "@vex/protocol/json"
+import { hasKey } from "@vex/shared/guards"
 import type { z } from "zod"
 
 /** The three question shapes TypeSafe Jev accepts. */
@@ -14,23 +16,20 @@ export class TypeSafeError extends Error {
   readonly code: TypeSafeErrorCode
   readonly retryable: boolean
   readonly detail: string
-  override readonly cause?: unknown
 
   constructor(args: {
     code: TypeSafeErrorCode
     detail: string
     retryable: boolean
     status?: number
-    cause?: unknown
   }) {
     const where = args.status === undefined ? args.code : `${args.code} ${args.status}`
 
-    super(`TypeSafe ${where}: ${args.detail}`, { cause: args.cause })
+    super(`TypeSafe ${where}: ${args.detail}`)
     this.name = "TypeSafeError"
     this.code = args.code
     this.retryable = args.retryable
     this.detail = args.detail
-    this.cause = args.cause
 
     if (args.status !== undefined) this.status = args.status
   }
@@ -38,7 +37,7 @@ export class TypeSafeError extends Error {
 
 export interface SystemOneOptions<T> {
   apiKey: string
-  state: string | Record<string, unknown> | unknown[]
+  state: JsonValue
   questions: Record<string, TypeSafeQuestion>
   schema: z.ZodType<T>
   /** Overall deadline for the whole call in ms, including retry sleeps. Defaults to 8000. */
@@ -57,9 +56,7 @@ const MAX_ATTEMPTS = 3
 const TIMEOUT_MS = 5000
 const BASE_DELAY_MS = 250
 const MAX_WAIT_MS = 2000
-const RETRY_AFTER_CEILING_MS = 30000
 const DEFAULT_BUDGET_MS = 8000
-const DETAIL_MAX = 300
 
 function abortReason(signal: AbortSignal): unknown {
   return (
@@ -69,31 +66,28 @@ function abortReason(signal: AbortSignal): unknown {
 
 /** Classify a caught error for the fetch or body-read paths; `timedOut` marks our deadline. */
 function classifyAttemptError(
-  error: unknown,
+  cause: unknown,
   timedOut: boolean,
   timeoutMs: number,
   callerAborted: boolean,
 ): TypeSafeError {
-  if (isAbortError(error) && callerAborted) {
+  if (callerAborted) {
     return new TypeSafeError({
       code: "network",
       retryable: false,
       detail: "request aborted by caller",
-      cause: error,
     })
   }
 
-  const aborted = isAbortError(error)
+  const aborted = timedOut || (hasKey(cause, "name") && cause.name === "AbortError")
   const code: TypeSafeErrorCode = aborted ? "timeout" : "network"
   const detail = aborted
     ? timedOut
       ? `request timed out after ${timeoutMs}ms`
       : "request aborted"
-    : error instanceof Error
-      ? error.message
-      : String(error)
+    : "network request failed"
 
-  return new TypeSafeError({ code, detail, retryable: true, cause: error })
+  return new TypeSafeError({ code, detail, retryable: true })
 }
 
 /** AbortSignal-aware sleep: settles on timeout, rejects as soon as the signal aborts. */
@@ -140,31 +134,8 @@ function withAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   })
 }
 
-function truncate(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`
-}
-
-function safeStringify(value: unknown): string {
-  try {
-    return JSON.stringify(value) ?? String(value)
-  } catch {
-    return String(value)
-  }
-}
-
 function isRetryableStatus(status: number): boolean {
   return status === 429 || (status >= 500 && status <= 599)
-}
-
-function isAbortError(error: unknown): boolean {
-  if (error instanceof Error && error.name === "AbortError") return true
-
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "name" in error &&
-    (error as { name?: unknown }).name === "AbortError"
-  )
 }
 
 /** Numeric seconds or an HTTP-date, in milliseconds; null when absent or unreadable. */
@@ -194,7 +165,7 @@ function delayMs(attempt: number, retryAfter: string | null): number {
   const jitter = Math.random() * 50
   const parsed = retryAfterMs(retryAfter, Date.now())
 
-  if (parsed !== null) return Math.min(parsed + jitter, RETRY_AFTER_CEILING_MS)
+  if (parsed !== null) return parsed
 
   return Math.min(BASE_DELAY_MS * 2 ** (attempt - 1) + jitter, MAX_WAIT_MS)
 }
@@ -281,15 +252,7 @@ export async function systemOne<T>(opts: SystemOneOptions<T>): Promise<T> {
 
       if (retryDelay === null && response) {
         if (!response.ok) {
-          // Read the body exactly once. An unreadable error body stays status-only.
-          let snippet = ""
-
-          try {
-            snippet = truncate(await withAbort(response.text(), signal), DETAIL_MAX)
-          } catch {
-            // Ignore body-read failures; the status still yields a useful error.
-          }
-
+          void response.body?.cancel().catch(() => undefined)
           const status = response.status
           const code: TypeSafeErrorCode = status === 401 ? "bad-key" : "http"
           const retryable = isRetryableStatus(status)
@@ -297,7 +260,7 @@ export async function systemOne<T>(opts: SystemOneOptions<T>): Promise<T> {
             code,
             status,
             retryable,
-            detail: snippet === "" ? `HTTP ${status}` : `HTTP ${status} ${snippet}`,
+            detail: `HTTP ${status}`,
           })
 
           if (retryable && attempt < MAX_ATTEMPTS) {
@@ -341,16 +304,16 @@ export async function systemOne<T>(opts: SystemOneOptions<T>): Promise<T> {
             let raw: unknown
 
             try {
-              raw = JSON.parse(text) as unknown
+              raw = JSON.parse(text)
             } catch {
               throw new TypeSafeError({
                 code: "validation",
                 retryable: false,
-                detail: `response was not valid JSON: ${truncate(text, DETAIL_MAX)}`,
+                detail: "response was not valid JSON",
               })
             }
 
-            const answers = (raw as { answers?: unknown } | null | undefined)?.answers
+            const answers = hasKey(raw, "answers") ? raw.answers : undefined
             const parsed = opts.schema.safeParse(answers)
 
             if (!parsed.success) {
@@ -365,7 +328,7 @@ export async function systemOne<T>(opts: SystemOneOptions<T>): Promise<T> {
               throw new TypeSafeError({
                 code: "validation",
                 retryable: false,
-                detail: `invalid answers at [${paths}]: ${truncate(safeStringify(answers), DETAIL_MAX)}`,
+                detail: `invalid answers at [${paths}]`,
               })
             }
 
@@ -395,12 +358,11 @@ export async function systemOne<T>(opts: SystemOneOptions<T>): Promise<T> {
 
       try {
         await doSleep(retryDelay, opts.signal)
-      } catch (error) {
+      } catch {
         throw new TypeSafeError({
           code: "network",
           retryable: false,
           detail: "request aborted by caller",
-          cause: error,
         })
       }
     }

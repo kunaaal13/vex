@@ -103,7 +103,7 @@ test("401 throws non-retryable bad-key after exactly one call", async () => {
   expect(failure.code).toBe("bad-key")
   expect(failure.status).toBe(401)
   expect(failure.retryable).toBe(false)
-  expect(failure.detail).toContain("invalid key")
+  expect(failure.detail).toBe("HTTP 401")
   expect(failure.message).toContain("bad-key 401")
   expect(fn).toHaveBeenCalledTimes(1)
 })
@@ -147,7 +147,7 @@ test("AbortError is a retryable timeout and stops after three attempts", async (
   expect(fn).toHaveBeenCalledTimes(3)
 })
 
-test("malformed answers produce a validation error with paths and a snippet", async () => {
+test("malformed answers report validation paths", async () => {
   const fn = mockFetch(() =>
     Promise.resolve(jsonResponse({ answers: { focus: { type: "choice" } } })),
   )
@@ -166,7 +166,7 @@ test("malformed answers produce a validation error with paths and a snippet", as
   expect(failure.code).toBe("validation")
   expect(failure.retryable).toBe(false)
   expect(failure.detail).toContain("focus")
-  expect(failure.detail).toContain("choice")
+  expect(failure.detail).toBe("invalid answers at [focus.choice]")
   expect(fn).toHaveBeenCalledTimes(1)
 })
 
@@ -310,7 +310,7 @@ test("caller abort during backoff ends promptly with a non-retryable network err
   expect(fn).toHaveBeenCalledTimes(1)
 })
 
-test("a network failure preserves the original error as cause", async () => {
+test("a network failure omits the original error from diagnostics", async () => {
   const boom = new Error("socket boom")
   const fn = mock((_input: unknown, _init?: unknown): Promise<Response> => Promise.reject(boom))
 
@@ -329,7 +329,8 @@ test("a network failure preserves the original error as cause", async () => {
 
   expect(failure.code).toBe("network")
   expect(failure.retryable).toBe(true)
-  expect(failure.cause).toBe(boom)
+  expect(failure.detail).toBe("network request failed")
+  expect(failure.cause).toBeUndefined()
   expect(fn).toHaveBeenCalledTimes(3)
 })
 
