@@ -4,7 +4,7 @@ import {
   parseBotAgentName,
   parseRoomAgentName,
 } from "@vex/core/auth/access"
-import { identify } from "@vex/server/auth/session"
+import { WorkosUnavailable, identify } from "@vex/server/auth/workos"
 import { getAgentByName, routeAgentRequest } from "agents"
 
 /**
@@ -43,7 +43,13 @@ export async function agentRequest(
   if (url.searchParams.get("__agents_transport") === "capnweb")
     return new Response("Unsupported transport", { status: 400 })
 
-  const user = await identify(request, env)
+  const user = await identify(request, env).catch((error: unknown) => {
+    if (error instanceof WorkosUnavailable) return error
+
+    throw error
+  })
+
+  if (user instanceof WorkosUnavailable) return new Response(user.message, { status: 503 })
 
   if (!user) return new Response("Unauthorized", { status: 401 })
 

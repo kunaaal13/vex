@@ -3,7 +3,8 @@ import { ENGINES } from "@vex/core/engines/catalog"
 import type { InstallTemplateInput } from "@vex/core/templates/template-schema"
 import { VECTOR_CHECK_IN } from "@vex/core/vector/role"
 import type { BotDiagnostics, Setup } from "@vex/core/vector/snapshot"
-import { createInvite, roleOf } from "@vex/server/auth/invites"
+import { roleOf } from "@vex/server/auth/invites"
+import { sendWorkosInvite } from "@vex/server/auth/workos"
 import { routineRuns } from "@vex/server/routines/routine-store"
 import { listPeople } from "@vex/server/usage/monthly-turns"
 import type { VectorDeps } from "@vex/server/vector/run"
@@ -207,16 +208,11 @@ export function vectorDeps(host: BotHost, userId: string): VectorDeps {
 
       return listPeople(host.env.DB, Date.now())
     },
-    createInvite: async (email) => {
-      const invite: Parameters<typeof createInvite>[1] = { createdBy: userId }
+    invite: async (email) => {
+      if (!(await sendWorkosInvite(host.env, userId, email)))
+        throw new Error("Only the owner or an admin can invite")
 
-      if (email) invite.email = email
-
-      const code = await createInvite(host.env.DB, invite)
-
-      if (!code) throw new Error("Only the owner or an admin can invite")
-
-      return `${host.env.BETTER_AUTH_URL}/sign-up?invite=${code}`
+      return email
     },
     setLimit: async (personId, patch) => {
       await (await hub()).setPersonLimit({ userId: personId, ...patch })

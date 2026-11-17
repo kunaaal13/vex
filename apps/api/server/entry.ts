@@ -26,7 +26,7 @@ const OAUTH_AUTHORIZE = "/oauth/authorize"
 
 /** Vex's own routes: the gateway, hooks, runners, API, MCP sign-in, agents, then the pages. */
 const app = {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url)
 
     if (url.pathname === "/gw/mcp") return gateway(request, env)
@@ -39,11 +39,11 @@ const app = {
 
     if (url.pathname.startsWith("/runner/")) return runner(request, env, url)
 
-    if (url.pathname.startsWith("/api/")) return api.fetch(request, env)
+    if (url.pathname.startsWith("/api/")) return api.fetch(request, env, ctx)
 
     const target = parseAgentPath(new URL(request.url).pathname)
 
-    if (!target) return pages.fetch(request, env)
+    if (!target) return pages.fetch(request, env, ctx)
 
     return agentRequest(request, env, url, target)
   },
@@ -51,7 +51,7 @@ const app = {
 
 /**
  * The OAuth server MCP clients sign in through; `/mcp` accepts only its tokens. The resource is the
- * app's own `/mcp`, so the options depend on where it runs (`BETTER_AUTH_URL`).
+ * app's own `/mcp`, so the options depend on where it runs (`VEX_ORIGIN`).
  */
 function oauthOptions(env: Env): OAuthProviderOptions<Env> {
   return {
@@ -63,7 +63,7 @@ function oauthOptions(env: Env): OAuthProviderOptions<Env> {
     clientRegistrationEndpoint: "/oauth/register",
     scopesSupported: [...MCP_SCOPES],
     requiredScopes: [READ_SCOPE],
-    resourceMetadata: { resource: `${env.BETTER_AUTH_URL}/mcp` },
+    resourceMetadata: { resource: `${env.VEX_ORIGIN}/mcp` },
   }
 }
 

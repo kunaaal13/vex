@@ -70,7 +70,7 @@ export interface HubConnectorsDependencies {
   name: string
   sql: Agent<Env>["sql"]
   storage: DurableObjectStorage
-  env: Pick<Env, "BETTER_AUTH_URL" | "OAUTH_KV"> & {
+  env: Pick<Env, "VEX_ORIGIN" | "OAUTH_KV"> & {
     GOOGLE_AGENT_CLIENT_ID?: string
     GOOGLE_AGENT_CLIENT_SECRET?: string
   }
@@ -111,7 +111,7 @@ export class HubConnectors {
 
   /** Adds a remote MCP server through the agents SDK; returns its id. */
   private async addRemote(input: ConnectMcpServerInput): Promise<string> {
-    const options: AddMcpServerOptions = { callbackHost: this.deps.env.BETTER_AUTH_URL }
+    const options: AddMcpServerOptions = { callbackHost: this.deps.env.VEX_ORIGIN }
 
     if (input.bearerToken) {
       options.transport = { headers: { Authorization: `Bearer ${input.bearerToken}` } }
@@ -428,7 +428,7 @@ export class HubConnectors {
 
   /** Where the issuer sends the user back: one exact URI, registered with the client. */
   private grantRedirectUri(): string {
-    return new URL(`/${FIXED_CLIENT_CALLBACK_PATH}`, this.deps.env.BETTER_AUTH_URL).toString()
+    return new URL(`/${FIXED_CLIENT_CALLBACK_PATH}`, this.deps.env.VEX_ORIGIN).toString()
   }
 
   /** Starts (or restarts) a fixed-client server's sign-in; the server card shows its URL. */

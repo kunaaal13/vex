@@ -75,7 +75,8 @@ export interface VectorDeps {
   runners(): Promise<RunnerState[]>
   /** Owner and admins only (the BotAgent offers these tools to them alone). */
   people(): Promise<Person[]>
-  createInvite(email?: string): Promise<string>
+  /** Sends a WorkOS invitation and returns the address it went to. */
+  invite(email: string): Promise<string>
   setLimit(
     userId: string,
     patch: { turnsPerMonth?: number | null; disabled?: boolean },
@@ -776,14 +777,10 @@ const RUNNERS: VectorRunners = {
   room_delete: deleteRoom,
   bot_delete: deleteBot,
   people_list: peopleList,
-  invite_create: async (deps, { email }) => {
-    const link = await deps.createInvite(email)
-
-    return {
-      ok: true,
-      output: `Invite link (works once${email ? `, only for ${email}` : ""}): ${link}`,
-    }
-  },
+  invite_create: async (deps, { email }) => ({
+    ok: true,
+    output: `Invitation emailed to ${await deps.invite(email)}.`,
+  }),
   cap_set: setCap,
   person_turn_off: turnOff,
   chats_find_old: findOldChats,

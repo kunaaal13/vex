@@ -421,6 +421,11 @@ export class UserHub extends Agent<Env> {
     return this.account.disconnectAccount()
   }
 
+  /** Closes open account sockets after a session ended; running work continues. */
+  async disconnectSessions(): Promise<void> {
+    return this.account.disconnectSessions()
+  }
+
   override onStart(): void {
     applyMigrations(this.ctx.storage, USER_HUB_MIGRATIONS)
     this.skills.seedSkills()
@@ -436,8 +441,8 @@ export class UserHub extends Agent<Env> {
     // MCP OAuth lands on /agents/user-hub/<userId>/callback, then on a page that reopens the
     // desktop app (the SDK adds `?error=` on failure).
     this.mcp.configureOAuthCallback({
-      successRedirect: `${this.env.BETTER_AUTH_URL}/server-connected`,
-      errorRedirect: `${this.env.BETTER_AUTH_URL}/server-connected`,
+      successRedirect: `${this.env.VEX_ORIGIN}/server-connected`,
+      errorRedirect: `${this.env.VEX_ORIGIN}/server-connected`,
     })
     this.mcp.onServerStateChanged(() => this.ctx.waitUntil(this.connectors.installServerSkills()))
   }

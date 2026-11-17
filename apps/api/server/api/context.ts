@@ -1,6 +1,6 @@
 import { zValidator } from "@hono/zod-validator"
 import { botAgentName } from "@vex/core/auth/access"
-import { type Identity, identify } from "@vex/server/auth/session"
+import { type Identity, identify } from "@vex/server/auth/workos"
 import { getAgentByName } from "agents"
 import type { ValidationTargets } from "hono"
 import { createMiddleware } from "hono/factory"

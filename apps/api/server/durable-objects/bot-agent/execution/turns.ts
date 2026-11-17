@@ -549,7 +549,7 @@ export async function runCliTurn(
       ...shared,
       engineId,
       folder: `bot-${turn.botId}`,
-      mcpServers: gateway(`${host.env.BETTER_AUTH_URL}/gw/mcp`),
+      mcpServers: gateway(`${host.env.VEX_ORIGIN}/gw/mcp`),
       attachments: files.map((file) => ({ id: file.ref.id, path: file.path })),
     }
 

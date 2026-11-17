@@ -16,7 +16,7 @@
     "./attachments/workspace": "./src/attachments/workspace.ts",
     "./auth/access": "./src/auth/access.ts",
     "./auth/roles": "./src/auth/roles.ts",
-    "./auth/sign-up-policy": "./src/auth/sign-up-policy.ts",
+    "./auth/account-policy": "./src/auth/account-policy.ts",
     "./bots/avatars": "./src/bots/avatars.ts",
     "./bots/role-prompts": "./src/bots/role-prompts.ts",
     "./bots/schema": "./src/bots/schema.ts",

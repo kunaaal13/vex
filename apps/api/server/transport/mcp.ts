@@ -7,7 +7,7 @@ import {
 import { botAgentName, roomAgentName } from "@vex/core/auth/access"
 import { consentPage } from "@vex/core/mcp/consent-page"
 import { hasKey, isArray, isString } from "@vex/core/utils/guards"
-import { identify } from "@vex/server/auth/session"
+import { WorkosUnavailable, identify } from "@vex/server/auth/workos"
 import { buildMcpServer, type KriyabotApi } from "@vex/server/mcp/mcp-tools"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { getAgentByName } from "agents"
@@ -176,6 +176,8 @@ export async function authorize(
       headers: consent.headers,
     })
   } catch (error) {
+    if (error instanceof WorkosUnavailable) return new Response(error.message, { status: 503 })
+
     if (error instanceof AuthorizationError && error.redirectTo) {
       return Response.redirect(error.redirectTo, 302)
     }

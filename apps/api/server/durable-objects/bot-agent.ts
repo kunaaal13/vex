@@ -255,6 +255,11 @@ export class BotAgent extends Agent<Env> {
     await this.lifecycle.webSocketMessage(socket, message)
   }
 
+  /** Closes this bot's sockets after their session ended; running turns continue. */
+  disconnectSessions(): void {
+    for (const connection of this.getConnections()) connection.close(1008, "Session ended")
+  }
+
   /** Closes sockets and stops running turns when the user's account is disabled. */
   async disconnectAccount(): Promise<void> {
     for (const connection of this.getConnections()) connection.close(1008, "Account disabled")

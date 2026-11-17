@@ -109,6 +109,11 @@ export class RoomAgent extends Agent<Env, RoomState> {
     await this.lifecycle.webSocketMessage(socket, message)
   }
 
+  /** Closes this room's sockets after their session ended. */
+  disconnectSessions(): void {
+    for (const connection of this.getConnections()) connection.close(1008, "Session ended")
+  }
+
   /** Closes the user's existing sockets when their account is disabled. */
   disconnectAccount(): void {
     for (const connection of this.getConnections()) connection.close(1008, "Account disabled")

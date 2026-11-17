@@ -30,6 +30,33 @@ const UPLOAD_SWEEP_CRON = "17 4 * * *"
 export class HubAccount {
   constructor(private readonly deps: AccountCapabilities) {}
 
+  /**
+   * Closes the account's open sockets after its session ended, so each device reconnects on the
+   * credential it holds now. Running turns, runners and the account itself are left alone.
+   */
+  async disconnectSessions(): Promise<void> {
+    await this.deps.start()
+
+    for (const connection of this.deps.getConnections()) connection.close(1008, "Session ended")
+
+    await Promise.all([
+      ...this.deps
+        .listBots()
+        .map(async (bot) =>
+          (
+            await getAgentByName(this.deps.env.BOT_AGENT, botAgentName(this.deps.name(), bot.id))
+          ).disconnectSessions(),
+        ),
+      ...this.deps
+        .listRooms()
+        .map(async (room) =>
+          (
+            await getAgentByName(this.deps.env.ROOM_AGENT, roomAgentName(this.deps.name(), room.id))
+          ).disconnectSessions(),
+        ),
+    ])
+  }
+
   /** Closes all open account sockets after the owner disables the account. */
   async disconnectAccount(): Promise<void> {
     await this.deps.start()

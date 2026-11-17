@@ -1,14 +1,9 @@
-// Google sign-in for the desktop app finishes in the system browser. The app picks a random
-// nonce and verifier, and opens `/desktop/google` with the nonce and verifier hash.
-// Once Google signs it in, `/desktop/signed-in` returns a verifier-bound ticket in a local app link.
+// WorkOS sign-in for the desktop app finishes in the system browser. The app picks a random nonce
+// and verifier, and opens `/desktop/workos` with the nonce and verifier hash. Once AuthKit signs it
+// in, the callback returns a verifier-bound ticket in a local app link.
 
-/** The cookie that carries the app's nonce through Google's sign-in. */
-export const HANDOFF_COOKIE = "kriya_handoff"
-/** The hash of the verifier kept by the app. */
-export const HANDOFF_CHALLENGE_COOKIE = "kriya_handoff_challenge"
-
-/** How long the browser has to finish signing in after the app opens it. */
-export const HANDOFF_COOKIE_SECONDS = 600
+/** How long the browser has to finish signing in after the app opened it. */
+export const SIGN_IN_STATE_SECONDS = 600
 /** How long a returned ticket remains available for redemption. */
 export const HANDOFF_TOKEN_SECONDS = 180
 
@@ -33,20 +28,4 @@ export async function handoffChallenge(verifier: string): Promise<string> {
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replaceAll("=", "")
-}
-
-/** Compares fixed-length encoded challenges without an early exit. */
-export function sameHandoffChallenge(left: string, right: string): boolean {
-  if (left.length !== 43 || right.length !== 43) return false
-
-  let difference = 0
-
-  for (let i = 0; i < 43; i++) difference |= left.charCodeAt(i) ^ right.charCodeAt(i)
-
-  return difference === 0
-}
-
-/** The storage key for a short-lived, verifier-bound handoff ticket. */
-export function handoffKey(ticket: string): string {
-  return `desktop-handoff:${ticket}`
 }
