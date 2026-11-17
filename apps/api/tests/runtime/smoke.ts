@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 
 import { z } from "zod"
 
+import { checkNormalSend } from "./normal-send"
 import { checkRecovery } from "./recovery"
 import { callSocket, type RuntimeSocket } from "./socket"
 import { FIXTURE, startWorker } from "./worker-harness"
@@ -175,12 +176,17 @@ try {
   const vector = before.find((bot) => bot.kind === "vector")
 
   assert.ok(vector)
-  await checkRecovery(mf, `${identity.id}:${vector.id}`, headers.Authorization)
+  const botName = `${identity.id}:${vector.id}`
 
+  await checkRecovery(mf, botName, headers.Authorization)
+  // Admit the user messages, but stop before attachment handling fetches model metadata.
   await db
-    .prepare("INSERT INTO user_limits (user_id, disabled) VALUES (?, 1)")
+    .prepare("INSERT INTO user_limits (user_id, turns_per_month) VALUES (?, 0)")
     .bind(identity.id)
     .run()
+  await checkNormalSend(mf, botName, headers.Authorization)
+
+  await db.prepare("UPDATE user_limits SET disabled = 1 WHERE user_id = ?").bind(identity.id).run()
 
   const disabled = await worker.fetch(`${FIXTURE.origin}/api/v1/session`, {
     headers,

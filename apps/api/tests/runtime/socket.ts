@@ -16,7 +16,7 @@ const Reply = z.object({
 export function callSocket(
   socket: RuntimeSocket,
   id: string,
-  method: "listBots" | "setUserMemory" | "subscribe" | "send" | "listQueue",
+  method: "listBots" | "setUserMemory" | "subscribe" | "send" | "listQueue" | "resumeQueue",
   args: (
     | { body: string | number }
     | { threadId: number; text?: string; clientId?: string; fromSeq?: number }

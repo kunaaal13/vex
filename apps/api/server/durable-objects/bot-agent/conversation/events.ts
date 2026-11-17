@@ -6,8 +6,8 @@ import type { EngineEvent } from "@vex/core/engines/events"
 import type { ServerMessage } from "@vex/core/protocol/bot-socket"
 import { isUndefined } from "@vex/core/utils/guards"
 import { REDACTED } from "@vex/core/vault/redact"
-import { appendEvent } from "@vex/server/chat/event-store"
-import { listThreads, startTurn, titleFromFirstMessage } from "@vex/server/chat/thread-store"
+import { type AdmittedTurn, admitUserTurn, appendEvent } from "@vex/server/chat/event-store"
+import { listThreads } from "@vex/server/chat/thread-store"
 import { addTokens } from "@vex/server/usage/monthly-turns"
 
 import { ACTIVITY_EVENTS, INBOX_EVENTS, REASONING_FLUSH_MS } from "../constants"
@@ -182,6 +182,20 @@ export function publishThreads(host: BotHost): void {
   host.broadcast(JSON.stringify(message))
 }
 
+/** Publishes the committed first message, inbox change and any new thread title. */
+export function publishUserTurn(host: BotHost, admitted: AdmittedTurn): void {
+  try {
+    pushInbox(host)
+    publish(host, admitted.record)
+
+    if (admitted.titled) publishThreads(host)
+  } catch {
+    // The event is replayable; dispatch must not depend on live delivery.
+    console.warn("Could not publish admitted user turn")
+  }
+}
+
+/** Admits a foreground or continuation message that is not waiting in the queue. */
 export function startUserTurn(
   host: BotHost,
   threadId: number,
@@ -189,19 +203,11 @@ export function startUserTurn(
   clientId: string,
   attachments: readonly AttachmentRef[] = [],
 ): number {
-  const turnId = startTurn(host.storage, threadId, Date.now())
+  const admitted = admitUserTurn(host.storage, threadId, text, clientId, attachments)
 
-  const message: Extract<LogEvent, { type: "user_msg" }> = { type: "user_msg", text, clientId }
+  publishUserTurn(host, admitted)
 
-  if (attachments.length > 0) message.attachments = [...attachments]
-
-  append(host, threadId, turnId, message)
-
-  const title = text || attachments.map((ref) => ref.name).join(", ")
-
-  if (titleFromFirstMessage(host.storage, threadId, title)) publishThreads(host)
-
-  return turnId
+  return admitted.record.turnId
 }
 
 /** Adds a turn's tokens to the user's monthly usage (the owner's People page). */

@@ -5,9 +5,10 @@ import { socketError } from "@vex/core/protocol/socket-error"
 import { DELEGATION_CHECK_MS, isStuck } from "@vex/core/tools/delegation"
 import { queuedAttachments } from "@vex/server/chat/attachment-cells"
 import { openCards } from "@vex/server/chat/card-queries"
+import { type AdmittedTurn, admitUserTurn } from "@vex/server/chat/event-store"
 import { openTurnOf } from "@vex/server/chat/thread-store"
 
-import { append, startUserTurn } from "../conversation/events"
+import { append, publishUserTurn } from "../conversation/events"
 import type { BotHost } from "../host"
 import { settleCard } from "../tools/cards"
 import { publishQueue } from "./queue-state"
@@ -186,13 +187,35 @@ export async function drainQueue(host: BotHost, threadId: number): Promise<void>
 
   if (!next) return
 
-  host.sql`DELETE FROM queued WHERE id = ${next.id}`
-  publishQueue(host, threadId)
+  let admitted: AdmittedTurn
 
-  const attachments = queuedAttachments(next.attachments)
+  try {
+    admitted = admitUserTurn(
+      host.storage,
+      threadId,
+      next.text,
+      next.client_id,
+      queuedAttachments(next.attachments),
+      next.id,
+    )
+  } catch (cause) {
+    host.state.pausedQueues.add(threadId)
 
-  await host.runTurn(
-    threadId,
-    startUserTurn(host, threadId, next.text, next.client_id, attachments),
-  )
+    try {
+      publishQueue(host, threadId)
+    } catch {
+      console.warn("Could not publish paused queue after admission failure")
+    }
+
+    throw cause
+  }
+
+  try {
+    publishQueue(host, threadId)
+  } catch {
+    console.warn("Could not publish queue after turn admission")
+  }
+
+  publishUserTurn(host, admitted)
+  await host.runTurn(threadId, admitted.record.turnId)
 }

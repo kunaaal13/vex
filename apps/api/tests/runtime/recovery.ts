@@ -10,7 +10,7 @@ import { FIXTURE } from "./worker-harness"
 
 async function rpc(
   socket: RuntimeSocket,
-  method: "send" | "listQueue" | "subscribe",
+  method: "send" | "listQueue" | "subscribe" | "resumeQueue",
   input: { threadId: number; fromSeq?: number; text?: string; clientId?: string },
 ) {
   const reply = await callSocket(socket, crypto.randomUUID(), method, [input])
@@ -146,6 +146,75 @@ export async function checkRecovery(mf: Miniflare, name: string, authorization: 
       { firstQueue: pending, secondQueue: pending, retry: { turnId: null } },
       "reconnect must preserve the queue hold and not redispatch a queued retry",
     )
+    // A turn without a user event is invisible to replay. Inspect its owning table as well.
+    const turns = () =>
+      storage.exec("SELECT id FROM turns WHERE thread_id = ? ORDER BY id", threadId)
+    const recoveredTurns = await turns()
+
+    await storage.exec(`CREATE TRIGGER runtime_fail_resume BEFORE INSERT ON events
+      WHEN NEW.type = 'user_msg' AND NEW.client_id = 'runtime-waiting'
+      BEGIN SELECT RAISE(ABORT, 'runtime fixture: resumed user event failed'); END`)
+
+    try {
+      const failed = await callSocket(again, crypto.randomUUID(), "resumeQueue", [{ threadId }])
+
+      assert.equal(failed.success, false, "the injected write failure must reject resume")
+      const afterFailure = {
+        queue: await queue(again),
+        replay: await replay(again, delta.cursor),
+        turns: await turns(),
+      }
+
+      assert.deepEqual(
+        afterFailure,
+        {
+          queue: pending,
+          replay: { events: [], cursor: delta.cursor, window: null },
+          turns: recoveredTurns,
+        },
+        "a failed resume must leave the same item retryable, with no events or orphan turn",
+      )
+    } finally {
+      await storage.exec("DROP TRIGGER runtime_fail_resume")
+    }
+
+    // Break only the post-commit queue snapshot. Remove the unreadable fixture row at closure
+    // so it cannot enter the next drain and a stranded, undispatched turn cannot pass the check.
+    await storage.exec(`CREATE TRIGGER runtime_break_snapshot AFTER DELETE ON queued
+      WHEN OLD.client_id = 'runtime-waiting' BEGIN
+        INSERT INTO queued (thread_id, text, client_id, position, created_at, attachments)
+        VALUES (OLD.thread_id, '', 'runtime-unreadable', 1, 0, 'not JSON'); END`)
+    await storage.exec(`CREATE TRIGGER runtime_clear_snapshot AFTER UPDATE OF ended_at ON turns
+      WHEN NEW.ended_at IS NOT NULL BEGIN DELETE FROM queued
+        WHERE client_id = 'runtime-unreadable' AND thread_id = NEW.thread_id; END`)
+
+    try {
+      await rpc(again, "resumeQueue", { threadId })
+    } finally {
+      await storage.exec("DROP TRIGGER runtime_break_snapshot")
+      await storage.exec("DROP TRIGGER runtime_clear_snapshot")
+    }
+
+    const resumed = await replay(again, delta.cursor)
+    const userMessages = resumed.events.filter((record) => record.event.type === "user_msg")
+
+    assert.equal(userMessages.length, 1)
+    const [fresh] = userMessages
+
+    assert.ok(fresh)
+    assert.deepEqual(fresh.event, {
+      type: "user_msg",
+      text: waiting.text,
+      clientId: waiting.clientId,
+    })
+    assert.notEqual(fresh.turnId, turnId)
+    assert.deepEqual(await queue(again), { items: [], paused: false })
+    await rpc(again, "resumeQueue", { threadId })
+    assert.deepEqual(await rpc(again, "send", waiting), { turnId: fresh.turnId })
+    assert.deepEqual(await replay(again, delta.cursor), resumed)
+    assert.deepEqual(await turns(), [...recoveredTurns, { id: fresh.turnId }])
+    assert.deepEqual(await queue(again), { items: [], paused: false })
+    console.log("PASS failed queue resume rolls back and retries start exactly one turn")
     console.log(
       "PASS failed closure, expired approval, paused queue and idempotent reconnect after BotAgent eviction",
     )

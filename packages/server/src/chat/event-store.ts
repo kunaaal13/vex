@@ -1,3 +1,4 @@
+import type { AttachmentRef } from "@vex/core/attachments/schema"
 import { type CardChange, cardChangeFor } from "@vex/core/chat/cards"
 import type { EventRecord, LogEvent } from "@vex/core/chat/events"
 import { type MessageChange, messageChangeFor } from "@vex/core/chat/messages"
@@ -5,7 +6,7 @@ import { isUndefined } from "@vex/core/utils/guards"
 import { EventRow, MessageRow, TurnRow } from "@vex/server/database/bot-agent"
 
 import { toChatMessage, toEventRecord } from "./rows"
-import { createThread, endTurn, startTurn } from "./thread-store"
+import { createThread, endTurn, startTurn, titleFromFirstMessage } from "./thread-store"
 
 function applyToTable(storage: DurableObjectStorage, change: MessageChange): void {
   switch (change.kind) {
@@ -129,6 +130,41 @@ export function appendEvent(
     applyCardChange(storage, cardChangeFor(record))
 
     return record
+  })
+}
+
+/** A committed first message and whether it supplied the thread's first title. */
+export interface AdmittedTurn {
+  record: EventRecord
+  titled: boolean
+}
+
+/** Creates the turn and first message atomically, consuming the queued item only on commit. */
+export function admitUserTurn(
+  storage: DurableObjectStorage,
+  threadId: number,
+  text: string,
+  clientId: string,
+  attachments: readonly AttachmentRef[],
+  queuedId?: number,
+): AdmittedTurn {
+  const message: Extract<LogEvent, { type: "user_msg" }> = { type: "user_msg", text, clientId }
+
+  if (attachments.length > 0) message.attachments = [...attachments]
+
+  const title = text || attachments.map((ref) => ref.name).join(", ")
+
+  return storage.transactionSync(() => {
+    const at = Date.now()
+    const turnId = startTurn(storage, threadId, at)
+    const record = appendEvent(storage, { threadId, turnId, event: message, at })
+    const titled = titleFromFirstMessage(storage, threadId, title)
+
+    if (!isUndefined(queuedId)) {
+      storage.sql.exec("DELETE FROM queued WHERE thread_id = ? AND id = ?", threadId, queuedId)
+    }
+
+    return { record, titled }
   })
 }
 

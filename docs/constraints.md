@@ -4,7 +4,7 @@ Read the section matching the boundary you are changing. These are project-speci
 
 ## Events and execution
 
-- Keep bot history append-only. Persist each event and its message/card projections atomically; turn creation and D1 usage accounting are separate operations. Preserve message identity across streamed deltas and engine switches.
+- Keep bot history append-only. Persist each event and its message/card projections atomically. Admit a user turn, its first message, any first title and removal of its queued item in one SQLite transaction. Dispatch the admitted turn even if live publication fails; D1 usage accounting remains separate. Preserve message identity across streamed deltas and engine switches.
 - Event sequences are bot-wide, even when reading one thread. Resume from the newest raw event covered by replay, not the last compacted record. Initial/history windows include whole turns and outstanding approvals; transport compaction must leave durable history intact.
 - Reuse client IDs for delivery retries; branches need fresh IDs and must not inherit live approval state. A new continuation or retry turn does not guarantee exactly-once external effects. Reconcile ambiguous executor delivery rather than blindly resending.
 - Keep one open turn per thread. Foreground work queues; background work has separate admission. Register cancellable state before executor dispatch and recheck cancellation/disablement across asynchronous execution boundaries. Stop pauses the queue and expires cards; restart interrupts abandoned turns and expires waiters it cannot restore. Remote cancellation is best-effort, not rollback.
