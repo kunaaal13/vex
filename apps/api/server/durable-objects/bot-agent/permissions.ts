@@ -271,6 +271,7 @@ export function buildPermissionEvalContext(
     channel: turn.background ? "background" : "chat",
     background: turn.background,
     trustedUserMessages,
+    currentInstruction: turn.trustedPrompt,
     untrustedObservations,
     history,
     standingPermissions: turn.standingPermissions,
@@ -403,9 +404,9 @@ export async function evaluateActionPermission(
     }
   }
 
-  const cachedObsCount = turn.turnRuleAllows.get(cacheKey)
+  const cached = turn.turnRuleAllows.get(cacheKey)
   const canReuseStandingAllow =
-    cachedObsCount === observationCount &&
+    cached?.observations === observationCount &&
     preDescriptor.risk !== "critical" &&
     preDescriptor.untrustedRiskFlags.length === 0 &&
     !hasActiveDenyRule(turn.standingPermissions, turn.botId)
@@ -423,12 +424,14 @@ export async function evaluateActionPermission(
       verdict: "allow",
       reason,
       reviewer: "standing-rule",
+      basis: cached?.basis,
     })
 
     return {
       verdict: "allow",
       descriptor: preDescriptor,
       argsHash: hash,
+      basis: cached?.basis,
       reason,
       reviewer: "standing-rule",
       auto200m2: null,
@@ -516,7 +519,7 @@ export async function evaluateActionPermission(
     settled.descriptor.risk !== "critical" &&
     settled.descriptor.untrustedRiskFlags.length === 0
   ) {
-    turn.turnRuleAllows.set(cacheKey, observationCount)
+    turn.turnRuleAllows.set(cacheKey, { observations: observationCount, basis: settled.basis })
   }
 
   return settled

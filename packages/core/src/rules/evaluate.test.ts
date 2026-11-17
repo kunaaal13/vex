@@ -438,6 +438,70 @@ describe("evaluatePermission", () => {
     expect(invented.basis).toBeUndefined()
   })
 
+  it("does not let a rule for something else, or a stale instruction, authorize", async () => {
+    const emailTool = toolDef({
+      name: "gmail__send_email",
+      description: "Send an email",
+      origin: mcpOrigin("gmail", "send_email"),
+    })
+    const claims = {
+      autoReviewers: { runnerGuard: async () => ({ ok: true, pDeny: 0.05 }) },
+      cloudReviewers: {
+        reviewWithJev: async () =>
+          jevScores({
+            trustedRequestSupportsAction: 0.95,
+            standingAllowCoversAction: 0.95,
+            consequentialAction: 0.85,
+          }),
+      },
+    }
+    const otherCategory: StandingPermission = {
+      id: "sr-other",
+      scope: "team",
+      botId: null,
+      effect: "allow",
+      policy: "Always allow reading my calendar",
+      category: "read_only",
+      source: "settings",
+      enabled: true,
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    const otherTarget: StandingPermission = {
+      ...otherCategory,
+      id: "sr-bob",
+      policy: "Always allow emailing bob@example.com",
+      category: "external_communication",
+      targetGlob: "bob@example.com",
+    }
+
+    const wrongCategory = await evaluatePermission({
+      def: emailTool,
+      input: { to: "alice@example.com", body: "Thanks!" },
+      context: baseContext({ standingPermissions: [otherCategory] }),
+      ...claims,
+    })
+    const wrongTarget = await evaluatePermission({
+      def: emailTool,
+      input: { to: "alice@example.com", body: "Thanks!" },
+      context: baseContext({ standingPermissions: [otherTarget] }),
+      ...claims,
+    })
+    const noCurrentMessage = await evaluatePermission({
+      def: emailTool,
+      input: { to: "alice@example.com", body: "Thanks!" },
+      context: baseContext({
+        standingPermissions: [],
+        trustedUserMessages: ["Reply thanking Alice"],
+      }),
+      ...claims,
+    })
+
+    expect(wrongCategory.verdict).toBe("ask")
+    expect(wrongTarget.verdict).toBe("ask")
+    expect(noCurrentMessage.verdict).toBe("ask")
+  })
+
   it("never asks in background runs; denies with safe alternative instead", async () => {
     const postTool = toolDef({
       name: "slack__post_message",

@@ -521,6 +521,7 @@ export async function evaluatePermission(
   // not one, so without a rule, an owner-set class, a consent or the owner's own words, ask.
   const basis = await allowBasis({
     def: opts.def,
+    input: opts.input,
     descriptor,
     context: opts.context,
     judgment: cloudOutcome?.status === "ok" ? cloudOutcome.judgment : null,
@@ -546,16 +547,24 @@ export async function evaluatePermission(
  */
 async function allowBasis(opts: {
   def: ToolDef
+  input: JsonValue
   descriptor: ActionDescriptor
   context: PermissionEvalContext
   judgment: GuardianJudgment | null
   applicableRules: readonly StandingPermission[]
 }): Promise<PermissionBasis | null> {
   if (opts.judgment?.matchesStandingAllow) {
-    // The reviewer read the prose; the server checks a rule of the owner's actually exists and
-    // cites it, preferring one written for this kind of action. No row, no allow.
-    const allows = opts.applicableRules.filter((rule) => rule.effect === "allow")
-    const rule = allows.find((entry) => entry.category === opts.descriptor.category) ?? allows.at(0)
+    // The reviewer read the prose; the server checks that a rule of the owner's about this kind of
+    // action exists and cites it. A rule for something else never authorizes, and one that names a
+    // tool or a target has to name this one.
+    const rule = opts.applicableRules.find(
+      (entry) =>
+        entry.effect === "allow" &&
+        (entry.category === "general" || entry.category === opts.descriptor.category) &&
+        (!entry.toolPattern && !entry.targetGlob
+          ? true
+          : standingRuleCovers(entry, opts.def.name, opts.input, opts.descriptor.category)),
+    )
 
     if (!rule) return null
 
@@ -567,7 +576,8 @@ async function allowBasis(opts: {
   }
 
   if (opts.judgment?.userAskedForThis) {
-    const instruction = opts.context.trustedUserMessages.at(-1)?.trim() ?? ""
+    // Only the message that opened this turn counts: last turn's words are not this turn's grant.
+    const instruction = opts.context.currentInstruction?.trim() ?? ""
 
     if (!instruction) return null
 
