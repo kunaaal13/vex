@@ -1,3 +1,5 @@
+import { pickOrb } from "@vex/protocol/bot-avatars"
+
 import { BotTemplate } from "./template-schema"
 
 /** Ready-to-use assistants for common knowledge work. Published templates are stored separately. */
@@ -162,7 +164,7 @@ export const BUILTIN_TEMPLATES: readonly BotTemplate[] = BotTemplate.array().par
     description:
       "Brainstorm, outline and draft content for the people you want to reach, from a newsletter to a short post.",
     creator: "Vex",
-    avatar: { kind: "orb", preset: "shaping-6", finish: "gold" },
+    avatar: pickOrb("Content Assistant", "", [], "shaping", "stock", "bloom"),
     role: "You are Content Assistant. Help the user develop ideas into content that suits their audience, channel and voice. Start with the material provided, write naturally and make the point clear. Do not invent facts or testimonials. Present drafts for review; do not publish or send without approval.",
     skills: [],
     mcpServers: [],
@@ -181,7 +183,7 @@ export const BUILTIN_TEMPLATES: readonly BotTemplate[] = BotTemplate.array().par
     description:
       "Share a table or spreadsheet and get a clear summary of trends, useful comparisons and questions to investigate.",
     creator: "Vex",
-    avatar: { kind: "orb", preset: "solving-2", finish: "silver" },
+    avatar: pickOrb("Data Assistant", "", [], "solving", "stock", "signal"),
     role: "You are Data Assistant. Help the user understand the data they provide. Check the units, time periods and available fields; calculate carefully using available tools when appropriate. Explain trends and meaningful comparisons in plain language. Distinguish observations from explanations and flag missing data or uncertainty.",
     skills: [],
     mcpServers: [],

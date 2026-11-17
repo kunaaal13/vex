@@ -30,18 +30,41 @@ const LegacyBotLook = z.object({
   antenna: z.boolean(),
 })
 
+/** Named particle sculptures carried by compatible classic fallback identities. */
+export const OrbSculpture = z.enum(["bloom", "signal"])
+export type OrbSculpture = z.infer<typeof OrbSculpture>
+
+const SCULPTURE_PRESETS = {
+  bloom: "shaping-8",
+  signal: "solving-8",
+} as const satisfies Record<OrbSculpture, string>
+
+// Appending named designs must never expand the classic preset numbering.
+const CLASSIC_VARIANT_COUNT = 8
+
 /** A saved orb identity. Vector's reserved preset always has the stock finish. */
 export const OrbLook = z.union([
   z.object({ kind: z.literal("orb"), preset: z.literal("vector"), finish: z.literal("stock") }),
-  z.object({
-    kind: z.literal("orb"),
-    preset: z
-      .string()
-      .regex(/^(working|searching|solving|listening|connecting|weaving|breathing|shaping)-[1-8]$/),
-    finish: z.enum(["stock", "silver", "gold"]),
-    detail: z.int().min(1).max(3).optional().catch(undefined),
-    tint: OrbTint.optional().catch("slate"),
-  }),
+  z
+    .object({
+      kind: z.literal("orb"),
+      preset: z
+        .string()
+        .regex(
+          /^(working|searching|solving|listening|connecting|weaving|breathing|shaping)-[1-8]$/,
+        ),
+      finish: z.enum(["stock", "silver", "gold"]),
+      detail: z.int().min(1).max(3).optional().catch(undefined),
+      tint: OrbTint.optional().catch("slate"),
+      sculpture: OrbSculpture.optional().catch(undefined),
+    })
+    .transform((orb) => {
+      if (orb.sculpture && (orb.preset !== SCULPTURE_PRESETS[orb.sculpture] || orb.detail !== 3)) {
+        delete orb.sculpture
+      }
+
+      return orb
+    }),
 ])
 
 /** Reads old saved faces as well as orb identities. */
@@ -95,6 +118,8 @@ export const OrbVariant = z.enum([
   "geometry2",
   "geometry3",
   "geometry4",
+  "bloom",
+  "signal",
 ])
 export type OrbVariant = z.infer<typeof OrbVariant>
 
@@ -167,7 +192,8 @@ export function pickOrb(
       : hashFinish
     : hashFinish
   const vi = variant ? OrbVariant.options.indexOf(variant) : -1
-  const first = vi < 0 ? hash % OrbVariant.options.length : vi
+  const selectedVariant = OrbVariant.options[vi < 0 ? hash % OrbVariant.options.length : vi]
+  const first = vi < 0 || vi >= CLASSIC_VARIANT_COUNT ? hash % CLASSIC_VARIANT_COUNT : vi
   // With no explicit tint, vary by hash so new clients still see colour variety; `slate` is neutral.
   const derivedTint = ORB_TINTS[(hash >>> 5) % ORB_TINTS.length] ?? "slate"
   const preferredTint = tint ? (OrbTint.safeParse(tint).success ? tint : derivedTint) : derivedTint
@@ -175,10 +201,23 @@ export function pickOrb(
   const families = [chosenFamily, ...OrbFamily.options.filter((item) => item !== chosenFamily)]
   const occupied = new Set(taken.map((look) => identityOf(orbOfLook(look))))
 
+  if (selectedVariant === "bloom" || selectedVariant === "signal") {
+    const sculpture: OrbLook = {
+      kind: "orb",
+      preset: SCULPTURE_PRESETS[selectedVariant],
+      detail: 3,
+      finish: "stock",
+      tint: "slate",
+      sculpture: selectedVariant,
+    }
+
+    if (!occupied.has(identityOf(sculpture))) return sculpture
+  }
+
   for (let detail = 0; detail < 4; detail++) {
     for (const item of families) {
-      for (let index = 0; index < OrbVariant.options.length; index++) {
-        const preset = `${item}-${((first + index) % OrbVariant.options.length) + 1}`
+      for (let index = 0; index < CLASSIC_VARIANT_COUNT; index++) {
+        const preset = `${item}-${((first + index) % CLASSIC_VARIANT_COUNT) + 1}`
         const candidate: MutableOrb = {
           kind: "orb",
           preset,
@@ -297,7 +336,8 @@ export function sameLook(a: BotLook, b: BotLook): boolean {
       a.preset === b.preset &&
       a.finish === b.finish &&
       detailOf(a) === detailOf(b) &&
-      ("tint" in a ? a.tint : undefined) === ("tint" in b ? b.tint : undefined)
+      ("tint" in a ? a.tint : undefined) === ("tint" in b ? b.tint : undefined) &&
+      ("sculpture" in a ? a.sculpture : undefined) === ("sculpture" in b ? b.sculpture : undefined)
     )
   }
 

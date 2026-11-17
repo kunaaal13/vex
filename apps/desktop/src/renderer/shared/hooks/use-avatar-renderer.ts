@@ -39,10 +39,11 @@ export function useAvatarRenderer(
   const { preset, finish } = orb
   const detail = "detail" in orb ? orb.detail : undefined
   const tint = "tint" in orb ? orb.tint : undefined
-  const tintColor = tint && preset !== "vector" ? TINT_COLORS[tint] : undefined
+  const sculpture = "sculpture" in orb ? orb.sculpture : undefined
+  const tintColor = tint && preset !== "vector" && !sculpture ? TINT_COLORS[tint] : undefined
   const profile = useMemo(
-    () => avatarProfile({ kind: "orb", preset, finish, detail }),
-    [preset, finish, detail],
+    () => avatarProfile({ kind: "orb", preset, finish, detail, sculpture }),
+    [preset, finish, detail, sculpture],
   )
 
   useLayoutEffect(() => {
@@ -81,6 +82,11 @@ export function useAvatarRenderer(
         : tint
     }
 
+    // BotAvatar applies brightness 2 (dark) / 0.6 (light); keep the approved silver ink after it.
+    if (profile.sculpture) {
+      color = theme === "dark" ? { r: 92, g: 92, b: 94 } : { r: 142, g: 147, b: 157 }
+    }
+
     const maskOpacity = gold ? 0.72 : 0.35
     const maskColor = color ? `rgb(${color.r} ${color.g} ${color.b})` : null
 
@@ -94,9 +100,13 @@ export function useAvatarRenderer(
 
       ctx.setTransform(pixels / 64, 0, 0, pixels / 64, 0, 0)
       ctx.clearRect(0, 0, 64, 64)
+      const stillTime = profile.sculpture ? 0 : 0.6
+
       paintFrame(
         ctx,
-        profile.frame(reduced ? 0.6 : 0.6 + clock.read(Number(frameTime())) * profile.speed),
+        profile.frame(
+          reduced ? stillTime : stillTime + clock.read(Number(frameTime())) * profile.speed,
+        ),
         theme === "dark",
         color,
       )

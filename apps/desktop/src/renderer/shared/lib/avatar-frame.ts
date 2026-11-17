@@ -1,7 +1,8 @@
-import type { BotLook, OrbFinish } from "@vex/protocol/bot-avatars"
+import { orbOfLook, type BotLook, type OrbFinish } from "@vex/protocol/bot-avatars"
 import { scaleCounts, scaleRadii } from "thinking-orbs"
 import { MODE_FRAMES, resolvePreset } from "thinking-orbs/engine"
 
+import { sculptureFrame } from "./avatar-sculptures"
 import { orbVisualFor } from "./orb-visual"
 
 /** Decode the persisted identity without changing its family or detail. */
@@ -14,6 +15,24 @@ export function avatarLook(avatar: BotLook) {
 /** Resolve saved geometry independently of display size. */
 export function avatarProfile(avatar: BotLook) {
   const { state, variant, detail, finish, settings, options } = orbVisualFor(avatar)
+  const orb = orbOfLook(avatar)
+  const sculpture = "sculpture" in orb ? orb.sculpture : undefined
+
+  if (sculpture) {
+    return {
+      state,
+      variant,
+      detail,
+      sculpture,
+      finish: "stock" as const,
+      speed: 1,
+      frame: (time: number) => ({
+        dots: sculptureFrame(sculpture, time).dots.map((dot) => ({ ...dot, white: 0 })),
+        lines: [],
+      }),
+    }
+  }
+
   const preset = resolvePreset(state, 64)
   const opts = {
     ...scaleRadii(scaleCounts(preset.opts, settings.dots), settings.dotSize * 1.22),
@@ -25,6 +44,7 @@ export function avatarProfile(avatar: BotLook) {
     variant,
     detail,
     finish,
+    sculpture: undefined,
     speed: preset.speed,
     frame: (time: number) => MODE_FRAMES[preset.mode](64, time, opts),
   }

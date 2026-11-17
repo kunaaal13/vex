@@ -6,6 +6,8 @@ import {
   NO_ORBS_MESSAGE,
   ORB_TINTS,
   OrbLook,
+  OrbSculpture,
+  OrbVariant,
   OrbTint,
   orbIsTaken,
   orbOfLook,
@@ -15,7 +17,6 @@ import {
   sameLook,
   type OrbFamily,
   type OrbFinish,
-  type OrbVariant,
   type OrbTint as OrbTintType,
 } from "@vex/protocol/bot-avatars"
 
@@ -258,4 +259,112 @@ test("pickTemplateOrb reallocations never reuse a preset+detail slot", () => {
   }
 
   expect(seen.size).toBe(256)
+})
+
+for (const sculpture of OrbSculpture.options) {
+  test(`${sculpture} selects its fixed fallback and survives stored round trips`, () => {
+    const orb = pickOrb("Ada", "member", [], "working", "gold", sculpture, "rose")
+    const preset = sculpture === "bloom" ? "shaping-8" : "solving-8"
+
+    expect(orb).toEqual({
+      kind: "orb",
+      preset,
+      finish: "stock",
+      tint: "slate",
+      detail: 3,
+      sculpture,
+    })
+    expect(parseBotLook(JSON.stringify(orb))).toEqual(orb)
+    expect(pickTemplateOrb("Ada", "member", [], orb)).toEqual(orb)
+    const legacy = { kind: "orb", preset, finish: "stock", tint: "slate", detail: 3 } as const
+
+    expect(sameLook(orb, legacy)).toBe(false)
+    expect(orbIsTaken(orb, [legacy])).toBe(true)
+    expect(orbIsTaken(legacy, [orb])).toBe(true)
+
+    for (const taken of [orb, legacy]) {
+      const fallback = pickOrb("Ada", "member", [taken], "working", "gold", sculpture)
+      const template = pickTemplateOrb("Ada", "member", [taken], orb)
+
+      expect(key(fallback)).not.toBe(key(orb))
+      expect("sculpture" in fallback).toBe(false)
+      expect(key(template)).not.toBe(key(orb))
+      expect("sculpture" in template).toBe(false)
+    }
+  })
+}
+
+test("invalid sculpture combinations retain the classic saved look", () => {
+  const classic = { kind: "orb", preset: "working-1", finish: "gold", detail: 2 } as const
+
+  for (const sculpture of ["bloom", "signal", "unknown"]) {
+    const parsed = parseBotLook(JSON.stringify({ ...classic, sculpture }))
+
+    expect(parsed).toMatchObject(classic)
+    expect("sculpture" in parsed && parsed.sculpture).toBeFalsy()
+  }
+
+  for (const detail of [undefined, 1, 2]) {
+    const parsed = OrbLook.parse({ ...classic, preset: "shaping-8", detail, sculpture: "bloom" })
+
+    expect("sculpture" in parsed).toBe(false)
+  }
+
+  expect(
+    OrbLook.parse({ kind: "orb", preset: "vector", finish: "stock", sculpture: "bloom" }),
+  ).toEqual({ kind: "orb", preset: "vector", finish: "stock" })
+})
+
+test("classic variant indexing stays fixed while hash choices include both sculptures", () => {
+  const classic: OrbVariant[] = [
+    "balanced",
+    "bold",
+    "dense",
+    "delicate",
+    "geometry1",
+    "geometry2",
+    "geometry3",
+    "geometry4",
+  ]
+
+  expect(OrbVariant.options.slice(0, 8)).toEqual(classic)
+
+  for (const [index, variant] of OrbVariant.options.slice(0, 8).entries()) {
+    expect(pickOrb("Ada", "member", [], "working", "silver", variant).preset).toBe(
+      `working-${index + 1}`,
+    )
+  }
+
+  const sculptures = new Set<string>()
+
+  for (let index = 0; index < 200; index++) {
+    const orb = pickOrb(`bot-${index}`, "member", [])
+
+    expect(pickOrb(`bot-${index}`, "member", [])).toEqual(orb)
+
+    if ("sculpture" in orb && orb.sculpture) sculptures.add(orb.sculpture)
+  }
+
+  expect([...sculptures].toSorted()).toEqual(["bloom", "signal"])
+})
+
+test("repeated named selections exhaust exactly the classic 256 identity slots", () => {
+  const taken: OrbLook[] = []
+  const identities = new Set<string>()
+
+  for (let index = 0; index < 256; index++) {
+    const sculpture = index % 2 === 0 ? "bloom" : "signal"
+    const orb = pickOrb("Ada", "member", taken, "working", "stock", sculpture)
+
+    expect(OrbLook.parse(orb)).toEqual(orb)
+    expect(identities.has(key(orb))).toBe(false)
+    identities.add(key(orb))
+    taken.push(orb)
+  }
+
+  for (const sculpture of OrbSculpture.options) {
+    expect(() => pickOrb("Ada", "member", taken, "working", "stock", sculpture)).toThrow(
+      NO_ORBS_MESSAGE,
+    )
+  }
 })
