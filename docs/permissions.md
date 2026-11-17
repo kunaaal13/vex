@@ -159,6 +159,12 @@ The two independent reviews of the first cut named these open, and they are the 
 - `web-fetch.ts` and the browser follow redirects without rechecking the destination, so URL
   policy is checked on the proposal and not at the sink.
 - The denial cap runs after paid inference, and no provider call carries a shared deadline.
+- Rows in the old `rules` table still block and still count as a per-class allow, but nothing in
+  Settings can show or remove them: the page manages standing permissions in the UserHub. Until
+  they are migrated, that table is a permission the owner cannot inspect.
+- A thread still carries `approval_mode`, and `setChatApprovalMode` still writes it, but nothing
+  decides from it any more. The composer's picker is gone; the column and the RPC are main's and
+  are left for a change that owns the threads schema.
 - A reply that commits a rule still trusts the classifier's reading of its target and scope: the
   owner accepts a rule the assistant restated in their own words, not one they typed. Showing the
   parsed category and target beside the question is the next step, and it belongs in the chat UI.

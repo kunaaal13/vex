@@ -17,18 +17,6 @@ export const AnswerInput = z.object({
 
 export type AnswerInput = z.input<typeof AnswerInput>
 
-export const RuleMode = z.enum(["allow", "ask", "block"])
-
-export type RuleMode = z.infer<typeof RuleMode>
-
-/** Save a rule for an action class (`mcp:<server>`, …); `null` removes it, back to the default. */
-export const SetRuleInput = z.object({
-  actionClass: z.string().min(1).max(100),
-  mode: RuleMode.nullable(),
-})
-
-export type SetRuleInput = z.infer<typeof SetRuleInput>
-
 /**
  * How much a chat asks before its bot acts (the composer's mode): `ask` follows the rules,
  * `edits` also lets a CLI change files in the bot's folder without a card, `full` turns every
