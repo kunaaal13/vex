@@ -12,7 +12,14 @@ import type { SessionToken } from "../credentials/session-token"
 import { pageCsp } from "./csp"
 import { ORIGIN_MIGRATION_PATH } from "./origin-storage"
 import { unreachablePageHtml } from "./unreachable-page"
-import { API_PATH, isPageHost, LEGACY_PAGE_HOST, PAGE_ORIGIN, PAGE_SCHEME } from "./urls"
+import {
+  API_PATH,
+  devServerUrl,
+  isPageHost,
+  LEGACY_PAGE_HOST,
+  PAGE_ORIGIN,
+  PAGE_SCHEME,
+} from "./urls"
 
 /** Request headers the API proxy passes on from the page. */
 const FORWARDED_HEADERS = ["Accept", "Accept-Language", "Content-Type", "If-None-Match", "Range"]
@@ -112,7 +119,9 @@ async function serveDev(
   request: Request,
   url: URL,
 ) {
-  const response = await net.fetch(new URL(url.pathname + url.search, devServer).toString())
+  const response = await net.fetch(devServerUrl(devServer, url.pathname, url.search), {
+    redirect: "error",
+  })
 
   if (response.headers.get("Content-Type")?.includes("text/html")) {
     const headers = new Headers(response.headers)

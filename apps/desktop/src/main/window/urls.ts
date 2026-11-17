@@ -60,6 +60,19 @@ export function resolveDevServerUrl(raw: string | undefined): string | null {
 }
 
 /**
+ * One of the app's requests, on the dev server's own origin. The path is set on the base rather
+ * than resolved against it, so a path that reads like another host cannot leave that origin.
+ */
+export function devServerUrl(devServer: string, pathname: string, search: string): string {
+  const target = new URL(devServer)
+
+  target.pathname = pathname
+  target.search = search
+
+  return target.toString()
+}
+
+/**
  * Whether `url` is one of the app's own pages (`app://vex/…`). Compared by scheme and host:
  * Node's URL gives a non-web scheme the origin `"null"`.
  */
