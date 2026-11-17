@@ -5,7 +5,7 @@ import { z } from "zod"
 import { checkNormalSend } from "./normal-send"
 import { checkRecovery } from "./recovery"
 import { callSocket, type RuntimeSocket } from "./socket"
-import { FIXTURE, startWorker } from "./worker-harness"
+import { FIXTURE, seedOwnerSession, startWorker } from "./worker-harness"
 
 const directory = process.env.VEX_RUNTIME_DIRECTORY
 
@@ -21,24 +21,12 @@ try {
   await anonymous.text()
   console.log("PASS anonymous auth gate through the actual Worker")
 
-  const signup = await worker.fetch(`${FIXTURE.origin}/api/auth/sign-up/email`, {
-    method: "POST",
-    redirect: "manual",
-    headers: { "Content-Type": "application/json", Origin: FIXTURE.origin },
-    body: JSON.stringify({
-      name: "Runtime owner",
-      email: FIXTURE.email,
-      password: FIXTURE.password,
-      inviteCode: FIXTURE.setupCode,
-    }),
+  const token = await seedOwnerSession(db, {
+    userId: "user_smoke_owner",
+    email: FIXTURE.email,
+    token: FIXTURE.token,
   })
-
-  assert.equal(signup.status, 200, await signup.clone().text())
-
-  const signed = z
-    .object({ token: z.string(), user: z.object({ id: z.string() }) })
-    .parse(await signup.json())
-  const headers = { Authorization: `Bearer ${signed.token}`, Origin: FIXTURE.origin }
+  const headers = { Authorization: `Bearer ${token}`, Origin: FIXTURE.origin }
   const session = await worker.fetch(`${FIXTURE.origin}/api/v1/session`, {
     headers,
     redirect: "manual",
@@ -48,10 +36,10 @@ try {
     .parse(await session.json())
 
   assert.equal(session.status, 200)
-  assert.equal(identity.id, signed.user.id)
+  assert.equal(identity.id, "user_smoke_owner")
   assert.equal(identity.email, FIXTURE.email)
   assert.equal(identity.role, "owner")
-  console.log("PASS real Better Auth signup, bearer session and owner role in local D1")
+  console.log("PASS seeded WorkOS session, bearer identity and owner role in local D1")
 
   const memoryResponse = await worker.fetch(`${FIXTURE.origin}/api/v1/user-memory`, {
     headers,
@@ -111,7 +99,7 @@ try {
 
   assert.equal(devSignIn.status, 404)
   await devSignIn.text()
-  console.log("PASS anonymous/foreign/unknown-agent socket gates and closed development bootstrap")
+  console.log("PASS anonymous/foreign/unknown-agent socket gates and no development bootstrap")
 
   const socketResponse = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/${identity.id}`, {
     headers: { ...headers, Upgrade: "websocket" },
