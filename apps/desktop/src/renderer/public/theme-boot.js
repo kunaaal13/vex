@@ -24,7 +24,10 @@ try {
     return legacy
   }
 
-  var theme = stored("vex-theme")
+  // Before sign-in the window follows the system, whatever was saved, so the saved theme is only
+  // read for the pages behind it.
+  var onSignIn = typeof location === "object" && location && location.pathname === "/sign-in"
+  var theme = onSignIn ? null : stored("vex-theme")
 
   if (theme === "light" || theme === "dark") document.documentElement.classList.add(theme)
 

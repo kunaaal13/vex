@@ -5,6 +5,7 @@ import {
   Link,
   Outlet,
   createRootRouteWithContext,
+  useRouterState,
 } from "@tanstack/react-router"
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
 import { errorMessage } from "@vex/core/shared/errors"
@@ -74,7 +75,8 @@ function RootLayout() {
   const { queryClient } = Route.useRouteContext()
 
   useDesktopNavigation()
-  useThemeSync()
+  // Before sign-in there is no account to hold a theme, so the window follows the system there.
+  useThemeSync(useRouterState({ select: (state) => state.location.pathname }) === "/sign-in")
   // The window's glass (translucent by default) applies from the first page, sign-in included.
   useWindowGlass()
 
