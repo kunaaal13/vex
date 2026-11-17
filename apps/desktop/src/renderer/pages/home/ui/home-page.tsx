@@ -168,7 +168,7 @@ export function HomePage({ user }: { user: SessionUser }) {
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
       <AmbientBackground dotMask="[mask-image:radial-gradient(ellipse_75%_65%_at_50%_42%,#000_30%,transparent_78%)]" />
-      <div className="relative mx-auto flex min-h-full w-full max-w-[60rem] flex-col px-4 sm:px-8">
+      <div className="relative mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 sm:px-6">
         {/* Bottom padding lifts the greeting and box a little above the middle. */}
         <section
           aria-label="Ask Vector"

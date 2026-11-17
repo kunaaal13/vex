@@ -5,12 +5,16 @@
 import { cn } from "cn"
 import type { ReactNode } from "react"
 
+/** The gap the header puts under itself, before the first block of the page. */
+const SPACE_AFTER = { page: "mb-8", grid: "mb-2", none: "mb-0" } as const
+
 /** A page's title, its one-line description and an optional action beside them. */
 export function PageHeader({
   title,
   description,
   action,
   align = "start",
+  spaceAfter = "page",
   className,
 }: {
   title: ReactNode
@@ -18,6 +22,11 @@ export function PageHeader({
   action?: ReactNode
   /** `center` for form pages (one centred column), `start` for list and settings pages. */
   align?: "start" | "center"
+  /**
+   * `page`: 32px, for a page whose own container has no gap. `grid`: 8px, for a page whose body
+   * sits in a `gap-6` grid, which reaches the same 32px in total. `none`: the page spaces it.
+   */
+  spaceAfter?: keyof typeof SPACE_AFTER
   className?: string
 }) {
   const centered = align === "center"
@@ -25,7 +34,8 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        "mb-8 flex flex-col gap-4",
+        "flex flex-col gap-4",
+        SPACE_AFTER[spaceAfter],
         centered ? "items-center text-center" : "sm:flex-row sm:items-start sm:justify-between",
         className,
       )}

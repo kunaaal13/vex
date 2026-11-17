@@ -209,7 +209,7 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
               </ul>
             ) : null}
             {chatsQuery.error ? (
-              <p className="text-sm text-destructive" role="alert">
+              <p className="text-md text-destructive" role="alert">
                 {errorMessage(chatsQuery.error, "Could not load this project's chats. Try again.")}
               </p>
             ) : null}

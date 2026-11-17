@@ -47,8 +47,10 @@ function page(
 ${refresh}
 <title>${escape(title)} · Vex</title>
 <style>
-  :root { color-scheme: light dark; --bg: #fff; --fg: #171717; --muted: #6b6b6b; --border: #e5e5e5; --primary: #171717; --on-primary: #fff; --danger: #b91c1c; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #101010; --fg: #ededed; --muted: #a0a0a0; --border: #2a2a2a; --primary: #ededed; --on-primary: #101010; --danger: #f87171; } }
+  /* The desktop app's own tokens (apps/desktop/src/renderer/app/styles/index.css), so a page in
+     the browser is the same sheet as the window it sends you back to. */
+  :root { color-scheme: light dark; --bg: #f7f7f7; --fg: #2e2e2e; --muted: #5a5a5a; --border: #d3d3d3; --primary: #2e2e2e; --on-primary: #f7f7f7; --danger: #b42318; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0a0a0a; --fg: #f2f2f2; --muted: #9a9a9a; --border: #2b2b2b; --primary: #f2f2f2; --on-primary: #0a0a0a; --danger: #f2706b; } }
   body { margin: 0; min-height: 100svh; display: grid; place-items: center; padding: 32px 16px; box-sizing: border-box; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, sans-serif; }
   main { width: 100%; max-width: 22rem; display: grid; gap: 12px; justify-items: center; text-align: center; }
   h1 { margin: 8px 0 0; font-size: 22px; line-height: 1.2; letter-spacing: -0.02em; }

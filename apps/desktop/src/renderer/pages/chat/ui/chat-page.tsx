@@ -1657,7 +1657,7 @@ function Conversation({
           <FindInChat className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20" />
 
           {chats.error ? (
-            <div role="alert" className="px-4 text-sm text-destructive">
+            <div role="alert" className="px-4 text-md text-destructive">
               Could not refresh chats. Showing the last loaded list.
               <Button variant="ghost" onClick={() => void chats.retry()}>
                 Retry
@@ -1773,7 +1773,7 @@ function Conversation({
               onSubmit={onSubmit}
             >
               {error ? (
-                <div className="text-sm text-destructive" role="alert">
+                <div className="text-md text-destructive" role="alert">
                   <p>{error}</p>
                   <Button variant="ghost" onClick={() => void retry()}>
                     Refresh chat status
@@ -1781,7 +1781,7 @@ function Conversation({
                 </div>
               ) : null}
               {!isUndefined(at) && failedPin === at ? (
-                <div className="text-sm text-destructive" role="alert">
+                <div className="text-md text-destructive" role="alert">
                   <p>Could not open this bookmark.</p>
                   <Button
                     type="button"
@@ -1796,7 +1796,7 @@ function Conversation({
                 </div>
               ) : null}
               {composer.error ? (
-                <p className="text-sm text-destructive" role="alert">
+                <p className="text-md text-destructive" role="alert">
                   {composer.error}
                 </p>
               ) : null}

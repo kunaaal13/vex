@@ -12,6 +12,7 @@ import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useBotCommands } from "@/shared/hooks/use-bot-commands"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
+import { Delayed } from "@/shared/ui/delayed"
 import {
   Dialog,
   DialogContent,
@@ -78,7 +79,9 @@ export function RoutinesPage({ userId }: { userId: string }) {
           </div>
         ) : null}
         {state.bots === null && !state.error ? (
-          <output className="text-md text-muted-foreground">Loading bots…</output>
+          <Delayed>
+            <p className="text-md text-muted-foreground">Loading bots…</p>
+          </Delayed>
         ) : null}
         {state.bots?.length === 0 ? (
           <SettingsEmptyState>
