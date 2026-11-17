@@ -513,17 +513,22 @@ export async function evaluateActionPermission(
     }
   }
 
-  recordPermissionAudit(host.storage, {
+  const audit = {
     threadId: turn.threadId,
     turnId: turn.turnId,
     toolName: opts.def.name,
     category: settled.descriptor.category,
     summary: settled.descriptor.summary,
-    verdict: settled.verdict,
     reason: settled.reason,
     reviewer: settled.reviewer,
-    ...(settled.verdict === "allow" ? { basis: settled.basis } : {}),
-  })
+  }
+
+  recordPermissionAudit(
+    host.storage,
+    settled.verdict === "allow"
+      ? { ...audit, verdict: "allow", basis: settled.basis }
+      : { ...audit, verdict: settled.verdict },
+  )
 
   if (
     settled.verdict === "allow" &&
