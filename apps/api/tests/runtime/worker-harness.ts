@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url"
+
 import { Miniflare, Response as RuntimeResponse } from "miniflare"
 
 import { buildWorker } from "./build"
@@ -125,11 +127,13 @@ export async function startWorker(directory: string) {
   try {
     const db = await mf.getD1Database("DB")
 
-    const migrations = new URL("../../../../packages/server/migrations/", import.meta.url)
-    const names = (await Array.fromAsync(new Bun.Glob("*.sql").scan(migrations.pathname))).sort()
+    const migrations = fileURLToPath(
+      new URL("../../../../packages/server/migrations/", import.meta.url),
+    )
+    const names = (await Array.fromAsync(new Bun.Glob("*.sql").scan(migrations))).sort()
 
     for (const migration of names) {
-      const migrationSql = await Bun.file(new URL(migration, migrations)).text()
+      const migrationSql = await Bun.file(`${migrations}${migration}`).text()
 
       for (const statement of migrationSql.split("--> statement-breakpoint")) {
         if (statement.trim()) await db.prepare(statement).run()
