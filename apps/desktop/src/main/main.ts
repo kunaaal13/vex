@@ -324,6 +324,15 @@ if (!primary) {
   app.once("ready", () => void start())
 }
 
+/**
+ * This run's dev server key, taken out of the environment before anything spawns: the login shell
+ * probe and the runner's Git commands inherit `process.env`, and only the dev server and this
+ * process have any business holding it.
+ */
+const devKey = process.env["VEX_LAUNCH_KEY"] ?? null
+
+delete process.env["VEX_LAUNCH_KEY"]
+
 /** Everything that needs the app ready: environment, window, bridge, menu, runner. */
 async function start(): Promise<void> {
   await loadShellEnvironment(log)
@@ -335,7 +344,7 @@ async function start(): Promise<void> {
     pageDir: join(import.meta.dirname, "renderer"),
     // `scripts/dev.ts` sets it; a packaged app always serves its own files.
     devServer: app.isPackaged ? null : resolveDevServerUrl(process.env["VEX_RENDERER_URL"]),
-    devKey: app.isPackaged ? null : (process.env["VEX_LAUNCH_KEY"] ?? null),
+    devKey: app.isPackaged ? null : devKey,
     token,
     client: `desktop/${app.getVersion()}`,
     log,
