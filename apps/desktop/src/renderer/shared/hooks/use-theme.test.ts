@@ -4,6 +4,9 @@ import { act, cleanup, renderHook } from "@testing-library/react"
 
 import { useTheme } from "./use-theme"
 
+/** The window's own media queries, put back after each stub so no later test file inherits one that always matches. */
+const browserMatchMedia = window.matchMedia
+
 /** A media query list that always reports dark. */
 class DarkMediaQuery extends EventTarget implements MediaQueryList {
   readonly matches = true
@@ -35,6 +38,7 @@ function darkOs() {
 
 afterEach(() => {
   cleanup()
+  window.matchMedia = browserMatchMedia
 })
 
 test("light picked in one place stays light everywhere, even when the OS scheme flips", () => {
