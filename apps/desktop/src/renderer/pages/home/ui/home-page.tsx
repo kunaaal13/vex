@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react"
 import { z } from "zod"
 
 import { rosterFace, StatusDot } from "@/entities/bot"
+import { readGreetingContext } from "@/features/contextual-greetings"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import type { SessionUser } from "@/shared/auth/session"
@@ -28,7 +29,6 @@ import {
   roleLine,
 } from "../model/greeting"
 import type { GreetingPeriod } from "../model/greeting"
-import { readGreetingContext } from "../model/greeting-context"
 import { homeBots } from "../model/home-bots"
 import { ComposerSkeleton, VectorComposer } from "./vector-composer"
 

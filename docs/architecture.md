@@ -18,6 +18,8 @@ The Electron app hosts the React renderer and local runner. One Cloudflare Worke
 | OAUTH_KV                        | MCP OAuth state, connector callback routing and desktop handoff tickets                                                                                |
 | Local filesystem                | User projects, bot workspaces, checkpoints and vendor logins                                                                                           |
 
+UserHub owns per-account utility abuse budgets. The desktop's `features/contextual-greetings` owns short-lived greeting classifications and session cleanup. The shared [TypeSafe funding policy](../packages/engines/src/typesafe-key.ts) keeps bounded utilities platform-first and high-volume work on BYOK; the [engines README](../packages/engines/README.md) documents its exports.
+
 Indexes and executor copies are not new authoritative owners. The bot event log cannot reconstruct an arbitrary local checkout.
 
 The public waitlist is separate from the app backend: `apps/site` builds the site served by Worker `vex-site`, with its own D1 `vex-waitlist`. Worker `vex-retired` handles the retired app/API hosts. [Site setup and deployment](../apps/site/README.md) owns route, migration, privacy and rollback details; [site Worker](../apps/site/worker/index.ts) owns request handling.

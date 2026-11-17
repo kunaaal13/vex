@@ -1,6 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router"
 
 import { AppShell } from "@/app/layout/app-shell"
+import { GreetingSession } from "@/features/contextual-greetings"
 import { BotConnectionProvider } from "@/shared/api/bot-connection"
 import { HubProvider } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
@@ -29,6 +30,7 @@ export const Route = createFileRoute("/_authed")({
     return (
       <BotConnectionProvider key={user.id} userId={user.id}>
         <HubProvider userId={user.id}>
+          <GreetingSession />
           <AlertProvider>
             <AppShell user={user} />
             <ToastViewport />

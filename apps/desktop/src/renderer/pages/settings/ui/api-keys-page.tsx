@@ -6,6 +6,7 @@ import { type FormEvent, useState } from "react"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
 import { useSecretMutation } from "@/shared/hooks/use-secret-mutation"
 import { formText } from "@/shared/lib/form-data"
 import { useAlert } from "@/shared/ui/alert"
@@ -93,6 +94,7 @@ const KEY_LABEL: Partial<Record<ApiKeyProvider, string>> = {
 export function ApiKeysPage() {
   const { userId, actions } = useHubActions()
   const alert = useAlert()
+  const [advanced] = useAdvancedMode()
   const keys = useQuery(hubQueries.apiKeys(userId))
   const [editing, setEditing] = useState<ApiKeyProvider | null>(null)
   const [keyError, setKeyError] = useState<string | null>(null)
@@ -162,6 +164,8 @@ export function ApiKeysPage() {
       ) : null}
       <SettingsCard>
         {ApiKeyProvider.options.map((id) => {
+          if (id === "typesafe" && !advanced) return null
+
           const stored = keys.data?.find((key) => key.provider === id)
 
           return (
@@ -169,6 +173,11 @@ export function ApiKeysPage() {
               key={id}
               leading={<EngineLogo engine={PROVIDERS[id].logo} />}
               title={PROVIDERS[id].label}
+              description={
+                id === "typesafe"
+                  ? "Optional fallback when the shared TypeSafe key is unavailable."
+                  : undefined
+              }
               status={
                 keys.isPending ? (
                   "Loading…"

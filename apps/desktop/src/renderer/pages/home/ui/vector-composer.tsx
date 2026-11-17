@@ -7,6 +7,7 @@ import type { Bot } from "@vex/protocol/hub-socket"
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { PendingFiles, useComposer } from "@/features/attachments"
+import { captureGreetingContext } from "@/features/contextual-greetings"
 import { BotModelPicker } from "@/features/model-picker"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { useBotThreads } from "@/shared/api/bot-threads"
@@ -21,7 +22,6 @@ import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
 import { Skeleton } from "@/shared/ui/skeleton"
 
-import { captureGreetingContext } from "../model/greeting-context"
 import { vectorThread } from "../model/vector-thread"
 
 import "./home-composer.css"
