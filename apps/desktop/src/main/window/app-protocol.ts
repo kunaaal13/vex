@@ -11,6 +11,7 @@ import { z } from "zod"
 import type { SessionToken } from "../credentials/session-token"
 import { pageCsp } from "./csp"
 import { ORIGIN_MIGRATION_PATH } from "./origin-storage"
+import { unreachablePageHtml } from "./unreachable-page"
 import { API_PATH, isPageHost, LEGACY_PAGE_HOST, PAGE_ORIGIN, PAGE_SCHEME } from "./urls"
 
 /** Request headers the API proxy passes on from the page. */
@@ -60,6 +61,26 @@ function pageFile(pageDir: string, pathname: string): string | null {
   return existsSync(file) && statSync(file).isFile() ? file : null
 }
 
+/** Whether a request is for the window's own document rather than one of its subresources. */
+function wantsPage(request: Request, url: URL): boolean {
+  if (url.pathname.startsWith(API_PATH)) return false
+
+  const accept = request.headers.get("Accept") ?? ""
+
+  return accept.includes("text/html")
+}
+
+/**
+ * Vex's own failure page, for a page request that could not be answered with a page. Whatever the
+ * dev server did answer would otherwise be the window's whole content, drawn as raw text.
+ */
+function unreachablePage(detail: string): Response {
+  return new Response(unreachablePageHtml({ retryUrl: `${PAGE_ORIGIN}/`, detail }), {
+    status: 503,
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+  })
+}
+
 /** The built page's response for a path: the file, or `index.html` for the app's routes. */
 async function servePage(options: PageProtocolOptions, url: URL): Promise<Response> {
   const file = pageFile(options.pageDir, url.pathname)
@@ -75,23 +96,38 @@ async function servePage(options: PageProtocolOptions, url: URL): Promise<Respon
   const headers = new Headers(response.headers)
 
   headers.set("Content-Type", "text/html; charset=utf-8")
-  headers.set("Content-Security-Policy", pageCsp({ apiOrigin: options.apiOrigin, dev: false }))
+  headers.set("Content-Security-Policy", pageCsp({ apiOrigin: options.apiOrigin, devServer: null }))
 
   return new Response(response.body, { status: 200, headers })
 }
 
 /** In development: the Vite dev server's answer, with the dev page's looser policy on HTML. */
-async function serveDev(options: PageProtocolOptions, devServer: string, url: URL) {
+async function serveDev(
+  options: PageProtocolOptions,
+  devServer: string,
+  request: Request,
+  url: URL,
+) {
   const response = await net.fetch(new URL(url.pathname + url.search, devServer).toString())
-  const type = response.headers.get("Content-Type") ?? ""
 
-  if (!type.includes("text/html")) return response
+  if (response.headers.get("Content-Type")?.includes("text/html")) {
+    const headers = new Headers(response.headers)
 
-  const headers = new Headers(response.headers)
+    headers.set("Content-Security-Policy", pageCsp({ apiOrigin: options.apiOrigin, devServer }))
 
-  headers.set("Content-Security-Policy", pageCsp({ apiOrigin: options.apiOrigin, dev: true }))
+    return new Response(response.body, { status: response.status, headers })
+  }
 
-  return new Response(response.body, { status: response.status, headers })
+  // A subresource is passed on whatever it is. The window's own page answered with anything else
+  // is the dev server failing to serve it: Vite's hot-reload socket replies 426 "Upgrade
+  // Required" to every request that is not a socket, and that body would fill the window as text.
+  if (!wantsPage(request, url)) return response
+
+  options.log.error(`${url.pathname}: the dev server answered ${response.status}, not a page`)
+
+  return unreachablePage(
+    `The page did not load: ${devServer} answered ${response.status} instead of the page.`,
+  )
 }
 
 /**
@@ -205,11 +241,17 @@ export function handlePageProtocol(options: PageProtocolOptions): void {
     try {
       if (url.pathname.startsWith(API_PATH)) return await proxyApi(options, request, url)
 
-      if (options.devServer) return await serveDev(options, options.devServer, url)
+      if (options.devServer) return await serveDev(options, options.devServer, request, url)
 
       return await servePage(options, url)
     } catch (cause) {
       options.log.error(`${url.pathname}: ${errorMessage(cause, "request failed")}`)
+
+      if (wantsPage(request, url)) {
+        return unreachablePage(
+          `The page did not load: ${errorMessage(cause, "the request failed")}.`,
+        )
+      }
 
       return new Response(JSON.stringify({ error: "Vex could not be reached. Try again." }), {
         status: 502,
