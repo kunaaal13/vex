@@ -13,6 +13,7 @@ import {
 } from "electron"
 import { MODE_FRAMES, resolvePreset, type Dot } from "thinking-orbs/engine"
 
+import { createIconPhase } from "./icon-phase"
 import { orbIcon } from "./orb-icon"
 
 interface DockHover {
@@ -65,6 +66,16 @@ export function startAppIcon(window: BrowserWindow, log: RunnerLog): void {
   let dark = nativeTheme.shouldUseDarkColors
   let timer: ReturnType<typeof setTimeout> | undefined
   let hovering = false
+  let animated = false
+  const preset = resolvePreset("composing", 64)
+  const opts = {
+    ...preset.opts,
+    rBase: (preset.opts.rBase ?? 0) * 1.22,
+    rDepth: (preset.opts.rDepth ?? 0) * 1.22,
+  }
+  const frame = MODE_FRAMES[preset.mode]
+  let present: ((dots: Dot[]) => void) | undefined
+  const phase = createIconPhase(preset.speed)
   const update = () => {
     dark = nativeTheme.shouldUseDarkColors
 
@@ -73,6 +84,12 @@ export function startAppIcon(window: BrowserWindow, log: RunnerLog): void {
       dark = systemPreferences.getUserDefault("AppleInterfaceStyle", "string") === "Dark"
     } else if (process.platform === "win32") {
       dark = nativeTheme.shouldUseDarkColorsForSystemIntegratedUI
+    }
+
+    if (present && animated && !systemPreferences.getAnimationSettings().prefersReducedMotion) {
+      present(frame(64, phase.current(), opts).dots)
+
+      return
     }
 
     const name = dark ? "vex-dark" : "vex-light"
@@ -90,29 +107,26 @@ export function startAppIcon(window: BrowserWindow, log: RunnerLog): void {
 
   update()
 
-  const preset = resolvePreset("composing", 64)
-  const opts = {
-    ...preset.opts,
-    rBase: (preset.opts.rBase ?? 0) * 1.22,
-    rDepth: (preset.opts.rDepth ?? 0) * 1.22,
-  }
-  const frame = MODE_FRAMES[preset.mode]
-  let present: ((dots: Dot[]) => void) | undefined
-  const animate = (start: number, frequency: number) => {
+  const animate = (frequency: number) => {
     if (!hovering || !present || window.isDestroyed()) return
 
     if (systemPreferences.getAnimationSettings().prefersReducedMotion) {
+      animated = false
+      phase.reset()
       update()
 
       return
     }
 
-    const dots = frame(64, 0.6 + ((performance.now() - start) / 1000) * preset.speed, opts).dots
+    animated = true
+    const dots = frame(64, phase.advance(performance.now()), opts).dots
 
     present(dots)
-    timer = setTimeout(() => animate(start, frequency), 1000 / frequency)
+    timer = setTimeout(() => animate(frequency), 1000 / frequency)
   }
   const onHover = (value: boolean) => {
+    if (value === hovering || window.isDestroyed()) return
+
     hovering = value
 
     if (timer) clearTimeout(timer)
@@ -128,9 +142,16 @@ export function startAppIcon(window: BrowserWindow, log: RunnerLog): void {
         ),
       )
 
-      animate(performance.now(), frequency)
-    } else update()
+      animate(frequency)
+    } else phase.pause()
   }
+
+  window.once("closed", () => {
+    hovering = false
+    phase.pause()
+
+    if (timer) clearTimeout(timer)
+  })
 
   if (process.platform === "darwin") {
     systemPreferences.subscribeNotification("AppleInterfaceThemeChangedNotification", update)

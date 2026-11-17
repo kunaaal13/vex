@@ -391,7 +391,7 @@ function skillBody(markdown: string): string {
   return parsed.ok ? parsed.skill.body : markdown
 }
 
-/** Forwards a Jev client log line with a tag. The client redacts keys before it calls this. */
+/** Forwards Jev diagnostics without key material. */
 function jevLog(line: string): void {
   console.warn(`[jev] ${line}`)
 }
@@ -2755,41 +2755,31 @@ export class UserHub extends Agent<Env> {
 
     if (!name && !role) throw new Error("Enter a name or description")
 
+    const platform = hasKey(this.env, "TYPESAFE_API_KEY") ? this.env.TYPESAFE_API_KEY : undefined
+    const platformKey = isNonEmptyString(platform) ? platform.trim() : ""
+    // Spend the platform slot before the first attempt, including failures and no-fit answers.
+    const budgetAllowed = platformKey ? this.platformPreviewAllowed() : true
     let byok: string | null = null
     let byokUnreadable = false
 
-    try {
-      byok = await this.getApiKey("typesafe")
-    } catch {
-      // A stored key that cannot be opened is an account problem, not a missing key. Do not
-      // silently spend the platform budget or claim there was no key.
-      byokUnreadable = true
+    if (!platformKey || !budgetAllowed) {
+      try {
+        byok = await this.getApiKey("typesafe")
+      } catch {
+        byokUnreadable = true
+      }
     }
 
-    const platform = hasKey(this.env, "TYPESAFE_API_KEY") ? this.env.TYPESAFE_API_KEY : undefined
-    const platformKey = isNonEmptyString(platform) ? platform : undefined
-    // Avatar picks are cheap one-offs: the platform key pays when it exists.
-    let { key, source: resolved } = resolveTypeSafeKey(byok, platformKey, "platform")
-
-    // A platform-funded attempt spends the day's budget, even if Jev returns no fit or fails:
-    // both outcomes still reach the paid API, so there is nothing to give back.
-    const spentPlatform = resolved === "platform"
-    const budgetAllowed = spentPlatform && !byokUnreadable ? this.platformPreviewAllowed() : true
-
-    // The platform budget ran out. An uncapped BYOK key can still fund the call, so re-resolve
-    // with "byok" instead of dropping the preview; that also reports the real payer.
-    if (spentPlatform && !budgetAllowed && byok?.trim()) {
-      const fallback = resolveTypeSafeKey(byok, platformKey, "byok")
-
-      key = fallback.key
-      resolved = fallback.source
-    }
-
+    const { key, source: resolved } = resolveTypeSafeKey(
+      byok,
+      platformKey,
+      budgetAllowed ? "platform" : "byok",
+    )
     const { callJev, state: gateState } = previewGate(byokUnreadable, resolved, budgetAllowed)
 
     if (byokUnreadable) jevLog("stored TypeSafe key could not be opened")
 
-    if (spentPlatform && !budgetAllowed) jevLog("platform preview budget reached")
+    if (!budgetAllowed) jevLog("platform preview budget reached")
 
     let choice: Awaited<ReturnType<typeof chooseOrb>> = null
     let state: "answered" | "no-fit" | "failed" = gateState

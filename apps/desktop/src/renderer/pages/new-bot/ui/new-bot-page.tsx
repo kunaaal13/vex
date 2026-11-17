@@ -134,7 +134,10 @@ export function NewBotPage() {
         </header>
 
         <div className="grid justify-items-center gap-2">
-          <AvatarPreview avatar={snapshot.avatar ?? placeholder} />
+          <AvatarPreview
+            avatar={snapshot.avatar ?? placeholder}
+            pending={snapshot.pending || (hasInput && !ready)}
+          />
           <div className="min-h-5 text-center text-xs text-muted-foreground">
             {snapshot.source && !snapshot.loading && !snapshot.error
               ? avatarSourceLabel(snapshot.source)

@@ -182,7 +182,7 @@ test("log lines name the questions and never contain the API key", async () => {
   expect(fn).toHaveBeenCalledTimes(2)
   expect(logs.length).toBeGreaterThan(0)
   expect(logs[0]).toContain("focus")
-  expect(logs.some((line) => line.includes("key=****") && line.includes(KEY.slice(-4)))).toBe(true)
+  expect(logs.join("\n")).not.toContain(KEY.slice(-4))
 
   for (const line of logs) expect(line.includes(KEY)).toBe(false)
 })
@@ -200,7 +200,7 @@ test("a key with embedded CRLF cannot forge extra log lines", async () => {
 
   expect(line.includes("\r")).toBe(false)
   expect(line.includes("\n")).toBe(false)
-  expect(line).toContain(`key=****${evilKey.replace(/[\r\n]/g, "").slice(-4)}`)
+  expect(line).not.toContain("WXYZ")
   expect(line.includes("ABCD")).toBe(false)
 })
 

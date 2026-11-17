@@ -199,14 +199,6 @@ function delayMs(attempt: number, retryAfter: string | null): number {
   return Math.min(BASE_DELAY_MS * 2 ** (attempt - 1) + jitter, MAX_WAIT_MS)
 }
 
-/** Only the last four characters, and never for keys too short to redact safely. */
-function keyMarker(apiKey: string): string {
-  // Strip line breaks first so a key with embedded CRLF cannot forge extra log lines.
-  const clean = apiKey.replace(/[\r\n]/g, "")
-
-  return clean.length > 4 ? `****${clean.slice(-4)}` : "****"
-}
-
 /**
  * Ask Jev one batch of questions and validate its answers. Retries transient failures,
  * validates the answers with the caller's schema, and returns the answers object only.
@@ -214,12 +206,11 @@ function keyMarker(apiKey: string): string {
 export async function systemOne<T>(opts: SystemOneOptions<T>): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? TIMEOUT_MS
   const doSleep = opts.sleep ?? sleep
-  const deadline = Date.now() + (opts.budgetMs ?? DEFAULT_BUDGET_MS)
+  const budgetMs = opts.budgetMs ?? DEFAULT_BUDGET_MS
+  const deadline = Date.now() + budgetMs
   const names = Object.keys(opts.questions)
 
-  opts.log?.(
-    `typesafe systemone questions=[${names.join(",")}] model=${MODEL} key=${keyMarker(opts.apiKey)}`,
-  )
+  opts.log?.(`typesafe systemone questions=[${names.join(",")}] model=${MODEL}`)
 
   const body = JSON.stringify({ model: MODEL, state: opts.state, questions: opts.questions })
   const headers = {
@@ -236,10 +227,18 @@ export async function systemOne<T>(opts: SystemOneOptions<T>): Promise<T> {
       })
     }
 
-    // One deadline per attempt, capped by both the normal per-attempt timeout and whatever
-    // is left of the overall budget, so stalled retries cannot push the call past its budget.
-    // The timer stays live until the body is read and parsed: the finally below clears it.
-    const attemptTimeoutMs = Math.min(timeoutMs, Math.max(1, deadline - Date.now()))
+    const remaining = deadline - Date.now()
+
+    if (remaining <= 0) {
+      throw new TypeSafeError({
+        code: "timeout",
+        retryable: true,
+        detail: `budget of ${budgetMs}ms exhausted`,
+      })
+    }
+
+    // Keep the timer active until the attempt has read and validated its response.
+    const attemptTimeoutMs = Math.min(timeoutMs, remaining)
     const timeout = new AbortController()
     let timedOut = false
     const timer = setTimeout(() => {
@@ -381,15 +380,15 @@ export async function systemOne<T>(opts: SystemOneOptions<T>): Promise<T> {
     if (retryDelay !== null) {
       // Do not start a retry whose sleep would outlive the overall budget. Throw the
       // current failure so the caller can fall back instead of blocking on a long wait.
-      const remaining = deadline - Date.now()
+      const remainingForRetry = deadline - Date.now()
 
-      if (retryDelay > remaining) {
+      if (retryDelay > remainingForRetry) {
         throw (
           retryError ??
           new TypeSafeError({
             code: "timeout",
             retryable: true,
-            detail: `budget of ${opts.budgetMs ?? DEFAULT_BUDGET_MS}ms exhausted`,
+            detail: `budget of ${budgetMs}ms exhausted`,
           })
         )
       }

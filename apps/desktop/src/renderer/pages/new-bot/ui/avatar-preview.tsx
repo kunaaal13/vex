@@ -5,29 +5,37 @@ import { BotAvatar } from "@/shared/ui/bot-avatar"
 
 const HIDDEN = { opacity: 0 }
 const VISIBLE = { opacity: 1 }
-const CROSSFADE = { duration: 0.12, ease: "linear" } as const
+const MUTED = { opacity: 0.72 }
+const FADE_THROUGH = { duration: 0.06, ease: "linear" } as const
+const SETTLE = { duration: 0.12, ease: "linear" } as const
 const INSTANT = { duration: 0 }
 
-/** Keeps the preview occupied while a changed identity gently replaces the previous one. */
-export function AvatarPreview({ avatar }: { avatar: OrbLook }) {
+/** Holds a quiet editing state; changed identities fade through without overlapping live orbs. */
+export function AvatarPreview({ avatar, pending }: { avatar: OrbLook; pending: boolean }) {
   const reduced = useReducedMotion()
   const detail = "detail" in avatar ? (avatar.detail ?? 0) : 0
   const identity = `${avatar.preset}:${avatar.finish}:${detail}`
 
   return (
-    <div className="relative size-22" aria-hidden="true">
-      <AnimatePresence initial={false}>
+    <motion.div
+      className="relative size-22"
+      aria-hidden="true"
+      initial={false}
+      animate={pending ? MUTED : VISIBLE}
+      transition={reduced ? INSTANT : SETTLE}
+    >
+      <AnimatePresence initial={false} mode="wait">
         <motion.div
           key={identity}
           className="absolute inset-0"
           initial={HIDDEN}
           animate={VISIBLE}
           exit={HIDDEN}
-          transition={reduced ? INSTANT : CROSSFADE}
+          transition={reduced ? INSTANT : FADE_THROUGH}
         >
           <BotAvatar avatar={avatar} size={88} />
         </motion.div>
       </AnimatePresence>
-    </div>
+    </motion.div>
   )
 }

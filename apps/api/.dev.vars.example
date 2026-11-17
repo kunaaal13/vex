@@ -19,5 +19,5 @@ GATEWAY_SECRET=
 # "Use this client for an AI-powered agent"; redirect URI: <BETTER_AUTH_URL>/connectors/oauth/callback.
 # GOOGLE_AGENT_CLIENT_ID=
 # GOOGLE_AGENT_CLIENT_SECRET=
-# Optional: platform TypeSafe key for cheap one-off Jev calls (avatar picks). BYOK still wins when set.
+# Optional: fund Jev avatar picks from the platform budget first, then use the user key.
 # TYPESAFE_API_KEY=
