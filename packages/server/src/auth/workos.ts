@@ -349,7 +349,8 @@ async function refreshSession(env: WorkosEnv, current: Current) {
 
     await db.delete(workosSessions).where(unchanged)
 
-    return null
+    // Another request may have refreshed this row first; use it rather than signing the user out.
+    return sessionFor(env, session.tokenHash)
   }
 
   if (!result.sealedSession || !result.session) throw new WorkosUnavailable()
