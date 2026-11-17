@@ -2818,7 +2818,7 @@ export class UserHub extends Agent<Env> {
 
   @callable()
   async createBot(input: CreateBotInput): Promise<Bot> {
-    const { name, role, model, avatar, avatarFinal } = CreateBotInput.parse(input)
+    const { name, role, model, avatar } = CreateBotInput.parse(input)
 
     if (avatar && "kind" in avatar && avatar.preset === "vector") {
       throw new Error("That orb is reserved for Vector")
@@ -2844,14 +2844,8 @@ export class UserHub extends Agent<Env> {
     const taken = this.usedBotAvatars()
 
     if (orbIsTaken(selected, taken)) {
-      // A final submission is the face the client showed, so a clash is a real collision even when
-      // the orb is untinted (built-in gallery previews are). Old clients omit the flag: their
-      // untinted avatar is a legacy look and gets a fresh legacy-compatible identity instead.
-      const legacySubmission = avatar !== undefined && "kind" in avatar && !("tint" in avatar)
+      if (avatar) throw new Error(ORB_TAKEN_MESSAGE)
 
-      if (avatar && (avatarFinal === true || !legacySubmission)) throw new Error(ORB_TAKEN_MESSAGE)
-
-      // A clash on a legacy untinted preview still allocates a fresh face from the same space.
       selected = pickTemplateOrb(name, role, taken, selected)
     }
 
@@ -3148,7 +3142,7 @@ export class UserHub extends Agent<Env> {
    */
   @callable()
   async installTemplate(input: InstallTemplateInput): Promise<InstallTemplateResult> {
-    const { templateId, timezone, avatar, avatarFinal } = InstallTemplateInput.parse(input)
+    const { templateId, timezone, avatar } = InstallTemplateInput.parse(input)
 
     const builtin = builtinTemplate(templateId)
     const template: BotTemplate | undefined =
@@ -3156,22 +3150,14 @@ export class UserHub extends Agent<Env> {
 
     if (!template) throw new Error("That template is no longer available")
 
-    // Compute the roster once: both the free-identity check and the fallback pick need the same
-    // view. An explicit `avatarFinal` means the client showed this exact face, so keep it and let
-    // createBot throw ORB_TAKEN_MESSAGE on a real collision. Otherwise a submitted face that is
-    // still free is kept as-is (an old client's untinted preview), and only an absent or taken
-    // submission falls back to the gallery's recompute from the template's original avatar.
-    const taken = this.usedBotAvatars()
     const chosenAvatar =
-      avatar && (avatarFinal === true || !orbIsTaken(avatar, taken))
-        ? avatar
-        : pickTemplateOrb(template.name, template.role, taken, template.avatar)
+      avatar ??
+      pickTemplateOrb(template.name, template.role, this.usedBotAvatars(), template.avatar)
 
     const created = await this.createBot({
       name: template.name,
       role: template.role,
       avatar: chosenAvatar,
-      avatarFinal,
     })
 
     this.updateBot({

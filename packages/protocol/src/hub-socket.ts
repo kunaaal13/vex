@@ -85,8 +85,6 @@ export const CreateBotInput = z.object({
   role: z.string().trim().max(2000),
   avatar: BotLook.optional(),
   model: z.string().min(1).optional(),
-  /** Set by the gallery renderer: the install must use this exact face and report collisions. */
-  avatarFinal: z.boolean().optional(),
 })
 
 export type CreateBotInput = z.infer<typeof CreateBotInput>

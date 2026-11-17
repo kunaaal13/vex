@@ -16,7 +16,6 @@ interface TransportOptions {
 /** Every hub call these tests answer resolves with `null`. */
 interface PendingCall {
   method: string
-  args: unknown[]
   resolve: (value: null) => void
 }
 
@@ -45,9 +44,9 @@ const socket: FakeHubSocket = {
 
 const transport = {
   ready: Promise.resolve(),
-  call: (method: string, args: unknown[]) =>
+  call: (method: string) =>
     new Promise((resolve) => {
-      socket.calls.push({ method, args, resolve })
+      socket.calls.push({ method, resolve })
     }),
 }
 

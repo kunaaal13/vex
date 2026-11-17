@@ -127,7 +127,6 @@ export interface HubActions {
     templateId: string,
     timezone?: string,
     avatar?: OrbLook,
-    avatarFinal?: boolean,
   ) => Promise<InstallTemplateResult>
   publishTemplate: (input: PublishTemplateInput) => Promise<TemplateListing>
   unpublishTemplate: (templateId: string) => Promise<void>
@@ -388,14 +387,12 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       startEngineLogin: (engineId) => call("startEngineLogin", [{ engineId }]),
       engineLoginStatus: (engineId) => engineLogin("engineLoginStatus", [{ engineId }]),
       submitEngineLogin: (engineId, code) => engineLogin("submitEngineLogin", [{ engineId, code }]),
-      installTemplate: async (templateId, timezone, avatar, avatarFinal) => {
+      installTemplate: async (templateId, timezone, avatar) => {
         const input: InstallTemplateInput = { templateId }
 
         if (!isUndefined(timezone)) input.timezone = timezone
 
         if (!isUndefined(avatar)) input.avatar = avatar
-
-        if (!isUndefined(avatarFinal)) input.avatarFinal = avatarFinal
 
         const result = await call<InstallTemplateResult>("installTemplate", [input])
 
