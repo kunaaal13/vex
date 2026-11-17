@@ -1,4 +1,5 @@
 import { errorMessage } from "@vex/core/shared/errors"
+import { setLimit } from "@vex/server/usage/monthly-turns"
 import { SIGN_IN_STATE_SECONDS, isHandoffNonce } from "@vex/server/auth/desktop-handoff"
 import {
   WORKOS_SESSION_COOKIE,
@@ -176,6 +177,16 @@ async function callback(c: WorkosContext, pages: SignInPages) {
   return c.redirect(returnTo, 303)
 }
 
+/** Make the account inert after its identity was deleted at the provider; the data stays. */
+async function disableAccount(env: Env, userId: string) {
+  await setLimit(env.DB, userId, { disabled: true })
+
+  const hub = env.USER_HUB.getByName(userId)
+
+  await hub.disconnectSessions()
+  await hub.disconnectAccount()
+}
+
 /**
  * Close the account's open sockets after its session ended, so every device reconnects on the
  * credential it holds now. Running turns and runners are left alone.
@@ -222,12 +233,13 @@ export function workosRoutes(pages: SignInPages) {
         if (userId) await disconnectSessions(c.env, userId)
       }
 
+      // A deleted identity must not keep reaching Vex through a grant, a runner or a schedule.
       if (event.event === "user.deleted") {
         const userId = await vexUserIdForWorkos(c.env, event.data.id)
 
         if (userId) {
           await revokeWorkosUserSessions(c.env, userId)
-          await disconnectSessions(c.env, userId)
+          await disableAccount(c.env, userId)
         }
       }
 
