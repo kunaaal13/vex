@@ -159,14 +159,28 @@ describe("theme tokens", () => {
           }
         }
 
-        for (const name of ["--input", "--ring"]) {
-          const line = composite(channels(token(variables, name)), surface)
-          const ratio = contrastRatio(line, surface)
+        // A control's edge is read on the page and on the control's own fill.
+        for (const fill of [surface, composite(channels(token(variables, "--card")), surface)]) {
+          for (const name of ["--input", "--ring"]) {
+            const line = composite(channels(token(variables, name)), fill)
+            const ratio = contrastRatio(line, fill)
 
-          expect(`${preset.id} ${variant} ${name} ${ratio >= 3}`).toBe(
-            `${preset.id} ${variant} ${name} true`,
-          )
+            expect(`${preset.id} ${variant} ${name} ${ratio >= 3}`).toBe(
+              `${preset.id} ${variant} ${name} true`,
+            )
+          }
         }
+
+        // A slider thumb's edge is drawn over the thumb and read against the track under it, so
+        // what has to clear 3:1 is the painted edge, not the token against the surface it is not
+        // drawn on.
+        const track = composite(channels(token(variables, "--track")), surface)
+        const painted = composite(channels(token(variables, "--thumb")), surface)
+        const paintedRatio = contrastRatio(painted, track)
+
+        expect(`${preset.id} ${variant} thumb ${paintedRatio >= 3}`).toBe(
+          `${preset.id} ${variant} thumb true`,
+        )
       }
     }
   })

@@ -136,7 +136,9 @@
    *   surface  #f7f7f7      ink  #2e2e2e
    *   raised    ink 3%      muted ink 6%     track ink 14%
    *   hover     ink 6%      selected ink 9%  selection ink 13%
-   *   hairline  ink 18%     input and ring clear 3:1
+   *   hairline  ink 18%     input and ring clear 3:1; --thumb is the line a slider thumb
+   *                          draws over itself, so it is darker than either and clears 3:1
+   *                          against the track it rides
    *
    * Text has two levels: --foreground and --muted-foreground, both clearing 4.5:1 on every fill.
    */
@@ -172,7 +174,8 @@
   --border-light: rgb(46 46 46 / 0.14);
   --border-heavy: rgb(46 46 46 / 0.26);
   --input: rgb(46 46 46 / 0.541);
-  --ring: rgb(46 46 46 / 0.55);
+  --ring: rgb(46 46 46 / 0.556);
+  --thumb: rgb(46 46 46 / 0.629);
   --success: #176a30;
   --success-foreground: #ffffff;
   --warning: #885b00;
@@ -258,6 +261,7 @@
     --border-heavy: rgb(242 242 242 / 0.26);
     --input: rgb(242 242 242 / 0.373);
     --ring: rgb(242 242 242 / 0.386);
+    --thumb: rgb(242 242 242 / 0.463);
     --success: #3fb950;
     --success-foreground: #000000;
     --warning: #d29922;
@@ -355,6 +359,7 @@
   --color-ring: var(--ring);
 
   --color-track: var(--track);
+  --color-thumb: var(--thumb);
 
   /* Extras */
   --color-brand: var(--brand);
