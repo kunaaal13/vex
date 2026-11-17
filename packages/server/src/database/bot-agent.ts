@@ -457,6 +457,8 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   )`,
   `CREATE INDEX pending_rule_proposals_thread
      ON pending_rule_proposals (thread_id, status, created_at)`,
+  // Which turn asked, so only a reply to the message that asked can accept the proposal.
+  `ALTER TABLE pending_rule_proposals ADD COLUMN turn_id INTEGER NOT NULL DEFAULT 0`,
 ]
 
 /** A side chat's row (`side_chats`). */
@@ -738,6 +740,7 @@ export type PendingConsentRow = z.infer<typeof PendingConsentRow>
 export const PendingRuleProposalRow = z.object({
   id: z.string(),
   thread_id: z.int().positive(),
+  turn_id: z.int(),
   bot_id: z.int().positive(),
   draft: z.string(),
   status: z.enum(["pending", "accepted", "declined", "expired"]),

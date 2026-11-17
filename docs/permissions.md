@@ -55,6 +55,11 @@ anyone can inspect, so an allow must cite one of these, and none of them come fr
 - `classifier`: the classifier's own assessment of a safe, flag-free call, which the server
   computed and can re-derive.
 
+A rule that names a tool or a target and matches the call allows on its own, with no model call,
+below critical risk. A reviewer that is configured but answers nothing (a timeout, a malformed
+answer, an error) is a failed review and asks; a reviewer with no credentials at all is absent,
+and an action it would have covered asks too.
+
 The basis is stored on the audit row (`permission_audits.basis`) and shown with it, so the history
 reads "Allowed by your rule \"...\"" rather than a verdict with no author. A reviewed allow with
 no citable basis becomes an `ask` in chat and a `hard_block` in a background run.

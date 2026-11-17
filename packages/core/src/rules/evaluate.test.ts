@@ -502,6 +502,45 @@ describe("evaluatePermission", () => {
     expect(noCurrentMessage.verdict).toBe("ask")
   })
 
+  it("asks when a configured reviewer fails, whatever the failure looks like", async () => {
+    const tool = toolDef({
+      name: "gmail__send_email",
+      description: "Send an email",
+      origin: mcpOrigin("gmail", "send_email"),
+    })
+    const input = { to: "bob@example.com", body: "Hi" }
+    const context = baseContext()
+
+    const timeout = await evaluatePermission({
+      def: tool,
+      input,
+      context,
+      cloudReviewers: {
+        reviewWithJev: async () => {
+          throw new Error("timeout")
+        },
+      },
+    })
+    const malformed = await evaluatePermission({
+      def: tool,
+      input,
+      context,
+      cloudReviewers: { reviewWithJev: async () => ({}) as never },
+    })
+    const missing = await evaluatePermission({ def: tool, input, context, cloudReviewers: {} })
+    const errored = await evaluatePermission({
+      def: tool,
+      input,
+      context,
+      cloudReviewers: { reviewWithWorkersAi: async () => null as never },
+    })
+
+    for (const outcome of [timeout, malformed, missing, errored]) {
+      expect(outcome.verdict).toBe("ask")
+      expect(outcome.basis).toBeUndefined()
+    }
+  })
+
   it("never asks in background runs; denies with safe alternative instead", async () => {
     const postTool = toolDef({
       name: "slack__post_message",

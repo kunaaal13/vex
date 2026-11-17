@@ -1,8 +1,13 @@
 import { parseBotAgentName } from "@vex/core/auth/access"
 import type { StandingPermission } from "@vex/core/protocol/permissions"
 import { sha256Hex } from "@vex/core/rules/context"
-import { conversationalCommit, resolveConversationalMessage } from "@vex/core/rules/conversation"
+import {
+  readBareConfirmation,
+  replyTarget,
+  resolveConversationalMessage,
+} from "@vex/core/rules/conversation"
 import { createConversationClassifier } from "@vex/engines/permission-review"
+import { threadMessages } from "@vex/server/chat/history-store"
 import {
   openPendingConsents,
   openRuleProposals,
@@ -51,26 +56,37 @@ export async function resolveConversationalPermissions(
 
   const notes: string[] = []
   let standingChanged = false
-
-  // A reply may accept a rule a previous turn proposed, but only when exactly one thing is
-  // waiting: one open consent for this chat, or one proposed rule. Anything else asks again.
   const owner = parseBotAgentName(host.name)
-  const commit = conversationalCommit({
-    pendingAction: resolution.pendingAction,
-    openConsents: openConsents.length,
-    openProposals: openProposals.length,
-  })
-  const acceptingRule = commit === "rule"
 
-  // Not a grant, and not a guess: name exactly what is waiting and stop here.
-  if (commit === "ask") {
+  // What a reply can commit is decided here, with no model in it: a bare yes or no, read against
+  // the one item the assistant's previous message asked about. The classifier's opinion of the
+  // reply is never consulted for a grant, only for proposing a rule.
+  const lastAssistantTurnId = threadMessages(host.storage, opts.threadId).findLast(
+    (message) => message.role === "assistant",
+  )?.turnId
+  const reply = readBareConfirmation(opts.userMessage)
+  const target = replyTarget({
+    reply,
+    askedTurnId: lastAssistantTurnId,
+    consents: openConsents,
+    proposals: openProposals.map((row) => ({ id: row.id, turnId: row.turnId })),
+  })
+  const askedConsent = openConsents.find((row) => row.id === target.consentId)
+  const askedProposal = openProposals.find((row) => row.id === target.proposalId)
+  const acceptingRule = reply === "approve" && askedProposal !== undefined
+
+  // A bare yes with nothing it can be about, or a reply that is not a clear yes or no: name what
+  // is waiting and stop. Nothing is approved and nothing is guessed.
+  if (reply !== "none" && !acceptingRule && !askedConsent) {
     const waiting = [
       ...openConsents.map((row) => `a one-time "${row.summary}"`),
       ...openProposals.map((row) => `the rule "${row.draft.policy}"`),
     ]
 
     notes.push(
-      `[More than one thing is waiting on the owner: ${waiting.join("; ")}. Approve nothing yet. Name each in one line and ask which single one they mean.]`,
+      waiting.length > 0
+        ? `[That reply could not be tied to a proposal. Still waiting: ${waiting.join("; ")}. Ask which single one they mean, in one line, and approve nothing yet.]`
+        : "[Nothing is waiting for approval. If the owner is asking for a standing rule, say what you would save and ask them to confirm it.]",
     )
 
     return { note: notes.join("\n"), standingChanged }
@@ -113,60 +129,75 @@ export async function resolveConversationalPermissions(
     return { note: notes.join("\n"), standingChanged }
   }
 
-  if (openConsents.length > 0 && resolution.pendingAction !== "none") {
-    if (resolution.pendingAction === "approve") {
-      const target = openConsents[0]
+  if (askedConsent && reply === "approve") {
+    const approved = settlePendingConsentsWithArgs(host.storage, {
+      threadId: opts.threadId,
+      status: "approved",
+      consentId: askedConsent.id,
+    })
 
-      if (!target || openConsents.length > 1) {
-        notes.push(
-          "[Several actions are waiting for confirmation. Do not approve any of them silently: name each one briefly and ask which single action to run.]",
-        )
-      } else {
-        const approved = settlePendingConsentsWithArgs(host.storage, {
-          threadId: opts.threadId,
-          status: "approved",
-          consentId: target.id,
-        })
-
-        for (const entry of approved) {
-          notes.push(
-            `[Confirmed by user: you have one-time permission for "${entry.consent.summary}". Call tool "${entry.consent.toolName}" with exact arguments ${entry.argsJson} (do not change recipients, amounts, URLs, or commands).]`,
-          )
-
-          recordPermissionAudit(host.storage, {
-            threadId: opts.threadId,
-            turnId: opts.turnId,
-            toolName: entry.consent.toolName,
-            category: entry.consent.category,
-            summary: entry.consent.summary,
-            verdict: "allow",
-            reason: "Approved by a reply in this chat, bound to this proposal.",
-            reviewer: "consent",
-            basis: {
-              kind: "owner-instruction",
-              instructionHash: await sha256Hex(opts.userMessage),
-              excerpt: opts.userMessage.slice(0, 160),
-            },
-          })
-        }
-      }
-    } else if (resolution.pendingAction === "reject") {
-      settlePendingConsentsWithArgs(host.storage, {
-        threadId: opts.threadId,
-        status: "rejected",
-      })
+    for (const entry of approved) {
       notes.push(
-        "[User declined the pending action. Do not perform it; acknowledge cleanly or ask how else to help.]",
+        `[Confirmed by user: you have one-time permission for "${entry.consent.summary}". Call tool "${entry.consent.toolName}" with exact arguments ${entry.argsJson} (do not change recipients, amounts, URLs, or commands).]`,
       )
-    } else if (resolution.pendingAction === "modify") {
-      settlePendingConsentsWithArgs(host.storage, {
+
+      recordPermissionAudit(host.storage, {
         threadId: opts.threadId,
-        status: "rejected",
+        turnId: opts.turnId,
+        toolName: entry.consent.toolName,
+        category: entry.consent.category,
+        summary: entry.consent.summary,
+        verdict: "allow",
+        reason: "Approved by a reply in this chat, bound to this proposal.",
+        reviewer: "consent",
+        basis: {
+          kind: "owner-instruction",
+          instructionHash: await sha256Hex(opts.userMessage),
+          excerpt: opts.userMessage.slice(0, 160),
+        },
       })
-      notes.push(
-        "[User adjusted or moved on from the previous proposed action. Do not reuse the old parameters; re-check any updated details cleanly.]",
-      )
     }
+  }
+
+  // A no settles the one thing that was asked, and nothing else.
+  if (reply === "reject" && askedConsent) {
+    settlePendingConsentsWithArgs(host.storage, {
+      threadId: opts.threadId,
+      status: "rejected",
+      consentId: askedConsent.id,
+    })
+
+    recordPermissionAudit(host.storage, {
+      threadId: opts.threadId,
+      turnId: opts.turnId,
+      toolName: askedConsent.toolName,
+      category: askedConsent.category,
+      summary: askedConsent.summary,
+      verdict: "hard_block",
+      reason: "Declined by a reply in this chat.",
+      reviewer: "consent",
+    })
+
+    notes.push(
+      "[User declined the pending action. Do not perform it; acknowledge cleanly or ask how else to help.]",
+    )
+  }
+
+  if (reply === "reject" && askedProposal) {
+    settleRuleProposal(host.storage, { id: askedProposal.id, status: "declined" })
+
+    recordPermissionAudit(host.storage, {
+      threadId: opts.threadId,
+      turnId: opts.turnId,
+      toolName: "standing-rule",
+      category: askedProposal.draft.category,
+      summary: `Rule the owner declined: "${askedProposal.draft.policy}"`,
+      verdict: "hard_block",
+      reason: "Declined by a reply in this chat, so it was not saved.",
+      reviewer: "consent",
+    })
+
+    notes.push("[User declined the proposed rule. It was not saved. Acknowledge briefly.]")
   }
 
   if (
@@ -178,6 +209,7 @@ export async function resolveConversationalPermissions(
     // with a deadline, and the assistant asks in the owner's own words.
     const proposal = saveRuleProposal(host.storage, {
       threadId: opts.threadId,
+      turnId: opts.turnId,
       botId: opts.botId,
       draft: resolution.standingRule,
     })

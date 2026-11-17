@@ -120,4 +120,68 @@ describe("globToRegExp", () => {
     expect(globToRegExp("a?c").test("abc")).toBe(true)
     expect(globMatchesText("example.com", "MAIL TO Example.com now")).toBe(true)
   })
+  test("a rule for one recipient, repo, URL or path never matches a different one", () => {
+    const deny = (targetGlob: string, category: "external_communication" | "local_work") => ({
+      category,
+      toolPattern: null,
+      targetGlob,
+    })
+    const email = { to: "mallory@example.com", body: "Tell alice@example.com the news" }
+
+    // The body mentions the rule's target; the recipient is someone else.
+    expect(
+      standingRuleCovers(
+        deny("alice@example.com", "external_communication"),
+        "gmail__send",
+        email,
+        "external_communication",
+      ),
+    ).toBe(false)
+    expect(
+      standingRuleCovers(
+        deny("alice@example.com", "external_communication"),
+        "gmail__send",
+        { to: "ALICE@example.com", body: "" },
+        "external_communication",
+      ),
+    ).toBe(true)
+    expect(
+      standingRuleCovers(
+        deny("example.com", "external_communication"),
+        "gmail__send",
+        { to: "Alice <alice@example.com>" },
+        "external_communication",
+      ),
+    ).toBe(true)
+
+    const repoTool = { repo: "acme/web", path: "src/index.ts" }
+
+    expect(
+      standingRuleCovers(deny("acme/web", "local_work"), "git_push", repoTool, "local_work"),
+    ).toBe(true)
+    expect(
+      standingRuleCovers(
+        deny("acme/web", "local_work"),
+        "git_push",
+        { repo: "acme/web-admin" },
+        "local_work",
+      ),
+    ).toBe(false)
+    expect(
+      standingRuleCovers(
+        deny("src/index.ts", "local_work"),
+        "file_write",
+        { path: "src/index.ts" },
+        "local_work",
+      ),
+    ).toBe(true)
+    expect(
+      standingRuleCovers(
+        deny("src/index.ts", "local_work"),
+        "file_write",
+        { path: "src/index.tsx", note: "src/index.ts" },
+        "local_work",
+      ),
+    ).toBe(false)
+  })
 })

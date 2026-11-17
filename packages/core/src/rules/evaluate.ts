@@ -49,13 +49,10 @@ export interface EvaluatePermissionInput {
   now?: number
 }
 
-/** Complete decision record for gating execution and logging an audit row. */
-export interface PermissionEvaluation {
-  verdict: PermissionVerdict
+/** Everything a decision records, whichever way it went. */
+interface PermissionEvaluationBase {
   descriptor: ActionDescriptor
   argsHash: string
-  /** What allowed it, when the verdict is an allow: a basis the server can verify. */
-  basis?: PermissionBasis | undefined
   reason: string
   alternative?: string | undefined
   reviewer: PermissionReviewer
@@ -63,6 +60,14 @@ export interface PermissionEvaluation {
   auto200m2: Auto200m2Outcome | null
   cloudJudgment: GuardianJudgment | null
 }
+
+/**
+ * Complete decision record for gating execution and logging an audit row. An allow has to carry
+ * its basis: the type refuses one without, so no path can record an allow nobody can explain.
+ */
+export type PermissionEvaluation =
+  | ({ verdict: "allow"; basis: PermissionBasis } & PermissionEvaluationBase)
+  | ({ verdict: Exclude<PermissionVerdict, "allow">; basis?: undefined } & PermissionEvaluationBase)
 
 /** The hard-block reason for a descriptor, or null when nothing in it is unforgeable. */
 function hardBlockReason(descriptor: ActionDescriptor): string | null {
@@ -207,9 +212,22 @@ export function decideFromSignals(opts: {
   hasDenyRules: boolean
   auto200m2: Auto200m2Outcome | null
   cloud: CloudGuardianOutcome | null
+  /** A configured reviewer that timed out, answered nothing usable, or errored. */
+  reviewerFailed?: boolean
 }): VerdictSignal {
   const { descriptor, hasDenyRules, auto200m2, cloud } = opts
   const context = { background: opts.background, denialsThisTurn: opts.denialsThisTurn }
+
+  // A review that did not answer is not a review that said yes. Every failure mode, whether a
+  // timeout, an unparseable answer or an error response, asks the owner instead.
+  if (opts.reviewerFailed) {
+    return askOrBackgroundDeny(
+      descriptor,
+      context,
+      "A safety review did not answer, so this needs your confirmation before it runs.",
+      "fail-closed",
+    )
+  }
 
   const cloudOk = cloud?.status === "ok" ? cloud.judgment : null
   const cloudReviewer: PermissionReviewer = cloud?.status === "ok" ? cloud.reviewer : "fail-closed"
@@ -268,7 +286,7 @@ export function decideFromSignals(opts: {
     const allowedByStanding = cloudOk.matchesStandingAllow && !cloudOk.violatesStandingDeny
 
     if (allowedByStanding) {
-      if (autoBand === "deny" && (descriptor.risk === "high" || descriptor.risk === "critical")) {
+      if (autoBand === "deny") {
         return askOrBackgroundDeny(
           descriptor,
           context,
@@ -461,9 +479,11 @@ export async function evaluatePermission(
       standingRuleCovers(rule, opts.def.name, opts.input, descriptor.category),
   )
 
+  // A rule that names a tool or a target, and matches this call, is a basis the server holds on
+  // its own: it needs no model call and no reviewer.
   if (
-    allowRule?.toolPattern &&
-    descriptor.risk === "safe" &&
+    (allowRule?.toolPattern || allowRule?.targetGlob) &&
+    descriptor.risk !== "critical" &&
     descriptor.untrustedRiskFlags.length === 0 &&
     opts.context.untrustedObservations.length === 0
   ) {
@@ -503,11 +523,14 @@ export async function evaluatePermission(
     hasDenyRules,
     auto200m2: autoOutcome,
     cloud: cloudOutcome,
+    reviewerFailed:
+      autoOutcome?.status === "error" ||
+      autoOutcome?.status === "unavailable" ||
+      cloudOutcome?.status === "error",
   })
 
   const reviewed = {
     ...base,
-    verdict: decision.verdict,
     reason: decision.reason,
     alternative: decision.alternative,
     reviewer: decision.reviewer,
@@ -515,7 +538,7 @@ export async function evaluatePermission(
     cloudJudgment: cloudOutcome?.status === "ok" ? cloudOutcome.judgment : null,
   }
 
-  if (decision.verdict !== "allow") return reviewed
+  if (decision.verdict !== "allow") return { ...reviewed, verdict: decision.verdict }
 
   // Stage 5: an allow names a basis the server can check. A model that thought this was fine is
   // not one, so without a rule, an owner-set class, a consent or the owner's own words, ask.
@@ -528,7 +551,7 @@ export async function evaluatePermission(
     applicableRules,
   })
 
-  if (basis) return { ...reviewed, basis }
+  if (basis) return { ...reviewed, verdict: "allow", basis }
 
   return {
     ...reviewed,

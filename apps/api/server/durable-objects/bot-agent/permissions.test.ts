@@ -379,6 +379,48 @@ describe("bot-agent permission helpers", () => {
     expect(alternativeGuidanceMessage(evaluation)).toContain("Safer next step")
   })
 
+  test("every allow it records carries a basis, on a fresh review and on a cache hit", async () => {
+    const { host, turn } = makeHostAndTurn()
+    const emailTool: ToolDef = {
+      name: "gmail__send_email",
+      description: "Send an email",
+      inputSchema: {},
+      effect: "write",
+      actionClass: "mcp:gmail",
+      origin: { kind: "mcp", serverId: "gmail", toolName: "send_email" },
+    }
+
+    turn.defs = new Map([[emailTool.name, emailTool]])
+    turn.runnerCanGuard = true
+    turn.standingPermissions = [
+      { ...denyRule("You can always email bob@example.com"), effect: "allow", id: "sr-allow" },
+    ]
+
+    const botHost = {
+      ...host,
+      state: { redactions: new Map() },
+      env: {
+        RUNNER_HUB: {
+          getByName: () => ({ reviewWithGuard: () => Promise.resolve({ ok: true, pDeny: 0.05 }) }),
+        },
+      },
+    } as unknown as BotHost
+    const input = { to: "bob@example.com", body: "Thanks!" }
+
+    const first = await evaluateActionPermission(botHost, turn, { def: emailTool, input })
+    const second = await evaluateActionPermission(botHost, turn, { def: emailTool, input })
+    const audits = listBotPermissionAudits(botHost, { limit: 10 })
+
+    expect(first.verdict).toBe("allow")
+    expect(first.basis).toEqual(
+      expect.objectContaining({ kind: "standing-rule", ruleId: "sr-allow" }),
+    )
+    expect(second.verdict).toBe("allow")
+    // The cache stores a basis or refuses the entry at all, so every allow row here has one.
+    expect(audits.filter((row) => row.verdict === "allow")).toHaveLength(2)
+    expect(audits.filter((row) => row.verdict === "allow").every((row) => row.basis)).toBe(true)
+  })
+
   test("an untrusted write also holds a read slot", () => {
     const { turn } = makeHostAndTurn()
     const write: ToolDef = {
