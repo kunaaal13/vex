@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto"
 import { existsSync, statSync } from "node:fs"
 import { extname, join, normalize, relative } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -16,7 +17,8 @@ import {
   API_PATH,
   devServerUrl,
   isPageHost,
-  LAUNCH_TAG_HEADER,
+  LAUNCH_CHALLENGE_HEADER,
+  LAUNCH_PROOF_HEADER,
   LEGACY_PAGE_HOST,
   PAGE_ORIGIN,
   PAGE_SCHEME,
@@ -33,8 +35,8 @@ export interface PageProtocolOptions {
   pageDir: string
   /** The Vite dev server, in development: everything but `/api` comes from it. */
   devServer: string | null
-  /** The value that dev server tags its responses with, so only this launch's server is trusted. */
-  devTag: string | null
+  /** The key only this launch's dev server knows, proving a response came from it. */
+  devKey: string | null
   token: SessionToken
   /** `X-Kriyabot-Client`, so the API can turn away an app too old for it. */
   client: string
@@ -122,14 +124,27 @@ async function serveDev(
   request: Request,
   url: URL,
 ) {
-  const { devTag } = options
+  const { devKey } = options
+
+  // A fresh challenge per request: only the server this launch started can answer it, because it
+  // holds the key. Whoever takes the port once Vite lets it go cannot pass its own page off as
+  // the app's, which the window would load with the app's origin and its bridge.
+  const challenge = crypto.randomUUID()
   const response = await net.fetch(devServerUrl(devServer, url.pathname, url.search), {
     redirect: "error",
+    headers: devKey ? { [LAUNCH_CHALLENGE_HEADER]: challenge } : {},
   })
 
-  // Only the server this launch started knows its tag. Whoever took the port after Vite let it go
-  // cannot pass its own page off as the app's, which the window would load with the app's origin.
-  if (devTag && response.headers.get(LAUNCH_TAG_HEADER) !== devTag) {
+  const proved =
+    !devKey ||
+    response.headers.get(LAUNCH_PROOF_HEADER) ===
+      createHmac("sha256", devKey).update(challenge).digest("hex")
+
+  const headers = new Headers(response.headers)
+
+  headers.delete(LAUNCH_PROOF_HEADER)
+
+  if (!proved) {
     options.log.error(`${url.pathname}: ${devServer} is not this launch's dev server`)
 
     if (!wantsPage(request, url)) return new Response(null, { status: 502 })
@@ -138,9 +153,6 @@ async function serveDev(
   }
 
   if (response.headers.get("Content-Type")?.includes("text/html")) {
-    const headers = new Headers(response.headers)
-
-    headers.delete(LAUNCH_TAG_HEADER)
     headers.set("Content-Security-Policy", pageCsp({ apiOrigin: options.apiOrigin, devServer }))
 
     return new Response(response.body, { status: response.status, headers })
