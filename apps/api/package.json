@@ -28,7 +28,6 @@
     "@vex/engines": "workspace:*",
     "@vex/server": "workspace:*",
     "agents": "^0.33.0",
-    "better-auth": "^1.7.18",
     "hono": "^4.13.18",
     "zod": "^4.6.7"
   },

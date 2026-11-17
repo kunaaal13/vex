@@ -275,6 +275,7 @@ export async function redeemWorkosHandoff(
         eq(workosSessions.challenge, challenge),
         gt(workosSessions.redeemBy, now),
         gt(workosSessions.expiresAt, now),
+        sql`not exists (select 1 from ${userLimits} where ${userLimits.userId} = ${workosSessions.userId} and ${userLimits.disabled} = 1)`,
       ),
     )
     .returning({ tokenHash: workosSessions.tokenHash })
