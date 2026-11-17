@@ -19,6 +19,7 @@ Dashboard settings the code depends on:
 - Invitations: application-wide (no organization), sent by WorkOS. Vex creates an account only for an accepted invitation or the first owner.
 - Sign-up: leave it on in Staging so the first owner can be created; in production either pre-create the owner address or keep public sign-up on and rely on Vex's invite policy, which refuses an uninvited identity. Vex checks the invitation's accepted user id against the signing-in identity, so an invitation accepted by someone else does not open the door.
 - Invitations in the app: WorkOS invitation emails are the only way in. The Worker cannot pass an invitation token into the AuthKit authorization URL, because the User Management `getAuthorizationUrlWithPKCE` in SDK 12.3.0 accepts `prompt` and an organization but drops `invitationToken`.
+- Webhook delivery: revocation is only as good as it is prompt. A `session.revoked` or `user.deleted` delivery records the provider id in `workos_revocations` before it deletes anything, so a callback that was mid-exchange cannot issue a credential for it. Without the webhook secret the endpoint answers 404 and that guarantee is gone, so set it before cutover.
 - Sessions: AuthKit's session lifetime is what Vex inherits; the local `workos_sessions` row lives at most seven days and is refreshed through the sealed session. Sign-out ends the local row first and revokes at WorkOS best effort, so a provider outage cannot keep a signed-out device signed in.
 - Webhook: `<worker-origin>/auth/workos/events` for `session.revoked` and `user.deleted`, with its signing secret in `WORKOS_WEBHOOK_SECRET`. It needs a WorkOS-reachable HTTPS Worker; without the secret the endpoint answers 404.
 
@@ -37,7 +38,7 @@ The published Worker (`vex-api`) stores `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `W
 ## Moving existing accounts
 
 1. Back up D1 first: `0004_drop-better-auth.sql` drops tables and D1 has no undo. Keep the export until sign-in has been checked for every account you care about.
-2. Apply `0003_workos.sql` (adds `workos_user_id` and `workos_sessions`). It is additive, so it can go out with the old app still serving.
+2. Apply `0003_workos.sql` (adds `workos_user_id` and `workos_sessions`) and `0005_workos-revocations.sql` (adds `workos_revocations`). Both are additive, so they can go out with the old app still serving.
 3. In the target WorkOS environment, import each account with its email, name, verification state, and its Vex `user.id` as the WorkOS `external_id`. That external id is the only thing that links an imported identity to its existing Vex rows; if a WorkOS account already exists for the email, review the match before setting it.
 4. Sign in as one imported account on the new Worker and check that it lands on the same Vex account before dropping anything.
 5. Only then apply `0004_drop-better-auth.sql` (drops `session`, `account`, `verification` and `invites`). After it runs the old password credentials are gone.

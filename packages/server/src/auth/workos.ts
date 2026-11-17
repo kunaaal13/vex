@@ -4,7 +4,7 @@ import { WorkOS, type User } from "@workos-inc/node/worker"
 import { and, eq, gt, isNull, lt, or, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
-import { user, workosSessions } from "../database/d1/auth"
+import { user, workosRevocations, workosSessions } from "../database/d1/auth"
 import { userLimits, userRoles } from "../database/d1/membership"
 import {
   HANDOFF_TOKEN_SECONDS,
@@ -252,25 +252,31 @@ export async function startWorkosSession(
   if (limited?.disabled) return null
 
   const token = newHandoffSecret()
+  const tokenHash = await handoffChallenge(token)
   const now = Date.now()
 
-  await db.batch([
-    db
-      .delete(workosSessions)
-      .where(or(lt(workosSessions.expiresAt, now), lt(workosSessions.redeemBy, now))),
-    db.insert(workosSessions).values({
-      tokenHash: await handoffChallenge(token),
-      userId,
-      workosSessionId: claims.sid,
-      sealedSession: response.sealedSession,
-      accessExpiresAt: claims.exp * 1000,
-      expiresAt: now + WORKOS_SESSION_SECONDS * 1000,
-      challenge: input.challenge ?? null,
-      redeemBy: input.challenge ? now + HANDOFF_TOKEN_SECONDS * 1000 : null,
-    }),
-  ])
+  await db
+    .delete(workosSessions)
+    .where(or(lt(workosSessions.expiresAt, now), lt(workosSessions.redeemBy, now)))
+  await db
+    .delete(workosRevocations)
+    .where(lt(workosRevocations.revokedAt, now - WORKOS_SESSION_SECONDS * 1000))
 
-  return token
+  // One statement, so a revocation that landed while the code was being exchanged still wins.
+  const issued = await db.run(sql`
+    insert into workos_sessions
+      (token_hash, user_id, workos_session_id, sealed_session, access_expires_at, expires_at,
+       challenge, redeem_by)
+    select ${tokenHash}, ${userId}, ${claims.sid}, ${response.sealedSession},
+      ${claims.exp * 1000}, ${now + WORKOS_SESSION_SECONDS * 1000}, ${input.challenge ?? null},
+      ${input.challenge ? now + HANDOFF_TOKEN_SECONDS * 1000 : null}
+    where not exists (
+      select 1 from workos_revocations
+      where workos_id in (${claims.sid}, ${claims.sub}, ${userId})
+    )
+  `)
+
+  return issued.meta.changes > 0 ? token : null
 }
 
 /** Replace a verifier-bound desktop ticket with its session credential, once. */
@@ -443,12 +449,32 @@ async function revokeAtProvider(env: WorkosEnv, sessionId: string) {
 
 /** Drop local credentials after sign-out or a signed WorkOS revocation event. */
 export async function revokeWorkosSessions(env: WorkosEnv, sessionId: string): Promise<void> {
-  await drizzle(env.DB).delete(workosSessions).where(eq(workosSessions.workosSessionId, sessionId))
+  const db = drizzle(env.DB)
+
+  // The id is recorded first, so a callback still exchanging its code cannot mint a new row.
+  await db
+    .insert(workosRevocations)
+    .values({ workosId: sessionId, kind: "session", revokedAt: Date.now() })
+    .onConflictDoNothing()
+  await db.delete(workosSessions).where(eq(workosSessions.workosSessionId, sessionId))
 }
 
 /** Drop every credential of a user whose WorkOS identity was deleted; their Vex data stays. */
 export async function revokeWorkosUserSessions(env: WorkosEnv, userId: string): Promise<void> {
-  await drizzle(env.DB).delete(workosSessions).where(eq(workosSessions.userId, userId))
+  const db = drizzle(env.DB)
+  const account = await db
+    .select({ workosUserId: user.workosUserId })
+    .from(user)
+    .where(eq(user.id, userId))
+    .get()
+
+  if (account?.workosUserId)
+    await db
+      .insert(workosRevocations)
+      .values({ workosId: account.workosUserId, kind: "user", revokedAt: Date.now() })
+      .onConflictDoNothing()
+
+  await db.delete(workosSessions).where(eq(workosSessions.userId, userId))
 }
 
 /**

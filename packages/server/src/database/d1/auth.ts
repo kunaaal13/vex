@@ -44,3 +44,14 @@ export const workosSessions = sqliteTable(
     index("workos_sessions_redeem_idx").on(table.redeemBy),
   ],
 )
+
+/**
+ * A provider id that must never mint a Vex credential: a revoked WorkOS session, or a deleted
+ * WorkOS user. The event may arrive before the callback that was already in flight, so the record
+ * is kept here and the issuance insert refuses any row whose session or user id is listed.
+ */
+export const workosRevocations = sqliteTable("workos_revocations", {
+  workosId: text("workos_id").primaryKey(),
+  kind: text("kind").notNull(),
+  revokedAt: integer("revoked_at").notNull(),
+})
