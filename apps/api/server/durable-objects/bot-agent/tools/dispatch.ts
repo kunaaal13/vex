@@ -618,6 +618,10 @@ export async function runTool(
         verdict: "allow",
         reason: "Confirmed by the user on a Desk draft.",
         reviewer: "desk",
+        basis: {
+          kind: "classifier",
+          reason: `safe ${descriptor.category.replaceAll("_", " ")} opened from a Desk draft by the owner`,
+        },
       })
     }
 
