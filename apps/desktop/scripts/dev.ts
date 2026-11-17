@@ -9,6 +9,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
+import { createServer } from "node:net"
 import { dirname, join } from "node:path"
 
 import { z } from "zod"
@@ -115,25 +116,83 @@ if (!existsSync(join(electronDir, "path.txt"))) {
 
 await Bun.$`bun ${join(import.meta.dir, "build.ts")} --no-renderer`
 
-/** The page's dev server (`vite.config.ts`); the app passes `app://` requests through to it. */
-const RENDERER_URL = "http://localhost:5173"
+/** The port the page's dev server prefers; `vite.config.ts` defaults to the same one. */
+const PREFERRED_PORT = 5173
+
+/** Whether nothing is listening on `port` at `host`, so the dev server could take it. */
+function canBind(port: number, host: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const probe = createServer()
+
+    probe.once("error", () => resolve(false))
+    probe.once("listening", () => probe.close(() => resolve(true)))
+    probe.listen(port, host)
+  })
+}
+
+/** Whether nothing is listening on `port` at localhost over IPv4 or IPv6, which is where it looks. */
+async function isFree(port: number): Promise<boolean> {
+  const families = await Promise.all([canBind(port, "127.0.0.1"), canBind(port, "::1")])
+
+  return families.every(Boolean)
+}
+
+/** A port the page's dev server can have to itself. */
+async function freePort(preferred: number): Promise<number> {
+  for (let port = preferred; port < preferred + 20; port += 1) {
+    const free = await isFree(port)
+
+    if (free) return port
+  }
+
+  throw new Error(`No port between ${preferred} and ${preferred + 19} is free for the dev server.`)
+}
+
+/** Whether Vite is serving the page itself, rather than something else answering on its port. */
+async function servingPage(rendererUrl: string): Promise<boolean> {
+  const response = await fetch(rendererUrl).catch(() => null)
+  const type = response?.headers.get("Content-Type") ?? ""
+
+  return type.includes("text/html")
+}
+
+/**
+ * The page's dev server. Its port is picked per launch rather than fixed, so a second worktree, a
+ * second thread or a leftover server can never answer the app in its place: the window shows
+ * whatever is on that port, so a foreign answer is drawn in it as the page.
+ */
+const PORT = await freePort(PREFERRED_PORT)
+const RENDERER_URL = `http://localhost:${PORT}`
 
 const vite = Bun.spawn(["bunx", "vite", "dev"], {
   cwd: root,
+  env: { ...Bun.env, VEX_RENDERER_PORT: String(PORT) },
   stdio: ["ignore", "inherit", "inherit"],
 })
 
 process.on("exit", () => vite.kill())
 
-for (let attempt = 0; attempt < 100; attempt += 1) {
-  const up = await fetch(RENDERER_URL).then(
-    () => true,
-    () => false,
-  )
+let ready = false
 
-  if (up) break
+// Only our own page arriving counts, in case the port is taken between the probe and the bind.
+for (let attempt = 0; attempt < 100; attempt += 1) {
+  if (vite.exitCode !== null) break
+
+  ready = await servingPage(RENDERER_URL)
+
+  if (ready) break
 
   await Bun.sleep(200)
+}
+
+if (!ready) {
+  vite.kill()
+
+  console.error(
+    `The page's dev server stopped before it served a page at ${RENDERER_URL}. Vite's output above says why.`,
+  )
+
+  process.exit(1)
 }
 
 const electron =

@@ -12,18 +12,23 @@ import { defineConfig } from "vite"
 
 const renderer = join(import.meta.dirname, "src/renderer")
 
-/** The dev server's port; `scripts/dev.ts` points the app at it. */
-export const RENDERER_DEV_PORT = 5173
+/**
+ * The dev server's port and its hot-reload socket's. The page runs at `app://vex`, which has no
+ * port of its own, so the socket's port is always named outright. `scripts/dev.ts` picks a free
+ * port per launch and passes it here, so two launches can never collide on one.
+ */
+const port = Number(process.env["VEX_RENDERER_PORT"] ?? 5173)
 
 export default defineConfig({
   root: renderer,
   base: "/",
   resolve: { tsconfigPaths: true, dedupe: ["react", "react-dom"] },
-  // The page runs at app://vex, so hot reload names its socket's host outright.
+  // Both from one value: a socket on a port of its own leaves Vite listening twice, and a
+  // socket-only listener answers every page request with 426 "Upgrade Required".
   server: {
-    port: RENDERER_DEV_PORT,
+    port,
     strictPort: true,
-    hmr: { protocol: "ws", host: "localhost", port: RENDERER_DEV_PORT },
+    hmr: { protocol: "ws", host: "localhost", port },
   },
   build: { outDir: join(import.meta.dirname, "dist/renderer"), emptyOutDir: true },
   // Bundled up front: found mid-session, Vite re-bundles and the page loads two copies of React.
