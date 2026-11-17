@@ -1,5 +1,4 @@
 import { errorMessage } from "@vex/core/shared/errors"
-import { setLimit } from "@vex/server/usage/monthly-turns"
 import { SIGN_IN_STATE_SECONDS, isHandoffNonce } from "@vex/server/auth/desktop-handoff"
 import {
   WORKOS_SESSION_COOKIE,
@@ -13,6 +12,7 @@ import {
   workosCookiePassword,
   type WorkosEnv,
 } from "@vex/server/auth/workos"
+import { setLimit } from "@vex/server/usage/monthly-turns"
 import { type Context, Hono } from "hono"
 import { deleteCookie, getSignedCookie, setCookie, setSignedCookie } from "hono/cookie"
 import { z } from "zod"
@@ -154,7 +154,9 @@ async function callback(c: WorkosContext, pages: SignInPages) {
     : null
 
   if (desktop) {
-    const params = token ? { handoff: desktop.nonce, ticket: token } : { error: "failed" }
+    const params = token
+      ? { handoff: desktop.nonce, ticket: token }
+      : { handoff: desktop.nonce, error: "failed" }
 
     return withCookies(c, pages.finishDesktop(params))
   }

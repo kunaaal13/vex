@@ -61,6 +61,12 @@ export function isSafeExternalUrl(url: string): boolean {
   return protocol === "https:" || protocol === "http:" || protocol === "mailto:"
 }
 
+/** A nonce or ticket: 32 to 64 base64url characters, as the browser flow issues them. */
+const NONCE_PATTERN = /^[A-Za-z0-9_-]{32,64}$/
+
+/** The search value a failed browser sign-in comes back with. */
+export const FAILED_SIGN_IN = "failed"
+
 /** The app's own link scheme, registered with the OS: `vex://…`. */
 export const LINK_SCHEME = "vex"
 
@@ -95,19 +101,22 @@ export function deepLinkPath(link: string): string | null {
   return url.host === "signed-in" ? signedInPath(url.searchParams) : null
 }
 
-/** Sign-in finishing a browser sign-in: with a ticket to redeem, or nothing it should act on. */
+/**
+ * Sign-in finishing a browser sign-in. A link counts only when it carries the nonce this window
+ * started the attempt with; without it the page cannot tell its own attempt from someone else's
+ * link, so the link opens nothing.
+ */
 function signedInPath(params: URLSearchParams): string | null {
-  const ticket = params.get("ticket")
   const handoff = params.get("handoff")
+  const ticket = params.get("ticket")
 
-  if (
-    ticket &&
-    handoff &&
-    /^[A-Za-z0-9_-]{32,64}$/.test(ticket) &&
-    /^[A-Za-z0-9_-]{32,64}$/.test(handoff)
-  ) {
-    return `/sign-in?ticket=${encodeURIComponent(ticket)}&handoff=${encodeURIComponent(handoff)}`
+  if (!handoff || !NONCE_PATTERN.test(handoff)) return null
+
+  const nonce = `handoff=${encodeURIComponent(handoff)}`
+
+  if (ticket && NONCE_PATTERN.test(ticket)) {
+    return `/sign-in?ticket=${encodeURIComponent(ticket)}&${nonce}`
   }
 
-  return null
+  return params.get("error") === FAILED_SIGN_IN ? `/sign-in?${nonce}&error=${FAILED_SIGN_IN}` : null
 }

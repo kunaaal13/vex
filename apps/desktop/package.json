@@ -1,6 +1,6 @@
 {
   "name": "@vex/desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Vex for macOS and Linux: the web app in a window, with this computer's runner built in.",
   "type": "module",

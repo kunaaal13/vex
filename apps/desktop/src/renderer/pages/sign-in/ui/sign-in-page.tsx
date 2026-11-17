@@ -44,11 +44,14 @@ export function SignInPage({
   redirectTo,
   ticket,
   handoffNonce,
+  failedSignIn,
 }: {
   redirectTo: string | undefined
   /** The verifier-bound ticket a browser sign-in handed back. */
   ticket?: string | undefined
   handoffNonce?: string | undefined
+  /** The browser reported that the sign-in did not finish. */
+  failedSignIn?: boolean | undefined
 }) {
   const navigate = useNavigate()
 
@@ -71,7 +74,7 @@ export function SignInPage({
   }, [handoff])
 
   useRunOnce(() => {
-    if (!ticket) return
+    if (!ticket && !failedSignIn) return
 
     const pending = sessionStorage.getItem(HANDOFF_KEY)
     const startedAt = Number(sessionStorage.getItem(HANDOFF_TIME_KEY))
@@ -84,6 +87,17 @@ export function SignInPage({
       Date.now() - startedAt >= 0 &&
       Date.now() - startedAt <= HANDOFF_WAIT_MS
 
+    // A failure the browser reported is only this window's if it carried this attempt's nonce.
+    if (failedSignIn) {
+      if (!valid) return
+
+      clearHandoffState()
+      setHandoff(false)
+      setError("That sign-in did not finish. Try again.")
+
+      return
+    }
+
     if (!valid) {
       setFinishing(false)
       setError("That sign-in was not started here. Try again.")
@@ -94,7 +108,7 @@ export function SignInPage({
     const to = RedirectPath.parse(sessionStorage.getItem(HANDOFF_REDIRECT_KEY) ?? redirectTo)
 
     void (async () => {
-      const done = await collectHandoff(ticket, verifier).catch(() => null)
+      const done = await collectHandoff(ticket as string, verifier).catch(() => null)
 
       if (!done) {
         setFinishing(false)

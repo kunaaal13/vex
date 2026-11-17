@@ -38,9 +38,16 @@ type View = Awaited<ReturnType<typeof renderPage>>
 const clickSignIn = (view: View) =>
   fireEvent.click(view.getByRole("button", { name: /Sign in with browser/i }))
 
-async function renderSignIn(search: { ticket?: string; handoffNonce?: string } = {}) {
+async function renderSignIn(
+  search: { ticket?: string; handoffNonce?: string; failedSignIn?: boolean } = {},
+) {
   return renderPage(() => (
-    <SignInPage redirectTo={undefined} ticket={search.ticket} handoffNonce={search.handoffNonce} />
+    <SignInPage
+      redirectTo={undefined}
+      ticket={search.ticket}
+      handoffNonce={search.handoffNonce}
+      failedSignIn={search.failedSignIn}
+    />
   ))
 }
 
@@ -63,7 +70,11 @@ beforeEach(() => {
   })
 })
 
-afterEach(cleanup)
+// The auth client is replaced for this file only; put it back before another file loads it.
+afterEach(() => {
+  cleanup()
+  mock.restore()
+})
 
 test("the screen offers one action, says who can join, and carries no marketing links", async () => {
   const view = await renderSignIn()
@@ -200,4 +211,31 @@ test("an expired ticket says so and offers the button again", async () => {
   await act(async () => {})
 
   expect(view.getByRole("alert").textContent).toBe("That sign-in expired. Try again.")
+})
+
+test("a failure this app started reports it and clears the attempt", async () => {
+  sessionStorage.setItem(HANDOFF_KEY, "n".repeat(32))
+  sessionStorage.setItem(HANDOFF_TIME_KEY, String(Date.now()))
+  sessionStorage.setItem(HANDOFF_VERIFIER_KEY, "v".repeat(32))
+
+  const view = await renderSignIn({ handoffNonce: "n".repeat(32), failedSignIn: true })
+
+  await act(async () => {})
+
+  expect(view.getByRole("alert").textContent).toBe("That sign-in did not finish. Try again.")
+  expect(sessionStorage.getItem(HANDOFF_KEY)).toBeNull()
+  expect(view.getByRole("button", { name: /Sign in with browser/i })).toBeDefined()
+})
+
+test("a failure carrying another attempt's nonce changes nothing", async () => {
+  sessionStorage.setItem(HANDOFF_KEY, "n".repeat(32))
+  sessionStorage.setItem(HANDOFF_TIME_KEY, String(Date.now()))
+  sessionStorage.setItem(HANDOFF_VERIFIER_KEY, "v".repeat(32))
+
+  const view = await renderSignIn({ handoffNonce: "m".repeat(32), failedSignIn: true })
+
+  await act(async () => {})
+
+  expect(view.getByRole("alert").textContent).toBe("")
+  expect(sessionStorage.getItem(HANDOFF_KEY)).toBe("n".repeat(32))
 })
