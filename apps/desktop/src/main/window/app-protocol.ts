@@ -75,9 +75,13 @@ function wantsPage(request: Request, url: URL): boolean {
  * dev server did answer would otherwise be the window's whole content, drawn as raw text.
  */
 function unreachablePage(detail: string): Response {
-  return new Response(unreachablePageHtml({ retryUrl: `${PAGE_ORIGIN}/`, detail }), {
+  return new Response(unreachablePageHtml({ detail }), {
     status: 503,
-    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'",
+    },
   })
 }
 

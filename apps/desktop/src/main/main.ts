@@ -29,7 +29,14 @@ import { asksOnQuit, stopAskingOnQuit } from "./quit-prompt"
 import { createUpdater } from "./updater"
 import { handlePageProtocol, registerPageScheme, signApiRequests } from "./window/app-protocol"
 import { adoptPreviousOriginStorage } from "./window/origin-storage"
-import { deepLinkPath, isAppLink, LINK_SCHEMES, PAGE_ORIGIN, resolveAppUrl } from "./window/urls"
+import {
+  deepLinkPath,
+  isAppLink,
+  LINK_SCHEMES,
+  PAGE_ORIGIN,
+  resolveAppUrl,
+  resolveDevServerUrl,
+} from "./window/urls"
 import { limitWebRtc } from "./window/webrtc"
 import { createMainWindow, restrictPermissions } from "./window/window"
 import { applyWindowBlur } from "./window/window-glass"
@@ -327,7 +334,7 @@ async function start(): Promise<void> {
     apiOrigin: appUrl,
     pageDir: join(import.meta.dirname, "renderer"),
     // `scripts/dev.ts` sets it; a packaged app always serves its own files.
-    devServer: app.isPackaged ? null : (process.env["VEX_RENDERER_URL"] ?? null),
+    devServer: app.isPackaged ? null : resolveDevServerUrl(process.env["VEX_RENDERER_URL"]),
     token,
     client: `desktop/${app.getVersion()}`,
     log,

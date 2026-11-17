@@ -7,6 +7,7 @@ import { join } from "node:path"
 
 import tailwindcss from "@tailwindcss/vite"
 import { tanstackRouter } from "@tanstack/router-plugin/vite"
+import { isInteger } from "@vex/core/utils/guards"
 import viteReact from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
@@ -17,7 +18,8 @@ const renderer = join(import.meta.dirname, "src/renderer")
  * port of its own, so the socket's port is always named outright. `scripts/dev.ts` picks a free
  * port per launch and passes it here, so two launches can never collide on one.
  */
-const port = Number(process.env["VEX_RENDERER_PORT"] ?? 5173)
+const requested = Number(process.env["VEX_RENDERER_PORT"])
+const port = isInteger(requested) && requested > 0 && requested <= 65_535 ? requested : 5173
 
 export default defineConfig({
   root: renderer,

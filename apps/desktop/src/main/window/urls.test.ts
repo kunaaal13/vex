@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test"
 
-import { deepLinkPath, isPageHost, isPageUrl, isSafeExternalUrl, resolveAppUrl } from "./urls"
+import {
+  deepLinkPath,
+  isPageHost,
+  isPageUrl,
+  isSafeExternalUrl,
+  resolveAppUrl,
+  resolveDevServerUrl,
+} from "./urls"
 
 test("resolveAppUrl prefers --url, then the env, then the baked URL, and keeps only the origin", () => {
   const argv = ["electron", ".", "--url", "https://a.example/inbox"]
@@ -61,4 +68,19 @@ test("deepLinkPath finishes a browser sign-in only with its ticket and handoff",
   expect(deepLinkPath("kriyabot://signed-in?ticket=short&handoff=short")).toBeNull()
   expect(deepLinkPath("kriyabot://signed-in?error=<script>")).toBeNull()
   expect(deepLinkPath("kriyabot://signed-in")).toBeNull()
+})
+
+test("resolveDevServerUrl keeps only a loopback http origin with an explicit port", () => {
+  expect(resolveDevServerUrl("http://localhost:5174/")).toBe("http://localhost:5174")
+  expect(resolveDevServerUrl("http://127.0.0.1:5174")).toBe("http://127.0.0.1:5174")
+  expect(resolveDevServerUrl("http://[::1]:5174")).toBe("http://[::1]:5174")
+  // A port is what makes it a dev server rather than a default site.
+  expect(resolveDevServerUrl("http://localhost/")).toBe(null)
+  // A host that is not this machine would be given the app's own origin and its API.
+  expect(resolveDevServerUrl("http://evil.example:5174")).toBe(null)
+  expect(resolveDevServerUrl("https://localhost:5174")).toBe(null)
+  expect(resolveDevServerUrl("http://user:pass@localhost:5174")).toBe(null)
+  expect(resolveDevServerUrl("file:///etc/passwd")).toBe(null)
+  expect(resolveDevServerUrl("not a url")).toBe(null)
+  expect(resolveDevServerUrl(undefined)).toBe(null)
 })

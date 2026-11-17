@@ -192,10 +192,7 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     log.error(`Could not load ${url}: ${description} (${code})`)
 
     void window.loadURL(
-      unreachablePageUrl({
-        retryUrl: `${PAGE_ORIGIN}/`,
-        detail: `The page did not load: ${description} (${code}).`,
-      }),
+      unreachablePageUrl({ detail: `The page did not load: ${description} (${code}).` }),
     )
   })
 
