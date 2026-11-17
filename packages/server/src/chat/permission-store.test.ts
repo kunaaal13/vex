@@ -197,12 +197,18 @@ describe("pending_consents and permission_audits stores", () => {
       verdict: "allow",
       reason: "Confirmed by user",
       reviewer: "consent",
+      basis: { kind: "standing-rule", ruleId: "sr-1", policy: "Always email alice" },
       createdAt: now + 700,
     })
     const audits = recentPermissionAudits(storage, { threadId })
 
     expect(audits.length).toBe(1)
     expect(audits[0]?.verdict).toBe("allow")
+    expect(audits[0]?.basis).toEqual({
+      kind: "standing-rule",
+      ruleId: "sr-1",
+      policy: "Always email alice",
+    })
   })
 
   test("a claim on an expired approval loses, so a stale grant cannot run", () => {

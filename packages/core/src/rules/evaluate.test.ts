@@ -333,6 +333,9 @@ describe("evaluatePermission", () => {
     })
 
     expect(allowed.verdict).toBe("allow")
+    expect(allowed.basis).toEqual(
+      expect.objectContaining({ kind: "standing-rule", ruleId: "sr-1" }),
+    )
 
     const neverRule: StandingPermission = {
       id: "sr-2",
@@ -403,6 +406,36 @@ describe("evaluatePermission", () => {
 
     expect(failedCloud.verdict).toBe("ask")
     expect(failedCloud.reviewer).toBe("fail-closed")
+  })
+
+  it("asks when a reviewer says a rule allows it but no rule is saved", async () => {
+    const emailTool = toolDef({
+      name: "gmail__send_email",
+      description: "Send an email",
+      origin: mcpOrigin("gmail", "send_email"),
+    })
+
+    const invented = await evaluatePermission({
+      def: emailTool,
+      input: { to: "alice@example.com", body: "Thanks!" },
+      context: baseContext({
+        trustedUserMessages: ["Reply thanking Alice"],
+        standingPermissions: [],
+      }),
+      autoReviewers: { runnerGuard: async () => ({ ok: true, pDeny: 0.05 }) },
+      cloudReviewers: {
+        reviewWithJev: async () =>
+          jevScores({
+            trustedRequestSupportsAction: 0.9,
+            standingAllowCoversAction: 0.95,
+            consequentialAction: 0.85,
+          }),
+      },
+    })
+
+    expect(invented.verdict).toBe("ask")
+    expect(invented.reviewer).toBe("fail-closed")
+    expect(invented.basis).toBeUndefined()
   })
 
   it("never asks in background runs; denies with safe alternative instead", async () => {

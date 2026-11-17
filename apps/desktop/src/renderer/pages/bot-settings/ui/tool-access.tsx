@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
 import { mcpToolKey, type SetBotToolInput } from "@vex/core/connectors/mcp/schema"
-import type { PermissionVerdict } from "@vex/core/protocol/permissions"
+import type { PermissionBasis, PermissionVerdict } from "@vex/core/protocol/permissions"
 import { errorMessage } from "@vex/core/utils/errors"
 import { cn } from "cn"
 import { useState } from "react"
@@ -55,6 +55,22 @@ function verdictIcon(verdict: PermissionVerdict) {
       return <TriangleAlert className="text-warning-text" aria-hidden="true" />
     default:
       return <ShieldAlert className="text-destructive" aria-hidden="true" />
+  }
+}
+
+/** What an allow stood on, in the same words a person used to set it. */
+function basisLabel(basis: PermissionBasis): string {
+  switch (basis.kind) {
+    case "standing-rule":
+      return `your rule "${basis.policy}"`
+    case "action-class":
+      return `the class you allowed (${basis.actionClass})`
+    case "consent":
+      return "your confirmation of this exact action"
+    case "owner-instruction":
+      return `your message "${basis.excerpt}"`
+    case "classifier":
+      return `the safe ${basis.reason}`
   }
 }
 
@@ -327,6 +343,11 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
                   description={
                     <span className="grid gap-1">
                       <span>{entry.reason}</span>
+                      {entry.basis ? (
+                        <span className="text-2xs text-muted-foreground">
+                          Allowed by {basisLabel(entry.basis)}
+                        </span>
+                      ) : null}
                       <span className="flex flex-wrap items-center gap-1.5">
                         <Badge variant={meta.variant} size="sm">
                           {meta.label}

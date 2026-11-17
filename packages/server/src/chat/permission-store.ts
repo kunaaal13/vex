@@ -4,11 +4,13 @@ import {
   compileStandingRule,
   type PendingConsent,
   type PermissionAudit,
+  PermissionBasis,
   type PermissionReviewer,
   type PermissionVerdict,
   type StandingPermission,
   UpdateStandingPermissionInput,
 } from "@vex/core/protocol/permissions"
+import { canonicalJson } from "@vex/core/rules/context"
 import { PendingConsentRow, PermissionAuditRow } from "@vex/server/database/bot-agent"
 import { StandingPermissionRow, toStandingPermission } from "@vex/server/database/user-hub"
 
@@ -48,6 +50,7 @@ export function toPermissionAudit(row: PermissionAuditRow): PermissionAudit {
     verdict: row.verdict,
     reason: row.reason,
     reviewer: row.reviewer,
+    basis: row.basis ? PermissionBasis.parse(JSON.parse(row.basis)) : null,
     createdAt: row.created_at,
   }
 }
@@ -455,6 +458,14 @@ export function legacyBlockedActionClasses(storage: DurableObjectStorage): Set<s
   return new Set(rows.map((row) => row.action_class))
 }
 
+/** Action classes the owner turned on per class before standing rules; still a citable basis. */
+export function legacyAllowedActionClasses(storage: DurableObjectStorage): string[] {
+  return storage.sql
+    .exec<{ action_class: string }>("SELECT action_class FROM rules WHERE mode = 'allow'")
+    .toArray()
+    .map((row) => row.action_class)
+}
+
 /** Marks one approved consent as consumed so it cannot be replayed twice. Reports whether it won. */
 export function consumePendingConsent(
   storage: DurableObjectStorage,
@@ -484,6 +495,7 @@ export function recordPermissionAudit(
     verdict: PermissionVerdict
     reason: string
     reviewer: PermissionReviewer
+    basis?: PermissionBasis | undefined
     createdAt?: number
   },
 ): PermissionAudit {
@@ -492,8 +504,9 @@ export function recordPermissionAudit(
 
   storage.sql.exec(
     `INSERT INTO permission_audits (
-      id, thread_id, turn_id, tool_name, category, summary, verdict, reason, reviewer, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, thread_id, turn_id, tool_name, category, summary, verdict, reason, reviewer, basis,
+      created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     opts.threadId,
     opts.turnId,
@@ -503,6 +516,7 @@ export function recordPermissionAudit(
     opts.verdict,
     opts.reason,
     opts.reviewer,
+    opts.basis ? canonicalJson(opts.basis) : null,
     createdAt,
   )
 
@@ -516,6 +530,7 @@ export function recordPermissionAudit(
     verdict: opts.verdict,
     reason: opts.reason,
     reviewer: opts.reviewer,
+    basis: opts.basis ?? null,
     createdAt,
   }
 }
@@ -530,7 +545,7 @@ export function recentPermissionAudits(
     opts?.threadId === undefined
       ? storage.sql
           .exec(
-            `SELECT id, thread_id, turn_id, tool_name, category, summary, verdict, reason, reviewer, created_at
+            `SELECT id, thread_id, turn_id, tool_name, category, summary, verdict, reason, reviewer, basis, created_at
                FROM permission_audits
                ORDER BY created_at DESC LIMIT ?`,
             limit,
@@ -538,7 +553,7 @@ export function recentPermissionAudits(
           .toArray()
       : storage.sql
           .exec(
-            `SELECT id, thread_id, turn_id, tool_name, category, summary, verdict, reason, reviewer, created_at
+            `SELECT id, thread_id, turn_id, tool_name, category, summary, verdict, reason, reviewer, basis, created_at
                FROM permission_audits
                WHERE thread_id = ?
                ORDER BY created_at DESC LIMIT ?`,

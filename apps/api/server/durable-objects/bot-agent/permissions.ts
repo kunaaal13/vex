@@ -274,6 +274,7 @@ export function buildPermissionEvalContext(
     untrustedObservations,
     history,
     standingPermissions: turn.standingPermissions,
+    ownerAllowedClasses: turn.legacyAllowed,
     pendingConsents: pendingConsentsOf(host.storage, turn.threadId),
     denialsThisTurn: turn.denialsThisTurn,
   }
