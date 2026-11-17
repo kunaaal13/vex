@@ -52,6 +52,8 @@ export interface SignInPages {
   finishDesktop: (params: Record<string, string>) => Response
   /** Signed in for an MCP client's consent, which continues in the browser. */
   finishBrowser: () => Response
+  /** The sign-in service did not answer; the page offers a retry. */
+  unavailable: () => Response
   failed: () => Response
 }
 
@@ -92,21 +94,28 @@ async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: Deskt
 
     return c.redirect(result.url)
   } catch (error) {
-    if (error instanceof WorkosUnavailable) return pages.failed()
+    if (error instanceof WorkosUnavailable) return pages.unavailable()
 
     throw error
   }
 }
 
-/** A failed exchange answers the sign-in page; anything unexpected is logged, never shown. */
-async function startSession(env: Env & WorkosEnv, input: Parameters<typeof startWorkosSession>[1]) {
+/**
+ * A refused exchange answers the sign-in page, an outage answers a retry page, and anything
+ * unexpected is logged rather than shown.
+ */
+async function startSession(
+  env: Env & WorkosEnv,
+  input: Parameters<typeof startWorkosSession>[1],
+): Promise<{ token: string | null; unavailable: boolean }> {
   try {
-    return await startWorkosSession(env, input)
+    return { token: await startWorkosSession(env, input), unavailable: false }
   } catch (error) {
-    if (!(error instanceof WorkosUnavailable))
-      console.error("workos sign-in failed", errorMessage(error, "unknown error"))
+    if (error instanceof WorkosUnavailable) return { token: null, unavailable: true }
 
-    return null
+    console.error("workos sign-in failed", errorMessage(error, "unknown error"))
+
+    return { token: null, unavailable: false }
   }
 }
 
@@ -146,21 +155,24 @@ async function callback(c: WorkosContext, pages: SignInPages) {
 
   const { codeVerifier, desktop, returnTo } = transaction.data
   const code = c.req.query("code")
-  const token = code
+  const issued = code
     ? await startSession(c.env, { code, codeVerifier, challenge: desktop?.challenge })
-    : null
+    : { token: null, unavailable: false }
 
   if (desktop) {
-    const params = token
-      ? { handoff: desktop.nonce, ticket: token }
+    // Either way the app stops waiting; only a ticket signs it in.
+    const params = issued.token
+      ? { handoff: desktop.nonce, ticket: issued.token }
       : { handoff: desktop.nonce, error: "failed" }
 
     return withCookies(c, pages.finishDesktop(params))
   }
 
-  if (!token) return withCookies(c, pages.failed())
+  if (issued.unavailable) return withCookies(c, pages.unavailable())
 
-  setCookie(c, WORKOS_SESSION_COOKIE, token, {
+  if (!issued.token) return withCookies(c, pages.failed())
+
+  setCookie(c, WORKOS_SESSION_COOKIE, issued.token, {
     httpOnly: true,
     secure: secureCookie(c.env),
     sameSite: "Lax",

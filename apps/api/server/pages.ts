@@ -34,7 +34,7 @@ const SIGNED_IN_LINK = `${APP_SCHEME}://signed-in`
 function page(
   title: string,
   body: string,
-  status: 200 | 400 | 401 | 404 = 200,
+  status: 200 | 400 | 401 | 404 | 503 = 200,
   openLink?: string,
 ): Response {
   const refresh = openLink ? `<meta http-equiv="refresh" content="0;url=${escape(openLink)}">` : ""
@@ -100,6 +100,12 @@ const signInPages: SignInPages = {
     page(
       "Signed in",
       `<h1>Signed in to Vex</h1><a class="button" href="${SIGNED_IN_LINK}">Open Vex</a>`,
+    ),
+  unavailable: () =>
+    page(
+      "Sign-in is unavailable",
+      `<h1>Sign-in is unavailable</h1><p>Vex could not reach the sign-in service. Try again in a moment.</p><a class="button" href="/sign-in">Try again</a>`,
+      503,
     ),
   failed: () =>
     page(
