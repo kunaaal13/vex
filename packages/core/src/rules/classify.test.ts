@@ -135,6 +135,18 @@ describe("classifyToolCall", () => {
     expect(out.untrustedRiskFlags).toContain("local_or_metadata_url")
   })
 
+  it("flags a private URL embedded in a longer string or padded with spaces", () => {
+    const def = makeTool({ name: "web_fetch", origin: { kind: "builtin" } })
+
+    expect(
+      classifyToolCall(def, { url: "See http://169.254.169.254/latest/meta-data for details" })
+        .untrustedRiskFlags,
+    ).toContain("local_or_metadata_url")
+    expect(
+      classifyToolCall(def, { url: "  http://10.0.0.5/admin  " }).untrustedRiskFlags,
+    ).toContain("local_or_metadata_url")
+  })
+
   it("finds a credential path past the old summary limit", () => {
     const def = makeTool({ name: "run_command", origin: { kind: "builtin" }, effect: "write" })
     const out = classifyToolCall(def, { command: `echo ${"x".repeat(2500)} > ~/.ssh/id_rsa` })

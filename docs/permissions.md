@@ -101,9 +101,11 @@ The two independent reviews of the first cut named these open, and they are the 
 - A reviewer judgment can still allow. `evaluate.ts` allows on `matchesStandingAllow` with no
   verified enabled rule behind it, so a model can authorize. Requiring a server-verified rule
   turns the reviewers into a veto, which is a product decision, not a patch.
-- A grant is bound to the tool's own arguments plus the CLI kind, scope and files. An ACP path
-  carried outside `rawInput` (`engines/cli-scope.ts`) and a browser reference that resolves
-  against the live tab are not in that envelope yet, and neither is re-verified at the boundary.
+- A grant is bound to the tool's own arguments plus the CLI kind, scope and files, and an agent
+  reports at most eight files (`engines/acp-events.ts`), so two patches to the same reported files
+  can share one hash. An ACP path carried outside `rawInput` (`engines/cli-scope.ts`) and a browser
+  reference that resolves against the live tab are not in that envelope, and nothing re-verifies it
+  at the boundary. Until then an approval names the action it was granted for, not the bytes.
 - `acp-client.ts` approves display-hidden call IDs before the gate runs, so an ask the adapter
   chooses not to show never reaches it.
 - Trusted intent is still inferred from text (`extractTrustedUserText`), not from an origin the

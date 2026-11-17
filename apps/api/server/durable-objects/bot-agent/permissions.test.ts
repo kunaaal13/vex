@@ -23,6 +23,7 @@ import {
   beginUntrustedRead,
   deskPreApprovalEligible,
   evaluateActionPermission,
+  policyHoldReason,
 } from "./permissions"
 import type { TurnTools } from "./types"
 
@@ -251,6 +252,33 @@ describe("bot-agent permission helpers", () => {
 
     expect(legacy.verdict).toBe("hard_block")
     expect(legacy.reviewer).toBe("legacy-rule")
+  })
+
+  test("a mode switch is held by an unreadable policy, and an old rule names itself", () => {
+    const { turn } = makeHostAndTurn()
+    const switchTool: ToolDef = {
+      name: "switch_mode",
+      description: "Leave plan mode",
+      inputSchema: {},
+      effect: "read",
+      actionClass: "cli:switch",
+      origin: { kind: "builtin" },
+    }
+
+    turn.policyUnavailable = true
+
+    expect(
+      policyHoldReason(turn, { def: switchTool, cli: { kind: "switch_mode", scope: "plan" } }),
+    ).toEqual(expect.objectContaining({ reviewer: "policy-unavailable" }))
+
+    expect(policyHoldReason(turn, { def: switchTool })).toBeNull()
+
+    turn.policyUnavailable = false
+    turn.legacyDenied.add("cli:switch")
+
+    expect(policyHoldReason(turn, { def: switchTool })).toEqual(
+      expect.objectContaining({ reviewer: "legacy-rule" }),
+    )
   })
 
   test("an untrusted write also holds a read slot", () => {

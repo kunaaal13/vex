@@ -329,6 +329,36 @@ function hasActiveDenyRule(rules: readonly StandingPermission[], botId: number):
   )
 }
 
+/**
+ * The checks that hold before any review: a saved per-class Never from before the standing rules
+ * (still honoured until migrated) and an unreadable rule set. A Desk tap passes through here too,
+ * because a tap skips the ask, never the recorded boundary.
+ */
+export function policyHoldReason(
+  turn: TurnTools,
+  opts: { def: ToolDef; cli?: CliClassificationHint | undefined },
+): { reason: string; reviewer: "legacy-rule" | "policy-unavailable" } | null {
+  if (turn.legacyDenied.has(opts.def.actionClass)) {
+    return {
+      reason: `An older saved rule blocks this kind of action (${opts.def.actionClass}). Remove it to allow this again.`,
+      reviewer: "legacy-rule",
+    }
+  }
+
+  // A mode switch is not a read: it changes what the CLI will then do without asking.
+  const mutating = opts.def.effect !== "read" || opts.cli?.kind === "switch_mode"
+
+  if (turn.policyUnavailable && mutating) {
+    return {
+      reason:
+        "I could not read your permission rules, so I stopped before doing anything that changes state.",
+      reviewer: "policy-unavailable",
+    }
+  }
+
+  return null
+}
+
 /** Evaluates a proposed built-in, MCP, browser, or CLI action, logging an audit entry and handling consents. */
 export async function evaluateActionPermission(
   host: BotHost,
@@ -347,10 +377,9 @@ export async function evaluateActionPermission(
   const proposalHash = await argsHash(opts.def.name, proposalInput(opts.input, opts.binding))
   const cacheKey = `${opts.def.name}:${opts.cli?.scope ?? ""}:${proposalHash}`
 
-  // A saved per-class Never from before the standing rules existed still blocks, until migrated.
-  if (turn.legacyDenied.has(opts.def.actionClass)) {
-    const reason = `A saved rule of yours blocks ${opts.def.actionClass}. Remove it in Settings > Permissions to allow this again.`
+  const held = policyHoldReason(turn, opts)
 
+  if (held) {
     recordPermissionAudit(host.storage, {
       threadId: turn.threadId,
       turnId: turn.turnId,
@@ -358,44 +387,16 @@ export async function evaluateActionPermission(
       category: preDescriptor.category,
       summary: preDescriptor.summary,
       verdict: "hard_block",
-      reason,
-      reviewer: "legacy-rule",
+      reason: held.reason,
+      reviewer: held.reviewer,
     })
 
     return {
       verdict: "hard_block",
       descriptor: preDescriptor,
       argsHash: proposalHash,
-      reason,
-      reviewer: "legacy-rule",
-      auto200m2: null,
-      cloudJudgment: null,
-    }
-  }
-
-  // Failing to read the rules is not the same as having none: refuse state changes rather than
-  // evaluate them against policy that was never loaded.
-  if (turn.policyUnavailable && opts.def.effect !== "read") {
-    const reason =
-      "I could not read your permission rules, so I stopped before doing anything that changes state."
-
-    recordPermissionAudit(host.storage, {
-      threadId: turn.threadId,
-      turnId: turn.turnId,
-      toolName: opts.def.name,
-      category: preDescriptor.category,
-      summary: preDescriptor.summary,
-      verdict: "hard_block",
-      reason,
-      reviewer: "policy-unavailable",
-    })
-
-    return {
-      verdict: "hard_block",
-      descriptor: preDescriptor,
-      argsHash: proposalHash,
-      reason,
-      reviewer: "policy-unavailable",
+      reason: held.reason,
+      reviewer: held.reviewer,
       auto200m2: null,
       cloudJudgment: null,
     }
@@ -489,9 +490,11 @@ export async function evaluateActionPermission(
   ) {
     settled = {
       ...evaluation,
-      verdict: "ask",
+      verdict: turn.background ? "hard_block" : "ask",
       consumedConsentId: undefined,
-      reason: "That approval has expired. Ask the user again before running this.",
+      reason: turn.background
+        ? "That approval is no longer available, so this background run stopped instead of asking."
+        : "That approval is no longer available. Ask the user again before running this.",
     }
   }
 

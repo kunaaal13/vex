@@ -80,6 +80,7 @@ import {
   enqueuePermissionCheck,
   evaluateActionPermission,
   recordAskConsent,
+  policyHoldReason,
   recordTurnObservation,
 } from "../permissions"
 import type { TurnTools } from "../types"
@@ -563,6 +564,25 @@ export async function runTool(
 
     if (preApproved) {
       // A Desk tap skips the ask, never the deterministic boundary or the audit trail.
+      const held = policyHoldReason(turn, { def })
+
+      if (held) {
+        const heldDescriptor = classifyToolCall(def, call.input)
+
+        recordPermissionAudit(host.storage, {
+          threadId: turn.threadId,
+          turnId: turn.turnId,
+          toolName: def.name,
+          category: heldDescriptor.category,
+          summary: heldDescriptor.summary,
+          verdict: "hard_block",
+          reason: held.reason,
+          reviewer: held.reviewer,
+        })
+
+        return { ok: false, output: `Blocked: ${held.reason}` }
+      }
+
       const blocked = deterministicBlock({
         def,
         input: call.input,
