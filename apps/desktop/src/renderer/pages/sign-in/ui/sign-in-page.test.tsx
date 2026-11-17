@@ -17,6 +17,7 @@ let answerChallenge: ((value: string | null) => void) | undefined
 let collectResult: "complete" | null
 
 const open = mock((_url: string, _target: string) => null as unknown as Window)
+const browserOpen = window.open
 
 void mock.module("@/shared/auth/auth-client", () => ({
   collectHandoff: async () => collectResult,
@@ -74,6 +75,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   mock.restore()
+  Reflect.deleteProperty(window, "kriyabotDesktop")
+  Object.defineProperty(window, "open", { configurable: true, value: browserOpen })
 })
 
 test("the screen offers one action, says who can join, and carries no marketing links", async () => {
