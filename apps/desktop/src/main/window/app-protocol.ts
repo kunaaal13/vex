@@ -132,6 +132,8 @@ async function serveDev(
   const challenge = crypto.randomUUID()
   const response = await net.fetch(devServerUrl(devServer, url.pathname, url.search), {
     redirect: "error",
+    // The proof belongs to this challenge, so a cached response would carry an older one.
+    cache: "no-store",
     headers: devKey ? { [LAUNCH_CHALLENGE_HEADER]: challenge } : {},
   })
 
@@ -152,22 +154,27 @@ async function serveDev(
     return unreachablePage(`The page did not load: another server is answering on ${devServer}.`)
   }
 
-  if (response.headers.get("Content-Type")?.includes("text/html")) {
+  const page = response.headers.get("Content-Type")?.includes("text/html") ?? false
+
+  if (page)
     headers.set("Content-Security-Policy", pageCsp({ apiOrigin: options.apiOrigin, devServer }))
 
-    return new Response(response.body, { status: response.status, headers })
+  // A subresource is passed on whatever it is, without the proof. The window's own page answered
+  // with anything else is the dev server failing to serve it: Vite's hot-reload socket replies 426
+  // "Upgrade Required" to every request that is not a socket, and that body would fill the window.
+  if (!page && wantsPage(request, url)) {
+    options.log.error(`${url.pathname}: the dev server answered ${response.status}, not a page`)
+
+    return unreachablePage(
+      `The page did not load: ${devServer} answered ${response.status} instead of the page.`,
+    )
   }
 
-  // A subresource is passed on whatever it is. The window's own page answered with anything else
-  // is the dev server failing to serve it: Vite's hot-reload socket replies 426 "Upgrade
-  // Required" to every request that is not a socket, and that body would fill the window as text.
-  if (!wantsPage(request, url)) return response
-
-  options.log.error(`${url.pathname}: the dev server answered ${response.status}, not a page`)
-
-  return unreachablePage(
-    `The page did not load: ${devServer} answered ${response.status} instead of the page.`,
-  )
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  })
 }
 
 /**
