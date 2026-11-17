@@ -1,4 +1,4 @@
-import { hasKey, isFn } from "@vex/shared/guards"
+import { hasKey, isFn } from "@vex/core/shared/guards"
 import { Window } from "happy-dom"
 
 const browser = new Window({ url: "http://localhost:3000" })

@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query"
-import { Bot } from "@vex/protocol/hub-socket"
+import { Bot } from "@vex/core/bots/schema"
 
 import { api, readJson } from "./api-client"
 import { hubKeys } from "./hub-keys"

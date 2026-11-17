@@ -1,6 +1,11 @@
-import { ENGINES, type EngineProfile } from "@vex/engines/catalog"
+import { ENGINES, type EngineProfile } from "@vex/core/engines/catalog"
 
-import type { ModelPickerEngine } from "../ui/model-picker"
+/** One engine tab: its id (also the logo key), a short name and a one-line hint on billing. */
+export interface ModelPickerEngine {
+  id: string
+  name: string
+  hint: string
+}
 
 /** Names the catalog's label would not shorten to on its own. */
 const SHORT_NAMES = new Map([["google", "Gemini"]])

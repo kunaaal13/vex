@@ -1,4 +1,5 @@
-import type { ApprovalMode, ThreadSummary } from "@vex/protocol/bot-socket"
+import type { ThreadSummary } from "@vex/core/chat/schema"
+import type { ApprovalMode } from "@vex/core/rules/schema"
 import { useCallback } from "react"
 
 import { useBotAccount } from "@/shared/api/bot-connection"

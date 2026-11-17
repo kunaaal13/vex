@@ -7,7 +7,7 @@ import {
   createRootRouteWithContext,
 } from "@tanstack/react-router"
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
-import { errorMessage } from "@vex/shared/errors"
+import { errorMessage } from "@vex/core/shared/errors"
 
 import { useDesktopNavigation } from "@/shared/hooks/use-desktop-navigation"
 import { useThemeSync } from "@/shared/hooks/use-theme-sync"

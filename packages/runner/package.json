@@ -3,36 +3,26 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./adapter": "./src/processes/adapter.ts",
     "./config": "./src/config.ts",
-    "./backoff": "./src/backoff.ts",
-    "./turn-log": "./src/turn-log.ts",
     "./log": "./src/log.ts",
     "./pair": "./src/pair.ts",
-    "./adapter": "./src/adapter.ts",
-    "./connection": "./src/connection.ts",
-    "./workspace": "./src/workspace.ts",
-    "./project": "./src/project.ts",
-    "./worktree": "./src/worktree.ts",
-    "./git-actions": "./src/git-actions.ts",
-    "./pr-view": "./src/pr-view.ts",
-    "./runner": "./src/runner.ts",
-    "./child-env": "./src/child-env.ts",
-    "./deliveries": "./src/deliveries.ts"
+    "./runner": "./src/runner.ts"
   },
   "scripts": {
-    "typecheck": "bun check",
-    "test": "bun test"
+    "typecheck": "bun check -p tsconfig.production.json && bun check",
+    "test": "bun test",
+    "test:acp-startup": "bun scripts/acp-startup-smoke.ts"
   },
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.107.0",
     "@agentclientprotocol/codex-acp": "2.6.0",
+    "@vex/core": "workspace:*",
     "@vex/engines": "workspace:*",
-    "@vex/projects": "workspace:*",
-    "@vex/protocol": "workspace:*",
-    "@vex/shared": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@agentclientprotocol/sdk": "2.4.0",
     "@types/bun": "^1.3.13",
     "@types/node": "^26.6.6"
   }

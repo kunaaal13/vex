@@ -1,7 +1,7 @@
 import { useSelector } from "@tanstack/react-form"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { type AvatarSource, ORB_TAKEN_MESSAGE, pickOrb } from "@vex/protocol/bot-avatars"
-import { CreateBotInput } from "@vex/protocol/hub-socket"
+import { type AvatarSource, ORB_TAKEN_MESSAGE, pickOrb } from "@vex/core/bots/avatars"
+import { CreateBotInput } from "@vex/core/bots/schema"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { AskVectorLink } from "@/features/ask-vector"

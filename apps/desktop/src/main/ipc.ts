@@ -1,3 +1,4 @@
+import type { PlanUsage } from "@vex/core/engines/plan-usage-schema"
 import {
   DESKTOP_CHANNELS,
   DesktopBadgeInput,
@@ -6,8 +7,7 @@ import {
   DesktopTheme,
   DesktopWindowBlur,
   PairDesktopRunnerInput,
-} from "@vex/protocol/desktop"
-import type { PlanUsage } from "@vex/protocol/plan-usage"
+} from "@vex/core/protocol/desktop"
 import {
   app,
   type BrowserWindow,
@@ -20,9 +20,9 @@ import {
 } from "electron"
 import type { z } from "zod"
 
-import type { RunnerHost } from "./runner-host"
+import type { RunnerHost } from "./local-execution/runner-host"
 import type { AppUpdater } from "./updater"
-import { isPageUrl } from "./urls"
+import { isPageUrl } from "./window/urls"
 
 /**
  * Whether a call came from the main window's top frame while it shows the app's own page.

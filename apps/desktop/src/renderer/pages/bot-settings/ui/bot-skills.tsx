@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import type { Bot, Skill } from "@vex/protocol/hub-socket"
-import { errorMessage } from "@vex/shared/errors"
+import type { Bot } from "@vex/core/bots/schema"
+import { errorMessage } from "@vex/core/shared/errors"
+import type { Skill } from "@vex/core/skills/schema"
 
 import { updateCachedBot } from "@/entities/bot"
 import { useHubActions } from "@/shared/api/hub"

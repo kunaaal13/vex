@@ -1,7 +1,7 @@
-import { ACCEPT, allowedMime, attachmentKind, formatBytes } from "@vex/attachments/kinds"
-import { AttachmentRef, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from "@vex/protocol/attachments"
-import { errorMessage } from "@vex/shared/errors"
-import { isDefined } from "@vex/shared/guards"
+import { ACCEPT, allowedMime, attachmentKind, formatBytes } from "@vex/core/attachments/kinds"
+import { AttachmentRef, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from "@vex/core/attachments/schema"
+import { errorMessage } from "@vex/core/shared/errors"
+import { isDefined } from "@vex/core/shared/guards"
 import {
   type ChangeEvent,
   type ClipboardEvent,

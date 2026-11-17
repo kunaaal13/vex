@@ -1,4 +1,4 @@
-import type { ViewAppearance } from "@vex/protocol/html-view"
+import type { ViewAppearance } from "@vex/core/attachments/html-view-schema"
 import { useSyncExternalStore } from "react"
 
 const DARK_QUERY = "(prefers-color-scheme: dark)"

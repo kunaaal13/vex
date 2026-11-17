@@ -1,14 +1,13 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import type { Bot } from "@vex/protocol/hub-socket"
-import type { ProjectChat } from "@vex/protocol/projects"
-import { errorMessage } from "@vex/shared/errors"
+import type { Bot } from "@vex/core/bots/schema"
+import type { ProjectChat } from "@vex/core/projects/schema"
+import { errorMessage } from "@vex/core/shared/errors"
 import { useState } from "react"
 
 import { useProjectChats } from "@/entities/project"
 import { ChatMenu, useChatActions } from "@/features/chat-actions"
 import { ProjectMenu } from "@/features/manage-project"
-import { ProjectTeam } from "@/features/project-team"
 import { NewProjectChatDialog } from "@/features/start-project-chat"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Badge } from "@/shared/ui/badge"
@@ -21,6 +20,7 @@ import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-co
 import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 
 import { ProjectSettings } from "./project-settings"
+import { ProjectTeam } from "./project-team"
 
 /** "Writing" or "Needs you" beside a chat that is not idle. */
 function ChatStatus({ chat }: { chat: ProjectChat }) {

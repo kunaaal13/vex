@@ -1,12 +1,13 @@
-import { TRAIL_PAGE_SIZE } from "@vex/chat/messages"
-import type { AttachmentRef } from "@vex/protocol/attachments"
-import type { RoomMessage, RoomState } from "@vex/protocol/rooms"
-import { errorMessage } from "@vex/shared/errors"
-import { useAgent } from "agents/react"
-import { useCallback, useMemo, useRef, useState } from "react"
+import type { AttachmentRef } from "@vex/core/attachments/schema"
+import { TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
+import type { RoomMessage, RoomState } from "@vex/core/rooms/schema"
+import { errorMessage } from "@vex/core/shared/errors"
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 
 import { useAbortable } from "@/shared/hooks/use-abortable"
-import { agentSocketTarget } from "@/shared/lib/desktop"
+import { useOnChange } from "@/shared/hooks/use-on-change"
+
+import { connectRoom, type RoomTransport } from "./room-transport"
 
 /** Combine older pages and live updates without losing messages that leave the live window. */
 function mergeMessages(
@@ -41,7 +42,11 @@ function containsMessage(messages: readonly RoomMessage[], id: number): boolean 
 }
 
 /** One room, live, with older messages loaded only when the rail needs them. */
-export function useRoom(userId: string, roomId: number) {
+export function useRoom(
+  userId: string,
+  roomId: number,
+  { connect = connectRoom }: { connect?: typeof connectRoom } = {},
+) {
   const [state, setState] = useState<RoomState | null>(null)
   const [liveMessages, setLiveMessages] = useState<RoomMessage[]>([])
   const [history, setHistory] = useState<RoomMessage[] | null>(null)
@@ -53,64 +58,102 @@ export function useRoom(userId: string, roomId: number) {
   const scope = useAbortable()
   const historyScope = useAbortable()
 
-  const room = useAgent<RoomState>({
-    ...agentSocketTarget(),
-    agent: "room-agent",
-    name: `${userId}:${roomId}`,
-    onStateUpdate: (next) => {
-      const pins = next.pinned ?? []
+  const room = useRef<RoomTransport | null>(null)
+  const transport = useCallback(() => {
+    if (!room.current) throw new Error("The room is disconnected. Try again.")
 
-      setState((current) => {
-        if (
-          current &&
-          current.pinned.length === pins.length &&
-          current.pinned.every((id, index) => id === pins[index])
-        )
-          return { ...next, pinned: current.pinned }
+    return room.current
+  }, [])
+  const onStateUpdate = useEffectEvent((next: RoomState) => {
+    const pins = next.pinned ?? []
 
-        return { ...next, pinned: pins }
-      })
-      setTrailMessages((current) => {
-        if (next.messages.every((message) => containsMessage(current, message.id))) return current
+    setState((current) => {
+      if (
+        current &&
+        current.pinned.length === pins.length &&
+        current.pinned.every((id, index) => id === pins[index])
+      )
+        return { ...next, pinned: current.pinned }
 
-        const previews = next.messages.map((message) => ({
-          ...message,
-          text: message.text.slice(0, 320),
-          views: [],
-        }))
+      return { ...next, pinned: pins }
+    })
+    setTrailMessages((current) => {
+      if (next.messages.every((message) => containsMessage(current, message.id))) return current
 
-        return mergeMessages(current, previews)
-      })
-      setLiveMessages((current) => {
-        const offset = current.length - next.messages.length
+      const previews = next.messages.map((message) => ({
+        ...message,
+        text: message.text.slice(0, 320),
+        views: [],
+      }))
 
-        if (
-          offset >= 0 &&
-          next.messages.every((message, index) => current[offset + index]?.id === message.id)
-        )
-          return current
+      return mergeMessages(current, previews)
+    })
+    setLiveMessages((current) => {
+      const offset = current.length - next.messages.length
 
-        const latest = current.at(-1)
-        const firstLive = next.messages[0]
-        const byId = new Map(current.map((message) => [message.id, message]))
-        const incoming = next.messages.map((message) => byId.get(message.id) ?? message)
+      if (
+        offset >= 0 &&
+        next.messages.every((message, index) => current[offset + index]?.id === message.id)
+      )
+        return current
 
-        if (latest && firstLive && firstLive.id > latest.id) return incoming
+      const latest = current.at(-1)
+      const firstLive = next.messages[0]
+      const byId = new Map(current.map((message) => [message.id, message]))
+      const incoming = next.messages.map((message) => byId.get(message.id) ?? message)
 
-        // An explicitly loaded history stays visible; the normal live window stays bounded.
-        return current.length > next.messages.length ? mergeMessages(current, incoming) : incoming
-      })
-    },
-    onOpen: () => {
-      void refreshTrail()
-    },
-    onClose: () => {
+      if (latest && firstLive && firstLive.id > latest.id) return incoming
+
+      // An explicitly loaded history stays visible; the normal live window stays bounded.
+      return current.length > next.messages.length ? mergeMessages(current, incoming) : incoming
+    })
+  })
+  const onOpen = useEffectEvent(() => {
+    void refreshTrail()
+  })
+  const onClose = useEffectEvent(() => {
+    scope.abort()
+    historyScope.abort()
+    loading.current = false
+    setLoadingEarlier(false)
+  })
+
+  useOnChange(`${userId}:${roomId}`, () => {
+    setState(null)
+    setLiveMessages([])
+    setHistory(null)
+    setTrailMessages([])
+    setHistoryError(null)
+    setTrailError(null)
+    setLoadingEarlier(false)
+  })
+
+  useEffect(() => {
+    loading.current = false
+
+    let active = true
+    const connection = connect(`${userId}:${roomId}`, {
+      onOpen: () => {
+        if (active) onOpen()
+      },
+      onClose: () => {
+        if (active) onClose()
+      },
+      onStateUpdate: (next) => {
+        if (active) onStateUpdate(next)
+      },
+    })
+
+    room.current = connection
+
+    return () => {
+      active = false
+      room.current = null
       scope.abort()
       historyScope.abort()
-      loading.current = false
-      setLoadingEarlier(false)
-    },
-  })
+      connection.close()
+    }
+  }, [connect, userId, roomId, scope, historyScope])
 
   async function refreshTrail() {
     const signal = scope.restart()
@@ -121,7 +164,7 @@ export function useRoom(userId: string, roomId: number) {
       let count = TRAIL_PAGE_SIZE
 
       while (count === TRAIL_PAGE_SIZE) {
-        const page = await room.call<RoomMessage[]>("messageTrail", [{ afterId }])
+        const page = await transport().trail(afterId)
 
         if (signal.aborted) return
 
@@ -144,16 +187,16 @@ export function useRoom(userId: string, roomId: number) {
       attachments: readonly AttachmentRef[] = [],
       clientId: string = crypto.randomUUID(),
     ) => {
-      await room.call("send", [{ text, clientId, attachments }])
+      await transport().send({ text, clientId, attachments: [...attachments] })
     },
-    [room],
+    [transport],
   )
 
   const setPinned = useCallback(
     async (id: number, pinned: boolean) => {
-      await room.call("pinMessage", [{ id, pinned }])
+      await transport().pin({ id, pinned })
     },
-    [room],
+    [transport],
   )
 
   const cancelHistory = useCallback(() => {
@@ -181,7 +224,7 @@ export function useRoom(userId: string, roomId: number) {
       setHistoryError(null)
 
       try {
-        const page = await room.call<RoomMessage[]>("history", [{ beforeId: messageId + 1 }])
+        const page = await transport().history(messageId + 1)
 
         if (signal.aborted) return false
 
@@ -205,7 +248,7 @@ export function useRoom(userId: string, roomId: number) {
         }
       }
     },
-    [cancelHistory, history, liveMessages, room, historyScope],
+    [cancelHistory, history, liveMessages, transport, historyScope],
   )
 
   const loadAdjacent = useCallback(
@@ -224,10 +267,9 @@ export function useRoom(userId: string, roomId: number) {
       setHistoryError(null)
 
       try {
-        const page = await room.call<RoomMessage[]>(
-          direction === "earlier" ? "history" : "historyAfter",
-          [direction === "earlier" ? { beforeId: edge.id } : { afterId: edge.id }],
-        )
+        const page = await (direction === "earlier"
+          ? transport().history(edge.id)
+          : transport().historyAfter(edge.id))
 
         if (signal.aborted) return
 
@@ -258,7 +300,7 @@ export function useRoom(userId: string, roomId: number) {
         }
       }
     },
-    [history, liveMessages, room, historyScope],
+    [history, liveMessages, transport, historyScope],
   )
 
   const outline = useMemo(

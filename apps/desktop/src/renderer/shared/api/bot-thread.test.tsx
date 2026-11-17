@@ -17,7 +17,7 @@ afterEach(() => {
   for (const pool of pools.splice(0)) pool.close()
 })
 
-function harness(markSeen = true) {
+function harness(markSeen = true, includeTrail = false) {
   const socket = new TestBotSocket()
   const pool = createBotSocketPool("alice", { connect: () => socket })
   const value = { userId: "alice", pool }
@@ -28,7 +28,9 @@ function harness(markSeen = true) {
     return <BotConnectionsContext value={value}>{children}</BotConnectionsContext>
   }
 
-  const hook = renderHook(() => useBotThread(1, 1, { markSeen }), { wrapper: Wrapper })
+  const hook = renderHook(() => useBotThread(1, 1, { markSeen, includeTrail }), {
+    wrapper: Wrapper,
+  })
 
   act(() => socket.open())
 
@@ -72,6 +74,76 @@ test("a background subscription does not mark a completed reply seen", async () 
   }
 })
 
+test("returning to a finished chat marks it seen without another message", async () => {
+  const before = document.visibilityState
+
+  Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true })
+
+  try {
+    const { socket, unmount } = harness()
+
+    await act(async () => {
+      socket.reply("subscribe", {
+        events: [
+          text(1, "Reply"),
+          { seq: 2, threadId: 1, turnId: 1, at: 2, event: { type: "done" } },
+        ],
+        cursor: 2,
+        window,
+      })
+      socket.reply("listQueue", { items: [], paused: false })
+      socket.reply("limitState", null)
+    })
+    expect(socket.calls.some((call) => call.method === "markSeen")).toBe(false)
+
+    act(() => {
+      Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true })
+      document.dispatchEvent(new globalThis.window.Event("visibilitychange"))
+    })
+    expect(socket.calls.find((call) => call.method === "markSeen")?.args).toEqual([
+      { threadId: 1, seq: 2 },
+    ])
+    socket.reply("markSeen", null)
+    unmount()
+    act(() => {
+      document.dispatchEvent(new globalThis.window.Event("visibilitychange"))
+    })
+    expect(socket.calls.some((call) => call.method === "markSeen")).toBe(false)
+  } finally {
+    Object.defineProperty(document, "visibilityState", { value: before, configurable: true })
+  }
+})
+
+test("visibility changes do not mark replaying, running, or background chats seen", async () => {
+  const before = document.visibilityState
+
+  Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true })
+
+  try {
+    const replaying = harness()
+    const running = harness()
+    const background = harness(false)
+
+    await act(async () => {
+      running.socket.reply("subscribe", { events: [text(1, "Working")], cursor: 1, window })
+      background.socket.reply("subscribe", {
+        events: [{ seq: 2, threadId: 1, turnId: 1, at: 2, event: { type: "done" } }],
+        cursor: 2,
+        window,
+      })
+    })
+    act(() => {
+      document.dispatchEvent(new globalThis.window.Event("visibilitychange"))
+    })
+
+    for (const { socket } of [replaying, running, background]) {
+      expect(socket.calls.some((call) => call.method === "markSeen")).toBe(false)
+    }
+  } finally {
+    Object.defineProperty(document, "visibilityState", { value: before, configurable: true })
+  }
+})
+
 test("replay, queue, and limit start together; live events drain before auxiliary reads", async () => {
   const { socket, result } = harness()
 
@@ -88,6 +160,29 @@ test("replay, queue, and limit start together; live events drain before auxiliar
   })
   expect(result.current.queue.paused).toBe(true)
   expect(result.current.error).toBeNull()
+})
+
+test("a live chat becomes ready while its outline is still loading", async () => {
+  const { socket, result } = harness(true, true)
+
+  expect(result.current.loading).toBe(true)
+  await act(async () => {
+    socket.reply("subscribe", { events: [text(1, "Live")], cursor: 1, window })
+    socket.reply("listQueue", { items: [], paused: false })
+    socket.reply("limitState", null)
+  })
+  expect(result.current.messages[0]?.text).toBe("Live")
+  expect(result.current.loading).toBe(false)
+  expect(socket.calls.some((call) => call.method === "messageTrail")).toBe(true)
+
+  await act(async () => {
+    socket.calls.find((call) => call.method === "messageTrail")!.reject(new Error("unavailable"))
+  })
+  expect(result.current.loading).toBe(false)
+  expect(result.current.messages[0]?.text).toBe("Live")
+  expect(result.current.error).toBe(
+    "Chat loaded, but some details could not load. Retry to refresh them.",
+  )
 })
 
 test("auxiliary failure leaves live replay intact and reports a retryable status error", async () => {
@@ -157,4 +252,63 @@ test("a failed replay keeps the chat live, and the next replay reloads the windo
   })
   expect(result.current.messages[0]?.text).toBe("alive more")
   expect(result.current.error).toBeNull()
+})
+
+test("compacted replay resumes at its covered cursor and ignores covered buffered events", async () => {
+  const { socket, result } = harness()
+
+  act(() =>
+    socket.emit("message", {
+      type: "events",
+      threadId: 1,
+      events: [text(8, "covered"), text(11, " live")],
+    }),
+  )
+  await act(async () => {
+    socket.reply("subscribe", { events: [text(2, "Compacted")], cursor: 10, window })
+    socket.reply("listQueue", { items: [], paused: false })
+    socket.reply("limitState", null)
+  })
+  expect(result.current.messages[0]?.text).toBe("Compacted live")
+  act(() => {
+    socket.close()
+    socket.open()
+  })
+  expect(socket.calls.find((call) => call.method === "subscribe")?.args).toEqual([
+    { threadId: 1, fromSeq: 11 },
+  ])
+  await act(async () => {
+    socket.reply("subscribe", { events: [], cursor: 20 })
+    socket.reply("listQueue", { items: [], paused: false })
+    socket.reply("limitState", null)
+  })
+  act(() => {
+    socket.close()
+    socket.open()
+  })
+  expect(socket.calls.find((call) => call.method === "subscribe")?.args).toEqual([
+    { threadId: 1, fromSeq: 20 },
+  ])
+})
+
+test("overlapping replay and live batches append each already-covered delta only once", async () => {
+  const { socket, result } = harness()
+
+  act(() =>
+    socket.emit("message", { type: "events", threadId: 1, events: [text(3, "C"), text(2, "B")] }),
+  )
+  await act(async () => {
+    socket.reply("subscribe", { events: [text(1, "A"), text(2, "B")], cursor: 2, window })
+    socket.reply("listQueue", { items: [], paused: false })
+    socket.reply("limitState", null)
+  })
+  expect(result.current.messages[0]?.text).toBe("ABC")
+  act(() =>
+    socket.emit("message", {
+      type: "events",
+      threadId: 1,
+      events: [text(2, "B"), text(3, "C"), text(4, "D")],
+    }),
+  )
+  expect(result.current.messages[0]?.text).toBe("ABCD")
 })

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
-import type { Skill } from "@vex/protocol/hub-socket"
-import { errorMessage } from "@vex/shared/errors"
+import { errorMessage } from "@vex/core/shared/errors"
+import type { Skill } from "@vex/core/skills/schema"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"

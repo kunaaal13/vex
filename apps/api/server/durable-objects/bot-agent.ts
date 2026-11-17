@@ -1,60 +1,60 @@
-import { parseBotAgentName } from "@vex/auth/access"
-import { isDisabled } from "@vex/auth/usage"
-import type { ChatMessage } from "@vex/chat/messages"
-import type { AttachmentRef } from "@vex/protocol/attachments"
+import type { HtmlView } from "@vex/core/attachments/html-view-schema"
+import type { AttachmentRef } from "@vex/core/attachments/schema"
+import { parseBotAgentName } from "@vex/core/auth/access"
+import type { ScreenInput } from "@vex/core/browser/schema"
+import { type BrowserScreen } from "@vex/core/browser/schema"
+import type { BotAnswerInput, BotRequestInput } from "@vex/core/chat/delegation-schema"
 import type {
-  AnswerInput,
-  BranchThreadInput,
-  DeleteMemoryInput,
   HistoryInput,
   HistoryAfterInput,
-  MemoryPathInput,
+  ChangesPatch,
+  ChangesPatchInput,
+  SubscribeInput,
+  ToolCallInput,
+} from "@vex/core/chat/history-schema"
+import {
+  type HistoryPage,
+  type HistoryAfterPage,
+  type ThreadReplay,
+  type ToolCallDetail,
+} from "@vex/core/chat/history-schema"
+import type { LinkChatInput, SetAutoFixInput } from "@vex/core/chat/links-schema"
+import type { ChatMessage } from "@vex/core/chat/messages"
+import type { QueuedItemInput, UpdateQueuedInput } from "@vex/core/chat/queue-schema"
+import { type ThreadQueue } from "@vex/core/chat/queue-schema"
+import type {
+  BranchThreadInput,
   MessageTrailInput,
   NextPrompt,
   NextPromptInput,
   OpenSideChatInput,
   PinInput,
-  QueuedItemInput,
-  ChangesPatch,
-  ChangesPatchInput,
   RenameThreadInput,
   RevertFilesInput,
   UndoRevertFilesInput,
-  SetApprovalModeInput,
-  ScreenInput,
   SendInput,
-  SetLimitResumeInput,
-  SetRuleInput,
-  SubscribeInput,
   ThreadIdInput,
-  ToolCallInput,
-  UpdateQueuedInput,
-  WriteMemoryInput,
-} from "@vex/protocol/bot-socket"
-import {
-  type BrowserScreen,
-  type CliCommands,
-  type HistoryPage,
-  type HistoryAfterPage,
-  type MemoryFileSummary,
-  type PinnedMessage,
-  type ThreadQueue,
-  type ThreadReplay,
-  type ThreadSummary,
-  type ToolCallDetail,
-  type UsageLimit,
-} from "@vex/protocol/bot-socket"
-import type { LinkChatInput, SetAutoFixInput } from "@vex/protocol/chat-links"
-import type { CommitmentChatInput, RunCommitmentCheckInput } from "@vex/protocol/commitments"
-import { type CommitmentCheckRun } from "@vex/protocol/commitments"
-import type { BotAnswerInput, BotRequestInput } from "@vex/protocol/delegation"
-import type { DeskRunInput } from "@vex/protocol/desk"
-import type { RestoreResult } from "@vex/protocol/engine-event"
-import type { HtmlView } from "@vex/protocol/html-view"
-import type { MarkSeenInput } from "@vex/protocol/inbox"
-import { type InboxItem } from "@vex/protocol/inbox"
-import type { MemoryHistoryInput, RestoreMemoryInput } from "@vex/protocol/memory-history"
-import { type MemoryRevision } from "@vex/protocol/memory-history"
+} from "@vex/core/chat/schema"
+import { type PinnedMessage, type ThreadSummary } from "@vex/core/chat/schema"
+import type {
+  GuestOpinion,
+  GuestOpinionInput,
+  SecondOpinion,
+  StartSecondOpinionInput,
+} from "@vex/core/chat/second-opinion-schema"
+import type { CommitmentChatInput, RunCommitmentCheckInput } from "@vex/core/commitments/schema"
+import { type CommitmentCheckRun } from "@vex/core/commitments/schema"
+import type { DeskRunInput } from "@vex/core/desk/schema"
+import { type CliCommands } from "@vex/core/engines/commands-schema"
+import type { RestoreResult } from "@vex/core/engines/events"
+import type { SetLimitResumeInput } from "@vex/core/engines/limit-schema"
+import { type UsageLimit } from "@vex/core/engines/limit-schema"
+import type { MarkSeenInput } from "@vex/core/inbox/schema"
+import { type InboxItem } from "@vex/core/inbox/schema"
+import type { MemoryHistoryInput, RestoreMemoryInput } from "@vex/core/memory/history-schema"
+import { type MemoryRevision } from "@vex/core/memory/history-schema"
+import type { DeleteMemoryInput, MemoryPathInput, WriteMemoryInput } from "@vex/core/memory/schema"
+import { type MemoryFileSummary } from "@vex/core/memory/schema"
 import type {
   ChatEnvironment,
   ChatGitInput,
@@ -64,43 +64,79 @@ import type {
   SetChatProjectInput,
   SetChatRunnerInput,
   WorktreeRemoval,
-} from "@vex/protocol/projects"
+} from "@vex/core/projects/schema"
 import type {
   RoutineIdInput,
   SaveRoutineInput,
   SetRoutinePausedInput,
-} from "@vex/protocol/routines"
-import { type Routine } from "@vex/protocol/routines"
-import type {
-  GuestOpinion,
-  GuestOpinionInput,
-  SecondOpinion,
-  StartSecondOpinionInput,
-} from "@vex/protocol/second-opinion"
-import type { ProvideSecretInput, ReplaceSecretInput, SecretNameInput } from "@vex/protocol/secrets"
-import { type SecretSummary } from "@vex/protocol/secrets"
+} from "@vex/core/routines/schema"
+import { type Routine } from "@vex/core/routines/schema"
+import type { AnswerInput, SetApprovalModeInput, SetRuleInput } from "@vex/core/rules/schema"
+import type { LinkEventInput, LinkEventResult } from "@vex/core/triggers/item-events"
 import type {
   CreateWebhookInput,
   UpdateWebhookInput,
   WebhookIdInput,
   WebhookSigningInput,
-} from "@vex/protocol/triggers"
-import { type CreatedWebhook, type Webhook } from "@vex/protocol/triggers"
-import type { LinkEventInput, LinkEventResult } from "@vex/triggers/item-events"
-import type { DeliveryHeaders } from "@vex/triggers/webhooks"
-import type { BotDiagnostics } from "@vex/vector/snapshot"
+} from "@vex/core/triggers/schema"
+import { type CreatedWebhook, type Webhook } from "@vex/core/triggers/schema"
+import type { DeliveryHeaders } from "@vex/core/triggers/webhooks"
+import type {
+  ProvideSecretInput,
+  ReplaceSecretInput,
+  SecretNameInput,
+} from "@vex/core/vault/schema"
+import { type SecretSummary } from "@vex/core/vault/schema"
+import type { BotDiagnostics } from "@vex/core/vector/snapshot"
+import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { Agent, callable } from "agents"
 
-import { roomMessage, roomThread } from "./bot-agent/bots"
-import { liveView, onRequest, screen } from "./bot-agent/browser"
-import { answer, expireCard, hasOpenCard, listRules, remindCard, setRule } from "./bot-agent/cards"
+import { commitmentChat, runCommitmentCheck } from "./bot-agent/automation/commitments"
+import {
+  listRoutines,
+  pauseRoutine,
+  removeRoutine,
+  repairRoutineRuns,
+  runRoutine,
+  runRoutineAfterLimit,
+  runRoutineNow,
+  saveRoutine,
+} from "./bot-agent/automation/routines"
+import {
+  createWebhook,
+  editWebhook,
+  listWebhooks,
+  removeWebhook,
+  rotateWebhook,
+  setWebhookSigning,
+  webhookDelivery,
+  type WebhookStatus,
+} from "./bot-agent/automation/webhooks"
+import { roomMessage, roomThread } from "./bot-agent/collaboration/bots"
+import {
+  botAnswer,
+  botRequest,
+  expireDelegation,
+  relayDelegations,
+  repairBotRequests,
+  runBotRequest,
+} from "./bot-agent/collaboration/delegation"
+import {
+  closeSecondOpinion,
+  continueSecondOpinion,
+  guestOpinion,
+  repairSecondOpinions,
+  runSecondOpinion,
+  secondOpinionState,
+  startSecondOpinion,
+} from "./bot-agent/collaboration/second-opinion"
 import {
   dropChatLink,
   linkChat,
   linkEvent,
   setChatAutoFix,
   unlinkChat,
-} from "./bot-agent/chat-links"
+} from "./bot-agent/conversation/chat-links"
 import {
   archiveChat,
   attachmentIds,
@@ -118,22 +154,36 @@ import {
   staleChats,
   subscribe,
   toolCall,
-} from "./bot-agent/chats"
-import { revertFiles, undoRevertFiles } from "./bot-agent/checkpoints"
-import { cliCommandsOf } from "./bot-agent/commands"
+} from "./bot-agent/conversation/chats"
+import { botInboxItems, markChatSeen } from "./bot-agent/conversation/inbox"
+import { pinFromUser, pinsOf, unpinFromUser } from "./bot-agent/conversation/pins"
 import {
-  botAnswer,
-  botRequest,
-  expireDelegation,
-  relayDelegations,
-  repairBotRequests,
-  runBotRequest,
-} from "./bot-agent/delegation"
-import { type EdgeRetryPayload, retryEdgeBlock } from "./bot-agent/edge-retry"
+  bringBack,
+  expireSideChat,
+  nextPrompt,
+  openSideChat,
+} from "./bot-agent/conversation/side-chats"
+import { cliCommandsOf } from "./bot-agent/execution/commands"
+import { deskRun } from "./bot-agent/execution/desk-actions"
+import { type EdgeRetryPayload, retryEdgeBlock } from "./bot-agent/execution/edge-retry"
+import {
+  dismissLimit,
+  limitState,
+  resumeAfterLimit,
+  setLimitResume,
+} from "./bot-agent/execution/limits"
+import {
+  drainQueue,
+  steer,
+  stop,
+  stopThread,
+  unqueue,
+  updateQueued,
+} from "./bot-agent/execution/queue"
+import { listQueue, resumeQueue } from "./bot-agent/execution/queue-state"
+import { backgroundTurn, chatTurn, onStart } from "./bot-agent/execution/turns"
 import { type BotHost, initialState } from "./bot-agent/host"
-import { botInboxItems, markChatSeen } from "./bot-agent/inbox"
-import { dismissLimit, limitState, resumeAfterLimit, setLimitResume } from "./bot-agent/limits"
-import { commitmentChat, deskRun, mcpMessage, runCommitmentCheck } from "./bot-agent/mcp"
+import { mcpMessage } from "./bot-agent/mcp"
 import {
   deleteMemoryFile,
   memoryFileList,
@@ -143,7 +193,19 @@ import {
   reviewMemory,
   writeMemoryFile,
 } from "./bot-agent/memory"
-import { pinFromUser, pinsOf, unpinFromUser } from "./bot-agent/pins"
+import { liveView, onRequest, screen } from "./bot-agent/tools/browser"
+import {
+  answer,
+  expireCard,
+  hasOpenCard,
+  listRules,
+  remindCard,
+  setRule,
+} from "./bot-agent/tools/cards"
+import { gatewayRequest } from "./bot-agent/tools/dispatch"
+import { deleteSecret, listSecrets, provideSecret, replaceSecret } from "./bot-agent/tools/secrets"
+import { diagnostics } from "./bot-agent/vector"
+import { revertFiles, undoRevertFiles } from "./bot-agent/workspace/checkpoints"
 import {
   chatGit,
   draftCommitMessage,
@@ -152,51 +214,7 @@ import {
   setChatProject,
   setChatRunner,
   startProjectChat,
-} from "./bot-agent/projects"
-import {
-  drainQueue,
-  listQueue,
-  resumeQueue,
-  steer,
-  stop,
-  stopThread,
-  unqueue,
-  updateQueued,
-} from "./bot-agent/queue"
-import {
-  listRoutines,
-  pauseRoutine,
-  removeRoutine,
-  repairRoutineRuns,
-  runRoutine,
-  runRoutineAfterLimit,
-  runRoutineNow,
-  saveRoutine,
-} from "./bot-agent/routines"
-import {
-  closeSecondOpinion,
-  continueSecondOpinion,
-  guestOpinion,
-  repairSecondOpinions,
-  runSecondOpinion,
-  secondOpinionState,
-  startSecondOpinion,
-} from "./bot-agent/second-opinion"
-import { deleteSecret, listSecrets, provideSecret, replaceSecret } from "./bot-agent/secrets"
-import { bringBack, expireSideChat, nextPrompt, openSideChat } from "./bot-agent/side-chats"
-import { gatewayRequest } from "./bot-agent/tools"
-import { backgroundTurn, chatTurn, onStart } from "./bot-agent/turns"
-import { diagnostics } from "./bot-agent/vector"
-import {
-  createWebhook,
-  editWebhook,
-  listWebhooks,
-  removeWebhook,
-  rotateWebhook,
-  setWebhookSigning,
-  webhookDelivery,
-  type WebhookStatus,
-} from "./bot-agent/webhooks"
+} from "./bot-agent/workspace/projects"
 import { cancelOrphanSchedules } from "./schedules"
 
 /** One per bot (instance name = userId:botId): the event log, its projections, and turns. */
@@ -367,7 +385,7 @@ export class BotAgent extends Agent<Env> {
   /**
    * One delivery from `/hooks/...` (DO RPC from the Worker entry, which checked size and method
    * and picked the headers). Answers with an HTTP status (see `webhookDelivery` in
-   * `bot-agent/webhooks.ts`); every answer but 404 is logged.
+   * `bot-agent/automation/webhooks.ts`); every answer but 404 is logged.
    */
   async webhookDelivery(
     hookId: number,
@@ -963,7 +981,7 @@ export class BotAgent extends Agent<Env> {
 
   /**
    * Background memory review: one tool-less Workers AI call reads the chats since the last review
-   * and MEMORY.md, and proposes entries to add, update or forget (`@vex/tools/memory-review`).
+   * and MEMORY.md, and proposes entries to add, update or forget (`@vex/core/tools/memory-review`).
    * The user's own lines never change. Saved as one revision by "system"; a failed call waits for
    * the next threshold.
    */

@@ -4,7 +4,7 @@ import {
   type BotLook,
   type OrbFinish,
   type OrbTint,
-} from "@vex/protocol/bot-avatars"
+} from "@vex/core/bots/avatars"
 import type { OrbState } from "thinking-orbs"
 
 /**

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
-import type { RunnerSummary } from "@vex/protocol/runner"
-import { errorMessage } from "@vex/shared/errors"
+import type { RunnerSummary } from "@vex/core/protocol/runner"
+import { errorMessage } from "@vex/core/shared/errors"
 import { cn } from "cn"
 import { useState } from "react"
 

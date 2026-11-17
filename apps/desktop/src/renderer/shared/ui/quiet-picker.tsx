@@ -1,4 +1,4 @@
-import type { QuietHours } from "@vex/protocol/routines"
+import type { QuietHours } from "@vex/core/routines/schema"
 import { cn } from "cn"
 import { useId } from "react"
 

@@ -1,4 +1,4 @@
-import { ApprovalMode } from "@vex/protocol/bot-socket"
+import { ApprovalMode } from "@vex/core/rules/schema"
 import { cn } from "cn"
 
 import { Button } from "@/shared/ui/button"

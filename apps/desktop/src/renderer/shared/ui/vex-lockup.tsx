@@ -1,4 +1,4 @@
-import { VECTOR_ORB } from "@vex/protocol/bot-avatars"
+import { VECTOR_ORB } from "@vex/core/bots/avatars"
 import { cn } from "cn"
 
 import { VEX_WORDMARK_PATH } from "@/shared/lib/vex-wordmark"

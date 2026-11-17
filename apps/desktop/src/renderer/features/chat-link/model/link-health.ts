@@ -1,4 +1,4 @@
-import type { ChatLink, CiState, LinkState, ReviewState } from "@vex/protocol/chat-links"
+import type { ChatLink, CiState, LinkState, ReviewState } from "@vex/core/chat/links-schema"
 
 /** How a link's tag looks: its dot colour and a short line saying why. */
 export interface LinkLook {

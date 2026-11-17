@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router"
-import type { DeskAction, DeskCard, UpdateDeskCardInput } from "@vex/protocol/desk"
+import type { DeskAction, DeskCard, UpdateDeskCardInput } from "@vex/core/desk/schema"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"

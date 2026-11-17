@@ -1,4 +1,4 @@
-import type { OrbSculpture } from "@vex/protocol/bot-avatars"
+import type { OrbSculpture } from "@vex/core/bots/avatars"
 
 interface Particle {
   x: number

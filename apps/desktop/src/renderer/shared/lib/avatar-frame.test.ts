@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { OrbFamily, type OrbLook, VECTOR_ORB } from "@vex/protocol/bot-avatars"
+import { OrbFamily, type OrbLook, VECTOR_ORB } from "@vex/core/bots/avatars"
 import { scaleRadii } from "thinking-orbs"
 import { MODE_FRAMES, resolvePreset } from "thinking-orbs/engine"
 

@@ -1,4 +1,4 @@
-import type { SaveRoutineInput } from "@vex/protocol/routines"
+import type { SaveRoutineInput } from "@vex/core/routines/schema"
 
 import {
   Dialog,

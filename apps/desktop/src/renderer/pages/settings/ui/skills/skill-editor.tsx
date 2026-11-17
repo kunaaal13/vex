@@ -1,6 +1,6 @@
 import { useSelector } from "@tanstack/react-form"
-import type { Skill } from "@vex/protocol/hub-socket"
-import { toSkillMd } from "@vex/skills/skill-md"
+import type { Skill } from "@vex/core/skills/schema"
+import { toSkillMd } from "@vex/core/skills/skill-md"
 
 import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"

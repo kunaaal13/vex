@@ -1,4 +1,4 @@
-import type { OpinionPhase, SecondOpinion } from "@vex/protocol/second-opinion"
+import type { OpinionPhase, SecondOpinion } from "@vex/core/chat/second-opinion-schema"
 
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"

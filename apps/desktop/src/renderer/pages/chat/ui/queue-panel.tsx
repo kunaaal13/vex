@@ -1,4 +1,4 @@
-import type { QueuedMessage, ThreadQueue } from "@vex/protocol/bot-socket"
+import type { QueuedMessage, ThreadQueue } from "@vex/core/chat/queue-schema"
 import { type KeyboardEvent, useRef, useState } from "react"
 
 import { useRunOnce } from "@/shared/hooks/use-run-once"

@@ -1,5 +1,5 @@
-import type { Bot } from "@vex/protocol/hub-socket"
-import type { InboxItem } from "@vex/protocol/inbox"
+import type { Bot } from "@vex/core/bots/schema"
+import type { InboxItem } from "@vex/core/inbox/schema"
 
 import { botRoster } from "@/entities/bot"
 

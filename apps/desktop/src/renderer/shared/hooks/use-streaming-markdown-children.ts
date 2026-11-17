@@ -1,8 +1,8 @@
 // Parses streaming assistant markdown block by block, reusing settled blocks' elements so only the
 // growing tail is re-parsed per token. The text splitting lives in shared/lib/streaming-markdown-blocks.ts.
-// Presence checks go through @vex/shared/guards.
+// Presence checks go through @vex/core/shared/guards.
 
-import { isNull, isUndefined } from "@vex/shared/guards"
+import { isNull, isUndefined } from "@vex/core/shared/guards"
 import { cloneElement, isValidElement, type ReactNode, useState } from "react"
 
 import {

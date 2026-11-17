@@ -1,8 +1,8 @@
 // Home's start box: the chat composer, wired to Vector's newest chat.
 
 import { useNavigate } from "@tanstack/react-router"
-import { attachmentSupport } from "@vex/attachments/support"
-import type { Bot } from "@vex/protocol/hub-socket"
+import { attachmentSupport } from "@vex/core/attachments/support"
+import type { Bot } from "@vex/core/bots/schema"
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { PendingFiles, useComposer } from "@/features/attachments"

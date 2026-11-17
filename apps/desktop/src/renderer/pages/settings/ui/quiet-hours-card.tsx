@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
-import type { NotificationSettings } from "@vex/protocol/notifications"
-import { errorMessage } from "@vex/shared/errors"
+import type { NotificationSettings } from "@vex/core/notify/schema"
+import { errorMessage } from "@vex/core/shared/errors"
 import { useId } from "react"
 
 import { useHubActions } from "@/shared/api/hub"

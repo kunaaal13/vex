@@ -1,6 +1,6 @@
 // Syntax highlighting for chat code blocks: Shiki with the chosen code theme's light and dark pair and the JavaScript regex engine (no WASM download).
 
-import { hasKey } from "@vex/shared/guards"
+import { hasKey } from "@vex/core/shared/guards"
 import type {
   BundledLanguage,
   BundledTheme,

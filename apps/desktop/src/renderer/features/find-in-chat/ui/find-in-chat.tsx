@@ -1,4 +1,4 @@
-import type { DesktopFindResult } from "@vex/protocol/desktop"
+import type { DesktopFindResult } from "@vex/core/protocol/desktop"
 import { cn } from "cn"
 import { type KeyboardEvent, useEffect, useRef, useState } from "react"
 

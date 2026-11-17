@@ -1,4 +1,4 @@
-import { orbOfLook, type BotLook } from "@vex/protocol/bot-avatars"
+import { orbOfLook, type BotLook } from "@vex/core/bots/avatars"
 import {
   createInstance,
   destroyInstance,

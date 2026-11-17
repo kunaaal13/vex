@@ -1,17 +1,17 @@
-import { botAgentName, parseBotAgentName } from "@vex/auth/access"
-import { createInvite, roleOf } from "@vex/auth/invites"
-import { listPeople } from "@vex/auth/usage"
-import { ENGINES } from "@vex/engines/catalog"
-import { routineRuns } from "@vex/routines/routine-store"
-import type { InstallTemplateInput } from "@vex/templates/template-schema"
-import { VECTOR_CHECK_IN } from "@vex/vector/role"
-import type { VectorDeps } from "@vex/vector/run"
-import type { BotDiagnostics, Setup } from "@vex/vector/snapshot"
+import { botAgentName, parseBotAgentName } from "@vex/core/auth/access"
+import { ENGINES } from "@vex/core/engines/catalog"
+import type { InstallTemplateInput } from "@vex/core/templates/template-schema"
+import { VECTOR_CHECK_IN } from "@vex/core/vector/role"
+import type { BotDiagnostics, Setup } from "@vex/core/vector/snapshot"
+import { createInvite, roleOf } from "@vex/server/auth/invites"
+import { routineRuns } from "@vex/server/routines/routine-store"
+import { listPeople } from "@vex/server/usage/monthly-turns"
+import type { VectorDeps } from "@vex/server/vector/run"
 import { getAgentByName } from "agents"
 
+import { listRoutines, saveRoutine } from "./automation/routines"
 import { CHECK_IN_KEY, TIMEZONE_KEY } from "./constants"
 import type { BotHost } from "./host"
-import { listRoutines, saveRoutine } from "./routines"
 
 /** Vector, the setup bot: its diagnostics, weekly check-in and the setup tools' dependencies. */
 

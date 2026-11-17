@@ -1,5 +1,5 @@
-import type { Webhook, WebhookFilters } from "@vex/protocol/triggers"
-import { WEBHOOK_PRESETS } from "@vex/triggers/webhook-presets"
+import type { Webhook, WebhookFilters } from "@vex/core/triggers/schema"
+import { WEBHOOK_PRESETS } from "@vex/core/triggers/webhook-presets"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"

@@ -1,16 +1,18 @@
-import { chatRunnerFor, chatRunnerId } from "@vex/projects/chat-runner"
-import type { ThreadSummary } from "@vex/protocol/bot-socket"
-import type { Bot } from "@vex/protocol/hub-socket"
-import type { Project } from "@vex/protocol/projects"
-import { errorMessage } from "@vex/shared/errors"
+import type { Bot } from "@vex/core/bots/schema"
+import type { ThreadSummary } from "@vex/core/chat/schema"
+import { chatRunnerFor, chatRunnerId } from "@vex/core/projects/chat-runner"
+import type { Project } from "@vex/core/projects/schema"
+import { errorMessage } from "@vex/core/shared/errors"
 import { useState } from "react"
 
 import { AddProjectDialog } from "@/features/add-project"
-import { ChatProjectPicker, useChatProject } from "@/features/chat-project"
-import { ChatRunnerPicker } from "@/features/chat-runner"
 import { BranchPicker } from "@/features/project-git"
 import type { BotThreads } from "@/shared/api/bot-threads"
 import { toast } from "@/shared/ui/toast"
+
+import { useChatProject } from "../model/use-chat-project"
+import { ChatProjectPicker } from "./chat-project-picker"
+import { ChatRunnerPicker } from "./chat-runner-picker"
 
 /**
  * Where a CLI bot's chat works, in the row over the composer: before the first message, the

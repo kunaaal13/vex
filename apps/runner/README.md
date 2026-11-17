@@ -11,6 +11,27 @@ Each bot works in `<root>/bot-<id>`, or, in a project chat, in the project's fol
 
 Files the user attaches to a message are downloaded before the turn to `<root>/bot-<id>/attachments/<seq>/<name>` (from `GET /runner/attachments/<id>`, with the runner's own token), and the prompt lists their paths. In a project they go to `<project>/.kriya/attachments/…` for compatibility with older runners, and `.vex/` and `.kriya/` are added to the repository's `.git/info/exclude`.
 
+## Offline release check: unpaired CLI
+
+From the repository root with workspace dependencies installed, run this in `sh`. A fresh home hides both current and legacy pairings. The expected exit is **1**, before the runner can open a socket; a module-load error is not a pass.
+
+```sh
+(
+  set -eu
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  rc=0
+  env -i PATH="$PATH" HOME="$tmp" "$(command -v bun)" apps/runner/src/main.ts \
+    --root "$tmp/work" >"$tmp/output" 2>&1 || rc=$?
+  test "$rc" = 1
+  grep -Fx 'Not paired yet. In Vex: Settings → Runners → Add runner.' "$tmp/output"
+  test ! -e "$tmp/.vex"
+  test ! -e "$tmp/work"
+)
+```
+
+This checks the **checkout CLI**, not a standalone runner archive, service install, paired connection or turn. For the packaged Electron runtime and the separate Node adapter checks, use the [desktop release checklist](../desktop/README.md#offline-release-checklist).
+
 ## Run it as a service
 
 Pair first, then:

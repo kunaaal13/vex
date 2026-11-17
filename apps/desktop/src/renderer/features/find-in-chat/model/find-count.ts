@@ -1,4 +1,4 @@
-import type { DesktopFindResult } from "@vex/protocol/desktop"
+import type { DesktopFindResult } from "@vex/core/protocol/desktop"
 
 /** The find bar's count: empty before a result, "No results", or "3 of 12". */
 export function findCountLabel(result: DesktopFindResult | null): string {

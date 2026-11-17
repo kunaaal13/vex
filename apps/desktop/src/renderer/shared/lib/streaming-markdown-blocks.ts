@@ -1,7 +1,7 @@
 // Splits streaming assistant markdown into settled top-level blocks and a growing tail, so only
 // the tail is re-parsed per token (the React side lives in
 // shared/hooks/use-streaming-markdown-children.ts). Presence checks go through
-// @vex/shared/guards.
+// @vex/core/shared/guards.
 //
 // A boundary is only placed where parsing the two sides separately
 // cannot change CommonMark/GFM output: 1. at a complete line in column 0 that is an ATX heading, a
@@ -14,7 +14,7 @@
 // splitting: the rest of the text stays in the tail. Text with link reference definitions or
 // footnotes, which resolve across blocks, is never split.
 
-import { isDefined, isNull } from "@vex/shared/guards"
+import { isDefined, isNull } from "@vex/core/shared/guards"
 
 /** One top-level slice of streaming markdown, located in the full text. */
 export interface StreamingMarkdownBlock {

@@ -1,5 +1,5 @@
-import { branchPrefixProblem } from "@vex/projects/worktree-names"
-import type { Project } from "@vex/protocol/projects"
+import type { Project } from "@vex/core/projects/schema"
+import { branchPrefixProblem } from "@vex/core/projects/worktree-names"
 
 import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import type { PinnedMessage } from "@vex/protocol/bot-socket"
+import type { PinnedMessage } from "@vex/core/chat/schema"
 import { useMemo } from "react"
 
 import { useBotCommands } from "@/shared/hooks/use-bot-commands"

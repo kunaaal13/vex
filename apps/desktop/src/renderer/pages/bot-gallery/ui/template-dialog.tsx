@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { orbOfLook } from "@vex/protocol/bot-avatars"
-import { describeSchedule } from "@vex/routines/schedule"
-import type { InstallTemplateResult, TemplateListing } from "@vex/templates/template-schema"
+import { orbOfLook } from "@vex/core/bots/avatars"
+import { describeSchedule } from "@vex/core/routines/schedule"
+import type { InstallTemplateResult, TemplateListing } from "@vex/core/templates/template-schema"
 import { type ReactNode } from "react"
 
 import { useHubActions } from "@/shared/api/hub"

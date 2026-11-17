@@ -1,10 +1,11 @@
-import type { BrowserTabs } from "@vex/browser/browser-tabs"
-import { type ScreenFrame } from "@vex/browser/browser-tabs"
-import type { CardDecision } from "@vex/protocol/event-log"
-import type { SecretRedactor } from "@vex/vault/redact"
+import type { CardDecision } from "@vex/core/chat/events"
+import type { SecretRedactor } from "@vex/core/vault/redact"
+import type { BrowserTabs } from "@vex/server/browser/browser-tabs"
+import { type ScreenFrame } from "@vex/server/browser/browser-tabs"
 import type { Agent } from "agents"
 
-import type { EdgeRetryPayload } from "./edge-retry"
+import type { EdgeRetryPayload } from "./execution/edge-retry"
+import type { PendingClosure } from "./execution/turn-finalization"
 import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from "./types"
 
 /**
@@ -35,6 +36,8 @@ export interface BotState {
   inboxTimer: ReturnType<typeof setTimeout> | null
   /** Threads whose queue waits for the user (after Stop or a failed turn). In memory only. */
   pausedQueues: Set<number>
+  /** Failed durable finalizations. Only explicit queue resume retries these exact closures. */
+  pendingClosures: Map<number, PendingClosure>
   /** Per chat: when its last screen frame went out, and the newest one waiting for the next slot. */
   screens: Map<
     number,
@@ -113,6 +116,7 @@ export function initialState(): BotState {
     reviewing: false,
     inboxTimer: null,
     pausedQueues: new Set<number>(),
+    pendingClosures: new Map<number, PendingClosure>(),
     screens: new Map<
       number,
       { sentAt: number; pending: ScreenFrame; timer: ReturnType<typeof setTimeout> | null }

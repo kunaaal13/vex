@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 
-import { lookOf } from "@vex/protocol/bot-avatars"
-import type { Bot } from "@vex/protocol/hub-socket"
+import { lookOf } from "@vex/core/bots/avatars"
+import type { Bot } from "@vex/core/bots/schema"
 
 import { applyRosterPatch, botRoster, jumpIndex, jumpOrder, sectionNames } from "./roster"
 

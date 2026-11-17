@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import type { Bot } from "@vex/protocol/hub-socket"
+import type { Bot } from "@vex/core/bots/schema"
 import { cn } from "cn"
 
 import { BotAvatar } from "@/shared/ui/bot-avatar"

@@ -2,7 +2,7 @@
 
 import { Toggle as TogglePrimitive } from "@base-ui/react/toggle"
 import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group"
-import { isNonEmptyString } from "@vex/shared/guards"
+import { isNonEmptyString } from "@vex/core/shared/guards"
 import { cn } from "cn"
 
 /** Track holding the segments; exactly one stays selected. */

@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
-import type { LoginPrompt } from "@vex/engines/cli-login"
-import type { ApiKeyProvider, LoginEngineId } from "@vex/protocol/hub-socket"
-import { errorMessage } from "@vex/shared/errors"
+import type { LoginPrompt } from "@vex/core/engines/cli-login"
+import type { LoginEngineId } from "@vex/core/engines/login-schema"
+import { errorMessage } from "@vex/core/shared/errors"
+import type { ApiKeyProvider } from "@vex/core/vault/key-schema"
 import { cn } from "cn"
 import { type FormEvent, useState } from "react"
 

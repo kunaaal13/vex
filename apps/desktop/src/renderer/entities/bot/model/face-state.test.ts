@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import type { InboxItem } from "@vex/protocol/inbox"
+import type { InboxItem } from "@vex/core/inbox/schema"
 
 import { faceState, rosterFace, type TurnSnapshot } from "./face-state"
 

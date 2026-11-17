@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { pickOrb } from "@vex/protocol/bot-avatars"
+import { pickOrb } from "@vex/core/bots/avatars"
 
 import { avatarSourceLabel } from "./new-bot-page"
 

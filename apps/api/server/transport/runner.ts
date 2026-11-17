@@ -1,0 +1,90 @@
+import { AttachmentId } from "@vex/core/attachments/schema"
+import { getAttachment } from "@vex/server/attachments/store"
+import { isDisabled } from "@vex/server/usage/monthly-turns"
+import { z } from "zod"
+
+/** `POST /runner/pair`'s body. */
+const PairRunnerRequest = z.object({
+  pairToken: z.string().min(8).max(200),
+  name: z.string().trim().min(1).max(80),
+})
+
+/**
+ * `GET /runner/attachments/<id>`: a file the user attached, for their runner to put in the bot's
+ * folder. The runner's own bearer token picks the user, so it reaches only that user's files.
+ */
+async function runnerAttachment(request: Request, env: Env, id: string): Promise<Response> {
+  const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? ""
+  const [userId = "", runnerId = "", secret = ""] = token.split(".")
+
+  const valid = userId
+    ? await env.RUNNER_HUB.getByName(userId).verifyRunner(runnerId, secret)
+    : false
+
+  if (!valid) return new Response("Unauthorized", { status: 401 })
+
+  if (await isDisabled(env.DB, userId)) return new Response("Unauthorized", { status: 401 })
+
+  const attachmentId = AttachmentId.safeParse(id)
+
+  const stored = attachmentId.success
+    ? await getAttachment(env.BLOBS, userId, attachmentId.data)
+    : null
+
+  if (!stored) return new Response("Not found", { status: 404 })
+
+  return new Response(stored.body.body, {
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "Content-Length": String(stored.ref.size),
+    },
+  })
+}
+
+/**
+ * `/runner/...`: the local runner. `POST /runner/pair` spends a pairing token from Settings
+ * (`<userId>.<code>`) and returns the runner's credentials; `/runner/connect` is its WebSocket,
+ * authorised by `Bearer <userId>.<runnerId>.<secret>`; `/runner/attachments/<id>` serves files.
+ */
+export async function runner(request: Request, env: Env, url: URL): Promise<Response> {
+  const attachment = /^\/runner\/attachments\/([^/]+)$/.exec(url.pathname)?.[1]
+
+  if (attachment && request.method === "GET") return runnerAttachment(request, env, attachment)
+
+  if (url.pathname === "/runner/pair" && request.method === "POST") {
+    const body = PairRunnerRequest.safeParse(await request.json().catch(() => null))
+
+    if (!body.success)
+      return Response.json({ error: "Send a pairing code and a name" }, { status: 400 })
+
+    const [userId = "", code = ""] = body.data.pairToken.split(".")
+
+    if (userId && (await isDisabled(env.DB, userId))) {
+      return Response.json({ error: "That pairing code is wrong or expired" }, { status: 401 })
+    }
+
+    const paired = userId ? await env.RUNNER_HUB.getByName(userId).pair(code, body.data.name) : null
+
+    if (!paired)
+      return Response.json({ error: "That pairing code is wrong or expired" }, { status: 401 })
+
+    return Response.json({ userId, runnerId: paired.runnerId, secret: paired.secret })
+  }
+
+  if (url.pathname === "/runner/connect") {
+    const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? ""
+    const [userId = "", runnerId = "", secret = ""] = token.split(".")
+
+    if (!userId || !runnerId || !secret) return new Response("Unauthorized", { status: 401 })
+
+    const forwarded = new Request(request)
+
+    forwarded.headers.set("x-runner-id", runnerId)
+    forwarded.headers.set("x-runner-secret", secret)
+    forwarded.headers.set("x-runner-user", userId)
+
+    return env.RUNNER_HUB.getByName(userId).fetch(forwarded)
+  }
+
+  return new Response("Not found", { status: 404 })
+}

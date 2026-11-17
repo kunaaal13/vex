@@ -1,16 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import type { Bot } from "@vex/protocol/hub-socket"
+import type { Bot } from "@vex/core/bots/schema"
+import { errorMessage } from "@vex/core/shared/errors"
 import type {
   CreatedWebhook,
   Webhook,
   WebhookDelivery,
   WebhookFilters,
   WebhookPreset,
-} from "@vex/protocol/triggers"
-import { CreateWebhookInput, WebhookPreset as WebhookPresets } from "@vex/protocol/triggers"
-import { errorMessage } from "@vex/shared/errors"
-import { WEBHOOK_PRESETS } from "@vex/triggers/webhook-presets"
+} from "@vex/core/triggers/schema"
+import { CreateWebhookInput, WebhookPreset as WebhookPresets } from "@vex/core/triggers/schema"
+import { WEBHOOK_PRESETS } from "@vex/core/triggers/webhook-presets"
 import { cn } from "cn"
 import { useState } from "react"
 

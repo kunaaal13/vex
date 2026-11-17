@@ -1,4 +1,4 @@
-import type { Skill } from "@vex/protocol/hub-socket"
+import type { Skill } from "@vex/core/skills/schema"
 
 import { Button } from "@/shared/ui/button"
 import { SkillLogo, skillOrigin } from "@/shared/ui/catalog-card"

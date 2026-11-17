@@ -3,7 +3,7 @@
 // a thumb so each dot lands under the thumb's centre.
 
 import { Slider as SliderPrimitive } from "@base-ui/react/slider"
-import { isNumber } from "@vex/shared/guards"
+import { isNumber } from "@vex/core/shared/guards"
 import { cn } from "cn"
 import { useEffect, useState } from "react"
 

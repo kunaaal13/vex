@@ -1,4 +1,4 @@
-import type { DesktopNotice } from "@vex/protocol/desktop"
+import type { DesktopNotice } from "@vex/core/protocol/desktop"
 import { Notification } from "electron"
 
 /** Notifications on screen by tag, so a newer one replaces the older (a card's reminder). */

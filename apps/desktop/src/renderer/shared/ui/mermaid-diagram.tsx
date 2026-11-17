@@ -1,4 +1,4 @@
-import { errorMessage } from "@vex/shared/errors"
+import { errorMessage } from "@vex/core/shared/errors"
 import DOMPurify from "dompurify"
 import type * as PeleModule from "pele/lazy"
 import { useCallback, useState } from "react"

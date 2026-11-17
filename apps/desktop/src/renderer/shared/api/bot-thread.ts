@@ -1,33 +1,40 @@
-import { type ApprovalCard, reduceCards } from "@vex/chat/cards"
-import { type ChangesView, reduceChanges } from "@vex/chat/changes"
-import { type EngineSwitchView, reduceEngineSwitches } from "@vex/chat/engine-fallback"
-import { type ChatMessage, reduce, TRAIL_PAGE_SIZE } from "@vex/chat/messages"
-import { type PlanView, reducePlans } from "@vex/chat/plans"
-import { type ChatNote, reduceNotes } from "@vex/chat/side-chats"
-import { reduceToolCalls, type ToolCallView } from "@vex/chat/tool-calls"
-import { reduceTurnTimes, type TurnTime } from "@vex/chat/turn-times"
-import type { AttachmentRef } from "@vex/protocol/attachments"
+import type { AttachmentRef } from "@vex/core/attachments/schema"
+import { type ApprovalCard, reduceCards } from "@vex/core/chat/cards"
+import { type ChangesView, reduceChanges } from "@vex/core/chat/changes"
+import { type EngineSwitchView, reduceEngineSwitches } from "@vex/core/chat/engine-fallback"
+import type { EventRecord } from "@vex/core/chat/events"
 import {
-  type AnswerInput,
   type ChangesPatch,
   type HistoryPage,
   type HistoryAfterPage,
-  type SendInput,
-  type ThreadQueue,
   type ThreadReplay,
   type ThreadWindow,
   type ToolCallDetail,
-  type UsageLimit,
-} from "@vex/protocol/bot-socket"
-import type { RestoreResult } from "@vex/protocol/engine-event"
-import type { EventRecord } from "@vex/protocol/event-log"
-import { errorMessage } from "@vex/shared/errors"
-import { isUndefined } from "@vex/shared/guards"
+} from "@vex/core/chat/history-schema"
+import { type ChatMessage, reduce, TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
+import { type PlanView, reducePlans } from "@vex/core/chat/plans"
+import { type ThreadQueue } from "@vex/core/chat/queue-schema"
+import { type SendInput } from "@vex/core/chat/schema"
+import { type ChatNote, reduceNotes } from "@vex/core/chat/side-chats"
+import { reduceToolCalls, type ToolCallView } from "@vex/core/chat/tool-calls"
+import { reduceTurnTimes, type TurnTime } from "@vex/core/chat/turn-times"
+import type { RestoreResult } from "@vex/core/engines/events"
+import { type UsageLimit } from "@vex/core/engines/limit-schema"
+import { type AnswerInput } from "@vex/core/rules/schema"
+import { errorMessage } from "@vex/core/shared/errors"
+import { isUndefined } from "@vex/core/shared/guards"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { useAbortable } from "@/shared/hooks/use-abortable"
 import { useBotStream } from "@/shared/hooks/use-bot-stream"
+import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { mergeChatMessages } from "@/shared/lib/merge-chat-messages"
+
+import {
+  initialThreadReplay,
+  transitionThreadReplay,
+  type ThreadReplayAction,
+} from "./bot-thread-replay"
 
 /** Everything the chat shows, folded from the same events the server stores. */
 export interface ThreadView {
@@ -161,7 +168,7 @@ export function useBotThread(
   const [ready, setReady] = useState(false)
   const [trailMessages, setTrailMessages] = useState<readonly ChatMessage[]>([])
   const [historyView, setHistoryView] = useState<HistoryView | null>(null)
-  const lastSeq = useRef(0)
+  const replayState = useRef(initialThreadReplay())
   const loadingPages = useRef(false)
   /** Retires in-flight page loads when the thread is swapped under this hook instance. */
   const pageEpoch = useRef(0)
@@ -169,20 +176,18 @@ export function useBotThread(
   /** The oldest turn shown; events of older turns (a late answer to an old card) are skipped. */
   const floorTurn = useRef(0)
 
-  const replaying = useRef(true)
-  const buffered = useRef<EventRecord[]>([])
+  /** The model owns replay bookkeeping; React owns the event projections it releases. */
+  const advanceReplay = useCallback((action: ThreadReplayAction) => {
+    const next = transitionThreadReplay(replayState.current, action, floorTurn.current)
 
-  /** A replay failed and live events were shown past a gap; the next replay starts over. */
-  const gap = useRef(false)
+    replayState.current = next.state
 
-  /** Folds new records; `cursor` is the newest seq a compacted replay covered. */
-  const apply = useCallback((records: readonly EventRecord[], cursor = 0) => {
-    const fresh = records.filter(
-      (record) => record.seq > lastSeq.current && record.turnId >= floorTurn.current,
-    )
+    if (next.resetView) {
+      floorTurn.current = 0
+      setView(EMPTY)
+    }
 
-    // Records arrive oldest first, so the last fresh one is the newest.
-    lastSeq.current = Math.max(lastSeq.current, cursor, fresh.at(-1)?.seq ?? 0)
+    const fresh = next.records
 
     if (fresh.length === 0) return
 
@@ -222,8 +227,7 @@ export function useBotThread(
 
       if (message.type !== "events" || message.threadId !== threadId) return
 
-      if (replaying.current) buffered.current.push(...message.events)
-      else apply(message.events)
+      advanceReplay({ type: "receive", records: message.events })
     },
     onOpen: () => {
       void replayThread()
@@ -231,7 +235,7 @@ export function useBotThread(
     onClose: () => {
       replays.abort()
       historyScope.abort()
-      replaying.current = true
+      advanceReplay({ type: "disconnect" })
       setReady(false)
     },
   })
@@ -240,19 +244,13 @@ export function useBotThread(
     const signal = replays.restart()
     const before = { ...revisions.current }
 
-    replaying.current = true
+    advanceReplay({ type: "begin" })
     setReady(false)
-    buffered.current = []
-
-    if (gap.current) {
-      gap.current = false
-      lastSeq.current = 0
-      floorTurn.current = 0
-      setView(EMPTY)
-    }
 
     // Independent reads start together; auxiliary failures cannot discard live events.
-    const replay = bot.call<ThreadReplay>("subscribe", [{ threadId, fromSeq: lastSeq.current }])
+    const replay = bot.call<ThreadReplay>("subscribe", [
+      { threadId, fromSeq: replayState.current.cursor },
+    ])
 
     async function readTrail() {
       const trail: ChatMessage[] = []
@@ -294,11 +292,10 @@ export function useBotThread(
         setPaging(result.window)
       }
 
-      apply(result.events, result.cursor)
-      apply(buffered.current.toSorted((a, b) => a.seq - b.seq))
-      buffered.current = []
-      replaying.current = false
+      advanceReplay({ type: "succeed", records: result.events, cursor: result.cursor })
       setError(null)
+      // The conversation is usable now; a slow outline must not hold it in loading state.
+      setReady(true)
 
       const [queued, limited, trail] = await auxiliary
 
@@ -319,16 +316,11 @@ export function useBotThread(
       ) {
         setError("Chat loaded, but some details could not load. Retry to refresh them.")
       }
-
-      setReady(true)
     } catch (cause) {
       if (signal.aborted) return
 
       // Keep the chat live past the missing replay; the next replay reloads the window whole.
-      gap.current = true
-      apply(buffered.current.toSorted((a, b) => a.seq - b.seq))
-      buffered.current = []
-      replaying.current = false
+      advanceReplay({ type: "fail" })
       setError(errorMessage(cause, "Could not load the thread"))
       setReady(true)
     }
@@ -353,14 +345,11 @@ export function useBotThread(
     replays.abort()
     historyScope.abort()
 
-    lastSeq.current = 0
+    replayState.current = initialThreadReplay()
     floorTurn.current = 0
     loadingPages.current = false
     pageEpoch.current += 1
-    replaying.current = true
     setReady(false)
-    buffered.current = []
-    gap.current = false
     revisions.current = { queue: 0, limit: 0 }
 
     setView(EMPTY)
@@ -418,7 +407,7 @@ export function useBotThread(
   const loadEarlier = useCallback(async () => {
     const window = historyView ?? paging
 
-    if (loadingPages.current || !window.hasEarlier || replaying.current) return
+    if (loadingPages.current || !window.hasEarlier || replayState.current.replaying) return
 
     const epoch = pageEpoch.current
 
@@ -475,7 +464,7 @@ export function useBotThread(
         return true
       }
 
-      if (loadingPages.current || replaying.current) return false
+      if (loadingPages.current || replayState.current.replaying) return false
 
       const epoch = pageEpoch.current
       const signal = historyScope.signal()
@@ -514,7 +503,7 @@ export function useBotThread(
   )
 
   const loadNewer = useCallback(async () => {
-    if (!historyView || loadingPages.current || replaying.current) return
+    if (!historyView || loadingPages.current || replayState.current.replaying) return
 
     const epoch = pageEpoch.current
     const signal = historyScope.signal()
@@ -599,12 +588,12 @@ export function useBotThread(
 
   // Reading a finished chat marks it seen, so its replies leave the inbox. While replaying,
   // `view` can still be the previous thread's until the switch effect's reset renders.
-  useEffect(() => {
-    const newest = Math.max(view.messages.at(-1)?.lastSeq ?? 0, lastSeq.current)
+  const markRead = useCallback(() => {
+    const newest = Math.max(view.messages.at(-1)?.lastSeq ?? 0, replayState.current.cursor)
 
     if (
       !markSeen ||
-      replaying.current ||
+      replayState.current.replaying ||
       view.running ||
       newest === 0 ||
       document.visibilityState !== "visible"
@@ -613,6 +602,9 @@ export function useBotThread(
 
     void bot.call("markSeen", [{ threadId, seq: newest }]).catch(() => undefined)
   }, [bot, threadId, view.messages, view.running, markSeen])
+
+  useEffect(markRead, [markRead])
+  useEventListener("visibilitychange", markRead, { enabled: markSeen })
 
   const stop = useCallback(() => act("stop"), [act])
 

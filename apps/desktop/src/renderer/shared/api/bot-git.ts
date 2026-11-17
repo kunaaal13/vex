@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import type { GitAction, GitResult } from "@vex/protocol/projects"
+import type { GitAction, GitResult } from "@vex/core/projects/schema"
 import { useCallback } from "react"
 
 import { useBotCommands } from "@/shared/hooks/use-bot-commands"

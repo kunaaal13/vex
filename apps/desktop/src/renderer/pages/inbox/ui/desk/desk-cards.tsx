@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router"
-import { snoozePresets } from "@vex/chat/inbox-lifecycle"
-import type { DeskAction, DeskCard } from "@vex/protocol/desk"
-import type { Bot } from "@vex/protocol/hub-socket"
+import type { Bot } from "@vex/core/bots/schema"
+import type { DeskAction, DeskCard } from "@vex/core/desk/schema"
+import { snoozePresets } from "@vex/core/inbox/lifecycle"
 import { cn } from "cn"
 import { type ReactNode, useRef, useState } from "react"
 

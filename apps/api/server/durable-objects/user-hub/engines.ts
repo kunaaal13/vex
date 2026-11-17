@@ -1,0 +1,321 @@
+import type { AcpCredentials } from "@vex/core/engines/acp-profiles"
+import { ENGINES, type EngineProfile, engineById } from "@vex/core/engines/catalog"
+import type { LoginPrompt } from "@vex/core/engines/cli-login"
+import type { EngineLoginInput, SubmitEngineLoginInput } from "@vex/core/engines/login-schema"
+import { type EngineLoginStatus } from "@vex/core/engines/login-schema"
+import { modelFacts, withFacts } from "@vex/core/engines/model-facts"
+import type { ListModelsInput, ModelFactsInput } from "@vex/core/engines/models-schema"
+import { type ModelFacts, ModelInfo } from "@vex/core/engines/models-schema"
+import type { PlanUsage } from "@vex/core/engines/plan-usage-schema"
+import type { ClearEngineFailuresInput, NoteEngineFailureInput } from "@vex/core/engines/status"
+import { type EngineStatus } from "@vex/core/engines/status"
+import { RunnerEngine } from "@vex/core/protocol/runner"
+import {
+  type ApiKeyProvider,
+  type ApiKeySummary,
+  type SetApiKeyInput,
+} from "@vex/core/vault/key-schema"
+import type { AcpModel } from "@vex/engines/acp-client"
+import { listModels } from "@vex/engines/model-lists"
+import { loadModelsDev } from "@vex/engines/models-dev"
+import { readClaudeUsage, readCodexUsage } from "@vex/engines/plan-usage-fetch"
+import {
+  clearEngineFailures,
+  engineFailures,
+  noteEngineFailure,
+} from "@vex/server/chat/engine-fallback-store"
+import type { Agent } from "agents"
+
+interface EngineCapabilities {
+  env: Pick<Env, "SANDBOX" | "RUNNER_HUB" | "AI">
+  name(): string
+  storage: DurableObjectStorage
+  sql: Agent<Env>["sql"]
+  waitUntil(task: Promise<void>): void
+  getApiKey(provider: ApiKeyProvider): Promise<string | null>
+  setApiKey(input: SetApiKeyInput): Promise<ApiKeySummary>
+}
+
+const MODEL_LIST_TTL_MS = 6 * 60 * 60_000
+const PLAN_USAGE_TTL_MS = 2 * 60_000
+const BOT_PLAN_USAGE_TTL_MS = 10 * 60_000
+
+/** Owns hosted sign-in, model discovery and account-wide engine health. */
+export class HubEngines {
+  private readonly refreshing = new Set<string>()
+  private planUsageCache: { at: number; usage: PlanUsage[] } | null = null
+
+  constructor(private readonly deps: EngineCapabilities) {}
+
+  /** Starts this user's container if needed and reports which engine CLIs it has. */
+  async checkSandbox(): Promise<{ running: boolean; codex: string; claude: string }> {
+    const sandbox = this.deps.env.SANDBOX.getByName(this.deps.name())
+
+    return sandbox.check()
+  }
+
+  /** Starts the engine CLI's own sign-in in the sandbox; the user finishes it at the link shown. */
+  async startEngineLogin(input: EngineLoginInput): Promise<LoginPrompt> {
+    const { engineId } = input
+
+    return this.deps.env.SANDBOX.getByName(this.deps.name()).startLogin(engineId)
+  }
+
+  /** A paste-back sign-in (Claude): types the user's code into the waiting CLI and seals the result. */
+  async submitEngineLogin(input: SubmitEngineLoginInput): Promise<EngineLoginStatus> {
+    const { engineId, code } = input
+    const { status, loginFile } = await this.deps.env.SANDBOX.getByName(
+      this.deps.name(),
+    ).submitLoginCode(code)
+    const provider = engineById(engineId)?.keyProvider
+
+    if (status.state === "done" && loginFile && provider) {
+      await this.deps.setApiKey({ provider, key: loginFile })
+    }
+
+    return status
+  }
+
+  /** Polled while signing in. When the CLI has written its login, seals it like a pasted key. */
+  async engineLoginStatus(input: EngineLoginInput): Promise<EngineLoginStatus> {
+    const { engineId } = input
+    const { status, loginFile } = await this.deps.env.SANDBOX.getByName(
+      this.deps.name(),
+    ).collectLogin()
+    const provider = engineById(engineId)?.keyProvider
+
+    if (status.state === "done" && loginFile && provider) {
+      await this.deps.setApiKey({ provider, key: loginFile })
+    }
+
+    return status
+  }
+  /**
+   * How much of each subscription CLI's plan is used (Claude Code, Codex), read with the user's
+   * sealed sign-in in Vex. Kept for {@link PLAN_USAGE_TTL_MS}; engines without a sign-in are
+   * `signed-out`. Vendor errors never throw: they come back as `error`.
+   */
+  async planUsage(): Promise<PlanUsage[]> {
+    return this.readPlanUsage(PLAN_USAGE_TTL_MS)
+  }
+
+  /** Plan usage, reusing a reading younger than `maxAgeMs`. */
+  private async readPlanUsage(maxAgeMs: number): Promise<PlanUsage[]> {
+    const now = Date.now()
+    const cached = this.planUsageCache
+
+    if (cached && now - cached.at < maxAgeMs) return cached.usage
+
+    const engines = [
+      { engineId: "claude-code" as const, provider: "claude-auth" as const, read: readClaudeUsage },
+      { engineId: "codex" as const, provider: "codex-auth" as const, read: readCodexUsage },
+    ]
+
+    const usage = await Promise.all(
+      engines.map(async ({ engineId, provider, read }): Promise<PlanUsage> => {
+        const login = await this.deps.getApiKey(provider).catch(() => null)
+
+        if (!login)
+          return {
+            engineId,
+            status: "signed-out",
+            plan: null,
+            windows: [],
+            lines: [],
+            checkedAt: now,
+          }
+
+        return { engineId, ...(await read(login, now)), checkedAt: now }
+      }),
+    )
+
+    this.planUsageCache = { at: now, usage }
+
+    return usage
+  }
+
+  // ── Engine status and fallback ────────────────────────────────────────
+
+  /**
+   * Every engine as bots see it, over DO RPC: signed in or keyed, the subscription CLIs' plan
+   * windows (a reading up to {@link BOT_PLAN_USAGE_TTL_MS} old), and the failures each is cooling
+   * down from. Read by `engine_status` and each turn of a bot with fallbacks.
+   */
+  async engineStatus(): Promise<EngineStatus[]> {
+    const now = Date.now()
+    const usage = await this.readPlanUsage(BOT_PLAN_USAGE_TTL_MS)
+    const failures = engineFailures(this.deps.storage, now)
+
+    const keys = new Set(
+      this.deps.sql<{ provider: ApiKeyProvider }>`SELECT provider FROM api_keys`.map(
+        (row) => row.provider,
+      ),
+    )
+
+    return ENGINES.map((engine) => ({
+      engineId: engine.id,
+      label: engine.label.split(" (")[0] ?? engine.label,
+      kind: engine.kind,
+      signedIn: engine.keyProvider === null || keys.has(engine.keyProvider),
+      plan: usage.find((reading) => reading.engineId === engine.id) ?? null,
+      failures: failures.filter((failure) => failure.engineId === engine.id),
+    }))
+  }
+
+  /** A BotAgent's turn failed on an engine: every bot skips it until the failure's `until`. */
+  noteEngineFailure(input: NoteEngineFailureInput): void {
+    const failure = input
+
+    noteEngineFailure(this.deps.storage, failure)
+  }
+
+  /** A BotAgent's turn got through on an engine: its failures no longer count. */
+  clearEngineFailures(input: ClearEngineFailuresInput): void {
+    const { engineId } = input
+
+    clearEngineFailures(this.deps.storage, engineId)
+  }
+  /** CLI models as the picker lists them. "Default" stays first. */
+  private static cliModelInfo(listed: readonly AcpModel[]): ModelInfo[] {
+    return [
+      { id: "default", label: "Default" },
+      // The CLI's own "default" entry (and its effort variants) would repeat the first row.
+      ...listed.flatMap((model) =>
+        model.id !== "default" && !model.id.startsWith("default[")
+          ? [{ id: model.id, label: model.name }]
+          : [],
+      ),
+    ]
+  }
+
+  /** Asks the provider (or the CLI, in the sandbox) for an engine's models right now. Slow. */
+  private async fetchModels(engine: EngineProfile): Promise<ModelInfo[]> {
+    if (engine.kind === "cli") {
+      // A cloud sign-in lists through the sandbox; without one, ask an online runner's CLI.
+      const credentials = await this.credentialsFor(engine.id).catch(() => null)
+
+      const hasLogin =
+        credentials !== null && Object.values(credentials).some((value) => Boolean(value))
+
+      const runnerEngine = RunnerEngine.safeParse(engine.id)
+      const runners = this.deps.env.RUNNER_HUB.getByName(this.deps.name())
+
+      const runnerId =
+        !hasLogin && runnerEngine.success ? await runners.onlineRunnerFor(runnerEngine.data) : null
+
+      const listed =
+        runnerId && runnerEngine.success
+          ? await runners.listModels(runnerId, runnerEngine.data)
+          : await this.deps.env.SANDBOX.getByName(this.deps.name()).listModels(
+              engine.id,
+              await this.credentialsFor(engine.id),
+            )
+
+      return HubEngines.cliModelInfo(listed)
+    }
+
+    return listModels(
+      engine,
+      { ai: this.deps.env.AI },
+      engine.keyProvider ? await this.deps.getApiKey(engine.keyProvider) : null,
+    )
+  }
+
+  private saveModels(engineId: string, models: readonly ModelInfo[]): void {
+    this.deps.sql`INSERT INTO model_lists (engine_id, models, fetched_at)
+      VALUES (${engineId}, ${JSON.stringify(models)}, ${Date.now()})
+      ON CONFLICT (engine_id) DO UPDATE SET models = excluded.models, fetched_at = excluded.fetched_at`
+  }
+
+  /** Refreshes one engine's list in the background; failures keep the old list. */
+  refreshModels(engine: EngineProfile): void {
+    if (this.refreshing.has(engine.id)) return
+
+    this.refreshing.add(engine.id)
+    this.deps.waitUntil(
+      this.fetchModels(engine)
+        .then((models) => this.saveModels(engine.id, models))
+        .catch(() => undefined)
+        .finally(() => this.refreshing.delete(engine.id)),
+    )
+  }
+
+  /**
+   * A CLI turn opened a session, which lists the models for free: keep them. DO RPC for this
+   * user's BotAgents.
+   */
+  noteCliModels(engineId: string, listed: AcpModel[]): void {
+    if (listed.length > 0) this.saveModels(engineId, HubEngines.cliModelInfo(listed))
+  }
+
+  /** A CLI engine's login, opened for one sandbox call. DO RPC for this user's BotAgents only. */
+  async credentialsFor(engineId: string): Promise<AcpCredentials> {
+    if (engineId === "codex") {
+      const codexAuth = await this.deps.getApiKey("codex-auth")
+
+      return { codexAuth, openaiKey: codexAuth ? null : await this.deps.getApiKey("openai") }
+    }
+
+    if (engineId === "claude-code") {
+      const claudeAuth = await this.deps.getApiKey("claude-auth")
+
+      return {
+        claudeAuth,
+        anthropicKey: claudeAuth ? null : await this.deps.getApiKey("anthropic"),
+      }
+    }
+
+    throw new Error(`No sandbox login for engine ${engineId}`)
+  }
+
+  /** `models` with models.dev facts for `engineId` attached; unchanged when models.dev is out of reach. */
+  private static async attachFacts(
+    engineId: string,
+    models: readonly ModelInfo[],
+  ): Promise<ModelInfo[]> {
+    const table = await loadModelsDev()
+
+    return table ? withFacts(table, engineId, models) : [...models]
+  }
+
+  /**
+   * models.dev facts for one model on one engine (context, inputs, price on that engine), or null
+   * when models.dev does not know it. For the chat page's attach button and context ring.
+   */
+  async modelFacts(input: ModelFactsInput): Promise<ModelFacts | null> {
+    const { engineId, model } = input
+    const table = await loadModelsDev()
+
+    return table ? modelFacts(table, engineId, model) : null
+  }
+
+  /** The models an engine offers, for the bot's model picker, with models.dev facts per model. */
+  async listModels(input: ListModelsInput): Promise<ModelInfo[]> {
+    const { engineId } = input
+    const engine = engineById(engineId)
+
+    if (!engine) throw new Error(`Unknown engine: ${engineId}`)
+
+    const [row] = this.deps.sql<{ models: string; fetched_at: number }>`
+      SELECT models, fetched_at FROM model_lists WHERE engine_id = ${engineId}`
+
+    // Stale-while-revalidate: a saved list comes back at once; an old one is refreshed behind it.
+    if (row) {
+      const models = ModelInfo.array().parse(JSON.parse(row.models))
+      const age = Date.now() - row.fetched_at
+
+      // A list with nothing but "Default" is usually a CLI that was not ready: retry it soon.
+      const thin = models.length <= 1 && age > 60_000
+
+      if (age > MODEL_LIST_TTL_MS || thin) this.refreshModels(engine)
+
+      return HubEngines.attachFacts(engineId, models)
+    }
+
+    const models = await this.fetchModels(engine)
+
+    this.saveModels(engineId, models)
+
+    return HubEngines.attachFacts(engineId, models)
+  }
+}

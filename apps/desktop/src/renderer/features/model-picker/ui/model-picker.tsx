@@ -2,7 +2,7 @@
 // left, a searchable model list on the right with a check on the one in use, and an effort row for
 // models that list reasoning levels.
 
-import { locateModel, modelIdFor } from "@vex/engines/model-groups"
+import { locateModel, modelIdFor } from "@vex/core/engines/model-groups"
 import { cn } from "cn"
 import { useState } from "react"
 
@@ -22,14 +22,8 @@ import { ChevronDownIcon } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
 
+import type { ModelPickerEngine } from "../model/picker-engines"
 import { useModelLists, type ModelList } from "../model/use-model-lists"
-
-/** One engine tab: its id (also the logo key), a short name and a one-line hint on billing. */
-export interface ModelPickerEngine {
-  id: string
-  name: string
-  hint: string
-}
 
 /** The engine and model a pick stores. */
 export interface ModelChoice {

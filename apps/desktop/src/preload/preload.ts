@@ -9,7 +9,7 @@ import {
   type DesktopFindResult,
   type DesktopRunnerStatus,
   type DesktopUpdate,
-} from "@vex/protocol/desktop"
+} from "@vex/core/protocol/desktop"
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron"
 
 /** Vex's API origin, handed over by the main process as a command-line argument. */

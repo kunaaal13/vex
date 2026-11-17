@@ -1,12 +1,13 @@
-import { errorMessage } from "@vex/shared/errors"
+import { errorMessage } from "@vex/core/shared/errors"
 import { useState } from "react"
 
-import { useAgentScreen } from "@/shared/api/agent-screen"
 import { Button } from "@/shared/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/shared/ui/dialog"
 import { ExternalLink, Maximize2, X } from "@/shared/ui/icons"
 import { SiteFavicon } from "@/shared/ui/link-chip"
 import { IconTooltip } from "@/shared/ui/tooltip"
+
+import { useAgentScreen } from "../api/agent-screen"
 
 /** Whether a tool call is one of the browser tools (also under a CLI's `server__tool` names). */
 export const isBrowserCall = (name: string) => /(^|__)browser_/.test(name)

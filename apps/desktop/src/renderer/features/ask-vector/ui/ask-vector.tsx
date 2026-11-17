@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import type { Bot } from "@vex/protocol/hub-socket"
+import type { Bot } from "@vex/core/bots/schema"
 import type { ReactNode } from "react"
 
 import { useHubActions } from "@/shared/api/hub"

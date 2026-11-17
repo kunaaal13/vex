@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
-import type { CliCommands } from "@vex/protocol/bot-socket"
-import type { Bot } from "@vex/protocol/hub-socket"
+import type { Bot } from "@vex/core/bots/schema"
+import type { CliCommands } from "@vex/core/engines/commands-schema"
 import { useMemo } from "react"
 
 import type { Tag } from "@/shared/ui/tag"

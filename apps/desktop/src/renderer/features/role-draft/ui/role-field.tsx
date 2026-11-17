@@ -1,4 +1,4 @@
-import { roleMode } from "@vex/engines/role-prompts"
+import { roleMode } from "@vex/core/bots/role-prompts"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"

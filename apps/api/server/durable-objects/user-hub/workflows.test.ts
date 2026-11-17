@@ -1,0 +1,200 @@
+import { afterEach, expect, test } from "bun:test"
+
+import { VECTOR_ORB } from "@vex/core/bots/avatars"
+import { Bot } from "@vex/core/bots/schema"
+import { WORKING_GRACE_MS } from "@vex/core/inbox/lifecycle"
+import type { InboxItem } from "@vex/core/inbox/schema"
+import { approvalNotice } from "@vex/core/notify/push-messages"
+import { createCommitment, getCommitment } from "@vex/server/commitments/store"
+import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
+import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
+import { sqliteStorage } from "@vex/test-support/sqlite-storage"
+import type { Agent } from "agents"
+
+import { HubCommitments } from "./commitments"
+import { HubInbox } from "./inbox"
+import { HubNotifications } from "./notifications"
+
+const cleanup: (() => void)[] = []
+
+afterEach(() => {
+  for (const close of cleanup.splice(0)) close()
+})
+
+const bot = Bot.parse({
+  id: 1,
+  name: "Helper",
+  role: "",
+  avatar: VECTOR_ORB,
+  engineId: "workers-ai",
+  model: "default",
+  createdAt: 1,
+  mcpServerIds: [],
+  toolsOff: [],
+  skillIds: [],
+  runnerId: null,
+  starterPrompts: [],
+  kind: "bot",
+})
+
+function setup() {
+  const { storage, close } = sqliteStorage()
+
+  cleanup.push(close)
+  applyMigrations(storage, USER_HUB_MIGRATIONS)
+
+  const sql: Agent<Env>["sql"] = <T>(
+    strings: TemplateStringsArray,
+    ...values: (string | number | boolean | null)[]
+  ): T[] => {
+    const bindings = values.map((value) => {
+      if (value === true) return 1
+
+      if (value === false) return 0
+
+      return value
+    })
+
+    return storage.sql
+      .exec<T & Record<string, SqlStorageValue>>(strings.join("?"), ...bindings)
+      .toArray()
+  }
+  const broadcasts: string[] = []
+  const background: Promise<void>[] = []
+  const schedule = async () => {}
+  const listSchedules = async () => []
+  const cancelSchedule = async () => {}
+  const broadcast = (message: string) => {
+    broadcasts.push(message)
+  }
+  const waitUntil = (task: Promise<void>) => {
+    background.push(task)
+  }
+  const getBot = () => bot
+  const listBots = () => [bot]
+  const shared = {
+    storage,
+    getBot,
+    listBots,
+    broadcast,
+    waitUntil,
+    schedule,
+    listSchedules,
+    cancelSchedule,
+  }
+  const notifications = new HubNotifications({
+    ...shared,
+    sql,
+    hasConnections: () => true,
+    hasOpenCard: async () => false,
+  })
+
+  return { ...shared, sql, notifications, broadcasts, background }
+}
+
+test("notification delivery rechecks cards and suppresses resolved approvals", async () => {
+  const { notifications, broadcasts } = setup()
+
+  notifications.queueNotice(approvalNotice(bot, "write", "card-1", false))
+  await notifications.drainNotifications()
+
+  expect(broadcasts).toEqual([])
+  expect(notifications.notificationHistory()[0]).toMatchObject({
+    suppressed: 1,
+    sent: 0,
+    pending: 0,
+  })
+})
+
+test("commitment transition and its notice roll back together if synchronous enqueue fails", async () => {
+  const setupResult = setup()
+  const { storage, notifications, broadcasts } = setupResult
+  const actor = { botId: 1, threadId: 2, turnId: 3, callId: "create" }
+  const item = createCommitment(
+    storage,
+    {
+      title: "Refund",
+      condition: "Received",
+      waitingOn: "external",
+    },
+    actor,
+    Date.now(),
+  )
+  const commitments = new HubCommitments({
+    ...setupResult,
+    commitmentChat: async () => ({ threadId: 2 }),
+    runCommitmentCheck: async () => ({ report: null, threadId: null }),
+    queueNotice: (notice) => {
+      notifications.queueNotice(notice)
+
+      throw new Error("enqueue failed")
+    },
+    kickNotifications: () => {
+      throw new Error("must not kick after rollback")
+    },
+  })
+
+  const result = await commitments
+    .botCommitment({
+      actor: { ...actor, callId: "resolve" },
+      command: {
+        kind: "change",
+        input: {
+          id: item.id,
+          revision: item.revision,
+          action: "resolve",
+          note: "Received",
+          evidence: "Bank receipt",
+        },
+      },
+    })
+    .catch((cause: unknown) => cause)
+
+  expect(result).toMatchObject({ message: "enqueue failed" })
+
+  expect(getCommitment(storage, item.id)).toEqual(item)
+  expect(notifications.notificationHistory()).toEqual([])
+  expect(broadcasts).toEqual([])
+})
+
+test("inbox retains ended work only through the grace timer and keeps pushed reports", async () => {
+  const { storage, sql, listBots, broadcast, schedule } = setup()
+  let now = 1000
+  let reads = 0
+  const timers: (() => void)[] = []
+  const inbox = new HubInbox({
+    storage,
+    sql,
+    listBots,
+    broadcast,
+    schedule,
+    now: () => now,
+    defer: (callback) => {
+      timers.push(callback)
+    },
+    inboxItems: async () => {
+      reads++
+
+      return []
+    },
+  })
+  const working: InboxItem = {
+    botId: 1,
+    threadId: 2,
+    threadTitle: "Task",
+    kind: "working",
+    text: "Working",
+    at: now,
+  }
+
+  inbox.setBotInbox(1, [working])
+  inbox.setBotInbox(1, [{ ...working, kind: "unread", text: "Done", at: now + 1 }])
+  expect((await inbox.inbox())[0]?.kind).toBe("working")
+  expect(reads).toBe(0)
+  expect(timers).toHaveLength(1)
+
+  now += WORKING_GRACE_MS + 50
+  timers[0]?.()
+
+  expect((await inbox.inbox())[0]?.kind).toBe("unread")
+})

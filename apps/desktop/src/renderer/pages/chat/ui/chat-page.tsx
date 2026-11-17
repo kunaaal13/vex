@@ -1,44 +1,45 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { attachmentSupport } from "@vex/attachments/support"
-import type { ApprovalCard } from "@vex/chat/cards"
-import { canRevertFrom, type ChangesView } from "@vex/chat/changes"
-import { asksBeforeResuming } from "@vex/chat/cold-cache"
-import type { EngineSwitchView } from "@vex/chat/engine-fallback"
-import type { ChatMessage } from "@vex/chat/messages"
-import { nextPromptPlan, nextPromptText } from "@vex/chat/next-prompt"
-import type { PlanView } from "@vex/chat/plans"
-import { retryPlan, turnRanTools } from "@vex/chat/retry"
-import { type ChatNote, sideQuestion } from "@vex/chat/side-chats"
+import { attachmentSupport } from "@vex/core/attachments/support"
+import type { Bot } from "@vex/core/bots/schema"
+import type { ApprovalCard } from "@vex/core/chat/cards"
+import { canRevertFrom, type ChangesView } from "@vex/core/chat/changes"
+import { asksBeforeResuming } from "@vex/core/chat/cold-cache"
+import type { EngineSwitchView } from "@vex/core/chat/engine-fallback"
+import type { ChatMessage } from "@vex/core/chat/messages"
+import { nextPromptPlan, nextPromptText } from "@vex/core/chat/next-prompt"
+import type { PlanView } from "@vex/core/chat/plans"
+import type { SkillSuggestion } from "@vex/core/chat/reply-blocks"
+import { retryPlan, turnRanTools } from "@vex/core/chat/retry"
+import type { PinnedMessage, ThreadSummary } from "@vex/core/chat/schema"
+import { type ChatNote, sideQuestion } from "@vex/core/chat/side-chats"
 import {
   nestSubagentCards,
   nestSubagentSteps,
   reactionsBySeq,
   type ToolCallView,
-} from "@vex/chat/tool-calls"
-import { latestTurnOffers } from "@vex/chat/turn-offers"
-import type { TurnTime } from "@vex/chat/turn-times"
-import { readUserError } from "@vex/chat/user-errors"
-import { withoutCliNotices } from "@vex/engines/acp-events"
-import { engineById } from "@vex/engines/catalog"
-import type { AnswerInput, PinnedMessage, ThreadSummary } from "@vex/protocol/bot-socket"
-import type { Bot } from "@vex/protocol/hub-socket"
-import type { Project } from "@vex/protocol/projects"
-import type { SkillSuggestion } from "@vex/protocol/reply-blocks"
-import { isQuietReply } from "@vex/routines/watch"
-import { errorMessage } from "@vex/shared/errors"
-import { isUndefined } from "@vex/shared/guards"
-import { ASK_USER } from "@vex/tools/ask-user"
-import { toolLabel } from "@vex/tools/mcp-catalog"
-import { NOTIFY_ME, notifyMeMessage } from "@vex/tools/notify-me"
-import { PIN_MESSAGE } from "@vex/tools/pin-message"
+} from "@vex/core/chat/tool-calls"
+import { latestTurnOffers } from "@vex/core/chat/turn-offers"
+import type { TurnTime } from "@vex/core/chat/turn-times"
+import { readUserError } from "@vex/core/chat/user-errors"
+import { toolLabel } from "@vex/core/connectors/mcp/catalog"
+import { withoutCliNotices } from "@vex/core/engines/acp-events"
+import { engineById } from "@vex/core/engines/catalog"
+import type { Project } from "@vex/core/projects/schema"
+import { isQuietReply } from "@vex/core/routines/watch"
+import type { AnswerInput } from "@vex/core/rules/schema"
+import { errorMessage } from "@vex/core/shared/errors"
+import { isUndefined } from "@vex/core/shared/guards"
+import { ASK_USER } from "@vex/core/tools/ask-user"
+import { NOTIFY_ME, notifyMeMessage } from "@vex/core/tools/notify-me"
+import { PIN_MESSAGE } from "@vex/core/tools/pin-message"
 import {
   REACT,
   saveAsSkillPrompt,
   SHOW,
   SKILL_SUGGEST,
   SUGGEST_REPLIES,
-} from "@vex/tools/reply-tools"
+} from "@vex/core/tools/reply-tools"
 import { cn } from "cn"
 import {
   type FormEvent,
@@ -82,7 +83,6 @@ import { BotModelPicker } from "@/features/model-picker"
 import { PinsButton, PinToggle } from "@/features/pinned-messages"
 import { GitActions } from "@/features/project-git"
 import { RoleChangeLine } from "@/features/role-change"
-import { useCliCommands } from "@/shared/api/bot-commands"
 import { useBotPins } from "@/shared/api/bot-pins"
 import { useBotSecretActions } from "@/shared/api/bot-secrets"
 import { useBotThread } from "@/shared/api/bot-thread"
@@ -90,7 +90,6 @@ import { type BotThreads, useBotThreads } from "@/shared/api/bot-threads"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useLiveView } from "@/shared/api/live-view"
 import { useModelFacts } from "@/shared/api/model-facts"
-import { useNextPrompt } from "@/shared/api/next-prompt"
 import { useTags } from "@/shared/api/tags"
 import type { SessionUser } from "@/shared/auth/session"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -134,6 +133,11 @@ import { TagsContext, tagMap } from "@/shared/ui/tag"
 import { toast } from "@/shared/ui/toast"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
+import { useCliCommands } from "../api/cli-commands"
+import { useNextPrompt } from "../api/next-prompt"
+import { createChatDrafts } from "../model/chat-branching"
+import { droppedFrom, revertBeforeRewind, type Rewind } from "../model/chat-rewind"
+import { groupToolRuns, type TimelineEntry, turnReplyTexts } from "../model/chat-timeline"
 import { useSecondOpinion } from "../model/second-opinion"
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ChatPlaceRow } from "./chat-place-row"
@@ -142,32 +146,13 @@ import { ContextRing } from "./context-ring"
 import { FailedReplyNote } from "./failed-reply"
 import { QueuePanel } from "./queue-panel"
 import { QuoteSelection } from "./quote-selection"
-import { droppedFrom, RevertFilesDialog, type Rewind } from "./revert-files-dialog"
+import { RevertFilesDialog } from "./revert-files-dialog"
 import { SecondOpinionDialog } from "./second-opinion-dialog"
 import { ConclusionsMessage, GuestMessage } from "./second-opinion-messages"
 import { SecondOpinionStrip } from "./second-opinion-strip"
 import { SideChatPanel, type SideTimeline } from "./side-chat-panel"
 import { ChatSwitcher, NewChatButton } from "./thread-list"
 import { UsageLimitStrip } from "./usage-limit-strip"
-
-/** Each turn's finished reply text (its bot messages joined), for the footer's copy button. */
-function turnReplyTexts(messages: readonly ChatMessage[]): Map<number, string> {
-  const texts = new Map<number, string>()
-
-  for (const message of messages) {
-    if (message.role !== "assistant" || message.status !== "done") continue
-
-    const text = withoutCliNotices(message.text).trim()
-
-    if (!text || isQuietReply(text)) continue
-
-    const before = texts.get(message.turnId)
-
-    texts.set(message.turnId, before ? `${before}\n\n${text}` : text)
-  }
-
-  return texts
-}
 
 /** Marks a message's row with its seq, so a pin can scroll to it. */
 const MESSAGE_ATTRIBUTE = "data-message-seq"
@@ -346,13 +331,6 @@ function speakerRow(message: ChatMessage): ReactNode {
   )
 }
 
-interface TimelineEntry {
-  seq: number
-  node: ReactNode
-  /** Set on tool calls, so neighbouring finished ones can fold into one line. */
-  call?: ToolCallView
-}
-
 /** Tools whose result shows elsewhere (blocks, reply buttons, the skill offer, a badge, a question card, a pin). */
 const REPLY_TOOLS = new Set([
   SHOW.name,
@@ -400,7 +378,7 @@ function toolEntry(
   steps: ReadonlyMap<string, readonly ToolCallView[]>,
   loadDetail: ToolDetailLoader,
   subagentCards: SubagentCards,
-): TimelineEntry[] {
+): TimelineEntry<ReactNode>[] {
   if (call.status !== "failed" && REPLY_TOOLS.has(call.name)) return []
 
   const progress = call.name === NOTIFY_ME.name ? notifyMeMessage(call.input) : null
@@ -427,56 +405,7 @@ function toolEntry(
     ]
   }
 
-  return [
-    {
-      seq: call.firstSeq,
-      call,
-      node: <ToolChip key={`t${call.callId}`} call={call} loadDetail={loadDetail} />,
-    },
-  ]
-}
-
-/** Folds runs of two or more neighbouring finished tool calls into one expandable line. */
-function groupToolRuns(
-  entries: readonly TimelineEntry[],
-  loadDetail: ToolDetailLoader,
-): TimelineEntry[] {
-  const out: TimelineEntry[] = []
-  let run: ToolCallView[] = []
-  let runSeq = 0
-
-  const flush = () => {
-    const [only] = run
-
-    if (run.length > 1) {
-      out.push({
-        seq: runSeq,
-        node: <ToolRun key={`r${runSeq}`} calls={run} loadDetail={loadDetail} />,
-      })
-    } else if (only) {
-      out.push({
-        seq: runSeq,
-        node: <ToolChip key={`t${only.callId}`} call={only} loadDetail={loadDetail} />,
-      })
-    }
-
-    run = []
-  }
-
-  for (const entry of entries) {
-    if (entry.call && entry.call.status !== "running") {
-      if (run.length === 0) runSeq = entry.seq
-
-      run.push(entry.call)
-    } else {
-      flush()
-      out.push(entry)
-    }
-  }
-
-  flush()
-
-  return out
+  return [{ seq: call.firstSeq, call }]
 }
 
 /**
@@ -601,7 +530,7 @@ const Timeline = memo(function Timeline({
     ),
   )
 
-  const entries: TimelineEntry[] = [
+  const entries: TimelineEntry<ReactNode>[] = [
     ...messages.map((message) => ({
       seq: message.firstSeq,
       node:
@@ -752,10 +681,15 @@ const Timeline = memo(function Timeline({
     },
   ]
 
-  return groupToolRuns(
-    entries.toSorted((a, b) => a.seq - b.seq),
-    toolDetail,
-  ).map((entry) => entry.node)
+  return groupToolRuns(entries).map((entry) => {
+    if ("calls" in entry)
+      return <ToolRun key={`r${entry.seq}`} calls={entry.calls} loadDetail={toolDetail} />
+
+    if ("call" in entry)
+      return <ToolChip key={`t${entry.call.callId}`} call={entry.call} loadDetail={toolDetail} />
+
+    return entry.node
+  })
 })
 
 /** The bot's newest action, for the header: waiting, the tool it is using, writing or thinking. */
@@ -1132,14 +1066,15 @@ function Conversation({
     errorMessage: "Could not branch this chat",
   })
 
-  // The first turn has nothing before it to branch from: a new chat is the same cut.
+  const chatDrafts = createChatDrafts({
+    create: chats.create,
+    branch: (throughTurnId) => chats.branch(thread.id, throughTurnId),
+    saveDraft: (destinationId, text) => saveDraft(user.id, `bot:${botId}:${destinationId}`, text),
+  })
   const editInBranch = useActionMutation({
     mutationFn: (message: ChatMessage) =>
-      message.turnId === latestMessages.current[0]?.turnId && !hasEarlier
-        ? chats.create()
-        : chats.branch(thread.id, message.turnId - 1),
-    onSuccess: (branch, message) => {
-      saveDraft(user.id, `bot:${botId}:${branch.id}`, message.text)
+      chatDrafts.edit(message, latestMessages.current[0]?.turnId, hasEarlier),
+    onSuccess: (branch) => {
       void navigate({ to: "/bots/$botId", params: { botId }, search: { thread: branch.id } })
     },
     successMessage: "Edit your message in this branch, then send it",
@@ -1148,13 +1083,7 @@ function Conversation({
 
   // "Start fresh": the draft moves to a new chat, ready to send there.
   const startFresh = useActionMutation({
-    mutationFn: async (text: string) => {
-      const fresh = await chats.create()
-
-      saveDraft(user.id, `bot:${botId}:${fresh.id}`, text)
-
-      return fresh
-    },
+    mutationFn: (text: string) => chatDrafts.startFresh(text),
     onSuccess: (fresh) => {
       setDraft("")
       void navigate({ to: "/bots/$botId", params: { botId }, search: { thread: fresh.id } })
@@ -1223,12 +1152,13 @@ function Conversation({
 
   // The folder comes back first; a failed revert leaves the chat where it is.
   const revertThenRewind = useActionMutation({
-    mutationFn: async (next: Rewind) => {
-      await revertFiles(droppedFrom(next))
-
-      return next
-    },
-    onSuccess: (next) => rewindNow(next),
+    mutationFn: (next: Rewind) =>
+      revertBeforeRewind(next, {
+        revertFiles: async (fromTurnId) => {
+          await revertFiles(fromTurnId)
+        },
+        rewind: rewindNow,
+      }),
     loadingMessage: "Reverting files…",
     successMessage: "Files reverted",
     successAction: () => ({ label: "Undo", onClick: undoRevert }),

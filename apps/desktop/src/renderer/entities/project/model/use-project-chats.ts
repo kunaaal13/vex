@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import type { ProjectChat } from "@vex/protocol/projects"
+import type { ProjectChat } from "@vex/core/projects/schema"
 
 import { hubQueries } from "@/shared/api/hub-queries"
 

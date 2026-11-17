@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test"
 
 import { cleanup } from "@testing-library/react"
-import { lookOf } from "@vex/protocol/bot-avatars"
-import type { Bot } from "@vex/protocol/hub-socket"
-import type { InboxItem } from "@vex/protocol/inbox"
+import { lookOf } from "@vex/core/bots/avatars"
+import type { Bot } from "@vex/core/bots/schema"
+import type { InboxItem } from "@vex/core/inbox/schema"
 
 import { renderPage } from "@/tests/app-harness"
 

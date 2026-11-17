@@ -1,4 +1,4 @@
-import { MAX_DENY_REASON_LENGTH } from "@vex/protocol/event-log"
+import { MAX_DENY_REASON_LENGTH } from "@vex/core/chat/events"
 import { type FormEvent, type KeyboardEvent, useState } from "react"
 
 import { Button } from "@/shared/ui/button"

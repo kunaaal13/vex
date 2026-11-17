@@ -1,4 +1,4 @@
-import { parseBotAgentName } from "@vex/auth/access"
+import { parseBotAgentName } from "@vex/core/auth/access"
 import { getAgentByName } from "agents"
 
 import type { BotHost } from "./host"

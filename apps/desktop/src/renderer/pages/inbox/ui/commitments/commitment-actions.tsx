@@ -1,4 +1,4 @@
-import type { ChangeCommitmentInput, Commitment } from "@vex/protocol/commitments"
+import type { ChangeCommitmentInput, Commitment } from "@vex/core/commitments/schema"
 
 import { Button } from "@/shared/ui/button"
 import { Check, CircleCheck, Loader2 } from "@/shared/ui/icons"

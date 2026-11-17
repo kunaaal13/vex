@@ -1,0 +1,160 @@
+import type { BrowserProfile } from "@vex/core/browser/browser-profile"
+import { ENGINES, type EngineProfile } from "@vex/core/engines/catalog"
+import { hasKey, isNonEmptyString } from "@vex/core/utils/guards"
+import type { RemoveApiKeyInput, SetApiKeyInput } from "@vex/core/vault/key-schema"
+import { type ApiKeyProvider, type ApiKeySummary } from "@vex/core/vault/key-schema"
+import { ApiKeyRow } from "@vex/server/database/user-hub"
+import { openWithAny, seal } from "@vex/server/vault/sealing"
+import { deriveUserKey } from "@vex/server/vault/user-key"
+import type { Agent } from "agents"
+
+/** Capabilities used by the credentials workflows. */
+export interface HubCredentialsDependencies {
+  name: string
+  sql: Agent<Env>["sql"]
+  storage: Pick<DurableObjectStorage, "sql">
+  env: Pick<Env, "MASTER_KEY"> & { MASTER_KEY_PREVIOUS?: string }
+  openSite(site: string): Promise<BrowserProfile | null>
+  refreshModels(engine: EngineProfile): void
+}
+
+/** Owns this user's credentials workflows and their local state. */
+export class HubCredentials {
+  private userKey: Promise<CryptoKey> | undefined
+
+  constructor(private readonly deps: HubCredentialsDependencies) {}
+
+  /** This user's sealing key, derived from MASTER_KEY once per instance. */
+  key(): Promise<CryptoKey> {
+    this.userKey ??= deriveUserKey(this.deps.env.MASTER_KEY, this.deps.name)
+
+    return this.userKey
+  }
+
+  /** The optional secret `MASTER_KEY_PREVIOUS`, set only during a rotation (so not in `Env`). */
+  private previousMasterKey(): string | null {
+    const previous = hasKey(this.deps.env, "MASTER_KEY_PREVIOUS")
+      ? this.deps.env.MASTER_KEY_PREVIOUS
+      : null
+
+    return isNonEmptyString(previous) ? previous : null
+  }
+
+  /**
+   * Keys that may open a stored secret, current first. During a `MASTER_KEY` rotation the old one
+   * is set as the optional secret `MASTER_KEY_PREVIOUS`.
+   */
+  async openingKeys(): Promise<CryptoKey[]> {
+    const previous = this.previousMasterKey()
+
+    return previous
+      ? [await this.key(), await deriveUserKey(previous, this.deps.name)]
+      : [await this.key()]
+  }
+
+  /** Re-seals every secret still sealed with the previous master key. Safe to run any time. */
+  async resealOld(): Promise<void> {
+    if (!this.previousMasterKey()) return
+
+    const providers = this.deps.sql<{ provider: ApiKeyProvider }>`SELECT provider FROM api_keys`
+
+    for (const { provider } of providers) await this.getApiKey(provider).catch(() => null)
+
+    const sites = this.deps.sql<{ site: string }>`SELECT site FROM browser_sites`
+
+    for (const { site } of sites) await this.deps.openSite(site).catch(() => null)
+  }
+
+  async setApiKey(input: SetApiKeyInput): Promise<ApiKeySummary> {
+    const { provider, key } = input
+    const summary = await this.storeKey(provider, key)
+
+    // A new key or login can see other models: drop the old lists, and fetch a CLI's list now so
+    // the bot's model picker is ready by the time the user opens it.
+    for (const engine of ENGINES.filter((candidate) => candidate.keyProvider === provider)) {
+      this.deps.sql`DELETE FROM model_lists WHERE engine_id = ${engine.id}`
+
+      if (engine.kind === "cli") this.deps.refreshModels(engine)
+    }
+
+    return summary
+  }
+
+  /**
+   * A CLI rewrote its own login (it rotates its refresh token): store the new one in place of the
+   * old, nothing else. DO RPC from the Sandbox after every CLI process.
+   */
+  async resealLogin(input: SetApiKeyInput): Promise<void> {
+    const { provider, key } = input
+
+    await this.storeKey(provider, key)
+  }
+
+  async storeKey(provider: ApiKeyProvider, key: string): Promise<ApiKeySummary> {
+    const sealed = await seal(await this.key(), key, `api_keys:${provider}`)
+    const summary: ApiKeySummary = { provider, last4: key.slice(-4), addedAt: Date.now() }
+
+    this.deps.storage.sql.exec(
+      `INSERT INTO api_keys (provider, ciphertext, iv, last4, added_at) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (provider) DO UPDATE SET
+          ciphertext = excluded.ciphertext, iv = excluded.iv, last4 = excluded.last4, added_at = excluded.added_at`,
+      provider,
+      sealed.ciphertext,
+      sealed.iv,
+      summary.last4,
+      summary.addedAt,
+    )
+
+    return summary
+  }
+
+  removeApiKey(input: RemoveApiKeyInput): void {
+    const { provider } = input
+
+    this.deps.sql`DELETE FROM api_keys WHERE provider = ${provider}`
+  }
+
+  listApiKeys(): ApiKeySummary[] {
+    return this.deps.sql<{ provider: ApiKeyProvider; last4: string; added_at: number }>`
+      SELECT provider, last4, added_at FROM api_keys ORDER BY provider`.map((row) => ({
+      provider: row.provider,
+      last4: row.last4,
+      addedAt: row.added_at,
+    }))
+  }
+
+  /** The plaintext key, for this user's own BotAgents over DO RPC only; never a browser callable. */
+  async getApiKey(provider: ApiKeyProvider): Promise<string | null> {
+    const [row] = ApiKeyRow.array().parse(
+      this.deps.sql`SELECT * FROM api_keys WHERE provider = ${provider}`,
+    )
+
+    if (!row) return null
+
+    const context = `api_keys:${provider}`
+
+    const { plaintext, keyIndex } = await openWithAny(
+      await this.openingKeys(),
+      { ciphertext: row.ciphertext, iv: row.iv },
+      context,
+    )
+
+    // Sealed with the previous master key (a rotation is under way): seal it again with the new one.
+    if (keyIndex > 0) {
+      const sealed = await seal(await this.key(), plaintext, context)
+
+      const updated = this.deps.storage.sql.exec(
+        "UPDATE api_keys SET ciphertext = ?, iv = ? WHERE provider = ? AND ciphertext = ? AND iv = ?",
+        sealed.ciphertext,
+        sealed.iv,
+        provider,
+        row.ciphertext,
+        row.iv,
+      )
+
+      if (updated.rowsWritten === 0) return this.getApiKey(provider)
+    }
+
+    return plaintext
+  }
+}

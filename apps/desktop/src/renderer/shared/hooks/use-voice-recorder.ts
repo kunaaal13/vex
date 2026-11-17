@@ -1,4 +1,4 @@
-import { errorMessage } from "@vex/shared/errors"
+import { errorMessage } from "@vex/core/shared/errors"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import {

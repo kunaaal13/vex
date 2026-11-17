@@ -1,0 +1,245 @@
+import type { AttachmentRef } from "@vex/core/attachments/schema"
+import { type CardChange, cardChangeFor } from "@vex/core/chat/cards"
+import type { EventRecord, LogEvent } from "@vex/core/chat/events"
+import { type MessageChange, messageChangeFor } from "@vex/core/chat/messages"
+import { isUndefined } from "@vex/core/utils/guards"
+import { EventRow, MessageRow, TurnRow } from "@vex/server/database/bot-agent"
+
+import { toChatMessage, toEventRecord } from "./rows"
+import { createThread, endTurn, startTurn, titleFromFirstMessage } from "./thread-store"
+
+function applyToTable(storage: DurableObjectStorage, change: MessageChange): void {
+  switch (change.kind) {
+    case "open": {
+      const m = change.message
+
+      if (!isUndefined(change.closes)) {
+        storage.sql.exec("UPDATE messages SET status = 'done' WHERE first_seq = ?", change.closes)
+      }
+
+      storage.sql.exec(
+        `INSERT INTO messages
+          (thread_id, turn_id, role, text, status, first_seq, last_seq, attachments, speaker)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        m.threadId,
+        m.turnId,
+        m.role,
+        m.text,
+        m.status,
+        m.firstSeq,
+        m.lastSeq,
+        m.attachments?.length ? JSON.stringify(m.attachments) : null,
+        m.speaker ? JSON.stringify(m.speaker) : null,
+      )
+
+      break
+    }
+
+    case "append": {
+      storage.sql.exec(
+        "UPDATE messages SET text = text || ?, last_seq = ? WHERE first_seq = ?",
+        change.delta,
+        change.seq,
+        change.firstSeq,
+      )
+
+      break
+    }
+
+    case "close": {
+      storage.sql.exec(
+        "UPDATE messages SET text = text || ?, status = ?, last_seq = ? WHERE first_seq = ?",
+        change.delta ?? "",
+        change.status,
+        change.seq,
+        change.firstSeq,
+      )
+
+      break
+    }
+
+    case "none": {
+      break
+    }
+  }
+}
+
+function applyCardChange(storage: DurableObjectStorage, change: CardChange): void {
+  if (change.kind === "open") {
+    const card = change.card
+
+    storage.sql.exec(
+      `INSERT INTO cards (id, thread_id, turn_id, action, detail, state, opened_seq)
+        VALUES (?, ?, ?, ?, ?, 'open', ?)`,
+      card.id,
+      card.threadId,
+      card.turnId,
+      card.action,
+      card.detail,
+      card.openedSeq,
+    )
+  }
+
+  if (change.kind === "close") {
+    storage.sql.exec(
+      "UPDATE cards SET state = ?, closed_seq = ? WHERE id = ? AND state = 'open'",
+      change.state,
+      change.seq,
+      change.id,
+    )
+  }
+}
+
+/** Appends one event and folds it into `messages` and `cards`, atomically. Returns the stored record. */
+export function appendEvent(
+  storage: DurableObjectStorage,
+  entry: { threadId: number; turnId: number; event: LogEvent; at: number },
+): EventRecord {
+  return storage.transactionSync(() => {
+    const clientId = entry.event.type === "user_msg" ? entry.event.clientId : null
+
+    const row = EventRow.parse(
+      storage.sql
+        .exec(
+          `INSERT INTO events (thread_id, turn_id, at, type, client_id, payload)
+            VALUES (?, ?, ?, ?, ?, ?) RETURNING *`,
+          entry.threadId,
+          entry.turnId,
+          entry.at,
+          entry.event.type,
+          clientId,
+          JSON.stringify(entry.event),
+        )
+        .one(),
+    )
+
+    const record = toEventRecord(row)
+
+    const [open] = storage.sql
+      .exec(
+        `SELECT * FROM messages WHERE turn_id = ? AND role = 'assistant' AND status = 'streaming'
+          ORDER BY id DESC LIMIT 1`,
+        entry.turnId,
+      )
+      .toArray()
+
+    applyToTable(
+      storage,
+      messageChangeFor(record, open ? toChatMessage(MessageRow.parse(open)) : undefined),
+    )
+    applyCardChange(storage, cardChangeFor(record))
+
+    return record
+  })
+}
+
+/** A committed first message and whether it supplied the thread's first title. */
+export interface AdmittedTurn {
+  record: EventRecord
+  titled: boolean
+}
+
+/** Creates the turn and first message atomically, consuming the queued item only on commit. */
+export function admitUserTurn(
+  storage: DurableObjectStorage,
+  threadId: number,
+  text: string,
+  clientId: string,
+  attachments: readonly AttachmentRef[],
+  queuedId?: number,
+): AdmittedTurn {
+  const message: Extract<LogEvent, { type: "user_msg" }> = { type: "user_msg", text, clientId }
+
+  if (attachments.length > 0) message.attachments = [...attachments]
+
+  const title = text || attachments.map((ref) => ref.name).join(", ")
+
+  return storage.transactionSync(() => {
+    const at = Date.now()
+    const turnId = startTurn(storage, threadId, at)
+    const record = appendEvent(storage, { threadId, turnId, event: message, at })
+    const titled = titleFromFirstMessage(storage, threadId, title)
+
+    if (!isUndefined(queuedId)) {
+      storage.sql.exec("DELETE FROM queued WHERE thread_id = ? AND id = ?", threadId, queuedId)
+    }
+
+    return { record, titled }
+  })
+}
+
+/**
+ * Turns left running by a restart: each gets an `error` event and ends `interrupted`.
+ * Call from `onStart`, before any new turn can begin.
+ */
+export function interruptOpenTurns(storage: DurableObjectStorage, now: number): EventRecord[] {
+  const open = storage.sql
+    .exec("SELECT * FROM turns WHERE ended_at IS NULL")
+    .toArray()
+    .map((row) => TurnRow.parse(row))
+
+  return open.map((turn) =>
+    storage.transactionSync(() => {
+      const record = appendEvent(storage, {
+        threadId: turn.thread_id,
+        turnId: turn.id,
+        event: { type: "error", message: "The reply was interrupted. Send your message again." },
+        at: now,
+      })
+
+      endTurn(storage, turn.id, "interrupted", now)
+
+      return record
+    }),
+  )
+}
+
+/** Card events stay with the chat they were answered in; a branch carries the conversation only. */
+const UNBRANCHED_EVENTS = new Set(["approval", "answer", "question"])
+
+/**
+ * Copies a chat's turns up to and including `throughTurnId` into a new chat titled `title`: each
+ * turn again (same times and outcome) with its events, minus cards. User messages get fresh client
+ * ids, since those are unique. Returns the new chat's id and the records it appended, oldest first.
+ * The caller refuses a chat with a running turn.
+ */
+export function branchThread(
+  storage: DurableObjectStorage,
+  input: { threadId: number; throughTurnId: number; title: string; now: number },
+) {
+  const threadId = createThread(storage, input.now, input.title)
+  const records: EventRecord[] = []
+
+  const turns = storage.sql
+    .exec(
+      "SELECT * FROM turns WHERE thread_id = ? AND id <= ? ORDER BY id",
+      input.threadId,
+      input.throughTurnId,
+    )
+    .toArray()
+    .map((row) => TurnRow.parse(row))
+
+  for (const turn of turns) {
+    const turnId = startTurn(storage, threadId, turn.started_at)
+
+    const events = storage.sql
+      .exec("SELECT * FROM events WHERE turn_id = ? ORDER BY seq", turn.id)
+      .toArray()
+      .map((row) => toEventRecord(EventRow.parse(row)))
+
+    for (const record of events) {
+      if (UNBRANCHED_EVENTS.has(record.event.type)) continue
+
+      const event =
+        record.event.type === "user_msg"
+          ? { ...record.event, clientId: `branch:${threadId}:${record.seq}` }
+          : record.event
+
+      records.push(appendEvent(storage, { threadId, turnId, event, at: record.at }))
+    }
+
+    endTurn(storage, turnId, turn.outcome ?? "interrupted", turn.ended_at ?? turn.started_at)
+  }
+
+  return { threadId, records }
+}

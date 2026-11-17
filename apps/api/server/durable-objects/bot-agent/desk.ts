@@ -1,8 +1,8 @@
-import { parseBotAgentName } from "@vex/auth/access"
-import { DESK_POST } from "@vex/chat/desk-tools"
-import { rulesOf } from "@vex/chat/event-store"
-import type { PostDeskCardInput } from "@vex/protocol/desk"
-import { decide } from "@vex/rules/decide"
+import { parseBotAgentName } from "@vex/core/auth/access"
+import type { PostDeskCardInput } from "@vex/core/desk/schema"
+import { DESK_POST } from "@vex/core/desk/tools"
+import { decide } from "@vex/core/rules/decide"
+import { rulesOf } from "@vex/server/rules/store"
 import { getAgentByName } from "agents"
 
 import type { BotHost } from "./host"

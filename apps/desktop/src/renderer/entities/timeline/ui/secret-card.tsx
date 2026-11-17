@@ -1,12 +1,12 @@
-import type { ApprovalCard } from "@vex/chat/cards"
-import type { AnswerInput } from "@vex/protocol/bot-socket"
+import type { ApprovalCard } from "@vex/core/chat/cards"
+import type { AnswerInput } from "@vex/core/rules/schema"
 import {
   type ProvideSecretInput,
   SECRET_MIN_LENGTH,
   SecretRequest,
   type SecretSummary,
   SecretValue,
-} from "@vex/protocol/secrets"
+} from "@vex/core/vault/schema"
 import { cn } from "cn"
 
 import { useAppForm } from "@/shared/hooks/use-app-form"

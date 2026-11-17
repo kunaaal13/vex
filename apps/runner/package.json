@@ -7,8 +7,8 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@vex/runner": "workspace:*",
-    "@vex/shared": "workspace:*"
+    "@vex/core": "workspace:*",
+    "@vex/runner": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "^1.3.13"

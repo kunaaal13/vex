@@ -3,8 +3,8 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
-import { errorMessage } from "@vex/shared/errors"
-import type { TemplateListing } from "@vex/templates/template-schema"
+import { errorMessage } from "@vex/core/shared/errors"
+import type { TemplateListing } from "@vex/core/templates/template-schema"
 import { cn } from "cn"
 import { useDeferredValue, useEffect, useMemo } from "react"
 

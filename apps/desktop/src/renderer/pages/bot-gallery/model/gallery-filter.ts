@@ -1,5 +1,5 @@
-import { TEMPLATE_CATEGORIES, type TemplateCategory } from "@vex/templates/template-schema"
-import type { TemplateListing } from "@vex/templates/template-schema"
+import { TEMPLATE_CATEGORIES, type TemplateCategory } from "@vex/core/templates/template-schema"
+import type { TemplateListing } from "@vex/core/templates/template-schema"
 
 /** The gallery's tabs: every template, then one per category. */
 export const GALLERY_TABS: readonly ("All" | TemplateCategory)[] = ["All", ...TEMPLATE_CATEGORIES]

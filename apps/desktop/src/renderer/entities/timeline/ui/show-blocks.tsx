@@ -4,7 +4,7 @@ import type {
   ShowBlocks as ShowBlockList,
   ShowListRow,
   VerdictTone,
-} from "@vex/protocol/reply-blocks"
+} from "@vex/core/chat/reply-blocks"
 import { cn } from "cn"
 
 import { occurrenceKeys } from "@/shared/lib/occurrence-keys"
