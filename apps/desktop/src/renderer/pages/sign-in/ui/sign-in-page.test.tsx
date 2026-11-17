@@ -73,6 +73,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   mock.restore()
+  Reflect.deleteProperty(window, "kriyabotDesktop")
 })
 
 test("the screen offers one action, says who can join, and carries no marketing links", async () => {
