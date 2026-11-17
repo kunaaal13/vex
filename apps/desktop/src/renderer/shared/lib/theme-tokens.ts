@@ -521,7 +521,10 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
     "--border-heavy": layer(0.26),
     // A control's edge sits on its own fill as often as on the page: check both.
     "--input": line(3.15, [surface, parseHex(raised)]),
-    "--ring": line(3.3, [surface]),
+    "--ring": line(3.3, [surface, parseHex(raised)]),
+    // A thumb's edge is drawn over the thumb and read against the track under it, so it is not a
+    // wash over the track: the alpha has to carry the contrast through the thumb's own fill.
+    "--thumb": rgba(ink, lineOver(surface, ink, parseHex(track), 3.15)),
 
     // Semantics.
     "--success": success,
@@ -655,6 +658,21 @@ function lineAlpha(surface: Rgb, ink: Rgb, minimum: number): number {
     const middle = (low + high) / 2
 
     if (contrastRatio(mix(surface, ink, middle), surface) >= minimum) high = middle
+    else low = middle
+  }
+
+  return high
+}
+
+/** The lightest share of the ink that, drawn over `own`, clears `minimum` against `reference`. */
+function lineOver(own: Rgb, ink: Rgb, reference: Rgb, minimum: number): number {
+  let low = 0
+  let high = 1
+
+  for (let step = 0; step < 24; step++) {
+    const middle = (low + high) / 2
+
+    if (contrastRatio(mix(own, ink, middle), reference) >= minimum) high = middle
     else low = middle
   }
 

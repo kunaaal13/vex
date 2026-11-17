@@ -144,10 +144,11 @@ export function Slider({
               magnetic && MAGNETIC,
             )}
           >
-            {/* Press feedback scales this inner disc: Base UI measures the Thumb to place it. */}
+            {/* Press feedback scales this inner disc: Base UI measures the Thumb to place it. Its
+                edge is a page-coloured disc's edge on the track, so it has its own token. */}
             <span
               aria-hidden="true"
-              className="block size-full rounded-full bg-background shadow-control transition-[scale,box-shadow] duration-150 ease-out group-data-pressed/slider:scale-105 motion-reduce:transition-none"
+              className="block size-full rounded-full border border-thumb bg-background shadow-control transition-[scale,box-shadow] duration-150 ease-out group-data-pressed/slider:scale-105 motion-reduce:transition-none"
             />
           </SliderPrimitive.Thumb>
         </SliderPrimitive.Track>
