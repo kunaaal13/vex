@@ -8,7 +8,7 @@
     "./attachments/store": "./src/attachments/store.ts",
     "./attachments/transcribe": "./src/attachments/transcribe.ts",
     "./auth/desktop-handoff": "./src/auth/desktop-handoff.ts",
-    "./auth/invites": "./src/auth/invites.ts",
+    "./auth/accounts": "./src/auth/accounts.ts",
     "./auth/turn-token": "./src/auth/turn-token.ts",
     "./auth/workos": "./src/auth/workos.ts",
     "./browser/browser-tabs": "./src/browser/browser-tabs.ts",

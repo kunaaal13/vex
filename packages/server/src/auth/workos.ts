@@ -6,13 +6,13 @@ import { drizzle } from "drizzle-orm/d1"
 
 import { user, workosRevocations, workosSessions } from "../database/d1/auth"
 import { userLimits, userRoles } from "../database/d1/membership"
+import { roleOf } from "./accounts"
 import {
   HANDOFF_TOKEN_SECONDS,
   handoffChallenge,
   isHandoffNonce,
   newHandoffSecret,
 } from "./desktop-handoff"
-import { roleOf } from "./invites"
 
 /** The Worker bindings WorkOS sign-in needs; the app's generated `Env` satisfies it. */
 export interface WorkosEnv {

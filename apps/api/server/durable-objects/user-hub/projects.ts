@@ -18,7 +18,7 @@ import type {
 import { type DirListing, type Project, type ProjectChat } from "@vex/core/projects/schema"
 import { branchPrefixFor, branchPrefixProblem } from "@vex/core/projects/worktree-names"
 import { type RunnerSummary } from "@vex/core/protocol/runner"
-import { nameOf } from "@vex/server/auth/invites"
+import { nameOf } from "@vex/server/auth/accounts"
 import { linkedChats, setChatLinkKeys } from "@vex/server/chat/chat-link-index"
 import {
   deleteProject,
