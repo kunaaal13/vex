@@ -4,10 +4,10 @@ import { useTheme } from "@/shared/hooks/use-theme"
 import { useThemeColors } from "@/shared/hooks/use-theme-colors"
 import { shownVariant } from "@/shared/lib/theme"
 import {
+  ALL_PRESETS,
   type ChromeTheme,
   isHexColor,
   parseThemeShareString,
-  presetsFor,
   themeShareString,
   type ThemeVariant,
   variantColors,
@@ -34,7 +34,6 @@ import {
 import { Copy, Download, MoreHorizontal, RotateCcw } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 import { Slider } from "@/shared/ui/slider"
 import { Textarea } from "@/shared/ui/textarea"
@@ -81,22 +80,6 @@ function ColorField({
         onBlur={() => setDraft(null)}
       />
     </div>
-  )
-}
-
-/** A preset's name after a swatch of its background with its accent dot. */
-function PresetLabel({ label, colors }: { label: string; colors: ChromeTheme }) {
-  return (
-    <span className="inline-flex items-center gap-2">
-      <span
-        aria-hidden="true"
-        className="inline-grid size-4 shrink-0 place-items-center rounded-sm border border-border"
-        style={{ backgroundColor: colors.surface }}
-      >
-        <span className="size-1.5 rounded-full" style={{ backgroundColor: colors.accent }} />
-      </span>
-      {label}
-    </span>
   )
 }
 
@@ -171,8 +154,8 @@ function ImportThemeDialog({
 }
 
 /**
- * The colours of the light and dark themes: a preset, then its accent, background, text,
- * contrast and semantic colours. Every other colour in the app derives from these.
+ * One variant's five colours: accent, background, text, contrast and the semantic hues. Every other
+ * colour derives from these, so an edit here is the whole customisation surface.
  */
 export function ThemeColorsEditor() {
   const { theme } = useTheme()
@@ -183,17 +166,7 @@ export function ThemeColorsEditor() {
 
   const choice = colors[variant]
   const shown = variantColors(choice, variant)
-  const presets = presetsFor(variant)
-
-  const items = presets.map((preset) => ({
-    value: preset.id,
-    label: (
-      <PresetLabel
-        label={preset.label}
-        colors={variantColors({ preset: preset.id, colors: null }, variant)}
-      />
-    ),
-  }))
+  const preset = ALL_PRESETS.find((candidate) => candidate.id === choice.preset)
 
   const offScreen = shownVariant(theme) !== variant
 
@@ -270,37 +243,8 @@ export function ThemeColorsEditor() {
     >
       <SettingsCard>
         <SettingsRow
-          title="Preset"
-          description={
-            choice.colors
-              ? "Changed from this preset. Reset to go back to it."
-              : "A starting palette; change any color below."
-          }
-          control={
-            <Select
-              value={choice.preset}
-              items={items}
-              onValueChange={(next) => {
-                if (presets.some((preset) => preset.id === next)) {
-                  update(variant, { preset: String(next), colors: null })
-                }
-              }}
-            >
-              <SelectTrigger className="w-44" aria-label="Preset">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {presets.map((preset) => (
-                  <SelectItem key={preset.id} value={preset.id}>
-                    <PresetLabel
-                      label={preset.label}
-                      colors={variantColors({ preset: preset.id, colors: null }, variant)}
-                    />
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          }
+          title="Look"
+          description={`Based on ${preset?.label ?? "Vex"}; choose another look above.`}
         />
         <SettingsRow
           title="Accent"
