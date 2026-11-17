@@ -495,10 +495,11 @@ export function settleRuleProposal(
   const now = opts.now ?? Date.now()
   const cursor = storage.sql.exec(
     `UPDATE pending_rule_proposals SET status = ?, settled_at = ?
-      WHERE id = ? AND status = 'pending'`,
+      WHERE id = ? AND status = 'pending' AND expires_at > ?`,
     opts.status,
     now,
     opts.id,
+    now,
   )
 
   return (cursor.rowsWritten ?? 0) > 0

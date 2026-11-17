@@ -44,6 +44,7 @@ export async function resolveConversationalPermissions(
     botName: opts.botName,
     availableBotNames: opts.availableBotNames,
     pendingConsents: openConsents,
+    pendingRulePolicy: openProposals.length === 1 ? openProposals[0]?.draft.policy : undefined,
     standingPermissions: opts.standingPermissions,
     classifyWithModel: classifier,
   })
@@ -61,33 +62,33 @@ export async function resolveConversationalPermissions(
   })
   const acceptingRule = commit === "rule"
 
+  // Not a grant, and not a guess: name exactly what is waiting and stop here.
   if (commit === "ask") {
     const waiting = [
-      ...(openConsents.length > 0 ? [`${openConsents.length} action(s)`] : []),
-      ...(openProposals.length > 0 ? [`${openProposals.length} rule(s)`] : []),
-    ].join(" and ")
+      ...openConsents.map((row) => `a one-time "${row.summary}"`),
+      ...openProposals.map((row) => `the rule "${row.draft.policy}"`),
+    ]
 
     notes.push(
-      `[More than one thing is waiting on the owner (${waiting}). Do not approve or save any of it silently: name each in one line and ask which single one they mean.]`,
+      `[More than one thing is waiting on the owner: ${waiting.join("; ")}. Approve nothing yet. Name each in one line and ask which single one they mean.]`,
     )
+
+    return { note: notes.join("\n"), standingChanged }
   }
 
   if (acceptingRule) {
     const proposal = openProposals[0]
 
-    if (
-      proposal &&
-      owner &&
-      settleRuleProposal(host.storage, {
-        id: proposal.id,
-        status: "accepted",
-      })
-    ) {
+    if (proposal && owner) {
       const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
       const applied = await hub.applyStandingRuleDraft({
         botId: opts.botId,
         draft: proposal.draft,
       })
+
+      // Settle only once the rule exists, so a failed write cannot leave an accepted proposal
+      // with no rule behind it.
+      settleRuleProposal(host.storage, { id: proposal.id, status: "accepted" })
 
       standingChanged = Boolean(applied.saved || applied.revoked.length > 0)
       notes.push(applied.note)
@@ -131,6 +132,22 @@ export async function resolveConversationalPermissions(
           notes.push(
             `[Confirmed by user: you have one-time permission for "${entry.consent.summary}". Call tool "${entry.consent.toolName}" with exact arguments ${entry.argsJson} (do not change recipients, amounts, URLs, or commands).]`,
           )
+
+          recordPermissionAudit(host.storage, {
+            threadId: opts.threadId,
+            turnId: opts.turnId,
+            toolName: entry.consent.toolName,
+            category: entry.consent.category,
+            summary: entry.consent.summary,
+            verdict: "allow",
+            reason: "Approved by a reply in this chat, bound to this proposal.",
+            reviewer: "consent",
+            basis: {
+              kind: "owner-instruction",
+              instructionHash: await sha256Hex(opts.userMessage),
+              excerpt: opts.userMessage.slice(0, 160),
+            },
+          })
         }
       }
     } else if (resolution.pendingAction === "reject") {

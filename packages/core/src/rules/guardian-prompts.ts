@@ -197,6 +197,7 @@ export function buildConversationalPrompt(opts: {
   botName: string
   availableBotNames: readonly string[]
   pendingConsents: readonly PendingConsent[]
+  pendingRulePolicy?: string | undefined
   standingPermissions: readonly StandingPermission[]
 }): string {
   const pendingLines: string[] = []
@@ -218,6 +219,9 @@ export function buildConversationalPrompt(opts: {
     "",
     "Open pending confirmations waiting on user reply:",
     pendingLines.length > 0 ? pendingLines.join("\n") : "(none)",
+    "",
+    "A rule the assistant proposed and the owner has not accepted yet:",
+    opts.pendingRulePolicy ?? "(none)",
     "",
     "Existing standing permissions:",
     formatStandingRules(opts.standingPermissions, opts.botName),

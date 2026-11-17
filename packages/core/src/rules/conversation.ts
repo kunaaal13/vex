@@ -133,22 +133,21 @@ export function deterministicResolveConversation(opts: {
   botName: string
   availableBotNames: readonly string[]
   pendingConsents: readonly PendingConsent[]
+  pendingRulePolicy?: string | undefined
 }): ConversationalResolution {
   const normalized = normalizePhrase(opts.userMessage)
   const hasStandingHint = STANDING_PHRASE_HINT.test(opts.userMessage)
 
   let pendingAction: ConversationalResolution["pendingAction"] = "none"
+  const waiting = opts.pendingConsents.length > 0 || Boolean(opts.pendingRulePolicy)
 
-  if (opts.pendingConsents.length > 0) {
+  // A bare yes or no is read against the one thing that is waiting. A mixed reply ("yes, but do
+  // not send it without asking") is not an approval, so it goes to the classifier with its words.
+  if (waiting) {
     if (isSimpleApprove(normalized)) {
       pendingAction = "approve"
     } else if (isSimpleReject(normalized)) {
       pendingAction = "reject"
-    } else if (
-      hasStandingHint &&
-      /^(yes|yeah|yep|ok|okay|sure|go ahead|do it|send it)\b/.test(normalized)
-    ) {
-      pendingAction = "approve"
     } else if (
       /\b(instead|actually|change|make it|different|not\s+\w+)\b/i.test(opts.userMessage)
     ) {
@@ -215,6 +214,7 @@ export async function resolveConversationalMessage(opts: {
   botName: string
   availableBotNames: readonly string[]
   pendingConsents: readonly PendingConsent[]
+  pendingRulePolicy?: string | undefined
   standingPermissions: readonly StandingPermission[]
   classifyWithModel?: (prompt: string) => Promise<string | null>
 }): Promise<ConversationalResolution> {
@@ -223,13 +223,13 @@ export async function resolveConversationalMessage(opts: {
 
   if (
     !needsStandingCheck &&
-    opts.pendingConsents.length > 0 &&
+    (opts.pendingConsents.length > 0 || opts.pendingRulePolicy) &&
     (fast.pendingAction === "approve" || fast.pendingAction === "reject")
   ) {
     return fast
   }
 
-  if (!needsStandingCheck && opts.pendingConsents.length === 0) {
+  if (!needsStandingCheck && opts.pendingConsents.length === 0 && !opts.pendingRulePolicy) {
     return { pendingAction: "none", standingRule: null, confidence: 1 }
   }
 
@@ -240,6 +240,7 @@ export async function resolveConversationalMessage(opts: {
         botName: opts.botName,
         availableBotNames: opts.availableBotNames,
         pendingConsents: opts.pendingConsents,
+        pendingRulePolicy: opts.pendingRulePolicy,
         standingPermissions: opts.standingPermissions,
       })
       const raw = await opts.classifyWithModel(prompt)
