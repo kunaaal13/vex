@@ -25,7 +25,6 @@ import { RunnerHost } from "./local-execution/runner-host"
 import { loadShellEnvironment } from "./local-execution/shell-env"
 import { showNotice } from "./notifications"
 import { confirmQuit } from "./quit-confirmation"
-import { asksOnQuit, stopAskingOnQuit } from "./quit-prompt"
 import { createUpdater } from "./updater"
 import { handlePageProtocol, registerPageScheme, signApiRequests } from "./window/app-protocol"
 import { adoptPreviousOriginStorage } from "./window/origin-storage"
@@ -300,11 +299,7 @@ if (!primary) {
     void (async () => {
       const quit = await confirmQuit({
         withoutAsking: quitWithoutAsking,
-        restarting: updater.restarting(),
         activeTurns: runner.status().activeTurns,
-        displayName: APP_DISPLAY_NAME,
-        asksOnQuit,
-        stopAskingOnQuit,
         showMessageBox: (options) => dialog.showMessageBox(options),
       })
 
@@ -335,6 +330,7 @@ async function start(): Promise<void> {
     pageDir: join(import.meta.dirname, "renderer"),
     // `scripts/dev.ts` sets it; a packaged app always serves its own files.
     devServer: app.isPackaged ? null : resolveDevServerUrl(process.env["VEX_RENDERER_URL"]),
+    devTag: app.isPackaged ? null : process.env["VEX_LAUNCH_TAG"] || null,
     token,
     client: `desktop/${app.getVersion()}`,
     log,
