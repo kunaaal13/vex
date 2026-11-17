@@ -32,10 +32,7 @@ export function AmbientTexture({
   return (
     <div
       aria-hidden="true"
-      className={cn(
-        "ambient-texture ambient-texture-scene pointer-events-none absolute inset-0",
-        className,
-      )}
+      className={cn("ambient-texture pointer-events-none absolute inset-0", className)}
     />
   )
 }
