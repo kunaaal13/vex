@@ -20,6 +20,7 @@
     "./bots/avatars": "./src/bots/avatars.ts",
     "./bots/role-prompts": "./src/bots/role-prompts.ts",
     "./bots/schema": "./src/bots/schema.ts",
+    "./brand/mark": "./src/brand/mark.ts",
     "./browser/browser-catalog": "./src/browser/browser-catalog.ts",
     "./browser/browser-profile": "./src/browser/browser-profile.ts",
     "./browser/page-snapshot": "./src/browser/page-snapshot.ts",

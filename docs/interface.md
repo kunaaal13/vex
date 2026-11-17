@@ -36,4 +36,4 @@ Read before changing Vex's visual language, navigation, chat interactions, acces
 
 - The identity is the point-cloud orb, also Vector's face. Reuse canonical geometry rather than drawing approximations. The bare mark has no tile; native app icons add a platform tile.
 - The wordmark is traced outline data: substituting a font silently changes its letterforms. Preserve its canonical paths; decorative lockups do not supply a control's accessible name.
-- App/site orb geometry, appearance-aware ink, favicon, social art, and wordmark should remain coherent despite different delivery formats. This is an intention, not a universal current fact: server pages still contain legacy branding. Native tiled/adaptive icons remain desktop-specific.
+- App/site orb geometry, appearance-aware ink, favicon, social art, wordmark, and the Worker's server pages draw one mark; native tiled/adaptive icons remain desktop-specific.

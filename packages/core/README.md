@@ -8,6 +8,7 @@ Import explicit domain subpaths, such as `@vex/core/memory/rules`. [package.json
 
 | Domain                                          | Responsibility and entry points                                                                                                                            |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `brand`                                         | Vex's mark as static SVG (`mark`) for pages that cannot mount the live avatar                                                                              |
 | `bots`                                          | Saved avatar identities (`avatars`), bot inputs (`schema`) and role prompts                                                                                |
 | `chat`, `rooms`                                 | Events, replay, messages, context, conversation schemas and collaboration decisions; `chat/tags`, `chat/tool-input` adapt model-facing/logged inputs       |
 | `rules`                                         | Permission gate: classification, proposal hashing, standing rules, `auto-200m-2` and Cloud Guardian review, conversational consent, and the decision table |

@@ -1,10 +1,11 @@
+import { vexMarkSvg } from "@vex/core/brand/mark"
 import { isUndefined } from "@vex/core/utils/guards"
 import { Hono } from "hono"
 
 import { type SignInPages, signInRoute, workosRoutes } from "./workos"
 
-/** Where the desktop app's installers are published. */
-const DOWNLOAD_URL = "https://github.com/kunaaal13/kriyabot/releases/latest"
+/** Where people ask for the app: there is no public build to download yet. */
+const WAITLIST_URL = "https://tryvex.cc"
 
 /** The desktop app's link scheme. */
 const APP_SCHEME = "vex"
@@ -19,7 +20,7 @@ const legacyOf = (link: string) => link.replace(`${APP_SCHEME}://`, `${LEGACY_AP
 
 /** The way back for a desktop app too old to know `vex://`, under a primary button. */
 const legacyLink = (link: string) =>
-  `<a class="link" href="${escape(legacyOf(link))}">Using an older version? Open in Kriya</a>`
+  `<a class="link" href="${escape(legacyOf(link))}">Using an older version? Open it anyway</a>`
 
 /** Where a finished MCP server sign-in lands in the app: Settings → Connectors. */
 const MCP_SETTINGS_LINK = `${APP_SCHEME}://settings/mcp`
@@ -56,7 +57,7 @@ ${refresh}
   .link { color: inherit; font-size: 14px; }
 </style>
 <main>
-<svg width="56" height="56" viewBox="0 0 256 256" aria-hidden="true"><defs><linearGradient id="k" gradientUnits="userSpaceOnUse" x1="38.4" y1="256" x2="192" y2="0"><stop stop-color="#c74614"/><stop offset=".5" stop-color="#f2612d"/><stop offset="1" stop-color="#f58056"/></linearGradient></defs><path fill="url(#k)" fill-rule="evenodd" d="M48 98C40 66 54 34 78 30C100 26 114 44 116 62C126 36 152 24 174 34C196 44 202 68 198 94L218 78C232 68 244 86 232 102L204 134C202 156 194 172 182 184L194 204.78C202 218 184 226 172 216L152 196H106L88 216C78 228 58 218 66 204L76 184C56 170 44 150 44 128C26 132 14 118 18 102C22 90 36 90 48 98ZM92 98A16 16 0 1 0 92 130A16 16 0 1 0 92 98ZM152 94A16 16 0 1 0 152 126A16 16 0 1 0 152 94Z"/></svg>
+${vexMarkSvg(56)}
 ${body}
 </main>
 </html>`
@@ -126,8 +127,8 @@ export const pages = new Hono<{ Bindings: Env }>()
     page(
       "Download",
       `<h1>Vex is a desktop app</h1>
-<p>Download Vex for macOS or Linux, sign in, and your bots are there.</p>
-<a class="button" href="${DOWNLOAD_URL}">Download Vex</a>`,
+<p>There is no public build yet. Join the waitlist and we will send you the app.</p>
+<a class="button" href="${WAITLIST_URL}">Join the waitlist</a>`,
     ),
   )
   // The UserHub's MCP OAuth callback lands here, then hands the user back to the desktop app.
@@ -157,7 +158,7 @@ ${legacyLink(MCP_SETTINGS_LINK)}`,
       "Not found",
       `<h1>Nothing here</h1>
 <p>Vex lives in the desktop app now.</p>
-<a class="button" href="${DOWNLOAD_URL}">Download Vex</a>`,
+<a class="button" href="${WAITLIST_URL}">Join the waitlist</a>`,
       404,
     ),
   )
