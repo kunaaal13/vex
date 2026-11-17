@@ -435,6 +435,10 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX permission_audits_thread ON permission_audits (thread_id, created_at)`,
+  // Consents saved before a grant covered the executor's own fields carry a hash no new proposal
+  // matches, so retrying would leave a second open row and block the conversation's approval.
+  `UPDATE pending_consents SET status = 'expired', settled_at = 0
+    WHERE status IN ('pending', 'approved')`,
 ]
 
 /** A side chat's row (`side_chats`). */

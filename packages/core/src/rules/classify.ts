@@ -258,9 +258,12 @@ function sourceOf(def: ToolDef, cli?: CliClassificationHint): ActionSource {
   return "builtin"
 }
 
+/** A URL written inside a longer string, as an argument sometimes carries one. */
+const URL_IN_TEXT = /[a-z][a-z0-9+.-]*:\/\/[^\s"'\\]+/gi
+
 /** Every string value an input carries, at any depth up to a sane nesting limit. Pure. */
 function stringValues(input: JsonValue, depth = 0): string[] {
-  if (depth > 4) return []
+  if (depth > 6) return []
 
   if (isString(input)) return [input]
 
@@ -435,12 +438,18 @@ function detectRiskFlags(
   }
 
   if (URL_TOOL_NAMES.has(toolName)) {
-    // Every URL the call carries, at any depth: `url_check` reads `urls[]`, not `url`.
-    for (const candidate of stringValues(input)) {
-      if (!/^[a-z][a-z0-9+.-]*:/i.test(candidate)) continue
+    // Every URL the call carries, wherever it sits: `url_check` reads `urls[]`, an argument can
+    // hold one inside a longer string, and the fetch sink tolerates surrounding whitespace.
+    const serialized = isString(input) ? input : JSON.stringify(input ?? {})
+    const candidates = new Set([...stringValues(input), ...(serialized.match(URL_IN_TEXT) ?? [])])
 
-      if (/^(?:javascript|data|file):/i.test(candidate)) flags.push("unsafe_url_scheme")
-      else if (isPrivateOrMetadataUrl(candidate)) flags.push("local_or_metadata_url")
+    for (const candidate of candidates) {
+      const url = candidate.trim()
+
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) continue
+
+      if (/^(?:javascript|data|file):/i.test(url)) flags.push("unsafe_url_scheme")
+      else if (isPrivateOrMetadataUrl(url)) flags.push("local_or_metadata_url")
     }
   }
 
