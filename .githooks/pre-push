@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs the full local gate on the commit being pushed, so a red branch never reaches the remote.
+# Runs the local gate on the commit being pushed, so a red branch never reaches the remote.
 # The owner sometimes asks for a work in progress push: VEX_SKIP_HOOKS=1 git push is the only bypass.
 if [ "${VEX_SKIP_HOOKS}" = "1" ]; then
   echo "pre-push: skipped for this push (VEX_SKIP_HOOKS=1)"
@@ -7,21 +7,15 @@ if [ "${VEX_SKIP_HOOKS}" = "1" ]; then
 fi
 
 head=$(git rev-parse HEAD)
-pushed=""
 
 while read -r local_ref local_sha remote_ref remote_sha; do
   [ "$local_sha" = "0000000000000000000000000000000000000000" ] && continue
 
-  pushed="$pushed $local_sha"
-done
-
-case "$pushed" in
-  *" $head "* | *" $head") ;;
-  *)
-    echo "pre-push: HEAD ($head) is not a commit in this push, so the gate would test a different tree. Check out what you are pushing, or VEX_SKIP_HOOKS=1 git push to bypass." >&2
+  if [ "$local_sha" != "$head" ]; then
+    echo "pre-push: this push carries $local_sha for $remote_ref, which is not the commit checked out ($head), so the gate cannot vouch for it. Push one branch at a time from the commit you want checked, or VEX_SKIP_HOOKS=1 git push to bypass." >&2
     exit 1
-    ;;
-esac
+  fi
+done
 
 if [ -n "$(git status --porcelain)" ]; then
   echo "pre-push: the working tree has uncommitted changes, so a green gate would not describe $head. Commit or stash them, or VEX_SKIP_HOOKS=1 git push to bypass." >&2
