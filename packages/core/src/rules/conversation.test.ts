@@ -122,23 +122,43 @@ describe("resolveConversationalMessage", () => {
 
   it("binds a reply to the row the assistant asked about, and to nothing else", () => {
     const consents = [
-      { id: "c-old", turnId: 3 },
-      { id: "c-new", turnId: 7 },
+      { id: "c-old", turnId: 3, argsHash: "hash-old" },
+      { id: "c-new", turnId: 7, argsHash: "hash-new" },
     ]
-    const proposals = [{ id: "p-new", turnId: 7 }]
+    const proposals = [{ id: "p-old", turnId: 3, draftHash: "draft-old" }]
 
     expect(replyTarget({ reply: "approve", askedTurnId: 7, consents, proposals })).toEqual({
-      consentId: "c-new",
-      proposalId: "p-new",
+      consent: consents[1],
     })
-    expect(replyTarget({ reply: "approve", askedTurnId: 3, consents, proposals })).toEqual({
-      consentId: "c-old",
+    expect(replyTarget({ reply: "approve", askedTurnId: 3, consents: [], proposals })).toEqual({
+      proposal: proposals[0],
     })
+    expect(replyTarget({ reply: "reject", askedTurnId: 3, consents, proposals })).toEqual({})
     expect(replyTarget({ reply: "approve", askedTurnId: 99, consents, proposals })).toEqual({})
     expect(replyTarget({ reply: "none", askedTurnId: 7, consents, proposals })).toEqual({})
     expect(replyTarget({ reply: "approve", askedTurnId: undefined, consents, proposals })).toEqual(
       {},
     )
+  })
+
+  it("refuses a reply that two requests in one turn could both claim", () => {
+    const twoConsents = [
+      { id: "c-email", turnId: 5, argsHash: "hash-email" },
+      { id: "c-deploy", turnId: 5, argsHash: "hash-deploy" },
+    ]
+    const ruleProposal = [{ id: "p-rule", turnId: 5, draftHash: "draft-rule" }]
+
+    expect(
+      replyTarget({ reply: "approve", askedTurnId: 5, consents: twoConsents, proposals: [] }),
+    ).toEqual({})
+    expect(
+      replyTarget({
+        reply: "approve",
+        askedTurnId: 5,
+        consents: [twoConsents[0] as { id: string; turnId: number }],
+        proposals: ruleProposal,
+      }),
+    ).toEqual({})
   })
 
   it("reads a bare yes against a waiting rule, and never reads a mixed reply as approval", () => {
