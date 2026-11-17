@@ -3,15 +3,21 @@ import {
   type ActionCategory,
   compileStandingRule,
   type PendingConsent,
+  type PendingRuleProposal,
   type PermissionAudit,
   PermissionBasis,
   type PermissionReviewer,
   type PermissionVerdict,
   type StandingPermission,
+  StandingRuleDraft,
   UpdateStandingPermissionInput,
 } from "@vex/core/protocol/permissions"
 import { canonicalJson } from "@vex/core/rules/context"
-import { PendingConsentRow, PermissionAuditRow } from "@vex/server/database/bot-agent"
+import {
+  PendingConsentRow,
+  PendingRuleProposalRow,
+  PermissionAuditRow,
+} from "@vex/server/database/bot-agent"
 import { StandingPermissionRow, toStandingPermission } from "@vex/server/database/user-hub"
 
 /** Default window (30 minutes) during which a conversational confirmation remains valid. */
@@ -52,6 +58,18 @@ export function toPermissionAudit(row: PermissionAuditRow): PermissionAudit {
     reviewer: row.reviewer,
     basis: row.basis ? PermissionBasis.parse(JSON.parse(row.basis)) : null,
     createdAt: row.created_at,
+  }
+}
+
+function toRuleProposal(row: PendingRuleProposalRow): PendingRuleProposal {
+  return {
+    id: row.id,
+    threadId: row.thread_id,
+    botId: row.bot_id,
+    draft: StandingRuleDraft.parse(JSON.parse(row.draft)),
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    status: row.status,
   }
 }
 
@@ -392,6 +410,98 @@ export function savePendingConsent(
     expiresAt,
     settledAt: null,
   }
+}
+
+/**
+ * Saves a standing allow a reply proposed, replacing any older pending proposal in the same chat:
+ * a person can only accept one rule at a time, and the note the assistant sends names this one.
+ */
+export function saveRuleProposal(
+  storage: DurableObjectStorage,
+  opts: {
+    threadId: number
+    botId: number
+    draft: StandingRuleDraft
+    now?: number
+    ttlMs?: number
+  },
+): PendingRuleProposal {
+  const now = opts.now ?? Date.now()
+  const expiresAt = now + (opts.ttlMs ?? DEFAULT_CONSENT_TTL_MS)
+
+  storage.sql.exec(
+    `UPDATE pending_rule_proposals SET status = 'expired', settled_at = ?
+      WHERE thread_id = ? AND status = 'pending'`,
+    now,
+    opts.threadId,
+  )
+
+  const id = crypto.randomUUID()
+
+  storage.sql.exec(
+    `INSERT INTO pending_rule_proposals (
+      id, thread_id, bot_id, draft, status, created_at, expires_at, settled_at
+    ) VALUES (?, ?, ?, ?, 'pending', ?, ?, NULL)`,
+    id,
+    opts.threadId,
+    opts.botId,
+    canonicalJson(opts.draft),
+    now,
+    expiresAt,
+  )
+
+  return {
+    id,
+    threadId: opts.threadId,
+    botId: opts.botId,
+    draft: opts.draft,
+    createdAt: now,
+    expiresAt,
+    status: "pending",
+  }
+}
+
+/** Proposals in one chat still waiting for the owner to accept or decline them. */
+export function openRuleProposals(
+  storage: DurableObjectStorage,
+  threadId: number,
+  now = Date.now(),
+): PendingRuleProposal[] {
+  storage.sql.exec(
+    `UPDATE pending_rule_proposals SET status = 'expired', settled_at = ?
+      WHERE status = 'pending' AND expires_at <= ?`,
+    now,
+    now,
+  )
+
+  const rows = storage.sql
+    .exec(
+      `SELECT id, thread_id, bot_id, draft, status, created_at, expires_at, settled_at
+         FROM pending_rule_proposals
+         WHERE thread_id = ? AND status = 'pending'
+         ORDER BY created_at DESC`,
+      threadId,
+    )
+    .toArray()
+
+  return parseRows(rows, (row) => toRuleProposal(PendingRuleProposalRow.parse(row)))
+}
+
+/** Settles one proposal. Reports whether this call is the one that moved it. */
+export function settleRuleProposal(
+  storage: DurableObjectStorage,
+  opts: { id: string; status: "accepted" | "declined"; now?: number },
+): boolean {
+  const now = opts.now ?? Date.now()
+  const cursor = storage.sql.exec(
+    `UPDATE pending_rule_proposals SET status = ?, settled_at = ?
+      WHERE id = ? AND status = 'pending'`,
+    opts.status,
+    now,
+    opts.id,
+  )
+
+  return (cursor.rowsWritten ?? 0) > 0
 }
 
 /** Settled proposal record pairing the consent summary with its exact original JSON arguments. */

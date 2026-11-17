@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test"
 
 import type { PendingConsent } from "@vex/core/protocol/permissions"
 
-import { resolveConversationalMessage } from "./conversation"
+import { conversationalCommit, resolveConversationalMessage } from "./conversation"
 
 const SAMPLE_CONSENT: PendingConsent = {
   id: "pc-1",
@@ -103,5 +103,25 @@ describe("resolveConversationalMessage", () => {
     })
 
     expect(scheduleMsg.standingRule).toBeNull()
+  })
+  it("lets a reply commit one waiting thing and nothing when two are open", () => {
+    expect(
+      conversationalCommit({ pendingAction: "approve", openConsents: 1, openProposals: 0 }),
+    ).toBe("consent")
+    expect(
+      conversationalCommit({ pendingAction: "approve", openConsents: 0, openProposals: 1 }),
+    ).toBe("rule")
+    expect(
+      conversationalCommit({ pendingAction: "approve", openConsents: 2, openProposals: 0 }),
+    ).toBe("ask")
+    expect(
+      conversationalCommit({ pendingAction: "approve", openConsents: 1, openProposals: 1 }),
+    ).toBe("ask")
+    expect(
+      conversationalCommit({ pendingAction: "reject", openConsents: 1, openProposals: 0 }),
+    ).toBe("none")
+    expect(
+      conversationalCommit({ pendingAction: "approve", openConsents: 0, openProposals: 0 }),
+    ).toBe("none")
   })
 })

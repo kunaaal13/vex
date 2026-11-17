@@ -230,6 +230,23 @@ export const StandingRuleDraft = z.object({
 
 export type StandingRuleDraft = z.infer<typeof StandingRuleDraft>
 
+/**
+ * A standing allow the classifier read out of a reply, waiting for the owner to accept it. A model
+ * may propose a rule; only the owner's acceptance creates one, so this row carries the proposal
+ * rather than a saved rule.
+ */
+export const PendingRuleProposal = z.object({
+  id: z.string(),
+  threadId: ThreadId,
+  botId: z.int().positive(),
+  draft: StandingRuleDraft,
+  createdAt: z.int().nonnegative(),
+  expiresAt: z.int().nonnegative(),
+  status: z.enum(["pending", "accepted", "declined", "expired"]),
+})
+
+export type PendingRuleProposal = z.infer<typeof PendingRuleProposal>
+
 /** Parsed result of evaluating one user message against open pending consents and standing rules. */
 export const ConversationalResolution = z.object({
   pendingAction: z.enum(["approve", "reject", "modify", "none"]),

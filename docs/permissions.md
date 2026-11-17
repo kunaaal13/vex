@@ -69,6 +69,23 @@ stores `tool_pattern` and `target_glob` beside the prose. Matching uses `standin
 A rule that cannot be structured is still enforced by the reviewers. It is weaker: it costs a
 model call per action and depends on the reviewer being up.
 
+## When a reply counts as approval
+
+A reply is read by a classifier, and a classifier may not grant. A reply commits at most one
+thing, and only when exactly one is waiting (`conversationalCommit`):
+
+- one open consent for this chat, unexpired, matching the proposal it was raised for: approved,
+  and the gate still re-checks the hash when the call is retried;
+- one proposed standing allow from a previous turn: accepted, and only then saved.
+
+Two of anything, a consent from another chat, or an expired row means the assistant asks again in
+one line naming what it thinks is being approved. Either way the audit row quotes the message that
+was read, so the history shows what the owner actually said.
+
+A standing allow a reply proposes is **not** a saved rule. It is a `pending_rule_proposals` row
+with a 30 minute deadline, shown to the owner in their own words, and only their acceptance creates
+the rule. Revocations and Never rules still apply straight away: they only take permission away.
+
 ## Consent
 
 A pending consent is a row in `pending_consents` bound to `toolName` + `argsHash`. A "yes"
@@ -89,11 +106,12 @@ values, not the model card's 0.36/0.5. Treat them as placeholders until staging 
 
 ## Persistence
 
-| Owner    | Table                  | Holds                                           |
-| -------- | ---------------------- | ----------------------------------------------- |
-| UserHub  | `standing_permissions` | team or bot rules, prose + structured matcher   |
-| BotAgent | `pending_consents`     | proposal-bound confirmations                    |
-| BotAgent | `permission_audits`    | one row per verdict for the user-facing history |
+| Owner    | Table                    | Holds                                                    |
+| -------- | ------------------------ | -------------------------------------------------------- |
+| UserHub  | `standing_permissions`   | team or bot rules, prose + structured matcher            |
+| BotAgent | `pending_consents`       | proposal-bound confirmations                             |
+| BotAgent | `permission_audits`      | one row per verdict for the user-facing history          |
+| BotAgent | `pending_rule_proposals` | a standing allow a reply proposed, waiting for the owner |
 
 Audits and settled consents are append-only today. There is no retention job.
 
@@ -136,7 +154,6 @@ The two independent reviews of the first cut named these open, and they are the 
 - `web-fetch.ts` and the browser follow redirects without rechecking the destination, so URL
   policy is checked on the proposal and not at the sink.
 - The denial cap runs after paid inference, and no provider call carries a shared deadline.
-- A conversational turn can commit a permission change: `conversation.ts` reads the owner's reply
-  and `permission-conversation.ts` saves a standing allow or approves a consent from that reading.
-  Model output may propose either, but committing it should take an explicit confirmation of the
-  exact effect, scope and target. That is a change to the chat flow, not to the gate.
+- A reply that commits a rule still trusts the classifier's reading of its target and scope: the
+  owner accepts a rule the assistant restated in their own words, not one they typed. Showing the
+  parsed category and target beside the question is the next step, and it belongs in the chat UI.
