@@ -413,8 +413,9 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
     readableAgainst(parseHex(colors.accent), [brandTint, ...textFills], 4.55),
   )
 
-  /** The subtlest line of the ink over the surface that clears `minimum`. */
-  const line = (minimum: number) => rgba(ink, lineAlpha(surface, ink, minimum))
+  /** The subtlest line of the ink that clears `minimum` against every fill in `fills`. */
+  const line = (minimum: number, fills: Rgb[]) =>
+    rgba(ink, Math.max(...fills.map((fill) => lineAlpha(fill, ink, minimum))))
 
   return {
     "--background": colors.surface,
@@ -458,8 +459,9 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
     "--border": layer(strengths.hairline),
     "--border-light": layer(0.14),
     "--border-heavy": layer(0.26),
-    "--input": line(3.15),
-    "--ring": line(3.3),
+    // A control's edge sits on its own fill as often as on the page: check both.
+    "--input": line(3.15, [surface, parseHex(raised)]),
+    "--ring": line(3.3, [surface]),
 
     // Semantics.
     "--success": success,
