@@ -1,0 +1,272 @@
+import { afterEach, describe, expect, test } from "bun:test"
+
+import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
+import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
+import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
+import { sqliteStorage } from "@vex/test-support/sqlite-storage"
+
+import {
+  consumePendingConsent,
+  deleteStandingPermission,
+  expireStaleConsents,
+  openPendingConsents,
+  pendingConsentsOf,
+  recentPermissionAudits,
+  recordPermissionAudit,
+  revokeMatchingStandingAllow,
+  savePendingConsent,
+  saveStandingPermission,
+  settlePendingConsentsWithArgs,
+  standingPermissionsOf,
+  updateStandingPermission,
+} from "./permission-store"
+import { createThread } from "./thread-store"
+
+const cleanup: (() => void)[] = []
+
+afterEach(() => {
+  for (const close of cleanup.splice(0)) close()
+})
+
+function setupUserHub() {
+  const { storage, close } = sqliteStorage()
+
+  cleanup.push(close)
+  applyMigrations(storage, USER_HUB_MIGRATIONS)
+  storage.sql.exec(
+    `INSERT INTO bots (id, name, role, engine_id, model, avatar, created_at)
+       VALUES (1, 'Maya', 'Assistant', 'workers-ai', 'llama', 'orb', 100)`,
+  )
+  storage.sql.exec(
+    `INSERT INTO bots (id, name, role, engine_id, model, avatar, created_at)
+       VALUES (2, 'Sam', 'Researcher', 'workers-ai', 'llama', 'orb', 100)`,
+  )
+
+  return storage
+}
+
+function setupBotAgent() {
+  const { storage, close } = sqliteStorage()
+
+  cleanup.push(close)
+  applyMigrations(storage, BOT_AGENT_MIGRATIONS)
+
+  const threadId = createThread(storage, 100)
+
+  return { storage, threadId }
+}
+
+describe("standing_permissions store", () => {
+  test("creates, filters by team + bot, updates, revokes, and deletes rules", () => {
+    const storage = setupUserHub()
+    const teamRule = saveStandingPermission(
+      storage,
+      {
+        scope: "team",
+        botId: null,
+        effect: "allow",
+        policy: "Always allow sending emails on my behalf",
+        category: "external_communication",
+        source: "conversation",
+      },
+      1000,
+    )
+    const botRule = saveStandingPermission(
+      storage,
+      {
+        scope: "bot",
+        botId: 2,
+        effect: "deny",
+        policy: "Never delete files without asking",
+        category: "destructive_or_irreversible",
+        source: "settings",
+      },
+      2000,
+    )
+
+    expect(standingPermissionsOf(storage).length).toBe(2)
+    expect(standingPermissionsOf(storage, 1).map((rule) => rule.id)).toEqual([teamRule.id])
+    expect(standingPermissionsOf(storage, 2).map((rule) => rule.id)).toEqual([
+      botRule.id,
+      teamRule.id,
+    ])
+
+    const updated = updateStandingPermission(storage, { id: botRule.id, enabled: false }, 3000)
+
+    expect(updated?.enabled).toBe(false)
+
+    const revoked = revokeMatchingStandingAllow(storage, {
+      botId: 1,
+      category: "external_communication",
+      now: 4000,
+    })
+
+    expect(revoked.length).toBe(1)
+    expect(revoked[0]?.enabled).toBe(false)
+    expect(deleteStandingPermission(storage, teamRule.id)).toBe(true)
+    expect(standingPermissionsOf(storage).length).toBe(1)
+  })
+})
+
+describe("pending_consents and permission_audits stores", () => {
+  test("tracks proposal-bound lifecycle, expiry, consumption, and audits", () => {
+    const { storage, threadId } = setupBotAgent()
+    const now = 10_000
+    const saved = savePendingConsent(storage, {
+      threadId,
+      turnId: 1,
+      toolName: "gmail__send_email",
+      actionClass: "mcp:gmail",
+      category: "external_communication",
+      summary: "Send email to alice@example.com",
+      detail: "Subject: Hi",
+      argsHash: "hash-abc",
+      argsJson: '{"to":"alice@example.com"}',
+      now,
+      ttlMs: 5000,
+    })
+
+    // Deduplicates identical pending proposal on retry
+    const deduped = savePendingConsent(storage, {
+      threadId,
+      turnId: 2,
+      toolName: "gmail__send_email",
+      actionClass: "mcp:gmail",
+      category: "external_communication",
+      summary: "Send email to alice@example.com",
+      detail: "Subject: Hi",
+      argsHash: "hash-abc",
+      argsJson: '{"to":"alice@example.com"}',
+      now: now + 100,
+      ttlMs: 5000,
+    })
+
+    expect(deduped.id).toBe(saved.id)
+    expect(openPendingConsents(storage, threadId, now + 200).length).toBe(1)
+
+    const approved = settlePendingConsentsWithArgs(storage, {
+      threadId,
+      status: "approved",
+      now: now + 300,
+    })
+
+    expect(approved.length).toBe(1)
+    expect(openPendingConsents(storage, threadId, now + 400).length).toBe(0)
+    expect(pendingConsentsOf(storage, threadId, now + 400)[0]?.status).toBe("approved")
+
+    consumePendingConsent(storage, saved.id, now + 500)
+    expect(pendingConsentsOf(storage, threadId, now + 600).length).toBe(0)
+
+    savePendingConsent(storage, {
+      threadId,
+      turnId: 3,
+      toolName: "slack__post",
+      actionClass: "mcp:slack",
+      category: "external_communication",
+      summary: "Post message to Slack",
+      detail: "#general",
+      argsHash: "hash-def",
+      argsJson: "{}",
+      now,
+      ttlMs: 100,
+    })
+    expect(expireStaleConsents(storage, now + 200)).toBe(1)
+
+    recordPermissionAudit(storage, {
+      threadId,
+      turnId: 3,
+      toolName: "gmail__send_email",
+      category: "external_communication",
+      summary: "Send email to alice@example.com",
+      verdict: "allow",
+      reason: "Confirmed by user",
+      reviewer: "consent",
+      createdAt: now + 700,
+    })
+    const audits = recentPermissionAudits(storage, { threadId })
+
+    expect(audits.length).toBe(1)
+    expect(audits[0]?.verdict).toBe("allow")
+  })
+
+  test("approves only the named consent instead of every open proposal", () => {
+    const { storage, threadId } = setupBotAgent()
+    const now = 1_000_000
+
+    for (const [toolName, hash] of [
+      ["gmail__send_email", "hash-one"],
+      ["slack__post", "hash-two"],
+    ]) {
+      savePendingConsent(storage, {
+        threadId,
+        turnId: 2,
+        toolName: toolName ?? "",
+        actionClass: "mcp:any",
+        category: "external_communication",
+        summary: `Run ${toolName}`,
+        detail: "",
+        argsHash: hash ?? "",
+        argsJson: "{}",
+        now,
+      })
+    }
+
+    const [newest] = openPendingConsents(storage, threadId, now)
+    const approved = settlePendingConsentsWithArgs(storage, {
+      threadId,
+      status: "approved",
+      consentId: newest?.id ?? "",
+      now: now + 100,
+    })
+
+    expect(approved.length).toBe(1)
+    expect(approved[0]?.consent.id).toBe(newest?.id)
+    expect(openPendingConsents(storage, threadId, now + 200).length).toBe(1)
+  })
+
+  test("compiles a plain-English Never rule into a category and target", () => {
+    const storage = setupUserHub()
+    const saved = saveStandingPermission(storage, {
+      scope: "team",
+      botId: null,
+      effect: "deny",
+      policy: "Never email alice@example.com",
+      category: "general",
+      source: "settings",
+    })
+
+    expect(saved.category).toBe("external_communication")
+    expect(saved.targetGlob).toBe("alice@example.com")
+    expect(
+      saveStandingPermission(storage, {
+        scope: "team",
+        botId: null,
+        effect: "deny",
+        policy: "Never delete files",
+        category: "general",
+        source: "settings",
+      }).category,
+    ).toBe("destructive_or_irreversible")
+  })
+
+  test("editing a policy drops a target it no longer mentions", () => {
+    const storage = setupUserHub()
+    const saved = saveStandingPermission(storage, {
+      scope: "team",
+      botId: null,
+      effect: "deny",
+      policy: "Never email alice@example.com",
+      category: "general",
+      source: "settings",
+    })
+
+    expect(saved.targetGlob).toBe("alice@example.com")
+
+    const edited = updateStandingPermission(storage, {
+      id: saved.id,
+      policy: "Never email anyone about the launch",
+    })
+
+    expect(edited?.targetGlob ?? null).toBeNull()
+  })
+})

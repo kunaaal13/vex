@@ -6,23 +6,23 @@ Runtime-independent schemas and domain decisions shared by the Worker, renderer 
 
 Import explicit domain subpaths, such as `@vex/core/memory/rules`. [package.json](package.json) owns the export allowlist; unlisted files are implementation details. There is no root barrel. Domain schemas live beside their decisions; `protocol/hub-socket` and `protocol/bot-socket` own transport envelopes only. Domain code imports the owning schemas directly.
 
-| Domain                                          | Responsibility and entry points                                                                                                                      |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bots`                                          | Saved avatar identities (`avatars`), bot inputs (`schema`) and role prompts                                                                          |
-| `chat`, `rooms`                                 | Events, replay, messages, context, conversation schemas and collaboration decisions; `chat/tags`, `chat/tool-input` adapt model-facing/logged inputs |
-| `rules`                                         | Rule and approval schemas, precedence and shared approval dispositions                                                                               |
-| `engines`                                       | Portable execution contracts, provider metadata, ACP translation, delivery identity, login and provider-limit schemas                                |
-| `jev`                                           | Decision questions, funding policy, burst budget and greeting schemas; no model execution                                                            |
-| `memory`                                        | File identities (`files`), revision schemas, archive/redaction rules and review decisions                                                            |
-| `desk`, `inbox`                                 | Account-wide Desk cards and cross-chat Inbox projections; persistence ownership stays with the corresponding DO                                      |
-| `connectors/mcp`, `connectors/native`           | MCP directory/catalog/OAuth data and native connector definitions/formatting                                                                         |
-| `tools`                                         | Tool registration, argument adaptation and tool-loop decisions; memory and connectors own the capabilities behind them                               |
-| `auth`, `usage`, `vault`                        | Identity decisions/roles, account-limit contracts and credential schemas/redaction                                                                   |
-| `attachments`, `browser`                        | File schemas/content/frame validation and browser snapshots/sanitization                                                                             |
-| `projects`                                      | Placement, teams, paths, worktrees and project schemas                                                                                               |
-| `routines`, `triggers`, `commitments`, `notify` | Scheduling, automation definitions, commitment reports and notification decisions                                                                    |
-| `skills`, `templates`, `vector`                 | Skill reading/import definitions, templates and setup decisions                                                                                      |
-| `protocol`, `utils`                             | Cross-process envelopes/desktop and runner transport; JSON and small shared primitives                                                               |
+| Domain                                          | Responsibility and entry points                                                                                                                            |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bots`                                          | Saved avatar identities (`avatars`), bot inputs (`schema`) and role prompts                                                                                |
+| `chat`, `rooms`                                 | Events, replay, messages, context, conversation schemas and collaboration decisions; `chat/tags`, `chat/tool-input` adapt model-facing/logged inputs       |
+| `rules`                                         | Permission gate: classification, proposal hashing, standing rules, `auto-200m-2` and Cloud Guardian review, conversational consent, and the decision table |
+| `engines`                                       | Portable execution contracts, provider metadata, ACP translation, delivery identity, login and provider-limit schemas                                      |
+| `jev`                                           | Decision questions, funding policy, burst budget and greeting schemas; no model execution                                                                  |
+| `memory`                                        | File identities (`files`), revision schemas, archive/redaction rules and review decisions                                                                  |
+| `desk`, `inbox`                                 | Account-wide Desk cards and cross-chat Inbox projections; persistence ownership stays with the corresponding DO                                            |
+| `connectors/mcp`, `connectors/native`           | MCP directory/catalog/OAuth data and native connector definitions/formatting                                                                               |
+| `tools`                                         | Tool registration, argument adaptation and tool-loop decisions; memory and connectors own the capabilities behind them                                     |
+| `auth`, `usage`, `vault`                        | Identity decisions/roles, account-limit contracts and credential schemas/redaction                                                                         |
+| `attachments`, `browser`                        | File schemas/content/frame validation and browser snapshots/sanitization                                                                                   |
+| `projects`                                      | Placement, teams, paths, worktrees and project schemas                                                                                                     |
+| `routines`, `triggers`, `commitments`, `notify` | Scheduling, automation definitions, commitment reports and notification decisions                                                                          |
+| `skills`, `templates`, `vector`                 | Skill reading/import definitions, templates and setup decisions                                                                                            |
+| `protocol`, `utils`                             | Cross-process envelopes/desktop and runner transport, permission schemas; JSON and small shared primitives                                                 |
 
 [Domain guides](docs) and [server domain guides](../server/docs) describe behavior spanning pure logic and effects. Persistence row conversion stays with server storage rather than introducing core-to-server type imports. Account monthly allowances, Jev utility bursts and provider usage limits remain separate policies.
 
