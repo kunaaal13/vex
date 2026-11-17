@@ -2,12 +2,11 @@
 
 import { useNavigate } from "@tanstack/react-router"
 import { attachmentSupport } from "@vex/attachments/support"
-import { GREETING_JEV_ENABLED } from "@vex/protocol/hub-socket"
 import type { Bot } from "@vex/protocol/hub-socket"
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { PendingFiles, useComposer } from "@/features/attachments"
-import { captureGreetingContext } from "@/features/contextual-greetings"
+import { prepareGreetingCapture } from "@/features/contextual-greetings"
 import { BotModelPicker } from "@/features/model-picker"
 import { useBotThread } from "@/shared/api/bot-thread"
 import { useBotThreads } from "@/shared/api/bot-threads"
@@ -157,12 +156,12 @@ function ThreadComposer({
   }, [])
 
   async function submit() {
-    const message = draft.trim()
+    const capture = prepareGreetingCapture(userId, draft.trim(), actions.greetingContext)
     const accepted = await composer.submit()
 
     if (!accepted) return
 
-    if (GREETING_JEV_ENABLED) void captureGreetingContext(userId, message, actions.greetingContext)
+    void capture()
 
     await navigate({
       to: "/bots/$botId",

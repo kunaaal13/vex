@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 
 import {
   captureGreetingContext,
+  prepareGreetingCapture,
   readGreetingContext,
   startGreetingSession,
 } from "./greeting-context"
@@ -86,4 +87,37 @@ test("a late older response cannot replace the latest accepted classification", 
   await first
   expect(readGreetingContext(userId)).toEqual({ focus: "writing", gentle: true })
   stop()
+})
+
+test("acceptance after same-account logout and login cannot send or replace the new session context", async () => {
+  const userId = "same-account-session"
+  const stopOld = startGreetingSession(userId)
+  const acceptance = Promise.withResolvers<boolean>()
+  let sent = false
+  const capture = prepareGreetingCapture(userId, "old session request", async () => {
+    sent = true
+
+    return { focus: "planning", gentle: false }
+  })
+  const submission = (async () => {
+    const accepted = await acceptance.promise
+
+    if (accepted) await capture()
+  })()
+
+  expect(sent).toBe(false)
+  stopOld()
+  const stopNew = startGreetingSession(userId)
+
+  const captureNew = prepareGreetingCapture(userId, "new session request", async () => ({
+    focus: "writing",
+    gentle: true,
+  }))
+
+  await captureNew()
+  acceptance.resolve(true)
+  await submission
+  expect(sent).toBe(false)
+  expect(readGreetingContext(userId)).toEqual({ focus: "writing", gentle: true })
+  stopNew()
 })

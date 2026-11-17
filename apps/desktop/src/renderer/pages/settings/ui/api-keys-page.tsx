@@ -175,7 +175,7 @@ export function ApiKeysPage() {
               title={PROVIDERS[id].label}
               description={
                 id === "typesafe"
-                  ? "Optional fallback when the shared TypeSafe key is unavailable."
+                  ? "Optional fallback when no shared TypeSafe key is configured."
                   : undefined
               }
               status={

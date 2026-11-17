@@ -8,7 +8,7 @@ import { z } from "zod"
 const MAX_AGE = 6 * 60 * 60 * 1000
 const StoredContext = z.object({ context: GreetingContext, at: z.number() })
 const requests = new Map<string, number>()
-const activeAccounts = new Set<string>()
+const activeAccounts = new Map<string, symbol>()
 
 function key(userId: string): string {
   return `vex:greeting-context:${userId}`
@@ -16,9 +16,13 @@ function key(userId: string): string {
 
 /** Start account-scoped capture; teardown clears cached data and retires pending results. */
 export function startGreetingSession(userId: string): () => void {
-  activeAccounts.add(userId)
+  const session = Symbol(userId)
+
+  activeAccounts.set(userId, session)
 
   return () => {
+    if (activeAccounts.get(userId) !== session) return
+
     activeAccounts.delete(userId)
     requests.set(userId, (requests.get(userId) ?? 0) + 1)
 
@@ -63,6 +67,21 @@ export function readGreetingContext(userId: string): GreetingContext | null {
     }
 
     return null
+  }
+}
+
+/** Prepare before submission; invoke only after the home request is accepted. */
+export function prepareGreetingCapture(
+  userId: string,
+  text: string,
+  classify: (input: GreetingContextInput) => Promise<GreetingContext | null>,
+): () => Promise<void> {
+  const session = activeAccounts.get(userId)
+
+  return async () => {
+    if (!session || activeAccounts.get(userId) !== session) return
+
+    await captureGreetingContext(userId, text, classify)
   }
 }
 
