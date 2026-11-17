@@ -24,7 +24,7 @@ const badgeVariants = cva(
         info: "bg-info/8 text-info-foreground dark:bg-info/16",
       },
       size: {
-        sm: "h-5 min-w-5 rounded-[0.25rem] px-[calc(--spacing(1)-1px)] text-2xs sm:h-4 sm:min-w-4 sm:text-3xs",
+        sm: "h-5 min-w-5 rounded-sm px-[calc(--spacing(1)-1px)] text-2xs sm:h-4 sm:min-w-4 sm:text-3xs",
         default:
           "h-5.5 min-w-5.5 px-[calc(--spacing(1)-1px)] text-xs sm:h-4.5 sm:min-w-4.5 sm:text-2xs",
         lg: "h-6.5 min-w-6.5 px-[calc(--spacing(1.5)-1px)] text-md sm:h-5.5 sm:min-w-5.5 sm:text-xs",

@@ -197,7 +197,7 @@ const UserMessage = memo(function UserMessage({
       />
       <div
         className={cn(
-          "relative grid max-w-[75%] min-w-0 gap-1 rounded-[12px] border border-border bg-secondary px-3.5 py-2.5 text-[14px]",
+          "relative grid max-w-[75%] min-w-0 gap-1 rounded-lg border border-border bg-secondary px-3.5 py-2.5 text-[14px]",
           reaction && "mb-2.5",
         )}
       >
