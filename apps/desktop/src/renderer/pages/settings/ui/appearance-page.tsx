@@ -1,6 +1,7 @@
 import { cn } from "cn"
 import { useSyncExternalStore } from "react"
 
+import { useBackgroundStyle } from "@/shared/hooks/use-background-style"
 import { useNextPromptSetting } from "@/shared/hooks/use-next-prompt-setting"
 import { useTheme } from "@/shared/hooks/use-theme"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
@@ -14,6 +15,7 @@ import {
 import { desktopBridge } from "@/shared/lib/desktop"
 import { type Theme, THEME_NAMES, THEMES } from "@/shared/lib/theme"
 import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
+import { BackgroundPreview } from "@/shared/ui/effects/ambient-background"
 import { Check, ChevronDown, Monitor, Moon, Sun } from "@/shared/ui/icons"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
@@ -254,6 +256,28 @@ function ComposerSection() {
   )
 }
 
+/** The background shown behind the Home and empty chat content. */
+function BackgroundSection() {
+  const [style, setStyle] = useBackgroundStyle()
+
+  return (
+    <SettingsSection title="Background">
+      <SettingsCard>
+        <div className="grid gap-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <span className="text-md font-medium text-foreground">Home and empty chats</span>
+            <SegmentedControl aria-label="Background style" value={style} onValueChange={setStyle}>
+              <SegmentedControlItem value="dots">Dot matrix</SegmentedControlItem>
+              <SegmentedControlItem value="dither">Dither</SegmentedControlItem>
+            </SegmentedControl>
+          </div>
+          <BackgroundPreview style={style} />
+        </div>
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
 /** How Vex looks on this device: follow the OS, or always light or dark. */
 export function AppearancePage() {
   const { theme, setTheme } = useTheme()
@@ -310,6 +334,7 @@ export function AppearancePage() {
           System follows your computer&apos;s light or dark setting.
         </p>
       </SettingsSection>
+      <BackgroundSection />
       <details className="group mt-8">
         <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-md px-1 text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
           More appearance options

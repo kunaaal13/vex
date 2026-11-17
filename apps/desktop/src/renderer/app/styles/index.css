@@ -991,6 +991,11 @@ html:active-view-transition-type(tab) {
     background-color: color-mix(in srgb, var(--app-content) 72%, transparent);
   }
 
+  /* The dither scene already separates the page from the sidebar. Use less of the second tint. */
+  &[data-glass="full"] [data-slot="sidebar-inset"]:has(.ambient-dither-scene) {
+    background-color: color-mix(in srgb, var(--app-content) 30%, transparent);
+  }
+
   /* On glass the page is see-through, and a card's faint tint (`bg-foreground/2`…`/6`) would be
      too: cards, panels and chips get the same tint mixed into the page colour, so they read solid. */
   &[data-glass="full"] :is(.bg-foreground\/2, .bg-foreground\/3, .bg-foreground\/4) {
@@ -1034,5 +1039,17 @@ html:active-view-transition-type(tab) {
     z-index: 50;
     height: var(--desktop-traffic-lights-height);
     -webkit-app-region: drag;
+  }
+}
+
+.ambient-dither {
+  background-color: var(--foreground);
+  mask: url("../../shared/assets/backgrounds/dither.png") 64% 50% / cover no-repeat;
+  opacity: 0.24;
+}
+
+@media (forced-colors: active) {
+  .ambient-dither {
+    display: none;
   }
 }
