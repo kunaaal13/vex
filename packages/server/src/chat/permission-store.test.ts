@@ -112,6 +112,54 @@ describe("standing_permissions store", () => {
   })
 })
 
+describe("migration ledger", () => {
+  test("an object that already applied the earlier entries upgrades without losing rows", () => {
+    const { storage, close } = sqliteStorage()
+
+    cleanup.push(close)
+
+    // The state an existing Durable Object is in: every entry but the newest ones, with data.
+    applyMigrations(storage, BOT_AGENT_MIGRATIONS.slice(0, -3))
+
+    const threadId = createThread(storage, 100)
+
+    savePendingConsent(storage, {
+      threadId,
+      turnId: 1,
+      toolName: "gmail__send_email",
+      actionClass: "mcp:gmail",
+      category: "external_communication",
+      summary: "Send email to alice@example.com",
+      detail: "Subject: Hi",
+      argsHash: "hash-before-upgrade",
+      argsJson: "{}",
+      now: 100,
+    })
+
+    // Starting up again, which is where a shifted version index used to fail.
+    expect(() => applyMigrations(storage, BOT_AGENT_MIGRATIONS)).not.toThrow()
+
+    expect(pendingConsentsOf(storage, threadId, 200).length).toBe(1)
+
+    storage.sql.exec(
+      "INSERT INTO permission_audits (id, thread_id, turn_id, tool_name, category, summary, verdict, reason, reviewer, created_at) VALUES ('a1', ?, 1, 'gmail__send_email', 'external_communication', 'Send email', 'allow', 'Why', 'consent', 100)",
+      threadId,
+    )
+
+    expect(recentPermissionAudits(storage, { threadId })[0]?.basis).toBe(null)
+    expect(openRuleProposals(storage, threadId, 300)).toEqual([])
+  })
+
+  test("the entries that add permission objects stay at the end of the list", () => {
+    const tail = BOT_AGENT_MIGRATIONS.slice(-3).join("\n")
+
+    // A Ledger entry is its position, so an object that already applied the rest re-runs only
+    // these: anything inserted above them shifts a version that object has already run.
+    expect(tail).toContain("pending_rule_proposals")
+    expect(tail).toContain("ADD COLUMN basis")
+  })
+})
+
 describe("pending rule proposals", () => {
   test("a newer proposal replaces the older one, and acceptance settles exactly once", () => {
     const { storage, threadId } = setupBotAgent()
