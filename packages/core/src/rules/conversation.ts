@@ -107,24 +107,76 @@ function isRoutineWorkSchedule(text: string): boolean {
   )
 }
 
+/** Exactly the words that accept or decline something the assistant just asked about. */
+const BARE_APPROVE = new Set([
+  "yes",
+  "yeah",
+  "yep",
+  "ok",
+  "okay",
+  "sure",
+  "go ahead",
+  "go ahead then",
+  "do it",
+  "send it",
+  "confirm",
+  "confirmed",
+  "approve",
+  "approved",
+  "yes please",
+])
+
+const BARE_REJECT = new Set([
+  "no",
+  "nope",
+  "cancel",
+  "stop",
+  "don't",
+  "do not",
+  "not now",
+  "no thanks",
+  "decline",
+  "reject",
+])
+
 /**
- * What a reply is allowed to commit. One thing, and only one: a single open consent, or a single
- * proposed rule the owner is accepting. Two of anything is not a grant, it is a question.
+ * A reply that commits something. Only a bare yes or no counts, read without any model: a
+ * classifier may propose a rule, and may not decide that the owner approved one.
  */
-export function conversationalCommit(input: {
-  pendingAction: ConversationalResolution["pendingAction"]
-  openConsents: number
-  openProposals: number
-}): "consent" | "rule" | "none" | "ask" {
-  if (input.pendingAction !== "approve") return "none"
+export function readBareConfirmation(text: string): "approve" | "reject" | "none" {
+  const normalized = text
+    .trim()
+    .toLowerCase()
+    .replaceAll(/[.!\s]+/gu, " ")
+    .trim()
 
-  if (input.openConsents === 0 && input.openProposals === 1) return "rule"
+  if (BARE_APPROVE.has(normalized)) return "approve"
 
-  if (input.openConsents === 1 && input.openProposals === 0) return "consent"
-
-  if (input.openConsents > 0 || input.openProposals > 0) return "ask"
+  if (BARE_REJECT.has(normalized)) return "reject"
 
   return "none"
+}
+
+/**
+ * Which waiting row a reply is about, if any. A bare yes or no is about the row the assistant's
+ * previous message asked about, so a reply can never accept something it was not asked about, and
+ * nothing here reads a model's opinion of the reply.
+ */
+export function replyTarget(input: {
+  reply: "approve" | "reject" | "none"
+  askedTurnId: number | undefined
+  consents: readonly { id: string; turnId: number }[]
+  proposals: readonly { id: string; turnId: number }[]
+}): { consentId?: string; proposalId?: string } {
+  if (input.reply === "none" || input.askedTurnId === undefined) return {}
+
+  const consent = input.consents.find((row) => row.turnId === input.askedTurnId)
+  const proposal = input.proposals.find((row) => row.turnId === input.askedTurnId)
+
+  return {
+    ...(consent ? { consentId: consent.id } : {}),
+    ...(proposal ? { proposalId: proposal.id } : {}),
+  }
 }
 
 /** Deterministic fallback for clear short replies and explicit rule sentences. */

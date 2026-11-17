@@ -3,8 +3,9 @@ import { describe, expect, it } from "bun:test"
 import type { PendingConsent } from "@vex/core/protocol/permissions"
 
 import {
-  conversationalCommit,
   deterministicResolveConversation,
+  readBareConfirmation,
+  replyTarget,
   resolveConversationalMessage,
 } from "./conversation"
 
@@ -108,26 +109,38 @@ describe("resolveConversationalMessage", () => {
 
     expect(scheduleMsg.standingRule).toBeNull()
   })
-  it("lets a reply commit one waiting thing and nothing when two are open", () => {
-    expect(
-      conversationalCommit({ pendingAction: "approve", openConsents: 1, openProposals: 0 }),
-    ).toBe("consent")
-    expect(
-      conversationalCommit({ pendingAction: "approve", openConsents: 0, openProposals: 1 }),
-    ).toBe("rule")
-    expect(
-      conversationalCommit({ pendingAction: "approve", openConsents: 2, openProposals: 0 }),
-    ).toBe("ask")
-    expect(
-      conversationalCommit({ pendingAction: "approve", openConsents: 1, openProposals: 1 }),
-    ).toBe("ask")
-    expect(
-      conversationalCommit({ pendingAction: "reject", openConsents: 1, openProposals: 0 }),
-    ).toBe("none")
-    expect(
-      conversationalCommit({ pendingAction: "approve", openConsents: 0, openProposals: 0 }),
-    ).toBe("none")
+  it("commits nothing from a reply that is not a plain yes or no", () => {
+    expect(readBareConfirmation("yes")).toBe("approve")
+    expect(readBareConfirmation("Yes please!")).toBe("approve")
+    expect(readBareConfirmation("go ahead")).toBe("approve")
+    expect(readBareConfirmation("no")).toBe("reject")
+    expect(readBareConfirmation("not now")).toBe("reject")
+    expect(readBareConfirmation("hmm, maybe later")).toBe("none")
+    expect(readBareConfirmation("yes, but do not send it without asking")).toBe("none")
+    expect(readBareConfirmation("")).toBe("none")
   })
+
+  it("binds a reply to the row the assistant asked about, and to nothing else", () => {
+    const consents = [
+      { id: "c-old", turnId: 3 },
+      { id: "c-new", turnId: 7 },
+    ]
+    const proposals = [{ id: "p-new", turnId: 7 }]
+
+    expect(replyTarget({ reply: "approve", askedTurnId: 7, consents, proposals })).toEqual({
+      consentId: "c-new",
+      proposalId: "p-new",
+    })
+    expect(replyTarget({ reply: "approve", askedTurnId: 3, consents, proposals })).toEqual({
+      consentId: "c-old",
+    })
+    expect(replyTarget({ reply: "approve", askedTurnId: 99, consents, proposals })).toEqual({})
+    expect(replyTarget({ reply: "none", askedTurnId: 7, consents, proposals })).toEqual({})
+    expect(replyTarget({ reply: "approve", askedTurnId: undefined, consents, proposals })).toEqual(
+      {},
+    )
+  })
+
   it("reads a bare yes against a waiting rule, and never reads a mixed reply as approval", () => {
     const consent: PendingConsent = {
       id: "c1",

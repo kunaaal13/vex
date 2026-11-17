@@ -238,6 +238,7 @@ export type StandingRuleDraft = z.infer<typeof StandingRuleDraft>
 export const PendingRuleProposal = z.object({
   id: z.string(),
   threadId: ThreadId,
+  turnId: TurnId,
   botId: z.int().positive(),
   draft: StandingRuleDraft,
   createdAt: z.int().nonnegative(),
@@ -322,6 +323,74 @@ export function globToRegExp(glob: string): RegExp {
 }
 
 /** Targets a rule may name: every string argument, clipped, at most 40. Pure. */
+/**
+ * The fields a rule may be about, per kind of action. A rule naming a recipient or a repo is
+ * matched against the recipient or the repo, never against any string that happens to appear in
+ * the call: a body that mentions alice is not a call to alice.
+ */
+const TARGET_FIELDS: Partial<Record<ActionCategory, readonly string[]>> = {
+  external_communication: [
+    "to",
+    "cc",
+    "bcc",
+    "recipient",
+    "recipients",
+    "email",
+    "emails",
+    "channel",
+  ],
+  publishing_or_sharing: [
+    "url",
+    "urls",
+    "channel",
+    "repo",
+    "repository",
+    "path",
+    "paths",
+    "file",
+    "files",
+  ],
+  local_work: ["path", "paths", "file", "files", "repo", "repository", "url", "urls"],
+  financial_or_commitment: ["to", "recipient", "recipients", "url", "account", "payee"],
+  destructive_or_irreversible: ["path", "paths", "file", "files", "repo", "repository", "command"],
+  browser_interaction: ["url", "urls", "origin", "site"],
+  system_or_credentials: ["path", "paths", "file", "files", "key", "name"],
+  read_only: ["path", "paths", "file", "files", "repo", "repository", "url", "urls", "query"],
+}
+
+const ALL_TARGET_FIELDS = [...new Set(Object.values(TARGET_FIELDS).flat())]
+
+function authoritativeTargets(category: ActionCategory, input: unknown): string[] {
+  const fields = TARGET_FIELDS[category] ?? ALL_TARGET_FIELDS
+  const values = isObject(input) ? fields.flatMap((field) => stringTargets(input[field])) : []
+
+  return values.length > 0 ? values : []
+}
+
+/**
+ * One target value against the rule's glob, anchored, so "alice@example.com" never matches
+ * "mallory@example.com" by substring. A comma or space list is split, and a rule naming a domain
+ * also covers the addresses on it.
+ */
+function targetMatches(glob: string, value: string): boolean {
+  const pattern = globToRegExp(glob)
+
+  for (const part of value
+    .split(/[,;]+/u)
+    .map((entry) => entry.trim())
+    .filter(Boolean)) {
+    const address = /<([^>]+)>/u.exec(part)?.[1]?.trim()
+
+    if (pattern.test(part)) return true
+
+    if (address && pattern.test(address)) return true
+
+    if (!glob.includes("@") && pattern.test((address ?? part).split("@").at(-1) ?? "")) return true
+  }
+
+  return false
+}
+
 function stringTargets(value: unknown, depth = 0): string[] {
   if (depth > 3 || isNull(value)) return []
 
@@ -388,9 +457,13 @@ export function standingRuleCovers(
   if (rule.toolPattern && !globToRegExp(rule.toolPattern).test(toolName)) return false
 
   if (rule.targetGlob) {
-    const targets = stringTargets(input)
-
-    if (!targets.some((target) => globMatchesText(rule.targetGlob ?? "", target))) return false
+    if (
+      !authoritativeTargets(rule.category, input).some((target) =>
+        targetMatches(rule.targetGlob ?? "", target),
+      )
+    ) {
+      return false
+    }
   }
 
   // A rule with no pattern at all is prose only: the model reads it, not this function. That keeps
