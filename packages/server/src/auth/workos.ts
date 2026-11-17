@@ -467,11 +467,18 @@ export async function sendWorkosInvite(
 
   if (role !== "owner" && role !== "admin") return false
 
-  await workosClient(env)
-    .userManagement.sendInvitation({ email: email.trim().toLowerCase() })
-    .catch(() => {
-      throw new WorkosUnavailable()
-    })
+  const address = email.trim().toLowerCase()
+  const client = workosClient(env).userManagement
+  const open = await client.listInvitations({ email: address, limit: 1 }).catch(() => {
+    throw new WorkosUnavailable()
+  })
+
+  // One open invitation per address: asking twice must not mail twice or stack up codes.
+  if (open.data.some((invite) => invite.state === "pending" && !invite.organizationId)) return true
+
+  await client.sendInvitation({ email: address }).catch(() => {
+    throw new WorkosUnavailable()
+  })
 
   return true
 }
