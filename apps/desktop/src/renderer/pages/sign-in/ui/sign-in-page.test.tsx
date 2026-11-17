@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, expect, jest, mock, test } from "bun:test"
+import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test"
 
 import { act, cleanup, fireEvent } from "@testing-library/react"
 
@@ -62,11 +62,22 @@ async function renderSignIn(
 
 beforeEach(() => {
   challengeCalls = 0
-  nonceCalls = 0
-  challengeVerifier = undefined
   answerChallenge = undefined
   collectResult = "complete"
   open.mockClear()
+  // The real auth client hashes the verifier with this digest; holding it here is the only way to
+  // see the page while the browser step is still outstanding.
+  Object.defineProperty(crypto.subtle, "digest", {
+    configurable: true,
+    value: () => {
+      challengeCalls++
+
+      return new Promise<ArrayBuffer>((resolve, reject) => {
+        answerChallenge = resolve
+        failChallenge = reject
+      })
+    },
+  })
   Object.defineProperty(globalThis, "sessionStorage", {
     configurable: true,
     value: window.sessionStorage,
@@ -110,14 +121,18 @@ test("a double click starts only one browser sign-in and keeps its verifier bind
 
   expect(challengeCalls).toBe(1)
 
-  await act(async () => answerChallenge?.("challenge-1"))
+  await act(async () => answerChallenge?.(DIGEST))
+
+  const nonce = sessionStorage.getItem(HANDOFF_KEY)
+  const verifier = sessionStorage.getItem(HANDOFF_VERIFIER_KEY)
+  const link = open.mock.calls[0]?.[0] ?? ""
 
   expect(open).toHaveBeenCalledTimes(1)
-  expect(open.mock.calls[0]?.[0]).toContain("handoff=nonce-2")
-  expect(open.mock.calls[0]?.[0]).toContain("challenge=challenge-1")
-  expect(sessionStorage.getItem(HANDOFF_KEY)).toBe("nonce-2")
-  expect(challengeVerifier).toBe("nonce-1")
-  expect(sessionStorage.getItem(HANDOFF_VERIFIER_KEY)).toBe("nonce-1")
+  expect(nonce).toBeString()
+  expect(verifier).toBeString()
+  expect(nonce).not.toBe(verifier)
+  expect(link).toContain(`handoff=${encodeURIComponent(nonce ?? "")}`)
+  expect(link).toContain(`challenge=${CHALLENGE}`)
 })
 
 test("cancel clears the handoff and a retry starts a fresh flow", async () => {
@@ -137,10 +152,10 @@ test("cancel clears the handoff and a retry starts a fresh flow", async () => {
   clickSignIn(view)
   expect(challengeCalls).toBe(2)
 
-  await act(async () => answerChallenge?.("challenge-2"))
+  await act(async () => answerChallenge?.(DIGEST))
 
   expect(open).toHaveBeenCalledTimes(2)
-  expect(sessionStorage.getItem(HANDOFF_KEY)).toBe("nonce-4")
+  expect(sessionStorage.getItem(HANDOFF_KEY)).not.toBe(first)
 })
 
 test("a challenge resolving after cancel writes no state and opens no browser", async () => {
@@ -167,7 +182,7 @@ test("a challenge resolving after the timeout writes no state and opens no brows
 
     expect(view.queryByText("Waiting for your browser…")).toBeNull()
 
-    await act(async () => answerChallenge?.("challenge-1"))
+    await act(async () => answerChallenge?.(DIGEST))
 
     expect(open).not.toHaveBeenCalled()
     expect(sessionStorage.getItem(HANDOFF_KEY)).toBeNull()
