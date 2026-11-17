@@ -1,4 +1,4 @@
-/** Where the key used for a one-off Jev call comes from. */
+/** Where the key used for a Jev call comes from. */
 export type TypeSafeKeySource = "byok" | "platform" | "missing"
 
 /** The honest label a preview can report, kept local so engines need not import protocol. */
@@ -10,66 +10,23 @@ export interface ResolvedTypeSafeKey {
   source: TypeSafeKeySource
 }
 
-/** The trimmed value, or null when null, undefined or blank. */
-function usable(value: string | null | undefined): string | null {
-  if (value == null) return null
-
-  const trimmed = value.trim()
-
-  return trimmed ? trimmed : null
-}
-
-/**
- * Which TypeSafe key pays for a one-off Jev call. `prefer` chooses which usable key wins when
- * both exist: `"byok"` (default, keeps existing callers) or `"platform"` (funds cheap one-offs
- * like avatar picks). If the preferred key is missing, the other one is used; if neither is
- * usable, none (Jev is skipped). Pure: no I/O, env or logging.
- */
+/** Utilities prefer platform funding; high-volume work must use the user's own quota. */
 export function resolveTypeSafeKey(
   byok: string | null | undefined,
-  platformKey: string | undefined,
-  prefer: "byok" | "platform" = "byok",
+  platformKey: string | null | undefined,
+  purpose: "utility" | "high-volume" = "utility",
 ): ResolvedTypeSafeKey {
-  const own = usable(byok)
-  const platform = usable(platformKey)
+  const own = byok?.trim()
+  const platform = platformKey?.trim()
 
-  if (prefer === "platform") {
-    if (platform) return { key: platform, source: "platform" }
-
-    if (own) return { key: own, source: "byok" }
-
-    return { key: null, source: "missing" }
-  }
+  if (purpose === "utility" && platform) return { key: platform, source: "platform" }
 
   if (own) return { key: own, source: "byok" }
-
-  if (platform) return { key: platform, source: "platform" }
 
   return { key: null, source: "missing" }
 }
 
-/** Whether another Jev call fits in the budget. A negative count is treated as zero. */
-export function budgetPermits(count: number, limit: number): boolean {
-  return Math.max(0, count) < limit
-}
-
-/** Decide whether a preview may call Jev, and the honest state to report when it cannot. */
-export function previewGate(
-  byokUnreadable: boolean,
-  resolved: TypeSafeKeySource,
-  budgetAllowed: boolean,
-): { callJev: boolean; state: "answered" | "failed" } {
-  if (byokUnreadable) return { callJev: false, state: "failed" }
-
-  if (resolved === "platform" && !budgetAllowed) return { callJev: false, state: "failed" }
-
-  return { callJev: true, state: "answered" }
-}
-
-/**
- * Map a resolved key source and a Jev call outcome to an honest avatar source label.
- * Pure: no I/O, env or logging. `missing` means no key was ever available, so it wins first.
- */
+/** Map key funding and the Jev outcome to an honest avatar source label. */
 export function avatarSourceFor(
   resolved: TypeSafeKeySource,
   state: "answered" | "no-fit" | "failed",

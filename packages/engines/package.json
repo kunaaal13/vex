@@ -23,6 +23,8 @@
     "./role-gen": "./src/role-gen.ts",
     "./orb-choice": "./src/orb-choice.ts",
     "./greeting-context": "./src/greeting-context.ts",
+    "./typesafe-key": "./src/typesafe-key.ts",
+    "./typesafe-budget": "./src/typesafe-budget.ts",
     "./acp-profiles": "./src/acp-profiles.ts",
     "./model-groups": "./src/model-groups.ts",
     "./model-facts": "./src/model-facts.ts",
