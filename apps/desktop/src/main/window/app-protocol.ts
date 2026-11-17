@@ -242,7 +242,7 @@ function signRequests(
     }
 
     // Chromium sends no usable Origin from a custom scheme (and `fetch` may not set one), yet
-    // Better Auth checks it; every proxied request is the app's own page.
+    // the Worker's CSRF check reads it; every proxied request is the app's own page.
     if (origin) requestHeaders["Origin"] = PAGE_ORIGIN
 
     callback({ requestHeaders })
