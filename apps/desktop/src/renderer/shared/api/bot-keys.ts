@@ -5,8 +5,8 @@ export type BotResource =
   | "memoryFile"
   | "memoryHistory"
   | "webhooks"
-  | "rules"
   | "secrets"
+  | "permissionAudits"
 
 /** Bot-scoped identities; `bot` is the prefix that removing a deleted bot clears. */
 export const botKeys = {

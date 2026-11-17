@@ -14,6 +14,8 @@ export { MemoryPage } from "./ui/memory-page"
 
 export { NotificationsPage } from "./ui/notifications-page"
 
+export { PermissionsPage } from "./ui/permissions-page"
+
 export { PeoplePage } from "./ui/people-page"
 
 export { ProjectsPage } from "./ui/projects-page"

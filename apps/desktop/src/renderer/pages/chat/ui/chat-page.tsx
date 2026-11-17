@@ -68,12 +68,6 @@ import {
   ToolRun,
   TurnFooter,
 } from "@/entities/timeline"
-import {
-  APPROVAL_MODE_LOOKS,
-  APPROVAL_MODES,
-  ApprovalModePicker,
-  useApprovalMode,
-} from "@/features/approval-mode"
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
 import { ChatLinkTag } from "@/features/chat-link"
 import { ChatOutline, turnAnchor } from "@/features/chat-outline"
@@ -941,7 +935,6 @@ function Conversation({
 
   const navigate = useNavigate()
   const facts = useModelFacts(bot.engineId, bot.model)
-  const approval = useApprovalMode(botId, thread, chats)
   const [advanced] = useAdvancedMode()
   const [changesTarget, setChangesTarget] = useState<ChangesTarget | null>(null)
   // The docked side chat: `new` until its first question forks this chat.
@@ -1503,21 +1496,11 @@ function Conversation({
     {
       id: "settings",
       label: "Bot settings",
-      detail: "Engine, tools, skills and memory",
+      detail: "Engine, permissions, skills and memory",
       icon: Settings,
       keywords: "configure",
       run: () => void navigate({ to: "/bots/$botId/settings", params: { botId } }),
     },
-    ...(advanced || approval.mode !== "ask" ? APPROVAL_MODES : []).map((mode) => ({
-      id: `mode-${mode}`,
-      label: APPROVAL_MODE_LOOKS[mode].label,
-      detail: APPROVAL_MODE_LOOKS[mode].hint,
-      icon: APPROVAL_MODE_LOOKS[mode].icon,
-      group: "Approval mode · ⌘/Ctrl+⇧M",
-      keywords: "mode approval permissions ask",
-      active: approval.mode === mode,
-      run: () => approval.set(mode),
-    })),
   ]
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -1885,7 +1868,6 @@ function Conversation({
                   }
                   sendLabel={busy ? "Queue" : "Send"}
                   onStop={busy ? () => void stop() : undefined}
-                  onCycleApproval={advanced ? approval.cycle : undefined}
                   trailing={
                     advanced ? (
                       <>
@@ -1894,11 +1876,7 @@ function Conversation({
                       </>
                     ) : null
                   }
-                >
-                  {advanced || approval.mode !== "ask" ? (
-                    <ApprovalModePicker mode={approval.mode} onChange={approval.set} />
-                  ) : null}
-                </Composer>
+                />
               </div>
             </form>
           </div>
