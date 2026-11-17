@@ -6,6 +6,43 @@ import type { ReactNode } from "react"
 
 import { ExpandableText } from "./expandable-text"
 
+/**
+ * A group's heading, the same on every screen: one type size, an optional count, and a warning
+ * dot when the group is what waits on the user.
+ */
+export function SectionHeading({
+  title,
+  count,
+  tone,
+  action,
+}: {
+  title: string
+  /** Rows in the group; shown after the title when given. */
+  count?: number
+  tone?: "warning"
+  action?: ReactNode
+}) {
+  return (
+    <div className="flex min-h-7 items-center justify-between gap-2 px-1">
+      <h2
+        className={cn(
+          "flex items-center gap-2 text-sm font-medium",
+          tone === "warning" ? "text-warning" : "text-foreground",
+        )}
+      >
+        {tone === "warning" ? (
+          <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />
+        ) : null}
+        {title}
+        {count === undefined ? null : (
+          <span className="font-normal tabular-nums opacity-70">{count}</span>
+        )}
+      </h2>
+      {action ? <div className="flex items-center gap-1.5">{action}</div> : null}
+    </div>
+  )
+}
+
 /** A labelled settings group: the label (with an optional action on its right) over its content. */
 export function SettingsSection({
   title,
@@ -20,21 +57,28 @@ export function SettingsSection({
 }) {
   return (
     <section className={cn("flex flex-col gap-1.5 not-first:mt-6", className)}>
-      <div className="flex min-h-7 items-center justify-between gap-2 px-1">
-        <h2 className="text-sm font-medium text-foreground">{title}</h2>
-        {action ? <div className="flex items-center gap-1.5">{action}</div> : null}
-      </div>
+      <SectionHeading title={title} action={action} />
       {children}
     </section>
   )
 }
 
 /** The bordered card a group's rows stack in, separated by hairlines. */
-export function SettingsCard({ children, className }: { children: ReactNode; className?: string }) {
+export function SettingsCard({
+  children,
+  tone = "plain",
+  className,
+}: {
+  children: ReactNode
+  /** `warning` tints the edge for rows that wait on the user. */
+  tone?: "plain" | "warning"
+  className?: string
+}) {
   return (
     <div
       className={cn(
-        "divide-y divide-border overflow-hidden rounded-lg border border-border bg-card",
+        "divide-y divide-border overflow-hidden rounded-lg border bg-card",
+        tone === "warning" ? "border-warning/20" : "border-border",
         className,
       )}
     >

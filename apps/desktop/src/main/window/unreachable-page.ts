@@ -24,8 +24,9 @@ export function unreachablePageHtml({ detail }: UnreachablePage): string {
 <meta charset="utf-8">
 <title>Vex</title>
 <style>
-:root{color-scheme:light dark;--background:#fff;--foreground:#171717;--muted:#6b6b6b;--border:#e5e5e5}
-@media (prefers-color-scheme:dark){:root{--background:#101010;--foreground:#ededed;--muted:#a0a0a0;--border:#2a2a2a}}
+/* The app's own page tone (app/styles/index.css), so the fallback is not a different product. */
+:root{color-scheme:light dark;--background:#f7f7f7;--foreground:#2e2e2e;--muted:#5a5a5a;--border:#d3d3d3}
+@media (prefers-color-scheme:dark){:root{--background:#0a0a0a;--foreground:#f2f2f2;--muted:#9a9a9a;--border:#2b2b2b}}
 body{margin:0;min-height:100vh;display:grid;place-items:center;padding:32px 16px;box-sizing:border-box;
 background:var(--background);color:var(--foreground);font:15px/1.5 system-ui,-apple-system,sans-serif;user-select:none}
 .drag{position:fixed;inset:0 0 auto;height:44px;-webkit-app-region:drag}

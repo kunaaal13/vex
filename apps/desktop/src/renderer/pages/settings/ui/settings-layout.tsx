@@ -199,7 +199,7 @@ export function SettingsLayout() {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <div className="mx-auto w-full max-w-(--app-chat-max-width) px-4 pt-10 pb-24 sm:pt-14">
+        <div className="mx-auto w-full max-w-3xl px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
           <MobileSettingsStrip
             pathname={currentPath}
             admin={user.role === "owner" || user.role === "admin"}

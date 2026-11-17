@@ -16,6 +16,7 @@ Read before changing Vex's visual language, navigation, chat interactions, acces
 ## Navigation and conversation
 
 - Keep the app frame durable. Settings replace the sidebar with local navigation and an explicit way back; bot settings return to that chat. On phones, top-level tabs remain the base and chats, rooms, and settings sections push over them; directional route transitions stay phone-specific.
+- One page column. List and settings pages share 48rem with `px-4 pt-12 pb-16 sm:px-6 sm:pt-16`; form pages narrow to 36rem; chat and rooms use the chat column. A page never picks its own width, and the column does not move when navigation changes screens.
 - Preserve thread, request, and bookmark destinations through links and sign-in. OS links and notifications enter the same history as in-app navigation. Advanced settings stay reachable through Advanced without crowding the primary list.
 - Command search is an alternate path to navigation, current-bot chats, and asking Vector. Pinned, grouped, and hidden bots retain access to their actions. Attention badges count work needing the user, not activity.
 - An all-clear inbox is calm. Delay short loading messages to avoid flashes; long-running work has visible status and elapsed time. Keep stale useful content on refresh failure and keep the conversation usable when auxiliary details fail.

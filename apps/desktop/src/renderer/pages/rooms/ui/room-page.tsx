@@ -84,7 +84,7 @@ export function RoomPage({ userId, roomId }: { userId: string; roomId: number })
   return (
     <>
       {roomList.isError || botList.isError ? (
-        <div role="alert" className="px-4 text-sm text-destructive">
+        <div role="alert" className="px-4 text-md text-destructive">
           Could not refresh this room. Showing the last loaded data.
           <Button
             variant="ghost"
@@ -242,7 +242,7 @@ function RoomChat({
       <FindInChat className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20" />
 
       {trailError ? (
-        <div role="alert" className="flex items-center gap-2 px-4 text-sm text-destructive">
+        <div role="alert" className="flex items-center gap-2 px-4 text-md text-destructive">
           {trailError}
           <Button variant="ghost" onClick={() => void retryTrail()}>
             Retry
@@ -250,7 +250,7 @@ function RoomChat({
         </div>
       ) : null}
       {historyError ? (
-        <div role="alert" className="px-4 text-sm text-destructive">
+        <div role="alert" className="px-4 text-md text-destructive">
           {historyError} Try selecting the message again.
         </div>
       ) : null}
@@ -349,7 +349,7 @@ function RoomChat({
           onSubmit={onSubmit}
         >
           {composer.error ? (
-            <p className="text-sm text-destructive" role="alert">
+            <p className="text-md text-destructive" role="alert">
               {composer.error}
             </p>
           ) : null}

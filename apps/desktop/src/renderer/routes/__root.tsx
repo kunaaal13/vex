@@ -34,7 +34,7 @@ function RootError({ error, reset }: ErrorComponentProps) {
       <div className="grid w-full max-w-md justify-items-center gap-6 text-center">
         <PageHeader
           align="center"
-          className="mb-0"
+          spaceAfter="none"
           title="Something went wrong"
           description={
             <span className="break-words">{errorMessage(error, "The page failed to load.")}</span>
@@ -59,7 +59,7 @@ function NotFound() {
   return (
     <main className="grid min-h-svh place-items-center px-4 py-12 sm:px-6">
       <div className="grid w-full max-w-md justify-items-center gap-6 text-center">
-        <PageHeader align="center" className="mb-0" title="Page not found" />
+        <PageHeader align="center" spaceAfter="none" title="Page not found" />
         <p className="text-md text-muted-foreground">
           <Link to="/" className={QUIET_LINK}>
             Back to your bots
