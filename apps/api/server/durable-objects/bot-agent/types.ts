@@ -1,6 +1,6 @@
 import type { AttachmentRef } from "@vex/core/attachments/schema"
 import type { ToolCallOutcome } from "@vex/core/engines/engine"
-import type { StandingPermission } from "@vex/core/protocol/permissions"
+import type { PermissionBasis, StandingPermission } from "@vex/core/protocol/permissions"
 import type { SkillDoc } from "@vex/core/skills/skill-md"
 import type { ToolDef } from "@vex/core/tools/schema"
 
@@ -59,7 +59,7 @@ export interface TurnTools {
   /** In-flight untrusted reads awaited before any mutating action evaluates. */
   pendingReads: Set<Promise<void>>
   /** Same-turn standing-allow approvals, keyed by proposal, holding the observation count. */
-  turnRuleAllows: Map<string, number>
+  turnRuleAllows: Map<string, { observations: number; basis?: PermissionBasis | undefined }>
   /** Plain-English note about a consent or standing-rule change handled at turn start. */
   permissionNote: string
   /** Gateway calls by stable call id, so a resent `tools/call` shares the first run's result. */

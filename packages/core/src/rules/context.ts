@@ -19,6 +19,8 @@ export interface PermissionEvalContext {
   channel: string
   background: boolean
   trustedUserMessages: readonly string[]
+  /** The authenticated message that opened this turn; empty for a background or synthetic wake. */
+  currentInstruction?: string
   untrustedObservations: readonly string[]
   history: readonly HistoryObservation[]
   standingPermissions: readonly StandingPermission[]

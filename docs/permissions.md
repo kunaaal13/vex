@@ -43,14 +43,15 @@ Background turns never ask: an ask becomes `deny_with_alternative` or `hard_bloc
 A reviewer may veto or ask. It may not grant: "the model thought it was fine" is not a record
 anyone can inspect, so an allow must cite one of these, and none of them come from a model:
 
-- `standing-rule`: an enabled rule of the owner's, by `ruleId` and its prose. The reviewer reads
-  which rule covers the action; the server checks that a rule of the owner's exists and cites it,
-  preferring one written for this kind of action. No row, no allow.
+- `standing-rule`: an enabled rule of the owner's about this kind of action, by `ruleId` and its
+  prose. The reviewer reads the prose; the server requires a rule whose category matches the call
+  (or one written for any category), and one that names a tool or a target has to name this one.
+  A rule about something else never authorizes.
 - `action-class`: a per-class allow the owner set with the older rule mode (read from the `rules`
   table until those rows are migrated).
 - `consent`: the proposal-bound approval, by `consentId`.
-- `owner-instruction`: the owner's own words this turn, hashed and quoted. The audit row names the
-  message it came from.
+- `owner-instruction`: the message that opened this turn, hashed and quoted. Last turn's words are
+  not this turn's grant, so a background or synthetic wake has no instruction basis at all.
 - `classifier`: the classifier's own assessment of a safe, flag-free call, which the server
   computed and can re-derive.
 
