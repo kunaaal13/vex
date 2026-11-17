@@ -35,9 +35,16 @@ try {
     theme === "dark" ||
     (theme !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches)
 
-  // Older cached tokens may have removed or differently derived names. The runtime rebuilds this
-  // cache from the saved colour theme on first launch after an upgrade.
-  var saved = JSON.parse(localStorage.getItem("vex-theme-variables-v3") || "null")
+  // The cache is named for the token set it was written for, so an older set is dropped rather
+  // than painted: it would carry names this build no longer sets or reads. The runtime writes the
+  // current one during this launch.
+  try {
+    localStorage.removeItem("vex-theme-variables-v3")
+  } catch {
+    // Storage blocked: nothing to clear.
+  }
+
+  var saved = JSON.parse(localStorage.getItem("vex-theme-variables-v4") || "null")
   var variables = saved && saved[dark ? "dark" : "light"]
 
   if (variables) {
