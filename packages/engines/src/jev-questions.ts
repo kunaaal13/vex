@@ -34,8 +34,7 @@ export function orbQuestions(): JevQuestions {
     },
     variant: {
       type: "choice",
-      instructions:
-        "Choose a visual variation that best fits this bot. Geometry options describe each family's appearance separately.",
+      instructions: "Which visual variation suits the purpose described by `name` and `role`?",
       criteria: {
         balanced: "A standard look for a general-purpose bot",
         bold: "A striking look for a bot that should stand out",
@@ -45,6 +44,8 @@ export function orbQuestions(): JevQuestions {
         geometry2: "A layered pattern for a bot that combines several tasks",
         geometry3: "A busy pattern for a bot with many concerns",
         geometry4: "A dense, fine pattern for a bot that handles detailed work",
+        bloom: "An organic petal sculpture for creative expression and nurturing ideas",
+        signal: "An ordered wave sculpture for interpreting data and detecting patterns",
       },
     },
     tint: {

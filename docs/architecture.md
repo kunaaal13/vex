@@ -41,4 +41,6 @@ The public waitlist is separate from the app backend: `apps/site` builds the sit
 | Jev decision calls or key policy                        | [engines](../packages/engines/README.md), [UserHub Jev methods](../apps/api/server/durable-objects/user-hub.ts)                                                                                             |
 | Desktop shell or renderer state                         | [Desktop](../apps/desktop/README.md), [renderer API/state modules](../apps/desktop/src/renderer/shared/api)                                                                                                 |
 
+Bot avatar allocation and compatible saved identities live in [protocol bot avatars](../packages/protocol/src/bot-avatars.ts); [avatar frames](../apps/desktop/src/renderer/shared/lib/avatar-frame.ts) dispatch classic orbs and the approved [Bloom/Signal sculptures](../apps/desktop/src/renderer/shared/lib/avatar-sculptures.ts). New Content Assistant and Data Assistant templates prefer Bloom and Signal respectively; existing bots retain their saved avatars.
+
 Update this map when ownership or entry points change. Put behavioral constraints in one place, not another implementation walkthrough here.

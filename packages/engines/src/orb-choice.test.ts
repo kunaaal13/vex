@@ -155,3 +155,13 @@ test("a short budgetMs is forwarded and aborts a stalled request quickly", async
   expect((caught as TypeSafeError).code).toBe("timeout")
   expect(elapsed).toBeLessThan(2000)
 })
+
+for (const variant of ["bloom", "signal"]) {
+  test(`Jev ${variant} answers survive choice validation`, async () => {
+    const answers = { ...goodAnswers(), variant: { type: "choice", choice: variant } }
+
+    mockFetch(() => Promise.resolve(jsonResponse(body(answers))))
+
+    expect(await chooseOrb(KEY, "Ada", "member")).toMatchObject({ variant })
+  })
+}

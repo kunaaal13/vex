@@ -56,6 +56,8 @@ describe("Jev questions", () => {
         "geometry2",
         "geometry3",
         "geometry4",
+        "bloom",
+        "signal",
       ].sort(),
     )
 
