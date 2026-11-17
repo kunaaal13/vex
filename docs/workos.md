@@ -38,14 +38,47 @@ The published Worker (`vex-api`) stores `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `W
 
 ## Moving existing accounts
 
-1. Back up D1 first: `0004_drop-better-auth.sql` drops tables and D1 has no undo. Keep the export until sign-in has been checked for every account you care about.
-2. Apply `0003_workos.sql` (adds `workos_user_id` and `workos_sessions`) and `0005_workos-revocations.sql` (adds `workos_revocations`). Both are additive, so they can go out with the old app still serving.
+Wrangler applies pending migrations in filename order, so `bun run db:migrate:remote` would run the destructive `0004_drop-better-auth.sql` before `0005_workos-revocations.sql` and before a single identity is imported. The cutover therefore applies one file at a time with `wrangler d1 execute --file`, and records each one in `d1_migrations` so the next deploy does not run it again. Every command below runs from `apps/api`.
+
+1. Back up D1. `0004` drops tables and there is no undo except this export.
+
+   ```sh
+   bunx wrangler d1 export kriyabot-core --remote --output ../../vex-cutover.sql
+   ```
+
+2. Apply the two additive migrations, with the old Worker still serving.
+
+   ```sh
+   bunx wrangler d1 execute kriyabot-core --remote --file=../packages/server/migrations/0003_workos.sql
+   bunx wrangler d1 execute kriyabot-core --remote --file=../packages/server/migrations/0005_workos-revocations.sql
+   ```
+
 3. In the target WorkOS environment, import each account with its email, name, verification state, and its Vex `user.id` as the WorkOS `external_id`. That external id is the only thing that links an imported identity to its existing Vex rows; if a WorkOS account already exists for the email, review the match before setting it.
-4. Deploy the new Worker and desktop release behind the same host, and sign in as one imported account. Check that it reaches the same Vex `user.id` with the same bots, attachments and role, that the desktop restarts signed in, and that MCP consent works. The old Worker and its password credentials still serve during this step, so a failure here is a rollback of the deploy, not a data loss.
-5. Only then apply `0004_drop-better-auth.sql` (drops `session`, `account`, `verification` and `invites`). After it runs the old password credentials are gone and there is no way back except the export from step 1.
-6. Outstanding Vex invite codes will not survive `0004`. Send WorkOS invitations for anyone still waiting to join before cutover.
-7. Passwords do not move. Imported people either import a supported password hash into AuthKit or verify their email and reset through AuthKit's own mail.
-8. Everyone signs in again. Check desktop sign-in and restart, browser sign-in for MCP consent, an invited member joining, sign-out, and a session revoked from the WorkOS dashboard.
+
+4. Deploy the new Worker and the `0.2.0` desktop release, and sign in as one imported account. Check that it reaches the same Vex `user.id` with the same bots, attachments and role, that the desktop restarts signed in, and that MCP consent works. The old Worker and its password credentials still serve during this step, so a failure here rolls back a deploy rather than losing data.
+
+5. Only then remove the old credentials.
+
+   ```sh
+   bunx wrangler d1 execute kriyabot-core --remote --file=../packages/server/migrations/0004_drop-better-auth.sql
+   ```
+
+6. Record the three files so the next `db:migrate:remote` does not try to apply them again, and confirm it has nothing left to do.
+
+   ```sh
+   bunx wrangler d1 execute kriyabot-core --remote --command "INSERT INTO d1_migrations (name, applied_at) VALUES ('0003_workos.sql', CURRENT_TIMESTAMP), ('0004_drop-better-auth.sql', CURRENT_TIMESTAMP), ('0005_workos-revocations.sql', CURRENT_TIMESTAMP)"
+   bunx wrangler d1 migrations apply kriyabot-core --remote
+   ```
+
+   The second command must answer `No migrations to apply!`. If it instead fails on an existing table, step 6 did not run.
+
+7. Outstanding Vex invite codes do not survive `0004`. Send WorkOS invitations for anyone still waiting to join before step 5.
+
+8. Passwords do not move. Imported people either import a supported password hash into AuthKit or verify their email and reset through AuthKit's own mail.
+
+9. Everyone signs in again. Check desktop sign-in and restart, browser sign-in for MCP consent, an invited member joining, sign-out, and a session revoked from the WorkOS dashboard.
+
+A database with no legacy accounts skips all of this: `bun run db:migrate:remote` applies the four files in order and there is nothing to strand.
 
 - [WorkOS environments](https://workos.com/docs/authkit/environments)
 - [Invite-only AuthKit](https://workos.com/docs/authkit/invite-only-signup)
