@@ -138,7 +138,7 @@ function ToolbarButton({
             disabled={disabled}
             className={cn(
               "text-muted-foreground hover:text-foreground",
-              pressed && "bg-foreground/8 text-foreground",
+              pressed && "bg-hover text-foreground",
             )}
             onClick={onClick}
           />
@@ -192,8 +192,8 @@ function FileList({
               type="button"
               aria-current={file.path === active ? "true" : undefined}
               className={cn(
-                "flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground",
-                file.path === active && "bg-foreground/5 text-foreground",
+                "flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
+                file.path === active && "bg-hover text-foreground",
               )}
               title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
               onClick={() => onPick(file.path)}
@@ -203,7 +203,7 @@ function FileList({
                 {at < 0 ? file.path : file.path.slice(at + 1)}
               </span>
               {at < 0 ? null : (
-                <span className="min-w-0 truncate text-muted-foreground/60">
+                <span className="min-w-0 truncate text-muted-foreground">
                   {file.path.slice(0, at)}
                 </span>
               )}

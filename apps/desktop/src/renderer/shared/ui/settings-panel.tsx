@@ -34,7 +34,7 @@ export function SettingsCard({ children, className }: { children: ReactNode; cla
   return (
     <div
       className={cn(
-        "divide-y divide-border overflow-hidden rounded-[12px] border border-border bg-foreground/2",
+        "divide-y divide-border overflow-hidden rounded-[12px] border border-border bg-card",
         className,
       )}
     >

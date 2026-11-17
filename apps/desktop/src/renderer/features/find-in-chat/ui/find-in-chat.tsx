@@ -118,7 +118,7 @@ export function FindInChat({ className }: { className?: string }) {
         value={query}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={onKeyDown}
-        className="w-44 min-w-0 bg-transparent text-sm outline-none [-webkit-text-security:none] placeholder:text-muted-foreground/72"
+        className="w-44 min-w-0 bg-transparent text-sm outline-none [-webkit-text-security:none] placeholder:text-muted-foreground"
       />
       <output
         aria-live="polite"

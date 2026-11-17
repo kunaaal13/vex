@@ -35,7 +35,7 @@ export function ChatMenu({
         onPointerDown={keep}
         onKeyDown={keep}
         className={cn(
-          "grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground opacity-0 transition-[opacity,background-color] duration-150 outline-none group-hover:opacity-100 hover:bg-foreground/8 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-foreground/8 data-popup-open:text-foreground data-popup-open:opacity-100",
+          "grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground opacity-0 transition-[opacity,background-color] duration-150 outline-none group-hover:opacity-100 hover:bg-hover hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-hover data-popup-open:text-foreground data-popup-open:opacity-100",
           className,
         )}
       >

@@ -321,7 +321,7 @@ export function SubagentRun({
         <span className="truncate">{call.subagent?.task || "Subagent"}</span>
         <span
           className={cn(
-            "shrink-0 text-muted-foreground/70 tabular-nums",
+            "shrink-0 text-muted-foreground tabular-nums",
             call.status === "failed" && "text-destructive",
           )}
         >
@@ -449,7 +449,7 @@ export function ThinkingBubble({
     <div className={cn(INDENT, "grid gap-1")}>
       {status ? <WorkingStatus /> : null}
       {lastLine ? (
-        <p className="truncate text-xs text-muted-foreground/70 italic">{lastLine}</p>
+        <p className="truncate text-xs text-muted-foreground italic">{lastLine}</p>
       ) : null}
     </div>
   )
@@ -494,7 +494,7 @@ export function PlanCard({ plan }: { plan: PlanView }) {
 }
 
 /** The footer's icon buttons: always shown, quiet until hovered. */
-const FOOTER_ACTION = "text-muted-foreground/80 hover:text-foreground"
+const FOOTER_ACTION = "text-muted-foreground hover:text-foreground"
 
 /**
  * "Save as skill" in a turn's footer, after the bot suggested keeping the run (`skill_suggest`);
@@ -549,7 +549,7 @@ export function TurnFooter({
 
   return (
     <div className={cn(INDENT, "-mt-2 flex h-6 items-center gap-0.5")}>
-      <p className="mr-1.5 text-2xs text-muted-foreground/80 tabular-nums">
+      <p className="mr-1.5 text-2xs text-muted-foreground tabular-nums">
         {time.endedAt !== null && !time.failed
           ? `Worked for ${formatDuration(time.endedAt - time.startedAt)}`
           : null}

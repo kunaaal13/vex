@@ -464,7 +464,7 @@ function InboxRow({
               <span className="sr-only">{kind.label}</span>
             </span>
             <span className="truncate text-xs text-muted-foreground">
-              <span className="text-foreground/80">{bot?.name ?? "A bot"}</span> ·{" "}
+              <span className="text-foreground">{bot?.name ?? "A bot"}</span> ·{" "}
               {plainText(item.text)}
             </span>
           </span>

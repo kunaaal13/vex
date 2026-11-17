@@ -89,7 +89,7 @@ export function ConnectedList({
             return (
               <CatalogCard
                 key={server.id}
-                className="bg-foreground/2"
+                className="bg-card"
                 logo={<ServiceLogo name={known?.title ?? server.name} url={server.url} />}
                 title={known?.title ?? server.name}
                 subtitle={known?.description ?? hostOf(server.url)}

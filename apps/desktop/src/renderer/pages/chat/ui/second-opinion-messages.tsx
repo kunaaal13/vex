@@ -46,7 +46,7 @@ export const ConclusionsMessage = memo(function ConclusionsMessage({
   return (
     <section
       aria-label="Conclusions"
-      className="ml-10 grid gap-1.5 rounded-xl border border-border bg-foreground/2 px-3.5 py-2.5"
+      className="ml-10 grid gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2.5"
     >
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Users className="size-3.5" aria-hidden="true" />

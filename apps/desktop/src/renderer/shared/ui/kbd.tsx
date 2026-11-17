@@ -41,10 +41,7 @@ function ShortcutKbd({
   return (
     <Kbd
       aria-label={label ?? keys}
-      className={cn(
-        "h-5 gap-0.5 rounded-full bg-foreground/5 px-2 text-2xs text-foreground/80 dark:bg-foreground/12",
-        className,
-      )}
+      className={cn("h-5 gap-0.5 rounded-full bg-hover px-2 text-2xs text-foreground", className)}
     >
       {keys}
     </Kbd>

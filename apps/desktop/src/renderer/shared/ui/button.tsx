@@ -16,11 +16,11 @@ const buttonVariants = cva(
         default:
           "border-transparent bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-secondary disabled:text-muted-foreground disabled:opacity-100",
         secondary:
-          "border-border bg-[color-mix(in_srgb,var(--foreground)_6%,var(--background))] text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)] hover:bg-[color-mix(in_srgb,var(--foreground)_4%,color-mix(in_srgb,var(--foreground)_6%,var(--background)))] active:bg-accent aria-expanded:bg-accent dark:shadow-[0_1px_2px_rgb(0_0_0/0.24)]",
+          "border-border bg-secondary text-foreground shadow-control hover:bg-muted active:bg-accent aria-expanded:bg-accent",
         outline:
           "border-border bg-transparent text-foreground hover:bg-hover aria-expanded:bg-hover",
         ghost:
-          "border-transparent bg-transparent text-text-secondary hover:bg-hover hover:text-foreground focus-visible:ring-offset-0 aria-expanded:bg-secondary aria-expanded:text-foreground",
+          "border-transparent bg-transparent text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:ring-offset-0 aria-expanded:bg-secondary aria-expanded:text-foreground",
         /** Faint filled chip for toolbar actions. */
         subtle:
           "border-transparent bg-secondary text-foreground hover:bg-hover focus-visible:ring-offset-0",

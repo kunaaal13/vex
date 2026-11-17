@@ -137,7 +137,7 @@ export function BotGalleryPage() {
           <InputGroup className="rounded-xl bg-background/70 shadow-xs">
             <InputGroupAddon>
               <InputGroupText>
-                <SearchIcon aria-hidden="true" className="size-4 text-muted-foreground/60" />
+                <SearchIcon aria-hidden="true" className="size-4 text-muted-foreground" />
               </InputGroupText>
             </InputGroupAddon>
             <InputGroupInput

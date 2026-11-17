@@ -1,12 +1,15 @@
 import { z } from "zod"
 
+import type { CodeThemeId } from "./code-theme"
 import { THEME_PRESETS } from "./theme-presets"
 
 /**
- * Colour themes: five colours per variant (accent, surface, ink, contrast and three semantic
- * colours) from which every colour token the app reads is derived. The derivation follows the
- * Codex desktop app's chrome themes, so its share strings (`codex-theme-v1:`) import and export.
- * Pure: no DOM, no storage.
+ * The theme contract: five colours per variant (accent, surface, ink, contrast and three semantic
+ * colours) from which every colour token the app reads is derived. Presets declare those five; the
+ * derivation owns the rest, and guarantees the contrast pairs in `deriveVariables`.
+ *
+ * The format follows the Codex desktop app's chrome themes, so its share strings
+ * (`codex-theme-v1:`) import and export. Pure: no DOM, no storage.
  */
 
 export type ThemeVariant = "light" | "dark"
@@ -20,12 +23,13 @@ export interface ChromeTheme {
   semanticColors: { diffAdded: string; diffRemoved: string; skill: string }
 }
 
-/** A named set of colours, for the variants it has. */
+/** A named look: its two variants, and the code theme its scheme pairs with. */
 export interface ThemePreset {
   id: string
   label: string
   light?: ChromeTheme
   dark?: ChromeTheme
+  code?: CodeThemeId
 }
 
 /** One variant's choice: a preset, and the colours when the user changed them (null: as the preset). */
@@ -270,21 +274,32 @@ type Rgb = { red: number; green: number; blue: number }
 
 const BLACK: Rgb = { red: 0, green: 0, blue: 0 }
 const WHITE: Rgb = { red: 255, green: 255, blue: 255 }
-const WARNING: Record<ThemeVariant, string> = { light: "#9a6700", dark: "#d29922" }
 
 /**
- * The wash strengths over a theme's own surface, from vex-old-old's `index.css`.
+ * Hues the contract owns instead of the preset. Warning and info mean the same thing in every
+ * scheme, so a preset moves the surface they sit on, not the meaning they carry. Each is shifted
+ * toward the clearer extreme when the chosen surface cannot carry it.
+ */
+const FIXED_HUES: Record<ThemeVariant, { warning: string; info: string }> = {
+  light: { warning: "#9a6700", info: "#0a6ec4" },
+  dark: { warning: "#d29922", info: "#7dd3fc" },
+}
+
+/**
+ * How far each wash sits from the surface, as a share of the ink.
  *
  * Vex is one sheet with hairlines, not a stack of tonal planes: the rail and the page are the same
- * tone, and every state is a wash of the ink over it. These are the reference's own percentages.
+ * tone, and every state is a wash of the ink over it.
  *
- *   surface   a raised panel          ink 3%   (solid)
- *   muted     skeleton bones          ink 6%   (solid)
- *   hover     every hover row         ink 6%   (wash)
- *   selected  the current row         ink 9%   (wash)
- *   selection an active selection     ink 13%  (wash)
- *   hairline  borders and dividers    ink 18% light · 14% dark
- *   popover   floating menus          ink 6% over the surface (solid)
+ *   raised     card and control fills    ink 3%
+ *   muted      skeleton bones, pills     ink 6%
+ *   hover      every hover row           ink 6%
+ *   selected   the current row           ink 9%
+ *   selection  an active selection       ink 13%
+ *   track      slider and progress rails ink 14%
+ *   hairline   dividers                  ink 18% light · 14% dark
+ *   popover    floating menus            ink 6% over the surface (solid)
+ *   text       secondary text            ink 78% light · 62% dark
  */
 interface WashStrengths {
   surface: number
@@ -292,8 +307,10 @@ interface WashStrengths {
   hover: number
   selected: number
   selection: number
+  track: number
   hairline: number
   popover: number
+  text: number
 }
 
 const WASH: Record<ThemeVariant, WashStrengths> = {
@@ -303,8 +320,10 @@ const WASH: Record<ThemeVariant, WashStrengths> = {
     hover: 0.06,
     selected: 0.09,
     selection: 0.13,
+    track: 0.14,
     hairline: 0.18,
     popover: 0,
+    text: 0.78,
   },
   dark: {
     surface: 0.03,
@@ -312,8 +331,10 @@ const WASH: Record<ThemeVariant, WashStrengths> = {
     hover: 0.06,
     selected: 0.09,
     selection: 0.13,
+    track: 0.14,
     hairline: 0.14,
     popover: 0.06,
+    text: 0.62,
   },
 }
 
@@ -331,97 +352,155 @@ function washScale(contrast: number): number {
 /** The colour tokens a theme sets, by custom property name. */
 export type ThemeVariables = ReturnType<typeof deriveVariables>
 
-/** Derives theme-specific colours; shared semantic hues stay in the stylesheet. */
+/**
+ * Every colour token in the app, from one theme's five colours.
+ *
+ * Two rules make the set coherent, and both are enforced by `theme-tokens.test.ts` for every
+ * shipped preset:
+ *
+ *   text clears AA (4.5:1) on every fill it can land on, at both sizes
+ *   every line that draws a control's boundary, and the focus ring, clear 3:1
+ *
+ * Surfaces are solid colours, not alpha, so a card or a menu stays opaque over the ambient texture.
+ * States (hover, selection) stay washes, because they stack over whatever fill they sit on.
+ */
 export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
   const surface = parseHex(colors.surface)
   const ink = parseHex(colors.ink)
   const light = variant === "light"
-  const { diffAdded, diffRemoved, skill } = colors.semanticColors
-
-  // The washes, scaled by the contrast slider. Everything is a mix of the ink over the theme's own
-  // surface, which is what keeps a custom theme reading as one sheet rather than a stack of planes.
-  const wash = WASH[variant]
+  const strengths = WASH[variant]
   const scale = washScale(colors.contrast)
-  const step = (alpha: number) => mix(surface, ink, Math.min(1, Math.max(0, alpha * scale)))
 
-  const raised = formatHex(step(wash.surface))
-  const washInk = (alpha: number) => rgba(ink, Math.min(1, alpha * scale))
-  const hover = washInk(wash.hover)
-  const selected = washInk(wash.selected)
+  const wash = (alpha: number) => Math.min(1, alpha * scale)
 
-  // Light popovers are the page itself; dark ones lift a step so they clear the page they open over.
-  const popover = light ? colors.surface : formatHex(step(wash.popover))
+  /** A solid fill: the ink mixed into the surface, so nothing behind it shows through. */
+  const fill = (alpha: number) => formatHex(mix(surface, ink, wash(alpha)))
 
-  const control = colors.surface
+  /** A state wash: the ink at an alpha, for fills that sit over another surface. */
+  const layer = (alpha: number) => rgba(ink, wash(alpha))
 
-  const border = washInk(wash.hairline)
-  const textSecondary = rgba(ink, Math.min(1, (light ? 0.78 : 0.62) + colors.contrast * 0.001))
-  const textTertiary = rgba(ink, Math.min(1, (light ? 0.5 : 0.42) + colors.contrast * 0.001))
+  const raised = fill(strengths.surface)
+  const muted = fill(strengths.muted)
+  const track = fill(strengths.track)
+  const popover = light ? colors.surface : fill(strengths.popover)
 
-  // Skeleton bones sit a step above the surface, so they stay visible on the rail they load in.
-  const muted = formatHex(step(wash.muted))
-  const warning = readableOnSurface(parseHex(WARNING[variant]), surface)
-  const warningTint = mix(surface, warning, 0.16)
-  const warningText = readableOnSurface(warning, warningTint, 4.55)
+  // Every surface a body-size label can sit on. Text is measured against all of them.
+  const textFills = [surface, parseHex(raised), parseHex(muted), parseHex(popover)]
+  const textSecondary = readableWash(surface, ink, strengths.text, 4.5, textFills)
 
-  // Text on a brand tint needs to be darker than the silver used for fills and the logo.
-  const brand = parseHex(colors.accent)
-  const brandTint = mix(surface, brand, 0.12)
-  const brandText = readableOnSurface(brand, brandTint, 4.55)
+  /** A semantic hue, kept where it reads and moved toward a clear extreme where it does not. It
+   *  reads on the page, on a raised card, and on the tint of its own badge. */
+  const semantic = (value: string, minimum = 4.5) => {
+    const color = parseHex(value)
+
+    return formatHex(readableAgainst(color, [...textFills, mix(surface, color, 0.16)], minimum))
+  }
+
+  const destructive = semantic(colors.semanticColors.diffRemoved)
+  const success = semantic(colors.semanticColors.diffAdded)
+  const skill = semantic(colors.semanticColors.skill)
+  const warning = semantic(FIXED_HUES[variant].warning)
+  const info = semantic(FIXED_HUES[variant].info)
+
+  // Text on a tint of its own hue needs more room than the hue on the page.
+  const warningTint = mix(surface, parseHex(warning), 0.16)
+  const warningText = formatHex(
+    readableAgainst(parseHex(warning), [warningTint, ...textFills], 4.55),
+  )
+  const brandTint = mix(surface, parseHex(colors.accent), 0.12)
+  const brandText = formatHex(
+    readableAgainst(parseHex(colors.accent), [brandTint, ...textFills], 4.55),
+  )
+
+  /** The subtlest line of the ink over the surface that clears `minimum`. */
+  const line = (minimum: number) => rgba(ink, lineAlpha(surface, ink, minimum))
 
   return {
     "--background": colors.surface,
     "--foreground": colors.ink,
-    "--card": colors.surface,
+
+    // Raised surfaces. Solid, so content keeps a stable backdrop over the ambient texture.
+    "--card": raised,
     "--card-foreground": colors.ink,
-    "--popover": popover,
-    "--popover-foreground": colors.ink,
-    "--primary": colors.ink,
-    "--primary-foreground": colors.surface,
     "--secondary": raised,
     "--secondary-foreground": colors.ink,
+    "--control": raised,
+    "--popover": popover,
+    "--popover-foreground": colors.ink,
     "--muted": muted,
+    "--track": track,
+
+    // Text. Two levels: this one and --foreground.
     "--muted-foreground": textSecondary,
-    "--accent": selected,
+
+    // Actions.
+    "--primary": colors.ink,
+    "--primary-foreground": colors.surface,
+    "--destructive": destructive,
+    "--destructive-foreground": onFill(parseHex(destructive)),
+
+    // States, as washes over whatever fill they sit on.
+    "--hover": layer(strengths.hover),
+    "--hover-strong": layer(strengths.selection),
+    "--selection": layer(strengths.selection),
+    "--selection-hover": layer(0.2),
+    "--selection-emphasis": layer(0.26),
+    "--accent": layer(strengths.selected),
     "--accent-foreground": colors.ink,
-    "--destructive": diffRemoved,
-    "--destructive-foreground": onFill(parseHex(diffRemoved)),
-    "--border": border,
-    "--input": border,
-    "--ring": washInk(light ? 0.55 : 0.45),
-    "--brand": colors.accent,
-    "--brand-text": formatHex(brandText),
-    "--accent-tint": muted,
-    "--control": control,
-    "--border-light": washInk(0.14),
-    "--border-heavy": washInk(0.26),
-    "--hover": hover,
-    "--hover-strong": washInk(wash.selection),
-    "--selection": washInk(wash.selection),
-    "--selection-hover": washInk(0.2),
-    "--selection-emphasis": washInk(0.26),
-    "--text-secondary": textSecondary,
-    "--text-tertiary": textTertiary,
-    "--success": diffAdded,
-    "--success-foreground": onFill(parseHex(diffAdded)),
-    "--warning": formatHex(warning),
-    "--warning-text": formatHex(warningText),
-    "--warning-foreground": onFill(warning),
+    "--sidebar-accent": layer(strengths.hover),
+    "--sidebar-accent-foreground": colors.ink,
+    "--sidebar-selected": layer(strengths.selected),
+    "--user-message": layer(strengths.hover),
+    "--chat-code-surface": layer(strengths.hover),
+
+    // Lines. Dividers are hairlines; a control's own boundary and the focus ring must clear 3:1.
+    "--border": layer(strengths.hairline),
+    "--border-light": layer(0.14),
+    "--border-heavy": layer(0.26),
+    "--input": line(3.15),
+    "--ring": line(3.3),
+
+    // Semantics.
+    "--success": success,
+    "--success-foreground": onFill(parseHex(success)),
+    "--warning": warning,
+    "--warning-text": warningText,
+    "--warning-foreground": onFill(parseHex(warning)),
+    "--info": info,
+    "--info-foreground": info,
+    "--info-on-fill": onFill(parseHex(info)),
+    "--link": info,
     "--skill": skill,
+    "--status-success": success,
+    "--status-failure": destructive,
+    "--status-open": success,
+    "--status-merged": info,
+    "--status-neutral": textSecondary,
+
+    // Brand.
+    "--brand": colors.accent,
+    "--brand-text": brandText,
+
+    // Chrome, one tone: the rail, the page and the composer are the same sheet.
     "--app-shell": colors.surface,
     "--app-content": colors.surface,
-    "--app-inset-border-hover": washInk(light ? 0.45 : 0.26),
     "--sidebar": colors.surface,
     "--sidebar-foreground": colors.ink,
     "--sidebar-primary": colors.ink,
     "--sidebar-primary-foreground": colors.surface,
-    "--sidebar-accent": hover,
-    "--sidebar-accent-foreground": colors.ink,
-    "--sidebar-selected": selected,
-    "--user-message": hover,
-    "--chat-code-surface": hover,
     "--composer-surface": colors.surface,
-    "--composer-focus-border": washInk(0.26),
+
+    // The ambient texture draws in the theme's own ink, so a preset tints its own background.
+    "--dot-ink": layer(0.55),
+    "--dither-ink": layer(0.24),
+
+    // Elevation.
+    "--app-shadow-control": `0 1px 2px ${rgba(BLACK, light ? 0.08 : 0.24)}`,
+    "--app-shadow-composer": light
+      ? `0 4px 18px -6px ${rgba(ink, 0.07)}`
+      : `0 6px 24px -10px ${rgba(BLACK, 0.3)}`,
+    "--app-shadow-floating": `0 12px 32px -8px ${rgba(BLACK, light ? 0.18 : 0.5)}`,
+    "--app-shadow-dialog": `0 16px 50px -12px ${rgba(BLACK, light ? 0.34 : 0.7)}`,
   }
 }
 
@@ -460,7 +539,8 @@ function luminance(color: Rgb): number {
   )
 }
 
-function contrastRatio(a: Rgb, b: Rgb): number {
+/** The WCAG contrast ratio between two colours. */
+export function contrastRatio(a: Rgb, b: Rgb): number {
   const first = luminance(a)
   const second = luminance(b)
 
@@ -472,10 +552,57 @@ function onFill(fill: Rgb): string {
   return contrastRatio(fill, BLACK) >= contrastRatio(fill, WHITE) ? "#000000" : "#ffffff"
 }
 
-/** Keep the existing semantic hue where it reads; otherwise move it toward the clearer extreme. */
-function readableOnSurface(color: Rgb, surface: Rgb, minimum = 4.5): Rgb {
-  if (contrastRatio(color, surface) >= minimum) return color
+/**
+ * A secondary text colour: the ink mixed into the surface at `alpha`, lifted toward the ink until
+ * every fill in `fills` carries it at `minimum`. Never an alpha, so the value is the one rendered.
+ */
+function readableWash(
+  surface: Rgb,
+  ink: Rgb,
+  alpha: number,
+  minimum: number,
+  fills: Rgb[],
+): string {
+  const clears = (step: number) =>
+    fills.every((fill) => contrastRatio(mix(surface, ink, step), fill) >= minimum)
 
+  if (clears(alpha)) return formatHex(mix(surface, ink, alpha))
+
+  let low = alpha
+  let high = 1
+
+  for (let step = 0; step < 20; step++) {
+    const middle = (low + high) / 2
+
+    if (clears(middle)) high = middle
+    else low = middle
+  }
+
+  return formatHex(mix(surface, ink, high))
+}
+
+/** The lightest share of the ink over `surface` that still clears `minimum`. */
+function lineAlpha(surface: Rgb, ink: Rgb, minimum: number): number {
+  if (contrastRatio(ink, surface) < minimum) return 1
+
+  let low = 0
+  let high = 1
+
+  for (let step = 0; step < 20; step++) {
+    const middle = (low + high) / 2
+
+    if (contrastRatio(mix(surface, ink, middle), surface) >= minimum) high = middle
+    else low = middle
+  }
+
+  return high
+}
+
+/** Keep the hue where it reads on every fill; otherwise move it toward the clearer extreme. */
+function readableAgainst(color: Rgb, fills: Rgb[], minimum: number): Rgb {
+  if (fills.every((fill) => contrastRatio(color, fill) >= minimum)) return color
+
+  const surface = fills[0] as Rgb
   const target = contrastRatio(BLACK, surface) >= contrastRatio(WHITE, surface) ? BLACK : WHITE
   let low = 0
   let high = 1
@@ -483,7 +610,8 @@ function readableOnSurface(color: Rgb, surface: Rgb, minimum = 4.5): Rgb {
   for (let step = 0; step < 24; step++) {
     const middle = (low + high) / 2
 
-    if (contrastRatio(mix(color, target, middle), surface) >= minimum) high = middle
+    if (fills.every((fill) => contrastRatio(mix(color, target, middle), fill) >= minimum))
+      high = middle
     else low = middle
   }
 

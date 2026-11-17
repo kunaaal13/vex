@@ -50,12 +50,12 @@ export function TemplateCard({
             {template.tagline}
           </span>
           {template.source === "published" ? (
-            <span className="truncate text-xs text-muted-foreground/80">by {template.creator}</span>
+            <span className="truncate text-xs text-muted-foreground">by {template.creator}</span>
           ) : null}
         </span>
         <ChevronRight
           aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground/50 transition-colors group-hover:text-muted-foreground"
+          className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-muted-foreground"
         />
       </button>
     </li>

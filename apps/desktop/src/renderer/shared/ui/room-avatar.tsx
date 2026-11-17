@@ -36,7 +36,7 @@ export function RoomAvatar({
   if (shown.length === 0) {
     return (
       <span
-        className={cn(box, "grid place-items-center rounded-full bg-foreground/6")}
+        className={cn(box, "grid place-items-center rounded-full bg-hover")}
         style={{ width: size, height: size }}
       >
         <UsersRound className="size-1/2 text-muted-foreground" aria-hidden="true" />

@@ -88,7 +88,7 @@ function NeedsYou({ count }: { count: number }) {
 }
 
 const SHORTCUT =
-  "flex min-h-12 w-full min-w-0 items-center gap-3 rounded-lg px-3 text-left text-sm text-foreground/75 transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+  "flex min-h-12 w-full min-w-0 items-center gap-3 rounded-lg px-3 text-left text-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 
 /** A bot's face, status and role link back to its chat. */
 function BotShortcut({ bot, inbox }: { bot: Bot; inbox: readonly InboxItem[] }) {

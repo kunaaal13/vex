@@ -39,7 +39,7 @@ function ChipThumb({ mime, previewUrl }: { mime: string; previewUrl: string | nu
   }
 
   return (
-    <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-secondary text-text-secondary">
+    <span className="text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-md bg-secondary">
       <Icon aria-hidden="true" className="size-4.5" />
     </span>
   )
@@ -113,12 +113,12 @@ export function AttachmentChip({
         <span className="truncate text-sm text-foreground" title={name}>
           {name}
         </span>
-        <span className="text-xs text-text-secondary">
+        <span className="text-muted-foreground text-xs">
           <ChipDetail size={size} status={status} progress={progress} error={error} />
         </span>
       </span>
       {href ? (
-        <Download aria-hidden="true" className="ml-auto size-4 shrink-0 text-text-secondary" />
+        <Download aria-hidden="true" className="text-muted-foreground ml-auto size-4 shrink-0" />
       ) : null}
     </>
   )

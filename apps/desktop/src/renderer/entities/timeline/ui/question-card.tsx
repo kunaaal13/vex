@@ -31,7 +31,7 @@ const ROW =
 
 /** The number badge in front of a choice. */
 const BADGE =
-  "grid size-5 shrink-0 place-items-center rounded-md bg-foreground/6 font-mono text-2xs text-muted-foreground tabular-nums transition-colors group-hover/choice:bg-foreground group-hover/choice:text-background"
+  "grid size-5 shrink-0 place-items-center rounded-md bg-hover font-mono text-2xs text-muted-foreground tabular-nums transition-colors group-hover/choice:bg-foreground group-hover/choice:text-background"
 
 /**
  * An `ask_user` card: the bot waits on one question. A choice (or its number key, on the oldest
@@ -93,12 +93,12 @@ export function QuestionCardView({
           {card.detail}
         </span>
         {card.state === "allowed" ? (
-          <span className="flex max-w-[50%] min-w-0 shrink-0 items-center gap-1.5 rounded-full bg-foreground/6 px-2 py-0.5 text-xs text-foreground">
+          <span className="flex max-w-[50%] min-w-0 shrink-0 items-center gap-1.5 rounded-full bg-hover px-2 py-0.5 text-xs text-foreground">
             <CircleCheck className="size-3 shrink-0 text-success" aria-hidden="true" />
             <span className="truncate">{card.reply ?? "Answered"}</span>
           </span>
         ) : (
-          <span className="shrink-0 text-xs text-muted-foreground/70">{closedText}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">{closedText}</span>
         )}
       </div>
     )
@@ -136,7 +136,7 @@ export function QuestionCardView({
             <button
               key={option.label}
               type="button"
-              className={cn(ROW, "cursor-pointer hover:bg-foreground/4")}
+              className={cn(ROW, "cursor-pointer hover:bg-hover")}
               onClick={() => reply(option.label)}
             >
               <span className={BADGE} aria-hidden={!shortcuts}>
@@ -156,7 +156,7 @@ export function QuestionCardView({
           ))}
           {allowOther ? (
             <form
-              className={cn(ROW, "focus-within:bg-foreground/4")}
+              className={cn(ROW, "focus-within:bg-hover")}
               onSubmit={(event) => {
                 event.preventDefault()
 
@@ -165,7 +165,7 @@ export function QuestionCardView({
                 if (text) reply(text)
               }}
             >
-              <span className={cn(BADGE, "group-hover/choice:bg-foreground/6")} aria-hidden="true">
+              <span className={cn(BADGE, "group-hover/choice:bg-hover")} aria-hidden="true">
                 <Pencil className="size-3" />
               </span>
               <input
@@ -175,7 +175,7 @@ export function QuestionCardView({
                 aria-label="Your own answer"
                 maxLength={MAX_REPLY_LENGTH}
                 autoComplete="off"
-                className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/72"
+                className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
               />
               <IconTooltip label="Send answer">
                 <Button
