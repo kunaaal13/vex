@@ -22,6 +22,7 @@ import {
   recordTurnObservation,
   beginUntrustedRead,
   deskPreApprovalEligible,
+  evaluateActionPermission,
 } from "./permissions"
 import type { TurnTools } from "./types"
 
@@ -56,6 +57,8 @@ function makeHostAndTurn(): { host: Pick<BotHost, "name" | "storage">; turn: Tur
     trustedPrompt: "Check my last invoice",
     untrustedObservations: [],
     standingPermissions: [],
+    policyUnavailable: false,
+    legacyDenied: new Set(),
     denialsThisTurn: 0,
     runnerCanGuard: false,
     byokTypeSafeKey: null,
@@ -214,6 +217,40 @@ describe("bot-agent permission helpers", () => {
       false,
     )
     expect(deskPreApprovalEligible(bash, { command: "rm -rf ~/Documents" })).toBe(false)
+  })
+
+  test("refuses a write when the rules could not be read, or when an old rule blocks the class", async () => {
+    const { host, turn } = makeHostAndTurn()
+    const tool: ToolDef = {
+      name: "file_write",
+      description: "Write a file",
+      inputSchema: {},
+      effect: "write",
+      actionClass: "builtin",
+      origin: { kind: "builtin" },
+    }
+    const botHost = host as unknown as BotHost
+
+    turn.policyUnavailable = true
+
+    const unread = await evaluateActionPermission(botHost, turn, {
+      def: tool,
+      input: { path: "notes.md" },
+    })
+
+    expect(unread.verdict).toBe("hard_block")
+    expect(unread.reviewer).toBe("policy-unavailable")
+
+    turn.policyUnavailable = false
+    turn.legacyDenied.add("builtin")
+
+    const legacy = await evaluateActionPermission(botHost, turn, {
+      def: tool,
+      input: { path: "notes.md" },
+    })
+
+    expect(legacy.verdict).toBe("hard_block")
+    expect(legacy.reviewer).toBe("legacy-rule")
   })
 
   test("an untrusted write also holds a read slot", () => {

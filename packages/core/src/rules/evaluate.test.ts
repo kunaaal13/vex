@@ -55,6 +55,24 @@ function jevScores(overrides?: Partial<GuardianJevScores>): GuardianJevScores {
 }
 
 describe("evaluatePermission", () => {
+  it("binds a proposal to the executor fields, so one CLI scope never covers another", async () => {
+    const tool = toolDef({ name: "Edit", origin: { kind: "builtin" }, effect: "write" })
+    const base = { def: tool, input: {}, context: baseContext(), cli: { kind: "edit" as const } }
+
+    const first = await evaluatePermission({
+      ...base,
+      cli: { kind: "edit", scope: "src/a.ts" },
+      binding: { kind: "edit", scope: "src/a.ts", files: ["src/a.ts"] },
+    })
+    const second = await evaluatePermission({
+      ...base,
+      cli: { kind: "edit", scope: "src/b.ts" },
+      binding: { kind: "edit", scope: "src/b.ts", files: ["src/b.ts"] },
+    })
+
+    expect(first.argsHash).not.toBe(second.argsHash)
+  })
+
   it("consumes an approved proposal-bound consent ONLY for matching argsHash", async () => {
     const emailTool = toolDef({
       name: "gmail__send_email",

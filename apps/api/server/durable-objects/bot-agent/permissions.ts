@@ -9,6 +9,7 @@ import {
   argsHash,
   canonicalJson,
   isUntrustedToolName,
+  proposalInput,
   type HistoryObservation,
   type PermissionEvalContext,
 } from "@vex/core/rules/context"
@@ -332,14 +333,74 @@ function hasActiveDenyRule(rules: readonly StandingPermission[], botId: number):
 export async function evaluateActionPermission(
   host: BotHost,
   turn: TurnTools,
-  opts: { def: ToolDef; input: JsonValue; cli?: CliClassificationHint | undefined },
+  opts: {
+    def: ToolDef
+    input: JsonValue
+    cli?: CliClassificationHint | undefined
+    binding?: JsonValue | undefined
+  },
 ): Promise<PermissionEvaluation> {
   const preDescriptor = classifyToolCall(opts.def, opts.input, opts.cli)
   const observationCount = turn.untrustedObservations.length
   // Cache only an identical proposal: one verified allow never covers sibling tools or new args.
   // The CLI scope is part of the proposal because a CLI's raw input may be empty.
-  const proposalHash = await argsHash(opts.def.name, opts.input)
+  const proposalHash = await argsHash(opts.def.name, proposalInput(opts.input, opts.binding))
   const cacheKey = `${opts.def.name}:${opts.cli?.scope ?? ""}:${proposalHash}`
+
+  // A saved per-class Never from before the standing rules existed still blocks, until migrated.
+  if (turn.legacyDenied.has(opts.def.actionClass)) {
+    const reason = `A saved rule of yours blocks ${opts.def.actionClass}. Remove it in Settings > Permissions to allow this again.`
+
+    recordPermissionAudit(host.storage, {
+      threadId: turn.threadId,
+      turnId: turn.turnId,
+      toolName: opts.def.name,
+      category: preDescriptor.category,
+      summary: preDescriptor.summary,
+      verdict: "hard_block",
+      reason,
+      reviewer: "legacy-rule",
+    })
+
+    return {
+      verdict: "hard_block",
+      descriptor: preDescriptor,
+      argsHash: proposalHash,
+      reason,
+      reviewer: "legacy-rule",
+      auto200m2: null,
+      cloudJudgment: null,
+    }
+  }
+
+  // Failing to read the rules is not the same as having none: refuse state changes rather than
+  // evaluate them against policy that was never loaded.
+  if (turn.policyUnavailable && opts.def.effect !== "read") {
+    const reason =
+      "I could not read your permission rules, so I stopped before doing anything that changes state."
+
+    recordPermissionAudit(host.storage, {
+      threadId: turn.threadId,
+      turnId: turn.turnId,
+      toolName: opts.def.name,
+      category: preDescriptor.category,
+      summary: preDescriptor.summary,
+      verdict: "hard_block",
+      reason,
+      reviewer: "policy-unavailable",
+    })
+
+    return {
+      verdict: "hard_block",
+      descriptor: preDescriptor,
+      argsHash: proposalHash,
+      reason,
+      reviewer: "policy-unavailable",
+      auto200m2: null,
+      cloudJudgment: null,
+    }
+  }
+
   const cachedObsCount = turn.turnRuleAllows.get(cacheKey)
   const canReuseStandingAllow =
     cachedObsCount === observationCount &&
@@ -414,33 +475,47 @@ export async function evaluateActionPermission(
 
   if (opts.cli) evalInput.cli = opts.cli
 
+  if (opts.binding !== undefined) evalInput.binding = opts.binding
+
   const evaluation = await evaluatePermission(evalInput)
+
+  // A grant is spent only if it is still the one that was approved and has not expired. Losing the
+  // claim means the approval is gone, so the call asks again rather than running on a stale grant.
+  let settled = evaluation
+
+  if (
+    evaluation.consumedConsentId &&
+    !consumePendingConsent(host.storage, evaluation.consumedConsentId)
+  ) {
+    settled = {
+      ...evaluation,
+      verdict: "ask",
+      consumedConsentId: undefined,
+      reason: "That approval has expired. Ask the user again before running this.",
+    }
+  }
 
   recordPermissionAudit(host.storage, {
     threadId: turn.threadId,
     turnId: turn.turnId,
     toolName: opts.def.name,
-    category: evaluation.descriptor.category,
-    summary: evaluation.descriptor.summary,
-    verdict: evaluation.verdict,
-    reason: evaluation.reason,
-    reviewer: evaluation.reviewer,
+    category: settled.descriptor.category,
+    summary: settled.descriptor.summary,
+    verdict: settled.verdict,
+    reason: settled.reason,
+    reviewer: settled.reviewer,
   })
 
-  if (evaluation.consumedConsentId) {
-    consumePendingConsent(host.storage, evaluation.consumedConsentId)
-  }
-
   if (
-    evaluation.verdict === "allow" &&
-    evaluation.cloudJudgment?.matchesStandingAllow &&
-    evaluation.descriptor.risk !== "critical" &&
-    evaluation.descriptor.untrustedRiskFlags.length === 0
+    settled.verdict === "allow" &&
+    settled.cloudJudgment?.matchesStandingAllow &&
+    settled.descriptor.risk !== "critical" &&
+    settled.descriptor.untrustedRiskFlags.length === 0
   ) {
     turn.turnRuleAllows.set(cacheKey, observationCount)
   }
 
-  return evaluation
+  return settled
 }
 
 /** Persists a proposal-bound pending consent when `evaluateActionPermission` returns `"ask"`. */
