@@ -9,7 +9,7 @@ The Electron app hosts the React renderer and local runner. One Cloudflare Worke
 | Owner                           | Authoritative responsibility                                                                                                                           |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | D1                              | Identity, membership, limits, monthly usage and published bot templates                                                                                |
-| UserHub — per user              | Bot/project/room rosters, shared configuration and memory, credentials, MCP, skills, commitments, Desk, notifications and the daily Jev preview budget |
+| UserHub — per user              | Bot/project/room rosters, shared configuration and memory, credentials, MCP, skills, commitments, Desk, notifications and Jev utility burst allowances |
 | BotAgent — `<userId>:<botId>`   | Threads, turns, events/projections, bot memory/secrets, rules, routines, webhooks and chat execution bindings                                          |
 | RoomAgent — `<userId>:<roomId>` | Room messages and deduplication; member bots execute in their own BotAgents                                                                            |
 | RunnerHub — per user            | Runner pairing, connections and turn delivery/reconciliation                                                                                           |
