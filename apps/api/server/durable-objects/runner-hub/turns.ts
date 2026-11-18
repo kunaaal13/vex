@@ -308,13 +308,17 @@ export class RunnerTurns {
     turn.offline = null
     this.keepAlive(turnId)
 
+    if (turn.cancelled) {
+      this.send(turn.runnerId, { type: "turn.cancel", turnId })
+
+      return
+    }
+
     for (const askId of openAsks) {
       const allow = turn.answers.get(askId)
 
       if (!isUndefined(allow)) this.send(turn.runnerId, { type: "permission.result", askId, allow })
     }
-
-    if (turn.cancelled) this.send(turn.runnerId, { type: "turn.cancel", turnId })
   }
 
   /** Starts recovery for a lost runner connection; replacement sockets are filtered by the facade. */
