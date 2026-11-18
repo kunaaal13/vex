@@ -16,7 +16,7 @@ let challengeVerifier: string | undefined
 let answerChallenge: ((value: string | null) => void) | undefined
 let collectResult: "complete" | null
 
-const open = mock((_url: string, _target: string) => null as unknown as Window)
+const openExternal = mock(async (_url: string): Promise<boolean> => true)
 
 void mock.module("@/shared/auth/auth-client", () => ({
   collectHandoff: async () => collectResult,
@@ -57,16 +57,15 @@ beforeEach(() => {
   challengeVerifier = undefined
   answerChallenge = undefined
   collectResult = "complete"
-  open.mockClear()
+  openExternal.mockClear()
   Object.defineProperty(globalThis, "sessionStorage", {
     configurable: true,
     value: window.sessionStorage,
   })
   sessionStorage.clear()
-  Object.defineProperty(window, "open", { configurable: true, value: open })
   Object.defineProperty(window, "kriyabotDesktop", {
     configurable: true,
-    value: { apiOrigin: "https://vex.example" },
+    value: { apiOrigin: "https://vex.example", openExternal },
   })
 })
 
@@ -84,6 +83,7 @@ test("the screen offers one action, says who can join, and carries no marketing 
     "Sign in with browser",
   ])
   expect(view.getByText("New to Vex? Sign up in the browser, by invite.")).toBeDefined()
+  expect(document.activeElement).toBe(view.getByRole("button", { name: /Sign in with browser/i }))
   expect(view.queryByText(/tryvex/)).toBeNull()
   expect(view.queryByText("Contact")).toBeNull()
   expect(view.container.querySelector("a")).toBeNull()
@@ -100,9 +100,9 @@ test("a double click starts only one browser sign-in and keeps its verifier bind
 
   await act(async () => answerChallenge?.("challenge-1"))
 
-  expect(open).toHaveBeenCalledTimes(1)
-  expect(open.mock.calls[0]?.[0]).toContain("handoff=nonce-2")
-  expect(open.mock.calls[0]?.[0]).toContain("challenge=challenge-1")
+  expect(openExternal).toHaveBeenCalledTimes(1)
+  expect(openExternal.mock.calls[0]?.[0]).toContain("handoff=nonce-2")
+  expect(openExternal.mock.calls[0]?.[0]).toContain("challenge=challenge-1")
   expect(sessionStorage.getItem(HANDOFF_KEY)).toBe("nonce-2")
   expect(challengeVerifier).toBe("nonce-1")
   expect(sessionStorage.getItem(HANDOFF_VERIFIER_KEY)).toBe("nonce-1")
@@ -127,7 +127,7 @@ test("cancel clears the handoff and a retry starts a fresh flow", async () => {
 
   await act(async () => answerChallenge?.("challenge-2"))
 
-  expect(open).toHaveBeenCalledTimes(2)
+  expect(openExternal).toHaveBeenCalledTimes(2)
   expect(sessionStorage.getItem(HANDOFF_KEY)).toBe("nonce-4")
 })
 
@@ -140,7 +140,7 @@ test("a challenge resolving after cancel writes no state and opens no browser", 
   fireEvent.click(view.getByRole("button", { name: "Cancel" }))
   await act(async () => answerChallenge?.("challenge-1"))
 
-  expect(open).not.toHaveBeenCalled()
+  expect(openExternal).not.toHaveBeenCalled()
   expect(sessionStorage.getItem(HANDOFF_KEY)).toBeNull()
 })
 
@@ -157,11 +157,49 @@ test("a challenge resolving after the timeout writes no state and opens no brows
 
     await act(async () => answerChallenge?.("challenge-1"))
 
-    expect(open).not.toHaveBeenCalled()
+    expect(openExternal).not.toHaveBeenCalled()
     expect(sessionStorage.getItem(HANDOFF_KEY)).toBeNull()
   } finally {
     jest.useRealTimers()
   }
+})
+
+test("a browser that will not open says so instead of waiting ten minutes", async () => {
+  openExternal.mockImplementationOnce(async () => false)
+
+  const view = await renderSignIn()
+
+  clickSignIn(view)
+  await act(async () => answerChallenge?.("challenge-1"))
+
+  expect(view.getByRole("alert").textContent).toBe(
+    "Vex could not open your browser. Open it, then try again.",
+  )
+  expect(view.queryByText("Waiting for your browser…")).toBeNull()
+  expect(sessionStorage.getItem(HANDOFF_KEY)).toBeNull()
+  expect(view.getByRole("button", { name: /Sign in with browser/i }).hasAttribute("disabled")).toBe(
+    false,
+  )
+
+  clickSignIn(view)
+  expect(challengeCalls).toBe(2)
+})
+
+test("Enter starts the one action the screen has", async () => {
+  const view = await renderSignIn()
+  const form = view.container.querySelector("form")
+  const button = view.getByRole("button", { name: /Sign in with browser/i })
+
+  expect(button.getAttribute("type")).toBe("submit")
+  expect(form).not.toBeNull()
+
+  fireEvent.submit(form as HTMLFormElement)
+
+  expect(challengeCalls).toBe(1)
+
+  await act(async () => answerChallenge?.("challenge-1"))
+
+  expect(openExternal).toHaveBeenCalledTimes(1)
 })
 
 test("a failed challenge can be retried", async () => {
