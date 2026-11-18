@@ -50,6 +50,14 @@ export function leaveAvatarFrame(frame: AvatarFrameShare, target: HTMLCanvasElem
   if (frame.targets.size === 0) frames.delete(frame.key)
 }
 
+/** Gives a canvas the frame's pixel size, clearing it when the size changes. */
+function sizeCanvas(canvas: HTMLCanvasElement, pixels: number): void {
+  if (canvas.width === pixels && canvas.height === pixels) return
+
+  canvas.width = pixels
+  canvas.height = pixels
+}
+
 /**
  * Paints `frame` for `now` and copies it into every canvas it feeds. A second call for the same
  * tick returns at once: avatars sharing a look ask on the same frame, and one paint serves them all.
@@ -61,13 +69,21 @@ export function paintAvatarFrame(frame: AvatarFrameShare, now: number): void {
 
   const scratch = frame.scratch.getContext("2d")
 
-  if (!scratch) return
+  // A runtime without 2D canvases has nothing to copy from, so each canvas draws for itself.
+  if (!scratch) {
+    for (const target of frame.targets) {
+      const ctx = target.getContext("2d")
 
-  if (frame.scratch.width !== frame.pixels) {
-    frame.scratch.width = frame.pixels
-    frame.scratch.height = frame.pixels
+      if (!ctx) continue
+
+      sizeCanvas(target, frame.pixels)
+      frame.draw(ctx, now)
+    }
+
+    return
   }
 
+  sizeCanvas(frame.scratch, frame.pixels)
   frame.draw(scratch, now)
 
   for (const target of frame.targets) {
@@ -75,11 +91,7 @@ export function paintAvatarFrame(frame: AvatarFrameShare, now: number): void {
 
     if (!ctx) continue
 
-    if (target.width !== frame.pixels) {
-      target.width = frame.pixels
-      target.height = frame.pixels
-    }
-
+    sizeCanvas(target, frame.pixels)
     ctx.drawImage(frame.scratch, 0, 0)
   }
 }
