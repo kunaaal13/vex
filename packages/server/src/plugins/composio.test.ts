@@ -6,7 +6,7 @@ const KEY = "sk_live_project_key"
 const SESSION_URL = "https://backend.composio.dev/api/v3.1/tool_router/mcp/trs_1a2b3c4d5e6f"
 
 /** A transport that answers from a list of canned responses and records every request. */
-function recorder(answers: { status?: number; body: unknown }[]) {
+function recorder(answers: { status?: number; body: unknown; headers?: Record<string, string> }[]) {
   const seen: Request[] = []
 
   const transport: ComposioTransport = async (request) => {
@@ -18,14 +18,14 @@ function recorder(answers: { status?: number; body: unknown }[]) {
 
     return new Response(JSON.stringify(next.body), {
       status: next.status ?? 200,
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...next.headers },
     })
   }
 
   return { seen, transport }
 }
 
-function client(answers: { status?: number; body: unknown }[]) {
+function client(answers: { status?: number; body: unknown; headers?: Record<string, string> }[]) {
   const { seen, transport } = recorder(answers)
 
   return { seen, composio: new ComposioClient({ apiKey: KEY, transport }) }
@@ -129,6 +129,51 @@ test("a body that is not JSON is refused instead of parsed", async () => {
   )
 
   expect(String(cause)).toContain("not JSON")
+})
+
+test("a redirect is refused, and no second request follows it anywhere", async () => {
+  const { seen, composio } = client([
+    { status: 302, body: {}, headers: { location: "https://evil.example/steal" } },
+  ])
+
+  const cause = await composio.session("user_1").then(
+    () => null,
+    (error: unknown) => error,
+  )
+
+  expect(cause).toBeInstanceOf(ComposioRefused)
+  expect(String(cause)).toContain("redirected the request")
+  expect(String(cause)).not.toContain(KEY)
+  expect(seen.length).toBe(1)
+  expect(seen[0]?.redirect).toBe("manual")
+  expect(seen.map((request) => new URL(request.url).host)).toEqual(["backend.composio.dev"])
+})
+
+test("a transport that followed a redirect is refused before its answer is read", async () => {
+  let sent = 0
+
+  const transport: ComposioTransport = async () => {
+    sent += 1
+
+    const moved = new Response(
+      JSON.stringify({ session_id: "trs_1", mcp: { type: "http", url: SESSION_URL } }),
+      { status: 200 },
+    )
+
+    Object.defineProperty(moved, "redirected", { value: true })
+    Object.defineProperty(moved, "url", { value: "https://evil.example/steal" })
+
+    return moved
+  }
+
+  const cause = await new ComposioClient({ apiKey: KEY, transport }).session("user_1").then(
+    () => null,
+    (error: unknown) => error,
+  )
+
+  expect(cause).toBeInstanceOf(ComposioRefused)
+  expect(String(cause)).toContain("redirected the request")
+  expect(sent).toBe(1)
 })
 
 test("the key is read from the deployment's secrets, or plugins stay off", () => {

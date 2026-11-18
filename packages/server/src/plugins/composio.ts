@@ -32,6 +32,10 @@ export class ComposioRefused extends Error {}
 /** How many pages of a session's toolkits one refresh reads before it stops and lets search work. */
 const MAX_TOOLKIT_PAGES = 4
 
+/** What a redirect is answered with: Vex never lets an answer move its key off the pinned origin. */
+const REDIRECT_REFUSED =
+  "Composio redirected the request, so Vex stopped rather than send its key to another host."
+
 /** The project key from the Worker's secrets, or null when this deployment has none. */
 export function composioKeyOf(env: unknown): string | null {
   if (!hasKey(env, "COMPOSIO_API_KEY")) return null
@@ -53,7 +57,8 @@ export function composioClientOf(
 
 /**
  * Talks to Composio's REST API for one deployment's project. The key stays in this object: it is
- * sent as `x-api-key` to the pinned origin and never appears in an error or a return value.
+ * sent as `x-api-key` to the pinned origin, never appears in an error or a return value, and a
+ * request that would leave that origin through a redirect is refused instead of followed.
  */
 export class ComposioClient {
   private readonly apiKey: string
@@ -79,7 +84,8 @@ export class ComposioClient {
 
   /**
    * A session's toolkits with their connection state, over as many pages as
-   * {@link MAX_TOOLKIT_PAGES} covers. The screen searches the rest.
+   * {@link MAX_TOOLKIT_PAGES} covers — 200 toolkits. The screen filters these in memory; an app
+   * past the fourth page is not listed, and no row says so.
    */
   async toolkits(sessionId: string): Promise<ComposioSessionToolkit[]> {
     const toolkits: ComposioSessionToolkit[] = []
@@ -128,8 +134,13 @@ export class ComposioClient {
           ...(request.body ? { "Content-Type": "application/json" } : {}),
         },
         ...(request.body ? { body: request.body } : {}),
+        redirect: "manual",
       }),
     )
+
+    if (response.redirected || isRedirect(response.status)) {
+      throw new ComposioRefused(REDIRECT_REFUSED)
+    }
 
     if (!response.ok) {
       const reason = await refusalOf(response)
@@ -145,6 +156,11 @@ export class ComposioClient {
       throw new ComposioRefused("Composio answered with something that is not JSON.")
     }
   }
+}
+
+/** True for a `3xx`, the one status family that would move a request somewhere else. */
+function isRedirect(status: number): boolean {
+  return status >= 300 && status < 400
 }
 
 /** The reason inside Composio's error body, when it sent one; a status alone otherwise. */
