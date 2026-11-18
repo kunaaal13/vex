@@ -148,6 +148,8 @@ function enginesRecording(db: ReturnType<typeof fixture>) {
       throw new Error("Unexpected credential write")
     },
     getApiKey: async () => null,
+    customCredential: async () => null,
+    customProvider: () => null,
   })
 
   return { engines, tasks }
