@@ -2,8 +2,8 @@ import { afterEach, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
 
-import { chooseColors } from "./theme"
-import { DEFAULT_THEME_COLORS } from "./theme-tokens"
+import { chooseColors, chooseTheme, shownVariant } from "./theme"
+import { DEFAULT_THEME_COLORS, themeVariables, type ThemeColors } from "./theme-tokens"
 
 const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
 
@@ -80,4 +80,52 @@ test("runtime clears old boot tokens, keeps unrelated inline styles and refreshe
     light: null,
     dark: null,
   })
+})
+
+/** Every inline custom property on <html>, as the page applied them. */
+function inlineTokens(): Record<string, string> {
+  const style = document.documentElement.style
+  const tokens: Record<string, string> = {}
+
+  for (let index = 0; index < style.length; index += 1) {
+    const name = style.item(index)
+
+    tokens[name] = style.getPropertyValue(name)
+  }
+
+  return tokens
+}
+
+test("a saved Light resolves the same tokens as System while the Mac is light", () => {
+  // The picker's promise: choosing Light is the same screen as leaving the appearance on System
+  // while the Mac is light. Both reach one variant through `shownVariant` and one token set
+  // through `themeVariables`, so what lands on <html> is the same map either way: nothing for
+  // Vex's own look (the stylesheet's block applies), the derived tokens for a look that sets them.
+  // Only the class on <html> tells the two paths apart, and no colour token reads it.
+  const looks: ThemeColors[] = [
+    DEFAULT_THEME_COLORS,
+    {
+      light: { preset: "nord", colors: null, custom: {} },
+      dark: { preset: "nord", colors: null, custom: {} },
+    },
+  ]
+
+  for (const colors of looks) {
+    chooseColors(colors)
+    chooseTheme("light")
+
+    const saved = inlineTokens()
+
+    chooseTheme("system")
+
+    const system = inlineTokens()
+    const resolved = themeVariables(colors.light, shownVariant("system", false)) ?? {}
+
+    expect(shownVariant("light")).toBe("light")
+    expect(system).toEqual(saved)
+    expect(saved).toEqual(resolved)
+
+    // The preset look is the case that writes tokens; an empty map here would make this vacuous.
+    if (colors.light.preset === "nord") expect(Object.keys(saved).length).toBeGreaterThan(40)
+  }
 })
