@@ -127,11 +127,7 @@ export function BotShortcuts({
   bots: readonly Bot[]
   inbox: readonly InboxItem[]
 }) {
-  if (bots.length === 0) {
-    return (
-      <p className="mx-auto text-center text-xs text-muted-foreground">Add a bot to see it here.</p>
-    )
-  }
+  if (bots.length === 0) return null
 
   return (
     <nav
@@ -193,15 +189,17 @@ export function HomePage({ user }: { user: SessionUser }) {
             </div>
           ) : null}
           {bots.data === undefined && !bots.isError ? <ComposerSkeleton /> : null}
+          {/* An account with no bot yet: an invitation, not a failure. A load that actually failed
+              keeps the branch above, so this is never an error dressed as an empty state. */}
           {bots.data !== undefined && !vector ? (
-            <div className="grid justify-items-center gap-2 text-center text-md text-muted-foreground">
-              <p>Vector is unavailable. Refresh your bots or create a bot.</p>
-              <Button variant="outline" onClick={() => void bots.refetch()}>
-                Refresh bots
-              </Button>
-              <Link to="/bots/new" className="underline underline-offset-4">
+            <div className="grid justify-items-center gap-2 text-center">
+              <p className="text-md text-foreground">No bot yet</p>
+              <p className="max-w-sm text-md text-balance text-muted-foreground">
+                Bots do the work in Vex. Tell one what you need and it takes it from there.
+              </p>
+              <Button render={<Link to="/bots/new" />} className="mt-1">
                 Create a bot
-              </Link>
+              </Button>
             </div>
           ) : null}
           {vector ? <VectorComposer userId={userId} vector={vector} /> : null}
