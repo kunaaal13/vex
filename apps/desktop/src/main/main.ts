@@ -8,6 +8,7 @@ import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 
 import { DESKTOP_CHANNELS } from "@vex/core/protocol/desktop"
+import { errorMessage } from "@vex/core/shared/errors"
 import type { AdapterCommand, AdapterLauncher } from "@vex/runner/adapter"
 import { findAdapterScript, findClaudeBinary, findCodexBinary } from "@vex/runner/adapter"
 import { app, type BrowserWindow, dialog, powerMonitor, session } from "electron"
@@ -106,6 +107,15 @@ registerPageScheme()
 
 const log = createAppLog()
 const token = new SessionToken()
+
+// Electron answers an uncaught main-process error with a modal dialog, which blocks whatever is
+// driving the app. Log it and exit instead, so a crash is a line in the log and a non-zero exit.
+for (const event of ["uncaughtException", "unhandledRejection"] as const) {
+  process.on(event, (cause) => {
+    log.error(`${event}: ${errorMessage(cause, "unknown error")}`)
+    process.exit(1)
+  })
+}
 
 const appUrl = resolveAppUrl({
   argv: process.argv,
