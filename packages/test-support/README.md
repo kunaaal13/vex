@@ -17,12 +17,16 @@ Every test that runs a real `git` binary goes through `gitSandbox()`, and every 
 goes through `sandbox.exec`. Call `sandbox.close()` from `afterAll`.
 
 - **The repository is the sandbox's own.** `GIT_CEILING_DIRECTORIES` stops git's upward search at
-  the sandbox root, every path an argument names is resolved and refused when it lands outside, and
-  each command's `rev-parse --show-toplevel` must equal the directory the test named. A test that
-  points git at a real repository fails loudly instead of committing into it.
-- **The user's git does not reach it.** `GIT_DIR`, `GIT_WORK_TREE` and the rest of git's exported
-  pointers are removed, since a git hook exports `GIT_DIR` and a test run from one would commit into
-  the repository the hook belongs to. `HOME`, `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM` give the
-  sandbox its own identity (`Vex Test <test@vex.invalid>`), so no test needs `-c user.name`.
+  the sandbox root, every directory an argument names is resolved and refused when it lands outside,
+  and before each write `rev-parse` must report a git dir inside the root and a `--show-toplevel`
+  equal to the directory the test named. That last pair is what closes the `.git` file: a linked
+  worktree or a submodule looks sandboxed from its work tree while its objects and refs live in the
+  repository it was cut from.
+- **The user's git does not reach it.** `GIT_DIR`, `GIT_WORK_TREE` and the rest of git's pointers are
+  removed, including the `GIT_CONFIG_*` overrides and the `GIT_AUTHOR_*` and `GIT_COMMITTER_*`
+  identity, which beat the config file. `HOME`, `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM` give
+  the sandbox its own identity (`Vex Test <test@vex.invalid>`), so no test needs `-c user.name`.
 - **`sandbox.repository(prefix)`** makes a repository with one commit of `a.txt`;
   **`sandbox.directory(prefix)`** makes an empty directory for a test that initializes its own.
+- The checks cost one extra `rev-parse` per write and nothing per read. A write to a directory with
+  no repository of its own is refused rather than passed to git.
