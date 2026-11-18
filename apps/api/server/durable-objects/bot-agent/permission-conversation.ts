@@ -106,6 +106,13 @@ export async function resolveConversationalPermissions(
       ...openProposals.map((row) => `the rule "${row.draft.policy}"`),
     ]
 
+    // A request is still open, so the chat says what the answer did: a bare yes that approved
+    // nothing must not read as one that did. With nothing waiting, a bare yes or no is ordinary
+    // conversation and the gate stays quiet.
+    if (waiting.length > 0) {
+      gateNote = `That reply did not approve anything. Still waiting: ${waiting.join("; ")}.`
+    }
+
     notes.push(
       waiting.length > 0
         ? `[That reply could not be tied to a proposal. Still waiting: ${waiting.join("; ")}. Ask which single one they mean, in one line, and approve nothing yet.]`

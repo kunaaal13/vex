@@ -1603,7 +1603,7 @@ export class UserHub extends Agent<Env> {
         botId: targetBotId ?? botId,
         category: draft.category,
         toolPattern: binding.ok ? binding.toolPattern : null,
-        targetGlob: binding.ok ? binding.targetGlob : null,
+        targetGlobs: binding.ok ? binding.targetGlobs : [],
       })
 
       if (revoked.length > 0) this.broadcastPermissionsChanged()

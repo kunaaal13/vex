@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import type { PermissionEffect } from "@vex/core/protocol/permissions"
 import { bindStandingRule } from "@vex/core/rules/bind"
 
-import { RULE_EXAMPLES } from "./rule-examples"
+import { RULE_EXAMPLES, RULE_MULTI_TARGET_EXAMPLE } from "./rule-examples"
 
 describe("the standing-rule examples", () => {
   test("every example is a rule the gate binds for the effect it is shown under", () => {
@@ -12,6 +12,16 @@ describe("the standing-rule examples", () => {
 
       expect(`${effect} ${example} ${binding.ok}`).toBe(`${effect} ${example} true`)
     }
+  })
+
+  test("the example for a rule naming several targets binds every address it names", () => {
+    const bound = bindStandingRule(RULE_MULTI_TARGET_EXAMPLE, { effect: "deny" })
+
+    expect(bound.ok && bound.targetGlobs).toEqual([
+      "alice@example.com",
+      "bob@example.com",
+      "carol@example.com",
+    ])
   })
 
   test("the phrasings that used to be taught are still refused", () => {
@@ -26,7 +36,7 @@ describe("the standing-rule examples", () => {
     expect(bindStandingRule(RULE_EXAMPLES.deny, { effect: "deny" })).toEqual({
       ok: true,
       toolPattern: null,
-      targetGlob: null,
+      targetGlobs: [],
       category: "destructive_or_irreversible",
     })
   })

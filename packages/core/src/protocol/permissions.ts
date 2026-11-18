@@ -59,8 +59,11 @@ export const StandingPermission = z.object({
   category: ActionCategory,
   /** Optional tool-name glob (`*` wildcard) the rule is limited to. */
   toolPattern: z.string().trim().max(120).nullable().optional(),
-  /** Optional glob matched against string arguments (recipient, domain, path, URL). */
-  targetGlob: z.string().trim().max(200).nullable().optional(),
+  /**
+   * Every target the rule names, of the one kind it names (recipient, domain, link or path), each
+   * a glob matched against the call's own arguments. A rule naming three addresses carries three.
+   */
+  targetGlobs: z.array(z.string().trim().min(1).max(200)).default([]),
   source: StandingPermissionSource,
   enabled: z.boolean(),
   /**
@@ -87,8 +90,12 @@ const MATCHER_IS_REFUSED =
 function noSuppliedMatcher(input: {
   toolPattern?: string | null | undefined
   targetGlob?: string | null | undefined
+  targetGlobs?: readonly string[] | null | undefined
 }) {
-  return !input.toolPattern && !input.targetGlob ? null : MATCHER_IS_REFUSED
+  const supplied =
+    Boolean(input.toolPattern) || Boolean(input.targetGlob) || (input.targetGlobs?.length ?? 0) > 0
+
+  return supplied ? MATCHER_IS_REFUSED : null
 }
 
 /**
@@ -103,6 +110,7 @@ export const AddStandingPermissionInput = z
     policy: z.string().trim().min(2).max(400),
     toolPattern: z.string().trim().max(120).nullable().optional(),
     targetGlob: z.string().trim().max(200).nullable().optional(),
+    targetGlobs: z.array(z.string().trim().max(200)).nullable().optional(),
     source: StandingPermissionSource.default("settings"),
   })
   .refine((input) => noSuppliedMatcher(input) === null, { message: MATCHER_IS_REFUSED })
@@ -125,6 +133,7 @@ export const UpdateStandingPermissionInput = z
     effect: PermissionEffect.optional(),
     toolPattern: z.string().trim().max(120).nullable().optional(),
     targetGlob: z.string().trim().max(200).nullable().optional(),
+    targetGlobs: z.array(z.string().trim().max(200)).nullable().optional(),
   })
   .refine((input) => noSuppliedMatcher(input) === null, { message: MATCHER_IS_REFUSED })
 
@@ -501,13 +510,16 @@ function stringTargets(value: unknown, depth = 0): string[] {
 export interface CompiledStandingRule {
   category: ActionCategory
   toolPattern: string | null
-  /** The first target the words name, and the one a saved rule carries. */
-  targetGlob: string | null
   /**
-   * Every target the words name. A rule is saved with one target, so a rule naming several is
-   * refused rather than silently narrowed to whichever one comes first.
+   * Every target the words name, of the one kind they name. All of them are compiled: a rule that
+   * names three addresses guards all three, rather than the first one and nothing else.
    */
-  targets: readonly string[]
+  targetGlobs: readonly string[]
+  /**
+   * Whether the words also name a target of another kind — an address beside a path — which one
+   * rule cannot mean. Such a rule is refused rather than saved guarding half of what was typed.
+   */
+  mixedTargetKinds: boolean
 }
 
 const EMAIL_IN_TEXT = /[\w.+-]+@[\w.-]+\.[a-z]{2,}/giu
@@ -517,43 +529,83 @@ const DOMAIN_IN_TEXT = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b/giu
 const HOME_PREFIX = /^(?:~|\$home)(?=\/)/u
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/u
 
-function matchesOf(text: string, pattern: RegExp): string[] {
-  return [...text.matchAll(pattern)].map((match) => match[0])
+/**
+ * Kinds of target, most specific first. The first kind the words name is the rule's: a rule naming
+ * addresses is about those addresses, not also about the domain inside each one.
+ */
+const TARGET_KINDS: readonly { pattern: RegExp; path?: true }[] = [
+  { pattern: EMAIL_IN_TEXT },
+  { pattern: URL_IN_TEXT },
+  { pattern: PATH_IN_TEXT, path: true },
+  { pattern: DOMAIN_IN_TEXT },
+]
+
+/** A bare file name such as `package.json`, which is a path even though it reads like a domain. */
+const FILE_NAME = /^[\w-]+\.[\w-]+$/u
+
+interface NamedTarget {
+  text: string
+  at: number
+}
+
+function namedOf(text: string, pattern: RegExp): NamedTarget[] {
+  return [...text.matchAll(pattern)].map((match) => ({ text: match[0], at: match.index }))
+}
+
+/** Whether one match sits inside another, so it names the same thing more narrowly. */
+function inside(target: NamedTarget, span: NamedTarget): boolean {
+  return target.at >= span.at && target.at + target.text.length <= span.at + span.text.length
+}
+
+function normalizedTarget(target: string): string {
+  return target.toLowerCase().replace(HOME_PREFIX, "").replace(TRAILING_PUNCTUATION, "")
 }
 
 /**
- * Every target the words name, read from the first kind of target they mention: a rule that names
- * addresses is about those addresses, not also about the domain inside them. Each is lowered, has
- * its home prefix dropped so both spellings of a path agree, and loses the sentence's punctuation.
+ * Every target the words name, of the kind they name most specifically, and whether they also name
+ * one of another kind. Each is lowered, has its home prefix dropped so both spellings of a path
+ * agree, and loses the sentence's punctuation.
  */
-function namedTargets(policy: string): string[] {
-  const named =
-    [EMAIL_IN_TEXT, URL_IN_TEXT, PATH_IN_TEXT, DOMAIN_IN_TEXT]
-      .map((pattern) => matchesOf(policy, pattern))
-      .find((targets) => targets.length > 0) ?? []
-  const unique = new Set<string>()
+function namedTargets(policy: string): { targets: string[]; mixed: boolean } {
+  const lowered = policy.toLowerCase()
+  const kinds = TARGET_KINDS.map((kind) => namedOf(lowered, kind.pattern))
+  const first = kinds.findIndex((named) => named.length > 0)
 
-  for (const target of named) {
-    const normalized = target
-      .toLowerCase()
-      .replace(HOME_PREFIX, "")
-      .replace(TRAILING_PUNCTUATION, "")
+  if (first === -1) return { targets: [], mixed: false }
 
-    if (normalized) unique.add(normalized)
+  const chosen = kinds[first] ?? []
+  // A match inside one of the rule's own targets says nothing new: the domain of an address, or
+  // the path of a link, is part of what was already named.
+  const extra = kinds
+    .slice(first + 1)
+    .flat()
+    .filter((target) => !chosen.some((span) => inside(target, span)))
+  // A rule may name a file beside a folder, so a bare file name matched as a domain is read as the
+  // path it is. Any other kind is a second thing the one rule cannot cover, and the save says so.
+  const fileNames = TARGET_KINDS[first]?.path
+    ? extra.filter((target) => FILE_NAME.test(target.text))
+    : []
+  const mixed = extra.some((target) => !fileNames.includes(target))
+  const targets = new Set<string>()
+
+  for (const target of [...chosen, ...fileNames]) {
+    const normalized = normalizedTarget(target.text)
+
+    if (normalized) targets.add(normalized)
   }
 
-  return [...unique]
+  return { targets: [...targets], mixed }
 }
 
 /** Compiles a plain-English policy into matchable structure. Conservative: no structure, no match. */
 export function compileStandingRule(policy: string): CompiledStandingRule {
-  const targets = namedTargets(policy)
+  const named = namedTargets(policy)
 
   return {
     category: inferActionCategory(policy),
     toolPattern: null,
-    targetGlob: targets[0] ?? null,
-    targets,
+    targetGlobs: named.targets,
+    mixedTargetKinds: named.mixed,
   }
 }
 
@@ -573,7 +625,7 @@ export function standingRuleCovers(
   rule: {
     category: ActionCategory
     toolPattern?: string | null | undefined
-    targetGlob?: string | null | undefined
+    targetGlobs?: readonly string[] | undefined
     bound?: boolean | undefined
   },
   toolName: string,
@@ -587,18 +639,21 @@ export function standingRuleCovers(
     return false
   }
 
-  if (rule.targetGlob) {
-    const targets = authoritativeTargets(rule.category, input)
-    const covers = (target: string) => targetMatches(rule.targetGlob ?? "", target)
+  const globs = rule.targetGlobs ?? []
 
-    // An allow has to cover every destination the call reaches, so a rule saved for one recipient
-    // never carries a call that also addresses someone else. A deny fires on any of them.
+  if (globs.length > 0) {
+    const targets = authoritativeTargets(rule.category, input)
+    const covers = (target: string) => globs.some((glob) => targetMatches(glob, target))
+
+    // An allow has to cover every destination the call reaches, so a rule saved for a set of
+    // recipients never carries a call that also addresses someone else. A deny fires as soon as
+    // the call reaches any destination the rule names, so naming three addresses guards all three.
     if (targets.length === 0) return false
 
     if (mode === "allow" ? !targets.every(covers) : !targets.some(covers)) return false
   }
 
-  if (rule.toolPattern || rule.targetGlob) return true
+  if (rule.toolPattern || globs.length > 0) return true
 
   // A rule with no matcher is a Never bound to its category at save time, and the worst case is
   // that it blocks more than the person meant, which only takes permission away. A row written

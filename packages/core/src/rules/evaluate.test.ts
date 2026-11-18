@@ -470,7 +470,7 @@ describe("evaluatePermission", () => {
     const otherTarget = standingRule({
       id: "sr-bob",
       policy: "Always allow emailing bob@example.com",
-      targetGlob: "bob@example.com",
+      targetGlobs: ["bob@example.com"],
     })
 
     const wrongCategory = await evaluatePermission({
@@ -661,7 +661,7 @@ describe("evaluatePermission", () => {
       policy,
       category: compiled.category,
       toolPattern: compiled.toolPattern,
-      targetGlob: compiled.targetGlob,
+      targetGlobs: compiled.targetGlobs,
       bound: true,
     })
 
@@ -685,7 +685,7 @@ describe("evaluatePermission", () => {
       id: "sr-deny",
       effect: "deny",
       policy: "Never email alice@example.com",
-      targetGlob: "alice@example.com",
+      targetGlobs: ["alice@example.com"],
     })
     let cloudCalled = 0
 
@@ -707,6 +707,47 @@ describe("evaluatePermission", () => {
     expect(cloudCalled).toBe(0)
   })
 
+  it("blocks a Never rule that names several addresses, on any of them and no one else", async () => {
+    const emailTool = toolDef({
+      name: "gmail__send_email",
+      description: "Send an email",
+      origin: mcpOrigin("gmail", "send_email"),
+    })
+    const policy = "Never send anything to alice@a.com, bob@b.com or carol@c.com"
+    const compiled = compileStandingRule(policy)
+    const deny = standingRule({
+      id: "sr-several",
+      effect: "deny",
+      policy,
+      category: compiled.category,
+      targetGlobs: compiled.targetGlobs,
+      bound: true,
+    })
+    const verdictFor = async (to: string) =>
+      (
+        await evaluatePermission({
+          def: emailTool,
+          input: { to, subject: "Hi", body: "Hello" },
+          context: baseContext({ standingPermissions: [deny] }),
+          cloudReviewers: {
+            reviewWithWorkersAi: async () => ({
+              userAskedForThis: false,
+              untrustedOrigin: false,
+              matchesStandingAllow: false,
+              violatesStandingDeny: true,
+              highConsequence: false,
+              reason: "sending mail",
+            }),
+          },
+        })
+      ).verdict
+
+    expect(await verdictFor("alice@a.com")).toBe("hard_block")
+    expect(await verdictFor("bob@b.com")).toBe("hard_block")
+    expect(await verdictFor("carol@c.com")).toBe("hard_block")
+    expect(await verdictFor("dave@d.com")).not.toBe("hard_block")
+  })
+
   it("hard-blocks a saved Never about a file wherever the file sits", async () => {
     const fileTool = toolDef({
       name: "file_delete",
@@ -724,7 +765,7 @@ describe("evaluatePermission", () => {
       policy,
       category: compiled.category,
       toolPattern: compiled.toolPattern,
-      targetGlob: compiled.targetGlob,
+      targetGlobs: compiled.targetGlobs,
       source: "settings",
       enabled: true,
       bound: true,
@@ -779,7 +820,7 @@ describe("evaluatePermission", () => {
     const compiled = compileStandingRule("Never email my manager alice@example.com")
 
     expect(compiled.category).toBe("external_communication")
-    expect(compiled.targetGlob).toBe("alice@example.com")
+    expect(compiled.targetGlobs).toEqual(["alice@example.com"])
   })
 
   it("matches a Never target inside a longer argument", async () => {
@@ -792,7 +833,7 @@ describe("evaluatePermission", () => {
       id: "sr-deny-url",
       effect: "deny",
       policy: "Never email alice@example.com",
-      targetGlob: "alice@example.com",
+      targetGlobs: ["alice@example.com"],
     })
 
     const out = await evaluatePermission({

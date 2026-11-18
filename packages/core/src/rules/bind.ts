@@ -19,7 +19,8 @@ export type RuleBinding =
       ok: true
       /** The one tool the rule is about, when its words name one. */
       toolPattern: string | null
-      targetGlob: string | null
+      /** Every target the words name; a rule naming three addresses is bound to all three. */
+      targetGlobs: readonly string[]
       /**
        * The category to display and to revoke by: the tool's own when the words name one, else the
        * category the words are about. Never read back as a matcher, because a category can depend
@@ -99,9 +100,9 @@ function scoreTool(def: ToolDef, tokens: readonly string[]): Candidate | null {
   return { def, score }
 }
 
-/** A rule is saved with one target, so words naming several are refused rather than half-saved. */
-const MULTIPLE_TARGETS_REFUSED =
-  "That rule names more than one target, so I did not save it. A rule may name one target, so save one rule for each address, link or path."
+/** A rule names one kind of target, so words naming a second kind are refused rather than half-saved. */
+const MIXED_TARGET_KINDS_REFUSED =
+  "That rule names a target of one kind and a target of another, so I did not save it. A rule covers one kind of target — addresses, links, domains or paths — so save one rule for each."
 
 /**
  * Binds one plain-English rule to a tool, a target or (for a Never) a category. Returns the reason
@@ -113,7 +114,7 @@ export function bindStandingRule(
 ): RuleBinding {
   const compiled = compileStandingRule(policy)
 
-  if (compiled.targets.length > 1) return { ok: false, reason: MULTIPLE_TARGETS_REFUSED }
+  if (compiled.mixedTargetKinds) return { ok: false, reason: MIXED_TARGET_KINDS_REFUSED }
 
   const tokens = [...new Set(stemsOf(policy))]
   const ranked = (opts.tools ?? RULE_TOOLS)
@@ -138,16 +139,16 @@ export function bindStandingRule(
     return {
       ok: true,
       toolPattern: best.def.name,
-      targetGlob: compiled.targetGlob,
+      targetGlobs: compiled.targetGlobs,
       category: classifyToolCall(best.def, {}).category,
     }
   }
 
-  if (compiled.targetGlob) {
+  if (compiled.targetGlobs.length > 0) {
     return {
       ok: true,
       toolPattern: null,
-      targetGlob: compiled.targetGlob,
+      targetGlobs: compiled.targetGlobs,
       category: compiled.category,
     }
   }
@@ -155,7 +156,7 @@ export function bindStandingRule(
   // A Never rule is safe to bind by category: the worst case is that it blocks more than the
   // person meant, which takes permission away. An Always rule never gets this shortcut.
   if (opts.effect === "deny" && compiled.category !== "general") {
-    return { ok: true, toolPattern: null, targetGlob: null, category: compiled.category }
+    return { ok: true, toolPattern: null, targetGlobs: [], category: compiled.category }
   }
 
   return {

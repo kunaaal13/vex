@@ -26,23 +26,25 @@ describe("compileStandingRule", () => {
     const compiled = compileStandingRule("Never email Alice@Example.com again")
 
     expect(compiled.category).toBe("external_communication")
-    expect(compiled.targetGlob).toBe("alice@example.com")
+    expect(compiled.targetGlobs).toEqual(["alice@example.com"])
   })
 
   test("reads a URL, a domain or a path, and drops the tilde so the glob matches both forms", () => {
-    expect(compileStandingRule("never fetch https://evil.example.com/x").targetGlob).toBe(
+    expect(compileStandingRule("never fetch https://evil.example.com/x").targetGlobs).toEqual([
       "https://evil.example.com/x",
-    )
-    expect(compileStandingRule("do not touch billing.example.com").targetGlob).toBe(
+    ])
+    expect(compileStandingRule("do not touch billing.example.com").targetGlobs).toEqual([
       "billing.example.com",
-    )
-    expect(compileStandingRule("never delete ~/Projects/keep").targetGlob).toBe("/projects/keep")
+    ])
+    expect(compileStandingRule("never delete ~/Projects/keep").targetGlobs).toEqual([
+      "/projects/keep",
+    ])
   })
 
   test("a bound Never covers exactly its category, and a legacy row matches nothing", () => {
     const compiled = compileStandingRule("Never delete files")
 
-    expect(compiled.targetGlob).toBeNull()
+    expect(compiled.targetGlobs).toEqual([])
     expect(
       standingRuleCovers(
         { ...compiled, bound: true },
@@ -107,7 +109,7 @@ describe("standingRuleCovers", () => {
   })
 
   test("a rule bound to a tool ignores the category it was saved with, which arguments can change", () => {
-    const scoped = { category: "read_only" as const, toolPattern: "secret_fetch", targetGlob: null }
+    const scoped = { category: "read_only" as const, toolPattern: "secret_fetch", targetGlobs: [] }
 
     // secret_fetch classifies as read_only with empty arguments and as a credential write once it is
     // given one: the tool pattern is the binding, so the stale category must not veto the call.
@@ -161,7 +163,7 @@ describe("standingRuleCovers", () => {
     const single = {
       category: "external_communication" as const,
       toolPattern: "gmail__send*",
-      targetGlob: "alice@example.com",
+      targetGlobs: ["alice@example.com"],
     }
     const both = { to: "alice@example.com, bob@example.com" }
 
@@ -206,10 +208,10 @@ describe("globToRegExp", () => {
     expect(globMatchesText("example.com", "MAIL TO Example.com now")).toBe(true)
   })
   test("a rule for one recipient, repo, URL or path never matches a different one", () => {
-    const deny = (targetGlob: string, category: "external_communication" | "local_work") => ({
+    const deny = (glob: string, category: "external_communication" | "local_work") => ({
       category,
       toolPattern: null,
-      targetGlob,
+      targetGlobs: [glob],
     })
     const email = { to: "mallory@example.com", body: "Tell alice@example.com the news" }
 

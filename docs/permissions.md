@@ -73,13 +73,15 @@ with a sentence in the person's own words rather than stored:
 - the words name one tool, meaning every word of that tool's name appears in the rule ("always
   allow saving skills" is `skill_save`, and "never delete files" is not `file_create`), so the row
   gets a `tool_pattern`;
-- else the words name a target (email, domain, URL, path), so the row gets a `target_glob`;
+- else the words name a target (email, domain, URL, path), so the row gets a `target_globs` list;
 - else a Never rule binds to the category its words are about. An Always rule never gets this
   shortcut: an allow that cannot be bound is the wildcard this rule exists to prevent.
 
-A rule names one target. Words naming several (`alice@a.com, bob@b.com, or carol@c.com`) are
-refused with a sentence, because a row that guarded only the first address would read as a wall
-and not be one.
+A rule may name one target or several, and every one of them is compiled: `never send anything to
+alice@a.com, bob@b.com, or carol@c.com` guards all three addresses. Words that name a target of one
+kind and a target of another — an address beside a path — are refused with a sentence, because one
+rule covers one kind of target and a row holding half of what was typed would read as a wall and
+not be one. A bare file name beside a folder is one kind: both are paths.
 
 A `target_glob` matches one kind of thing. An address is anchored whole, so a rule for
 `alice@example.com` never covers `mallory@example.com`, and a rule naming a domain also covers the
@@ -90,13 +92,18 @@ A URL is a location too, keeping its own scheme and host, so `https://example.co
 `https://example.com/drops/a.png` and never a nearby host. Trailing sentence punctuation is not
 part of a target.
 
-The matcher is not an input. A caller that sends `toolPattern` or `targetGlob` is refused with a
-sentence, and a `null` from a client written before that refusal still saves: the binding comes
-from the words at save time, and a reworded rule is bound again from its new words. No caller can
-hand the gate a `toolPattern` of `*`. A rule
-scoped to one bot binds against that bot's servers, and a team rule binds against every bot's,
-because a team rule applies to all of them. A row stores `bound = 1` once its words were bound;
-rows written before this binding existed carry `0`.
+Several targets are read with the effect in mind. A Never rule hard-blocks as soon as the call
+reaches any target it names. An Always rule covers the call only when every destination it reaches
+is named, so a rule for `alice@a.com or bob@b.com` never carries a message that also goes to
+`dave@d.com`.
+
+The matcher is not an input. A caller that sends `toolPattern`, `targetGlob` or `targetGlobs` is
+refused with a sentence, and a `null` from a client written before that refusal still saves: the
+binding comes from the words at save time, and a reworded rule is bound again from its new words.
+No caller can hand the gate a `toolPattern` of `*`. A rule scoped to one bot binds against that
+bot's servers, and a team rule binds against every bot's, because a team rule applies to all of
+them. A row stores `bound = 1` once its words were bound; rows written before this binding existed
+carry `0`.
 
 Matching uses `standingRuleCovers`. A rule that names a tool is decided by that tool alone, since
 some tools take their category from their arguments and the stored category cannot be trusted as a
@@ -115,6 +122,11 @@ Vex displays its own question for one pending request or proposed standing rule.
 message must contain that question and match the sequence saved on the request. A bare "yes" approves
 the request or saves the rule. A bare "no" closes it. A rule proposal expires after 30 minutes.
 Revocations and Never rules apply immediately.
+
+A bare answer that ties to nothing approves nothing. While a request is still waiting, the chat
+says so — a "yes" to a reply that never asked, or to a request the chat has moved past, is answered
+with what is still waiting — and with nothing open a bare yes or no is ordinary conversation the
+gate leaves alone. It does not guess, and never resolves the model's reading of the reply.
 
 ## Consent
 
@@ -152,7 +164,7 @@ values, not the model card's 0.36/0.5. Treat them as placeholders until staging 
 
 | Owner    | Table                    | Holds                                                    |
 | -------- | ------------------------ | -------------------------------------------------------- |
-| UserHub  | `standing_permissions`   | team or bot rules, prose + structured matcher            |
+| UserHub  | `standing_permissions`   | team or bot rules, prose + tool pattern + target globs   |
 | BotAgent | `pending_consents`       | proposal-bound confirmations                             |
 | BotAgent | `permission_audits`      | one row per verdict for the user-facing history          |
 | BotAgent | `pending_rule_proposals` | a standing allow a reply proposed, waiting for the owner |
