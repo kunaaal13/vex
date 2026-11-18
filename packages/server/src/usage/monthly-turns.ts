@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/d1"
 
 import { user } from "../database/d1/auth"
 import { usageMonths, userLimits, userRoles } from "../database/d1/membership"
+import { type BuyerEnv, buyerAccessLive } from "../entitlement/buyer-access"
 
 /** Per-user monthly usage and the owner's limits, in D1. Effectful. */
 
@@ -65,18 +66,19 @@ export async function claimTurn(
           )
         )
       )
+      AND NOT EXISTS (SELECT 1 FROM whop_buyers WHERE user_id = ?1 AND paid_until <= ?3)
       ON CONFLICT (user_id, month) DO UPDATE SET turns = usage_months.turns + 1
     `)
-      .bind(userId, month),
+      .bind(userId, month, now),
     db
       .prepare(`
-      SELECT COALESCE(l.disabled, 0) AS disabled, l.turns_per_month AS cap,
+      SELECT (COALESCE(l.disabled, 0) OR EXISTS (SELECT 1 FROM whop_buyers WHERE user_id = ?1 AND paid_until <= ?3)) AS disabled, l.turns_per_month AS cap,
         COALESCE(u.turns, 0) AS used
       FROM (SELECT ?1 AS user_id) AS account
       LEFT JOIN user_limits AS l ON l.user_id = account.user_id
       LEFT JOIN usage_months AS u ON u.user_id = account.user_id AND u.month = ?2
     `)
-      .bind(userId, month),
+      .bind(userId, month, now),
   ])
 
   if (!claim || !snapshot) throw new Error("Monthly turn admission returned no result")
@@ -120,15 +122,15 @@ export async function addTokens(
     })
 }
 
-/** Whether the owner turned this user off. */
-export async function isDisabled(db: D1Database, userId: string): Promise<boolean> {
-  const [row] = await drizzle(db)
+/** Whether the owner or an ended Whop purchase prevents this account from using Vex. */
+export async function isDisabled(env: BuyerEnv, userId: string): Promise<boolean> {
+  const [row] = await drizzle(env.DB)
     .select({ disabled: userLimits.disabled })
     .from(userLimits)
     .where(eq(userLimits.userId, userId))
     .limit(1)
 
-  return row?.disabled ?? false
+  return row?.disabled || !(await buyerAccessLive(env, userId))
 }
 
 /** Everyone on the instance with this month's usage and their limits, oldest account first. */

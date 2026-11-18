@@ -55,3 +55,28 @@ export const workosRevocations = sqliteTable("workos_revocations", {
   kind: text("kind").notNull(),
   revokedAt: integer("revoked_at").notNull(),
 })
+
+/**
+ * One attempt at the welcome page, kept for one window so the page can be capped per address and
+ * per caller. Both subjects use separate keyed hashes so the database holds no raw addresses.
+ */
+export const welcomeAttempts = sqliteTable(
+  "welcome_attempts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    subject: text("subject").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [index("welcome_attempts_subject_idx").on(table.subject, table.createdAt)],
+)
+
+/** A grant created by a Whop purchase invitation. Omitted for manually invited accounts. */
+export const whopBuyers = sqliteTable("whop_buyers", {
+  email: text("email").primaryKey(),
+  memberId: text("member_id").notNull(),
+  invitationId: text("invitation_id").unique(),
+  // The verified WorkOS id becomes the Vex id. Claim it before creating the local account.
+  userId: text("user_id").unique(),
+  paidUntil: integer("paid_until").notNull(),
+  checkedAt: integer("checked_at").notNull(),
+})

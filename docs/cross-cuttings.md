@@ -23,7 +23,6 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
    2. Settings → Runners → Add runner → Over SSH: `user@host` or an SSH alias, optional name. The main process uses the system `ssh` with the user's config, keys and agent; host-key checks and password prompts show in the app, passwords never saved.
    3. Setup: `uname -sm`, download the archive matching the app's version and verify its checksum, `createRunnerPairing` → the runner's `pair`, `install` as a service (`loginctl enable-linger` on Linux), and `sh -lc 'command -v claude codex'` to report which CLIs it found.
    4. The runner row shows "via SSH user@host" and its version; **Update runner** installs the matching version and restarts the service; **Remove** uninstalls the service and revokes the pairing.
-   5. Without SSH: a one-line `curl -fsSL <origin>/runner/install.sh | sh -s -- <code>`.
 
    Later: Windows (Task Scheduler), signing in to the CLIs on that machine from the app, choosing its working folder. [hardbeat920/monocode: `docs/remote-access.md`, `crates/monocode-core/src/remote/ssh.rs`, `host/service.ts`; t3code: `docs/user/remote-access.md` "Desktop-managed SSH"] Where: `apps/runner`, `@vex/runner`, desktop main, Settings → Runners, release workflow.
 

@@ -26,14 +26,15 @@ import { cliScope, relativeTo } from "./cli-scope"
 
 /**
  * Notices the CLI prints into its own reply, not the model's words: Codex's "Under-development
- * features enabled" warning (from a user's `[features]` in ~/.codex/config.toml). Dropped so
- * they never reach the chat.
+ * features enabled" warning (from a user's `[features]` in ~/.codex/config.toml). Match a complete
+ * line so quoted text and JSON values keep their contents.
  */
-const CLI_NOTICES = [/Warning: Under-development features enabled:[^\n]*?config\.toml\.?\s*/g]
+const CLI_NOTICE =
+  /(?<=^|\n)Warning: Under-development features enabled:[^\r\n]*?config\.toml\.?[ \t]*(?:\r?\n|$)/g
 
 /** `text` without CLI notices; also used to clean replies saved before they were dropped. */
 export function withoutCliNotices(text: string): string {
-  return CLI_NOTICES.reduce((rest, notice) => rest.replace(notice, ""), text)
+  return text.replaceAll(CLI_NOTICE, "")
 }
 
 const OUTPUT_LIMIT = 4000

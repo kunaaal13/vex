@@ -10,7 +10,14 @@ import type { ApiKeyProvider, PresetProvider } from "@vex/core/vault/key-schema"
 export type PresetAuth = "bearer" | "x-api-key" | "x-goog-api-key" | "none"
 
 /** Which response parser reads the provider's model list. */
-export type PresetModelList = "openai-chat" | "openai-any" | "openrouter" | "anthropic" | "google"
+export type PresetModelList =
+  | "openai-chat"
+  | "openai-any"
+  | "openrouter"
+  | "anthropic"
+  | "google"
+  | "opencode-go"
+  | "opencode-zen"
 
 /**
  * How a preset is sold: a metered key billed by use, or a coding plan's subscription that also
@@ -28,6 +35,10 @@ export interface ProviderPreset {
   baseUrl: string
   /** GET `baseUrl + modelsPath` lists the models and, when the list needs a key, proves it. */
   modelsPath: string
+  /** A catalog with its own request root on the provider's host. */
+  modelsBaseUrl?: string
+  /** The catalog answers without a key and cannot prove one. */
+  publicModels?: true
   /** A GET that proves a key when the model list answers without one. */
   keyCheckPath?: string
   auth: PresetAuth
@@ -265,7 +276,7 @@ export const PRESETS: readonly ProviderPreset[] = [
     keyCheckPath: "/credits",
     auth: "bearer",
     models: "openai-any",
-    defaultModel: "anthropic/claude-sonnet-5.5",
+    defaultModel: "moonshotai/kimi-k3.1-pro",
     verified: "endpoint",
   },
   {
@@ -311,11 +322,27 @@ export const PRESETS: readonly ProviderPreset[] = [
     label: "OpenCode Go",
     vendor: "OpenCode",
     baseUrl: "https://opencode.ai/inference/go/openai/v1",
+    modelsBaseUrl: "https://opencode.ai/inference/go/v1",
     modelsPath: "/models",
+    publicModels: true,
     auth: "bearer",
-    models: "openai-any",
+    models: "opencode-go",
     defaultModel: "qwen4-max",
     verified: "endpoint",
+  },
+  {
+    id: "opencode-zen",
+    group: "api-key",
+    label: "OpenCode Zen",
+    vendor: "OpenCode",
+    baseUrl: "https://opencode.ai/inference/openai/v1",
+    modelsBaseUrl: "https://opencode.ai/inference/v1",
+    modelsPath: "/models",
+    publicModels: true,
+    auth: "bearer",
+    models: "opencode-zen",
+    defaultModel: "gpt-6.2-sol",
+    verified: "documented",
   },
   {
     id: "zai",
@@ -334,6 +361,11 @@ export const PRESETS: readonly ProviderPreset[] = [
 const BY_ID: ReadonlyMap<ApiKeyProvider, ProviderPreset> = new Map(
   PRESETS.map((preset) => [preset.id, preset]),
 )
+
+/** Public catalogs can be requested without opening the user's stored key. */
+export function presetModelsArePublic(preset: ProviderPreset): boolean {
+  return preset.publicModels === true || preset.keyCheckPath !== undefined || preset.auth === "none"
+}
 
 export function presetFor(provider: ApiKeyProvider | null): ProviderPreset | undefined {
   return provider === null ? undefined : BY_ID.get(provider)

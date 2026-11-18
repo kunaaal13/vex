@@ -23,12 +23,14 @@ export function ChatPlaceRow({
   bot,
   thread,
   chats,
+  cloud,
   started,
   busy,
 }: {
   bot: Bot
   thread: ThreadSummary
   chats: BotThreads
+  cloud: boolean
   /** The chat has messages: where it works is fixed. */
   started: boolean
   busy: boolean
@@ -68,7 +70,7 @@ export function ChatPlaceRow({
 
   return (
     <div className="flex min-w-0 items-center gap-1 px-1.5 pb-1.5">
-      <ChatRunnerPicker bot={bot} thread={thread} chats={chats} />
+      <ChatRunnerPicker bot={bot} thread={thread} chats={chats} cloud={cloud} />
       <ChatProjectPicker
         bot={bot}
         thread={thread}

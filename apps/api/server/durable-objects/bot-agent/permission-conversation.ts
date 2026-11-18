@@ -1,19 +1,27 @@
 import { parseBotAgentName } from "@vex/core/auth/access"
+import { MAX_MESSAGE_LENGTH } from "@vex/core/chat/events"
 import { failureReason } from "@vex/core/chat/tool-calls"
-import type { PendingConsent, StandingPermission } from "@vex/core/protocol/permissions"
+import { readUserError } from "@vex/core/chat/user-errors"
+import type {
+  PendingConsent,
+  PendingRuleProposal,
+  StandingPermission,
+} from "@vex/core/protocol/permissions"
 import { sha256Hex } from "@vex/core/rules/context"
 import {
   readBareConfirmation,
   replyTarget,
   resolveConversationalMessage,
 } from "@vex/core/rules/conversation"
-import { isString } from "@vex/core/utils/guards"
+import { isNumber, isString, isUndefined } from "@vex/core/utils/guards"
 import { JsonValue } from "@vex/core/utils/json"
 import { createConversationClassifier } from "@vex/engines/permission-review"
 import { threadMessages } from "@vex/server/chat/history-store"
 import {
   openPendingConsents,
   openRuleProposals,
+  pendingConsentArgs,
+  recordDisplayedAsk,
   recordPermissionAudit,
   saveRuleProposal,
   settlePendingConsentsWithArgs,
@@ -21,6 +29,7 @@ import {
 } from "@vex/server/chat/permission-store"
 import { getAgentByName } from "agents"
 
+import { append } from "./conversation/events"
 import type { BotHost } from "./host"
 import { runTool } from "./tools/dispatch"
 import type { TurnTools } from "./types"
@@ -39,6 +48,7 @@ export async function resolveConversationalPermissions(
     turnId: number
     userMessage: string
     standingPermissions: readonly StandingPermission[]
+    signal: AbortSignal
   },
 ): Promise<{
   note: string
@@ -48,23 +58,12 @@ export async function resolveConversationalPermissions(
   /** What the gate did, in one sentence, for a turn that ends without words of its own. */
   gateNote: string | null
 }> {
+  opts.signal.throwIfAborted()
+
   const approved: ApprovedCall[] = []
   let gateNote: string | null = null
   const openConsents = openPendingConsents(host.storage, opts.threadId)
   const openProposals = openRuleProposals(host.storage, opts.threadId)
-  const classifier = createConversationClassifier({
-    engineDeps: { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID },
-  })
-  const resolution = await resolveConversationalMessage({
-    userMessage: opts.userMessage,
-    botName: opts.botName,
-    availableBotNames: opts.availableBotNames,
-    pendingConsents: openConsents,
-    pendingRulePolicy: openProposals.length === 1 ? openProposals[0]?.draft.policy : undefined,
-    standingPermissions: opts.standingPermissions,
-    classifyWithModel: classifier,
-  })
-
   const notes: string[] = []
   let standingChanged = false
   const owner = parseBotAgentName(host.name)
@@ -75,12 +74,24 @@ export async function resolveConversationalPermissions(
   const shownMessage = threadMessages(host.storage, opts.threadId).findLast(
     (message) => message.role === "assistant",
   )
+  const shownText =
+    shownMessage?.status === "error" ? readUserError(shownMessage.text).reply : shownMessage?.text
   const reply = readBareConfirmation(opts.userMessage)
   const target = replyTarget({
     reply,
     shown: shownMessage ? { turnId: shownMessage.turnId, seq: shownMessage.firstSeq } : undefined,
-    consents: openConsents,
-    proposals: openProposals,
+    consents: openConsents.flatMap((consent) => {
+      if (reply === "none" || !shownMessage || consent.displayedSeq !== shownMessage.firstSeq)
+        return []
+
+      const argsJson = pendingConsentArgs(host.storage, opts.threadId, consent.id)
+      const question = consentQuestion(consent, argsJson)
+
+      return argsJson !== null && question === shownText ? [{ ...consent, argsJson }] : []
+    }),
+    proposals: openProposals.filter((proposal) =>
+      shownMessage?.text.includes(ruleQuestion(proposal)),
+    ),
   })
   const askedConsent = target.consent
   const askedProposal = target.proposal
@@ -89,7 +100,7 @@ export async function resolveConversationalPermissions(
 
   // A bare yes with nothing it can be about, or a reply that is not a clear yes or no: name what
   // is waiting and stop. Nothing is approved and nothing is guessed.
-  if (reply !== "none" && !acceptingRule && !askedConsent) {
+  if (reply !== "none" && !askedProposal && !askedConsent) {
     const waiting = [
       ...openConsents.map((row) => `a one-time "${row.summary}"`),
       ...openProposals.map((row) => `the rule "${row.draft.policy}"`),
@@ -109,6 +120,9 @@ export async function resolveConversationalPermissions(
 
     if (proposal && owner) {
       const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+
+      opts.signal.throwIfAborted()
+
       const applied = await hub.applyStandingRuleDraft({
         botId: opts.botId,
         draft: proposal.draft,
@@ -127,6 +141,8 @@ export async function resolveConversationalPermissions(
       if (applied.refused) gateNote = `The rule was not saved: ${applied.refused}`
 
       if (applied.saved) {
+        gateNote = "Permission rule saved."
+
         recordPermissionAudit(host.storage, {
           threadId: opts.threadId,
           turnId: opts.turnId,
@@ -148,17 +164,14 @@ export async function resolveConversationalPermissions(
     return { note: notes.join("\n"), standingChanged, approved, gateNote }
   }
 
-  // A yes marks the request approved and hands it to the turn to run. Nothing is recorded as
-  // granted here: the gate records the allow when the call actually runs, so an approval that
-  // never reaches its action leaves no claim in the history and says so in the chat.
+  // The reply carries its approval only to this turn's replay. A failure before the replay
+  // leaves a pending request, with no permission any later turn can spend.
   if (askedConsent && reply === "approve") {
-    approved.push(
-      ...settlePendingConsentsWithArgs(host.storage, {
-        threadId: opts.threadId,
-        status: "approved",
-        consentId: askedConsent.id,
-      }),
-    )
+    const { argsJson, ...consent } = askedConsent
+
+    approved.push({ consent, argsJson })
+
+    return { note: notes.join("\n"), standingChanged, approved, gateNote }
   }
 
   // A no settles the one thing that was asked, and nothing else.
@@ -185,6 +198,8 @@ export async function resolveConversationalPermissions(
     notes.push(
       "[User declined the pending action, and the chat already says so in one sentence. Do not perform it, and do not say it was done.]",
     )
+
+    return { note: notes.join("\n"), standingChanged, approved, gateNote }
   }
 
   if (reply === "reject" && askedProposal) {
@@ -201,8 +216,27 @@ export async function resolveConversationalPermissions(
       reviewer: "consent",
     })
 
-    notes.push("[User declined the proposed rule. It was not saved. Acknowledge briefly.]")
+    gateNote = "You declined the proposed rule."
+    notes.push("[The chat already says that the user declined the proposed rule. Do not save it.]")
+
+    return { note: notes.join("\n"), standingChanged, approved, gateNote }
   }
+
+  const classifier = createConversationClassifier({
+    engineDeps: { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID },
+  })
+  const redactor = host.state.redactions.get(opts.turnId)?.redactor
+  const resolution = await resolveConversationalMessage({
+    userMessage: opts.userMessage,
+    botName: opts.botName,
+    availableBotNames: opts.availableBotNames,
+    pendingConsents: openConsents,
+    pendingRulePolicy: openProposals.length === 1 ? openProposals[0]?.draft.policy : undefined,
+    standingPermissions: opts.standingPermissions,
+    classifyWithModel: (prompt) => classifier(redactor?.text(prompt) ?? prompt),
+  })
+
+  opts.signal.throwIfAborted()
 
   if (
     resolution.standingRule &&
@@ -211,7 +245,7 @@ export async function resolveConversationalPermissions(
   ) {
     // A model may propose a rule. Only the owner's acceptance creates one, so this is a proposal
     // with a deadline, and the assistant asks in the owner's own words.
-    const proposal = saveRuleProposal(host.storage, {
+    saveRuleProposal(host.storage, {
       threadId: opts.threadId,
       turnId: opts.turnId,
       botId: opts.botId,
@@ -219,11 +253,14 @@ export async function resolveConversationalPermissions(
     })
 
     notes.push(
-      `[This is a proposed rule, not a saved one. Show it to the owner in their own words and ask once whether to save it: "${proposal.draft.policy}"${proposal.draft.scope === "bot" ? ` for ${proposal.draft.botName ?? opts.botName}` : " for every assistant"}. Do not act as if it is saved, and do not use it as permission until they accept.]`,
+      "[Vex will show the proposed rule at the end of this reply. It is pending. Do not use it as permission.]",
     )
   } else if (resolution.standingRule) {
     if (owner) {
       const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+
+      opts.signal.throwIfAborted()
+
       const applied = await hub.applyStandingRuleDraft({
         botId: opts.botId,
         draft: resolution.standingRule,
@@ -240,12 +277,126 @@ export async function resolveConversationalPermissions(
 /** One call a reply approved, kept exactly as it was proposed so it can be run again verbatim. */
 export type ApprovedCall = { consent: PendingConsent; argsJson: string }
 
-/** The arguments as stored, or null when the row cannot be read back. */
-function storedArgs(argsJson: string): JsonValue | null {
+function plainLine(text: string): string {
+  return text.replace(/\s+/gu, " ").replace(/[\\\x60*_[\]{}()<>~|&#]/gu, "\\$&")
+}
+
+/** Preserve argument text that can reorder a line or be interpreted as a Markdown placeholder. */
+function escapeDisplayControls(text: string): string {
+  return text.replaceAll(
+    /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ue000-\uf8ff]/gu,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  )
+}
+
+function consentQuestion(consent: PendingConsent, argsJson: string | null): string | null {
+  if (argsJson === null || argsJson.length > MAX_MESSAGE_LENGTH) return null
+
+  const args = storedArgs(argsJson)
+
+  if (isUndefined(args)) return null
+
+  const summary = plainLine(escapeDisplayControls(consent.summary))
+  const detail = plainLine(escapeDisplayControls(consent.detail))
+  const description = detail && detail !== summary ? `${summary} (${detail})` : summary
+  const exact = escapeDisplayControls(
+    JSON.stringify({ tool: consent.toolName, arguments: args }, null, 2),
+  )
+  const question =
+    `Permission request: ${description}\n\n~~~json\n${exact}\n~~~\n\n` +
+    "Reply yes to run it once, or no to decline."
+
+  return question.length <= MAX_MESSAGE_LENGTH ? question : null
+}
+
+function ruleQuestion(proposal: PendingRuleProposal): string {
+  const { policy, scope, botName } = proposal.draft
+  const appliesTo = scope === "team" ? "every assistant" : plainLine(botName ?? "this assistant")
+
+  return `Permission rule for ${appliesTo}: "${plainLine(policy)}"\n\nReply yes to save it, or no to decline.`
+}
+
+function writePermissionMessage(
+  host: BotHost,
+  { threadId, turnId }: Pick<TurnTools, "threadId" | "turnId">,
+  text: string,
+) {
+  // Unfinished Markdown in the model's reply can hide text in the same bubble.
+  const [open] = host.sql`SELECT 1 FROM messages
+    WHERE turn_id = ${turnId} AND role = 'assistant' AND status = 'streaming' LIMIT 1`
+
+  if (open) append(host, threadId, turnId, { type: "done" })
+
+  return append(host, threadId, turnId, { type: "text", delta: text })
+}
+
+/** Shows deterministic outcomes and binds any pending question to its own visible message. */
+export function showPermissionMessages(host: BotHost, turn: TurnTools): void {
+  const { threadId, turnId, gateNote } = turn
+
+  if (gateNote) {
+    writePermissionMessage(host, turn, gateNote)
+    turn.gateNote = null
+  }
+
+  if (turn.stop.signal.aborted || !(turn.askedConsent || turn.permissionNote)) return
+
+  const consents = openPendingConsents(host.storage, threadId).filter(
+    (row) => row.turnId === turnId,
+  )
+  const proposals = openRuleProposals(host.storage, threadId).filter((row) => row.turnId === turnId)
+  const pending = [...consents, ...proposals]
+
+  if (pending.length > 1) {
+    writePermissionMessage(
+      host,
+      turn,
+      "More than one action needs permission. Ask for one action at a time.",
+    )
+
+    return
+  }
+
+  const [request] = pending
+
+  if (!request || isNumber(request.displayedSeq)) return
+
+  const redactor = host.state.redactions.get(turnId)?.redactor
+  const rawJson =
+    "draft" in request
+      ? JSON.stringify(request.draft)
+      : pendingConsentArgs(host.storage, threadId, request.id)
+  const ask = "draft" in request ? ruleQuestion(request) : consentQuestion(request, rawJson)
+
+  if (
+    !ask ||
+    rawJson === null ||
+    !redactor ||
+    redactor.text(rawJson) !== rawJson ||
+    redactor.text(ask) !== ask
+  ) {
+    writePermissionMessage(
+      host,
+      turn,
+      "Vex could not show the full permission request. Ask for a smaller action or leave out secrets.",
+    )
+
+    return
+  }
+
+  const record = writePermissionMessage(host, turn, ask)
+
+  if (record.event.type === "text" && record.event.delta === ask) {
+    recordDisplayedAsk(host.storage, { threadId, turnId, seq: record.seq })
+  }
+}
+
+/** The arguments as stored, or undefined when the row cannot be read back. */
+function storedArgs(argsJson: string): JsonValue | undefined {
   try {
     return JsonValue.parse(JSON.parse(argsJson))
   } catch {
-    return null
+    return undefined
   }
 }
 
@@ -265,7 +416,7 @@ export async function runApprovedCalls(
   for (const { consent, argsJson } of approved) {
     const args = storedArgs(argsJson)
 
-    if (!turn.defs.has(consent.toolName) || args === null) {
+    if (!turn.defs.has(consent.toolName) || isUndefined(args)) {
       settlePendingConsentsWithArgs(host.storage, {
         threadId: turn.threadId,
         status: "expired",
@@ -293,10 +444,17 @@ export async function runApprovedCalls(
       continue
     }
 
-    const outcome = await runTool(host, turn, {
-      callId: crypto.randomUUID(),
-      name: consent.toolName,
-      input: args,
+    const outcome = await runTool(
+      host,
+      turn,
+      { callId: crypto.randomUUID(), name: consent.toolName, input: args },
+      consent,
+    ).finally(() => {
+      settlePendingConsentsWithArgs(host.storage, {
+        threadId: turn.threadId,
+        status: "expired",
+        consentId: consent.id,
+      })
     })
 
     if (outcome.ok) {

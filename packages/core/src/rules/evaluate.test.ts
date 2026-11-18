@@ -351,6 +351,7 @@ describe("evaluatePermission", () => {
       category: "destructive_or_irreversible",
       source: "settings",
       enabled: true,
+      bound: true,
       createdAt: 2,
       updatedAt: 2,
     }
@@ -779,7 +780,7 @@ describe("evaluatePermission", () => {
     expect(out.reviewer).toBe("standing-rule")
   })
 
-  it("blocks on a category-only Never, and never cites a category-only allow", async () => {
+  it("blocks on a bound category Never, and never cites a category-only allow", async () => {
     const emailTool = toolDef({
       name: "gmail__send_email",
       description: "Send an email",
@@ -810,8 +811,22 @@ describe("evaluatePermission", () => {
       },
     })
 
-    expect(out.verdict).toBe("hard_block")
-    expect(out.reviewer).toBe("standing-rule")
+    // A row written before binding existed is prose the reviewers read: it neither blocks nor
+    // allows on its own, which is what the docs promise for a rule saved before this change.
+    expect(out.verdict).not.toBe("hard_block")
+
+    const bound = await evaluatePermission({
+      def: emailTool,
+      input: { to: "bob@example.com" },
+      context: baseContext({ standingPermissions: [{ ...legacy, bound: true }] }),
+      cloudReviewers: {
+        reviewWithWorkersAi: async () =>
+          '{"userAskedForThis":true,"untrustedOrigin":false,"matchesStandingAllow":false,"violatesStandingDeny":false,"highConsequence":false,"reason":"ok"}',
+      },
+    })
+
+    expect(bound.verdict).toBe("hard_block")
+    expect(bound.reviewer).toBe("standing-rule")
 
     const legacyAllow: StandingPermission = { ...legacy, effect: "allow", policy: "Always email" }
     const allowed = await evaluatePermission({

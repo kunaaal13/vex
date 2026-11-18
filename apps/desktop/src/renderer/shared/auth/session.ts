@@ -1,6 +1,7 @@
 import type { Role } from "@vex/core/auth/roles"
 
 import { api } from "@/shared/api/api-client"
+import { desktopBridge } from "@/shared/lib/desktop"
 
 /** The signed-in user, as route guards and the shell see them. */
 export interface SessionUser {
@@ -9,6 +10,13 @@ export interface SessionUser {
   name: string
   /** Owners and admins see the People page. */
   role: Role | null
+  /** Older Workers omit this field. */
+  cloudCliAvailable?: boolean
+}
+
+/** Preserve native choices and require a configured backend in the browser. */
+export function canUseCloudCli(user: SessionUser): boolean {
+  return desktopBridge() !== null || user.cloudCliAvailable === true
 }
 
 /** The signed-in user for route guards, or null (signed out, or turned off by the owner). */

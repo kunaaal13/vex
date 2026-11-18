@@ -299,7 +299,8 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   )`,
-  // The composer's approval mode for a chat (`ApprovalMode` in `@vex/protocol/bot-socket`).
+  // The deleted composer's approval mode. Nothing reads or writes it; the column stays because
+  // a DO's migrations are append-only.
   `ALTER TABLE threads ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'ask'
     CHECK (approval_mode IN ('ask', 'edits', 'full'))`,
   // Pinned messages across the bot's chats, by the message's first seq; `excerpt` is its text,

@@ -103,6 +103,43 @@ export function openAiListedModels(raw: unknown): ModelInfo[] {
   return OpenAiModels.parse(raw).data.map((model) => ({ id: model.id, label: model.id }))
 }
 
+const OpenCodeModels = z.object({
+  data: z.array(
+    z.object({
+      id: z.string().min(1).max(200),
+      name: z.string().optional(),
+      type: z.string(),
+      capabilities: z.object({ tools: z.object({ supported: z.boolean() }).optional() }).optional(),
+      cost: z
+        .object({
+          text: z
+            .object({
+              input: z.object({ price: z.number() }),
+              output: z.object({ price: z.number() }),
+            })
+            .optional(),
+        })
+        .optional(),
+    }),
+  ),
+})
+
+/** OpenCode Console chat models with tool support. Zen's free chat tier requires its own client. */
+export function openCodeModels(raw: unknown, paidOnly: boolean): ModelInfo[] {
+  return OpenCodeModels.parse(raw)
+    .data.flatMap((model) => {
+      if (model.type !== "chat" || model.capabilities?.tools?.supported !== true) return []
+
+      const pricing = model.cost?.text
+      const paid = (pricing?.input.price ?? 0) > 0 || (pricing?.output.price ?? 0) > 0
+
+      if (paidOnly && !paid) return []
+
+      return [{ id: model.id, label: model.name ?? model.id, toolCalling: true }]
+    })
+    .toSorted(byLabel)
+}
+
 const GoogleModels = z.object({
   models: z.array(
     z.object({

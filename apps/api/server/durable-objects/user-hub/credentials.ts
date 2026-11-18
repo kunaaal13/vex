@@ -4,7 +4,11 @@ import { CUSTOM_ENGINE_ID } from "@vex/core/engines/catalog"
 import type { CustomProviderInput, CustomProviderSummary } from "@vex/core/engines/custom-provider"
 import { hasKey, isNonEmptyString } from "@vex/core/utils/guards"
 import type { RemoveApiKeyInput, SetApiKeyInput } from "@vex/core/vault/key-schema"
-import { type ApiKeyProvider, ApiKeySummary } from "@vex/core/vault/key-schema"
+import {
+  type ApiKeyProvider,
+  ApiKeySummary,
+  CloudflareGatewayCredential,
+} from "@vex/core/vault/key-schema"
 import { ApiKeyRow, CustomProviderRow } from "@vex/server/database/user-hub"
 import { openWithAny, seal } from "@vex/server/vault/sealing"
 import { deriveUserKey } from "@vex/server/vault/user-key"
@@ -76,13 +80,19 @@ export class HubCredentials {
 
   async setApiKey(input: SetApiKeyInput): Promise<ApiKeySummary> {
     const { provider, key } = input
-    const refused = await this.deps.checkKey(provider, key)
+    const gateway =
+      input.provider === "cloudflare-gateway" ? CloudflareGatewayCredential.parse(input) : null
+    const refused = gateway ? null : await this.deps.checkKey(provider, key)
 
     // A provider that answers and refuses the key means the key is wrong: say so instead of
     // storing something the first turn will fail on. An unreachable provider is stored as it is.
     if (refused) throw new Error(refused)
 
-    const summary = await this.storeKey(provider, key)
+    const summary = await this.storeKey(
+      provider,
+      gateway ? JSON.stringify(gateway) : key,
+      key.slice(-4),
+    )
 
     // A new key or login can see other models: drop the old lists, and fetch a CLI's list now so
     // the bot's model picker is ready by the time the user opens it.
@@ -105,9 +115,13 @@ export class HubCredentials {
     await this.storeKey(provider, key)
   }
 
-  async storeKey(provider: ApiKeyProvider, key: string): Promise<ApiKeySummary> {
+  async storeKey(
+    provider: ApiKeyProvider,
+    key: string,
+    last4 = key.slice(-4),
+  ): Promise<ApiKeySummary> {
     const sealed = await seal(await this.key(), key, `api_keys:${provider}`)
-    const summary: ApiKeySummary = { provider, last4: key.slice(-4), addedAt: Date.now() }
+    const summary: ApiKeySummary = { provider, last4, addedAt: Date.now() }
 
     this.deps.storage.sql.exec(
       `INSERT INTO api_keys (provider, ciphertext, iv, last4, added_at) VALUES (?, ?, ?, ?, ?)
@@ -215,7 +229,15 @@ export class HubCredentials {
   removeApiKey(input: RemoveApiKeyInput): void {
     const { provider } = input
 
-    this.deps.sql`DELETE FROM api_keys WHERE provider = ${provider}`
+    this.deps.storage.transactionSync(() => {
+      this.deps.sql`DELETE FROM api_keys WHERE provider = ${provider}`
+
+      for (const engine of ENGINES) {
+        if (engine.keyProvider === provider) {
+          this.deps.sql`DELETE FROM model_lists WHERE engine_id = ${engine.id}`
+        }
+      }
+    })
   }
 
   listApiKeys(): ApiKeySummary[] {
