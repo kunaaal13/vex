@@ -1,10 +1,7 @@
 import { describe, expect, it } from "bun:test"
 
-import {
-  compileStandingRule,
-  type PendingConsent,
-  type StandingPermission,
-} from "@vex/core/protocol/permissions"
+import { compileStandingRule } from "@vex/core/protocol/permissions"
+import type { PendingConsent, StandingPermission } from "@vex/core/protocol/permissions"
 import type { ToolDef } from "@vex/core/tools/schema"
 
 import { argsHash, type PermissionEvalContext } from "./context"
