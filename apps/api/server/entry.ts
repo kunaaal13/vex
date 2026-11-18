@@ -24,7 +24,7 @@ export { UserHub } from "./durable-objects/user-hub"
 
 const OAUTH_AUTHORIZE = "/oauth/authorize"
 
-/** Vex's own routes: the gateway, hooks, runners, API, MCP sign-in, agents, then the pages. */
+/** Vex's own routes: the gateway, hooks, runners, API, agents, then pages and the app itself. */
 const app = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url)
@@ -41,11 +41,16 @@ const app = {
 
     if (url.pathname.startsWith("/api/")) return api.fetch(request, env, ctx)
 
-    const target = parseAgentPath(new URL(request.url).pathname)
+    const target = parseAgentPath(url.pathname)
 
-    if (!target) return pages.fetch(request, env, ctx)
+    if (target) return agentRequest(request, env, url, target)
 
-    return agentRequest(request, env, url, target)
+    // The server's own pages first: the WorkOS callback, sign-in, download. Its router answers 404
+    // for everything it does not own, and everything else is the app: the renderer's built files,
+    // or its shell for a route.
+    const page = await pages.fetch(request, env, ctx)
+
+    return page.status === 404 ? env.ASSETS.fetch(request) : page
   },
 } satisfies ExportedHandler<Env>
 

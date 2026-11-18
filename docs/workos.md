@@ -34,7 +34,13 @@ For a local WorkOS emulator instead of Staging, set `WORKOS_DEV_PORT` to its por
 
 ## Production
 
-The published Worker (`vex-api`) stores `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `WORKOS_COOKIE_PASSWORD` and `WORKOS_WEBHOOK_SECRET` as Worker secrets, with `VEX_ORIGIN` set to its own origin and the production application's HTTPS callback and sign-out URIs registered. AuthKit is free up to one million monthly active users; production needs billing details on the WorkOS account. Enterprise SSO and custom domains are separate products.
+The Worker is `vex-api` on the `vex` account, and it serves the product page and `/api` from one origin, so a browser's session cookie and the agents sockets are same-origin. Today that origin is `https://vex-api.kartik-9f9.workers.dev`, set as `VEX_ORIGIN` in `apps/api/wrangler.jsonc` vars. Every redirect, cookie and absolute link the Worker issues is built from it, so it has to name the host that actually answers. AuthKit is free up to one million monthly active users; production needs billing details on the WorkOS account.
+
+The production application registers the callback `https://vex-api.kartik-9f9.workers.dev/auth/workos/callback`, the initiate-login URI `https://vex-api.kartik-9f9.workers.dev/sign-in` and the sign-out URI `https://vex-api.kartik-9f9.workers.dev/download`, and the same three under `https://app.tryvex.cc`, which is the host to move to once the domain is attached. Attaching it is a `routes` block in `wrangler.jsonc` with `custom_domain: true` and the moved `VEX_ORIGIN`; leaving both out keeps the deploy on `workers.dev`.
+
+`bun run deploy` from the repository root builds the renderer into `apps/api/web`, builds the Worker to `apps/api/dist/ssr`, points that config at the renderer build, and runs `wrangler deploy`. The page adds no secret of its own. The Worker's secrets are `OWNER_EMAIL`, `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `WORKOS_COOKIE_PASSWORD`, `WORKOS_WEBHOOK_SECRET`, `MASTER_KEY` and `GATEWAY_SECRET`, set with `wrangler secret put <name> -c dist/ssr/wrangler.json` from `apps/api`. A deploy runs from a machine with `CLOUDFLARE_ACCOUNT_ID=9f9caeb268766deda99bc580c775d50c` in the environment, because the login sees more than one account.
+
+Resources the deploy expects in the account: D1 `vex-core` with migrations 0000 to 0005 applied, R2 `vex-blobs` (`bunx wrangler r2 bucket create vex-blobs`), and `OAUTH_KV`, which wrangler provisions because the binding carries no id. There is no `containers` block, so the deploy does not build a Docker image and the Sandbox Durable Object answers that it has no container binding until cloud CLI turns are turned back on.
 
 ## Moving existing accounts
 
@@ -45,21 +51,21 @@ Three things this cutover does not do. Outstanding Vex invite codes do not survi
 1. Back up D1. `0004` drops tables and the only way back is this export.
 
    ```sh
-   bunx wrangler d1 export kriyabot-core --remote --output ../../vex-cutover.sql
+   bunx wrangler d1 export vex-core --remote --output ../../vex-cutover.sql
    ```
 
 2. Apply the first additive migration and record it. The recording is `INSERT OR IGNORE`, so running it twice is harmless.
 
    ```sh
-   bunx wrangler d1 execute kriyabot-core --remote --file=../../packages/server/migrations/0003_workos.sql
-   bunx wrangler d1 execute kriyabot-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0003_workos.sql')"
+   bunx wrangler d1 execute vex-core --remote --file=../../packages/server/migrations/0003_workos.sql
+   bunx wrangler d1 execute vex-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0003_workos.sql')"
    ```
 
 3. Apply the second additive migration and record it.
 
    ```sh
-   bunx wrangler d1 execute kriyabot-core --remote --file=../../packages/server/migrations/0005_workos-revocations.sql
-   bunx wrangler d1 execute kriyabot-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0005_workos-revocations.sql')"
+   bunx wrangler d1 execute vex-core --remote --file=../../packages/server/migrations/0005_workos-revocations.sql
+   bunx wrangler d1 execute vex-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0005_workos-revocations.sql')"
    ```
 
 4. In the target WorkOS environment, import each account with its email, name, verification state, and its Vex `user.id` as the WorkOS `external_id`. That external id is the only thing that links an imported identity to its existing Vex rows; if a WorkOS account already exists for the email, review the match before setting it.
@@ -69,14 +75,14 @@ Three things this cutover does not do. Outstanding Vex invite codes do not survi
 6. Only then remove the old credentials, and record that too.
 
    ```sh
-   bunx wrangler d1 execute kriyabot-core --remote --file=../../packages/server/migrations/0004_drop-better-auth.sql
-   bunx wrangler d1 execute kriyabot-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0004_drop-better-auth.sql')"
+   bunx wrangler d1 execute vex-core --remote --file=../../packages/server/migrations/0004_drop-better-auth.sql
+   bunx wrangler d1 execute vex-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0004_drop-better-auth.sql')"
    ```
 
 7. Reconcile the ledger against the schema. This one command is both the check and the recovery: it records a stage only when that stage's complete schema is present, indexes included, and skips what is already recorded, so it is safe at any point.
 
    ```sh
-   bunx wrangler d1 execute kriyabot-core --remote --command "
+   bunx wrangler d1 execute vex-core --remote --command "
    INSERT OR IGNORE INTO d1_migrations (name) SELECT '0003_workos.sql'
    WHERE EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'user' AND sql LIKE '%workos_user_id%')
      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workos_sessions')
@@ -96,7 +102,7 @@ Three things this cutover does not do. Outstanding Vex invite codes do not survi
 8. Print every stage the ledger is still missing. An empty answer is the only thing that allows the next command.
 
    ```sh
-   bunx wrangler d1 execute kriyabot-core --remote --json --command "
+   bunx wrangler d1 execute vex-core --remote --json --command "
    SELECT stage.column1 AS missing FROM (VALUES ('0000_init.sql'), ('0001_bot-templates.sql'), ('0002_usage-caps.sql'), ('0003_workos.sql'), ('0004_drop-better-auth.sql'), ('0005_workos-revocations.sql')) AS stage
    WHERE NOT EXISTS (SELECT 1 FROM d1_migrations WHERE d1_migrations.name = stage.column1)
    "
@@ -107,7 +113,7 @@ Three things this cutover does not do. Outstanding Vex invite codes do not survi
 9. Only with an empty answer from step 8, let wrangler confirm it has nothing left to do.
 
    ```sh
-   bunx wrangler d1 migrations apply kriyabot-core --remote
+   bunx wrangler d1 migrations apply vex-core --remote
    ```
 
    It must answer `No migrations to apply!`.

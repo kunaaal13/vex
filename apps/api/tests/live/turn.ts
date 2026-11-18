@@ -241,7 +241,7 @@ try {
       "d1",
       "migrations",
       "apply",
-      "kriyabot-core",
+      "vex-core",
       "--local",
       "--env-file",
       secrets,

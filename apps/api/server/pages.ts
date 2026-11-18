@@ -119,12 +119,13 @@ const signInPages: SignInPages = {
 }
 
 /**
- * Vex's few server pages, now that people use the desktop app: where to get it, sign-in for
- * people and for apps connecting over MCP (OAuth needs a browser page), and WorkOS's callback.
+ * Vex's few server pages: where to get the desktop app, sign-in for people and for apps connecting
+ * over MCP (OAuth needs a browser page), and WorkOS's callback. The Worker entry sends every path
+ * this router does not own to the built page, so an app route here is a route the page does not
+ * have.
  */
 export const pages = new Hono<{ Bindings: Env }>()
   .route("/", workosRoutes(signInPages))
-  .get("/", (c) => c.redirect("/download"))
   .get("/download", () =>
     page(
       "Download",
@@ -154,15 +155,6 @@ ${legacyLink(MCP_SETTINGS_LINK)}`,
       MCP_SETTINGS_LINK,
     )
   })
-  // Hosted sign-in is the only way in: the desktop app and MCP consent both land on AuthKit.
+  // Hosted sign-in is the only way in: the app's own screen, the desktop app and MCP consent all
+  // land on AuthKit.
   .get("/sign-in", (c) => signInRoute(c, signInPages))
-  .notFound(() =>
-    page(
-      "Not found",
-      `<h1>Nothing here</h1>
-<p>Vex lives in the desktop app now.</p>
-<a class="button" href="${WAITLIST_URL}">Join the waitlist</a>
-<p>Invited already? Open the invitation in your email to set up your account.</p>`,
-      404,
-    ),
-  )
