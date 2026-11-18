@@ -198,7 +198,7 @@ describe("theme tokens", () => {
       const lines = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").split("\n")
 
       for (const [index, line] of lines.entries()) {
-        const found = line.match(PALETTE_TEXT) ?? line.match(DILUTED_TEXT)
+        const found = line.match(PALETTE_TEXT) ?? line.match(DILUTED_TEXT) ?? line.match(TEXT_HEX)
 
         if (found) offenders.push(`${file}:${index + 1}: ${found[0]}`)
       }
@@ -404,6 +404,9 @@ const PALETTE_TEXT =
 /** A text token diluted with an alpha, which is a colour the contract never measured. */
 const DILUTED_TEXT =
   /\btext-(?:foreground|card-foreground|popover-foreground|secondary-foreground|muted-foreground|primary-foreground|accent-foreground|sidebar-foreground|destructive|destructive-foreground|success|success-foreground|warning|warning-text|warning-foreground|info|info-foreground|skill|link|brand-text|status-[a-z]+)\/\d+\b/
+
+/** A hex written straight into a utility, which is the palette shade by another name. */
+const TEXT_HEX = /\btext-\[#[0-9a-f]{3,8}\]/i
 
 /** Every view and model file under the renderer, tests excluded: tests name the colours they check. */
 function rendererSources(): string[] {
