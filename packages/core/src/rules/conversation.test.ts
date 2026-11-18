@@ -23,6 +23,7 @@ const SAMPLE_CONSENT: PendingConsent = {
   createdAt: 1000,
   expiresAt: 100_000,
   settledAt: null,
+  displayedSeq: null,
 }
 
 describe("resolveConversationalMessage", () => {
@@ -120,42 +121,54 @@ describe("resolveConversationalMessage", () => {
     expect(readBareConfirmation("")).toBe("none")
   })
 
-  it("binds a reply to the row the assistant asked about, and to nothing else", () => {
+  it("binds a reply to the request its message displayed, and to nothing else", () => {
     const consents = [
-      { id: "c-old", turnId: 3, argsHash: "hash-old" },
-      { id: "c-new", turnId: 7, argsHash: "hash-new" },
+      { id: "c-old", turnId: 3, displayedSeq: 30, argsHash: "hash-old" },
+      { id: "c-new", turnId: 7, displayedSeq: null, argsHash: "hash-new" },
     ]
-    const proposals = [{ id: "p-old", turnId: 3, draftHash: "draft-old" }]
-
-    expect(replyTarget({ reply: "approve", askedTurnId: 7, consents, proposals })).toEqual({
-      consent: consents[1],
-    })
-    expect(replyTarget({ reply: "approve", askedTurnId: 3, consents: [], proposals })).toEqual({
-      proposal: proposals[0],
-    })
-    expect(replyTarget({ reply: "reject", askedTurnId: 3, consents, proposals })).toEqual({})
-    expect(replyTarget({ reply: "approve", askedTurnId: 99, consents, proposals })).toEqual({})
-    expect(replyTarget({ reply: "none", askedTurnId: 7, consents, proposals })).toEqual({})
-    expect(replyTarget({ reply: "approve", askedTurnId: undefined, consents, proposals })).toEqual(
-      {},
-    )
-  })
-
-  it("refuses a reply that two requests in one turn could both claim", () => {
-    const twoConsents = [
-      { id: "c-email", turnId: 5, argsHash: "hash-email" },
-      { id: "c-deploy", turnId: 5, argsHash: "hash-deploy" },
-    ]
-    const ruleProposal = [{ id: "p-rule", turnId: 5, draftHash: "draft-rule" }]
+    const proposals = [{ id: "p-old", turnId: 3, displayedSeq: 30, draftHash: "draft-old" }]
 
     expect(
-      replyTarget({ reply: "approve", askedTurnId: 5, consents: twoConsents, proposals: [] }),
+      replyTarget({ reply: "approve", shown: { turnId: 7, seq: 70 }, consents, proposals }),
+    ).toEqual({ consent: consents[1] })
+    expect(
+      replyTarget({ reply: "approve", shown: { turnId: 3, seq: 30 }, consents: [], proposals }),
+    ).toEqual({ proposal: proposals[0] })
+    expect(
+      replyTarget({ reply: "approve", shown: { turnId: 3, seq: 31 }, consents: [], proposals }),
+    ).toEqual({})
+    expect(
+      replyTarget({ reply: "reject", shown: { turnId: 3, seq: 30 }, consents, proposals }),
+    ).toEqual({})
+    expect(
+      replyTarget({ reply: "approve", shown: { turnId: 99, seq: 990 }, consents, proposals }),
+    ).toEqual({})
+    expect(
+      replyTarget({ reply: "none", shown: { turnId: 7, seq: 70 }, consents, proposals }),
+    ).toEqual({})
+    expect(replyTarget({ reply: "approve", shown: undefined, consents, proposals })).toEqual({})
+  })
+
+  it("refuses a reply that two requests displayed in one message could both claim", () => {
+    const twoConsents = [
+      { id: "c-email", turnId: 5, displayedSeq: 50, argsHash: "hash-email" },
+      { id: "c-deploy", turnId: 5, displayedSeq: 50, argsHash: "hash-deploy" },
+    ]
+    const ruleProposal = [{ id: "p-rule", turnId: 5, displayedSeq: 50, draftHash: "draft-rule" }]
+
+    expect(
+      replyTarget({
+        reply: "approve",
+        shown: { turnId: 5, seq: 50 },
+        consents: twoConsents,
+        proposals: [],
+      }),
     ).toEqual({})
     expect(
       replyTarget({
         reply: "approve",
-        askedTurnId: 5,
-        consents: [twoConsents[0] as { id: string; turnId: number }],
+        shown: { turnId: 5, seq: 50 },
+        consents: [twoConsents[0]!],
         proposals: ruleProposal,
       }),
     ).toEqual({})
@@ -176,6 +189,7 @@ describe("resolveConversationalMessage", () => {
       createdAt: 1,
       expiresAt: 10_000,
       settledAt: null,
+      displayedSeq: null,
     }
     const base = { botName: "Maya", availableBotNames: ["Maya"], pendingConsents: [consent] }
 
