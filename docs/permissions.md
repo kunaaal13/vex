@@ -77,6 +77,19 @@ with a sentence in the person's own words rather than stored:
 - else a Never rule binds to the category its words are about. An Always rule never gets this
   shortcut: an allow that cannot be bound is the wildcard this rule exists to prevent.
 
+A rule names one target. Words naming several (`alice@a.com, bob@b.com, or carol@c.com`) are
+refused with a sentence, because a row that guarded only the first address would read as a wall
+and not be one.
+
+A `target_glob` matches one kind of thing. An address is anchored whole, so a rule for
+`alice@example.com` never covers `mallory@example.com`, and a rule naming a domain also covers the
+addresses on it. A path is a location: it covers the file or folder at that path and everything
+under it, at any root and in either home spelling, so `~/skills/drafts` covers
+`/Users/me/skills/drafts/a.md`, and a rule naming `package.json` covers that file wherever it sits.
+A URL is a location too, keeping its own scheme and host, so `https://example.com/drops` covers
+`https://example.com/drops/a.png` and never a nearby host. Trailing sentence punctuation is not
+part of a target.
+
 The matcher is not an input. A caller that sends `toolPattern` or `targetGlob` is refused with a
 sentence, and a `null` from a client written before that refusal still saves: the binding comes
 from the words at save time, and a reworded rule is bound again from its new words. No caller can
@@ -180,8 +193,11 @@ The two independent reviews of the first cut named these open, and they are the 
 - Trusted intent is still inferred from text (`extractTrustedUserText`), not from an origin the
   server recorded at ingress, so MCP text stored as a user message can be read as the owner's
   words.
-- A connector's own read hint drives the read-only boundary (`connectors/mcp/catalog.ts`) even
-  when the classifier sees a mutation.
+- A connector's read hint still sets a tool's `effect` (`connectors/mcp/catalog.ts`), and the CLI
+  read-only guard and the list of tools a guest is offered read that field alone. The tool-side
+  read-only guard in `runTool` and the unreadable-rule hold share one test,
+  `isMutatingToolCall` (`packages/core/src/rules/classify.ts`), which asks the classifier as well,
+  so a hinted read whose arguments mutate is held at both sites.
 - `web-fetch.ts` and the browser follow redirects without rechecking the destination, so URL
   policy is checked on the proposal and not at the sink.
 - The denial cap runs after paid inference, and no provider call carries a shared deadline.

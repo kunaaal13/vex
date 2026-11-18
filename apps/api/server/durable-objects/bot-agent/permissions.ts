@@ -5,7 +5,11 @@ import {
   type PermissionBasis,
   type StandingPermission,
 } from "@vex/core/protocol/permissions"
-import { classifyToolCall, type CliClassificationHint } from "@vex/core/rules/classify"
+import {
+  classifyToolCall,
+  isMutatingToolCall,
+  type CliClassificationHint,
+} from "@vex/core/rules/classify"
 import {
   argsHash,
   canonicalJson,
@@ -344,7 +348,7 @@ function hasActiveDenyRule(rules: readonly StandingPermission[], botId: number):
  */
 export function policyHoldReason(
   turn: TurnTools,
-  opts: { def: ToolDef; cli?: CliClassificationHint | undefined },
+  opts: { def: ToolDef; input: JsonValue; cli?: CliClassificationHint | undefined },
 ): { reason: string; reviewer: "legacy-rule" | "policy-unavailable" } | null {
   if (turn.legacyDenied.has(opts.def.actionClass)) {
     return {
@@ -354,7 +358,7 @@ export function policyHoldReason(
   }
 
   // A mode switch is not a read: it changes what the CLI will then do without asking.
-  const mutating = opts.def.effect !== "read" || opts.cli?.kind === "switch_mode"
+  const mutating = isMutatingToolCall(opts.def, opts.input) || opts.cli?.kind === "switch_mode"
 
   if (turn.policyUnavailable && mutating) {
     return {
@@ -417,7 +421,7 @@ export async function evaluateActionPermission(
   const cacheKey = `${opts.def.name}:${opts.cli?.scope ?? ""}:${proposalHash}`
 
   await refreshStandingPermissions(turn)
-  const held = policyHoldReason(turn, opts)
+  const held = policyHoldReason(turn, { def: opts.def, input: opts.input, cli: opts.cli })
 
   if (held) {
     recordPermissionAudit(host.storage, {
