@@ -5,7 +5,7 @@ Fakes for `bun test`. A dev dependency only: nothing in the Worker, the browser 
 | Import                             | Contents                                                                                                                                                                                                                       | Kind      |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- |
 | `@vex/test-support/sqlite-storage` | `sqliteStorage()` → `SqliteTestStorage` (`{ storage, close }`): a `DurableObjectStorage` over in-memory `bun:sqlite`. `sql.exec` (with `toArray`, `one`, iteration, `rowsWritten`) and `transactionSync` work; the rest throws | effectful |
-| `@vex/test-support/git`            | `gitSandbox()` → `{ root, exec, directory, repository, close }`: a temp root that a real `git` binary cannot commit outside of                                                                                                 | effectful |
+| `@vex/test-support/git`            | `gitSandbox()` → `{ root, exec, directory, repository, close }`: a temp root that a real `git` binary cannot commit outside of; `GIT_TEST_TIMEOUT_MS`, the per-test budget its commands need                                   | effectful |
 | `@vex/test-support/permissions`    | `pendingConsent()`, `standingRule()`, `proposedConsent()`: the consent, rule and store-input literals the gate tests need, every field set and overridable                                                                     | plain     |
 
 - The permission builders exist because the gate's tests were retyping the same consent and rule
@@ -18,7 +18,9 @@ Fakes for `bun test`. A dev dependency only: nothing in the Worker, the browser 
 ## Running git in a test
 
 Every test that runs a real `git` binary goes through `gitSandbox()`, and every command it runs
-goes through `sandbox.exec`. Call `sandbox.close()` from `afterAll`.
+goes through `sandbox.exec`. Call `sandbox.close()` from `afterAll`. Every test that drives it
+declares `GIT_TEST_TIMEOUT_MS` as its budget: bun's default of five seconds expires on a machine
+running other work, because each git write costs an extra process.
 
 - **The repository is the sandbox's own.** `GIT_CEILING_DIRECTORIES` stops git's upward search at
   the sandbox root, every directory an argument names is resolved and refused when it lands outside,

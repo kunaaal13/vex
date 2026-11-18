@@ -1,15 +1,17 @@
-import { afterAll, expect, test } from "bun:test"
+import { afterAll, expect, setDefaultTimeout, test } from "bun:test"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import type { EngineEvent } from "@vex/core/engines/events"
 import { errorMessage } from "@vex/core/utils/errors"
-import { gitSandbox } from "@vex/test-support/git"
+import { GIT_TEST_TIMEOUT_MS, gitSandbox } from "@vex/test-support/git"
 
 import { ensureWorktree, removeWorktree, worktreeFolder } from "./worktree"
 
 const sandbox = gitSandbox()
 const { exec } = sandbox
+
+setDefaultTimeout(GIT_TEST_TIMEOUT_MS)
 
 afterAll(() => sandbox.close())
 
@@ -134,7 +136,6 @@ test.skipIf(process.platform === "win32")(
     expect(outcome).not.toBe("hung")
     expect(Date.now() - stopped).toBeLessThan(8_000)
   },
-  20_000,
 )
 
 test.skipIf(process.platform === "win32")(
@@ -182,7 +183,6 @@ test.skipIf(process.platform === "win32")(
     expect(setup && "ok" in setup && setup.ok).toBe(false)
     expect(setup && "output" in setup ? setup.output : "").toContain("cancelled")
   },
-  20_000,
 )
 
 test.skipIf(process.platform === "win32")(
@@ -240,7 +240,6 @@ test.skipIf(process.platform === "win32")(
       }
     }
   },
-  20_000,
 )
 
 test("a locked worktree keeps its folder and git's refusal", async () => {
