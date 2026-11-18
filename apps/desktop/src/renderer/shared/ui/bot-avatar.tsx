@@ -7,15 +7,18 @@ import { useMediaQuery } from "@/shared/hooks/use-media-query"
 import { useTheme } from "@/shared/hooks/use-theme"
 import { shownVariant } from "@/shared/lib/theme"
 
-/** A bot's decorative, persistent orb identity. */
+/** A bot's decorative, persistent orb identity, or Vex's own mark. */
 export function BotAvatar({
   avatar,
   size = 40,
   className,
+  variant = "face",
 }: {
   avatar: BotLook
   size?: number
   className?: string
+  /** `mark` presses the ink harder on a light page, where the brand sits at small sizes. */
+  variant?: "face" | "mark"
 }) {
   const [advanced] = useAdvancedMode()
   const systemDark = useMediaQuery("(prefers-color-scheme: dark)")
@@ -24,7 +27,7 @@ export function BotAvatar({
   const stock = useRef<HTMLCanvasElement>(null)
   const metal = useRef<HTMLCanvasElement>(null)
   const metalTheme = theme === "system" ? (systemDark ? "dark" : "light") : shownVariant(theme)
-  const brightness = metalTheme === "dark" ? 2 : 0.6
+  const brightness = metalTheme === "dark" ? 2 : variant === "mark" ? 0.2 : 0.6
 
   const style = useMemo<CSSProperties>(
     () => ({
