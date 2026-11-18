@@ -687,6 +687,43 @@ export async function runTurn(
       throw new Error("This bot or its engine no longer exists")
     }
 
+    // A guest answers on the engine it was asked for, so it never falls back.
+    const main = { engineId: bot.engineId, model: bot.model }
+    const choices = engineCandidates(main, guesting ? [] : bot.fallbacks)
+    const unsupported = await unsupportedModels(
+      hub,
+      choices,
+      host.state.running.get(turnId)?.stop.signal,
+    )
+
+    // The bot's own model is a settings problem, not a provider failure: say so and stop. It goes
+    // nowhere near the classifier, so it writes no engine health and no engine switch.
+    if (unsupported.has(choiceKey(main))) {
+      append(host, threadId, turnId, {
+        type: "error",
+        message: userErrorText({
+          kind: "unknown",
+          message: modelUnsupported(main.model),
+          ref: "unknown/model-unsupported",
+        }),
+      })
+
+      return
+    }
+
+    // The owner's limits: a turned-off user or one at the monthly cap gets no turn. Claimed after
+    // the model check, so a bot that could not run does not spend one of the owner's turns, and
+    // before anything this turn would set up or spend.
+    const refused = await claimTurn(host.env.DB, owner.userId, Date.now())
+
+    if (refused) throw new Error(refusalText(refused))
+
+    if (host.state.running.get(turnId)?.stop.signal.aborted) throw new Error("The turn was stopped")
+
+    // A fallback on an unusable model would reproduce the same defect the moment the main engine
+    // fails, so the list the turn may dispatch is the one the gate approved.
+    const candidates = choices.filter((choice) => !unsupported.has(choiceKey(choice)))
+
     const vector = bot.kind === "vector"
 
     // Vector's people tools are for the instance's owner and admins only.
@@ -873,30 +910,6 @@ export async function runTurn(
       userMemory: (await hub.getUserMemory()).body,
       apiKeyOf: (provider) => hub.getApiKey(provider),
     }
-
-    // A guest answers on the engine it was asked for, so it never falls back.
-    const main = { engineId: bot.engineId, model: bot.model }
-    const unsupported = await unsupportedModels(hub, engineCandidates(main, []))
-
-    // The bot's own model is a settings problem, not a provider failure: say so and stop. It goes
-    // nowhere near the classifier, so it writes no engine health and no engine switch.
-    if (unsupported.has(choiceKey(main))) {
-      append(host, threadId, turnId, { type: "error", message: modelUnsupported(main.model) })
-
-      return
-    }
-
-    // The owner's limits: a turned-off user or one at the monthly cap gets no turn. Claimed after
-    // the model check, so a bot that could not run does not spend one of the owner's turns.
-    const refused = await claimTurn(host.env.DB, owner.userId, Date.now())
-
-    if (refused) throw new Error(refusalText(refused))
-
-    // A fallback on an unusable model would reproduce the same defect the moment the main engine
-    // fails, so every candidate is checked once here, before any of them is dispatched.
-    const candidates = engineCandidates(main, guesting ? [] : bot.fallbacks).filter(
-      (choice) => !unsupported.has(choiceKey(choice)),
-    )
 
     // Only a bot with fallbacks needs the engines' state, so the others skip reading it.
     const statuses = candidates.length > 1 ? await hub.engineStatus().catch(() => []) : []

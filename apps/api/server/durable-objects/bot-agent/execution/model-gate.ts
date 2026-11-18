@@ -28,21 +28,37 @@ export const choiceKey = (choice: { engineId: string; model: string }) =>
 export async function unsupportedModels(
   hub: { workersModelSupported: (input: { model: string }) => Promise<boolean | null> },
   choices: readonly { engineId: string; model: string }[],
+  signal?: AbortSignal,
 ): Promise<Set<string>> {
   const refused = new Set<string>()
   const timeouts: ReturnType<typeof setTimeout>[] = []
+  const stop = (resolve: (value: null) => void) => () => resolve(null)
 
   try {
     await Promise.all(
       choices.map(async (choice) => {
         if (engineById(choice.engineId)?.keyProvider !== null) return
 
+        // A waiting lookup cannot be cancelled, only left behind: a stop or the timer takes it out
+        // of the race, and a throw from the stub becomes unknown rather than failing the turn.
+        let onStop: () => void = () => undefined
+        const stopped = new Promise<null>((resolve) => {
+          onStop = stop(resolve)
+
+          if (signal?.aborted) onStop()
+          else signal?.addEventListener("abort", onStop, { once: true })
+        })
         const answer = await Promise.race([
-          hub.workersModelSupported({ model: splitEffort(choice.model).model }).catch(() => null),
+          Promise.resolve()
+            .then(() => hub.workersModelSupported({ model: splitEffort(choice.model).model }))
+            .catch(() => null),
           new Promise<null>((resolve) => {
             timeouts.push(setTimeout(() => resolve(null), MODEL_CHECK_MS))
           }),
+          stopped,
         ])
+
+        signal?.removeEventListener("abort", onStop)
 
         if (answer === false) refused.add(choiceKey(choice))
       }),
