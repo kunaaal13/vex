@@ -38,15 +38,16 @@ describe("Workers AI catalog", () => {
     expect(toolCallingModels(workersAiModels([bare("@cf/example/bare")]))).toEqual([])
   })
 
-  test("only a boolean or the exact string true counts as calling tools", () => {
+  test("a recognized flag answers, and an unrecognized one is no evidence either way", () => {
     const flags = (values: unknown[]) =>
       workersAiModels(values.map((value) => entry("@cf/example/model", value)))[0]?.toolCalling
 
     expect(flags([true])).toBe(true)
     expect(flags(["true"])).toBe(true)
+    expect(flags([false])).toBe(false)
     expect(flags(["false"])).toBe(false)
-    expect(flags([1])).toBe(false)
-    expect(flags([["true"]])).toBe(false)
+    expect(flags([1])).toBeUndefined()
+    expect(flags([["true"]])).toBeUndefined()
   })
 
   test("the model a new bot starts on is one the picker offers", () => {

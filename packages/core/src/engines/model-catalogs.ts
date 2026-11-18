@@ -13,8 +13,26 @@ const WorkersAiModels = z.array(
   }),
 )
 
-/** The catalog's `function_calling` flag: only a boolean or the exact string counts. */
-const callsTools = (value: unknown) => value === true || value === "true"
+/**
+ * The catalog's `function_calling` flag: `true` when it says so, `false` when it says otherwise,
+ * and undefined for a value this code does not recognize, which is no evidence either way.
+ */
+function callsTools(value: unknown): boolean | undefined {
+  if (value === true || value === "true") return true
+
+  if (value === false || value === "false") return false
+
+  return undefined
+}
+
+/** A model's tool-calling flag: its own recognized value, or false when it has metadata but none. */
+function toolCallingFlag(properties: readonly { property_id: string; value: unknown }[]) {
+  const flag = properties.find((property) => property.property_id === "function_calling")
+
+  if (flag) return callsTools(flag.value)
+
+  return properties.length === 0 ? undefined : false
+}
 
 /**
  * Workers AI text-generation models, without LoRA bases (they need an adapter to answer), each
@@ -34,14 +52,9 @@ export function workersAiModels(raw: unknown): ModelInfo[] {
               // A model with metadata and no function-calling flag does not call tools. An entry
               // with no metadata at all says nothing either way, and locking a bot out over a
               // trimmed catalog row would be worse than running the turn.
-              ...(model.properties.length === 0
+              ...(toolCallingFlag(model.properties) === undefined
                 ? {}
-                : {
-                    toolCalling: model.properties.some(
-                      (property) =>
-                        property.property_id === "function_calling" && callsTools(property.value),
-                    ),
-                  }),
+                : { toolCalling: toolCallingFlag(model.properties) }),
             },
           ]
         : [],
