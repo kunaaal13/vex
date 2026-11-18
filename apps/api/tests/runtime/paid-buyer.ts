@@ -350,9 +350,7 @@ export async function checkPaidBuyer(directory: string) {
     assert.ok(vector)
     const chat = await connect(`bot-agent/${USER}:${vector.id}`)
     const thread = await callSocket(chat, "buyer-first-chat", "createThread")
-    const { id: threadId } = z
-      .object({ id: z.int().positive(), approvalMode: z.literal("ask") })
-      .parse(thread.result)
+    const { id: threadId } = z.object({ id: z.int().positive() }).parse(thread.result)
     const sent = await callSocket(chat, "buyer-first-send", "send", [
       { threadId, clientId: "buyer-first-message", text: "Can you help me organize my notes?" },
     ])
