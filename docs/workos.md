@@ -74,11 +74,13 @@ Three things this cutover does not do. Outstanding Vex invite codes do not survi
    bunx wrangler d1 execute vex-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0003_workos.sql')"
    ```
 
-3. Apply the second additive migration and record it.
+3. Apply the revocation and welcome rate-limit migrations and record both.
 
    ```sh
    bunx wrangler d1 execute vex-core --remote --file=../../packages/server/migrations/0005_workos-revocations.sql
    bunx wrangler d1 execute vex-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0005_workos-revocations.sql')"
+   bunx wrangler d1 execute vex-core --remote --file=../../packages/server/migrations/0006_welcome-attempts.sql &&
+   bunx wrangler d1 execute vex-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0006_welcome-attempts.sql')"
    ```
 
 4. In the target WorkOS environment, import each account with its email, name, verification state, and its Vex `user.id` as the WorkOS `external_id`. That external id is the only thing that links an imported identity to its existing Vex rows; if a WorkOS account already exists for the email, review the match before setting it.
@@ -106,6 +108,9 @@ Three things this cutover does not do. Outstanding Vex invite codes do not survi
    INSERT OR IGNORE INTO d1_migrations (name) SELECT '0005_workos-revocations.sql'
    WHERE EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workos_revocations')
      AND EXISTS (SELECT 1 FROM d1_migrations WHERE name = '0003_workos.sql');
+   INSERT OR IGNORE INTO d1_migrations (name) SELECT '0006_welcome-attempts.sql'
+   WHERE EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'welcome_attempts')
+     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'welcome_attempts_subject_idx');
    INSERT OR IGNORE INTO d1_migrations (name) SELECT '0004_drop-better-auth.sql'
    WHERE NOT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('session', 'account', 'verification', 'invites'))
      AND EXISTS (SELECT 1 FROM d1_migrations WHERE name = '0003_workos.sql');
@@ -116,7 +121,7 @@ Three things this cutover does not do. Outstanding Vex invite codes do not survi
 
    ```sh
    bunx wrangler d1 execute vex-core --remote --json --command "
-   SELECT stage.column1 AS missing FROM (VALUES ('0000_init.sql'), ('0001_bot-templates.sql'), ('0002_usage-caps.sql'), ('0003_workos.sql'), ('0004_drop-better-auth.sql'), ('0005_workos-revocations.sql')) AS stage
+   SELECT stage.column1 AS missing FROM (VALUES ('0000_init.sql'), ('0001_bot-templates.sql'), ('0002_usage-caps.sql'), ('0003_workos.sql'), ('0004_drop-better-auth.sql'), ('0005_workos-revocations.sql'), ('0006_welcome-attempts.sql')) AS stage
    WHERE NOT EXISTS (SELECT 1 FROM d1_migrations WHERE d1_migrations.name = stage.column1)
    "
    ```
@@ -131,7 +136,7 @@ Three things this cutover does not do. Outstanding Vex invite codes do not survi
 
    It must answer `No migrations to apply!`.
 
-A database with no legacy accounts skips all of this: `bun run db:migrate:remote` applies the six files in order and there is nothing to strand. Step 8 is still the way to confirm the ledger afterwards.
+A database with no legacy accounts skips all of this: `bun run db:migrate:remote` applies the seven files in order and there is nothing to strand. Step 8 is still the way to confirm the ledger afterwards.
 
 - [WorkOS environments](https://workos.com/docs/authkit/environments)
 - [Invite-only AuthKit](https://workos.com/docs/authkit/invite-only-signup)
