@@ -7,7 +7,7 @@ import type { ChatNote } from "@vex/core/chat/side-chats"
 import type { ToolCallView } from "@vex/core/chat/tool-calls"
 import type { TurnTime } from "@vex/core/chat/turn-times"
 import type { AnswerInput } from "@vex/core/rules/schema"
-import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react"
+import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef } from "react"
 
 import { ThinkingBubble, type ToolDetailLoader } from "@/entities/timeline"
 import { useBotThread } from "@/shared/api/bot-thread"
@@ -21,6 +21,15 @@ import { IconTooltip } from "@/shared/ui/tooltip"
 
 /** What a side chat's timeline draws: its own part of the chat, after the fork. */
 export interface SideTimelineView {
+  /** The element that scrolls, and the one holding the rows, for the timeline's window. */
+  scroller: RefObject<HTMLElement | null>
+  content: RefObject<HTMLDivElement | null>
+  /** The reader is at the newest row, so the timeline follows the end. */
+  pin: boolean
+  /** The note above the copied context, drawn as the timeline's first row. */
+  earlier: ReactNode
+  /** The thinking bubble under the side chat's own turns. */
+  trailing: ReactNode
   threadId: number
   busy: boolean
   messages: readonly ChatMessage[]
@@ -227,7 +236,7 @@ function OpenSideChat({
     ],
   )
 
-  const { scroller, content } = useStickToBottom(view.messages.length > 0)
+  const { scroller, content, atEnd } = useStickToBottom(view.messages.length > 0)
 
   const sendText = useActionMutation({
     mutationFn: async (text: string) => send(text),
@@ -276,9 +285,6 @@ function OpenSideChat({
         aria-label="Side conversation"
       >
         <div ref={content} className="grid grid-cols-1 gap-5 px-4 py-5">
-          <p className="text-center text-2xs text-muted-foreground">
-            Knows “{parentTitle}” up to here
-          </p>
           {timeline({
             threadId: side.id,
             busy,
@@ -287,8 +293,18 @@ function OpenSideChat({
             answer: thread.answer,
             stop: thread.stop,
             onSend: sendHere,
+            scroller,
+            content,
+            pin: atEnd,
+            earlier: (
+              <p className="text-center text-2xs text-muted-foreground">
+                Knows “{parentTitle}” up to here
+              </p>
+            ),
+            trailing: thinking ? (
+              <ThinkingBubble reasoning={thread.reasoning} status={false} />
+            ) : null,
           })}
-          {thinking ? <ThinkingBubble reasoning={thread.reasoning} status={false} /> : null}
         </div>
       </section>
       {thread.error ? (

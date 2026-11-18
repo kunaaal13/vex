@@ -14,7 +14,17 @@ import { findCountLabel } from "../model/find-count"
  * The desktop app's find bar over a chat or room, opened with Cmd+F; it drives Chromium's find in
  * page. In a browser it renders nothing and leaves Cmd+F to the browser's own find.
  */
-export function FindInChat({ className }: { className?: string }) {
+export function FindInChat({
+  className,
+  onOpenChange,
+}: {
+  className?: string
+  /**
+   * Whether the bar is up. Chromium's find reaches only text that is in the document, so a list
+   * that draws a window of its rows has to draw all of them while this is open.
+   */
+  onOpenChange?: ((open: boolean) => void) | undefined
+}) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [result, setResult] = useState<DesktopFindResult | null>(null)
@@ -43,11 +53,19 @@ export function FindInChat({ className }: { className?: string }) {
     "mod+f",
     () => {
       setOpen(true)
+      onOpenChange?.(true)
       field.current?.focus()
       field.current?.select()
     },
     { enabled: Boolean(find) },
   )
+
+  const close = () => {
+    setOpen(false)
+    onOpenChange?.(false)
+    setQuery("")
+    setResult(null)
+  }
 
   if (!find || !open) return null
 
@@ -77,12 +95,6 @@ export function FindInChat({ className }: { className?: string }) {
     field.current?.blur()
     globalThis.getSelection()?.removeAllRanges()
     search(query, { findNext: true, forward })
-  }
-
-  const close = () => {
-    setOpen(false)
-    setQuery("")
-    setResult(null)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {

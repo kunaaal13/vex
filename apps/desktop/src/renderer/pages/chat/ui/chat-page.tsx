@@ -47,6 +47,7 @@ import {
   memo,
   Suspense,
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useMemo,
@@ -91,12 +92,12 @@ import { canUseCloudCli, type SessionUser } from "@/shared/auth/session"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
 import { useDraftStash } from "@/shared/hooks/use-draft-stash"
-import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
 import { useLatest } from "@/shared/hooks/use-latest"
 import type { SendMessage } from "@/shared/hooks/use-message-draft"
 import { useNextPromptSetting } from "@/shared/hooks/use-next-prompt-setting"
 import { useShowingChat } from "@/shared/hooks/use-showing-chat"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
+import { useWindowedRows } from "@/shared/hooks/use-windowed-rows"
 import { saveDraft } from "@/shared/lib/drafts"
 import { recallHistory } from "@/shared/lib/prompt-recall"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
@@ -134,7 +135,12 @@ import { useCliCommands } from "../api/cli-commands"
 import { useNextPrompt } from "../api/next-prompt"
 import { createChatDrafts } from "../model/chat-branching"
 import { droppedFrom, revertBeforeRewind, type Rewind } from "../model/chat-rewind"
-import { groupToolRuns, type TimelineEntry, turnReplyTexts } from "../model/chat-timeline"
+import {
+  groupToolRuns,
+  messageRow,
+  type TimelineEntry,
+  turnReplyTexts,
+} from "../model/chat-timeline"
 import { useSecondOpinion } from "../model/second-opinion"
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ChatPlaceRow } from "./chat-place-row"
@@ -154,18 +160,18 @@ import { UsageLimitStrip } from "./usage-limit-strip"
 /** Marks a message's row with its seq, so a pin can scroll to it. */
 const MESSAGE_ATTRIBUTE = "data-message-seq"
 
+/** The gap the transcript's grid puts between its rows, in pixels (`gap-5`). */
+export const ROW_GAP = 20
+
+/** A side chat has no outline, so nothing watches which of its rows the window draws. */
+const NO_DRAWN = () => undefined
+
 function messageAnchor(seq: number) {
   return { [MESSAGE_ATTRIBUTE]: seq }
 }
 
 /** Longer user messages (a routine's page excerpt, a pasted log) start folded. */
 const FOLD_CHARS = 600
-
-/**
- * Settled bubbles off screen skip layout and paint; the browser remembers each one's last size, so
- * the scrollbar and scroll position stay steady. Text in them is still selectable and findable.
- */
-const SETTLED = "[contain-intrinsic-size:auto_6rem] [content-visibility:auto]"
 
 /** Memoized: a streaming reply re-renders the chat per delta, and only its own row changed. */
 const UserMessage = memo(function UserMessage({
@@ -191,7 +197,7 @@ const UserMessage = memo(function UserMessage({
     <div
       {...turnAnchor(message.firstSeq)}
       {...messageAnchor(message.firstSeq)}
-      className={cn("group/user group/message flex justify-end gap-1", SETTLED)}
+      className="group/user group/message flex justify-end gap-1"
     >
       <PinToggle
         pinned={pinned}
@@ -279,10 +285,7 @@ const BotMessage = memo(function BotMessage({
   if (message.status === "done" && !text.trim()) return null
 
   return (
-    <div
-      {...messageAnchor(message.firstSeq)}
-      className={cn("group/message flex gap-3", message.status !== "streaming" && SETTLED)}
-    >
+    <div {...messageAnchor(message.firstSeq)} className="group/message flex gap-3">
       <BotAvatar avatar={bot.avatar} size={28} />
       <div className="min-w-0 flex-1 pt-1">
         {failure ? (
@@ -318,7 +321,7 @@ function speakerRow(message: ChatMessage): ReactNode {
   if (!speaker) return null
 
   return (
-    <div key={`m${message.firstSeq}`} {...messageAnchor(message.firstSeq)} className={SETTLED}>
+    <div key={`m${message.firstSeq}`} {...messageAnchor(message.firstSeq)}>
       {speaker.kind === "guest" ? (
         <GuestMessage message={message} speaker={speaker} />
       ) : (
@@ -445,6 +448,14 @@ const Timeline = memo(function Timeline({
   pinned,
   onTogglePin,
   notes,
+  scroller,
+  content,
+  pin,
+  expanded,
+  earlier,
+  trailing,
+  listRef,
+  onListChange,
 }: {
   bot: Bot
   threadId: number
@@ -479,6 +490,21 @@ const Timeline = memo(function Timeline({
   onTogglePin: (seq: number) => void
   /** Notes side chats brought back into this chat. */
   notes: readonly ChatNote[]
+  /** The element that scrolls, and the one holding the rows. */
+  scroller: RefObject<HTMLElement | null>
+  content: RefObject<HTMLDivElement | null>
+  /** The reader is at the newest row, so the list follows the end rather than holding its place. */
+  pin: boolean
+  /** Draws every row: find-in-page can only reach text that is in the document. */
+  expanded: boolean
+  /** The "Load earlier" button above the rows, when there is older history to load. */
+  earlier: ReactNode
+  /** The newest rows under the transcript: thinking, and "Load newer" while reading history. */
+  trailing: ReactNode
+  /** Filled with the list's reveal, so a deep link can put an unmounted message in view. */
+  listRef: RefObject<{ reveal: (key: string) => boolean } | null>
+  /** Called when the drawn window moves, so watchers of the rows bind to the new ones. */
+  onListChange: (drawn: string) => void
 }) {
   const liveView = useLiveView(bot.id)
   const secrets = useBotSecretActions(bot.id)
@@ -676,15 +702,65 @@ const Timeline = memo(function Timeline({
     },
   ]
 
-  return groupToolRuns(entries).map((entry) => {
-    if ("calls" in entry)
-      return <ToolRun key={`r${entry.seq}`} calls={entry.calls} loadDetail={toolDetail} />
+  // Each row's key is the event it starts at: stable while a reply streams, and unique in the
+  // list, so the window can hold a reader's place as rows above it change height.
+  const rows: { key: string; node: ReactNode }[] = [
+    ...(earlier ? [{ key: "earlier", node: earlier }] : []),
+    ...groupToolRuns(entries).map((entry) => {
+      if ("calls" in entry)
+        return {
+          key: `r${entry.seq}`,
+          node: <ToolRun key={`r${entry.seq}`} calls={entry.calls} loadDetail={toolDetail} />,
+        }
 
-    if ("call" in entry)
-      return <ToolChip key={`t${entry.call.callId}`} call={entry.call} loadDetail={toolDetail} />
+      if ("call" in entry)
+        return {
+          key: `t${entry.call.callId}`,
+          node: (
+            <ToolChip key={`t${entry.call.callId}`} call={entry.call} loadDetail={toolDetail} />
+          ),
+        }
 
-    return entry.node
+      return { key: messageRow(entry.seq), node: entry.node }
+    }),
+    ...(trailing ? [{ key: "trailing", node: trailing }] : []),
+  ]
+
+  const list = useWindowedRows({
+    scroller,
+    content,
+    rows,
+    gap: ROW_GAP,
+    pin,
+    expanded,
   })
+
+  useEffect(() => {
+    listRef.current = { reveal: list.reveal }
+  }, [list.reveal, listRef])
+
+  // The outline watches the rows that are drawn, so it rebinds whenever the window moves.
+  const drawn = `${list.version}:${list.start}:${list.end}`
+
+  useEffect(() => {
+    onListChange(drawn)
+  }, [drawn, onListChange])
+
+  return (
+    <>
+      {list.topPad > 0 ? (
+        <div aria-hidden="true" style={{ height: list.topPad }} className="min-w-0" />
+      ) : null}
+      {rows.slice(list.start, list.end).map((row) => (
+        <div key={row.key} data-row-key={row.key} className="min-w-0">
+          {row.node}
+        </div>
+      ))}
+      {list.bottomPad > 0 ? (
+        <div aria-hidden="true" style={{ height: list.bottomPad }} className="min-w-0" />
+      ) : null}
+    </>
+  )
 })
 
 /** The bot's newest action, for the header: waiting, the tool it is using, writing or thinking. */
@@ -1128,6 +1204,9 @@ function Conversation({
         onOpenChanges={() => undefined}
         pinned={pinnedSeqs}
         onTogglePin={togglePinHere}
+        expanded={false}
+        listRef={sideListRef}
+        onListChange={NO_DRAWN}
       />
     ),
     [bot, pinnedSeqs, togglePinHere],
@@ -1192,8 +1271,17 @@ function Conversation({
   )
   const { scroller, content, atEnd, jump, release } = useStickToBottom(messages.length > 0)
   const returningToLatest = useRef(false)
-  // Older pages arrive as whole turns, so the first message moves whenever earlier ones load.
-  const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.firstSeq)
+  const listRef = useRef<{ reveal: (key: string) => boolean } | null>(null)
+  const sideListRef = useRef<{ reveal: (key: string) => boolean } | null>(null)
+  // Which rows the list is drawing: its spacers hold the place of the ones it is not.
+  const [drawn, setDrawn] = useState("")
+  const [finding, setFinding] = useState(false)
+
+  // A message's row is keyed by its first event, the same seq a pin or the outline points at.
+  const revealMessage = useCallback(
+    (seq: number) => listRef.current?.reveal(messageRow(seq)) ?? false,
+    [],
+  )
 
   useEffect(() => {
     if (viewingHistory || !returningToLatest.current) return
@@ -1316,6 +1404,10 @@ function Conversation({
       return
     }
 
+    // Loaded but not drawn: the list's window is what keeps a long transcript cheap, so ask it to
+    // put the row in view before concluding the message has to be loaded.
+    if (revealMessage(at)) return
+
     const target = trailMessages.find((message) => message.firstSeq === at)
 
     if (!target || loadingEarlier || (attemptedPin.current === at && !pinRetry.current)) return
@@ -1362,6 +1454,8 @@ function Conversation({
     botId,
     thread.id,
     navigate,
+    drawn,
+    revealMessage,
   ])
 
   // `?ask=` filled the composer once; drop it from the URL so a reload does not fill it again.
@@ -1379,7 +1473,6 @@ function Conversation({
   }, [ask, botId, thread.id, navigate, setDraft])
 
   function showEarlier() {
-    holdScroll()
     void loadEarlier()
   }
 
@@ -1666,7 +1759,10 @@ function Conversation({
               </PopoverContent>
             </Popover>
           </header>
-          <FindInChat className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20" />
+          <FindInChat
+            className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20"
+            onOpenChange={setFinding}
+          />
 
           {chats.error ? (
             <div role="alert" className="px-4 text-md text-destructive">
@@ -1694,17 +1790,6 @@ function Conversation({
                   ref={content}
                   className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 py-6 pr-4 pl-12 text-[13px] leading-5 @min-[52rem]:pl-4"
                 >
-                  {hasEarlier ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="justify-self-center text-muted-foreground"
-                      disabled={loadingEarlier}
-                      onClick={showEarlier}
-                    >
-                      {loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
-                    </Button>
-                  ) : null}
                   <Timeline
                     bot={bot}
                     threadId={thread.id}
@@ -1728,24 +1813,44 @@ function Conversation({
                     pinned={pins.pinned}
                     onTogglePin={togglePinHere}
                     notes={notes}
+                    scroller={scroller}
+                    content={content}
+                    pin={atEnd && !viewingHistory}
+                    expanded={finding}
+                    earlier={
+                      hasEarlier ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="justify-self-center text-muted-foreground"
+                          disabled={loadingEarlier}
+                          onClick={showEarlier}
+                        >
+                          {loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
+                        </Button>
+                      ) : null
+                    }
+                    trailing={
+                      viewingHistory ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="justify-self-center text-muted-foreground"
+                          disabled={loadingEarlier}
+                          onClick={() => {
+                            release()
+                            void loadNewer()
+                          }}
+                        >
+                          {loadingEarlier ? "Loading newer messages…" : "Load newer messages"}
+                        </Button>
+                      ) : thinking ? (
+                        <ThinkingBubble reasoning={reasoning} status={false} />
+                      ) : null
+                    }
+                    listRef={listRef}
+                    onListChange={setDrawn}
                   />
-                  {viewingHistory ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="justify-self-center text-muted-foreground"
-                      disabled={loadingEarlier}
-                      onClick={() => {
-                        release()
-                        void loadNewer()
-                      }}
-                    >
-                      {loadingEarlier ? "Loading newer messages…" : "Load newer messages"}
-                    </Button>
-                  ) : null}
-                  {!viewingHistory && thinking ? (
-                    <ThinkingBubble reasoning={reasoning} status={false} />
-                  ) : null}
                 </div>
               </section>
               <ChatOutline
@@ -1759,6 +1864,8 @@ function Conversation({
                 onTogglePin={togglePinHere}
                 onJump={release}
                 onLoadThrough={loadThrough}
+                onReveal={revealMessage}
+                drawn={drawn}
               />
               <JumpToLatest
                 visible={viewingHistory || !atEnd}

@@ -5,7 +5,7 @@ import type { EngineSwitchView } from "@vex/core/chat/engine-fallback"
 import type { ChatMessage } from "@vex/core/chat/messages"
 import type { ToolCallView } from "@vex/core/chat/tool-calls"
 
-import { groupToolRuns, turnReplyTexts } from "./chat-timeline"
+import { groupToolRuns, messageRow, turnReplyTexts } from "./chat-timeline"
 
 const reply: ChatMessage = {
   threadId: 1,
@@ -115,4 +115,10 @@ test("pending approvals, engine switches and running tools separate settled runs
   expect(rows[1]).toBe(card)
   expect(rows[3]).toBe(divider)
   expect(rows[5]).toBe(running)
+})
+
+test("a message's row is keyed by its first event, the seq a jump points at", () => {
+  expect(messageRow(598)).toBe("n598")
+  // Not the footer's or a tool chip's key: those sit beside the message, not in its place.
+  expect(messageRow(598)).not.toBe("n598.4")
 })

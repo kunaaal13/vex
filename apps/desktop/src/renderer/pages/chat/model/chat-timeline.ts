@@ -3,6 +3,15 @@ import type { ToolCallView } from "@vex/core/chat/tool-calls"
 import { withoutCliNotices } from "@vex/core/engines/acp-events"
 import { isQuietReply } from "@vex/core/routines/watch"
 
+/**
+ * The row a message's first event is drawn in, as the timeline keys it and as a jump to that
+ * message names it. The two have to agree: the list draws a window of rows, so a message it is not
+ * drawing has to be found by its key rather than looked up in the document.
+ */
+export function messageRow(seq: number): string {
+  return `n${seq}`
+}
+
 /** Each turn's finished reply text (its bot messages joined), for the footer's copy button. */
 export function turnReplyTexts(messages: readonly ChatMessage[]): Map<number, string> {
   const texts = new Map<number, string>()

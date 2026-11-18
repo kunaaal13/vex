@@ -293,6 +293,8 @@ export function ChatOutline({
   onTogglePin,
   onJump,
   onLoadThrough,
+  onReveal,
+  drawn = "",
   marks = "turns",
 }: {
   messages: readonly ChatMessage[]
@@ -308,6 +310,13 @@ export function ChatOutline({
   /** Called before a jump, so a pinned-to-the-end chat lets go instead of pulling back down. */
   onJump: () => void
   onLoadThrough: (turnId: number) => Promise<boolean>
+  /**
+   * Puts a message's row in view when the scroller is not drawing it, and says whether the chat
+   * holds it at all. A chat long enough to draw only part of itself leaves most rows unmounted.
+   */
+  onReveal?: ((seq: number) => boolean) | undefined
+  /** Changes whenever the scroller draws different rows, so the rail watches the new ones. */
+  drawn?: string
   /** Rooms can mark every message; bot chats mark user turns. */
   marks?: "turns" | "messages"
 }) {
@@ -439,7 +448,7 @@ export function ChatOutline({
     }
 
     return () => observer.disconnect()
-  }, [scroller, order])
+  }, [scroller, order, drawn])
 
   useEffect(() => {
     const element = scroller.current
@@ -451,7 +460,7 @@ export function ChatOutline({
     cancelJump.current?.()
     cancelJump.current = jumpToTurn(element, seq)
     pending.current = null
-  }, [messages, scroller])
+  }, [messages, scroller, drawn])
 
   const jump = useCallback(
     (seq: number) => {
@@ -471,12 +480,19 @@ export function ChatOutline({
         return
       }
 
+      // Mounted but not drawn: ask the list for it, and land once the row is in view.
+      if (onReveal?.(seq)) {
+        pending.current = seq
+
+        return
+      }
+
       pending.current = seq
       void load(turnId).then((loaded) => {
         if (!loaded && pending.current === seq) pending.current = null
       })
     },
-    [scroller, jumpState],
+    [scroller, jumpState, onReveal],
   )
 
   const reading = atEnd ? turns.at(-1)?.seq : current
