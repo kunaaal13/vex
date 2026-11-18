@@ -28,6 +28,8 @@ export interface BotState {
   waiting: Map<string, (decision: CardDecision, reason?: string, reply?: string) => void>
   /** Turns running right now, by turn id: the gateway serves tools only to these. */
   running: Map<number, TurnTools>
+  /** Abort handles for admitted turns, including turns that are still setting up. */
+  turnStops: Map<number, AbortController>
   /** This bot's browser tabs, one per chat; opened by the first browser tool call. */
   browserTabs: BrowserTabs | undefined
   /** A memory review is running; another waits for the next threshold. */
@@ -99,7 +101,7 @@ export interface BotHost {
    * without importing it: imports only go one way. `runTurn` answers the user's own chat turn,
    * then sends its notice (`chatTurn`).
    */
-  runTurn(threadId: number, turnId: number): Promise<void>
+  runTurn(threadId: number, turnId: number, queued?: boolean): Promise<void>
   backgroundTurn(input: BackgroundTurnInput): Promise<BackgroundTurn>
   drainQueue(threadId: number): Promise<void>
 }
@@ -112,6 +114,7 @@ export function initialState(): BotState {
     guestTurns: new Map<number, GuestEngine>(),
     waiting: new Map<string, (decision: CardDecision, reason?: string, reply?: string) => void>(),
     running: new Map<number, TurnTools>(),
+    turnStops: new Map<number, AbortController>(),
     browserTabs: undefined,
     reviewing: false,
     inboxTimer: null,

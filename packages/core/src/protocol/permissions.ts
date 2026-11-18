@@ -76,9 +76,24 @@ export const StandingPermission = z.object({
 export type StandingPermission = z.infer<typeof StandingPermission>
 
 /**
+ * A matcher is not something a caller may hand the gate: the words bind the rule, and a pattern
+ * from outside them is the wildcard this exists to prevent. `null` is accepted so a client written
+ * before this rule is not broken; any value is refused with this sentence.
+ */
+const MATCHER_IS_REFUSED =
+  "A rule is bound to the action its words name, so it takes no tool pattern or target. Remove it and save the words."
+
+/** Refuses a matcher a caller tried to supply, in the person's words. */
+function noSuppliedMatcher(input: {
+  toolPattern?: string | null | undefined
+  targetGlob?: string | null | undefined
+}) {
+  return !input.toolPattern && !input.targetGlob ? null : MATCHER_IS_REFUSED
+}
+
+/**
  * Creates a standing permission (team-wide by default, or scoped to one bot). The category and the
- * matcher are not inputs: both come from the words, so a rule is always bound to what it names and
- * no caller can hand the gate a wildcard the words never asked for.
+ * matcher are not inputs: both come from the words, so a rule is always bound to what it names.
  */
 export const AddStandingPermissionInput = z
   .object({
@@ -86,8 +101,11 @@ export const AddStandingPermissionInput = z
     botId: BotId.nullable().default(null),
     effect: PermissionEffect,
     policy: z.string().trim().min(2).max(400),
+    toolPattern: z.string().trim().max(120).nullable().optional(),
+    targetGlob: z.string().trim().max(200).nullable().optional(),
     source: StandingPermissionSource.default("settings"),
   })
+  .refine((input) => noSuppliedMatcher(input) === null, { message: MATCHER_IS_REFUSED })
   .refine((input) => (input.scope === "team" ? input.botId === null : input.botId !== null), {
     message: "A bot-scoped rule needs a botId, and a team rule cannot target a single bot",
   })
@@ -99,12 +117,16 @@ export type AddStandingPermissionInput = z.input<typeof AddStandingPermissionInp
  * an input: turning a rule off must not lose what it was bound to, and reworded words are bound
  * again on their own.
  */
-export const UpdateStandingPermissionInput = z.object({
-  id: z.string().min(1),
-  enabled: z.boolean().optional(),
-  policy: z.string().trim().min(2).max(400).optional(),
-  effect: PermissionEffect.optional(),
-})
+export const UpdateStandingPermissionInput = z
+  .object({
+    id: z.string().min(1),
+    enabled: z.boolean().optional(),
+    policy: z.string().trim().min(2).max(400).optional(),
+    effect: PermissionEffect.optional(),
+    toolPattern: z.string().trim().max(120).nullable().optional(),
+    targetGlob: z.string().trim().max(200).nullable().optional(),
+  })
+  .refine((input) => noSuppliedMatcher(input) === null, { message: MATCHER_IS_REFUSED })
 
 export type UpdateStandingPermissionInput = z.infer<typeof UpdateStandingPermissionInput>
 
@@ -367,7 +389,7 @@ const TARGET_FIELDS: Partial<Record<ActionCategory, readonly string[]>> = {
   financial_or_commitment: ["to", "recipient", "recipients", "url", "account", "payee"],
   destructive_or_irreversible: ["path", "paths", "file", "files", "repo", "repository", "command"],
   browser_interaction: ["url", "urls", "origin", "site"],
-  system_or_credentials: ["path", "paths", "file", "files", "key", "name"],
+  system_or_credentials: ["path", "paths", "file", "files", "key", "name", "url", "urls"],
   read_only: ["path", "paths", "file", "files", "repo", "repository", "url", "urls", "query"],
 }
 

@@ -18,12 +18,14 @@ import type {
 } from "@vex/core/engines/models-schema"
 import { type ModelFacts, ModelInfo } from "@vex/core/engines/models-schema"
 import type { PlanUsage } from "@vex/core/engines/plan-usage-schema"
+import { presetFor, presetModelsArePublic } from "@vex/core/engines/presets"
 import type { ClearEngineFailuresInput, NoteEngineFailureInput } from "@vex/core/engines/status"
 import { type EngineStatus } from "@vex/core/engines/status"
 import { RunnerEngine } from "@vex/core/protocol/runner"
 import {
   type ApiKeyProvider,
   type ApiKeySummary,
+  CloudflareGatewayCredential,
   type SetApiKeyInput,
 } from "@vex/core/vault/key-schema"
 import type { AcpModel } from "@vex/engines/acp-client"
@@ -81,9 +83,9 @@ export class HubEngines {
     const { status, loginFile } = await this.deps.env.SANDBOX.getByName(
       this.deps.name(),
     ).submitLoginCode(code)
-    const provider = engineById(engineId)?.keyProvider
+    const provider = engineId === "codex" ? "codex-auth" : "claude-auth"
 
-    if (status.state === "done" && loginFile && provider && provider !== CUSTOM_ENGINE_ID) {
+    if (status.state === "done" && loginFile) {
       await this.deps.setApiKey({ provider, key: loginFile })
     }
 
@@ -96,9 +98,9 @@ export class HubEngines {
     const { status, loginFile } = await this.deps.env.SANDBOX.getByName(
       this.deps.name(),
     ).collectLogin()
-    const provider = engineById(engineId)?.keyProvider
+    const provider = engineId === "codex" ? "codex-auth" : "claude-auth"
 
-    if (status.state === "done" && loginFile && provider && provider !== CUSTOM_ENGINE_ID) {
+    if (status.state === "done" && loginFile) {
       await this.deps.setApiKey({ provider, key: loginFile })
     }
 
@@ -248,19 +250,56 @@ export class HubEngines {
         custom.baseUrl,
       ).catch((): ModelInfo[] => [])
 
-      // Replaced or removed while the list was loading: this list belongs to no engine now.
-      if (this.deps.customProvider()?.baseUrl !== custom.baseUrl) return null
-
       return listed.some((model) => model.id === custom.model)
         ? listed
         : [{ id: custom.model, label: custom.model }, ...listed]
     }
 
-    return listModels(
-      engine,
-      { ai: this.deps.env.AI },
-      engine.keyProvider ? await this.deps.getApiKey(engine.keyProvider) : null,
-    )
+    if (engine.keyProvider === "cloudflare-gateway") {
+      const stored = await this.deps.getApiKey(engine.keyProvider)
+
+      if (!stored) return null
+
+      const { model } = CloudflareGatewayCredential.parse(JSON.parse(stored))
+
+      return [{ id: model, label: model }]
+    }
+
+    const preset = presetFor(engine.keyProvider)
+    const apiKey =
+      preset && !presetModelsArePublic(preset) ? await this.deps.getApiKey(preset.id) : null
+
+    return listModels(engine, { ai: this.deps.env.AI }, apiKey)
+  }
+
+  /** A sealed row's random IV changes when its credential or settings are replaced. */
+  private modelCredentialVersion(engine: EngineProfile): string | null {
+    if (engine.keyProvider === CUSTOM_ENGINE_ID) {
+      const [row] = this.deps.sql<{
+        revision: string
+      }>`SELECT hex(iv) AS revision FROM custom_provider WHERE id = 1`
+
+      return row?.revision ?? null
+    }
+
+    if (engine.kind !== "api" || !engine.keyProvider) return null
+
+    const [row] = this.deps.sql<{
+      revision: string
+    }>`SELECT hex(iv) AS revision FROM api_keys WHERE provider = ${engine.keyProvider}`
+
+    return row?.revision ?? null
+  }
+
+  private async fetchAndStoreModels(engine: EngineProfile): Promise<ModelInfo[] | null> {
+    const version = this.modelCredentialVersion(engine)
+    const models = await this.fetchModels(engine)
+
+    if (this.modelCredentialVersion(engine) !== version) return null
+
+    if (models && models.length > 0) this.saveModels(engine.id, models)
+
+    return models ?? []
   }
 
   private saveModels(engineId: string, models: readonly ModelInfo[]): void {
@@ -275,9 +314,8 @@ export class HubEngines {
 
     this.refreshing.add(engine.id)
     this.deps.waitUntil(
-      this.fetchModels(engine)
-        // Null is "do not cache": the engine has no endpoint, or it changed while loading.
-        .then((models) => (models === null ? undefined : this.saveModels(engine.id, models)))
+      this.fetchAndStoreModels(engine)
+        .then(() => undefined)
         .catch(() => undefined)
         .finally(() => this.refreshing.delete(engine.id)),
     )
@@ -398,11 +436,11 @@ export class HubEngines {
       return models
     }
 
-    const models = (await this.fetchModels(engine)) ?? []
+    const models = await this.fetchAndStoreModels(engine)
 
-    // Null means the engine has no endpoint to cache a list for.
-    if (models.length > 0) this.saveModels(engine.id, models)
+    if (models !== null || !engine.keyProvider) return models ?? []
 
-    return models
+    // A replacement may have won while discovery was in flight. Read the current connection once.
+    return (await this.fetchAndStoreModels(engine)) ?? []
   }
 }

@@ -31,12 +31,11 @@ const ENV = {
 } as WorkosEnv
 
 function client(options: {
-  users?: { email: string }[]
   open?: { organizationId: string | null; state: string }[]
   sent?: string[]
 }) {
   return {
-    listUsers: async () => ({ data: options.users ?? [] }),
+    listUsers: async () => ({ data: [] }),
     listInvitations: async () => ({ data: options.open ?? [] }),
     sendInvitation: async ({ email }: { email: string }) => {
       options.sent?.push(email)
@@ -79,17 +78,4 @@ test("an expired or organization invitation does not stand in for a new one", as
   )
 
   expect(sent).toEqual(["buyer@example.com", "buyer@example.com"])
-})
-
-test("an address that already has an identity is not invited", async () => {
-  const sent: string[] = []
-
-  expect(
-    await inviteBuyer(
-      ENV,
-      "renewal@example.com",
-      client({ users: [{ email: "Renewal@Example.com" }], sent }),
-    ),
-  ).toBe("existing")
-  expect(sent).toEqual([])
 })

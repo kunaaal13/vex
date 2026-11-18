@@ -44,6 +44,18 @@ async function openSignIn(nonce: string, challenge: string): Promise<boolean> {
     .catch(() => false)
 }
 
+/**
+ * Where a browser's sign-in starts: this page's own origin, because the same Worker serves the page
+ * and the API, so its hosted sign-in sets the session cookie where both will read it.
+ */
+export function browserSignInUrl(redirectTo: string | undefined): string {
+  const url = new URL("/sign-in", window.location.origin)
+
+  url.searchParams.set("redirect", RedirectPath.parse(redirectTo))
+
+  return url.toString()
+}
+
 export function SignInPage({
   redirectTo,
   ticket,
@@ -140,6 +152,13 @@ export function SignInPage({
   }
 
   const startSignIn = async () => {
+    // In a browser the Worker's own sign-in is the whole flow, so nothing is handed off.
+    if (!desktopBridge()) {
+      window.location.assign(browserSignInUrl(redirectTo))
+
+      return
+    }
+
     // Guard before the first await so a second click cannot start a second flow and overwrite
     // this one's nonce and verifier. Cancel and timeout release it through `handoff`.
     setHandoff(true)
@@ -176,11 +195,25 @@ export function SignInPage({
     }
   }
 
+  const inApp = desktopBridge() !== null
+
   return (
     <AuthLayout
       title="Sign in to Vex"
-      description="Your browser opens to sign in, then brings you back here."
-      footer="New to Vex? Sign up in the browser, by invite."
+      description={
+        inApp
+          ? "Your browser opens to sign in, then brings you back here."
+          : "Vex's sign-in page opens here, then brings you back."
+      }
+      footer={
+        inApp ? (
+          "New to Vex? Sign up in the browser, by invite."
+        ) : (
+          <a className="underline underline-offset-4" href="/welcome">
+            Already paid? Get access
+          </a>
+        )
+      }
     >
       <form
         className="grid gap-2"
@@ -194,8 +227,10 @@ export function SignInPage({
             <>
               <Loader2 className="animate-spin" aria-hidden="true" /> Signing in…
             </>
-          ) : (
+          ) : inApp ? (
             "Sign in with browser"
+          ) : (
+            "Continue to sign in"
           )}
         </Button>
         <div className="grid min-h-5 content-start justify-items-center">

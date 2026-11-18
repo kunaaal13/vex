@@ -32,7 +32,7 @@ let db: D1Database
 beforeAll(async () => {
   db = await mf.getD1Database("DB")
 
-  for (const migration of ["0000_init.sql", "0002_usage-caps.sql"]) {
+  for (const migration of ["0000_init.sql", "0002_usage-caps.sql", "0007_whop-buyers.sql"]) {
     const source = await readFile(new URL(`../../migrations/${migration}`, import.meta.url), "utf8")
 
     for (const statement of source.split("--> statement-breakpoint")) {

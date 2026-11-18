@@ -22,13 +22,23 @@ import {
 } from "@vex/core/rooms/schema"
 import { errorMessage } from "@vex/core/utils/errors"
 import { headAttachment } from "@vex/server/attachments/store"
-import { accountSessionLive } from "@vex/server/auth/workos"
+import { disconnectBlockedAccount } from "@vex/server/auth/workos"
 import { ROOM_AGENT_MIGRATIONS } from "@vex/server/database/room-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
-import { Agent, callable, getAgentByName } from "agents"
+import { Agent, type Connection, type ConnectionContext, getAgentByName } from "agents"
 import { z } from "zod"
 
+import {
+  SocketSessionHash,
+  agentSessionLive,
+  sessionCallable as callable,
+  agentSessionReady,
+  agentSessionTags,
+  agentUpgradeLive,
+  broadcastToAgentSessions,
+  closeAgentSessions,
+} from "../transport/agents"
 import { cancelOrphanSchedules } from "./schedules"
 
 const MessageRow = z.object({
@@ -83,12 +93,16 @@ export class RoomAgent extends Agent<Env, RoomState> {
     return this.ctx.blockConcurrencyWhile(async () => {
       const owner = parseRoomAgentName(this.name)
 
-      if (!owner || (await isDisabled(this.env.DB, owner.userId)))
+      if (!owner || (await isDisabled(this.env, owner.userId)))
         return new Response("Unauthorized", { status: 401 })
+
+      const current = await agentUpgradeLive(this.env, owner.userId, request)
+
+      if (!current) return new Response("Unauthorized", { status: 401 })
 
       const response = await super.fetch(request)
 
-      if (!(await isDisabled(this.env.DB, owner.userId))) return response
+      if (!(await isDisabled(this.env, owner.userId))) return response
 
       this.disconnectAccount()
 
@@ -96,18 +110,34 @@ export class RoomAgent extends Agent<Env, RoomState> {
     })
   }
 
+  override getConnectionTags(_connection: Connection, { request }: ConnectionContext): string[] {
+    return agentSessionTags(request)
+  }
+
+  override shouldSendProtocolMessages(connection: Connection): boolean {
+    return agentSessionReady(connection)
+  }
+
+  override broadcast(message: string | ArrayBuffer | ArrayBufferView, without?: string[]): void {
+    broadcastToAgentSessions(this.getConnections(), message, without)
+  }
+
   override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
     await this.lifecycle.start()
 
     const owner = parseRoomAgentName(this.name)
 
-    if (!owner || (await isDisabled(this.env.DB, owner.userId))) {
+    if (!owner || (await isDisabled(this.env, owner.userId))) {
       socket.close(1008, "Account disabled")
+
+      if (owner) this.ctx.waitUntil(disconnectBlockedAccount(this.env, owner.userId))
 
       return
     }
 
-    if (!(await accountSessionLive(this.env, owner.userId))) {
+    const signedIn = await agentSessionLive(this.env, owner.userId, this.ctx.getTags(socket))
+
+    if (!signedIn) {
       socket.close(1008, "Session ended")
 
       return
@@ -117,8 +147,10 @@ export class RoomAgent extends Agent<Env, RoomState> {
   }
 
   /** Closes this room's sockets after their session ended. */
-  disconnectSessions(): void {
-    for (const connection of this.getConnections()) connection.close(1008, "Session ended")
+  disconnectSessions(input?: string): void {
+    const tokenHash = SocketSessionHash.parse(input)
+
+    closeAgentSessions(this.getConnections(), tokenHash)
   }
 
   /** Closes the user's existing sockets when their account is disabled. */

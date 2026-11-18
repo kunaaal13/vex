@@ -5,7 +5,7 @@ import { ThreadSummary } from "@vex/core/chat/schema"
 import { vectorThread } from "./vector-thread"
 
 const thread = (id: number, side: { parentId: number; forkedSeq: number } | null = null) =>
-  ThreadSummary.parse({ id, side, title: null, createdAt: id, lastAt: id, approvalMode: "ask" })
+  ThreadSummary.parse({ id, side, title: null, createdAt: id, lastAt: id })
 
 test("Home keeps its selected main chat through reorder and never uses a side chat", () => {
   const main = thread(1)

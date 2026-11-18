@@ -44,6 +44,8 @@ export interface EvaluatePermissionInput {
   /** Executor-supplied effect fields (CLI kind and scope, files) folded into the grant hash. */
   binding?: JsonValue
   context: PermissionEvalContext
+  /** Privacy-filtered copy for reviewers, when the caller tracks secrets. */
+  reviewContext?: PermissionEvalContext
   autoReviewers?: Auto200m2Reviewers
   cloudReviewers?: CloudGuardianReviewers
   /** A reviewer lookup failed, so a missing reviewer is unverified rather than absent. */
@@ -508,13 +510,14 @@ export async function evaluatePermission(
   const hasDenyRules = applicableRules.some((rule) => rule.effect === "deny")
   const needsReview = !isCleanRead(descriptor, opts.context, hasDenyRules)
 
+  const reviewContext = opts.reviewContext ?? opts.context
   const [autoOutcome, cloudOutcome] = needsReview
     ? await Promise.all([
         hasAuto
-          ? reviewWithAuto200m2(descriptor, opts.input, opts.context, opts.autoReviewers)
+          ? reviewWithAuto200m2(descriptor, opts.input, reviewContext, opts.autoReviewers)
           : null,
         hasCloud
-          ? runCloudGuardian(descriptor, opts.input, opts.context, opts.cloudReviewers)
+          ? runCloudGuardian(descriptor, opts.input, reviewContext, opts.cloudReviewers)
           : null,
       ])
     : [null, null]

@@ -342,7 +342,8 @@ const ALL_ROUTES: readonly ShotRoute[] = [
       column: column([768, 380, 132], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
-      scrolls: 161,
+      // Four sections over a long list, so the narrow viewport is the taller of the two.
+      scrolls: 3876,
     },
   },
   {

@@ -344,6 +344,8 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   // Whether the rule's words were bound when it was saved. Rows written before binding existed
   // carry 0: the reviewers read their prose, and the matcher stages ignore them.
   `ALTER TABLE standing_permissions ADD COLUMN bound INTEGER NOT NULL DEFAULT 0`,
+  // Drop results fetched before custom discovery was tied to a credential revision.
+  `DELETE FROM model_lists WHERE engine_id = 'custom'`,
 ]
 
 export const BotRow = z.object({

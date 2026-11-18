@@ -1,7 +1,18 @@
 import { type WelcomeThrottle, recordWelcomeAttempt } from "@vex/server/auth/welcome-limit"
-import { type BuyerInvite, WorkosUnavailable, inviteBuyer } from "@vex/server/auth/workos"
-import { type PurchaseState, whopEntitlement } from "@vex/server/entitlement/whop"
-import { Hono } from "hono"
+import {
+  type BuyerInvite,
+  type WorkosEnv,
+  invitePaidBuyer,
+  missingWorkosSettings,
+  workosCookiePassword,
+} from "@vex/server/auth/workos"
+import {
+  type PurchaseState,
+  missingWhopSettings,
+  whopBuyerFor,
+  whopEntitlement,
+} from "@vex/server/entitlement/whop"
+import { type Context, Hono } from "hono"
 import { z } from "zod"
 
 import { escape, page } from "./page"
@@ -14,23 +25,12 @@ export interface WelcomeDoor {
   /** Whether this address holds a live purchase of the plan. */
   purchaseFor(email: string): Promise<PurchaseState>
   /** Sends the invitation that opens an account for this address. */
-  invite(email: string): Promise<BuyerInvite>
+  invite(email: string): Promise<BuyerInvite | void>
 }
 
 /** The one Worker setting the welcome page itself reads: the origin a form may be posted from. */
 export interface WelcomeEnv {
   VEX_ORIGIN: string
-}
-
-/** What the real door needs: the origin, the WorkOS settings, and the Whop settings it may not have. */
-export interface WelcomeSettings extends WelcomeEnv {
-  DB: D1Database
-  OWNER_EMAIL: string
-  WHOP_API_KEY?: string
-  WHOP_PLAN_ID?: string
-  WORKOS_API_KEY: string
-  WORKOS_CLIENT_ID: string
-  WORKOS_COOKIE_PASSWORD: string
 }
 
 const Email = z.email()
@@ -61,22 +61,28 @@ ${FORM}`,
  */
 export function welcomeRoutes<Bindings extends WelcomeEnv>(
   doorFor: (env: Bindings) => WelcomeDoor,
+  complete: (
+    task: Promise<BuyerInvite | void>,
+    context: Context<{ Bindings: Bindings }>,
+  ) => void | Promise<BuyerInvite | void> = (task) => task,
 ) {
   return new Hono<{ Bindings: Bindings }>()
     .get("/welcome", () =>
       page(
         "Welcome",
         `<h1>Welcome to Vex</h1>
-<p>Enter the email you paid Whop with. The invitation goes there, and the invitation is how you sign in.</p>
-${FORM}`,
+<p>Enter the email you used at checkout.</p>
+${FORM}
+<a class="link" href="/sign-in">Already have an account? Sign in</a>`,
       ),
     )
     .get("/welcome/sent", () =>
       page(
-        "Invitation sent",
+        "Check your email",
         `<h1>Check your email</h1>
-<p>The invitation is on its way to the address you paid with. Open it to set up your account.</p>
-<p>Already set up? <a class="link" href="/sign-in">Sign in</a>.</p>`,
+<p>If this is the email you used to buy Vex, look for a Vex invitation. Check spam if it is not in your inbox.</p>
+<p>Already set up? <a class="link" href="/sign-in">Sign in</a>.</p>
+<p>If the invitation did not arrive, message us from your Whop order for help.</p>`,
       ),
     )
     .post("/welcome", async (c) => {
@@ -104,21 +110,23 @@ ${FORM}`,
       }
 
       const door = doorFor(c.env)
-      const throttled = await door.throttle(parsed.data, c.req.header("CF-Connecting-IP") ?? null)
+      const throttled = await door
+        .throttle(parsed.data, c.req.header("CF-Connecting-IP") ?? null)
+        .catch(() => {
+          console.error("welcome: could not record the request")
+
+          return "unavailable"
+        })
+
+      if (throttled === "unavailable") {
+        return problem(503, "We cannot check that right now", "Try again in a minute.")
+      }
 
       if (throttled) {
         return problem(429, "Too many attempts", "Wait an hour before trying this address again.")
       }
 
       const state = await door.purchaseFor(parsed.data)
-
-      if (state === "unpaid") {
-        return problem(
-          403,
-          "No purchase found",
-          "There is no active Vex subscription for that address. Use the email you paid Whop with. Paid with a different one? Message us on Whop from your order.",
-        )
-      }
 
       if (state === "unknown") {
         return problem(
@@ -128,35 +136,53 @@ ${FORM}`,
         )
       }
 
-      let invite: BuyerInvite
-
-      try {
-        invite = await door.invite(parsed.data)
-      } catch (error) {
-        if (!(error instanceof WorkosUnavailable)) throw error
-
-        return problem(503, "We could not send the invitation", "Try again in a minute.")
-      }
-
-      // WorkOS cannot invite an address that already has an identity, and renewing customers do.
-      if (invite === "existing") {
-        return page(
-          "You already have an account",
-          `<h1>You already have an account</h1>
-<p>That address is already set up on Vex. Sign in with it instead of waiting for an invitation.</p>
-<a class="button" href="/sign-in">Sign in</a>`,
+      // A paid-only WorkOS call must not delay the confirmation or change its response.
+      if (state === "paid") {
+        await complete(
+          door.invite(parsed.data).catch(() => {
+            console.error("welcome: buyer invitation did not complete")
+          }),
+          c,
         )
       }
+
+      c.header("Cache-Control", "no-store")
 
       return c.redirect("/welcome/sent", 303)
     })
 }
 
 /** The door Whop and WorkOS make: one cap, one purchase check, one invitation. */
-export function welcomeDoorFor(env: WelcomeSettings): WelcomeDoor {
+export function welcomeDoorFor(env: WorkosEnv): WelcomeDoor {
   return {
-    throttle: (email, caller) => recordWelcomeAttempt(env.DB, { caller, email }, Date.now()),
-    purchaseFor: (email) => whopEntitlement(env).purchaseFor(email),
-    invite: (email) => inviteBuyer(env, email),
+    throttle: async (email, caller) =>
+      recordWelcomeAttempt(
+        env.DB,
+        { caller, email, secret: workosCookiePassword(env) },
+        Date.now(),
+      ),
+    async purchaseFor(email) {
+      const missing = [...missingWhopSettings(env), ...missingWorkosSettings(env)]
+
+      if (!env.WHOP_WORKOS_INVITER_ID?.trim()) missing.push("WHOP_WORKOS_INVITER_ID")
+
+      if (missing.length > 0) {
+        console.error(`welcome: missing ${missing.join(", ")}`)
+
+        return "unknown"
+      }
+
+      return whopEntitlement(env).purchaseFor(email)
+    },
+    async invite(email) {
+      // Purchase details and WorkOS run after the uniform confirmation.
+      const purchase = await whopBuyerFor(env, email)
+
+      if (purchase === "unknown") throw new Error("Could not confirm the Whop payment")
+
+      if (purchase === "unpaid") return
+
+      return invitePaidBuyer(env, email, purchase)
+    },
   }
 }

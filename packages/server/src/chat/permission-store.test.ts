@@ -5,6 +5,7 @@ import type { ToolDef } from "@vex/core/tools/schema"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
+import { proposedConsent } from "@vex/test-support/permissions"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import {
@@ -123,8 +124,27 @@ describe("standing_permissions store", () => {
 })
 
 describe("binding a rule", () => {
-  test("a matcher handed in by the caller is dropped: only the words decide", () => {
+  test("a matcher handed in by the caller is refused, never stored, and null is still accepted", () => {
     const storage = setupUserHub()
+
+    expect(() =>
+      saveStandingPermission(
+        storage,
+        {
+          scope: "team",
+          botId: null,
+          effect: "allow",
+          policy: "Always allow saving skills",
+          // A caller from before binding existed, handing the gate the wildcard it must never hold.
+          toolPattern: "*",
+          source: "settings",
+        } as unknown as AddStandingPermissionInput,
+        1000,
+      ),
+    ).toThrow(/takes no tool pattern or target/)
+    expect(standingPermissionsOf(storage)).toEqual([])
+
+    // A client written before the field was refused sends null, and that still saves the words.
     const saved = saveStandingPermission(
       storage,
       {
@@ -132,15 +152,13 @@ describe("binding a rule", () => {
         botId: null,
         effect: "allow",
         policy: "Always allow saving skills",
-        // A caller from before binding existed, handing the gate the wildcard it must never hold.
-        toolPattern: "*",
+        toolPattern: null,
         source: "settings",
       } as unknown as AddStandingPermissionInput,
-      1000,
+      2000,
     )
 
     expect(saved.toolPattern).toBe("skill_save")
-    expect(standingPermissionsOf(storage)[0]?.toolPattern).toBe("skill_save")
     expect(saved.bound).toBe(true)
   })
 
@@ -262,18 +280,10 @@ describe("the message that displayed an ask", () => {
   test("is recorded once, and a later message never takes it over", () => {
     const { storage, threadId } = setupBotAgent()
 
-    savePendingConsent(storage, {
-      threadId,
-      turnId: 4,
-      toolName: "gmail__send_email",
-      actionClass: "mcp:gmail",
-      category: "external_communication",
-      summary: "Send email to alice@example.com",
-      detail: "Subject: Hi",
-      argsHash: "hash-shown",
-      argsJson: "{}",
-      now: 100,
-    })
+    savePendingConsent(
+      storage,
+      proposedConsent({ threadId, turnId: 4, argsHash: "hash-shown", now: 100 }),
+    )
 
     recordDisplayedAsk(storage, { threadId, turnId: 4, seq: 40 })
     recordDisplayedAsk(storage, { threadId, turnId: 4, seq: 41 })
@@ -281,18 +291,10 @@ describe("the message that displayed an ask", () => {
     expect(openPendingConsents(storage, threadId, 200).map((row) => row.displayedSeq)).toEqual([40])
 
     // The same ask proposed again is a new display: it has no message until one shows it.
-    savePendingConsent(storage, {
-      threadId,
-      turnId: 9,
-      toolName: "gmail__send_email",
-      actionClass: "mcp:gmail",
-      category: "external_communication",
-      summary: "Send email to alice@example.com",
-      detail: "Subject: Hi",
-      argsHash: "hash-shown",
-      argsJson: "{}",
-      now: 120,
-    })
+    savePendingConsent(
+      storage,
+      proposedConsent({ threadId, turnId: 9, argsHash: "hash-shown", now: 120 }),
+    )
 
     expect(openPendingConsents(storage, threadId, 200).map((row) => row.displayedSeq)).toEqual([
       null,
@@ -391,34 +393,30 @@ describe("pending_consents and permission_audits stores", () => {
   test("tracks proposal-bound lifecycle, expiry, consumption, and audits", () => {
     const { storage, threadId } = setupBotAgent()
     const now = 10_000
-    const saved = savePendingConsent(storage, {
-      threadId,
-      turnId: 1,
-      toolName: "gmail__send_email",
-      actionClass: "mcp:gmail",
-      category: "external_communication",
-      summary: "Send email to alice@example.com",
-      detail: "Subject: Hi",
-      argsHash: "hash-abc",
-      argsJson: '{"to":"alice@example.com"}',
-      now,
-      ttlMs: 5000,
-    })
+    const saved = savePendingConsent(
+      storage,
+      proposedConsent({
+        threadId,
+        turnId: 1,
+        argsHash: "hash-abc",
+        argsJson: '{"to":"alice@example.com"}',
+        now,
+        ttlMs: 5000,
+      }),
+    )
 
     // Deduplicates identical pending proposal on retry
-    const deduped = savePendingConsent(storage, {
-      threadId,
-      turnId: 2,
-      toolName: "gmail__send_email",
-      actionClass: "mcp:gmail",
-      category: "external_communication",
-      summary: "Send email to alice@example.com",
-      detail: "Subject: Hi",
-      argsHash: "hash-abc",
-      argsJson: '{"to":"alice@example.com"}',
-      now: now + 100,
-      ttlMs: 5000,
-    })
+    const deduped = savePendingConsent(
+      storage,
+      proposedConsent({
+        threadId,
+        turnId: 2,
+        argsHash: "hash-abc",
+        argsJson: '{"to":"alice@example.com"}',
+        now: now + 100,
+        ttlMs: 5000,
+      }),
+    )
 
     expect(deduped.id).toBe(saved.id)
     expect(openPendingConsents(storage, threadId, now + 200).length).toBe(1)
@@ -436,19 +434,20 @@ describe("pending_consents and permission_audits stores", () => {
     consumePendingConsent(storage, saved.id, now + 500)
     expect(pendingConsentsOf(storage, threadId, now + 600).length).toBe(0)
 
-    savePendingConsent(storage, {
-      threadId,
-      turnId: 3,
-      toolName: "slack__post",
-      actionClass: "mcp:slack",
-      category: "external_communication",
-      summary: "Post message to Slack",
-      detail: "#general",
-      argsHash: "hash-def",
-      argsJson: "{}",
-      now,
-      ttlMs: 100,
-    })
+    savePendingConsent(
+      storage,
+      proposedConsent({
+        threadId,
+        turnId: 3,
+        toolName: "slack__post",
+        actionClass: "mcp:slack",
+        summary: "Post message to Slack",
+        detail: "#general",
+        argsHash: "hash-def",
+        now,
+        ttlMs: 100,
+      }),
+    )
     expect(expireStaleConsents(storage, now + 200)).toBe(1)
 
     recordPermissionAudit(storage, {
@@ -478,19 +477,10 @@ describe("pending_consents and permission_audits stores", () => {
     const { storage, threadId } = setupBotAgent()
     const now = 10_000
 
-    const consent = savePendingConsent(storage, {
-      threadId,
-      turnId: 2,
-      toolName: "gmail__send_email",
-      actionClass: "mcp:gmail",
-      category: "external_communication",
-      summary: "Send email to alice@example.com",
-      detail: "Subject: Hi",
-      argsHash: "hash-abc",
-      argsJson: "{}",
-      now,
-      ttlMs: 1_000,
-    })
+    const consent = savePendingConsent(
+      storage,
+      proposedConsent({ threadId, turnId: 2, argsHash: "hash-abc", now, ttlMs: 1_000 }),
+    )
 
     settlePendingConsentsWithArgs(storage, { threadId, status: "approved", now: now + 100 })
 
@@ -507,18 +497,19 @@ describe("pending_consents and permission_audits stores", () => {
       ["gmail__send_email", "hash-one"],
       ["slack__post", "hash-two"],
     ]) {
-      savePendingConsent(storage, {
-        threadId,
-        turnId: 2,
-        toolName: toolName ?? "",
-        actionClass: "mcp:any",
-        category: "external_communication",
-        summary: `Run ${toolName}`,
-        detail: "",
-        argsHash: hash ?? "",
-        argsJson: "{}",
-        now,
-      })
+      savePendingConsent(
+        storage,
+        proposedConsent({
+          threadId,
+          turnId: 2,
+          toolName: toolName ?? "",
+          actionClass: "mcp:any",
+          summary: `Run ${toolName}`,
+          detail: "",
+          argsHash: hash ?? "",
+          now,
+        }),
+      )
     }
 
     const [newest] = openPendingConsents(storage, threadId, now)

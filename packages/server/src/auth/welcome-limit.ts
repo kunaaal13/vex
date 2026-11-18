@@ -1,4 +1,4 @@
-import { and, gt, inArray, lt, sql } from "drizzle-orm"
+import { and, inArray, lt, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
 import { welcomeAttempts } from "../database/d1/auth"
@@ -12,51 +12,79 @@ export const WELCOME_CAPS = { address: 10, caller: 30 } as const
 /** Which cap an attempt exceeded: its address, its caller, or neither. */
 export type WelcomeThrottle = "address" | "caller" | null
 
-/** The subject an attempt is counted under; a caller is keyed by a hash, never its address. */
-async function callerSubject(caller: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(caller))
-  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0"))
+const encoder = new TextEncoder()
 
-  return `caller:${hex.join("")}`
+/** The key keeps submitted addresses out of SQL values and prevents offline address matching. */
+async function subjectKey(key: CryptoKey, kind: "address" | "caller", value: string) {
+  const digest = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    encoder.encode(`vex-welcome:${kind}:${value}`),
+  )
+
+  return `${kind}:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`
 }
 
 /**
- * Counts one attempt against the address and the caller, and names the cap it exceeded. The page
- * answers whether an address holds a subscription, so it is an oracle unless it is capped, and
- * every attempt it lets through spends one Whop request.
+ * Counts one attempt against the address and the caller. Every attempt it lets through
+ * spends one Whop request.
  */
 export async function recordWelcomeAttempt(
   db: D1Database,
-  input: { email: string; caller: string | null; caps?: Record<"address" | "caller", number> },
+  input: {
+    email: string
+    caller: string | null
+    secret: string
+    caps?: Record<"address" | "caller", number>
+  },
   now: number,
 ): Promise<WelcomeThrottle> {
   const caps = input.caps ?? WELCOME_CAPS
-  const address = `address:${input.email.trim().toLowerCase()}`
-  const caller = input.caller ? await callerSubject(input.caller) : null
-  const subjects = caller ? [address, caller] : [address]
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(input.secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  )
+  const [address, caller] = await Promise.all([
+    subjectKey(key, "address", input.email.trim().toLowerCase()),
+    input.caller ? subjectKey(key, "caller", input.caller) : null,
+  ])
   const client = drizzle(db)
+  const cutoff = now - WELCOME_WINDOW_MS
+  const isFull = (subject: string, cap: number) => sql`exists (
+    select 1 from ${welcomeAttempts}
+    where ${welcomeAttempts.subject} = ${subject} and ${welcomeAttempts.createdAt} > ${cutoff}
+    limit 1 offset ${cap - 1}
+  )`
+  const addressFull = isFull(address, caps.address)
+  const callerFull = caller ? isFull(caller, caps.caller) : sql`0`
 
-  await client.delete(welcomeAttempts).where(lt(welcomeAttempts.createdAt, now - WELCOME_WINDOW_MS))
-  await client
-    .insert(welcomeAttempts)
-    .values(subjects.map((subject) => ({ subject, createdAt: now })))
-
-  const counts = await client
-    .select({ subject: welcomeAttempts.subject, attempts: sql<number>`count(*)` })
+  // Walk the oldest insertions by primary key so a request cannot scan the whole table.
+  const oldest = client
+    .select({ id: welcomeAttempts.id })
     .from(welcomeAttempts)
-    .where(
-      and(
-        gt(welcomeAttempts.createdAt, now - WELCOME_WINDOW_MS),
-        inArray(welcomeAttempts.subject, subjects),
-      ),
+    .orderBy(welcomeAttempts.id)
+    .limit(64)
+
+  await client
+    .delete(welcomeAttempts)
+    .where(and(inArray(welcomeAttempts.id, oldest), lt(welcomeAttempts.createdAt, cutoff)))
+
+  // Check both caps in the insert so concurrent requests cannot each claim the last slot.
+  const admitted = await client.all<{ subject: string }>(sql`
+    insert into ${welcomeAttempts} (subject, created_at)
+    select subject, ${now} from (
+      select ${address} as subject union all select ${caller} where ${caller} is not null
     )
-    .groupBy(welcomeAttempts.subject)
-  const attemptsOf = (subject: string) =>
-    counts.find((row) => row.subject === subject)?.attempts ?? 0
+    where not ${addressFull} and not ${callerFull}
+    returning subject
+  `)
 
-  if (attemptsOf(address) > caps.address) return "address"
+  if (admitted.length > 0) return null
 
-  if (caller && attemptsOf(caller) > caps.caller) return "caller"
+  const [blocked] = await client.all<{ address: number }>(sql`select ${addressFull} as address`)
 
-  return null
+  return blocked?.address ? "address" : "caller"
 }

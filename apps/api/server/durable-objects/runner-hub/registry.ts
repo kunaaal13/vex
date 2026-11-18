@@ -29,12 +29,12 @@ type RunnerRow = z.infer<typeof RunnerRow>
 export function updateHint(name: string, version: string | null): string {
   const which = version ? `version ${version}` : "an old version"
 
-  return `${name} runs ${which} of the runner, which this Vex no longer supports. Update it: in the Vex folder on that computer run git pull && bun install, then restart the runner.`
+  return `${name} runs ${which} of the runner, which this Vex no longer supports. Update Vex Runner on that computer, then try again.`
 }
 
 /** What an outdated runner is told when it lacks a feature, by what it would have done. */
 export function tooOld(name: string, doing: string): string {
-  return `${name} is too old to ${doing}. Update it: in the Vex folder on that computer run git pull && bun install, then restart the runner (the desktop app updates itself).`
+  return `${name} is too old to ${doing}. Update Vex Runner on that computer, then try again.`
 }
 
 function randomToken(bytes: number): string {
@@ -96,7 +96,7 @@ export class RunnerRegistry {
     )
   }
 
-  /** A one-time code (10 minutes) for `kriyabot-runner pair`. */
+  /** A one-time code (10 minutes) to pair a Vex runner. */
   createPairCode() {
     const code = pairCode()
     const expiresAt = Date.now() + PAIR_TTL_MS

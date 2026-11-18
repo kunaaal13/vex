@@ -13,16 +13,6 @@ import { Eye, MoreHorizontal, Trash2 } from "@/shared/ui/icons"
 import { SettingsRow } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
-/** Sources the hub stamps on the skills it seeds; older rows still carry the app's old name. */
-const BUNDLED_SOURCES = new Set(["Kriya", "Kriyabot", "Vex"])
-
-/** Where a skill came from, as its status line says it. */
-function originLabel(source: string | null): string | null {
-  if (source && BUNDLED_SOURCES.has(source)) return "From Vex"
-
-  return skillOrigin(source)
-}
-
 /** One skill in the library: what it is, whether every bot gets it, and edit or delete. */
 export function SkillRow({
   skill,
@@ -39,7 +29,7 @@ export function SkillRow({
   onEdit: () => void
   onDelete: () => void
 }) {
-  const origin = originLabel(skill.source)
+  const origin = skillOrigin(skill.source)
   const reach = skill.global ? "On for every bot" : `On for ${usedBy} bot${usedBy === 1 ? "" : "s"}`
   const status = origin ? `${origin} · ${reach}` : reach
 

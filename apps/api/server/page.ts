@@ -23,6 +23,7 @@ export function page(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${refresh}
 <title>${escape(title)} · Vex</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
   /* The desktop app's own tokens (apps/desktop/src/renderer/app/styles/index.css), so a page in
      the browser is the same sheet as the window it sends you back to. */
@@ -48,9 +49,10 @@ ${body}
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer",
+      "Referrer-Policy": "same-origin",
       "Content-Security-Policy":
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+        "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+      "X-Content-Type-Options": "nosniff",
       "X-Frame-Options": "DENY",
     },
   })
