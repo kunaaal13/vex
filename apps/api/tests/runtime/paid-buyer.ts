@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { createHmac } from "node:crypto"
 
 import { ThreadReplay } from "@vex/core/chat/history-schema"
 import { Response as RuntimeResponse } from "miniflare"
@@ -64,6 +65,7 @@ export async function checkPaidBuyer(directory: string) {
   let invitationSent = false
   let billingLookups = 0
   let cancelled = false
+  let billingUnavailable = false
   let refundedAmount = "0.00"
   const started = Date.now() - 60_000
   const paidEnd = Date.now() + 86_400_000
@@ -99,6 +101,9 @@ export async function checkPaidBuyer(directory: string) {
 
       if (url.origin === "https://api.whop.com" && url.pathname === "/api/v1/memberships") {
         billingLookups += 1
+
+        if (billingUnavailable) return RuntimeResponse.json({}, { status: 503 })
+
         assert.equal(url.searchParams.get("member_id"), MEMBER)
         assert.equal(url.searchParams.get("variant_id"), PLAN)
         assert.equal(url.searchParams.get("status"), null)
@@ -382,6 +387,12 @@ export async function checkPaidBuyer(directory: string) {
       assert.equal(response.status, expected, await response.text())
     }
 
+    billingUnavailable = true
+    await checkAccess(503)
+    billingUnavailable = false
+    await checkAccess(200)
+    console.log("PASS a Whop outage fails closed and the same session recovers")
+
     cancelled = true
     await checkAccess(200)
     const closed = Promise.withResolvers<number>()
@@ -427,6 +438,33 @@ export async function checkPaidBuyer(directory: string) {
 
     assert.equal(manualResponse.status, 200, await manualResponse.text())
     assert.equal(billingLookups, before, "A manual account must never query Whop")
+
+    const deletedUser = "user_deleted_before_link"
+    const payload = JSON.stringify({
+      id: "event_fixture_deletion",
+      event: "user.deleted",
+      created_at: new Date().toISOString(),
+      data: { object: "user", id: deletedUser, email: "deleted@example.test" },
+    })
+    const timestamp = Date.now()
+    const signature = createHmac("sha256", FIXTURE.workosWebhookSecret)
+      .update(`${timestamp}.${payload}`)
+      .digest("hex")
+    const deletion = await worker.fetch(`${FIXTURE.origin}/auth/workos/events`, {
+      method: "POST",
+      headers: { "WorkOS-Signature": `t=${timestamp},v1=${signature}` },
+      body: payload,
+    })
+
+    assert.equal(deletion.status, 204, await deletion.text())
+    assert.deepEqual(
+      await db
+        .prepare("SELECT kind FROM workos_revocations WHERE workos_id = ?")
+        .bind(deletedUser)
+        .first(),
+      { kind: "user" },
+    )
+    console.log("PASS a signed WorkOS deletion records the identity before account linkage")
     console.log(
       "PASS cancellation honors the paid boundary, partial refund closes sockets, manual access stays live",
     )

@@ -251,12 +251,9 @@ export function workosRoutes(pages: SignInPages) {
 
       // A deleted identity must not keep reaching Vex through a grant, a runner or a schedule.
       if (event.event === "user.deleted") {
-        const userId = await vexUserIdForWorkos(c.env, event.data.id)
+        const userId = await revokeWorkosUserSessions(c.env, event.data.id)
 
-        if (userId) {
-          await revokeWorkosUserSessions(c.env, userId)
-          await disableAccount(c.env, userId)
-        }
+        if (userId) await disableAccount(c.env, userId)
       }
 
       return c.body(null, 204)

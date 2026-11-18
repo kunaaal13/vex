@@ -18,6 +18,7 @@ export const FIXTURE = {
   token: "smoke-session-token-0123456789abcdefghijklmn",
   worker: "vex-runtime-smoke",
   workosClient: "client_smoke_never_a_credential",
+  workosWebhookSecret: "local-smoke-webhook-secret-never-a-credential",
 } as const
 
 interface BuyerProviders {
@@ -150,6 +151,7 @@ export async function startWorker(directory: string, buyer?: BuyerProviders) {
             SANDBOX: { type: "durable-object", worker: FIXTURE.worker, exportName: "Sandbox" },
             VEX_ORIGIN: { type: "text", value: FIXTURE.origin },
             OWNER_EMAIL: { type: "text", value: FIXTURE.email },
+            WORKOS_WEBHOOK_SECRET: { type: "text", value: FIXTURE.workosWebhookSecret },
             WORKOS_CLIENT_ID: { type: "text", value: FIXTURE.workosClient },
             WORKOS_API_KEY: { type: "text", value: "sk_test_smoke_never_a_credential" },
             WORKOS_COOKIE_PASSWORD: {

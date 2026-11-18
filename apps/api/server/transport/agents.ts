@@ -4,6 +4,7 @@ import {
   parseBotAgentName,
   parseRoomAgentName,
 } from "@vex/core/auth/access"
+import { isPromise } from "@vex/core/utils/guards"
 import { isHandoffNonce } from "@vex/server/auth/desktop-handoff"
 import { WorkosUnavailable, accountSessionLive, identifySession } from "@vex/server/auth/workos"
 import {
@@ -98,16 +99,9 @@ export function sessionCallable() {
       try {
         const result = method.apply(this, args)
 
-        // Native Durable Object RPC also returns thenables, rather than JS promises.
-        if (
-          connection &&
-          (typeof result === "object" || typeof result === "function") &&
-          result !== null &&
-          "then" in result &&
-          typeof result.then === "function"
-        ) {
-          return Promise.resolve(result).finally(checkExpiry)
-        }
+        // Native Durable Object RPC fulfills through a thenable.
+        if (connection && isPromise(result))
+          return Promise.resolve<Result>(result).finally(checkExpiry)
 
         checkExpiry()
 

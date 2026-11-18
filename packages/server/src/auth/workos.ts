@@ -53,10 +53,17 @@ export const WORKOS_SESSION_SECONDS = 7 * 24 * 60 * 60
 
 /** A provider failure that a retry can fix. Callers keep whatever credential the client held. */
 export class WorkosUnavailable extends Error {
-  constructor() {
-    super("Sign-in is temporarily unavailable. Try again.")
+  constructor(message = "Sign-in is temporarily unavailable. Try again.") {
+    super(message)
     this.name = "WorkosUnavailable"
   }
+}
+
+/** A temporary billing failure keeps the existing credential and asks the caller to retry. */
+function checkedBuyerAccess(live: boolean | null): boolean {
+  if (live === null) throw new WorkosUnavailable("Payment verification is unavailable. Try again.")
+
+  return live
 }
 
 /** The secret that seals session data and signs login state; a short one is a misconfiguration. */
@@ -201,7 +208,7 @@ async function accountFor(env: WorkosEnv, profile: User): Promise<string | null>
 
     const live = await buyerGrantLive(env, pending, true)
 
-    if (!live) return null
+    if (!checkedBuyerAccess(live)) return null
   }
 
   const decision = decideAccount({ ...facts, invited: accepted.length > 0 })
@@ -295,7 +302,11 @@ export async function startWorkosSession(
   const db = drizzle(env.DB)
   const limited = await db.select().from(userLimits).where(eq(userLimits.userId, userId)).get()
 
-  if (limited?.disabled || !(await buyerAccessLive(env, userId))) return null
+  if (limited?.disabled) return null
+
+  const billingLive = await buyerAccessLive(env, userId)
+
+  if (!checkedBuyerAccess(billingLive)) return null
 
   const token = newHandoffSecret()
   const tokenHash = await handoffChallenge(token)
@@ -353,7 +364,11 @@ export async function redeemWorkosHandoff(
     )
     .get()
 
-  if (buyer?.userId && !(await buyerAccessLive(env, buyer.userId))) return null
+  if (buyer?.userId) {
+    const billingLive = await buyerAccessLive(env, buyer.userId)
+
+    if (!checkedBuyerAccess(billingLive)) return null
+  }
 
   const redeemedAt = Date.now()
   const redeemed = await db
@@ -507,7 +522,7 @@ export async function identifySession(request: Request, env: WorkosEnv) {
 
   const billingLive = await buyerAccessLive(env, active.id)
 
-  if (!billingLive) {
+  if (!checkedBuyerAccess(billingLive)) {
     // This is a Worker ingress, so it can close already open Durable Object sockets safely.
     await env.USER_HUB?.getByName(active.id)
       .disconnectAccount()
@@ -573,22 +588,23 @@ export async function revokeWorkosSessions(env: WorkosEnv, sessionId: string): P
   await db.delete(workosSessions).where(eq(workosSessions.workosSessionId, sessionId))
 }
 
-/** Drop every credential of a user whose WorkOS identity was deleted; their Vex data stays. */
-export async function revokeWorkosUserSessions(env: WorkosEnv, userId: string): Promise<void> {
+/** Record a deleted WorkOS identity before looking up its local account. */
+export async function revokeWorkosUserSessions(
+  env: WorkosEnv,
+  workosUserId: string,
+): Promise<string | null> {
   const db = drizzle(env.DB)
-  const account = await db
-    .select({ workosUserId: user.workosUserId })
-    .from(user)
-    .where(eq(user.id, userId))
-    .get()
 
-  if (account?.workosUserId)
-    await db
-      .insert(workosRevocations)
-      .values({ workosId: account.workosUserId, kind: "user", revokedAt: Date.now() })
-      .onConflictDoNothing()
+  await db
+    .insert(workosRevocations)
+    .values({ workosId: workosUserId, kind: "user", revokedAt: Date.now() })
+    .onConflictDoNothing()
 
-  await db.delete(workosSessions).where(eq(workosSessions.userId, userId))
+  const userId = await vexUserIdForWorkos(env, workosUserId)
+
+  if (userId) await db.delete(workosSessions).where(eq(workosSessions.userId, userId))
+
+  return userId
 }
 
 /**

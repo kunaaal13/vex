@@ -82,7 +82,7 @@ export async function buyerGrantLive(
   env: BuyerEnv,
   grant: BuyerGrant,
   refresh = false,
-): Promise<boolean> {
+): Promise<boolean | null> {
   const now = Date.now()
 
   if (!refresh && now - grant.checkedAt < REFUND_CHECK_MS) {
@@ -92,10 +92,12 @@ export async function buyerGrantLive(
   }
 
   const current = await whopPaidUntil(env, grant.memberId, now)
-  const paidUntil = current ?? 0
+
+  if (current === null) return null
+
   const checked = await drizzle(env.DB)
     .update(whopBuyers)
-    .set({ paidUntil, checkedAt: now })
+    .set({ paidUntil: current, checkedAt: now })
     .where(and(eq(whopBuyers.email, grant.email), eq(whopBuyers.checkedAt, grant.checkedAt)))
     .returning({ paidUntil: whopBuyers.paidUntil })
     .get()
@@ -114,7 +116,7 @@ export async function buyerAccessLive(
   env: BuyerEnv,
   userId: string,
   refresh = false,
-): Promise<boolean> {
+): Promise<boolean | null> {
   const grant = await drizzle(env.DB)
     .select()
     .from(whopBuyers)
