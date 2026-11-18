@@ -120,7 +120,11 @@ import { sideChatContext } from "../conversation/side-chats"
 import { deskPostedIn, postBotCard } from "../desk"
 import type { BotHost } from "../host"
 import { countTurnForReview, promptMemoryOf, settleMemory } from "../memory"
-import { resolveConversationalPermissions } from "../permission-conversation"
+import {
+  resolveConversationalPermissions,
+  runApprovedCalls,
+  type ApprovedCall,
+} from "../permission-conversation"
 import { extractTrustedUserText, isSyntheticTurnClientId } from "../permissions"
 import { cliPermission, runTool } from "../tools/dispatch"
 import { secretValues } from "../tools/secrets"
@@ -780,6 +784,8 @@ export async function runTurn(
     let policyUnavailable = !initialStanding.ok
     let trustedPrompt = ""
     let permissionNote = ""
+    let gateNote: string | null = null
+    let approvedCalls: ApprovedCall[] = []
 
     const turnClientId = clientIdOfTurn(host.storage, turnId)
     const isHumanTrigger = !background && !isSyntheticTurnClientId(turnClientId)
@@ -803,9 +809,11 @@ export async function runTurn(
             turnId,
             userMessage: trustedPrompt,
             standingPermissions,
-          }).catch(() => ({ note: "", standingChanged: false }))
+          }).catch(() => ({ note: "", standingChanged: false, approved: [], gateNote: null }))
 
           permissionNote = resolved.note
+          approvedCalls = resolved.approved
+          gateNote = resolved.gateNote
 
           if (resolved.standingChanged) {
             const refreshed = await loadStanding()
@@ -875,6 +883,7 @@ export async function runTurn(
       pendingReads: new Set(),
       turnRuleAllows: new Map(),
       permissionNote,
+      gateNote,
       gatewayCalls: new Map(),
       stop: new AbortController(),
       cli: null,
@@ -905,6 +914,16 @@ export async function runTurn(
 
     redactor.add(await secretValues(host))
     host.state.redactions.set(turnId, { threadId, redactor, ids: new Map() })
+
+    // An approval the person just gave is run here, in the same turn, through the same gate: the
+    // action happens when they say yes, not if the model happens to repeat the call.
+    if (approvedCalls.length > 0) {
+      const ran = await runApprovedCalls(host, turn, approvedCalls)
+
+      if (ran.note) turn.permissionNote = [turn.permissionNote, ran.note].filter(Boolean).join("\n")
+
+      if (ran.gateNote) turn.gateNote = ran.gateNote
+    }
 
     const setup: TurnSetup = {
       host,
@@ -979,6 +998,11 @@ export async function runTurn(
         fallBack(host, turn, { choice, failure, candidates, tried, failures, readiness }),
     )
   } catch (error) {
+    // Whatever the engine did, what the gate already did is said before the failure is.
+    const live = host.state.running.get(turnId)
+
+    if (live) gateSpeech(host, live)()
+
     // Stopped by the user: what was written so far stands as the reply.
     if (host.state.running.get(turnId)?.stop.signal.aborted) {
       append(host, threadId, turnId, { type: "done" })
@@ -1024,7 +1048,8 @@ export async function runTurn(
 
     // The request the gate paused on is displayed by this turn's last message. Recording it now,
     // while the person is reading that message, is what a later reply is checked against.
-    const shownSeq = threadMessages(host.storage, threadId).findLast(
+    const ending = threadMessages(host.storage, threadId)
+    const shownSeq = ending.findLast(
       (message) => message.turnId === turnId && message.role === "assistant",
     )?.firstSeq
 
@@ -1155,6 +1180,25 @@ function logSwitch(
   })
 }
 
+/**
+ * Says in the chat what the gate did in this turn: that an approval ran, or that a declined request
+ * was not run. Called just before the reply closes, so the sentence lands inside the reply rather
+ * than after it. A person who answers a request always reads the outcome in the same turn.
+ */
+function gateSpeech(
+  host: BotHost,
+  turn: { threadId: number; turnId: number; gateNote: string | null },
+): () => void {
+  return () => {
+    const note = turn.gateNote
+
+    if (!note) return
+
+    turn.gateNote = null
+    append(host, turn.threadId, turn.turnId, { type: "text", delta: note })
+  }
+}
+
 /** One engine's go at the turn: `bot` carries that engine and model. */
 async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promise<Attempt> {
   const { host, turn } = setup
@@ -1197,7 +1241,11 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     const label = shortLabel(profile)
 
     return cliAttempt(reply, label, {
-      done: () => append(host, threadId, turnId, { type: "done" }),
+      done: () => {
+        gateSpeech(host, turn)()
+
+        append(host, threadId, turnId, { type: "done" })
+      },
       limit: (limit) => hitLimit(host, threadId, label, limit),
       edge: () =>
         edgeBlocked(host, { threadId, turnId, background }, { label, subscription: true }, false),
@@ -1279,6 +1327,7 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     {
       append: (event) => appendEngineEvent(host, threadId, turnId, event),
       unfinished: (message) => append(host, threadId, turnId, { type: "error", message }),
+      speak: gateSpeech(host, turn),
     },
   )
 }

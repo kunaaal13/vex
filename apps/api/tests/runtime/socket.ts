@@ -16,10 +16,18 @@ const Reply = z.object({
 export function callSocket(
   socket: RuntimeSocket,
   id: string,
-  method: "listBots" | "setUserMemory" | "subscribe" | "send" | "listQueue" | "resumeQueue",
+  method:
+    | "listBots"
+    | "setUserMemory"
+    | "subscribe"
+    | "send"
+    | "listQueue"
+    | "resumeQueue"
+    | "addStandingPermission",
   args: (
     | { body: string | number }
     | { threadId: number; text?: string; clientId?: string; fromSeq?: number }
+    | { effect: "allow" | "deny"; policy: string }
   )[] = [],
 ): Promise<z.infer<typeof Reply>> {
   return new Promise((resolve, reject) => {

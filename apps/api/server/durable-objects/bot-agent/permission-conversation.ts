@@ -1,11 +1,14 @@
 import { parseBotAgentName } from "@vex/core/auth/access"
-import type { StandingPermission } from "@vex/core/protocol/permissions"
+import { failureReason } from "@vex/core/chat/tool-calls"
+import type { PendingConsent, StandingPermission } from "@vex/core/protocol/permissions"
 import { sha256Hex } from "@vex/core/rules/context"
 import {
   readBareConfirmation,
   replyTarget,
   resolveConversationalMessage,
 } from "@vex/core/rules/conversation"
+import { isString } from "@vex/core/utils/guards"
+import { JsonValue } from "@vex/core/utils/json"
 import { createConversationClassifier } from "@vex/engines/permission-review"
 import { threadMessages } from "@vex/server/chat/history-store"
 import {
@@ -19,6 +22,8 @@ import {
 import { getAgentByName } from "agents"
 
 import type { BotHost } from "./host"
+import { runTool } from "./tools/dispatch"
+import type { TurnTools } from "./types"
 
 /**
  * Resolves incoming foreground user text against open proposal-bound consents and plain-English
@@ -38,7 +43,13 @@ export async function resolveConversationalPermissions(
 ): Promise<{
   note: string
   standingChanged: boolean
+  /** The calls this reply approved, exactly as they were proposed, for the turn to run. */
+  approved: ApprovedCall[]
+  /** What the gate did, in one sentence, for a turn that ends without words of its own. */
+  gateNote: string | null
 }> {
+  const approved: ApprovedCall[] = []
+  let gateNote: string | null = null
   const openConsents = openPendingConsents(host.storage, opts.threadId)
   const openProposals = openRuleProposals(host.storage, opts.threadId)
   const classifier = createConversationClassifier({
@@ -90,7 +101,7 @@ export async function resolveConversationalPermissions(
         : "[Nothing is waiting for approval. If the owner is asking for a standing rule, say what you would save and ask them to confirm it.]",
     )
 
-    return { note: notes.join("\n"), standingChanged }
+    return { note: notes.join("\n"), standingChanged, approved, gateNote }
   }
 
   if (acceptingRule) {
@@ -103,61 +114,51 @@ export async function resolveConversationalPermissions(
         draft: proposal.draft,
       })
 
-      // Settle only once the rule exists, so a failed write cannot leave an accepted proposal
-      // with no rule behind it.
-      settleRuleProposal(host.storage, { id: proposal.id, status: "accepted" })
+      // Settle only once the rule exists, so a failed save cannot leave an accepted proposal with
+      // no rule behind it. A rule whose words bind to no action is not saved at all.
+      settleRuleProposal(host.storage, {
+        id: proposal.id,
+        status: applied.saved ? "accepted" : "declined",
+      })
 
       standingChanged = Boolean(applied.saved || applied.revoked.length > 0)
       notes.push(applied.note)
 
-      recordPermissionAudit(host.storage, {
-        threadId: opts.threadId,
-        turnId: opts.turnId,
-        toolName: "standing-rule",
-        category: proposal.draft.category,
-        summary: `Rule the owner accepted: "${proposal.draft.policy}"`,
-        verdict: "allow",
-        reason: "Saved after the owner accepted the rule this chat proposed and displayed.",
-        reviewer: "consent",
-        basis: {
-          kind: "owner-instruction",
-          instructionHash: await sha256Hex(opts.userMessage),
-          excerpt: opts.userMessage.slice(0, 160),
-        },
-      })
+      if (applied.refused) gateNote = `The rule was not saved: ${applied.refused}`
+
+      if (applied.saved) {
+        recordPermissionAudit(host.storage, {
+          threadId: opts.threadId,
+          turnId: opts.turnId,
+          toolName: "standing-rule",
+          category: proposal.draft.category,
+          summary: `Rule the owner accepted: "${proposal.draft.policy}"`,
+          verdict: "allow",
+          reason: "Saved after the owner accepted the rule this chat proposed and displayed.",
+          reviewer: "consent",
+          basis: {
+            kind: "owner-instruction",
+            instructionHash: await sha256Hex(opts.userMessage),
+            excerpt: opts.userMessage.slice(0, 160),
+          },
+        })
+      }
     }
 
-    return { note: notes.join("\n"), standingChanged }
+    return { note: notes.join("\n"), standingChanged, approved, gateNote }
   }
 
+  // A yes marks the request approved and hands it to the turn to run. Nothing is recorded as
+  // granted here: the gate records the allow when the call actually runs, so an approval that
+  // never reaches its action leaves no claim in the history and says so in the chat.
   if (askedConsent && reply === "approve") {
-    const approved = settlePendingConsentsWithArgs(host.storage, {
-      threadId: opts.threadId,
-      status: "approved",
-      consentId: askedConsent.id,
-    })
-
-    for (const entry of approved) {
-      notes.push(
-        `[Confirmed by user, answering the request shown in message ${entry.consent.displayedSeq ?? "?"}: you have one-time permission for "${entry.consent.summary}". Call tool "${entry.consent.toolName}" with exact arguments ${entry.argsJson} (do not change recipients, amounts, URLs, or commands).]`,
-      )
-
-      recordPermissionAudit(host.storage, {
+    approved.push(
+      ...settlePendingConsentsWithArgs(host.storage, {
         threadId: opts.threadId,
-        turnId: opts.turnId,
-        toolName: entry.consent.toolName,
-        category: entry.consent.category,
-        summary: entry.consent.summary,
-        verdict: "allow",
-        reason: "Approved by a reply to the message that displayed this request.",
-        reviewer: "consent",
-        basis: {
-          kind: "owner-instruction",
-          instructionHash: await sha256Hex(opts.userMessage),
-          excerpt: opts.userMessage.slice(0, 160),
-        },
-      })
-    }
+        status: "approved",
+        consentId: askedConsent.id,
+      }),
+    )
   }
 
   // A no settles the one thing that was asked, and nothing else.
@@ -179,8 +180,10 @@ export async function resolveConversationalPermissions(
       reviewer: "consent",
     })
 
+    gateNote = `Nothing was run. You declined "${askedConsent.summary}".`
+
     notes.push(
-      "[User declined the pending action. Do not perform it; acknowledge cleanly or ask how else to help.]",
+      "[User declined the pending action, and the chat already says so in one sentence. Do not perform it, and do not say it was done.]",
     )
   }
 
@@ -231,8 +234,89 @@ export async function resolveConversationalPermissions(
     }
   }
 
-  return {
-    note: notes.join("\n"),
-    standingChanged,
+  return { note: notes.join("\n"), standingChanged, approved, gateNote }
+}
+
+/** One call a reply approved, kept exactly as it was proposed so it can be run again verbatim. */
+export type ApprovedCall = { consent: PendingConsent; argsJson: string }
+
+/** The arguments as stored, or null when the row cannot be read back. */
+function storedArgs(argsJson: string): JsonValue | null {
+  try {
+    return JsonValue.parse(JSON.parse(argsJson))
+  } catch {
+    return null
   }
+}
+
+/**
+ * Runs the calls a reply just approved, through the same gate that allowed them, so approving and
+ * doing are one step the person can watch. Returns the note the model reads about what happened.
+ * A call this chat cannot run is dropped, said out loud, and never left standing as an approval.
+ */
+export async function runApprovedCalls(
+  host: BotHost,
+  turn: TurnTools,
+  approved: readonly ApprovedCall[],
+): Promise<{ note: string; gateNote: string | null }> {
+  const said: string[] = []
+  const notes: string[] = []
+
+  for (const { consent, argsJson } of approved) {
+    const args = storedArgs(argsJson)
+
+    if (!turn.defs.has(consent.toolName) || args === null) {
+      settlePendingConsentsWithArgs(host.storage, {
+        threadId: turn.threadId,
+        status: "expired",
+        consentId: consent.id,
+      })
+
+      recordPermissionAudit(host.storage, {
+        threadId: turn.threadId,
+        turnId: turn.turnId,
+        toolName: consent.toolName,
+        category: consent.category,
+        summary: consent.summary,
+        verdict: "hard_block",
+        reason: `Approved, but this chat has no way to run ${consent.toolName}, so nothing ran.`,
+        reviewer: "consent",
+      })
+
+      said.push(
+        `You approved it, but it could not run here, so nothing happened: ${consent.summary}.`,
+      )
+      notes.push(
+        `[The request "${consent.summary}" could not be run in this chat, so it was not done. Say so plainly and stop.]`,
+      )
+
+      continue
+    }
+
+    const outcome = await runTool(host, turn, {
+      callId: crypto.randomUUID(),
+      name: consent.toolName,
+      input: args,
+    })
+
+    if (outcome.ok) {
+      said.push(`You approved it, so it ran: ${consent.summary}.`)
+      notes.push(
+        `[You already ran "${consent.toolName}" with the arguments the person approved, and it worked. What it reported: ${isString(outcome.output) ? outcome.output.slice(0, 600) : ""} Say in one or two sentences what you did. Do not run it again.]`,
+      )
+
+      continue
+    }
+
+    const why = outcome.output
+
+    said.push(
+      `You approved it. It did not finish: ${failureReason(why) ?? "the tool reported a failure"}.`,
+    )
+    notes.push(
+      `[You ran "${consent.toolName}" with the arguments the person approved and it failed: ${isString(why) ? why.slice(0, 600) : ""} Tell them in one or two sentences what went wrong. Do not run it again.]`,
+    )
+  }
+
+  return { note: notes.join("\n"), gateNote: said.length > 0 ? said.join(" ") : null }
 }

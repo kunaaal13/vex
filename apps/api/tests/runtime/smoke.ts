@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { z } from "zod"
 
 import { checkNormalSend } from "./normal-send"
+import { checkPermissionGate } from "./permission-gate"
 import { checkRecovery } from "./recovery"
 import { callSocket, type RuntimeSocket } from "./socket"
 import { FIXTURE, seedOwnerSession, startWorker, tokenHash } from "./worker-harness"
@@ -167,6 +168,7 @@ try {
   const botName = `${identity.id}:${vector.id}`
 
   await checkRecovery(mf, botName, headers.Authorization)
+  await checkPermissionGate(mf, botName, headers.Authorization)
   // Admit the user messages, but stop before attachment handling fetches model metadata.
   await db
     .prepare("INSERT INTO user_limits (user_id, turns_per_month) VALUES (?, 0)")

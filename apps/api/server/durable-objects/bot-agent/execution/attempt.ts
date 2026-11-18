@@ -1,4 +1,5 @@
 import { classifyAttemptFailure, type AttemptFailure } from "@vex/core/chat/attempt-failure"
+import { isMachineOutput, showableText } from "@vex/core/chat/reply-text"
 import { isEdgeBlocked, type FailedEngine } from "@vex/core/chat/user-errors"
 import type { EngineStream } from "@vex/core/engines/engine"
 import type { EngineEvent } from "@vex/core/engines/events"
@@ -12,16 +13,49 @@ export type Attempt =
 interface StreamLog {
   append: (event: EngineEvent) => void
   unfinished: (message: string) => void
+  /** Says in the chat what the gate did in this turn, before the reply closes. */
+  speak: () => void
 }
 
-/** Streams a single API reply, withholding only a terminal provider failure. */
+/**
+ * Streams a single API reply, withholding a terminal provider failure and any text that is really a
+ * tool call. A provider that puts a raw JSON fragment in the text channel would otherwise reach the
+ * chat as the reply, so the fragment is held while it is still one and dropped when it is.
+ */
 export async function apiAttempt(
   stream: EngineStream,
   engine: FailedEngine,
   log: StreamLog,
 ): Promise<Attempt> {
+  let held = ""
+
+  /** Writes text still held back, unless it turned out to be machine output. */
+  const release = () => {
+    const rest = held
+
+    held = ""
+
+    if (rest && !isMachineOutput(rest)) log.append({ type: "text", delta: rest })
+  }
+
   for await (const event of stream) {
+    if (event.type === "text") {
+      const shown = showableText(held, event.delta)
+
+      held = shown.held
+
+      if (shown.show) log.append({ type: "text", delta: shown.show })
+
+      continue
+    }
+
+    release()
+
     if (event.type === "error") {
+      // What the gate did still happened, so it is said before the failure is: an approval that
+      // ran, or a request the person declined, is not hidden by the model falling over after it.
+      log.speak()
+
       return {
         kind: "failed",
         failure: classifyAttemptFailure(event.message, engine, Date.now()),
@@ -33,10 +67,17 @@ export async function apiAttempt(
       }
     }
 
-    log.append(event)
+    if (event.type === "done") {
+      log.speak()
+      log.append(event)
 
-    if (event.type === "done") return { kind: "ended", outcome: "done" }
+      return { kind: "ended", outcome: "done" }
+    }
+
+    log.append(event)
   }
+
+  release()
 
   log.unfinished("The engine stopped without finishing")
 
@@ -44,6 +85,7 @@ export async function apiAttempt(
 }
 
 interface CliLog {
+  /** Says what the gate did, then closes the turn's reply. */
   done: () => void
   limit: (limit: { resetsAt: number; estimated: boolean }) => Promise<void>
   edge: () => Promise<void>

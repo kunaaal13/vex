@@ -17,6 +17,7 @@ function journal() {
     events,
     append: (event: EngineEvent) => events.push(event),
     unfinished: (message: string) => events.push({ type: "error", message }),
+    speak: () => undefined,
   }
 }
 
@@ -26,6 +27,28 @@ test("a successful primary streams its reply followed by one terminal event", as
 
   expect(await apiAttempt(reply, api, log)).toEqual({ kind: "ended", outcome: "done" })
   expect(log.events).toEqual([{ type: "text", delta: "hello" }, { type: "done" }])
+})
+
+test("a tool call a provider streams as text never reaches the chat", async () => {
+  const log = journal()
+  const reply = stream(
+    { type: "text", delta: '{ "question": "When?", "options": [ {"label": "6 P' },
+    { type: "text", delta: 'M"}] }' },
+    { type: "text", delta: " Saved it." },
+    { type: "done" },
+  )
+
+  expect(await apiAttempt(reply, api, log)).toEqual({ kind: "ended", outcome: "done" })
+  expect(log.events).toEqual([{ type: "text", delta: "Saved it." }, { type: "done" }])
+})
+
+test("what the gate did is said before a failed attempt's error", async () => {
+  const spoken: string[] = []
+  const log = { ...journal(), speak: () => spoken.push("gate") }
+
+  await apiAttempt(stream({ type: "error", message: "503 overloaded" }), api, log)
+
+  expect(spoken).toEqual(["gate"])
 })
 
 const primary = { engineId: "primary", model: "first" }
@@ -50,6 +73,7 @@ test.each([true, false])(
               unfinished: () => {
                 throw new Error("unexpected stream end")
               },
+              speak: () => undefined,
             },
           )
         }

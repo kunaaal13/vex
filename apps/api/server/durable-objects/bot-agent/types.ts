@@ -64,6 +64,11 @@ export interface TurnTools {
   turnRuleAllows: Map<string, { observations: number; basis?: PermissionBasis | undefined }>
   /** Plain-English note about a consent or standing-rule change handled at turn start. */
   permissionNote: string
+  /**
+   * What the gate did in this turn, in one sentence for the chat (an approval that ran, a request
+   * the person declined). Said before the reply closes; cleared once it has been said.
+   */
+  gateNote: string | null
   /** Gateway calls by stable call id, so a resent `tools/call` shares the first run's result. */
   gatewayCalls: Map<string, Promise<ToolCallOutcome>>
   /** Aborted by Stop (or Steer): ends the engine call; a CLI turn is also cancelled where it runs. */

@@ -90,6 +90,7 @@ function makeHostAndTurn(): { host: Pick<BotHost, "name" | "storage">; turn: Tur
     pendingReads: new Set(),
     turnRuleAllows: new Map(),
     permissionNote: "",
+    gateNote: null,
     gatewayCalls: new Map(),
     stop: new AbortController(),
     cli: null,
@@ -345,7 +346,7 @@ describe("bot-agent permission helpers", () => {
     expect(guardCalls).toEqual([])
   })
 
-  test("a broad Never the matcher cannot structure still refuses, and names a safer step", async () => {
+  test("a broad Never bound to a category blocks on its own, with no review and no ask", async () => {
     const { host, turn } = makeHostAndTurn()
     const emailTool: ToolDef = {
       name: "gmail__send_email",
@@ -375,9 +376,36 @@ describe("bot-agent permission helpers", () => {
       input: { to: "bob@example.com", body: "Thanks!" },
     })
 
-    expect(evaluation.verdict).toBe("deny_with_alternative")
-    expect(evaluation.alternative).toBeTruthy()
-    expect(alternativeGuidanceMessage(evaluation)).toContain("Safer next step")
+    expect(evaluation.verdict).toBe("hard_block")
+    expect(evaluation.reason).toContain("Never email anyone")
+  })
+
+  test("a rule one step wider than the call neither allows nor denies it", async () => {
+    const { host, turn } = makeHostAndTurn()
+    const emailTool: ToolDef = {
+      name: "gmail__send_email",
+      description: "Send an email",
+      inputSchema: {},
+      effect: "write",
+      actionClass: "mcp:gmail",
+      origin: { kind: "mcp", serverId: "gmail", toolName: "send_email" },
+    }
+
+    turn.defs = new Map([[emailTool.name, emailTool]])
+    turn.standingPermissions = [denyRule("Never email alice@example.com")]
+
+    const botHost = {
+      ...host,
+      state: { redactions: new Map() },
+      env: {},
+    } as unknown as BotHost
+
+    const evaluation = await evaluateActionPermission(botHost, turn, {
+      def: emailTool,
+      input: { to: "bob@example.com", body: "Thanks!" },
+    })
+
+    expect(evaluation.verdict).not.toBe("hard_block")
   })
 
   test("every allow it records carries a basis, on a fresh review and on a cache hit", async () => {
