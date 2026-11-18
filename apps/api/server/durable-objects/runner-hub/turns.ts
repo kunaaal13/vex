@@ -2,6 +2,7 @@ import type { PermissionAsk } from "@vex/core/engines/acp-events"
 import { cliScope } from "@vex/core/engines/cli-scope"
 import {
   MIN_RUNNER_PROTOCOL,
+  RUNNER_OFFLINE_GRACE_MS,
   type FromRunner,
   type RunnerTurn,
   type RunnerTurnMessage,
@@ -15,12 +16,6 @@ import { type RunnerRegistry, tooOld, updateHint } from "./registry"
 
 /** A turn with no word from its runner for this long fails (the runner may have hung). */
 const TURN_SILENCE_MS = 10 * 60_000
-
-/**
- * A turn whose runner disconnected fails if the runner is not back within this long. Until then
- * the runner keeps the turn going and replays what the hub missed when it reconnects.
- */
-const OFFLINE_GRACE_MS = 3 * 60_000
 
 /** The hub acknowledges a turn's messages every this many, so the runner can free its buffer. */
 const ACK_EVERY = 32
@@ -180,6 +175,9 @@ export class RunnerTurns {
       return Promise.reject(new Error(tooOld(name, "make worktrees")))
     }
 
+    if (lease && !this.registry.capable(runnerId, "turn-deadline"))
+      return Promise.reject(new Error(tooOld(name, "enforce the InstaBox lease deadline")))
+
     if (lease && lease.expiresAt <= Date.now()) {
       return Promise.reject(new Error("The InstaBox task lease expired. Try again."))
     }
@@ -207,8 +205,21 @@ export class RunnerTurns {
         offline: null,
       })
       lease?.deliveryChanged(false)
-      this.send(runnerId, { type: "turn.start", turnId, turn })
+      this.send(runnerId, {
+        type: "turn.start",
+        turnId,
+        turn,
+        ...(lease ? { expiresAt: lease.expiresAt } : {}),
+      })
     })
+  }
+
+  /** Prevent queued starts from replaying after the account loses access. */
+  cancelAll(): void {
+    for (const [turnId, turn] of this.turns) {
+      turn.cancelled = true
+      this.send(turn.runnerId, { type: "turn.cancel", turnId })
+    }
   }
 
   /** Stops a turn started with this `stopKey`: the runner cancels its prompt. */
@@ -290,8 +301,19 @@ export class RunnerTurns {
 
       // It never reached the runner (lost with the old socket): send it again.
       if (turn.seq === 0) {
+        if (turn.lease && !this.registry.capable(runnerId, "turn-deadline")) {
+          this.expire(turnId, "The InstaBox runner can no longer enforce the lease deadline.")
+
+          continue
+        }
+
         this.reattach(turnId, turn, [])
-        this.send(runnerId, { type: "turn.start", turnId, turn: turn.turn })
+        this.send(runnerId, {
+          type: "turn.start",
+          turnId,
+          turn: turn.turn,
+          ...(turn.lease ? { expiresAt: turn.lease.expiresAt } : {}),
+        })
         continue
       }
 
@@ -339,7 +361,7 @@ export class RunnerTurns {
         this.finish(turnId)?.reject(
           new Error("The runner went offline during the turn and did not come back"),
         )
-      }, OFFLINE_GRACE_MS)
+      }, RUNNER_OFFLINE_GRACE_MS)
     }
   }
   /**

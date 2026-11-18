@@ -62,6 +62,7 @@ export async function writeAttachments(
   config: RunnerConfig,
   cwd: string,
   attachments: RunnerTurn["attachments"],
+  signal: AbortSignal,
 ): Promise<void> {
   for (const attachment of attachments) {
     const target = resolvePath(cwd, attachment.path)
@@ -73,6 +74,7 @@ export async function writeAttachments(
 
     const response = await fetch(`${config.url}/runner/attachments/${attachment.id}`, {
       headers: { Authorization: runnerAuthorization(config) },
+      signal,
     })
 
     if (!response.ok) {
@@ -80,6 +82,8 @@ export async function writeAttachments(
     }
 
     const bytes = new Uint8Array(await response.arrayBuffer())
+
+    signal.throwIfAborted()
     let folder = cwd
 
     for (const part of dirname(inside).split(sep)) {

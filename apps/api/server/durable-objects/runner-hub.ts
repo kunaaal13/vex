@@ -10,6 +10,7 @@ import type { RunnerEngine } from "@vex/core/protocol/runner"
 import {
   FromRunner,
   MIN_RUNNER_PROTOCOL,
+  RUNNER_ACCOUNT_DISABLED_CLOSE,
   RUNNER_PING,
   RUNNER_PONG,
   RunnerGitInput,
@@ -94,7 +95,10 @@ export class RunnerHub extends DurableObject<Env> {
   disconnectAccount(): void {
     this.cancelPilotStart()
 
-    for (const socket of this.ctx.getWebSockets()) socket.close(1008, "Account disabled")
+    this.turns.cancelAll()
+
+    for (const socket of this.ctx.getWebSockets())
+      socket.close(RUNNER_ACCOUNT_DISABLED_CLOSE, "Account disabled")
   }
 
   /** `/runner/connect`: a runner's WebSocket, after its secret checks out. */
@@ -138,7 +142,7 @@ export class RunnerHub extends DurableObject<Env> {
       const disabled = !userId || (await isDisabled(this.env, userId).catch(() => true))
 
       if (disabled) {
-        socket.close(1008, "Account unavailable")
+        this.disconnectAccount()
 
         if (userId) this.ctx.waitUntil(disconnectBlockedAccount(this.env, userId))
 
@@ -220,6 +224,9 @@ export class RunnerHub extends DurableObject<Env> {
     const paired = this.registry.rows().some((row) => row.id === runnerId)
 
     if (!userId || !paired) throw new Error("Pair this InstaBox computer before using it.")
+
+    if (!this.registry.capable(runnerId, "turn-deadline"))
+      throw new Error("Update the InstaBox runner and connect it before using automatic wake.")
 
     const stop = new AbortController()
     const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(90_000)])
