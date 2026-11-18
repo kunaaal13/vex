@@ -219,10 +219,7 @@ export function HomePage({ user }: { user: SessionUser }) {
             </StartBlock>
           ) : null}
           {start.kind === "no-vector" ? (
-            <StartBlock
-              title="Vector is not in your bot list"
-              line="Your bots are in the sidebar."
-            >
+            <StartBlock title="Vector is not in your bot list" line="Your bots are in the sidebar.">
               <Button variant="outline" onClick={() => void bots.refetch()}>
                 Try again
               </Button>
