@@ -28,6 +28,19 @@ declare global {
   interface Env extends AnalyticsEnv {}
 }
 
+/**
+ * Ledger writes this isolate has seen refused since it started. Best effort: a turn is recorded in
+ * the bot's Durable Object, which is not always the isolate answering the report, so a zero here
+ * never proves every write landed. The log line is the reliable signal; this gives the report a way
+ * to say an empty ledger is a failing one.
+ */
+let failedWrites = 0
+
+/** How many ledger writes have failed in this isolate, which the report carries as `dropped`. */
+export function ledgerWriteFailures(): number {
+  return failedWrites
+}
+
 /** The ledger this environment can reach, or null when nobody configured one. */
 export function analyticsStore(env: AnalyticsEnv): AnalyticsStore | null {
   const url = env.ANALYTICS_DATABASE_URL?.trim()
@@ -37,8 +50,22 @@ export function analyticsStore(env: AnalyticsEnv): AnalyticsStore | null {
 
 /**
  * Records one finished turn in the ledger. A missing or failing ledger never fails the turn that
- * produced it: this is derived data, and D1's monthly usage stays the authoritative spend.
+ * produced it: this is derived data, and D1's monthly usage stays the authoritative spend. A refused
+ * write is logged and counted instead, so it cannot pass as a quiet instance.
  */
-export async function recordTurn(env: AnalyticsEnv, turn: TurnUsage): Promise<void> {
-  await analyticsStore(env)?.appendTurn(turn)
+export async function recordTurn(
+  env: AnalyticsEnv,
+  turn: TurnUsage,
+  store?: AnalyticsStore | null,
+): Promise<void> {
+  try {
+    const target = store === undefined ? analyticsStore(env) : store
+
+    await target?.appendTurn(turn)
+  } catch (cause) {
+    failedWrites += 1
+
+    // The class alone: the driver's message carries the branch host.
+    console.error("ledger write failed", cause instanceof Error ? cause.name : typeof cause)
+  }
 }

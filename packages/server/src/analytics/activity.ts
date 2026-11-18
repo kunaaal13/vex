@@ -1,6 +1,11 @@
 import { errorMessage } from "@vex/core/shared/errors"
 
-import { type AnalyticsEnv, type AnalyticsStore, analyticsStore } from "./store"
+import {
+  type AnalyticsEnv,
+  type AnalyticsStore,
+  analyticsStore,
+  ledgerWriteFailures,
+} from "./store"
 
 /** One UTC day of activity across the instance. */
 export interface ActivityDay {
@@ -25,12 +30,17 @@ export interface ActivityPerson {
  */
 export interface InstanceActivity {
   available: boolean
-  /** Why the report is empty, when it is; null when it is whole. */
+  /** Why the report is not whole, when it is not; null when it is. */
   reason: string | null
   /** The window's first instant, inclusive, epoch ms. */
   since: number
   /** The window's last instant, exclusive, epoch ms. */
   until: number
+  /**
+   * Ledger writes this instance has seen refused since its isolate started. It is per isolate and
+   * best effort, so non-zero always means turns are missing, while zero does not prove they are not.
+   */
+  dropped: number
   days: ActivityDay[]
   people: ActivityPerson[]
 }
@@ -51,6 +61,7 @@ export async function instanceActivity(
   const until = options.now
   const since = until - days * 86_400_000
   const store = options.store === undefined ? analyticsStore(env) : options.store
+  const dropped = ledgerWriteFailures()
 
   if (!store) {
     return {
@@ -58,6 +69,7 @@ export async function instanceActivity(
       reason: "This instance has no activity ledger configured (ANALYTICS_DATABASE_URL).",
       since,
       until,
+      dropped,
       days: [],
       people: [],
     }
@@ -73,6 +85,7 @@ export async function instanceActivity(
       reason: errorMessage(cause, "The activity ledger could not be read."),
       since,
       until,
+      dropped,
       days: [],
       people: [],
     }
@@ -115,9 +128,13 @@ export async function instanceActivity(
 
   return {
     available: true,
-    reason: null,
+    reason:
+      dropped > 0
+        ? `${dropped} ledger writes have failed on this instance since its isolate started, so turns may be missing.`
+        : null,
     since,
     until,
+    dropped,
     days: [...byDay.values()].toSorted((a, b) => a.day.localeCompare(b.day)),
     people: [...byPerson.values()].toSorted((a, b) => b.turns - a.turns),
   }

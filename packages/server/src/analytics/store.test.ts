@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import { ACTIVITY_MAX_DAYS, instanceActivity } from "./activity"
 import { type ActivityRow, appendTurnParams, APPEND_TURN_SQL } from "./ledger"
-import { analyticsStore, type AnalyticsStore, recordTurn } from "./store"
+import { analyticsStore, type AnalyticsStore, ledgerWriteFailures, recordTurn } from "./store"
 
 const NOW = Date.UTC(2026, 10, 19, 6, 0, 0)
 const DAY = 86_400_000
@@ -72,6 +72,34 @@ const turn = (over: Partial<Parameters<AnalyticsStore["appendTurn"]>[0]> = {}) =
   ...over,
 })
 
+/** Turns refused the way a role whose grants were narrowed refuses them: reads work, inserts do not. */
+function refusingStore(): AnalyticsStore {
+  return {
+    async appendTurn() {
+      throw new TypeError("password authentication failed for standin-host.psdb.cloud")
+    },
+    async activity() {
+      return []
+    },
+  }
+}
+
+/** Records a turn against a store, capturing the log line instead of printing it. */
+async function recordRefusal(store: AnalyticsStore): Promise<unknown[][]> {
+  const logged: unknown[][] = []
+  const original = console.error
+
+  console.error = (...args: unknown[]) => void logged.push(args)
+
+  try {
+    await recordTurn({}, turn(), store)
+  } finally {
+    console.error = original
+  }
+
+  return logged
+}
+
 describe("instanceActivity", () => {
   test("says the ledger is off when no URL is configured", async () => {
     const report = await instanceActivity({}, { days: 7, now: NOW })
@@ -127,6 +155,25 @@ describe("instanceActivity", () => {
     )
   })
 
+  test("an empty report says writes have been failing instead of reading as an idle instance", async () => {
+    const quiet: AnalyticsStore = {
+      async appendTurn() {},
+      async activity() {
+        return []
+      },
+    }
+
+    await recordRefusal(refusingStore())
+
+    const report = await instanceActivity({}, { days: 7, now: NOW, store: quiet })
+
+    expect(report.available).toBe(true)
+    expect(report.days).toEqual([])
+    expect(report.dropped).toBe(ledgerWriteFailures())
+    expect(report.dropped).toBeGreaterThan(0)
+    expect(report.reason).toContain("ledger writes have failed")
+  })
+
   test("reports an unreachable ledger as an answer, not a thrown turn", async () => {
     const failing: AnalyticsStore = {
       async appendTurn() {},
@@ -151,6 +198,14 @@ describe("the ledger's seam", () => {
 
     expect(recorded).toBeInstanceOf(Promise)
     await recorded
+  })
+
+  test("a refused write is counted and logged by class, without the driver's message", async () => {
+    const before = ledgerWriteFailures()
+    const logged = await recordRefusal(refusingStore())
+
+    expect(ledgerWriteFailures()).toBe(before + 1)
+    expect(logged).toEqual([["ledger write failed", "TypeError"]])
   })
 
   test("a second report of one turn adds to its row instead of writing another", () => {

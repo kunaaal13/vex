@@ -230,6 +230,8 @@ export function recordTokens(
   const at = Date.now()
 
   host.waitUntil(addTokens(host.env.DB, owner.userId, at, { input, output }).catch(() => undefined))
+  // `recordTurn` logs and counts a refused write rather than rejecting, so an empty ledger is
+  // never mistaken for an idle one.
   host.waitUntil(
     recordTurn(host.env, {
       userId: owner.userId,
@@ -239,6 +241,6 @@ export function recordTokens(
       at,
       inputTokens: input,
       outputTokens: output,
-    }).catch(() => undefined),
+    }),
   )
 }

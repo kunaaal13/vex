@@ -33,13 +33,21 @@ before this change, and the report endpoint answers that it is not configured.
 `@vex/server/analytics/store` is the only thing that knows a second store exists:
 
 - `recordTurn(env, turn)` — called from a bot's usage event, in `waitUntil`, next to the D1
-  monthly counter. A failure is swallowed: D1's `usage_months` is what caps spend, and the ledger is
-  derived data.
+  monthly counter. A failure never fails the turn: D1's `usage_months` is what caps spend, and the
+  ledger is derived data. It is not silent either — the failure is logged by error class, never the
+  message (the driver's can carry the branch host), and counted for the report.
 - `analyticsStore(env)` — null when `ANALYTICS_DATABASE_URL` is unset, which is the normal state.
 
 `@vex/server/analytics/activity` turns the ledger into one report, `instanceActivity(env, { days,
 now })`, in a single query. The Worker exposes it as `GET /api/v1/instance-activity?days=14`, owner
 and admins only. No call site imports SQL, a driver or a hostname.
+
+The report carries `dropped` beside the days: how many ledger writes this isolate has seen refused
+since it started, with `reason` naming them when it is non-zero. So a role whose grants refuse
+inserts reads as "writes are failing", never as an idle instance with an empty report. The count is
+per isolate and best effort — a bot's Durable Object is not always the isolate that answers the
+report — so a non-zero count always means turns are missing, while zero does not prove they are not;
+the log line is the reliable signal.
 
 The transport is [PlanetScale Postgres over HTTP](https://planetscale.com/docs/postgres/connecting/neon-serverless-driver)
 with the Neon serverless driver and `neonConfig.fetchEndpoint = https://<host>/sql`: one POST per
