@@ -37,7 +37,7 @@ export function NewRoomPage() {
           </div>
         ) : bots.data === undefined ? (
           <Delayed>
-            <p className="text-md text-muted-foreground">Loading bots…</p>
+            <p className="text-center text-md text-muted-foreground">Loading bots…</p>
           </Delayed>
         ) : memberBots.length === 0 ? (
           <SettingsEmptyState>

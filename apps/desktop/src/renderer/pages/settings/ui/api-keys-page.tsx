@@ -154,7 +154,7 @@ export function ApiKeysPage() {
       />
       {keys.error ? (
         <div className="mb-4 flex items-center gap-3">
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-md text-destructive">
             {errorMessage(keys.error, "Could not load API key status.")}
           </p>
           <Button variant="outline" size="sm" onClick={() => void keys.refetch()}>
