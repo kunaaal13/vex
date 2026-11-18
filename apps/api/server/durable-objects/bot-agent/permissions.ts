@@ -25,7 +25,6 @@ import { createCloudGuardianReviewers } from "@vex/engines/permission-review"
 import { threadMessages, threadToolEvents } from "@vex/server/chat/history-store"
 import {
   consumePendingConsent,
-  pendingConsentsOf,
   recentPermissionAudits,
   recordPermissionAudit,
   savePendingConsent,
@@ -276,7 +275,7 @@ export function buildPermissionEvalContext(
     history,
     standingPermissions: turn.standingPermissions,
     ownerAllowedClasses: turn.legacyAllowed,
-    pendingConsents: pendingConsentsOf(host.storage, turn.threadId),
+    pendingConsents: [],
     denialsThisTurn: turn.denialsThisTurn,
   }
 }
@@ -313,7 +312,7 @@ export function conversationalAskMessage(
   return (
     `PAUSE AND ASK THE USER FIRST: "${consent.summary}${details}". ` +
     `${evaluation.reason} Do NOT retry this tool right now and do NOT search for another way around it. ` +
-    `Instead, ask the user briefly in natural, everyday language whether they want you to go ahead with these exact details (mention they can say "yes" to run it once, or say they always allow it). Wait for their reply.`
+    "Vex will show the request at the end of this reply. Wait for the user to answer it."
   )
 }
 
@@ -370,6 +369,7 @@ export async function evaluateActionPermission(
     input: JsonValue
     cli?: CliClassificationHint | undefined
     binding?: JsonValue | undefined
+    approvedConsent?: PendingConsent | undefined
   },
 ): Promise<PermissionEvaluation> {
   const preDescriptor = classifyToolCall(opts.def, opts.input, opts.cli)
@@ -414,7 +414,7 @@ export async function evaluateActionPermission(
     preDescriptor.untrustedRiskFlags.length === 0 &&
     !hasActiveDenyRule(turn.standingPermissions, turn.botId)
 
-  if (canReuseStandingAllow && cached?.basis) {
+  if (!opts.approvedConsent && canReuseStandingAllow && cached?.basis) {
     const hash = proposalHash
     const reason = `Allowed by standing permission already verified this turn (${preDescriptor.summary.toLowerCase()}).`
 
@@ -443,6 +443,12 @@ export async function evaluateActionPermission(
   }
 
   const context = buildPermissionEvalContext(host, turn)
+  const consent = opts.approvedConsent
+
+  if (consent?.threadId === turn.threadId && consent.argsHash === proposalHash) {
+    context.pendingConsents = [{ ...consent, status: "approved" }]
+  }
+
   const autoUrl =
     hasKey(host.env, "AUTO_GUARD_URL") && isNonEmptyString(host.env.AUTO_GUARD_URL)
       ? host.env.AUTO_GUARD_URL.trim()
@@ -496,22 +502,36 @@ export async function evaluateActionPermission(
 
   const evaluation = await evaluatePermission(evalInput)
 
-  // A grant is spent only if it is still the one that was approved and has not expired. Losing the
-  // claim means the approval is gone, so the call asks again rather than running on a stale grant.
   let settled = evaluation
 
-  if (
-    evaluation.consumedConsentId &&
-    !consumePendingConsent(host.storage, evaluation.consumedConsentId)
-  ) {
+  if (consent && evaluation.verdict === "allow") {
+    const claimed =
+      evaluation.consumedConsentId === consent.id &&
+      consumePendingConsent(host.storage, consent.id, Date.now(), "pending")
+
+    if (!claimed) {
+      settled = {
+        ...evaluation,
+        verdict: "hard_block",
+        basis: undefined,
+        consumedConsentId: undefined,
+        reason: "That approval is no longer available. Ask for the action again.",
+        reviewer: "fail-closed",
+      }
+    }
+  } else if (opts.cli && evaluation.verdict === "ask") {
+    const reason =
+      "This CLI action needs confirmation. Vex can only confirm actions it runs itself."
+
+    if (!turn.gateNote?.includes(reason)) {
+      turn.gateNote = turn.gateNote ? `${turn.gateNote}\n\n${reason}` : reason
+    }
+
     settled = {
       ...evaluation,
-      verdict: turn.background ? "hard_block" : "ask",
-      basis: undefined,
-      consumedConsentId: undefined,
-      reason: turn.background
-        ? "That approval is no longer available, so this background run stopped instead of asking."
-        : "That approval is no longer available. Ask the user again before running this.",
+      verdict: "hard_block",
+      reason,
+      reviewer: "fail-closed",
     }
   }
 

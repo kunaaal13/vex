@@ -28,13 +28,15 @@ async function insertOne(storage: Storage, sql: string, ...values: unknown[]) {
   return row
 }
 
-const ASK = "Shall I save that to your notes? Reply yes to run it once."
+const ASK =
+  "Permission request: Update the shared notes about you (the notes all your bots read)\n\nReply yes to run it once, or no to decline."
 
 /** Seeds what the chat shows when the gate pauses: the ask, its message, and the open consent. */
 async function seedAsk(
   storage: Storage,
   toolName: string,
   input: JsonValue,
+  shown = ASK,
 ): Promise<{ threadId: number; consentId: string }> {
   const now = Date.now()
   const threadId = z
@@ -65,7 +67,7 @@ async function seedAsk(
           threadId,
           askTurn,
           now,
-          JSON.stringify({ type: "text", delta: ASK }),
+          JSON.stringify({ type: "text", delta: shown }),
         )
       ).seq,
     )
@@ -74,7 +76,7 @@ async function seedAsk(
     "INSERT INTO messages(thread_id, turn_id, role, text, status, first_seq, last_seq) VALUES (?, ?, 'assistant', ?, 'done', ?, ?)",
     threadId,
     askTurn,
-    ASK,
+    shown,
     seq,
     seq,
   )
@@ -109,6 +111,7 @@ async function say(
   threadId: number,
   text: string,
   authorization: string,
+  queued = false,
 ): Promise<number> {
   const worker = await mf.getWorker(FIXTURE.worker)
   const response = await worker.fetch(`${FIXTURE.origin}/agents/bot-agent/${name}`, {
@@ -122,12 +125,25 @@ async function say(
   socket.accept()
 
   try {
-    const sent = await callSocket(socket, crypto.randomUUID(), "send", [
-      { threadId, clientId: crypto.randomUUID(), text },
-    ])
+    const clientId = crypto.randomUUID()
+
+    if (queued) {
+      await storage.exec(
+        "INSERT INTO queued (thread_id, client_id, text, position, created_at) VALUES (?, ?, ?, 0, ?)",
+        threadId,
+        clientId,
+        text,
+        Date.now(),
+      )
+    }
+
+    const sent = queued
+      ? await callSocket(socket, crypto.randomUUID(), "resumeQueue", [{ threadId }])
+      : await callSocket(socket, crypto.randomUUID(), "send", [{ threadId, clientId, text }])
 
     assert.equal(sent.success, true, sent.error ?? "Send failed")
-    const { turnId } = z.object({ turnId: z.int().positive() }).parse(sent.result)
+    const [event] = await storage.exec("SELECT turn_id FROM events WHERE client_id = ?", clientId)
+    const turnId = z.int().positive().parse(event?.turn_id)
 
     for (let attempt = 0; attempt < 200; attempt += 1) {
       const [row] = await storage.exec("SELECT ended_at FROM turns WHERE id = ?", turnId)
@@ -161,6 +177,10 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
   const headers = { Authorization: authorization, Origin: FIXTURE.origin }
   const note = { content: "I prefer short answers and British spelling." }
   const approved = await seedAsk(storage, "user_memory_write", note)
+
+  // Authorization for an accepting reply must never pass through a durable approved state.
+  await storage.exec(`CREATE TRIGGER forbid_detached_grant BEFORE UPDATE ON pending_consents
+    WHEN NEW.status = 'approved' BEGIN SELECT RAISE(FAIL, 'approval must stay in its turn'); END;`)
 
   const ran = await say(mf, storage, name, approved.threadId, "Yes", authorization)
   const ranEvents = await eventsOf(storage, approved.threadId)
@@ -226,6 +246,94 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
   )
   console.log("PASS a declined request is not run, and the chat says it in words")
 
+  const hidden = await seedAsk(
+    storage,
+    "user_memory_write",
+    { content: "This action never appeared in chat." },
+    "Would you like me to keep going?",
+  )
+
+  await say(mf, storage, name, hidden.threadId, "Yes", authorization)
+  assert.ok(
+    (await eventsOf(storage, hidden.threadId)).every((event) => event.type !== "tool_end"),
+    "an unshown action ran after an unrelated yes",
+  )
+  console.log("PASS a displayed sequence by itself cannot authorize an unshown request")
+
+  const queued = await seedAsk(storage, "user_memory_write", { content: "Keep the old notes." })
+
+  await say(mf, storage, name, queued.threadId, "Yes", authorization, true)
+  assert.deepEqual(
+    await storage.exec("SELECT status FROM pending_consents WHERE id = ?", queued.consentId),
+    [{ status: "pending" }],
+  )
+  assert.ok((await eventsOf(storage, queued.threadId)).every((event) => event.type !== "tool_end"))
+  console.log("PASS a queued bare yes cannot approve a request before the caller sees it")
+
+  const proposalChat = z
+    .int()
+    .parse(
+      (
+        await insertOne(
+          storage,
+          "INSERT INTO threads(created_at) VALUES (?) RETURNING id",
+          Date.now(),
+        )
+      ).id,
+    )
+
+  // Simulate a half-written provider reply immediately before the terminal error. The gate
+  // must put its own question beyond the model's open Markdown fence.
+  await storage.exec(`CREATE TRIGGER seed_partial_proposal_reply AFTER INSERT ON pending_rule_proposals
+    BEGIN
+      INSERT INTO events(thread_id, turn_id, at, type, payload)
+      VALUES (NEW.thread_id, NEW.turn_id, NEW.created_at, 'text', '{"type":"text","delta":"~~~"}');
+      INSERT INTO messages(thread_id, turn_id, role, text, status, first_seq, last_seq)
+      VALUES (NEW.thread_id, NEW.turn_id, 'assistant', '~~~', 'streaming',
+        last_insert_rowid(), last_insert_rowid());
+    END;`)
+
+  const proposalTurn = await say(
+    mf,
+    storage,
+    name,
+    proposalChat,
+    "Always allow saving skills",
+    authorization,
+  )
+  const [proposal] = await storage.exec(
+    "SELECT id, displayed_seq, status FROM pending_rule_proposals WHERE turn_id = ?",
+    proposalTurn,
+  )
+
+  assert.equal(proposal?.status, "pending")
+  assert.equal(typeof proposal?.displayed_seq, "number")
+  const replies = await storage.exec(
+    "SELECT text, status, first_seq FROM messages WHERE turn_id = ? AND role = 'assistant' ORDER BY id",
+    proposalTurn,
+  )
+
+  assert.equal(replies[0]?.text, "~~~")
+  assert.equal(replies[0]?.status, "done")
+  assert.equal(replies[1]?.first_seq, proposal?.displayed_seq)
+  assert.match(z.string().parse(replies[1]?.text), /^Permission rule .*\n\nReply yes to save it/)
+  assert.equal(replies[1]?.status, "error")
+
+  const rejected = await say(mf, storage, name, proposalChat, "No", authorization)
+
+  assert.deepEqual(
+    await storage.exec("SELECT status FROM pending_rule_proposals WHERE turn_id = ?", proposalTurn),
+    [{ status: "declined" }],
+  )
+  assert.deepEqual(
+    await storage.exec(
+      "SELECT verdict FROM permission_audits WHERE turn_id = ? AND tool_name = 'standing-rule'",
+      rejected,
+    ),
+    [{ verdict: "hard_block" }],
+  )
+  console.log("PASS the gate shows its own proposal and a no closes it")
+
   const hubName = name.split(":")[0] ?? name
   const hubStorage = await mf.unsafeGetDurableObjectStorage(FIXTURE.worker, "UserHub", {
     name: hubName,
@@ -285,4 +393,26 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
   }
 
   console.log("PASS a saved rule binds to the tool it names, and rule-free words are refused")
+
+  const nextProposal = await say(
+    mf,
+    storage,
+    name,
+    proposalChat,
+    "Always allow saving skills for this bot",
+    authorization,
+  )
+  const accepted = await say(mf, storage, name, proposalChat, "Yes", authorization)
+
+  assert.deepEqual(
+    await storage.exec("SELECT status FROM pending_rule_proposals WHERE turn_id = ?", nextProposal),
+    [{ status: "accepted" }],
+  )
+  const [savedNotice] = await storage.exec(
+    "SELECT text FROM messages WHERE turn_id = ? AND role = 'assistant' ORDER BY id LIMIT 1",
+    accepted,
+  )
+
+  assert.match(z.string().parse(savedNotice?.text), /^Permission rule saved\./)
+  console.log("PASS a conversational rule save is visible even when the model fails")
 }

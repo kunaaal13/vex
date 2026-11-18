@@ -98,22 +98,10 @@ allow rule whose pattern covers that tool.
 
 ## When a reply counts as approval
 
-A reply is read by a classifier, and a classifier may not grant. A reply commits at most one
-thing, and only when exactly one is waiting (`conversationalCommit`):
-
-- one open consent for this chat, unexpired, matching the proposal it was raised for: approved,
-  and the turn then runs that exact call itself, through the same gate, before the model starts. A
-  call this chat cannot run is reported in the chat and the consent is settled as expired, so an
-  approval that reached nothing leaves no grant behind;
-- one proposed standing allow from a previous turn: accepted, and only then saved.
-
-Two of anything, a consent from another chat, or an expired row means the assistant asks again in
-one line naming what it thinks is being approved. Either way the audit row quotes the message that
-was read, so the history shows what the owner actually said.
-
-A standing allow a reply proposes is **not** a saved rule. It is a `pending_rule_proposals` row
-with a 30 minute deadline, shown to the owner in their own words, and only their acceptance creates
-the rule. Revocations and Never rules still apply straight away: they only take permission away.
+Vex displays its own question for one pending request or proposed standing rule. The latest assistant
+message must contain that question and match the sequence saved on the request. A bare "yes" approves
+the request or saves the rule. A bare "no" closes it. A rule proposal expires after 30 minutes.
+Revocations and Never rules apply immediately.
 
 ## Consent
 
@@ -122,12 +110,12 @@ approves at most one named consent; when several are open the assistant must ask
 does not survive a changed argument, a different tool, expiry (30 minutes), or a matching Never
 rule, because the rule is checked first.
 
-Approving and acting are one step (`runApprovedCalls` in `bot-agent/permission-conversation.ts`),
-not two: the approval is settled, the stored arguments are replayed through `runTool`, and the
-audit row is written by the gate when the call runs. The chat also says what the gate did in the
-same turn, in the gate's own sentence, whether the reply ran or the person declined it
-(`gateSpeech` in `execution/turns.ts`). It is said before the reply closes and before a failure,
-so a model that says nothing, or falls over, cannot hide it.
+The accepting turn replays the stored arguments through `runTool` before the model starts. The gate
+claims the pending row directly as consumed and writes the audit. A setup failure leaves no approved
+grant for a later turn. `gateSpeech` tells the owner what happened even if the model fails.
+
+Only Vex tools support this replay. A CLI operation that requires a fresh confirmation stops with
+a reason because the chat cannot answer the runner's original request.
 
 ## What a person reads
 

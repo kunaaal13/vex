@@ -293,6 +293,8 @@ export class BotAgent extends Agent<Env> {
 
     const threads = new Set([...this.host.state.running.values()].map((turn) => turn.threadId))
 
+    for (const stop of this.host.state.turnStops.values()) stop.abort()
+
     await Promise.all(
       [...threads].map((threadId) => stopThread(this.host, threadId).catch(() => undefined)),
     )
@@ -318,7 +320,7 @@ export class BotAgent extends Agent<Env> {
       broadcast: (message, without) => this.broadcast(message, without),
       getConnections: (tag) => this.getConnections(tag),
       waitUntil: (promise) => ctx.waitUntil(promise),
-      runTurn: (threadId, turnId) => chatTurn(this.host, threadId, turnId),
+      runTurn: (threadId, turnId, queued) => chatTurn(this.host, threadId, turnId, queued),
       backgroundTurn: (input) => backgroundTurn(this.host, input),
       drainQueue: (threadId) => drainQueue(this.host, threadId),
     }

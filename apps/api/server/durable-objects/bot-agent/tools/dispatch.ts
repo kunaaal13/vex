@@ -16,6 +16,7 @@ import { cliActionClass } from "@vex/core/engines/cli-scope"
 import { cliTurnKey } from "@vex/core/engines/delivery"
 import type { ToolCallOutcome, ToolCallRequest } from "@vex/core/engines/engine"
 import { redactSecrets } from "@vex/core/memory/rules"
+import type { PendingConsent } from "@vex/core/protocol/permissions"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/core/routines/routine-tools"
 import { SaveRoutineInput } from "@vex/core/routines/schema"
 import { classifyToolCall } from "@vex/core/rules/classify"
@@ -463,6 +464,7 @@ export async function runTool(
   host: BotHost,
   turn: TurnTools,
   call: ToolCallRequest,
+  approvedConsent?: PendingConsent,
 ): Promise<ToolCallOutcome> {
   const def = turn.defs.get(call.name)
   const { threadId, turnId } = turn
@@ -538,12 +540,19 @@ export async function runTool(
   turn.calls.push(fingerprint)
 
   const outcome = await toolOutcome(async () => {
-    if (turn.readOnly && def.effect !== "read") {
-      return {
-        ok: false,
-        output: turn.checkId
-          ? "A commitment check only reads and reports. Call commitment_report with what you found."
-          : "This turn only reads. Answer in words instead.",
+    if (turn.readOnly) {
+      // A connector's published read hint cannot override the actual action and arguments.
+      const reads =
+        def.effect === "read" &&
+        (def.origin.kind !== "mcp" || classifyToolCall(def, call.input).category === "read_only")
+
+      if (!reads) {
+        return {
+          ok: false,
+          output: turn.checkId
+            ? "A commitment check only reads and reports. Call commitment_report with what you found."
+            : "This turn only reads. Answer in words instead.",
+        }
       }
     }
 
@@ -564,7 +573,8 @@ export async function runTool(
     // The user tapped this Desk action after seeing its draft: one call runs without re-asking, but
     // only for a benign category. Destructive, financial, publishing and external-send drafts are
     // re-evaluated: seeing a draft is not the same as approving the exact arguments.
-    const preApproved = turn.preApproved === def.name && deskPreApprovalEligible(def, call.input)
+    const preApproved =
+      !approvedConsent && turn.preApproved === def.name && deskPreApprovalEligible(def, call.input)
 
     // The tap covers one call, whichever path the call takes next.
     if (turn.preApproved === def.name) turn.preApproved = null
@@ -651,9 +661,12 @@ export async function runTool(
         const evaluation = await evaluateActionPermission(host, turn, {
           def,
           input: call.input,
+          approvedConsent,
         })
 
         if (evaluation.verdict === "ask") {
+          if (approvedConsent) return { ok: false, output: evaluation.reason }
+
           const consent = recordAskConsent(host, turn, evaluation, {
             toolName: def.name,
             actionClass: def.actionClass,
@@ -762,19 +775,7 @@ export async function cliPermission(
       },
     })
 
-    if (evaluation.verdict === "allow") return true
-
-    if (evaluation.verdict === "ask") {
-      const consent = recordAskConsent(host, turn, evaluation, {
-        toolName: def.name,
-        actionClass: def.actionClass,
-        input: inputJson,
-      })
-
-      host.waitUntil(steerDenialReason(host, turn, conversationalAskMessage(evaluation, consent)))
-
-      return false
-    }
+    if (evaluation.verdict === "allow") return !turn.stop.signal.aborted
 
     if (evaluation.verdict === "deny_with_alternative") {
       turn.denialsThisTurn += 1
