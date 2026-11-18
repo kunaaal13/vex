@@ -1044,11 +1044,18 @@ export async function runTurn(
 
     if (presentation.kind === "limit") {
       const { limit } = presentation
+      const when = limit.estimated
+        ? "It lifts in about an hour."
+        : `It lifts at ${new Date(limit.resetsAt).toUTCString()}.`
 
       await hitLimit(host, threadId, engineLabel, limit)
       append(host, threadId, turnId, {
         type: "error",
-        message: `${engineLabel} usage limit reached. ${limit.estimated ? "Trying again in about an hour." : `It resets at ${new Date(limit.resetsAt).toUTCString()}.`}`,
+        message: userErrorText({
+          kind: "rate",
+          message: `${engineLabel} reached its usage limit. ${when} Your message is above; send it again once the limit lifts.`,
+          ref: "rate/limit",
+        }),
       })
 
       return
@@ -1079,7 +1086,12 @@ export async function runTurn(
       reportFailure: () => {
         append(host, threadId, turnId, {
           type: "error",
-          message: "Could not finish saving this turn. Please try again.",
+          message: userErrorText({
+            kind: "storage",
+            message:
+              "This reply could not be saved, so it may be missing after a reload. New messages wait until you resume the queue.",
+            ref: "storage/save",
+          }),
         })
       },
       release: () => {
@@ -1329,7 +1341,15 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     { label: shortLabel(profile), subscription: profile.kind === "cli" },
     {
       append: (event) => appendEngineEvent(host, threadId, turnId, event),
-      unfinished: (message) => append(host, threadId, turnId, { type: "error", message }),
+      unfinished: (message) =>
+        append(host, threadId, turnId, {
+          type: "error",
+          message: userErrorText({
+            kind: "unknown",
+            message: `${message}. Try again.`,
+            ref: "unknown/engine-stopped",
+          }),
+        }),
       speak: () => showPermissionMessages(host, turn),
     },
     turn.stop.signal,

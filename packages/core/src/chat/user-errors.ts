@@ -14,6 +14,7 @@ export type UserErrorKind =
   | "network"
   | "rate"
   | "context"
+  | "storage"
   | "unknown"
 
 /** A classified failure: the words to show and the reference to copy. */
@@ -43,6 +44,7 @@ const KINDS: readonly UserErrorKind[] = [
   "network",
   "rate",
   "context",
+  "storage",
   "unknown",
 ]
 
