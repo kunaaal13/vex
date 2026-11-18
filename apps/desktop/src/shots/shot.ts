@@ -35,6 +35,64 @@ export const ContrastFailure = z.object({
 
 export type ContrastFailure = z.infer<typeof ContrastFailure>
 
+/**
+ * The vocabulary a screen shares with every other screen, as numbers: the type it sets, the corner
+ * and edge it draws, the space a field leaves under its label, and the ring a focused control
+ * shows. Drift is invisible one screen at a time, so these are compared across screens.
+ */
+export const Styles = z.object({
+  /** Every piece of text on the screen: its size, weight and the component it belongs to. */
+  type: z.array(
+    z.object({
+      slot: z.string(),
+      area: z.string(),
+      tag: z.string(),
+      size: z.number(),
+      weight: z.number(),
+      text: z.string(),
+    }),
+  ),
+  /** Every bordered or rounded box: its corner radius and edge, in CSS pixels. */
+  shape: z.array(
+    z.object({
+      slot: z.string(),
+      area: z.string(),
+      tag: z.string(),
+      label: z.string(),
+      radius: z.number(),
+      border: z.number(),
+      width: z.number(),
+      height: z.number(),
+    }),
+  ),
+  /** Label to control: the label's own type and the vertical gap beneath it. */
+  fields: z.array(
+    z.object({
+      label: z.string(),
+      slot: z.string(),
+      area: z.string(),
+      size: z.number(),
+      weight: z.number(),
+      gap: z.number(),
+      controlHeight: z.number(),
+      control: z.string(),
+    }),
+  ),
+  /** The ring each focusable control shows while focused, exactly as the engine paints it. */
+  focus: z.array(
+    z.object({
+      slot: z.string(),
+      area: z.string(),
+      tag: z.string(),
+      label: z.string(),
+      ring: z.string().nullable(),
+      outline: z.string().nullable(),
+    }),
+  ),
+})
+
+export type Styles = z.infer<typeof Styles>
+
 /** What the page says about itself, measured in the page. */
 export const Reading = z.object({
   /** What the page asked the system for, from its own media query. */
@@ -86,6 +144,7 @@ export const Reading = z.object({
   ),
   /** The boxes of the controls on the screen, for a moved control to be a number. */
   boxes: z.array(Box),
+  styles: Styles.nullable(),
   /** The text that painted the least of the ink its own colour promises, and how much of it. */
   /** The page's visible text, to tell a rendered screen from an error page. */
   text: z.string(),
@@ -110,6 +169,7 @@ export const Shot = z.object({
   scroll: Reading.shape.scroll,
   contrast: Reading.shape.contrast,
   boxes: z.array(Box),
+  styles: Styles.nullable(),
   /** How many finite animations were running at the instant the frame was taken. */
   animations: z.number(),
   /** The text that painted the least ink it owes, when the frame caught it fading in. */
