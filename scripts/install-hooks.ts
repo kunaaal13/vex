@@ -3,10 +3,9 @@
  * pre-push gate. Bun does not run the root `prepare` script, so `bun run hooks` is a required step
  * once per clone; the help text below says so instead of implying `bun install` is enough.
  */
-import { chmodSync, existsSync, statSync } from "node:fs"
+import { accessSync, chmodSync, constants, existsSync } from "node:fs"
 
 const HOOKS_PATH = ".githooks"
-const HOOK_PATH = `${HOOKS_PATH}/pre-push`
 
 /** Runs git with no output, reporting the exit status and whatever stdout it produced. */
 function git(args: string[]) {
@@ -15,27 +14,41 @@ function git(args: string[]) {
   return { ok: result.success, out: result.stdout?.toString().trim() ?? "" }
 }
 
-/** What keeps the tracked hook from running, or null when it is there and executable. */
+/**
+ * The hook file git itself would run, from git's own path resolution rather than a guess at it.
+ */
+function hookPath(): string {
+  return git(["rev-parse", "--git-path", "hooks/pre-push"]).out
+}
+
+/**
+ * What keeps git from running the hook, or null when it will. Git asks the kernel whether the path
+ * is executable for this process, so this asks the same question instead of reading mode bits,
+ * which can disagree under ACLs, a different owner, or a mounted volume.
+ */
 function hookProblem(): string | null {
-  if (!existsSync(HOOK_PATH)) {
-    return `${HOOK_PATH} is missing, so nothing refuses a red push. Restore it with \`git checkout ${HOOK_PATH}\`.`
+  const path = hookPath()
+
+  if (!path.startsWith(`${HOOKS_PATH}/`)) {
+    return `no pre-push gate in this checkout: git looks for ${path}. Run \`bun run hooks\` once.`
   }
 
-  if ((statSync(HOOK_PATH).mode & 0o111) === 0) {
-    return `${HOOK_PATH} is not executable, so git skips it. Run \`bun run hooks\`, which sets the mode.`
+  if (!existsSync(path)) {
+    return `${path} is missing, so nothing refuses a red push. Restore it with \`git checkout ${path}\`.`
+  }
+
+  try {
+    accessSync(path, constants.X_OK)
+  } catch {
+    return `${path} is not executable for this user, so git skips it. Run \`bun run hooks\`, which sets the mode.`
   }
 
   return null
 }
 
 if (process.argv.includes("--check")) {
-  const repo = git(["rev-parse", "--git-dir"])
-  const current = repo.ok ? git(["config", "--get", "core.hooksPath"]).out : ""
-
-  if (current !== HOOKS_PATH) {
-    process.stderr.write(
-      `verify: no pre-push gate in this checkout (core.hooksPath is ${current || "unset"}), so a red push would go out unguarded. Run \`bun run hooks\` once, then verify again.\n`,
-    )
+  if (!git(["rev-parse", "--git-dir"]).ok) {
+    process.stderr.write("verify: this is not a git checkout, so nothing gates a push here.\n")
     process.exit(1)
   }
 
@@ -83,7 +96,9 @@ if (process.argv.includes("--check")) {
     }
   }
 
-  if (existsSync(HOOK_PATH)) chmodSync(HOOK_PATH, 0o755)
+  const path = hookPath()
+
+  if (path.startsWith(`${HOOKS_PATH}/`) && existsSync(path)) chmodSync(path, 0o755)
 
   const problem = hookProblem()
 
