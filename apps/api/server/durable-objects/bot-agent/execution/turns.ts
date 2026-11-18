@@ -109,7 +109,7 @@ import {
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { discardStaged } from "@vex/server/memory/stage"
 import { runTurnFacts } from "@vex/server/routines/routine-store"
-import { claimTurn, isDisabled, refusalText } from "@vex/server/usage/monthly-turns"
+import { accountRefusal, claimTurn, isDisabled, refusalText } from "@vex/server/usage/monthly-turns"
 import { getAgentByName } from "agents"
 
 import { recentPushes, routineOfThread } from "../automation/routines"
@@ -727,12 +727,12 @@ export async function runTurn(
       return
     }
 
-    // The owner's limits: a turned-off user or one at the monthly cap gets no turn. Claimed after
-    // the model check, so a bot that could not run does not spend one of the owner's turns, and
-    // before anything this turn would set up or spend.
-    const blockedAtStart = await isDisabled(host.env, owner.userId)
+    // The owner's limits: a turned-off user, an ended purchase or one at the monthly cap gets no
+    // turn. Claimed after the model check, so a bot that could not run does not spend one of the
+    // owner's turns, and before anything this turn would set up or spend.
+    const blockedAtStart = await accountRefusal(host.env, owner.userId)
 
-    if (blockedAtStart) throw new Error(refusalText({ reason: "disabled" }))
+    if (blockedAtStart) throw new Error(refusalText(blockedAtStart))
 
     stop.signal.throwIfAborted()
     const refused = await claimTurn(host.env.DB, owner.userId, Date.now())

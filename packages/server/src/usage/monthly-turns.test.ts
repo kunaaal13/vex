@@ -9,9 +9,12 @@ import {
   ACCESS_CACHE_MS,
   AccountAccess,
   addTokens,
+  accountRefusal,
   claimTurn,
   isDisabled,
   listPeople,
+  RENEW_URL,
+  refusalText,
   setLimit,
 } from "./monthly-turns"
 
@@ -212,4 +215,67 @@ test("one object reuses an allowed verdict briefly and never a refused one", asy
 
   await setLimit(db, id, { disabled: false })
   expect(await access.disabled(now + ACCESS_CACHE_MS + 1)).toBe(false)
+})
+
+async function buyer(id: string, paidUntil: number, checkedAt: number) {
+  await createUser(id)
+  await db
+    .prepare(
+      "INSERT INTO whop_buyers (email, member_id, user_id, paid_until, checked_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(`${id}@example.com`, `mem_${id}`, id, paidUntil, checkedAt)
+    .run()
+}
+
+test("an ended purchase is refused as billing, not as an account the owner turned off", async () => {
+  const id = "lapsed-buyer"
+  const endedAt = now - 3 * 86_400_000
+
+  await buyer(id, endedAt, now - 60_000)
+
+  expect(await claimTurn(db, id, now)).toEqual({ reason: "billing", endedAt })
+  expect((await listPeople(db, now)).find((person) => person.id === id)?.turns).toBe(0)
+})
+
+test("an owner's own switch still reads as disabled when a purchase also ended", async () => {
+  const id = "lapsed-and-off"
+
+  await buyer(id, now - 1000, now - 60_000)
+  await setLimit(db, id, { disabled: true })
+
+  expect(await claimTurn(db, id, now)).toEqual({ reason: "disabled" })
+})
+
+test("the billing refusal names the renewal, never the owner", () => {
+  const dated = refusalText({ reason: "billing", endedAt: Date.UTC(2026, 10, 3) })
+  const undated = refusalText({ reason: "billing", endedAt: null })
+
+  expect(dated).toContain("Your Vex subscription ended on November 3, 2026.")
+  expect(undated).toContain("Your Vex subscription is no longer active.")
+  expect(dated).toContain(RENEW_URL)
+  expect(undated).toContain(RENEW_URL)
+  expect(dated).not.toContain("owner")
+})
+
+test("accountRefusal says why before anything is counted", async () => {
+  const live = "refusal-live"
+  const lapsed = "refusal-lapsed"
+
+  await buyer(live, Date.now() + 30 * 86_400_000, Date.now())
+  await buyer(lapsed, 0, 0)
+
+  const env = { DB: db, WHOP_API_KEY: "apik_test", WHOP_PLAN_ID: "plan_test" }
+  const unpaid: WhopSend = () =>
+    Promise.resolve(
+      new Response(JSON.stringify({ data: [], page_info: { has_next_page: false } }), {
+        headers: { "Content-Type": "application/json" },
+      }),
+    )
+
+  expect(await accountRefusal(env, live, Date.now(), unpaid)).toBeNull()
+  // Whop recorded no paid term at all, so there is no end date to name.
+  expect(await accountRefusal(env, lapsed, Date.now(), unpaid)).toEqual({
+    reason: "billing",
+    endedAt: null,
+  })
 })
