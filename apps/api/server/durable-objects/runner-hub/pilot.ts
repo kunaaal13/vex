@@ -25,6 +25,9 @@ const STOPPED = "The InstaBox turn was stopped before the runner was ready."
 const START_TIMEOUT =
   "The InstaBox computer did not come back in time. Start it from InstaBox, then send this again."
 
+/** The machine was never asked to start: the limits check or the claim outlasted the wait. */
+const PREPARE_TIMEOUT = "InstaBox did not answer in time. Try again."
+
 /** Everything one pilot turn touches, so the lifecycle can be tested without a Durable Object. */
 export interface PilotDeps {
   /** Where the machine's one live turn is claimed, durably: see {@link PilotReservation}. */
@@ -139,7 +142,7 @@ export class PilotTurns {
       })
     } catch (cause) {
       if (!dispatched && patience.aborted && !stop.signal.aborted) {
-        throw new Error(START_TIMEOUT, { cause })
+        throw new Error(leaseAttempted ? START_TIMEOUT : PREPARE_TIMEOUT, { cause })
       }
 
       throw cause

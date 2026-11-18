@@ -76,7 +76,14 @@ function fakeMachine(): PilotMachine {
   }
 }
 
-function harness(options: { ready?: boolean; run?: PilotDeps["run"]; patienceMs?: number } = {}) {
+function harness(
+  options: {
+    ready?: boolean
+    run?: PilotDeps["run"]
+    patienceMs?: number
+    limits?: (signal: AbortSignal) => Promise<void>
+  } = {},
+) {
   const { data, storage } = memoryStorage()
   const calls = { checks: 0, wakes: 0, releases: [] as string[], runs: 0 }
   let now = 1_000_000
@@ -84,8 +91,9 @@ function harness(options: { ready?: boolean; run?: PilotDeps["run"]; patienceMs?
 
   const pilot: PilotMachine = {
     runnerId: "runner-1",
-    checkLimits: async () => {
+    checkLimits: async (signal) => {
       calls.checks += 1
+      await options.limits?.(signal)
     },
     wake: async () => {
       calls.wakes += 1
@@ -275,6 +283,20 @@ test("a starting turn that was stopped never dispatches", async () => {
     "The InstaBox turn was stopped before the runner was ready.",
   )
   expect(run.calls.runs).toBe(0)
+})
+
+test("a machine that was never asked to start is not told to start itself", async () => {
+  const run = harness({
+    limits: (signal) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason))
+      }),
+  })
+
+  expect(await run.turns.run(turn, bridge, "stop").catch((cause: Error) => cause.message)).toBe(
+    "InstaBox did not answer in time. Try again.",
+  )
+  expect(run.calls.wakes).toBe(0)
 })
 
 test("an unpaired runner is refused before anything is woken", async () => {
