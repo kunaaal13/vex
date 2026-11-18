@@ -11,9 +11,9 @@ export async function mcpSignInCallback(env: Env, url: URL): Promise<Response> {
   const state = url.searchParams.get("state")
   const serverId = parseSignInState(state)?.serverId
   const userId = serverId ? await env.OAUTH_KV.get(callbackOwnerKey(serverId)) : null
-  const done = new URL("/server-connected", env.BETTER_AUTH_URL)
+  const done = new URL("/server-connected", env.VEX_ORIGIN)
 
-  if (!state || !userId || (await isDisabled(env.DB, userId))) {
+  if (!state || !userId || (await isDisabled(env, userId))) {
     done.searchParams.set("error", "expired")
 
     return Response.redirect(done.toString(), 302)

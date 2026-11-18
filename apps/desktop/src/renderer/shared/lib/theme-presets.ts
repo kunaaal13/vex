@@ -1,243 +1,123 @@
-import type { ChromeTheme, ThemePreset, ThemeVariant } from "./theme-tokens"
+import type { CodeThemeId } from "./code-theme"
+import type { ChromeTheme, ThemePreset } from "./theme-tokens"
 
 /**
- * The orange Vex shipped before the monochrome switch, kept as a preset so anyone who liked it can
- * have it back in two clicks. Identical values to the old default.
+ * The curated presets: one look per colour family, each a real scheme rather than a hue rotated
+ * off the default. Vex's own look lives in `theme-tokens.ts` because that file imports this one.
  *
- * It lives here rather than in `theme-tokens.ts` because that file imports this one; putting it
- * there would make the two modules import each other and the preset table would be built while
- * this constant was still in its temporal dead zone.
+ * Every preset carries both variants, so system appearance keeps working, and the code theme that
+ * matches its scheme, so choosing a look changes code too. The five colours are all a preset
+ * declares: text, borders, focus and the ambient texture are derived from them by the one token
+ * contract in `theme-tokens.ts`, which also guarantees their contrast.
  */
-const ORANGE_COLORS: Record<ThemeVariant, ChromeTheme> = {
-  light: {
-    accent: "#c74614",
-    surface: "#ffffff",
-    ink: "#0d0d0d",
+
+/**
+ * One variant of a preset: surface, ink, accent, then the three semantic hues.
+ *
+ * Each light surface carries a deliberate tint in its own family, so ten looks are ten tiles in a
+ * picker rather than one white tile in ten faint samples. The tint is 2 to 4 percent of the
+ * scheme's accent, plus a shade in the direction its scheme already leans (cool for GitHub, Nord
+ * and Tokyo Night, warm for Gruvbox, solarized base2 for Solarized), and it never moves text below
+ * 4.5:1: `theme-tokens.test.ts` measures every pair, and two looks never share a surface within a
+ * perceptible distance.
+ */
+function chrome(
+  surface: string,
+  ink: string,
+  accent: string,
+  added: string,
+  removed: string,
+  skill: string,
+): ChromeTheme {
+  return {
+    surface,
+    ink,
+    accent,
     contrast: 0,
-    semanticColors: { diffAdded: "#047a32", diffRemoved: "#e02e2a", skill: "#751ed9" },
-  },
-  dark: {
-    accent: "#f2612d",
-    surface: "#111111",
-    ink: "#fcfcfc",
-    contrast: 0,
-    semanticColors: { diffAdded: "#00a240", diffRemoved: "#e02e2a", skill: "#b06dff" },
-  },
+    semanticColors: { diffAdded: added, diffRemoved: removed, skill },
+  }
 }
 
-/**
- * Colour presets: well-known editor colour schemes, as the five colours the theme tokens derive
- * from. A preset offers the variants it has; the default (`kriyabot`, Vex's own look) lives in
- * `theme-tokens.ts`.
- */
+/** A preset's two variants and the code theme its scheme pairs with. */
+function preset(
+  id: string,
+  label: string,
+  light: ChromeTheme,
+  dark: ChromeTheme,
+  code: CodeThemeId,
+): ThemePreset {
+  return { id, label, light, dark, code }
+}
+
 export const THEME_PRESETS: readonly ThemePreset[] = [
-  {
-    // The orange Vex shipped before the monochrome switch. Kept first so it is easy to find.
-    id: "vex-orange",
-    label: "Vex Orange",
-    ...ORANGE_COLORS,
-  },
-  {
-    id: "ayu",
-    label: "Ayu",
-    dark: {
-      accent: "#e6b450",
-      surface: "#0b0e14",
-      ink: "#bfbdb6",
-      contrast: 0,
-      semanticColors: { diffAdded: "#7fd962", diffRemoved: "#ea6c73", skill: "#cda1fa" },
-    },
-  },
-  {
-    id: "catppuccin",
-    label: "Catppuccin",
-    light: {
-      accent: "#8839ef",
-      surface: "#eff1f5",
-      ink: "#4c4f69",
-      contrast: 0,
-      semanticColors: { diffAdded: "#40a02b", diffRemoved: "#d20f39", skill: "#8839ef" },
-    },
-    dark: {
-      accent: "#cba6f7",
-      surface: "#1e1e2e",
-      ink: "#cdd6f4",
-      contrast: 0,
-      semanticColors: { diffAdded: "#a6e3a1", diffRemoved: "#f38ba8", skill: "#cba6f7" },
-    },
-  },
-  {
-    id: "dracula",
-    label: "Dracula",
-    dark: {
-      accent: "#ff79c6",
-      surface: "#282a36",
-      ink: "#f8f8f2",
-      contrast: 0,
-      semanticColors: { diffAdded: "#50fa7b", diffRemoved: "#ff5555", skill: "#ff79c6" },
-    },
-  },
-  {
-    id: "everforest",
-    label: "Everforest",
-    light: {
-      accent: "#93b259",
-      surface: "#fdf6e3",
-      ink: "#5c6a72",
-      contrast: 0,
-      semanticColors: { diffAdded: "#8da101", diffRemoved: "#f85552", skill: "#df69ba" },
-    },
-    dark: {
-      accent: "#a7c080",
-      surface: "#2d353b",
-      ink: "#d3c6aa",
-      contrast: 0,
-      semanticColors: { diffAdded: "#a7c080", diffRemoved: "#e67e80", skill: "#d699b6" },
-    },
-  },
-  {
-    id: "github",
-    label: "GitHub",
-    light: {
-      accent: "#0969da",
-      surface: "#ffffff",
-      ink: "#1f2328",
-      contrast: 0,
-      semanticColors: { diffAdded: "#1a7f37", diffRemoved: "#cf222e", skill: "#8250df" },
-    },
-    dark: {
-      accent: "#1f6feb",
-      surface: "#0d1117",
-      ink: "#e6edf3",
-      contrast: 0,
-      semanticColors: { diffAdded: "#3fb950", diffRemoved: "#f85149", skill: "#bc8cff" },
-    },
-  },
-  {
-    id: "gruvbox",
-    label: "Gruvbox",
-    light: {
-      accent: "#458588",
-      surface: "#fbf1c7",
-      ink: "#3c3836",
-      contrast: 0,
-      semanticColors: { diffAdded: "#3c3836", diffRemoved: "#cc241d", skill: "#b16286" },
-    },
-    dark: {
-      accent: "#458588",
-      surface: "#282828",
-      ink: "#ebdbb2",
-      contrast: 0,
-      semanticColors: { diffAdded: "#ebdbb2", diffRemoved: "#cc241d", skill: "#b16286" },
-    },
-  },
-  {
-    id: "material",
-    label: "Material",
-    dark: {
-      accent: "#80cbc4",
-      surface: "#212121",
-      ink: "#eeffff",
-      contrast: 0,
-      semanticColors: { diffAdded: "#c3e88d", diffRemoved: "#f07178", skill: "#c792ea" },
-    },
-  },
-  {
-    id: "monokai",
-    label: "Monokai",
-    dark: {
-      accent: "#99947c",
-      surface: "#272822",
-      ink: "#f8f8f2",
-      contrast: 0,
-      semanticColors: { diffAdded: "#86b42b", diffRemoved: "#c4265e", skill: "#8c6bc8" },
-    },
-  },
-  {
-    id: "night-owl",
-    label: "Night Owl",
-    dark: {
-      accent: "#44596b",
-      surface: "#011627",
-      ink: "#d6deeb",
-      contrast: 0,
-      semanticColors: { diffAdded: "#c5e478", diffRemoved: "#ef5350", skill: "#c792ea" },
-    },
-  },
-  {
-    id: "nord",
-    label: "Nord",
-    dark: {
-      accent: "#88c0d0",
-      surface: "#2e3440",
-      ink: "#d8dee9",
-      contrast: 0,
-      semanticColors: { diffAdded: "#a3be8c", diffRemoved: "#bf616a", skill: "#b48ead" },
-    },
-  },
-  {
-    id: "one",
-    label: "One",
-    light: {
-      accent: "#526fff",
-      surface: "#fafafa",
-      ink: "#383a42",
-      contrast: 0,
-      semanticColors: { diffAdded: "#3bba54", diffRemoved: "#e45649", skill: "#526fff" },
-    },
-    dark: {
-      accent: "#4d78cc",
-      surface: "#282c34",
-      ink: "#abb2bf",
-      contrast: 0,
-      semanticColors: { diffAdded: "#8cc265", diffRemoved: "#e05561", skill: "#c162de" },
-    },
-  },
-  {
-    id: "rose-pine",
-    label: "Rosé Pine",
-    light: {
-      accent: "#d7827e",
-      surface: "#faf4ed",
-      ink: "#575279",
-      contrast: 0,
-      semanticColors: { diffAdded: "#56949f", diffRemoved: "#797593", skill: "#907aa9" },
-    },
-    dark: {
-      accent: "#ea9a97",
-      surface: "#232136",
-      ink: "#e0def4",
-      contrast: 0,
-      semanticColors: { diffAdded: "#9ccfd8", diffRemoved: "#908caa", skill: "#c4a7e7" },
-    },
-  },
-  {
-    id: "solarized",
-    label: "Solarized",
-    light: {
-      accent: "#b58900",
-      surface: "#fdf6e3",
-      ink: "#657b83",
-      contrast: 0,
-      semanticColors: { diffAdded: "#859900", diffRemoved: "#dc322f", skill: "#d33682" },
-    },
-    dark: {
-      accent: "#d30102",
-      surface: "#002b36",
-      ink: "#839496",
-      contrast: 0,
-      semanticColors: { diffAdded: "#859900", diffRemoved: "#dc322f", skill: "#d33682" },
-    },
-  },
-  {
-    id: "tokyo-night",
-    label: "Tokyo Night",
-    dark: {
-      accent: "#3d59a1",
-      surface: "#1a1b26",
-      ink: "#a9b1d6",
-      contrast: 0,
-      semanticColors: { diffAdded: "#449dab", diffRemoved: "#914c54", skill: "#9d7cd8" },
-    },
-  },
+  preset(
+    "vex-orange",
+    "Vex Orange",
+    chrome("#ffefeb", "#0d0d0d", "#c74614", "#047a32", "#c0261f", "#751ed9"),
+    chrome("#111111", "#fcfcfc", "#f2612d", "#00a240", "#e02e2a", "#b06dff"),
+    "pierre",
+  ),
+  preset(
+    "catppuccin",
+    "Catppuccin",
+    chrome("#e9e4f4", "#4c4f69", "#8839ef", "#40a02b", "#d20f39", "#8839ef"),
+    chrome("#1e1e2e", "#cdd6f4", "#cba6f7", "#a6e3a1", "#f38ba8", "#cba6f7"),
+    "catppuccin",
+  ),
+  preset(
+    "dracula",
+    "Dracula",
+    chrome("#fcf3fe", "#1f1f1f", "#644ac9", "#14710a", "#cb3a2a", "#644ac9"),
+    chrome("#282a36", "#f8f8f2", "#ff79c6", "#50fa7b", "#ff5555", "#bd93f9"),
+    "pierre",
+  ),
+  preset(
+    "everforest",
+    "Everforest",
+    chrome("#eaf2de", "#4f5d65", "#8da101", "#8da101", "#f85552", "#df69ba"),
+    chrome("#2d353b", "#d3c6aa", "#a7c080", "#a7c080", "#e67e80", "#d699b6"),
+    "everforest",
+  ),
+  preset(
+    "github",
+    "GitHub",
+    chrome("#e8f8ff", "#1f2328", "#0969da", "#1a7f37", "#cf222e", "#8250df"),
+    chrome("#0d1117", "#e6edf3", "#1f6feb", "#3fb950", "#f85149", "#bc8cff"),
+    "github",
+  ),
+  preset(
+    "gruvbox",
+    "Gruvbox",
+    chrome("#f8eac4", "#3c3836", "#b57614", "#79740e", "#9d0006", "#8f3f71"),
+    chrome("#282828", "#ebdbb2", "#fabd2f", "#b8bb26", "#fb4934", "#d3869b"),
+    "gruvbox",
+  ),
+  preset(
+    "nord",
+    "Nord",
+    chrome("#dde5e9", "#2e3440", "#5e81ac", "#4c7a4c", "#b3434c", "#9b6a92"),
+    chrome("#2e3440", "#d8dee9", "#88c0d0", "#a3be8c", "#bf616a", "#b48ead"),
+    "pierre",
+  ),
+  preset(
+    "rose-pine",
+    "Rosé Pine",
+    chrome("#ffe8ec", "#575279", "#d7827e", "#4f7f88", "#a8506b", "#8a6f9f"),
+    chrome("#232136", "#e0def4", "#ea9a97", "#9ccfd8", "#eb6f92", "#c4a7e7"),
+    "rose-pine",
+  ),
+  preset(
+    "solarized",
+    "Solarized",
+    chrome("#f1eadc", "#55686f", "#268bd2", "#859900", "#dc322f", "#d33682"),
+    chrome("#002b36", "#93a1a1", "#268bd2", "#859900", "#dc322f", "#d33682"),
+    "solarized",
+  ),
+  preset(
+    "tokyo-night",
+    "Tokyo Night",
+    chrome("#dbe0ee", "#30509f", "#2e7de9", "#4e6b2f", "#b8204a", "#7a41c8"),
+    chrome("#1a1b26", "#a9b1d6", "#7aa2f7", "#9ece6a", "#f7768e", "#bb9af7"),
+    "pierre",
+  ),
 ]

@@ -88,7 +88,7 @@ function Elapsed({ since }: { since: number }) {
   const now = useNow(1000)
 
   return (
-    <span className="text-xs text-muted-foreground/70 tabular-nums">
+    <span className="text-xs text-muted-foreground tabular-nums">
       {formatDuration(now - since)}
     </span>
   )

@@ -1,17 +1,19 @@
 /*
  * Vex's design tokens (Tailwind v4).
  *
+ * One contract, two consumers: the defaults below are what `deriveVariables` produces for Vex's
+ * own five colours, and a chosen preset writes the same names as inline styles on <html>. Every
+ * colour a component reads is a semantic token here; no component holds a colour of its own.
+ *
  * One accent, and it is silver: no hue means anything on its own, and state is carried by
- * brightness, shape and words. The neutral ramp sits at hue 240 with zero saturation, so the
- * greys read cool and metallic rather than muddy. The orange Vex shipped before this lives on as
- * the `vex-orange` preset (shared/lib/theme-presets.ts), unchanged.
+ * brightness, shape and words. The orange Vex shipped before lives on as the `vex-orange` preset.
  *
  * Compatibility decisions:
- *   --accent  = the neutral hover fill shadcn components expect; the silver tint lives on
- *               --accent-tint.
+ *   --accent  = the neutral selected fill shadcn components expect.
  *   --input   = the border colour, because shadcn draws input borders with border-input; the
- *               control fill lives on --control.
- *   --sidebar = the rail-layout panel tone (#151515 in dark).
+ *               control fill lives on --control. It clears 3:1 on the surface.
+ *   --sidebar = the rail-layout tone, the page tone; --sidebar-border and --sidebar-ring alias
+ *               --border and --ring.
  */
 
 @import "tailwindcss";
@@ -86,23 +88,16 @@
   color-scheme: light;
 
   /* ── Shape ───────────────────────────────────────────── */
+  /* The radius scale steps off this base, so a rounder or squarer Vex moves here. Two sizes are
+   * set by hand: the user message bubble and the composer sit a step off the scale. */
   --radius: 0.625rem;
   --radius-user-message: 1rem;
   --composer-radius: 1.2rem;
-  /* Inset content block of the rail layout (sidebar panel + route body). */
-  --app-inset-radius: calc(var(--radius) * 1.3);
-  --app-inset-gap: 3px;
-  --app-inset-border-width: 0.5px;
   --scroll-edge-fade-size: 1.5rem;
 
   /* ── Layout ──────────────────────────────────────────── */
-  --app-rail-width: calc(3.25rem - 1px);
-  --app-sidebar-width: 16rem;
   --app-header-height: 44px;
   --app-chat-max-width: 46rem;
-  --app-density-row-height: 1.75rem;
-  --app-density-row-padding-y: 0.125rem;
-  --app-density-row-gap: 0.5rem;
 
   /* ── Type ────────────────────────────────────────────── */
   /* The same face carries the workspace and its headings. */
@@ -129,205 +124,145 @@
   --app-font-size-chat-meta: 9px;
   --app-font-size-chat-tiny: 9px;
 
-  /* ── Colour: shadcn names Vex components read ───── */
+  /* ── Colour ──────────────────────────────────────────── */
   /*
-   * Vex's palette, from vex-old-old (`apps/ui/src/styles/index.css` and `apps/site/src/style.css`).
+   * The default look, exactly as `deriveVariables` produces it from Vex's own five colours
+   * (`shared/lib/theme-tokens.ts`); a test fails if the two ever disagree. A preset writes the same
+   * names as inline styles, so every token below has one meaning whichever is in force.
    *
-   * It is NOT a tonal ladder. There is one surface tone per mode and everything else is a wash of
-   * the ink over it, which is what makes the app read as a single sheet with hairlines rather than
-   * as stacked cards:
+   * One sheet, not a tonal ladder. The rail, the page and the composer share a tone, and state is a
+   * wash of the ink over it. Surfaces are solid colours so a card stays opaque over the ambient
+   * texture; states are washes because they stack over whatever fill they land on.
    *
-   *   page          hsl(240 0% 97%)  #f7f7f7 light · hsl(240 0% 4%) #0a0a0a dark
-   *   ink           hsl(240 0% 18%)  #2e2e2e light · hsl(240 0% 95%) #f2f2f2 dark
-   *   hairline      ink 18% light · ink 14% dark
-   *   hover         ink 6%  (both modes)
-   *   selected      ink 9%  (both modes)
-   *   selection     ink 13% (both modes)
+   *   surface  #f7f7f7      ink  #2e2e2e
+   *   raised    ink 3%      muted ink 6%     track ink 14%
+   *   hover     ink 6%      selected ink 9%  selection ink 13%
+   *   hairline  ink 18%     input and ring clear 3:1; --thumb is the line a slider thumb
+   *                          draws over itself, so it is darker than either and clears 3:1
+   *                          against the track it rides
    *
-   * The sidebar is the SAME tone as the page, divided by a hairline — not a darker rail. The hue is
-   * 240 at 0% saturation, so the greys read faintly cool rather than muddy.
+   * Text has two levels: --foreground and --muted-foreground, both clearing 4.5:1 on every fill.
    */
-  --background: hsl(240 0% 97%);
-  --foreground: hsl(240 0% 18%);
-  --card: hsl(240 0% 97%);
-  --card-foreground: hsl(240 0% 18%);
-  --popover: hsl(240 0% 97%);
-  --popover-foreground: hsl(240 0% 18%);
-  --primary: hsl(240 0% 18%);
-  --primary-foreground: hsl(240 0% 97%);
-  /* A raised surface: the ink at 3%, as old-old's `--surface`. */
-  --secondary: color-mix(in srgb, hsl(240 0% 18%) 3%, hsl(240 0% 97%));
-  --secondary-foreground: hsl(240 0% 18%);
-  /* Skeleton bones, a step above the surface: ink 6%. */
-  --muted: color-mix(in srgb, hsl(240 0% 18%) 6%, hsl(240 0% 97%));
-  --muted-foreground: color-mix(in srgb, hsl(240 0% 18%) 78%, transparent);
-  --accent: color-mix(in srgb, hsl(240 0% 18%) 9%, transparent);
-  --accent-foreground: hsl(240 0% 18%);
+  --background: #f7f7f7;
+  --foreground: #2e2e2e;
+  --card: #f1f1f1;
+  --card-foreground: #2e2e2e;
+  --secondary: #f1f1f1;
+  --secondary-foreground: #2e2e2e;
+  --control: #f1f1f1;
+  --popover: #f7f7f7;
+  --popover-foreground: #2e2e2e;
+  --muted: #ebebeb;
+  --track: #dbdbdb;
+  --muted-foreground: #5a5a5a;
+  --primary: #2e2e2e;
+  --primary-foreground: #f7f7f7;
   --destructive: #b42318;
-  /* On-fill ink only: never use it as text on a tint or a plain surface. */
   --destructive-foreground: #ffffff;
-  --border: color-mix(in srgb, hsl(240 0% 18%) 18%, transparent);
-  --input: color-mix(in srgb, hsl(240 0% 18%) 18%, transparent);
-  --ring: color-mix(in srgb, hsl(240 0% 18%) 55%, transparent);
-
-  /* ── Colour: extras ──────────────────────────────────── */
+  --hover: rgb(46 46 46 / 0.06);
+  --hover-strong: rgb(46 46 46 / 0.13);
+  --selection: rgb(46 46 46 / 0.13);
+  --selection-hover: rgb(46 46 46 / 0.2);
+  --selection-emphasis: rgb(46 46 46 / 0.26);
+  --accent: rgb(46 46 46 / 0.09);
+  --accent-foreground: #2e2e2e;
+  --sidebar-accent: rgb(46 46 46 / 0.06);
+  --sidebar-accent-foreground: #2e2e2e;
+  --sidebar-selected: rgb(46 46 46 / 0.09);
+  --user-message: rgb(46 46 46 / 0.06);
+  --chat-code-surface: rgb(46 46 46 / 0.06);
+  --border: rgb(46 46 46 / 0.18);
+  --border-light: rgb(46 46 46 / 0.14);
+  --border-heavy: rgb(46 46 46 / 0.26);
+  --input: rgb(46 46 46 / 0.541);
+  --ring: rgb(46 46 46 / 0.556);
+  --thumb: rgb(46 46 46 / 0.629);
+  --success: #176a30;
+  --success-foreground: #ffffff;
+  --warning: #885b00;
+  --warning-text: #865900;
+  --warning-foreground: #ffffff;
+  --info: #0964b3;
+  --info-foreground: #0964b3;
+  --info-on-fill: #ffffff;
+  --link: #0964b3;
+  --skill: #7e620d;
+  --status-success: #176a30;
+  --status-failure: #b42318;
+  --status-open: #176a30;
+  --status-merged: #0964b3;
+  --status-neutral: #5a5a5a;
   --brand: #8a8a8f;
   --brand-text: #69696c;
-  /* Brand surface colours for light appearance. */
-  --brand-mark-from: #55585e;
-  --brand-mark-to: #1f2124;
-  --brand-mark-tile: #ffffff;
-  /* Series colours for diagrams and bot views (`COLORS` in @vex/attachments/view-frame).
-     Series 1 is the accent, so it follows the theme; the rest stay distinguishable hues. */
+  --app-shell: #f7f7f7;
+  --app-content: #f7f7f7;
+  --sidebar: #f7f7f7;
+  --sidebar-foreground: #2e2e2e;
+  --sidebar-primary: #2e2e2e;
+  --sidebar-primary-foreground: #f7f7f7;
+  --composer-surface: #f7f7f7;
+  --dot-ink: rgb(46 46 46 / 0.55);
+  --dither-ink: rgb(46 46 46 / 0.24);
+  --app-shadow-control: 0 1px 2px rgb(0 0 0 / 0.08);
+  --app-shadow-composer: 0 4px 18px -6px rgb(46 46 46 / 0.07);
+  --app-shadow-floating: 0 12px 32px -8px rgb(0 0 0 / 0.18);
+  --app-shadow-dialog: 0 16px 50px -12px rgb(0 0 0 / 0.34);
+
+  /* ── Series ──────────────────────────────────────────── */
+  /* Diagram series hues (`COLORS` in @vex/attachments/view-frame). Series 1 is the accent, so it
+     follows the theme; the rest stay distinguishable hues rather than theme washes. */
   --series-1: var(--brand);
   --series-2: #0d9488;
   --series-3: #2563eb;
   --series-4: #9333ea;
   --series-5: #e11d48;
   --series-6: #65a30d;
-  --accent-tint: color-mix(in srgb, hsl(240 0% 18%) 6%, hsl(240 0% 97%));
-  --link: hsl(211 92% 40%);
-  --control: hsl(240 0% 97%);
-  --border-light: color-mix(in srgb, hsl(240 0% 18%) 14%, transparent);
-  --border-heavy: color-mix(in srgb, hsl(240 0% 18%) 26%, transparent);
-  --hover: color-mix(in srgb, hsl(240 0% 18%) 6%, transparent);
-  --hover-strong: color-mix(in srgb, hsl(240 0% 18%) 13%, transparent);
-  /* Old-old's selection scale, used by the composer's round tool buttons and the armed send face. */
-  --selection: color-mix(in srgb, hsl(240 0% 18%) 13%, transparent);
-  --selection-hover: color-mix(in srgb, hsl(240 0% 18%) 20%, transparent);
-  --selection-emphasis: color-mix(in srgb, hsl(240 0% 18%) 26%, transparent);
-  --text-secondary: color-mix(in srgb, hsl(240 0% 18%) 78%, transparent);
-  --text-tertiary: color-mix(in srgb, hsl(240 0% 18%) 50%, transparent);
-  /* Old-old keeps real semantic hues rather than greys: skill amber, mention sky, headings rose. */
-  --success: #176a30;
-  --success-foreground: #ffffff;
-  --warning: #9a6700;
-  --warning-text: #875a00;
-  --warning-foreground: #ffffff;
-  --info: hsl(211 92% 40%);
-  --info-foreground: hsl(211 92% 40%);
-  --info-on-fill: #ffffff;
-  --skill: #a07c10;
-  --mention: #0284c7;
-  --markdown-heading: #be185d;
-  --status-success: var(--success);
-  --status-failure: var(--destructive);
-  --status-open: #00a240;
-  --status-merged: var(--color-indigo-500);
-  --status-neutral: var(--color-zinc-500);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
 
-  /* ── App chrome surfaces ─────────────────────────────── */
-  /* The rail is the page tone, divided by a hairline — old-old's `body-glass`. */
-  --app-shell: hsl(240 0% 97%);
-  /* Route body: chat column, settings page. */
-  --app-content: hsl(240 0% 97%);
-  --app-inset-border: var(--border);
-  --app-inset-border-hover: color-mix(in srgb, hsl(240 0% 18%) 45%, transparent);
-  /* Internal hairlines (header bottoms, pane splits). */
+  /* ── Aliases ─────────────────────────────────────────── */
+  --dither-artwork: url("../../shared/assets/backgrounds/dither.png");
+  --dither-vignette: radial-gradient(ellipse 78% 72% at 50% 40%, #000 32%, transparent 82%);
   --app-surface-divider: var(--border);
-  --sidebar: hsl(240 0% 97%);
-  --sidebar-foreground: hsl(240 0% 18%);
-  --sidebar-primary: hsl(240 0% 18%);
-  --sidebar-primary-foreground: hsl(240 0% 97%);
-  --sidebar-accent: color-mix(in srgb, hsl(240 0% 18%) 6%, transparent);
-  --sidebar-accent-foreground: hsl(240 0% 18%);
-  --sidebar-selected: color-mix(in srgb, hsl(240 0% 18%) 9%, transparent);
+  --surface-border: var(--border-heavy);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
-
-  /* ── Chat surfaces ───────────────────────────────────── */
-  /* The user's bubble is a wash of the ink, not a separate card tone. */
-  --user-message: color-mix(in srgb, hsl(240 0% 18%) 6%, transparent);
-  --chat-code-surface: color-mix(in srgb, hsl(240 0% 18%) 6%, transparent);
-  --composer-surface: hsl(240 0% 97%);
-  --composer-focus-border: color-mix(in srgb, hsl(240 0% 18%) 26%, transparent);
-  /* Raised chrome over the transcript (composer shell, docked panels). */
-  --surface-border-strength: 55%;
-  --surface-border: color-mix(
-    in srgb,
-    color-mix(in srgb, var(--border-heavy) 95%, var(--foreground) 5%) var(--surface-border-strength),
-    transparent
-  );
-  /* Floating menus, popovers and tooltips: a nearly solid fill. The blur under it cannot be relied
-     on (an ancestor with its own backdrop filter, like the composer, cuts it off), so the fill alone
-     must keep what is behind unreadable. */
-  --overlay-surface: color-mix(in srgb, var(--popover) 88%, transparent);
-
-  /* ── Dot matrix ──────────────────────────────────────── */
-  --dot-ink: color-mix(in srgb, var(--foreground) 55%, transparent);
-
-  /* ── Glass ───────────────────────────────────────────── */
-  /* A top-lit fill, a hairline ring and a brighter top edge: the material for things that float
-     over a scene. Never on something that moves with the scroll or tips in 3D — a live blur under
-     a moving element repaints every frame. */
-  --glass-fill: linear-gradient(180deg, rgb(255 255 255 / 0.92), rgb(255 255 255 / 0.72));
-  --glass-base: color-mix(in srgb, #fff 55%, transparent);
-  --glass-edge: inset 0 1px 0 0 rgb(255 255 255 / 0.9);
-
-  /* ── Shadows ─────────────────────────────────────────── */
-  --app-shadow-composer: 0 4px 18px -6px color-mix(in srgb, var(--foreground) 7%, transparent);
-  --app-shadow-dialog: 0 16px 50px -12px rgb(0 0 0 / 0.34);
-  --app-shadow-floating: 0 12px 32px -8px rgb(0 0 0 / 0.18);
 
   @variant dark {
     color-scheme: dark;
 
-    /*
-     * The same single-sheet model, inverted: one near-black page and washes of the ink over it.
-     *
-     *   page      hsl(240 0% 4%)   #0a0a0a
-     *   ink       hsl(240 0% 95%)  #f2f2f2
-     *   hairline  ink 14%
-     *   hover     ink 6%   · selected ink 9%   · selection ink 13%
-     */
-    --background: hsl(240 0% 4%);
-    --foreground: hsl(240 0% 95%);
-    --card: hsl(240 0% 4%);
-    --card-foreground: hsl(240 0% 95%);
-    --popover: color-mix(in srgb, hsl(240 0% 95%) 6%, hsl(240 0% 4%));
-    --popover-foreground: hsl(240 0% 95%);
-    --primary: hsl(240 0% 95%);
-    --primary-foreground: hsl(240 0% 4%);
-    --secondary: color-mix(in srgb, hsl(240 0% 95%) 3%, hsl(240 0% 4%));
-    --secondary-foreground: hsl(240 0% 95%);
-    --muted: color-mix(in srgb, hsl(240 0% 95%) 6%, hsl(240 0% 4%));
-    --muted-foreground: color-mix(in srgb, hsl(240 0% 95%) 62%, transparent);
-    --accent: color-mix(in srgb, hsl(240 0% 95%) 9%, transparent);
-    --accent-foreground: hsl(240 0% 95%);
+    --background: #0a0a0a;
+    --foreground: #f2f2f2;
+    --card: #111111;
+    --card-foreground: #f2f2f2;
+    --secondary: #111111;
+    --secondary-foreground: #f2f2f2;
+    --control: #111111;
+    --popover: #181818;
+    --popover-foreground: #f2f2f2;
+    --muted: #181818;
+    --track: #2a2a2a;
+    --muted-foreground: #9a9a9a;
+    --primary: #f2f2f2;
+    --primary-foreground: #0a0a0a;
     --destructive: #f2706b;
     --destructive-foreground: #000000;
-    --border: color-mix(in srgb, hsl(240 0% 95%) 14%, transparent);
-    --input: color-mix(in srgb, hsl(240 0% 95%) 14%, transparent);
-    --ring: color-mix(in srgb, hsl(240 0% 95%) 45%, transparent);
-
-    --brand: #c8c8cc;
-    --brand-text: var(--brand);
-    /* Brand surface colours for dark appearance. */
-    --brand-mark-from: #f0f0f2;
-    --brand-mark-to: #8d9096;
-    --brand-mark-tile: #1c1c1e;
-    --series-2: #2dd4bf;
-    --series-3: #60a5fa;
-    --series-4: #c084fc;
-    --series-5: #fb7185;
-    --series-6: #a3e635;
-    --accent-tint: color-mix(in srgb, hsl(240 0% 95%) 6%, hsl(240 0% 4%));
-    --link: #7dd3fc;
-    --control: hsl(240 0% 4%);
-    --border-light: color-mix(in srgb, hsl(240 0% 95%) 14%, transparent);
-    --border-heavy: color-mix(in srgb, hsl(240 0% 95%) 26%, transparent);
-    --hover: color-mix(in srgb, hsl(240 0% 95%) 6%, transparent);
-    --hover-strong: color-mix(in srgb, hsl(240 0% 95%) 13%, transparent);
-    --selection: color-mix(in srgb, hsl(240 0% 95%) 13%, transparent);
-    --selection-hover: color-mix(in srgb, hsl(240 0% 95%) 20%, transparent);
-    --selection-emphasis: color-mix(in srgb, hsl(240 0% 95%) 26%, transparent);
-    --text-secondary: color-mix(in srgb, hsl(240 0% 95%) 62%, transparent);
-    --text-tertiary: color-mix(in srgb, hsl(240 0% 95%) 42%, transparent);
+    --hover: rgb(242 242 242 / 0.06);
+    --hover-strong: rgb(242 242 242 / 0.13);
+    --selection: rgb(242 242 242 / 0.13);
+    --selection-hover: rgb(242 242 242 / 0.2);
+    --selection-emphasis: rgb(242 242 242 / 0.26);
+    --accent: rgb(242 242 242 / 0.09);
+    --accent-foreground: #f2f2f2;
+    --sidebar-accent: rgb(242 242 242 / 0.06);
+    --sidebar-accent-foreground: #f2f2f2;
+    --sidebar-selected: rgb(242 242 242 / 0.09);
+    --user-message: rgb(242 242 242 / 0.06);
+    --chat-code-surface: rgb(242 242 242 / 0.06);
+    --border: rgb(242 242 242 / 0.14);
+    --border-light: rgb(242 242 242 / 0.14);
+    --border-heavy: rgb(242 242 242 / 0.26);
+    --input: rgb(242 242 242 / 0.373);
+    --ring: rgb(242 242 242 / 0.386);
+    --thumb: rgb(242 242 242 / 0.463);
     --success: #3fb950;
     --success-foreground: #000000;
     --warning: #d29922;
@@ -336,49 +271,36 @@
     --info: #7dd3fc;
     --info-foreground: #7dd3fc;
     --info-on-fill: #000000;
+    --link: #7dd3fc;
     --skill: #e8c547;
-    --mention: #38bdf8;
-    --markdown-heading: #f9a8c9;
-    /* Status tints step toward white so they do not read as heavy blocks on near-black. */
-    --status-success: color-mix(in srgb, var(--success) 72%, white);
-    --status-failure: color-mix(in srgb, var(--destructive) 72%, white);
-    --status-open: color-mix(in srgb, #00a240 72%, white);
-    --status-merged: color-mix(in srgb, var(--color-indigo-500) 72%, white);
-    --status-neutral: color-mix(in srgb, var(--color-zinc-500) 72%, white);
-
-    --app-shell: hsl(240 0% 4%);
-    --app-content: hsl(240 0% 4%);
-    --app-inset-border-hover: color-mix(in srgb, hsl(240 0% 95%) 26%, transparent);
-    --sidebar: hsl(240 0% 4%);
-    --sidebar-foreground: hsl(240 0% 95%);
-    --sidebar-primary: hsl(240 0% 95%);
-    --sidebar-primary-foreground: hsl(240 0% 4%);
-    --sidebar-accent: color-mix(in srgb, hsl(240 0% 95%) 6%, transparent);
-    --sidebar-accent-foreground: hsl(240 0% 95%);
-    --sidebar-selected: color-mix(in srgb, hsl(240 0% 95%) 9%, transparent);
-
-    --user-message: color-mix(in srgb, hsl(240 0% 95%) 6%, transparent);
-    --chat-code-surface: color-mix(in srgb, hsl(240 0% 95%) 6%, transparent);
-    --composer-surface: hsl(240 0% 4%);
-    --composer-focus-border: color-mix(in srgb, hsl(240 0% 95%) 26%, transparent);
-    --surface-border: color-mix(in srgb, var(--border) var(--surface-border-strength), transparent);
-
-    --dot-ink: color-mix(in srgb, var(--foreground) 55%, transparent);
-
-    --glass-fill: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--foreground) 7%, transparent),
-      color-mix(in srgb, var(--foreground) 2.5%, transparent) 60%
-    );
-    --glass-base: color-mix(in srgb, var(--background) 62%, transparent);
-    --glass-edge: inset 0 1px 0 0 rgb(255 255 255 / 0.09);
-
+    --status-success: #3fb950;
+    --status-failure: #f2706b;
+    --status-open: #3fb950;
+    --status-merged: #7dd3fc;
+    --status-neutral: #9a9a9a;
+    --brand: #c8c8cc;
+    --brand-text: #c8c8cc;
+    --app-shell: #0a0a0a;
+    --app-content: #0a0a0a;
+    --sidebar: #0a0a0a;
+    --sidebar-foreground: #f2f2f2;
+    --sidebar-primary: #f2f2f2;
+    --sidebar-primary-foreground: #0a0a0a;
+    --composer-surface: #0a0a0a;
+    --dot-ink: rgb(242 242 242 / 0.55);
+    --dither-ink: rgb(242 242 242 / 0.24);
+    --app-shadow-control: 0 1px 2px rgb(0 0 0 / 0.24);
     --app-shadow-composer: 0 6px 24px -10px rgb(0 0 0 / 0.3);
-    --app-shadow-dialog: 0 16px 50px -12px rgb(0 0 0 / 0.7);
     --app-shadow-floating: 0 12px 32px -8px rgb(0 0 0 / 0.5);
+    --app-shadow-dialog: 0 16px 50px -12px rgb(0 0 0 / 0.7);
+
+    --series-2: #2dd4bf;
+    --series-3: #60a5fa;
+    --series-4: #c084fc;
+    --series-5: #fb7185;
+    --series-6: #a3e635;
   }
 }
-
 @theme inline {
   /* Fonts */
   --font-sans: var(--font-ui-family);
@@ -437,13 +359,12 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
 
+  --color-track: var(--track);
+  --color-thumb: var(--thumb);
+
   /* Extras */
   --color-brand: var(--brand);
   --color-brand-text: var(--brand-text);
-  --color-brand-mark-from: var(--brand-mark-from);
-  --color-brand-mark-to: var(--brand-mark-to);
-  --color-brand-mark-tile: var(--brand-mark-tile);
-  --color-accent-tint: var(--accent-tint);
   --color-link: var(--link);
   --color-control: var(--control);
   --color-border-light: var(--border-light);
@@ -453,8 +374,6 @@
   --color-selection: var(--selection);
   --color-selection-hover: var(--selection-hover);
   --color-selection-emphasis: var(--selection-emphasis);
-  --color-text-secondary: var(--text-secondary);
-  --color-text-tertiary: var(--text-tertiary);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
@@ -469,14 +388,8 @@
   --color-status-open: var(--status-open);
   --color-status-merged: var(--status-merged);
   --color-status-neutral: var(--status-neutral);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
   --color-app-shell: var(--app-shell);
   --color-app-content: var(--app-content);
-  --color-app-inset-border: var(--app-inset-border);
   --color-app-surface-divider: var(--app-surface-divider);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
@@ -490,11 +403,10 @@
   --color-user-message: var(--user-message);
   --color-chat-code-surface: var(--chat-code-surface);
   --color-composer-surface: var(--composer-surface);
-  --color-composer-focus-border: var(--composer-focus-border);
   --color-surface-border: var(--surface-border);
-  --color-overlay-surface: var(--overlay-surface);
 
-  /* Shadows: shadow-composer, shadow-dialog */
+  /* Shadows: shadow-control, shadow-composer, shadow-floating, shadow-dialog */
+  --shadow-control: var(--app-shadow-control);
   --shadow-composer: var(--app-shadow-composer);
   --shadow-dialog: var(--app-shadow-dialog);
   --shadow-floating: var(--app-shadow-floating);
@@ -609,41 +521,27 @@
 }
 
 /* The old app's composer surfaces and actions, scoped so other controls keep their theme. */
-.vex-composer {
-  --composer-selection: color-mix(in srgb, var(--foreground) 11%, transparent);
-  --composer-selection-hover: color-mix(in srgb, var(--foreground) 17%, transparent);
-  --composer-selection-emphasis: color-mix(in srgb, var(--foreground) 22%, transparent);
-  --composer-box-shadow:
-    0 6px 24px color-mix(in srgb, var(--foreground) 9%, transparent),
-    0 2px 6px color-mix(in srgb, var(--foreground) 6%, transparent);
-
-  @variant dark {
-    --composer-selection: color-mix(in srgb, var(--foreground) 13%, transparent);
-    --composer-selection-hover: color-mix(in srgb, var(--foreground) 20%, transparent);
-    --composer-selection-emphasis: color-mix(in srgb, var(--foreground) 26%, transparent);
-    --composer-box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.5);
-  }
-}
-
 .vex-composer .composer-box {
-  border: 1px solid color-mix(in srgb, var(--foreground) 15%, transparent);
+  border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--composer-surface);
-  box-shadow: var(--composer-box-shadow);
+  box-shadow: var(--app-shadow-composer);
 }
 
 .vex-composer .composer-box:focus-within {
-  border-color: color-mix(in srgb, var(--foreground) 25%, transparent);
+  border-color: var(--ring);
 }
 
-.vex-composer .vex-silver {
-  background: var(--foreground);
-  color: var(--composer-surface);
+.vex-composer .vex-silver,
+.vex-composer .composer-stop {
+  background: var(--primary);
+  color: var(--primary-foreground);
   box-shadow: none;
 }
 
-.vex-composer .vex-silver:not(:disabled):hover {
-  background: color-mix(in srgb, var(--foreground) 88%, transparent);
+.vex-composer .vex-silver:not(:disabled):hover,
+.vex-composer .composer-stop:hover {
+  background: color-mix(in srgb, var(--primary) 90%, var(--background));
 }
 
 .vex-composer :is(.composer-send, .composer-tool, .composer-stop) {
@@ -667,17 +565,17 @@
 }
 
 .vex-composer .composer-tool {
-  background: var(--composer-selection);
-  color: color-mix(in srgb, var(--foreground) 50%, transparent);
+  background: var(--selection);
+  color: var(--muted-foreground);
 }
 
 .vex-composer .composer-tool:not(:disabled, [aria-disabled="true"]):hover {
-  background: var(--composer-selection-hover);
+  background: var(--selection-hover);
   color: var(--foreground);
 }
 
 .vex-composer .composer-tool-active {
-  background: var(--composer-selection-emphasis);
+  background: var(--selection-emphasis);
   color: var(--foreground);
 }
 
@@ -687,33 +585,19 @@
 }
 
 .vex-composer .composer-send-armed {
-  background: var(--composer-selection);
+  background: var(--selection);
   color: var(--foreground);
 }
 
 .vex-composer .composer-send-armed:hover {
-  background: var(--composer-selection-hover);
+  background: var(--selection-hover);
 }
 
+/* Nothing to send is the quiet state: no fill, so the armed button is the one that reads as live. */
 .vex-composer .composer-primary:disabled {
   cursor: default;
-  background: color-mix(in srgb, var(--foreground) 25%, transparent);
-  color: color-mix(in srgb, var(--composer-surface) 75%, transparent);
-
-  @variant dark {
-    background: color-mix(in srgb, white 30%, transparent);
-    color: color-mix(in srgb, black 40%, transparent);
-  }
-}
-
-.vex-composer .composer-stop {
-  border-radius: 6px;
-  background: var(--foreground);
-  color: var(--composer-surface);
-}
-
-.vex-composer .composer-stop:hover {
-  background: color-mix(in srgb, var(--foreground) 90%, transparent);
+  background: transparent;
+  color: var(--muted-foreground);
 }
 
 @layer base {
@@ -991,16 +875,6 @@ html:active-view-transition-type(tab) {
     background-color: color-mix(in srgb, var(--app-content) 72%, transparent);
   }
 
-  /* On glass the page is see-through, and a card's faint tint (`bg-foreground/2`…`/6`) would be
-     too: cards, panels and chips get the same tint mixed into the page colour, so they read solid. */
-  &[data-glass="full"] :is(.bg-foreground\/2, .bg-foreground\/3, .bg-foreground\/4) {
-    background-color: color-mix(in srgb, var(--foreground) 4%, var(--app-content));
-  }
-
-  &[data-glass="full"] :is(.bg-foreground\/5, .bg-foreground\/6) {
-    background-color: color-mix(in srgb, var(--foreground) 6%, var(--app-content));
-  }
-
   &[data-glass="sidebar"] [data-slot="sidebar-wrapper"] {
     background-color: color-mix(in srgb, var(--app-shell) var(--window-opacity), transparent);
   }
@@ -1034,5 +908,44 @@ html:active-view-transition-type(tab) {
     z-index: 50;
     height: var(--desktop-traffic-lights-height);
     -webkit-app-region: drag;
+  }
+}
+
+/*
+ * The ambient texture: an ordered-dither field drawn in the theme's own ink, so a preset tints its
+ * own background. The artwork fades out through a vignette, which keeps the busy part of the
+ * pattern where the page is empty and the edges quiet behind text.
+ */
+.ambient-texture {
+  background-color: var(--dither-ink);
+  -webkit-mask-image: var(--dither-artwork), var(--dither-vignette);
+  -webkit-mask-position:
+    64% 50%,
+    center;
+  -webkit-mask-size:
+    cover,
+    100% 100%;
+  -webkit-mask-repeat: no-repeat, no-repeat;
+  -webkit-mask-composite: source-in;
+  mask-image: var(--dither-artwork), var(--dither-vignette);
+  mask-position:
+    64% 50%,
+    center;
+  mask-size:
+    cover,
+    100% 100%;
+  mask-repeat: no-repeat, no-repeat;
+  mask-composite: intersect;
+}
+
+.ambient-dot-preview {
+  background-image: radial-gradient(circle, var(--dot-ink) 0.6px, transparent 1px);
+  background-size: 7px 7px;
+  mask-image: radial-gradient(ellipse at center, black 20%, transparent 74%);
+}
+
+@media (forced-colors: active) {
+  .ambient-texture {
+    display: none;
   }
 }

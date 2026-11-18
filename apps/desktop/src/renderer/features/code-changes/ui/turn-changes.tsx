@@ -22,9 +22,7 @@ function PathLabel({ path }: { path: string }) {
   return (
     <span className="flex min-w-0 items-baseline gap-1.5" title={path}>
       <span className="shrink-0 text-foreground">{at < 0 ? path : path.slice(at + 1)}</span>
-      {at < 0 ? null : (
-        <span className="truncate text-muted-foreground/70">{path.slice(0, at)}</span>
-      )}
+      {at < 0 ? null : <span className="truncate text-muted-foreground">{path.slice(0, at)}</span>}
     </span>
   )
 }
@@ -67,7 +65,7 @@ export function TurnChanges({
           <li key={file.path}>
             <button
               type="button"
-              className="flex w-full items-center gap-2.5 px-3 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-foreground/4 hover:text-foreground"
+              className="flex w-full items-center gap-2.5 px-3 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
               onClick={() => onOpen(file.path)}
             >
               <span

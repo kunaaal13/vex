@@ -1,5 +1,6 @@
 import type { AttachmentRef } from "@vex/core/attachments/schema"
 import type { ToolCallOutcome } from "@vex/core/engines/engine"
+import type { PermissionBasis, StandingPermission } from "@vex/core/protocol/permissions"
 import type { SkillDoc } from "@vex/core/skills/skill-md"
 import type { ToolDef } from "@vex/core/tools/schema"
 
@@ -19,6 +20,7 @@ export interface TurnTools {
   threadId: number
   turnId: number
   botId: number
+  botName: string
   userId: string
   defs: ReadonlyMap<string, ToolDef>
   /** The bot's skills this turn, by name, for `skill_read` and the CLI's skill files. */
@@ -30,10 +32,44 @@ export interface TurnTools {
   background: boolean
   /** Fingerprints of this turn's calls, for the loop guard. */
   calls: string[]
-  /** Action classes the user declined this turn: later calls skip the card and are declined. */
+  /** Action classes declined or hard-blocked this turn, so the agent moves on cleanly. */
   declined: Set<string>
-  /** `turnApprovalKey`s the user allowed for this turn on a card: later calls skip the card. */
-  allowedThisTurn: Set<string>
+  /** Trusted initial user text that started this foreground turn, or empty in a background run. */
+  trustedPrompt: string
+  /** Untrusted external observations captured earlier in this turn (MCP, browser, web, email). */
+  untrustedObservations: string[]
+  /** Active standing permissions for the user's team and this bot. */
+  standingPermissions: readonly StandingPermission[]
+  /** The standing rules could not be read, so anything that changes state is refused. */
+  policyUnavailable: boolean
+  loadStanding?: () => Promise<{ rules: StandingPermission[]; ok: boolean }>
+  /** Action classes an older saved rule blocks; enforced until those rows are migrated. */
+  legacyDenied: Set<string>
+  /** Action classes an older saved rule allows; a citable basis, not a pre-gate shortcut. */
+  legacyAllowed: string[]
+  /** Recoverable denials issued this turn, capped by `MAX_DENIALS_PER_TURN`. */
+  denialsThisTurn: number
+  /** Whether a paired local runner advertises the `guard` capability. */
+  runnerCanGuard: boolean
+  /** The user's own TypeSafe key, resolved at turn start; null uses the platform budget. */
+  byokTypeSafeKey: string | null
+  /** A reviewer lookup failed, so "no reviewer" cannot be read as "nothing to review with". */
+  reviewerLookupFailed: boolean
+  /** Set once the turn paused to ask the user for conversational consent. */
+  askedConsent: boolean
+  /** Serializes permission checks within one turn so parallel tool calls never race. */
+  evalLock: Promise<void>
+  /** In-flight untrusted reads awaited before any mutating action evaluates. */
+  pendingReads: Set<Promise<void>>
+  /** Same-turn standing-allow approvals, keyed by proposal, holding the observation count. */
+  turnRuleAllows: Map<string, { observations: number; basis?: PermissionBasis | undefined }>
+  /** Plain-English note about a consent or standing-rule change handled at turn start. */
+  permissionNote: string
+  /**
+   * What the gate did in this turn, in one sentence for the chat (an approval that ran, a request
+   * the person declined). Said before the reply closes; cleared once it has been said.
+   */
+  gateNote: string | null
   /** Gateway calls by stable call id, so a resent `tools/call` shares the first run's result. */
   gatewayCalls: Map<string, Promise<ToolCallOutcome>>
   /** Aborted by Stop (or Steer): ends the engine call; a CLI turn is also cancelled where it runs. */

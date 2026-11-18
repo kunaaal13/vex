@@ -4,6 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Button } from "@/shared/ui/button"
+import { Delayed } from "@/shared/ui/delayed"
 import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
 import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 
@@ -23,7 +24,7 @@ export function NewRoomPage() {
       <div className="mx-auto grid w-full max-w-xl gap-8 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
         <PageHeader
           align="center"
-          className="mb-0"
+          spaceAfter="none"
           title="New room"
           description="Chat with several bots in one place."
         />
@@ -35,7 +36,9 @@ export function NewRoomPage() {
             </Button>
           </div>
         ) : bots.data === undefined ? (
-          <p className="text-center text-md text-muted-foreground">Loading bots…</p>
+          <Delayed>
+            <p className="text-center text-md text-muted-foreground">Loading bots…</p>
+          </Delayed>
         ) : memberBots.length === 0 ? (
           <SettingsEmptyState>
             <p>

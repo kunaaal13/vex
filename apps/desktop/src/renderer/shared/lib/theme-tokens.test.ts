@@ -1,16 +1,22 @@
 import { describe, expect, test } from "bun:test"
+import { readFileSync, readdirSync } from "node:fs"
 
 import {
   ALL_PRESETS,
+  DEFAULT_PRESET,
   DEFAULT_THEME_COLORS,
   deriveVariables,
+  isLookEdited,
+  lookColors,
   parseThemeColors,
   parseThemeShareString,
   presetColors,
   presetsFor,
   themeShareString,
   themeVariables,
+  variantColors,
   withColors,
+  withPreset,
 } from "./theme-tokens"
 
 describe("theme tokens", () => {
@@ -20,11 +26,11 @@ describe("theme tokens", () => {
   })
 
   test("a preset sets every colour token from its five colours", () => {
-    const variables = themeVariables({ preset: "nord", colors: null }, "dark")
+    const variables = themeVariables({ preset: "nord", colors: null, custom: {} }, "dark")
 
     expect(variables?.["--background"]).toBe(presetColors("nord", "dark").surface)
     expect(variables?.["--brand"]).toBe(presetColors("nord", "dark").accent)
-    expect(Object.keys(variables ?? {})).toContain("--composer-focus-border")
+    expect(Object.keys(variables ?? {})).toContain("--track")
   })
 
   test("contrast strengthens borders", () => {
@@ -36,8 +42,7 @@ describe("theme tokens", () => {
 
   test("the washes reproduce the stylesheet at contrast 0", () => {
     // Vex's own look ships as CSS, and a custom theme ships as generated variables. If the two
-    // disagree, changing one slider step snaps the shell to a different grey. These are the
-    // stylesheet's values (index.css) for the same five colours.
+    // disagree, changing one slider step snaps the shell to a different grey.
     const light = deriveVariables({ ...presetColors("kriyabot", "light"), contrast: 0 }, "light")
     const dark = deriveVariables({ ...presetColors("kriyabot", "dark"), contrast: 0 }, "dark")
 
@@ -52,35 +57,39 @@ describe("theme tokens", () => {
   })
 
   test("the shell stays put when the contrast slider moves one step", () => {
-    // A custom theme is any theme with `colors` set, so a single slider step switches from the
-    // stylesheet to the generator. That switch must not move the shell.
     const base = presetColors("kriyabot", "light")
     const stepped = deriveVariables({ ...base, contrast: 1 }, "light")
 
     expect(stepped["--app-shell"]).toBe("#f7f7f7")
   })
 
-  test("theme edits keep the default text, selection and semantic colours consistent", () => {
-    const light = deriveVariables({ ...presetColors("kriyabot", "light"), contrast: 0 }, "light")
-    const dark = deriveVariables({ ...presetColors("kriyabot", "dark"), contrast: 0 }, "dark")
+  test("the default look in index.css is the derivation of Vex's own colours", () => {
+    // The stylesheet is the default look and the derivation is every other look, so the same
+    // contract has two homes. This is the seam: the stylesheet may not drift from the generator.
+    const stylesheet = readFileSync(new URL("../../app/styles/index.css", import.meta.url), "utf8")
+    const root = stylesheet.slice(stylesheet.indexOf(":root {"))
+    const darkAt = root.indexOf("@variant dark {")
+    const light = declarations(root.slice(0, darkAt))
+    const dark = declarations(root.slice(darkAt, root.indexOf("\n}\n", darkAt)))
 
-    expect(light["--muted-foreground"]).toBe("rgb(46 46 46 / 0.78)")
-    expect(dark["--muted-foreground"]).toBe("rgb(242 242 242 / 0.62)")
-    expect(light["--selection"]).toBe("rgb(46 46 46 / 0.13)")
-    expect(dark["--selection"]).toBe("rgb(242 242 242 / 0.13)")
-    expect(light["--border"]).toBe("rgb(46 46 46 / 0.18)")
-    expect(dark["--border"]).toBe("rgb(242 242 242 / 0.14)")
-
-    // Link and info are shared semantic hues, independent of the chosen accent.
-    for (const variables of [light, dark]) {
-      expect(variables).not.toHaveProperty("--link")
-      expect(variables).not.toHaveProperty("--info")
+    for (const [variant, written] of [
+      ["light", light],
+      ["dark", dark],
+    ] as const) {
+      for (const [name, value] of Object.entries(
+        tokens(presetColors(DEFAULT_PRESET.id, variant), variant),
+      )) {
+        expect(`${name}: ${written.get(name)}`).toBe(`${name}: ${value}`)
+      }
     }
+  })
 
-    expect(light["--warning"]).toBe("#9a6700")
-    expect(light["--warning-text"]).toBe("#875a00")
-    expect(dark["--warning"]).toBe("#d29922")
-    expect(dark["--warning-text"]).toBe("#d29922")
+  test("every token has one meaning: two text levels, no third", () => {
+    const variables = deriveVariables(presetColors("kriyabot", "light"), "light")
+
+    expect(variables).not.toHaveProperty("--text-secondary")
+    expect(variables).not.toHaveProperty("--text-tertiary")
+    expect(variables).not.toHaveProperty("--accent-tint")
   })
 
   test("semantic text and solid-fill ink contrast across shipped presets", () => {
@@ -101,28 +110,144 @@ describe("theme tokens", () => {
           contrast(variables["--warning-foreground"], variables["--warning"]),
         ).toBeGreaterThanOrEqual(4.5)
         expect(
-          contrast(variables["--destructive-foreground"], colors.semanticColors.diffRemoved),
+          contrast(variables["--destructive-foreground"], variables["--destructive"]),
         ).toBeGreaterThanOrEqual(4.5)
         expect(
-          contrast(variables["--success-foreground"], colors.semanticColors.diffAdded),
+          contrast(variables["--success-foreground"], variables["--success"]),
         ).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(variables["--info-on-fill"], variables["--info"])).toBeGreaterThanOrEqual(
+          4.5,
+        )
       }
     }
   })
 
+  test("every preset carries both variants, so system appearance works", () => {
+    for (const preset of ALL_PRESETS) {
+      expect(`${preset.id} light ${Boolean(preset.light)}`).toBe(`${preset.id} light true`)
+      expect(`${preset.id} dark ${Boolean(preset.dark)}`).toBe(`${preset.id} dark true`)
+    }
+  })
+
+  test("text clears AA and lines clear 3:1 in every preset and variant", () => {
+    // The contract `deriveVariables` promises. A preset is five colours; everything a reader
+    // depends on being legible is derived, so this holds without hand-checking each scheme.
+    for (const preset of ALL_PRESETS) {
+      for (const variant of ["light", "dark"] as const) {
+        const variables = tokens(
+          variantColors({ preset: preset.id, colors: null, custom: {} }, variant),
+          variant,
+        )
+        const surface = channels(token(variables, "--background"))
+        const fills = ["--background", "--card", "--muted", "--popover"].map((name) =>
+          composite(channels(token(variables, name)), surface),
+        )
+
+        for (const name of [
+          "--foreground",
+          "--muted-foreground",
+          "--destructive",
+          "--success",
+          "--warning",
+          "--warning-text",
+          "--status-neutral",
+          "--info",
+          "--skill",
+          "--link",
+          "--brand-text",
+        ]) {
+          for (const fill of fills) {
+            const ratio = contrastRatio(composite(channels(token(variables, name)), fill), fill)
+
+            expect(`${preset.id} ${variant} ${name} ${ratio >= 4.5}`).toBe(
+              `${preset.id} ${variant} ${name} true`,
+            )
+          }
+        }
+
+        // A control's edge is read on the page and on the control's own fill.
+        for (const fill of [surface, composite(channels(token(variables, "--card")), surface)]) {
+          for (const name of ["--input", "--ring"]) {
+            const line = composite(channels(token(variables, name)), fill)
+            const ratio = contrastRatio(line, fill)
+
+            expect(`${preset.id} ${variant} ${name} ${ratio >= 3}`).toBe(
+              `${preset.id} ${variant} ${name} true`,
+            )
+          }
+        }
+
+        // A slider thumb's edge is drawn over the thumb and read against the track under it, so
+        // what has to clear 3:1 is the painted edge, not the token against the surface it is not
+        // drawn on.
+        const track = composite(channels(token(variables, "--track")), surface)
+        const painted = composite(channels(token(variables, "--thumb")), surface)
+        const paintedRatio = contrastRatio(painted, track)
+
+        expect(`${preset.id} ${variant} thumb ${paintedRatio >= 3}`).toBe(
+          `${preset.id} ${variant} thumb true`,
+        )
+      }
+    }
+  })
+
+  test("a text colour is a token, undiluted, and never a palette shade", () => {
+    // The pair a person reads is the class the component carries, and only the token itself is the
+    // colour the contract above measured. A raw Tailwind shade sits outside the contract (the
+    // approval pill shipped amber-500, 1.99:1 on the composer), and a diluted token is not that
+    // token's value (the turn footer shipped muted-foreground/80, 4.01:1 on the page).
+    //
+    // The token names are read from the stylesheet, not listed here: a hand-kept copy of the
+    // inventory goes stale the moment a token is added, and then quietly covers less.
+    //
+    // What it covers is the colour a class names, not the paint. A colour set outside a class, in
+    // an inline style or a chart series, is out of reach; third party marks (brand-logo.tsx) and
+    // data series are why it stays that way. A colour the product genuinely needs belongs in a
+    // theme preset, not in a component.
+    const tokens = textTokens()
+
+    // A theme block that moves or is rewritten away would leave the scan matching nothing and
+    // passing quietly, so the inventory has a floor. Fewer names than this is a failure, not a
+    // quieter guard, and the pair test above reads the same file, so it fails with it.
+    expect(tokens.length).toBeGreaterThan(50)
+
+    const diluted = new RegExp(`\\btext-(?:${tokens.join("|")})/`)
+    const colour = new RegExp(`\\btext-(?:${tokens.join("|")})(?![\\w-])`)
+    const offenders: string[] = []
+
+    for (const file of rendererSources()) {
+      const lines = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").split("\n")
+
+      for (const [index, line] of lines.entries()) {
+        const found =
+          line.match(PALETTE_TEXT) ??
+          line.match(TEXT_RAW) ??
+          line.match(diluted) ??
+          faded(line, colour)
+
+        if (found) offenders.push(`${file}:${index + 1}: ${found[0]}`)
+      }
+    }
+
+    expect(offenders.join("\n")).toBe("")
+  })
+
   test("on-fill ink follows the fill even when a custom theme has an unusual surface", () => {
     const base = presetColors("kriyabot", "dark")
-    const variables = deriveVariables(
-      {
-        ...base,
-        surface: "#f7f7f7",
-        semanticColors: { ...base.semanticColors, diffRemoved: "#f2706b" },
-      },
+    const pale = deriveVariables(
+      { ...base, semanticColors: { ...base.semanticColors, diffRemoved: "#f8d7d4" } },
       "dark",
     )
+    const light = deriveVariables({ ...base, surface: "#f7f7f7" }, "dark")
 
-    expect(variables["--destructive-foreground"]).toBe("#000000")
-    expect(contrast(variables["--warning"], "#f7f7f7")).toBeGreaterThanOrEqual(4.5)
+    expect(pale["--destructive-foreground"]).toBe("#000000")
+    expect(light["--warning-foreground"]).not.toBe(
+      pale["--warning-foreground"] === "#000000" ? "#000000" : pale["--warning-foreground"],
+    )
+    expect(contrast(light["--warning"], "#f7f7f7")).toBeGreaterThanOrEqual(4.5)
+    expect(
+      contrast(light["--destructive-foreground"], light["--destructive"]),
+    ).toBeGreaterThanOrEqual(4.5)
   })
 
   test("custom ink drives selection washes and stronger contrast", () => {
@@ -139,51 +264,111 @@ describe("theme tokens", () => {
   test("colours edited back to the preset's count as unchanged", () => {
     const nord = presetColors("nord", "dark")
 
-    expect(withColors("nord", { ...nord }, "dark")).toEqual({ preset: "nord", colors: null })
+    expect(withColors("nord", { ...nord }, "dark")).toEqual({
+      preset: "nord",
+      colors: null,
+      custom: {},
+    })
     expect(withColors("nord", { ...nord, contrast: 10 }, "dark").colors).not.toBeNull()
   })
 
-  test("presets offer only the variants they have", () => {
-    expect(presetsFor("light").map((preset) => preset.id)).not.toContain("dracula")
-    expect(presetsFor("dark").map((preset) => preset.id)).toContain("dracula")
+  test("an edit follows its look: switching away and back keeps it", () => {
+    const edited = withColors("nord", { ...presetColors("nord", "light"), contrast: 40 }, "light")
+
+    expect(edited.colors?.contrast).toBe(40)
+
+    const moved = withPreset(edited, "gruvbox")
+
+    expect(moved.preset).toBe("gruvbox")
+    expect(moved.colors).toBeNull()
+    expect(moved.custom.nord?.contrast).toBe(40)
+
+    const back = withPreset(moved, "nord")
+
+    expect(back.colors?.contrast).toBe(40)
+    expect(back.custom.gruvbox).toBeUndefined()
+  })
+
+  test("an edit parked under one look never shows under another", () => {
+    const edited = withColors("nord", { ...presetColors("nord", "light"), contrast: 40 }, "light")
+    const moved = withPreset(edited, "gruvbox")
+
+    expect(variantColors(moved, "light")).toEqual(presetColors("gruvbox", "light"))
+  })
+
+  test("one edit marks one look in one variant, and its tile previews it", () => {
+    const edited = withColors(
+      "kriyabot",
+      { ...presetColors("kriyabot", "light"), contrast: 40 },
+      "light",
+    )
+
+    for (const preset of ALL_PRESETS) {
+      const expected = preset.id === "kriyabot"
+
+      expect(`${preset.id} ${isLookEdited(edited, preset.id)}`).toBe(`${preset.id} ${expected}`)
+    }
+
+    expect(lookColors(edited, DEFAULT_PRESET.id, "light").contrast).toBe(40)
+    expect(lookColors(edited, "nord", "light")).toEqual(presetColors("nord", "light"))
+  })
+
+  test("a parked edit still marks and previews its own look after another is chosen", () => {
+    const edited = withColors(
+      "kriyabot",
+      { ...presetColors("kriyabot", "light"), contrast: 40 },
+      "light",
+    )
+    const moved = withPreset(edited, "nord")
+
+    expect(isLookEdited(moved, "nord")).toBe(false)
+    expect(isLookEdited(moved, "kriyabot")).toBe(true)
+    expect(lookColors(moved, "kriyabot", "light").contrast).toBe(40)
+    expect(lookColors(moved, "nord", "light")).toEqual(presetColors("nord", "light"))
+  })
+
+  test("two looks never share a surface within a perceptible distance", () => {
+    // A picker of ten tiles has to read as ten choices. Measured in OKLab, where 0.01 is about the
+    // smallest difference a flat field shows, so 0.015 for light surfaces and 0.01 for dark ones
+    // keeps every pair apart, and the four light looks that started as the same cream stay apart.
+    for (const variant of ["light", "dark"] as const) {
+      const minimum = variant === "light" ? 0.015 : 0.01
+      const surfaces = ALL_PRESETS.map((preset) => ({
+        id: preset.id,
+        lab: oklab(preset[variant]!.surface),
+      }))
+
+      for (const [index, left] of surfaces.entries()) {
+        for (const right of surfaces.slice(index + 1)) {
+          const gap = Math.hypot(
+            left.lab[0] - right.lab[0],
+            left.lab[1] - right.lab[1],
+            left.lab[2] - right.lab[2],
+          )
+
+          expect(`${left.id} ${right.id} ${gap >= minimum}`).toBe(`${left.id} ${right.id} true`)
+        }
+      }
+    }
+  })
+
+  test("presets are distinct looks, each with a code theme to match", () => {
+    expect(new Set(ALL_PRESETS.map((preset) => preset.id)).size).toBe(ALL_PRESETS.length)
+    expect(presetsFor("light").length).toBe(ALL_PRESETS.length)
+    expect(presetsFor("dark").length).toBe(ALL_PRESETS.length)
+
+    for (const preset of ALL_PRESETS) {
+      expect(`${preset.id} ${Boolean(preset.code)}`).toBe(`${preset.id} true`)
+    }
   })
 })
-
-function blend(background: string, foreground: string, alpha: number): string {
-  const channels = [1, 3, 5].map((offset) => {
-    const base = Number.parseInt(background.slice(offset, offset + 2), 16)
-    const ink = Number.parseInt(foreground.slice(offset, offset + 2), 16)
-
-    return Math.round(base + (ink - base) * alpha)
-      .toString(16)
-      .padStart(2, "0")
-  })
-
-  return `#${channels.join("")}`
-}
-
-function brightness(hex: string): number {
-  const channels = [1, 3, 5].map((offset) => {
-    const channel = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255
-
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
-  })
-
-  return (channels[0] ?? 0) * 0.2126 + (channels[1] ?? 0) * 0.7152 + (channels[2] ?? 0) * 0.0722
-}
-
-function contrast(first: string, second: string): number {
-  const a = brightness(first)
-  const b = brightness(second)
-
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
-}
 
 describe("share strings", () => {
   test("a copied theme imports back to the same variant and colours", () => {
     const theme = {
       preset: "gruvbox",
       colors: { ...presetColors("gruvbox", "light"), contrast: 30 },
+      custom: {},
     }
 
     const parsed = parseThemeShareString(themeShareString(theme, "light"))
@@ -217,6 +402,7 @@ describe("share strings", () => {
           contrast: 40,
           semanticColors: { diffAdded: "#4cb782", diffRemoved: "#eb5757", skill: "#bb87fc" },
         },
+        custom: {},
       },
     })
   })
@@ -231,7 +417,175 @@ describe("share strings", () => {
 
 test("stored colours fall back per variant when unreadable", () => {
   expect(parseThemeColors("not json")).toEqual(DEFAULT_THEME_COLORS)
-  expect(parseThemeColors(JSON.stringify({ light: { preset: "dracula", colors: null } }))).toEqual(
-    DEFAULT_THEME_COLORS,
-  )
+  expect(
+    parseThemeColors(JSON.stringify({ light: { preset: "monokai", colors: null, custom: {} } })),
+  ).toEqual(DEFAULT_THEME_COLORS)
 })
+
+/** A Tailwind palette shade used as text: a colour the token contract never measured. */
+const PALETTE_TEXT =
+  /\btext-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
+
+/** A colour written straight into a text utility, which is a palette shade by another name. */
+const TEXT_RAW = /\btext-\[(?:#|rgba?\(|hsla?\(|oklch\(|color:)/i
+
+/** A static opacity: not a variant's, so it fades the element in every state. */
+const FADING = /(?<![:\w-])opacity-(\d+)\b/
+
+/** Every colour token a `text-` class can name, read from the stylesheet that authors them. */
+function textTokens(): string[] {
+  const stylesheet = readFileSync(new URL("../../app/styles/index.css", import.meta.url), "utf8")
+
+  return [...stylesheet.matchAll(/^\s+--color-([a-z0-9-]+):/gmu)]
+    .map((match) => match[1] as string)
+    .sort((left, right) => right.length - left.length)
+}
+
+/**
+ * A static opacity under 100 on a line that also names a text colour, which fades that text the
+ * way a slash alpha would. A faded element that names no colour is left alone: an icon or a key
+ * hint inherits a colour with room to spare, and the guard reads classes, not painted pixels.
+ */
+function faded(line: string, colour: RegExp): RegExpMatchArray | null {
+  const opacity = line.match(FADING)
+  const value = Number(opacity?.[1])
+
+  return opacity && value > 0 && value < 100 && colour.test(line) ? opacity : null
+}
+
+/** Every view and model file under the renderer, tests excluded: tests name the colours they check. */
+function rendererSources(): string[] {
+  const root = new URL("../../", import.meta.url).pathname
+
+  return readdirSync(root, { recursive: true })
+    .filter((path): path is string => typeof path === "string" && /\.tsx?$/.test(path))
+    .filter((path) => !/\.test\.tsx?$/.test(path))
+}
+
+/** A colour in OKLab, where a Euclidean distance of 0.01 is about the perceptual floor. */
+function oklab(value: string): [number, number, number] {
+  const [red, green, blue] = channels(value).map((channel) => {
+    const scaled = channel / 255
+
+    return scaled <= 0.04045 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4
+  }) as [number, number, number]
+  const light = Math.cbrt(0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue)
+  const mid = Math.cbrt(0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue)
+  const short = Math.cbrt(0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue)
+
+  return [
+    0.2104542553 * light + 0.793617785 * mid - 0.0040720468 * short,
+    1.9779984951 * light - 2.428592205 * mid + 0.4505937099 * short,
+    0.0259040371 * light + 0.7827717662 * mid - 0.808675766 * short,
+  ]
+}
+
+/** One token's value, or a failure that names it. */
+function token(variables: Record<string, string>, name: string): string {
+  const value = variables[name]
+
+  if (value === undefined) throw new Error(`missing token ${name}`)
+
+  return value
+}
+
+/** The derivation of one theme, as a map: the tests read tokens by name. */
+function tokens(
+  colors: Parameters<typeof deriveVariables>[0],
+  variant: Parameters<typeof deriveVariables>[1],
+): Record<string, string> {
+  return deriveVariables(colors, variant)
+}
+
+/** The `--name: value` pairs a block of CSS declares. */
+function declarations(css: string): Map<string, string> {
+  const pairs = new Map<string, string>()
+
+  for (const match of css.matchAll(/^\s+(--[a-z0-9-]+):\s*([^;]+);/gmu)) {
+    pairs.set(match[1] as string, (match[2] as string).trim())
+  }
+
+  return pairs
+}
+
+/** A token as channels and an alpha: `#rrggbb` or `rgb(r g b / a)`. */
+function channels(value: string): [number, number, number, number] {
+  const hex = value.trim().match(/^#([0-9a-f]{6})$/i)
+
+  if (hex) {
+    const digits = hex[1] as string
+
+    return [
+      Number.parseInt(digits.slice(0, 2), 16),
+      Number.parseInt(digits.slice(2, 4), 16),
+      Number.parseInt(digits.slice(4, 6), 16),
+      1,
+    ]
+  }
+
+  const rgb = value.match(/rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)/)
+
+  if (!rgb) throw new Error(`unreadable colour: ${value}`)
+
+  return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3]), Number(rgb[4])]
+}
+
+function composite(
+  [red, green, blue, alpha]: [number, number, number, number],
+  background: [number, number, number, number],
+) {
+  const mix = (foreground: number, base: number) =>
+    Math.round(foreground * alpha + base * (1 - alpha))
+
+  return [mix(red, background[0]), mix(green, background[1]), mix(blue, background[2]), 1] as [
+    number,
+    number,
+    number,
+    number,
+  ]
+}
+
+function contrastRatio(
+  a: [number, number, number, number],
+  b: [number, number, number, number],
+): number {
+  const first = brightness(a)
+  const second = brightness(b)
+
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05)
+}
+
+function blend(background: string, foreground: string, alpha: number): string {
+  const channels = [1, 3, 5].map((offset) => {
+    const base = Number.parseInt(background.slice(offset, offset + 2), 16)
+    const ink = Number.parseInt(foreground.slice(offset, offset + 2), 16)
+
+    return Math.round(base + (ink - base) * alpha)
+      .toString(16)
+      .padStart(2, "0")
+  })
+
+  return `#${channels.join("")}`
+}
+
+function brightness(value: string | [number, number, number, number]): number {
+  const channels =
+    typeof value === "string"
+      ? [1, 3, 5].map((offset) => Number.parseInt(value.slice(offset, offset + 2), 16))
+      : value.slice(0, 3)
+
+  const linear = channels.map((channel) => {
+    const scaled = channel / 255
+
+    return scaled <= 0.04045 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4
+  })
+
+  return (linear[0] ?? 0) * 0.2126 + (linear[1] ?? 0) * 0.7152 + (linear[2] ?? 0) * 0.0722
+}
+
+function contrast(first: string, second: string): number {
+  const a = brightness(first)
+  const b = brightness(second)
+
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+}

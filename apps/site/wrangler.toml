@@ -1,9 +1,10 @@
-# Waitlist site; the legacy database is separate and is not bound here.
+# The marketing site and Whop checkout link.
 name = "vex-site"
 account_id = "9f9caeb268766deda99bc580c775d50c"
 main = "worker/index.ts"
 compatibility_date = "2026-08-01"
 workers_dev = false
+preview_urls = false
 routes = [
   { pattern = "tryvex.cc/*", zone_name = "tryvex.cc" },
   { pattern = "www.tryvex.cc/*", zone_name = "tryvex.cc" },
@@ -12,15 +13,4 @@ routes = [
 [assets]
 directory = "./dist"
 binding = "ASSETS"
-run_worker_first = ["/", "/api/*", "/about", "/privacy"]
-
-[[d1_databases]]
-binding = "DB"
-database_name = "vex-waitlist"
-database_id = "52da360d-dbdd-4ec9-a334-424593d93a15"
-migrations_dir = "migrations"
-
-[[ratelimits]]
-name = "WAITLIST_LIMITER"
-namespace_id = "2026111601"
-simple = { limit = 10, period = 60 }
+run_worker_first = ["/", "/about", "/privacy", "/welcome"]

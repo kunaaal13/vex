@@ -41,3 +41,16 @@ p {
     color: #444;
   }
 }
+
+ol {
+  padding-left: 1.25rem;
+  color: #c3c3bd;
+}
+li + li {
+  margin-top: 0.4rem;
+}
+@media (prefers-color-scheme: light) {
+  ol {
+    color: #444;
+  }
+}

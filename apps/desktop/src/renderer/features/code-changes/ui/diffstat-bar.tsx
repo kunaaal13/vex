@@ -27,7 +27,7 @@ export function DiffstatBar({ added, removed }: { added: number; removed: number
             "size-1.5 rounded-[1.5px]",
             index < green && "bg-success",
             index >= green && index < green + red && "bg-destructive",
-            index >= green + red && "bg-foreground/15",
+            index >= green + red && "bg-track",
           )}
         />
       ))}

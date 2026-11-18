@@ -14,7 +14,7 @@ function Textarea({ className, autoComplete = "off", ...props }: React.Component
       spellCheck={false}
       data-slot="textarea"
       className={cn(
-        "field-sizing-content flex min-h-17.5 w-full resize-none rounded-[8px] border border-border bg-background px-[calc(--spacing(3)-1px)] py-[calc(--spacing(1.5)-1px)] font-sans text-md text-foreground transition-colors placeholder:text-muted-foreground/72 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-64 aria-invalid:border-destructive/36 max-sm:min-h-20.5 dark:bg-control/32",
+        "field-sizing-content flex min-h-17.5 w-full resize-none rounded-md border border-input bg-background px-[calc(--spacing(3)-1px)] py-[calc(--spacing(1.5)-1px)] font-sans text-md text-foreground transition-colors placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-64 aria-invalid:border-destructive max-sm:min-h-20.5 dark:bg-control/32",
         className,
       )}
       {...props}

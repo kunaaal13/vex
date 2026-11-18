@@ -1,9 +1,10 @@
 import { botAgentName, parseBotAgentName } from "@vex/core/auth/access"
-import { ENGINES } from "@vex/core/engines/catalog"
+import { CUSTOM_ENGINE_ID, ENGINES } from "@vex/core/engines/catalog"
 import type { InstallTemplateInput } from "@vex/core/templates/template-schema"
 import { VECTOR_CHECK_IN } from "@vex/core/vector/role"
 import type { BotDiagnostics, Setup } from "@vex/core/vector/snapshot"
-import { createInvite, roleOf } from "@vex/server/auth/invites"
+import { roleOf } from "@vex/server/auth/accounts"
+import { sendWorkosInvite } from "@vex/server/auth/workos"
 import { routineRuns } from "@vex/server/routines/routine-store"
 import { listPeople } from "@vex/server/usage/monthly-turns"
 import type { VectorDeps } from "@vex/server/vector/run"
@@ -102,6 +103,7 @@ export async function vectorSetup(host: BotHost, userId: string): Promise<Setup>
   )
 
   const keys = new Set((await hub.listApiKeys()).map((key) => key.provider))
+  const custom = await hub.customProvider()
 
   const stored = await host.storage.get<string>(TIMEZONE_KEY)
   const fromRoutines = routines.flatMap(([, list]) => list).at(0)?.timezone ?? null
@@ -123,7 +125,13 @@ export async function vectorSetup(host: BotHost, userId: string): Promise<Setup>
     })),
     // CLI engines need a sign-in Vector cannot see; key engines are ready once a key is added.
     enginesReady: ENGINES.flatMap((engine) =>
-      (engine.keyProvider ? keys.has(engine.keyProvider) : engine.protocol !== "acp")
+      (
+        engine.keyProvider === null
+          ? engine.protocol !== "acp"
+          : engine.keyProvider === CUSTOM_ENGINE_ID
+            ? custom !== null
+            : keys.has(engine.keyProvider)
+      )
         ? [engine.id]
         : [],
     ),
@@ -137,6 +145,7 @@ export function vectorDeps(host: BotHost, userId: string): VectorDeps {
 
   return {
     setup: () => vectorSetup(host, userId),
+    customModel: async () => (await (await hub()).customProvider())?.model ?? null,
     createBot: async (input) => (await hub()).createBot(input),
     updateBot: async (input) => (await hub()).updateBot(input),
     setBotSkills: async (botId, skillIds) => {
@@ -207,16 +216,11 @@ export function vectorDeps(host: BotHost, userId: string): VectorDeps {
 
       return listPeople(host.env.DB, Date.now())
     },
-    createInvite: async (email) => {
-      const invite: Parameters<typeof createInvite>[1] = { createdBy: userId }
+    invite: async (email) => {
+      if (!(await sendWorkosInvite(host.env, userId, email)))
+        throw new Error("Only the owner or an admin can invite")
 
-      if (email) invite.email = email
-
-      const code = await createInvite(host.env.DB, invite)
-
-      if (!code) throw new Error("Only the owner or an admin can invite")
-
-      return `${host.env.BETTER_AUTH_URL}/sign-up?invite=${code}`
+      return email
     },
     setLimit: async (personId, patch) => {
       await (await hub()).setPersonLimit({ userId: personId, ...patch })

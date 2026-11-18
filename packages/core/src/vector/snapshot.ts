@@ -1,5 +1,5 @@
 import type { Bot } from "@vex/core/bots/schema"
-import { DEFAULT_ENGINE, engineById } from "@vex/core/engines/catalog"
+import { DEFAULT_ENGINE, engineById, engineDefaultModel } from "@vex/core/engines/catalog"
 import type { Room } from "@vex/core/rooms/schema"
 import { describeSchedule } from "@vex/core/routines/schedule"
 import type { Routine, RoutineRun } from "@vex/core/routines/schema"
@@ -55,14 +55,23 @@ export interface PlannedEngine {
  * model when it is the same engine), else the user's usual one, else free Workers AI. Shared by
  * `bot_create` and its plan card, so the card shows what will happen.
  */
-export function planEngine(bots: readonly Bot[], engine?: string, model?: string): PlannedEngine {
+export function planEngine(
+  bots: readonly Bot[],
+  engine?: string,
+  model?: string,
+  customModel?: string | null,
+): PlannedEngine {
   const asked = engine ? engineById(engine) : undefined
   const usual = usualEngine(bots)
 
   if (asked) {
     return {
       engineId: asked.id,
-      model: model ?? (usual?.engineId === asked.id ? usual.model : asked.defaultModel),
+      model:
+        model ??
+        (usual?.engineId === asked.id
+          ? usual.model
+          : engineDefaultModel(asked, customModel ?? null)),
     }
   }
 

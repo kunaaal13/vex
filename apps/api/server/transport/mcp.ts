@@ -7,8 +7,8 @@ import {
 import { botAgentName, roomAgentName } from "@vex/core/auth/access"
 import { consentPage } from "@vex/core/mcp/consent-page"
 import { hasKey, isArray, isString } from "@vex/core/utils/guards"
-import { identify } from "@vex/server/auth/session"
-import { buildMcpServer, type KriyabotApi } from "@vex/server/mcp/mcp-tools"
+import { WorkosUnavailable, identify } from "@vex/server/auth/workos"
+import { buildMcpServer, type VexMcpApi } from "@vex/server/mcp/mcp-tools"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { getAgentByName } from "agents"
 import { createMcpHandler } from "agents/mcp"
@@ -28,13 +28,13 @@ export const mcpApi = {
 
     if (!props.success) return new Response("Unauthorized", { status: 401 })
 
-    if (await isDisabled(env.DB, props.data.userId))
+    if (await isDisabled(env, props.data.userId))
       return new Response("Unauthorized", { status: 401 })
 
     const scopes =
       hasKey(ctx.auth, "scope") && isArray(ctx.auth.scope) ? ctx.auth.scope.filter(isString) : []
 
-    const handle = createMcpHandler(() => buildMcpServer(kriyabotApi(env, props.data), scopes), {
+    const handle = createMcpHandler(() => buildMcpServer(vexMcpApi(env, props.data), scopes), {
       route: "/mcp",
     })
 
@@ -43,10 +43,24 @@ export const mcpApi = {
 }
 
 /** The MCP tools' view of one user's Vex: their hub, bots and rooms. */
-function kriyabotApi(env: Env, { userId, client }: z.infer<typeof McpProps>): KriyabotApi {
+function vexMcpApi(env: Env, { userId, client }: z.infer<typeof McpProps>): VexMcpApi {
   const hub = () => getAgentByName(env.USER_HUB, userId)
-  const bot = (botId: number) => getAgentByName(env.BOT_AGENT, botAgentName(userId, botId))
-  const room = (roomId: number) => getAgentByName(env.ROOM_AGENT, roomAgentName(userId, roomId))
+  const bot = async (botId: number) => {
+    const userHub = await hub()
+    const known = await userHub.hasBot(botId)
+
+    if (!known) throw new Error("This bot is no longer available")
+
+    return getAgentByName(env.BOT_AGENT, botAgentName(userId, botId))
+  }
+  const room = async (roomId: number) => {
+    const userHub = await hub()
+    const known = await userHub.hasRoom(roomId)
+
+    if (!known) throw new Error("This room is no longer available")
+
+    return getAgentByName(env.ROOM_AGENT, roomAgentName(userId, roomId))
+  }
 
   return {
     listBots: async () =>
@@ -88,7 +102,7 @@ function kriyabotApi(env: Env, { userId, client }: z.infer<typeof McpProps>): Kr
       ).mcpMessage({
         threadId: chatId,
         text,
-        clientId: crypto.randomUUID(),
+        clientId: `mcp:${crypto.randomUUID()}`,
         client,
       })
 
@@ -176,6 +190,8 @@ export async function authorize(
       headers: consent.headers,
     })
   } catch (error) {
+    if (error instanceof WorkosUnavailable) return new Response(error.message, { status: 503 })
+
     if (error instanceof AuthorizationError && error.redirectTo) {
       return Response.redirect(error.redirectTo, 302)
     }

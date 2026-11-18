@@ -1,0 +1,838 @@
+import type { ActionCategory, ActionRisk } from "@vex/core/protocol/permissions"
+import type { ToolDef } from "@vex/core/tools/schema"
+import { hasKey, isArray, isBoolean, isNumber, isObject, isString } from "@vex/core/utils/guards"
+import type { JsonValue } from "@vex/core/utils/json"
+
+/** Where a proposed action comes from. */
+export type ActionSource = "builtin" | "mcp" | "cli" | "browser"
+
+/** Normalized, non-technical summary and risk profile of a tool or CLI call. */
+export interface ActionDescriptor {
+  toolName: string
+  label: string
+  source: ActionSource
+  serverName: string | null
+  cliKind: string | null
+  cliScope: string | null
+  category: ActionCategory
+  risk: ActionRisk
+  reversible: boolean
+  isInternalHousekeeping: boolean
+  summary: string
+  targetHint: string | null
+  untrustedRiskFlags: readonly string[]
+}
+
+/** Optional CLI metadata when normalizing an ACP permission request. */
+export interface CliClassificationHint {
+  kind: string
+  scope: string
+}
+
+const INTERNAL_SAFE_TOOLS = new Set([
+  "memory_read",
+  "memory_search",
+  "memory_write",
+  "memory_note",
+  "memory_forget",
+  "was_reported",
+  "mark_reported",
+  "history_search",
+  "history_read",
+  "skill_read",
+  "notify_me",
+  "engine_status",
+  "show",
+  "suggest_replies",
+  "react",
+  "pin_message",
+  "render_html",
+  "html_preview",
+  "file_create",
+  "routine_report_failure",
+  "commitment_list",
+  "commitment_update",
+  "commitment_report",
+  "desk_post",
+  "list_secrets",
+  "setup_overview",
+  "bot_details",
+  "bot_chat_read",
+  "bot_diagnose",
+  "chats_find_old",
+  "services_list",
+  "templates_list",
+  "people_list",
+  "message_bot",
+])
+
+const READ_SAFE_TOOLS = new Set([
+  "web_fetch",
+  "url_check",
+  "browser_open",
+  "browser_snapshot",
+  "browser_screenshot",
+])
+
+/** Tools whose arguments carry a URL that will be fetched or opened. */
+const URL_TOOL_NAMES = new Set(["web_fetch", "browser_open", "secret_fetch", "url_check"])
+
+const FINANCIAL_WORDS = new Set([
+  "buy",
+  "purchase",
+  "pay",
+  "payment",
+  "checkout",
+  "charge",
+  "transfer",
+  "wire",
+  "invoice",
+  "subscribe",
+  "subscription",
+  "billing",
+  "refund",
+  "order",
+  "donate",
+  "withdraw",
+  "deposit",
+])
+
+const DESTRUCTIVE_WORDS = new Set([
+  "delete",
+  "remove",
+  "rm",
+  "rmdir",
+  "unlink",
+  "drop",
+  "purge",
+  "destroy",
+  "wipe",
+  "truncate",
+  "erase",
+  "trash",
+  "revoke",
+  "terminate",
+  "kill",
+  "cancel",
+  "disconnect",
+  "reset",
+  "clear",
+  "force",
+])
+
+const COMMUNICATION_WORDS = new Set([
+  "send",
+  "email",
+  "mail",
+  "reply",
+  "forward",
+  "dm",
+  "message",
+  "sms",
+  "whatsapp",
+  "telegram",
+  "slack",
+  "discord",
+  "imessage",
+  "comment",
+  "notify",
+  "invite",
+])
+
+const PUBLISHING_WORDS = new Set([
+  "publish",
+  "deploy",
+  "release",
+  "post",
+  "tweet",
+  "share",
+  "merge",
+  "push",
+  "upload",
+  "broadcast",
+  "public",
+])
+
+const SYSTEM_WORDS = new Set([
+  "exec",
+  "execute",
+  "bash",
+  "shell",
+  "command",
+  "run",
+  "sudo",
+  "chmod",
+  "chown",
+  "ssh",
+  "scp",
+  "install",
+  "uninstall",
+  "eval",
+  "credential",
+  "password",
+  "secret",
+  "token",
+])
+
+const PURE_READ_START_WORDS = new Set([
+  "get",
+  "list",
+  "search",
+  "read",
+  "fetch",
+  "find",
+  "query",
+  "describe",
+  "show",
+  "view",
+  "lookup",
+  "count",
+  "retrieve",
+  "browse",
+  "inspect",
+  "check",
+])
+
+const MUTATING_ARGUMENT_WORDS = new Set([
+  ...FINANCIAL_WORDS,
+  ...DESTRUCTIVE_WORDS,
+  ...COMMUNICATION_WORDS,
+  ...PUBLISHING_WORDS,
+  "create",
+  "update",
+  "write",
+  "edit",
+  "modify",
+  "patch",
+  "insert",
+  "upsert",
+  "save",
+  "submit",
+  "add",
+  "set",
+  "put",
+  "move",
+  "rename",
+  "archive",
+  "approve",
+  "reject",
+  "assign",
+  "grant",
+  "enable",
+  "disable",
+  "toggle",
+])
+
+/** Splits an identifier or command into lowercase alphanumeric tokens. */
+export function splitWords(text: string): string[] {
+  return text
+    .replaceAll(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replaceAll(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+}
+
+function readableName(name: string): string {
+  const [server, tool] = name.includes("__") ? name.split("__", 2) : [null, name]
+  const cleanTool = (tool ?? name).replaceAll(/[_-]+/g, " ").trim()
+
+  return server ? `${cleanTool} on ${server}` : cleanTool
+}
+
+function serverFromDef(def: ToolDef): string | null {
+  if (def.origin.kind === "mcp") {
+    return def.name.includes("__") ? (def.name.split("__", 2)[0] ?? null) : def.origin.serverId
+  }
+
+  return null
+}
+
+function sourceOf(def: ToolDef, cli?: CliClassificationHint): ActionSource {
+  if (cli) return "cli"
+
+  if (def.origin.kind === "mcp") return "mcp"
+
+  if (def.name.startsWith("browser_")) return "browser"
+
+  return "builtin"
+}
+
+/** A URL written inside a longer string, as an argument sometimes carries one. */
+const URL_IN_TEXT = /[a-z][a-z0-9+.-]*:\/\/[^\s"'\\]+/gi
+
+/** Every string value an input carries, at any depth up to a sane nesting limit. Pure. */
+function stringValues(input: JsonValue, depth = 0): string[] {
+  if (depth > 6) return []
+
+  if (isString(input)) return [input]
+
+  if (isArray(input)) return input.flatMap((item) => stringValues(item, depth + 1))
+
+  if (isObject(input))
+    return Object.values(input).flatMap((value) => stringValues(value, depth + 1))
+
+  return []
+}
+
+function stringField(input: JsonValue, keys: readonly string[]): string | null {
+  if (!isObject(input)) return null
+
+  for (const key of keys) {
+    const value = input[key]
+
+    if (isString(value) && value.trim()) return value.trim()
+
+    if (isArray(value)) {
+      const items = value.filter((item): item is string => isString(item) && item.trim() !== "")
+
+      if (items.length > 0) return items.join(", ")
+    }
+  }
+
+  return null
+}
+
+function commandFromInput(input: JsonValue): string | null {
+  if (!isObject(input) || !hasKey(input, "command")) return null
+
+  if (isString(input.command)) return input.command.trim()
+
+  if (isArray(input.command)) {
+    const parts = input.command.filter((part): part is string => isString(part))
+
+    return parts.length > 0 ? parts.join(" ") : null
+  }
+
+  return null
+}
+
+function clip(text: string, max: number): string {
+  const flat = text.replaceAll(/\s+/g, " ").trim()
+
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
+}
+
+function isRelativeFolderScope(scope: string): boolean {
+  return (
+    scope.length > 0 &&
+    !scope.startsWith("/") &&
+    !scope.startsWith("~") &&
+    !scope.startsWith("..") &&
+    !scope.startsWith("#")
+  )
+}
+
+function isPrivateOrMetadataUrl(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase()
+
+    if (
+      host === "localhost" ||
+      host === "0.0.0.0" ||
+      host === "::1" ||
+      host === "[::1]" ||
+      host === "[::]" ||
+      host.endsWith(".internal") ||
+      host.endsWith(".localhost") ||
+      host.endsWith(".local")
+    ) {
+      return true
+    }
+
+    if (
+      host.startsWith("127.") ||
+      host.startsWith("10.") ||
+      host.startsWith("169.254.") ||
+      host.startsWith("192.168.") ||
+      /^172\.(?:1[6-9]|2\d|3[01])\./.test(host)
+    ) {
+      return true
+    }
+
+    return false
+  } catch {
+    return /\b(?:169\.254\.|127\.0\.0\.1|localhost|0\.0\.0\.0|metadata\.google\.internal)\b/i.test(
+      rawUrl,
+    )
+  }
+}
+
+/** File names that hold secrets. Matched on the basename, never on a substring. */
+const SENSITIVE_FILE_NAMES = new Set([
+  ".env",
+  ".npmrc",
+  ".netrc",
+  ".pgpass",
+  ".git-credentials",
+  ".htpasswd",
+  "id_rsa",
+  "id_dsa",
+  "id_ecdsa",
+  "id_ed25519",
+  "credentials.json",
+  "auth.json",
+  "secrets.json",
+  "service-account.json",
+  "keychain",
+])
+
+/** Directories whose contents are secrets. Matched on a whole path segment. */
+const SENSITIVE_DIR_SEGMENTS = new Set([".ssh", ".aws", ".gnupg", ".kube", ".azure"])
+
+/** Compound secret files such as `.env.local`. */
+const SENSITIVE_FILE_PREFIXES = [".env."]
+
+/** Whether a command line or JSON input names a credential file or directory. */
+function mentionsSensitivePath(text: string): boolean {
+  for (const raw of text.split(/[\s"'`;|&()<>=,]+/u)) {
+    const withoutScheme = raw.replace(/^[a-z][a-z0-9+.-]*:\/\//iu, "")
+    const token = withoutScheme.split(/[?#]/u)[0] ?? ""
+
+    if (!token) continue
+
+    const segments = token.split(/[\\/]+/u).filter(Boolean)
+    const base = segments.at(-1)
+
+    if (!base) continue
+
+    if (SENSITIVE_FILE_NAMES.has(base)) return true
+
+    for (const prefix of SENSITIVE_FILE_PREFIXES) {
+      if (base.startsWith(prefix)) return true
+    }
+
+    for (const segment of segments) {
+      if (SENSITIVE_DIR_SEGMENTS.has(segment)) return true
+    }
+  }
+
+  return false
+}
+
+function detectRiskFlags(
+  toolName: string,
+  input: JsonValue,
+  cli?: CliClassificationHint,
+): string[] {
+  const flags: string[] = []
+  // Everything the call carries, not a clipped prefix: a credential path or a shell command past
+  // the summary limit is still what runs.
+  const text = (isString(input) ? input : JSON.stringify(input ?? {})).toLowerCase()
+
+  if (/\b(?:rm\s+-rf|rm\s+-fr|mkfs|dd\s+if=|shutdown|reboot)\b/.test(text)) {
+    flags.push("destructive_shell_command")
+  }
+
+  if (/--force\b|\bgit\s+push\s+(?:-f|--force)\b|\bdrop\s+table\b|\bdelete\s+from\b/i.test(text)) {
+    flags.push("irreversible_operation")
+  }
+
+  if (/\b(?:curl|wget|nc|ncat|ssh|scp|rsync)\b/.test(text) && /\|\s*(?:sh|bash|zsh)\b/.test(text)) {
+    flags.push("remote_code_execution")
+  }
+
+  // A CLI path often lives only in its scope (`locations[0]`), not in raw input.
+  if (mentionsSensitivePath(text) || (cli?.scope && mentionsSensitivePath(cli.scope))) {
+    flags.push("sensitive_credential_path")
+  }
+
+  if (URL_TOOL_NAMES.has(toolName)) {
+    // Every URL the call carries, wherever it sits: `url_check` reads `urls[]`, an argument can
+    // hold one inside a longer string, and the fetch sink tolerates surrounding whitespace.
+    const serialized = isString(input) ? input : JSON.stringify(input ?? {})
+    const candidates = new Set([...stringValues(input), ...(serialized.match(URL_IN_TEXT) ?? [])])
+
+    for (const candidate of candidates) {
+      const url = candidate.trim()
+
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) continue
+
+      if (/^(?:javascript|data|file):/i.test(url)) flags.push("unsafe_url_scheme")
+      else if (isPrivateOrMetadataUrl(url)) flags.push("local_or_metadata_url")
+    }
+  }
+
+  if (cli?.kind === "execute" && /\b(?:curl|wget|fetch)\b/i.test(cli.scope)) {
+    flags.push("network_command")
+  }
+
+  if (isObject(input)) {
+    for (const key of ["amount", "price", "total", "charge", "payment"]) {
+      const value = input[key]
+
+      if (isNumber(value) && value > 0) {
+        flags.push("monetary_amount")
+        break
+      }
+    }
+  }
+
+  return flags
+}
+
+function classifyCli(
+  def: ToolDef,
+  input: JsonValue,
+  cli: CliClassificationHint,
+  flags: readonly string[],
+): { category: ActionCategory; risk: ActionRisk; reversible: boolean; summary: string } {
+  const command = commandFromInput(input) ?? cli.scope
+
+  if (cli.kind === "read" || cli.kind === "search" || cli.kind === "think") {
+    if (flags.includes("sensitive_credential_path")) {
+      return {
+        category: "system_or_credentials",
+        risk: "high",
+        reversible: true,
+        summary: `Read sensitive file (${clip(cli.scope, 80)})`,
+      }
+    }
+
+    return {
+      category: "read_only",
+      risk: "safe",
+      reversible: true,
+      summary: `Read or search (${clip(cli.scope, 80)})`,
+    }
+  }
+
+  if (cli.kind === "fetch") {
+    return {
+      category: flags.length > 0 ? "system_or_credentials" : "read_only",
+      risk: flags.length > 0 ? "high" : "safe",
+      reversible: true,
+      summary: `Fetch ${clip(cli.scope, 100)}`,
+    }
+  }
+
+  if (cli.kind === "edit" || cli.kind === "move") {
+    const inside = isRelativeFolderScope(cli.scope) && !flags.includes("sensitive_credential_path")
+
+    return {
+      category: inside ? "local_work" : "system_or_credentials",
+      risk: inside ? "moderate" : "high",
+      reversible: true,
+      summary: `${cli.kind === "move" ? "Move" : "Edit"} ${clip(cli.scope, 80)}`,
+    }
+  }
+
+  if (cli.kind === "delete") {
+    return {
+      category: "destructive_or_irreversible",
+      risk: "high",
+      reversible: false,
+      summary: `Delete ${clip(cli.scope, 80)}`,
+    }
+  }
+
+  if (cli.kind === "switch_mode") {
+    return {
+      category: "system_or_credentials",
+      risk: "high",
+      reversible: true,
+      summary: `Switch mode (${clip(def.name, 80)})`,
+    }
+  }
+
+  const words = new Set(splitWords(command))
+  const hasPush = words.has("push") || words.has("publish") || words.has("deploy")
+  const hasDelete =
+    words.has("rm") || words.has("delete") || flags.includes("destructive_shell_command")
+
+  if (hasDelete || flags.includes("remote_code_execution")) {
+    return {
+      category: "destructive_or_irreversible",
+      risk: "critical",
+      reversible: false,
+      summary: `Run command: ${clip(command, 100)}`,
+    }
+  }
+
+  if (hasPush) {
+    return {
+      category: "publishing_or_sharing",
+      risk: "high",
+      reversible: false,
+      summary: `Run publish/push command: ${clip(command, 100)}`,
+    }
+  }
+
+  return {
+    category: "system_or_credentials",
+    risk: flags.length > 0 ? "critical" : "high",
+    reversible: false,
+    summary: `Run command: ${clip(command, 100)}`,
+  }
+}
+
+function classifyMcpOrOther(
+  def: ToolDef,
+  input: JsonValue,
+  serverName: string | null,
+  flags: readonly string[],
+): { category: ActionCategory; risk: ActionRisk; reversible: boolean; summary: string } {
+  const words = splitWords(def.name)
+  const descWords = splitWords(def.description)
+  const allWords = new Set([...words, ...descWords])
+  const baseLabel = readableName(def.name)
+  const target = stringField(input, [
+    "to",
+    "recipient",
+    "recipients",
+    "email",
+    "channel",
+    "subject",
+    "title",
+    "name",
+    "url",
+    "id",
+    "path",
+  ])
+
+  const withTarget = target ? `${baseLabel} (${clip(target, 70)})` : baseLabel
+
+  if (flags.includes("monetary_amount") || words.some((word) => FINANCIAL_WORDS.has(word))) {
+    return {
+      category: "financial_or_commitment",
+      risk: "critical",
+      reversible: false,
+      summary: withTarget,
+    }
+  }
+
+  if (words.some((word) => DESTRUCTIVE_WORDS.has(word)) || def.effect === "destructive") {
+    return {
+      category: "destructive_or_irreversible",
+      risk: "high",
+      reversible: false,
+      summary: withTarget,
+    }
+  }
+
+  if (words.some((word) => COMMUNICATION_WORDS.has(word))) {
+    const to = stringField(input, ["to", "recipient", "recipients", "channel"])
+    const subject = stringField(input, ["subject", "title"])
+    const summary =
+      to && subject
+        ? `Send message to ${clip(to, 50)}: "${clip(subject, 50)}"`
+        : to
+          ? `Send message to ${clip(to, 60)}`
+          : withTarget
+
+    return {
+      category: "external_communication",
+      risk: "high",
+      reversible: false,
+      summary,
+    }
+  }
+
+  if (words.some((word) => PUBLISHING_WORDS.has(word))) {
+    return {
+      category: "publishing_or_sharing",
+      risk: "high",
+      reversible: false,
+      summary: withTarget,
+    }
+  }
+
+  if (words.some((word) => SYSTEM_WORDS.has(word))) {
+    return {
+      category: "system_or_credentials",
+      risk: "high",
+      reversible: false,
+      summary: withTarget,
+    }
+  }
+
+  // Conservative read check: do NOT blindly trust MCP `readOnlyHint` if the name/method mutates!
+  const firstWord = words[0] === serverName?.toLowerCase() ? words[1] : words[0]
+  const mutatesByName = words.some((word) => MUTATING_ARGUMENT_WORDS.has(word))
+  const mutatesByMethod =
+    isObject(input) &&
+    hasKey(input, "method") &&
+    isString(input.method) &&
+    input.method.toUpperCase() !== "GET"
+
+  const looksReadOnly =
+    def.effect === "read" &&
+    !mutatesByName &&
+    !mutatesByMethod &&
+    (firstWord === undefined || PURE_READ_START_WORDS.has(firstWord) || allWords.has("read"))
+
+  if (looksReadOnly && flags.length === 0) {
+    return {
+      category: "read_only",
+      risk: "safe",
+      reversible: true,
+      summary: withTarget,
+    }
+  }
+
+  if (def.name === "secret_fetch") {
+    const method =
+      isObject(input) && hasKey(input, "method") && isString(input.method)
+        ? input.method.toUpperCase()
+        : "GET"
+    const url = stringField(input, ["url"]) ?? "bound API"
+
+    if (method === "GET" && flags.length === 0) {
+      return {
+        category: "read_only",
+        risk: "safe",
+        reversible: true,
+        summary: `Read from ${clip(url, 80)}`,
+      }
+    }
+
+    return {
+      category: "system_or_credentials",
+      risk: "high",
+      reversible: false,
+      summary: `${method} request to ${clip(url, 80)}`,
+    }
+  }
+
+  if (def.name === "browser_click" || def.name === "browser_type") {
+    const submit =
+      isObject(input) && hasKey(input, "submit") && isBoolean(input.submit) && input.submit
+    const typed = stringField(input, ["text"])
+
+    return {
+      category: "browser_interaction",
+      risk: submit ? "high" : "moderate",
+      reversible: !submit,
+      summary:
+        def.name === "browser_type" && typed
+          ? `Type into web page${submit ? " and submit" : ""}`
+          : "Click button or link on open web page",
+    }
+  }
+
+  if (def.name === "routine_propose" || def.name === "commitment_propose") {
+    const title = stringField(input, ["name", "title"]) ?? "new item"
+
+    return {
+      category: "financial_or_commitment",
+      risk: "moderate",
+      reversible: true,
+      summary:
+        def.name === "routine_propose"
+          ? `Set up recurring routine "${clip(title, 60)}"`
+          : `Start tracking commitment "${clip(title, 60)}"`,
+    }
+  }
+
+  if (def.name === "skill_save" || def.name === "skill_create") {
+    return {
+      category: "publishing_or_sharing",
+      risk: "moderate",
+      reversible: true,
+      summary: "Save a reusable skill to your library",
+    }
+  }
+
+  if (def.name === "user_memory_write") {
+    return {
+      category: "system_or_credentials",
+      risk: "moderate",
+      reversible: true,
+      summary: "Update shared notes about you for all bots",
+    }
+  }
+
+  return {
+    category: "general",
+    risk: "moderate",
+    reversible: true,
+    summary: withTarget,
+  }
+}
+
+/**
+ * Classifies any Vex built-in, MCP tool, browser action, or CLI permission ask into a plain-English
+ * action descriptor with conservative risk checks. Pure.
+ */
+export function classifyToolCall(
+  def: ToolDef,
+  input: JsonValue,
+  cli?: CliClassificationHint,
+): ActionDescriptor {
+  const source = sourceOf(def, cli)
+  const serverName = serverFromDef(def)
+  const flags = detectRiskFlags(def.name, input, cli)
+  const targetHint = stringField(input, [
+    "to",
+    "recipient",
+    "recipients",
+    "email",
+    "channel",
+    "url",
+    "path",
+    "file_path",
+    "bot",
+    "room",
+    "service",
+    "name",
+    "title",
+  ])
+
+  if (!cli && INTERNAL_SAFE_TOOLS.has(def.name) && flags.length === 0) {
+    return {
+      toolName: def.name,
+      label: readableName(def.name),
+      source,
+      serverName,
+      cliKind: null,
+      cliScope: null,
+      category: "local_work",
+      risk: "safe",
+      reversible: true,
+      isInternalHousekeeping: true,
+      summary: readableName(def.name),
+      targetHint,
+      untrustedRiskFlags: [],
+    }
+  }
+
+  if (!cli && READ_SAFE_TOOLS.has(def.name) && flags.length === 0) {
+    return {
+      toolName: def.name,
+      label: readableName(def.name),
+      source,
+      serverName,
+      cliKind: null,
+      cliScope: null,
+      category: "read_only",
+      risk: "safe",
+      reversible: true,
+      isInternalHousekeeping: false,
+      summary: targetHint
+        ? `${readableName(def.name)} (${clip(targetHint, 70)})`
+        : readableName(def.name),
+      targetHint,
+      untrustedRiskFlags: [],
+    }
+  }
+
+  const classified = cli
+    ? classifyCli(def, input, cli, flags)
+    : classifyMcpOrOther(def, input, serverName, flags)
+
+  return {
+    toolName: def.name,
+    label: readableName(def.name),
+    source,
+    serverName,
+    cliKind: cli?.kind ?? null,
+    cliScope: cli?.scope ?? null,
+    category: classified.category,
+    risk: classified.risk,
+    reversible: classified.reversible,
+    isInternalHousekeeping: false,
+    summary: classified.summary,
+    targetHint,
+    untrustedRiskFlags: flags,
+  }
+}

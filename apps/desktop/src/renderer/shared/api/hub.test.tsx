@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, test } from "bun:test"
+import { afterAll, afterEach, expect, mock, test } from "bun:test"
 
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query"
 import { act, cleanup, render } from "@testing-library/react"
@@ -51,6 +51,10 @@ const transport = {
     }),
 }
 
+/**
+ * `agents/react` opens its own socket and takes no transport, so the module is the only seam.
+ * The mock is restored when this file ends rather than standing in for the package afterwards.
+ */
 void mock.module("agents/react", () => ({
   useAgent: (options: TransportOptions) => {
     socket.options = options
@@ -64,6 +68,10 @@ const { HubProvider, useHubActions } = await import("./hub")
 type Hub = ReturnType<typeof useHubActions>
 
 const clients: QueryClient[] = []
+
+afterAll(() => {
+  mock.restore()
+})
 
 afterEach(() => {
   cleanup()

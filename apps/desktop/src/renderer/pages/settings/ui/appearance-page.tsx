@@ -1,19 +1,39 @@
 import { cn } from "cn"
-import { useSyncExternalStore } from "react"
+import { useSyncExternalStore, type CSSProperties } from "react"
 
+import { useAppearance } from "@/shared/hooks/use-appearance"
+import {
+  BACKGROUND_STYLES,
+  BACKGROUND_STYLE_NAMES,
+  type BackgroundStyle,
+  useBackgroundStyle,
+} from "@/shared/hooks/use-background-style"
 import { useNextPromptSetting } from "@/shared/hooks/use-next-prompt-setting"
 import { useTheme } from "@/shared/hooks/use-theme"
+import { useThemeColors } from "@/shared/hooks/use-theme-colors"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
 import {
   CODE_THEMES,
   chooseCodeTheme,
   type CodeThemeId,
   currentCodeTheme,
+  DEFAULT_CODE_THEME,
   subscribeCodeTheme,
 } from "@/shared/lib/code-theme"
 import { desktopBridge } from "@/shared/lib/desktop"
 import { type Theme, THEME_NAMES, THEMES } from "@/shared/lib/theme"
+import {
+  ALL_PRESETS,
+  deriveVariables,
+  type ChromeTheme,
+  isLookEdited,
+  lookColors,
+  type ThemeVariant,
+  variantColors,
+  withPreset,
+} from "@/shared/lib/theme-tokens"
 import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
+import { TextureSample } from "@/shared/ui/effects/ambient-background"
 import { Check, ChevronDown, Monitor, Moon, Sun } from "@/shared/ui/icons"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
@@ -26,46 +46,207 @@ import { ThemeColorsEditor } from "./theme-colors-editor"
 
 const THEME_ICON: Record<Theme, typeof Sun> = { system: Monitor, light: Sun, dark: Moon }
 
-/** A tiny app window in one scheme: sidebar, two chat lines and a composer. */
-function WindowSketch({ dark }: { dark: boolean }) {
+/**
+ * A miniature Vex window drawn with real tokens: the rail with its rows, a raised card, a message
+ * and the composer. It carries the colours it previews as custom properties, so the same class
+ * names the app uses draw it, and a look is checked before it is applied.
+ */
+function LookPreview({
+  colors,
+  variant,
+  texture,
+}: {
+  colors: ChromeTheme
+  variant: ThemeVariant
+  texture?: BackgroundStyle
+}) {
   return (
     <div
-      className={cn("flex h-full w-full overflow-hidden", dark ? "bg-[#111111]" : "bg-[#fafafa]")}
+      aria-hidden="true"
+      style={deriveVariables(colors, variant) as CSSProperties}
+      className="grid h-full w-full grid-cols-[30%_1fr] bg-background text-foreground"
     >
-      <div className={cn("w-1/4 space-y-1.5 p-2", dark ? "bg-[#181818]" : "bg-white")}>
-        <div className="size-2.5 rounded-sm bg-[#e8743b]" />
-        <div className={cn("h-1.5 w-4/5 rounded-full", dark ? "bg-white/15" : "bg-black/10")} />
-        <div className={cn("h-1.5 w-3/5 rounded-full", dark ? "bg-white/10" : "bg-black/8")} />
+      <div className="flex flex-col gap-1.5 border-r border-border p-1.5">
+        <span className="mb-0.5 size-1.5 rounded-full bg-brand" />
+        <span className="h-1 w-full rounded-full bg-accent" />
+        <span className="h-1 w-4/5 rounded-full bg-border" />
+        <span className="h-1 w-3/5 rounded-full bg-border" />
+        <span className="h-1 w-4/5 rounded-full bg-border" />
       </div>
-      <div className="flex flex-1 flex-col justify-end gap-1.5 p-2">
-        <div
-          className={cn("ml-auto h-2 w-1/2 rounded-full", dark ? "bg-white/15" : "bg-black/10")}
-        />
-        <div className={cn("h-2 w-3/4 rounded-full", dark ? "bg-white/25" : "bg-black/20")} />
-        <div
-          className={cn(
-            "mt-1 h-4 rounded-full border",
-            dark ? "border-white/10 bg-white/5" : "border-black/10 bg-white",
-          )}
-        />
+      <div className="relative flex flex-col justify-end gap-1.5 overflow-hidden p-1.5">
+        {texture ? <TextureSample style={texture} className="opacity-70" /> : null}
+        <span className="relative ms-auto h-2.5 w-1/2 rounded-md bg-user-message" />
+        <span className="relative me-auto h-2.5 w-2/3 rounded-md bg-card ring-1 ring-border" />
+        <span className="relative mt-0.5 flex h-4 items-center rounded-full border border-input bg-background px-1">
+          <span className="ms-auto size-2 rounded-full bg-primary" />
+        </span>
       </div>
     </div>
   )
 }
 
-/** System shows both halves: light on the left, dark on the right. */
-function ThemePreview({ theme }: { theme: Theme }) {
-  if (theme === "light") return <WindowSketch dark={false} />
+/** Whether this look is the one in force, in both variants. */
+function isChosen(colors: Record<ThemeVariant, { preset: string }>, id: string): boolean {
+  return colors.light.preset === id && colors.dark.preset === id
+}
 
-  if (theme === "dark") return <WindowSketch dark />
+/** How Vex looks: follow the OS, or always light or dark. */
+function ThemeSection({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) => void }) {
+  const { colors } = useThemeColors()
+  const shown = useAppearance()
+
+  /** One variant's window, in the look that is already chosen and the colours it shows. */
+  const preview = (variant: ThemeVariant) => (
+    <LookPreview colors={variantColors(colors[variant], variant)} variant={variant} />
+  )
 
   return (
-    <div className="relative h-full w-full">
-      <WindowSketch dark={false} />
-      <div className="absolute inset-0 [clip-path:polygon(55%_0,100%_0,100%_100%,45%_100%)]">
-        <WindowSketch dark />
-      </div>
-    </div>
+    <SettingsSection title="Theme">
+      <fieldset className="grid grid-cols-3 gap-3">
+        <legend className="sr-only">Theme</legend>
+        {THEMES.map((option) => {
+          const Icon = THEME_ICON[option]
+          const selected = option === theme
+
+          return (
+            <label key={option} className="relative grid cursor-pointer gap-2">
+              <input
+                type="radio"
+                name="theme"
+                value={option}
+                checked={selected}
+                onChange={() => setTheme(option)}
+                className="peer sr-only"
+              />
+              <span
+                className={cn(
+                  "relative block aspect-[16/10] overflow-hidden rounded-xl border transition-[border-color,box-shadow] peer-focus-visible:ring-2 peer-focus-visible:ring-ring",
+                  selected
+                    ? "border-primary ring-2 ring-primary/30"
+                    : "border-border hover:border-foreground/25",
+                )}
+              >
+                {option === "system" ? (
+                  <div className="relative h-full w-full">
+                    {preview(shown)}
+                    <div className="absolute inset-0 [clip-path:polygon(55%_0,100%_0,100%_100%,45%_100%)]">
+                      {preview(shown === "light" ? "dark" : "light")}
+                    </div>
+                  </div>
+                ) : (
+                  preview(option)
+                )}
+                {selected ? (
+                  <span className="absolute top-2 right-2 grid size-5 place-items-center rounded-full bg-primary text-primary-foreground">
+                    <Check className="size-3" aria-hidden="true" />
+                  </span>
+                ) : null}
+              </span>
+              <span
+                className={cn(
+                  "flex items-center gap-1.5 px-0.5 text-md",
+                  selected ? "font-medium text-foreground" : "text-muted-foreground",
+                )}
+              >
+                <Icon className="size-3.5" aria-hidden="true" />
+                {THEME_NAMES[option]}
+              </span>
+            </label>
+          )
+        })}
+      </fieldset>
+      <p className="px-1 pt-1 text-xs text-muted-foreground">
+        System follows your computer&apos;s light or dark setting.
+      </p>
+    </SettingsSection>
+  )
+}
+
+/** The curated looks, one click each, plus the texture every look shares. */
+function StyleSection() {
+  const { colors, setColors } = useThemeColors()
+  const shown = useAppearance()
+  const [texture, setTexture] = useBackgroundStyle()
+
+  /** One click: both variants take the look, keep the edits they had for it, and code follows. */
+  function choose(id: string) {
+    setColors({ light: withPreset(colors.light, id), dark: withPreset(colors.dark, id) })
+    chooseCodeTheme(ALL_PRESETS.find((preset) => preset.id === id)?.code ?? DEFAULT_CODE_THEME)
+  }
+
+  return (
+    <SettingsSection title="Style">
+      <fieldset className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <legend className="sr-only">Look</legend>
+        {ALL_PRESETS.map((preset) => {
+          const selected = isChosen(colors, preset.id)
+          const shownChoice = colors[shown]
+          const edited = isLookEdited(shownChoice, preset.id)
+
+          return (
+            <label key={preset.id} className="relative grid cursor-pointer gap-2">
+              <input
+                type="radio"
+                name="look"
+                value={preset.id}
+                checked={selected}
+                onChange={() => choose(preset.id)}
+                className="peer sr-only"
+              />
+              <span
+                className={cn(
+                  "relative block aspect-[16/10] overflow-hidden rounded-xl border transition-[border-color,box-shadow] peer-focus-visible:ring-2 peer-focus-visible:ring-ring",
+                  selected
+                    ? "border-primary ring-2 ring-primary/30"
+                    : "border-border hover:border-foreground/25",
+                )}
+              >
+                <LookPreview
+                  colors={lookColors(shownChoice, preset.id, shown)}
+                  variant={shown}
+                  texture={texture}
+                />
+                {selected ? (
+                  <span className="absolute top-2 right-2 grid size-5 place-items-center rounded-full bg-primary text-primary-foreground">
+                    <Check className="size-3" aria-hidden="true" />
+                  </span>
+                ) : null}
+              </span>
+              <span
+                className={cn(
+                  "px-0.5 text-md",
+                  selected ? "font-medium text-foreground" : "text-muted-foreground",
+                )}
+              >
+                {preset.label}
+                {edited ? <span className="text-muted-foreground"> · edited</span> : null}
+              </span>
+            </label>
+          )
+        })}
+      </fieldset>
+      <SettingsCard>
+        <div className="grid gap-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <span className="text-md font-medium text-foreground">Texture</span>
+            <SegmentedControl
+              aria-label="Texture"
+              value={texture}
+              onValueChange={(value) => setTexture(value)}
+            >
+              {BACKGROUND_STYLES.map((style) => (
+                <SegmentedControlItem key={style} value={style}>
+                  {BACKGROUND_STYLE_NAMES[style]}
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+          </div>
+          <div className="relative h-22 overflow-hidden rounded-md border border-border bg-background">
+            <TextureSample style={texture} />
+          </div>
+        </div>
+      </SettingsCard>
+    </SettingsSection>
   )
 }
 
@@ -254,65 +435,18 @@ function ComposerSection() {
   )
 }
 
-/** How Vex looks on this device: follow the OS, or always light or dark. */
+/** How Vex looks on this device: the look, its texture, and the colours behind both. */
 export function AppearancePage() {
   const { theme, setTheme } = useTheme()
 
   return (
     <>
       <SettingsHeader title="Appearance" />
-      <SettingsSection title="Theme">
-        <fieldset className="grid grid-cols-3 gap-3">
-          <legend className="sr-only">Theme</legend>
-          {THEMES.map((option) => {
-            const Icon = THEME_ICON[option]
-            const selected = option === theme
-
-            return (
-              <label key={option} className="relative grid cursor-pointer gap-2">
-                <input
-                  type="radio"
-                  name="theme"
-                  value={option}
-                  checked={selected}
-                  onChange={() => setTheme(option)}
-                  className="peer sr-only"
-                />
-                <span
-                  className={cn(
-                    "relative block aspect-[16/10] overflow-hidden rounded-xl border transition-[border-color,box-shadow] peer-focus-visible:ring-2 peer-focus-visible:ring-ring",
-                    selected
-                      ? "border-primary ring-2 ring-primary/30"
-                      : "border-border hover:border-foreground/25",
-                  )}
-                >
-                  <ThemePreview theme={option} />
-                  {selected ? (
-                    <span className="absolute top-2 right-2 grid size-5 place-items-center rounded-full bg-primary text-primary-foreground">
-                      <Check className="size-3" aria-hidden="true" />
-                    </span>
-                  ) : null}
-                </span>
-                <span
-                  className={cn(
-                    "flex items-center gap-1.5 px-0.5 text-md",
-                    selected ? "font-medium text-foreground" : "text-muted-foreground",
-                  )}
-                >
-                  <Icon className="size-3.5" aria-hidden="true" />
-                  {THEME_NAMES[option]}
-                </span>
-              </label>
-            )
-          })}
-        </fieldset>
-        <p className="px-1 pt-1 text-xs text-muted-foreground">
-          System follows your computer&apos;s light or dark setting.
-        </p>
-      </SettingsSection>
+      <ThemeSection theme={theme} setTheme={setTheme} />
+      <StyleSection />
       <details className="group mt-8">
         <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-md px-1 text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-          More appearance options
+          Colour and device options
           <ChevronDown
             className="size-4 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"
             aria-hidden="true"

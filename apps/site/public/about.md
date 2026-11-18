@@ -1,13 +1,17 @@
 ---
 title: About Vex
-description: About Vex and its early-access waitlist.
+description: What Vex is, what it costs, and how you get in.
 canonical: https://tryvex.cc/about
 ---
 
 # About Vex
 
-Vex is your own team of AI bots. It is being built for people who want a team of bots they can work with. The product is not yet publicly available, and this site is currently an early-access waitlist.
+Vex is a team of cloud agents you talk to in plain words. Each one keeps its own memory and asks before it acts.
 
-To join, enter your email address on the [homepage](https://tryvex.cc/) and select “join the waitlist.” The form confirms when your address has been added. If you submit the same address again, it remains one entry on the list.
+You type what you want in ordinary sentences. Each agent keeps its own memory, so it knows how you like things done. It shows what it is about to do and waits for your ok, and a rule you write in English stops it asking.
 
-Joining the waitlist does not require an account. Information about the waitlist and the data it stores is available in the [privacy page](https://tryvex.cc/privacy).
+They run in the cloud, and you use them from a browser.
+
+Vex costs $29 a month. Pay on the [homepage](https://tryvex.cc/), then [request your invitation](https://app.tryvex.cc/welcome) with the email you used at checkout.
+
+Payment is handled by Whop. What the site stores is described in the [privacy notice](https://tryvex.cc/privacy).

@@ -1,6 +1,6 @@
 import { zValidator } from "@hono/zod-validator"
 import { botAgentName } from "@vex/core/auth/access"
-import { type Identity, identify } from "@vex/server/auth/session"
+import { type Identity, identify } from "@vex/server/auth/workos"
 import { getAgentByName } from "agents"
 import type { ValidationTargets } from "hono"
 import { createMiddleware } from "hono/factory"
@@ -19,7 +19,7 @@ export interface ApiEnv {
  * The oldest desktop app the API still serves. Raise it when an API change breaks older apps;
  * they then get 426 and offer their update.
  */
-const MIN_DESKTOP_VERSION = "0.1.0"
+const MIN_DESKTOP_VERSION = "0.2.0"
 
 /** Answers 426 to a desktop app older than {@link MIN_DESKTOP_VERSION}; other clients pass. */
 export const versionGate = createMiddleware<ApiEnv>(async (c, next) => {

@@ -26,6 +26,8 @@ export type HubMethod =
   | "restoreInboxThread"
   | "setApiKey"
   | "removeApiKey"
+  | "setCustomProvider"
+  | "removeCustomProvider"
   | "connectMcpServer"
   | "disconnectMcpServer"
   | "setBotServers"
@@ -55,8 +57,13 @@ export type HubMethod =
   | "actOnDeskCard"
   | "updateDeskCard"
   | "setNotificationSettings"
+  | "addStandingPermission"
+  | "updateStandingPermission"
+  | "deleteStandingPermission"
 
 const ENGINE_ACCESS = ["apiKeys", "models", "modelFacts", "planUsage"] as const
+
+const CUSTOM_ACCESS = ["customProvider", "models", "modelFacts", "planUsage"] as const
 
 /**
  * Resources each successful hub command makes stale. Exhaustive, so a new command must state
@@ -97,6 +104,8 @@ export const hubInvalidations = {
   restoreInboxThread: ["inbox"],
   setApiKey: ENGINE_ACCESS,
   removeApiKey: ENGINE_ACCESS,
+  setCustomProvider: CUSTOM_ACCESS,
+  removeCustomProvider: CUSTOM_ACCESS,
   connectMcpServer: ["mcpServers", "templates"],
   disconnectMcpServer: ["mcpServers", "bots", "templates"],
   setBotServers: ["bots"],
@@ -126,6 +135,9 @@ export const hubInvalidations = {
   actOnDeskCard: ["desk"],
   updateDeskCard: ["desk"],
   setNotificationSettings: ["notificationSettings", "notificationHistory"],
+  addStandingPermission: ["standingPermissions"],
+  updateStandingPermission: ["standingPermissions"],
+  deleteStandingPermission: ["standingPermissions"],
 } as const satisfies Record<HubMethod, readonly HubResource[]>
 
 /**
@@ -135,6 +147,7 @@ export const hubInvalidations = {
 export const hubResyncOnReconnect = {
   bots: true,
   apiKeys: true,
+  customProvider: true,
   mcpServers: true,
   mcpDirectory: false,
   rooms: true,
@@ -160,4 +173,5 @@ export const hubResyncOnReconnect = {
   notificationHistory: true,
   // Polled on its own; a reconnect does not need the vendors asked again.
   planUsage: false,
+  standingPermissions: true,
 } as const satisfies Record<HubResource, boolean>

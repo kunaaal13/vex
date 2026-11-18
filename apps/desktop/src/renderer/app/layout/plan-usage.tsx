@@ -139,17 +139,17 @@ function UsageDetails({ reading, now }: { reading: PlanReading; now: number }) {
               <span
                 className={cn(
                   "tabular-nums",
-                  isCritical(window) ? "text-red-500" : "text-foreground",
+                  isCritical(window) ? "text-destructive" : "text-foreground",
                 )}
               >
                 {remainingOf(window)}% left
               </span>
             </div>
-            <div className="h-1 overflow-hidden rounded-full bg-foreground/15">
+            <div className="h-1 overflow-hidden rounded-full bg-track">
               <div
                 className={cn(
                   "h-full rounded-full",
-                  isCritical(window) ? "bg-red-500" : "bg-foreground",
+                  isCritical(window) ? "bg-destructive" : "bg-foreground",
                 )}
                 style={{ width: `${remainingOf(window)}%` }}
               />

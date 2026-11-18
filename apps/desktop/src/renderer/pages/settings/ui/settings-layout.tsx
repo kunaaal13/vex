@@ -15,6 +15,7 @@ import {
   Palette,
   Plug,
   Settings,
+  ShieldCheck,
   Users,
 } from "@/shared/ui/icons"
 import { PageHeader } from "@/shared/ui/page-header"
@@ -27,6 +28,7 @@ export interface SettingsSection {
     | "/settings/projects"
     | "/settings/api-keys"
     | "/settings/mcp"
+    | "/settings/permissions"
     | "/settings/browser"
     | "/settings/skills"
     | "/settings/memory"
@@ -59,7 +61,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   },
   {
     to: "/settings/api-keys",
-    label: "API keys",
+    label: "Connections",
     icon: KeyRound,
     group: "Bots run on",
     advancedOnly: true,
@@ -82,6 +84,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     to: "/settings/mcp",
     label: "Connected apps",
     icon: Plug,
+    group: "What bots can use",
+  },
+  {
+    to: "/settings/permissions",
+    label: "Permissions",
+    icon: ShieldCheck,
     group: "What bots can use",
   },
   {
@@ -191,7 +199,7 @@ export function SettingsLayout() {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <div className="mx-auto w-full max-w-(--app-chat-max-width) px-4 pt-10 pb-24 sm:pt-14">
+        <div className="mx-auto w-full max-w-3xl px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
           <MobileSettingsStrip
             pathname={currentPath}
             admin={user.role === "owner" || user.role === "admin"}

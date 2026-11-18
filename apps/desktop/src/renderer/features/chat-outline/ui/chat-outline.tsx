@@ -229,7 +229,7 @@ const OutlineBarButton = memo(function OutlineBarButton({
         )}
       />
       {pinned && showPinMark ? (
-        <span aria-hidden="true" className="absolute left-8 size-1 rounded-full bg-foreground/80" />
+        <span aria-hidden="true" className="absolute left-8 size-1 rounded-full bg-foreground" />
       ) : null}
     </PopoverPrimitive.Trigger>
   )

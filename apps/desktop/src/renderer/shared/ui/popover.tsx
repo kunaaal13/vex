@@ -59,7 +59,7 @@ function PopoverContent({
           className={cn(
             floatingSurfaceClassName,
             floatingMotionClassName,
-            "flex w-72 max-w-(--available-width) flex-col gap-2.5 rounded-[12px] p-4 text-md outline-hidden",
+            "flex w-72 max-w-(--available-width) flex-col gap-2.5 rounded-lg p-4 text-md outline-hidden",
             className,
           )}
           {...props}

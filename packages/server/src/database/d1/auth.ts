@@ -1,10 +1,13 @@
-import { relations, sql } from "drizzle-orm"
+import { sql } from "drizzle-orm"
 import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core"
 
+/** A Vex account: the local id roles and data hang from, and the WorkOS identity that signs it in. */
 export const user = sqliteTable("user", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
+  /** The WorkOS user this account signs in as; null until an imported account first signs in. */
+  workosUserId: text("workos_user_id").unique(),
   emailVerified: integer("email_verified", { mode: "boolean" }).default(false).notNull(),
   image: text("image"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
@@ -16,90 +19,64 @@ export const user = sqliteTable("user", {
     .notNull(),
 })
 
-export const session = sqliteTable(
-  "session",
+/**
+ * A Vex credential backed by a WorkOS session. The token hash identifies a browser cookie or a
+ * desktop bearer token; a ticket awaiting desktop redemption carries its challenge and redeem-by.
+ */
+export const workosSessions = sqliteTable(
+  "workos_sessions",
   {
-    id: text("id").primaryKey(),
-    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
-    token: text("token").notNull().unique(),
-    createdAt: integer("created_at", { mode: "timestamp_ms" })
-      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-      .notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
-      .$onUpdate(() => /* @__PURE__ */ new Date())
-      .notNull(),
-    ipAddress: text("ip_address"),
-    userAgent: text("user_agent"),
+    tokenHash: text("token_hash").primaryKey(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    workosSessionId: text("workos_session_id").notNull(),
+    /** The sealed WorkOS session, refreshed with the credential and never sent to a client. */
+    sealedSession: text("sealed_session").notNull(),
+    accessExpiresAt: integer("access_expires_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    challenge: text("challenge"),
+    redeemBy: integer("redeem_by"),
   },
-  (table) => [index("session_userId_idx").on(table.userId)],
+  (table) => [
+    index("workos_sessions_provider_idx").on(table.workosSessionId),
+    index("workos_sessions_expiry_idx").on(table.expiresAt),
+    index("workos_sessions_redeem_idx").on(table.redeemBy),
+  ],
 )
 
-export const account = sqliteTable(
-  "account",
+/**
+ * A provider id that must never mint a Vex credential: a revoked WorkOS session, or a deleted
+ * WorkOS user. The event may arrive before the callback that was already in flight, so the record
+ * is kept here and the issuance insert refuses any row whose session or user id is listed.
+ */
+export const workosRevocations = sqliteTable("workos_revocations", {
+  workosId: text("workos_id").primaryKey(),
+  kind: text("kind").notNull(),
+  revokedAt: integer("revoked_at").notNull(),
+})
+
+/**
+ * One attempt at the welcome page, kept for one window so the page can be capped per address and
+ * per caller. Both subjects use separate keyed hashes so the database holds no raw addresses.
+ */
+export const welcomeAttempts = sqliteTable(
+  "welcome_attempts",
   {
-    id: text("id").primaryKey(),
-    accountId: text("account_id").notNull(),
-    providerId: text("provider_id").notNull(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
-    accessToken: text("access_token"),
-    refreshToken: text("refresh_token"),
-    idToken: text("id_token"),
-    accessTokenExpiresAt: integer("access_token_expires_at", {
-      mode: "timestamp_ms",
-    }),
-    refreshTokenExpiresAt: integer("refresh_token_expires_at", {
-      mode: "timestamp_ms",
-    }),
-    scope: text("scope"),
-    password: text("password"),
-    createdAt: integer("created_at", { mode: "timestamp_ms" })
-      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-      .notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
-      .$onUpdate(() => /* @__PURE__ */ new Date())
-      .notNull(),
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    subject: text("subject").notNull(),
+    createdAt: integer("created_at").notNull(),
   },
-  (table) => [index("account_userId_idx").on(table.userId)],
+  (table) => [index("welcome_attempts_subject_idx").on(table.subject, table.createdAt)],
 )
 
-export const verification = sqliteTable(
-  "verification",
-  {
-    id: text("id").primaryKey(),
-    identifier: text("identifier").notNull(),
-    value: text("value").notNull(),
-    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
-    createdAt: integer("created_at", { mode: "timestamp_ms" })
-      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-      .notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
-      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-      .$onUpdate(() => /* @__PURE__ */ new Date())
-      .notNull(),
-  },
-  (table) => [index("verification_identifier_idx").on(table.identifier)],
-)
-
-export const userRelations = relations(user, ({ many }) => ({
-  sessions: many(session),
-  accounts: many(account),
-}))
-
-export const sessionRelations = relations(session, ({ one }) => ({
-  user: one(user, {
-    fields: [session.userId],
-    references: [user.id],
-  }),
-}))
-
-export const accountRelations = relations(account, ({ one }) => ({
-  user: one(user, {
-    fields: [account.userId],
-    references: [user.id],
-  }),
-}))
+/** A grant created by a Whop purchase invitation. Omitted for manually invited accounts. */
+export const whopBuyers = sqliteTable("whop_buyers", {
+  email: text("email").primaryKey(),
+  memberId: text("member_id").notNull(),
+  invitationId: text("invitation_id").unique(),
+  // The verified WorkOS id becomes the Vex id. Claim it before creating the local account.
+  userId: text("user_id").unique(),
+  paidUntil: integer("paid_until").notNull(),
+  checkedAt: integer("checked_at").notNull(),
+})

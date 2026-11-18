@@ -47,21 +47,23 @@ function blobStorage() {
   return fixture
 }
 
+/** Agent.sql's caller-supplied row contract, over the test's SQLite storage. */
+function hubSql(storage: DurableObjectStorage): HubCredentialsDependencies["sql"] {
+  return <T>(parts: TemplateStringsArray, ...values: (string | number | boolean | null)[]): T[] => {
+    const rows = storage.sql.exec(parts.join("?"), ...values).toArray()
+
+    // SAFETY: like Agent.sql, the caller's query supplies T; SQLite returns that query's columns.
+    return rows as T[]
+  }
+}
+
 test("credentials and browser sign-ins survive master-key rotation with grants intact", async () => {
   const { storage, close } = blobStorage()
 
   try {
     applyMigrations(storage, USER_HUB_MIGRATIONS)
 
-    const sql: HubCredentialsDependencies["sql"] = <T>(
-      parts: TemplateStringsArray,
-      ...values: (string | number | boolean | null)[]
-    ): T[] => {
-      const rows = storage.sql.exec(parts.join("?"), ...values).toArray()
-
-      // SAFETY: like Agent.sql, the caller's query supplies T; SQLite returns that query's columns.
-      return rows as T[]
-    }
+    const sql = hubSql(storage)
     const oldMaster = Buffer.alloc(32, 1).toString("base64")
     const newMaster = Buffer.alloc(32, 2).toString("base64")
     const refreshed: string[] = []
@@ -74,6 +76,7 @@ test("credentials and browser sign-ins survive master-key rotation with grants i
       refreshModels: (engine) => {
         refreshed.push(engine.id)
       },
+      checkKey: async () => null,
     })
     const browser = new HubBrowser({
       sql,
@@ -135,6 +138,7 @@ test("credentials and browser sign-ins survive master-key rotation with grants i
       refreshModels: (engine) => {
         refreshed.push(engine.id)
       },
+      checkKey: async () => null,
     })
     const rotatedBrowser = new HubBrowser({
       sql,
@@ -169,6 +173,130 @@ test("credentials and browser sign-ins survive master-key rotation with grants i
     expect(rotatedBrowser.listBrowserSites()).toEqual([])
     rotated.removeApiKey({ provider: "openai" })
     expect(await rotated.getApiKey("openai")).toBeNull()
+  } finally {
+    close()
+  }
+})
+
+test("a key row naming an unknown provider is refused rather than read", async () => {
+  const { storage, close } = blobStorage()
+
+  try {
+    applyMigrations(storage, USER_HUB_MIGRATIONS)
+
+    const sql = hubSql(storage)
+
+    storage.sql.exec(
+      "INSERT INTO api_keys (provider, ciphertext, iv, last4, added_at) VALUES (?, ?, ?, ?, ?)",
+      "nope",
+      new Uint8Array(1).buffer,
+      new Uint8Array(12).buffer,
+      "alue",
+      1,
+    )
+
+    expect(() =>
+      ApiKeyRow.array().parse(sql`SELECT * FROM api_keys WHERE provider = ${"nope"}`),
+    ).toThrow()
+  } finally {
+    close()
+  }
+})
+
+test("a custom endpoint keeps its URL and key together, and only that URL", async () => {
+  const { storage, close } = blobStorage()
+
+  try {
+    applyMigrations(storage, USER_HUB_MIGRATIONS)
+
+    const sql = hubSql(storage)
+
+    let master = Buffer.alloc(32, 1).toString("base64")
+
+    const credentials = new HubCredentials({
+      name: "test-user",
+      sql,
+      storage,
+      env: {
+        get MASTER_KEY() {
+          return master
+        },
+      },
+      openSite: async () => null,
+      refreshModels: () => undefined,
+      checkKey: async () => null,
+    })
+
+    expect(credentials.customProvider()).toBeNull()
+    expect(await credentials.customCredential()).toBeNull()
+
+    const summary = await credentials.setCustomProvider({
+      baseUrl: "https://api.example.com/v1",
+      model: "some-model",
+      key: "sk-test-secret-value",
+    })
+
+    expect(summary).toEqual({
+      baseUrl: "https://api.example.com/v1",
+      model: "some-model",
+      last4: "alue",
+      addedAt: expect.any(Number),
+    })
+    expect(credentials.customProvider()?.baseUrl).toBe("https://api.example.com/v1")
+    expect(await credentials.customCredential()).toEqual({
+      baseUrl: "https://api.example.com/v1",
+      model: "some-model",
+      apiKey: "sk-test-secret-value",
+    })
+
+    // The sealed row opens only under its own context, so a preset key cannot read it by accident.
+    const [row] = sql<{ ciphertext: ArrayBuffer; iv: ArrayBuffer }>`
+      SELECT ciphertext, iv FROM custom_provider`
+    const sealed = z
+      .object({ ciphertext: z.instanceof(ArrayBuffer), iv: z.instanceof(ArrayBuffer) })
+      .parse(row)
+
+    const wrongContext = await openWithAny(
+      await credentials.openingKeys(),
+      sealed,
+      "api_keys:openai",
+    ).catch((cause: unknown) => cause)
+
+    expect(wrongContext).toBeInstanceOf(Error)
+
+    // A rotation: the old master opens it once, and the read reseals it with the new one.
+    const newMaster = Buffer.alloc(32, 2).toString("base64")
+    const rotated = new HubCredentials({
+      name: "test-user",
+      sql,
+      storage,
+      env: { MASTER_KEY: newMaster, MASTER_KEY_PREVIOUS: master },
+      openSite: async () => null,
+      refreshModels: () => undefined,
+      checkKey: async () => null,
+    })
+
+    expect(await rotated.customCredential()).toEqual({
+      baseUrl: "https://api.example.com/v1",
+      model: "some-model",
+      apiKey: "sk-test-secret-value",
+    })
+
+    // The previous master is gone: the key still opens, because the read above resealed it.
+    const afterRotation = new HubCredentials({
+      name: "test-user",
+      sql,
+      storage,
+      env: { MASTER_KEY: newMaster },
+      openSite: async () => null,
+      refreshModels: () => undefined,
+      checkKey: async () => null,
+    })
+
+    expect((await afterRotation.customCredential())?.apiKey).toBe("sk-test-secret-value")
+
+    credentials.removeCustomProvider()
+    expect(await credentials.customCredential()).toBeNull()
   } finally {
     close()
   }

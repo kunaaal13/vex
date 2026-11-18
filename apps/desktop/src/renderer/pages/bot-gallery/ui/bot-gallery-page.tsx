@@ -122,9 +122,9 @@ export function BotGalleryPage() {
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto grid w-full max-w-4xl gap-6 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
+      <div className="mx-auto grid w-full max-w-3xl gap-6 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
         <PageHeader
-          className="mb-2"
+          spaceAfter="grid"
           title="Bot gallery"
           action={
             <Button variant="outline" render={<Link to="/bots/new" />}>
@@ -137,7 +137,7 @@ export function BotGalleryPage() {
           <InputGroup className="rounded-xl bg-background/70 shadow-xs">
             <InputGroupAddon>
               <InputGroupText>
-                <SearchIcon aria-hidden="true" className="size-4 text-muted-foreground/60" />
+                <SearchIcon aria-hidden="true" className="size-4 text-muted-foreground" />
               </InputGroupText>
             </InputGroupAddon>
             <InputGroupInput

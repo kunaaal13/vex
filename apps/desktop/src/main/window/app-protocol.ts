@@ -10,12 +10,22 @@ import { z } from "zod"
 
 import type { SessionToken } from "../credentials/session-token"
 import { pageCsp } from "./csp"
+import { provesLaunch } from "./launch-proof"
 import { ORIGIN_MIGRATION_PATH } from "./origin-storage"
-import { API_PATH, isPageHost, LEGACY_PAGE_HOST, PAGE_ORIGIN, PAGE_SCHEME } from "./urls"
+import { unreachablePageHtml } from "./unreachable-page"
+import {
+  API_PATH,
+  devServerUrl,
+  isPageHost,
+  LAUNCH_CHALLENGE_HEADER,
+  LAUNCH_PROOF_HEADER,
+  LEGACY_PAGE_HOST,
+  PAGE_ORIGIN,
+  PAGE_SCHEME,
+} from "./urls"
 
 /** Request headers the API proxy passes on from the page. */
 const FORWARDED_HEADERS = ["Accept", "Accept-Language", "Content-Type", "If-None-Match", "Range"]
-const AUTH_SECRETS = new Set(["token", "sessionToken", "accessToken", "refreshToken", "idToken"])
 
 /** What the protocol handler needs from the app around it. */
 export interface PageProtocolOptions {
@@ -25,6 +35,8 @@ export interface PageProtocolOptions {
   pageDir: string
   /** The Vite dev server, in development: everything but `/api` comes from it. */
   devServer: string | null
+  /** The key only this launch's dev server knows, proving a response came from it. */
+  devKey: string | null
   token: SessionToken
   /** `X-Kriyabot-Client`, so the API can turn away an app too old for it. */
   client: string
@@ -61,6 +73,30 @@ function pageFile(pageDir: string, pathname: string): string | null {
   return existsSync(file) && statSync(file).isFile() ? file : null
 }
 
+/** Whether a request is for the window's own document rather than one of its subresources. */
+function wantsPage(request: Request, url: URL): boolean {
+  if (url.pathname.startsWith(API_PATH)) return false
+
+  const accept = request.headers.get("Accept") ?? ""
+
+  return accept.includes("text/html")
+}
+
+/**
+ * Vex's own failure page, for a page request that could not be answered with a page. Whatever the
+ * dev server did answer would otherwise be the window's whole content, drawn as raw text.
+ */
+function unreachablePage(detail: string): Response {
+  return new Response(unreachablePageHtml({ detail }), {
+    status: 503,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'",
+    },
+  })
+}
+
 /** The built page's response for a path: the file, or `index.html` for the app's routes. */
 async function servePage(options: PageProtocolOptions, url: URL): Promise<Response> {
   const file = pageFile(options.pageDir, url.pathname)
@@ -76,23 +112,80 @@ async function servePage(options: PageProtocolOptions, url: URL): Promise<Respon
   const headers = new Headers(response.headers)
 
   headers.set("Content-Type", "text/html; charset=utf-8")
-  headers.set("Content-Security-Policy", pageCsp({ apiOrigin: options.apiOrigin, dev: false }))
+  headers.set("Content-Security-Policy", pageCsp({ apiOrigin: options.apiOrigin, devServer: null }))
 
   return new Response(response.body, { status: 200, headers })
 }
 
 /** In development: the Vite dev server's answer, with the dev page's looser policy on HTML. */
-async function serveDev(options: PageProtocolOptions, devServer: string, url: URL) {
-  const response = await net.fetch(new URL(url.pathname + url.search, devServer).toString())
-  const type = response.headers.get("Content-Type") ?? ""
+async function serveDev(
+  options: PageProtocolOptions,
+  devServer: string,
+  request: Request,
+  url: URL,
+) {
+  const { devKey } = options
 
-  if (!type.includes("text/html")) return response
+  // No key means no dev server to trust: a launch that skipped `scripts/dev.ts` has nothing to
+  // prove against, so its requests are refused rather than forwarded to whatever is on the port.
+  if (!devKey) {
+    options.log.error(
+      `${url.pathname}: ${devServer} was given as the page server with no launch key`,
+    )
+
+    if (!wantsPage(request, url)) return new Response(null, { status: 502 })
+
+    return unreachablePage(
+      `The page did not load: Vex was started with ${devServer} but without the key its dev server proves itself with. Start it with bun run desktop.`,
+    )
+  }
+
+  // A fresh challenge per request: only the server this launch started can answer it, because it
+  // holds the key. Whoever takes the port once Vite lets it go cannot pass its own page off as
+  // the app's, which the window would load with the app's origin and its bridge.
+  const challenge = crypto.randomUUID()
+  const response = await net.fetch(devServerUrl(devServer, url.pathname, url.search), {
+    redirect: "error",
+    // The proof belongs to this challenge, so a cached response would carry an older one.
+    cache: "no-store",
+    headers: { [LAUNCH_CHALLENGE_HEADER]: challenge },
+  })
+
+  const proved = provesLaunch(devKey, challenge, response.headers.get(LAUNCH_PROOF_HEADER))
 
   const headers = new Headers(response.headers)
 
-  headers.set("Content-Security-Policy", pageCsp({ apiOrigin: options.apiOrigin, dev: true }))
+  headers.delete(LAUNCH_PROOF_HEADER)
 
-  return new Response(response.body, { status: response.status, headers })
+  if (!proved) {
+    options.log.error(`${url.pathname}: ${devServer} is not this launch's dev server`)
+
+    if (!wantsPage(request, url)) return new Response(null, { status: 502 })
+
+    return unreachablePage(`The page did not load: another server is answering on ${devServer}.`)
+  }
+
+  const page = response.headers.get("Content-Type")?.includes("text/html") ?? false
+
+  if (page)
+    headers.set("Content-Security-Policy", pageCsp({ apiOrigin: options.apiOrigin, devServer }))
+
+  // A subresource is passed on whatever it is, without the proof. The window's own page answered
+  // with anything else is the dev server failing to serve it: Vite's hot-reload socket replies 426
+  // "Upgrade Required" to every request that is not a socket, and that body would fill the window.
+  if (!page && wantsPage(request, url)) {
+    options.log.error(`${url.pathname}: the dev server answered ${response.status}, not a page`)
+
+    return unreachablePage(
+      `The page did not load: ${devServer} answered ${response.status} instead of the page.`,
+    )
+  }
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  })
 }
 
 /**
@@ -136,38 +229,25 @@ async function proxyApi(options: PageProtocolOptions, request: Request, url: URL
 
   if (issued) options.token.set(issued)
 
-  const signedOut = url.pathname === `${API_PATH}auth/sign-out` && response.ok
-  const authResponse =
-    url.pathname.startsWith(`${API_PATH}auth/`) || url.pathname === `${API_PATH}dev/sign-in`
+  // A 401 anywhere but the sign-in calls themselves means the credential is gone.
+  const signingIn = url.pathname === `${API_PATH}desktop/handoff`
+  const ended =
+    url.pathname === `${API_PATH}auth/sign-out` &&
+    response.ok &&
+    (await response
+      .clone()
+      .json()
+      .then(
+        (body) => z.object({ signedOut: z.boolean() }).safeParse(body).data?.signedOut,
+        () => false,
+      ))
 
-  if (signedOut || (response.status === 401 && !authResponse)) options.token.clearIf(token)
+  if (ended || (response.status === 401 && !signingIn)) options.token.clearIf(token)
 
   const out = new Headers(response.headers)
 
   out.delete("set-auth-token")
   out.delete("Set-Cookie")
-
-  // Better Auth also returns session tokens in JSON, including nested session objects.
-  // The renderer only needs the other response fields; one-time handoff uses a separate route.
-  if (authResponse && response.body && out.get("content-type")?.includes("application/json")) {
-    try {
-      const body = z.json().parse(await response.json())
-      const safe = JSON.stringify(body, (key, value: unknown) =>
-        AUTH_SECRETS.has(key) ? undefined : value,
-      )
-
-      out.delete("content-length")
-      out.delete("content-encoding")
-
-      return new Response(safe, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: out,
-      })
-    } catch {
-      return new Response(null, { status: 502 })
-    }
-  }
 
   return new Response(response.body, {
     status: response.status,
@@ -219,11 +299,17 @@ export function handlePageProtocol(options: PageProtocolOptions): void {
     try {
       if (url.pathname.startsWith(API_PATH)) return await proxyApi(options, request, url)
 
-      if (options.devServer) return await serveDev(options, options.devServer, url)
+      if (options.devServer) return await serveDev(options, options.devServer, request, url)
 
       return await servePage(options, url)
     } catch (cause) {
       options.log.error(`${url.pathname}: ${errorMessage(cause, "request failed")}`)
+
+      if (wantsPage(request, url)) {
+        return unreachablePage(
+          `The page did not load: ${errorMessage(cause, "the request failed")}.`,
+        )
+      }
 
       return new Response(JSON.stringify({ error: "Vex could not be reached. Try again." }), {
         status: 502,
@@ -262,7 +348,7 @@ function signRequests(
     }
 
     // Chromium sends no usable Origin from a custom scheme (and `fetch` may not set one), yet
-    // Better Auth checks it; every proxied request is the app's own page.
+    // the Worker's CSRF check reads it; every proxied request is the app's own page.
     if (origin) requestHeaders["Origin"] = PAGE_ORIGIN
 
     callback({ requestHeaders })

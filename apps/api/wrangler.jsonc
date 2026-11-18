@@ -2,41 +2,59 @@
 // Architecture and source map: docs/architecture.md; local secrets: .dev.vars.example.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "kriyabot",
+  "name": "vex-api",
+  "workers_dev": false,
+  "preview_urls": false,
   // No account_id here: when your Cloudflare login has more than one account, set
   // CLOUDFLARE_ACCOUNT_ID in apps/api/.env (gitignored).
   "compatibility_date": "2026-11-04",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   // Custom entry: agent sockets and credential-scoped routes, Hono API and server pages.
   "main": "./server/entry.ts",
-  "observability": { "enabled": true },
+  "observability": { "enabled": true, "redact_query_string": true },
   "upload_source_maps": true,
 
-  // Local dev needs Docker to build the sandbox image. Without Docker the whole dev server refuses
-  // to start, even though the UI never touches a container. Set VEX_CONTAINERS=1 to turn them back
-  // on when Docker is running and you are testing CLI engines.
-  "dev": { "enable_containers": true },
+  // The product's own page: the desktop app's renderer, built into `web` by `scripts/build-web.ts`.
+  // Serving it from this Worker puts the page and `/api` on one origin, so the session cookie and
+  // the agents sockets need no cross-origin handling. Every request reaches the Worker, which
+  // answers its own routes and hands everything else to these files; a route the Worker does not
+  // own comes back as the page shell, which the renderer's router then resolves.
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "./web",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true,
+  },
+
+  // The product's own host, and the origin above. `tryvex.cc` and `www` stay on the site Worker:
+  // only `app` is this one. A custom domain makes the deploy create the DNS record and its
+  // certificate, so a deploy either makes the host answer or fails saying what is missing.
+  "routes": [{ "pattern": "app.tryvex.cc", "custom_domain": true }],
+
+  "dev": { "enable_containers": false },
 
   "ai": { "binding": "AI", "remote": true },
 
   // Browser Rendering for the bots' browser tools (@vex/browser).
   "browser": { "binding": "BROWSER" },
 
-  // database_id is omitted on purpose: wrangler provisions the database on first deploy.
+  // database_id is omitted on purpose: wrangler resolves the name in the account on deploy.
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "kriyabot-core",
+      "database_name": "vex-core",
       "migrations_dir": "../../packages/server/migrations",
     },
   ],
 
   // OAuth grants, clients and tokens for MCP clients (@cloudflare/workers-oauth-provider; hashed).
-  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  // Pinned by id: an unpinned binding provisions an empty namespace, which drops every client,
+  // registration and grant the account already holds.
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "e5ba5f7af20741479d2637afd6356ded" }],
 
   // Blobs: chat attachments (and later large payloads), always under `u/<userId>/…`. Create the
-  // bucket before the first deploy: `bunx wrangler r2 bucket create kriyabot-blobs`.
-  "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "kriyabot-blobs" }],
+  // bucket before the first deploy: `bunx wrangler r2 bucket create vex-blobs`.
+  "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "vex-blobs" }],
 
   "durable_objects": {
     "bindings": [
@@ -54,20 +72,19 @@
     { "tag": "v4", "new_sqlite_classes": ["RoomAgent"] },
   ],
 
-  // One container per user (Sandbox DO named by userId). Agent CLIs run inside it.
-  "containers": [
-    {
-      "class_name": "Sandbox",
-      // The Durable Object starts the container itself, picking an image from ctx.container.images.
-      "scheduling_policy": "durable_object",
-      "images": { "sandbox": { "dockerfile": "./sandbox/Dockerfile" } },
-    },
-  ],
+  // No `containers` block: the beta runs every turn on Workers AI and on paired runners, and a
+  // Docker-built image would block a deploy from a machine that has no Docker. The Sandbox Durable
+  // Object stays migrated and answers "This Worker has no container binding" (sandbox/container.ts)
+  // if a cloud CLI turn is attempted before one is configured.
 
+  // The Worker's own origin, which every redirect, cookie and absolute link is built from. It is a
+  // var, not a secret, because it is public and has to name the host that answers.
   "vars": {
     "AI_GATEWAY_ID": "default",
+    "VEX_ORIGIN": "https://app.tryvex.cc",
   },
-  // Secrets (set with `wrangler secret put`, locally in .dev.vars): OWNER_EMAIL, OWNER_SETUP_CODE, BETTER_AUTH_SECRET, BETTER_AUTH_URL, MASTER_KEY, GATEWAY_SECRET
+  // Secrets (set with `wrangler secret put`, locally in .dev.vars): OWNER_EMAIL, WORKOS_CLIENT_ID,
+  // WORKOS_API_KEY, WORKOS_COOKIE_PASSWORD, WORKOS_WEBHOOK_SECRET, MASTER_KEY, GATEWAY_SECRET
   // Optional: TYPESAFE_API_KEY (funds Jev avatar picks before falling back to the user key)
   // Optional during a MASTER_KEY rotation: MASTER_KEY_PREVIOUS (see packages/server/docs/vault.md)
 }

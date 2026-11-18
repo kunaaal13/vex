@@ -9,13 +9,16 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
-import { dirname, join } from "node:path"
+import { createServer } from "node:net"
+import { join } from "node:path"
 
 import { z } from "zod"
 
+import { electronBinary, electronDirectory } from "./electron-binary"
+
 const root = join(import.meta.dir, "..")
 const require = createRequire(join(root, "package.json"))
-const electronDir = dirname(require.resolve("electron/package.json"))
+const electronDir = electronDirectory(root)
 
 const electronVersion = z
   .object({ version: z.string() })
@@ -108,38 +111,133 @@ async function macDevBundle(): Promise<string> {
   return join(app, "Contents", "MacOS", "Electron")
 }
 
-if (!existsSync(join(electronDir, "path.txt"))) {
-  console.log("Downloading Electron…")
-  await Bun.$`node ${join(electronDir, "install.js")}`
-}
+await electronBinary(root)
 
 await Bun.$`bun ${join(import.meta.dir, "build.ts")} --no-renderer`
 
-/** The page's dev server (`vite.config.ts`); the app passes `app://` requests through to it. */
-const RENDERER_URL = "http://localhost:5173"
+/** The port the page's dev server prefers; `vite.config.ts` defaults to the same one. */
+const PREFERRED_PORT = 5173
+
+/** How long Vite gets to print the address it bound before the launch gives up. */
+const START_MS = 30_000
+
+/** The address the dev server binds, and the one the app and its policy are pointed at. */
+const HOST = "127.0.0.1"
+
+/** Whether nothing is listening on `port` at the address the dev server would bind. */
+function isFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const probe = createServer()
+
+    probe.once("error", () => resolve(false))
+    probe.once("listening", () => probe.close(() => resolve(true)))
+    probe.listen(port, HOST)
+  })
+}
+
+/** A port the page's dev server can try. Vite confirms the one it actually binds. */
+async function freePort(preferred: number): Promise<number> {
+  for (let port = preferred; port < preferred + 20; port += 1) {
+    const free = await isFree(port)
+
+    if (free) return port
+  }
+
+  throw new Error(`No port between ${preferred} and ${preferred + 19} is free for the dev server.`)
+}
+
+/** The dev server address a line of Vite's banner names, if it names one at all. */
+function printedAddress(line: string): string | null {
+  const found = /Local:\s+(http:\/\/\S+)/.exec(Bun.stripANSI(line))?.[1]
+
+  if (!found || !URL.canParse(found)) return null
+
+  return new URL(found).origin
+}
+
+/**
+ * The address Vite prints once it has bound, reported once that line names the port it was given,
+ * while its output keeps reaching this terminal. Read from whole lines only: a chunk can end in
+ * the middle of the port, and half a URL parses as a different one.
+ */
+function announceAddress(source: ReadableStream<Uint8Array>, expected: string): Promise<string> {
+  const decoder = new TextDecoder()
+
+  return new Promise((resolve) => {
+    void (async () => {
+      let pending = ""
+
+      for await (const chunk of source) {
+        process.stdout.write(chunk)
+
+        const lines = (pending + decoder.decode(chunk, { stream: true })).split("\n")
+
+        pending = lines.pop() ?? ""
+
+        for (const line of lines) {
+          if (printedAddress(line) === expected) resolve(expected)
+        }
+      }
+    })()
+  })
+}
+
+const PORT = await freePort(PREFERRED_PORT)
+const EXPECTED = `http://${HOST}:${PORT}`
+
+/** This launch's own key, so the app only takes its page from the dev server started here. */
+const LAUNCH_KEY = crypto.randomUUID()
 
 const vite = Bun.spawn(["bunx", "vite", "dev"], {
   cwd: root,
-  stdio: ["ignore", "inherit", "inherit"],
+  env: {
+    ...Bun.env,
+    VEX_RENDERER_PORT: String(PORT),
+    VEX_LAUNCH_KEY: LAUNCH_KEY,
+  },
+  stdio: ["ignore", "pipe", "inherit"],
 })
 
 process.on("exit", () => vite.kill())
 
-for (let attempt = 0; attempt < 100; attempt += 1) {
-  const up = await fetch(RENDERER_URL).then(
-    () => true,
-    () => false,
+let stopped = false
+
+void vite.exited.then(() => {
+  stopped = true
+})
+
+const bound = await Promise.race([
+  announceAddress(vite.stdout, EXPECTED),
+  Bun.sleep(START_MS).then(() => null),
+  vite.exited.then(() => null),
+])
+
+if (!bound) {
+  vite.kill()
+
+  console.error(
+    stopped
+      ? `The page's dev server stopped before it served a page. Vite's output above says why.`
+      : `The page's dev server printed no address within ${START_MS / 1000} seconds. Vite's output above says why.`,
   )
 
-  if (up) break
-
-  await Bun.sleep(200)
+  process.exit(1)
 }
+
+const RENDERER_URL = bound
 
 const electron =
   process.platform === "darwin"
     ? await macDevBundle()
     : join(electronDir, "dist", readFileSync(join(electronDir, "path.txt"), "utf8").trim())
+
+if (stopped) {
+  console.error(
+    `The page's dev server stopped before the app could open. Vite's output above says why.`,
+  )
+
+  process.exit(1)
+}
 
 const child = Bun.spawn([electron, root, ...Bun.argv.slice(2)], {
   cwd: root,
@@ -147,6 +245,7 @@ const child = Bun.spawn([electron, root, ...Bun.argv.slice(2)], {
     ...Bun.env,
     VEX_URL: Bun.env.VEX_URL ?? Bun.env.KRIYABOT_URL ?? "http://localhost:3000",
     VEX_RENDERER_URL: RENDERER_URL,
+    VEX_LAUNCH_KEY: LAUNCH_KEY,
   },
   stdio: ["inherit", "inherit", "inherit"],
 })

@@ -5,11 +5,13 @@ import type { SetPersonLimitInput } from "@vex/core/usage/schema"
 import { type Person } from "@vex/core/usage/schema"
 import { isUndefined } from "@vex/core/utils/guards"
 import { deleteOrphanUploads } from "@vex/server/attachments/cleanup"
-import { roleOf } from "@vex/server/auth/invites"
+import { roleOf } from "@vex/server/auth/accounts"
 import { pruneCommitmentCommands } from "@vex/server/commitments/store"
 import { pruneNotices } from "@vex/server/notify/outbox"
 import { listPeople, setLimit } from "@vex/server/usage/monthly-turns"
-import { type Agent, getAgentByName } from "agents"
+import { type Agent, type Connection, getAgentByName } from "agents"
+
+import { closeAgentSessions } from "../../transport/agents"
 
 interface AccountCapabilities {
   env: Pick<Env, "DB" | "USER_HUB" | "RUNNER_HUB" | "BOT_AGENT" | "ROOM_AGENT" | "BLOBS">
@@ -17,7 +19,7 @@ interface AccountCapabilities {
   storage: DurableObjectStorage
   sql: Agent<Env>["sql"]
   start(): Promise<void>
-  getConnections(): Iterable<{ close(code: number, reason: string): void }>
+  getConnections(): Iterable<Connection>
   listBots(): { id: number }[]
   listRooms(): { id: number }[]
   getSchedules(): { callback: string }[]
@@ -29,6 +31,33 @@ const UPLOAD_SWEEP_CRON = "17 4 * * *"
 /** Owns account administration, runner registration and orphan-upload cleanup. */
 export class HubAccount {
   constructor(private readonly deps: AccountCapabilities) {}
+
+  /**
+   * Closes the sockets for one ended credential, or closes every socket after account-wide events.
+   * Running turns and runners continue.
+   */
+  async disconnectSessions(tokenHash?: string): Promise<void> {
+    await this.deps.start()
+
+    closeAgentSessions(this.deps.getConnections(), tokenHash)
+
+    await Promise.all([
+      ...this.deps
+        .listBots()
+        .map(async (bot) =>
+          (
+            await getAgentByName(this.deps.env.BOT_AGENT, botAgentName(this.deps.name(), bot.id))
+          ).disconnectSessions(tokenHash),
+        ),
+      ...this.deps
+        .listRooms()
+        .map(async (room) =>
+          (
+            await getAgentByName(this.deps.env.ROOM_AGENT, roomAgentName(this.deps.name(), room.id))
+          ).disconnectSessions(tokenHash),
+        ),
+    ])
+  }
 
   /** Closes all open account sockets after the owner disables the account. */
   async disconnectAccount(): Promise<void> {

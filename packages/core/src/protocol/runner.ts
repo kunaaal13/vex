@@ -154,10 +154,18 @@ export const RUNNER_PROTOCOL = 3
  */
 export const MIN_RUNNER_PROTOCOL = 2
 
+/** Paired runners receive this close code when the account loses access. */
+export const RUNNER_ACCOUNT_DISABLED_CLOSE = 4002
+
+/** A disconnected turn can resume within this window. */
+export const RUNNER_OFFLINE_GRACE_MS = 3 * 60_000
+
 /** What this build's runner can do, sent in `hello`; the hub gates features on these flags. */
 export const RunnerCapability = z.enum([
   /** Turns outlive a dropped socket: numbered messages, replayed after `welcome`. */
   "resume",
+  /** Enforces managed compute deadlines on the runner itself. */
+  "turn-deadline",
   /** Downloads `RunnerTurn.attachments` before the turn. */
   "attachments",
   /** Writes `RunnerTurn.skills` as project skills. */
@@ -174,6 +182,8 @@ export const RunnerCapability = z.enum([
   "worktrees",
   /** Takes `git.run`: status, commit, push and pull requests in a project chat's folder. */
   "git",
+  /** Takes `guard.review`: scores a proposed tool call with a local auto-200m-2 model. */
+  "guard",
 ])
 
 /** How a steer went (`SteerOutcome` in `@vex/engines/acp-client`). */
@@ -233,7 +243,12 @@ export type RunnerGitInput = z.infer<typeof RunnerGitInput>
 
 /** Vex → runner. */
 export const ToRunner = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("turn.start"), turnId: z.string(), turn: RunnerTurn }),
+  z.object({
+    type: z.literal("turn.start"),
+    turnId: z.string(),
+    turn: RunnerTurn,
+    expiresAt: z.number().int().positive().optional(),
+  }),
   /** Stop a running turn: the runner cancels its prompt; the turn ends with `cancelled`. */
   z.object({ type: z.literal("turn.cancel"), turnId: z.string() }),
   /** Send `text` into a running turn; only to runners with the `steer` capability. */
@@ -266,6 +281,12 @@ export const ToRunner = z.discriminatedUnion("type", [
     requestId: z.string(),
     html: z.string(),
     appearance: ViewAppearance,
+  }),
+  /** Score a proposed tool call locally with `auto-200m-2`; only to runners with `guard`. */
+  z.object({
+    type: z.literal("guard.review"),
+    requestId: z.string(),
+    prompt: z.string().max(200_000),
   }),
   /**
    * Remove a chat's worktree (`project.worktree`), and its branch when `deleteBranch` and git calls
@@ -364,6 +385,13 @@ export const FromRunner = z.discriminatedUnion("type", [
     type: z.literal("view.previewed"),
     requestId: z.string(),
     preview: ViewPreview.optional(),
+    error: z.string().max(500).optional(),
+  }),
+  /** The answer to `guard.review`: the denial probability, or why it could not score. */
+  z.object({
+    type: z.literal("guard.reviewed"),
+    requestId: z.string(),
+    pDeny: z.number().min(0).max(1).optional(),
     error: z.string().max(500).optional(),
   }),
   /** The answer to `dirs.list`: the listing, or why there is none. */

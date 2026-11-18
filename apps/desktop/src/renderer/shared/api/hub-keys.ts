@@ -2,6 +2,7 @@
 export const HUB_RESOURCES = [
   "bots",
   "apiKeys",
+  "customProvider",
   "mcpServers",
   "mcpDirectory",
   "rooms",
@@ -25,6 +26,7 @@ export const HUB_RESOURCES = [
   "notificationSettings",
   "notificationHistory",
   "planUsage",
+  "standingPermissions",
 ] as const
 
 /** One account-level cache resource. */

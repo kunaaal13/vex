@@ -94,7 +94,7 @@ export function SkillsPage() {
         }
       >
         {failure ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-md text-destructive">
             {errorMessage(failure, "Could not load skills. Try again.")}
           </p>
         ) : null}

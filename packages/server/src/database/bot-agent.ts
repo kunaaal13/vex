@@ -5,6 +5,12 @@ import {
   LinkState,
   ReviewState,
 } from "@vex/core/chat/links-schema"
+import {
+  ActionCategory,
+  PendingConsentStatus,
+  PermissionReviewer,
+  PermissionVerdict,
+} from "@vex/core/protocol/permissions"
 import { WebhookDeliveryOutcome, WebhookPreset } from "@vex/core/triggers/schema"
 import { z } from "zod"
 
@@ -293,7 +299,8 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   )`,
-  // The composer's approval mode for a chat (`ApprovalMode` in `@vex/protocol/bot-socket`).
+  // The deleted composer's approval mode. Nothing reads or writes it; the column stays because
+  // a DO's migrations are append-only.
   `ALTER TABLE threads ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'ask'
     CHECK (approval_mode IN ('ask', 'edits', 'full'))`,
   // Pinned messages across the bot's chats, by the message's first seq; `excerpt` is its text,
@@ -397,6 +404,66 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   )`,
   // When an event woke a linked chat, for the hourly cap; rows older than a day are dropped.
   `CREATE TABLE chat_link_wakes (thread_id INTEGER NOT NULL, at INTEGER NOT NULL)`,
+  // Proposal-bound conversational consents (`args_hash` binds confirmation to exact call details).
+  `CREATE TABLE pending_consents (
+    id TEXT PRIMARY KEY,
+    thread_id INTEGER NOT NULL REFERENCES threads(id),
+    turn_id INTEGER NOT NULL,
+    tool_name TEXT NOT NULL,
+    action_class TEXT NOT NULL,
+    category TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    args_hash TEXT NOT NULL,
+    args_json TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'consumed', 'rejected', 'expired')),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    settled_at INTEGER
+  )`,
+  `CREATE INDEX pending_consents_thread ON pending_consents (thread_id, status, created_at)`,
+  // Plain-English permission evaluation history for transparency and debugging.
+  `CREATE TABLE permission_audits (
+    id TEXT PRIMARY KEY,
+    thread_id INTEGER NOT NULL REFERENCES threads(id),
+    turn_id INTEGER NOT NULL,
+    tool_name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    verdict TEXT NOT NULL CHECK (verdict IN ('allow', 'ask', 'deny_with_alternative', 'hard_block')),
+    reason TEXT NOT NULL,
+    reviewer TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX permission_audits_thread ON permission_audits (thread_id, created_at)`,
+  // Consents saved before a grant covered the executor's own fields carry a hash no new proposal
+  // matches, so retrying would leave a second open row and block the conversation's approval.
+  `UPDATE pending_consents SET status = 'expired', settled_at = 0
+    WHERE status IN ('pending', 'approved')`,
+  // What allowed each verdict, so a person reading the history sees a rule or their own words
+  // rather than "a model thought it was fine".
+  `ALTER TABLE permission_audits ADD COLUMN basis TEXT`,
+  // A standing allow a reply proposed, waiting for the owner to accept it. Appended after every
+  // earlier entry: a migration is its position in this list, so inserting above would re-run
+  // another version on an object that already applied it.
+  `CREATE TABLE pending_rule_proposals (
+    id TEXT PRIMARY KEY,
+    thread_id INTEGER NOT NULL REFERENCES threads(id),
+    bot_id INTEGER NOT NULL,
+    draft TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'declined', 'expired')),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    settled_at INTEGER
+  )`,
+  `CREATE INDEX pending_rule_proposals_thread
+     ON pending_rule_proposals (thread_id, status, created_at)`,
+  // Which turn asked, so only a reply to the message that asked can accept the proposal.
+  `ALTER TABLE pending_rule_proposals ADD COLUMN turn_id INTEGER NOT NULL DEFAULT 0`,
+  // The exact assistant message that displayed each pending ask, so a bare yes settles the request
+  // the person was looking at and never one that a later message put on screen.
+  `ALTER TABLE pending_consents ADD COLUMN displayed_seq INTEGER`,
+  `ALTER TABLE pending_rule_proposals ADD COLUMN displayed_seq INTEGER`,
 ]
 
 /** A side chat's row (`side_chats`). */
@@ -653,3 +720,57 @@ export const SecondOpinionRow = z.object({
 })
 
 export type SecondOpinionRow = z.infer<typeof SecondOpinionRow>
+
+/** One row of `pending_consents`: a proposed action waiting for conversational confirmation. */
+export const PendingConsentRow = z.object({
+  id: z.string(),
+  thread_id: z.int().positive(),
+  turn_id: z.int().positive(),
+  tool_name: z.string(),
+  action_class: z.string(),
+  category: ActionCategory,
+  summary: z.string(),
+  detail: z.string(),
+  args_hash: z.string(),
+  args_json: z.string(),
+  status: PendingConsentStatus,
+  created_at: z.int(),
+  expires_at: z.int(),
+  settled_at: z.int().nullable(),
+  displayed_seq: z.int().positive().nullable().default(null),
+})
+
+export type PendingConsentRow = z.infer<typeof PendingConsentRow>
+
+/** One row of `pending_rule_proposals`: a standing allow waiting for the owner to accept it. */
+export const PendingRuleProposalRow = z.object({
+  id: z.string(),
+  thread_id: z.int().positive(),
+  turn_id: z.int(),
+  bot_id: z.int().positive(),
+  draft: z.string(),
+  status: z.enum(["pending", "accepted", "declined", "expired"]),
+  created_at: z.int(),
+  expires_at: z.int(),
+  settled_at: z.int().nullable(),
+  displayed_seq: z.int().positive().nullable().default(null),
+})
+
+export type PendingRuleProposalRow = z.infer<typeof PendingRuleProposalRow>
+
+/** One row of `permission_audits`: why a tool or CLI action was allowed, asked, or blocked. */
+export const PermissionAuditRow = z.object({
+  id: z.string(),
+  thread_id: z.int().positive(),
+  turn_id: z.int().positive(),
+  tool_name: z.string(),
+  category: ActionCategory,
+  summary: z.string(),
+  verdict: PermissionVerdict,
+  reason: z.string(),
+  reviewer: PermissionReviewer,
+  basis: z.string().nullable(),
+  created_at: z.int(),
+})
+
+export type PermissionAuditRow = z.infer<typeof PermissionAuditRow>

@@ -1,23 +1,34 @@
-# Copy to .dev.vars for local dev. Generate the secret with: openssl rand -base64 32
-# The instance owner: a verified Google address or the setup code can initialize this account.
+# Copy to .dev.vars for local dev. Generate a secret with: openssl rand -base64 32
+# The instance owner: the first signed-in account whose address this is becomes the owner.
 OWNER_EMAIL=
-# For an initial password sign-up, generate a separate random code of at least 32 characters.
-# OWNER_SETUP_CODE=
-BETTER_AUTH_SECRET=
-BETTER_AUTH_URL=http://localhost:3000
+# The Worker's own origin: sign-in redirects, cookies and absolute links. Local dev defaults here.
+VEX_ORIGIN=http://localhost:3000
+# WorkOS AuthKit. The client id and API key of the environment's application, and a 32-byte
+# secret that seals session data: openssl rand -hex 32. See docs/workos.md.
+WORKOS_CLIENT_ID=
+WORKOS_API_KEY=
+WORKOS_COOKIE_PASSWORD=
+# The WorkOS webhook's signing secret, for session revocation and deleted identities.
+# WORKOS_WEBHOOK_SECRET=
+# Optional: the WorkOS emulator's loopback port, for local HTTP development with a test key.
+# WORKOS_DEV_PORT=
 # 32 random bytes, base64. Seals every user secret; rotating it makes stored keys unreadable.
 MASTER_KEY=
 # Optional during a MASTER_KEY rotation: the old key, so stored secrets stay readable.
 # MASTER_KEY_PREVIOUS=
 # Signs /gw/mcp turn tokens. Any long random string.
 GATEWAY_SECRET=
-# Optional: "Sign in with Google". A Google OAuth web client; redirect URI:
-# <BETTER_AUTH_URL>/api/auth/callback/google.
-# GOOGLE_CLIENT_ID=
-# GOOGLE_CLIENT_SECRET=
-# Optional: the Gmail and Google Calendar connectors. A second Google OAuth web client, marked
-# "Use this client for an AI-powered agent"; redirect URI: <BETTER_AUTH_URL>/connectors/oauth/callback.
+# Optional: the Gmail and Google Calendar connectors. A Google OAuth web client, marked
+# "Use this client for an AI-powered agent"; redirect URI: <VEX_ORIGIN>/connectors/oauth/callback.
 # GOOGLE_AGENT_CLIENT_ID=
 # GOOGLE_AGENT_CLIENT_SECRET=
 # Optional: platform-funded avatar selection and contextual greetings. Never put this in vars.
 # TYPESAFE_API_KEY=
+# Selling Vex: the welcome page checks a buyer's purchase against Whop before it invites them.
+# WHOP_API_KEY is an account API key from https://whop.com/dashboard/developer, WHOP_PLAN_ID the
+# plan that buys access (plan_…). Without both, /welcome answers that it cannot check, and says why.
+# Read scopes: member:basic:read, member:email:read, payment:basic:read.
+# WHOP_API_KEY=
+# WHOP_PLAN_ID=
+# WHOP_WORKOS_INVITER_ID= # Dedicated WorkOS invitation issuer, reserved for buyer invites
+# WHOP_SANDBOX=1  # Only with a Whop sandbox key and an HTTP loopback VEX_ORIGIN.

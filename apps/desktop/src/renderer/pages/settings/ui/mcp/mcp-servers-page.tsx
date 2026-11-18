@@ -7,6 +7,7 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Button } from "@/shared/ui/button"
+import { Delayed } from "@/shared/ui/delayed"
 import { Plus } from "@/shared/ui/icons"
 
 import { SettingsHeader } from "../settings-layout"
@@ -56,11 +57,15 @@ export function McpServersPage() {
     <>
       <SettingsHeader title="Connected apps" />
       {servers.error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-md text-destructive">
           {errorMessage(servers.error, "Could not load servers.")}
         </p>
       ) : null}
-      {servers.isPending ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+      {servers.isPending ? (
+        <Delayed>
+          <p className="text-md text-muted-foreground">Loading…</p>
+        </Delayed>
+      ) : null}
       <div>
         <ConnectedList servers={servers.data ?? null} onRemove={actions.disconnectMcpServer} />
         <Directory connectedUrls={connectedUrls} busyId={busyId} onPick={onPick} />

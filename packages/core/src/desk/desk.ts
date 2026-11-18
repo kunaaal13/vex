@@ -64,8 +64,6 @@ export interface BackgroundEnd {
   waiting: boolean
   /** It answered in a chat the user was in (a relay into their chat): no card needed. */
   interactive: boolean
-  /** The bot's rules let `desk_post` run in the background. */
-  deskAllowed: boolean
 }
 
 /**
@@ -75,7 +73,7 @@ export interface BackgroundEnd {
 export function fallbackCardNeeded(end: BackgroundEnd): boolean {
   if (!end.ok || end.silent || end.waiting || end.interactive) return false
 
-  if (end.posted || !end.deskAllowed) return false
+  if (end.posted) return false
 
   return end.reply.trim() !== ""
 }

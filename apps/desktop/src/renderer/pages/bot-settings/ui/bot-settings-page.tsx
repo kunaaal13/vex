@@ -28,10 +28,10 @@ import {
   LayoutTemplate,
   type IconComponent,
   Pause,
+  ShieldCheck,
   Trash2,
   UserRound,
   Webhook as WebhookIcon,
-  Wrench,
 } from "@/shared/ui/icons"
 import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
 import {
@@ -100,7 +100,12 @@ export const BOT_SETTINGS_SECTIONS: readonly {
     group: "Sharing",
   },
   { to: "/bots/$botId/settings/engine", label: "Engine", icon: Cpu, group: "Advanced" },
-  { to: "/bots/$botId/settings/tools", label: "Tools", icon: Wrench, group: "Advanced" },
+  {
+    to: "/bots/$botId/settings/tools",
+    label: "Permissions & apps",
+    icon: ShieldCheck,
+    group: "Advanced",
+  },
   { to: "/bots/$botId/settings/skills", label: "Skills", icon: BookOpen, group: "Advanced" },
   {
     to: "/bots/$botId/settings/webhooks",
@@ -247,8 +252,8 @@ export function BotToolsPage({ userId, botId }: { userId: string; botId: number 
   return (
     <Section
       botId={botId}
-      title="Tools"
-      description="Control what this bot can use and when it must ask first."
+      title="Permissions & apps"
+      description="Plain-English standing rules, connected apps, and recent safety checks."
     >
       {(bot) => (
         <div className="grid gap-8">

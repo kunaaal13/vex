@@ -318,8 +318,8 @@ export const VECTOR_ADMIN_TOOLS: readonly ToolDef[] = [
   ),
   tool(
     "invite_create",
-    "Create a one-time sign-up link for someone new; give it to the user to send. With `email`, only that address can use it.",
-    { email: { type: "string", description: "Optional: lock the link to this email" } },
+    "Invite someone new by email. WorkOS emails them the invitation, and they join by signing in with that address.",
+    { email: { type: "string", description: "The address to invite" } },
     [],
     "write",
   ),
@@ -419,7 +419,7 @@ export const VectorInputs = {
   service_disconnect: z.object({ service: z.string() }),
   bot_delete: z.object({ bot: z.string() }),
   people_list: z.object({}),
-  invite_create: z.object({ email: z.email().optional() }),
+  invite_create: z.object({ email: z.email() }),
   cap_set: z.object({
     person: z.string().min(1),
     turnsPerMonth: z.int().min(0).max(1_000_000).nullable(),

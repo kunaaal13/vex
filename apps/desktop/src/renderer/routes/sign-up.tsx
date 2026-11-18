@@ -1,13 +1,12 @@
-import { createFileRoute } from "@tanstack/react-router"
-import { z } from "zod"
+import { createFileRoute, redirect } from "@tanstack/react-router"
 
-import { SignUpPage } from "@/pages/sign-up"
-
+/**
+ * Sign-up moved into the hosted sign-in flow, so an old link lands on `/sign-in`, which explains
+ * where registration happens now.
+ */
 export const Route = createFileRoute("/sign-up")({
-  validateSearch: z.object({ invite: z.string().optional() }),
-  component: function SignUpRoute() {
-    const { invite } = Route.useSearch()
-
-    return <SignUpPage invite={invite} />
+  beforeLoad: ({ search }) => {
+    // An invite code or a deep link comes along, so an old link is not silently stripped.
+    throw redirect({ to: "/sign-in", search, replace: true })
   },
 })

@@ -5,6 +5,7 @@ import type { Person } from "@vex/core/usage/schema"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { Delayed } from "@/shared/ui/delayed"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 import {
   SettingsCard,
@@ -141,7 +142,11 @@ export function PeoplePage({ userId }: { userId: string }) {
           {error}
         </p>
       ) : null}
-      {list.isPending ? <p className="mb-3 text-md text-muted-foreground">Loading…</p> : null}
+      {list.isPending ? (
+        <Delayed>
+          <p className="mb-3 text-md text-muted-foreground">Loading…</p>
+        </Delayed>
+      ) : null}
       {people?.length === 0 ? (
         <SettingsEmptyState>No one has signed up yet.</SettingsEmptyState>
       ) : null}

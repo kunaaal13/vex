@@ -2,8 +2,6 @@ import { prepareBotFile } from "@vex/core/attachments/bot-files"
 import { prepareView, previewReport } from "@vex/core/attachments/html-view"
 import { formatBytes } from "@vex/core/attachments/kinds"
 import { isBrowserTool, isHandoffTool } from "@vex/core/browser/browser-catalog"
-import { cliCallPreview } from "@vex/core/chat/call-preview"
-import { denialSteerText, deniedToolOutput } from "@vex/core/chat/cards"
 import type { LogEvent } from "@vex/core/chat/events"
 import { loggedInput } from "@vex/core/chat/tool-input"
 import { CommitmentReport } from "@vex/core/commitments/schema"
@@ -18,10 +16,11 @@ import { cliActionClass } from "@vex/core/engines/cli-scope"
 import { cliTurnKey } from "@vex/core/engines/delivery"
 import type { ToolCallOutcome, ToolCallRequest } from "@vex/core/engines/engine"
 import { redactSecrets } from "@vex/core/memory/rules"
+import type { PendingConsent } from "@vex/core/protocol/permissions"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/core/routines/routine-tools"
 import { SaveRoutineInput } from "@vex/core/routines/schema"
-import { approvalDisposition } from "@vex/core/rules/approval"
-import { BLOCKED_OUTPUT, turnApprovalKey } from "@vex/core/rules/decide"
+import { classifyToolCall } from "@vex/core/rules/classify"
+import { deterministicBlock } from "@vex/core/rules/evaluate"
 import { SKILL_WRITING_GUIDE } from "@vex/core/skills/bundled-skills"
 import { readSkill } from "@vex/core/skills/read"
 import { ASK_USER } from "@vex/core/tools/ask-user"
@@ -51,7 +50,7 @@ import {
 import type { ToolDef } from "@vex/core/tools/schema"
 import { LIST_SECRETS, REQUEST_SECRET, SECRET_FETCH } from "@vex/core/tools/secrets"
 import { errorMessage } from "@vex/core/utils/errors"
-import { hasKey, isObject, isString, isUndefined } from "@vex/core/utils/guards"
+import { hasKey, isObject, isString } from "@vex/core/utils/guards"
 import { toJsonValue } from "@vex/core/utils/json"
 import { isVectorTool } from "@vex/core/vector/tools"
 import { putAttachment } from "@vex/server/attachments/store"
@@ -61,10 +60,9 @@ import {
   readHistory,
   searchHistory,
 } from "@vex/server/chat/history-search"
-import { approvalModeOf } from "@vex/server/chat/thread-store"
+import { recordPermissionAudit } from "@vex/server/chat/permission-store"
 import { botAuthor } from "@vex/server/memory/history"
 import { MEMORY_FILE_LIMIT } from "@vex/server/memory/store"
-import { rulesOf } from "@vex/server/rules/store"
 import { runBuiltin } from "@vex/server/tools/builtin-tools"
 import { gatewayCallId, handleGatewayMessage } from "@vex/server/tools/gateway"
 import { runVectorTool } from "@vex/server/vector/run"
@@ -75,10 +73,21 @@ import { askBot } from "../collaboration/delegation"
 import { append, publicCallId } from "../conversation/events"
 import { pinFromTool, reactToUser } from "../conversation/pins"
 import type { BotHost } from "../host"
+import {
+  alternativeGuidanceMessage,
+  beginUntrustedRead,
+  conversationalAskMessage,
+  deskPreApprovalEligible,
+  enqueuePermissionCheck,
+  evaluateActionPermission,
+  refreshStandingPermissions,
+  recordAskConsent,
+  policyHoldReason,
+  recordTurnObservation,
+} from "../permissions"
 import type { TurnTools } from "../types"
 import { vectorDeps } from "../vector"
 import { browserArgs, runBrowserTool, runHandoff } from "./browser"
-import { approve } from "./cards"
 import { notifyMe } from "./progress"
 import { askUser } from "./questions"
 import { listSecretsOutput, requestSecret, runSecretFetch } from "./secrets"
@@ -456,6 +465,7 @@ export async function runTool(
   host: BotHost,
   turn: TurnTools,
   call: ToolCallRequest,
+  approvedConsent?: PendingConsent,
 ): Promise<ToolCallOutcome> {
   const def = turn.defs.get(call.name)
   const { threadId, turnId } = turn
@@ -507,6 +517,13 @@ export async function runTool(
   if (redactor && redactor.text(def.name) !== def.name)
     return finish({ ok: false, output: "Cannot safely show this tool." })
 
+  // A model can be handed an endpoint that echoes its key back into the arguments; nothing this
+  // turn does needs to send a credential anywhere, so such a call never runs.
+  const callJson = JSON.stringify(call.input)
+
+  if (redactor && redactor.text(callJson) !== callJson)
+    return finish({ ok: false, output: "Cannot send a credential through a tool call." })
+
   const fingerprint = callFingerprint(call.name, call.input)
 
   if (isRunaway(turn.calls, fingerprint)) {
@@ -524,78 +541,199 @@ export async function runTool(
   turn.calls.push(fingerprint)
 
   const outcome = await toolOutcome(async () => {
-    const disposition = approvalDisposition(rulesOf(host.storage), def, {
-      background: turn.background,
-      approvalMode: approvalModeOf(host.storage, threadId),
-      readOnly: turn.readOnly,
-      interactive:
-        isHandoffTool(def.name) || def.name === ASK_USER.name || def.name === REQUEST_SECRET.name,
-      preApproved: turn.preApproved,
-      declined: turn.declined,
-      allowedThisTurn: turn.allowedThisTurn,
-    })
+    if (turn.readOnly) {
+      // A connector's published read hint cannot override the actual action and arguments.
+      const reads =
+        def.effect === "read" &&
+        (def.origin.kind !== "mcp" || classifyToolCall(def, call.input).category === "read_only")
 
-    if (disposition === "read-only") {
-      return {
-        ok: false,
-        output: turn.checkId
-          ? "A commitment check only reads and reports. Call commitment_report with what you found."
-          : "This turn only reads. Answer in words instead.",
-      }
-    }
-
-    if (disposition === "block") return { ok: false, output: BLOCKED_OUTPUT }
-
-    if (disposition === "interactive") {
-      // Handing the tab over is the user's own act, so its card replaces the approval card.
-      if (isHandoffTool(def.name)) return runHandoff(host, turn, call, def)
-
-      // A question is the user's own act too: its card replaces the approval card.
-      if (def.name === ASK_USER.name) return askUser(host, turn, call)
-
-      // The masked card is the user's own act too: it replaces the approval card.
-      if (def.name === REQUEST_SECRET.name) {
-        const asked = await requestSecret(host, turn, call).catch((cause: unknown) => ({
+      if (!reads) {
+        return {
           ok: false,
-          output: errorMessage(cause, "Could not ask for the secret"),
-        }))
-
-        return asked
+          output: turn.checkId
+            ? "A commitment check only reads and reports. Call commitment_report with what you found."
+            : "This turn only reads. Answer in words instead.",
+        }
       }
     }
 
-    if (disposition === "declined") {
-      return { ok: false, output: deniedToolOutput(undefined) }
+    // Handing the tab over is the user's own act, so its card replaces any permission prompt.
+    if (isHandoffTool(def.name)) return runHandoff(host, turn, call, def)
+
+    // A question is the user's own act too.
+    if (def.name === ASK_USER.name) return askUser(host, turn, call)
+
+    // The masked card is the user's own act too.
+    if (def.name === REQUEST_SECRET.name) {
+      return requestSecret(host, turn, call).catch((cause: unknown) => ({
+        ok: false,
+        output: errorMessage(cause, "Could not ask for the secret"),
+      }))
     }
 
-    // The policy only consumes a matching Desk grant for an otherwise-asking call.
-    if (disposition === "preapproved") turn.preApproved = null
+    // The user tapped this Desk action after seeing its draft: one call runs without re-asking, but
+    // only for a benign category. Destructive, financial, publishing and external-send drafts are
+    // re-evaluated: seeing a draft is not the same as approving the exact arguments.
+    const preApproved =
+      !approvedConsent && turn.preApproved === def.name && deskPreApprovalEligible(def, call.input)
 
-    if (disposition === "ask") {
-      const { decision, reason } = await approve(host, turn, call, def)
+    // The tap covers one call, whichever path the call takes next.
+    if (turn.preApproved === def.name) turn.preApproved = null
 
-      if (decision === "deny") {
-        turn.declined.add(def.actionClass)
+    const readHold: { release: (() => void) | null } = { release: null }
 
-        return { ok: false, output: deniedToolOutput(reason) }
-      }
+    if (preApproved) {
+      const blockedReply = await enqueuePermissionCheck(turn, def.effect !== "read", async () => {
+        await refreshStandingPermissions(turn)
+        // A Desk tap skips the ask, never the deterministic boundary or the audit trail.
+        const held = policyHoldReason(turn, { def })
 
-      if (decision === "turn") turn.allowedThisTurn.add(turnApprovalKey(def))
+        if (held) {
+          const heldDescriptor = classifyToolCall(def, call.input)
 
-      if (decision === "expired") return { ok: false, output: "Nobody approved this call in time" }
+          recordPermissionAudit(host.storage, {
+            threadId: turn.threadId,
+            turnId: turn.turnId,
+            toolName: def.name,
+            category: heldDescriptor.category,
+            summary: heldDescriptor.summary,
+            verdict: "hard_block",
+            reason: held.reason,
+            reviewer: held.reviewer,
+          })
+
+          return { ok: false, output: `Blocked: ${held.reason}` }
+        }
+
+        const blocked = deterministicBlock({
+          def,
+          input: call.input,
+          standingPermissions: turn.standingPermissions,
+          botId: turn.botId,
+        })
+
+        if (blocked) {
+          const descriptor = classifyToolCall(def, call.input)
+
+          recordPermissionAudit(host.storage, {
+            threadId: turn.threadId,
+            turnId: turn.turnId,
+            toolName: def.name,
+            category: descriptor.category,
+            summary: descriptor.summary,
+            verdict: "hard_block",
+            reason: blocked.reason,
+            reviewer: "invariant",
+          })
+
+          return { ok: false, output: `Blocked: ${blocked.reason}` }
+        }
+
+        const descriptor = classifyToolCall(def, call.input)
+
+        recordPermissionAudit(host.storage, {
+          threadId: turn.threadId,
+          turnId: turn.turnId,
+          toolName: def.name,
+          category: descriptor.category,
+          summary: descriptor.summary,
+          verdict: "allow",
+          reason: "Confirmed by the user on a Desk draft.",
+          reviewer: "desk",
+          basis: {
+            kind: "classifier",
+            reason: `safe ${descriptor.category.replaceAll("_", " ")} opened from a Desk draft by the owner`,
+          },
+        })
+        readHold.release = beginUntrustedRead(turn, def)
+
+        return null
+      })
+
+      if (blockedReply) return blockedReply
+    }
+
+    if (!preApproved) {
+      const blockedReply = await enqueuePermissionCheck(turn, def.effect !== "read", async () => {
+        if (turn.declined.has(def.actionClass)) {
+          return { ok: false, output: "Action blocked for this turn." }
+        }
+
+        if (turn.askedConsent && def.effect !== "read") {
+          return {
+            ok: false,
+            output:
+              "Already paused waiting for user confirmation. Ask the user plainly right now and wait for their reply.",
+          }
+        }
+
+        const evaluation = await evaluateActionPermission(host, turn, {
+          def,
+          input: call.input,
+          approvedConsent,
+        })
+
+        if (evaluation.verdict === "ask") {
+          if (approvedConsent) return { ok: false, output: evaluation.reason }
+
+          const consent = recordAskConsent(host, turn, evaluation, {
+            toolName: def.name,
+            actionClass: def.actionClass,
+            input: call.input,
+          })
+
+          return { ok: false, output: conversationalAskMessage(evaluation, consent) }
+        }
+
+        if (evaluation.verdict === "deny_with_alternative") {
+          turn.denialsThisTurn += 1
+
+          return { ok: false, output: alternativeGuidanceMessage(evaluation) }
+        }
+
+        if (evaluation.verdict === "hard_block") {
+          turn.declined.add(def.actionClass)
+
+          return { ok: false, output: `Blocked: ${evaluation.reason}` }
+        }
+
+        // Allowed: hold the read slot until dispatch settles, inside the lock, so a later mutating
+        // call cannot evaluate before this read's output is visible in the turn.
+        readHold.release = beginUntrustedRead(turn, def)
+
+        return null
+      })
+
+      if (blockedReply) return blockedReply
     }
 
     // Stopped by the user, Steer, or a disabled account: no more effects may leave this turn.
-    if (turn.stop.signal.aborted)
-      return { ok: false, output: "This turn was stopped and can no longer use tools." }
+    if (turn.stop.signal.aborted) {
+      readHold.release?.()
 
-    return dispatch(host, turn, call, def)
+      return { ok: false, output: "This turn was stopped and can no longer use tools." }
+    }
+
+    try {
+      const dispatched = await dispatch(host, turn, call, def)
+
+      // Reviewer context reads this, so a secret the chat masks must be masked here too.
+      recordTurnObservation(
+        turn,
+        def,
+        redactor ? redactor.text(dispatched.output) : dispatched.output,
+      )
+
+      return dispatched
+    } finally {
+      readHold.release?.()
+    }
   })
 
   return finish(outcome)
 }
 
-/** A CLI agent's own permission ask (edit, run a command, …): same rules and cards as our tools. */
+/** A CLI agent's own permission ask (edit, run a command, …): evaluated automatically with full context. */
 export async function cliPermission(
   host: BotHost,
   turn: TurnTools,
@@ -603,54 +741,65 @@ export async function cliPermission(
 ): Promise<boolean> {
   if (turn.stop.signal.aborted) return false
 
-  // Vex's own tools get their rules and card at the gateway; the CLI's ask would be a second card.
-  if (isGatewayToolCall(ask.title)) return true
+  const inputJson = toJsonValue(ask.input)
+  const binding = { kind: ask.kind, scope: ask.scope, files: ask.diffs.map((diff) => diff.path) }
+  const redactor = host.state.redactions.get(turn.turnId)?.redactor
+  const reviewJson = JSON.stringify({ title: ask.title, input: inputJson, binding })
+
+  if (redactor && redactor.text(reviewJson) !== reviewJson) {
+    host.waitUntil(steerDenialReason(host, turn, "Blocked: this request contains a secret."))
+
+    return false
+  }
+
+  // Vex's own tools get evaluated at the gateway; the CLI's ask would double-gate them. Require a
+  // non-mutating ask for a tool this turn actually offers: a free-form title proves nothing.
+  const gatewayTool = isGatewayToolCall(ask.title)
+    ? ask.title.replace(/^mcp\.kriyabot\.|^mcp__kriyabot__/u, "")
+    : null
+
+  if (gatewayTool && ask.kind === "other" && turn.defs.has(gatewayTool)) return true
 
   const def: ToolDef = {
     name: ask.title,
     description: ask.title,
     inputSchema: {},
     effect: EFFECT_OF_KIND[ask.kind],
-    // Exactly this command or file, so "Always allow" never covers every later command.
+    // Exact command or file scope keeps standing checks and audits transparent.
     actionClass: cliActionClass(ask.kind, ask.scope),
     origin: { kind: "builtin" },
   }
 
   // A read-only turn (a commitment check, a guest's second opinion) may only read; the CLI's own
   // edits, commands and mode switches (leaving plan mode) are refused.
-  if (turn.readOnly && ask.kind === "switch_mode") return false
+  if (turn.readOnly && (def.effect !== "read" || ask.kind === "switch_mode")) return false
 
-  const disposition = approvalDisposition(rulesOf(host.storage), def, {
-    background: turn.background,
-    approvalMode: approvalModeOf(host.storage, turn.threadId),
-    readOnly: turn.readOnly,
-    interactive: false,
-    preApproved: null,
-    declined: turn.declined,
-    allowedThisTurn: turn.allowedThisTurn,
+  return enqueuePermissionCheck(turn, def.effect !== "read", async () => {
+    if (turn.declined.has(def.actionClass)) return false
+
+    if (turn.askedConsent && def.effect !== "read") return false
+
+    const evaluation = await evaluateActionPermission(host, turn, {
+      def,
+      input: inputJson,
+      cli: { kind: ask.kind, scope: ask.scope },
+      binding,
+    })
+
+    if (evaluation.verdict === "allow") return !turn.stop.signal.aborted
+
+    if (evaluation.verdict === "deny_with_alternative") {
+      turn.denialsThisTurn += 1
+      host.waitUntil(steerDenialReason(host, turn, alternativeGuidanceMessage(evaluation)))
+
+      return false
+    }
+
+    turn.declined.add(def.actionClass)
+    host.waitUntil(steerDenialReason(host, turn, `Blocked: ${evaluation.reason}`))
+
+    return false
   })
-
-  if (disposition !== "ask") return disposition === "allow"
-
-  const { decision, reason } = await approve(
-    host,
-    turn,
-    { callId: ask.callId, name: ask.title, input: toJsonValue(ask.input) },
-    def,
-    { preview: cliCallPreview(ask), parentCallId: ask.parentCallId },
-  )
-
-  if (decision === "deny") turn.declined.add(def.actionClass)
-
-  if (decision === "turn") turn.allowedThisTurn.add(turnApprovalKey(def))
-
-  // ACP's permission answer carries only the chosen option, so the user's words follow the
-  // rejection as their own steering message, after this answer has gone back to the CLI.
-  if (decision === "deny" && !isUndefined(reason)) {
-    host.waitUntil(steerDenialReason(host, turn, denialSteerText(ask.title, reason)))
-  }
-
-  return decision === "allow" || decision === "always" || decision === "turn"
 }
 
 /** How long a denial's reason waits behind the rejection before it is steered into the CLI. */

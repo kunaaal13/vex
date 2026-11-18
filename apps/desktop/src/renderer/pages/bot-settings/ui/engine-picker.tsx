@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { Link, useRouteContext } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
 import type { EngineChoice } from "@vex/core/engines/status"
 import { RunnerEngine, type RunnerSummary } from "@vex/core/protocol/runner"
@@ -8,6 +8,7 @@ import { useState } from "react"
 import { type ModelChoice, ModelPicker, PICKER_ENGINES } from "@/features/model-picker"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
+import { canUseCloudCli } from "@/shared/auth/session"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Button } from "@/shared/ui/button"
 import { Label } from "@/shared/ui/label"
@@ -29,6 +30,7 @@ function saveLabel(saving: boolean, saved: boolean): string {
 
 /** Engine and model for one bot. Models come live from the provider (or the CLI) via the hub. */
 export function EnginePicker({ bot }: { bot: Bot }) {
+  const { user } = useRouteContext({ from: "/_authed" })
   const { userId, actions } = useHubActions()
   const { data: runners = [] } = useQuery(hubQueries.runners(userId))
 
@@ -47,6 +49,9 @@ export function EnginePicker({ bot }: { bot: Bot }) {
 
   const saved = save.isSuccess
   const onRunner = RunnerEngine.safeParse(engineId).success
+  const cloud = canUseCloudCli(user)
+  const runnerMissing = onRunner && !cloud && !runners.some((runner) => runner.id === runnerId)
+  const runnerValue = runnerMissing ? null : runnerId
 
   const dirty =
     engineId !== bot.engineId ||
@@ -59,10 +64,9 @@ export function EnginePicker({ bot }: { bot: Bot }) {
     (onRunner ? runnerId : null) !== bot.runnerId ||
     (onRunner && runsOnly !== bot.runsOnly)
 
-  const runnerItems = [
-    { value: SANDBOX, label: "Cloud sandbox" },
-    ...runners.map((runner) => ({ value: runner.id, label: runnerLabel(runner) })),
-  ]
+  const runnerItems = runners.map((runner) => ({ value: runner.id, label: runnerLabel(runner) }))
+
+  if (cloud) runnerItems.unshift({ value: SANDBOX, label: "Cloud sandbox" })
 
   const sameEngine = PICKER_ENGINES.filter((engine) => engine.id === engineId)
 
@@ -75,6 +79,8 @@ export function EnginePicker({ bot }: { bot: Bot }) {
   }
 
   function onSave() {
+    if (runnerMissing) return
+
     save.mutate({
       botId: bot.id,
       engineId,
@@ -128,15 +134,20 @@ export function EnginePicker({ bot }: { bot: Bot }) {
         <div className="grid gap-2">
           <Label htmlFor="runs-on">Runs on</Label>
           <Select
-            value={runnerId ?? SANDBOX}
+            value={runnerValue ?? (cloud ? SANDBOX : null)}
             items={runnerItems}
             onValueChange={(next) => setRunnerId(next === SANDBOX ? null : next)}
           >
-            <SelectTrigger id="runs-on" aria-describedby="runs-on-hint" className="w-full">
-              <SelectValue />
+            <SelectTrigger
+              id="runs-on"
+              aria-describedby="runs-on-hint"
+              className="w-full"
+              disabled={runnerItems.length === 0}
+            >
+              <SelectValue placeholder="Select a computer" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={SANDBOX}>Cloud sandbox</SelectItem>
+              {cloud ? <SelectItem value={SANDBOX}>Cloud sandbox</SelectItem> : null}
               {runners.map((runner) => (
                 <SelectItem key={runner.id} value={runner.id}>
                   {runnerLabel(runner)}
@@ -145,9 +156,11 @@ export function EnginePicker({ bot }: { bot: Bot }) {
             </SelectContent>
           </Select>
           <p id="runs-on-hint" className="text-xs text-pretty text-muted-foreground">
-            New chats start here. A runner uses your own computer&apos;s login and files.{" "}
+            {runnerMissing
+              ? "Select a computer for this engine. "
+              : "New chats start here. A runner uses your own computer’s login and files. "}
             <Link to="/settings/runners" className={QUIET_LINK}>
-              Manage runners
+              Manage computers
             </Link>
           </p>
           <div className="mt-2 flex items-start justify-between gap-4">
@@ -170,7 +183,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
       <Button
         size="lg"
         className="w-full"
-        disabled={!model || !dirty || save.isPending}
+        disabled={!model || !dirty || runnerMissing || save.isPending}
         onClick={() => onSave()}
       >
         {saveLabel(save.isPending, saved && !dirty)}

@@ -10,8 +10,7 @@ import { TooltipProvider } from "./tooltip"
 
 afterEach(cleanup)
 
-test("Shift+Tab keeps its normal navigation and the approval shortcut cycles only in the editor", async () => {
-  const cycle = mock()
+test("Shift+Tab keeps its normal navigation in the editor", async () => {
   const view = await renderPage(() => (
     <TooltipProvider>
       <Composer
@@ -21,7 +20,6 @@ test("Shift+Tab keeps its normal navigation and the approval shortcut cycles onl
         label="Message"
         placeholder="Message"
         canSend={false}
-        onCycleApproval={cycle}
       />
     </TooltipProvider>
   ))
@@ -37,10 +35,8 @@ test("Shift+Tab keeps its normal navigation and the approval shortcut cycles onl
 
   fireEvent(editor, tab)
   expect(tab.defaultPrevented).toBe(false)
-  expect(cycle).not.toHaveBeenCalled()
 
   fireEvent.keyDown(editor, { key: "M", shiftKey: true, metaKey: true })
-  expect(cycle).toHaveBeenCalledTimes(1)
 })
 
 test("send is a single enabled action and returns focus to the editor", async () => {

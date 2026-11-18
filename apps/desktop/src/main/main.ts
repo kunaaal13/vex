@@ -8,11 +8,13 @@ import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 
 import { DESKTOP_CHANNELS } from "@vex/core/protocol/desktop"
+import { errorMessage } from "@vex/core/shared/errors"
 import type { AdapterCommand, AdapterLauncher } from "@vex/runner/adapter"
 import { findAdapterScript, findClaudeBinary, findCodexBinary } from "@vex/runner/adapter"
 import { app, type BrowserWindow, dialog, powerMonitor, session } from "electron"
 
 import { startAppIcon } from "./app-icon"
+import { appIdentity } from "./app-identity"
 import { createAppLog } from "./app-log"
 import { setAppMenu } from "./app-menu"
 import { APP_DISPLAY_NAME } from "./app-name"
@@ -27,7 +29,14 @@ import { asksOnQuit, stopAskingOnQuit } from "./quit-prompt"
 import { createUpdater } from "./updater"
 import { handlePageProtocol, registerPageScheme, signApiRequests } from "./window/app-protocol"
 import { adoptPreviousOriginStorage } from "./window/origin-storage"
-import { deepLinkPath, isAppLink, LINK_SCHEMES, PAGE_ORIGIN, resolveAppUrl } from "./window/urls"
+import {
+  deepLinkPath,
+  isAppLink,
+  LINK_SCHEMES,
+  PAGE_ORIGIN,
+  resolveAppUrl,
+  resolveDevServerUrl,
+} from "./window/urls"
 import { limitWebRtc } from "./window/webrtc"
 import { createMainWindow, restrictPermissions } from "./window/window"
 import { applyWindowBlur } from "./window/window-glass"
@@ -79,13 +88,17 @@ function adoptPreviousDataFolder(previousName: string, currentName: string): str
   }
 }
 
-// People see the app as Vex (`APP_DISPLAY_NAME`: bundle, menu, window, dialogs). Its internal name
-// stays "Kriyabot": Electron derives the `safeStorage` keychain entry from it (`<name> Safe
-// Storage`), so renaming it would make every sealed secret unreadable — every user signed out and
-// every desktop runner unpaired. The data folder is set explicitly below, so it can be Vex's
-// without touching the name. Development keeps its own name, so its pairing never replaces the
-// installed app's.
-app.setName(app.isPackaged ? "Kriyabot" : "Kriyabot Dev")
+// People see the app as Vex (`APP_DISPLAY_NAME`: bundle, menu, window, dialogs), and so is the
+// internal name (`appIdentity`): Electron derives the `safeStorage` keychain entry and the log
+// folder from it, so macOS asks for "Vex Safe Storage" rather than the old "Kriyabot" entry.
+// Secrets sealed under the old name cannot be opened by the new one, which costs one sign-in and
+// one re-pair. Development keeps its own name, so its data never replaces the installed app's.
+app.setName(appIdentity(app.isPackaged))
+
+// A development build keeps its secrets in a marked file (see `credentials/secret-store.ts`) and
+// gives Chromium an in-memory keychain: macOS does not remember a keychain grant for an ad-hoc
+// signed bundle, so it would ask on every launch, for credentials a dev build never stores there.
+if (!app.isPackaged) app.commandLine.appendSwitch("use-mock-keychain")
 
 const dataFolder = adoptPreviousDataFolder(
   app.isPackaged ? "Kriyabot" : "Kriyabot Dev",
@@ -101,6 +114,15 @@ registerPageScheme()
 
 const log = createAppLog()
 const token = new SessionToken()
+
+// Electron answers an uncaught main-process error with a modal dialog, which blocks whatever is
+// driving the app. Log it and exit instead, so a crash is a line in the log and a non-zero exit.
+for (const event of ["uncaughtException", "unhandledRejection"] as const) {
+  process.on(event, (cause) => {
+    log.error(`${event}: ${errorMessage(cause, "unknown error")}`)
+    process.exit(1)
+  })
+}
 
 const appUrl = resolveAppUrl({
   argv: process.argv,
@@ -302,6 +324,15 @@ if (!primary) {
   app.once("ready", () => void start())
 }
 
+/**
+ * This run's dev server key, taken out of the environment before anything spawns: the login shell
+ * probe and the runner's Git commands inherit `process.env`, and only the dev server and this
+ * process have any business holding it.
+ */
+const devKey = process.env["VEX_LAUNCH_KEY"] ?? null
+
+delete process.env["VEX_LAUNCH_KEY"]
+
 /** Everything that needs the app ready: environment, window, bridge, menu, runner. */
 async function start(): Promise<void> {
   await loadShellEnvironment(log)
@@ -312,7 +343,8 @@ async function start(): Promise<void> {
     apiOrigin: appUrl,
     pageDir: join(import.meta.dirname, "renderer"),
     // `scripts/dev.ts` sets it; a packaged app always serves its own files.
-    devServer: app.isPackaged ? null : (process.env["VEX_RENDERER_URL"] ?? null),
+    devServer: app.isPackaged ? null : resolveDevServerUrl(process.env["VEX_RENDERER_URL"]),
+    devKey: app.isPackaged ? null : devKey,
     token,
     client: `desktop/${app.getVersion()}`,
     log,

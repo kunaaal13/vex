@@ -6,23 +6,23 @@ import { SignInPage } from "@/pages/sign-in"
 export const Route = createFileRoute("/sign-in")({
   validateSearch: z.object({
     redirect: z.string().startsWith("/").optional(),
-    /** The verifier-bound ticket a Google sign-in in the browser handed back. */
+    /** The verifier-bound ticket a browser sign-in handed back. */
     ticket: z.string().optional(),
     handoff: z.string().optional(),
-    /** Why a Google sign-in came back without one. */
-    google: z.enum(["no-account", "failed", "unavailable"]).optional(),
+    /** Set when the browser reported that the sign-in did not finish. */
+    error: z.literal("failed").optional(),
   }),
   component: function SignInRoute() {
-    const { redirect, ticket, handoff, google } = Route.useSearch()
+    const { redirect, ticket, handoff, error } = Route.useSearch()
 
     // A new ticket remounts the page, so it is redeemed even when sign-in is already open.
     return (
       <SignInPage
-        key={ticket ?? google ?? ""}
+        key={ticket ?? error ?? ""}
         redirectTo={redirect}
         ticket={ticket}
         handoffNonce={handoff}
-        googleError={google}
+        failedSignIn={error === "failed"}
       />
     )
   },

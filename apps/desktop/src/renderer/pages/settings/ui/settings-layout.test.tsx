@@ -16,6 +16,9 @@ test("mobile settings navigation shows the current section and respects the user
 
   expect(view.getByRole("link", { name: "Memory" }).getAttribute("aria-current")).toBe("page")
   expect(view.queryByRole("link", { name: "People" })).toBeNull()
+  expect(view.getByRole("link", { name: "Permissions" }).getAttribute("href")).toBe(
+    "/settings/permissions",
+  )
   expect(view.getByRole("link", { name: "Models & Plans" }).getAttribute("href")).toBe(
     "/settings/engines",
   )

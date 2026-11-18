@@ -96,7 +96,7 @@ export function VectorWelcome() {
   return (
     <section
       aria-label="Get started with Vector"
-      className="grid gap-4 rounded-xl border border-border bg-foreground/2 p-5"
+      className="grid gap-4 rounded-xl border border-border bg-card p-5"
     >
       <div className="flex items-center gap-3">
         <BotAvatar avatar={vector.avatar} size={44} />

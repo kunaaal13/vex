@@ -24,6 +24,10 @@ export function isPageHost(host: string): boolean {
 /** Requests under this path go to Vex's API (with the session); the rest is the page. */
 export const API_PATH = "/api/"
 
+/** The challenge the app sends its dev server, and the proof the server answers it with. */
+export const LAUNCH_CHALLENGE_HEADER = "x-vex-challenge"
+export const LAUNCH_PROOF_HEADER = "x-vex-proof"
+
 /**
  * Vex's API origin, from `--url <origin>`, `KRIYABOT_URL`, or the URL baked in at build time, in
  * that order. Always an origin, with no path or trailing slash.
@@ -38,6 +42,38 @@ export function resolveAppUrl(input: {
   const raw = fromArgs ?? input.env ?? input.baked ?? DEV_APP_URL
 
   return new URL(raw).origin
+}
+
+/**
+ * The dev server `VEX_RENDERER_URL` names: an http origin on loopback with an explicit port, which
+ * is all `scripts/dev.ts` sets. Anything else is null, so a stray value cannot point the window,
+ * or the page's policy, at another host.
+ */
+export function resolveDevServerUrl(raw: string | undefined): string | null {
+  if (!raw || !URL.canParse(raw)) return null
+
+  const url = new URL(raw)
+
+  if (url.protocol !== "http:") return null
+
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return null
+
+  if (!url.port || url.username || url.password) return null
+
+  return url.origin
+}
+
+/**
+ * One of the app's requests, on the dev server's own origin. The path is set on the base rather
+ * than resolved against it, so a path that reads like another host cannot leave that origin.
+ */
+export function devServerUrl(devServer: string, pathname: string, search: string): string {
+  const target = new URL(devServer)
+
+  target.pathname = pathname
+  target.search = search
+
+  return target.toString()
 }
 
 /**
@@ -61,6 +97,12 @@ export function isSafeExternalUrl(url: string): boolean {
   return protocol === "https:" || protocol === "http:" || protocol === "mailto:"
 }
 
+/** A nonce or ticket: 32 to 64 base64url characters, as the browser flow issues them. */
+const NONCE_PATTERN = /^[A-Za-z0-9_-]{32,64}$/
+
+/** The search value a failed browser sign-in comes back with. */
+export const FAILED_SIGN_IN = "failed"
+
 /** The app's own link scheme, registered with the OS: `vex://…`. */
 export const LINK_SCHEME = "vex"
 
@@ -80,9 +122,8 @@ export function isAppLink(link: string): boolean {
 
 /**
  * The page a `vex://` or `kriyabot://` link opens, or null for a link the app does not know:
- * `vex://invite/<code>` opens sign-up with the code filled in, and `vex://settings/mcp` (after an
- * MCP server sign-in) opens Settings → Connectors, and `vex://signed-in?token=…` (after Google
- * sign-in in the browser) opens sign-in to finish.
+ * `vex://settings/mcp` (after an MCP server sign-in) opens Settings → Connectors, and
+ * `vex://signed-in?ticket=…` (after sign-in in the browser) opens sign-in to finish.
  */
 export function deepLinkPath(link: string): string | null {
   if (!URL.canParse(link)) return null
@@ -93,34 +134,25 @@ export function deepLinkPath(link: string): string | null {
 
   if (url.host === "settings" && url.pathname === "/mcp") return "/settings/mcp"
 
-  if (url.host === "signed-in") return signedInPath(url.searchParams)
-
-  const invite = /^\/?([A-Za-z0-9_-]{4,64})$/.exec(url.host === "invite" ? url.pathname : "")?.[1]
-
-  return invite ? `/sign-up?invite=${encodeURIComponent(invite)}` : null
+  return url.host === "signed-in" ? signedInPath(url.searchParams) : null
 }
 
-/** Why a Google sign-in in the browser came back without a token. */
-const GOOGLE_ERRORS = new Set(["no-account", "failed", "unavailable"])
-
 /**
- * Sign-in finishing a Google sign-in: with a ticket to redeem, or with
- * the reason it failed. Anything else is ignored.
+ * Sign-in finishing a browser sign-in. A link counts only when it carries the nonce this window
+ * started the attempt with; without it the page cannot tell its own attempt from someone else's
+ * link, so the link opens nothing.
  */
 function signedInPath(params: URLSearchParams): string | null {
-  const ticket = params.get("ticket")
   const handoff = params.get("handoff")
+  const ticket = params.get("ticket")
 
-  if (
-    ticket &&
-    handoff &&
-    /^[A-Za-z0-9_-]{32,64}$/.test(ticket) &&
-    /^[A-Za-z0-9_-]{32,64}$/.test(handoff)
-  ) {
-    return `/sign-in?ticket=${encodeURIComponent(ticket)}&handoff=${encodeURIComponent(handoff)}`
+  if (!handoff || !NONCE_PATTERN.test(handoff)) return null
+
+  const nonce = `handoff=${encodeURIComponent(handoff)}`
+
+  if (ticket && NONCE_PATTERN.test(ticket)) {
+    return `/sign-in?ticket=${encodeURIComponent(ticket)}&${nonce}`
   }
 
-  const error = params.get("error")
-
-  return error && GOOGLE_ERRORS.has(error) ? `/sign-in?google=${error}` : null
+  return params.get("error") === FAILED_SIGN_IN ? `/sign-in?${nonce}&error=${FAILED_SIGN_IN}` : null
 }

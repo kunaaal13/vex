@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query"
+import { PermissionAudit } from "@vex/core/protocol/permissions"
 
 import { api, readJson } from "./api-client"
 import { botKeys } from "./bot-keys"
@@ -50,15 +51,18 @@ export const botQueries = {
           ),
         ),
     }),
-  rules: (userId: string, botId: number) =>
+  permissionAudits: (userId: string, botId: number) =>
     queryOptions({
-      queryKey: botKeys.resource(userId, botId, "rules"),
-      queryFn: ({ signal }) =>
-        readJson(
-          api.v1.bots[":botId"].rules.$get(
-            { param: { botId: String(botId) } },
-            { init: { signal } },
+      queryKey: botKeys.resource(userId, botId, "permissionAudits"),
+      queryFn: async ({ signal }) =>
+        PermissionAudit.array().parse(
+          await readJson<unknown>(
+            api.v1.bots[":botId"]["permission-audits"].$get(
+              { param: { botId: String(botId) } },
+              { init: { signal } },
+            ),
           ),
         ),
+      refetchInterval: 10_000,
     }),
 }

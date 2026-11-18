@@ -67,11 +67,11 @@ function TriggerLabel({
 
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      {engine ? <span className="shrink-0 text-text-secondary">{engine.name}</span> : null}
+      {engine ? <span className="shrink-0 text-muted-foreground">{engine.name}</span> : null}
       <span className="min-w-0 truncate text-foreground">
         {loading ? "Loading models…" : name || "Pick a model"}
       </span>
-      {effort ? <span className="shrink-0 text-text-tertiary">({effort})</span> : null}
+      {effort ? <span className="shrink-0 text-muted-foreground">({effort})</span> : null}
     </span>
   )
 }

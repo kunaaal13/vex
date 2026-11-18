@@ -56,6 +56,8 @@ export interface RoomUpdate {
 export interface VectorDeps {
   /** The user's setup now (Vector left out of `bots`). */
   setup(): Promise<Setup>
+  /** The model stored with the user's own endpoint, when they have one. */
+  customModel(): Promise<string | null>
   createBot(input: CreateBotInput): Promise<Bot>
   updateBot(input: UpdateBotInput): Promise<Bot>
   setBotSkills(botId: number, skillIds: number[]): Promise<void>
@@ -75,7 +77,8 @@ export interface VectorDeps {
   runners(): Promise<RunnerState[]>
   /** Owner and admins only (the BotAgent offers these tools to them alone). */
   people(): Promise<Person[]>
-  createInvite(email?: string): Promise<string>
+  /** Sends a WorkOS invitation and returns the address it went to. */
+  invite(email: string): Promise<string>
   setLimit(
     userId: string,
     patch: { turnsPerMonth?: number | null; disabled?: boolean },
@@ -146,7 +149,12 @@ async function createBot(deps: VectorDeps, plan: VectorInput<"bot_create">): Pro
     return fail(`A bot named ${plan.name} already exists. Pick another name or change that bot.`)
   }
 
-  const engine = planEngine(setup.bots, plan.engine, plan.model)
+  const engine = planEngine(setup.bots, plan.engine, plan.model, await deps.customModel())
+
+  // Checked before the bot exists: a bot with no model would fail on its first turn.
+  if (!engine.model.trim())
+    return fail(`${engine.engineId} has no model to run. Set it up in Settings, then try again.`)
+
   const skills = match(plan.skills, setup.skills, (skill) => skill.name)
 
   const services = match(
@@ -776,14 +784,10 @@ const RUNNERS: VectorRunners = {
   room_delete: deleteRoom,
   bot_delete: deleteBot,
   people_list: peopleList,
-  invite_create: async (deps, { email }) => {
-    const link = await deps.createInvite(email)
-
-    return {
-      ok: true,
-      output: `Invite link (works once${email ? `, only for ${email}` : ""}): ${link}`,
-    }
-  },
+  invite_create: async (deps, { email }) => ({
+    ok: true,
+    output: `Invitation emailed to ${await deps.invite(email)}.`,
+  }),
   cap_set: setCap,
   person_turn_off: turnOff,
   chats_find_old: findOldChats,

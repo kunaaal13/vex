@@ -16,6 +16,7 @@ import { useNow } from "@/shared/hooks/use-now"
 import { ROVING_ITEM, useRovingFocus } from "@/shared/hooks/use-roving-focus"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
+import { Delayed } from "@/shared/ui/delayed"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,6 +40,7 @@ import {
 } from "@/shared/ui/icons"
 import { PageHeader } from "@/shared/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
+import { SectionHeading, SettingsCard } from "@/shared/ui/settings-panel"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { ago } from "../model/ago"
@@ -170,9 +172,9 @@ export function InboxPage() {
       <Summary needs={needCount} working={working} replies={replies} />
     ) : null
 
-  if (!inboxFilterReady("all", ready)) {
-    summary = hasError ? null : "Loading inbox…"
-  }
+  const pendingInbox = !inboxFilterReady("all", ready) && !hasError
+
+  if (pendingInbox) summary = <Delayed>Loading inbox…</Delayed>
 
   const pending = (item: InboxEntry) =>
     update.isPending &&
@@ -207,7 +209,7 @@ export function InboxPage() {
         className="mx-auto grid w-full max-w-3xl gap-6 px-4 pt-12 pb-16 sm:px-6 sm:pt-16"
       >
         <PageHeader
-          className="mb-2"
+          spaceAfter="grid"
           title="Inbox"
           description={summary}
           action={
@@ -230,7 +232,7 @@ export function InboxPage() {
         />
         <div
           role="alert"
-          className={cn("flex items-center gap-2 text-sm text-destructive", !hasError && "sr-only")}
+          className={cn("flex items-center gap-2 text-md text-destructive", !hasError && "sr-only")}
         >
           {hasError ? (
             <>
@@ -254,9 +256,7 @@ export function InboxPage() {
         {showWelcome ? <VectorWelcome /> : null}
         {asksShown > 0 ? (
           <section className="grid gap-2.5" aria-label="Needs you">
-            <SectionTitle tone="warning" count={asksShown}>
-              Needs you
-            </SectionTitle>
+            <SectionHeading tone="warning" count={asksShown} title="Needs you" />
             {showDesk
               ? tasks.map((card) => (
                   <DeskTask
@@ -270,31 +270,33 @@ export function InboxPage() {
                 ))
               : null}
             {asks.length > 0 ? (
-              <ul className="grid gap-px rounded-2xl border border-warning/20 bg-card/40 p-1">
-                {asks.map((item) => (
-                  <InboxRow
-                    key={`${item.kind}:${item.botId}:${item.threadId}:${item.at}:${item.card?.id ?? ""}`}
-                    item={item}
-                    now={now}
-                    busy={pending(item)}
-                    onAction={(action) => update.mutate({ entry: item, action })}
-                  >
-                    {item.card ? (
-                      <CardAnswer
-                        card={item.card}
-                        busy={answer.isPending}
-                        onAnswer={(input) => answer.mutate({ botId: item.botId, input })}
-                      />
-                    ) : null}
-                  </InboxRow>
-                ))}
-              </ul>
+              <SettingsCard tone="warning">
+                <ul className="grid gap-px p-1">
+                  {asks.map((item) => (
+                    <InboxRow
+                      key={`${item.kind}:${item.botId}:${item.threadId}:${item.at}:${item.card?.id ?? ""}`}
+                      item={item}
+                      now={now}
+                      busy={pending(item)}
+                      onAction={(action) => update.mutate({ entry: item, action })}
+                    >
+                      {item.card ? (
+                        <CardAnswer
+                          card={item.card}
+                          busy={answer.isPending}
+                          onAnswer={(input) => answer.mutate({ botId: item.botId, input })}
+                        />
+                      ) : null}
+                    </InboxRow>
+                  ))}
+                </ul>
+              </SettingsCard>
             ) : null}
           </section>
         ) : null}
         {filter === "all" && notes.length > 0 ? (
           <section className="grid gap-1" aria-label="From your bots">
-            <SectionTitle count={notes.length}>From your bots</SectionTitle>
+            <SectionHeading count={notes.length} title="From your bots" />
             <div className="grid gap-px">
               {notes.map((card) => (
                 <DeskNote
@@ -311,7 +313,7 @@ export function InboxPage() {
         ) : null}
         {sections.map((section) => (
           <section key={section.title} className="grid gap-1" aria-label={section.title}>
-            <SectionTitle count={section.items.length}>{section.title}</SectionTitle>
+            <SectionHeading count={section.items.length} title={section.title} />
             <ul className="grid gap-px">
               {section.items.map((item) => (
                 <InboxRow
@@ -355,32 +357,6 @@ function Summary({ needs, working, replies }: { needs: number; working: number; 
         </span>
       ))}
     </span>
-  )
-}
-
-/** A section's small heading with its count; `warning` marks what waits on the user. */
-function SectionTitle({
-  children,
-  count,
-  tone,
-}: {
-  children: string
-  count: number
-  tone?: "warning"
-}) {
-  return (
-    <h2
-      className={cn(
-        "flex items-center gap-2 px-2 text-xs font-medium",
-        tone === "warning" ? "text-warning" : "text-muted-foreground",
-      )}
-    >
-      {tone === "warning" ? (
-        <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />
-      ) : null}
-      {children}
-      <span className="font-normal tabular-nums opacity-70">{count}</span>
-    </h2>
   )
 }
 
@@ -464,7 +440,7 @@ function InboxRow({
               <span className="sr-only">{kind.label}</span>
             </span>
             <span className="truncate text-xs text-muted-foreground">
-              <span className="text-foreground/80">{bot?.name ?? "A bot"}</span> ·{" "}
+              <span className="text-foreground">{bot?.name ?? "A bot"}</span> ·{" "}
               {plainText(item.text)}
             </span>
           </span>

@@ -20,7 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
-import { Check, Copy, Laptop, Loader2, Plus } from "@/shared/ui/icons"
+import { Check, Copy, Laptop, Plus } from "@/shared/ui/icons"
 import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
@@ -32,11 +32,11 @@ const ENGINE_LABEL: Record<RunnerSummary["engines"][number], string> = {
   "claude-code": "Claude Code",
 }
 
-/** An open pairing, and how many runners there were before it (so the dialog sees the new one). */
+/** An open pairing and the runner ids present when it started. */
 interface Pairing {
   pairToken: string
   expiresAt: number
-  before: number
+  before: string[] | null
 }
 
 /** Runners: the user's own computers, running CLI engine turns with their own logins and files. */
@@ -56,7 +56,8 @@ export function RunnersPage() {
     successMessage: "Pairing ready",
     errorMessage: "Could not start pairing",
     mutationFn: actions.createRunnerPairing,
-    onSuccess: (result) => setPairing({ ...result, before: runners?.length ?? 0 }),
+    onSuccess: (result) =>
+      setPairing({ ...result, before: runners?.map((runner) => runner.id) ?? null }),
   })
 
   const deletion = useActionMutation({
@@ -71,13 +72,16 @@ export function RunnersPage() {
     errorMessage: "Could not remove runner",
   })
 
+  const before = pairing?.before ?? null
+  const pairedOnline =
+    before !== null && !!runners?.some((runner) => runner.online && !before.includes(runner.id))
   const failure = list.error
   const error = failure ? errorMessage(failure, "Could not update runners. Try again.") : null
 
   async function onDelete(runner: RunnerSummary) {
     const remove = await alert.confirm({
       title: `Remove ${runner.name}?`,
-      description: "Its bots move back to the cloud sandbox.",
+      description: "Its CLI bots need another computer to run.",
       destructive: true,
       confirmLabel: "Remove",
     })
@@ -140,8 +144,7 @@ export function RunnersPage() {
                     </span>
                     {runner.outdated ? (
                       <span className="text-xs text-warning">
-                        Update this runner to run turns: in the Vex folder on that computer, run git
-                        pull && bun install, then restart it.
+                        Install the latest runner on this computer, then restart it.
                       </span>
                     ) : null}
                   </span>
@@ -168,14 +171,15 @@ export function RunnersPage() {
           </ul>
         ) : null}
         {error ? (
-          <p className="text-sm text-destructive" role="alert">
+          <p className="text-md text-destructive" role="alert">
             {error}
           </p>
         ) : null}
       </div>
       <PairDialog
         pairing={pairing}
-        paired={runners?.length ?? 0}
+        online={pairedOnline}
+        fromCheckout={desktop.runner !== null}
         onClose={() => {
           setPairing(null)
         }}
@@ -184,21 +188,29 @@ export function RunnersPage() {
   )
 }
 
-/** The two commands that pair and start a runner, with the one-time token filled in. */
+/** The installation command and the one-time code the computer asks for. */
 function PairDialog({
   pairing,
-  paired,
+  online,
+  fromCheckout,
   onClose,
 }: {
   pairing: Pairing | null
-  paired: number
+  online: boolean
+  fromCheckout: boolean
   onClose: () => void
 }) {
   const [copied, setCopied] = useState<string | null>(null)
 
-  const pairCommand = pairing ? `bun run runner pair ${pairing.pairToken} --url ${apiOrigin()}` : ""
+  const origin = new URL(apiOrigin()).origin.replaceAll("'", "'\\''")
+  const install = fromCheckout
+    ? `read -rs code && printf '%s\\n' "$code" | bun run runner pair --stdin --url '${origin}'`
+    : `curl -fsS '${origin}/runner/install.sh' | bash -s -- '${origin}'`
+  const steps = [{ label: fromCheckout ? "Pair in the Vex checkout" : "Install", value: install }]
 
-  const commands = [pairCommand, "bun run runner"]
+  if (pairing) steps.push({ label: "Pairing code", value: pairing.pairToken })
+
+  if (fromCheckout) steps.push({ label: "Start", value: "bun run runner" })
 
   async function onCopy(command: string) {
     await navigator.clipboard.writeText(command)
@@ -217,36 +229,38 @@ function PairDialog({
     >
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Add a computer</DialogTitle>
+          <DialogTitle>{fromCheckout ? "Add a computer" : "Add a Linux computer"}</DialogTitle>
           <DialogDescription>
-            In a terminal at the Vex repo on the computer to add, run these. The token works once,
-            for 10 minutes. The runner uses that computer&apos;s Codex and Claude logins.
+            {fromCheckout
+              ? "Run the pair command, then paste the code and press Enter."
+              : "Run the command on your Linux computer, then paste the code when asked. Use the account where you sign in to Codex or Claude."}
+            {" The code expires in 10 minutes."}
+            {fromCheckout ? null : (
+              <>
+                {" "}
+                If you removed this computer from Vex, add <code>--pair</code> to the command.
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
         <ol className="grid gap-3">
-          {commands.map((command, index) => (
-            <li key={command} className="grid gap-1.5">
-              <span className="text-xs text-muted-foreground">
-                {index === 0
-                  ? "1. Pair"
-                  : "2. Start (keep it running, or use bun run runner install to start it at login)"}
-              </span>
+          {steps.map(({ label, value }) => (
+            <li key={label} className="grid gap-1.5">
+              <span className="text-xs text-muted-foreground">{label}</span>
               <div className="flex items-center gap-2">
                 <code className="min-w-0 flex-1 rounded-md border bg-chat-code-surface px-3 py-2 text-xs break-all">
-                  {command}
+                  {value}
                 </code>
-                <IconTooltip label="Copy command">
+                <IconTooltip
+                  label={`Copy ${label === "Pairing code" ? "pairing code" : "command"}`}
+                >
                   <Button
                     variant="outline"
                     size="icon"
-                    aria-label="Copy command"
-                    onClick={() => void onCopy(command)}
+                    aria-label={`Copy ${label === "Pairing code" ? "pairing code" : "command"}`}
+                    onClick={() => void onCopy(value)}
                   >
-                    {copied === command ? (
-                      <Check aria-hidden="true" />
-                    ) : (
-                      <Copy aria-hidden="true" />
-                    )}
+                    {copied === value ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
                   </Button>
                 </IconTooltip>
               </div>
@@ -254,16 +268,12 @@ function PairDialog({
           ))}
         </ol>
         <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          {pairing && paired > pairing.before ? (
+          {online ? (
             <>
-              <Check className="size-3.5 text-success" aria-hidden="true" /> Paired. Close this and
-              start it.
+              <Check className="size-3.5 text-success" aria-hidden="true" /> Computer online.
             </>
           ) : (
-            <>
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> Waiting for the
-              runner to pair…
-            </>
+            "Check this page for the computer’s status when setup finishes."
           )}
         </p>
       </DialogContent>

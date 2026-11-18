@@ -6,14 +6,18 @@ Read before changing Vex's visual language, navigation, chat interactions, acces
 
 - Vex is one cool-grey sheet separated by hairlines, not stacked tonal cards. Sidebar, shell, and content share a page tone; depth stays shallow. Silver expresses identity, while state reads through words, shape, and weight.
 - Body and headings share a voice; code uses monospace. Preserve native font tracking and real weights. Size utilities must be recognized by the class merger or a text-colour class can silently remove the size.
-- Stylesheet defaults and runtime theme derivation must agree; an unchanged default theme uses the stylesheet directly. Derive washes from the chosen surface and ink. Hover fill, accent tint, control fill, and input border have distinct meanings; on-fill ink is not page text.
-- Preserve semantic hues when readable, otherwise move toward a contrasting extreme. Current derivation checks selected colour pairs, not every custom-theme combination; the Contrast slider is not a conformance guarantee.
+- Stylesheet defaults and runtime theme derivation must agree; an unchanged default theme uses the stylesheet directly, and a test holds the two to the same values. Derive washes from the chosen surface and ink. Hover fill, control fill, and input border have distinct meanings; on-fill ink is not page text. Surfaces are solid colours so content keeps an opaque backdrop over the ambient texture; states stay washes.
+- Text has two levels, primary and secondary, and both clear AA on every fill they can land on. A control's own edge and the focus ring clear 3:1, and so does a slider thumb's edge against the track it rides; dividers stay hairlines.
+- A look is one click: each preset carries both variants plus a matching code theme, and choosing it sets all three. Texture is a separate axis from light and dark (plain, dot grid, dithered), drawn in the theme's own ink and faded out before it reaches text.
+- Preserve semantic hues when readable, otherwise move toward a contrasting extreme. Current derivation checks the shipped presets in both variants, not every custom-theme combination; the Contrast slider is not a conformance guarantee.
 - Floating menus need their own near-solid surface because ancestor blur is unreliable. Glass belongs on elements floating over a scene, not scrolling content. Overlays share one surface and motion language.
 - Apply saved themes before first paint. Native icons follow OS appearance; Linux native chrome stays system-themed independently of the page. Preserve platform window conventions and usable sidebar traffic-light space.
 
 ## Navigation and conversation
 
 - Keep the app frame durable. Settings replace the sidebar with local navigation and an explicit way back; bot settings return to that chat. On phones, top-level tabs remain the base and chats, rooms, and settings sections push over them; directional route transitions stay phone-specific.
+- One page column. List and settings pages share 48rem with `px-4 pt-12 pb-16 sm:px-6 sm:pt-16`; form pages narrow to 36rem; chat and rooms use the chat column. A page never picks its own width, and the column does not move when navigation changes screens.
+- Home is the one exception to the page insets, and only vertically: its hero centres in the window instead of starting under a fixed top inset, so the section owns `pt-12 pb-[max(3rem,10vh)]`. The column and the side gutters are the shared ones. Any other difference in insets is drift.
 - Preserve thread, request, and bookmark destinations through links and sign-in. OS links and notifications enter the same history as in-app navigation. Advanced settings stay reachable through Advanced without crowding the primary list.
 - Command search is an alternate path to navigation, current-bot chats, and asking Vector. Pinned, grouped, and hidden bots retain access to their actions. Attention badges count work needing the user, not activity.
 - An all-clear inbox is calm. Delay short loading messages to avoid flashes; long-running work has visible status and elapsed time. Keep stale useful content on refresh failure and keep the conversation usable when auxiliary details fail.
@@ -34,4 +38,4 @@ Read before changing Vex's visual language, navigation, chat interactions, acces
 
 - The identity is the point-cloud orb, also Vector's face. Reuse canonical geometry rather than drawing approximations. The bare mark has no tile; native app icons add a platform tile.
 - The wordmark is traced outline data: substituting a font silently changes its letterforms. Preserve its canonical paths; decorative lockups do not supply a control's accessible name.
-- App/site orb geometry, appearance-aware ink, favicon, social art, and wordmark should remain coherent despite different delivery formats. This is an intention, not a universal current fact: server pages still contain legacy branding. Native tiled/adaptive icons remain desktop-specific.
+- App/site orb geometry, appearance-aware ink, favicon, social art, wordmark, and the Worker's server pages draw one mark; native tiled/adaptive icons remain desktop-specific.

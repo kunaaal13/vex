@@ -10,6 +10,7 @@ import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { Button } from "@/shared/ui/button"
+import { PageHeader } from "@/shared/ui/page-header"
 
 import { createAvatarPreview } from "../model/avatar-preview"
 import { AvatarPreview } from "./avatar-preview"
@@ -124,14 +125,12 @@ export function NewBotPage() {
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div className="mx-auto grid w-full max-w-xl gap-8 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
-        <header className="grid justify-items-center gap-1.5 text-center">
-          <h1 className="font-display text-[28px] leading-tight font-medium tracking-[-0.02em] text-foreground">
-            New bot
-          </h1>
-          <p className="text-md text-pretty text-muted-foreground">
-            Name your bot and describe what it does.
-          </p>
-        </header>
+        <PageHeader
+          align="center"
+          spaceAfter="none"
+          title="New bot"
+          description="Name your bot and describe what it does."
+        />
 
         <div className="grid justify-items-center gap-2">
           <AvatarPreview

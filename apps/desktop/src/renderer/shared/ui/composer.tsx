@@ -65,7 +65,6 @@ export function Composer({
   canSend,
   sendLabel = "Send",
   onStop,
-  onCycleApproval,
   attach,
   above,
   onPaste,
@@ -88,8 +87,6 @@ export function Composer({
   sendLabel?: string
   /** While a reply runs: the send button stops it whenever there is nothing to send. */
   onStop?: (() => void) | undefined
-  /** Mod+Shift+M in the field cycles the chat's approval mode. */
-  onCycleApproval?: (() => void) | undefined
   /** A paperclip button; `disabled` with a `tooltip` saying why when the model cannot read files. */
   attach?: { onClick: () => void; disabled: boolean; tooltip: string } | undefined
   /** Over the text: attached files. */
@@ -149,28 +146,6 @@ export function Composer({
       onStop?.()
     },
     { enabled: Boolean(onStop) && !listening },
-  )
-
-  useEventListener(
-    "keydown",
-    (event) => {
-      const inField = field.current?.element()?.contains(document.activeElement) ?? false
-
-      if (
-        event.key.toLowerCase() !== "m" ||
-        !event.shiftKey ||
-        !(event.metaKey || event.ctrlKey) ||
-        event.altKey ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        !inField
-      )
-        return
-
-      event.preventDefault()
-      onCycleApproval?.()
-    },
-    { enabled: Boolean(onCycleApproval) },
   )
 
   // Stop takes the send button's place while there is nothing to send.

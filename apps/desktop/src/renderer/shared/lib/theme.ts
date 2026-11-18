@@ -42,12 +42,7 @@ export function applyTheme(theme: Theme): void {
   root.classList.toggle("light", theme === "light")
   root.classList.toggle("dark", theme === "dark")
   void desktopBridge()?.setTheme(theme)
-  const variant = shownVariant(theme)
-  const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
-
-  if (favicon) favicon.href = `/favicon-${variant}.svg`
-
-  applyColors(currentColors(), variant)
+  applyColors(currentColors(), shownVariant(theme))
 }
 
 /** The variant on screen: the chosen one, or the OS's under "system". */
@@ -57,13 +52,8 @@ export function shownVariant(theme: Theme): ThemeVariant {
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
 }
 
-/** Tokens owned by this theme system, including those written by older boot scripts. */
-const OWNED_VARIABLES = [
-  ...Object.keys(deriveVariables(presetColors("kriyabot", "light"), "light")),
-  "--link",
-  "--info",
-  "--info-foreground",
-]
+/** Every token this theme system writes, so a theme change can clear the ones it does not. */
+const OWNED_VARIABLES = Object.keys(deriveVariables(presetColors("kriyabot", "light"), "light"))
 
 /** Puts a variant's colour tokens on <html>; Vex's own look leaves the stylesheet's. */
 function applyColors(colors: ThemeColors, variant: ThemeVariant): void {
@@ -118,8 +108,12 @@ export function chooseTheme(theme: Theme): void {
 
 const COLORS_KEY = "vex-theme-colors"
 
-/** Each variant's resolved tokens, for `public/theme-boot.js` to apply before the first paint. */
-const VARIABLES_KEY = "vex-theme-variables-v3"
+/**
+ * Each variant's resolved tokens, for `public/theme-boot.js` to apply before the first paint. The
+ * version in the name is the token set it was written for, so a cache from an older set is ignored
+ * rather than painted: it would carry names this build no longer sets or reads.
+ */
+const VARIABLES_KEY = "vex-theme-variables-v4"
 
 /** Refresh the boot cache on launch too, including when upgrading from an older token set. */
 function cacheVariables(next: ThemeColors): void {

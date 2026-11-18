@@ -25,20 +25,24 @@ Theme colors, presets and app icons.
 ## Development
 
 Copy `apps/api/.dev.vars.example` to `apps/api/.dev.vars` and fill in its local secrets before
-starting the Worker. The optional **Continue as local dev** button uses the email in
-`apps/desktop/src/renderer/shared/auth/dev-sign-in.ts`; `OWNER_EMAIL` must match it on a fresh local
-database. Otherwise use the normal sign-in flow. The dev sign-in route is enabled only in the Vite
-development server; builds, including production and preview, refuse it. Do not expose the dev
-server publicly or through a tunnel while its fixed local-dev credentials are usable.
+starting the Worker, including the WorkOS Staging client id and API key ([WorkOS setup](docs/workos.md)).
+`OWNER_EMAIL` names the address whose first sign-in creates the owner, so sign in with that address,
+or ask an owner for an invitation. There is no local bootstrap account.
 
 ```sh
 bun install
-bun run dev      # API Worker on http://localhost:3000
+bun run build    # writes the app page into apps/api/web, which the Worker serves
+bun run dev      # API Worker and app page on http://localhost:3000
 bun run desktop  # desktop app, pointed at the local API
 bun run check    # format, lint, typecheck and tests
+bun run shots    # every app screen in light and dark, offscreen (apps/desktop/screenshots)
 ```
 
-Local cloud-CLI testing requires Docker and enabling containers in `apps/api/wrangler.jsonc`. After changing Worker bindings, regenerate types with `bun run --filter @vex/api cf-typegen` and commit the generated file. D1 schema migrations and Wrangler Durable Object class migrations are separate deployment steps; check the target account and R2 provisioning before deploying.
+The page is a build artifact: `bun run build` writes the renderer into `apps/api/web`, which is gitignored, so a fresh clone answers the API but serves no page until it runs, and a rebuild is what a page change needs. `bun run dev` serves whatever build it finds.
+
+Cloud CLI turns need a sandbox container, and `wrangler.jsonc` carries no `containers` block while the beta runs every cloud turn on Workers AI, so the Sandbox answers that it has no container binding. Adding the block back, and Docker to build its image, is what testing CLI engines in the cloud takes.
+
+After changing Worker bindings, regenerate types with `bun run --filter @vex/api cf-typegen` and commit the generated file. D1 schema migrations and Wrangler Durable Object class migrations are separate deployment steps; [WorkOS setup](docs/workos.md#production) has the deploy command and the resources it expects.
 
 Avatar selection and contextual greetings use the optional `TYPESAFE_API_KEY` Worker secret. Set it locally in `.dev.vars`; for production run `bunx wrangler secret put TYPESAFE_API_KEY` from `apps/api` against the intended account. Never put the key in Wrangler `vars`. Missing platform credentials use an existing TypeSafe BYOK key, otherwise local fallbacks remain available. TypeSafe BYOK configuration is shown only in Advanced Mode.
 

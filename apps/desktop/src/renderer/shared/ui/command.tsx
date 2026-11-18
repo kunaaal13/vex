@@ -76,12 +76,12 @@ function CommandInput({
       data-slot="command-input-wrapper"
       className="flex h-11 items-center gap-2 border-b border-border-light px-3"
     >
-      <SearchIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground/72" />
+      <SearchIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       <CommandPrimitive.Input
         autoComplete="off"
         data-slot="command-input"
         className={cn(
-          "h-full w-full bg-transparent text-sm outline-hidden placeholder:text-muted-foreground/72 disabled:cursor-not-allowed disabled:opacity-64",
+          "h-full w-full bg-transparent text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-64",
           className,
         )}
         {...props}
@@ -163,7 +163,7 @@ function CommandItem({
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "group/command-item relative flex min-h-8 cursor-default items-center gap-2 rounded-[0.625rem] px-2 py-1 text-md outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-64 data-[selected=true]:bg-hover data-[selected=true]:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4",
+        "group/command-item relative flex min-h-8 cursor-default items-center gap-2 rounded-lg px-2 py-1 text-md outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-64 data-[selected=true]:bg-hover data-[selected=true]:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -185,7 +185,7 @@ function CommandShortcut({ className, ...props }: React.ComponentProps<"span">) 
     <span
       data-slot="command-shortcut"
       className={cn(
-        "ms-auto inline-flex h-5 items-center rounded-full bg-foreground/5 px-2 font-sans text-2xs font-medium text-foreground/80 dark:bg-foreground/12",
+        "ms-auto inline-flex h-5 items-center rounded-full bg-hover px-2 font-sans text-2xs font-medium text-foreground",
         className,
       )}
       {...props}

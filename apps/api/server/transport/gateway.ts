@@ -17,7 +17,7 @@ export async function gateway(request: Request, env: Env): Promise<Response> {
   const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? ""
   const claims = token ? await verifyTurnToken(env.GATEWAY_SECRET, token, Date.now()) : null
 
-  if (!claims || (await isDisabled(env.DB, claims.userId)))
+  if (!claims || (await isDisabled(env, claims.userId)))
     return new Response("Unauthorized", { status: 401 })
 
   const bot = await getAgentByName(env.BOT_AGENT, botAgentName(claims.userId, claims.botId))

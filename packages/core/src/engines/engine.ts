@@ -43,6 +43,14 @@ export interface EngineRequest {
   input: TurnInput
   /** The user's own key, when the engine's profile names a `keyProvider`. Never logged. */
   apiKey?: string
+  /** The custom engine's pinned URL: the only engine that carries one, and its key goes nowhere else. */
+  baseUrl?: string
+  /** Opaque conversation id used by providers that require session affinity. */
+  sessionId?: string
+  /** Default model stored with an account-specific engine connection. */
+  defaultModel?: string
+  /** The user’s Cloudflare AI Gateway for REST requests made with their token. */
+  cloudflareGatewayId?: string
   signal?: AbortSignal
   /** Tags the request in AI Gateway logs (userId, botId, turnId). */
   metadata?: Record<string, string>

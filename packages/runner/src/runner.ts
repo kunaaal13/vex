@@ -6,6 +6,7 @@ import { promisify } from "node:util"
 import type { ViewAppearance, ViewPreview } from "@vex/core/attachments/html-view-schema"
 import type { PermissionAsk } from "@vex/core/engines/acp-events"
 import {
+  RUNNER_OFFLINE_GRACE_MS,
   RUNNER_PROTOCOL,
   RunnerCapability,
   RunnerEngine,
@@ -70,6 +71,8 @@ interface LiveTurn {
   cwd: string | null
   log: TurnLog
   stop: AbortController
+  hardStop: (reason?: Error) => void
+  dropped: boolean
   /** Permission asks waiting for Vex's answer (an approval card), by ask id. */
   asks: Map<string, (allow: boolean) => void>
   /** Whether the CLI is still working on it (false once it ended, while it waits for the ack). */
@@ -104,6 +107,11 @@ export interface RunnerOptions {
    * Only the desktop app has one; without it the runner does not offer `preview`.
    */
   preview?: (html: string, appearance: ViewAppearance) => Promise<ViewPreview>
+  /**
+   * Local `ProCreations/auto-200m-2` classifier for evaluating proposed tool calls before
+   * execution; without it the runner does not advertise the `guard` capability.
+   */
+  guard?: (prompt: string) => Promise<{ pDeny: number }>
 }
 
 /** A started runner. */
@@ -136,6 +144,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
   })
 
   const report = () => options.onStatus?.(status())
+  let offline: ReturnType<typeof setTimeout> | undefined
 
   const connection = new RunnerConnection(
     config,
@@ -146,14 +155,20 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         engines: RunnerEngine.options.filter((engine) => launch(engine)),
         version: options.version,
         protocol: RUNNER_PROTOCOL,
-        capabilities: RunnerCapability.options.filter(
-          (capability) => capability !== "preview" || options.preview,
-        ),
-        turns: [...turns.values()].map((turn) => ({
-          turnId: turn.log.turnId,
-          seq: turn.log.lastSeq,
-          asks: [...turn.asks.keys()],
-        })),
+        capabilities: RunnerCapability.options.filter((capability) => {
+          if (capability === "preview") return Boolean(options.preview)
+
+          if (capability === "guard") return Boolean(options.guard)
+
+          return true
+        }),
+        turns: [...turns.values()]
+          .filter((turn) => !turn.dropped)
+          .map((turn) => ({
+            turnId: turn.log.turnId,
+            seq: turn.log.lastSeq,
+            asks: [...turn.asks.keys()],
+          })),
       }),
       welcome: (message) => {
         for (const { turnId, seq } of message.resume) {
@@ -173,8 +188,13 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         log.error("This runner was removed in Vex. Pair it again to use it.")
         void stop().then(() => options.onRemoved?.())
       },
+      disabled: dropAll,
       attached: (attached) => {
         online = attached
+        clearTimeout(offline)
+        offline = attached
+          ? undefined
+          : setTimeout(stopOfflineTurns, RUNNER_OFFLINE_GRACE_MS).unref()
         report()
       },
     },
@@ -185,7 +205,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
   function emit(turnId: string, message: UnnumberedTurnMessage): void {
     const turn = turns.get(turnId)
 
-    if (!turn) return
+    if (!turn || turn.dropped) return
 
     const numbered = turn.log.append(message)
 
@@ -201,22 +221,30 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
   function drop(turnId: string): void {
     const turn = turns.get(turnId)
 
-    if (!turn) return
+    if (!turn || turn.dropped) return
 
-    turns.delete(turnId)
-    turn.stop.abort()
+    turn.dropped = true
+    turn.hardStop()
 
-    // Release the CLI from any ask nobody will answer now.
-    for (const answer of turn.asks.values()) answer(false)
+    if (!turn.running) turns.delete(turnId)
 
     report()
+  }
+
+  function stopOfflineTurns(): void {
+    for (const turn of turns.values()) if (turn.running) turn.hardStop()
+  }
+
+  function dropAll(): void {
+    for (const turnId of turns.keys()) drop(turnId)
   }
 
   function onMessage(message: Exclude<ToRunner, { type: "welcome" | "pong" }>): void {
     switch (message.type) {
       case "turn.start": {
         // The hub resends a start it never heard back on; once is enough.
-        if (!turns.has(message.turnId)) void runTurn(message.turnId, message.turn)
+        if (!turns.has(message.turnId))
+          void runTurn(message.turnId, message.turn, message.expiresAt)
 
         break
       }
@@ -270,6 +298,11 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         break
       }
 
+      case "guard.review": {
+        void reviewGuard(message.requestId, message.prompt)
+        break
+      }
+
       case "worktree.remove": {
         void answerWorktreeRemove(message)
         break
@@ -296,6 +329,29 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
   }
 
   /** Checks a bot's view with the app's previewer and answers with what it saw, or why it could not. */
+  /** Scores one formatted prompt with the local `auto-200m-2` model, failing closed on error. */
+  async function reviewGuard(requestId: string, prompt: string): Promise<void> {
+    if (!options.guard) {
+      connection.send({
+        type: "guard.reviewed",
+        requestId,
+        error: "This runner cannot run auto-200m-2",
+      })
+
+      return
+    }
+
+    try {
+      const verdict = await options.guard(prompt)
+
+      connection.send({ type: "guard.reviewed", requestId, pDeny: verdict.pDeny })
+    } catch (cause) {
+      const error = errorMessage(cause, "Local auto-200m-2 guard failed").slice(0, 500)
+
+      connection.send({ type: "guard.reviewed", requestId, error })
+    }
+  }
+
   async function previewView(
     requestId: string,
     html: string,
@@ -457,20 +513,40 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     }
   }
 
-  async function runTurn(turnId: string, turn: RunnerTurn): Promise<void> {
+  async function runTurn(turnId: string, turn: RunnerTurn, expiresAt?: number): Promise<void> {
+    let adapter: RunningAdapter | null = null
+    const stop = new AbortController()
+    const hardStop = (reason?: Error) => {
+      stop.abort(reason)
+      adapter?.terminate()
+
+      for (const answer of live.asks.values()) answer(false)
+    }
     const live: LiveTurn = {
       cwd: null,
       log: new TurnLog(turnId),
-      stop: new AbortController(),
+      stop,
+      hardStop,
+      dropped: false,
       asks: new Map(),
       running: true,
       steering: new TurnSteer(),
     }
 
-    let adapter: RunningAdapter | null = null
-
     turns.set(turnId, live)
     report()
+
+    const expire = () => hardStop(new Error("The InstaBox task lease expired."))
+    const deadline =
+      expiresAt === undefined
+        ? undefined
+        : setTimeout(expire, Math.max(0, expiresAt - Date.now())).unref()
+
+    const checkTurn = () => {
+      if (expiresAt !== undefined && expiresAt <= Date.now()) expire()
+
+      live.stop.signal.throwIfAborted()
+    }
 
     // The folder before the turn, kept outside it, so the turn's changes can be diffed.
     let place: CheckpointPlace | null = null
@@ -484,6 +560,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     }
 
     try {
+      checkTurn()
       const cwd = workFolder(turn.folder, turn.project)
 
       live.cwd = cwd
@@ -509,7 +586,8 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
 
       if (!turn.project) writeSkills(turn.engineId, cwd, turn.skills)
 
-      await writeAttachments(config, cwd, turn.attachments)
+      await writeAttachments(config, cwd, turn.attachments, live.stop.signal)
+      checkTurn()
       adapter = startAdapter(turn.engineId, cwd, turnLaunchEnv(turn.engineId, turn.model))
 
       const bridge: AcpBridge = {
@@ -532,16 +610,26 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         deliveries,
       )
 
-      await reportChanges()
+      adapter.stop()
+
+      if (!live.dropped) await reportChanges()
+
       emit(turnId, { type: "turn.done", turnId, result })
     } catch (cause) {
-      await reportChanges()
+      adapter?.stop()
+
+      if (!live.dropped) await reportChanges()
+
       emit(turnId, { type: "turn.failed", turnId, error: errorMessage(cause, "The turn failed") })
     } finally {
+      clearTimeout(deadline)
       // The adapter's whole process group: the CLI and anything it started.
       adapter?.stop()
       live.running = false
-      settleIfDone(turnId)
+
+      if (live.dropped) turns.delete(turnId)
+      else settleIfDone(turnId)
+
       report()
       setTimeout(() => {
         if (turns.get(turnId) === live) turns.delete(turnId)
@@ -575,6 +663,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
   function stop(): Promise<void> {
     stopping ??= (async () => {
       connection.stop()
+      clearTimeout(offline)
 
       for (const turn of turns.values()) turn.stop.abort()
 

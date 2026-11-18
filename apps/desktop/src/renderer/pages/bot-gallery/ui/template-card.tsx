@@ -16,7 +16,7 @@ export function TemplateGlyph({
 }) {
   return (
     <span
-      className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[14px] border border-border/60 bg-background"
+      className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-background"
       style={{ width: size, height: size }}
     >
       {template.hasAvatarPreview !== false ? (
@@ -46,16 +46,19 @@ export function TemplateCard({
           <span className="truncate text-sm leading-snug font-medium text-foreground">
             {template.name}
           </span>
-          <span className="truncate text-md text-muted-foreground" title={template.tagline}>
+          <span
+            className="truncate text-md leading-snug text-muted-foreground sm:line-clamp-2 sm:min-h-9"
+            title={template.tagline}
+          >
             {template.tagline}
           </span>
           {template.source === "published" ? (
-            <span className="truncate text-xs text-muted-foreground/80">by {template.creator}</span>
+            <span className="truncate text-xs text-muted-foreground">by {template.creator}</span>
           ) : null}
         </span>
         <ChevronRight
           aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground/50 transition-colors group-hover:text-muted-foreground"
+          className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-muted-foreground"
         />
       </button>
     </li>

@@ -62,7 +62,7 @@ export function ExpandableText({
             event.stopPropagation()
             setOpen(!open)
           }}
-          className="cursor-pointer justify-self-end text-xs font-medium text-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+          className="cursor-pointer justify-self-end text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
         >
           {open ? "Show less" : "See more"}
         </button>

@@ -4,18 +4,16 @@ import { SearchMcpDirectoryInput } from "@vex/core/connectors/mcp/schema"
 import { ModelFacts } from "@vex/core/engines/models-schema"
 import { WriteUserMemoryInput } from "@vex/core/memory/schema"
 import type { NotificationSettings } from "@vex/core/notify/schema"
+import { ListPermissionAuditsInput, StandingPermission } from "@vex/core/protocol/permissions"
 import type { Routine } from "@vex/core/routines/schema"
-import { RuleMode } from "@vex/core/rules/schema"
 import { TemplateListing } from "@vex/core/templates/template-schema"
 import { SecretSummary } from "@vex/core/vault/schema"
-import { roleOf } from "@vex/server/auth/invites"
+import { roleOf } from "@vex/server/auth/accounts"
 import { getAgentByName } from "agents"
 import { Hono } from "hono"
 import { z } from "zod"
 
 import { type ApiEnv, userBot, userHub, validate } from "./context"
-
-const Rules = z.record(z.string(), RuleMode)
 
 /** A bot id in the path. */
 const BotParam = z.object({ botId: z.coerce.number().int().positive() })
@@ -74,9 +72,14 @@ export function legacyAvatar(avatar: BotLook): ReturnType<typeof lookOf> {
 export const v1 = new Hono<ApiEnv>()
   .get("/session", async (c) => {
     const user = c.get("user")
-    const role = await roleOf(c.env.DB, user.id)
+    const [role, cloudCliAvailable] = await Promise.all([
+      roleOf(c.env.DB, user.id),
+      c.env.SANDBOX.getByName("worker:cli-backend")
+        .hasCliBackend()
+        .catch(() => false),
+    ])
 
-    return c.json({ id: user.id, email: user.email, name: user.name, role })
+    return c.json({ id: user.id, email: user.email, name: user.name, role, cloudCliAvailable })
   })
   .get("/bots", async (c) => {
     const bots = await (await userHub(c.env, c.get("user"))).listBots()
@@ -108,6 +111,9 @@ export const v1 = new Hono<ApiEnv>()
   .get("/skills", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listSkills()))
   .get("/people", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listPeople()))
   .get("/api-keys", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listApiKeys()))
+  .get("/custom-provider", async (c) =>
+    c.json(await (await userHub(c.env, c.get("user"))).customProvider()),
+  )
   .get("/browser-sites", async (c) =>
     c.json(await (await userHub(c.env, c.get("user"))).listBrowserSites()),
   )
@@ -254,11 +260,16 @@ export const v1 = new Hono<ApiEnv>()
     // Parsing copies the RPC result into plain objects.
     return c.json(SecretSummary.array().parse(await bot.listSecrets()))
   })
-  .get("/bots/:botId/rules", validate("param", BotParam), async (c) => {
-    const bot = await userBot(c.env, c.get("user"), c.req.valid("param").botId)
+  .get("/permissions", async (c) => {
+    const rules = await (await userHub(c.env, c.get("user"))).listStandingPermissions()
 
-    // Parsing copies the RPC result into a plain object.
-    return c.json(Rules.parse(await bot.listRules()))
+    return c.json(StandingPermission.array().parse(rules))
+  })
+  .get("/bots/:botId/permission-audits", validate("param", BotParam), async (c) => {
+    const bot = await userBot(c.env, c.get("user"), c.req.valid("param").botId)
+    const audits = await bot.listPermissionAudits(ListPermissionAuditsInput.parse({}))
+
+    return c.json(audits)
   })
   .get("/bots/:botId/template", validate("param", BotParam), async (c) => {
     const { botId } = c.req.valid("param")

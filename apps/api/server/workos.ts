@@ -1,0 +1,266 @@
+import { SIGN_IN_STATE_SECONDS, isHandoffNonce } from "@vex/server/auth/desktop-handoff"
+import {
+  WORKOS_SESSION_COOKIE,
+  WORKOS_SESSION_SECONDS,
+  WorkosUnavailable,
+  revokeWorkosSessions,
+  revokeWorkosUserSessions,
+  startWorkosSession,
+  vexUserIdForWorkos,
+  workosClient,
+  workosCookiePassword,
+  type WorkosEnv,
+} from "@vex/server/auth/workos"
+import { setLimit } from "@vex/server/usage/monthly-turns"
+import { type Context, Hono } from "hono"
+import { deleteCookie, getSignedCookie, setCookie, setSignedCookie } from "hono/cookie"
+import { z } from "zod"
+
+import { readBody } from "./transport/read-body"
+
+type WorkosContext = Context<{ Bindings: Env & WorkosEnv }>
+
+const CALLBACK_PATH = "/auth/workos/callback"
+const WEBHOOK_BODY_MAX = 64 * 1024
+
+const DesktopHandoff = z.object({
+  nonce: z.string().refine(isHandoffNonce),
+  challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+})
+const LoginState = z.object({
+  codeVerifier: z.string().min(43).max(128),
+  expiresAt: z.number(),
+  desktop: DesktopHandoff.optional(),
+  returnTo: z.string().optional(),
+})
+
+type DesktopHandoff = z.infer<typeof DesktopHandoff>
+
+/** An app or MCP consent path on this origin. */
+const ReturnTo = z.string().regex(/^\/(?![/\\])[A-Za-z0-9/_?=&%.+#-]*$/)
+
+const stateCookieName = (state: string) => `vex_workos_${state}`
+const secureCookie = (env: WorkosEnv) => new URL(env.VEX_ORIGIN).protocol === "https:"
+
+/** Page copy and browser-to-app links stay with the other Worker pages. */
+export interface SignInPages {
+  /** Back into the desktop app, with a ticket or the reason sign-in stopped. */
+  finishDesktop: (params: Record<string, string>) => Response
+  /** The sign-in service did not answer; the page offers a retry. */
+  unavailable: () => Response
+  failed: () => Response
+}
+
+/** Start hosted sign-in, remembering the verifier and where to go afterwards. */
+async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: DesktopHandoff) {
+  try {
+    const client = workosClient(c.env)
+    const options: Parameters<typeof client.userManagement.getAuthorizationUrlWithPKCE>[0] = {
+      provider: "authkit",
+      redirectUri: new URL(CALLBACK_PATH, c.env.VEX_ORIGIN).href,
+    }
+
+    if (desktop) options.prompt = "login"
+
+    const result = await client.userManagement.getAuthorizationUrlWithPKCE(options)
+    const authorization = new URL(result.url)
+    const invitationToken = z.string().min(1).max(512).safeParse(c.req.query("invitation_token"))
+    const returnTo = ReturnTo.safeParse(c.req.query("redirect"))
+
+    // The WorkOS SDK's PKCE helper accepts invitationToken but leaves it out of the URL.
+    if (invitationToken.success && !desktop) {
+      authorization.searchParams.set("invitation_token", invitationToken.data)
+    }
+
+    const transaction = {
+      codeVerifier: result.codeVerifier,
+      expiresAt: Date.now() + SIGN_IN_STATE_SECONDS * 1000,
+      desktop,
+      returnTo: returnTo.data,
+    }
+
+    await setSignedCookie(
+      c,
+      stateCookieName(result.state),
+      JSON.stringify(transaction),
+      workosCookiePassword(c.env),
+      {
+        httpOnly: true,
+        sameSite: "Lax",
+        secure: secureCookie(c.env),
+        path: CALLBACK_PATH,
+        maxAge: SIGN_IN_STATE_SECONDS,
+      },
+    )
+    c.header("Cache-Control", "no-store")
+    c.header("Referrer-Policy", "no-referrer")
+
+    return c.redirect(authorization.href)
+  } catch (error) {
+    if (error instanceof WorkosUnavailable) return pages.unavailable()
+
+    throw error
+  }
+}
+
+/**
+ * A refused exchange answers the sign-in page, an outage answers a retry page, and anything
+ * unexpected is logged rather than shown.
+ */
+async function startSession(
+  env: Env & WorkosEnv,
+  input: Parameters<typeof startWorkosSession>[1],
+): Promise<{ token: string | null; unavailable: boolean }> {
+  try {
+    return { token: await startWorkosSession(env, input), unavailable: false }
+  } catch (error) {
+    if (error instanceof WorkosUnavailable) return { token: null, unavailable: true }
+
+    // The class alone: a driver error carries bound values, and one of them is a sealed session.
+    console.error("workos sign-in failed", error instanceof Error ? error.name : typeof error)
+
+    return { token: null, unavailable: false }
+  }
+}
+
+/** Keep the cookies a handler set on a page response. */
+function withCookies(c: WorkosContext, response: Response) {
+  for (const cookie of c.res.headers.getSetCookie()) response.headers.append("Set-Cookie", cookie)
+
+  return response
+}
+
+function parseJson(value: string) {
+  try {
+    return z.json().parse(JSON.parse(value))
+  } catch {
+    return null
+  }
+}
+
+/** AuthKit sends the browser back here: issue the credential, or the desktop ticket. */
+async function callback(c: WorkosContext, pages: SignInPages) {
+  const state = c.req.query("state")
+
+  if (!isHandoffNonce(state) || !c.env.WORKOS_COOKIE_PASSWORD) return pages.failed()
+
+  const name = stateCookieName(state)
+  const data = await getSignedCookie(c, c.env.WORKOS_COOKIE_PASSWORD, name)
+
+  deleteCookie(c, name, { path: CALLBACK_PATH, secure: secureCookie(c.env) })
+
+  if (!data) return withCookies(c, pages.failed())
+
+  const transaction = LoginState.safeParse(parseJson(data))
+
+  if (!transaction.success || transaction.data.expiresAt <= Date.now()) {
+    return withCookies(c, pages.failed())
+  }
+
+  const { codeVerifier, desktop, returnTo } = transaction.data
+  const code = c.req.query("code")
+  const issued = code
+    ? await startSession(c.env, { code, codeVerifier, challenge: desktop?.challenge })
+    : { token: null, unavailable: false }
+
+  if (desktop) {
+    // Either way the app stops waiting; only a ticket signs it in.
+    const params = issued.token
+      ? { handoff: desktop.nonce, ticket: issued.token }
+      : { handoff: desktop.nonce, error: "failed" }
+
+    return withCookies(c, pages.finishDesktop(params))
+  }
+
+  if (issued.unavailable) return withCookies(c, pages.unavailable())
+
+  if (!issued.token) return withCookies(c, pages.failed())
+
+  setCookie(c, WORKOS_SESSION_COOKIE, issued.token, {
+    httpOnly: true,
+    secure: secureCookie(c.env),
+    sameSite: "Lax",
+    path: "/",
+    maxAge: WORKOS_SESSION_SECONDS,
+  })
+
+  c.header("Cache-Control", "no-store")
+  c.header("Referrer-Policy", "no-referrer")
+
+  return c.redirect(returnTo ?? "/", 303)
+}
+
+/** Make the account inert after its identity was deleted at the provider; the data stays. */
+async function disableAccount(env: Env, userId: string) {
+  await setLimit(env.DB, userId, { disabled: true })
+
+  const hub = env.USER_HUB.getByName(userId)
+
+  await hub.disconnectSessions()
+  await hub.disconnectAccount()
+}
+
+/**
+ * Close the account's open sockets after its session ended, so every device reconnects on the
+ * credential it holds now. Running turns and runners are left alone.
+ */
+export async function disconnectSessions(env: Env, userId: string) {
+  await env.USER_HUB.getByName(userId).disconnectSessions()
+}
+
+/** WorkOS hosted browser, desktop, callback and signed event routes. */
+export function workosRoutes(pages: SignInPages) {
+  return new Hono<{ Bindings: Env & WorkosEnv }>()
+    .get("/desktop/workos", (c) => {
+      const desktop = DesktopHandoff.safeParse({
+        nonce: c.req.query("handoff"),
+        challenge: c.req.query("challenge"),
+      })
+
+      return desktop.success ? beginSignIn(c, pages, desktop.data) : pages.failed()
+    })
+    .get(CALLBACK_PATH, (c) => callback(c, pages))
+    .post("/auth/workos/events", async (c) => {
+      const { WORKOS_WEBHOOK_SECRET } = c.env
+      const signature = c.req.header("WorkOS-Signature")
+
+      // Not configured yet is a fault on our side, so WorkOS retries the delivery instead of
+      // recording it as refused. A 404 here would also read as "the router does not own this path"
+      // and hand the request to the page.
+      if (!WORKOS_WEBHOOK_SECRET) return c.text("Webhook is not configured", 503)
+
+      if (!signature) return c.text("Invalid signature", 400)
+
+      const payload = await readBody(c.req.raw.body, WEBHOOK_BODY_MAX)
+
+      if (!payload) return c.text("Event is too large", 413)
+
+      const event = await workosClient(c.env)
+        .webhooks.constructEvent({ payload, sigHeader: signature, secret: WORKOS_WEBHOOK_SECRET })
+        .catch(() => null)
+
+      if (!event) return c.text("Invalid event", 400)
+
+      if (event.event === "session.revoked") {
+        await revokeWorkosSessions(c.env, event.data.id)
+
+        const userId = await vexUserIdForWorkos(c.env, event.data.userId)
+
+        if (userId) await disconnectSessions(c.env, userId)
+      }
+
+      // A deleted identity must not keep reaching Vex through a grant, a runner or a schedule.
+      if (event.event === "user.deleted") {
+        const userId = await revokeWorkosUserSessions(c.env, event.data.id)
+
+        if (userId) await disableAccount(c.env, userId)
+      }
+
+      return c.body(null, 204)
+    })
+}
+
+/** The browser sign-in that an MCP client's consent page sends people through. */
+export function signInRoute(c: WorkosContext, pages: SignInPages) {
+  return beginSignIn(c, pages)
+}

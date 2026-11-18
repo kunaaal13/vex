@@ -1,5 +1,4 @@
 import { isHandoffTool } from "@vex/core/browser/browser-catalog"
-import { approveLabel } from "@vex/core/chat/call-preview"
 import { MAX_REPLY_LENGTH } from "@vex/core/chat/events"
 import type { InboxCard } from "@vex/core/inbox/schema"
 import type { AnswerInput } from "@vex/core/rules/schema"
@@ -7,7 +6,6 @@ import { ASK_USER } from "@vex/core/tools/ask-user"
 import { REQUEST_SECRET } from "@vex/core/tools/secrets"
 import { useState } from "react"
 
-import { CallPreviewView } from "@/entities/timeline"
 import { Button } from "@/shared/ui/button"
 import { ArrowUp } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
@@ -33,33 +31,8 @@ export function CardAnswer({
 
   if (isHandoffTool(card.action) || card.action === REQUEST_SECRET.name) return null
 
-  return (
-    <div className="grid gap-2">
-      {card.preview ? <CallPreviewView preview={card.preview} /> : null}
-      {card.preview ? null : (
-        <pre className="max-h-40 overflow-auto rounded-lg bg-chat-code-surface px-3 py-2 font-mono text-2xs break-all whitespace-pre-wrap">
-          {card.detail}
-        </pre>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          disabled={busy}
-          onClick={() => onAnswer({ cardId: card.id, decision: "allow" })}
-        >
-          {approveLabel(card.preview)}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={() => onAnswer({ cardId: card.id, decision: "deny" })}
-        >
-          Not now
-        </Button>
-      </div>
-    </div>
-  )
+  // Only questions are answered from the Inbox; other cards live in their chat.
+  return null
 }
 
 /** A question's choices, the user's own answer (when the bot allows one) and Skip. */

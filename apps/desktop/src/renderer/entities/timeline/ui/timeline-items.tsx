@@ -1,6 +1,5 @@
 import { isHandoffTool } from "@vex/core/browser/browser-catalog"
-import { approveLabel } from "@vex/core/chat/call-preview"
-import { type ApprovalCard, suggestsAlways } from "@vex/core/chat/cards"
+import type { ApprovalCard } from "@vex/core/chat/cards"
 import type { ToolCallDetail } from "@vex/core/chat/history-schema"
 import type { PlanView } from "@vex/core/chat/plans"
 import type { SkillSuggestion } from "@vex/core/chat/reply-blocks"
@@ -8,6 +7,7 @@ import {
   type Activity,
   activityOf,
   editLabel,
+  failureReason,
   subagentReport,
   subagentRowItems,
   subagentStatus,
@@ -22,12 +22,10 @@ import { errorMessage } from "@vex/core/shared/errors"
 import { ASK_USER } from "@vex/core/tools/ask-user"
 import { REQUEST_SECRET } from "@vex/core/tools/secrets"
 import { cn } from "cn"
-import { memo, type ReactNode, type SyntheticEvent, useRef, useState } from "react"
+import { memo, type ReactNode, type SyntheticEvent, useState } from "react"
 
-import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { haptic } from "@/shared/lib/haptics"
 import { occurrenceKeys } from "@/shared/lib/occurrence-keys"
-import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
 import { CopyButton } from "@/shared/ui/copy-button"
@@ -49,7 +47,6 @@ import {
   Monitor,
   RefreshCw,
   Search,
-  ShieldQuestion,
   Terminal,
   UsersRound,
   Wrench,
@@ -58,26 +55,29 @@ import { Markdown } from "@/shared/ui/markdown"
 import { IconTooltip } from "@/shared/ui/tooltip"
 import { WorkingStatus } from "@/shared/ui/working-status"
 
-import { CallPreviewView } from "./call-preview"
-import { keysReachCard } from "./card-keys"
-import { DeniedReason, DenyNoteForm } from "./deny-note"
 import { HandoffCardView } from "./handoff-card"
 import { QuestionCardView } from "./question-card"
 import { type ProvideSecret, SecretCardView } from "./secret-card"
-import { hasVectorPreview, VectorCardPreview, vectorCardTitle } from "./vector-plan"
 
 /** Timeline items sit under the bot's text, past its 28px avatar and the 12px gap. */
 const INDENT = "ml-10"
 
-/** A running call spins; a failed one says so; a finished one shows nothing extra. */
-function CallStatus({ status }: { status: ToolCallView["status"] }) {
-  if (status === "running") {
+/** A running call spins; a failed one says so and why; a finished one shows nothing extra. */
+function CallStatus({ call }: { call: ToolCallView }) {
+  if (call.status === "running") {
     return <Loader2 className="size-3 shrink-0 animate-spin" aria-label="running" />
   }
 
-  if (status === "ok") return null
+  if (call.status === "ok") return null
 
-  return <span className="shrink-0 text-destructive">failed</span>
+  const reason = failureReason(call.output)
+
+  return (
+    <>
+      <span className="shrink-0 text-destructive">failed</span>
+      {reason ? <span className="min-w-0 truncate text-muted-foreground">· {reason}</span> : null}
+    </>
+  )
 }
 
 /** Fetches a call's whole input and result, for a chip whose events carried previews. */
@@ -228,7 +228,7 @@ export const ToolChip = memo(function ToolChip({
       <summary className={ROW}>
         <Icon className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="truncate">{callLabel(call)}</span>
-        <CallStatus status={call.status} />
+        <CallStatus call={call} />
         <RowChevron />
       </summary>
       <CallDetails call={call} loaded={loaded} />
@@ -329,7 +329,7 @@ export function SubagentRun({
         <span className="truncate">{call.subagent?.task || "Subagent"}</span>
         <span
           className={cn(
-            "shrink-0 text-muted-foreground/70 tabular-nums",
+            "shrink-0 text-muted-foreground tabular-nums",
             call.status === "failed" && "text-destructive",
           )}
         >
@@ -399,16 +399,9 @@ export function ToolRun({
   )
 }
 
-const CLOSED_TEXT: Record<Exclude<ApprovalCard["state"], "open">, string> = {
-  allowed: "Allowed",
-  denied: "Denied",
-  expired: "Expired",
-}
-
-/** An approval card: the bot waits here until Allow, Deny or Always. */
 /**
  * A card the bot waits on: a browser handoff (`browser_handoff`, `browser_teach`), a secret
- * request, a question (`ask_user`) or a tool approval. `openBrowser` gives a handoff card its Live View link;
+ * request or a question (`ask_user`). `openBrowser` gives a handoff card its Live View link;
  * `provideSecret` lets a secret card save the value.
  */
 export function ApprovalCardView({
@@ -441,161 +434,8 @@ export function ApprovalCardView({
     return <HandoffCardView card={props.card} onAnswer={props.onAnswer} openBrowser={openBrowser} />
   }
 
-  return <ToolApprovalCard {...props} />
-}
-
-/**
- * An approval card: the bot waits here until Allow, Allow for this turn (this call and later ones
- * of its kind, until the turn ends), Always, Deny, or Deny and stop. "Deny with note…" opens a
- * field whose words go to the bot with the denial. With `shortcuts` (the oldest open card on the
- * page), number keys pick a choice, except while typing.
- */
-function ToolApprovalCard({
-  card,
-  onAnswer,
-  onStop,
-  shortcuts = false,
-  nested = false,
-}: {
-  card: ApprovalCard
-  onAnswer: (input: AnswerInput) => void
-  /** Ends the turn after denying ("Deny and stop"); omitted, that choice is not offered. */
-  onStop?: () => void
-  shortcuts?: boolean
-  nested?: boolean
-}) {
-  const cardRef = useRef<HTMLDivElement>(null)
-  const [noting, setNoting] = useState(false)
-
-  const open = card.state === "open"
-  const suggestAlways = suggestsAlways(card)
-  const vectorTitle = vectorCardTitle(card.action)
-
-  const preview =
-    card.input === undefined || !hasVectorPreview(card.action) ? null : (
-      <VectorCardPreview action={card.action} input={card.input} settled={!open} />
-    )
-
-  const decide = (decision: AnswerInput["decision"], reason?: string) => {
-    haptic()
-    onAnswer({ cardId: card.id, decision, reason })
-  }
-
-  const choices = [
-    {
-      label: approveLabel(card.preview),
-      variant: suggestAlways ? ("outline" as const) : ("default" as const),
-      run: () => decide("allow"),
-    },
-    {
-      label: "Allow for this turn",
-      variant: "outline" as const,
-      run: () => decide("turn"),
-    },
-    {
-      label: "Always allow",
-      variant: suggestAlways ? ("default" as const) : ("outline" as const),
-      run: () => decide("always"),
-    },
-    {
-      label: "Deny",
-      variant: "ghost" as const,
-      run: () => decide("deny"),
-    },
-    ...(onStop
-      ? [
-          {
-            label: "Deny and stop",
-            variant: "ghost" as const,
-            run: () => {
-              decide("deny")
-              onStop()
-            },
-          },
-        ]
-      : []),
-    {
-      label: "Deny with note…",
-      variant: "ghost" as const,
-      run: () => setNoting(true),
-    },
-  ]
-
-  useEventListener(
-    "keydown",
-    (event) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || !keysReachCard(cardRef.current)) return
-
-      const choice = choices[Number(event.key) - 1]
-
-      if (choice) {
-        event.preventDefault()
-        choice.run()
-      }
-    },
-    { enabled: open && shortcuts && !noting },
-  )
-
-  return (
-    <div ref={cardRef} className={nested ? "my-1" : INDENT}>
-      <div
-        className={cn(
-          "grid max-w-2xl gap-3 rounded-[10px] border border-border bg-foreground/2 px-3.5 py-3 text-[13px]",
-          !open && "opacity-70",
-        )}
-      >
-        <p className="flex items-center gap-2 text-sm">
-          <ShieldQuestion className="size-4 shrink-0 text-warning" aria-hidden="true" />
-          {vectorTitle ? (
-            <span className="min-w-0 font-medium">{vectorTitle}</span>
-          ) : (
-            <span className="min-w-0">
-              Wants to use <span className="font-medium">{toolLabel(card.action)}</span>
-            </span>
-          )}
-        </p>
-        {preview ?? null}
-        {!preview && card.preview ? <CallPreviewView preview={card.preview} /> : null}
-        {!preview && !card.preview ? (
-          <pre className="max-h-64 overflow-auto rounded-lg bg-chat-code-surface px-3 py-2 font-mono text-2xs break-all whitespace-pre-wrap">
-            {card.detail}
-          </pre>
-        ) : null}
-        {suggestAlways ? (
-          <p className="text-xs text-muted-foreground">
-            You allowed this {card.allowedBefore} times in a row. Always allow it to skip this card
-            next time; you can change it in the bot's tool settings.
-          </p>
-        ) : null}
-        {open && noting ? (
-          <DenyNoteForm
-            onDeny={(reason) => decide("deny", reason)}
-            onCancel={() => setNoting(false)}
-          />
-        ) : null}
-        {open && !noting ? (
-          <div className="flex flex-wrap gap-2">
-            {choices.map((choice, index) => (
-              <Button key={choice.label} size="sm" variant={choice.variant} onClick={choice.run}>
-                {shortcuts ? (
-                  <kbd className="rounded border px-1 font-mono text-3xs opacity-70">
-                    {index + 1}
-                  </kbd>
-                ) : null}
-                {choice.label}
-              </Button>
-            ))}
-          </div>
-        ) : null}
-        {card.reason ? <DeniedReason reason={card.reason} /> : null}
-        {card.state === "open" || card.reason ? null : (
-          <Badge variant={card.state === "allowed" ? "secondary" : "outline"}>
-            {CLOSED_TEXT[card.state]}
-          </Badge>
-        )}
-      </div>
-    </div>
-  )
+  // Only question, secret and handoff cards exist now; anything else is a legacy record.
+  return null
 }
 
 /**
@@ -617,7 +457,7 @@ export function ThinkingBubble({
     <div className={cn(INDENT, "grid gap-1")}>
       {status ? <WorkingStatus /> : null}
       {lastLine ? (
-        <p className="truncate text-xs text-muted-foreground/70 italic">{lastLine}</p>
+        <p className="truncate text-xs text-muted-foreground italic">{lastLine}</p>
       ) : null}
     </div>
   )
@@ -662,7 +502,7 @@ export function PlanCard({ plan }: { plan: PlanView }) {
 }
 
 /** The footer's icon buttons: always shown, quiet until hovered. */
-const FOOTER_ACTION = "text-muted-foreground/80 hover:text-foreground"
+const FOOTER_ACTION = "text-muted-foreground hover:text-foreground"
 
 /**
  * "Save as skill" in a turn's footer, after the bot suggested keeping the run (`skill_suggest`);
@@ -717,7 +557,7 @@ export function TurnFooter({
 
   return (
     <div className={cn(INDENT, "-mt-2 flex h-6 items-center gap-0.5")}>
-      <p className="mr-1.5 text-2xs text-muted-foreground/80 tabular-nums">
+      <p className="mr-1.5 text-2xs text-muted-foreground tabular-nums">
         {time.endedAt !== null && !time.failed
           ? `Worked for ${formatDuration(time.endedAt - time.startedAt)}`
           : null}

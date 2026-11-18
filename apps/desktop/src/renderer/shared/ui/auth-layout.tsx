@@ -37,9 +37,9 @@ export function AuthLayout({
             ) : null}
           </header>
         </div>
-        <div className="grid gap-6">
+        <div className="grid gap-2">
           <div className="auth-enter [--auth-step:2]">{children}</div>
-          <p className="auth-enter text-center text-md text-muted-foreground [--auth-step:3]">
+          <p className="auth-enter text-center text-sm text-muted-foreground [--auth-step:3]">
             {footer}
           </p>
         </div>

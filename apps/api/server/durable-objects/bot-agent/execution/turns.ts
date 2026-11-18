@@ -32,7 +32,12 @@ import { FALLBACK_CARD_CALL, fallbackCard, fallbackCardNeeded } from "@vex/core/
 import { DESK_POST } from "@vex/core/desk/tools"
 import { GATEWAY_HOST } from "@vex/core/engines/acp-profiles"
 import { TURN_ATTACHMENTS } from "@vex/core/engines/attachment-parts"
-import { engineById, type EngineProfile } from "@vex/core/engines/catalog"
+import {
+  engineById,
+  type EngineKey,
+  type EngineKeyProvider,
+  type EngineProfile,
+} from "@vex/core/engines/catalog"
 import { deliveryIdOf } from "@vex/core/engines/delivery"
 import { cliTurnKey } from "@vex/core/engines/delivery"
 import type { EngineRequest } from "@vex/core/engines/engine"
@@ -40,10 +45,12 @@ import { modelFacts } from "@vex/core/engines/model-facts"
 import type { EngineChoice, EngineFailure, EngineSwitchReason } from "@vex/core/engines/status"
 import { backgroundNotice, chatNotice, type PushNotice } from "@vex/core/notify/push-messages"
 import { finalReply, turnNoticeNeeded } from "@vex/core/notify/turn-notice"
+import type { StandingPermission } from "@vex/core/protocol/permissions"
 import { RunnerEngine, type RunnerTurn } from "@vex/core/protocol/runner"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/core/routines/routine-tools"
 import { pushAllowed } from "@vex/core/routines/run-rules"
 import { isQuietReply } from "@vex/core/routines/watch"
+import { readBareConfirmation } from "@vex/core/rules/conversation"
 import { type SkillDoc, toSkillMd } from "@vex/core/skills/skill-md"
 import { skillIndex } from "@vex/core/skills/skill-prompt"
 import { ASK_USER } from "@vex/core/tools/ask-user"
@@ -68,7 +75,6 @@ import { ToolDef } from "@vex/core/tools/schema"
 import { errorMessage } from "@vex/core/utils/errors"
 import { isNonEmptyString, isUndefined } from "@vex/core/utils/guards"
 import { sha256Text } from "@vex/core/utils/hash"
-import type { ApiKeyProvider } from "@vex/core/vault/key-schema"
 import { credentialValues, SecretRedactor } from "@vex/core/vault/redact"
 import { VECTOR_ROLE } from "@vex/core/vector/role"
 import { setupNote } from "@vex/core/vector/snapshot"
@@ -77,7 +83,7 @@ import { loadModelsDev } from "@vex/engines/models-dev"
 import { runEngine } from "@vex/engines/run-engine"
 import { loadAttachments } from "@vex/server/attachments/load"
 import { attachmentKey } from "@vex/server/attachments/store"
-import { roleOf } from "@vex/server/auth/invites"
+import { roleOf } from "@vex/server/auth/accounts"
 import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@vex/server/auth/turn-token"
 import { openCards } from "@vex/server/chat/card-queries"
 import { interruptOpenTurns } from "@vex/server/chat/event-store"
@@ -88,6 +94,10 @@ import {
   threadToolEvents,
   turnOfClientId,
 } from "@vex/server/chat/history-store"
+import {
+  legacyAllowedActionClasses,
+  legacyBlockedActionClasses,
+} from "@vex/server/chat/permission-store"
 import { backfillThreadTitles, endTurn, openTurnOf, startTurn } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import {
@@ -107,9 +117,16 @@ import { SANDBOX_FILES_KEPT, TIMEZONE_KEY } from "../constants"
 import { branchNote, compactedOf, compactIfNeeded, nameThread } from "../conversation/chats"
 import { append, appendEngineEvent, publish, publishThreads } from "../conversation/events"
 import { sideChatContext } from "../conversation/side-chats"
-import { deskAllowed, deskPostedIn, postBotCard } from "../desk"
+import { deskPostedIn, postBotCard } from "../desk"
 import type { BotHost } from "../host"
 import { countTurnForReview, promptMemoryOf, settleMemory } from "../memory"
+import {
+  resolveConversationalPermissions,
+  runApprovedCalls,
+  showPermissionMessages,
+  type ApprovedCall,
+} from "../permission-conversation"
+import { extractTrustedUserText, isSyntheticTurnClientId } from "../permissions"
 import { cliPermission, runTool } from "../tools/dispatch"
 import { secretValues } from "../tools/secrets"
 import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from "../types"
@@ -122,7 +139,8 @@ import { continueStalled } from "./continuation"
 import { takeDeskAllow } from "./desk-actions"
 import { edgeBlocked } from "./edge-retry"
 import { hitLimit, limitOf, publishLimit } from "./limits"
-import { drainQueue, watchTurn } from "./queue"
+import { choiceKey, modelUnsupported, unsupportedModels } from "./model-gate"
+import { drainQueue, stopForTurn, watchTurn } from "./queue"
 import { publishQueue } from "./queue-state"
 import { finalizeTurn } from "./turn-finalization"
 
@@ -220,11 +238,12 @@ export async function backgroundTurn(
   append(host, threadId, turnId, userMessage)
   publishThreads(host)
 
-  const stuck = input.watched
-    ? await watchTurn(host, threadId, turnId, () =>
-        runTurn(host, threadId, turnId, !input.interactive, input.hops ?? 0),
-      )
-    : (await runTurn(host, threadId, turnId, !input.interactive, input.hops ?? 0), false)
+  const run = () =>
+    runTurn(host, threadId, turnId, {
+      background: !input.interactive,
+      hops: input.hops ?? 0,
+    })
+  const stuck = input.watched ? await watchTurn(host, threadId, turnId, run) : (await run(), false)
 
   // Quiet for too long: one more try, then give up and say so to whoever was waiting.
   if (stuck) {
@@ -288,7 +307,6 @@ async function settleBackgroundTurn(
     posted: deskPostedIn(host, turnId),
     waiting,
     interactive,
-    deskAllowed: deskAllowed(host),
   })
 
   if (cardNeeded) {
@@ -305,8 +323,13 @@ async function settleBackgroundTurn(
  * The user's own chat turn (their message, a queued one, carrying on after a limit), then one
  * notice with its final message. The app shows it only when that chat is not in front.
  */
-export async function chatTurn(host: BotHost, threadId: number, turnId: number): Promise<void> {
-  await runTurn(host, threadId, turnId)
+export async function chatTurn(
+  host: BotHost,
+  threadId: number,
+  turnId: number,
+  queued = false,
+): Promise<void> {
+  await runTurn(host, threadId, turnId, { queued })
 
   if (!turnNoticeNeeded({ waiting: delegationsOut(host, turnId), silent: false, capped: false })) {
     return
@@ -435,7 +458,13 @@ export async function runCliTurn(
   const text = command
     ? asked.text.trim()
     : withClock(
-        [workspacePrompt(spokenText(asked), files), hint, side.fresh, turn.setupNote]
+        [
+          workspacePrompt(spokenText(asked), files),
+          hint,
+          side.fresh,
+          turn.setupNote,
+          turn.permissionNote,
+        ]
           .filter(Boolean)
           .join("\n\n"),
         clock,
@@ -549,7 +578,7 @@ export async function runCliTurn(
       ...shared,
       engineId,
       folder: `bot-${turn.botId}`,
-      mcpServers: gateway(`${host.env.BETTER_AUTH_URL}/gw/mcp`),
+      mcpServers: gateway(`${host.env.VEX_ORIGIN}/gw/mcp`),
       attachments: files.map((file) => ({ id: file.ref.id, path: file.path })),
     }
 
@@ -561,7 +590,7 @@ export async function runCliTurn(
   const send = async () => {
     // First check before the CLI starts: the sandbox registers its stop key only as it launches,
     // so a stop or disable during setup must be caught here or the process runs unaborted.
-    if (turn.stop.signal.aborted || (await isDisabled(host.env.DB, turn.userId))) {
+    if (turn.stop.signal.aborted || (await isDisabled(host.env, turn.userId))) {
       turn.stop.abort()
 
       throw new Error("Account disabled")
@@ -569,7 +598,7 @@ export async function runCliTurn(
 
     // Re-check just before dispatch: read the signal after the await so a stop or disable during
     // the check still cancels the CLI instead of letting it run unaborted.
-    await checkCliDispatch(turn.stop, () => isDisabled(host.env.DB, turn.userId))
+    await checkCliDispatch(turn.stop, () => isDisabled(host.env, turn.userId))
 
     // On the user's own machine: its logins and files, Vex's tools over the public URL.
     return bot.runnerId && runnerEngine.success
@@ -628,7 +657,7 @@ interface TurnSetup {
   apps: boolean
   setupNoteText: string
   userMemory: string
-  apiKeyOf: (provider: ApiKeyProvider) => Promise<string | null>
+  engineKeyOf: (provider: EngineKeyProvider) => Promise<EngineKey | null>
 }
 
 /** An engine's name for messages: "Claude Code", not "Claude Code (your Claude plan …)". */
@@ -644,22 +673,19 @@ export async function runTurn(
   host: BotHost,
   threadId: number,
   turnId: number,
-  background = false,
-  hops = 0,
+  { background = false, hops = 0, queued = false } = {},
 ): Promise<void> {
   let outcome: "done" | "error" = "error"
   let engineLabel = "This engine"
   let subscription = false
+  const stop = stopForTurn(host, turnId)
 
   try {
+    stop.signal.throwIfAborted()
+
     const owner = parseBotAgentName(host.name)
 
     if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
-
-    // The owner's limits: a turned-off user or one at the monthly cap gets no turn.
-    const refused = await claimTurn(host.env.DB, owner.userId, Date.now())
-
-    if (refused) throw new Error(refusalText(refused))
 
     const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
     // A chat that picked where it runs (a runner or the cloud) runs there, not where the bot does.
@@ -677,6 +703,47 @@ export async function runTurn(
     if (!bot || !engineById(bot.engineId)) {
       throw new Error("This bot or its engine no longer exists")
     }
+
+    // A guest answers on the engine it was asked for, so it never falls back.
+    const main = { engineId: bot.engineId, model: bot.model }
+    const choices = engineCandidates(main, guesting ? [] : bot.fallbacks)
+    const unsupported = await unsupportedModels(hub, choices, stop.signal)
+
+    // A stop during the lookup ends here: nothing is refused, recorded or claimed for it.
+    stop.signal.throwIfAborted()
+
+    // The bot's own model is a settings problem, not a provider failure: say so and stop. It goes
+    // nowhere near the classifier, so it writes no engine health and no engine switch.
+    if (unsupported.has(choiceKey(main))) {
+      append(host, threadId, turnId, {
+        type: "error",
+        message: userErrorText({
+          kind: "unknown",
+          message: modelUnsupported(main.model),
+          ref: "unknown/model-unsupported",
+        }),
+      })
+
+      return
+    }
+
+    // The owner's limits: a turned-off user or one at the monthly cap gets no turn. Claimed after
+    // the model check, so a bot that could not run does not spend one of the owner's turns, and
+    // before anything this turn would set up or spend.
+    const blockedAtStart = await isDisabled(host.env, owner.userId)
+
+    if (blockedAtStart) throw new Error(refusalText({ reason: "disabled" }))
+
+    stop.signal.throwIfAborted()
+    const refused = await claimTurn(host.env.DB, owner.userId, Date.now())
+
+    if (refused) throw new Error(refusalText(refused))
+
+    stop.signal.throwIfAborted()
+
+    // A fallback on an unusable model would reproduce the same defect the moment the main engine
+    // fails, so the list the turn may dispatch is the one the gate approved.
+    const candidates = choices.filter((choice) => !unsupported.has(choiceKey(choice)))
 
     const vector = bot.kind === "vector"
 
@@ -699,8 +766,90 @@ export async function runTurn(
       ? ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId)))
       : []
 
-    // Views are checked in the user's desktop app; without one open, the bot renders directly.
-    const preview = await host.env.RUNNER_HUB.getByName(owner.userId).canPreview()
+    // Runner capabilities, the user's TypeSafe key and standing rules are independent reads, so
+    // they go out together rather than adding their latencies up before the turn can start. A rule
+    // read that fails is not an empty policy: the turn keeps the flag and refuses state changes.
+    const loadStanding = async (): Promise<{ rules: StandingPermission[]; ok: boolean }> => {
+      try {
+        return { rules: await hub.standingPermissionsForBot(owner.botId), ok: true }
+      } catch {
+        return { rules: [], ok: false }
+      }
+    }
+
+    const runners = host.env.RUNNER_HUB.getByName(owner.userId)
+    const [preview, guardLookup, byokLookup, initialStanding] = await Promise.all([
+      runners.canPreview(),
+      runners
+        .canGuard()
+        .then((canGuard) => ({ ok: true, canGuard }))
+        .catch(() => ({ ok: false, canGuard: false })),
+      hub
+        .getApiKey("typesafe")
+        .then((key) => ({ ok: true, key }))
+        .catch(() => ({ ok: false, key: null })),
+      loadStanding(),
+    ])
+
+    stop.signal.throwIfAborted()
+
+    const redactor = new SecretRedactor(await secretValues(host))
+
+    if (byokLookup.key) redactor.add(credentialValues(byokLookup.key))
+
+    host.state.redactions.set(turnId, { threadId, redactor, ids: new Map() })
+    stop.signal.throwIfAborted()
+
+    let standingPermissions = initialStanding.rules
+    let policyUnavailable = !initialStanding.ok
+    let trustedPrompt = ""
+    let permissionNote = ""
+    let gateNote: string | null = null
+    let approvedCalls: ApprovedCall[] = []
+
+    const turnClientId = clientIdOfTurn(host.storage, turnId)
+    const isHumanTrigger = !background && !isSyntheticTurnClientId(turnClientId)
+
+    if (isHumanTrigger) {
+      const latestUser = threadMessages(host.storage, threadId).findLast(
+        (message) => message.role === "user",
+      )
+
+      if (latestUser) {
+        const extracted = extractTrustedUserText(latestUser, background)
+
+        trustedPrompt = extracted.trusted ?? ""
+
+        // This reply could have been queued before the question reached the browser.
+        if (queued && readBareConfirmation(trustedPrompt) !== "none") trustedPrompt = ""
+
+        if (trustedPrompt) {
+          const resolved = await resolveConversationalPermissions(host, {
+            botId: owner.botId,
+            botName: bot.name,
+            availableBotNames: [bot, ...others].map((entry) => entry.name),
+            threadId,
+            turnId,
+            userMessage: trustedPrompt,
+            standingPermissions,
+            signal: stop.signal,
+          }).catch(() => ({ note: "", standingChanged: false, approved: [], gateNote: null }))
+
+          permissionNote = resolved.note
+          approvedCalls = resolved.approved
+          gateNote = resolved.gateNote
+
+          if (resolved.standingChanged) {
+            const refreshed = await loadStanding()
+
+            standingPermissions = refreshed.rules
+            policyUnavailable = !refreshed.ok
+          }
+        }
+      }
+    }
+
+    stop.signal.throwIfAborted()
 
     const offered = [
       ...BUILTIN_TOOLS,
@@ -736,6 +885,7 @@ export async function runTurn(
       threadId,
       turnId,
       botId: owner.botId,
+      botName: bot.name,
       userId: owner.userId,
       defs: new Map(tools.map((def) => [def.name, def])),
       skills: new Map(skills.map((skill) => [skill.name, skill])),
@@ -744,9 +894,25 @@ export async function runTurn(
       background,
       calls: [],
       declined: new Set(),
-      allowedThisTurn: new Set(),
+      trustedPrompt,
+      untrustedObservations: [],
+      standingPermissions,
+      policyUnavailable,
+      loadStanding,
+      legacyDenied: legacyBlockedActionClasses(host.storage),
+      legacyAllowed: legacyAllowedActionClasses(host.storage),
+      denialsThisTurn: 0,
+      runnerCanGuard: guardLookup.canGuard,
+      byokTypeSafeKey: byokLookup.key,
+      reviewerLookupFailed: !guardLookup.ok || !byokLookup.ok,
+      askedConsent: false,
+      evalLock: Promise.resolve(),
+      pendingReads: new Set(),
+      turnRuleAllows: new Map(),
+      permissionNote,
+      gateNote,
       gatewayCalls: new Map(),
-      stop: new AbortController(),
+      stop,
       cli: null,
       lastActivity: Date.now(),
       lastEventType: null,
@@ -759,22 +925,25 @@ export async function runTurn(
     // Register before starting so a disable during setup can stop this turn. The second read
     // catches a disable between the first read and registration; once registered, disconnectAccount
     // sees the turn in state.running and stops it. Either way, an aborted turn never starts.
-    const disabled = await isDisabled(host.env.DB, owner.userId)
+    const disabled = await isDisabled(host.env, owner.userId)
 
     host.state.running.set(turnId, turn)
 
-    if (disabled || (await isDisabled(host.env.DB, owner.userId))) {
+    if (disabled || (await isDisabled(host.env, owner.userId))) {
       turn.stop.abort()
 
       throw new Error("Account disabled")
     }
 
-    // What this turn knows that must never reach the log or a browser; each engine's key or
-    // login is added as the turn reaches it.
-    const redactor = new SecretRedactor([])
+    // An approval the person just gave is run here, in the same turn, through the same gate: the
+    // action happens when they say yes, not if the model happens to repeat the call.
+    if (approvedCalls.length > 0) {
+      const ran = await runApprovedCalls(host, turn, approvedCalls)
 
-    redactor.add(await secretValues(host))
-    host.state.redactions.set(turnId, { threadId, redactor, ids: new Map() })
+      if (ran.note) turn.permissionNote = [turn.permissionNote, ran.note].filter(Boolean).join("\n")
+
+      if (ran.gateNote) turn.gateNote = ran.gateNote
+    }
 
     const setup: TurnSetup = {
       host,
@@ -785,12 +954,8 @@ export async function runTurn(
       apps,
       setupNoteText,
       userMemory: (await hub.getUserMemory()).body,
-      apiKeyOf: (provider) => hub.getApiKey(provider),
+      engineKeyOf: (provider) => hub.engineKey(provider),
     }
-
-    // A guest answers on the engine it was asked for, so it never falls back.
-    const main = { engineId: bot.engineId, model: bot.model }
-    const candidates = engineCandidates(main, guesting ? [] : bot.fallbacks)
 
     // Only a bot with fallbacks needs the engines' state, so the others skip reading it.
     const statuses = candidates.length > 1 ? await hub.engineStatus().catch(() => []) : []
@@ -818,6 +983,8 @@ export async function runTurn(
     outcome = await runAttempts(
       first,
       async (choice) => {
+        stop.signal.throwIfAborted()
+
         const profile = engineById(choice.engineId)
 
         if (!profile) throw new Error("This bot or its engine no longer exists")
@@ -839,6 +1006,8 @@ export async function runTurn(
           }),
         )
 
+        if (attempt.kind === "failed") stop.signal.throwIfAborted()
+
         if (
           attempt.kind === "ended" &&
           attempt.outcome === "done" &&
@@ -853,8 +1022,13 @@ export async function runTurn(
         fallBack(host, turn, { choice, failure, candidates, tried, failures, readiness }),
     )
   } catch (error) {
+    // Whatever the engine did, what the gate already did is said before the failure is.
+    const live = host.state.running.get(turnId)
+
+    if (live) showPermissionMessages(host, live)
+
     // Stopped by the user: what was written so far stands as the reply.
-    if (host.state.running.get(turnId)?.stop.signal.aborted) {
+    if (stop.signal.aborted) {
       append(host, threadId, turnId, { type: "done" })
       outcome = "done"
 
@@ -892,7 +1066,7 @@ export async function runTurn(
 
     append(host, threadId, turnId, { type: "error", message: userErrorText(presentation.error) })
   } finally {
-    const stopped = host.state.running.get(turnId)?.stop.signal.aborted ?? false
+    const stopped = stop.signal.aborted
 
     const endedAt = Date.now()
 
@@ -910,6 +1084,7 @@ export async function runTurn(
       },
       release: () => {
         host.state.running.delete(turnId)
+        host.state.turnStops.delete(turnId)
         host.state.redactions.delete(turnId)
       },
       end: (status) => endTurn(host.storage, turnId, status, endedAt),
@@ -1041,7 +1216,7 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
 
     // Cheap gate before CLI setup: a stop or disable while it runs is caught again just before
     // the dispatch, since the sandbox only registers its stop key as the CLI launches.
-    if (turn.stop.signal.aborted || (await isDisabled(host.env.DB, turn.userId))) {
+    if (turn.stop.signal.aborted || (await isDisabled(host.env, turn.userId))) {
       turn.stop.abort()
 
       throw new Error("Account disabled")
@@ -1061,7 +1236,11 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     const label = shortLabel(profile)
 
     return cliAttempt(reply, label, {
-      done: () => append(host, threadId, turnId, { type: "done" }),
+      done: () => {
+        showPermissionMessages(host, turn)
+
+        append(host, threadId, turnId, { type: "done" })
+      },
       limit: (limit) => hitLimit(host, threadId, label, limit),
       edge: () =>
         edgeBlocked(host, { threadId, turnId, background }, { label, subscription: true }, false),
@@ -1092,7 +1271,7 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     skills: skillIndex(setup.skills),
     compacted,
     timezone: (await host.storage.get<string>(TIMEZONE_KEY)) ?? null,
-    notes: [side.brief, side.notes].filter(Boolean).join("\n"),
+    notes: [side.brief, side.notes, turn.permissionNote].filter(Boolean).join("\n"),
   })
 
   if (!input) throw new Error("Nothing to answer in this thread")
@@ -1125,11 +1304,22 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
 
   if (attachments) request.attachments = attachments
 
-  const apiKey = profile.keyProvider ? await setup.apiKeyOf(profile.keyProvider) : null
+  if (profile.keyProvider === "opencode-go" || profile.keyProvider === "opencode-zen") {
+    request.sessionId = await sha256Text(`${host.name}:${threadId}`)
+  }
 
-  if (apiKey) {
-    request.apiKey = apiKey
-    host.state.redactions.get(turnId)?.redactor.add([apiKey])
+  const key = profile.keyProvider ? await setup.engineKeyOf(profile.keyProvider) : null
+
+  if (key) {
+    request.apiKey = key.apiKey
+
+    if (key.baseUrl) request.baseUrl = key.baseUrl
+
+    if (key.defaultModel) request.defaultModel = key.defaultModel
+
+    if (key.cloudflareGatewayId) request.cloudflareGatewayId = key.cloudflareGatewayId
+
+    host.state.redactions.get(turnId)?.redactor.add([key.apiKey])
   }
 
   const stream = runEngine(profile, { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID }, request)
@@ -1140,6 +1330,8 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     {
       append: (event) => appendEngineEvent(host, threadId, turnId, event),
       unfinished: (message) => append(host, threadId, turnId, { type: "error", message }),
+      speak: () => showPermissionMessages(host, turn),
     },
+    turn.stop.signal,
   )
 }

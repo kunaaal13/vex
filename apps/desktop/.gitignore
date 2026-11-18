@@ -1,2 +1,4 @@
 .electron/
 release/
+.shots/
+screenshots/

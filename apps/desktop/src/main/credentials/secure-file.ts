@@ -1,49 +1,33 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
-
 import { app, safeStorage } from "electron"
 
-/** A secret file in the app's data folder, encrypted with the OS keychain (`safeStorage`). */
-function secureFile(name: string): string {
-  return join(app.getPath("userData"), `${name}.bin`)
-}
+import { createSecretStore } from "./secret-store"
 
 /**
- * Whether secrets can be stored safely. On Linux without a keyring, Electron falls back to a
- * fixed key (`basic_text`), which is no protection, so secrets are refused there.
+ * The app's secrets, wired to this computer: the OS keychain in a packaged build, a marked local
+ * file in development. Nothing is read or written here until a secret is.
  */
-export function canStoreSecrets(): boolean {
-  if (!safeStorage.isEncryptionAvailable()) return false
+const store = createSecretStore({
+  packaged: app.isPackaged,
+  directory: () => app.getPath("userData"),
+  keychain: {
+    // On Linux without a keyring Electron falls back to a fixed key (`basic_text`), which is no
+    // protection, so secrets are refused there.
+    available: () =>
+      safeStorage.isEncryptionAvailable() &&
+      (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text"),
+    encrypt: (value) => safeStorage.encryptString(value),
+    decrypt: (sealed) => safeStorage.decryptString(Buffer.from(sealed)),
+  },
+})
 
-  if (process.platform === "linux") return safeStorage.getSelectedStorageBackend() !== "basic_text"
-
-  return true
-}
+/** Whether secrets can be stored safely on this computer. */
+export const canStoreSecrets = store.canStore
 
 /** The secret saved under `name`, or null when there is none or it cannot be read here. */
-export function readSecret(name: string): string | null {
-  const file = secureFile(name)
-
-  if (!existsSync(file) || !canStoreSecrets()) return null
-
-  try {
-    return safeStorage.decryptString(readFileSync(file))
-  } catch {
-    // Saved under another keychain (a copied profile): treat as absent.
-    return null
-  }
-}
+export const readSecret = store.read
 
 /** Saves a secret encrypted; throws when this computer has no safe place for it. */
-export function writeSecret(name: string, value: string): void {
-  if (!canStoreSecrets()) {
-    throw new Error("This computer has no keychain to keep Vex's keys in. Set one up first.")
-  }
-
-  writeFileSync(secureFile(name), safeStorage.encryptString(value), { mode: 0o600 })
-}
+export const writeSecret = store.write
 
 /** Forgets a secret. */
-export function clearSecret(name: string): void {
-  rmSync(secureFile(name), { force: true })
-}
+export const clearSecret = store.clear

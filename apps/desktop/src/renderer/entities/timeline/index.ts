@@ -13,4 +13,3 @@ export {
   TurnFooter,
 } from "./ui/timeline-items"
 export { ShowBlocks } from "./ui/show-blocks"
-export { CallPreviewView } from "./ui/call-preview"

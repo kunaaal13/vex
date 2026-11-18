@@ -22,6 +22,41 @@
       "when": 1794068128959,
       "tag": "0002_usage-caps",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1794951981835,
+      "tag": "0003_workos",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1794951984673,
+      "tag": "0004_drop-better-auth",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1794956619757,
+      "tag": "0005_workos-revocations",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1795000652001,
+      "tag": "0006_welcome-attempts",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1795010412231,
+      "tag": "0007_whop-buyers",
+      "breakpoints": true
     }
   ]
 }

@@ -51,7 +51,7 @@ export function BrowserSitesPage() {
           </ul>
         ) : null}
         {error ? (
-          <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
+          <div role="alert" className="flex items-center gap-2 text-md text-destructive">
             <span>{error}</span>
             <Button variant="ghost" size="sm" onClick={() => void list.refetch()}>
               Retry
@@ -59,7 +59,7 @@ export function BrowserSitesPage() {
           </div>
         ) : null}
         {roster.error ? (
-          <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
+          <div role="alert" className="flex items-center gap-2 text-md text-destructive">
             <span>Could not load bot access.</span>
             <Button variant="ghost" size="sm" onClick={() => void roster.refetch()}>
               Retry

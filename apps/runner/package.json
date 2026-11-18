@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "bundle": "bun scripts/bundle.ts",
     "start": "bun src/main.ts",
     "typecheck": "bun check"
   },

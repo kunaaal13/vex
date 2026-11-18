@@ -6,35 +6,94 @@ import type { ReactNode } from "react"
 
 import { ExpandableText } from "./expandable-text"
 
+/**
+ * A group's heading, the same on every screen: one type size, an optional count, and a warning
+ * dot when the group is what waits on the user.
+ */
+export function SectionHeading({
+  title,
+  description,
+  count,
+  tone,
+  action,
+}: {
+  title: string
+  /** One line under the title, when the heading needs to say what belongs in the group. */
+  description?: string | undefined
+  /** Rows in the group; shown after the title when given. */
+  count?: number
+  tone?: "warning"
+  action?: ReactNode
+}) {
+  return (
+    <div className="flex min-h-7 items-center justify-between gap-2 px-1">
+      <div className="min-w-0 space-y-0.5">
+        <h2
+          className={cn(
+            "flex items-center gap-2 text-sm font-medium",
+            tone === "warning" ? "text-warning" : "text-foreground",
+          )}
+        >
+          {tone === "warning" ? (
+            <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />
+          ) : null}
+          {title}
+          {count === undefined ? null : (
+            <span className="font-normal tabular-nums opacity-70">{count}</span>
+          )}
+        </h2>
+        {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
+      </div>
+      {action ? <div className="flex items-center gap-1.5">{action}</div> : null}
+    </div>
+  )
+}
+
 /** A labelled settings group: the label (with an optional action on its right) over its content. */
 export function SettingsSection({
   title,
+  description,
   action,
   children,
   className,
 }: {
   title: string
+  description?: string | undefined
   action?: ReactNode
   children: ReactNode
   className?: string
 }) {
   return (
-    <section className={cn("flex flex-col gap-1.5 not-first:mt-6", className)}>
-      <div className="flex min-h-7 items-center justify-between gap-2 px-1">
-        <h2 className="text-sm font-medium text-foreground">{title}</h2>
-        {action ? <div className="flex items-center gap-1.5">{action}</div> : null}
-      </div>
+    <section
+      className={cn(
+        "flex flex-col not-first:mt-6",
+        // A heading that carries a description needs more room under it than the pair inside it.
+        description ? "gap-2.5" : "gap-1.5",
+        className,
+      )}
+    >
+      <SectionHeading title={title} description={description} action={action} />
       {children}
     </section>
   )
 }
 
 /** The bordered card a group's rows stack in, separated by hairlines. */
-export function SettingsCard({ children, className }: { children: ReactNode; className?: string }) {
+export function SettingsCard({
+  children,
+  tone = "plain",
+  className,
+}: {
+  children: ReactNode
+  /** `warning` tints the edge for rows that wait on the user. */
+  tone?: "plain" | "warning"
+  className?: string
+}) {
   return (
     <div
       className={cn(
-        "divide-y divide-border overflow-hidden rounded-[12px] border border-border bg-foreground/2",
+        "divide-y divide-border overflow-hidden rounded-lg border bg-card",
+        tone === "warning" ? "border-warning/20" : "border-border",
         className,
       )}
     >
@@ -69,7 +128,7 @@ export function SettingsRow({
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-1 items-start gap-3">
           {leading ? (
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-[8px] bg-secondary text-foreground ring-1 ring-border [&>img]:size-4.5 [&>svg]:size-4.5">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-secondary text-foreground ring-1 ring-border [&>img]:size-4.5 [&>svg]:size-4.5">
               {leading}
             </span>
           ) : null}

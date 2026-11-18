@@ -13,6 +13,8 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 
 ## Engines and sandbox (check on the next deploy)
 
+4. **Local provider engines.** Ollama and LM Studio presets are pinned at loopback with no key (`packages/core/src/engines/presets.ts`), but API engines run in the Worker, which cannot reach the user's machine, so they are left out of `ENGINES`. Add an API engine path to the runner: a turn envelope that carries a pinned base URL, the same streaming events the Worker driver emits, and model listing over the runner socket. The custom endpoint refuses a local address for the same reason, so this path is also what makes a self-hosted model usable. Where: `@vex/core/protocol/runner`, `packages/runner`, `@vex/core/engines/catalog`.
+
 5. **Codex's own tools bypass our cards in the cloud sandbox.** On the runner Codex runs `read-only` (`runnerAcpMode`), so edits, commands and network use ask on our cards. In the sandbox `codex-acp` stays in "agent" mode, where Codex approves its own commands, because `read-only` and `workspace-write` need bwrap and local Docker blocks its user namespaces. Check whether Cloudflare's VM-based containers allow bwrap, then set `acpMode: "read-only"`. Where: `@vex/core/engines/catalog`, `acp-profiles`.
 6. **Smaller instance.** The sandbox runs on `standard-1` (4 GiB, ½ vCPU); one turn peaks at ~360 MiB (Codex) or ~340 MiB (Claude Code), so `basic` (1 GiB, ¼ vCPU) fits one or two turns. Measure turn time on `basic`. Where: `Sandbox.container()`.
 7. **Egress allowlist.** The sandbox reaches the whole internet, so an injected prompt could exfiltrate the CLI's login. Tried: `enableInternet: false` plus `interceptOutboundHttps` to a `SandboxEgress` entrypoint, trusting the containers CA (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`). Anthropic works; chatgpt.com answers Worker-forwarded requests with 403, so Codex breaks, and both share one container. Options: a locked-down container per engine, or wait for direct-egress allowlists. Where: Sandbox DO, `entry.ts`.
@@ -21,7 +23,6 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
    2. Settings → Runners → Add runner → Over SSH: `user@host` or an SSH alias, optional name. The main process uses the system `ssh` with the user's config, keys and agent; host-key checks and password prompts show in the app, passwords never saved.
    3. Setup: `uname -sm`, download the archive matching the app's version and verify its checksum, `createRunnerPairing` → the runner's `pair`, `install` as a service (`loginctl enable-linger` on Linux), and `sh -lc 'command -v claude codex'` to report which CLIs it found.
    4. The runner row shows "via SSH user@host" and its version; **Update runner** installs the matching version and restarts the service; **Remove** uninstalls the service and revokes the pairing.
-   5. Without SSH: a one-line `curl -fsSL <origin>/runner/install.sh | sh -s -- <code>`.
 
    Later: Windows (Task Scheduler), signing in to the CLIs on that machine from the app, choosing its working folder. [hardbeat920/monocode: `docs/remote-access.md`, `crates/monocode-core/src/remote/ssh.rs`, `host/service.ts`; t3code: `docs/user/remote-access.md` "Desktop-managed SSH"] Where: `apps/runner`, `@vex/runner`, desktop main, Settings → Runners, release workflow.
 
@@ -30,8 +31,8 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 
 ## Approvals and safety
 
-13. **Approval rules with conditions.** Allow under conditions (a recipient domain, an amount, a repo) beside the one mode per action class. Where: `@vex/core/rules/decide`, `rules` table.
-14. **Auto-approval by a model.** A model checks each action against what the owner asked for; off-task or irreversible actions still ask; memory saves after reading outside content are judged separately; Preview dry-runs a rule. Extends Approval rules with conditions and the approval mode. [rakazo: `auto-review.ts`, `docs/approvals.md`]
+13. **Guard inference hosts.** `@vex/runner/guard` defines one contract and only the HTTP runtime exists: the points a reviewer saves today come from a sidecar URL the desktop runner host reads. An in-process ONNX session (int8 on CPU, FP16 on GPU) is one more `GuardRuntime` once a model revision is pinned, and the 0.2/0.65 bands need calibration per deployment before either is trusted. Where: `packages/runner/src/guard.ts`, runner host, sandbox image.
+14. **Conditional standing rules.** A rule can name a target (email, domain, URL, path) and a category, and those two match without a model. An amount or a repo has no structured form yet, so such a rule reaches the reviewers as prose. Where: `@vex/core/protocol/permissions`, `standing_permissions`.
 15. **Read-only consultations.** A consulted bot gets no web fetch, MCP or memory writes and cannot consult further. [busy: `docs/consultations.md`] Where: `message_bot`.
 16. **Vault fill for browser forms.** Logins, TOTP codes, cards and addresses go from a card straight into page fields; the model never sees them, capture is blocked during entry and fields are cleared after submit; `request_vault_item` asks for a missing one. [busy: `tools/request_form.ts`; openbot: `browser-card-fill.ts`] Where: `packages/server/src/browser`, `packages/server/src/vault`.
 

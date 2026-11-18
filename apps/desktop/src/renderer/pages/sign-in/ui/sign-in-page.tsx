@@ -1,85 +1,91 @@
-import { useSelector } from "@tanstack/react-form"
-import { Link, useNavigate } from "@tanstack/react-router"
-import { errorMessage } from "@vex/core/shared/errors"
+import { useNavigate } from "@tanstack/react-router"
 import { useEffect, useRef, useState } from "react"
 import { z } from "zod"
 
-import {
-  collectHandoff,
-  finishGoogleSignIn,
-  handoffChallenge,
-  newHandoffNonce,
-  signIn,
-} from "@/shared/auth/auth-client"
-import { devSignIn, isDevBuild } from "@/shared/auth/dev-sign-in"
-import { useAppForm } from "@/shared/hooks/use-app-form"
+import { collectHandoff, handoffChallenge, newHandoffNonce } from "@/shared/auth/auth-client"
 import { useRunOnce } from "@/shared/hooks/use-run-once"
 import { desktopBridge } from "@/shared/lib/desktop"
 import { AuthLayout } from "@/shared/ui/auth-layout"
-import { GoogleMark } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
 import { Loader2 } from "@/shared/ui/icons"
 
-/** Why a Google sign-in in the browser came back without a session. */
-type GoogleError = "no-account" | "failed" | "unavailable"
-
-/** What to tell the user for each way a Google sign-in fails. */
-const GOOGLE_ERROR_TEXT = {
-  "no-account": "There's no Vex account for that Google address yet. Ask for an invite.",
-  failed: "Google sign-in didn't finish. Try again.",
-  unavailable: "Google sign-in isn't set up on this Vex. Sign in with your email.",
-} satisfies Record<GoogleError, string>
-
 const HANDOFF_WAIT_MS = 10 * 60_000
-const HANDOFF_KEY = "vex-google-handoff"
-const HANDOFF_TIME_KEY = "vex-google-handoff-time"
-const HANDOFF_VERIFIER_KEY = "vex-google-handoff-verifier"
+const HANDOFF_KEY = "vex-sign-in-handoff"
+const HANDOFF_TIME_KEY = "vex-sign-in-handoff-time"
+const HANDOFF_VERIFIER_KEY = "vex-sign-in-handoff-verifier"
+const HANDOFF_REDIRECT_KEY = "vex-sign-in-redirect"
+
+const RedirectPath = z
+  .string()
+  .regex(/^\/(?![/\\])/)
+  .catch("/")
 
 /** Forgets the handoff kept across the browser round-trip. */
 function clearHandoffState(): void {
   sessionStorage.removeItem(HANDOFF_KEY)
   sessionStorage.removeItem(HANDOFF_TIME_KEY)
   sessionStorage.removeItem(HANDOFF_VERIFIER_KEY)
+  sessionStorage.removeItem(HANDOFF_REDIRECT_KEY)
 }
 
 /**
- * Opens Google sign-in in the system browser. The return link must carry the app's nonce.
+ * Opens WorkOS sign-in in the system browser, through the app rather than a popup, so the page
+ * learns whether a browser actually opened. The return link must carry the app's nonce.
  */
-function openGoogleSignIn(nonce: string, challenge: string): void {
-  const origin = desktopBridge()?.apiOrigin
+async function openSignIn(nonce: string, challenge: string): Promise<boolean> {
+  const bridge = desktopBridge()
 
-  if (origin) {
-    window.open(
-      `${origin}/desktop/google?handoff=${encodeURIComponent(nonce)}&challenge=${encodeURIComponent(challenge)}`,
-      "_blank",
+  if (!bridge) return false
+
+  return bridge
+    .openExternal(
+      `${bridge.apiOrigin}/desktop/workos?handoff=${encodeURIComponent(nonce)}&challenge=${encodeURIComponent(challenge)}`,
     )
-  }
+    .catch(() => false)
+}
+
+/**
+ * Where a browser's sign-in starts: this page's own origin, because the same Worker serves the page
+ * and the API, so its hosted sign-in sets the session cookie where both will read it.
+ */
+export function browserSignInUrl(redirectTo: string | undefined): string {
+  const url = new URL("/sign-in", window.location.origin)
+
+  url.searchParams.set("redirect", RedirectPath.parse(redirectTo))
+
+  return url.toString()
 }
 
 export function SignInPage({
   redirectTo,
   ticket,
   handoffNonce,
-  googleError,
+  failedSignIn,
 }: {
   redirectTo: string | undefined
-  /** A Google sign-in's verifier-bound ticket. */
+  /** The verifier-bound ticket a browser sign-in handed back. */
   ticket?: string | undefined
   handoffNonce?: string | undefined
-  googleError?: GoogleError | undefined
+  /** The browser reported that the sign-in did not finish. */
+  failedSignIn?: boolean | undefined
 }) {
   const navigate = useNavigate()
 
-  const [error, setError] = useState<string | null>(
-    googleError ? GOOGLE_ERROR_TEXT[googleError] : null,
-  )
+  const primary = useRef<HTMLButtonElement>(null)
+
+  const [error, setError] = useState<string | null>(null)
   const [finishing, setFinishing] = useState(Boolean(ticket))
   const [handoff, setHandoff] = useState(false)
-  // Retires an in-flight challenge on cancel or timeout so the old one cannot write state.
+  // Retires an in-flight attempt on cancel or timeout so the old one cannot write state.
   const handoffGeneration = useRef(0)
 
+  // The screen has one action, so it starts with focus on it.
   useEffect(() => {
-    if (!handoff) return
+    primary.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    if (!handoff) return undefined
 
     const timer = setTimeout(() => {
       handoffGeneration.current++
@@ -90,31 +96,8 @@ export function SignInPage({
     return () => clearTimeout(timer)
   }, [handoff])
 
-  /** Trades a one-time token for the session, then opens the app. */
-  const finish = async (token: string) => {
-    setFinishing(true)
-
-    const result = await finishGoogleSignIn(token).catch(() => null)
-
-    if (!result) {
-      setFinishing(false)
-      setError("Could not finish Google sign-in. Try again.")
-
-      return
-    }
-
-    if (!result.error) {
-      await navigate({ to: redirectTo ?? "/", search: {} })
-
-      return
-    }
-
-    setFinishing(false)
-    setError("That Google sign-in expired. Try again.")
-  }
-
   useRunOnce(() => {
-    if (!ticket) return
+    if (!ticket && !failedSignIn) return
 
     const pending = sessionStorage.getItem(HANDOFF_KEY)
     const startedAt = Number(sessionStorage.getItem(HANDOFF_TIME_KEY))
@@ -127,40 +110,55 @@ export function SignInPage({
       Date.now() - startedAt >= 0 &&
       Date.now() - startedAt <= HANDOFF_WAIT_MS
 
-    if (!valid) {
-      setFinishing(false)
-      setError("That Google sign-in was not started here. Try again.")
+    // A failure the browser reported is only this window's if it carried this attempt's nonce.
+    if (failedSignIn) {
+      if (!valid) return
+
+      clearHandoffState()
+      setHandoff(false)
+      setError("That sign-in did not finish. Try again.")
 
       return
     }
 
+    if (!valid) {
+      setFinishing(false)
+      setError("That sign-in was not started here. Try again.")
+
+      return
+    }
+
+    const to = RedirectPath.parse(sessionStorage.getItem(HANDOFF_REDIRECT_KEY) ?? redirectTo)
+
     void (async () => {
-      // KV can take a moment to deliver the ticket to the app's edge.
-      for (let attempt = 0; attempt < 75; attempt++) {
-        const token = await collectHandoff(ticket, verifier).catch(() => null)
+      const done = await collectHandoff(ticket as string, verifier).catch(() => null)
 
-        if (token) {
-          clearHandoffState()
-          await finish(token)
+      if (!done) {
+        setFinishing(false)
+        setError("That sign-in expired. Try again.")
 
-          return
-        }
-
-        await new Promise((resolve) => setTimeout(resolve, 1000))
+        return
       }
 
-      setFinishing(false)
-      setError("That Google sign-in could not finish. Try again.")
+      clearHandoffState()
+      await navigate({ to, search: {} })
     })()
   })
 
-  const cancelGoogle = () => {
+  const cancelSignIn = () => {
     handoffGeneration.current++
     clearHandoffState()
     setHandoff(false)
   }
 
-  const startGoogle = async () => {
+  const startSignIn = async () => {
+    // In a browser the Worker's own sign-in is the whole flow, so nothing is handed off.
+    if (!desktopBridge()) {
+      window.location.assign(browserSignInUrl(redirectTo))
+
+      return
+    }
+
     // Guard before the first await so a second click cannot start a second flow and overwrite
     // this one's nonce and verifier. Cancel and timeout release it through `handoff`.
     setHandoff(true)
@@ -173,7 +171,7 @@ export function SignInPage({
 
     if (!challenge) {
       setHandoff(false)
-      setError("Google sign-in is unavailable. Try again.")
+      setError("Sign-in is unavailable. Try again.")
 
       return
     }
@@ -183,153 +181,77 @@ export function SignInPage({
     sessionStorage.setItem(HANDOFF_KEY, nonce)
     sessionStorage.setItem(HANDOFF_TIME_KEY, String(Date.now()))
     sessionStorage.setItem(HANDOFF_VERIFIER_KEY, verifier)
+    sessionStorage.setItem(HANDOFF_REDIRECT_KEY, RedirectPath.parse(redirectTo))
     setError(null)
-    openGoogleSignIn(nonce, challenge)
-  }
 
-  /** A development build's way in: creates and signs in the local owner account. */
-  const startDevSignIn = async () => {
-    setError(null)
-    setFinishing(true)
+    const opened = await openSignIn(nonce, challenge)
 
-    const result = await devSignIn()
+    if (generation !== handoffGeneration.current) return
 
-    if (result.ok) {
-      await navigate({ to: redirectTo ?? "/" })
-
-      return
+    // No browser opened, so waiting would be a ten minute dead end. Retire the attempt and say so.
+    if (!opened) {
+      cancelSignIn()
+      setError("Vex could not open your browser. Open it, then try again.")
     }
-
-    setFinishing(false)
-    setError(result.message ?? "Local sign-in failed.")
   }
 
-  const form = useAppForm({
-    defaultValues: { email: "", password: "" },
-    onSubmit: async ({ value, formApi }) => {
-      setError(null)
-      const { error: failure } = await signIn(value)
-
-      if (failure) throw new Error(failure.message)
-
-      formApi.reset()
-
-      await navigate({ to: redirectTo ?? "/" })
-    },
-  })
-
-  const pending = useSelector(form.store, (state) => state.isSubmitting)
+  const inApp = desktopBridge() !== null
 
   return (
     <AuthLayout
-      title="Welcome back"
+      title="Sign in to Vex"
+      description={
+        inApp
+          ? "Your browser opens to sign in, then brings you back here."
+          : "Vex's sign-in page opens here, then brings you back."
+      }
       footer={
-        <>
-          Have an invite?{" "}
-          <Link to="/sign-up" className="font-medium text-foreground underline underline-offset-4">
-            Create an account
-          </Link>
-        </>
+        inApp ? (
+          "New to Vex? Sign up in the browser, by invite."
+        ) : (
+          <a className="underline underline-offset-4" href="/welcome">
+            Already paid? Get access
+          </a>
+        )
       }
     >
       <form
-        className="grid gap-4"
+        className="grid gap-2"
         onSubmit={(event) => {
           event.preventDefault()
-          void form
-            .handleSubmit()
-            .catch((cause: unknown) =>
-              setError(errorMessage(cause, "Could not sign in. Try again.")),
-            )
+          void startSignIn()
         }}
       >
-        <form.AppField name="email" validators={{ onBlur: z.email() }}>
-          {(field) => (
-            <field.TextField
-              label="Email"
-              type="email"
-              autoComplete="email"
-              placeholder="you@example.com"
-              required
-              readOnly={pending}
-            />
-          )}
-        </form.AppField>
-        <form.AppField name="password">
-          {(field) => (
-            <field.TextField
-              label="Password"
-              type="password"
-              autoComplete="current-password"
-              required
-              readOnly={pending}
-            />
-          )}
-        </form.AppField>
-        {error ? (
-          <p
-            className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-            role="alert"
-          >
-            {error}
-          </p>
-        ) : null}
-        <Button type="submit" size="xl" className="mt-1" disabled={pending || finishing}>
-          {pending || finishing ? (
+        <Button ref={primary} size="xl" type="submit" disabled={finishing || handoff}>
+          {finishing ? (
             <>
               <Loader2 className="animate-spin" aria-hidden="true" /> Signing in…
             </>
+          ) : inApp ? (
+            "Sign in with browser"
           ) : (
-            "Sign in"
+            "Continue to sign in"
           )}
         </Button>
-        <Button
-          variant="outline"
-          size="xl"
-          disabled={pending || finishing || handoff}
-          onClick={() => void startGoogle()}
-        >
-          <GoogleMark aria-hidden="true" />
-          Continue with Google
-        </Button>
-        {handoff ? (
-          <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
-            <output>Waiting for Google…</output>
-            <button
-              type="button"
-              className="font-medium text-foreground underline underline-offset-4"
-              onClick={cancelGoogle}
-            >
-              Cancel
-            </button>
-          </div>
-        ) : null}
-        <p className="text-center text-xs text-muted-foreground">
-          <a
-            href="https://tryvex.cc"
-            target="_blank"
-            rel="noreferrer"
-            className="underline underline-offset-4"
-          >
-            tryvex.cc
-          </a>
-          {" · "}
-          <a href="mailto:hello@tryvex.cc" className="underline underline-offset-4">
-            Contact
-          </a>
-        </p>
-        {/* Development builds only: `isDevBuild()` is a compile-time false in a release, so this
-            button and its handler are removed from the shipped bundle. */}
-        {isDevBuild() ? (
-          <Button
-            variant="ghost"
-            size="xl"
-            disabled={pending || finishing}
-            onClick={() => void startDevSignIn()}
-          >
-            Continue as local dev
-          </Button>
-        ) : null}
+        <div className="grid min-h-5 content-start justify-items-center">
+          {handoff ? (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <output>Waiting for your browser…</output>
+              <Button
+                type="button"
+                variant="link"
+                size="chip"
+                className="text-sm text-foreground"
+                onClick={cancelSignIn}
+              >
+                Cancel
+              </Button>
+            </p>
+          ) : null}
+          <p role="alert" className="pb-3 text-sm text-destructive">
+            {error}
+          </p>
+        </div>
       </form>
     </AuthLayout>
   )

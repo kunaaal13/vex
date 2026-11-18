@@ -86,7 +86,7 @@ test("reconnect resends an unreceived turn with its original delivery identity",
   expect(await run.turns.steerTurn("stop", "later")).toBe("idle")
 })
 
-test("permission replay is deduplicated and reconnect resends answers and cancellation", async () => {
+test("reconnect replays one permission answer only while the turn is active", async () => {
   const run = setup()
 
   const ask = FromRunner.parse({
@@ -103,13 +103,19 @@ test("permission replay is deduplicated and reconnect resends answers and cancel
   await Promise.resolve()
   expect(run.asks).toHaveLength(1)
   expect(run.asks[0]).toMatchObject({ diffs: [], parentCallId: null })
-  run.turns.stopTurn("stop")
   run.turns.disconnected("runner")
   run.sent.length = 0
   run.hello(true)
   expect(run.sent).toEqual([
     { type: "welcome", resume: [{ turnId: run.turnId, seq: 1 }], drop: [] },
     { type: "permission.result", askId: "ask", allow: true },
+  ])
+  run.turns.stopTurn("stop")
+  run.turns.disconnected("runner")
+  run.sent.length = 0
+  run.hello(true)
+  expect(run.sent).toEqual([
+    { type: "welcome", resume: [{ turnId: run.turnId, seq: 1 }], drop: [] },
     { type: "turn.cancel", turnId: run.turnId },
   ])
   run.done(2)

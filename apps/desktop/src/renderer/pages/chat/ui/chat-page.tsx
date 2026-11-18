@@ -25,6 +25,7 @@ import { readUserError } from "@vex/core/chat/user-errors"
 import { toolLabel } from "@vex/core/connectors/mcp/catalog"
 import { withoutCliNotices } from "@vex/core/engines/acp-events"
 import { engineById } from "@vex/core/engines/catalog"
+import { chatRunnerId } from "@vex/core/projects/chat-runner"
 import type { Project } from "@vex/core/projects/schema"
 import { isQuietReply } from "@vex/core/routines/watch"
 import type { AnswerInput } from "@vex/core/rules/schema"
@@ -68,12 +69,6 @@ import {
   ToolRun,
   TurnFooter,
 } from "@/entities/timeline"
-import {
-  APPROVAL_MODE_LOOKS,
-  APPROVAL_MODES,
-  ApprovalModePicker,
-  useApprovalMode,
-} from "@/features/approval-mode"
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
 import { ChatLinkTag } from "@/features/chat-link"
 import { ChatOutline, turnAnchor } from "@/features/chat-outline"
@@ -91,7 +86,7 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useLiveView } from "@/shared/api/live-view"
 import { useModelFacts } from "@/shared/api/model-facts"
 import { useTags } from "@/shared/api/tags"
-import type { SessionUser } from "@/shared/auth/session"
+import { canUseCloudCli, type SessionUser } from "@/shared/auth/session"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
 import { useDraftStash } from "@/shared/hooks/use-draft-stash"
@@ -107,7 +102,7 @@ import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
 import { Delayed } from "@/shared/ui/delayed"
-import { AmbientDots } from "@/shared/ui/effects/ambient-dots"
+import { AmbientBackground } from "@/shared/ui/effects/ambient-background"
 import {
   ArrowUpRight,
   BringBack,
@@ -125,6 +120,7 @@ import {
 } from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
+import { QUIET_LINK } from "@/shared/ui/page-header"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
 import type { SlashAction } from "@/shared/ui/prompt-editor"
 import { SidebarTrigger } from "@/shared/ui/sidebar"
@@ -203,7 +199,7 @@ const UserMessage = memo(function UserMessage({
       />
       <div
         className={cn(
-          "relative grid max-w-[75%] min-w-0 gap-1 rounded-[12px] border border-border bg-secondary px-3.5 py-2.5 text-[14px]",
+          "relative grid max-w-[75%] min-w-0 gap-1 rounded-lg border border-border bg-secondary px-3.5 py-2.5 text-[14px]",
           reaction && "mb-2.5",
         )}
       >
@@ -747,7 +743,7 @@ function EmptyState({
 
   return (
     <div className="relative grid flex-1 place-items-center overflow-hidden p-8">
-      <AmbientDots className="pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_70%_60%_at_50%_45%,#000_25%,transparent_75%)]" />
+      <AmbientBackground dotMask="[mask-image:radial-gradient(ellipse_70%_60%_at_50%_45%,#000_25%,transparent_75%)]" />
       <div className="relative grid w-full max-w-lg justify-items-center gap-3 text-center">
         <BotAvatar avatar={bot.avatar} size={80} />
         <h2
@@ -771,7 +767,7 @@ function EmptyState({
                 key={prompt}
                 type="button"
                 onClick={() => onPrompt(prompt)}
-                className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-border bg-foreground/2 px-4 py-3 text-left text-md transition-colors hover:border-foreground/20 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left text-md transition-colors hover:border-foreground/20 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
                 <MessageSquareText
                   className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground"
@@ -941,7 +937,6 @@ function Conversation({
 
   const navigate = useNavigate()
   const facts = useModelFacts(bot.engineId, bot.model)
-  const approval = useApprovalMode(botId, thread, chats)
   const [advanced] = useAdvancedMode()
   const [changesTarget, setChangesTarget] = useState<ChangesTarget | null>(null)
   // The docked side chat: `new` until its first question forks this chat.
@@ -973,6 +968,15 @@ function Conversation({
 
   const support = attachmentSupport(bot.engineId, bot.model, facts)
   const cliBot = engineById(bot.engineId)?.kind === "cli"
+  const cloud = canUseCloudCli(user)
+  const runnerId = chatRunnerId(thread.runner, bot.runnerId)
+  const runners = useQuery({
+    ...hubQueries.runners(user.id),
+    enabled: cliBot && !cloud && runnerId !== null,
+    refetchInterval: false,
+  })
+  const runnerRemoved = runners.data?.some((runner) => runner.id === runnerId) === false
+  const runnerMissing = cliBot && !cloud && (runnerId === null || runnerRemoved)
   // Set by "Compact first" for the one send it starts.
   const compactNext = useRef(false)
   // Sending into a long, idle chat waits here for Resume, Compact first or Start fresh.
@@ -1381,6 +1385,8 @@ function Conversation({
   }
 
   function submit() {
+    if (runnerMissing) return
+
     if (viewingHistory) jumpToLatest()
 
     const question = files.items.length === 0 ? sideQuestion(draft) : null
@@ -1503,21 +1509,11 @@ function Conversation({
     {
       id: "settings",
       label: "Bot settings",
-      detail: "Engine, tools, skills and memory",
+      detail: "Engine, permissions, skills and memory",
       icon: Settings,
       keywords: "configure",
       run: () => void navigate({ to: "/bots/$botId/settings", params: { botId } }),
     },
-    ...(advanced || approval.mode !== "ask" ? APPROVAL_MODES : []).map((mode) => ({
-      id: `mode-${mode}`,
-      label: APPROVAL_MODE_LOOKS[mode].label,
-      detail: APPROVAL_MODE_LOOKS[mode].hint,
-      icon: APPROVAL_MODE_LOOKS[mode].icon,
-      group: "Approval mode · ⌘/Ctrl+⇧M",
-      keywords: "mode approval permissions ask",
-      active: approval.mode === mode,
-      run: () => approval.set(mode),
-    })),
   ]
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -1553,7 +1549,7 @@ function Conversation({
                     <Folder aria-hidden="true" className="size-4 shrink-0" />
                     <span className="truncate">{chatProject.name}</span>
                   </Link>
-                  <span aria-hidden="true" className="text-muted-foreground/40">
+                  <span aria-hidden="true" className="text-muted-foreground">
                     /
                   </span>
                 </>
@@ -1566,7 +1562,7 @@ function Conversation({
                   {bot.name}
                 </h1>
               </div>
-              <span aria-hidden="true" className="text-muted-foreground/40">
+              <span aria-hidden="true" className="text-muted-foreground">
                 /
               </span>
               <ChatSwitcher bot={bot} chats={chats} current={thread} />
@@ -1674,7 +1670,7 @@ function Conversation({
           <FindInChat className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20" />
 
           {chats.error ? (
-            <div role="alert" className="px-4 text-sm text-destructive">
+            <div role="alert" className="px-4 text-md text-destructive">
               Could not refresh chats. Showing the last loaded list.
               <Button variant="ghost" onClick={() => void chats.retry()}>
                 Retry
@@ -1790,7 +1786,7 @@ function Conversation({
               onSubmit={onSubmit}
             >
               {error ? (
-                <div className="text-sm text-destructive" role="alert">
+                <div className="text-md text-destructive" role="alert">
                   <p>{error}</p>
                   <Button variant="ghost" onClick={() => void retry()}>
                     Refresh chat status
@@ -1798,7 +1794,7 @@ function Conversation({
                 </div>
               ) : null}
               {!isUndefined(at) && failedPin === at ? (
-                <div className="text-sm text-destructive" role="alert">
+                <div className="text-md text-destructive" role="alert">
                   <p>Could not open this bookmark.</p>
                   <Button
                     type="button"
@@ -1813,7 +1809,7 @@ function Conversation({
                 </div>
               ) : null}
               {composer.error ? (
-                <p className="text-sm text-destructive" role="alert">
+                <p className="text-md text-destructive" role="alert">
                   {composer.error}
                 </p>
               ) : null}
@@ -1821,14 +1817,39 @@ function Conversation({
               <div>
                 {/* Where the chat works, over the trays that hang off the composer's top edge,
                     so the composer's own row keeps to mode, model and send. */}
-                {cliBot && (advanced || thread.project !== null || thread.runner !== null) ? (
+                {cliBot &&
+                (!cloud || advanced || thread.project !== null || thread.runner !== null) ? (
                   <ChatPlaceRow
                     bot={bot}
                     thread={thread}
                     chats={chats}
+                    cloud={cloud}
                     started={messages.length > 0}
                     busy={busy}
                   />
+                ) : null}
+                {runnerMissing && (messages.length > 0 || bot.runsOnly) ? (
+                  <p className="px-1.5 pb-1.5 text-xs text-muted-foreground">
+                    This chat needs a computer.{" "}
+                    {messages.length > 0 && thread.runner !== null ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => void startChat()}
+                      >
+                        Start a new chat
+                      </Button>
+                    ) : (
+                      <Link
+                        to="/bots/$botId/settings/engine"
+                        params={{ botId }}
+                        className={QUIET_LINK}
+                      >
+                        Choose a computer in bot settings
+                      </Link>
+                    )}
+                  </p>
                 ) : null}
                 {coldAsk ? (
                   <ColdResumeStrip
@@ -1869,7 +1890,7 @@ function Conversation({
                   label={`Message ${bot.name}`}
                   placeholder={composerHint(bot.name, asking, busy)}
                   suggestion={suggestion}
-                  canSend={composer.canSend}
+                  canSend={composer.canSend && !runnerMissing}
                   attach={{
                     onClick: files.openPicker,
                     disabled: support.reason !== null,
@@ -1885,7 +1906,6 @@ function Conversation({
                   }
                   sendLabel={busy ? "Queue" : "Send"}
                   onStop={busy ? () => void stop() : undefined}
-                  onCycleApproval={advanced ? approval.cycle : undefined}
                   trailing={
                     advanced ? (
                       <>
@@ -1894,11 +1914,7 @@ function Conversation({
                       </>
                     ) : null
                   }
-                >
-                  {advanced || approval.mode !== "ask" ? (
-                    <ApprovalModePicker mode={approval.mode} onChange={approval.set} />
-                  ) : null}
-                </Composer>
+                />
               </div>
             </form>
           </div>

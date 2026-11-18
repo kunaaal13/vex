@@ -65,13 +65,14 @@ import type {
   SetChatRunnerInput,
   WorktreeRemoval,
 } from "@vex/core/projects/schema"
+import type { ListPermissionAuditsInput, PermissionAudit } from "@vex/core/protocol/permissions"
 import type {
   RoutineIdInput,
   SaveRoutineInput,
   SetRoutinePausedInput,
 } from "@vex/core/routines/schema"
 import { type Routine } from "@vex/core/routines/schema"
-import type { AnswerInput, SetApprovalModeInput, SetRuleInput } from "@vex/core/rules/schema"
+import type { AnswerInput } from "@vex/core/rules/schema"
 import type { LinkEventInput, LinkEventResult } from "@vex/core/triggers/item-events"
 import type {
   CreateWebhookInput,
@@ -88,9 +89,20 @@ import type {
 } from "@vex/core/vault/schema"
 import { type SecretSummary } from "@vex/core/vault/schema"
 import type { BotDiagnostics } from "@vex/core/vector/snapshot"
+import { disconnectBlockedAccount } from "@vex/server/auth/workos"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
-import { Agent, callable } from "agents"
+import { Agent, type Connection, type ConnectionContext } from "agents"
 
+import {
+  SocketSessionHash,
+  agentSessionLive,
+  sessionCallable as callable,
+  agentSessionReady,
+  agentSessionTags,
+  agentUpgradeLive,
+  broadcastToAgentSessions,
+  closeAgentSessions,
+} from "../transport/agents"
 import { commitmentChat, runCommitmentCheck } from "./bot-agent/automation/commitments"
 import {
   listRoutines,
@@ -149,7 +161,6 @@ import {
   messageTrail,
   newChat,
   renameChat,
-  setChatApprovalMode,
   send,
   staleChats,
   subscribe,
@@ -193,15 +204,9 @@ import {
   reviewMemory,
   writeMemoryFile,
 } from "./bot-agent/memory"
+import { listBotPermissionAudits } from "./bot-agent/permissions"
 import { liveView, onRequest, screen } from "./bot-agent/tools/browser"
-import {
-  answer,
-  expireCard,
-  hasOpenCard,
-  listRules,
-  remindCard,
-  setRule,
-} from "./bot-agent/tools/cards"
+import { answer, expireCard, hasOpenCard, remindCard } from "./bot-agent/tools/cards"
 import { gatewayRequest } from "./bot-agent/tools/dispatch"
 import { deleteSecret, listSecrets, provideSecret, replaceSecret } from "./bot-agent/tools/secrets"
 import { diagnostics } from "./bot-agent/vector"
@@ -228,12 +233,16 @@ export class BotAgent extends Agent<Env> {
     return this.ctx.blockConcurrencyWhile(async () => {
       const owner = parseBotAgentName(this.name)
 
-      if (!owner || (await isDisabled(this.env.DB, owner.userId)))
+      if (!owner || (await isDisabled(this.env, owner.userId)))
         return new Response("Unauthorized", { status: 401 })
+
+      const current = await agentUpgradeLive(this.env, owner.userId, request)
+
+      if (!current) return new Response("Unauthorized", { status: 401 })
 
       const response = await super.fetch(request)
 
-      if (!(await isDisabled(this.env.DB, owner.userId))) return response
+      if (!(await isDisabled(this.env, owner.userId))) return response
 
       await this.disconnectAccount()
 
@@ -241,13 +250,35 @@ export class BotAgent extends Agent<Env> {
     })
   }
 
+  override getConnectionTags(_connection: Connection, { request }: ConnectionContext): string[] {
+    return agentSessionTags(request)
+  }
+
+  override shouldSendProtocolMessages(connection: Connection): boolean {
+    return agentSessionReady(connection)
+  }
+
+  override broadcast(message: string | ArrayBuffer | ArrayBufferView, without?: string[]): void {
+    broadcastToAgentSessions(this.getConnections(), message, without)
+  }
+
   override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
     await this.lifecycle.start()
 
     const owner = parseBotAgentName(this.name)
 
-    if (!owner || (await isDisabled(this.env.DB, owner.userId))) {
+    if (!owner || (await isDisabled(this.env, owner.userId))) {
       socket.close(1008, "Account disabled")
+
+      if (owner) this.ctx.waitUntil(disconnectBlockedAccount(this.env, owner.userId))
+
+      return
+    }
+
+    const signedIn = await agentSessionLive(this.env, owner.userId, this.ctx.getTags(socket))
+
+    if (!signedIn) {
+      socket.close(1008, "Session ended")
 
       return
     }
@@ -255,11 +286,20 @@ export class BotAgent extends Agent<Env> {
     await this.lifecycle.webSocketMessage(socket, message)
   }
 
+  /** Closes this bot's sockets after their session ended; running turns continue. */
+  disconnectSessions(input?: string): void {
+    const tokenHash = SocketSessionHash.parse(input)
+
+    closeAgentSessions(this.getConnections(), tokenHash)
+  }
+
   /** Closes sockets and stops running turns when the user's account is disabled. */
   async disconnectAccount(): Promise<void> {
     for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
 
     const threads = new Set([...this.host.state.running.values()].map((turn) => turn.threadId))
+
+    for (const stop of this.host.state.turnStops.values()) stop.abort()
 
     await Promise.all(
       [...threads].map((threadId) => stopThread(this.host, threadId).catch(() => undefined)),
@@ -286,7 +326,7 @@ export class BotAgent extends Agent<Env> {
       broadcast: (message, without) => this.broadcast(message, without),
       getConnections: (tag) => this.getConnections(tag),
       waitUntil: (promise) => ctx.waitUntil(promise),
-      runTurn: (threadId, turnId) => chatTurn(this.host, threadId, turnId),
+      runTurn: (threadId, turnId, queued) => chatTurn(this.host, threadId, turnId, queued),
       backgroundTurn: (input) => backgroundTurn(this.host, input),
       drainQueue: (threadId) => drainQueue(this.host, threadId),
     }
@@ -556,12 +596,6 @@ export class BotAgent extends Agent<Env> {
   @callable()
   renameThread(input: RenameThreadInput): void {
     return renameChat(this.host, input)
-  }
-
-  /** The composer's approval mode for one chat (ask first, accept edits, don't ask). */
-  @callable()
-  setApprovalMode(input: SetApprovalModeInput): void {
-    return setChatApprovalMode(this.host, input)
   }
 
   /**
@@ -936,15 +970,10 @@ export class BotAgent extends Agent<Env> {
     return deleteSecret(this.host, input)
   }
 
-  /** Saved rules, as `{ actionClass: mode }`. */
+  /** Recent plain-English permission audits, for the bot's settings history. */
   @callable()
-  listRules(): Record<string, "allow" | "ask" | "block"> {
-    return listRules(this.host)
-  }
-
-  @callable()
-  setRule(input: SetRuleInput): void {
-    return setRule(this.host, input)
+  listPermissionAudits(input: ListPermissionAuditsInput): PermissionAudit[] {
+    return listBotPermissionAudits(this.host, input)
   }
 
   /** Scheduled when a card opens; closes it as `expired` if nobody answered. */

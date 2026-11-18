@@ -31,7 +31,7 @@ interface CalloutLook {
 const CALLOUT = {
   warn: { icon: TriangleAlert, box: "border-warning/40 bg-warning/5", mark: "text-warning" },
   good: { icon: CircleCheck, box: "border-success/40 bg-success/5", mark: "text-success" },
-  info: { icon: Info, box: "bg-foreground/2", mark: "text-muted-foreground" },
+  info: { icon: Info, box: "bg-card", mark: "text-muted-foreground" },
 } as const satisfies Record<CalloutTone, CalloutLook>
 
 /** Columns for 2, 3 or 4 headline numbers on a wide chat; two per row on a phone. */

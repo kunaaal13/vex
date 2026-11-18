@@ -151,7 +151,7 @@ export function QueuePanel({
           ) : (
             <li key={item.id} className="group/queued flex h-8 items-center gap-1.5">
               <CornerDownRight
-                className="size-3.5 shrink-0 text-muted-foreground/70"
+                className="size-3.5 shrink-0 text-muted-foreground"
                 aria-hidden="true"
               />
               <span className="min-w-0 flex-1 truncate text-sm" title={item.text}>

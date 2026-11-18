@@ -1,24 +1,21 @@
-import { createInvite } from "@vex/server/auth/invites"
+import { sendWorkosInvite } from "@vex/server/auth/workos"
 import { Hono } from "hono"
 import { z } from "zod"
 
 import { type ApiEnv, validate } from "../context"
 
-const CreateInviteInput = z.object({ email: z.email().optional() })
+const InviteInput = z.object({ email: z.email() })
 
-/** Account-owner and administrator invite creation. */
-export const invites = new Hono<ApiEnv>()
-  /** Owners and admins mint invite codes. */
-  .post("/invites", validate("json", CreateInviteInput), async (c) => {
+/** Account-owner and administrator invitations: WorkOS emails them, so there is nothing to copy. */
+export const invites = new Hono<ApiEnv>().post(
+  "/invites",
+  validate("json", InviteInput),
+  async (c) => {
     const { email } = c.req.valid("json")
+    const sent = await sendWorkosInvite(c.env, c.get("user").id, email)
 
-    const invite: Parameters<typeof createInvite>[1] = { createdBy: c.get("user").id }
+    if (!sent) return c.text("Forbidden", 403)
 
-    if (email) invite.email = email
-
-    const code = await createInvite(c.env.DB, invite)
-
-    if (!code) return c.text("Forbidden", 403)
-
-    return c.json({ code }, 201)
-  })
+    return c.json({ email }, 201)
+  },
+)

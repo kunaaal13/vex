@@ -7,7 +7,6 @@ import {
   RoutineSchedule,
   RoutineWatch,
 } from "@vex/core/routines/schema"
-import { BLOCKED_OUTPUT } from "@vex/core/rules/decide"
 import { isString } from "@vex/core/utils/guards"
 import { RoutineRow } from "@vex/server/database/bot-agent"
 
@@ -104,25 +103,23 @@ export interface RunTurnFacts {
 }
 
 /**
- * Whether one turn ended in an error and whether any of its tool calls was blocked by the bot's
- * rules. Keyed by the run's own turn id, so a user message or a retry in the same chat never
- * stands in for it.
+ * Whether one turn ended in an error and whether its gate blocked or denied anything, read from the
+ * turn's own permission audits. Keyed by the run's own turn id, so a user message or a retry in the
+ * same chat never stands in for it.
  */
 export function runTurnFacts(storage: DurableObjectStorage, turnId: number): RunTurnFacts {
   const row = storage.sql
     .exec<{ failed: number; blocked: number; reported: string | null }>(
       `SELECT
         EXISTS (SELECT 1 FROM turns WHERE id = ? AND outcome = 'error') AS failed,
-        EXISTS (SELECT 1 FROM events WHERE turn_id = ? AND type = 'tool_end'
-          AND json_extract(payload, '$.ok') = 0
-          AND json_extract(payload, '$.output') = ?) AS blocked,
+        EXISTS (SELECT 1 FROM permission_audits WHERE turn_id = ?
+          AND verdict IN ('deny_with_alternative', 'hard_block')) AS blocked,
         (SELECT json_extract(payload, '$.input.reason') FROM events
           WHERE turn_id = ? AND type = 'tool_start'
             AND json_extract(payload, '$.name') = 'routine_report_failure'
           ORDER BY seq DESC LIMIT 1) AS reported`,
       turnId,
       turnId,
-      BLOCKED_OUTPUT,
       turnId,
     )
     .one()

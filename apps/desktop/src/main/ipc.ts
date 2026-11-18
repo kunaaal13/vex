@@ -16,13 +16,14 @@ import {
   type IpcMainInvokeEvent,
   type OpenDialogOptions,
   nativeTheme,
+  shell,
   type WebContents,
 } from "electron"
-import type { z } from "zod"
+import { z } from "zod"
 
 import type { RunnerHost } from "./local-execution/runner-host"
 import type { AppUpdater } from "./updater"
-import { isPageUrl } from "./window/urls"
+import { isPageUrl, isSafeExternalUrl } from "./window/urls"
 
 /**
  * Whether a call came from the main window's top frame while it shows the app's own page.
@@ -89,6 +90,14 @@ export function registerIpc(options: {
     options.setWindowBlur(radius)
   })
   handle(DESKTOP_CHANNELS.planUsage, () => options.planUsage())
+  handleInput(DESKTOP_CHANNELS.openExternal, z.string(), async (url) => {
+    if (!isSafeExternalUrl(url)) return false
+
+    return shell.openExternal(url).then(
+      () => true,
+      () => false,
+    )
+  })
   handle(DESKTOP_CHANNELS.pickFolder, async () => {
     const parent = window()
     const ask: OpenDialogOptions = {

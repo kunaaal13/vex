@@ -46,14 +46,21 @@ import {
   UpdateDeskCardInput,
 } from "@vex/core/desk/schema"
 import type { AcpCredentials } from "@vex/core/engines/acp-profiles"
+import { CUSTOM_ENGINE_ID, type EngineKey, EngineKeyProvider } from "@vex/core/engines/catalog"
 import type { LoginPrompt } from "@vex/core/engines/cli-login"
+import { CustomProviderInput, type CustomProviderSummary } from "@vex/core/engines/custom-provider"
 import {
   EngineLoginInput,
   SubmitEngineLoginInput,
   type EngineLoginStatus,
 } from "@vex/core/engines/login-schema"
 import type { ModelInfo } from "@vex/core/engines/models-schema"
-import { ListModelsInput, type ModelFacts, ModelFactsInput } from "@vex/core/engines/models-schema"
+import {
+  ListModelsInput,
+  type ModelFacts,
+  ModelFactsInput,
+  WorkersModelInput,
+} from "@vex/core/engines/models-schema"
 import type { PlanUsage } from "@vex/core/engines/plan-usage-schema"
 import {
   ClearEngineFailuresInput,
@@ -89,6 +96,14 @@ import {
   StartProjectChatInput,
   UpdateProjectInput,
 } from "@vex/core/projects/schema"
+import {
+  AddStandingPermissionInput,
+  DeleteStandingPermissionInput,
+  type PermissionsChangedMessage,
+  type StandingPermission,
+  StandingRuleDraft,
+  UpdateStandingPermissionInput,
+} from "@vex/core/protocol/permissions"
 import { RunnerIdInput, type RunnerSummary } from "@vex/core/protocol/runner"
 import {
   CreateRoomInput,
@@ -97,6 +112,7 @@ import {
   RoomIdInput,
   UpdateRoomInput,
 } from "@vex/core/rooms/schema"
+import { bindStandingRule } from "@vex/core/rules/bind"
 import {
   SetBotSkillsInput,
   SetSkillGlobalInput,
@@ -116,20 +132,47 @@ import {
   TemplateIdInput,
   type TemplateListing,
 } from "@vex/core/templates/template-schema"
+import { ToolDef } from "@vex/core/tools/schema"
 import { type Person } from "@vex/core/usage/schema"
 import { SetPersonLimitInput } from "@vex/core/usage/schema"
+import { errorMessage } from "@vex/core/utils/errors"
 import {
   type ApiKeyProvider,
+  cloudflareGatewayBaseUrl,
+  CloudflareGatewayCredential,
   type ApiKeySummary,
   RemoveApiKeyInput,
   SetApiKeyInput,
 } from "@vex/core/vault/key-schema"
 import type { AcpModel } from "@vex/engines/acp-client"
+import { checkCustomKey, checkKey } from "@vex/engines/model-lists"
+import {
+  deleteStandingPermission,
+  revokeMatchingStandingAllow,
+  saveStandingPermission,
+  standingPermissionsOf,
+  updateStandingPermission,
+} from "@vex/server/chat/permission-store"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
-import { Agent, type AgentMcpOAuthProvider, callable, getAgentByName } from "agents"
+import {
+  Agent,
+  type AgentMcpOAuthProvider,
+  type Connection,
+  type ConnectionContext,
+  getAgentByName,
+} from "agents"
 
+import {
+  SocketSessionHash,
+  agentSessionLive,
+  sessionCallable as callable,
+  agentSessionReady,
+  agentSessionTags,
+  agentUpgradeLive,
+  broadcastToAgentSessions,
+} from "../transport/agents"
 import { cancelOrphanSchedules } from "./schedules"
 import { HubAccount } from "./user-hub/account"
 import { UserHubBots } from "./user-hub/bots"
@@ -144,8 +187,18 @@ import { UserHubMemory } from "./user-hub/memory"
 import { HubNotifications } from "./user-hub/notifications"
 import { UserHubProjects } from "./user-hub/projects"
 import { UserHubRooms } from "./user-hub/rooms"
+import { collectRuleTools } from "./user-hub/rule-tools"
 import { HubSkills } from "./user-hub/skills"
 import { UserHubTemplates } from "./user-hub/templates"
+
+/** What applying a rule from a chat did: the rule it saved, or the reason it saved nothing. */
+export interface AppliedStandingRule {
+  saved: StandingPermission | null
+  revoked: StandingPermission[]
+  note: string
+  /** Why no rule exists, in the person's words, when the wording could not be bound. */
+  refused: string | null
+}
 
 /** Per-user Durable Object facade: validates RPC inputs and composes owner-local workflows. */
 export class UserHub extends Agent<Env> {
@@ -254,6 +307,7 @@ export class UserHub extends Agent<Env> {
       sql: this.sql.bind(this),
       openSite: (site) => this.browser.openSite(site),
       refreshModels: (engine) => this.engines.refreshModels(engine),
+      checkKey: (provider, key) => checkKey(provider, key),
     }))
   }
 
@@ -295,6 +349,8 @@ export class UserHub extends Agent<Env> {
       waitUntil: (task) => this.ctx.waitUntil(task),
       getApiKey: (provider) => this.credentials.getApiKey(provider),
       setApiKey: (input) => this.credentials.setApiKey(input),
+      customProvider: () => this.credentials.customProvider(),
+      customCredential: () => this.credentials.customCredential(),
     }))
   }
 
@@ -333,6 +389,7 @@ export class UserHub extends Agent<Env> {
       toolsOffOf: (id) => this.connectors.toolsOffOf(id),
       skillIdsOf: (id) => this.skills.skillIdsOf(id),
       getApiKey: (provider) => this.credentials.getApiKey(provider),
+      customProvider: () => this.credentials.customProvider(),
       broadcastDesk: () => this.deskModule.broadcastDesk(),
     }))
   }
@@ -353,6 +410,7 @@ export class UserHub extends Agent<Env> {
       saveSkill: (...args) => this.skills.saveSkill(...args),
       giveSkillToBot: (botId, skillId) => this.skills.giveSkillToBot(botId, skillId),
       setBotServers: (input) => this.connectors.setBotServers(input),
+      customProvider: () => this.credentials.customProvider(),
     }))
   }
 
@@ -391,12 +449,16 @@ export class UserHub extends Agent<Env> {
     await this.lifecycle.start()
 
     return this.ctx.blockConcurrencyWhile(async () => {
-      if (await isDisabled(this.env.DB, this.name))
+      if (await isDisabled(this.env, this.name))
         return new Response("Unauthorized", { status: 401 })
+
+      const current = await agentUpgradeLive(this.env, this.name, request)
+
+      if (!current) return new Response("Unauthorized", { status: 401 })
 
       const response = await super.fetch(request)
 
-      if (!(await isDisabled(this.env.DB, this.name))) return response
+      if (!(await isDisabled(this.env, this.name))) return response
 
       for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
 
@@ -404,11 +466,33 @@ export class UserHub extends Agent<Env> {
     })
   }
 
+  override getConnectionTags(_connection: Connection, { request }: ConnectionContext): string[] {
+    return agentSessionTags(request)
+  }
+
+  override shouldSendProtocolMessages(connection: Connection): boolean {
+    return agentSessionReady(connection)
+  }
+
+  override broadcast(message: string | ArrayBuffer | ArrayBufferView, without?: string[]): void {
+    broadcastToAgentSessions(this.getConnections(), message, without)
+  }
+
   override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
     await this.lifecycle.start()
 
-    if (await isDisabled(this.env.DB, this.name)) {
+    if (await isDisabled(this.env, this.name)) {
       socket.close(1008, "Account disabled")
+
+      this.ctx.waitUntil(this.account.disconnectAccount())
+
+      return
+    }
+
+    const signedIn = await agentSessionLive(this.env, this.name, this.ctx.getTags(socket))
+
+    if (!signedIn) {
+      socket.close(1008, "Session ended")
 
       return
     }
@@ -419,6 +503,13 @@ export class UserHub extends Agent<Env> {
   /** Closes all open account sockets after the owner disables the account. */
   async disconnectAccount(): Promise<void> {
     return this.account.disconnectAccount()
+  }
+
+  /** Closes open account sockets after a session ended; running work continues. */
+  async disconnectSessions(input?: string): Promise<void> {
+    const tokenHash = SocketSessionHash.parse(input)
+
+    return this.account.disconnectSessions(tokenHash)
   }
 
   override onStart(): void {
@@ -436,8 +527,8 @@ export class UserHub extends Agent<Env> {
     // MCP OAuth lands on /agents/user-hub/<userId>/callback, then on a page that reopens the
     // desktop app (the SDK adds `?error=` on failure).
     this.mcp.configureOAuthCallback({
-      successRedirect: `${this.env.BETTER_AUTH_URL}/server-connected`,
-      errorRedirect: `${this.env.BETTER_AUTH_URL}/server-connected`,
+      successRedirect: `${this.env.VEX_ORIGIN}/server-connected`,
+      errorRedirect: `${this.env.VEX_ORIGIN}/server-connected`,
     })
     this.mcp.onServerStateChanged(() => this.ctx.waitUntil(this.connectors.installServerSkills()))
   }
@@ -919,7 +1010,9 @@ export class UserHub extends Agent<Env> {
   async resealLogin(input: SetApiKeyInput): Promise<void> {
     const parsed = SetApiKeyInput.parse(input)
 
-    return this.credentials.resealLogin(parsed)
+    if (parsed.provider === "codex-auth" || parsed.provider === "claude-auth") {
+      await this.credentials.resealLogin(parsed)
+    }
   }
 
   @callable()
@@ -980,6 +1073,60 @@ export class UserHub extends Agent<Env> {
     return this.credentials.listApiKeys()
   }
 
+  /** Stores the user's own endpoint. Its key is only ever sent to the URL stored with it. */
+  @callable()
+  async setCustomProvider(input: CustomProviderInput): Promise<CustomProviderSummary> {
+    const parsed = CustomProviderInput.parse(input)
+
+    // The key is proved at the user's own URL and nowhere else.
+    const refused = await checkCustomKey(parsed.baseUrl, parsed.key)
+
+    if (refused) throw new Error(refused)
+
+    return this.credentials.setCustomProvider(parsed)
+  }
+
+  /** The stored endpoint's URL, model and last 4, for the settings page's read route. */
+  customProvider(): CustomProviderSummary | null {
+    return this.credentials.customProvider()
+  }
+
+  @callable()
+  removeCustomProvider(): void {
+    return this.credentials.removeCustomProvider()
+  }
+
+  /**
+   * One engine's key for this user's own BotAgents, over DO RPC only, with the URL its key belongs
+   * to when the engine is the custom endpoint. Never a browser callable.
+   */
+  async engineKey(input: EngineKeyProvider): Promise<EngineKey | null> {
+    const provider = EngineKeyProvider.parse(input)
+
+    if (provider === CUSTOM_ENGINE_ID) {
+      const custom = await this.credentials.customCredential()
+
+      return custom ? { apiKey: custom.apiKey, baseUrl: custom.baseUrl } : null
+    }
+
+    const apiKey = await this.credentials.getApiKey(provider)
+
+    if (apiKey === null) return null
+
+    if (provider === "cloudflare-gateway") {
+      const gateway = CloudflareGatewayCredential.parse(JSON.parse(apiKey))
+
+      return {
+        apiKey: gateway.key,
+        baseUrl: cloudflareGatewayBaseUrl(gateway.accountId),
+        cloudflareGatewayId: gateway.gatewayId,
+        defaultModel: gateway.model,
+      }
+    }
+
+    return { apiKey }
+  }
+
   /**
    * A CLI turn opened a session, which lists the models for free: keep them. DO RPC for this
    * user's BotAgents.
@@ -1010,6 +1157,11 @@ export class UserHub extends Agent<Env> {
     const parsed = ListModelsInput.parse(input)
 
     return this.engines.listModels(parsed)
+  }
+
+  /** Whether a bot's Workers AI model can run a chat; null when the stored catalog cannot say. */
+  async workersModelSupported(input: WorkersModelInput): Promise<boolean | null> {
+    return this.engines.workersModelSupported(WorkersModelInput.parse(input))
   }
 
   /** The plaintext key, for this user's own BotAgents over DO RPC only; never a browser callable. */
@@ -1340,5 +1492,157 @@ export class UserHub extends Agent<Env> {
   /** For the bot's own BotAgent over DO RPC; browsers use `listBots`. */
   getBot(botId: number): Bot | null {
     return this.bots.getBot(botId)
+  }
+
+  private broadcastPermissionsChanged(): void {
+    const message: PermissionsChangedMessage = { type: "permissions-changed" }
+
+    this.broadcast(JSON.stringify(message))
+  }
+
+  /** Plain-English standing permissions saved by the user for the whole team or one bot. */
+  @callable()
+  listStandingPermissions(): StandingPermission[] {
+    return standingPermissionsOf(this.ctx.storage)
+  }
+
+  /**
+   * Adds a team-wide (the default) or bot-specific standing permission and refreshes open tabs.
+   * Throws in plain words when the rule's wording binds to no action the gate can check, because a
+   * rule it cannot match would be a permission the person believes they have and does not.
+   */
+  @callable()
+  async addStandingPermission(input: AddStandingPermissionInput): Promise<StandingPermission> {
+    const parsed = AddStandingPermissionInput.parse(input)
+    const saved = saveStandingPermission(
+      this.ctx.storage,
+      parsed,
+      Date.now(),
+      await this.ruleToolsFor(parsed.botId),
+    )
+
+    this.broadcastPermissionsChanged()
+
+    return saved
+  }
+
+  /** The tools a saved rule may be bound to, for the scope it was saved in. */
+  private ruleToolsFor(botId: number | null): Promise<ToolDef[]> {
+    return collectRuleTools(botId, {
+      listBots: () => this.listBots(),
+      ownToolsOf: (id) => this.ownToolsOf(id),
+    })
+  }
+
+  // A bot whose servers cannot be read still binds rules to its built-ins: a rule about a tool that
+  // is briefly unreachable is refused in words, not saved as prose.
+  private async ownToolsOf(botId: number): Promise<ToolDef[]> {
+    return this.toolsForBot(botId)
+      .then((json) => ToolDef.array().parse(JSON.parse(json)))
+      .catch(() => [])
+  }
+
+  /** Toggles, rewords, or flips the effect of an existing standing permission. */
+  @callable()
+  async updateStandingPermission(
+    input: UpdateStandingPermissionInput,
+  ): Promise<StandingPermission> {
+    const parsed = UpdateStandingPermissionInput.parse(input)
+    const existing = standingPermissionsOf(this.ctx.storage).find((rule) => rule.id === parsed.id)
+    const tools = await this.ruleToolsFor(existing?.botId ?? null)
+    const updated = updateStandingPermission(this.ctx.storage, parsed, Date.now(), tools)
+
+    if (!updated) throw new Error("No such standing permission")
+
+    this.broadcastPermissionsChanged()
+
+    return updated
+  }
+
+  /** Deletes a standing permission permanently. */
+  @callable()
+  deleteStandingPermission(input: DeleteStandingPermissionInput): void {
+    const { id } = DeleteStandingPermissionInput.parse(input)
+
+    if (deleteStandingPermission(this.ctx.storage, id)) {
+      this.broadcastPermissionsChanged()
+    }
+  }
+
+  /** Enabled standing rules that apply to one bot (team-wide plus its own), over DO RPC. */
+  standingPermissionsForBot(botId: number): StandingPermission[] {
+    return standingPermissionsOf(this.ctx.storage, BotId.parse(botId))
+  }
+
+  /** Applies a standing rule grant or revocation parsed from a chat message, over DO RPC. */
+  async applyStandingRuleDraft(input: {
+    botId: number
+    draft: StandingRuleDraft
+  }): Promise<AppliedStandingRule> {
+    const botId = BotId.parse(input.botId)
+    const draft = StandingRuleDraft.parse(input.draft)
+    const bots = this.listBots()
+
+    const namedTarget = draft.botName
+      ? bots.find((candidate) => candidate.name.toLowerCase() === draft.botName?.toLowerCase())
+      : undefined
+    const targetBotId = draft.scope === "bot" ? (namedTarget?.id ?? botId) : null
+    const scope = targetBotId === null ? "team" : "bot"
+
+    const tools = await this.ruleToolsFor(targetBotId)
+
+    if (draft.action === "revoke") {
+      // A revocation names the same thing the rule did: one tool, one target, or a category.
+      const binding = bindStandingRule(draft.policy, { effect: "allow", tools })
+      const revoked = revokeMatchingStandingAllow(this.ctx.storage, {
+        botId: targetBotId ?? botId,
+        category: draft.category,
+        toolPattern: binding.ok ? binding.toolPattern : null,
+        targetGlob: binding.ok ? binding.targetGlob : null,
+      })
+
+      if (revoked.length > 0) this.broadcastPermissionsChanged()
+
+      const note =
+        revoked.length > 0
+          ? `[Standing permission updated: turned off ${revoked.length} auto-allow rule(s) matching ${draft.category.replaceAll("_", " ")}. Acknowledge briefly.]`
+          : "[No matching auto-allow rule was active to remove.]"
+
+      return { saved: null, revoked, note, refused: null }
+    }
+
+    let saved: StandingPermission
+
+    try {
+      saved = saveStandingPermission(
+        this.ctx.storage,
+        {
+          scope,
+          botId: targetBotId,
+          effect: draft.effect,
+          policy: draft.policy,
+          source: "conversation",
+        },
+        Date.now(),
+        tools,
+      )
+    } catch (cause) {
+      // The rule cannot be bound, so it is not saved and the chat says why in the same words.
+      const refused = errorMessage(cause, "The rule could not be saved.")
+
+      return { saved: null, revoked: [], refused, note: `[Rule not saved: ${refused}]` }
+    }
+
+    this.broadcastPermissionsChanged()
+
+    const who = scope === "team" ? "everyone on the team" : (namedTarget?.name ?? "this assistant")
+    const kindLabel = draft.effect === "deny" ? "never allow" : "allow"
+
+    return {
+      saved,
+      revoked: [],
+      refused: null,
+      note: `[Standing permission saved for ${who} (${kindLabel}): "${saved.policy}". Acknowledge this briefly in your reply.]`,
+    }
   }
 }

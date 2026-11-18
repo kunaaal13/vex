@@ -198,10 +198,10 @@ function ThreadComposer({
         above={files.items.length > 0 || files.error ? <PendingFiles files={files} /> : null}
       />
       {composer.error ? (
-        <p className="text-center text-sm text-destructive">{composer.error}</p>
+        <p className="text-center text-md text-destructive">{composer.error}</p>
       ) : null}
       {error ? (
-        <div className="grid justify-items-center gap-2 text-center text-sm text-destructive">
+        <div className="grid justify-items-center gap-2 text-center text-md text-destructive">
           <p>Could not load Vector's chat.</p>
           <Button variant="outline" onClick={() => void retry()}>
             Try again

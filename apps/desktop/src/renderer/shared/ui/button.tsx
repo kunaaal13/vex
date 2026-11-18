@@ -9,18 +9,18 @@ import type * as React from "react"
 
 /** Class builder for Button, for links and triggers that must look like one. */
 const buttonVariants = cva(
-  "group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[8px] border font-medium whitespace-nowrap text-md transition-[color,background-color,border-color,transform] duration-100 outline-none select-none active:scale-[0.97] pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 aria-invalid:border-destructive/36 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4",
+  "group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md border font-medium whitespace-nowrap text-md transition-[color,background-color,border-color,transform] duration-100 outline-none select-none active:scale-[0.97] pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 aria-invalid:border-destructive/36 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
         default:
           "border-transparent bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-secondary disabled:text-muted-foreground disabled:opacity-100",
         secondary:
-          "border-border bg-[color-mix(in_srgb,var(--foreground)_6%,var(--background))] text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)] hover:bg-[color-mix(in_srgb,var(--foreground)_4%,color-mix(in_srgb,var(--foreground)_6%,var(--background)))] active:bg-accent aria-expanded:bg-accent dark:shadow-[0_1px_2px_rgb(0_0_0/0.24)]",
+          "border-border bg-secondary text-foreground shadow-control hover:bg-muted active:bg-accent aria-expanded:bg-accent",
         outline:
           "border-border bg-transparent text-foreground hover:bg-hover aria-expanded:bg-hover",
         ghost:
-          "border-transparent bg-transparent text-text-secondary hover:bg-hover hover:text-foreground focus-visible:ring-offset-0 aria-expanded:bg-secondary aria-expanded:text-foreground",
+          "border-transparent bg-transparent text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:ring-offset-0 aria-expanded:bg-secondary aria-expanded:text-foreground",
         /** Faint filled chip for toolbar actions. */
         subtle:
           "border-transparent bg-secondary text-foreground hover:bg-hover focus-visible:ring-offset-0",

@@ -1,0 +1,59 @@
+import { cn } from "cn"
+
+import { type BackgroundStyle, useBackgroundStyle } from "@/shared/hooks/use-background-style"
+
+import { AmbientDots } from "./ambient-dots"
+
+/**
+ * The ambient texture behind Home and empty chats: none, the dot matrix field, or the dithered
+ * artwork. It draws in the theme's own ink at a tokenised strength, so a preset tints its own
+ * background and the layer fades out before it reaches anything anyone has to read.
+ */
+export function AmbientBackground({ dotMask }: { dotMask: string }) {
+  const [style] = useBackgroundStyle()
+
+  return <AmbientTexture style={style} dotMask={dotMask} />
+}
+
+/** The texture alone, at the size of the surface it draws on. */
+export function AmbientTexture({
+  style,
+  dotMask,
+  className,
+}: {
+  style: BackgroundStyle
+  dotMask?: string
+  className?: string
+}) {
+  if (style === "plain") return null
+
+  if (style === "dots") return <AmbientDots className={cn(dotMask, className)} />
+
+  return (
+    <div
+      aria-hidden="true"
+      className={cn("ambient-texture pointer-events-none absolute inset-0", className)}
+    />
+  )
+}
+
+/**
+ * A still sample of a texture for a preview: CSS only, so a grid of previews runs no canvas and no
+ * animation loop.
+ */
+export function TextureSample({
+  style,
+  className,
+}: {
+  style: BackgroundStyle
+  className?: string
+}) {
+  if (style === "plain") return null
+
+  if (style === "dither")
+    return <div aria-hidden="true" className={cn("ambient-texture absolute inset-0", className)} />
+
+  return (
+    <div aria-hidden="true" className={cn("ambient-dot-preview absolute inset-0", className)} />
+  )
+}

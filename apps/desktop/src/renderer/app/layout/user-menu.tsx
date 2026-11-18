@@ -1,4 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router"
+import { toast } from "sonner"
 
 import { signOut } from "@/shared/auth/auth-client"
 import type { SessionUser } from "@/shared/auth/session"
@@ -28,7 +29,15 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
   const name = user.name.trim() || user.email
 
   async function onSignOut() {
-    await signOut()
+    const result = await signOut()
+
+    // A request that never reached Vex leaves the device signed in, so say so and stay put.
+    if (result.error) {
+      toast.error(result.error.message)
+
+      return
+    }
+
     await navigate({ to: "/sign-in" })
   }
 
@@ -49,7 +58,7 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
           >
             {name.slice(0, 1)}
           </span>
-          <span className="min-w-0 truncate text-md text-foreground/95">{name}</span>
+          <span className="min-w-0 truncate text-md text-foreground">{name}</span>
           <ChevronsUpDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent
@@ -70,7 +79,7 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
               <span className="truncate text-xs text-muted-foreground">{user.email}</span>
             </span>
           </div>
-          <div className="flex items-center justify-between gap-2 rounded-lg bg-foreground/4 px-2.5 py-1.5">
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-hover px-2.5 py-1.5">
             <span className="text-xs text-muted-foreground">Theme</span>
             <SegmentedControl
               aria-label="Theme"

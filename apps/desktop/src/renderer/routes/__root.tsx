@@ -5,6 +5,7 @@ import {
   Link,
   Outlet,
   createRootRouteWithContext,
+  useRouterState,
 } from "@tanstack/react-router"
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
 import { errorMessage } from "@vex/core/shared/errors"
@@ -29,11 +30,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 /** Any page that throws lands here instead of a blank screen. */
 function RootError({ error, reset }: ErrorComponentProps) {
   return (
-    <main className="grid min-h-svh place-items-center px-4 py-12 sm:px-6">
+    <main data-error-page className="grid min-h-svh place-items-center px-4 py-12 sm:px-6">
       <div className="grid w-full max-w-md justify-items-center gap-6 text-center">
         <PageHeader
           align="center"
-          className="mb-0"
+          spaceAfter="none"
           title="Something went wrong"
           description={
             <span className="break-words">{errorMessage(error, "The page failed to load.")}</span>
@@ -56,9 +57,9 @@ function RootError({ error, reset }: ErrorComponentProps) {
 /** A route that does not exist: the title and a quiet way home. */
 function NotFound() {
   return (
-    <main className="grid min-h-svh place-items-center px-4 py-12 sm:px-6">
+    <main data-error-page className="grid min-h-svh place-items-center px-4 py-12 sm:px-6">
       <div className="grid w-full max-w-md justify-items-center gap-6 text-center">
-        <PageHeader align="center" className="mb-0" title="Page not found" />
+        <PageHeader align="center" spaceAfter="none" title="Page not found" />
         <p className="text-md text-muted-foreground">
           <Link to="/" className={QUIET_LINK}>
             Back to your bots
@@ -74,7 +75,8 @@ function RootLayout() {
   const { queryClient } = Route.useRouteContext()
 
   useDesktopNavigation()
-  useThemeSync()
+  // Before sign-in there is no account to hold a theme, so the window follows the system there.
+  useThemeSync(useRouterState({ select: (state) => state.location.pathname }) === "/sign-in")
   // The window's glass (translucent by default) applies from the first page, sign-in included.
   useWindowGlass()
 

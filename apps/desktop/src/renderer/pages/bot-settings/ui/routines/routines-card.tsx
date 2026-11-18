@@ -220,7 +220,7 @@ function RoutineRow({
   return (
     <li
       className={cn(
-        "grid gap-3 rounded-xl border border-border bg-foreground/2 p-4",
+        "grid gap-3 rounded-xl border border-border bg-card p-4",
         routine.paused ? "opacity-80" : null,
       )}
     >

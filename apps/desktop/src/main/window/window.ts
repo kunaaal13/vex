@@ -190,7 +190,10 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     if (!isMainFrame || code === ERR_ABORTED) return
 
     log.error(`Could not load ${url}: ${description} (${code})`)
-    void window.loadURL(unreachablePageUrl(`${PAGE_ORIGIN}/`))
+
+    void window.loadURL(
+      unreachablePageUrl({ detail: `The page did not load: ${description} (${code}).` }),
+    )
   })
 
   // On macOS closing hides: the runner keeps taking turns and the Dock icon brings the window back.

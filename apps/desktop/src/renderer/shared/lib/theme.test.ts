@@ -29,6 +29,7 @@ test("boot ignores old cached tokens and uses the new cache", () => {
     localStorage: {
       getItem: (key: string) => values.get(key) ?? null,
       setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
     },
     document: {
       documentElement: {
@@ -42,7 +43,13 @@ test("boot ignores old cached tokens and uses the new cache", () => {
   runInNewContext(source, context)
   expect(painted.has("--link")).toBe(false)
 
+  // A set from an older token build is not painted, and is cleared so it cannot be.
   values.set("vex-theme-variables-v3", JSON.stringify({ light: { "--background": "#123456" } }))
+  runInNewContext(source, context)
+  expect(painted.has("--background")).toBe(false)
+  expect(values.has("vex-theme-variables-v3")).toBe(false)
+
+  values.set("vex-theme-variables-v4", JSON.stringify({ light: { "--background": "#123456" } }))
   runInNewContext(source, context)
   expect(painted.get("--background")).toBe("#123456")
 })
@@ -69,7 +76,7 @@ test("runtime clears old boot tokens, keeps unrelated inline styles and refreshe
   expect(style.getPropertyValue("--info-foreground")).toBe("")
   expect(style.getPropertyValue("--background")).toBe("")
   expect(style.getPropertyValue("--unrelated")).toBe("kept")
-  expect(JSON.parse(window.localStorage.getItem("vex-theme-variables-v3") ?? "null")).toEqual({
+  expect(JSON.parse(window.localStorage.getItem("vex-theme-variables-v4") ?? "null")).toEqual({
     light: null,
     dark: null,
   })
