@@ -27,10 +27,12 @@ export interface ShotRoute {
   source?: "page" | "unreachable"
   /**
    * Captures this screen with a colour scheme already saved in the profile, opposite to the
-   * system it opens on, so the rule "a saved theme wins" is a picture and a number rather than an
-   * assumption. The screen must then show the saved scheme, not the system's.
+   * system it opens on, so what a saved scheme does is a picture and a number rather than an
+   * assumption. `applied` is a page that shows the saved scheme; `ignored` is one that follows the
+   * system anyway (sign-in has no account to have chosen a scheme yet), and the capture then has
+   * to show the system's.
    */
-  savedTheme?: true
+  savedTheme?: "applied" | "ignored"
   /**
    * Holds every answer back and photographs the screen `firstFrame` milliseconds in, so the frame
    * a person sees before the data lands is a picture: `absent` then names text that must not be
@@ -91,7 +93,8 @@ const ALL_ROUTES: readonly ShotRoute[] = [
   {
     name: "sign-in-saved-theme",
     path: "/sign-in",
-    savedTheme: true,
+    // No account yet, so sign-in follows the system whatever is saved: the capture proves that.
+    savedTheme: "ignored",
     expect: {
       column: column([384, 448, 448], [372, 24, 24]),
       contrast: AA,
@@ -238,7 +241,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
   {
     name: "settings-appearance-saved-theme",
     path: "/settings/appearance",
-    savedTheme: true,
+    savedTheme: "applied",
     expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
   {
