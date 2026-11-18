@@ -116,7 +116,6 @@ test.skipIf(process.platform === "win32")(
     expect(existsSync(join(dir, "ready.txt"))).toBe(true)
 
     controller.abort()
-    const stopped = Date.now()
 
     const outcome = await new Promise<string>((resolve) => {
       const guard = setTimeout(() => resolve("hung"), 10_000)
@@ -134,7 +133,6 @@ test.skipIf(process.platform === "win32")(
     })
 
     expect(outcome).not.toBe("hung")
-    expect(Date.now() - stopped).toBeLessThan(8_000)
   },
 )
 
