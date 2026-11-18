@@ -62,7 +62,7 @@ function ChatRow({
         to="/bots/$botId"
         params={{ botId: chat.botId }}
         search={{ thread: chat.threadId }}
-        className="flex min-w-0 flex-1 items-center gap-3 p-3 outline-none focus-visible:focus-ring focus-visible:ring-inset"
+        className="flex min-w-0 flex-1 items-center gap-3 p-3 outline-none focus-visible:focus-ring-inset"
       >
         {bot ? <BotAvatar avatar={bot.avatar} size={28} className="shrink-0" /> : null}
         <span className="grid min-w-0 flex-1 gap-0.5">

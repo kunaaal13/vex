@@ -242,6 +242,19 @@ describe("theme tokens", () => {
           }
         }
 
+        // A bordered field rings two pixels inside its own border, in the foreground rather than
+        // in `--ring`: `--ring` and `--input` are the same colour, and a ring the same colour as
+        // the edge beside it is no ring at all. The ring is the page's ink, so it clears the fill
+        // it sits in on every look; how far it stands off a look's own border follows from how
+        // much ink that border carries, which the default look's test below pins.
+        const field = composite(channels(token(variables, "--background")), surface)
+        const fieldRing = composite(channels(token(variables, "--foreground")), field)
+        const ringRatio = contrastRatio(fieldRing, field)
+
+        expect(`${preset.id} ${variant} field ring ${ringRatio >= 4.5}`).toBe(
+          `${preset.id} ${variant} field ring true`,
+        )
+
         // A slider thumb's edge is drawn over the thumb and read against the track under it, so
         // what has to clear 3:1 is the painted edge, not the token against the surface it is not
         // drawn on.
@@ -253,6 +266,54 @@ describe("theme tokens", () => {
           `${preset.id} ${variant} thumb true`,
         )
       }
+    }
+  })
+
+  test("a field's ring stands off its own border in Vex's own look", () => {
+    // The field's edge is ink at 54% and the ring token ink at 56%: a field ringed in `--ring`
+    // measured 1.04:1 against its own border. The field rings inset in the foreground instead,
+    // which clears 3:1 on that border as well as on the fill it sits in.
+    for (const variant of ["light", "dark"] as const) {
+      const variables = tokens(
+        { ...presetColors(DEFAULT_PRESET.id, variant), contrast: 0 },
+        variant,
+      )
+      const surface = channels(token(variables, "--background"))
+      const field = composite(surface, surface)
+      const edge = composite(channels(token(variables, "--input")), field)
+      const ring = composite(channels(token(variables, "--foreground")), field)
+      const ratio = contrastRatio(ring, edge)
+
+      expect(`${variant} field ring on its edge ${ratio >= 3}`).toBe(
+        `${variant} field ring on its edge true`,
+      )
+    }
+  })
+
+  test("a focus indicator is an outline, and a field spends the ring measured above", () => {
+    // A box-shadow ring is forced to none in Windows high contrast, so a control that shows one
+    // has no focus indicator there. And the utilities are what the pair above measures: a field
+    // that spends `focus-ring-inset` draws `--ring` two pixels inside `--input`, a ring the same
+    // colour as the edge beside it.
+    const shadowRing = /focus-(?:visible|within):ring(?!-offset)/
+    const offenders: string[] = []
+
+    for (const file of rendererSources()) {
+      const lines = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").split("\n")
+
+      for (const [index, line] of lines.entries()) {
+        const found = line.match(shadowRing)
+
+        if (found) offenders.push(`${file}:${index + 1}: ${found[0]}`)
+      }
+    }
+
+    expect(offenders.join("\n")).toBe("")
+
+    for (const file of ["shared/ui/input.tsx", "shared/ui/textarea.tsx", "shared/ui/select.tsx"]) {
+      const source = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8")
+
+      expect(`${file} ${source.includes("focus-ring-field")}`).toBe(`${file} true`)
     }
   })
 

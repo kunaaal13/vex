@@ -495,7 +495,12 @@
  * The focus ring, in one place. `--ring` clears 3:1 on every fill a control sits on, and a control
  * never declares its own width, offset or alpha: a 1px ring, a ring at 16% and a missing ring are
  * all the same control promising something different. `focus-ring` sits just outside a filled
- * control; `focus-ring-inset` stays inside the edge of a bordered field or a clipped track.
+ * control; `focus-ring-inset` stays inside a clipped container or a filled row.
+ *
+ * `focus-ring-field` is the inset ring for a bordered field. `--ring` and `--input` are the same
+ * colour, so a `--ring` outline two pixels inside a field's own border is a ring read against its
+ * own edge (1.04:1). A field rings in the foreground instead: 3.95:1 off that border in Vex's own
+ * look, and above 4.5:1 on the fill it sits in on every look.
  */
 @utility focus-ring {
   outline: 2px solid var(--ring);
@@ -504,6 +509,11 @@
 
 @utility focus-ring-inset {
   outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+@utility focus-ring-field {
+  outline: 2px solid var(--foreground);
   outline-offset: -2px;
 }
 

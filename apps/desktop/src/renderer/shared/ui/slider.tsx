@@ -140,7 +140,7 @@ export function Slider({
             aria-label={ariaLabel}
             aria-valuetext={valueText}
             className={cn(
-              "size-(--slider-thumb) cursor-grab rounded-full outline-none group-data-pressed/slider:cursor-grabbing has-focus-visible:focus-ring has-focus-visible:ring-offset-background",
+              "size-(--slider-thumb) cursor-grab rounded-full outline-none group-data-pressed/slider:cursor-grabbing has-focus-visible:focus-ring",
               magnetic && MAGNETIC,
             )}
           >

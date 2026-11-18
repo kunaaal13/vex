@@ -73,7 +73,7 @@ export function AgentScreen({
         <button
           type="button"
           title="Double-click to watch it larger"
-          className="relative block w-full cursor-zoom-in"
+          className="relative block w-full cursor-zoom-in focus-visible:focus-ring-inset"
           onDoubleClick={() => setViewing(true)}
           onClick={(event) => event.detail === 0 && setViewing(true)}
         >

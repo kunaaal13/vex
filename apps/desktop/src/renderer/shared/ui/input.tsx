@@ -16,7 +16,7 @@ function Input({ className, type, autoComplete = "off", ...props }: React.Compon
       spellCheck={false}
       data-slot="input"
       className={cn(
-        "h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 py-1.5 font-sans text-md text-foreground transition-colors placeholder:text-muted-foreground focus-visible:focus-ring-inset disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-64 aria-invalid:border-destructive sm:h-7 pointer-coarse:min-h-11 dark:bg-control/32 file:me-3 file:border-0 file:bg-transparent file:text-xs file:font-medium file:text-foreground [&::-webkit-search-cancel-button]:appearance-none",
+        "h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 py-1.5 font-sans text-md text-foreground transition-colors placeholder:text-muted-foreground focus-visible:focus-ring-field disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-64 aria-invalid:border-destructive sm:h-7 pointer-coarse:min-h-11 dark:bg-control/32 file:me-3 file:border-0 file:bg-transparent file:text-xs file:font-medium file:text-foreground [&::-webkit-search-cancel-button]:appearance-none",
         className,
       )}
       {...props}

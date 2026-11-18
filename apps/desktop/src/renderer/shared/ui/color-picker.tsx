@@ -74,7 +74,7 @@ function SaturationArea({ hsv, onChange }: { hsv: Hsv; onChange: (next: Hsv) => 
   const brightness = Math.round(hsv.v * 100)
 
   return (
-    <div className="relative rounded-xl has-focus-visible:ring-2 has-focus-visible:ring-ring">
+    <div className="relative rounded-xl has-focus-visible:focus-ring">
       <HiddenRange
         label="Saturation"
         value={saturation}
@@ -124,7 +124,7 @@ function HueSlider({ hsv, onChange }: { hsv: Hsv; onChange: (next: Hsv) => void 
         <span className="font-medium text-foreground">Hue</span>
         <span className="text-muted-foreground tabular-nums">{degrees}°</span>
       </div>
-      <div className="relative rounded-full has-focus-visible:ring-2 has-focus-visible:ring-ring">
+      <div className="relative rounded-full has-focus-visible:focus-ring">
         <HiddenRange
           label="Hue"
           value={degrees}
