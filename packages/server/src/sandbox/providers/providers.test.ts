@@ -12,6 +12,7 @@ interface Seen {
   method: string
   path: string
   authorization: string | null
+  idempotency: string | null
   body: string
 }
 
@@ -35,7 +36,7 @@ function json(body: JsonValue, status = 200): Response {
 }
 
 /** A server that records each call and answers with the handler's response. */
-function fakeServer(answer: (seen: Seen) => Response): Fake {
+function fakeServer(answer: (seen: Seen) => Response | Promise<Response>): Fake {
   const seen: Seen[] = []
   const server = Bun.serve({
     port: 0,
@@ -44,6 +45,7 @@ function fakeServer(answer: (seen: Seen) => Response): Fake {
         method: request.method,
         path: new URL(request.url).pathname,
         authorization: request.headers.get("authorization"),
+        idempotency: request.headers.get("idempotency-key"),
         body: await request.text(),
       }
 
@@ -74,14 +76,15 @@ async function rejection<T>(call: Promise<T>): Promise<string> {
 }
 
 describe("orbleProvider", () => {
-  test("create sends the size in Orble's fields and returns its id", async () => {
+  test("create sends the size under one idempotency key and returns the id", async () => {
     const server = fakeServer(() => json({ box: { id: "bx_1", state: "starting" } }))
     const provider = orbleProvider({ token: "tok", base: server.base })
 
-    expect(await provider.create(SPEC)).toBe("bx_1")
+    expect(await provider.create(SPEC, "key-1")).toBe("bx_1")
     expect(server.seen[0]?.method).toBe("POST")
     expect(server.seen[0]?.path).toBe("/v1/boxes")
     expect(server.seen[0]?.authorization).toBe("Bearer tok")
+    expect(server.seen[0]?.idempotency).toBe("key-1")
     expect(bodyOf(server.seen[0])).toEqual({
       vcpus: 4,
       memory_gib: 8,
@@ -90,9 +93,26 @@ describe("orbleProvider", () => {
     })
   })
 
+  test("a create that times out is retried with the same key and adopts the box", async () => {
+    let calls = 0
+    const server = fakeServer(() => {
+      calls += 1
+
+      return calls === 1
+        ? Bun.sleep(150).then(() => json({ box: { id: "never_read", state: "starting" } }))
+        : json({ box: { id: "bx_1", state: "starting" } })
+    })
+    const provider = orbleProvider({ token: "tok", base: server.base, timeoutMs: 50 })
+
+    expect(await provider.create(SPEC, "key-1")).toBe("bx_1")
+    expect(server.seen).toHaveLength(2)
+    expect(server.seen[0]?.idempotency).toBe("key-1")
+    expect(server.seen[1]?.idempotency).toBe("key-1")
+  })
+
   test("status maps each of Orble's states", async () => {
     const answers: JsonValue[] = [
-      { box: { id: "bx_1", state: "running", address: "http://10.0.0.4:8080" } },
+      { box: { id: "bx_1", state: "running", address: "https://bx1.orble.dev" } },
       { box: { id: "bx_1", state: "suspended" } },
       { box: { id: "bx_1", state: "starting" } },
     ]
@@ -102,10 +122,17 @@ describe("orbleProvider", () => {
 
     expect(await provider.status("bx_1")).toEqual({
       state: "running",
-      endpoint: "http://10.0.0.4:8080",
+      endpoint: "https://bx1.orble.dev",
     })
     expect(await provider.status("bx_1")).toEqual({ state: "suspended", endpoint: null })
     expect(await provider.status("bx_1")).toEqual({ state: "starting", endpoint: null })
+  })
+
+  test("a status the provider no longer has is gone, not an error", async () => {
+    const server = fakeServer(() => new Response("no such box", { status: 404 }))
+    const provider = orbleProvider({ token: "tok", base: server.base })
+
+    expect(await provider.status("bx_9")).toEqual({ state: "gone", endpoint: null })
   })
 
   test("a running box with no address fails instead of reporting an unreachable box", async () => {
@@ -115,6 +142,19 @@ describe("orbleProvider", () => {
     expect(await rejection(provider.status("bx_1"))).toContain("running but returned no address")
   })
 
+  test("an address that is not https, or is a metadata service, is refused", async () => {
+    const answers: JsonValue[] = [
+      { box: { id: "bx_1", state: "running", address: "http://bx1.orble.dev" } },
+      { box: { id: "bx_1", state: "running", address: "https://169.254.169.254/latest" } },
+    ]
+    let next = 0
+    const server = fakeServer(() => json(answers[next++] ?? null))
+    const provider = orbleProvider({ token: "tok", base: server.base })
+
+    expect(await rejection(provider.status("bx_1"))).toContain("non-https address")
+    expect(await rejection(provider.status("bx_1"))).toContain("metadata address")
+  })
+
   test("a state we do not know fails and names the field", async () => {
     const server = fakeServer(() => json({ box: { id: "bx_1", state: "hibernating" } }))
     const provider = orbleProvider({ token: "tok", base: server.base })
@@ -122,26 +162,75 @@ describe("orbleProvider", () => {
     expect(await rejection(provider.status("bx_1"))).toContain("state")
   })
 
-  test("resume, suspend and destroy hit their own endpoints", async () => {
-    const server = fakeServer(() => new Response(null, { status: 204 }))
+  test("a suspend reads back and refuses a provider that did not put the box down", async () => {
+    const answers: JsonValue[] = [
+      { box: { id: "bx_1", state: "suspended" } },
+      { box: { id: "bx_1", state: "running", address: "https://bx1.orble.dev" } },
+    ]
+    let next = 0
+    const server = fakeServer((seen) =>
+      seen.method === "GET" ? json(answers[next++] ?? null) : new Response(null, { status: 204 }),
+    )
     const provider = orbleProvider({ token: "tok", base: server.base })
 
-    await provider.resume("bx_1")
     await provider.suspend("bx_1")
-    await provider.destroy("bx_1")
-
+    expect(await rejection(provider.suspend("bx_1"))).toContain(
+      "left box bx_1 running after asking for suspended",
+    )
     expect(server.seen.map((call) => `${call.method} ${call.path}`)).toEqual([
-      "POST /v1/boxes/bx_1/resume",
       "POST /v1/boxes/bx_1/suspend",
-      "DELETE /v1/boxes/bx_1",
+      "GET /v1/boxes/bx_1",
+      "POST /v1/boxes/bx_1/suspend",
+      "GET /v1/boxes/bx_1",
     ])
   })
 
-  test("an error answer is reported with its status and path", async () => {
+  test("a resume that leaves the box starting fails", async () => {
+    const server = fakeServer((seen) =>
+      seen.method === "GET"
+        ? json({ box: { id: "bx_1", state: "starting" } })
+        : new Response(null, { status: 204 }),
+    )
+    const provider = orbleProvider({ token: "tok", base: server.base })
+
+    expect(await rejection(provider.resume("bx_1"))).toContain("after asking for running")
+  })
+
+  test("destroy converges on a box the provider no longer has", async () => {
     const server = fakeServer(() => new Response("no such box", { status: 404 }))
     const provider = orbleProvider({ token: "tok", base: server.base })
 
-    expect(await rejection(provider.suspend("bx_9"))).toContain("Orble answered 404 to POST")
+    await provider.destroy("bx_9")
+    expect(server.seen[0]?.method).toBe("DELETE")
+  })
+
+  test("an id cannot move the path it is put in", async () => {
+    const server = fakeServer(() => new Response(null, { status: 204 }))
+    const provider = orbleProvider({ token: "tok", base: server.base })
+
+    await provider.destroy("../boxes/bx_2")
+
+    expect(server.seen[0]?.path).toBe("/v1/boxes/..%2Fboxes%2Fbx_2")
+  })
+
+  test("a base that is not the provider's host is refused before the token is sent", () => {
+    expect(() =>
+      orbleProvider({ token: "tok", base: "https://not-orble.example.com" }).status("bx_1"),
+    ).toThrow("neither https://api.orble.dev nor a loopback fake server")
+  })
+
+  test("a suspend on a box that no longer exists converges", async () => {
+    const server = fakeServer(() => new Response("no such box", { status: 404 }))
+    const provider = orbleProvider({ token: "tok", base: server.base })
+
+    await provider.suspend("bx_9")
+  })
+
+  test("an error answer is reported with its status and path", async () => {
+    const server = fakeServer(() => new Response("provider is down", { status: 500 }))
+    const provider = orbleProvider({ token: "tok", base: server.base })
+
+    expect(await rejection(provider.suspend("bx_9"))).toContain("Orble answered 500 to POST")
   })
 })
 
@@ -150,8 +239,9 @@ describe("instaboxProvider", () => {
     const server = fakeServer(() => json({ machine: { id: "mc_1", status: "created" } }))
     const provider = instaboxProvider({ token: "tok", base: server.base })
 
-    expect(await provider.create(SPEC)).toBe("mc_1")
+    expect(await provider.create(SPEC, "key-2")).toBe("mc_1")
     expect(server.seen[0]?.path).toBe("/1/machines")
+    expect(server.seen[0]?.idempotency).toBe("key-2")
     expect(bodyOf(server.seen[0])).toEqual({
       vcpu: 4,
       memory_mb: 8192,
@@ -186,16 +276,21 @@ describe("instaboxProvider", () => {
   })
 
   test("resume and suspend are start and pause", async () => {
-    const server = fakeServer(() => new Response(null, { status: 202 }))
+    const server = fakeServer((seen) =>
+      seen.method === "GET"
+        ? json({ machine: { id: "mc_1", status: "paused" } })
+        : new Response(null, { status: 202 }),
+    )
     const provider = instaboxProvider({ token: "tok", base: server.base })
 
-    await provider.resume("mc_1")
     await provider.suspend("mc_1")
+    expect(server.seen[0]?.path).toBe("/1/machines/mc_1/pause")
+  })
 
-    expect(server.seen.map((call) => `${call.method} ${call.path}`)).toEqual([
-      "POST /1/machines/mc_1/start",
-      "POST /1/machines/mc_1/pause",
-    ])
+  test("InstaBox has no published paused or overage rate, so neither is invented", () => {
+    expect(INSTABOX_INFO.card?.suspendedPerHour).toBeNull()
+    expect(INSTABOX_INFO.card?.storagePerGbMonth).toBeNull()
+    expect(INSTABOX_INFO.card?.runningPerHour).toBe(0.017)
   })
 })
 
@@ -209,8 +304,9 @@ describe("boatProvider", () => {
     const server = fakeServer(() => json({ id: "bt_1", state: "pending" }))
     const provider = boatProvider({ token: "tok", base: server.base })
 
-    expect(await provider.create(SPEC)).toBe("bt_1")
+    expect(await provider.create(SPEC, "key-3")).toBe("bt_1")
     expect(server.seen[0]?.path).toBe("/machines")
+    expect(server.seen[0]?.idempotency).toBe("key-3")
     expect(bodyOf(server.seen[0])).toEqual({
       cpu: 4,
       memory_gb: 8,

@@ -1,19 +1,19 @@
 # @vex/sandbox
 
-One interface for a sandbox box, whichever provider runs it, and the policy that decides when an idle box stops billing. Pure spec and cost logic live in `@vex/core`; the three adapters talk to each provider's HTTP API from `@vex/server`.
+One interface for a sandbox box, whichever provider runs it, and the policy that decides when a box stops billing. Pure spec and cost logic live in `@vex/core`; the three adapters talk to each provider's HTTP API from `@vex/server`.
 
-| Import                                   | Contents                                                                                                                                                                        | Kind      |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| `@vex/core/sandbox/spec`                 | `BoxSpec`, `BoxSize`, `IdlePolicy`, `BoxClass` (`interactive`, `batch`, `service`), `boxSpec(boxClass, image)`, `idlePolicy(boxClass)`                                          | pure      |
-| `@vex/core/sandbox/provider`             | `SandboxProvider` (`create`, `resume`, `suspend`, `destroy`, `status`), `BoxStatus`, `BoxState`, `ProviderInfo`                                                                 | pure      |
-| `@vex/core/sandbox/cost`                 | `costDecision({ boxClass, ageMs, idleMs, card })` (one of keep-running, suspend, destroy, with the reason), `RateCard`, `CostDecision`, `BoxAction`, `STARTUP_GRACE_MS` (2 min) | pure      |
-| `@vex/server/sandbox/providers/orble`    | `orbleProvider({ token, base? })`, `ORBLE_INFO`                                                                                                                                 | effectful |
-| `@vex/server/sandbox/providers/instabox` | `instaboxProvider({ token, base? })`, `INSTABOX_INFO`                                                                                                                           | effectful |
-| `@vex/server/sandbox/providers/boat`     | `boatProvider({ token, base? })`, `BOAT_INFO` (unverified)                                                                                                                      | effectful |
+| Import                                   | Contents                                                                                                                                                         | Kind      |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `@vex/core/sandbox/spec`                 | `BoxSpec`, `BoxSize`, `IdlePolicy`, `BoxClass` (`interactive`, `batch`, `service`), `BoxState`, `boxSpec(boxClass, image)`, `idlePolicy(boxClass)`               | pure      |
+| `@vex/core/sandbox/provider`             | `SandboxProvider` (`create(spec, idempotencyKey)`, `resume`, `suspend`, `destroy`, `status`), `BoxStatus`, `ProviderInfo`                                        | pure      |
+| `@vex/core/sandbox/cost`                 | `costDecision(facts)` (one of keep-running, suspend, destroy, with the reason), `RateCard`, `CostFacts`, `CostDecision`, `BoxAction`, `STARTUP_GRACE_MS` (2 min) | pure      |
+| `@vex/server/sandbox/providers/orble`    | `orbleProvider({ token, base?, timeoutMs? })`, `ORBLE_INFO`                                                                                                      | effectful |
+| `@vex/server/sandbox/providers/instabox` | `instaboxProvider({ token, base?, timeoutMs? })`, `INSTABOX_INFO`                                                                                                | effectful |
+| `@vex/server/sandbox/providers/boat`     | `boatProvider({ token, base?, timeoutMs? })`, `BOAT_INFO` (unverified)                                                                                           | effectful |
 
 ## Choosing a provider per workload class
 
-A box these days runs on one of three providers. The split is by how much of its life it is awake, because per-second billing is worth little on a box that is always on and worth everything on a box that is idle most of the day.
+The split is by how much of its life the box is awake, because per-second billing is worth little on a box that is always on and worth everything on a box that is idle most of the day.
 
 | Class         | Size                  | Idle window                         | Provider | Why                                                                                                                                             |
 | ------------- | --------------------- | ----------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -47,28 +47,31 @@ The Orble column is 146, 365 or 730 hours at $0.015 plus $1.00 of storage, which
 
 The policy is checked in this order and returns exactly one answer:
 
-| Condition                                        | Decision                    |
-| ------------------------------------------------ | --------------------------- |
-| box younger than 2 minutes                       | keep-running, startup grace |
-| `work` is `running`                              | keep-running                |
-| `work` is `untracked`                            | keep-running                |
-| idle past the class destroy window               | destroy                     |
-| idle inside the class suspend window             | keep-running                |
-| suspended rate unpublished, or not below running | keep-running                |
-| anything else idle                               | suspend                     |
+| Condition                                          | Decision                    |
+| -------------------------------------------------- | --------------------------- |
+| the box is gone                                    | keep-running                |
+| box younger than 2 minutes                         | keep-running, startup grace |
+| a job holds a lease that has not ended             | keep-running                |
+| a lease lapsed with no job exit after it           | keep-running                |
+| quiet past the class destroy window, box suspended | destroy                     |
+| quiet inside the class suspend window              | keep-running                |
+| no rate card, or no published suspended rate       | keep-running                |
+| suspended rate is not below the running rate       | keep-running                |
+| anything else quiet                                | suspend                     |
 
-`work` is the caller's report on the box, and only `finished` is a positive signal that nothing is running. A caller that starts a long job reports `running` for its duration; a caller that cannot tell reports `untracked`. Both keep the box running, so a job is never ended by silence, and a destroy needs the caller to say the work is over.
+Quiet time is not a clock on the box. The caller leases the box for the length of a job (`busyUntilMs`) and records a job exit (`finishedAtMs`), and an exit counts only when it is newer than the newest lease: an exit that predates a lease describes a job that is no longer the current one. A lease that lapses without an exit after it leaves the box in "nobody knows", which keeps it running. Quiet time is then measured from the exit, never further back than the box's own age, so a caller that reports a missing last use as zero cannot destroy a young box.
 
-Three consequences of the table are worth naming:
-
-- InstaBox does not publish what a paused machine bills, so `INSTABOX_INFO.card.suspendedPerHour` is null and the policy keeps an idle InstaBox box running with a reason saying so. Nothing suspends on a guess. Until the rate is published, an InstaBox box that goes idle is reclaimed by its destroy window rather than suspended.
-- `idleMs` is the caller's last use, not CPU. It never decides alone: it only moves a box whose work is known to be finished, so an unreported job costs a running box rather than its work.
+A destroy needs two positive facts: a job exit newer than the newest lease, and the box observed suspended. The second one is why an InstaBox box that goes quiet past its destroy window keeps running: InstaBox publishes no paused rate, so nothing proves the box can be suspended, so nothing proves it can be destroyed either. That is deliberate. A box that costs money is the cheap side of this mistake; a batch job killed mid-flight is the expensive side.
 
 ## What a suspended box preserves
 
-Suspension keeps the disk and the image, so the next `resume` boots the same machine from what it had written. It does not keep memory: processes stop, open connections drop, and a job interrupted by suspension has to be restarted. The endpoint may change on resume, so `status` is the only source of a usable address, and a box that is starting or suspended answers with no endpoint.
+Suspension keeps the disk and the image, so the next `resume` boots the same machine from what it had written. It does not keep memory: processes stop, open connections drop, and a job interrupted by suspension has to be restarted. The endpoint may change on resume, so `status` is the only source of a usable address, and a box that is starting or suspended answers with no endpoint. A provider's address is refused unless it is https and not a metadata service.
 
 On Orble a suspended box costs nothing to compute and keeps billing $0.05 per GiB-month of disk, which is $1.00 a month for a 20 GiB box. Destroying it is the only way to stop that charge, and it is irreversible: a destroyed box is created again from scratch.
+
+## Calls that have to converge
+
+`create` takes an idempotency key and sends it as a header. A create that times out is repeated once with the same key, so a box the provider accepted while our timer fired is adopted by its key instead of billing with no name; a second timeout throws naming the key. `resume` and `suspend` read the box back and fail when it did not move, so a no-op cannot report a saving. `destroy` and `status` treat a box the provider no longer has as gone rather than as an error. Ids are encoded into their path segment, and a provider base is refused unless it is the provider's own host or a loopback fake server.
 
 ## Not built here
 

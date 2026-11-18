@@ -4,10 +4,7 @@
  */
 
 import type { RateCard } from "./cost"
-import type { BoxSpec } from "./spec"
-
-/** What a provider says a box is doing now. */
-export type BoxState = "starting" | "running" | "suspended"
+import type { BoxSpec, BoxState } from "./spec"
 
 /** A box's state and, once it is running, the HTTP address that reaches it. */
 export interface BoxStatus {
@@ -19,15 +16,19 @@ export interface BoxStatus {
 export interface SandboxProvider {
   /** The adapter's own name, for logs and stored box records. */
   readonly id: string
-  /** Creates a box from the spec and returns the provider's id for it. */
-  create(spec: BoxSpec): Promise<string>
+  /**
+   * Creates a box from the spec and returns the provider's id for it. The key makes the call
+   * idempotent: a retry with the same key adopts the box the first call made instead of billing a
+   * second one, so a create that timed out after the provider accepted it still has a name.
+   */
+  create(spec: BoxSpec, idempotencyKey: string): Promise<string>
   /** Wakes a suspended box. Call `status` first; resuming a running box is the provider's error. */
   resume(boxId: string): Promise<void>
-  /** Puts a box down, keeping its disk for the next resume. */
+  /** Puts a box down, keeping its disk for the next resume. Fails when the box is not suspended after. */
   suspend(boxId: string): Promise<void>
-  /** Throws the box and its disk away. */
+  /** Throws the box and its disk away. A box the provider no longer has counts as destroyed. */
   destroy(boxId: string): Promise<void>
-  /** What the box is doing now. An id the provider no longer knows fails as that provider's error. */
+  /** What the box is doing now. A box the provider no longer has answers `gone`. */
   status(boxId: string): Promise<BoxStatus>
 }
 

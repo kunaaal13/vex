@@ -13,6 +13,9 @@ export interface BoxSize {
   diskGb: number
 }
 
+/** What a provider says a box is doing now. A `gone` box has to be created again. */
+export type BoxState = "starting" | "running" | "suspended" | "gone"
+
 /** When an idle box is suspended, and how long after that it is destroyed. Null keeps it forever. */
 export interface IdlePolicy {
   suspendAfterMs: number

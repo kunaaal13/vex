@@ -2,7 +2,16 @@ import type { BoxStatus, ProviderInfo, SandboxProvider } from "@vex/core/sandbox
 import type { BoxSpec } from "@vex/core/sandbox/spec"
 import { z } from "zod"
 
-import { callJson, callVoid, type ProviderHttp } from "./http"
+import {
+  boxEndpoint,
+  boxPath,
+  callJsonOrNull,
+  callVoid,
+  createJson,
+  type ProviderOptions,
+  providerHttp,
+  requireState,
+} from "./http"
 
 /** Orble bills per second, charges nothing for a suspended box, and $0.05 a GiB-month for disk. */
 export const ORBLE_INFO: ProviderInfo = {
@@ -17,6 +26,8 @@ const OrbleBox = z.object({
   address: z.url().nullish(),
 })
 
+const OrbleAnswer = z.object({ box: OrbleBox })
+
 type OrbleBox = z.infer<typeof OrbleBox>
 
 /** Orble's answer as a status. A running box with no address cannot be reached, so it fails here. */
@@ -25,39 +36,51 @@ function statusOf(box: OrbleBox): BoxStatus {
 
   if (!box.address) throw new Error(`Orble says box ${box.id} is running but returned no address`)
 
-  return { state: "running", endpoint: box.address }
+  return { state: "running", endpoint: boxEndpoint("Orble", box.id, box.address) }
 }
 
 /** Orble over its HTTP API. Suspended boxes are free, so its card is known in full. */
-export function orbleProvider(options: { token: string; base?: string }): SandboxProvider {
-  const http: ProviderHttp = {
-    provider: "Orble",
-    base: options.base ?? "https://api.orble.dev",
-    token: options.token,
+export function orbleProvider(options: ProviderOptions): SandboxProvider {
+  const http = providerHttp({ ...options, provider: "Orble", host: "api.orble.dev" })
+
+  async function read(boxId: string): Promise<BoxStatus> {
+    const answer = await callJsonOrNull(http, "GET", boxPath("/v1/boxes", boxId), OrbleAnswer)
+
+    return answer === null ? { state: "gone", endpoint: null } : statusOf(answer.box)
   }
 
   return {
     id: ORBLE_INFO.id,
 
-    async create(spec: BoxSpec) {
-      const answer = await callJson(http, "POST", "/v1/boxes", z.object({ box: OrbleBox }), {
-        vcpus: spec.size.cpu,
-        memory_gib: spec.size.memoryGb,
-        disk_gib: spec.size.diskGb,
-        image: spec.image,
-      })
+    async create(spec: BoxSpec, idempotencyKey: string) {
+      const answer = await createJson(
+        http,
+        "/v1/boxes",
+        OrbleAnswer,
+        {
+          vcpus: spec.size.cpu,
+          memory_gib: spec.size.memoryGb,
+          disk_gib: spec.size.diskGb,
+          image: spec.image,
+        },
+        idempotencyKey,
+      )
 
       return answer.box.id
     },
 
-    resume: (boxId) => callVoid(http, "POST", `/v1/boxes/${boxId}/resume`),
-    suspend: (boxId) => callVoid(http, "POST", `/v1/boxes/${boxId}/suspend`),
-    destroy: (boxId) => callVoid(http, "DELETE", `/v1/boxes/${boxId}`),
-
-    async status(boxId) {
-      const answer = await callJson(http, "GET", `/v1/boxes/${boxId}`, z.object({ box: OrbleBox }))
-
-      return statusOf(answer.box)
+    async resume(boxId) {
+      await callVoid(http, "POST", boxPath("/v1/boxes", boxId, "resume"))
+      requireState(http, boxId, await read(boxId), "running")
     },
+
+    async suspend(boxId) {
+      await callVoid(http, "POST", boxPath("/v1/boxes", boxId, "suspend"))
+      requireState(http, boxId, await read(boxId), "suspended")
+    },
+
+    destroy: (boxId) => callVoid(http, "DELETE", boxPath("/v1/boxes", boxId)),
+
+    status: read,
   }
 }

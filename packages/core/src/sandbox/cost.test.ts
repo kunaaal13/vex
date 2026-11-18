@@ -4,15 +4,36 @@ import {
   costDecision,
   STARTUP_GRACE_MS,
   type BoxAction,
-  type BoxWork,
   type CostFacts,
   type RateCard,
 } from "./cost"
+import type { BoxState } from "./spec"
 import { boxSpec, idlePolicy } from "./spec"
 
 const ORBLE: RateCard = { runningPerHour: 0.015, suspendedPerHour: 0, storagePerGbMonth: 0.05 }
+const INSTABOX: RateCard = {
+  runningPerHour: 0.017,
+  suspendedPerHour: null,
+  storagePerGbMonth: null,
+}
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+const NOW = 1_000 * HOUR
+
+function base(over: Partial<CostFacts>): CostFacts {
+  return {
+    boxClass: "interactive",
+    nowMs: NOW,
+    createdAtMs: NOW - 2 * HOUR,
+    busyUntilMs: null,
+    finishedAtMs: NOW - MINUTE,
+    state: "running",
+    diskGb: 20,
+    card: ORBLE,
+    ...over,
+  }
+}
 
 interface Case {
   name: string
@@ -23,109 +44,103 @@ interface Case {
 const CASES: Case[] = [
   {
     name: "a box inside its startup grace is left alone",
-    facts: {
-      boxClass: "batch",
-      ageMs: 30_000,
-      idleMs: 30_000,
-      work: "finished",
-      card: ORBLE,
-    },
+    facts: base({ boxClass: "batch", createdAtMs: NOW - 30_000, finishedAtMs: NOW - 30_000 }),
     action: "keep-running",
   },
   {
-    name: "a box used a minute ago keeps running",
-    facts: {
-      boxClass: "interactive",
-      ageMs: HOUR,
-      idleMs: MINUTE,
-      work: "finished",
-      card: ORBLE,
-    },
+    name: "a box quiet for a minute keeps running",
+    facts: base({}),
     action: "keep-running",
   },
   {
-    name: "an interactive box idle for its whole suspend window is suspended",
-    facts: {
-      boxClass: "interactive",
-      ageMs: HOUR,
-      idleMs: 10 * MINUTE,
-      work: "finished",
-      card: ORBLE,
-    },
+    name: "an interactive box quiet past its suspend window is suspended",
+    facts: base({ finishedAtMs: NOW - 10 * MINUTE }),
     action: "suspend",
   },
   {
     name: "an interactive box is never destroyed, however long it sits",
-    facts: {
-      boxClass: "interactive",
-      ageMs: 30 * 24 * HOUR,
-      idleMs: 30 * 24 * HOUR,
-      work: "finished",
-      card: ORBLE,
-    },
+    facts: base({ createdAtMs: NOW - 30 * DAY, finishedAtMs: NOW - 30 * DAY }),
     action: "suspend",
   },
   {
-    name: "a batch box idle for two minutes is suspended",
-    facts: { boxClass: "batch", ageMs: HOUR, idleMs: 2 * MINUTE, work: "finished", card: ORBLE },
+    name: "a batch box quiet past its suspend window is suspended",
+    facts: base({ boxClass: "batch", finishedAtMs: NOW - 2 * MINUTE }),
     action: "suspend",
   },
   {
-    name: "a finished batch box idle for an hour is destroyed",
-    facts: { boxClass: "batch", ageMs: 2 * HOUR, idleMs: HOUR, work: "finished", card: ORBLE },
+    name: "a batch box quiet past its destroy window and suspended is destroyed",
+    facts: base({ boxClass: "batch", finishedAtMs: NOW - 2 * HOUR, state: "suspended" }),
     action: "destroy",
   },
   {
-    name: "a batch box with a job past the destroy window keeps running",
-    facts: { boxClass: "batch", ageMs: 5 * HOUR, idleMs: 4 * HOUR, work: "running", card: ORBLE },
-    action: "keep-running",
-  },
-  {
-    name: "a batch box nobody reports work for keeps running past the destroy window",
-    facts: { boxClass: "batch", ageMs: 5 * HOUR, idleMs: 4 * HOUR, work: "untracked", card: ORBLE },
-    action: "keep-running",
-  },
-  {
-    name: "a batch box whose work is unreported is not suspended either",
-    facts: { boxClass: "batch", ageMs: HOUR, idleMs: 30 * MINUTE, work: "untracked", card: ORBLE },
-    action: "keep-running",
-  },
-  {
-    name: "a service box idle for half an hour is suspended",
-    facts: { boxClass: "service", ageMs: HOUR, idleMs: 30 * MINUTE, work: "finished", card: ORBLE },
+    name: "a batch box past its destroy window but still running is suspended first",
+    facts: base({ boxClass: "batch", finishedAtMs: NOW - 2 * HOUR, state: "running" }),
     action: "suspend",
   },
   {
-    name: "a finished service box idle for a day is destroyed",
-    facts: {
+    name: "a job holding a lease keeps the box running",
+    facts: base({
+      boxClass: "batch",
+      busyUntilMs: NOW + 30 * MINUTE,
+      finishedAtMs: NOW - 4 * HOUR,
+    }),
+    action: "keep-running",
+  },
+  {
+    name: "a lease that lapsed without an exit after it keeps the box running",
+    facts: base({
+      boxClass: "batch",
+      busyUntilMs: NOW - 30 * MINUTE,
+      finishedAtMs: NOW - 2 * HOUR,
+    }),
+    action: "keep-running",
+  },
+  {
+    name: "a box whose last use was never reported is suspended, never destroyed",
+    facts: base({ boxClass: "batch", createdAtMs: NOW - 5 * MINUTE, finishedAtMs: 0 }),
+    action: "suspend",
+  },
+  {
+    name: "a service box quiet for half an hour is suspended",
+    facts: base({ boxClass: "service", finishedAtMs: NOW - 30 * MINUTE }),
+    action: "suspend",
+  },
+  {
+    name: "a service box quiet for a day and suspended is destroyed",
+    facts: base({
       boxClass: "service",
-      ageMs: 2 * 24 * HOUR,
-      idleMs: 24 * HOUR,
-      work: "finished",
-      card: ORBLE,
-    },
+      createdAtMs: NOW - 2 * DAY,
+      finishedAtMs: NOW - DAY,
+      state: "suspended",
+    }),
     action: "destroy",
+  },
+  {
+    name: "a provider with no published suspended rate never reaches a destroy",
+    facts: base({
+      boxClass: "batch",
+      finishedAtMs: NOW - 4 * HOUR,
+      state: "running",
+      card: INSTABOX,
+    }),
+    action: "keep-running",
+  },
+  {
+    name: "no rate card at all proves nothing",
+    facts: base({ boxClass: "batch", finishedAtMs: NOW - 4 * HOUR, card: null }),
+    action: "keep-running",
   },
   {
     name: "a provider that bills a suspended box the running rate keeps it running",
-    facts: {
-      boxClass: "interactive",
-      ageMs: HOUR,
-      idleMs: HOUR,
-      work: "finished",
+    facts: base({
+      finishedAtMs: NOW - 30 * MINUTE,
       card: { runningPerHour: 0.03, suspendedPerHour: 0.03, storagePerGbMonth: 0.05 },
-    },
+    }),
     action: "keep-running",
   },
   {
-    name: "an unpublished suspended rate keeps the box running",
-    facts: {
-      boxClass: "interactive",
-      ageMs: HOUR,
-      idleMs: HOUR,
-      work: "finished",
-      card: { runningPerHour: 0.017, suspendedPerHour: null, storagePerGbMonth: 0 },
-    },
+    name: "a box the provider no longer has is left alone",
+    facts: base({ state: "gone" }),
     action: "keep-running",
   },
 ]
@@ -141,54 +156,57 @@ describe("costDecision", () => {
     for (const item of CASES) expect(costDecision(item.facts).reason.length).toBeGreaterThan(20)
   })
 
-  test("only a finished job allows a destroy, whatever the idle time", () => {
-    const works: BoxWork[] = ["running", "untracked", "finished"]
-    const decided = works.map((work) =>
-      costDecision({ boxClass: "batch", ageMs: 9 * HOUR, idleMs: 8 * HOUR, work, card: ORBLE }),
+  test("a destroy needs the box already observed suspended", () => {
+    const states: BoxState[] = ["starting", "running", "suspended"]
+    const decided = states.map((state) =>
+      costDecision(base({ boxClass: "batch", finishedAtMs: NOW - 2 * HOUR, state })),
     )
 
-    expect(decided.map((decision) => decision.action)).toEqual([
-      "keep-running",
-      "keep-running",
-      "destroy",
-    ])
+    expect(decided.map((decision) => decision.action)).toEqual(["suspend", "suspend", "destroy"])
+  })
+
+  test("a job exit only counts when it is newer than the newest lease", () => {
+    const decided = [
+      base({ boxClass: "batch", finishedAtMs: NOW - 2 * HOUR }),
+      base({ boxClass: "batch", finishedAtMs: NOW - 2 * HOUR, busyUntilMs: NOW - 3 * HOUR }),
+      base({ boxClass: "batch", finishedAtMs: NOW - 2 * HOUR, busyUntilMs: NOW - 1 * HOUR }),
+      base({ boxClass: "batch", finishedAtMs: NOW - 2 * HOUR, busyUntilMs: NOW + HOUR }),
+    ].map((facts) => costDecision(facts).action)
+
+    expect(decided).toEqual(["suspend", "suspend", "keep-running", "keep-running"])
   })
 
   test("a suspend names what it saves per hour", () => {
-    const decision = costDecision({
-      boxClass: "interactive",
-      ageMs: HOUR,
-      idleMs: HOUR,
-      work: "finished",
-      card: ORBLE,
-    })
+    const decision = costDecision(base({ finishedAtMs: NOW - HOUR }))
 
     expect(decision.reason).toContain("$0.015/h")
   })
 
-  test("a destroy names the window it passed", () => {
-    const decision = costDecision({
-      boxClass: "batch",
-      ageMs: 2 * HOUR,
-      idleMs: HOUR,
-      work: "finished",
-      card: ORBLE,
-    })
+  test("a destroy names the window and the storage it stops", () => {
+    const decision = costDecision(
+      base({ boxClass: "batch", finishedAtMs: NOW - 2 * HOUR, state: "suspended" }),
+    )
 
     expect(decision.reason).toContain("60 min")
+    expect(decision.reason).toContain("$1.00/mo")
   })
 
   test("the grace ends exactly at its constant", () => {
-    const facts = {
-      boxClass: "batch" as const,
-      ageMs: 0,
-      idleMs: HOUR,
-      work: "finished" as const,
-      card: ORBLE,
-    }
+    const facts = base({ boxClass: "batch", finishedAtMs: NOW - HOUR, state: "suspended" })
+    const inside = costDecision({ ...facts, createdAtMs: NOW - (STARTUP_GRACE_MS - 1) })
+    const outside = costDecision({ ...facts, createdAtMs: NOW - STARTUP_GRACE_MS })
 
-    expect(costDecision({ ...facts, ageMs: STARTUP_GRACE_MS - 1 }).action).toBe("keep-running")
-    expect(costDecision({ ...facts, ageMs: STARTUP_GRACE_MS }).action).toBe("destroy")
+    expect(inside.reason).toContain("startup grace")
+    expect(outside.reason).not.toContain("startup grace")
+  })
+
+  test("quiet time never runs past the box's own age", () => {
+    const decision = costDecision(
+      base({ boxClass: "batch", createdAtMs: NOW - 5 * MINUTE, finishedAtMs: 0 }),
+    )
+
+    expect(decision.action).toBe("suspend")
+    expect(decision.reason).toContain("5 min")
   })
 })
 
