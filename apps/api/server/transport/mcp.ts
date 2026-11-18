@@ -45,8 +45,22 @@ export const mcpApi = {
 /** The MCP tools' view of one user's Vex: their hub, bots and rooms. */
 function vexMcpApi(env: Env, { userId, client }: z.infer<typeof McpProps>): VexMcpApi {
   const hub = () => getAgentByName(env.USER_HUB, userId)
-  const bot = (botId: number) => getAgentByName(env.BOT_AGENT, botAgentName(userId, botId))
-  const room = (roomId: number) => getAgentByName(env.ROOM_AGENT, roomAgentName(userId, roomId))
+  const bot = async (botId: number) => {
+    const userHub = await hub()
+    const known = await userHub.hasBot(botId)
+
+    if (!known) throw new Error("This bot is no longer available")
+
+    return getAgentByName(env.BOT_AGENT, botAgentName(userId, botId))
+  }
+  const room = async (roomId: number) => {
+    const userHub = await hub()
+    const known = await userHub.hasRoom(roomId)
+
+    if (!known) throw new Error("This room is no longer available")
+
+    return getAgentByName(env.ROOM_AGENT, roomAgentName(userId, roomId))
+  }
 
   return {
     listBots: async () =>
