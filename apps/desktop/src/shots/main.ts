@@ -382,11 +382,10 @@ async function capture(
 
   window.webContents.on("console-message", fromPage)
   window.webContents.on("did-fail-load", loadFailed)
-  // What this screen shows, which is the forced appearance unless the route carries a saved theme
-  // of its own. The page draws its glass over this window colour, so the backdrop has to be the
-  // scheme of the page: offscreen there is no desktop behind the window, and the other scheme's
-  // colour composites a light screen down to a grey one.
-  const expected = route.savedTheme ? (appearance === "light" ? "dark" : "light") : appearance
+  // The scheme a seeded profile holds, opposite to the one the system is forced to. A page that
+  // ignores it (sign-in, which has no account to have chosen one) still shows the system's.
+  const seeded = appearance === "light" ? "dark" : "light"
+  const expected = route.savedTheme === "applied" ? seeded : appearance
 
   nativeTheme.themeSource = appearance
   window.setBackgroundColor(expected === "dark" ? "#101010" : "#ffffff")
@@ -423,7 +422,7 @@ async function capture(
         // load before it is only there to reach the origin's storage: its requests are cancelled
         // by the reload, so what it logged is not this screen's.
         await window.webContents.executeJavaScript(
-          `localStorage.setItem("vex-theme", ${JSON.stringify(appearance === "light" ? "dark" : "light")})`,
+          `localStorage.setItem("vex-theme", ${JSON.stringify(seeded)})`,
         )
         await load()
         errors.length = 0

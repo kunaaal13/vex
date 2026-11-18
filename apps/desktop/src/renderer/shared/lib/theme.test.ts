@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
 
-import { chooseColors, chooseTheme, shownVariant } from "./theme"
+import { chooseColors, chooseTheme } from "./theme"
 import { DEFAULT_THEME_COLORS, themeVariables, type ThemeColors } from "./theme-tokens"
 
 const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
@@ -98,10 +98,10 @@ function inlineTokens(): Record<string, string> {
 
 test("a saved Light resolves the same tokens as System while the Mac is light", () => {
   // The picker's promise: choosing Light is the same screen as leaving the appearance on System
-  // while the Mac is light. Both reach one variant through `shownVariant` and one token set
-  // through `themeVariables`, so what lands on <html> is the same map either way: nothing for
-  // Vex's own look (the stylesheet's block applies), the derived tokens for a look that sets them.
-  // Only the class on <html> tells the two paths apart, and no colour token reads it.
+  // while the Mac is light. Both reach one variant through `shownVariant` and one token set through
+  // `themeVariables`, so what lands on <html> is the same map either way: nothing for Vex's own
+  // look (the stylesheet's block applies), the derived tokens for a look that sets them. Only the
+  // class on <html> tells the two paths apart, and no colour token reads it.
   const looks: ThemeColors[] = [
     DEFAULT_THEME_COLORS,
     {
@@ -109,23 +109,34 @@ test("a saved Light resolves the same tokens as System while the Mac is light", 
       dark: { preset: "nord", colors: null, custom: {} },
     },
   ]
+  const mediaQuery = window.matchMedia
 
-  for (const colors of looks) {
-    chooseColors(colors)
-    chooseTheme("light")
+  // A Mac in light appearance: the OS answer both paths read, explicit and not read from the host.
+  window.matchMedia = (() => ({ matches: false })) as unknown as typeof window.matchMedia
 
-    const saved = inlineTokens()
+  try {
+    for (const colors of looks) {
+      const root = document.documentElement.classList
 
-    chooseTheme("system")
+      chooseColors(colors)
+      chooseTheme("light")
 
-    const system = inlineTokens()
-    const resolved = themeVariables(colors.light, shownVariant("system", false)) ?? {}
+      const saved = inlineTokens()
 
-    expect(shownVariant("light")).toBe("light")
-    expect(system).toEqual(saved)
-    expect(saved).toEqual(resolved)
+      expect(root.contains("light")).toBe(true)
+      expect(root.contains("dark")).toBe(false)
 
-    // The preset look is the case that writes tokens; an empty map here would make this vacuous.
-    if (colors.light.preset === "nord") expect(Object.keys(saved).length).toBeGreaterThan(40)
+      chooseTheme("system")
+
+      expect(root.contains("light")).toBe(false)
+      expect(root.contains("dark")).toBe(false)
+      expect(inlineTokens()).toEqual(saved)
+      expect(saved).toEqual(themeVariables(colors.light, "light") ?? {})
+
+      // The preset look is the case that writes tokens; an empty map here would be vacuous.
+      if (colors.light.preset === "nord") expect(Object.keys(saved).length).toBeGreaterThan(40)
+    }
+  } finally {
+    window.matchMedia = mediaQuery
   }
 })
