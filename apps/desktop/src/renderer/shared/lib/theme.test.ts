@@ -109,34 +109,29 @@ test("a saved Light resolves the same tokens as System while the Mac is light", 
       dark: { preset: "nord", colors: null, custom: {} },
     },
   ]
-  const mediaQuery = window.matchMedia
+  // A Mac in light appearance: the OS answer both paths read. The fixture's, asserted so a change
+  // to it fails here with a reason rather than comparing against the wrong variant.
+  expect(window.matchMedia("(prefers-color-scheme: dark)").matches).toBe(false)
 
-  // A Mac in light appearance: the OS answer both paths read, explicit and not read from the host.
-  window.matchMedia = (() => ({ matches: false })) as unknown as typeof window.matchMedia
+  for (const colors of looks) {
+    const root = document.documentElement.classList
 
-  try {
-    for (const colors of looks) {
-      const root = document.documentElement.classList
+    chooseColors(colors)
+    chooseTheme("light")
 
-      chooseColors(colors)
-      chooseTheme("light")
+    const saved = inlineTokens()
 
-      const saved = inlineTokens()
+    expect(root.contains("light")).toBe(true)
+    expect(root.contains("dark")).toBe(false)
 
-      expect(root.contains("light")).toBe(true)
-      expect(root.contains("dark")).toBe(false)
+    chooseTheme("system")
 
-      chooseTheme("system")
+    expect(root.contains("light")).toBe(false)
+    expect(root.contains("dark")).toBe(false)
+    expect(inlineTokens()).toEqual(saved)
+    expect(saved).toEqual(themeVariables(colors.light, "light") ?? {})
 
-      expect(root.contains("light")).toBe(false)
-      expect(root.contains("dark")).toBe(false)
-      expect(inlineTokens()).toEqual(saved)
-      expect(saved).toEqual(themeVariables(colors.light, "light") ?? {})
-
-      // The preset look is the case that writes tokens; an empty map here would be vacuous.
-      if (colors.light.preset === "nord") expect(Object.keys(saved).length).toBeGreaterThan(40)
-    }
-  } finally {
-    window.matchMedia = mediaQuery
+    // The preset look is the case that writes tokens; an empty map here would be vacuous.
+    if (colors.light.preset === "nord") expect(Object.keys(saved).length).toBeGreaterThan(40)
   }
 })
