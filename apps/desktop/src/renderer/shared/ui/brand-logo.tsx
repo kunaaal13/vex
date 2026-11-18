@@ -328,7 +328,6 @@ const BRAND_ALIASES = new Map([
   ["ollama-cloud", "ollama"],
   ["vercel-gateway", "vercel"],
   ["cloudflare-gateway", "cloudflare"],
-  ["cloudflare-gateway", "cloudflare"],
   ["neon-gateway", "neon"],
   ["copilot", "github"],
 ])
