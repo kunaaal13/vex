@@ -1,15 +1,13 @@
 ---
 title: Vex pricing
-description: Pricing information for Vex and its early-access waitlist.
+description: What Vex costs.
 canonical: https://tryvex.cc/pricing.md
 ---
 
 # Vex pricing
 
-## Product
+Vex costs $29 a month. There is no free plan and no trial.
 
-Vex is in development and is not yet publicly available. Product pricing has not been announced.
+Pay on the [homepage](https://tryvex.cc/), then [request your invitation](https://app.tryvex.cc/welcome) with the email you used at checkout.
 
-## Waitlist
-
-Joining the [early-access waitlist](https://tryvex.cc/) is free and does not require an account.
+Payment is handled by Whop.
