@@ -43,6 +43,8 @@ const TEMPLATE_MARKERS = [
 const TOOL_PROMPT =
   "Use the memory_read tool to read MEMORY.md, then tell me in one sentence what it says."
 const REFUSED_MODEL = "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b"
+/** A supported model the picker offers with reasoning levels; the level is not a catalog id. */
+const LEVELED_MODEL = "@cf/zai-org/glm-5.2[high]"
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
 
@@ -185,6 +187,9 @@ await writeFile(
 )
 
 // A fresh local D1 and Durable Object store per run, removed below, so nothing carries over.
+// Wrangler would otherwise serve the bundle a previous run left in .wrangler/tmp.
+await rm(".wrangler/tmp", { recursive: true, force: true })
+
 const persist = ["--persist-to", join(scratch, "state")]
 const migrate = spawnSync(
   "bunx",
@@ -277,10 +282,22 @@ try {
   if (errorEvents(toolTurn).length > 0)
     failures.push(`a plain turn failed: ${errorEvents(toolTurn).join("; ")}`)
 
+  await rpc(hub, "updateBot", [{ botId: bot.id, model: LEVELED_MODEL }])
+  const leveledTurn = await turn(agent, frames, { threadId: 1, text: "Say hello in five words." })
+
+  console.log(`===== turn 2, ${LEVELED_MODEL} =====`)
+
+  for (const row of leveledTurn) console.log(JSON.stringify(row))
+
+  if (replied(leveledTurn).length === 0) failures.push("a level-suffixed model wrote no reply")
+
+  if (errorEvents(leveledTurn).length > 0)
+    failures.push(`a level-suffixed model failed: ${errorEvents(leveledTurn).join("; ")}`)
+
   await rpc(hub, "updateBot", [{ botId: bot.id, model: REFUSED_MODEL }])
   const refusedTurn = await turn(agent, frames, { threadId: 1, text: TOOL_PROMPT })
 
-  console.log(`===== turn 2, ${REFUSED_MODEL} =====`)
+  console.log(`===== turn 3, ${REFUSED_MODEL} =====`)
 
   for (const row of refusedTurn) console.log(JSON.stringify(row))
 
@@ -306,6 +323,8 @@ try {
     console.error(output.join("").slice(-4000))
     process.exitCode = 1
   } else if (!failed) {
-    console.log("PASS a tool-using turn replies in plain text, and an undrivable model is refused")
+    console.log(
+      "PASS a tool-using turn replies in plain text, a leveled model runs, and an undrivable model is refused",
+    )
   }
 }
