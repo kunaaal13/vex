@@ -26,11 +26,12 @@ export interface Orb {
 const UNITS = 64
 const RADIUS = UNITS / 2
 /**
- * The metal disc's edge sits at 0.448 of the box, where the shader's mask cuts it,
- * and this orb's outer dots stop at 0.78 of the half-box: scaling the whole field
- * by this much lands its silhouette on the disc's, so the mark keeps one size.
+ * The metal disc's mask cuts at 0.448 of the box geometrically, but its painted silhouette
+ * — what the eye and the capture see — ends at 0.458, so the orb's field is scaled to that
+ * number instead: its outer dots carry the same edge as the disc, and the two states hold
+ * one size.
  */
-const FILL = 1.15
+const FILL = 1.172
 /** Where the Dock icon starts its phase, so the hero opens on the same frame. */
 const START = 0.6
 
@@ -124,10 +125,15 @@ export function startOrb(host: HTMLElement): Orb | null {
 
   dark.addEventListener("change", repaint)
 
+  const resize = new ResizeObserver(repaint)
+
+  resize.observe(host)
+
   return {
     canvas,
     draw,
     destroy() {
+      resize.disconnect()
       dark.removeEventListener("change", repaint)
       canvas.remove()
     },

@@ -42,13 +42,15 @@ const server = Bun.serve({
 })
 
 const origin = targetUrl ?? `http://127.0.0.1:${server.port}/`
-const port = 9333
+const profile = join(out, ".chrome")
+// A port of Chrome's own choosing, read from the profile once it is up: a fixed one
+// collides with every other harness on the machine.
 const chrome = Bun.spawn(
   [
     CHROME,
     "--headless=new",
-    `--remote-debugging-port=${port}`,
-    `--user-data-dir=${join(out, ".chrome")}`,
+    "--remote-debugging-port=0",
+    `--user-data-dir=${profile}`,
     "--no-first-run",
     "--no-default-browser-check",
     "--hide-scrollbars",
@@ -59,16 +61,28 @@ const chrome = Bun.spawn(
 )
 
 async function target(): Promise<string> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    try {
-      const res = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const file = Bun.file(join(profile, "DevToolsActivePort"))
 
-      if (res.ok)
-        return (await res.json().then((body: { webSocketDebuggerUrl: string }) => body))
-          .webSocketDebuggerUrl
-    } catch {
-      await Bun.sleep(100)
+    if (await file.exists()) {
+      const port = Number((await file.text()).split("\n")[0])
+
+      if (port > 0) {
+        try {
+          const res = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, {
+            method: "PUT",
+          })
+
+          if (res.ok)
+            return (await res.json().then((body: { webSocketDebuggerUrl: string }) => body))
+              .webSocketDebuggerUrl
+        } catch {
+          // chrome is up but its socket is not listening yet
+        }
+      }
     }
+
+    await Bun.sleep(100)
   }
 
   throw new Error("chrome did not answer")
@@ -97,8 +111,16 @@ socket.addEventListener("message", (event) => {
 function send<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
   id += 1
 
-  return new Promise<T>((resolve) => {
-    pending.set(id, resolve as (value: unknown) => void)
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(id)
+      reject(new Error(`devtools did not answer ${method}`))
+    }, 30_000)
+
+    pending.set(id, (value) => {
+      clearTimeout(timer)
+      resolve(value as T)
+    })
     socket.send(JSON.stringify({ id, method, params }))
   })
 }
@@ -108,7 +130,10 @@ await send("Runtime.enable")
 await send("Page.addScriptToEvaluateOnNewDocument", {
   source: `window.__cls = 0; new PerformanceObserver((list) => {
     for (const entry of list.getEntries()) if (!entry.hadRecentInput) window.__cls += entry.value
-  }).observe({ type: "layout-shift", buffered: true })`,
+  }).observe({ type: "layout-shift", buffered: true });
+  window.__raf = 0;
+  const raf = window.requestAnimationFrame.bind(window);
+  window.requestAnimationFrame = (callback) => { window.__raf += 1; return raf(callback) }`,
 })
 
 async function evaluate(expression: string) {
@@ -251,6 +276,23 @@ const PROBE = `(() => {
     focused: document.activeElement?.id || document.activeElement?.tagName || null,
     webgl2: Boolean(document.createElement("canvas").getContext("webgl2")),
     markLive: markHost?.classList.contains("is-live") ?? false,
+    faceOpacity: (() => {
+      const face = markHost?.querySelector(".mark-face")
+      return face ? getComputedStyle(face).opacity : null
+    })(),
+    focusRing: (() => {
+      const el = document.activeElement
+      if (!el || el === document.body) return null
+      const style = getComputedStyle(el)
+      const width = parseFloat(style.outlineWidth)
+      if (!(width > 0) || style.outlineStyle === "none") return null
+      const ink = parse(style.outlineColor)
+      if (!ink) return null
+      const page = parse(getComputedStyle(document.body).backgroundColor)
+      if (!page) return null
+      const [a, b] = [lum(ink), lum(page)].sort((x, y) => y - x)
+      return { width, offset: parseFloat(style.outlineOffset), vsPage: +((a + 0.05) / (b + 0.05)).toFixed(2) }
+    })(),
     mark: box(markHost),
     metal: metal ? { ...box(metal), opacity: getComputedStyle(metal).opacity, width: metal.width, height: metal.height } : null,
     orb: orb ? { ...box(orb), visibility: getComputedStyle(orb).visibility, width: orb.width, height: orb.height } : null,
@@ -459,6 +501,8 @@ interface MarkPixels {
   extent: { left: number; top: number; right: number; bottom: number } | null
   dots: number
   radius: { p10: number; p50: number; p90: number }
+  /** Radius in px holding 95% and 99% of the ink, inside the box-shadow's outer 6%. */
+  silhouette: { p95: number; p99: number }
   ink: { p2: number; p50: number; p98: number }
   /** Luminance of the clearly-inked pixels, and their contrast against the page. */
   core: { p10: number; p50: number; p90: number; contrast: number }
@@ -513,6 +557,8 @@ function readMark(bitmap: Bitmap, box: Box): MarkPixels {
   const total = width * (bottom - top + 1)
   const seen = new Uint8Array(mask.length)
   const radii: number[] = []
+  const silhouette: number[] = []
+  const silhouetteLimit = 0.94 * (box.width / 2)
   const rings = [0, 0, 0, 0, 0]
   const ringCount = [0, 0, 0, 0, 0]
   const dotRings: number[][] = [[], [], [], [], []]
@@ -526,6 +572,10 @@ function readMark(bitmap: Bitmap, box: Box): MarkPixels {
       const ring = Math.min(4, Math.floor(reach * 5))
 
       ringCount[ring]! += 1
+
+      if (mask[index] && reach * (box.width / 2) <= silhouetteLimit) {
+        silhouette.push(reach * (box.width / 2))
+      }
 
       if (!mask[index]) continue
 
@@ -588,6 +638,10 @@ function readMark(bitmap: Bitmap, box: Box): MarkPixels {
       p50: +percentile(radii, 0.5).toFixed(2),
       p90: +percentile(radii, 0.9).toFixed(2),
     },
+    silhouette: {
+      p95: +percentile(silhouette, 0.95).toFixed(1),
+      p99: +percentile(silhouette, 0.99).toFixed(1),
+    },
     ink: {
       p2: +percentile(inkValues, 0.02).toFixed(3),
       p50: +percentile(inkValues, 0.5).toFixed(3),
@@ -609,33 +663,58 @@ function readMark(bitmap: Bitmap, box: Box): MarkPixels {
   }
 }
 
-/** The metal rim: its luminance range, and its contrast against the field and the page. */
+/**
+ * Every pixel of the rim's 2 px band along the straight parts of all four edges, in a fixed
+ * order, with its contrast against whichever of the two surfaces it separates it differs
+ * from most. A band that fails both is invisible; taking the better one is the most
+ * generous reading and still fails when the rim sits between two near-identical surfaces.
+ * The corners are skipped because the border radius there is page, not metal.
+ */
 function readRim(bitmap: Bitmap, field: Box) {
+  const inset = 12
   const samples: number[] = []
-  const from = Math.round(field.top + field.height * 0.25)
-  const to = Math.round(field.top + field.height * 0.75)
+  const left = Math.round(field.left)
+  const top = Math.round(field.top)
+  const width = Math.round(field.width)
+  const height = Math.round(field.height)
 
-  for (let y = from; y <= to; y += 1) samples.push(luminanceAt(bitmap, field.left + 1, y))
+  for (let d = 0; d < 2; d += 1) {
+    for (let x = left + inset; x <= left + width - 1 - inset; x += 1) {
+      samples.push(luminanceAt(bitmap, x, top + d))
+    }
 
-  for (
-    let x = Math.round(field.left + field.width * 0.1);
-    x <= field.left + field.width * 0.9;
-    x += 1
-  ) {
-    samples.push(luminanceAt(bitmap, x, field.top + field.height - 1))
+    for (let x = left + inset; x <= left + width - 1 - inset; x += 1) {
+      samples.push(luminanceAt(bitmap, x, top + height - 1 - d))
+    }
+
+    for (let y = top + inset; y <= top + height - 1 - inset; y += 1) {
+      samples.push(luminanceAt(bitmap, left + d, y))
+    }
+
+    for (let y = top + inset; y <= top + height - 1 - inset; y += 1) {
+      samples.push(luminanceAt(bitmap, left + width - 1 - d, y))
+    }
   }
 
-  const fill = luminanceAt(bitmap, field.right - 10, field.top + field.height / 2)
-  const page = luminanceAt(bitmap, field.left + 40, field.top - 12)
+  const fill = luminanceAt(bitmap, left + 10, top + height / 2)
+  const page = luminanceAt(bitmap, left + 40, top - 12)
+  const best = samples.map((value) => Math.max(contrastOf(value, page), contrastOf(value, fill)))
 
   return {
-    min: +percentile(samples, 0.05).toFixed(3),
-    median: +percentile(samples, 0.5).toFixed(3),
-    max: +percentile(samples, 0.95).toFixed(3),
-    vsFill: contrastOf(percentile(samples, 0.05), fill),
-    vsFillPeak: contrastOf(percentile(samples, 0.95), fill),
-    vsPage: contrastOf(percentile(samples, 0.95), page),
-    series: samples.filter((_, index) => index % 4 === 0).map((value) => +value.toFixed(3)),
+    page: +page.toFixed(3),
+    fill: +fill.toFixed(3),
+    lum: {
+      p05: +percentile(samples, 0.05).toFixed(3),
+      p50: +percentile(samples, 0.5).toFixed(3),
+      p95: +percentile(samples, 0.95).toFixed(3),
+    },
+    contrast: {
+      p05: +percentile(best, 0.05).toFixed(2),
+      p10: +percentile(best, 0.1).toFixed(2),
+      p50: +percentile(best, 0.5).toFixed(2),
+    },
+    under3: +((best.filter((value) => value < 3).length / best.length) * 100).toFixed(1),
+    series: samples.map((value) => +value.toFixed(3)),
   }
 }
 
@@ -678,6 +757,8 @@ interface ProbeResult {
   focused: string | null
   markLive: boolean
   webgl2: boolean
+  faceOpacity: string | null
+  focusRing: { width: number; offset: number; vsPage: number } | null
   mark: Box
   metal: { opacity: string; width: number; height: number } | null
   orb: { visibility: string; width: number; height: number } | null
@@ -700,12 +781,30 @@ interface ProbeResult {
   document: { scrollWidth: number; scrollHeight: number; bodyBackground: string }
 }
 
+type State =
+  | "rest"
+  | "focus"
+  | "morph"
+  | "sending"
+  | "done"
+  | "reduced"
+  | "reducedMetal"
+  | "reducedSending"
+  | "reducedDone"
+  | "fallback"
+  | "noOrb"
+
 interface Case {
   name: string
   width: number
   height: number
   scheme: "dark" | "light"
-  state: "rest" | "focus" | "morph" | "sending" | "done" | "reduced" | "reducedMetal" | "fallback"
+  state: State
+}
+
+/** States that need the waitlist form; a capture of a page without one is skipped. */
+function needsForm(state: State) {
+  return state === "focus" || state === "morph" || state === "sending" || state === "done"
 }
 
 const cases: Case[] = []
@@ -722,13 +821,124 @@ for (const width of [390, 1280]) {
       "done",
       "reduced",
       "reducedMetal",
+      "reducedSending",
+      "reducedDone",
       "fallback",
+      "noOrb",
     ] as const) {
       cases.push({ name: `${width}-${scheme}-${state}`, width, height, scheme, state })
     }
   }
 }
 
+/**
+ * A fast capture of one control's neighbourhood, with the box moved into the crop. The
+ * travelling band crosses a given point in about 160 ms, so a full-page screenshot —
+ * roughly 150 ms of encode each — cannot sample the animation; a 400 x 90 crop can.
+ */
+async function grabRegion(box: Box) {
+  const margin = 20
+  const x = Math.max(0, Math.floor(box.left - margin))
+  const y = Math.max(0, Math.floor(box.top - margin))
+  const frame = await send<{ data: string }>("Page.captureScreenshot", {
+    format: "png",
+    captureBeyondViewport: false,
+    clip: {
+      x,
+      y,
+      width: Math.ceil(box.width + margin * 2),
+      height: Math.ceil(box.height + margin * 2),
+      scale: 1,
+    },
+  })
+
+  return {
+    bitmap: decodePng(Uint8Array.from(atob(frame.data), (c) => c.charCodeAt(0))),
+    box: { left: box.left - x, top: box.top - y, width: box.width, height: box.height },
+  }
+}
+
+/** Animation frames the page requested over half a second: a still page asks for none. */
+async function framesPerSecond() {
+  const before = (await evaluate("window.__raf")) as number
+
+  await Bun.sleep(500)
+
+  const after = (await evaluate("window.__raf")) as number
+
+  return Math.round((after - before) / 0.5)
+}
+
+interface RimTravel {
+  /**
+   * A fixed point of the rim, over the whole animation: the largest luminance swing any
+   * one point makes as the band passes, and how many frames the burst took. One lit
+   * region travelling gives a large peak; nothing travelling gives near zero.
+   */
+  point: { peak: number; frames: number }
+  /**
+   * At each instant, the brightest rim pixel and the median rim pixel, as the median over
+   * the burst. One lit region leaves the brightest pixel near the specular and the median
+   * pixel at the body's level; a whole-surface shimmer lifts the median with the maximum.
+   */
+  instant: { bright: number; median: number }
+  /** Share of the rim within 0.05 of its rest value, averaged over the frames and at worst. */
+  still: { mean: number; worst: number }
+}
+
+function travel(frames: number[][], rest: number[] | null): RimTravel {
+  const swings: number[] = []
+  const length = frames[0]?.length ?? 0
+
+  for (let i = 0; i < length; i += 1) {
+    let high = rest ? rest[i]! : -Infinity
+    let low = rest ? rest[i]! : Infinity
+
+    for (const frame of frames) {
+      const value = frame[i]!
+
+      if (value > high) high = value
+
+      if (value < low) low = value
+    }
+
+    swings.push(high - low)
+  }
+
+  const shares = rest
+    ? frames.map((series) => {
+        let close = 0
+
+        for (let i = 0; i < Math.min(series.length, rest.length); i += 1) {
+          if (Math.abs(series[i]! - rest[i]!) <= 0.05) close += 1
+        }
+
+        return close / Math.max(1, Math.min(series.length, rest.length))
+      })
+    : []
+
+  return {
+    point: { peak: +Math.max(...swings).toFixed(3), frames: frames.length },
+    instant: {
+      bright: +percentile(
+        frames.map((series) => Math.max(...series)),
+        0.5,
+      ).toFixed(3),
+      median: +percentile(
+        frames.map((series) => percentile(series, 0.5)),
+        0.5,
+      ).toFixed(3),
+    },
+    still: {
+      mean: +(shares.reduce((sum, value) => sum + value, 0) / Math.max(1, shares.length)).toFixed(
+        3,
+      ),
+      worst: +Math.min(...shares).toFixed(3),
+    },
+  }
+}
+
+const restRims = new Map<string, number[]>()
 const report: Record<string, unknown>[] = []
 
 for (const item of cases) {
@@ -749,6 +959,7 @@ for (const item of cases) {
     ],
   })
   let blocker: { identifier: string } | null = null
+  let blocked = false
 
   if (item.state === "fallback") {
     const installed = await send<{ identifier: string }>("Page.addScriptToEvaluateOnNewDocument", {
@@ -760,22 +971,52 @@ for (const item of cases) {
     blocker = installed
   }
 
+  if (item.state === "noOrb") {
+    await send("Network.enable")
+    await send("Network.setBlockedURLs", { urls: ["*orb-*"] })
+
+    blocked = true
+  }
+
   await send("Page.navigate", { url: origin })
   await send("Page.bringToFront")
   await Bun.sleep(1400)
+  await evaluate("document.fonts.ready.then(() => true)")
+  await Bun.sleep(120)
 
-  if (item.state === "fallback") {
+  const hasForm = Boolean(await evaluate("document.querySelector('[data-waitlist]')"))
+
+  if (!hasForm && needsForm(item.state)) {
+    console.log(`${item.name.padEnd(22)} skipped: the page has no waitlist form`)
+
+    if (blocker)
+      await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: blocker.identifier })
+
+    if (blocked) await send("Network.setBlockedURLs", { urls: [] })
+
+    continue
+  }
+
+  if (item.state === "fallback" || item.state === "noOrb") {
     await Bun.sleep(300)
   }
 
   if (item.state === "focus" || item.state === "morph" || item.state === "reducedMetal") {
     await evaluate("document.querySelector('#email')?.focus()")
-    await Bun.sleep(item.state === "morph" ? 90 : item.state === "reducedMetal" ? 60 : 420)
+    await Bun.sleep(item.state === "focus" ? 420 : item.state === "morph" ? 210 : 60)
   }
 
-  if (item.state === "sending" || item.state === "done") {
+  const submits =
+    item.state === "sending" ||
+    item.state === "done" ||
+    item.state === "reducedSending" ||
+    item.state === "reducedDone"
+
+  if (submits) {
+    const ok = item.state === "done" || item.state === "reducedDone"
+
     await evaluate(`(() => {
-      const ok = ${item.state === "done"}
+      const ok = ${ok}
       window.fetch = () => new Promise((resolve) => {
         if (!ok) return
         setTimeout(() => resolve(new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } })), 40)
@@ -785,7 +1026,7 @@ for (const item of cases) {
       input.focus()
       document.querySelector("[data-waitlist]").requestSubmit()
     })()`)
-    await Bun.sleep(item.state === "done" ? 900 : 600)
+    await Bun.sleep(ok ? 900 : 600)
   }
 
   if (blocker)
@@ -827,57 +1068,55 @@ for (const item of cases) {
   }
 
   const field = measured.primary?.field
-
   const rim = field && field.width > 0 ? readRim(bitmap, field) : null
+  const button = measured.primary?.button
+  const rimButton = button && button.width > 0 ? readRim(bitmap, button) : null
+  const key = `${item.width}-${item.scheme}`
 
-  let rimShift: { mean: number; peak: number } | null = null
+  if (rim && item.state === "rest") restRims.set(key, rim.series)
 
-  if (field && item.state === "focus") {
-    const first = rim ? readRim(bitmap, field) : null
+  let rimTravel: RimTravel | null = null
 
-    await Bun.sleep(150)
+  if (field && rim && item.state === "focus") {
+    // A second focus run, timed from its first frame: the first crossing of the field's
+    // top edge happens about 285 ms in, before the settled capture above was taken. The
+    // blur and the focus are separate round trips so the animation actually restarts.
+    await evaluate("document.querySelector('#email').blur()")
+    await Bun.sleep(80)
+    await evaluate("document.querySelector('#email').focus()")
 
-    const later = await send<{ data: string }>("Page.captureScreenshot", {
-      format: "png",
-      captureBeyondViewport: false,
-    })
-    const second = readRim(
-      decodePng(Uint8Array.from(atob(later.data), (c) => c.charCodeAt(0))),
-      field,
-    )
+    const frames: number[][] = []
+    const until = Date.now() + 1800
 
-    if (first) {
-      let sum = 0
-      let peak = 0
+    while (Date.now() < until) {
+      const crop = await grabRegion(field)
 
-      for (let index = 0; index < Math.min(first.series.length, second.series.length); index += 1) {
-        const delta = Math.abs(first.series[index] - second.series[index])
-
-        sum += delta
-
-        if (delta > peak) peak = delta
-      }
-
-      rimShift = {
-        mean: +(sum / Math.max(1, first.series.length)).toFixed(3),
-        peak: +peak.toFixed(3),
-      }
+      frames.push(readRim(crop.bitmap, crop.box).series)
+      await Bun.sleep(40)
     }
+
+    rimTravel = travel(frames, restRims.get(key) ?? null)
   }
 
-  const entry = { name: item.name, ...measured, pixels, rim, motion, rimShift }
+  const raf = await framesPerSecond()
+
+  if (blocked) await send("Network.setBlockedURLs", { urls: [] })
+
+  const entry = { name: item.name, ...measured, pixels, rim, rimButton, motion, rimTravel, raf }
 
   report.push(entry)
   writeFileSync(join(out, `${item.name}.json`), JSON.stringify(entry, null, 2))
 
   const row = [
-    item.name.padEnd(18),
-    `overflow ${String(measured && "overflow" in measured ? measured.overflow : "?").padStart(4)}`,
-    `fold ${String(measured.contentBelowFold ?? "?").padStart(5)}`,
-    `cls ${String(measured.cls ?? "?").padStart(5)}`,
-    `mark ${pixels ? `${String(pixels.coverage).padStart(5)}% dots ${String(pixels.dots).padStart(3)} r ${pixels.radius.p10}/${pixels.radius.p50}/${pixels.radius.p90}` : "—"}`,
-    `rim ${rim ? `${rim.min.toFixed(2)}..${rim.max.toFixed(2)} vs fill ${rim.vsFill}..${rim.vsFillPeak}` : "—"}`,
-    `move ${motion ? `${String(motion.percent).padStart(5)}%` : "    —"}`,
+    item.name.padEnd(22),
+    `overflow ${String(measured?.overflow ?? "?").padStart(4)}`,
+    `fold ${String(measured?.contentBelowFold ?? "?").padStart(5)}`,
+    `cls ${String(measured?.cls ?? "?").padStart(6)}`,
+    `mark ${pixels ? `${String(pixels.coverage).padStart(5)}% sil ${pixels.silhouette.p95}/${pixels.silhouette.p99}` : "—"}`,
+    `rim ${rim ? `${rim.lum.p05}-${rim.lum.p95} vs best p50 ${rim.contrast.p50} (<3:1 ${rim.under3}%)` : "—"}`,
+    `band ${rimTravel ? `pt ${rimTravel.point.peak} inst ${rimTravel.instant.bright}/${rimTravel.instant.median} still ${rimTravel.still.mean}` : "—"}`,
+    `rAF ${String(raf).padStart(3)}/s`,
+    `face ${String(measured?.faceOpacity ?? "?")}`,
   ]
 
   console.log(row.join("  "))

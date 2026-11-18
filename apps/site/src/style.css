@@ -263,27 +263,51 @@ body {
   gap: 0.5rem;
 }
 
-/* The mark's stripe palette: #fafaff highlights over #1a1a33 shadow, with one hot band
-   that travels the rim on focus. Appearance-independent, like the shader. Declared on the
-   controls themselves so their own --metal-angle, which the focus animation moves, paints. */
+/* The bezel's material, in two layers. `--metal` is the static machined ramp: one lit
+   side falling to a shadow side, and nothing else, so 2 px reads as one edge instead of a
+   row of stripes. `--sheen` is the travelling specular: one hot stop with a long falloff,
+   so exactly one lit region crosses the rim on focus and the rest of it stays where it was.
+   Both are appearance-aware: a bright rim framed by the light page's two near-whites
+   (#f4f3ef page, #fbfaf7 fill) is invisible, so light gets a dark steel body whose every
+   band still separates from both by 3:1. No `@property` support leaves the rim static. */
 .field,
 .button {
   --metal: conic-gradient(
-    from var(--metal-angle) at 50% 50%,
-    #ffffff 0deg,
-    #8f8f9a 18deg,
-    #56565f 38deg,
-    #ececf2 62deg,
-    #3f3f49 92deg,
-    #cfcfd8 118deg,
-    #5a5a64 152deg,
-    #fafaff 178deg,
-    #4a4a55 212deg,
-    #dcdce4 246deg,
-    #6f6f79 282deg,
-    #c9c9d3 318deg,
-    #ffffff 360deg
+    from 200deg at 50% 50%,
+    #9999a3 0deg,
+    #75757e 96deg,
+    #6d6d76 180deg,
+    #75757e 264deg,
+    #9999a3 360deg
   );
+  --sheen: conic-gradient(
+    from var(--metal-angle, 200deg) at 50% 50%,
+    rgba(255, 255, 255, 0.92) 0deg,
+    rgba(255, 255, 255, 0) 54deg,
+    rgba(255, 255, 255, 0) 306deg,
+    rgba(255, 255, 255, 0.92) 360deg
+  );
+}
+
+@media (prefers-color-scheme: light) {
+  .field,
+  .button {
+    --metal: conic-gradient(
+      from 200deg at 50% 50%,
+      #6a6a74 0deg,
+      #3f3f47 96deg,
+      #34343c 180deg,
+      #3f3f47 264deg,
+      #6a6a74 360deg
+    );
+    --sheen: conic-gradient(
+      from var(--metal-angle, 200deg) at 50% 50%,
+      rgba(139, 139, 148, 0.9) 0deg,
+      rgba(139, 139, 148, 0) 54deg,
+      rgba(139, 139, 148, 0) 306deg,
+      rgba(139, 139, 148, 0.9) 360deg
+    );
+  }
 }
 
 /* The bezel: a 2 px liquid-metal rim around the field, the same substance as the mark. */
@@ -293,7 +317,7 @@ body {
   min-width: 0;
   min-height: 3.25rem;
   padding: 2px;
-  background: var(--metal);
+  background: var(--sheen), var(--metal);
   border-radius: calc(0.5rem + 2px);
 }
 
@@ -333,6 +357,7 @@ body {
   color: var(--on-accent);
   background:
     linear-gradient(var(--btn-fill) 0 0) padding-box,
+    var(--sheen) border-box,
     var(--metal) border-box;
   border: 2px solid transparent;
   border-radius: 0.5rem;
@@ -377,8 +402,12 @@ body {
   line-height: 1.5;
 }
 
+/* The line's height is reserved before there is anything in it: `.hero` centres its
+   column, so a status line that appears only on submit moves the mark 14.7 px at the
+   instant it starts to melt. `visibility` alone is not enough — an empty block has no
+   line box at all. */
 .status:empty {
-  display: none;
+  min-height: calc(var(--t-small) * 1.5);
 }
 
 .join[data-state="done"] .join-frame {

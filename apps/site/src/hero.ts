@@ -70,6 +70,19 @@ export function startHero(host: HTMLElement): Hero {
     orb.draw(melt, clock, source)
   }
 
+  /**
+   * Whether a canvas is painting the state `want` asks for. While it is not — the orb
+   * chunk still loading, or the orb chunk gone for good — `.mark-face` stays visible, so
+   * the mark is never blank and, with no orb to animate, no loop runs.
+   */
+  function live() {
+    return want === 0 ? mark !== null : orb !== null
+  }
+
+  function syncLive() {
+    host.classList.toggle("is-live", live())
+  }
+
   function tickOrb(now: number) {
     const dt = Math.min(0.05, (now - lastTick) / 1000)
 
@@ -102,11 +115,14 @@ export function startHero(host: HTMLElement): Hero {
   function rest() {
     clear()
     melt = want
+    syncLive()
 
     if (want === 1) {
       mark?.setActive(false)
 
       if (mark) mark.canvas.style.opacity = "0"
+
+      if (!orb) return
 
       paintOrb(null)
 
@@ -184,20 +200,17 @@ export function startHero(host: HTMLElement): Hero {
           mark = null
           fallback = true
           want = 1
-          host.classList.add("is-live")
           rest()
         },
       })
 
       fallback = !mark
       want = fallback ? 1 : want
-      host.classList.add("is-live")
       gate()
     })
     .catch(() => {
       fallback = true
       want = 1
-      host.classList.add("is-live")
       gate()
     })
 

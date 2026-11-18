@@ -21,9 +21,11 @@ Before turning on checkout, complete the [paid onboarding checks](../../docs/wor
 
 The mark has two states and one box. At rest it is the animated dotted orb (`src/orb.ts`): the
 engine's `composing` geometry at the Dock icon's options (`apps/desktop/src/main/app-icon.ts`, the
-`rBase`/`rDepth` 1.22 lift), started at phase 0.6 and advanced at the preset's own speed, scaled 1.15
-so its silhouette lands on the disc's edge. The metal disc is the state the mark enters when a person
-acts — focus the field, or submit — and it settles back to the orb on blur and on success.
+`rBase`/`rDepth` 1.22 lift), started at phase 0.6 and advanced at the preset's own speed, scaled 1.172
+so its silhouette lands on the disc's painted edge, which is 0.458 of the box rather than the 0.448
+its mask cuts at. The metal disc is the state the mark enters when a person acts — focus the field, or
+submit — and it settles back to the orb on blur and on success. If the orb chunk never arrives the CSS
+disc stays visible and no loop runs, and if the shader cannot start the orb is the whole mark.
 
 The disc is WebGL2 (`src/mark.ts`). Its stripe material is Paper Shaders' `liquidMetal` fragment
 shader, Apache-2.0, as shipped inside `metal-fx` 2.0.11 (see that package's `NOTICE`); the site copies
@@ -35,13 +37,18 @@ still frame of each; every loop stops when the tab is hidden, the mark is off sc
 loses focus. Without WebGL2 the orb is the whole mark (`fallback`).
 
 The one action carries the same substance: the email field sits in a 2 px liquid-metal bezel and the
-button in the same rim, both painted from the mark's stripe palette (`--metal`), and a hot band
-travels the rim once when the field takes focus or the button is hovered or focused.
+button in the same rim. The rim is two layers — a static machined ramp from a lit side to a shadow
+side (`--metal`), and one specular stop with a long falloff (`--sheen`) that crosses it once when the
+field takes focus or the button is hovered or focused. Both are appearance-aware: against the light
+page a bright rim would vanish between two near-whites 0.06 apart, so light draws dark steel whose
+every band still clears 3:1 against the page and the fill. Without `@property` support the rim keeps
+its colour and does not move.
 
 `bun run build` then `bun scripts/shoot.ts --out <dir>` captures the page at 390x844 and 1280x800 in
-both appearances in eight states (rest, focus, mid-morph, sending, done, reduced motion in both
-states, and no-WebGL2), writes the PNGs and a `measurements.json` beside them, and needs Google
-Chrome. Pass `--url` to measure a running Worker instead of `dist/`.
+both appearances in eleven states (rest, focus, mid-morph, sending, done, reduced motion at rest and
+focused, reduced sending and done, no-WebGL2, and the orb chunk blocked), writes the PNGs and a
+`measurements.json` beside them, and needs Google Chrome. Pass `--url` to measure a running Worker
+instead of `dist/`.
 
 ## Deploy
 

@@ -13,11 +13,13 @@ const status = form?.querySelector<HTMLElement>(".status")
 const button = form?.querySelector<HTMLButtonElement>('button[type="submit"]')
 const email = form?.querySelector<HTMLInputElement>("#email")
 
-if (form && status && button && email && hero) {
+if (form && status && button && email) {
+  status.tabIndex = -1
+
   const syncMark = () => {
     const state = form.dataset.state
 
-    hero.setMetal(document.activeElement === email || state === "sending")
+    hero?.setMetal(document.activeElement === email || state === "sending")
   }
 
   const submit = async (event: SubmitEvent) => {
@@ -52,6 +54,7 @@ if (form && status && button && email && hero) {
         form.dataset.state = "done"
         status.textContent = "you’re on the list. see you soon."
         form.reset()
+        status.focus()
       } else {
         form.dataset.state = "error"
         status.textContent =
