@@ -30,10 +30,26 @@ test("a name match without that address is not a purchase", async () => {
   expect(await entitlement.purchaseFor("buyer@example.com")).toBe("unpaid")
 })
 
-test("a member with no readable address is not a purchase", async () => {
+test("a member with no readable address leaves the purchase unknown", async () => {
   const entitlement = whopEntitlement(ENV, async () => members([{ email: null }]))
 
-  expect(await entitlement.purchaseFor("buyer@example.com")).toBe("unpaid")
+  expect(await entitlement.purchaseFor("buyer@example.com")).toBe("unknown")
+})
+
+test("an unreadable member beside a readable stranger is still unknown", async () => {
+  const entitlement = whopEntitlement(ENV, async () =>
+    members([{ email: "someone@else.test" }, { email: null }]),
+  )
+
+  expect(await entitlement.purchaseFor("buyer@example.com")).toBe("unknown")
+})
+
+test("the address still matches beside a member the key cannot read", async () => {
+  const entitlement = whopEntitlement(ENV, async () =>
+    members([{ email: null }, { email: "Buyer@Example.com" }]),
+  )
+
+  expect(await entitlement.purchaseFor("buyer@example.com")).toBe("paid")
 })
 
 test("a page that ends before the address could be on it is unknown", async () => {

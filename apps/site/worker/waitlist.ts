@@ -22,13 +22,13 @@ export function normalizedEmail(value: unknown): string {
     : ""
 }
 
-/** Picks the rate-limit key: the header IP first, then Cloudflare's client IP. */
+/** Picks the rate-limit key: Cloudflare's client IP first, then the header it sets on proxied traffic. */
 export function clientIpFrom(request: Request): string | null {
   const cfClientIp = request.cf?.clientIp
 
-  return (
-    request.headers.get("cf-connecting-ip") ?? (typeof cfClientIp === "string" ? cfClientIp : null)
-  )
+  if (typeof cfClientIp === "string") return cfClientIp
+
+  return request.headers.get("cf-connecting-ip")
 }
 
 function result(request: Request, message: string, status = 200): Response {

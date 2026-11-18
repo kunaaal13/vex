@@ -2,7 +2,7 @@ import { and, eq, gt, isNull, or, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
 import { whopBuyers } from "../database/d1/auth"
-import { type WhopEnv, type WhopPurchase, whopPaidUntil } from "./whop"
+import { type WhopEnv, type WhopPurchase, type WhopSend, whopPaidUntil } from "./whop"
 
 /** Whop access is checked only for accounts with purchase provenance. */
 export interface BuyerEnv extends WhopEnv {
@@ -10,6 +10,7 @@ export interface BuyerEnv extends WhopEnv {
 }
 
 const REFUND_CHECK_MS = 30_000
+const LAPSED_CHECK_MS = 5_000
 const INVITE_RESERVATION_MS = 120_000
 
 /** A purchase invitation awaiting a verified WorkOS user, or a linked buyer's grant. */
@@ -77,21 +78,41 @@ export async function claimBuyerInvite(db: D1Database, invitationId: string, use
   return Boolean(claim)
 }
 
+/** Attach the purchase grant for an address to the account that links to it. */
+export async function claimBuyerGrant(db: D1Database, email: string, userId: string) {
+  const claim = await drizzle(db)
+    .update(whopBuyers)
+    .set({ userId })
+    .where(
+      and(
+        eq(whopBuyers.email, email),
+        or(isNull(whopBuyers.userId), eq(whopBuyers.userId, userId)),
+      ),
+    )
+    .returning({ userId: whopBuyers.userId })
+    .get()
+
+  return Boolean(claim)
+}
+
 /** Use a short checked period for active requests and never cache beyond the paid boundary. */
 export async function buyerGrantLive(
   env: BuyerEnv,
   grant: BuyerGrant,
   refresh = false,
+  send?: WhopSend,
 ): Promise<boolean | null> {
   const now = Date.now()
+  const checkedFor = now - grant.checkedAt
 
-  if (!refresh && now - grant.checkedAt < REFUND_CHECK_MS) {
+  if (!refresh && checkedFor < REFUND_CHECK_MS) {
     if (grant.paidUntil > now) return true
 
-    if (grant.paidUntil === 0) return false
+    // A lapsed purchase is the answer a renewal reverses, so it is cached only briefly.
+    if (grant.paidUntil === 0 && checkedFor < LAPSED_CHECK_MS) return false
   }
 
-  const current = await whopPaidUntil(env, grant.memberId, now)
+  const current = await whopPaidUntil(env, grant.memberId, now, send)
 
   if (current === null) return null
 

@@ -11,6 +11,7 @@ import {
   buyerAccessLive,
   buyerGrantLive,
   buyerInvite,
+  claimBuyerGrant,
   claimBuyerInvite,
   recordBuyerInvite,
   reserveBuyerInvite,
@@ -140,13 +141,13 @@ async function verifiedClaims(client: WorkOS, accessToken: string) {
  */
 async function acceptedInvitations(env: WorkosEnv, profile: User) {
   const email = profile.email.trim().toLowerCase()
-  const invitations = await workosClient(env)
+  const listed = await workosClient(env)
     .userManagement.listInvitations({ email, limit: 100 })
     .catch(() => {
       throw new WorkosUnavailable()
     })
 
-  return invitations.data.flatMap((invite) =>
+  return listed.data.flatMap((invite) =>
     invite.state === "accepted" &&
     !invite.organizationId &&
     invite.acceptedUserId === profile.id &&
@@ -157,7 +158,7 @@ async function acceptedInvitations(env: WorkosEnv, profile: User) {
 }
 
 /** The Vex user a WorkOS identity signs in as, or null when the address is not allowed in. */
-async function accountFor(env: WorkosEnv, profile: User): Promise<string | null> {
+export async function accountFor(env: WorkosEnv, profile: User): Promise<string | null> {
   const db = drizzle(env.DB)
   const email = profile.email.trim().toLowerCase()
   const [linked, unclaimed, owner] = await Promise.all([
@@ -216,6 +217,15 @@ async function accountFor(env: WorkosEnv, profile: User): Promise<string | null>
   if (decision.action === "use") return decision.userId
 
   if (decision.action === "link") {
+    // The imported account is the buyer: a purchase grant follows the Vex id, not the WorkOS one.
+    const grant = await buyerInvite(env.DB, email)
+
+    if (grant) {
+      const claimed = await claimBuyerGrant(env.DB, email, decision.userId)
+
+      if (!claimed) return null
+    }
+
     const linkedExisting = await db
       .update(user)
       .set({ workosUserId: profile.id, emailVerified: true })
@@ -658,7 +668,8 @@ export interface InvitationClient {
 
 /** One invitation per address: asking twice must not mail twice or stack up codes. */
 async function inviteOnce(client: InvitationClient, address: string): Promise<void> {
-  const open = await client.listInvitations({ email: address, limit: 1 }).catch(() => {
+  // Any pending invitation suppresses a resend, so the question is about the set, not the newest.
+  const open = await client.listInvitations({ email: address, limit: 100 }).catch(() => {
     throw new WorkosUnavailable()
   })
 
@@ -711,14 +722,16 @@ export async function inviteBuyer(
 
   const address = email.trim().toLowerCase()
   const workos = invitationClient(env, client)
-  const users = await workos.listUsers({ email: address, limit: 1 }).catch(() => {
+  const users = await workos.listUsers({ email: address, limit: 100 }).catch(() => {
     throw new WorkosUnavailable()
   })
 
-  const matching = users.data.find((user) => user.email.trim().toLowerCase() === address)
+  const matching = users.data.flatMap((entry) =>
+    entry.email.trim().toLowerCase() === address ? [entry] : [],
+  )
 
-  if (matching) {
-    const linked = await vexUserIdForWorkos(env, matching.id)
+  for (const candidate of matching) {
+    const linked = await vexUserIdForWorkos(env, candidate.id)
 
     if (linked) return "existing"
   }
