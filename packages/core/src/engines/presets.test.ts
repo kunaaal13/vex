@@ -15,10 +15,10 @@ describe("provider presets", () => {
 
       if (url.protocol === "https:") continue
 
-      // Plain http only for a server on this machine, and parsing it as a custom URL agrees.
+      // Plain http only for a server on this machine, which a custom URL never accepts.
       expect(url.hostname).toBe("127.0.0.1")
       expect(preset.local).toBe(true)
-      expect(parseCustomBaseUrl(preset.baseUrl).ok).toBe(true)
+      expect(parseCustomBaseUrl(preset.baseUrl).ok).toBe(false)
     }
   })
 
