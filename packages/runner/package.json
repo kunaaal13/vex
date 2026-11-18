@@ -13,7 +13,7 @@
   },
   "scripts": {
     "typecheck": "bun check -p tsconfig.production.json && bun check",
-    "test": "bun test",
+    "test": "bun test --isolate",
     "test:acp-startup": "bun scripts/acp-startup-smoke.ts"
   },
   "dependencies": {

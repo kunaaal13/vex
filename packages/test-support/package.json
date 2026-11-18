@@ -9,7 +9,7 @@
   },
   "scripts": {
     "typecheck": "bun check",
-    "test": "bun test"
+    "test": "bun test --isolate"
   },
   "dependencies": {
     "@vex/core": "workspace:*"
