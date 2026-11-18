@@ -30,7 +30,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 /** Any page that throws lands here instead of a blank screen. */
 function RootError({ error, reset }: ErrorComponentProps) {
   return (
-    <main className="grid min-h-svh place-items-center px-4 py-12 sm:px-6">
+    <main data-error-page className="grid min-h-svh place-items-center px-4 py-12 sm:px-6">
       <div className="grid w-full max-w-md justify-items-center gap-6 text-center">
         <PageHeader
           align="center"
@@ -57,7 +57,7 @@ function RootError({ error, reset }: ErrorComponentProps) {
 /** A route that does not exist: the title and a quiet way home. */
 function NotFound() {
   return (
-    <main className="grid min-h-svh place-items-center px-4 py-12 sm:px-6">
+    <main data-error-page className="grid min-h-svh place-items-center px-4 py-12 sm:px-6">
       <div className="grid w-full max-w-md justify-items-center gap-6 text-center">
         <PageHeader align="center" spaceAfter="none" title="Page not found" />
         <p className="text-md text-muted-foreground">

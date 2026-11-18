@@ -7,14 +7,24 @@ bun run dev                        # the API (apps/api), at http://localhost:300
 bun run desktop                    # this app against it, with hot reload (VEX_URL=… for another API)
 VEX_URL=https://… bun run --filter @vex/desktop package               # release/ (dmg, zip / AppImage)
 bun run --filter @vex/desktop package -- --dir                        # unpacked app only
-bun run shots                                                         # every screen in light and dark, offscreen (screenshots/)
+bun run shots                                                         # every screen before and after, light and dark, offscreen
 ```
 
 ## Screenshots without a window
 
-`bun run shots` renders the app's real page through its own preload and `app://vex` handler in a hidden offscreen window at 1280x900, and writes `apps/desktop/screenshots/<screen>-light.png`, `<screen>-dark.png` and `measurements.json` (gitignored). Nothing appears on screen or in the Dock, so it is safe to run while you work. It exits non-zero when a screen fails to load, logs a console error or comes back blank.
+`bun run shots` renders the app's real page through its own preload and `app://vex` handler in a hidden offscreen window at 1280x900, and photographs every screen in `src/shots/routes.ts` in light and dark, twice: once at the before revision and once at the after one.
 
-Screens are one line each in `src/shots/routes.ts`; a route added there is captured in both appearances. `src/shots/fixture-api.ts` answers `/api/v1` reads with one signed-in user and empty lists, so a capture shows that screen's first-run state and never touches a real account or database. Each entry in `measurements.json` holds what a review can check without opening the image: the appearance the pixels show against the one the page asked for, horizontal overflow, elements whose content is clipped, and the content column's box and width cap.
+```sh
+bun run shots                                  # HEAD against the working tree
+bun run shots --before main                    # any commit, branch or tag
+bun run shots --before main --after feat/foo
+```
+
+Each revision is built in a temporary worktree under `.shots/` and removed at the end. The output goes to `apps/desktop/screenshots/<before>-to-<after>/` (gitignored): `<screen>-<appearance>-<side>.png` for each capture, `sheet-<screen>.png` pairing before over after and light beside dark, `before.json` and `after.json` with what each capture measured, and `report.json` with the difference list between the revisions. Nothing appears on screen or in the Dock, no port is used, and the page reads a fixture API (`src/shots/fixture-api.ts`) that answers with one signed-in owner and empty lists, so no account or database is involved.
+
+It exits 1 when a screen fails to load, lands on another route, renders its error page, logs a console error or comes back blank. What a review can check without opening the images is in the JSON: the appearance the pixels show against the one the page asked for, horizontal overflow, elements whose content is clipped, and the content column's box and width cap. Each side captures every screen three times, because animated screens never photograph the same way twice: the largest of the two self-differences is that screen's noise floor, and a before and after pixel difference is only reported when it clears that floor by a quarter.
+
+A route added to `src/shots/routes.ts` is captured and gets its own sheet. A route that reads data needs an answer in `fixture-api.ts` first. Each revision's own build script runs, so use refs you trust. Delete the output folder when you are done with it.
 
 Pair from the app: Settings → Runners → **Use this computer**. Pairing turns on opening at login (a checkbox in the app menu). There is no tray icon: on macOS, closing the window hides it while the runner keeps going.
 
@@ -45,6 +55,7 @@ Pair from the app: Settings → Runners → **Use this computer**. Pairing turns
 | `src/main/local-execution/shell-env.ts`                                                                                                    | Copies PATH and friends from the login shell, so CLIs find `git`, `bun`, Homebrew tools                                                                                                  |
 | `src/main/window/urls.ts`, `src/main/window/csp.ts`, `src/main/local-execution/shell-env-output.ts`, `src/main/window/unreachable-page.ts` | Pure helpers                                                                                                                                                                             |
 | `src/main/window/context-menu-items.ts`, `src/main/window/renderer-recovery.ts`, `src/main/update-notes.ts`                                | Pure helpers: right-click menu entries, crash reload policy, release notes as plain text                                                                                                 |
+| `scripts/shots.ts`, `src/shots/*`                                                                                                          | `bun run shots`: the offscreen before and after capture, its route list, fixture API and measurements                                                                                    |
 | `src/preload/preload.ts`                                                                                                                   | `window.kriyabotDesktop` and `<html data-desktop="<platform>">` (the page's CSS makes room for the traffic lights)                                                                       |
 | `src/renderer/`                                                                                                                            | The UI (Feature-Sliced Design; Vite, TanStack Router, Query, Form, Tailwind, shadcn); `index.html`, `main.tsx`, `routes/`                                                                |
 | `scripts/`                                                                                                                                 | `build.ts` (Bun bundles main as ESM and preload as CJS; Vite builds the page), `dev.ts` (Vite plus a renamed dev Electron.app on macOS), `package.ts` (electron-builder)                 |

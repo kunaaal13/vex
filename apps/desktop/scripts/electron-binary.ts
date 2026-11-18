@@ -15,7 +15,9 @@ export async function electronBinary(root: string): Promise<string> {
   const directory = electronDirectory(root)
   const path = join(directory, "path.txt")
 
-  if (!existsSync(path)) {
+  const missing = !existsSync(path) || !existsSync(join(directory, "dist"))
+
+  if (missing) {
     console.log("Downloading Electron…")
     await Bun.$`node ${join(directory, "install.js")}`.cwd(root)
   }
