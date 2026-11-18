@@ -1,6 +1,12 @@
 import { fileURLToPath } from "node:url"
 
-import { Miniflare, Response as RuntimeResponse } from "miniflare"
+import {
+  Miniflare,
+  type MiniflareOptions,
+  type MiniflareWorkerConfig,
+  type Request as RuntimeRequest,
+  Response as RuntimeResponse,
+} from "miniflare"
 
 import { buildWorker } from "./build"
 
@@ -11,7 +17,14 @@ export const FIXTURE = {
   /** The bearer token the seeded WorkOS session answers to: 43 URL-safe characters. */
   token: "smoke-session-token-0123456789abcdefghijklmn",
   worker: "vex-runtime-smoke",
+  workosClient: "client_smoke_never_a_credential",
 } as const
+
+interface BuyerProviders {
+  plan: string
+  reply: string
+  respond(request: RuntimeRequest): Promise<RuntimeResponse | null>
+}
 
 /** Hashes a bearer token the way the Worker does, so a seeded session answers to it. */
 export async function tokenHash(token: string): Promise<string> {
@@ -55,11 +68,48 @@ export async function seedOwnerSession(
   return options.token
 }
 
-/** Starts the actual Worker with local storage and a deny-all outbound fetch capability. */
-export async function startWorker(directory: string) {
+/** Starts the actual Worker with local storage and no external network access. */
+export async function startWorker(directory: string, buyer?: BuyerProviders) {
   const source = await buildWorker(directory)
   const outbound: string[] = []
   const backgroundErrors: Error[] = []
+  const providers: NonNullable<MiniflareWorkerConfig["env"]> = {}
+  const flags = ["nodejs_compat"]
+  const modelWorkers: NonNullable<MiniflareOptions["workers"]> = []
+
+  if (buyer) {
+    providers.WHOP_API_KEY = { type: "text", value: "fixture-whop-key" }
+    providers.WHOP_PLAN_ID = { type: "text", value: buyer.plan }
+    providers.AI = { type: "worker", worker: "buyer-model", exportName: "Model" }
+
+    // The model fixture is a service binding, so it receives the turn's signal by RPC.
+    flags.push("enable_abortsignal_rpc")
+
+    modelWorkers.push({
+      config: {
+        name: "buyer-model",
+        compatibilityDate: "2026-11-04",
+        compatibilityFlags: ["enable_abortsignal_rpc"],
+        manifest: {
+          mainModule: "model.js",
+          modules: {
+            "model.js": {
+              type: "esm",
+              contents: `import { WorkerEntrypoint } from "cloudflare:workers"
+                export class Model extends WorkerEntrypoint {
+                  models() { return [] }
+                  run() {
+                    return Response.json({ choices: [{ message: { content: ${JSON.stringify(buyer.reply)} },
+                      finish_reason: "stop" }] })
+                  }
+                }`,
+            },
+          },
+        },
+      },
+    })
+  }
+
   const mf = new Miniflare({
     host: "127.0.0.1",
     port: 0,
@@ -74,7 +124,7 @@ export async function startWorker(directory: string) {
         config: {
           name: FIXTURE.worker,
           compatibilityDate: "2026-11-04",
-          compatibilityFlags: ["nodejs_compat"],
+          compatibilityFlags: flags,
           manifest: {
             mainModule: "index.js",
             modules: { "index.js": { type: "esm", contents: source } },
@@ -87,6 +137,7 @@ export async function startWorker(directory: string) {
             Sandbox: { type: "durable-object", storage: "sqlite" },
           },
           env: {
+            ...providers,
             DB: { type: "d1", id: "smoke-db" },
             OAUTH_KV: { type: "kv", id: "smoke-oauth" },
             BLOBS: { type: "r2", name: "smoke-blobs" },
@@ -97,9 +148,7 @@ export async function startWorker(directory: string) {
             SANDBOX: { type: "durable-object", worker: FIXTURE.worker, exportName: "Sandbox" },
             VEX_ORIGIN: { type: "text", value: FIXTURE.origin },
             OWNER_EMAIL: { type: "text", value: FIXTURE.email },
-            // Synthetic WorkOS settings: no request here reaches WorkOS, and one that tried
-            // would fail on the rejected outbound fetch.
-            WORKOS_CLIENT_ID: { type: "text", value: "client_smoke_never_a_credential" },
+            WORKOS_CLIENT_ID: { type: "text", value: FIXTURE.workosClient },
             WORKOS_API_KEY: { type: "text", value: "sk_test_smoke_never_a_credential" },
             WORKOS_COOKIE_PASSWORD: {
               type: "text",
@@ -111,7 +160,11 @@ export async function startWorker(directory: string) {
         dev: {
           outboundService: {
             type: "fetcher",
-            handler(request) {
+            async handler(request) {
+              const response = await buyer?.respond(request)
+
+              if (response) return response
+
               outbound.push(new URL(request.url).origin)
 
               return new RuntimeResponse("External network forbidden in runtime smoke", {
@@ -121,6 +174,7 @@ export async function startWorker(directory: string) {
           },
         },
       },
+      ...modelWorkers,
     ],
   })
 
