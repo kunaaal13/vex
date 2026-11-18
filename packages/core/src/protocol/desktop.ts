@@ -97,6 +97,7 @@ export const DESKTOP_CHANNELS = {
   setTheme: "kriyabot:set-theme",
   planUsage: "kriyabot:plan-usage",
   pickFolder: "kriyabot:pick-folder",
+  openExternal: "kriyabot:open-external",
   notify: "kriyabot:notify",
   navigate: "kriyabot:navigate",
   setBadge: "kriyabot:set-badge",
@@ -132,6 +133,8 @@ export interface DesktopBridge {
   planUsage: () => Promise<PlanUsage[]>
   /** Opens the native folder picker (to add a project on this computer); null when cancelled. */
   pickFolder: () => Promise<string | null>
+  /** Opens a web address in the system browser; false when the computer would not open it. */
+  openExternal: (url: string) => Promise<boolean>
   /** Shows a native notification; clicking it brings the window up on `path`. */
   notify: (notice: DesktopNotice) => Promise<void>
   /** Calls `listener` with a path the app wants shown (a clicked notification, a link); unsubscribes. */
