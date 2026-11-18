@@ -40,6 +40,8 @@ The published Worker (`vex-api`) stores `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `W
 
 Wrangler applies pending migrations in filename order, so `bun run db:migrate:remote` would run the destructive `0004_drop-better-auth.sql` before `0005_workos-revocations.sql` and before a single identity is imported. The cutover applies one file at a time with `wrangler d1 execute --file` and records each one in `d1_migrations`. Every command below runs from `apps/api` and names the migration by its path from there.
 
+Three things this cutover does not do. Outstanding Vex invite codes do not survive `0004`, so send WorkOS invitations for anyone still waiting to join before step 6. Passwords do not move, so imported people either get a supported password hash imported into AuthKit or verify their email and reset through AuthKit's own mail. And everyone signs in again, so check desktop sign-in and restart, browser sign-in for MCP consent, an invited member joining, sign-out, and a session revoked from the WorkOS dashboard once it is done.
+
 1. Back up D1. `0004` drops tables and the only way back is this export.
 
    ```sh
@@ -71,13 +73,17 @@ Wrangler applies pending migrations in filename order, so `bun run db:migrate:re
    bunx wrangler d1 execute kriyabot-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0004_drop-better-auth.sql')"
    ```
 
-7. Reconcile the ledger against the schema, then let wrangler confirm. This one command is both the check and the recovery: it records whatever is already true and skips what is already recorded, so it is safe at any point, including after a recording command was cut off. Nothing is ever re-applied by hand.
+7. Reconcile the ledger against the schema. This one command is both the check and the recovery: it records a stage only when that stage's complete schema is present, indexes included, and skips what is already recorded, so it is safe at any point.
 
    ```sh
    bunx wrangler d1 execute kriyabot-core --remote --command "
    INSERT OR IGNORE INTO d1_migrations (name) SELECT '0003_workos.sql'
    WHERE EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'user' AND sql LIKE '%workos_user_id%')
-     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workos_sessions');
+     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workos_sessions')
+     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'user_workos_user_id_unique')
+     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'workos_sessions_provider_idx')
+     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'workos_sessions_expiry_idx')
+     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'workos_sessions_redeem_idx');
    INSERT OR IGNORE INTO d1_migrations (name) SELECT '0005_workos-revocations.sql'
    WHERE EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workos_revocations')
      AND EXISTS (SELECT 1 FROM d1_migrations WHERE name = '0003_workos.sql');
@@ -87,22 +93,26 @@ Wrangler applies pending migrations in filename order, so `bun run db:migrate:re
    "
    ```
 
-   Then confirm the ledger and let wrangler read it:
+8. Print every stage the ledger is still missing. An empty answer is the only thing that allows the next command.
 
    ```sh
-   bunx wrangler d1 execute kriyabot-core --remote --json --command "SELECT name FROM d1_migrations ORDER BY id"
+   bunx wrangler d1 execute kriyabot-core --remote --json --command "
+   SELECT stage.column1 AS missing FROM (VALUES ('0000_init.sql'), ('0001_bot-templates.sql'), ('0002_usage-caps.sql'), ('0003_workos.sql'), ('0004_drop-better-auth.sql'), ('0005_workos-revocations.sql')) AS stage
+   WHERE NOT EXISTS (SELECT 1 FROM d1_migrations WHERE d1_migrations.name = stage.column1)
+   "
+   ```
+
+   If it names anything, stop. A named file is either unapplied or its schema is incomplete, and `0004` in that list means the cutover is not finished: apply the stage with its `--file` command, run step 7 again, then repeat this step. This is the gate in front of apply-all, and it exists because `migrations apply` would otherwise run a destructive migration because somebody read too fast.
+
+9. Only with an empty answer from step 8, let wrangler confirm it has nothing left to do.
+
+   ```sh
    bunx wrangler d1 migrations apply kriyabot-core --remote
    ```
 
-   The first must list `0000` through `0005` and the second must answer `No migrations to apply!`. If the second still tries to run a file, that file's schema is missing as well: apply it with the `--file` command from its step, then run this step again.
+   It must answer `No migrations to apply!`.
 
-8. Outstanding Vex invite codes do not survive `0004`. Send WorkOS invitations for anyone still waiting to join before step 6.
-
-9. Passwords do not move. Imported people either import a supported password hash into AuthKit or verify their email and reset through AuthKit's own mail.
-
-10. Everyone signs in again. Check desktop sign-in and restart, browser sign-in for MCP consent, an invited member joining, sign-out, and a session revoked from the WorkOS dashboard.
-
-A database with no legacy accounts skips all of this: `bun run db:migrate:remote` applies the six files in order and there is nothing to strand. Step 7 is still the way to confirm the ledger afterwards.
+A database with no legacy accounts skips all of this: `bun run db:migrate:remote` applies the six files in order and there is nothing to strand. Step 8 is still the way to confirm the ledger afterwards.
 
 - [WorkOS environments](https://workos.com/docs/authkit/environments)
 - [Invite-only AuthKit](https://workos.com/docs/authkit/invite-only-signup)
