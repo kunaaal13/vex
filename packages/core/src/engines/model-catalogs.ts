@@ -31,10 +31,17 @@ export function workersAiModels(raw: unknown): ModelInfo[] {
             {
               id: model.name,
               label: model.name.replace(/^@cf\//, ""),
-              toolCalling: model.properties.some(
-                (property) =>
-                  property.property_id === "function_calling" && callsTools(property.value),
-              ),
+              // A model with metadata and no function-calling flag does not call tools. An entry
+              // with no metadata at all says nothing either way, and locking a bot out over a
+              // trimmed catalog row would be worse than running the turn.
+              ...(model.properties.length === 0
+                ? {}
+                : {
+                    toolCalling: model.properties.some(
+                      (property) =>
+                        property.property_id === "function_calling" && callsTools(property.value),
+                    ),
+                  }),
             },
           ]
         : [],
