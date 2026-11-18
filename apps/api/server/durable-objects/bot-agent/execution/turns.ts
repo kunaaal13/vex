@@ -35,6 +35,7 @@ import { TURN_ATTACHMENTS } from "@vex/core/engines/attachment-parts"
 import { engineById, type EngineProfile } from "@vex/core/engines/catalog"
 import { deliveryIdOf } from "@vex/core/engines/delivery"
 import { cliTurnKey } from "@vex/core/engines/delivery"
+import { splitEffort } from "@vex/core/engines/effort"
 import type { EngineRequest } from "@vex/core/engines/engine"
 import { modelFacts } from "@vex/core/engines/model-facts"
 import type { EngineChoice, EngineFailure, EngineSwitchReason } from "@vex/core/engines/status"
@@ -1127,10 +1128,13 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
   const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
 
   // A Workers AI model the catalog does not offer cannot run a turn: say so, rather than let it
-  // answer with its template text and no tool calls. The label, not the id: the chat hides paths.
-  if (profile.keyProvider === null && (await hub.workersModelSupported(bot.model)) === false)
+  // answer with its template text and no tool calls. The level is not part of the catalog id, and
+  // the label goes in the message because the chat rewrites ids.
+  const model = splitEffort(bot.model).model
+
+  if (profile.keyProvider === null && (await hub.workersModelSupported(model)) === false)
     throw new Error(
-      `${bot.model.replace(/^@cf\//, "")} cannot run a chat here. Pick another model in this bot's settings.`,
+      `${model.replace(/^@cf\//, "")} cannot run a chat here. Pick another model in this bot's settings.`,
     )
 
   turn.skillsRead = profile.protocol === "acp" ? null : new Set()
