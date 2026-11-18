@@ -147,6 +147,17 @@ describe("resolveConversationalMessage", () => {
         proposals: [],
       }),
     ).toEqual({})
+
+    // A rule proposal is held to its own recorded message too: an unstamped one is not settled by
+    // a later assistant message that quotes its question, because nothing here reads text.
+    expect(
+      replyTarget({
+        reply: "approve",
+        shown: { turnId: 7, seq: 70 },
+        consents: [],
+        proposals: [{ id: "p-unshown", turnId: 7, displayedSeq: null }],
+      }),
+    ).toEqual({})
   })
 
   it("refuses a reply that two requests displayed in one message could both claim", () => {

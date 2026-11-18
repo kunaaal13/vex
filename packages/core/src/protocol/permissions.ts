@@ -410,10 +410,62 @@ function authoritativeTargets(category: ActionCategory, input: unknown): string[
   return values.flatMap(destinations)
 }
 
+/** The segments of a path or URL, with a home prefix dropped so both spellings of home agree. */
+function targetSegments(value: string): string[] {
+  const segments = value
+    .toLowerCase()
+    .split(/[\\/]+/u)
+    .filter(Boolean)
+
+  return segments[0] === "~" || segments[0] === "$home" ? segments.slice(1) : segments
+}
+
+/** A glob's whole segments lined up at `start` of the value's, so a partial segment never matches. */
+function alignsAt(glob: readonly string[], value: readonly string[], start: number): boolean {
+  if (start + glob.length > value.length) return false
+
+  return glob.every((segment, offset) => segment === value[start + offset])
+}
+
 /**
- * One target value against the rule's glob, anchored, so "alice@example.com" never matches
- * "mallory@example.com" by substring. A comma or space list is split, and a rule naming a domain
- * also covers the addresses on it.
+ * Whether a rule that names a path or a URL also names this value: the same location, or a folder
+ * the value sits in. A path lines up under any root, so `~/skills/drafts` covers the same drafts
+ * folder whatever its absolute path is; a URL keeps its scheme and host, so only one origin counts.
+ */
+function locationMatches(glob: string, value: string): boolean {
+  if (!glob.includes("/")) return false
+
+  const globIsUrl = glob.includes("://")
+
+  // A path never answers for an address, and a URL never answers for a file on disk.
+  if (globIsUrl !== value.includes("://")) return false
+
+  const globSegments = targetSegments(glob)
+  const valueSegments = targetSegments(value)
+
+  if (globIsUrl) return alignsAt(globSegments, valueSegments, 0)
+
+  for (let start = 0; start <= valueSegments.length - globSegments.length; start += 1) {
+    if (alignsAt(globSegments, valueSegments, start)) return true
+  }
+
+  return false
+}
+
+/** Whether a rule naming a file name covers a path that ends in it, at any root. */
+function basenameMatches(glob: string, value: string): boolean {
+  if (!glob.includes(".") || glob.includes("/") || glob.includes("@")) return false
+
+  if (!value.includes("/") || value.includes("://") || value.includes("@")) return false
+
+  return targetSegments(value).at(-1) === glob
+}
+
+/**
+ * One target value against the rule's glob. An address is anchored, so "alice@example.com" never
+ * matches "mallory@example.com" by substring; a path or a URL is a location, so it covers what is
+ * inside it. A comma or space list is split, and a rule naming a domain also covers the addresses
+ * on it.
  */
 function targetMatches(glob: string, value: string): boolean {
   const pattern = globToRegExp(glob)
@@ -423,7 +475,9 @@ function targetMatches(glob: string, value: string): boolean {
 
   if (address && pattern.test(address)) return true
 
-  return !glob.includes("@") && pattern.test((address ?? value).split("@").at(-1) ?? "")
+  if (!glob.includes("@") && pattern.test((address ?? value).split("@").at(-1) ?? "")) return true
+
+  return locationMatches(glob, address ?? value) || basenameMatches(glob, address ?? value)
 }
 
 function stringTargets(value: unknown, depth = 0): string[] {
@@ -447,27 +501,59 @@ function stringTargets(value: unknown, depth = 0): string[] {
 export interface CompiledStandingRule {
   category: ActionCategory
   toolPattern: string | null
+  /** The first target the words name, and the one a saved rule carries. */
   targetGlob: string | null
+  /**
+   * Every target the words name. A rule is saved with one target, so a rule naming several is
+   * refused rather than silently narrowed to whichever one comes first.
+   */
+  targets: readonly string[]
 }
 
-const EMAIL_IN_TEXT = /[\w.+-]+@[\w.-]+\.[a-z]{2,}/iu
-const URL_IN_TEXT = /https?:\/\/[^\s]+/iu
-const DOMAIN_IN_TEXT = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b/iu
-const PATH_IN_TEXT = /(?:~|\/)[\w.-]+(?:\/[\w.-]+)+/u
+const EMAIL_IN_TEXT = /[\w.+-]+@[\w.-]+\.[a-z]{2,}/giu
+const URL_IN_TEXT = /https?:\/\/[^\s]+/giu
+const PATH_IN_TEXT = /~(?:\/[\w.-]+)+|\/[\w.-]+(?:\/[\w.-]+)+/gu
+const DOMAIN_IN_TEXT = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b/giu
+const HOME_PREFIX = /^(?:~|\$home)(?=\/)/u
+const TRAILING_PUNCTUATION = /[.,;:!?]+$/u
+
+function matchesOf(text: string, pattern: RegExp): string[] {
+  return [...text.matchAll(pattern)].map((match) => match[0])
+}
+
+/**
+ * Every target the words name, read from the first kind of target they mention: a rule that names
+ * addresses is about those addresses, not also about the domain inside them. Each is lowered, has
+ * its home prefix dropped so both spellings of a path agree, and loses the sentence's punctuation.
+ */
+function namedTargets(policy: string): string[] {
+  const named =
+    [EMAIL_IN_TEXT, URL_IN_TEXT, PATH_IN_TEXT, DOMAIN_IN_TEXT]
+      .map((pattern) => matchesOf(policy, pattern))
+      .find((targets) => targets.length > 0) ?? []
+  const unique = new Set<string>()
+
+  for (const target of named) {
+    const normalized = target
+      .toLowerCase()
+      .replace(HOME_PREFIX, "")
+      .replace(TRAILING_PUNCTUATION, "")
+
+    if (normalized) unique.add(normalized)
+  }
+
+  return [...unique]
+}
 
 /** Compiles a plain-English policy into matchable structure. Conservative: no structure, no match. */
 export function compileStandingRule(policy: string): CompiledStandingRule {
-  const target =
-    policy.match(EMAIL_IN_TEXT)?.[0] ??
-    policy.match(URL_IN_TEXT)?.[0] ??
-    policy.match(DOMAIN_IN_TEXT)?.[0] ??
-    policy.match(PATH_IN_TEXT)?.[0] ??
-    null
+  const targets = namedTargets(policy)
 
   return {
     category: inferActionCategory(policy),
     toolPattern: null,
-    targetGlob: target ? target.toLowerCase() : null,
+    targetGlob: targets[0] ?? null,
+    targets,
   }
 }
 
