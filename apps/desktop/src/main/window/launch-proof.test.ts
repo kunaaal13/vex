@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { launchProof, provesLaunch } from "./launch-proof"
+import { launchProof, proveChallenge, provesLaunch } from "./launch-proof"
 
 const KEY = "6f1d0c3a-6a0f-4c0f-9bb6-2f8f0a1f7c11"
 
@@ -27,4 +27,18 @@ test("a missing proof is refused", () => {
 test("a launch with no key is refused whatever it is shown", () => {
   expect(provesLaunch(null, "challenge-one", launchProof(KEY, "challenge-one"))).toBe(false)
   expect(provesLaunch(null, "challenge-one", null)).toBe(false)
+})
+
+test("the middleware answers a challenge and stays quiet without one", () => {
+  const written = new Map<string, string>()
+  const sink = { setHeader: (name: string, value: string) => void written.set(name, value) }
+
+  proveChallenge({ headers: { "x-vex-challenge": "challenge-one" } }, sink, KEY)
+
+  expect(written.get("x-vex-proof")).toBe(launchProof(KEY, "challenge-one"))
+
+  written.clear()
+  proveChallenge({ headers: {} }, sink, KEY)
+
+  expect(written.size).toBe(0)
 })
