@@ -27,7 +27,6 @@ import { toolDetailText } from "@vex/core/chat/tool-calls"
 import { cleanTitle, titlePrompt } from "@vex/core/engines/chat-titles"
 import { socketError } from "@vex/core/protocol/socket-error"
 import { isTimezone } from "@vex/core/routines/schedule"
-import { SetApprovalModeInput } from "@vex/core/rules/schema"
 import { errorMessage } from "@vex/core/utils/errors"
 import { generateSummary } from "@vex/engines/summary-gen"
 import { generateTitle } from "@vex/engines/title-gen"
@@ -58,7 +57,6 @@ import {
   listThreads,
   openTurnOf,
   renameThread,
-  setApprovalMode,
   setModelTitle,
   threadExists,
 } from "@vex/server/chat/thread-store"
@@ -96,16 +94,6 @@ export function renameChat(host: BotHost, input: RenameThreadInput): void {
   const { threadId, title } = RenameThreadInput.parse(input)
 
   renameThread(host.storage, threadId, title)
-  publishThreads(host)
-}
-
-/** The composer's approval mode for one chat; it applies from the next tool call, even mid-turn. */
-export function setChatApprovalMode(host: BotHost, input: SetApprovalModeInput): void {
-  const { threadId, mode } = SetApprovalModeInput.parse(input)
-
-  if (!threadExists(host.storage, threadId)) throw socketError("not_found", "No such thread")
-
-  setApprovalMode(host.storage, threadId, mode)
   publishThreads(host)
 }
 

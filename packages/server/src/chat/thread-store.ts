@@ -1,5 +1,4 @@
 import { ThreadSummary } from "@vex/core/chat/schema"
-import { ApprovalMode } from "@vex/core/rules/schema"
 import { isNumber, isString } from "@vex/core/utils/guards"
 import { type TURN_OUTCOMES, TurnRow } from "@vex/server/database/bot-agent"
 import { toChatProject, toChatRunner } from "@vex/server/projects/chat-project-store"
@@ -65,7 +64,7 @@ export function listThreads(storage: DurableObjectStorage): ThreadSummary[] {
 
   return storage.sql
     .exec(
-      `SELECT t.id, t.title, t.created_at, t.approval_mode, s.parent_thread_id AS side_of, s.forked_seq,
+      `SELECT t.id, t.title, t.created_at, s.parent_thread_id AS side_of, s.forked_seq,
           t.project_id, t.environment, t.worktree_path, t.branch, t.runs_on,
           COALESCE(MAX(e.at), t.created_at) AS last_at
         FROM threads t LEFT JOIN events e ON e.thread_id = t.id
@@ -81,31 +80,12 @@ export function listThreads(storage: DurableObjectStorage): ThreadSummary[] {
         title: row.title,
         createdAt: row.created_at,
         lastAt: row.last_at,
-        approvalMode: row.approval_mode,
         side: isNumber(row.side_of) ? { parentId: row.side_of, forkedSeq: row.forked_seq } : null,
         project: toChatProject(row),
         runner: toChatRunner(row),
         link: isNumber(row.id) ? (links.get(row.id) ?? null) : null,
       }),
     )
-}
-
-/** A chat's approval mode; a missing chat asks. */
-export function approvalModeOf(storage: DurableObjectStorage, threadId: number): ApprovalMode {
-  const [row] = storage.sql
-    .exec("SELECT approval_mode FROM threads WHERE id = ?", threadId)
-    .toArray()
-
-  return ApprovalMode.catch("ask").parse(row?.approval_mode)
-}
-
-/** Sets the approval mode for a chat. */
-export function setApprovalMode(
-  storage: DurableObjectStorage,
-  threadId: number,
-  mode: ApprovalMode,
-): void {
-  storage.sql.exec("UPDATE threads SET approval_mode = ? WHERE id = ?", mode, threadId)
 }
 
 /** Opens a new, empty chat and returns its id. */
