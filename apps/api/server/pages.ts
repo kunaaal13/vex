@@ -119,16 +119,20 @@ const signInPages: SignInPages = {
 }
 
 /**
- * Marks the answer this router gives a path it does not own, so the Worker entry knows to hand the
- * path to the app. A status code cannot carry that meaning: a route may answer 404 on purpose, and
- * the webhook does when it has no signing secret, so WorkOS has to receive that 404 rather than a
- * page at 200 that it would record as delivered.
+ * Marks the answer this router gives a path it does not own, so the Worker entry hands the path to
+ * the app. A status cannot carry that meaning: a route may refuse on purpose, and serving a page at
+ * 200 where a 404 was meant is how a webhook delivery gets recorded as delivered. The marker is
+ * made once per isolate and never leaves this module, so no route can produce it, on purpose or by
+ * copying a header through.
  */
+const PAGE_MISS = crypto.randomUUID()
+
+/** The header that carries `PAGE_MISS`, named so it reads plainly in a log. */
 export const PAGE_MISS_HEADER = "x-vex-unrouted"
 
 /** Whether this router did not own the request, and the app should answer it instead. */
 export function pageMissed(response: Response): boolean {
-  return response.headers.get(PAGE_MISS_HEADER) === "1"
+  return response.headers.get(PAGE_MISS_HEADER) === PAGE_MISS
 }
 
 /**
@@ -171,4 +175,6 @@ ${legacyLink(MCP_SETTINGS_LINK)}`,
   // Hosted sign-in is the only way in: the app's own screen, the desktop app and MCP consent all
   // land on AuthKit.
   .get("/sign-in", (c) => signInRoute(c, signInPages))
-  .notFound(() => new Response("Not found", { status: 404, headers: { [PAGE_MISS_HEADER]: "1" } }))
+  .notFound(
+    () => new Response("Not found", { status: 404, headers: { [PAGE_MISS_HEADER]: PAGE_MISS } }),
+  )

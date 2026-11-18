@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import { Hono } from "hono"
 
-import { pages, pageMissed } from "./pages"
+import { PAGE_MISS_HEADER, pages, pageMissed } from "./pages"
 
 /** The router's own env is only read by routes these requests never reach. */
 const env = {} as Env
@@ -13,6 +13,19 @@ describe("pageMissed", () => {
 
     expect(response.status).toBe(404)
     expect(pageMissed(response)).toBe(true)
+  })
+
+  test("a route that copies the header cannot pass for a miss", async () => {
+    const other = new Hono().get("/copycat", (c) => {
+      const response = c.text("gone", 404)
+
+      response.headers.set(PAGE_MISS_HEADER, "1")
+
+      return response
+    })
+    const response = await other.fetch(new Request("https://vex.test/copycat"))
+
+    expect(pageMissed(response)).toBe(false)
   })
 
   test("a route that answers 404 on purpose is not a miss", async () => {
