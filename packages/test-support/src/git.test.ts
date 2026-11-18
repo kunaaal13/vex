@@ -95,6 +95,7 @@ test("an exported git environment reaches neither the repository nor the author"
     GIT_CONFIG_COUNT: "1",
     GIT_CONFIG_KEY_0: "user.name",
     GIT_CONFIG_VALUE_0: "Injected",
+    GIT_CONFIG_PARAMETERS: "'user.name=Injected'",
   }
 
   Object.assign(process.env, injected)

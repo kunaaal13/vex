@@ -25,8 +25,9 @@ export interface GitSandbox {
 
 /**
  * Variables that decide which repository git writes to and whom it says wrote the commit. A git
- * hook exports `GIT_DIR` and its identity, so a test run from one commits into the repository the
- * hook belongs to, under the author the hook was configured with.
+ * hook exports `GIT_DIR` and its identity, and `git -c` passes its overrides down through
+ * `GIT_CONFIG_PARAMETERS`, so a test run from one commits into the repository the hook belongs to,
+ * under the author the hook was configured with.
  */
 const INHERITED = [
   "GIT_DIR",
@@ -39,6 +40,7 @@ const INHERITED = [
   "GIT_PREFIX",
   "GIT_CONFIG",
   "GIT_CONFIG_COUNT",
+  "GIT_CONFIG_PARAMETERS",
   "GIT_AUTHOR_NAME",
   "GIT_AUTHOR_EMAIL",
   "GIT_AUTHOR_DATE",
