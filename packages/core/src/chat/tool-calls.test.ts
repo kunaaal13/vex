@@ -5,6 +5,7 @@ import type { EventRecord } from "@vex/core/chat/events"
 import type { ApprovalCard } from "./cards"
 import {
   editLabel,
+  failureReason,
   nestSubagentCards,
   nestSubagentSteps,
   reactionsBySeq,
@@ -137,13 +138,28 @@ test("a run of calls reads as what was done, in order", () => {
       [
         call("Read a.ts", "read"),
         call("Read b.ts", "read"),
-        call("`bun test`", "execute", "failed"),
+        { ...call("`bun test`", "execute", "failed"), output: "1 test failed: the flaky one" },
         call("web_fetch", null),
         call("linear__create_issue", null),
       ],
       (name) => name.replace("__", " · "),
     ),
-  ).toBe("Read 2 files, ran 1 command, fetched 1 page, used linear · create_issue · 1 failed")
+  ).toBe(
+    "Read 2 files, ran 1 command, fetched 1 page, used linear · create_issue · 1 failed: 1 test failed: the flaky one",
+  )
+})
+
+test("a failure's reason is plain words, and never a JSON body", () => {
+  expect(failureReason('Blocked: A saved Never rule forbids this: "Never delete files".')).toBe(
+    'A saved Never rule forbids this: "Never delete files".',
+  )
+  expect(failureReason('PAUSE AND ASK THE USER FIRST: "Save a reusable skill" (skills)')).toBe(
+    "needs your approval",
+  )
+  expect(failureReason('{"name": "ask_user", "arguments": {"question": "When?"}}')).toBeNull()
+  expect(failureReason("\n")).toBeNull()
+  expect(failureReason(null)).toBeNull()
+  expect(failureReason("x".repeat(200))?.length).toBe(91)
 })
 
 test("edits count distinct files and name the file", () => {
