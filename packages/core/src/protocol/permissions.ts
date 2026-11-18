@@ -389,7 +389,7 @@ const TARGET_FIELDS: Partial<Record<ActionCategory, readonly string[]>> = {
   financial_or_commitment: ["to", "recipient", "recipients", "url", "account", "payee"],
   destructive_or_irreversible: ["path", "paths", "file", "files", "repo", "repository", "command"],
   browser_interaction: ["url", "urls", "origin", "site"],
-  system_or_credentials: ["path", "paths", "file", "files", "key", "name"],
+  system_or_credentials: ["path", "paths", "file", "files", "key", "name", "url", "urls"],
   read_only: ["path", "paths", "file", "files", "repo", "repository", "url", "urls", "query"],
 }
 

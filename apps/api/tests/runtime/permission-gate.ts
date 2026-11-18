@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 
-import { standingRuleCovers } from "@vex/core/protocol/permissions"
+import { userErrorText } from "@vex/core/chat/user-errors"
+import { ActionCategory, standingRuleCovers } from "@vex/core/protocol/permissions"
 import { argsHash } from "@vex/core/rules/context"
 import type { JsonValue } from "@vex/core/utils/json"
 import type { DurableObjectStorageHandle, Miniflare } from "miniflare"
@@ -28,15 +29,19 @@ async function insertOne(storage: Storage, sql: string, ...values: unknown[]) {
   return row
 }
 
-const ASK =
+const SUMMARY_ONLY_ASK =
   "Permission request: Update the shared notes about you (the notes all your bots read)\n\nReply yes to run it once, or no to decline."
 
-/** Seeds what the chat shows when the gate pauses: the ask, its message, and the open consent. */
+/** Seeds the permission message and the proposal it is supposed to show. */
 async function seedAsk(
   storage: Storage,
   toolName: string,
   input: JsonValue,
-  shown = ASK,
+  shown = SUMMARY_ONLY_ASK.replace(
+    "\n\nReply",
+    `\n\n~~~json\n${JSON.stringify({ tool: toolName, arguments: input }, null, 2)}\n~~~\n\nReply`,
+  ),
+  failed = false,
 ): Promise<{ threadId: number; consentId: string }> {
   const now = Date.now()
   const threadId = z
@@ -73,10 +78,13 @@ async function seedAsk(
     )
 
   await storage.exec(
-    "INSERT INTO messages(thread_id, turn_id, role, text, status, first_seq, last_seq) VALUES (?, ?, 'assistant', ?, 'done', ?, ?)",
+    "INSERT INTO messages(thread_id, turn_id, role, text, status, first_seq, last_seq) VALUES (?, ?, 'assistant', ?, ?, ?, ?)",
     threadId,
     askTurn,
-    shown,
+    failed
+      ? `${shown}\n\n${userErrorText({ kind: "unknown", message: "The model stopped", ref: "unknown/provider" })}`
+      : shown,
+    failed ? "error" : "done",
     seq,
     seq,
   )
@@ -176,7 +184,7 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
   const worker = await mf.getWorker(FIXTURE.worker)
   const headers = { Authorization: authorization, Origin: FIXTURE.origin }
   const note = { content: "I prefer short answers and British spelling." }
-  const approved = await seedAsk(storage, "user_memory_write", note)
+  const approved = await seedAsk(storage, "user_memory_write", note, undefined, true)
 
   // Authorization for an accepting reply must never pass through a durable approved state.
   await storage.exec(`CREATE TRIGGER forbid_detached_grant BEFORE UPDATE ON pending_consents
@@ -259,6 +267,21 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
     "an unshown action ran after an unrelated yes",
   )
   console.log("PASS a displayed sequence by itself cannot authorize an unshown request")
+
+  const oldAsk = await seedAsk(
+    storage,
+    "user_memory_write",
+    { content: "This edit was missing from the confirmation." },
+    SUMMARY_ONLY_ASK,
+  )
+
+  await say(mf, storage, name, oldAsk.threadId, "Yes", authorization)
+  assert.ok((await eventsOf(storage, oldAsk.threadId)).every((event) => event.type !== "tool_end"))
+  assert.deepEqual(
+    await storage.exec("SELECT status FROM pending_consents WHERE id = ?", oldAsk.consentId),
+    [{ status: "pending" }],
+  )
+  console.log("PASS a summary without the original arguments cannot authorize a call")
 
   const queued = await seedAsk(storage, "user_memory_write", { content: "Keep the old notes." })
 
@@ -355,7 +378,7 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
 
     assert.equal(saved.success, true, saved.error ?? "The rule was refused")
     const rule = z
-      .object({ toolPattern: z.string().nullable(), category: z.string() })
+      .object({ toolPattern: z.string().nullable(), category: ActionCategory })
       .parse(saved.result)
 
     assert.equal(rule.toolPattern, "skill_save")
@@ -366,7 +389,7 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
     )
     assert.equal(
       standingRuleCovers(
-        { category: rule.category as "publishing_or_sharing", toolPattern: rule.toolPattern },
+        rule,
         "bot_create",
         { name: "Week Planner" },
         "system_or_credentials",
@@ -388,6 +411,28 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
 
     assert.equal(wildcard.success, false)
     assert.match(String(wildcard.error), /takes no tool pattern or target/)
+
+    const url = "https://api.example.test/private"
+    const deny = await callSocket(socket, crypto.randomUUID(), "addStandingPermission", [
+      { effect: "deny", policy: `Never use secret_fetch on ${url}` },
+    ])
+
+    assert.equal(deny.success, true, deny.error ?? "The URL rule was refused")
+    const blocked = await seedAsk(storage, "secret_fetch", {
+      method: "POST",
+      secret: "fixture",
+      url,
+    })
+    const blockedTurn = await say(mf, storage, name, blocked.threadId, "Yes", authorization)
+
+    assert.deepEqual(
+      await storage.exec(
+        "SELECT verdict, reviewer FROM permission_audits WHERE turn_id = ? AND tool_name = 'secret_fetch'",
+        blockedTurn,
+      ),
+      [{ verdict: "hard_block", reviewer: "standing-rule" }],
+    )
+    console.log("PASS a saved Never rule blocks the credential tool's actual URL")
   } finally {
     socket.close(1000, "Permission gate finished")
   }

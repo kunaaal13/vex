@@ -1,5 +1,7 @@
 import { parseBotAgentName } from "@vex/core/auth/access"
+import { MAX_MESSAGE_LENGTH } from "@vex/core/chat/events"
 import { failureReason } from "@vex/core/chat/tool-calls"
+import { readUserError } from "@vex/core/chat/user-errors"
 import type {
   PendingConsent,
   PendingRuleProposal,
@@ -72,13 +74,21 @@ export async function resolveConversationalPermissions(
   const shownMessage = threadMessages(host.storage, opts.threadId).findLast(
     (message) => message.role === "assistant",
   )
+  const shownText =
+    shownMessage?.status === "error" ? readUserError(shownMessage.text).reply : shownMessage?.text
   const reply = readBareConfirmation(opts.userMessage)
   const target = replyTarget({
     reply,
     shown: shownMessage ? { turnId: shownMessage.turnId, seq: shownMessage.firstSeq } : undefined,
-    consents: openConsents.filter((consent) =>
-      shownMessage?.text.includes(consentQuestion(consent)),
-    ),
+    consents: openConsents.flatMap((consent) => {
+      if (reply === "none" || !shownMessage || consent.displayedSeq !== shownMessage.firstSeq)
+        return []
+
+      const argsJson = pendingConsentArgs(host.storage, opts.threadId, consent.id)
+      const question = consentQuestion(consent, argsJson)
+
+      return argsJson !== null && question === shownText ? [{ ...consent, argsJson }] : []
+    }),
     proposals: openProposals.filter((proposal) =>
       shownMessage?.text.includes(ruleQuestion(proposal)),
     ),
@@ -157,9 +167,9 @@ export async function resolveConversationalPermissions(
   // The reply carries its approval only to this turn's replay. A failure before the replay
   // leaves a pending request, with no permission any later turn can spend.
   if (askedConsent && reply === "approve") {
-    const argsJson = pendingConsentArgs(host.storage, opts.threadId, askedConsent.id)
+    const { argsJson, ...consent } = askedConsent
 
-    if (argsJson !== null) approved.push({ consent: askedConsent, argsJson })
+    approved.push({ consent, argsJson })
 
     return { note: notes.join("\n"), standingChanged, approved, gateNote }
   }
@@ -271,12 +281,32 @@ function plainLine(text: string): string {
   return text.replace(/\s+/gu, " ").replace(/[\\\x60*_[\]{}()<>~|&#]/gu, "\\$&")
 }
 
-function consentQuestion(consent: PendingConsent): string {
-  const summary = plainLine(consent.summary)
-  const detail = plainLine(consent.detail)
-  const description = detail && detail !== summary ? `${summary} (${detail})` : summary
+/** Preserve argument text that can reorder a line or be interpreted as a Markdown placeholder. */
+function escapeDisplayControls(text: string): string {
+  return text.replaceAll(
+    /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ue000-\uf8ff]/gu,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  )
+}
 
-  return `Permission request: ${description}\n\nReply yes to run it once, or no to decline.`
+function consentQuestion(consent: PendingConsent, argsJson: string | null): string | null {
+  if (argsJson === null || argsJson.length > MAX_MESSAGE_LENGTH) return null
+
+  const args = storedArgs(argsJson)
+
+  if (isUndefined(args)) return null
+
+  const summary = plainLine(escapeDisplayControls(consent.summary))
+  const detail = plainLine(escapeDisplayControls(consent.detail))
+  const description = detail && detail !== summary ? `${summary} (${detail})` : summary
+  const exact = escapeDisplayControls(
+    JSON.stringify({ tool: consent.toolName, arguments: args }, null, 2),
+  )
+  const question =
+    `Permission request: ${description}\n\n~~~json\n${exact}\n~~~\n\n` +
+    "Reply yes to run it once, or no to decline."
+
+  return question.length <= MAX_MESSAGE_LENGTH ? question : null
 }
 
 function ruleQuestion(proposal: PendingRuleProposal): string {
@@ -332,12 +362,24 @@ export function showPermissionMessages(host: BotHost, turn: TurnTools): void {
   if (!request || isNumber(request.displayedSeq)) return
 
   const redactor = host.state.redactions.get(turnId)?.redactor
-  const raw = "draft" in request ? request.draft : [request.summary, request.detail]
-  const rawJson = JSON.stringify(raw)
-  const ask = "draft" in request ? ruleQuestion(request) : consentQuestion(request)
+  const rawJson =
+    "draft" in request
+      ? JSON.stringify(request.draft)
+      : pendingConsentArgs(host.storage, threadId, request.id)
+  const ask = "draft" in request ? ruleQuestion(request) : consentQuestion(request, rawJson)
 
-  if (redactor && (redactor.text(rawJson) !== rawJson || redactor.text(ask) !== ask)) {
-    writePermissionMessage(host, turn, "Vex could not display this permission request safely.")
+  if (
+    !ask ||
+    rawJson === null ||
+    !redactor ||
+    redactor.text(rawJson) !== rawJson ||
+    redactor.text(ask) !== ask
+  ) {
+    writePermissionMessage(
+      host,
+      turn,
+      "Vex could not show the full permission request. Ask for a smaller action or leave out secrets.",
+    )
 
     return
   }
