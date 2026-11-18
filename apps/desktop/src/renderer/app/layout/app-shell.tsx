@@ -491,7 +491,7 @@ export function AppShell({ user }: { user: SessionUser }) {
             </Button>
           </div>
         ) : null}
-        <div className="flex min-h-0 flex-1 flex-col">
+        <div data-route-view className="flex min-h-0 flex-1 flex-col">
           <Outlet />
         </div>
         <MobileTabBar needsYou={needsYou} />

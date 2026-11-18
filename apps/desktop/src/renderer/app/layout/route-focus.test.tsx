@@ -26,18 +26,27 @@ async function settle() {
   await frame()
 }
 
+/** A dialog left open across a route change, as the shell's palette and sheets do. */
+let modal: HTMLElement | null = null
+
 afterEach(() => {
   cleanup()
+  modal?.remove()
+  modal = null
   document.title = ""
 })
 
-/** A two-screen app with `RouteFocus` beside the outlet, as the shell mounts it. */
+/** A two-screen app laid out as the shell lays it out: `RouteFocus` beside the outlet. */
 async function twoScreens() {
   const root = createRootRoute({
     component: () => (
       <>
+        <main data-slot="sidebar-inset">
+          <div data-route-view>
+            <Outlet />
+          </div>
+        </main>
         <RouteFocus />
-        <Outlet />
       </>
     ),
   })
@@ -64,8 +73,21 @@ async function twoScreens() {
     path: "/sign-up",
     component: () => <main>Nothing titled here</main>,
   })
+  const chat = createRoute({
+    getParentRoute: () => root,
+    path: "/bots/$botId",
+    component: () => (
+      <main>
+        <header>
+          <nav aria-label="Chat">
+            <h1>Scout</h1>
+          </nav>
+        </header>
+      </main>
+    ),
+  })
   const router = createRouter({
-    routeTree: root.addChildren([home, inbox, bare]),
+    routeTree: root.addChildren([home, inbox, bare, chat]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   })
 
@@ -83,7 +105,7 @@ test("a route change moves focus to the new screen's heading", async () => {
   await act(() => router.navigate({ to: "/inbox" }))
   await settle()
 
-  const heading = document.querySelector("h1")
+  const heading = document.querySelector("[data-route-view] h1")
 
   expect(document.activeElement).toBe(heading)
   expect(heading?.textContent).toBe("Inbox")
@@ -98,14 +120,44 @@ test("a route change names the window after the new screen", async () => {
   expect(document.title).toBe("Inbox · Vex")
 })
 
-test("a screen without a heading focuses its main landmark and keeps the app's own title", async () => {
+test("a screen without a heading focuses its own main, not the shell's", async () => {
   const router = await twoScreens()
 
   await act(() => router.navigate({ to: "/sign-up" }))
   await settle()
 
-  expect(document.activeElement).toBe(document.querySelector("main"))
+  expect(document.activeElement).toBe(document.querySelector("[data-route-view] main"))
+  expect(document.activeElement).not.toBe(document.querySelector("[data-slot='sidebar-inset']"))
   expect(document.title).toBe("Vex")
+})
+
+test("a chat with only a crumb heading is named after that bot", async () => {
+  const router = await twoScreens()
+
+  await act(() => router.navigate({ to: "/bots/$botId", params: { botId: 1 } }))
+  await settle()
+
+  expect(document.title).toBe("Scout · Vex")
+})
+
+test("a route change under an open dialog leaves focus in the dialog", async () => {
+  const router = await twoScreens()
+
+  modal = document.createElement("div")
+  modal.setAttribute("role", "dialog")
+  modal.setAttribute("aria-modal", "true")
+
+  const field = document.createElement("input")
+
+  modal.appendChild(field)
+  document.body.appendChild(modal)
+  field.focus()
+
+  await act(() => router.navigate({ to: "/inbox" }))
+  await settle()
+
+  expect(modal.isConnected).toBe(true)
+  expect(document.activeElement).toBe(field)
 })
 
 test("the first paint leaves focus and title alone", async () => {

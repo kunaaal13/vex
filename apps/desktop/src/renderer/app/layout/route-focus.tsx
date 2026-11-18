@@ -7,14 +7,40 @@ import { useEffect, useRef } from "react"
 /** What the window title ends with, so two screens are these two words apart. */
 const APP_NAME = "Vex"
 
+/** The shell's outlet: the screen the router swapped in, without the shell around it. */
+const VIEW_ROOT = "[data-route-view]"
+
 const VIEW_HEADING = "h1"
 const VIEW_MAIN = "main, [role='main']"
+
+/**
+ * Where focus stays while a dialog is open. The shell's dialogs mount beside `RouteFocus` and stay
+ * open across a route change, so the person is still inside one when the path moves.
+ */
+const OPEN_DIALOG = "[role='dialog'], [aria-modal='true']"
 
 /** The window title for a view: its heading, then the app. */
 export function viewTitle(heading: string | null | undefined): string {
   const text = heading?.trim()
 
   return text ? `${text} · ${APP_NAME}` : APP_NAME
+}
+
+/**
+ * The heading that names a view: its first one outside a navigation landmark, where the breadcrumb
+ * and the tab row live. A view whose only heading sits in its own app bar (a chat's bot name) falls
+ * back to that one, since it is the most its screen says about itself.
+ */
+function viewHeading(view: Element): HTMLElement | null {
+  let first: HTMLElement | null = null
+
+  for (const heading of view.querySelectorAll<HTMLElement>(VIEW_HEADING)) {
+    if (!heading.closest("nav")) return heading
+
+    first ??= heading
+  }
+
+  return first
 }
 
 /**
@@ -30,12 +56,17 @@ export function RouteFocus() {
     let second = 0
 
     const move = () => {
-      const heading = document.querySelector<HTMLElement>(VIEW_HEADING)
-      const target = heading ?? document.querySelector<HTMLElement>(VIEW_MAIN)
+      const view = document.querySelector(VIEW_ROOT) ?? document.body
+      const heading = viewHeading(view)
+      const target = heading ?? view.querySelector<HTMLElement>(VIEW_MAIN)
 
       document.title = viewTitle(heading?.textContent)
 
       if (!target) return
+
+      // The dialog outlives the route change; pulling focus out of it would leave the person
+      // outside the modal they are still filling in.
+      if (document.activeElement?.closest(OPEN_DIALOG)) return
 
       target.tabIndex = -1
       // Scroll restoration already put the view where it belongs; focus must not move it again.
