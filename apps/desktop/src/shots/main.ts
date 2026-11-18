@@ -554,6 +554,15 @@ app.setPath("userData", mkdtempSync(join(tmpdir(), "vex-shots-")))
 
 process.on("exit", () => rmSync(app.getPath("userData"), { recursive: true, force: true }))
 
+// Nothing this tool does may reach the owner's screen. Without these, Electron answers an
+// uncaught error with a modal dialog; the harness reports the error and exits instead.
+for (const fault of ["uncaughtException", "unhandledRejection"] as const) {
+  process.on(fault, (cause: unknown) => {
+    console.error(cause instanceof Error ? (cause.stack ?? cause.message) : String(cause))
+    finish(1)
+  })
+}
+
 app.once("ready", () => {
   const run = process.env["SHOTS_MODE"] === "compose" ? runCompose : runCapture
 
