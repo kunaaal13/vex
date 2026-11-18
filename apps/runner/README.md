@@ -42,7 +42,7 @@ bun run runner uninstall                               # stop it and remove the 
 ```
 
 - **macOS:** writes `~/Library/LaunchAgents/dev.vex.runner.plist` and loads it with `launchctl bootstrap gui/<uid>`. Output goes to `~/.vex/runner.log`.
-- **Linux:** writes `~/.config/systemd/user/vex-runner.service` and runs `systemctl --user enable --now`. Read its output with `journalctl --user -u vex-runner.service -f`. To keep it running while you are logged out, run `loginctl enable-linger $USER` once.
+- **Linux:** writes `~/.config/systemd/user/vex-runner.service` and enables and restarts the systemd user service. Read its output with `journalctl --user -u vex-runner.service -f`. To keep it running while you are logged out, run `loginctl enable-linger $USER` once.
 
 The service runs this checkout's `src/main.ts` with the Bun and the `PATH` of the shell that installed it. After moving the checkout or changing Bun, run `install` again.
 
@@ -51,6 +51,13 @@ The service runs this checkout's `src/main.ts` with the Bun and the `PATH` of th
 On the server, use a non-root account with Bash, Bun, Node.js 22 or later, Git and a systemd user session. Use that account to sign in to Codex or Claude Code.
 
 Open **Settings → Computers → Add computer** in Vex. Run its install command and paste the pairing code when prompted. The installer verifies the runner archive, installs pinned adapters, and starts `vex-runner.service` for your user. Enable lingering for this account if the server stops user services when you sign out. When the computer is online in Vex, select it for a CLI bot or a new chat.
+
+The web command requests a new pairing even if this Linux user previously paired a runner. To upgrade and keep the current pairing, run the same command without `--pair`. Without a terminal, download the script first and then pass the code from your secret store on stdin:
+
+```sh
+curl -fsS https://app.tryvex.cc/runner/install.sh -o ./vex-runner-install.sh
+printf '%s\n' "$VEX_PAIRING_CODE" | bash ./vex-runner-install.sh https://app.tryvex.cc --pair
+```
 
 The service keeps using this account's vendor logins. To stop it, run `systemctl --user stop vex-runner.service`. Remove the computer in Vex to revoke its pairing.
 

@@ -10,6 +10,7 @@ fail() {
 
 main() {
   local origin=${1:-}
+  local pairing_mode=${2:-}
   local digest=VEX_RUNNER_ARCHIVE_SHA256
   local runner_home="$HOME/.vex/runner"
   local release="$runner_home/$digest"
@@ -17,6 +18,8 @@ main() {
 
   [[ $origin =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ || $origin =~ ^http://(127\.0\.0\.1|localhost)(:[0-9]+)?$ ]] ||
     fail 'Pass the HTTPS address of Vex.'
+  [[ $# -le 2 && ( -z $pairing_mode || $pairing_mode == --pair ) ]] ||
+    fail 'Pass --pair to replace the existing pairing.'
   [[ $(uname -s) == Linux && $(uname -m) =~ ^(x86_64|aarch64)$ ]] ||
     fail 'Use a Linux computer with an x86-64 or arm64 processor.'
   (( EUID != 0 )) || fail 'Run this as the user who will run Vex, without sudo.'
@@ -48,14 +51,14 @@ main() {
     mv -- "$staging/release" "$release"
   fi
 
-  if [[ ! -f $HOME/.vex/runner.json && ! -f $HOME/.kriyabot/runner.json ]]; then
+  if [[ $pairing_mode == --pair || ( ! -f $HOME/.vex/runner.json && ! -f $HOME/.kriyabot/runner.json ) ]]; then
     printf 'Paste the pairing code from Vex: ' >&2
 
     if ( : </dev/tty ) 2>/dev/null; then
       IFS= read -rs pairing_code </dev/tty || fail 'Could not read the pairing code.'
       printf '\n' >&2
     else
-      IFS= read -r pairing_code || fail 'Could not read the pairing code.'
+      IFS= read -r pairing_code || fail 'Download the script first and pass the pairing code on stdin, or run it in a terminal.'
     fi
 
     printf '%s\n' "$pairing_code" | bun --no-env-file "$release/main.js" pair --stdin --url "$origin"
