@@ -138,6 +138,8 @@ import { SetPersonLimitInput } from "@vex/core/usage/schema"
 import { errorMessage } from "@vex/core/utils/errors"
 import {
   type ApiKeyProvider,
+  cloudflareGatewayBaseUrl,
+  CloudflareGatewayCredential,
   type ApiKeySummary,
   RemoveApiKeyInput,
   SetApiKeyInput,
@@ -1003,7 +1005,9 @@ export class UserHub extends Agent<Env> {
   async resealLogin(input: SetApiKeyInput): Promise<void> {
     const parsed = SetApiKeyInput.parse(input)
 
-    return this.credentials.resealLogin(parsed)
+    if (parsed.provider === "codex-auth" || parsed.provider === "claude-auth") {
+      await this.credentials.resealLogin(parsed)
+    }
   }
 
   @callable()
@@ -1102,7 +1106,20 @@ export class UserHub extends Agent<Env> {
 
     const apiKey = await this.credentials.getApiKey(provider)
 
-    return apiKey === null ? null : { apiKey }
+    if (apiKey === null) return null
+
+    if (provider === "cloudflare-gateway") {
+      const gateway = CloudflareGatewayCredential.parse(JSON.parse(apiKey))
+
+      return {
+        apiKey: gateway.key,
+        baseUrl: cloudflareGatewayBaseUrl(gateway.accountId),
+        cloudflareGatewayId: gateway.gatewayId,
+        defaultModel: gateway.model,
+      }
+    }
+
+    return { apiKey }
   }
 
   /**

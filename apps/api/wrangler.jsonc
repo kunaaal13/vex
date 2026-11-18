@@ -8,7 +8,7 @@
   // No account_id here: when your Cloudflare login has more than one account, set
   // CLOUDFLARE_ACCOUNT_ID in apps/api/.env (gitignored).
   "compatibility_date": "2026-11-04",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   // Custom entry: agent sockets and credential-scoped routes, Hono API and server pages.
   "main": "./server/entry.ts",
   "observability": { "enabled": true, "redact_query_string": true },

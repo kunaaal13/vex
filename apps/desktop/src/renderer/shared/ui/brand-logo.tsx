@@ -318,6 +318,7 @@ const ENGINE_MARKS = new Map<string, keyof typeof ENGINE_GLYPHS>([
   ["cursor", "cursor"],
   ["opencode", "opencode"],
   ["opencode-go", "opencode"],
+  ["opencode-zen", "opencode"],
 ])
 
 /** Ids whose own spelling is not the brand's: the mark to look up instead. */
@@ -326,6 +327,7 @@ const BRAND_ALIASES = new Map([
   ["workers-ai", "cloudflare"],
   ["ollama-cloud", "ollama"],
   ["vercel-gateway", "vercel"],
+  ["cloudflare-gateway", "cloudflare"],
   ["cloudflare-gateway", "cloudflare"],
   ["neon-gateway", "neon"],
   ["copilot", "github"],

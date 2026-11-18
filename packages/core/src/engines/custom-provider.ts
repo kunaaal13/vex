@@ -27,13 +27,7 @@ const INTERNAL_SUFFIXES = [
 const PRIVATE_V4: readonly (readonly [number, number])[] = [
   [0, 0], // "this network"
   [10, 10], // private
-  [100, 100], // carrier-grade NAT, 100.64/10 (checked below)
   [127, 127], // this host
-  [169, 169], // link-local, 169.254/16
-  [172, 172], // 172.16/12
-  [192, 192], // 192.0.0/24 and 192.168/16
-  [198, 198], // 198.18/15 benchmarking
-  [203, 203], // documentation
   [224, 239], // multicast
   [240, 255], // reserved
 ]
@@ -43,15 +37,20 @@ function isPrivateIpv4(host: string): boolean {
 
   if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet))) return false
 
-  const [a, b] = octets as [number, number, number, number]
+  // SAFETY: the check above requires exactly four integer octets.
+  const [a, b, c] = octets as [number, number, number, number]
 
   if (a === 100 && b >= 64 && b <= 127) return true
 
+  if (a === 169 && b === 254) return true
+
   if (a === 172 && b >= 16 && b <= 31) return true
 
-  if (a === 192 && (b === 0 || b === 168)) return true
+  if (a === 192 && (b === 168 || (b === 0 && (c === 0 || c === 2)))) return true
 
-  if (a === 198 && (b === 18 || b === 19)) return true
+  if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return true
+
+  if (a === 203 && b === 0 && c === 113) return true
 
   return PRIVATE_V4.some(([from, to]) => a >= from && a <= to)
 }
@@ -75,7 +74,7 @@ function isInternalIpv6(host: string): boolean {
 
 /** Whether a host names something on this machine or this network. */
 export function isInternalHost(hostname: string): boolean {
-  const host = hostname.toLowerCase()
+  const host = hostname.toLowerCase().replace(/\.$/, "")
 
   if (host.startsWith("[")) return isInternalIpv6(host)
 
@@ -90,7 +89,7 @@ export function isInternalHost(hostname: string): boolean {
 export type BaseUrlCheck = { ok: true; value: string } | { ok: false; message: string }
 
 /**
- * Validates and normalizes a custom base URL: https, or http on loopback. Pure. A trailing slash
+ * Validates and normalizes a public HTTPS base URL. Pure. A trailing slash
  * is dropped so a path joins it as written; userinfo, query and fragment are refused because a key
  * sits beside this value and none of them belong in a request root.
  */

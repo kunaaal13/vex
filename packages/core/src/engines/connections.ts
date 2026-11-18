@@ -1,7 +1,7 @@
 import type { ApiKeyProvider, PresetProvider } from "@vex/core/vault/key-schema"
 
 import type { LoginEngineId } from "./login-schema"
-import { PRESETS } from "./presets"
+import { PRESETS, type ProviderPreset } from "./presets"
 
 /**
  * The providers the add-a-connection screen offers, grouped the way people buy them. Every row
@@ -38,7 +38,7 @@ export const CONNECTION_GROUPS: readonly ConnectionGroupInfo[] = [
   {
     id: "custom",
     title: "Custom",
-    description: "Any base URL, key and model.",
+    description: "Connect a public HTTPS endpoint.",
   },
 ]
 
@@ -110,10 +110,9 @@ const SUBSCRIPTIONS: readonly Connection[] = [
 ]
 
 /**
- * Gateways and providers that cannot be one pinned bearer URL, so no preset exists for them. The
- * hint is the whole row: what it would take, said plainly instead of an Add button that fails.
+ * Connections with extra setup and providers that cannot use the preset key form.
  */
-const UNCONNECTED_KEYS: readonly Connection[] = [
+const OTHER_KEYS: readonly Connection[] = [
   {
     id: "bedrock",
     label: "Amazon Bedrock",
@@ -127,8 +126,10 @@ const UNCONNECTED_KEYS: readonly Connection[] = [
     label: "Cloudflare AI Gateway",
     vendor: "Cloudflare",
     group: "api-key",
-    kind: "declared",
-    hint: "A Cloudflare gateway address carries your account and gateway id, so it is not one fixed URL Vex can pin.",
+    kind: "credential",
+    provider: "cloudflare-gateway",
+    signIn: null,
+    hint: "Use a Cloudflare API token with Workers AI Read. Third-party models use Unified Billing.",
   },
   {
     id: "neon-gateway",
@@ -176,11 +177,23 @@ function presetConnections(): Connection[] {
       group: preset.group,
       kind: "key",
       provider: preset.id,
-      hint: `Your key goes to ${hostOf(preset.baseUrl)}.`,
+      hint: connectionHint(preset),
     })
   }
 
   return rows
+}
+
+function connectionHint(preset: ProviderPreset): string {
+  if (preset.id === "vercel-gateway")
+    return "Use a Gateway or Token Pass key for ai-gateway.vercel.sh. Token Pass keys need a featured model."
+
+  if (preset.id === "opencode-zen") return "Use a pay-as-you-go Console key from opencode.ai."
+
+  if (preset.id === "opencode-go")
+    return "Use a Console key for an active Go plan from opencode.ai."
+
+  return `Your key goes to ${hostOf(preset.baseUrl)}.`
 }
 
 const GROUP_ORDER = new Map(CONNECTION_GROUPS.map((group, index) => [group.id, index]))
@@ -195,6 +208,6 @@ function byGroupThenLabel(a: Connection, b: Connection): number {
 /** Every provider the screen lists, in section order. */
 export const CONNECTIONS: readonly Connection[] = [
   ...SUBSCRIPTIONS,
-  ...UNCONNECTED_KEYS,
+  ...OTHER_KEYS,
   ...presetConnections(),
 ].toSorted(byGroupThenLabel)

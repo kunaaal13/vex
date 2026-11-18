@@ -47,6 +47,7 @@ interface CredentialField {
 }
 
 const CREDENTIAL_FIELDS = new Map<ApiKeyProvider, CredentialField>([
+  ["cloudflare-gateway", { label: "Cloudflare API token", placeholder: "Workers AI Read token" }],
   ["codex-auth", { label: "auth.json", placeholder: '{ "tokens": … }' }],
   ["claude-auth", { label: "Token", placeholder: "sk-ant-oat01-…" }],
 ])
@@ -116,10 +117,23 @@ export function ApiKeysPage() {
 
     if (!editing || editing.kind === "declared") return
 
-    const key = formText(new FormData(event.currentTarget), "key")
+    const form = new FormData(event.currentTarget)
+    const key = formText(form, "key")
+    const { provider } = editing
 
     try {
-      await save.submit({ provider: editing.provider, key })
+      if (provider === "cloudflare-gateway") {
+        await save.submit({
+          provider,
+          key,
+          accountId: formText(form, "accountId"),
+          gatewayId: formText(form, "gatewayId"),
+          model: formText(form, "model"),
+        })
+      } else {
+        await save.submit({ provider, key })
+      }
+
       setEditing(null)
     } catch {
       // The mutation reports the failure and leaves the dialog open for retry.
@@ -245,7 +259,7 @@ export function ApiKeysPage() {
             <SettingsRow
               leading={<EngineLogo engine="custom" />}
               title="Custom endpoint"
-              description="Your own base URL, key and model. The key is sent to that URL and nowhere else."
+              description="The key is sent only to the endpoint you enter."
               status={
                 custom.isPending ? (
                   "Loading…"
@@ -293,6 +307,33 @@ export function ApiKeysPage() {
               <DialogDescription id="api-key-hint">{editing.hint}</DialogDescription>
             </DialogHeader>
             <form className="grid gap-4" onSubmit={(event) => void onSave(event)}>
+              {editing.provider === "cloudflare-gateway" ? (
+                <>
+                  <div className="grid gap-2">
+                    <Label htmlFor="gateway-account">Account ID</Label>
+                    <Input
+                      id="gateway-account"
+                      name="accountId"
+                      required
+                      readOnly={save.isPending}
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="gateway-id">Gateway ID</Label>
+                    <Input id="gateway-id" name="gatewayId" required readOnly={save.isPending} />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="gateway-model">Model id</Label>
+                    <Input
+                      id="gateway-model"
+                      name="model"
+                      placeholder="openai/gpt-4.1-mini"
+                      required
+                      readOnly={save.isPending}
+                    />
+                  </div>
+                </>
+              ) : null}
               <div className="grid gap-2">
                 <Label htmlFor="api-key">
                   {CREDENTIAL_FIELDS.get(editing.provider)?.label ?? "API key"}
@@ -343,8 +384,7 @@ export function ApiKeysPage() {
           <DialogHeader>
             <DialogTitle>Custom endpoint</DialogTitle>
             <DialogDescription id="custom-hint">
-              An https base URL, a model id and a key. The key is sent to this URL only, and never
-              to an address on your own network.
+              Enter a public HTTPS base URL for an OpenAI-compatible API.
             </DialogDescription>
           </DialogHeader>
           <form className="grid gap-4" onSubmit={(event) => void onSaveCustom(event)}>

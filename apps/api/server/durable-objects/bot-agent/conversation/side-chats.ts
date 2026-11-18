@@ -27,7 +27,8 @@ import {
 import { engineById } from "@vex/core/engines/catalog"
 import { socketError } from "@vex/core/protocol/socket-error"
 import { errorMessage } from "@vex/core/utils/errors"
-import { REDACTED, secretVariants } from "@vex/core/vault/redact"
+import { sha256Text } from "@vex/core/utils/hash"
+import { SecretRedactor } from "@vex/core/vault/redact"
 import { generateNextPrompt } from "@vex/engines/next-prompt-gen"
 import { workersAiText } from "@vex/engines/summary-gen"
 import { lastSeqOf, threadMessages } from "@vex/server/chat/history-store"
@@ -241,7 +242,7 @@ export async function nextPrompt(host: BotHost, input: NextPromptInput): Promise
   if (!prompt) return none
 
   // The failure text comes from the provider, so it is not logged: the suggestion is optional.
-  const text = await suggest(host, prompt).catch(() => null)
+  const text = await suggest(host, threadId, prompt).catch(() => null)
 
   const result: NextPrompt = { turnId, text }
 
@@ -252,7 +253,7 @@ export async function nextPrompt(host: BotHost, input: NextPromptInput): Promise
 }
 
 /** One suggestion from the bot's model or Workers AI; null when the bot's engine has no key. */
-async function suggest(host: BotHost, prompt: string): Promise<string | null> {
+async function suggest(host: BotHost, threadId: number, prompt: string): Promise<string | null> {
   const owner = parseBotAgentName(host.name)
 
   if (!owner) return null
@@ -277,6 +278,10 @@ async function suggest(host: BotHost, prompt: string): Promise<string | null> {
   if (source === null) return null
 
   const deps = { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID }
+  const sessionId =
+    profile.keyProvider === "opencode-go" || profile.keyProvider === "opencode-zen"
+      ? await sha256Text(`${host.name}:${threadId}`)
+      : undefined
 
   const raw = await generateNextPrompt(
     deps,
@@ -285,19 +290,14 @@ async function suggest(host: BotHost, prompt: string): Promise<string | null> {
       ? {
           profile,
           model: bot.backgroundModel ?? bot.model,
-          apiKey: credential.apiKey,
-          ...(credential.baseUrl ? { baseUrl: credential.baseUrl } : {}),
+          ...credential,
+          sessionId,
         }
       : null,
   )
 
-  const suggestion = cleanNextPrompt(raw)
+  // Scrub a reflected key before shortening the suggestion, which could split the match.
+  const text = credential ? new SecretRedactor([credential.apiKey]).text(raw) : raw
 
-  // An endpoint can echo the key it was sent; the suggestion lands in the composer, so scrub it.
-  if (!suggestion || !credential) return suggestion
-
-  return secretVariants(credential.apiKey).reduce(
-    (text, variant) => text.replaceAll(variant, REDACTED),
-    suggestion,
-  )
+  return cleanNextPrompt(text)
 }

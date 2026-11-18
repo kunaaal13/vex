@@ -68,7 +68,6 @@ test("the rows nothing can connect yet are named, not left out", () => {
     "GitHub Copilot",
     "SuperGrok",
     "Amazon Bedrock",
-    "Cloudflare AI Gateway",
     "Neon AI Gateway",
     "Ramp Router",
   ])

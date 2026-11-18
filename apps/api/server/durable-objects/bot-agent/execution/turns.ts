@@ -1304,12 +1304,20 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
 
   if (attachments) request.attachments = attachments
 
+  if (profile.keyProvider === "opencode-go" || profile.keyProvider === "opencode-zen") {
+    request.sessionId = await sha256Text(`${host.name}:${threadId}`)
+  }
+
   const key = profile.keyProvider ? await setup.engineKeyOf(profile.keyProvider) : null
 
   if (key) {
     request.apiKey = key.apiKey
 
     if (key.baseUrl) request.baseUrl = key.baseUrl
+
+    if (key.defaultModel) request.defaultModel = key.defaultModel
+
+    if (key.cloudflareGatewayId) request.cloudflareGatewayId = key.cloudflareGatewayId
 
     host.state.redactions.get(turnId)?.redactor.add([key.apiKey])
   }

@@ -4,6 +4,7 @@ import { join } from "node:path"
 
 import { z } from "zod"
 
+import { checkConnections } from "./connections"
 import { checkNormalSend } from "./normal-send"
 import { checkPaidBuyer } from "./paid-buyer"
 import { checkPermissionGate } from "./permission-gate"
@@ -16,6 +17,7 @@ const directory = process.env.VEX_RUNTIME_DIRECTORY
 if (!directory) throw new Error("Run this smoke test through bun run test:runtime")
 
 await checkPaidBuyer(await mkdtemp(join(directory, "buyer-")))
+await checkConnections(await mkdtemp(join(directory, "connections-")))
 
 const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory)
 const sockets = new Set<RuntimeSocket>()
