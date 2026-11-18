@@ -70,7 +70,6 @@ Chat logic shared by the BotAgent and the browser: how log events become chat bu
 | `@vex/server/chat/thread-store`     | Thread existence/CRUD, turn start/end and title updates                                      |
 | `@vex/server/chat/history-store`    | Event/message/window/tool history, change references and activity reads                      |
 | `@vex/server/chat/card-queries`     | Card lookup, open-card reads and approval streaks; projections are still written with events |
-| `@vex/server/rules/store`           | Saved approval rules                                                                         |
 | `@vex/server/engines/session-store` | Engine resume cursors and persona hashes                                                     |
 | `@vex/server/chat/attachment-cells` | Stored view and queued attachment cell parsing; malformed JSON retains its throwing behavior |
 

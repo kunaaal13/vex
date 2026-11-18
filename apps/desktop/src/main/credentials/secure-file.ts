@@ -20,9 +20,6 @@ const store = createSecretStore({
   },
 })
 
-/** Whether secrets can be stored safely on this computer. */
-export const canStoreSecrets = store.canStore
-
 /** The secret saved under `name`, or null when there is none or it cannot be read here. */
 export const readSecret = store.read
 

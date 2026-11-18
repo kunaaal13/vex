@@ -10,9 +10,6 @@ import { MemoryRevisionRow } from "../database/memory-revisions"
 /** How many revisions a history read returns, newest first. */
 export const MEMORY_HISTORY_LIMIT = 100
 
-/** Writes that come from no person or chat (migrations, maintenance). */
-export const SYSTEM_AUTHOR: MemoryAuthor = { actor: "system", source: null, restoredFrom: null }
-
 /** A user's own edit from a settings page. */
 export const USER_AUTHOR: MemoryAuthor = { actor: "user", source: null, restoredFrom: null }
 

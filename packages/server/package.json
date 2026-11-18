@@ -52,7 +52,6 @@
     "./projects/chat-project-store": "./src/projects/chat-project-store.ts",
     "./projects/project-store": "./src/projects/project-store.ts",
     "./routines/routine-store": "./src/routines/routine-store.ts",
-    "./rules/store": "./src/rules/store.ts",
     "./skills/skill-fetch": "./src/skills/skill-fetch.ts",
     "./templates/template-store": "./src/templates/template-store.ts",
     "./tools/builtin-tools": "./src/tools/builtin-tools.ts",

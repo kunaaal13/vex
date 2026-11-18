@@ -104,8 +104,6 @@ export const LogEvent = z.discriminatedUnion("type", [
 
 export type LogEvent = z.infer<typeof LogEvent>
 
-export type LogEventType = LogEvent["type"]
-
 /** One log entry as it leaves the BotAgent: position, thread, turn, time, then the event. */
 export const EventRecord = z.object({
   seq: Seq,

@@ -59,14 +59,6 @@ export const NOTICE_TTL: Record<NoticeKind, number> = {
   test: 5 * 60,
 }
 
-/** How urgently the push service should wake the device, by kind. */
-export const NOTICE_URGENCY: Record<NoticeKind, "normal" | "high"> = {
-  "needs-you": "high",
-  update: "normal",
-  outcome: "normal",
-  test: "high",
-}
-
 /** One line of at most `max` characters, cut with an ellipsis. */
 function clip(text: string, max: number): string {
   return clipText(oneLine(text), max)

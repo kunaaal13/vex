@@ -7,14 +7,12 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
+import { browserTimezone } from "@/shared/lib/timezone"
 import { Button } from "@/shared/ui/button"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
-
-/** The browser's timezone, the default before the user picks one. */
-const browserTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 
 /** Quiet hours: when alerts wait for the morning and plain updates are not sent. */
 export function QuietHoursCard() {

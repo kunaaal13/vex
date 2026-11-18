@@ -3,6 +3,8 @@ import type { ToolDef } from "@vex/core/tools/schema"
 import { hasKey, isArray, isBoolean, isNumber, isObject, isString } from "@vex/core/utils/guards"
 import type { JsonValue } from "@vex/core/utils/json"
 
+import { clip as clipText, oneLine } from "../utils/text"
+
 /** Where a proposed action comes from. */
 export type ActionSource = "builtin" | "mcp" | "cli" | "browser"
 
@@ -308,9 +310,7 @@ function commandFromInput(input: JsonValue): string | null {
 }
 
 function clip(text: string, max: number): string {
-  const flat = text.replaceAll(/\s+/g, " ").trim()
-
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
+  return clipText(oneLine(text), max)
 }
 
 function isRelativeFolderScope(scope: string): boolean {
