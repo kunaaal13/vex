@@ -1,12 +1,31 @@
 import "./style.css"
 
-document.documentElement.classList.add("js")
-const hero = document.querySelector<HTMLElement>(".t-stagger")
+const root = document.documentElement
 
-requestAnimationFrame(() => hero?.classList.add("is-shown"))
+root.classList.add("js")
+
+const mark = document.querySelector<HTMLElement>("[data-mark]")
+const drawOrb = async (host: HTMLElement) => {
+  const { startOrb } = await import("./orb")
+
+  if (startOrb(host)) host.classList.add("is-live")
+}
+
+if (mark) {
+  const host = mark
+
+  void import("./mark")
+    .then(({ startMark }) => {
+      const applied = startMark(host, { onFail: () => void drawOrb(host) })
+
+      if (applied) host.classList.add("is-live")
+      else void drawOrb(host)
+    })
+    .catch(() => void drawOrb(host))
+}
 
 const form = document.querySelector<HTMLFormElement>("[data-waitlist]")
-const status = form?.querySelector<HTMLElement>(".join-status")
+const status = form?.querySelector<HTMLElement>(".status")
 const button = form?.querySelector<HTMLButtonElement>('button[type="submit"]')
 const email = form?.querySelector<HTMLInputElement>("#email")
 
@@ -65,5 +84,3 @@ if (form && status && button && email) {
     void submit(event)
   })
 }
-
-void import("./orb").then(({ startOrb }) => startOrb()).catch(() => {})

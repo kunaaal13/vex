@@ -58,28 +58,30 @@ const WAITLIST_ACCESS =
 const CHECKOUT_ACCESS =
   "Vex costs $29 a month. Pay at https://tryvex.cc/, then request your invitation at https://app.tryvex.cc/welcome with the email you used at checkout."
 const CHECKOUT_HTML = `
-<div class="buy">
-  <a class="buy-button t-learn" href="https://whop.com/checkout/plan_YddLZ7vnfOv41"
-    ><span>pay $29 a month</span
-    ><span class="t-learn-chevron" aria-hidden="true"
-      ><svg width="20" height="20" viewBox="0 0 16 16" fill="none">
-        <path d="M2.5 8h7.5" stroke="currentColor" stroke-width="1.3" />
-        <path
-          class="t-learn-arm t-learn-arm-top"
-          d="M6 4L10 8"
-          stroke="currentColor"
-          stroke-width="1.3"
-        />
-        <path
-          class="t-learn-arm t-learn-arm-bot"
-          d="M10 8L6 12"
-          stroke="currentColor"
-          stroke-width="1.3"
-        /></svg></span
-  ></a>
+<div class="join">
+  <a class="button" href="https://whop.com/checkout/plan_YddLZ7vnfOv41"
+    ><span>pay $29 a month</span>
+    <svg
+      class="button-arrow"
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path d="M2.5 8h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+      <path
+        d="M8.5 4l4 4-4 4"
+        stroke="currentColor"
+        stroke-width="1.3"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg></a
+  >
 </div>
-<p class="note"><a href="/welcome">already paid? get access</a></p>
-<p class="privacy-note">
+<p class="fine"><a href="/welcome">already paid? get access</a></p>
+<p class="fine">
   payment goes through whop. read the <a href="/privacy">privacy notice</a>.
 </p>
 `
