@@ -132,6 +132,8 @@ export const PendingConsent = z.object({
   createdAt: z.int().nonnegative(),
   expiresAt: z.int().nonnegative(),
   settledAt: z.int().nonnegative().nullable(),
+  /** The assistant message that displayed this ask; null until one shows it. */
+  displayedSeq: z.int().positive().nullable(),
 })
 
 export type PendingConsent = z.infer<typeof PendingConsent>
@@ -244,6 +246,8 @@ export const PendingRuleProposal = z.object({
   createdAt: z.int().nonnegative(),
   expiresAt: z.int().nonnegative(),
   status: z.enum(["pending", "accepted", "declined", "expired"]),
+  /** The assistant message that displayed this proposal; null until one shows it. */
+  displayedSeq: z.int().positive().nullable(),
 })
 
 export type PendingRuleProposal = z.infer<typeof PendingRuleProposal>

@@ -162,20 +162,29 @@ export function readBareConfirmation(text: string): "approve" | "reject" | "none
  * previous message asked about, so a reply can never accept something it was not asked about, and
  * nothing here reads a model's opinion of the reply.
  */
-export function replyTarget<C extends { turnId: number }, P extends { turnId: number }>(input: {
+export function replyTarget<
+  C extends { turnId: number; displayedSeq: number | null },
+  P extends { turnId: number; displayedSeq: number | null },
+>(input: {
   reply: "approve" | "reject" | "none"
-  askedTurnId: number | undefined
+  /** The assistant message the person is looking at: the one a reply can be about. */
+  shown: { turnId: number; seq: number } | undefined
   consents: readonly C[]
   proposals: readonly P[]
 }): { consent?: C | undefined; proposal?: P | undefined } {
-  if (input.reply === "none" || input.askedTurnId === undefined) return {}
+  if (input.reply === "none" || input.shown === undefined) return {}
 
-  // The reply binds to the one request the assistant's message displayed, never to its turn's
-  // whole set. Two candidates in that turn (two consents, or a consent and a rule proposal) make
-  // the reply ambiguous, so nothing is committed and the caller asks again.
-  const consents = input.consents.filter((row) => row.turnId === input.askedTurnId)
-  const proposals = input.proposals.filter((row) => row.turnId === input.askedTurnId)
+  // A reply settles the request whose recorded display names this message, and nothing else. A
+  // row already displayed by an earlier message stays put: the person is not looking at it.
+  const shown = input.shown
+  const here = (row: { turnId: number; displayedSeq: number | null }) =>
+    row.turnId === shown.turnId && (row.displayedSeq === null || row.displayedSeq === shown.seq)
 
+  const consents = input.consents.filter(here)
+  const proposals = input.proposals.filter(here)
+
+  // Two candidates for one message (two consents, or a consent and a rule proposal) leave the
+  // reply ambiguous, so nothing is committed and the caller asks which one is meant.
   if (consents.length + proposals.length !== 1) return {}
 
   if (consents.length === 1) return { consent: consents[0] }

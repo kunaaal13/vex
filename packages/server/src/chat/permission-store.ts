@@ -41,6 +41,7 @@ export function toPendingConsent(row: PendingConsentRow): PendingConsent {
     createdAt: row.created_at,
     expiresAt: row.expires_at,
     settledAt: row.settled_at,
+    displayedSeq: row.displayed_seq,
   }
 }
 
@@ -71,6 +72,7 @@ function toRuleProposal(row: PendingRuleProposalRow): PendingRuleProposal {
     createdAt: row.created_at,
     expiresAt: row.expires_at,
     status: row.status,
+    displayedSeq: row.displayed_seq,
   }
 }
 
@@ -290,7 +292,7 @@ export function pendingConsentsOf(
   const rows = storage.sql
     .exec(
       `SELECT id, thread_id, turn_id, tool_name, action_class, category, summary, detail,
-              args_hash, args_json, status, created_at, expires_at, settled_at
+              args_hash, args_json, status, created_at, expires_at, settled_at, displayed_seq
          FROM pending_consents
          WHERE thread_id = ? AND status IN ('pending', 'approved') AND expires_at > ?
          ORDER BY created_at DESC`,
@@ -313,7 +315,7 @@ export function openPendingConsents(
   const rows = storage.sql
     .exec(
       `SELECT id, thread_id, turn_id, tool_name, action_class, category, summary, detail,
-              args_hash, args_json, status, created_at, expires_at, settled_at
+              args_hash, args_json, status, created_at, expires_at, settled_at, displayed_seq
          FROM pending_consents
          WHERE thread_id = ? AND status = 'pending' AND expires_at > ?
          ORDER BY created_at DESC`,
@@ -347,7 +349,7 @@ export function savePendingConsent(
   const [existingRaw] = storage.sql
     .exec(
       `SELECT id, thread_id, turn_id, tool_name, action_class, category, summary, detail,
-              args_hash, args_json, status, created_at, expires_at, settled_at
+              args_hash, args_json, status, created_at, expires_at, settled_at, displayed_seq
          FROM pending_consents
          WHERE thread_id = ? AND tool_name = ? AND args_hash = ? AND status = 'pending' AND expires_at > ?
          LIMIT 1`,
@@ -410,6 +412,7 @@ export function savePendingConsent(
     createdAt: now,
     expiresAt,
     settledAt: null,
+    displayedSeq: null,
   }
 }
 
@@ -462,6 +465,7 @@ export function saveRuleProposal(
     createdAt: now,
     expiresAt,
     status: "pending",
+    displayedSeq: null,
   }
 }
 
@@ -480,7 +484,8 @@ export function openRuleProposals(
 
   const rows = storage.sql
     .exec(
-      `SELECT id, thread_id, turn_id, bot_id, draft, status, created_at, expires_at, settled_at
+      `SELECT id, thread_id, turn_id, bot_id, draft, status, created_at, expires_at, settled_at,
+              displayed_seq
          FROM pending_rule_proposals
          WHERE thread_id = ? AND status = 'pending'
          ORDER BY created_at DESC`,
@@ -489,6 +494,30 @@ export function openRuleProposals(
     .toArray()
 
   return parseRows(rows, (row) => toRuleProposal(PendingRuleProposalRow.parse(row)))
+}
+
+/**
+ * Records which assistant message displayed the asks of one turn. Called once the message that
+ * carries the ask exists, so a reply can be tied to the request the person is actually looking at.
+ */
+export function recordDisplayedAsk(
+  storage: DurableObjectStorage,
+  opts: { threadId: number; turnId: number; seq: number },
+): void {
+  storage.sql.exec(
+    `UPDATE pending_consents SET displayed_seq = ?
+      WHERE thread_id = ? AND turn_id = ? AND status = 'pending' AND displayed_seq IS NULL`,
+    opts.seq,
+    opts.threadId,
+    opts.turnId,
+  )
+  storage.sql.exec(
+    `UPDATE pending_rule_proposals SET displayed_seq = ?
+      WHERE thread_id = ? AND turn_id = ? AND status = 'pending' AND displayed_seq IS NULL`,
+    opts.seq,
+    opts.threadId,
+    opts.turnId,
+  )
 }
 
 /** Settles one proposal. Reports whether this call is the one that moved it. */
@@ -531,7 +560,7 @@ export function settlePendingConsentsWithArgs(
   const rows = storage.sql
     .exec(
       `SELECT id, thread_id, turn_id, tool_name, action_class, category, summary, detail,
-              args_hash, args_json, status, created_at, expires_at, settled_at
+              args_hash, args_json, status, created_at, expires_at, settled_at, displayed_seq
          FROM pending_consents
          WHERE thread_id = ? AND status IN (${targetStatuses}) AND expires_at > ?`,
       opts.threadId,

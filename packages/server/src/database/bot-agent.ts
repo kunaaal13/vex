@@ -459,6 +459,10 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
      ON pending_rule_proposals (thread_id, status, created_at)`,
   // Which turn asked, so only a reply to the message that asked can accept the proposal.
   `ALTER TABLE pending_rule_proposals ADD COLUMN turn_id INTEGER NOT NULL DEFAULT 0`,
+  // The exact assistant message that displayed each pending ask, so a bare yes settles the request
+  // the person was looking at and never one that a later message put on screen.
+  `ALTER TABLE pending_consents ADD COLUMN displayed_seq INTEGER`,
+  `ALTER TABLE pending_rule_proposals ADD COLUMN displayed_seq INTEGER`,
 ]
 
 /** A side chat's row (`side_chats`). */
@@ -732,6 +736,7 @@ export const PendingConsentRow = z.object({
   created_at: z.int(),
   expires_at: z.int(),
   settled_at: z.int().nullable(),
+  displayed_seq: z.int().positive().nullable().default(null),
 })
 
 export type PendingConsentRow = z.infer<typeof PendingConsentRow>
@@ -747,6 +752,7 @@ export const PendingRuleProposalRow = z.object({
   created_at: z.int(),
   expires_at: z.int(),
   settled_at: z.int().nullable(),
+  displayed_seq: z.int().positive().nullable().default(null),
 })
 
 export type PendingRuleProposalRow = z.infer<typeof PendingRuleProposalRow>
