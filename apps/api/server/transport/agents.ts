@@ -6,7 +6,13 @@ import {
 } from "@vex/core/auth/access"
 import { isHandoffNonce } from "@vex/server/auth/desktop-handoff"
 import { WorkosUnavailable, accountSessionLive, identifySession } from "@vex/server/auth/workos"
-import { type Connection, getAgentByName, routeAgentRequest } from "agents"
+import {
+  type Connection,
+  callable,
+  getAgentByName,
+  getCurrentAgent,
+  routeAgentRequest,
+} from "agents"
 import { z } from "zod"
 
 const SESSION_HEADER = "x-vex-agent-session"
@@ -73,6 +79,51 @@ export async function agentSessionLive(
   const session = activeAgentSession(tags)
 
   return session !== null && accountSessionLive(env, userId, session.hash)
+}
+
+/** Check session expiry immediately before the SDK writes a callable's reply. */
+export function sessionCallable() {
+  return <Instance, Args extends unknown[], Result>(
+    method: (this: Instance, ...args: Args) => Result,
+    context: ClassMethodDecoratorContext,
+  ) => {
+    function guarded(this: Instance, ...args: Args): Result
+    function guarded(this: Instance, ...args: Args): Result | Promise<Awaited<Result>> {
+      const { connection } = getCurrentAgent()
+      const checkExpiry = () => {
+        if (connection?.readyState === WebSocket.OPEN && !agentSessionReady(connection))
+          connection.close(1008, "Session ended")
+      }
+
+      try {
+        const result = method.apply(this, args)
+
+        // Native Durable Object RPC also returns thenables, rather than JS promises.
+        if (
+          connection &&
+          (typeof result === "object" || typeof result === "function") &&
+          result !== null &&
+          "then" in result &&
+          typeof result.then === "function"
+        ) {
+          return Promise.resolve(result).finally(checkExpiry)
+        }
+
+        checkExpiry()
+
+        return result
+      } catch (cause) {
+        checkExpiry()
+
+        throw cause
+      }
+    }
+
+    // Agents uses the function prototype to detect async methods on native DO RPC.
+    Object.setPrototypeOf(guarded, Object.getPrototypeOf(method))
+
+    return callable()(guarded, context)
+  }
 }
 
 /** Deliver server broadcasts only to current sockets, using their persisted expiry without I/O. */

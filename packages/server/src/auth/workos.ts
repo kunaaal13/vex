@@ -520,7 +520,11 @@ export async function identifySession(request: Request, env: WorkosEnv) {
 
   const identity: Identity = { id: active.id, email: active.email, name: active.name }
 
-  return { identity, tokenHash, expiresAt: active.session.expiresAt }
+  return {
+    identity,
+    tokenHash,
+    expiresAt: Math.min(active.session.expiresAt, active.session.accessExpiresAt),
+  }
 }
 
 /**
@@ -603,6 +607,7 @@ export async function accountSessionLive(
         eq(workosSessions.tokenHash, tokenHash),
         eq(workosSessions.userId, userId),
         gt(workosSessions.expiresAt, Date.now()),
+        gt(workosSessions.accessExpiresAt, Date.now()),
         isNull(workosSessions.redeemBy),
       ),
     )

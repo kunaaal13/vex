@@ -26,12 +26,13 @@ import { disconnectBlockedAccount } from "@vex/server/auth/workos"
 import { ROOM_AGENT_MIGRATIONS } from "@vex/server/database/room-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
-import { Agent, type Connection, type ConnectionContext, callable, getAgentByName } from "agents"
+import { Agent, type Connection, type ConnectionContext, getAgentByName } from "agents"
 import { z } from "zod"
 
 import {
   SocketSessionHash,
   agentSessionLive,
+  sessionCallable as callable,
   agentSessionReady,
   agentSessionTags,
   agentUpgradeLive,

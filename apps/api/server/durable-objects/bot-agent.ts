@@ -91,11 +91,12 @@ import { type SecretSummary } from "@vex/core/vault/schema"
 import type { BotDiagnostics } from "@vex/core/vector/snapshot"
 import { disconnectBlockedAccount } from "@vex/server/auth/workos"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
-import { Agent, type Connection, type ConnectionContext, callable } from "agents"
+import { Agent, type Connection, type ConnectionContext } from "agents"
 
 import {
   SocketSessionHash,
   agentSessionLive,
+  sessionCallable as callable,
   agentSessionReady,
   agentSessionTags,
   agentUpgradeLive,

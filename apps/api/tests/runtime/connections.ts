@@ -8,7 +8,7 @@ import { Response } from "miniflare"
 import { z } from "zod"
 
 import { callSocket, type RuntimeSocket } from "./socket"
-import { FIXTURE, seedOwnerSession, startWorker } from "./worker-harness"
+import { FIXTURE, seedOwnerSession, startWorker, tokenHash } from "./worker-harness"
 
 const USER = "user_connections"
 const CUSTOM = "https://api.example.com/v1"
@@ -117,9 +117,12 @@ export async function checkConnections(directory: string) {
   const releaseDiscovery = Promise.withResolvers<void>()
   const replyStarted = Promise.withResolvers<void>()
   const releaseReply = Promise.withResolvers<void>()
+  const expiryDiscovery = Promise.withResolvers<void>()
+  const releaseExpiry = Promise.withResolvers<void>()
   const sessions: string[] = []
   const started = new Set<string>()
   let oldReads = 0
+  let expiryReads = 0
 
   const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory, {
     plan: "connections",
@@ -136,6 +139,17 @@ export async function checkConnections(directory: string) {
           status: 302,
           headers: { Location: "https://redirect.example.com/models" },
         })
+      }
+
+      if (request.url === `${CUSTOM}/expiry/models`) {
+        expiryReads++
+
+        if (expiryReads > 1) {
+          expiryDiscovery.resolve()
+          await releaseExpiry.promise
+        }
+
+        return Response.json({ data: [{ id: "expiry-model" }] })
       }
 
       if (request.url === `${CUSTOM}/models`) {
@@ -260,9 +274,9 @@ export async function checkConnections(directory: string) {
       token: FIXTURE.token,
     })
     const headers = { Authorization: `Bearer ${token}`, Origin: FIXTURE.origin }
-    const connect = async (path: string) => {
+    const connect = async (path: string, credential = token) => {
       const response = await worker.fetch(`${FIXTURE.origin}/agents/${path}`, {
-        headers: { ...headers, Upgrade: "websocket" },
+        headers: { ...headers, Authorization: `Bearer ${credential}`, Upgrade: "websocket" },
       })
 
       assert.equal(response.status, 101)
@@ -466,6 +480,38 @@ export async function checkConnections(directory: string) {
         .map((model) => model.id),
       ["manual-model"],
     )
+    const expiryProvider = await callSocket(hub, crypto.randomUUID(), "setCustomProvider", [
+      { baseUrl: `${CUSTOM}/expiry`, model: "expiry-model", key: NEW_KEY },
+    ])
+
+    assert.equal(expiryProvider.success, true, expiryProvider.error ?? "RPC failed")
+    const shortToken = "expiry-session-token-0123456789abcdefghijkl"
+    const shortHash = await tokenHash(shortToken)
+    const expiresAt = Date.now() + 1500
+
+    await db
+      .prepare(
+        "INSERT INTO workos_sessions (token_hash, user_id, workos_session_id, sealed_session, access_expires_at, expires_at) VALUES (?, ?, ?, 'sealed_smoke', ?, ?)",
+      )
+      .bind(shortHash, USER, "expiry-discovery", expiresAt, expiresAt + 3_600_000)
+      .run()
+
+    const expiring = await connect(`user-hub/${USER}`, shortToken)
+    const pending = assert.rejects(
+      callSocket(expiring, crypto.randomUUID(), "listModels", [{ engineId: "custom" }]),
+      /Socket closed before listModels answered/,
+    )
+
+    assert.equal(
+      await Promise.race([expiryDiscovery.promise.then(() => true), Bun.sleep(3500)]),
+      true,
+      "The expiring session did not start its callable",
+    )
+    await Bun.sleep(Math.max(0, expiresAt - Date.now() + 20))
+    releaseExpiry.resolve()
+    await pending
+    console.log("PASS a callable started before WorkOS access expiry sends no late result")
+
     assert.equal(sessions.length, 2)
     assert.equal(sessions[0], sessions[1])
     assert.deepEqual(outbound, [])
@@ -476,6 +522,7 @@ export async function checkConnections(directory: string) {
   } finally {
     releaseDiscovery.resolve()
     releaseReply.resolve()
+    releaseExpiry.resolve()
 
     for (const socket of sockets) socket.close(1000, "Connections smoke finished")
 

@@ -161,13 +161,13 @@ import {
   type AgentMcpOAuthProvider,
   type Connection,
   type ConnectionContext,
-  callable,
   getAgentByName,
 } from "agents"
 
 import {
   SocketSessionHash,
   agentSessionLive,
+  sessionCallable as callable,
   agentSessionReady,
   agentSessionTags,
   agentUpgradeLive,
