@@ -224,7 +224,7 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string) {
   return null
 }
 
-/** Hands the context back, so a mark that never starts still costs the page its WebGL budget. */
+/** Hands the context back, so a mark that never starts does not hold the page's WebGL budget. */
 function release(gl: WebGL2RenderingContext) {
   gl.getExtension("WEBGL_lose_context")?.loseContext()
 }

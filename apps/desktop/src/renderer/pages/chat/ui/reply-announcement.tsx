@@ -25,8 +25,9 @@ function lineFor(
 /**
  * Announces a bot's reply as it starts and finishes. Render it in the chat's `main`, mounted with
  * the chat, so the region is in place before there is anything to say. A reply already streaming
- * when the conversation opens says its start once the region is in the page, since no change is
- * left to observe for it.
+ * when the conversation opens has no change left to observe, so its start is written in the commit
+ * after the region mounts: both land in the same frame, and whether a screen reader saw the empty
+ * region first is unproven.
  */
 export function ReplyAnnouncement({
   messages,
