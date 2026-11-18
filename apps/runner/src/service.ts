@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { dirname, join } from "node:path"
+import { delimiter, dirname, isAbsolute, join } from "node:path"
 
 import { configFile } from "./config"
 
@@ -29,8 +29,14 @@ const LEGACY_PLIST_FILE = join(
 const LEGACY_UNIT_FILE = join(homedir(), ".config", "systemd", "user", LEGACY_SYSTEMD_UNIT)
 
 /** The command the service runs: this Bun, this runner, the chosen workspace root. */
-function runnerCommand(root: string): string[] {
-  return [process.execPath, join(import.meta.dir, "main.ts"), "--root", root]
+function runnerCommand(root: string): [string, ...string[]] {
+  return [
+    process.execPath,
+    "--no-env-file",
+    process.argv[1] ?? join(import.meta.dir, "main.ts"),
+    "--root",
+    root,
+  ]
 }
 
 function xml(text: string): string {
@@ -43,7 +49,7 @@ function xml(text: string): string {
 
 /** One systemd argument, quoted; `%` is systemd's specifier character, so it is doubled. */
 function systemdQuote(text: string): string {
-  return `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`
+  return `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%").replaceAll("\n", "\\n").replaceAll("\r", "\\r")}"`
 }
 
 /**
@@ -89,14 +95,20 @@ ${args}
 
 /** A systemd user unit that starts the runner with the user's session and restarts it on exit. */
 function systemdUnit(root: string): string {
+  const [bun, ...args] = runnerCommand(root)
+  const command = [`:${bun}`, ...args].map(systemdQuote).join(" ")
+  const path = (Bun.env.PATH ?? "/usr/bin:/bin").split(delimiter).filter(isAbsolute).join(delimiter)
+
   return `[Unit]
 Description=Vex runner
 After=network-online.target
 
 [Service]
-ExecStart=${runnerCommand(root).map(systemdQuote).join(" ")}
-WorkingDirectory=${systemdQuote(import.meta.dir)}
-Environment=${systemdQuote(`PATH=${Bun.env.PATH ?? "/usr/bin:/bin"}`)}
+ExecStart=${command}
+Environment=${systemdQuote(`PATH=${path}`)}
+UMask=0077
+NoNewPrivileges=true
+KillMode=mixed
 Restart=always
 RestartSec=5
 
@@ -158,7 +170,8 @@ export function installService(root: string): void {
     rmSync(LEGACY_UNIT_FILE, { force: true })
 
     const loaded = run(["systemctl", "--user", "daemon-reload"])
-    const started = loaded && run(["systemctl", "--user", "enable", "--now", SYSTEMD_UNIT])
+    const enabled = loaded && run(["systemctl", "--user", "enable", SYSTEMD_UNIT])
+    const started = enabled && run(["systemctl", "--user", "restart", SYSTEMD_UNIT])
 
     if (!started) process.exit(1)
 
