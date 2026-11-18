@@ -8,8 +8,10 @@ const NOW = Date.UTC(2026, 10, 19, 6, 0, 0)
 const DAY = 86_400_000
 
 /** A store that keeps turns the way the ledger does: one row per bot and turn, tokens added. */
-function fakeStore(): AnalyticsStore & { rows: Map<string, Map<string, number>> } {
-  const rows = new Map<string, Map<string, { at: number; input: number; output: number }>>()
+type FakeRow = { at: number; input: number; output: number }
+
+function fakeStore(): AnalyticsStore & { rows: Map<string, Map<string, FakeRow>> } {
+  const rows = new Map<string, Map<string, FakeRow>>()
 
   return {
     rows,
