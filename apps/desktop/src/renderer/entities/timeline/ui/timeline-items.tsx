@@ -53,7 +53,7 @@ import {
 } from "@/shared/ui/icons"
 import { Markdown } from "@/shared/ui/markdown"
 import { IconTooltip } from "@/shared/ui/tooltip"
-import { WorkingStatus } from "@/shared/ui/working-status"
+import { WorkingAnnouncement, WorkingStatus } from "@/shared/ui/working-status"
 
 import { HandoffCardView } from "./handoff-card"
 import { QuestionCardView } from "./question-card"
@@ -440,22 +440,25 @@ export function ApprovalCardView({
 
 /**
  * Shown while the bot works but has not started writing: its live reasoning, under the working
- * loader unless `status` is off (the chat page's turn footer already shows it).
+ * loader unless `status` is off (the chat page's turn footer already shows it). The announcement
+ * stays here either way, because the reply line only speaks once the reply has started.
  */
 export function ThinkingBubble({
   reasoning,
   status = true,
+  announce = true,
 }: {
   reasoning: string
   status?: boolean
+  announce?: boolean
 }) {
   const lastLine = reasoning.trim().split("\n").at(-1)?.slice(-160) ?? ""
 
-  if (!status && !lastLine) return null
+  if (!status && !lastLine && !announce) return null
 
   return (
     <div className={cn(INDENT, "grid gap-1")}>
-      {status ? <WorkingStatus /> : null}
+      {status ? <WorkingStatus /> : announce ? <WorkingAnnouncement /> : null}
       {lastLine ? (
         <p className="truncate text-xs text-muted-foreground italic">{lastLine}</p>
       ) : null}

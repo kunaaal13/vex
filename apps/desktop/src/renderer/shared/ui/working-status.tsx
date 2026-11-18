@@ -119,7 +119,7 @@ export function WorkingStatus({
  * The one announcement a working bot makes. The word and the timer beside it change every few
  * seconds, so they stay out of the live region: read on request, never announced per tick.
  */
-function WorkingAnnouncement() {
+export function WorkingAnnouncement() {
   const spoken = useRef<HTMLOutputElement>(null)
 
   // A live region's first content is not announced, so the text lands in a commit after the region
