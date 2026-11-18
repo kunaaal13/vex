@@ -1,4 +1,4 @@
-import { getAuth, getOpenSignUpAuth } from "@vex/server/auth/better-auth"
+import { getAuth, getDevAuth } from "@vex/server/auth/better-auth"
 import {
   handoffChallenge,
   handoffKey,
@@ -93,7 +93,7 @@ export const api = new Hono<ApiEnv>()
       return c.json({ message: "Not found." }, 404)
     }
 
-    const auth = getOpenSignUpAuth(c.env)
+    const auth = getDevAuth(c.env)
     const input = z
       .object({
         name: z.string().optional(),

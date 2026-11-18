@@ -166,16 +166,19 @@ function fieldOf(form: FormData, name: string): string {
  * answer never tells a caller whether an address already has one.
  */
 const BETA_REFUSED =
-  "This beta door only creates new accounts, so nothing was created for that address. If you already have a Vex account, sign in with your email and password instead."
+  "This beta door only creates new accounts, so nothing was created for that address. If you already have a Vex account, write to hello@tryvex.cc and we will get you back in."
 
 /**
- * Whether a form post came from a page of this deployment. `Sec-Fetch-Site` is set by the browser
- * itself and cannot be set by a page, so a cross-site post that names `cross-site` is refused.
- * `Origin` is not the check here: a page served with `Referrer-Policy: no-referrer` posts with
- * `Origin: null`, and some proxies rewrite it. A request with no fetch metadata is not a browser
- * page at all, and what it carries is the access code, which is its own credential.
+ * Whether a form post may create an account. A browser reports where a request came from in
+ * `Sec-Fetch-Site`, which a page cannot set: `same-origin` is this deployment's own page, `none` is
+ * a typed or bookmarked navigation, and `cross-site` is somebody else's page, which is refused.
+ * A request without the header is not a browser page at all, and what it carries is the access
+ * code, which is its own credential.
+ *
+ * `Origin` is not consulted: this page's post reaches the Worker with `Origin: null` in Chrome,
+ * and a proxy rewrote it in another run, so it is not what this check reads.
  */
-function sameSiteRequest(request: Request): boolean {
+function fromOwnPage(request: Request): boolean {
   const site = request.headers.get("sec-fetch-site")
 
   return site === null || site === "same-origin" || site === "none"
@@ -217,7 +220,7 @@ export const pages = new Hono<{ Bindings: Env }>()
     if (!code) return page("Not found", "<h1>Nothing here</h1>", 404)
 
     // A post from another site never reaches the account it is trying to create.
-    if (!sameSiteRequest(c.req.raw)) return betaForm("Start again from the sign-in page.")
+    if (!fromOwnPage(c.req.raw)) return betaForm("Start again from the sign-in page.")
 
     const form = await c.req.formData()
     const email = fieldOf(form, "email").trim().toLowerCase()
@@ -241,6 +244,12 @@ export const pages = new Hono<{ Bindings: Env }>()
 
     return new Response(null, { status: 303, headers })
   })
+  // Any other method on the door: it is not a route, and a closed door stays closed.
+  .all("/beta", (c) =>
+    betaCode(c.env)
+      ? betaForm("Start again from the sign-in page.")
+      : page("Not found", "<h1>Nothing here</h1>", 404),
+  )
   // Not one of this Worker's pages, which is how the app's own routes reach the page itself.
   .notFound(() => new Response(null, { status: 404, headers: { "x-vex-app-page": "1" } }))
   .get("/download", () =>
