@@ -24,10 +24,13 @@ try {
   await Promise.all(files.map((file) => utimes(join(staging, file), 0, 0)))
 
   // List the files explicitly so local installs and credentials cannot enter an archive.
-  const archive = Bun.spawnSync(["tar", "-cf", "-", "-C", staging, ...files], {
-    env: { ...process.env, COPYFILE_DISABLE: "1" },
-    stderr: "inherit",
-  })
+  const archive = Bun.spawnSync(
+    ["tar", "--format=ustar", "--no-xattrs", "-cf", "-", "-C", staging, ...files],
+    {
+      env: { ...process.env, COPYFILE_DISABLE: "1" },
+      stderr: "inherit",
+    },
+  )
 
   if (archive.exitCode !== 0) throw new Error("Could not archive the runner")
 
