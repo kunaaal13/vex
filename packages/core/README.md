@@ -7,6 +7,8 @@ Runtime-independent schemas and domain decisions shared by the Worker, renderer 
 Import explicit domain subpaths, such as `@vex/core/memory/rules`. [package.json](package.json) owns the export allowlist; unlisted files are implementation details. There is no root barrel. Domain schemas live beside their decisions; `protocol/hub-socket` and `protocol/bot-socket` own transport envelopes only. Domain code imports the owning schemas directly.
 
 | Domain                                          | Responsibility and entry points                                                                                                                                  |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Domain                                          | Responsibility and entry points                                                                                                                                  |
 | `brand`                                         | Vex's mark as static SVG (`mark`) for pages that cannot mount the live avatar                                                                                    |
 | `bots`                                          | Saved avatar identities (`avatars`), bot inputs (`schema`) and role prompts                                                                                      |
 | `chat`, `rooms`                                 | Events, replay, messages, context, conversation schemas and collaboration decisions; `chat/tags`, `chat/tool-input` adapt model-facing/logged inputs             |
@@ -23,6 +25,7 @@ Import explicit domain subpaths, such as `@vex/core/memory/rules`. [package.json
 | `routines`, `triggers`, `commitments`, `notify` | Scheduling, automation definitions, commitment reports and notification decisions                                                                                |
 | `skills`, `templates`, `vector`                 | Skill reading/import definitions, templates and setup decisions                                                                                                  |
 | `protocol`, `utils`                             | Cross-process envelopes/desktop and runner transport; JSON and small shared primitives                                                                           |
+| `sandbox`                                       | Box specs and per-class sizes and idle windows, the provider-neutral lifecycle contract and the idle cost decision; no provider, transport or clock              |
 
 [Domain guides](docs) and [server domain guides](../server/docs) describe behavior spanning pure logic and effects. Persistence row conversion stays with server storage rather than introducing core-to-server type imports. Account monthly allowances, Jev utility bursts and provider usage limits remain separate policies.
 
