@@ -649,6 +649,14 @@ interface TurnSetup {
 const shortLabel = (profile: EngineProfile) => profile.label.split(" (")[0] ?? profile.label
 
 /**
+ * What a chat says when its bot is pointed at a Workers AI model the catalog does not offer. Fixed
+ * words: the answer is a settings problem, not the provider's, and a stored model id is user text
+ * that must not reach the failure classifier or the chat.
+ */
+const MODEL_UNSUPPORTED =
+  "This bot's model cannot run a chat in Vex. Pick another model in the bot's settings, then send your message again."
+
+/**
  * `background`: nobody is waiting (a routine), so asks become blocks except reads. `hops`: how
  * many bots deep this turn is. The turn runs on the bot's main engine, or on the next of its
  * fallbacks when that one hits a limit, runs out of credits, loses its sign-in or fails at the
@@ -881,6 +889,20 @@ export async function runTurn(
 
     // A guest answers on the engine it was asked for, so it never falls back.
     const main = { engineId: bot.engineId, model: bot.model }
+
+    // A Workers AI model the catalog does not offer cannot run a turn: say so, rather than let it
+    // answer with its template text and no tool calls. Fixed copy, because nothing here is the
+    // provider's answer and none of it should reach the failure classifier. A hub that cannot
+    // answer lets the turn run: only a positive no refuses it.
+    if (
+      engineById(main.engineId)?.keyProvider === null &&
+      (await hub.workersModelSupported(splitEffort(main.model).model).catch(() => null)) === false
+    ) {
+      append(host, threadId, turnId, { type: "error", message: MODEL_UNSUPPORTED })
+
+      return
+    }
+
     const candidates = engineCandidates(main, guesting ? [] : bot.fallbacks)
 
     // Only a bot with fallbacks needs the engines' state, so the others skip reading it.
@@ -1126,16 +1148,6 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
   const { threadId, turnId, background } = turn
 
   const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
-
-  // A Workers AI model the catalog does not offer cannot run a turn: say so, rather than let it
-  // answer with its template text and no tool calls. The level is not part of the catalog id, and
-  // the label goes in the message because the chat rewrites ids.
-  const model = splitEffort(bot.model).model
-
-  if (profile.keyProvider === null && (await hub.workersModelSupported(model)) === false)
-    throw new Error(
-      `${model.replace(/^@cf\//, "")} cannot run a chat here. Pick another model in this bot's settings.`,
-    )
 
   turn.skillsRead = profile.protocol === "acp" ? null : new Set()
 
