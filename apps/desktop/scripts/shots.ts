@@ -177,17 +177,18 @@ try {
       }),
     ),
   )
-  const failed = codes.find((code) => code !== 0)
+  const failed = codes.find((code) => code !== 0) ?? 0
 
-  // A side that could not render leaves nothing to pair; the compose run needs both.
-  process.exitCode =
-    failed ??
-    (await harnessRun({
-      SHOTS_MODE: "compose",
-      SHOTS_SIDES: labels.join(","),
-      ...(run.only ? { SHOTS_ONLY: run.only } : {}),
-      ...(run.without ? { SHOTS_WITHOUT: run.without } : {}),
-    }))
+  // A failed screen never costs the run its sheets: those images are the evidence of what broke.
+  // Compose refuses by itself when a side left no manifest, and says which one.
+  const composed = await harnessRun({
+    SHOTS_MODE: "compose",
+    SHOTS_SIDES: labels.join(","),
+    ...(run.only ? { SHOTS_ONLY: run.only } : {}),
+    ...(run.without ? { SHOTS_WITHOUT: run.without } : {}),
+  })
+
+  process.exitCode = failed !== 0 ? failed : composed
 } finally {
   for (const worktree of worktrees) {
     await Bun.$`git worktree remove --force ${worktree}`.cwd(root).nothrow().quiet()

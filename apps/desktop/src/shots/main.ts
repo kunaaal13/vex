@@ -324,6 +324,11 @@ function breaches(route: ShotRoute, viewport: Viewport, reading: Reading): strin
 
   if (reading.overflow) lines.push("the document scrolls sideways")
 
+  // A page taller than its window is only fine for a screen the design expects to scroll.
+  if (route.expect.scrolls === false && reading.scroll?.scrolls) {
+    lines.push(`the page is ${reading.scroll.room}px taller than its window`)
+  }
+
   if (reading.clipped.length > route.expect.clipped)
     lines.push(`clipped ${reading.clipped.length}: ${reading.clipped[0] ?? ""}`)
 
@@ -524,6 +529,7 @@ async function capture(
       column: reading?.column ?? null,
       overflow: reading?.overflow ?? false,
       clipped: reading?.clipped ?? [],
+      scroll: reading?.scroll ?? null,
       contrast: reading?.contrast ?? { checked: 0, failures: [], worst: null },
       boxes: reading?.boxes ?? [],
       text: reading?.text ?? "",
@@ -598,6 +604,7 @@ async function runCapture(): Promise<void> {
             column: null,
             overflow: false,
             clipped: [],
+            scroll: null,
             contrast: { checked: 0, failures: [], worst: null },
             boxes: [],
             text: "",
@@ -809,6 +816,7 @@ function measurements(shots: readonly Shot[]) {
     column: shot.column,
     overflowing: shot.overflow,
     clipped: shot.clipped.length,
+    scroll: shot.scroll,
     contrast: {
       checked: shot.contrast.checked,
       worst: shot.contrast.worst,

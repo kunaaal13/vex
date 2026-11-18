@@ -53,8 +53,18 @@ export const Reading = z.object({
     .nullable(),
   /** Whether the document scrolls sideways. */
   overflow: z.boolean(),
-  /** Elements whose content is cut off inside a hidden or clipped box. */
+  /** Elements whose content is cut off inside a hidden or clipped box, either direction. */
   clipped: z.array(z.string()),
+  /** The document's height against the window, so a page cut off below the fold is a number. */
+  scroll: z
+    .object({
+      height: z.number(),
+      viewport: z.number(),
+      room: z.number(),
+      sideways: z.boolean(),
+      scrolls: z.boolean(),
+    })
+    .nullable(),
   /** Every text pair measured, the worst of them, and the ones under WCAG AA. */
   contrast: z.object({
     checked: z.number(),
@@ -83,6 +93,7 @@ export const Shot = z.object({
   column: Reading.shape.column,
   overflow: z.boolean(),
   clipped: z.array(z.string()),
+  scroll: Reading.shape.scroll,
   contrast: Reading.shape.contrast,
   boxes: z.array(Box),
   /** The page's visible text, so a screen's copy can be read without opening the PNG. */

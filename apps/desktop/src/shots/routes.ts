@@ -53,6 +53,11 @@ export interface ShotRoute {
     contrast: number
     /** Clipped boxes allowed on this screen. */
     clipped: number
+    /**
+     * Whether this screen is designed to scroll. A screen declared not to scroll that is taller
+     * than its window fails the run, which is how content cut off below the fold becomes a line.
+     */
+    scrolls?: boolean
     /** Text the screen must not show yet, checked on a `firstFrame` capture. */
     absent?: readonly string[]
     /** Text the screen must show by then. The pair of them is what a delayed loading state is. */

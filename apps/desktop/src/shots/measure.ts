@@ -130,16 +130,36 @@ export const MEASURE = `(() => {
   const box = column && column !== document.body ? column.getBoundingClientRect() : null
   const cap = box ? parseFloat(getComputedStyle(column).maxWidth) : null
 
+  // A box that hides its own overflow can cut content off in either direction. Sideways is a
+  // layout defect; downward in a scroller is the scroll position, so it is measured only where
+  // the box is not a scroller and the content underneath is taller than the box.
   const clipped = []
   for (const element of document.querySelectorAll("body *")) {
     if (element.clientWidth < 8 || element.clientHeight < 8) continue
     const style = getComputedStyle(element)
-    if (style.overflowX !== "hidden" && style.overflowX !== "clip") continue
+    const hidesX = style.overflowX === "hidden" || style.overflowX === "clip"
+    const hidesY = style.overflowY === "hidden" || style.overflowY === "clip"
+    if (!hidesX && !hidesY) continue
     if (style.textOverflow === "ellipsis" || style.getPropertyValue("-webkit-line-clamp") !== "none") continue
-    if (element.scrollWidth <= element.clientWidth + 1) continue
+    const sideways = hidesX && element.scrollWidth > element.clientWidth + 1
+    const downward = hidesY && element.scrollHeight > element.clientHeight + 1
+    if (!sideways && !downward) continue
     const name = element.tagName.toLowerCase() + (element.classList.length ? "." + [...element.classList].slice(0, 2).join(".") : "")
-    clipped.push(name + ": " + (element.innerText || "").replace(/\\s+/g, " ").trim().slice(0, 60))
+    const which = sideways ? "sideways" : "down " + (element.scrollHeight - element.clientHeight) + "px"
+    clipped.push(
+      name + " " + which + ": " + (element.innerText || "").replace(/\\s+/g, " ").trim().slice(0, 60),
+    )
     if (clipped.length === 5) break
+  }
+
+  // The document's own height against the window: whether the whole page is reachable, and how
+  // much of it a person has to scroll. A screen the design expects to scroll declares that.
+  const scroll = {
+    height: root.scrollHeight,
+    viewport: root.clientHeight,
+    room: root.scrollHeight - root.clientHeight,
+    sideways: root.scrollWidth > root.clientWidth + 1,
+    scrolls: document.documentElement.scrollHeight > document.documentElement.clientHeight + 1,
   }
 
   const targets = "a, button, input, textarea, select, [role='button'], [role='tab'], [role='menuitem'], h1, h2, h3, img"
@@ -186,6 +206,7 @@ export const MEASURE = `(() => {
       : null,
     overflow: root.scrollWidth > root.clientWidth + 1,
     clipped,
+    scroll,
     contrast: { checked, failures, worst: worst.ratio === 99 ? null : worst },
     boxes,
     text: document.body.innerText.replace(/\\s+/g, " ").trim().slice(0, 200),
