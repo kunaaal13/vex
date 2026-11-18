@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test"
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import { readFile } from "node:fs/promises"
 import { URL } from "node:url"
 
@@ -29,6 +29,11 @@ const mf = new Miniflare({
   ],
 })
 let db: D1Database
+
+/** How long a hook here may take to boot local workerd and apply the file's migrations. */
+const WORKER_RUNTIME_TIMEOUT_MS = 60_000
+
+setDefaultTimeout(WORKER_RUNTIME_TIMEOUT_MS)
 
 beforeAll(async () => {
   db = await mf.getD1Database("DB")
