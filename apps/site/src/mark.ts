@@ -224,6 +224,11 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string) {
   return null
 }
 
+/** Hands the context back, so a mark that never starts still costs the page its WebGL budget. */
+function release(gl: WebGL2RenderingContext) {
+  gl.getExtension("WEBGL_lose_context")?.loseContext()
+}
+
 export function startMark(host: HTMLElement, options: MarkOptions): Mark | null {
   const canvas = document.createElement("canvas")
   const context = canvas.getContext("webgl2", {
@@ -244,13 +249,21 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
   const fragment = compile(gl, gl.FRAGMENT_SHADER, FRAG)
   const program = gl.createProgram()
 
-  if (!vertex || !fragment || !program) return null
+  if (!vertex || !fragment || !program) {
+    release(gl)
+
+    return null
+  }
 
   gl.attachShader(program, vertex)
   gl.attachShader(program, fragment)
   gl.linkProgram(program)
 
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    release(gl)
+
+    return null
+  }
 
   gl.deleteShader(vertex)
   gl.deleteShader(fragment)
@@ -353,7 +366,7 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
     dark.removeEventListener("change", sync)
     reduced.removeEventListener("change", sync)
     canvas.remove()
-    gl.getExtension("WEBGL_lose_context")?.loseContext()
+    release(gl)
   }
 
   function onBlur() {
