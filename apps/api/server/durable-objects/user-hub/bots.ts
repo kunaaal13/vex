@@ -380,6 +380,9 @@ export class UserHubBots {
         ? engineDefaultModel(engine, this.dependencies.customProvider()?.model ?? null)
         : current.model)
 
+    // The custom endpoint's model is the user's own, so there is nothing to fall back to.
+    if (!model.trim()) throw new Error("Set up your custom endpoint in Settings first")
+
     // A background model belongs to its engine: switching engine drops it unless one is given.
     const switched = engine !== undefined && engine.id !== current.engineId
     const keptBackground = switched ? null : current.backgroundModel

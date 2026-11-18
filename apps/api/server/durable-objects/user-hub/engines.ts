@@ -210,7 +210,7 @@ export class HubEngines {
   }
 
   /** Asks the provider (or the CLI, in the sandbox) for an engine's models right now. Slow. */
-  private async fetchModels(engine: EngineProfile): Promise<ModelInfo[]> {
+  private async fetchModels(engine: EngineProfile): Promise<ModelInfo[] | null> {
     if (engine.kind === "cli") {
       // A cloud sign-in lists through the sandbox; without one, ask an online runner's CLI.
       const credentials = await this.credentialsFor(engine.id).catch(() => null)
@@ -238,19 +238,19 @@ export class HubEngines {
     if (engine.keyProvider === CUSTOM_ENGINE_ID) {
       const custom = await this.deps.customCredential()
 
-      if (!custom) return []
+      if (!custom) return null
 
+      // Discovery is optional: the model the user chose when saving is offered either way.
       const listed = await listModels(
         engine,
         { ai: this.deps.env.AI },
         custom.apiKey,
         custom.baseUrl,
-      )
+      ).catch((): ModelInfo[] => [])
 
-      // Replaced while the list was loading: the old host's models are not this engine's.
-      if (this.deps.customProvider()?.baseUrl !== custom.baseUrl) return []
+      // Replaced or removed while the list was loading: this list belongs to no engine now.
+      if (this.deps.customProvider()?.baseUrl !== custom.baseUrl) return null
 
-      // The model the user chose when saving is always offered, discovery or not.
       return listed.some((model) => model.id === custom.model)
         ? listed
         : [{ id: custom.model, label: custom.model }, ...listed]
@@ -276,7 +276,8 @@ export class HubEngines {
     this.refreshing.add(engine.id)
     this.deps.waitUntil(
       this.fetchModels(engine)
-        .then((models) => this.saveModels(engine.id, models))
+        // Null is "do not cache": the engine has no endpoint, or it changed while loading.
+        .then((models) => (models === null ? undefined : this.saveModels(engine.id, models)))
         .catch(() => undefined)
         .finally(() => this.refreshing.delete(engine.id)),
     )
@@ -397,9 +398,10 @@ export class HubEngines {
       return models
     }
 
-    const models = await this.fetchModels(engine)
+    const models = (await this.fetchModels(engine)) ?? []
 
-    this.saveModels(engine.id, models)
+    // Null means the engine has no endpoint to cache a list for.
+    if (models.length > 0) this.saveModels(engine.id, models)
 
     return models
   }

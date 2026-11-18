@@ -150,6 +150,11 @@ async function createBot(deps: VectorDeps, plan: VectorInput<"bot_create">): Pro
   }
 
   const engine = planEngine(setup.bots, plan.engine, plan.model, await deps.customModel())
+
+  // Checked before the bot exists: a bot with no model would fail on its first turn.
+  if (!engine.model.trim())
+    return fail(`${engine.engineId} has no model to run. Set it up in Settings, then try again.`)
+
   const skills = match(plan.skills, setup.skills, (skill) => skill.name)
 
   const services = match(

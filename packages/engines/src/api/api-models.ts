@@ -80,18 +80,19 @@ export function modelFor(profile: EngineProfile, deps: EngineDeps, request: Mode
     return createAI(settings)(model, request.metadata ? { metadata: request.metadata } : {})
   }
 
-  const { model } = splitEffort(request.model)
-
   if (profile.keyProvider === CUSTOM_ENGINE_ID) {
-    if (!request.baseUrl || !request.apiKey || !model)
+    // The provider's own id, verbatim: a custom endpoint has no effort levels to split off.
+    if (!request.baseUrl || !request.apiKey || !request.model)
       throw new Error("Set up your custom endpoint in Settings")
 
     return createOpenAI({
       apiKey: request.apiKey,
       baseURL: request.baseUrl,
       fetch: noRedirect,
-    }).chat(model)
+    }).chat(request.model)
   }
+
+  const { model } = splitEffort(request.model)
 
   const preset = presetFor(profile.keyProvider)
 
