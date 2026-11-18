@@ -4,7 +4,7 @@
  * computer>" take turns here with its own Codex and Claude Code logins.
  */
 import { existsSync, renameSync } from "node:fs"
-import { homedir } from "node:os"
+import { homedir, hostname } from "node:os"
 import { join, resolve } from "node:path"
 
 import { DESKTOP_CHANNELS } from "@vex/core/protocol/desktop"
@@ -26,6 +26,7 @@ import { loadShellEnvironment } from "./local-execution/shell-env"
 import { showNotice } from "./notifications"
 import { confirmQuit } from "./quit-confirmation"
 import { asksOnQuit, stopAskingOnQuit } from "./quit-prompt"
+import { announceRunning, clearStaleLock, heldInstance, isProcessAlive } from "./single-instance"
 import { createUpdater } from "./updater"
 import { handlePageProtocol, registerPageScheme, signApiRequests } from "./window/app-protocol"
 import { adoptPreviousOriginStorage } from "./window/origin-storage"
@@ -247,10 +248,34 @@ function openRunnerSettings(): void {
 /** A quit that never asks: a terminal's Ctrl-C or a system shutdown. */
 let quitWithoutAsking = false
 
+/**
+ * Tells the person an instance is already running, then quits: a launch that just disappears reads
+ * as a broken app.
+ */
+async function reportAlreadyRunning(): Promise<void> {
+  await app.whenReady()
+
+  await announceRunning({
+    displayName: APP_DISPLAY_NAME,
+    showMessageBox: (options) => dialog.showMessageBox(options),
+  })
+
+  app.quit()
+}
+
+// A crashed or force-quit instance leaves Chromium's lock naming a process that is gone, and the
+// request below then answers false forever. Clear that before asking, so the launch continues.
+const instance = heldInstance(dataFolder, hostname(), isProcessAlive)
+
+if (instance === "stale") {
+  clearStaleLock(dataFolder)
+  log.info("cleared a single-instance lock left by a process that is gone")
+}
+
 const primary = app.requestSingleInstanceLock()
 
 if (!primary) {
-  app.quit()
+  void reportAlreadyRunning()
 } else {
   // macOS hands links over here, even before the app is ready.
   app.on("open-url", (event, link) => {
