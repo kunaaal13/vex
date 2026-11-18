@@ -1,6 +1,7 @@
 import type { PendingConsent, StandingPermission } from "@vex/core/protocol/permissions"
 import { isArray, isBoolean, isNull, isNumber, isObject, isString } from "@vex/core/utils/guards"
 import type { JsonValue } from "@vex/core/utils/json"
+import { clip, oneLine } from "../utils/text"
 
 /** One observation from the thread timeline used to evaluate permission context. */
 export interface HistoryObservation {
@@ -146,14 +147,6 @@ export function applicableStandingRules(
   })
 }
 
-function clipText(text: string, maxChars: number): string {
-  const compact = text.replace(/\s+/g, " ").trim()
-
-  if (compact.length <= maxChars) return compact
-
-  return `${compact.slice(0, Math.max(0, maxChars - 1))}…`
-}
-
 /** Formats standing permissions into readable lines for Guardian prompts and summaries. Pure. */
 export function formatStandingRules(rules: readonly StandingPermission[], botName: string): string {
   if (rules.length === 0) return "(none saved)"
@@ -178,7 +171,7 @@ export function formatTrustedRequests(messages: readonly string[], maxChars = 15
   let used = 0
 
   for (let index = Math.max(0, messages.length - 4); index < messages.length; index += 1) {
-    const line = clipText(messages[index] ?? "", 450)
+    const line = clip(oneLine(messages[index] ?? ""), 450)
 
     if (!line) continue
 
@@ -202,7 +195,7 @@ export function formatUntrustedObservations(
   let used = 0
 
   for (let index = Math.max(0, observations.length - 5); index < observations.length; index += 1) {
-    const snippet = clipText(observations[index] ?? "", 300)
+    const snippet = clip(oneLine(observations[index] ?? ""), 300)
 
     if (!snippet) continue
 
@@ -237,7 +230,7 @@ export function summarizeHistory(history: readonly HistoryObservation[], maxChar
             : item.role === "tool"
               ? `[TOOL${item.toolName ? `:${item.toolName}` : ""}]`
               : "[SYSTEM]"
-    const line = `${tag} ${clipText(item.text, 240)}`
+    const line = `${tag} ${clip(oneLine(item.text), 240)}`
 
     if (used + line.length > maxChars && lines.length > 0) break
 
